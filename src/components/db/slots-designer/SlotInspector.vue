@@ -1,0 +1,194 @@
+<script setup lang="ts">
+import { computed, ref, useId, watch } from 'vue'
+import type { SlotKind } from '@/api/world'
+import { defaultOptions, SLOT_KIND_LABELS } from '@/db/slots'
+import SlotOptionsEditor from '@/components/db/slots-designer/SlotOptionsEditor.vue'
+import type { DraftPatch, DraftRow } from './useSlotsDraft'
+
+const props = defineProps<{
+  row: DraftRow | null
+  error?: string
+  typeChoices: { id: string; name: string }[]
+  disabled?: boolean
+}>()
+
+const emit = defineEmits<{
+  update: [patch: DraftPatch]
+  delete: []
+}>()
+
+const uid = useId()
+const nameId = `${uid}-name`
+const errorId = `${uid}-error`
+const kindId = `${uid}-kind`
+const kindHelpId = `${uid}-kind-help`
+const requiredId = `${uid}-required`
+const listId = `${uid}-list`
+
+const kinds = Object.keys(SLOT_KIND_LABELS) as SlotKind[]
+const confirming = ref(false)
+
+const kindLocked = computed(() => props.row?.id != null)
+
+watch(
+  () => props.row?.key,
+  () => {
+    confirming.value = false
+  },
+)
+
+function onName(event: Event) {
+  emit('update', { name: (event.target as HTMLInputElement).value })
+}
+
+function onKind(event: Event) {
+  const kind = (event.target as HTMLSelectElement).value as SlotKind
+  if (kind === props.row?.kind) return
+  emit('update', { kind, options: defaultOptions(kind) })
+}
+</script>
+
+<template>
+  <aside class="si" aria-label="欄位屬性 Inspector">
+    <p v-if="!row" class="nl-help si__hint">選擇左側欄位以編輯</p>
+
+    <template v-else>
+      <h2 class="si__title">
+        <span>{{ row.name }}</span>
+        <span class="nl-tag">{{ SLOT_KIND_LABELS[row.kind] }}</span>
+      </h2>
+
+      <div class="nl-field si__field" :class="{ 'nl-field--error': error }">
+        <label class="nl-label" :for="nameId">名稱 Name</label>
+        <input
+          :id="nameId"
+          class="nl-input"
+          type="text"
+          required
+          :value="row.name"
+          :disabled="disabled"
+          :aria-invalid="error ? 'true' : undefined"
+          :aria-describedby="error ? errorId : undefined"
+          @input="onName"
+        />
+        <span v-if="error" :id="errorId" class="nl-help nl-help--error">{{ error }}</span>
+      </div>
+
+      <div class="nl-field si__field">
+        <label class="nl-label" :for="kindId">類型 Type</label>
+        <select
+          :id="kindId"
+          class="nl-input"
+          :value="row.kind"
+          :disabled="disabled || kindLocked"
+          :aria-describedby="kindLocked ? kindHelpId : undefined"
+          @change="onKind"
+        >
+          <option v-for="kind in kinds" :key="kind" :value="kind">{{ SLOT_KIND_LABELS[kind] }}</option>
+        </select>
+        <span v-if="kindLocked" :id="kindHelpId" class="nl-help">類型建立後無法更改 Kind cannot change</span>
+      </div>
+
+      <SlotOptionsEditor
+        :kind="row.kind"
+        :options="row.options"
+        :type-choices="typeChoices"
+        :disabled="disabled"
+        @update:options="(options) => emit('update', { options })"
+      />
+
+      <div class="si__switches">
+        <div class="nl-switch">
+          <button
+            :id="requiredId"
+            type="button"
+            role="switch"
+            class="nl-switch__track si__switch"
+            :aria-checked="row.required ? 'true' : 'false'"
+            :aria-labelledby="`${requiredId}-label`"
+            :disabled="disabled"
+            @click="emit('update', { required: !row.required })"
+          />
+          <span :id="`${requiredId}-label`">必填 Required</span>
+        </div>
+        <div class="nl-switch">
+          <button
+            :id="listId"
+            type="button"
+            role="switch"
+            class="nl-switch__track si__switch"
+            :aria-checked="row.showInList ? 'true' : 'false'"
+            :aria-labelledby="`${listId}-label`"
+            :disabled="disabled"
+            @click="emit('update', { showInList: !row.showInList })"
+          />
+          <span :id="`${listId}-label`">顯示於條目列表 Show in list</span>
+        </div>
+      </div>
+
+      <div class="si__delete">
+        <button
+          v-if="!confirming"
+          type="button"
+          class="nl-btn nl-btn--secondary si__danger"
+          :disabled="disabled"
+          @click="confirming = true"
+        >
+          刪除欄位
+        </button>
+        <template v-else>
+          <p class="nl-help">確定刪除？會一併刪除所有條目在此欄位的值。</p>
+          <div class="nl-row">
+            <button type="button" class="nl-btn nl-btn--secondary si__danger" @click="emit('delete')">確定</button>
+            <button type="button" class="nl-btn nl-btn--ghost" @click="confirming = false">取消</button>
+          </div>
+        </template>
+      </div>
+    </template>
+  </aside>
+</template>
+
+<style scoped>
+.si {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  min-height: 0;
+}
+.si__hint {
+  margin: 0;
+}
+.si__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.si__field {
+  width: 100%;
+}
+.si__switches {
+  display: grid;
+  gap: var(--space-2);
+}
+.si__switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.si__delete {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  margin-top: var(--space-4);
+}
+.si__delete p {
+  margin: 0;
+}
+.si__danger {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+</style>

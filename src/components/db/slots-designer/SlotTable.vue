@@ -1,0 +1,218 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import { ChevronDown, ChevronUp } from 'lucide-vue-next'
+import type { SlotKind } from '@/api/world'
+import { SLOT_KIND_LABELS } from '@/db/slots'
+import type { DraftRow } from './useSlotsDraft'
+import { describeOptions } from './describeOptions'
+
+const props = defineProps<{
+  rows: DraftRow[]
+  selectedKey: string | null
+  errors: Record<string, string>
+  typeNames: Record<string, string>
+  disabled?: boolean
+}>()
+
+const emit = defineEmits<{
+  select: [key: string]
+  move: [key: string, delta: number]
+}>()
+
+const kinds = Object.keys(SLOT_KIND_LABELS) as SlotKind[]
+const body = ref<HTMLElement | null>(null)
+
+function focusRow(key: string) {
+  const index = props.rows.findIndex((row) => row.key === key)
+  body.value?.querySelectorAll<HTMLButtonElement>('.st__name')[index]?.focus()
+}
+
+defineExpose({ focusRow })
+</script>
+
+<template>
+  <div class="st">
+    <div class="st__wrap">
+      <table class="st__table">
+        <thead>
+          <tr>
+            <th scope="col">名稱 NAME</th>
+            <th scope="col">類型 TYPE</th>
+            <th scope="col">設定 OPTIONS</th>
+            <th scope="col">必填</th>
+            <th scope="col">列表顯示</th>
+            <th scope="col"><span class="st__sr">排序 Order</span></th>
+          </tr>
+        </thead>
+        <tbody ref="body">
+          <tr
+            v-for="(row, index) in rows"
+            :key="row.key"
+            :aria-current="row.key === selectedKey ? 'true' : undefined"
+            :class="{ 'st__row--selected': row.key === selectedKey }"
+          >
+            <td>
+              <button
+                type="button"
+                class="st__name"
+                @click="emit('select', row.key)"
+              >
+                {{ row.name }}
+              </button>
+              <span v-if="errors[row.key]" class="nl-help nl-help--error st__error">{{ errors[row.key] }}</span>
+            </td>
+            <td><span class="nl-tag">{{ SLOT_KIND_LABELS[row.kind] }}</span></td>
+            <td class="st__options">{{ describeOptions(row.kind, row.options, typeNames) }}</td>
+            <td>
+              <template v-if="row.required">
+                <span class="st__check" aria-hidden="true">✓</span><span class="st__sr">是</span>
+              </template>
+              <template v-else>
+                <span class="st__dash" aria-hidden="true">—</span><span class="st__sr">否</span>
+              </template>
+            </td>
+            <td>
+              <template v-if="row.showInList">
+                <span class="st__check" aria-hidden="true">✓</span><span class="st__sr">是</span>
+              </template>
+              <template v-else>
+                <span class="st__dash" aria-hidden="true">—</span><span class="st__sr">否</span>
+              </template>
+            </td>
+            <td>
+              <div class="st__move">
+                <button
+                  type="button"
+                  class="nl-btn nl-btn--ghost nl-btn--xs st__icon"
+                  aria-label="上移 Move up"
+                  :disabled="disabled || index === 0"
+                  @click="emit('move', row.key, -1)"
+                >
+                  <ChevronUp aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  class="nl-btn nl-btn--ghost nl-btn--xs st__icon"
+                  aria-label="下移 Move down"
+                  :disabled="disabled || index === rows.length - 1"
+                  @click="emit('move', row.key, 1)"
+                >
+                  <ChevronDown aria-hidden="true" />
+                </button>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="st__kinds">
+      <h2 class="nl-label">可用的欄位類型 Slot types</h2>
+      <ul class="st__pills">
+        <li v-for="kind in kinds" :key="kind">
+          <span class="nl-pill st__pill">{{ SLOT_KIND_LABELS[kind] }}</span>
+        </li>
+      </ul>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.st {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.st__wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+.st__table {
+  width: 100%;
+  min-width: 640px;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.st__table th {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+.st__table td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+.st__table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.st__row--selected td {
+  background: var(--accent-tint);
+}
+.st__name {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.st__error {
+  display: block;
+  margin-top: 2px;
+}
+.st__options {
+  color: var(--ink-muted);
+}
+.st__check {
+  color: var(--accent-text);
+}
+.st__dash {
+  color: var(--ink-muted);
+}
+.st__move {
+  display: flex;
+  gap: 2px;
+  justify-content: flex-end;
+}
+.st__icon {
+  width: 24px;
+  padding: 0;
+}
+.st__kinds {
+  display: grid;
+  gap: var(--space-2);
+}
+.st__kinds h2 {
+  margin: 0;
+}
+.st__pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.st__pill {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+.st__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+</style>
