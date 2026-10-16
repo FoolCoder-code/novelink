@@ -559,6 +559,28 @@ mod tests {
     }
 
     #[test]
+    fn invisible_characters_in_names_do_not_make_twin_handles() {
+        let dir = tempfile::tempdir().unwrap();
+        let rows = vec![
+            (
+                "0190f3a2-0001".to_string(),
+                vec![("Test".to_string(), true, 0)],
+            ),
+            (
+                "0190f3a2-0002".to_string(),
+                vec![("Te\u{200B}st".to_string(), true, 0)],
+            ),
+        ];
+        let mut conn = v2_file(&dir.path().join("inv.db"), Kind::Project, &rows);
+        migrate(&mut conn, Kind::Project).unwrap();
+        let names: Vec<String> = handles(&conn).into_iter().map(|r| r.1).collect();
+        assert_eq!(names, vec!["Test".to_string(), "Test-2".to_string()]);
+        for name in &names {
+            validate_handle(name).unwrap();
+        }
+    }
+
+    #[test]
     fn backfill_is_deterministic() {
         let dir = tempfile::tempdir().unwrap();
         let mut a = v2_file(&dir.path().join("a.db"), Kind::Project, &fixture());

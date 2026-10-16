@@ -20,6 +20,26 @@ fn is_forbidden(c: char) -> bool {
     c.is_whitespace() || c.is_control() || FORBIDDEN.contains(&c)
 }
 
+/// Invisible format characters. ZWJ, ZWNJ and variation selectors are not listed: emoji and scripts need them.
+fn is_invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'
+            | '\u{200E}'
+            | '\u{200F}'
+            | '\u{2028}'
+            | '\u{2029}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{FEFF}'
+            | '\u{FFF9}'..='\u{FFFB}'
+    )
+}
+
 pub fn normalize_nfc(s: &str) -> String {
     s.nfc().collect()
 }
@@ -40,10 +60,10 @@ fn truncate_graphemes(s: &str, max: usize) -> &str {
     }
 }
 
-/// NFC, forbidden characters and whitespace runs become one `-`, repeated `-` collapse, outer `-` trimmed.
+/// NFC. Invisible characters are dropped. Forbidden characters and whitespace runs become one `-`.
 pub fn sanitize(input: &str, max: usize) -> String {
     let mut out = String::new();
-    for c in normalize_nfc(input).chars() {
+    for c in normalize_nfc(input).chars().filter(|&c| !is_invisible(c)) {
         let c = if is_forbidden(c) { '-' } else { c };
         if !(c == '-' && out.ends_with('-')) {
             out.push(c);
@@ -57,7 +77,7 @@ fn validate(s: &str, max: usize, label: (&str, &str)) -> Result<()> {
     if s.trim().is_empty() {
         return Err(DbError::Invalid(format!("{zh}不可為空 {en} is empty")));
     }
-    if s.chars().any(is_forbidden) {
+    if s.chars().any(|c| is_forbidden(c) || is_invisible(c)) {
         return Err(DbError::Invalid(format!(
             "{zh}含有不允許的字元 {en} has a forbidden character"
         )));
@@ -153,6 +173,43 @@ mod tests {
     #[test]
     fn format_characters_are_not_forbidden() {
         assert!(validate_handle("a\u{200D}b").is_ok());
+    }
+
+    #[test]
+    fn every_invisible_character_is_rejected_and_stripped() {
+        let listed = [
+            '\u{AD}', '\u{61C}', '\u{180E}', '\u{200B}', '\u{200E}', '\u{200F}', '\u{2028}',
+            '\u{2029}', '\u{202A}', '\u{202B}', '\u{202C}', '\u{202D}', '\u{202E}', '\u{2060}',
+            '\u{2061}', '\u{2062}', '\u{2063}', '\u{2064}', '\u{2066}', '\u{2067}', '\u{2068}',
+            '\u{2069}', '\u{FEFF}', '\u{FFF9}', '\u{FFFA}', '\u{FFFB}',
+        ];
+        for c in listed {
+            let s = format!("a{c}b");
+            assert!(is_invalid(validate_handle(&s)), "handle accepted {c:?}");
+            assert!(is_invalid(validate_key(&s)), "key accepted {c:?}");
+            assert_eq!(sanitize(&s, 40), "ab", "sanitize kept {c:?}");
+        }
+    }
+
+    #[test]
+    fn invisible_stripping_fixes_spoofed_twins() {
+        assert_eq!(sanitize("Te\u{200B}st", 40), "Test");
+        assert_eq!(sanitize("a\u{FEFF}\u{200E}b", 40), "ab");
+        assert_ne!(normalize_key("Te\u{200B}st"), normalize_key("Test"));
+        assert!(validate_handle("Te\u{200B}st").is_err());
+    }
+
+    #[test]
+    fn joiners_and_selectors_stay_valid_and_countable() {
+        let zwnj = "می\u{200C}خواهم";
+        let heart = "\u{2764}\u{FE0F}";
+        for s in [FAMILY, FLAG_TW, zwnj, heart] {
+            assert!(validate_handle(s).is_ok(), "rejected {s:?}");
+        }
+        assert_eq!(grapheme_count(FAMILY), 1);
+        assert_eq!(grapheme_count(FLAG_TW), 1);
+        assert_eq!(grapheme_count(heart), 1);
+        assert_eq!(grapheme_count(zwnj), zwnj.chars().count() - 1);
     }
 
     #[test]
