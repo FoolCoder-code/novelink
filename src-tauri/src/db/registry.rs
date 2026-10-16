@@ -156,7 +156,6 @@ pub fn upsert_group(conn: &Connection, id: &str, path: &str, name: &str) -> Resu
 
 /// Registers a scanned project. An existing row keeps `last_opened`, `archived` and counts.
 /// A new row takes `last_opened_hint`. Same stale-path rule as `upsert_project`.
-#[allow(dead_code)]
 pub fn register_scanned_project(
     conn: &Connection,
     id: &str,
@@ -181,7 +180,6 @@ pub fn register_scanned_project(
 }
 
 /// Registers a scanned group. Same rules as `register_scanned_project`.
-#[allow(dead_code)]
 pub fn register_scanned_group(
     conn: &Connection,
     id: &str,
