@@ -29,6 +29,17 @@ it.each(cases)('%s calls the matching command with exact arguments', async (_nam
   expect(call).toHaveBeenCalledWith(...expected)
 })
 
+it('passes handle and alias key through to entry_save', async () => {
+  const withHandle = {
+    values: [],
+    handle: 'lin-mo',
+    aliases: [{ id: null, text: '船夫', key: 'boat', isPrimary: false }],
+  }
+  call.mockResolvedValue('result')
+  await save.saveEntry('e1', withHandle)
+  expect(call).toHaveBeenCalledWith('entry_save', { entryId: 'e1', changes: withHandle })
+})
+
 const read = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
 const rustCommands = [...read('src-tauri/src/commands/save.rs').matchAll(/#\[tauri::command\]\s*pub fn (\w+)/g)].map((m) => m[1])
 const saveSource = read('src/api/save.ts')
