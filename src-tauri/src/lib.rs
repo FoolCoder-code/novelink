@@ -33,6 +33,7 @@ pub fn run() {
             commands::registry::setting_set,
             commands::registry::setting_delete,
             commands::registry::registry_check_folder,
+            commands::registry::registry_scan_folder,
             commands::save::entry_save,
             commands::save::slots_save,
             commands::summary::entries_summary,

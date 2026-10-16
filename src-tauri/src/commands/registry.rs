@@ -1,6 +1,5 @@
 //! Commands for the registry, global settings and the folder dialog. Logic lives in the `*_impl` functions.
 // Temporary: `registry_scan_folder` is not registered in lib.rs yet. Remove once the lead registers it.
-#![allow(dead_code)]
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs;
