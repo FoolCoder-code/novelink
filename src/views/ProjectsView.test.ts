@@ -162,7 +162,7 @@ describe('ProjectsView layout', () => {
 
   it('marks the project matching the open session as current', async () => {
     const { wrapper } = await mountView()
-    useSessionStore().info = { kind: 'project', path: '/p/p2', id: 'p2', name: '潮間帶', groupStatus: 'none' }
+    useSessionStore().info = { kind: 'project', path: '/p/p2', id: 'p2', name: '潮間帶', groupStatus: 'none', groupId: null, groupFolder: null }
     await flushPromises()
     const tags = wrapper.findAll('.pc__current')
     expect(tags).toHaveLength(1)

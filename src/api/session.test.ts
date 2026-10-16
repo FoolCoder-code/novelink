@@ -17,18 +17,30 @@ import {
 beforeEach(() => call.mockReset())
 
 it.each([
-  ['creates a group session', () => createGroupSession('/g', 'G'), 'session_create_group', { folder: '/g', name: 'G' }],
+  ['creates a group session', () => createGroupSession('/g', 'G'), 'session_create_group', { folder: '/g', name: 'G', open: true }],
+  [
+    'creates a group without opening it',
+    () => createGroupSession('/g', 'G', false),
+    'session_create_group',
+    { folder: '/g', name: 'G', open: false },
+  ],
   [
     'creates a project session, with null for no group',
     () => createProjectSession('/p', 'P', null, 'blank'),
     'session_create_project',
-    { folder: '/p', name: 'P', groupFolder: null, template: 'blank' },
+    { folder: '/p', name: 'P', groupFolder: null, template: 'blank', open: true },
+  ],
+  [
+    'creates a project without opening it',
+    () => createProjectSession('/p', 'P', '/g', 'short', false),
+    'session_create_project',
+    { folder: '/p', name: 'P', groupFolder: '/g', template: 'short', open: false },
   ],
   [
     'creates a project session attached to a group',
     () => createProjectSession('/p', 'P', '/g', 'novel'),
     'session_create_project',
-    { folder: '/p', name: 'P', groupFolder: '/g', template: 'novel' },
+    { folder: '/p', name: 'P', groupFolder: '/g', template: 'novel', open: true },
   ],
   ['opens a group session', () => openGroupSession('/g'), 'session_open_group', { folder: '/g' }],
   ['opens a project session', () => openProjectSession('/p'), 'session_open_project', { folder: '/p' }],

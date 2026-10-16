@@ -78,7 +78,7 @@ type MountOptions = { preloadSlots?: boolean; prepare?: () => void }
 async function mountAt(path: string, { preloadSlots = true, prepare }: MountOptions = {}) {
   const pinia = createPinia()
   setActivePinia(pinia)
-  useSessionStore().info = { kind: 'project', path: '/p', id: 'p1', name: 'N', groupStatus: null }
+  useSessionStore().info = { kind: 'project', path: '/p', id: 'p1', name: 'N', groupStatus: null, groupId: null, groupFolder: null }
   const db = useDbStore()
   db.types = [characters, factions]
   if (preloadSlots) db.slots = { 't-char': slots }

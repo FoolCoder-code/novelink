@@ -57,7 +57,7 @@ interface MountOptions {
 async function mountTable({ kind = 'project', search = [] }: MountOptions = {}) {
   const pinia = createPinia()
   setActivePinia(pinia)
-  useSessionStore().info = { kind, path: '/p', id: 'p1', name: 'N', groupStatus: null }
+  useSessionStore().info = { kind, path: '/p', id: 'p1', name: 'N', groupStatus: null, groupId: null, groupFolder: null }
   const db = useDbStore()
   db.types = [characterType, factionType]
   vi.spyOn(db.lookup, 'search').mockResolvedValue(search)
