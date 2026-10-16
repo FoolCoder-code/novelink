@@ -12,7 +12,7 @@ const emit = defineEmits<{ navigate: [target: 'db' | 'timeline' | 'settings'] }>
     <FolderOpen class="gh__icon" :size="16" aria-hidden="true" />
     <h2 class="gh__name">{{ group.name }}</h2>
     <span class="nl-tag gh__tag">GROUP</span>
-    <span class="mono gh__count">{{ count }} 專案</span>
+    <span class="gh__count">{{ count }} 專案</span>
     <nav class="gh__actions" aria-label="群組動作 Group actions">
       <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" @click="emit('navigate', 'db')">設定庫</button>
       <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" @click="emit('navigate', 'timeline')">時間軸</button>

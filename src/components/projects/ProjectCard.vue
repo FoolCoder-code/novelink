@@ -32,7 +32,7 @@ function fromMenu(action: () => void) {
     <div class="pc__top">
       <span v-if="mode === 'card'" class="nl-img pc__cover" style="--w: 200px; --h: 110px; --r: var(--radius-md)">
         <button type="button" class="nl-img-b" aria-label="封面 Cover">
-          <span class="nl-img-in"><span class="mono">封面</span></span>
+          <span class="nl-img-in">封面</span>
         </button>
       </span>
       <span class="pc__tags">
@@ -72,7 +72,7 @@ function fromMenu(action: () => void) {
       </button>
       <span v-else class="pc__name">{{ project.name }}</span>
     </h3>
-    <p class="pc__meta mono">{{ count(project.wordCount) }} 字 · {{ count(project.entryCount) }} 條目</p>
+    <p class="pc__meta">{{ count(project.wordCount) }} 字 · {{ count(project.entryCount) }} 條目</p>
     <p class="pc__time">{{ formatLastOpened(project.lastOpened) }}</p>
 
     <div v-if="project.missing" class="pc__actions">
@@ -107,6 +107,7 @@ function fromMenu(action: () => void) {
 }
 
 .pc__cover { position: relative; z-index: 1; }
+.pc__cover .nl-img-in { font-family: var(--font-mono); font-size: 11px; line-height: 16px; color: var(--ink-muted); }
 
 .pc__tags { display: inline-flex; gap: 6px; }
 
