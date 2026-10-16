@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use rusqlite::Connection;
 
 use crate::db::DbError;
-use crate::db::manuscript::{self, Node, NodeKind};
+use crate::db::manuscript::{self, Appearance, MentionInput, Node, NodeKind};
 use crate::ipc_error::IpcError;
 use crate::session::{Session, Sessions};
 
@@ -131,6 +131,37 @@ pub fn manuscript_word_counts_impl(
     })
 }
 
+pub fn mentions_replace_impl(
+    sessions: &Sessions,
+    label: &str,
+    scene_id: &str,
+    mentions: &[MentionInput],
+) -> Result<(), IpcError> {
+    with_project(sessions, label, |c| {
+        manuscript::replace_mentions(c, scene_id, mentions)
+    })
+}
+
+pub fn scene_appearances_impl(
+    sessions: &Sessions,
+    label: &str,
+    scene_id: &str,
+) -> Result<Vec<Appearance>, IpcError> {
+    with_project(sessions, label, |c| {
+        manuscript::scene_appearances(c, scene_id)
+    })
+}
+
+pub fn scenes_mentioning_impl(
+    sessions: &Sessions,
+    label: &str,
+    entry_id: &str,
+) -> Result<Vec<String>, IpcError> {
+    with_project(sessions, label, |c| {
+        manuscript::scenes_mentioning(c, entry_id)
+    })
+}
+
 #[tauri::command]
 pub fn manuscript_set_body(
     window: tauri::Window,
@@ -229,6 +260,34 @@ pub fn manuscript_node_move(
     index: usize,
 ) -> Result<(), IpcError> {
     manuscript_node_move_impl(&state, window.label(), &id, new_parent.as_deref(), index)
+}
+
+#[tauri::command]
+pub fn mentions_replace(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    scene_id: String,
+    mentions: Vec<MentionInput>,
+) -> Result<(), IpcError> {
+    mentions_replace_impl(&state, window.label(), &scene_id, &mentions)
+}
+
+#[tauri::command]
+pub fn scene_appearances(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    scene_id: String,
+) -> Result<Vec<Appearance>, IpcError> {
+    scene_appearances_impl(&state, window.label(), &scene_id)
+}
+
+#[tauri::command]
+pub fn scenes_mentioning(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    entry_id: String,
+) -> Result<Vec<String>, IpcError> {
+    scenes_mentioning_impl(&state, window.label(), &entry_id)
 }
 
 #[cfg(test)]
@@ -393,5 +452,56 @@ mod tests {
         let tree = manuscript_tree_impl(&s, "w").unwrap();
         assert_eq!(tree[1].body_json, None);
         assert_eq!(manuscript_book_word_count_impl(&s, "w").unwrap(), 0);
+    }
+
+    fn mention(entry: &str, alias: Option<&str>, position: i64) -> MentionInput {
+        MentionInput {
+            entry_id: entry.into(),
+            alias_id: alias.map(Into::into),
+            position,
+        }
+    }
+
+    #[test]
+    fn mentions_replace_appearances_and_scenes_mentioning() {
+        let dir = TempDir::new().unwrap();
+        let s = project(&dir);
+        let c = create(&s, None, NodeKind::Chapter, "c");
+        let s1 = create(&s, Some(&c), NodeKind::Scene, "s1");
+        let s2 = create(&s, Some(&c), NodeKind::Scene, "s2");
+
+        mentions_replace_impl(
+            &s,
+            "w",
+            &s1.id,
+            &[
+                mention("e3", None, 0),
+                mention("e1", None, 1),
+                mention("e1", None, 2),
+            ],
+        )
+        .unwrap();
+        mentions_replace_impl(&s, "w", &s2.id, &[mention("e1", None, 0)]).unwrap();
+        mentions_replace_impl(
+            &s,
+            "w",
+            &s1.id,
+            &[mention("e1", None, 0), mention("e2", Some("a"), 1)],
+        )
+        .unwrap();
+
+        let got = scene_appearances_impl(&s, "w", &s1.id).unwrap();
+        let pairs: Vec<(&str, i64)> = got.iter().map(|a| (a.entry_id.as_str(), a.count)).collect();
+        assert_eq!(pairs, [("e1", 1), ("e2", 1)]);
+
+        let mut expected = vec![s1.id.clone(), s2.id.clone()];
+        expected.sort();
+        assert_eq!(scenes_mentioning_impl(&s, "w", "e1").unwrap(), expected);
+        assert!(scenes_mentioning_impl(&s, "w", "none").unwrap().is_empty());
+
+        let err = mentions_replace_impl(&s, "w", &c.id, &[mention("e1", None, 0)]).unwrap_err();
+        assert_eq!(err.code, "invalid");
+        let err = mentions_replace_impl(&s, "w", "missing", &[]).unwrap_err();
+        assert_eq!(err.code, "notFound");
     }
 }
