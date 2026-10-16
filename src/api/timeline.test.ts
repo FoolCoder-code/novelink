@@ -1,0 +1,58 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+
+const { call } = vi.hoisted(() => ({ call: vi.fn() }))
+vi.mock('./ipc', () => ({ call }))
+
+import * as timeline from './timeline'
+import type { EventInput } from './timeline'
+
+const input: EventInput = {
+  title: 'Battle',
+  laneId: 'l1',
+  start: { year: 1849, month: 3, day: null, hour: null },
+  end: null,
+  precision: 'month',
+  locationEntryId: 'loc1',
+  sceneId: null,
+  description: 'desc',
+  image: null,
+  participants: ['p1'],
+}
+
+const cases: Array<[string, () => Promise<unknown>, unknown[]]> = [
+  ['relations_for_entry', () => timeline.listRelationsForEntry('e1'), ['relations_for_entry', { entryId: 'e1' }]],
+  ['relation_create', () => timeline.createRelation('a', 'b', 'mentor'), ['relation_create', { sourceEntryId: 'a', targetEntryId: 'b', kind: 'mentor' }]],
+  ['relation_update_kind', () => timeline.updateRelationKind('r1', 'rival'), ['relation_update_kind', { id: 'r1', kind: 'rival' }]],
+  ['relation_delete', () => timeline.deleteRelation('r1'), ['relation_delete', { id: 'r1' }]],
+  ['relation_alias_add', () => timeline.addRelationAlias('r1', '師父'), ['relation_alias_add', { relationId: 'r1', text: '師父' }]],
+  ['relation_alias_rename', () => timeline.renameRelationAlias('a1', '恩師'), ['relation_alias_rename', { id: 'a1', text: '恩師' }]],
+  ['relation_alias_delete', () => timeline.deleteRelationAlias('a1'), ['relation_alias_delete', { id: 'a1' }]],
+  ['relation_aliases_list', () => timeline.listRelationAliases('r1'), ['relation_aliases_list', { relationId: 'r1' }]],
+  ['alias_options', () => timeline.listAliasOptions('e1'), ['alias_options', { entryId: 'e1' }]],
+  ['event_create', () => timeline.createEvent(input), ['event_create', { input }]],
+  ['event_update', () => timeline.updateEvent('ev1', input), ['event_update', { id: 'ev1', input }]],
+  ['event_delete', () => timeline.deleteEvent('ev1'), ['event_delete', { id: 'ev1' }]],
+  ['event_get', () => timeline.getEvent('ev1'), ['event_get', { id: 'ev1' }]],
+  ['events_list (lane)', () => timeline.listEvents('l1'), ['events_list', { laneId: 'l1' }]],
+  ['events_list (all)', () => timeline.listEvents(null), ['events_list', { laneId: null }]],
+  ['events_unscheduled', () => timeline.listUnscheduledEvents(), ['events_unscheduled']],
+  ['lanes_list', () => timeline.listLanes(), ['lanes_list']],
+  ['lane_create', () => timeline.createLane('P1'), ['lane_create', { name: 'P1' }]],
+  ['lane_rename', () => timeline.renameLane('l1', 'P2'), ['lane_rename', { id: 'l1', name: 'P2' }]],
+  ['lane_delete', () => timeline.deleteLane('l1'), ['lane_delete', { id: 'l1' }]],
+  ['lanes_reorder', () => timeline.reorderLanes(['l2', 'l1']), ['lanes_reorder', { ids: ['l2', 'l1'] }]],
+  ['event_override_set', () => timeline.setEventOverride('g1', 'title', '"Renamed"'), ['event_override_set', { groupEventId: 'g1', field: 'title', valueJson: '"Renamed"' }]],
+  ['event_override_revert', () => timeline.revertEventOverride('g1', 'title'), ['event_override_revert', { groupEventId: 'g1', field: 'title' }]],
+  ['event_overrides_list', () => timeline.listEventOverrides('g1'), ['event_overrides_list', { groupEventId: 'g1' }]],
+]
+
+beforeEach(() => {
+  call.mockReset()
+  call.mockResolvedValue(undefined)
+})
+
+it.each(cases)('%s calls call() with the exact command and arguments', async (_name, run, expected) => {
+  await run()
+  expect(call).toHaveBeenCalledTimes(1)
+  expect(call.mock.calls[0]).toStrictEqual(expected)
+})
