@@ -2,15 +2,12 @@ import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { saveEntry, type EntrySaved } from '@/api/save'
-import { getTypeCounts } from '@/api/summary'
-import { listTypes, type EffectiveAlias } from '@/api/world'
-import { useDirtyStore } from '@/stores/dirty'
+import { listEntryAliases, type EffectiveAlias } from '@/api/world'
+import { useToastStore } from '@/stores/toast'
 import AliasEditor from './AliasEditor.vue'
 
 vi.mock('@/api/save')
-vi.mock('@/api/summary')
 vi.mock('@/api/world')
-vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: vi.fn() }))
 
 const aliases: EffectiveAlias[] = [
   { id: 'a1', text: '林默', isPrimary: true, key: null, origin: 'own' },
@@ -20,10 +17,20 @@ const aliases: EffectiveAlias[] = [
 
 function savedFrom(list: EffectiveAlias[]): EntrySaved {
   return {
-    entry: { id: 'e1', typeId: 't1', handle: 'e1', source: 'own', createdAt: 1, updatedAt: 1 },
+    entry: { id: 'e1', typeId: 't1', handle: 'Test', source: 'own', createdAt: 1, updatedAt: 1 },
     values: [],
     aliases: list,
   }
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
 }
 
 function mountEditor(list: EffectiveAlias[] = aliases) {
@@ -34,35 +41,24 @@ function mountEditor(list: EffectiveAlias[] = aliases) {
     global: { plugins: [pinia] },
     attachTo: document.body,
   })
-  return { wrapper, dirty: useDirtyStore() }
+  return { wrapper, toast: useToastStore() }
 }
 
-function textInputs(wrapper: ReturnType<typeof mountEditor>['wrapper']) {
-  return wrapper.findAll('input[aria-label="別名 Alias"]')
-}
+type Wrapper = ReturnType<typeof mountEditor>['wrapper']
 
-function radios(wrapper: ReturnType<typeof mountEditor>['wrapper']) {
-  return wrapper.findAll('input[type="radio"]')
-}
+const textInputs = (w: Wrapper) => w.findAll('input[aria-label="別名 Alias"]')
+const keyInputs = (w: Wrapper) => w.findAll('input[aria-label="別名鍵 Alias key"]')
+const radios = (w: Wrapper) => w.findAll('input[type="radio"]')
 
-function addInput(wrapper: ReturnType<typeof mountEditor>['wrapper']) {
-  return wrapper.find('.ae__add input')
-}
-
-async function submitAdd(wrapper: ReturnType<typeof mountEditor>['wrapper'], text: string) {
-  await addInput(wrapper).setValue(text)
-  await wrapper.find('.ae__add').trigger('submit')
-}
-
-async function save(wrapper: ReturnType<typeof mountEditor>['wrapper']) {
-  await (wrapper.vm as unknown as { save: () => Promise<void> }).save()
+async function submitAdd(w: Wrapper, text: string) {
+  await w.find('.ae__add input').setValue(text)
+  await w.find('.ae__add').trigger('submit')
   await flushPromises()
 }
 
 beforeEach(() => {
   vi.resetAllMocks()
-  vi.mocked(listTypes).mockResolvedValue([])
-  vi.mocked(getTypeCounts).mockResolvedValue([])
+  vi.mocked(listEntryAliases).mockResolvedValue(aliases)
 })
 
 describe('AliasEditor rows', () => {
@@ -75,18 +71,17 @@ describe('AliasEditor rows', () => {
   it('renders group rows as read-only text with the group marker', () => {
     const { wrapper } = mountEditor()
     const group = wrapper.findAll('li')[1]
-    expect(group.text()).toContain('默')
     expect(group.text()).toContain('↓ 群組')
     expect(group.find('input').exists()).toBe(false)
     expect(group.find('button').exists()).toBe(false)
   })
 
-  it('marks project rows and lets them be renamed and removed', () => {
+  it('marks project rows and gives every editable row a key input', () => {
     const { wrapper } = mountEditor()
     const project = wrapper.findAll('li')[2]
     expect(project.text()).toContain('本專案')
-    expect(project.find('input[aria-label="別名 Alias"]').exists()).toBe(true)
-    expect(project.find('button').exists()).toBe(true)
+    expect(keyInputs(wrapper)).toHaveLength(2)
+    expect(keyInputs(wrapper)[0].attributes('placeholder')).toBe('—')
     expect(project.find('input[type="radio"]').exists()).toBe(false)
   })
 
@@ -95,186 +90,295 @@ describe('AliasEditor rows', () => {
     expect(radios(wrapper)).toHaveLength(1)
     expect((radios(wrapper)[0].element as HTMLInputElement).checked).toBe(true)
   })
-
-  it('uses real buttons with aria-labels for removal', () => {
-    const { wrapper } = mountEditor()
-    const removes = wrapper.findAll('button.nl-pill__x')
-    expect(removes.map((b) => b.attributes('aria-label'))).toEqual([
-      '移除別名 Remove 林默',
-      '移除別名 Remove 碼頭的外地人',
-    ])
-  })
 })
 
 describe('AliasEditor add', () => {
-  it('makes the first alias primary', async () => {
+  it('saves a new alias with a null id and makes the first one primary', async () => {
+    vi.mocked(saveEntry).mockResolvedValue(savedFrom([]))
     const { wrapper } = mountEditor([])
     await submitAdd(wrapper, '  船夫  ')
-    const row = wrapper.findAll('li')[0]
-    expect(textInputs(wrapper)[0].element).toHaveProperty('value', '船夫')
-    expect(row.text()).toContain('主要 Primary')
-    expect((radios(wrapper)[0].element as HTMLInputElement).checked).toBe(true)
+    expect(saveEntry).toHaveBeenCalledWith('e1', {
+      values: [],
+      aliases: [{ id: null, text: '船夫', key: null, isPrimary: true }],
+    })
   })
 
-  it('adds later aliases as non-primary own rows', async () => {
+  it('keeps every existing alias with its key when adding', async () => {
+    vi.mocked(saveEntry).mockResolvedValue(savedFrom(aliases))
     const { wrapper } = mountEditor()
     await submitAdd(wrapper, '船夫')
-    expect(textInputs(wrapper)).toHaveLength(3)
-    expect(radios(wrapper)).toHaveLength(2)
-    expect((radios(wrapper)[1].element as HTMLInputElement).checked).toBe(false)
+    expect(saveEntry).toHaveBeenCalledWith('e1', {
+      values: [],
+      aliases: [
+        { id: 'a1', text: '林默', key: null, isPrimary: true },
+        { id: 'g1', text: '默', key: null, isPrimary: false },
+        { id: 'p1', text: '碼頭的外地人', key: null, isPrimary: false },
+        { id: null, text: '船夫', key: null, isPrimary: false },
+      ],
+    })
   })
 
-  it('rejects empty text', async () => {
-    const { wrapper } = mountEditor()
+  it('toasts and skips the API for empty or duplicate text', async () => {
+    const { wrapper, toast } = mountEditor()
     await submitAdd(wrapper, '   ')
-    expect(wrapper.text()).toContain('別名不可為空')
-    expect(wrapper.findAll('li')).toHaveLength(3)
-  })
-
-  it('rejects a duplicate of any existing alias', async () => {
-    const { wrapper } = mountEditor()
+    expect(toast.current).toMatchObject({ text: '別名不可為空', kind: 'error' })
     await submitAdd(wrapper, '默')
-    expect(wrapper.text()).toContain('別名重複')
-    expect(wrapper.findAll('li')).toHaveLength(3)
-  })
-})
-
-describe('AliasEditor rename and primary', () => {
-  it('renames an own alias in place and marks the editor dirty', async () => {
-    const { wrapper } = mountEditor()
-    await textInputs(wrapper)[0].setValue('林默默')
-    expect(wrapper.text()).toContain('未儲存 Unsaved')
-  })
-
-  it('shows an inline error for a rename that duplicates another alias', async () => {
-    const { wrapper } = mountEditor()
-    await textInputs(wrapper)[1].setValue('林默')
-    expect(wrapper.text()).toContain('別名重複')
-    expect(textInputs(wrapper)[1].attributes('aria-invalid')).toBe('true')
-  })
-
-  it('moves the primary when another own radio is chosen', async () => {
-    const { wrapper } = mountEditor([
-      { id: 'a1', text: '林默', isPrimary: true, key: null, origin: 'own' },
-      { id: 'a2', text: '船夫', isPrimary: false, key: null, origin: 'own' },
-    ])
-    await radios(wrapper)[1].setValue(true)
-    expect((radios(wrapper)[0].element as HTMLInputElement).checked).toBe(false)
-    expect((radios(wrapper)[1].element as HTMLInputElement).checked).toBe(true)
-  })
-
-  it('promotes the first own alias when the primary is removed', async () => {
-    const { wrapper } = mountEditor([
-      { id: 'a1', text: '林默', isPrimary: true, key: null, origin: 'own' },
-      { id: 'a2', text: '船夫', isPrimary: false, key: null, origin: 'own' },
-    ])
-    await wrapper.findAll('button.nl-pill__x')[0].trigger('click')
-    expect(wrapper.findAll('li')).toHaveLength(1)
-    expect((radios(wrapper)[0].element as HTMLInputElement).checked).toBe(true)
-  })
-
-  it('removes a project alias without touching the primary', async () => {
-    const { wrapper } = mountEditor()
-    await wrapper.findAll('li')[2].find('button').trigger('click')
-    expect(wrapper.findAll('li')).toHaveLength(2)
-    expect((radios(wrapper)[0].element as HTMLInputElement).checked).toBe(true)
-  })
-
-  it('reports an error and blocks save when no primary remains', async () => {
-    const { wrapper } = mountEditor([
-      { id: 'a1', text: '林默', isPrimary: true, key: null, origin: 'own' },
-      { id: 'g1', text: '默', isPrimary: false, key: null, origin: 'group' },
-    ])
-    await wrapper.findAll('button.nl-pill__x')[0].trigger('click')
-    expect(wrapper.text()).toContain('請選擇一個主要別名')
-    await save(wrapper)
+    expect(toast.current).toMatchObject({ text: '別名重複', kind: 'error' })
     expect(saveEntry).not.toHaveBeenCalled()
   })
 })
 
-describe('AliasEditor dirty tracking', () => {
-  it('is clean again when an edit is reverted', async () => {
-    const { wrapper, dirty } = mountEditor()
+describe('AliasEditor rename', () => {
+  it('commits on blur with the full list and keys carried', async () => {
+    vi.mocked(saveEntry).mockResolvedValue(savedFrom(aliases))
+    const { wrapper } = mountEditor()
     await textInputs(wrapper)[0].setValue('林默默')
-    expect(dirty.dirtyIds).toEqual(['aliases:e1'])
-    await textInputs(wrapper)[0].setValue('林默')
-    expect(dirty.dirtyIds).toEqual([])
-    expect(wrapper.text()).not.toContain('未儲存 Unsaved')
+    await textInputs(wrapper)[0].trigger('blur')
+    await flushPromises()
+    expect(saveEntry).toHaveBeenCalledWith('e1', {
+      values: [],
+      aliases: [
+        { id: 'a1', text: '林默默', key: null, isPrimary: true },
+        { id: 'g1', text: '默', key: null, isPrimary: false },
+        { id: 'p1', text: '碼頭的外地人', key: null, isPrimary: false },
+      ],
+    })
   })
 
-  it('reports state changes to the page', async () => {
+  it('commits on Enter', async () => {
+    vi.mocked(saveEntry).mockResolvedValue(savedFrom(aliases))
     const { wrapper } = mountEditor()
-    await textInputs(wrapper)[0].setValue('')
-    expect(wrapper.emitted('state')?.at(-1)).toEqual([{ dirty: true, valid: false, saving: false }])
+    await textInputs(wrapper)[0].setValue('林默默')
+    await textInputs(wrapper)[0].trigger('keydown.enter')
+    await flushPromises()
+    expect(saveEntry).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not call the API when blurred unchanged', async () => {
+    const { wrapper } = mountEditor()
+    await textInputs(wrapper)[0].trigger('blur')
+    await flushPromises()
+    expect(saveEntry).not.toHaveBeenCalled()
+  })
+
+  it('restores the stored text on Esc without calling the API', async () => {
+    const { wrapper } = mountEditor()
+    await textInputs(wrapper)[0].setValue('林默默')
+    await textInputs(wrapper)[0].trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(textInputs(wrapper)[0].element).toHaveProperty('value', '林默')
+    await textInputs(wrapper)[0].trigger('blur')
+    await flushPromises()
+    expect(saveEntry).not.toHaveBeenCalled()
+  })
+
+  it('toasts and restores the row for an empty or duplicate name', async () => {
+    const { wrapper, toast } = mountEditor()
+    await textInputs(wrapper)[0].setValue('  ')
+    await textInputs(wrapper)[0].trigger('blur')
+    await flushPromises()
+    expect(toast.current).toMatchObject({ text: '別名不可為空', kind: 'error' })
+    expect(textInputs(wrapper)[0].element).toHaveProperty('value', '林默')
+
+    await textInputs(wrapper)[0].setValue('默')
+    await textInputs(wrapper)[0].trigger('blur')
+    await flushPromises()
+    expect(toast.current).toMatchObject({ text: '別名重複', kind: 'error' })
+    expect(saveEntry).not.toHaveBeenCalled()
   })
 })
 
-describe('AliasEditor save', () => {
-  it('sends every alias, group ones unchanged, and rebuilds from the response', async () => {
+describe('AliasEditor key', () => {
+  it('saves a key on the row and keeps the others', async () => {
+    vi.mocked(saveEntry).mockResolvedValue(savedFrom(aliases))
+    const { wrapper } = mountEditor()
+    await keyInputs(wrapper)[0].setValue('林')
+    await keyInputs(wrapper)[0].trigger('blur')
+    await flushPromises()
+    expect(saveEntry).toHaveBeenCalledWith('e1', {
+      values: [],
+      aliases: [
+        { id: 'a1', text: '林默', key: '林', isPrimary: true },
+        { id: 'g1', text: '默', key: null, isPrimary: false },
+        { id: 'p1', text: '碼頭的外地人', key: null, isPrimary: false },
+      ],
+    })
+  })
+
+  it('sends a cleared key as null', async () => {
+    vi.mocked(saveEntry).mockResolvedValue(savedFrom(aliases))
+    const keyed = aliases.map((a) => (a.id === 'a1' ? { ...a, key: 'lin' } : a))
+    const { wrapper } = mountEditor(keyed)
+    await keyInputs(wrapper)[0].setValue('  ')
+    await keyInputs(wrapper)[0].trigger('blur')
+    await flushPromises()
+    expect(saveEntry).toHaveBeenCalledWith('e1', expect.objectContaining({
+      aliases: expect.arrayContaining([expect.objectContaining({ id: 'a1', key: null })]),
+    }))
+  })
+
+  it('toasts and skips the API for an invalid or used key', async () => {
+    const { wrapper, toast } = mountEditor()
+    await keyInputs(wrapper)[0].setValue('a@b')
+    await keyInputs(wrapper)[0].trigger('blur')
+    await flushPromises()
+    expect(toast.current).toMatchObject({ kind: 'error' })
+    expect(keyInputs(wrapper)[0].element).toHaveProperty('value', '')
+
+    await keyInputs(wrapper)[1].setValue('k'.repeat(21))
+    await keyInputs(wrapper)[1].trigger('blur')
+    await flushPromises()
+    expect(toast.current).toMatchObject({ kind: 'error' })
+
+    const keyed = aliases.map((a) => (a.id === 'p1' ? { ...a, key: 'lin' } : a))
+    const other = mountEditor(keyed)
+    await keyInputs(other.wrapper)[0].setValue('lin')
+    await keyInputs(other.wrapper)[0].trigger('blur')
+    await flushPromises()
+    expect(other.toast.current).toMatchObject({ text: '鍵已被使用', kind: 'error' })
+    expect(saveEntry).not.toHaveBeenCalled()
+  })
+
+  it('restores the key on Esc without calling the API', async () => {
+    const { wrapper } = mountEditor()
+    await keyInputs(wrapper)[0].setValue('林')
+    await keyInputs(wrapper)[0].trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(keyInputs(wrapper)[0].element).toHaveProperty('value', '')
+    expect(saveEntry).not.toHaveBeenCalled()
+  })
+})
+
+describe('AliasEditor primary and remove', () => {
+  it('moves the primary when another own radio is chosen', async () => {
+    const own: EffectiveAlias[] = [
+      { id: 'a1', text: '林默', isPrimary: true, key: null, origin: 'own' },
+      { id: 'a2', text: '船夫', isPrimary: false, key: null, origin: 'own' },
+    ]
+    vi.mocked(saveEntry).mockResolvedValue(savedFrom(own))
+    const { wrapper } = mountEditor(own)
+    await radios(wrapper)[1].setValue(true)
+    await flushPromises()
+    expect(saveEntry).toHaveBeenCalledWith('e1', {
+      values: [],
+      aliases: [
+        { id: 'a1', text: '林默', key: null, isPrimary: false },
+        { id: 'a2', text: '船夫', key: null, isPrimary: true },
+      ],
+    })
+  })
+
+  it('promotes the first own alias when the primary is removed', async () => {
+    const own: EffectiveAlias[] = [
+      { id: 'a1', text: '林默', isPrimary: true, key: null, origin: 'own' },
+      { id: 'a2', text: '船夫', isPrimary: false, key: null, origin: 'own' },
+    ]
+    vi.mocked(saveEntry).mockResolvedValue(savedFrom([own[1]]))
+    const { wrapper } = mountEditor(own)
+    await wrapper.findAll('button.nl-pill__x')[0].trigger('click')
+    await flushPromises()
+    expect(saveEntry).toHaveBeenCalledWith('e1', {
+      values: [],
+      aliases: [{ id: 'a2', text: '船夫', key: null, isPrimary: true }],
+    })
+  })
+
+  it('removes a project alias without touching the primary', async () => {
+    vi.mocked(saveEntry).mockResolvedValue(savedFrom(aliases.slice(0, 2)))
+    const { wrapper } = mountEditor()
+    await wrapper.findAll('li')[2].find('button').trigger('click')
+    await flushPromises()
+    expect(saveEntry).toHaveBeenCalledWith('e1', {
+      values: [],
+      aliases: [
+        { id: 'a1', text: '林默', key: null, isPrimary: true },
+        { id: 'g1', text: '默', key: null, isPrimary: false },
+      ],
+    })
+  })
+
+  it('blocks removing the primary when no other own alias can take over', async () => {
+    const { wrapper, toast } = mountEditor([
+      { id: 'a1', text: '林默', isPrimary: true, key: null, origin: 'own' },
+      { id: 'g1', text: '默', isPrimary: false, key: null, origin: 'group' },
+    ])
+    await wrapper.findAll('button.nl-pill__x')[0].trigger('click')
+    await flushPromises()
+    expect(toast.current).toMatchObject({ text: '請先指定另一個主要別名', kind: 'error' })
+    expect(saveEntry).not.toHaveBeenCalled()
+  })
+
+  it('allows removing the only alias', async () => {
+    vi.mocked(saveEntry).mockResolvedValue(savedFrom([]))
+    const { wrapper } = mountEditor([{ id: 'a1', text: '林默', isPrimary: true, key: null, origin: 'own' }])
+    await wrapper.findAll('button.nl-pill__x')[0].trigger('click')
+    await flushPromises()
+    expect(saveEntry).toHaveBeenCalledWith('e1', { values: [], aliases: [] })
+  })
+})
+
+describe('AliasEditor save flow', () => {
+  it('emits changed with the saved aliases and rebuilds the rows from them', async () => {
     const returned: EffectiveAlias[] = [
       { id: 'a1', text: '林默默', isPrimary: true, key: null, origin: 'own' },
       { id: 'g1', text: '默', isPrimary: false, key: null, origin: 'group' },
       { id: 'p1', text: '碼頭的外地人', isPrimary: false, key: null, origin: 'project' },
     ]
     vi.mocked(saveEntry).mockResolvedValue(savedFrom(returned))
-    const { wrapper, dirty } = mountEditor()
-    await textInputs(wrapper)[0].setValue(' 林默默 ')
-    await save(wrapper)
+    const { wrapper } = mountEditor()
+    await textInputs(wrapper)[0].setValue('林默默')
+    await textInputs(wrapper)[0].trigger('blur')
+    await flushPromises()
+    expect(wrapper.emitted('changed')?.[0]).toEqual([returned])
+    expect(textInputs(wrapper)[0].element).toHaveProperty('value', '林默默')
+  })
 
-    expect(saveEntry).toHaveBeenCalledWith('e1', {
+  it('serializes actions and reads the server state after each save', async () => {
+    const first = deferred<EntrySaved>()
+    const second = deferred<EntrySaved>()
+    vi.mocked(saveEntry).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const { wrapper } = mountEditor()
+
+    await submitAdd(wrapper, '船夫')
+    expect(textInputs(wrapper)[0].attributes('disabled')).toBeDefined()
+    wrapper.findAll('li')[2].find('button').element.dispatchEvent(new Event('click'))
+    await flushPromises()
+    expect(saveEntry).toHaveBeenCalledTimes(1)
+
+    const added: EffectiveAlias = { id: 'n1', text: '船夫', isPrimary: false, key: null, origin: 'own' }
+    first.resolve(savedFrom([...aliases, added]))
+    await flushPromises()
+    expect(saveEntry).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(saveEntry).mock.calls[1][1]).toEqual({
       values: [],
       aliases: [
-        { id: 'a1', text: '林默默', isPrimary: true },
-        { id: 'g1', text: '默', isPrimary: false },
-        { id: 'p1', text: '碼頭的外地人', isPrimary: false },
+        { id: 'a1', text: '林默', key: null, isPrimary: true },
+        { id: 'g1', text: '默', key: null, isPrimary: false },
+        { id: 'n1', text: '船夫', key: null, isPrimary: false },
       ],
     })
-    expect(wrapper.emitted('saved')?.[0]).toEqual([returned])
-    expect(listTypes).toHaveBeenCalledTimes(1)
-    expect(dirty.dirtyIds).toEqual([])
-    expect(wrapper.text()).not.toContain('未儲存 Unsaved')
+    second.resolve(savedFrom([aliases[0], aliases[1], added]))
+    await flushPromises()
+    expect(textInputs(wrapper)[0].attributes('disabled')).toBeUndefined()
   })
 
-  it('sends new aliases with a null id', async () => {
-    vi.mocked(saveEntry).mockResolvedValue(savedFrom(aliases))
-    const { wrapper } = mountEditor()
-    await submitAdd(wrapper, '船夫')
-    await save(wrapper)
-    const call = vi.mocked(saveEntry).mock.calls[0][1]
-    expect(call.aliases?.at(-1)).toEqual({ id: null, text: '船夫', isPrimary: false })
-  })
-
-  it('shows an invalid-code message from the API', async () => {
+  it('pushes the API message as a toast, then reloads the server state', async () => {
     vi.mocked(saveEntry).mockRejectedValue({ code: 'invalid', message: '別名格式錯誤' })
-    const { wrapper } = mountEditor()
+    const { wrapper, toast } = mountEditor()
     await textInputs(wrapper)[0].setValue('林默默')
-    await save(wrapper)
-    expect(wrapper.find('[role="alert"]').text()).toBe('別名格式錯誤')
+    await textInputs(wrapper)[0].trigger('blur')
+    await flushPromises()
+    expect(toast.current).toMatchObject({ text: '別名格式錯誤', kind: 'error' })
+    expect(listEntryAliases).toHaveBeenCalledWith('e1')
+    expect(textInputs(wrapper)[0].element).toHaveProperty('value', '林默')
   })
 
-  it('shows a generic message for other API errors and stays dirty', async () => {
-    vi.mocked(saveEntry).mockRejectedValue({ code: 'sqlite', message: 'db locked' })
-    const { wrapper, dirty } = mountEditor()
+  it('uses the generic message for an unknown failure', async () => {
+    vi.mocked(saveEntry).mockRejectedValue(new Error('boom'))
+    const { wrapper, toast } = mountEditor()
     await textInputs(wrapper)[0].setValue('林默默')
-    await save(wrapper)
-    expect(wrapper.find('[role="alert"]').text()).toBe('操作失敗，請再試一次')
-    expect(dirty.dirtyIds).toEqual(['aliases:e1'])
-  })
-
-  it('does not call the API while the draft is invalid', async () => {
-    const { wrapper } = mountEditor()
-    await textInputs(wrapper)[0].setValue('')
-    await save(wrapper)
-    expect(saveEntry).not.toHaveBeenCalled()
-    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
-  })
-
-  it('throws from the guard save when the save fails', async () => {
-    vi.mocked(saveEntry).mockRejectedValue({ code: 'sqlite', message: 'db locked' })
-    const { wrapper, dirty } = mountEditor()
-    await textInputs(wrapper)[0].setValue('林默默')
-    const entry = dirty.sources.get('aliases:e1')
-    await expect(entry?.save()).rejects.toThrow()
-    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+    await textInputs(wrapper)[0].trigger('blur')
+    await flushPromises()
+    expect(toast.current).toMatchObject({ text: '操作失敗，請再試一次', kind: 'error' })
   })
 })

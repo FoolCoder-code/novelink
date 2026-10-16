@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { onBeforeRouteUpdate, RouterLink, useRoute } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import AliasEditor from '@/components/db/entry/AliasEditor.vue'
 import AliasPreview from '@/components/db/entry/AliasPreview.vue'
 import RelationsTable from '@/components/db/entry/RelationsTable.vue'
 import EntryHeader from '@/components/db/entry/EntryHeader.vue'
 import { isIpcError } from '@/api/ipc'
 import { getEntry, listEntryAliases, type EffectiveAlias, type EffectiveEntry } from '@/api/world'
-import { useDirtyStore } from '@/stores/dirty'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 
@@ -16,7 +15,6 @@ const GENERIC_ERROR = '操作失敗，請再試一次'
 const route = useRoute()
 const db = useDbStore()
 const session = useSessionStore()
-const dirty = useDirtyStore()
 
 const prefix = computed(() => (session.kind === 'group' ? '/group/db' : '/db'))
 const typeId = computed(() => String(route.params.typeId ?? ''))
@@ -27,12 +25,9 @@ const entry = ref<EffectiveEntry | null>(null)
 const aliases = ref<EffectiveAlias[]>([])
 const notFound = ref(false)
 const loadError = ref<string | null>(null)
-const aliasState = ref({ dirty: false, valid: true, saving: false })
 const aliasVersion = ref(0)
-const editor = ref<{ save: () => Promise<void> } | null>(null)
 
 const primaryName = computed(() => aliases.value.find((a) => a.isPrimary)?.text ?? '')
-const canSave = computed(() => aliasState.value.dirty && aliasState.value.valid && !aliasState.value.saving)
 
 async function load() {
   const id = entryId.value
@@ -40,7 +35,6 @@ async function load() {
   aliases.value = []
   notFound.value = false
   loadError.value = null
-  aliasState.value = { dirty: false, valid: true, saving: false }
   try {
     const [found, list] = await Promise.all([getEntry(id), listEntryAliases(id)])
     if (entryId.value !== id) return
@@ -53,19 +47,10 @@ async function load() {
   }
 }
 
-// Same component, new entry: a dirty draft must be saved or discarded first.
-onBeforeRouteUpdate((to, from) => {
-  if (to.params.entryId === from.params.entryId) return true
-  return dirty.confirmDiscard()
-})
-
-function onSaved(list: EffectiveAlias[]) {
+function onAliasesChanged(list: EffectiveAlias[]) {
   aliases.value = list
   aliasVersion.value += 1
-}
-
-async function onSave() {
-  await editor.value?.save()
+  void db.refresh().catch(() => undefined)
 }
 
 watch(entryId, load, { immediate: true })
@@ -92,19 +77,9 @@ onMounted(() => {
         :type-color="type?.entryType.color ?? ''"
         :source="entry.source"
         tab="relations"
-        :can-save="canSave"
-        :saving="aliasState.saving"
-        @save="onSave"
       />
       <div class="dr__body">
-        <AliasEditor
-          :key="entryId"
-          ref="editor"
-          :entry-id="entryId"
-          :aliases="aliases"
-          @state="aliasState = $event"
-          @saved="onSaved"
-        />
+        <AliasEditor :key="entryId" :entry-id="entryId" :aliases="aliases" @changed="onAliasesChanged" />
         <RelationsTable :entry-id="entryId" @changed="aliasVersion += 1" />
         <AliasPreview :entry-id="entryId" :version="aliasVersion" />
       </div>

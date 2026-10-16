@@ -3,7 +3,6 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { h, type Component } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
-import { saveEntry, type EntrySaved } from '@/api/save'
 import { getEntryNames, getTypeCounts } from '@/api/summary'
 import { getEntry, listEntryAliases, listTypes, type EffectiveAlias, type EffectiveType } from '@/api/world'
 import { listAliasOptions, listRelationsForEntry } from '@/api/timeline'
@@ -14,7 +13,7 @@ import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
 import DbRelationsView from './DbRelationsView.vue'
 
-vi.mock('@/api/save')
+
 vi.mock('@/api/summary')
 vi.mock('@/api/timeline')
 vi.mock('@/api/world')
@@ -91,7 +90,6 @@ describe('DbRelationsView header', () => {
     expect(header(wrapper).attributes('data-name')).toBe('林默')
     expect(header(wrapper).attributes('data-type')).toBe('角色')
     expect(header(wrapper).attributes('data-tab')).toBe('relations')
-    expect(header(wrapper).attributes('data-can-save')).toBe('false')
   })
 
   it('renders the alias editor, relations table and citation preview', async () => {
@@ -101,39 +99,6 @@ describe('DbRelationsView header', () => {
     expect(wrapper.findComponent(AliasPreview).exists()).toBe(true)
   })
 
-  it('enables save after an alias edit and saves through the header', async () => {
-    const returned: EffectiveAlias[] = [
-      { id: 'a1', text: '林默默', isPrimary: true, key: null, origin: 'own' },
-      { id: 'a2', text: '默', isPrimary: false, key: null, origin: 'own' },
-    ]
-    vi.mocked(saveEntry).mockResolvedValue({
-      entry: entryOf('e1'),
-      values: [],
-      aliases: returned,
-    } as EntrySaved)
-    const { wrapper } = await mountView()
-    await wrapper.find('input[aria-label="別名 Alias"]').setValue('林默默')
-    expect(header(wrapper).attributes('data-can-save')).toBe('true')
-
-    await wrapper.find('.header-save').trigger('click')
-    await flushPromises()
-
-    expect(saveEntry).toHaveBeenCalledWith('e1', {
-      values: [],
-      aliases: [
-        { id: 'a1', text: '林默默', isPrimary: true },
-        { id: 'a2', text: '默', isPrimary: false },
-      ],
-    })
-    expect(header(wrapper).attributes('data-name')).toBe('林默默')
-    expect(header(wrapper).attributes('data-can-save')).toBe('false')
-  })
-
-  it('keeps save disabled while the alias draft is invalid', async () => {
-    const { wrapper } = await mountView()
-    await wrapper.find('input[aria-label="別名 Alias"]').setValue('')
-    expect(header(wrapper).attributes('data-can-save')).toBe('false')
-  })
 })
 
 describe('DbRelationsView states', () => {
@@ -161,7 +126,7 @@ describe('DbRelationsView states', () => {
 })
 
 describe('DbRelationsView entry switch', () => {
-  it('loads the next entry directly when the draft is clean', async () => {
+  it('loads the next entry', async () => {
     const { router, wrapper } = await mountView()
     await router.push('/db/t-char/e2/relations')
     await flushPromises()
@@ -169,28 +134,4 @@ describe('DbRelationsView entry switch', () => {
     expect(header(wrapper).attributes('data-tab')).toBe('relations')
   })
 
-  it('asks before leaving a dirty draft and discards on confirm', async () => {
-    const { router, wrapper, dirty } = await mountView()
-    await wrapper.find('input[aria-label="別名 Alias"]').setValue('林默默')
-    const nav = router.push('/db/t-char/e2/relations')
-    await flushPromises()
-    expect(dirty.confirmOpen).toBe(true)
-    dirty.answer('discard')
-    await nav
-    await flushPromises()
-    expect(router.currentRoute.value.params.entryId).toBe('e2')
-    expect(getEntry).toHaveBeenLastCalledWith('e2')
-  })
-
-  it('stays on the current entry when the user cancels', async () => {
-    const { router, wrapper, dirty } = await mountView()
-    await wrapper.find('input[aria-label="別名 Alias"]').setValue('林默默')
-    const nav = router.push('/db/t-char/e2/relations')
-    await flushPromises()
-    dirty.answer('cancel')
-    await nav
-    await flushPromises()
-    expect(router.currentRoute.value.params.entryId).toBe('e1')
-    expect(getEntry).not.toHaveBeenCalledWith('e2')
-  })
 })
