@@ -79,3 +79,11 @@ describe('AppShell', () => {
     expect(wrapper.emitted('navigate')).toEqual([['write']])
   })
 })
+
+describe('AppShell search forwarding', () => {
+  it('re-emits search from the title bar', async () => {
+    const w = mount(AppShell, { props: { navTop: [], navBottom: [], current: '', saved: true } })
+    await w.get('.nl-titlebar__search').trigger('click')
+    expect(w.emitted('search')).toHaveLength(1)
+  })
+})

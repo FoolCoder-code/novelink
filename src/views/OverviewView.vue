@@ -14,6 +14,6 @@ const theme = useThemeStore()
 </template>
 
 <style scoped>
-.boot { display: grid; place-content: center; gap: var(--space-4); height: 100vh; justify-items: center; }
+.boot { display: grid; place-content: center; gap: var(--space-4); height: 100%; justify-items: center; }
 .mono { font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); }
 </style>

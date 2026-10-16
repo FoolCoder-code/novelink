@@ -13,6 +13,7 @@ const props = withDefaults(defineProps<{
   current: string
   saved: boolean
   scope?: string
+  projectName?: string
   statusItems?: StatusItem[]
   showSidebar?: boolean
   showInspector?: boolean
@@ -24,7 +25,7 @@ const props = withDefaults(defineProps<{
   focus: false,
 })
 
-const emit = defineEmits<{ navigate: [id: string] }>()
+const emit = defineEmits<{ navigate: [id: string]; search: [] }>()
 
 const sidebarWidth = ref(240)
 </script>
@@ -37,7 +38,7 @@ const sidebarWidth = ref(240)
       </main>
     </template>
     <template v-else>
-      <TitleBar :scope="props.scope" />
+      <TitleBar :scope="props.scope" :project-name="props.projectName" @search="emit('search')" />
       <div class="nl-shell__body">
         <NavRail
           :top="props.navTop"
