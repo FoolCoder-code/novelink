@@ -1,3 +1,4 @@
+mod db;
 #[cfg(target_os = "linux")]
 mod linux_env;
 
