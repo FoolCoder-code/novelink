@@ -8,7 +8,9 @@ use crate::db::effective_entries::{
     effective_aliases, effective_values, get_effective_entry, group_available,
     list_effective_entries, list_overrides, remove_alias_addition, revert_override, set_override,
 };
-use crate::db::effective_types::{EffectiveType, list_effective_slots, list_effective_types};
+use crate::db::effective_types::{
+    EffectiveType, get_effective_type, list_effective_slots, list_effective_types,
+};
 use crate::db::types::{self, EntryType, Slot, SlotKind};
 use crate::db::{DbError, GroupStatus, entries, seed_builtin_types};
 use crate::ipc_error::IpcError;
@@ -164,7 +166,7 @@ pub fn entry_get_impl(
     sessions.with(label, |s| Ok(get_effective_entry(s.conn(), id)?))
 }
 
-/// The type must be an own type. Group types are not in `main`, so they are NotFound.
+/// The type may be an own or a group type. The entry is always stored in the project.
 pub fn entry_create_impl(
     sessions: &Sessions,
     label: &str,
@@ -173,7 +175,7 @@ pub fn entry_create_impl(
 ) -> Result<EffectiveEntry, IpcError> {
     sessions.with(label, |s| {
         let conn = s.conn();
-        types::get_type(conn, type_id)?;
+        get_effective_type(conn, type_id)?;
         let entry = entries::create_entry(conn, type_id, primary_alias)?;
         Ok(get_effective_entry(conn, &entry.id)?)
     })
@@ -1153,10 +1155,6 @@ mod tests {
             )),
             "notFound"
         );
-        assert_eq!(
-            code(entry_create_impl(&sessions, "p", &gtid, None).map(|_| ())),
-            "notFound"
-        );
         let delete = entry_delete_impl(&sessions, "p", &ge.id).unwrap_err();
         assert_eq!(
             (delete.code.as_str(), delete.message.as_str()),
@@ -1232,6 +1230,73 @@ mod tests {
             types_list_impl(&sessions, "nobody").unwrap_err().code,
             "noSession"
         );
+    }
+
+    #[test]
+    fn project_creates_entries_of_group_types() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = dir.path().join("g.db");
+        let gid = put_group(&sessions, "g", &gpath);
+        put_project(
+            &sessions,
+            "p",
+            &dir.path().join("p.db"),
+            Some((gid.as_str(), gpath.as_path())),
+        );
+
+        let gtid = types_list_impl(&sessions, "g").unwrap()[0]
+            .entry_type
+            .id
+            .clone();
+        let gslot = slot_create_impl(
+            &sessions,
+            "g",
+            &gtid,
+            "a",
+            SlotKind::Text,
+            false,
+            false,
+            None,
+        )
+        .unwrap();
+        let group_entries_before = entries_list_impl(&sessions, "g", None).unwrap();
+
+        let e = entry_create_impl(&sessions, "p", &gtid, Some("Mine")).unwrap();
+        assert_eq!(e.source, EntrySource::Own);
+        assert_eq!(e.type_id, gtid);
+        assert_eq!(
+            entries_list_impl(&sessions, "g", None).unwrap(),
+            group_entries_before
+        );
+
+        entry_value_set_impl(&sessions, "p", &e.id, &gslot.id, "\"v\"").unwrap();
+        let values = entry_values_impl(&sessions, "p", &e.id).unwrap();
+        assert_eq!(values.len(), 1);
+        assert_eq!(values[0].slot_id, gslot.id);
+        assert_eq!(values[0].source, ValueSource::Own);
+        assert!(
+            entry_overrides_impl(&sessions, "p", &e.id)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            slots_list_impl(&sessions, "p", &gtid).unwrap(),
+            vec![gslot.clone()]
+        );
+
+        let err = entry_create_impl(&sessions, "p", "no-such-type", None).unwrap_err();
+        assert_eq!(err.code, "notFound");
+    }
+
+    #[test]
+    fn project_without_group_rejects_group_type_id() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        put_project(&sessions, "p", &dir.path().join("p.db"), None);
+        types_seed_builtin_impl(&sessions, "p").unwrap();
+        let err = entry_create_impl(&sessions, "p", "group-type-id", None).unwrap_err();
+        assert_eq!(err.code, "notFound");
     }
 
     #[test]
