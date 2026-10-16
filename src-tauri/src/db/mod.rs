@@ -9,6 +9,7 @@ pub mod events;
 mod ids;
 pub mod manuscript;
 mod open;
+pub mod registry;
 pub mod relations;
 mod schema;
 pub mod types;

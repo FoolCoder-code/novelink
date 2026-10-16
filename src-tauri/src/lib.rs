@@ -10,96 +10,97 @@ use tauri::{Manager, WindowEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-  #[cfg(target_os = "linux")]
-  let webkit_workaround = linux_env::apply();
+    #[cfg(target_os = "linux")]
+    let webkit_workaround = linux_env::apply();
 
-  tauri::Builder::default()
-    .manage(Sessions::default())
-    .invoke_handler(tauri::generate_handler![
-      commands::session::session_create_group,
-      commands::session::session_create_project,
-      commands::session::session_open_group,
-      commands::session::session_open_project,
-      commands::session::session_info,
-      commands::session::session_close,
-      commands::types_entries::entry_aliases,
-      commands::types_entries::entry_alias_add,
-      commands::types_entries::entry_alias_rename,
-      commands::types_entries::entry_alias_set_primary,
-      commands::types_entries::entry_alias_remove,
-      commands::types_entries::entry_values,
-      commands::types_entries::entry_value_set,
-      commands::types_entries::entry_value_clear,
-      commands::types_entries::entry_overrides,
-      commands::types_entries::entries_list,
-      commands::types_entries::entry_get,
-      commands::types_entries::entry_create,
-      commands::types_entries::entry_delete,
-      commands::types_entries::types_list,
-      commands::types_entries::type_create,
-      commands::types_entries::type_update,
-      commands::types_entries::type_delete,
-      commands::types_entries::types_reorder,
-      commands::types_entries::types_seed_builtin,
-      commands::types_entries::slots_list,
-      commands::types_entries::slot_create,
-      commands::types_entries::slot_update,
-      commands::types_entries::slot_delete,
-      commands::types_entries::slots_reorder,
-      commands::relations_events::relations_for_entry,
-      commands::relations_events::relation_create,
-      commands::relations_events::relation_update_kind,
-      commands::relations_events::relation_delete,
-      commands::relations_events::relation_alias_add,
-      commands::relations_events::relation_alias_rename,
-      commands::relations_events::relation_alias_delete,
-      commands::relations_events::relation_aliases_list,
-      commands::relations_events::alias_options,
-      commands::relations_events::event_create,
-      commands::relations_events::event_update,
-      commands::relations_events::event_delete,
-      commands::relations_events::event_override_set,
-      commands::relations_events::event_override_revert,
-      commands::relations_events::event_overrides_list,
-      commands::relations_events::events_list,
-      commands::relations_events::events_unscheduled,
-      commands::relations_events::event_get,
-      commands::relations_events::lanes_list,
-      commands::relations_events::lane_create,
-      commands::relations_events::lane_rename,
-      commands::relations_events::lane_delete,
-      commands::relations_events::lanes_reorder,
-      commands::manuscript::manuscript_set_body,
-      commands::manuscript::manuscript_word_count,
-      commands::manuscript::manuscript_book_word_count,
-      commands::manuscript::manuscript_word_counts,
-      commands::manuscript::manuscript_tree,
-      commands::manuscript::manuscript_children,
-      commands::manuscript::manuscript_node_create,
-      commands::manuscript::manuscript_node_rename,
-      commands::manuscript::manuscript_node_delete,
-      commands::manuscript::manuscript_node_move,
-      commands::manuscript::mentions_replace,
-      commands::manuscript::scene_appearances,
-      commands::manuscript::scenes_mentioning,
-    ])
-    .on_window_event(|window, event| {
-      if let WindowEvent::Destroyed = event {
-        window.state::<Sessions>().remove(window.label());
-      }
-    })
-    .setup(move |app| {
-      if cfg!(debug_assertions) {
-        app.handle().plugin(
-          tauri_plugin_log::Builder::default()
-            .level(log::LevelFilter::Info)
-            .build(),
-        )?;
-      }
-      #[cfg(target_os = "linux")]
-      log::debug!("WebKit workaround: {:?}", webkit_workaround);
-      Ok(())
-    })
-    .run(tauri::generate_context!())
-    .expect("error while building tauri application");
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(Sessions::default())
+        .invoke_handler(tauri::generate_handler![
+            commands::session::session_create_group,
+            commands::session::session_create_project,
+            commands::session::session_open_group,
+            commands::session::session_open_project,
+            commands::session::session_info,
+            commands::session::session_close,
+            commands::types_entries::entry_aliases,
+            commands::types_entries::entry_alias_add,
+            commands::types_entries::entry_alias_rename,
+            commands::types_entries::entry_alias_set_primary,
+            commands::types_entries::entry_alias_remove,
+            commands::types_entries::entry_values,
+            commands::types_entries::entry_value_set,
+            commands::types_entries::entry_value_clear,
+            commands::types_entries::entry_overrides,
+            commands::types_entries::entries_list,
+            commands::types_entries::entry_get,
+            commands::types_entries::entry_create,
+            commands::types_entries::entry_delete,
+            commands::types_entries::types_list,
+            commands::types_entries::type_create,
+            commands::types_entries::type_update,
+            commands::types_entries::type_delete,
+            commands::types_entries::types_reorder,
+            commands::types_entries::types_seed_builtin,
+            commands::types_entries::slots_list,
+            commands::types_entries::slot_create,
+            commands::types_entries::slot_update,
+            commands::types_entries::slot_delete,
+            commands::types_entries::slots_reorder,
+            commands::relations_events::relations_for_entry,
+            commands::relations_events::relation_create,
+            commands::relations_events::relation_update_kind,
+            commands::relations_events::relation_delete,
+            commands::relations_events::relation_alias_add,
+            commands::relations_events::relation_alias_rename,
+            commands::relations_events::relation_alias_delete,
+            commands::relations_events::relation_aliases_list,
+            commands::relations_events::alias_options,
+            commands::relations_events::event_create,
+            commands::relations_events::event_update,
+            commands::relations_events::event_delete,
+            commands::relations_events::event_override_set,
+            commands::relations_events::event_override_revert,
+            commands::relations_events::event_overrides_list,
+            commands::relations_events::events_list,
+            commands::relations_events::events_unscheduled,
+            commands::relations_events::event_get,
+            commands::relations_events::lanes_list,
+            commands::relations_events::lane_create,
+            commands::relations_events::lane_rename,
+            commands::relations_events::lane_delete,
+            commands::relations_events::lanes_reorder,
+            commands::manuscript::manuscript_set_body,
+            commands::manuscript::manuscript_word_count,
+            commands::manuscript::manuscript_book_word_count,
+            commands::manuscript::manuscript_word_counts,
+            commands::manuscript::manuscript_tree,
+            commands::manuscript::manuscript_children,
+            commands::manuscript::manuscript_node_create,
+            commands::manuscript::manuscript_node_rename,
+            commands::manuscript::manuscript_node_delete,
+            commands::manuscript::manuscript_node_move,
+            commands::manuscript::mentions_replace,
+            commands::manuscript::scene_appearances,
+            commands::manuscript::scenes_mentioning,
+        ])
+        .on_window_event(|window, event| {
+            if let WindowEvent::Destroyed = event {
+                window.state::<Sessions>().remove(window.label());
+            }
+        })
+        .setup(move |app| {
+            if cfg!(debug_assertions) {
+                app.handle().plugin(
+                    tauri_plugin_log::Builder::default()
+                        .level(log::LevelFilter::Info)
+                        .build(),
+                )?;
+            }
+            #[cfg(target_os = "linux")]
+            log::debug!("WebKit workaround: {:?}", webkit_workaround);
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while building tauri application");
 }
