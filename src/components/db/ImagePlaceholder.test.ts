@@ -56,4 +56,45 @@ describe('ImagePlaceholder', () => {
     expect(wrapper.find('img').exists()).toBe(false)
     expect(wrapper.find('.nl-img-in').text()).toBe('圖片')
   })
+
+  it('emits select on click', async () => {
+    const wrapper = mount(ImagePlaceholder, { props: { label: '圖片' } })
+    await wrapper.find('button').trigger('click')
+    expect(wrapper.emitted('select')).toHaveLength(1)
+  })
+
+  it('emits select on Enter and Space', async () => {
+    const wrapper = mount(ImagePlaceholder, { props: { label: '圖片' } })
+    await wrapper.find('button').trigger('keydown', { key: 'Enter' })
+    await wrapper.find('button').trigger('keydown', { key: ' ' })
+    expect(wrapper.emitted('select')).toHaveLength(2)
+  })
+
+  it('does not emit select for other keys', async () => {
+    const wrapper = mount(ImagePlaceholder, { props: { label: '圖片' } })
+    await wrapper.find('button').trigger('keydown', { key: 'a' })
+    expect(wrapper.emitted('select')).toBeUndefined()
+  })
+
+  it('blocks select and sets aria-disabled when disabled', async () => {
+    const wrapper = mount(ImagePlaceholder, { props: { label: '圖片', disabled: true } })
+    const button = wrapper.find('button')
+    expect(button.attributes('aria-disabled')).toBe('true')
+    await button.trigger('click')
+    await button.trigger('keydown', { key: 'Enter' })
+    await button.trigger('keydown', { key: ' ' })
+    expect(wrapper.emitted('select')).toBeUndefined()
+  })
+
+  it('keeps the disabled placeholder focusable', () => {
+    const wrapper = mount(ImagePlaceholder, { props: { label: '圖片', disabled: true } })
+    const button = wrapper.find('button')
+    expect(button.attributes('disabled')).toBeUndefined()
+    expect(button.attributes('tabindex')).toBeUndefined()
+  })
+
+  it('omits aria-disabled when enabled', () => {
+    const wrapper = mount(ImagePlaceholder, { props: { label: '圖片' } })
+    expect(wrapper.find('button').attributes('aria-disabled')).toBeUndefined()
+  })
 })
