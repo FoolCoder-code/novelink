@@ -97,7 +97,7 @@ onMounted(() => {
           :entry-id="entryId"
           :handle="entry.handle"
           :handle-conflict="handleConflict"
-          :readonly="entry.source === 'group'"
+          :readonly="entry.source !== 'own'"
           @changed="onHandleChanged"
         />
         <AliasEditor :key="entryId" :entry-id="entryId" :aliases="aliases" @changed="onAliasesChanged" />

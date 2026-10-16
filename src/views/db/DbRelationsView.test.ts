@@ -126,6 +126,18 @@ describe('DbRelationsView header', () => {
     const { wrapper } = await mountView()
     expect(wrapper.findComponent(HandleField).props('readonly')).toBe(true)
   })
+
+  it('keeps the handle read-only for a group entry the project has overridden', async () => {
+    vi.mocked(getEntry).mockResolvedValue(entryOf('e1', { source: 'overridden' }))
+    const { wrapper } = await mountView()
+    expect(wrapper.findComponent(HandleField).props('readonly')).toBe(true)
+  })
+
+  it('lets the handle be edited on an own entry', async () => {
+    vi.mocked(getEntry).mockResolvedValue(entryOf('e1', { source: 'own' }))
+    const { wrapper } = await mountView()
+    expect(wrapper.findComponent(HandleField).props('readonly')).toBe(false)
+  })
 })
 
 describe('DbRelationsView changes', () => {
