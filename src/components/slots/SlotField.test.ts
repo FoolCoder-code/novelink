@@ -1,0 +1,107 @@
+import { mount } from '@vue/test-utils'
+import { describe, expect, it, vi } from 'vitest'
+import type { SlotKind } from '@/api/world'
+import { SLOT_KIND_LABELS } from '@/db/slots'
+import SlotField from './SlotField.vue'
+
+vi.mock('./index', async () => {
+  const { defineComponent, h } = await import('vue')
+  const TestInput = defineComponent({
+    props: ['modelValue', 'options', 'inputId', 'disabled', 'invalid', 'lookup'],
+    emits: ['update:modelValue'],
+    setup(props, { emit }) {
+      return () =>
+        h('input', {
+          id: props.inputId,
+          value: typeof props.modelValue === 'string' ? props.modelValue : '',
+          disabled: props.disabled,
+          'aria-invalid': props.invalid ? 'true' : undefined,
+          onInput: (event: Event) => emit('update:modelValue', (event.target as HTMLInputElement).value),
+        })
+    },
+  })
+  return { FIELD_COMPONENTS: new Proxy({}, { get: () => TestInput }) }
+})
+
+function mountSlot(props: Partial<InstanceType<typeof SlotField>['$props']> = {}) {
+  return mount(SlotField, {
+    props: { label: '全名 Full name', kind: 'TEXT', options: {}, modelValue: '林默', ...props },
+  })
+}
+
+describe('SlotField', () => {
+  it('points the label at the control', () => {
+    const wrapper = mountSlot()
+    const control = wrapper.find('input')
+    expect(wrapper.find('label').text()).toBe('全名 Full name')
+    expect(wrapper.find('label').attributes('for')).toBe(control.attributes('id'))
+    expect(control.element.value).toBe('林默')
+  })
+
+  it.each(Object.keys(SLOT_KIND_LABELS) as SlotKind[])('shows the badge for %s', (kind) => {
+    const wrapper = mountSlot({ kind })
+    expect(wrapper.find('.nl-slot__type').text()).toBe(SLOT_KIND_LABELS[kind])
+  })
+
+  it('appends the target type name to a RELATION badge', () => {
+    const wrapper = mountSlot({ kind: 'RELATION', relationTargetName: '勢力' })
+    expect(wrapper.find('.nl-slot__type').text()).toBe('RELATION → 勢力')
+  })
+
+  it('marks required with an aria-hidden asterisk', () => {
+    const marker = mountSlot({ required: true }).find('.nl-slot__req')
+    expect(marker.text()).toBe('*')
+    expect(marker.attributes('aria-hidden')).toBe('true')
+  })
+
+  it('shows no state markers or buttons for own or undefined state', () => {
+    const wrapper = mountSlot({ state: 'own' })
+    expect(wrapper.find('.nl-slot__state').exists()).toBe(false)
+    expect(wrapper.find('button').exists()).toBe(false)
+    expect(wrapper.find('input').attributes('disabled')).toBeUndefined()
+    expect(mountSlot().find('.nl-slot__state').exists()).toBe(false)
+  })
+
+  it('disables the field and offers Override when inherited', async () => {
+    const wrapper = mountSlot({ state: 'inherited', groupName: '灰港群組' })
+    expect(wrapper.find('.nl-slot__mark').text()).toBe('↓ 灰港群組')
+    expect(wrapper.find('input').element.disabled).toBe(true)
+    await wrapper.find('button').trigger('click')
+    expect(wrapper.find('button').text()).toBe('覆寫 Override')
+    expect(wrapper.emitted('override')).toHaveLength(1)
+  })
+
+  it('falls back to 群組 when inherited without a group name', () => {
+    const wrapper = mountSlot({ state: 'inherited' })
+    expect(wrapper.find('.nl-slot__mark').text()).toBe('↓ 群組')
+  })
+
+  it('makes the field editable and offers Revert when overridden', async () => {
+    const wrapper = mountSlot({ state: 'overridden' })
+    expect(wrapper.find('.nl-slot__mark').text()).toBe('● 已覆寫')
+    expect(wrapper.find('input').element.disabled).toBe(false)
+    await wrapper.find('button').trigger('click')
+    expect(wrapper.find('button').text()).toBe('還原 Revert')
+    expect(wrapper.emitted('revert')).toHaveLength(1)
+  })
+
+  it('shows the error with role alert and wires aria attributes to the control', async () => {
+    const wrapper = mountSlot({ error: '欄位名稱重複' })
+    const alert = wrapper.find('[role="alert"]')
+    const control = wrapper.find('input')
+    expect(alert.text()).toContain('欄位名稱重複')
+    expect(control.attributes('aria-invalid')).toBe('true')
+    expect(control.attributes('aria-describedby')).toBe(alert.attributes('id'))
+
+    await wrapper.setProps({ error: null })
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.find('input').attributes('aria-describedby')).toBeUndefined()
+    expect(wrapper.find('input').attributes('aria-invalid')).toBeUndefined()
+  })
+
+  it('forwards field updates', async () => {
+    const wrapper = mountSlot()
+    await wrapper.find('input').setValue('船夫')
+    expect(wrapper.emitted('update:modelValue')).toEqual([['船夫']])
+  })
+})
