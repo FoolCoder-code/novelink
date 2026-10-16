@@ -1,0 +1,68 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { beforeEach, expect, it, vi } from 'vitest'
+
+const { call } = vi.hoisted(() => ({ call: vi.fn() }))
+vi.mock('./ipc', () => ({ call }))
+
+import * as world from './world'
+
+beforeEach(() => call.mockReset())
+
+// [wrapper, invocation, exact arguments passed to call]
+const cases: [string, () => Promise<unknown>, unknown[]][] = [
+  ['listTypes', () => world.listTypes(), ['types_list']],
+  ['createType', () => world.createType('Character', '#fff', 'circle'), ['type_create', { name: 'Character', color: '#fff', shape: 'circle' }]],
+  ['updateType', () => world.updateType('t1', 'Name', '#000', 'diamond'), ['type_update', { id: 't1', name: 'Name', color: '#000', shape: 'diamond' }]],
+  ['deleteType', () => world.deleteType('t1'), ['type_delete', { id: 't1' }]],
+  ['reorderTypes', () => world.reorderTypes(['a', 'b']), ['types_reorder', { ids: ['a', 'b'] }]],
+  ['seedBuiltinTypes', () => world.seedBuiltinTypes(), ['types_seed_builtin']],
+  ['listSlots', () => world.listSlots('t1'), ['slots_list', { typeId: 't1' }]],
+  ['createSlot', () => world.createSlot('t1', 'Age', 'NUMBER', true, false, null), ['slot_create', { typeId: 't1', name: 'Age', kind: 'NUMBER', required: true, showInList: false, optionsJson: null }]],
+  ['updateSlot', () => world.updateSlot('s1', 'Age', false, true, '["a"]'), ['slot_update', { id: 's1', name: 'Age', required: false, showInList: true, optionsJson: '["a"]' }]],
+  ['deleteSlot', () => world.deleteSlot('s1'), ['slot_delete', { id: 's1' }]],
+  ['reorderSlots', () => world.reorderSlots('t1', ['s1', 's2']), ['slots_reorder', { typeId: 't1', ids: ['s1', 's2'] }]],
+  ['listEntries (all)', () => world.listEntries(null), ['entries_list', { typeId: null }]],
+  ['listEntries (by type)', () => world.listEntries('t1'), ['entries_list', { typeId: 't1' }]],
+  ['getEntry', () => world.getEntry('e1'), ['entry_get', { id: 'e1' }]],
+  ['createEntry', () => world.createEntry('t1', null), ['entry_create', { typeId: 't1', primaryAlias: null }]],
+  ['deleteEntry', () => world.deleteEntry('e1'), ['entry_delete', { id: 'e1' }]],
+  ['listEntryValues', () => world.listEntryValues('e1'), ['entry_values', { entryId: 'e1' }]],
+  ['setEntryValue', () => world.setEntryValue('e1', 's1', '"x"'), ['entry_value_set', { entryId: 'e1', slotId: 's1', valueJson: '"x"' }]],
+  ['clearEntryValue', () => world.clearEntryValue('e1', 's1'), ['entry_value_clear', { entryId: 'e1', slotId: 's1' }]],
+  ['listEntryOverrides', () => world.listEntryOverrides('e1'), ['entry_overrides', { entryId: 'e1' }]],
+  ['listEntryAliases', () => world.listEntryAliases('e1'), ['entry_aliases', { entryId: 'e1' }]],
+  ['addEntryAlias', () => world.addEntryAlias('e1', 'Lin'), ['entry_alias_add', { entryId: 'e1', text: 'Lin' }]],
+  ['renameEntryAlias', () => world.renameEntryAlias('a1', 'Lin2'), ['entry_alias_rename', { aliasId: 'a1', text: 'Lin2' }]],
+  ['setPrimaryEntryAlias', () => world.setPrimaryEntryAlias('a1'), ['entry_alias_set_primary', { aliasId: 'a1' }]],
+  ['removeEntryAlias', () => world.removeEntryAlias('a1'), ['entry_alias_remove', { aliasId: 'a1' }]],
+]
+
+it.each(cases)('%s calls the matching command with exact arguments', async (_name, run, expected) => {
+  call.mockResolvedValue('result')
+  await expect(run()).resolves.toBe('result')
+  expect(call).toHaveBeenCalledTimes(1)
+  expect(call).toHaveBeenCalledWith(...expected)
+})
+
+const read = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
+const rustCommands = [...read('src-tauri/src/commands/types_entries.rs').matchAll(/#\[tauri::command\]\s*pub fn (\w+)/g)].map((m) => m[1])
+const worldSource = read('src/api/world.ts')
+const wrapperCommands = [...worldSource.matchAll(/call<[^>]*>\('(\w+)'/g)].map((m) => m[1])
+
+it('finds the Rust commands', () => {
+  expect(rustCommands).toHaveLength(24)
+})
+
+it.each(rustCommands)('wraps Rust command %s', (name) => {
+  expect(worldSource).toContain(`'${name}'`)
+})
+
+it('wraps only Rust commands', () => {
+  expect([...wrapperCommands].sort()).toEqual([...rustCommands].sort())
+})
+
+it.each(wrapperCommands)('registers %s in the Tauri handler list', (name) => {
+  expect(read('src-tauri/src/lib.rs')).toMatch(new RegExp(`commands::types_entries::${name}\\b`))
+})
