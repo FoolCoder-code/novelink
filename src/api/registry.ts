@@ -33,6 +33,21 @@ export interface FolderCheck {
   name: string | null
 }
 
+export interface ScanItem {
+  id: string
+  name: string
+  path: string
+  isNew: boolean
+}
+
+export interface ScanReport {
+  projects: ScanItem[]
+  groups: ScanItem[]
+  skipped: number
+  errors: number
+  truncated: boolean
+}
+
 export function listRegistryProjects(): Promise<ProjectRecord[]> {
   return call<ProjectRecord[]>('registry_projects')
 }
@@ -71,4 +86,8 @@ export function deleteSetting(key: string): Promise<void> {
 
 export function checkFolder(folder: string): Promise<FolderCheck> {
   return call<FolderCheck>('registry_check_folder', { folder })
+}
+
+export function scanFolder(folder: string): Promise<ScanReport> {
+  return call<ScanReport>('registry_scan_folder', { folder })
 }
