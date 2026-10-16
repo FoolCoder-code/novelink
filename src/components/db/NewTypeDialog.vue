@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { isIpcError } from '@/api/ipc'
 import { createType } from '@/api/world'
 import EntityShape from '@/components/db/EntityShape.vue'
 import { ENTITY_COLOR_TOKENS, SHAPES, type EntityColorToken, type Shape } from '@/db/entityVisual'
 import { useDbStore } from '@/stores/db'
+import { useToastStore } from '@/stores/toast'
 
 const props = defineProps<{ open: boolean }>()
 
@@ -15,7 +15,6 @@ const emit = defineEmits<{
 
 const TITLE_ID = 'nt-title'
 const NAME_ID = 'nt-name'
-const NAME_MSG_ID = 'nt-name-msg'
 const CREATE_FAILED = '建立失敗 Create failed'
 const SHAPE_LABEL_ID = 'nt-shape-label'
 const COLOR_LABEL_ID = 'nt-color-label'
@@ -38,14 +37,14 @@ const COLOR_OPTIONS: { value: EntityColorToken; label: string }[] = [
 ]
 
 const db = useDbStore()
+const toast = useToastStore()
 const dialogEl = ref<HTMLElement | null>(null)
 const nameInput = ref<HTMLInputElement | null>(null)
 const name = ref('')
 const shape = ref<Shape>('circle')
 const color = ref<EntityColorToken>(ENTITY_COLOR_TOKENS[0])
-const touched = ref(false)
+const attempted = ref(false)
 const submitting = ref(false)
-const errorMessage = ref('')
 
 const trimmed = computed(() => name.value.trim())
 const duplicate = computed(
@@ -53,11 +52,11 @@ const duplicate = computed(
     trimmed.value !== '' &&
     db.types.some((t) => t.entryType.name.trim().toLowerCase() === trimmed.value.toLowerCase()),
 )
-const nameError = computed(() => {
-  if (touched.value && trimmed.value === '') return '請輸入名稱'
+const problem = computed(() => {
+  if (trimmed.value === '') return '請輸入名稱'
   return duplicate.value ? '已有同名類型' : ''
 })
-const canSubmit = computed(() => trimmed.value !== '' && !duplicate.value && !submitting.value)
+const invalid = computed(() => attempted.value && problem.value !== '')
 
 let returnFocus: HTMLElement | null = null
 
@@ -66,16 +65,20 @@ function activate() {
   name.value = ''
   shape.value = 'circle'
   color.value = ENTITY_COLOR_TOKENS[0]
-  touched.value = false
+  attempted.value = false
   submitting.value = false
-  errorMessage.value = ''
   nameInput.value?.focus()
 }
 
 async function submit() {
-  if (!canSubmit.value) return
+  if (submitting.value) return
+  attempted.value = true
+  if (problem.value) {
+    toast.push(problem.value, 'error')
+    nameInput.value?.focus()
+    return
+  }
   submitting.value = true
-  errorMessage.value = ''
   try {
     const created = await createType(trimmed.value, color.value, shape.value)
     try {
@@ -85,7 +88,7 @@ async function submit() {
     }
     emit('created', created.id)
   } catch (e) {
-    errorMessage.value = isIpcError(e) ? e.message : CREATE_FAILED
+    toast.pushError(e, CREATE_FAILED)
   } finally {
     submitting.value = false
   }
@@ -164,7 +167,7 @@ function trapTab(e: KeyboardEvent) {
       <h2 :id="TITLE_ID" class="nl-newtype__title">新增類型 New type</h2>
 
       <form class="nl-newtype__form" novalidate @submit.prevent="submit">
-        <div class="nl-field" :class="{ 'nl-field--error': nameError }">
+        <div class="nl-field" :class="{ 'nl-field--error': invalid }">
           <label class="nl-label" :for="NAME_ID">名稱 Name</label>
           <input
             :id="NAME_ID"
@@ -174,18 +177,8 @@ function trapTab(e: KeyboardEvent) {
             type="text"
             maxlength="40"
             autocomplete="off"
-            :aria-invalid="nameError ? 'true' : undefined"
-            :aria-describedby="nameError ? NAME_MSG_ID : undefined"
-            @input="touched = true"
-            @blur="touched = true"
+            :aria-invalid="invalid ? 'true' : undefined"
           />
-          <p v-if="nameError" :id="NAME_MSG_ID" class="nl-help nl-help--error">
-            <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M8 2l7 12H1z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-              <path d="M8 6.5v3M8 11.5v.01" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-            </svg>
-            {{ nameError }}
-          </p>
         </div>
 
         <div class="nl-field">
@@ -236,11 +229,9 @@ function trapTab(e: KeyboardEvent) {
           </p>
         </div>
 
-        <p v-if="errorMessage" role="alert" class="nl-newtype__alert">{{ errorMessage }}</p>
-
         <footer class="nl-newtype__actions">
           <button type="button" class="nl-btn nl-btn--secondary" @click="emit('close')">取消 Cancel</button>
-          <button type="submit" class="nl-btn nl-btn--primary" :disabled="!canSubmit">建立類型 Create</button>
+          <button type="submit" class="nl-btn nl-btn--primary" :disabled="submitting">建立類型 Create</button>
         </footer>
       </form>
     </section>
@@ -338,12 +329,6 @@ function trapTab(e: KeyboardEvent) {
   gap: 8px;
   margin: 0;
   color: var(--ink);
-}
-
-.nl-newtype__alert {
-  margin: 0;
-  color: var(--danger);
-  font-size: 13px;
 }
 
 .nl-newtype__actions {

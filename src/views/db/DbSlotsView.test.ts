@@ -10,6 +10,7 @@ import { listSlots, listTypes, type EffectiveType, type Slot } from '@/api/world
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
+import { useToastStore } from '@/stores/toast'
 import DbSlotsView from './DbSlotsView.vue'
 
 vi.mock('@/api/world')
@@ -221,7 +222,8 @@ describe('DbSlotsView', () => {
     expect(router.currentRoute.value.path).toBe('/db/t-char/slots')
     expect(saveSlots).not.toHaveBeenCalled()
     expect(dirty.isDirty).toBe(true)
-    expect(wrapper.find('[role="alert"]').text()).toBe('請先修正標示的欄位')
+    expect(useToastStore().current).toMatchObject({ text: '請先修正標示的欄位', kind: 'error' })
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
   it('saves a valid draft when the user chooses save on leave', async () => {
@@ -238,16 +240,24 @@ describe('DbSlotsView', () => {
     expect(router.currentRoute.value.path).toBe('/other')
   })
 
-  it('shows the API error in an alert and keeps the draft dirty', async () => {
+  it('pushes the API error as a toast and keeps the draft dirty', async () => {
     vi.mocked(saveSlots).mockRejectedValue({ code: 'invalid', message: '欄位名稱不可用' })
     const { wrapper, dirty } = await mountAt('/db/t-char/slots')
     await selectRow(wrapper, 0)
     await wrapper.find('input[type="text"]').setValue('姓名')
     await button(wrapper, '儲存 Save').trigger('click')
     await flushPromises()
-    expect(wrapper.find('[role="alert"]').text()).toBe('欄位名稱不可用')
+    expect(useToastStore().current).toMatchObject({ text: '欄位名稱不可用', kind: 'error' })
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(button(wrapper, '儲存 Save').attributes('disabled')).toBeUndefined()
     expect(dirty.dirtyIds).toContain('slots:t-char')
+  })
+
+  it('pushes a load failure as a toast and renders no inline alert', async () => {
+    vi.mocked(listSlots).mockRejectedValue({ code: 'sqlite', message: '欄位讀取失敗' })
+    const { wrapper } = await mountAt('/db/t-char/slots')
+    expect(useToastStore().current?.text).toBe('欄位讀取失敗')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
   it('shows a read-only banner and disables editing for a group type in a project session', async () => {
