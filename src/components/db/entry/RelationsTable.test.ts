@@ -10,6 +10,7 @@ import {
   deleteRelationAlias,
   listRelationAliases,
   listRelationsForEntry,
+  setRelationBidirectional,
   updateRelationKind,
   type Relation,
   type RelationAlias,
@@ -47,7 +48,14 @@ const names = [
 const stub = { render: () => null }
 
 function relationAliases(id: string): RelationAlias[] {
-  return id === 'r1' ? [{ id: 'ra1', relationId: 'r1', text: '商會信差', sort: 0, side: 'source' }] : []
+  if (id === 'r1') return [{ id: 'ra1', relationId: 'r1', text: '商會信差', sort: 0, side: 'source' }]
+  if (id === 'r2') {
+    return [
+      { id: 'ra2s', relationId: 'r2', text: '舊友', sort: 0, side: 'source' },
+      { id: 'ra2t', relationId: 'r2', text: '老夥伴', sort: 0, side: 'target' },
+    ]
+  }
+  return []
 }
 
 interface MountOptions {
@@ -98,6 +106,7 @@ beforeEach(() => {
   vi.mocked(createRelation).mockResolvedValue(relations[0])
   vi.mocked(updateRelationKind).mockResolvedValue(relations[0])
   vi.mocked(deleteRelation).mockResolvedValue()
+  vi.mocked(setRelationBidirectional).mockResolvedValue(relations[0])
   vi.mocked(addRelationAlias).mockResolvedValue({ id: 'ra2', relationId: 'r1', text: '港邊人', sort: 1, side: 'source' })
   vi.mocked(deleteRelationAlias).mockResolvedValue()
 })
@@ -283,6 +292,102 @@ describe('RelationsTable add relation', () => {
   })
 })
 
+describe('RelationsTable two-way', () => {
+  function switchIn(row: ReturnType<typeof rowFor>) {
+    return row!.find('button[role="switch"]')
+  }
+
+  function aliasForms(row: ReturnType<typeof rowFor>) {
+    return row!.findAll('form.rt__alias-form')
+  }
+
+  it('shows the two-way switch state for each row', async () => {
+    const { wrapper } = await mountTable()
+    expect(switchIn(rowFor(wrapper, '隸屬')).attributes('aria-checked')).toBe('false')
+    expect(switchIn(rowFor(wrapper, '同伴')).attributes('aria-checked')).toBe('true')
+  })
+
+  it('turns a relation two-way and reloads', async () => {
+    const { wrapper } = await mountTable()
+    await switchIn(rowFor(wrapper, '隸屬')).trigger('click')
+    await flushPromises()
+    expect(setRelationBidirectional).toHaveBeenCalledWith('r1', true)
+    expect(listRelationsForEntry).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the server state when the switch update fails', async () => {
+    vi.mocked(setRelationBidirectional).mockRejectedValue({ code: 'invalid', message: '不能改為雙向' })
+    const { wrapper } = await mountTable()
+    await switchIn(rowFor(wrapper, '隸屬')).trigger('click')
+    await flushPromises()
+    expect(switchIn(rowFor(wrapper, '隸屬')).attributes('aria-checked')).toBe('false')
+    expect(listRelationsForEntry).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows only the source group for a one-way relation from this entry', async () => {
+    const { wrapper } = await mountTable()
+    const row = rowFor(wrapper, '隸屬')!
+    expect(row.text()).toContain('此條目的稱呼')
+    expect(row.text()).not.toContain('對方的稱呼')
+    expect(aliasForms(row)).toHaveLength(1)
+  })
+
+  it('shows the source aliases read-only for a one-way relation pointing here', async () => {
+    vi.mocked(listRelationsForEntry).mockResolvedValue([
+      { id: 'r3', sourceEntryId: 'e3', targetEntryId: 'e1', kind: '僱用', createdAt: 1, bidirectional: false },
+    ])
+    vi.mocked(listRelationAliases).mockResolvedValue([
+      { id: 'ra3', relationId: 'r3', text: '前雇主', sort: 0, side: 'source' },
+    ])
+    const { wrapper } = await mountTable()
+    const row = rowFor(wrapper, '僱用')!
+    expect(row.text()).toContain('對方的稱呼')
+    expect(row.text()).not.toContain('此條目的稱呼')
+    expect(row.text()).toContain('前雇主')
+    expect(row.find('button[aria-label^="移除關係別名"]').exists()).toBe(false)
+    expect(aliasForms(row)).toHaveLength(0)
+  })
+
+  it('adds to the matching side from the source end of a two-way relation', async () => {
+    vi.mocked(listRelationsForEntry).mockResolvedValue([
+      { id: 'r4', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '合夥', createdAt: 1, bidirectional: true },
+    ])
+    vi.mocked(listRelationAliases).mockResolvedValue([
+      { id: 'ra4s', relationId: 'r4', text: '甲稱', sort: 0, side: 'source' },
+      { id: 'ra4t', relationId: 'r4', text: '乙稱', sort: 0, side: 'target' },
+    ])
+    const { wrapper } = await mountTable()
+    const row = rowFor(wrapper, '合夥')!
+    expect(row.findAll('.rt__alias-label').map((l) => l.text())).toEqual(['此條目的稱呼', '對方的稱呼'])
+    const forms = aliasForms(row)
+    await forms[0].find('input.rt__alias-input').setValue('新甲')
+    await forms[0].trigger('submit')
+    await flushPromises()
+    expect(addRelationAlias).toHaveBeenLastCalledWith('r4', '新甲', 'source')
+    await aliasForms(rowFor(wrapper, '合夥')!)[1].find('input.rt__alias-input').setValue('新乙')
+    await aliasForms(rowFor(wrapper, '合夥')!)[1].trigger('submit')
+    await flushPromises()
+    expect(addRelationAlias).toHaveBeenLastCalledWith('r4', '新乙', 'target')
+  })
+
+  it('swaps the sides from the target end of a two-way relation', async () => {
+    const { wrapper } = await mountTable()
+    const row = rowFor(wrapper, '同伴')!
+    expect(row.findAll('.rt__alias-label').map((l) => l.text())).toEqual(['此條目的稱呼', '對方的稱呼'])
+    const pillsOwn = row.findAll('ul.rt__pills')[0]
+    expect(pillsOwn.text()).toContain('老夥伴')
+    expect(row.findAll('ul.rt__pills')[1].text()).toContain('舊友')
+    await aliasForms(row)[0].find('input.rt__alias-input').setValue('新友')
+    await aliasForms(row)[0].trigger('submit')
+    await flushPromises()
+    expect(addRelationAlias).toHaveBeenLastCalledWith('r2', '新友', 'target')
+    await aliasForms(rowFor(wrapper, '同伴')!)[1].find('input.rt__alias-input').setValue('舊識')
+    await aliasForms(rowFor(wrapper, '同伴')!)[1].trigger('submit')
+    await flushPromises()
+    expect(addRelationAlias).toHaveBeenLastCalledWith('r2', '舊識', 'source')
+  })
+})
+
 describe('RelationsTable edits', () => {
   it('updates the kind when the inline input commits a new value', async () => {
     const { wrapper } = await mountTable()
@@ -319,7 +424,7 @@ describe('RelationsTable edits', () => {
     await row.find('input.rt__alias-input').setValue('港邊人')
     await row.find('form.rt__alias-form').trigger('submit')
     await flushPromises()
-    expect(addRelationAlias).toHaveBeenCalledWith('r1', '港邊人')
+    expect(addRelationAlias).toHaveBeenCalledWith('r1', '港邊人', 'source')
     expect(listRelationsForEntry).toHaveBeenCalledTimes(2)
   })
 

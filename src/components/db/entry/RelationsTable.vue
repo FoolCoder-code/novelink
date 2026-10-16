@@ -14,6 +14,7 @@ import {
   deleteRelationAlias,
   listRelationAliases,
   listRelationsForEntry,
+  setRelationBidirectional,
   updateRelationKind,
   type Relation,
   type RelationAlias,
@@ -22,6 +23,14 @@ import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 
 type Direction = 'out' | 'in' | 'both'
+type AliasSide = RelationAlias['side']
+
+interface AliasGroup {
+  side: AliasSide
+  label: string
+  items: RelationAlias[]
+  editable: boolean
+}
 
 interface RelRow {
   relation: Relation
@@ -136,7 +145,6 @@ async function load() {
     const found = others.length > 0 ? await getEntryNames(others) : []
     if (props.entryId !== id) return
     names.value = Object.fromEntries(found.map((n) => [n.id, n]))
-    for (const r of list) aliasDrafts[r.id] ??= ''
     rows.value = list.map((relation, i) => {
       const out = relation.sourceEntryId === id
       return {
@@ -187,19 +195,42 @@ async function removeRelation(row: RelRow) {
   await mutate(() => deleteRelation(row.relation.id))
 }
 
-async function addAlias(row: RelRow) {
-  const id = row.relation.id
-  const text = (aliasDrafts[id] ?? '').trim()
+function draftKey(relationId: string, side: AliasSide): string {
+  return `${relationId}:${side}`
+}
+
+// One-way: only the source's aliases, editable at the source end. Two-way: both ends.
+function aliasGroups(row: RelRow): AliasGroup[] {
+  const mine: AliasSide = row.relation.sourceEntryId === props.entryId ? 'source' : 'target'
+  if (!row.relation.bidirectional) {
+    return mine === 'source'
+      ? [{ side: 'source', label: '此條目的稱呼', items: row.aliases, editable: true }]
+      : [{ side: 'source', label: '對方的稱呼', items: row.aliases, editable: false }]
+  }
+  const theirs: AliasSide = mine === 'source' ? 'target' : 'source'
+  return [
+    { side: mine, label: '此條目的稱呼', items: row.aliases.filter((a) => a.side === mine), editable: true },
+    { side: theirs, label: '對方的稱呼', items: row.aliases.filter((a) => a.side === theirs), editable: true },
+  ]
+}
+
+async function setBidirectional(row: RelRow) {
+  await mutate(() => setRelationBidirectional(row.relation.id, !row.relation.bidirectional))
+}
+
+async function addAlias(row: RelRow, group: AliasGroup) {
+  const key = draftKey(row.relation.id, group.side)
+  const text = (aliasDrafts[key] ?? '').trim()
   if (!text) {
     actionError.value = '別名不可為空'
     return
   }
-  if (row.aliases.some((a) => a.text === text)) {
+  if (group.items.some((a) => a.text === text)) {
     actionError.value = '別名重複'
     return
   }
-  const ok = await mutate(() => addRelationAlias(id, text))
-  if (ok) aliasDrafts[id] = ''
+  const ok = await mutate(() => addRelationAlias(row.relation.id, text, group.side))
+  if (ok) aliasDrafts[key] = ''
 }
 
 async function removeAlias(alias: RelationAlias) {
@@ -332,7 +363,19 @@ onBeforeUnmount(() => clearTimeout(timer))
           <th scope="rowgroup" colspan="5" class="rt__group">{{ group.label }}</th>
         </tr>
         <tr v-for="row in group.items" :key="row.relation.id">
-          <td>{{ DIRECTION_TEXT[row.direction] }}</td>
+          <td>
+            <span class="nl-switch">
+              <span>{{ DIRECTION_TEXT[row.direction] }}</span>
+              <button
+                type="button"
+                role="switch"
+                class="nl-switch__track"
+                aria-label="雙向 Both"
+                :aria-checked="row.relation.bidirectional ? 'true' : 'false'"
+                @click="setBidirectional(row)"
+              />
+            </span>
+          </td>
           <td>
             <input
               class="nl-input rt__kind"
@@ -358,11 +401,13 @@ onBeforeUnmount(() => clearTimeout(timer))
             </span>
           </td>
           <td>
-            <div class="rt__aliases">
-              <ul class="rt__pills" aria-label="此關係下的別名 Aliases in context">
-                <li v-for="alias in row.aliases" :key="alias.id" class="nl-pill">
+            <div v-for="group in aliasGroups(row)" :key="group.side + group.label" class="rt__aliases">
+              <span class="rt__alias-label">{{ group.label }}</span>
+              <ul class="rt__pills" :aria-label="group.label">
+                <li v-for="alias in group.items" :key="alias.id" class="nl-pill">
                   {{ alias.text }}
                   <button
+                    v-if="group.editable"
                     type="button"
                     class="nl-pill__x"
                     :aria-label="`移除關係別名 Remove ${alias.text}`"
@@ -372,12 +417,16 @@ onBeforeUnmount(() => clearTimeout(timer))
                   </button>
                 </li>
               </ul>
-              <form class="rt__alias-form" @submit.prevent="addAlias(row)">
+              <form
+                v-if="group.editable"
+                class="rt__alias-form"
+                @submit.prevent="addAlias(row, group)"
+              >
                 <input
-                  v-model="aliasDrafts[row.relation.id]"
+                  v-model="aliasDrafts[draftKey(row.relation.id, group.side)]"
                   type="text"
                   class="nl-input rt__alias-input"
-                  :aria-label="`新增關係別名 Add alias for ${nameOf(row.otherId)}`"
+                  :aria-label="`${group.label} 新增關係別名 Add alias`"
                   placeholder="新別名"
                 />
                 <button type="submit" class="nl-btn nl-btn--secondary nl-btn--xs">新增 Add</button>
@@ -533,6 +582,10 @@ onBeforeUnmount(() => clearTimeout(timer))
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+.rt__alias-label {
+  color: var(--ink-muted);
+  font-size: 12px;
 }
 .rt__pills {
   display: flex;
