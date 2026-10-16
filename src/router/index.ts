@@ -1,4 +1,5 @@
 import { createRouter, createWebHashHistory, type RouteRecordRaw, type RouterHistory } from 'vue-router'
+import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 import { navigationFor, type NavScope } from '@/shell/navigation'
 
@@ -14,9 +15,10 @@ declare module 'vue-router' {
 
 const scopes: NavScope[] = ['project', 'group']
 const publicPaths = new Set(['/projects', '/settings/global'])
+const dbPrefixes = ['/db', '/group/db']
 
 function stubRoutes(): RouteRecordRaw[] {
-  const seen = new Set<string>(['/overview', '/projects'])
+  const seen = new Set<string>(['/overview', '/projects', ...dbPrefixes])
   const routes: RouteRecordRaw[] = []
   for (const scope of scopes) {
     const { top, bottom } = navigationFor(scope)
@@ -33,6 +35,46 @@ function stubRoutes(): RouteRecordRaw[] {
   return routes
 }
 
+// Opens the first type when the bare prefix is entered and types exist.
+async function firstTypeRedirect(prefix: string): Promise<string | undefined> {
+  const db = useDbStore()
+  if (db.types.length === 0) await db.loadTypes()
+  const first = db.types[0]
+  return first ? `${prefix}/${first.entryType.id}` : undefined
+}
+
+// Static segments (`slots`) must come before the `:typeId` catch-all.
+function dbRoutes(prefix: string): RouteRecordRaw[] {
+  return [
+    {
+      path: prefix,
+      component: () => import('@/views/db/DbLayout.vue'),
+      meta: { title: '設定庫 DB', sidebar: true },
+      children: [
+        {
+          path: '',
+          component: () => import('@/views/db/DbEmptyDetail.vue'),
+          props: { message: '尚無類型。請先新增類型。', showNewType: true },
+          beforeEnter: () => firstTypeRedirect(prefix),
+        },
+        {
+          path: ':typeId/slots',
+          component: () => import('@/views/db/DbSlotsView.vue'),
+        },
+        {
+          path: ':typeId',
+          component: () => import('@/views/db/DbTypeView.vue'),
+          children: [
+            { path: '', component: () => import('@/views/db/DbEmptyDetail.vue') },
+            { path: ':entryId', component: () => import('@/views/db/DbEntryView.vue') },
+            { path: ':entryId/relations', component: () => import('@/views/db/DbRelationsView.vue') },
+          ],
+        },
+      ],
+    },
+  ]
+}
+
 export function createAppRouter(history: RouterHistory = createWebHashHistory()) {
   const router = createRouter({
     history,
@@ -44,6 +86,8 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
         component: () => import('@/views/ProjectsView.vue'),
         meta: { title: '專案 Projects', public: true },
       },
+      ...dbRoutes('/db'),
+      ...dbRoutes('/group/db'),
       ...stubRoutes(),
     ],
   })

@@ -78,8 +78,7 @@ describe('App', () => {
   it('navigates when a nav button is clicked', async () => {
     const { wrapper, router } = await mountAt('/db', projectSession)
     await wrapper.find('button[aria-label="寫作 Writing"]').trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/write')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/write'))
   })
 
   it('shows Unsaved while a page holds unsaved changes', async () => {

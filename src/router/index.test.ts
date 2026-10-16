@@ -2,10 +2,12 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory } from 'vue-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { sessionInfo, type SessionInfo } from '@/api/session'
+import { listTypes, type EffectiveType } from '@/api/world'
 import { navigationFor, type NavScope } from '@/shell/navigation'
 import { createAppRouter } from './index'
 
 vi.mock('@/api/session')
+vi.mock('@/api/world')
 
 const scopes: NavScope[] = ['project', 'group']
 
@@ -37,9 +39,20 @@ function withSession(info: SessionInfo | null) {
   else vi.mocked(sessionInfo).mockRejectedValue({ code: 'noSession', message: 'none' })
 }
 
+const characters: EffectiveType = {
+  entryType: { id: 't-char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0 },
+  source: 'own',
+}
+
+const factions: EffectiveType = {
+  entryType: { id: 't-fac', name: '勢力', color: 'entity-faction', shape: 'hexagon', sort: 1 },
+  source: 'group',
+}
+
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.clearAllMocks()
+  vi.mocked(listTypes).mockResolvedValue([])
 })
 
 describe('app router', () => {
@@ -57,10 +70,71 @@ describe('app router', () => {
     }
   })
 
-  it('registers each path only once', () => {
+  it('registers each top-level path only once', () => {
     const router = createAppRouter(createMemoryHistory())
-    const paths = router.getRoutes().map((r) => r.path)
+    const paths = router.options.routes.map((r) => r.path)
     expect(new Set(paths).size).toBe(paths.length)
+  })
+
+  it('registers the DB layout for both prefixes with children', () => {
+    const router = createAppRouter(createMemoryHistory())
+    for (const prefix of ['/db', '/group/db']) {
+      const parent = router.options.routes.find((r) => r.path === prefix)
+      expect(parent?.children?.length, prefix).toBeGreaterThan(0)
+      expect(parent?.meta?.sidebar, prefix).toBe(true)
+    }
+  })
+
+  it('resolves the slots page before an entry with the id slots', () => {
+    const router = createAppRouter(createMemoryHistory())
+    for (const prefix of ['/db', '/group/db']) {
+      const matched = router.resolve(`${prefix}/abc/slots`).matched
+      expect(matched.at(-1)?.path).toBe(`${prefix}/:typeId/slots`)
+    }
+  })
+
+  it('resolves a type, an entry and its relations under each prefix', () => {
+    const router = createAppRouter(createMemoryHistory())
+    for (const prefix of ['/db', '/group/db']) {
+      expect(router.resolve(`${prefix}/abc`).matched.at(-1)?.path).toBe(`${prefix}/:typeId`)
+      expect(router.resolve(`${prefix}/abc/e1`).matched.at(-1)?.path).toBe(`${prefix}/:typeId/:entryId`)
+      expect(router.resolve(`${prefix}/abc/e1/relations`).matched.at(-1)?.path).toBe(
+        `${prefix}/:typeId/:entryId/relations`,
+      )
+    }
+  })
+
+  it('gives nested DB paths the DB title', () => {
+    const router = createAppRouter(createMemoryHistory())
+    expect(router.resolve('/db/abc/e1').meta.title).toBe('設定庫 DB')
+  })
+
+  it('redirects a bare /db to the first type', async () => {
+    withSession(projectSession)
+    vi.mocked(listTypes).mockResolvedValue([characters, factions])
+    const router = createAppRouter(createMemoryHistory())
+    await router.push('/db')
+    expect(router.currentRoute.value.path).toBe('/db/t-char')
+  })
+
+  it('redirects a bare /group/db to the first type in a group session', async () => {
+    withSession(groupSession)
+    vi.mocked(listTypes).mockResolvedValue([factions])
+    const router = createAppRouter(createMemoryHistory())
+    await router.push('/group/db')
+    expect(router.currentRoute.value.path).toBe('/group/db/t-fac')
+  })
+
+  it('stays on the bare prefix when there are no types', async () => {
+    withSession(projectSession)
+    vi.mocked(listTypes).mockResolvedValue([])
+    const router = createAppRouter(createMemoryHistory())
+    await router.push('/db')
+    expect(router.currentRoute.value.path).toBe('/db')
+    expect(router.currentRoute.value.matched.at(-1)?.props.default).toEqual({
+      message: '尚無類型。請先新增類型。',
+      showNewType: true,
+    })
   })
 
   it('gives every stub route a title taken from its nav label', () => {
