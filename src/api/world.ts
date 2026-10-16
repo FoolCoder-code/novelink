@@ -95,3 +95,53 @@ export function deleteSlot(id: string): Promise<void> {
 export function reorderSlots(typeId: string, ids: string[]): Promise<void> {
   return call<void>('slots_reorder', { typeId, ids })
 }
+
+export type EntrySource = 'own' | 'group' | 'overridden'
+
+export type ValueSource = 'own' | 'group' | 'override'
+
+export interface EffectiveEntry {
+  id: string
+  typeId: string
+  source: EntrySource
+  createdAt: number
+  updatedAt: number
+}
+
+export interface EffectiveValue {
+  slotId: string
+  valueJson: string
+  source: ValueSource
+}
+
+export function listEntries(typeId: string | null): Promise<EffectiveEntry[]> {
+  return call<EffectiveEntry[]>('entries_list', { typeId })
+}
+
+export function getEntry(id: string): Promise<EffectiveEntry> {
+  return call<EffectiveEntry>('entry_get', { id })
+}
+
+export function createEntry(typeId: string, primaryAlias: string | null): Promise<EffectiveEntry> {
+  return call<EffectiveEntry>('entry_create', { typeId, primaryAlias })
+}
+
+export function deleteEntry(id: string): Promise<void> {
+  return call<void>('entry_delete', { id })
+}
+
+export function listEntryValues(entryId: string): Promise<EffectiveValue[]> {
+  return call<EffectiveValue[]>('entry_values', { entryId })
+}
+
+export function setEntryValue(entryId: string, slotId: string, valueJson: string): Promise<void> {
+  return call<void>('entry_value_set', { entryId, slotId, valueJson })
+}
+
+export function clearEntryValue(entryId: string, slotId: string): Promise<void> {
+  return call<void>('entry_value_clear', { entryId, slotId })
+}
+
+export function listEntryOverrides(entryId: string): Promise<string[]> {
+  return call<string[]>('entry_overrides', { entryId })
+}
