@@ -47,7 +47,7 @@ it.each(cases)('%s calls the matching command with exact arguments', async (_nam
 })
 
 const read = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
-const rustCommands = [...read('src-tauri/src/commands/types_entries.rs').matchAll(/#\[tauri::command\]\s*pub fn (\w+)/g)].map((m) => m[1])
+const rustCommands = [...read('src-tauri/src/commands/types_entries.rs').matchAll(/#\[tauri::command(?:\([^)]*\))?\]\s*pub fn (\w+)/g)].map((m) => m[1])
 const worldSource = read('src/api/world.ts')
 const wrapperCommands = [...worldSource.matchAll(/call<[^>]*>\('(\w+)'/g)].map((m) => m[1])
 

@@ -93,7 +93,7 @@ const read = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
 it('wraps every Rust tauri command in manuscript.rs', () => {
   const source = read('src-tauri/src/commands/manuscript.rs')
   const wrappers = read('src/api/manuscript.ts')
-  const names = [...source.matchAll(/#\[tauri::command\]\s*pub fn (\w+)/g)].map((m) => m[1])
+  const names = [...source.matchAll(/#\[tauri::command(?:\([^)]*\))?\]\s*pub fn (\w+)/g)].map((m) => m[1])
   expect(names.length).toBeGreaterThan(0)
   for (const name of names) expect(wrappers).toContain(`'${name}'`)
 })

@@ -41,7 +41,7 @@ it('passes handle and alias key through to entry_save', async () => {
 })
 
 const read = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
-const rustCommands = [...read('src-tauri/src/commands/save.rs').matchAll(/#\[tauri::command\]\s*pub fn (\w+)/g)].map((m) => m[1])
+const rustCommands = [...read('src-tauri/src/commands/save.rs').matchAll(/#\[tauri::command(?:\([^)]*\))?\]\s*pub fn (\w+)/g)].map((m) => m[1])
 const saveSource = read('src/api/save.ts')
 const wrapperCommands = [...saveSource.matchAll(/call<[^>]*>\('(\w+)'/g)].map((m) => m[1])
 
