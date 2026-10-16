@@ -6,7 +6,7 @@ import EntityShape from '@/components/db/EntityShape.vue'
 
 export type EntryTab = 'profile' | 'relations' | 'appearances'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   typeId: string
   entryId: string
   entryName: string
@@ -22,7 +22,7 @@ const props = defineProps<{
   handleConflict?: boolean
   /** The Save button belongs to the profile tab only. */
   showSave?: boolean
-}>()
+}>(), { showSave: true })
 
 const emit = defineEmits<{ save: [] }>()
 
@@ -38,7 +38,7 @@ const tabs = computed(() => [
   { key: 'relations' as const, label: '關係與別名 Relations & aliases', to: `${base.value}/relations` },
   { key: 'appearances' as const, label: '出現章節 Appearances', to: `${base.value}/appearances` },
 ])
-const mention = computed(() => `@${props.entryName}`)
+const mention = computed(() => `@${props.handle || props.entryName}`)
 const sourceMark = computed(() => {
   if (props.source === 'group') return '↓ 群組'
   if (props.source === 'overridden') return '● 覆寫'
@@ -79,6 +79,7 @@ onUnmounted(() => {
             {{ typeName }}
           </span>
           <span class="eh__mention">{{ mention }}</span>
+          <span v-if="handleConflict" class="eh__conflict">代號衝突</span>
           <span v-if="sourceMark" class="eh__mark">{{ sourceMark }}</span>
         </div>
       </div>
@@ -86,6 +87,7 @@ onUnmounted(() => {
         <span class="eh__copied" role="status" aria-live="polite">{{ copied ? '已複製 Copied' : '' }}</span>
         <button type="button" class="nl-btn nl-btn--secondary" @click="copyMention">複製引用 Copy @</button>
         <button
+          v-if="showSave"
           type="button"
           class="nl-btn nl-btn--primary"
           :disabled="!canSave || saving"
@@ -130,6 +132,7 @@ onUnmounted(() => {
 .eh__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .eh__mention { font-family: var(--font-mono); font-size: 11px; line-height: 16px; color: var(--ink-muted); }
 .eh__mark { font-size: 12px; line-height: 16px; color: var(--ink-muted); }
+.eh__conflict { font-size: 12px; line-height: 16px; color: var(--danger); }
 .eh__actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .eh__copied { font-size: 12px; line-height: 16px; color: var(--ink-muted); }
 .eh__tabs { display: flex; gap: 20px; }
