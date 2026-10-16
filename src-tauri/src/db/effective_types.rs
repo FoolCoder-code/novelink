@@ -237,4 +237,67 @@ mod tests {
         assert_eq!(slot_names(&slots), ["乙", "甲"]);
         assert!(slots[1].required && slots[1].show_in_list);
     }
+
+    #[test]
+    fn unknown_type_is_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid) = seeded_group(dir.path());
+        let conn = attached_project(dir.path(), &gid, &gpath);
+        assert!(matches!(
+            get_effective_type(&conn, "nope"),
+            Err(DbError::NotFound(_))
+        ));
+        assert!(matches!(
+            list_effective_slots(&conn, "nope"),
+            Err(DbError::NotFound(_))
+        ));
+
+        let plain_dir = tempfile::tempdir().unwrap();
+        let plain = plain_project(plain_dir.path());
+        assert!(matches!(
+            list_effective_slots(&plain, "nope"),
+            Err(DbError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn missing_group_file_keeps_own_types() {
+        let dir = tempfile::tempdir().unwrap();
+        let gone = dir.path().join("gone.db");
+        let ppath = dir.path().join("project.db");
+        drop(create_project(&ppath, "P", Some(("gid", gone.to_str().unwrap()))).unwrap());
+        let (conn, status) = open_project(&ppath).unwrap();
+        assert_eq!(status, GroupStatus::Unavailable);
+
+        let own = create_type(&conn, "我的", "c", "s").unwrap();
+        let listed = list_effective_types(&conn).unwrap();
+        assert_eq!(names(&listed), [own.name.as_str()]);
+        assert_eq!(listed[0].source, TypeSource::Own);
+        assert!(matches!(
+            get_effective_type(&conn, "g-id"),
+            Err(DbError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn newer_group_schema_is_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid) = seeded_group(dir.path());
+        let g = Connection::open(&gpath).unwrap();
+        g.execute_batch("PRAGMA user_version = 99").unwrap();
+        drop(g);
+        let conn = attached_project(dir.path(), &gid, &gpath);
+        let own = create_type(&conn, "我的", "c", "s").unwrap();
+        let supported = crate::db::schema::GROUP_MIGRATIONS.len() as i64;
+
+        assert!(matches!(
+            list_effective_types(&conn),
+            Err(DbError::NewerSchema { found: 99, supported: s }) if s == supported
+        ));
+        assert!(list_effective_slots(&conn, &own.id).is_ok());
+        assert!(matches!(
+            get_effective_type(&conn, "missing"),
+            Err(DbError::NewerSchema { .. })
+        ));
+    }
 }
