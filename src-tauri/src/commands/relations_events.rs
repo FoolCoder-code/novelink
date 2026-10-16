@@ -177,7 +177,7 @@ pub fn alias_options_impl(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn relations_for_entry(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -186,7 +186,7 @@ pub fn relations_for_entry(
     relations_for_entry_impl(&state, window.label(), &entry_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn relation_create(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -205,7 +205,7 @@ pub fn relation_create(
     )
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn relation_set_bidirectional(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -215,7 +215,7 @@ pub fn relation_set_bidirectional(
     relation_set_bidirectional_impl(&state, window.label(), &id, bidirectional)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn relation_update_kind(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -225,7 +225,7 @@ pub fn relation_update_kind(
     relation_update_kind_impl(&state, window.label(), &id, &kind)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn relation_delete(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -234,7 +234,7 @@ pub fn relation_delete(
     relation_delete_impl(&state, window.label(), &id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn relation_alias_add(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -251,7 +251,7 @@ pub fn relation_alias_add(
     )
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn relation_alias_rename(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -261,7 +261,7 @@ pub fn relation_alias_rename(
     relation_alias_rename_impl(&state, window.label(), &id, &text)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn relation_alias_delete(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -270,7 +270,7 @@ pub fn relation_alias_delete(
     relation_alias_delete_impl(&state, window.label(), &id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn relation_aliases_list(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -279,7 +279,7 @@ pub fn relation_aliases_list(
     relation_aliases_list_impl(&state, window.label(), &relation_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn alias_options(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -457,7 +457,7 @@ pub fn lanes_reorder_impl(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn event_create(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -466,7 +466,7 @@ pub fn event_create(
     event_create_impl(&state, window.label(), &input)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn event_update(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -476,7 +476,7 @@ pub fn event_update(
     event_update_impl(&state, window.label(), &id, &input)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn event_delete(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -485,7 +485,7 @@ pub fn event_delete(
     event_delete_impl(&state, window.label(), &id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn event_override_set(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -496,7 +496,7 @@ pub fn event_override_set(
     event_override_set_impl(&state, window.label(), &group_event_id, &field, &value_json)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn event_override_revert(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -506,7 +506,7 @@ pub fn event_override_revert(
     event_override_revert_impl(&state, window.label(), &group_event_id, &field)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn event_overrides_list(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -515,7 +515,7 @@ pub fn event_overrides_list(
     event_overrides_list_impl(&state, window.label(), &group_event_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn events_list(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -524,7 +524,7 @@ pub fn events_list(
     events_list_impl(&state, window.label(), lane_id.as_deref())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn events_unscheduled(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -532,7 +532,7 @@ pub fn events_unscheduled(
     events_unscheduled_impl(&state, window.label())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn event_get(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -541,7 +541,7 @@ pub fn event_get(
     event_get_impl(&state, window.label(), &id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn lanes_list(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -549,7 +549,7 @@ pub fn lanes_list(
     lanes_list_impl(&state, window.label())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn lane_create(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -558,7 +558,7 @@ pub fn lane_create(
     lane_create_impl(&state, window.label(), &name)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn lane_rename(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -568,7 +568,7 @@ pub fn lane_rename(
     lane_rename_impl(&state, window.label(), &id, &name)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn lane_delete(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -577,7 +577,7 @@ pub fn lane_delete(
     lane_delete_impl(&state, window.label(), &id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn lanes_reorder(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,

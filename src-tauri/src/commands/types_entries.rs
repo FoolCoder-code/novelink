@@ -415,7 +415,7 @@ pub fn entry_alias_remove_impl(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn entry_aliases(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -424,7 +424,7 @@ pub fn entry_aliases(
     entry_aliases_impl(&state, window.label(), &entry_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn entry_alias_add(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -434,7 +434,7 @@ pub fn entry_alias_add(
     entry_alias_add_impl(&state, window.label(), &entry_id, &text)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn entry_alias_rename(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -444,7 +444,7 @@ pub fn entry_alias_rename(
     entry_alias_rename_impl(&state, window.label(), &alias_id, &text)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn entry_alias_set_primary(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -453,7 +453,7 @@ pub fn entry_alias_set_primary(
     entry_alias_set_primary_impl(&state, window.label(), &alias_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn entry_alias_remove(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -462,7 +462,7 @@ pub fn entry_alias_remove(
     entry_alias_remove_impl(&state, window.label(), &alias_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn entry_values(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -471,7 +471,7 @@ pub fn entry_values(
     entry_values_impl(&state, window.label(), &entry_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn entry_value_set(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -482,7 +482,7 @@ pub fn entry_value_set(
     entry_value_set_impl(&state, window.label(), &entry_id, &slot_id, &value_json)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn entry_value_clear(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -492,7 +492,7 @@ pub fn entry_value_clear(
     entry_value_clear_impl(&state, window.label(), &entry_id, &slot_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn entry_overrides(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -501,7 +501,7 @@ pub fn entry_overrides(
     entry_overrides_impl(&state, window.label(), &entry_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn entries_list(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -510,7 +510,7 @@ pub fn entries_list(
     entries_list_impl(&state, window.label(), type_id.as_deref())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn entry_get(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -519,7 +519,7 @@ pub fn entry_get(
     entry_get_impl(&state, window.label(), &id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn entry_create(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -529,7 +529,7 @@ pub fn entry_create(
     entry_create_impl(&state, window.label(), &type_id, primary_alias.as_deref())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn entry_delete(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -537,7 +537,7 @@ pub fn entry_delete(
 ) -> Result<(), IpcError> {
     entry_delete_impl(&state, window.label(), &id)
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub fn entry_handle_set(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -547,7 +547,7 @@ pub fn entry_handle_set(
     entry_handle_set_impl(&state, window.label(), &entry_id, &handle)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn types_list(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -555,7 +555,7 @@ pub fn types_list(
     types_list_impl(&state, window.label())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn type_create(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -566,7 +566,7 @@ pub fn type_create(
     type_create_impl(&state, window.label(), &name, &color, &shape)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn type_update(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -578,7 +578,7 @@ pub fn type_update(
     type_update_impl(&state, window.label(), &id, &name, &color, &shape)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn type_delete(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -587,7 +587,7 @@ pub fn type_delete(
     type_delete_impl(&state, window.label(), &id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn types_reorder(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -596,7 +596,7 @@ pub fn types_reorder(
     types_reorder_impl(&state, window.label(), &ids)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn types_seed_builtin(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -604,7 +604,7 @@ pub fn types_seed_builtin(
     types_seed_builtin_impl(&state, window.label())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn slots_list(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -613,7 +613,7 @@ pub fn slots_list(
     slots_list_impl(&state, window.label(), &type_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn slot_create(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -636,7 +636,7 @@ pub fn slot_create(
     )
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn slot_update(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -657,7 +657,7 @@ pub fn slot_update(
     )
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn slot_delete(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -666,7 +666,7 @@ pub fn slot_delete(
     slot_delete_impl(&state, window.label(), &id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn slots_reorder(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
