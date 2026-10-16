@@ -42,6 +42,8 @@ pub enum DbError {
         found: Option<String>,
     },
     PathExists,
+    NotFound(String),
+    Invalid(String),
 }
 
 impl fmt::Display for DbError {
@@ -58,6 +60,8 @@ impl fmt::Display for DbError {
                 write!(f, "expected a {expected} file, found kind {found:?}")
             }
             DbError::PathExists => write!(f, "file already exists"),
+            DbError::NotFound(what) => write!(f, "not found: {what}"),
+            DbError::Invalid(why) => write!(f, "invalid: {why}"),
         }
     }
 }
