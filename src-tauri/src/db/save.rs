@@ -10,6 +10,7 @@ use crate::db::effective_entries::{
     effective_values, get_effective_entry,
 };
 use crate::db::entries::{EntryAlias, list_aliases, touch_entry};
+use crate::db::tx::begin_write;
 use crate::db::types::{Slot, SlotKind, list_slots};
 use crate::db::{DbError, Result, new_id};
 
@@ -68,7 +69,8 @@ fn check_json(field: &str, json: Option<&str>) -> Result<()> {
 
 /// Replaces the slots of a type with `slots`, in order. Deleted slots drop their values and overrides.
 pub fn save_slots(conn: &Connection, type_id: &str, slots: &[SlotDraft]) -> Result<Vec<Slot>> {
-    let type_exists: bool = conn.query_row(
+    let tx = begin_write(conn)?;
+    let type_exists: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM main.entry_types WHERE id = ?1)",
         [type_id],
         |r| r.get(0),
@@ -77,7 +79,7 @@ pub fn save_slots(conn: &Connection, type_id: &str, slots: &[SlotDraft]) -> Resu
         return Err(DbError::NotFound(format!("entry type {type_id}")));
     }
     let existing: HashMap<String, String> = {
-        let mut stmt = conn.prepare("SELECT id, kind FROM main.slots WHERE type_id = ?1")?;
+        let mut stmt = tx.prepare("SELECT id, kind FROM main.slots WHERE type_id = ?1")?;
         let rows = stmt.query_map([type_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
         rows.collect::<rusqlite::Result<_>>()?
     };
@@ -107,12 +109,11 @@ pub fn save_slots(conn: &Connection, type_id: &str, slots: &[SlotDraft]) -> Resu
     }
 
     let kept: HashSet<&str> = slots.iter().filter_map(|d| d.id.as_deref()).collect();
-    let has_overrides: bool = conn.query_row(
+    let has_overrides: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'entry_value_overrides')",
         [],
         |r| r.get(0),
     )?;
-    let tx = conn.unchecked_transaction()?;
     for id in existing.keys().filter(|id| !kept.contains(id.as_str())) {
         tx.execute("DELETE FROM main.entry_values WHERE slot_id = ?1", [id])?;
         if has_overrides {
@@ -398,20 +399,21 @@ fn apply_additions(
 /// Saves one entry's values and, when given, its full alias list, in one transaction.
 /// Group entries write only overrides and project additions.
 pub fn save_entry(conn: &Connection, entry_id: &str, changes: &EntryChanges) -> Result<EntrySaved> {
-    let own = get_effective_entry(conn, entry_id)?.source == EntrySource::Own;
+    let tx = begin_write(conn)?;
+    let own = get_effective_entry(&tx, entry_id)?.source == EntrySource::Own;
     for change in &changes.values {
         check_json("value_json", change.value_json.as_deref())?;
     }
     let desired = changes.aliases.as_deref().map(trim_drafts).transpose()?;
     let own_current = if own {
-        list_aliases(conn, entry_id)?
+        list_aliases(&tx, entry_id)?
     } else {
         Vec::new()
     };
     let group_current = if own {
         Vec::new()
     } else {
-        effective_aliases(conn, entry_id)?
+        effective_aliases(&tx, entry_id)?
     };
     if let Some(desired) = &desired {
         if own {
@@ -421,7 +423,6 @@ pub fn save_entry(conn: &Connection, entry_id: &str, changes: &EntryChanges) -> 
         }
     }
 
-    let tx = conn.unchecked_transaction()?;
     if own {
         let mut changed = apply_own_values(&tx, entry_id, &changes.values)?;
         if let Some(desired) = &desired {
@@ -457,6 +458,8 @@ mod tests {
     };
     use rusqlite::types::Value;
     use std::path::{Path, PathBuf};
+    use std::sync::Barrier;
+    use std::thread;
     use std::thread::sleep;
     use std::time::Duration;
 
@@ -1074,5 +1077,131 @@ mod tests {
         assert!(list_overrides(&conn, &ann).unwrap().is_empty());
         assert_eq!(effective_aliases(&conn, &ann).unwrap().len(), 2);
         assert_eq!(group_rows(&gpath), before);
+    }
+
+    #[test]
+    fn concurrent_value_saves_leave_one_input_per_slot() {
+        for round in 0..10 {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(format!("g{round}.db"));
+            let id = own_entry(&create_group(&path, "G").unwrap());
+            let barrier = Barrier::new(2);
+            let run = |tag: &str| {
+                let conn = open_group(&path).unwrap();
+                let json = format!("\"{tag}\"");
+                barrier.wait();
+                save_entry(
+                    &conn,
+                    &id,
+                    &changes(
+                        vec![value("s1", Some(&json)), value("s2", Some(&json))],
+                        None,
+                    ),
+                )
+            };
+            let (a, b) = thread::scope(|s| {
+                let a = s.spawn(|| run("a"));
+                let b = s.spawn(|| run("b"));
+                (a.join().unwrap(), b.join().unwrap())
+            });
+            a.unwrap();
+            b.unwrap();
+            let conn = open_group(&path).unwrap();
+            for v in effective_values(&conn, &id).unwrap() {
+                assert!(["\"a\"", "\"b\""].contains(&v.value_json.as_str()));
+            }
+        }
+    }
+
+    #[test]
+    fn concurrent_saves_with_different_primaries_leave_one_primary() {
+        for round in 0..10 {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(format!("g{round}.db"));
+            let id = own_entry(&create_group(&path, "G").unwrap());
+            let (ann, annie) = ids_of(&open_group(&path).unwrap(), &id);
+            let lists = [
+                vec![
+                    alias_draft(Some(&ann), "Ann", true),
+                    alias_draft(Some(&annie), "Annie", false),
+                ],
+                vec![
+                    alias_draft(Some(&ann), "Ann", false),
+                    alias_draft(Some(&annie), "Annie", true),
+                ],
+            ];
+            let barrier = Barrier::new(2);
+            let run = |i: usize| {
+                let conn = open_group(&path).unwrap();
+                barrier.wait();
+                save_entry(&conn, &id, &changes(vec![], Some(lists[i].clone())))
+            };
+            let (a, b) = thread::scope(|s| {
+                let a = s.spawn(|| run(0));
+                let b = s.spawn(|| run(1));
+                (a.join().unwrap(), b.join().unwrap())
+            });
+            a.unwrap();
+            b.unwrap();
+            let aliases = list_aliases(&open_group(&path).unwrap(), &id).unwrap();
+            assert_eq!(aliases.len(), 2);
+            assert_eq!(aliases.iter().filter(|a| a.is_primary).count(), 1);
+        }
+    }
+
+    #[test]
+    fn concurrent_slot_saves_keep_one_draft_and_no_orphans() {
+        for round in 0..10 {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(format!("g{round}.db"));
+            let (type_id, entry_id) = {
+                let conn = create_group(&path, "G").unwrap();
+                let t = create_type(&conn, "Char", "#000000", "circle").unwrap();
+                let s1 =
+                    create_slot(&conn, &t.id, "Old1", SlotKind::Text, false, false, None).unwrap();
+                let s2 =
+                    create_slot(&conn, &t.id, "Old2", SlotKind::Text, false, false, None).unwrap();
+                let e = create_entry(&conn, &t.id, Some("Ann")).unwrap();
+                set_value(&conn, &e.id, &s1.id, "1").unwrap();
+                set_value(&conn, &e.id, &s2.id, "2").unwrap();
+                (t.id, e.id)
+            };
+            let drafts = [
+                vec![
+                    draft(None, "A1", SlotKind::Text),
+                    draft(None, "A2", SlotKind::Number),
+                ],
+                vec![draft(None, "B1", SlotKind::Text)],
+            ];
+            let barrier = Barrier::new(2);
+            let run = |i: usize| {
+                let conn = open_group(&path).unwrap();
+                barrier.wait();
+                save_slots(&conn, &type_id, &drafts[i])
+            };
+            let (a, b) = thread::scope(|s| {
+                let a = s.spawn(|| run(0));
+                let b = s.spawn(|| run(1));
+                (a.join().unwrap(), b.join().unwrap())
+            });
+            a.unwrap();
+            b.unwrap();
+            let conn = open_group(&path).unwrap();
+            let names: Vec<String> = list_slots(&conn, &type_id)
+                .unwrap()
+                .into_iter()
+                .map(|s| s.name)
+                .collect();
+            assert!(names == ["A1", "A2"] || names == ["B1"], "{names:?}");
+            let orphans: i64 = conn
+                .query_row(
+                    "SELECT count(*) FROM entry_values WHERE slot_id NOT IN (SELECT id FROM slots)",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(orphans, 0);
+            assert!(get_effective_entry(&conn, &entry_id).is_ok());
+        }
     }
 }
