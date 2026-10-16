@@ -2,10 +2,15 @@ import type { SlotKind } from '@/api/world'
 import { describe, expect, it } from 'vitest'
 import {
   defaultOptions,
+  defaultValue,
+  isEmptyValue,
   newChoiceId,
   parseOptions,
+  parseValue,
   serializeOptions,
+  serializeValue,
   type Options,
+  type Value,
 } from './slots'
 
 const ALL_KINDS: SlotKind[] = [
@@ -161,6 +166,236 @@ describe('parseOptions tolerance', () => {
       columns: [{ id: 'n', name: '數', kind: 'NUMBER', options: { integer: false, min: null, max: null, unit: '張' } }],
       defaultView: 'table',
     })
+  })
+})
+
+const numberOpts = { integer: false, min: null, max: null, unit: null }
+const intOpts = { integer: true, min: null, max: null, unit: null }
+const selectOpts = { choices: [{ id: 'a', label: '存活' }, { id: 'b', label: '死亡' }] }
+const singleRel = { targetTypeId: 't1', multiple: false }
+const multiRel = { targetTypeId: 't1', multiple: true }
+const listOpts = defaultOptions('LIST')
+
+describe('value round trip', () => {
+  const samples: [SlotKind, Options, Value][] = [
+    ['TEXT', {}, '林默'],
+    ['LONG_TEXT', {}, '第一行\n第二行'],
+    ['NUMBER', numberOpts, 27.5],
+    ['NUMBER', numberOpts, null],
+    ['NUMBER', intOpts, 3],
+    ['DATE', {}, { year: 412, month: 3, day: 9 }],
+    ['DATE', {}, { year: -5, month: null, day: null }],
+    ['DATE', {}, { year: 412, month: 3, day: null }],
+    ['DATE', {}, null],
+    ['SELECT', selectOpts, 'a'],
+    ['SELECT', selectOpts, null],
+    ['MULTI_SELECT', selectOpts, ['b', 'a']],
+    ['MULTI_SELECT', selectOpts, []],
+    ['TAGS', {}, ['主角', '信差']],
+    ['RELATION', singleRel, 'e1'],
+    ['RELATION', singleRel, null],
+    ['RELATION', multiRel, ['e1', 'e2']],
+    ['RELATION', multiRel, []],
+    ['LIST', listOpts, [{ date: { year: 412, month: 1, day: null }, text: '離開' }]],
+    ['LIST', listOpts, []],
+    ['TABLE', { columns: [{ id: 'q', name: '數', kind: 'NUMBER', options: intOpts }], defaultView: 'table' }, [{ q: 2 }, { q: null }]],
+    ['IMAGE', { multiple: false }, 'assets/a.png'],
+    ['IMAGE', { multiple: false }, null],
+    ['IMAGE', { multiple: true }, ['assets/a.png', 'assets/b.png']],
+    ['IMAGE', { multiple: true }, []],
+  ]
+
+  it.each(samples)('%s survives serialize then parse', (kind, options, value) => {
+    const json = serializeValue(kind, options, value)
+    expect(parseValue(kind, options, json)).toEqual(value)
+  })
+
+  it('serializeValue always returns JSON text', () => {
+    expect(JSON.parse(serializeValue('NUMBER', numberOpts, Number.NaN))).toBeNull()
+    expect(serializeValue('TEXT', {}, '')).toBe('""')
+  })
+})
+
+describe('defaultValue', () => {
+  it.each([
+    ['TEXT', {}, ''],
+    ['LONG_TEXT', {}, ''],
+    ['NUMBER', numberOpts, null],
+    ['DATE', {}, null],
+    ['SELECT', selectOpts, null],
+    ['MULTI_SELECT', selectOpts, []],
+    ['TAGS', {}, []],
+    ['RELATION', singleRel, null],
+    ['RELATION', multiRel, []],
+    ['LIST', listOpts, []],
+    ['TABLE', { columns: [], defaultView: 'table' }, []],
+    ['IMAGE', { multiple: false }, null],
+    ['IMAGE', { multiple: true }, []],
+  ] as [SlotKind, Options, Value][])('%s', (kind, options, expected) => {
+    expect(defaultValue(kind, options)).toEqual(expected)
+  })
+})
+
+describe('parseValue tolerance', () => {
+  it.each(['TEXT', 'LONG_TEXT', 'NUMBER', 'DATE', 'SELECT', 'MULTI_SELECT', 'TAGS', 'RELATION', 'LIST', 'TABLE', 'IMAGE'] as SlotKind[])(
+    '%s: null, undefined and invalid JSON give the default',
+    (kind) => {
+      const options = defaultOptions(kind)
+      const expected = defaultValue(kind, options)
+      expect(parseValue(kind, options, null)).toEqual(expected)
+      expect(parseValue(kind, options, undefined)).toEqual(expected)
+      expect(parseValue(kind, options, '{oops')).toEqual(expected)
+    },
+  )
+
+  it('TEXT and LONG_TEXT reject non-strings', () => {
+    expect(parseValue('TEXT', {}, '42')).toBe('')
+    expect(parseValue('LONG_TEXT', {}, '["a"]')).toBe('')
+  })
+
+  it('NUMBER rejects non-numbers', () => {
+    expect(parseValue('NUMBER', numberOpts, '"27"')).toBeNull()
+    expect(parseValue('NUMBER', numberOpts, '{"n":1}')).toBeNull()
+  })
+
+  it('NUMBER does not clamp to min and max', () => {
+    expect(parseValue('NUMBER', { ...numberOpts, min: 0, max: 10 }, '999')).toBe(999)
+  })
+
+  it('NUMBER with integer truncates toward zero', () => {
+    expect(parseValue('NUMBER', intOpts, '3.9')).toBe(3)
+    expect(parseValue('NUMBER', intOpts, '-3.9')).toBe(-3)
+    expect(Object.is(parseValue('NUMBER', intOpts, '-0.4'), 0)).toBe(true)
+  })
+
+  it('NUMBER without integer keeps fractions', () => {
+    expect(parseValue('NUMBER', numberOpts, '3.9')).toBe(3.9)
+  })
+
+  it('NUMBER turns NaN and non-finite values into null', () => {
+    expect(serializeValue('NUMBER', numberOpts, Number.NaN)).toBe('null')
+    expect(serializeValue('NUMBER', numberOpts, Number.POSITIVE_INFINITY)).toBe('null')
+    expect(parseValue('NUMBER', numberOpts, '1e999')).toBeNull()
+    expect(parseValue('NUMBER', intOpts, '1e999')).toBeNull()
+  })
+
+  it.each([
+    ['{"year":412,"month":3,"day":9}', { year: 412, month: 3, day: 9 }],
+    ['{"year":412,"month":13,"day":1}', { year: 412, month: null, day: null }],
+    ['{"year":412,"month":0,"day":1}', { year: 412, month: null, day: null }],
+    ['{"year":412,"month":3,"day":32}', { year: 412, month: 3, day: null }],
+    ['{"year":412,"month":3,"day":0}', { year: 412, month: 3, day: null }],
+    ['{"year":412,"month":3.5,"day":2}', { year: 412, month: null, day: null }],
+    ['{"year":412,"day":5}', { year: 412, month: null, day: null }],
+    ['{"year":412.5,"month":3,"day":2}', null],
+    ['{"year":"412","month":3,"day":2}', null],
+    ['{"month":3,"day":2}', null],
+    ['{"year":412,"month":null,"day":9}', { year: 412, month: null, day: null }],
+    ['{"year":-1,"month":12,"day":31}', { year: -1, month: 12, day: 31 }],
+    ['"2026-10-16"', null],
+    ['[2026]', null],
+  ])('DATE %s', (json, expected) => {
+    expect(parseValue('DATE', {}, json)).toEqual(expected)
+  })
+
+  it('SELECT keeps only ids that exist in choices', () => {
+    expect(parseValue('SELECT', selectOpts, '"a"')).toBe('a')
+    expect(parseValue('SELECT', selectOpts, '"zzz"')).toBeNull()
+    expect(parseValue('SELECT', selectOpts, '["a"]')).toBeNull()
+  })
+
+  it('MULTI_SELECT drops unknown ids and dedupes, keeping order', () => {
+    expect(parseValue('MULTI_SELECT', selectOpts, '["b","x","a","b"]')).toEqual(['b', 'a'])
+    expect(parseValue('MULTI_SELECT', selectOpts, '"a"')).toEqual([])
+  })
+
+  it('SELECT stable ids: renaming a label keeps the stored value valid', () => {
+    const stored = serializeValue('SELECT', selectOpts, 'a')
+    const renamed = { choices: [{ id: 'a', label: '倖存' }, { id: 'b', label: '死亡' }] }
+    expect(parseValue('SELECT', renamed, stored)).toBe('a')
+  })
+
+  it('TAGS trims, drops empty and dedupes', () => {
+    expect(parseValue('TAGS', {}, '["  主角 ","", "   ", "主角", "信差"]')).toEqual(['主角', '信差'])
+    expect(parseValue('TAGS', {}, '"主角"')).toEqual([])
+    expect(parseValue('TAGS', {}, '[1, null, "x"]')).toEqual(['x'])
+  })
+
+  it('RELATION stored array read as single takes the first id', () => {
+    expect(parseValue('RELATION', singleRel, '["e1","e2"]')).toBe('e1')
+    expect(parseValue('RELATION', singleRel, '[]')).toBeNull()
+  })
+
+  it('RELATION stored string read as multiple becomes a one-element array', () => {
+    expect(parseValue('RELATION', multiRel, '"e1"')).toEqual(['e1'])
+  })
+
+  it('RELATION drops empty and duplicate ids and wrong types', () => {
+    expect(parseValue('RELATION', singleRel, '""')).toBeNull()
+    expect(parseValue('RELATION', singleRel, '7')).toBeNull()
+    expect(parseValue('RELATION', multiRel, '["e1","","e1",3]')).toEqual(['e1'])
+  })
+
+  it('IMAGE stored array read as single takes the first path', () => {
+    expect(parseValue('IMAGE', { multiple: false }, '["a.png","b.png"]')).toBe('a.png')
+  })
+
+  it('IMAGE stored string read as multiple becomes a one-element array', () => {
+    expect(parseValue('IMAGE', { multiple: true }, '"a.png"')).toEqual(['a.png'])
+  })
+
+  it('LIST keeps only known keys and fills missing cells with defaults', () => {
+    const json = JSON.stringify([{ date: { year: 412, month: 2, day: 1 }, text: '好', extra: 'drop' }, { text: 7 }, 'junk'])
+    expect(parseValue('LIST', listOpts, json)).toEqual([
+      { date: { year: 412, month: 2, day: 1 }, text: '好' },
+      { date: null, text: '' },
+    ])
+  })
+
+  it('LIST cells use the sub-field kind and options', () => {
+    const opts = {
+      itemFields: [{ id: 'n', name: '數', kind: 'NUMBER', options: intOpts }],
+    } as Options
+    expect(parseValue('LIST', opts, '[{"n":2.8}]')).toEqual([{ n: 2 }])
+  })
+
+  it('LIST with a non-array gives an empty list', () => {
+    expect(parseValue('LIST', listOpts, '{"date":1}')).toEqual([])
+  })
+
+  it('TABLE keeps only known column keys', () => {
+    const opts = {
+      columns: [{ id: 'item', name: '物品', kind: 'SELECT', options: selectOpts }],
+      defaultView: 'table',
+    } as Options
+    expect(parseValue('TABLE', opts, '[{"item":"b","junk":1},{"item":"zzz"}]')).toEqual([
+      { item: 'b' },
+      { item: null },
+    ])
+  })
+})
+
+describe('isEmptyValue', () => {
+  it.each([
+    ['TEXT', '', true],
+    ['TEXT', '   \n ', true],
+    ['TEXT', 'x', false],
+    ['NUMBER', null, true],
+    ['NUMBER', 0, false],
+    ['DATE', null, true],
+    ['DATE', { year: 1, month: null, day: null }, false],
+    ['SELECT', null, true],
+    ['MULTI_SELECT', [], true],
+    ['MULTI_SELECT', ['a'], false],
+    ['TAGS', [], true],
+    ['RELATION', null, true],
+    ['RELATION', [], true],
+    ['LIST', [], true],
+    ['TABLE', [{}], false],
+    ['IMAGE', null, true],
+    ['IMAGE', ['a.png'], false],
+  ] as [SlotKind, Value, boolean][])('%s %j -> %s', (kind, value, expected) => {
+    expect(isEmptyValue(kind, value)).toBe(expected)
   })
 })
 

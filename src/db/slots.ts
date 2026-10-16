@@ -206,3 +206,123 @@ function cleanSubFields(raw: unknown): SubField[] {
   }
   return out
 }
+
+export interface DateValue {
+  year: number
+  month: number | null
+  day: number | null
+}
+
+export type Value = string | number | DateValue | string[] | Record<string, unknown>[] | null
+
+export type ValueOf<K extends SlotKind, O = OptionsOf<K>> = K extends 'TEXT' | 'LONG_TEXT'
+  ? string
+  : K extends 'NUMBER'
+    ? number | null
+    : K extends 'DATE'
+      ? DateValue | null
+      : K extends 'SELECT'
+        ? string | null
+        : K extends 'MULTI_SELECT' | 'TAGS'
+          ? string[]
+          : K extends 'RELATION' | 'IMAGE'
+            ? O extends { multiple: true } ? string[] : string | null
+            : K extends 'LIST' | 'TABLE'
+              ? Record<string, unknown>[]
+              : never
+
+export function defaultValue(kind: SlotKind, options: Options): Value {
+  return cleanValue(kind, options, undefined)
+}
+
+export function parseValue(kind: SlotKind, options: Options, valueJson: string | null | undefined): Value {
+  return cleanValue(kind, options, parseJson(valueJson))
+}
+
+export function serializeValue(kind: SlotKind, options: Options, value: Value): string {
+  return JSON.stringify(cleanValue(kind, options, value))
+}
+
+export function isEmptyValue(_kind: SlotKind, value: Value | undefined): boolean {
+  if (value == null) return true
+  if (typeof value === 'string') return value.trim() === ''
+  if (Array.isArray(value)) return value.length === 0
+  return false
+}
+
+function cleanValue(kind: SlotKind, options: Options, raw: unknown): Value {
+  switch (kind) {
+    case 'TEXT':
+    case 'LONG_TEXT':
+      return typeof raw === 'string' ? raw : ''
+    case 'NUMBER':
+      if (!isFiniteNumber(raw)) return null
+      return (options as NumberOptions).integer ? Math.trunc(raw) || 0 : raw
+    case 'DATE':
+      return cleanDate(raw)
+    case 'SELECT':
+      return typeof raw === 'string' && hasChoice(options, raw) ? raw : null
+    case 'MULTI_SELECT':
+      return dedupe(stringList(raw)).filter((id) => hasChoice(options, id))
+    case 'TAGS':
+      return dedupe(stringList(raw).map((tag) => tag.trim()).filter((tag) => tag !== ''))
+    case 'RELATION':
+      return (options as RelationOptions).multiple ? idList(raw) : singleId(raw)
+    case 'IMAGE':
+      return (options as ImageOptions).multiple ? idList(raw) : singleId(raw)
+    case 'LIST':
+      return cleanRows((options as ListOptions).itemFields, raw)
+    case 'TABLE':
+      return cleanRows((options as TableOptions).columns, raw)
+    default:
+      return null
+  }
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
+function stringList(raw: unknown): string[] {
+  return Array.isArray(raw) ? raw.filter((item): item is string => typeof item === 'string') : []
+}
+
+function dedupe(list: string[]): string[] {
+  return [...new Set(list)]
+}
+
+function hasChoice(options: Options, id: string): boolean {
+  return (options as SelectOptions).choices.some((choice) => choice.id === id)
+}
+
+function idList(raw: unknown): string[] {
+  const list = typeof raw === 'string' ? [raw] : stringList(raw)
+  return dedupe(list.filter((id) => id.trim() !== ''))
+}
+
+function singleId(raw: unknown): string | null {
+  const list = typeof raw === 'string' ? [raw] : stringList(raw)
+  return list.find((id) => id.trim() !== '') ?? null
+}
+
+function cleanDate(raw: unknown): DateValue | null {
+  if (!isRecord(raw)) return null
+  const { year } = raw
+  if (typeof year !== 'number' || !Number.isInteger(year)) return null
+  const month = integerInRange(raw.month, 1, 12)
+  const day = month === null ? null : integerInRange(raw.day, 1, 31)
+  return { year, month, day }
+}
+
+function integerInRange(value: unknown, min: number, max: number): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : null
+}
+
+function cleanRows(fields: SubField[], raw: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(raw)) return []
+  return raw.filter(isRecord).map((row) => {
+    const out: Record<string, unknown> = {}
+    for (const field of fields) out[field.id] = cleanValue(field.kind, field.options, row[field.id])
+    return out
+  })
+}
