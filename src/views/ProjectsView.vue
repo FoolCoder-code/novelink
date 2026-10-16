@@ -316,7 +316,9 @@ function isCurrent(p: ProjectRecord): boolean {
   gap: var(--space-2);
 }
 
-.pv__head { justify-content: space-between; }
+.pv__head { justify-content: space-between; flex-wrap: wrap; }
+.pv__buttons { flex-wrap: wrap; }
+.pv__buttons .nl-btn { flex: none; white-space: nowrap; }
 .pv__title { margin: 0; font-size: 24px; line-height: 32px; font-weight: 600; }
 .pv__bar { flex-wrap: wrap; justify-content: space-between; }
 .pv__search { width: 280px; }
@@ -349,6 +351,9 @@ function isCurrent(p: ProjectRecord): boolean {
 .pv__archive { display: grid; gap: var(--space-2); }
 
 .pv__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   padding: 0;
   border: 0;
   background: transparent;
@@ -358,7 +363,9 @@ function isCurrent(p: ProjectRecord): boolean {
   cursor: pointer;
 }
 
-.pv__num { margin-left: var(--space-1); color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
+.pv__toggle svg { flex: none; width: 16px; height: 16px; }
+
+.pv__num { color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
 
 .pv__alert {
   margin: 0;
