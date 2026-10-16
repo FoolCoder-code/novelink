@@ -41,14 +41,14 @@ const characterType: EffectiveType = {
 }
 
 const aliases: EffectiveAlias[] = [
-  { id: 'a1', text: '林默', isPrimary: true, origin: 'own' },
-  { id: 'a2', text: '默', isPrimary: false, origin: 'own' },
+  { id: 'a1', text: '林默', isPrimary: true, key: null, origin: 'own' },
+  { id: 'a2', text: '默', isPrimary: false, key: null, origin: 'own' },
 ]
 
 const stub: Component = { render: () => h('div') }
 
 function entryOf(id: string) {
-  return { id, typeId: 't-char', source: 'own' as const, createdAt: 1, updatedAt: 1 }
+  return { id, typeId: 't-char', handle: id, source: 'own' as const, createdAt: 1, updatedAt: 1 }
 }
 
 async function mountView(path = '/db/t-char/e1/relations') {
@@ -103,8 +103,8 @@ describe('DbRelationsView header', () => {
 
   it('enables save after an alias edit and saves through the header', async () => {
     const returned: EffectiveAlias[] = [
-      { id: 'a1', text: '林默默', isPrimary: true, origin: 'own' },
-      { id: 'a2', text: '默', isPrimary: false, origin: 'own' },
+      { id: 'a1', text: '林默默', isPrimary: true, key: null, origin: 'own' },
+      { id: 'a2', text: '默', isPrimary: false, key: null, origin: 'own' },
     ]
     vi.mocked(saveEntry).mockResolvedValue({
       entry: entryOf('e1'),

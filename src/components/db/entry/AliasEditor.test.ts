@@ -13,14 +13,14 @@ vi.mock('@/api/world')
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: vi.fn() }))
 
 const aliases: EffectiveAlias[] = [
-  { id: 'a1', text: '林默', isPrimary: true, origin: 'own' },
-  { id: 'g1', text: '默', isPrimary: false, origin: 'group' },
-  { id: 'p1', text: '碼頭的外地人', isPrimary: false, origin: 'project' },
+  { id: 'a1', text: '林默', isPrimary: true, key: null, origin: 'own' },
+  { id: 'g1', text: '默', isPrimary: false, key: null, origin: 'group' },
+  { id: 'p1', text: '碼頭的外地人', isPrimary: false, key: null, origin: 'project' },
 ]
 
 function savedFrom(list: EffectiveAlias[]): EntrySaved {
   return {
-    entry: { id: 'e1', typeId: 't1', source: 'own', createdAt: 1, updatedAt: 1 },
+    entry: { id: 'e1', typeId: 't1', handle: 'e1', source: 'own', createdAt: 1, updatedAt: 1 },
     values: [],
     aliases: list,
   }
@@ -155,8 +155,8 @@ describe('AliasEditor rename and primary', () => {
 
   it('moves the primary when another own radio is chosen', async () => {
     const { wrapper } = mountEditor([
-      { id: 'a1', text: '林默', isPrimary: true, origin: 'own' },
-      { id: 'a2', text: '船夫', isPrimary: false, origin: 'own' },
+      { id: 'a1', text: '林默', isPrimary: true, key: null, origin: 'own' },
+      { id: 'a2', text: '船夫', isPrimary: false, key: null, origin: 'own' },
     ])
     await radios(wrapper)[1].setValue(true)
     expect((radios(wrapper)[0].element as HTMLInputElement).checked).toBe(false)
@@ -165,8 +165,8 @@ describe('AliasEditor rename and primary', () => {
 
   it('promotes the first own alias when the primary is removed', async () => {
     const { wrapper } = mountEditor([
-      { id: 'a1', text: '林默', isPrimary: true, origin: 'own' },
-      { id: 'a2', text: '船夫', isPrimary: false, origin: 'own' },
+      { id: 'a1', text: '林默', isPrimary: true, key: null, origin: 'own' },
+      { id: 'a2', text: '船夫', isPrimary: false, key: null, origin: 'own' },
     ])
     await wrapper.findAll('button.nl-pill__x')[0].trigger('click')
     expect(wrapper.findAll('li')).toHaveLength(1)
@@ -182,8 +182,8 @@ describe('AliasEditor rename and primary', () => {
 
   it('reports an error and blocks save when no primary remains', async () => {
     const { wrapper } = mountEditor([
-      { id: 'a1', text: '林默', isPrimary: true, origin: 'own' },
-      { id: 'g1', text: '默', isPrimary: false, origin: 'group' },
+      { id: 'a1', text: '林默', isPrimary: true, key: null, origin: 'own' },
+      { id: 'g1', text: '默', isPrimary: false, key: null, origin: 'group' },
     ])
     await wrapper.findAll('button.nl-pill__x')[0].trigger('click')
     expect(wrapper.text()).toContain('請選擇一個主要別名')
@@ -212,9 +212,9 @@ describe('AliasEditor dirty tracking', () => {
 describe('AliasEditor save', () => {
   it('sends every alias, group ones unchanged, and rebuilds from the response', async () => {
     const returned: EffectiveAlias[] = [
-      { id: 'a1', text: '林默默', isPrimary: true, origin: 'own' },
-      { id: 'g1', text: '默', isPrimary: false, origin: 'group' },
-      { id: 'p1', text: '碼頭的外地人', isPrimary: false, origin: 'project' },
+      { id: 'a1', text: '林默默', isPrimary: true, key: null, origin: 'own' },
+      { id: 'g1', text: '默', isPrimary: false, key: null, origin: 'group' },
+      { id: 'p1', text: '碼頭的外地人', isPrimary: false, key: null, origin: 'project' },
     ]
     vi.mocked(saveEntry).mockResolvedValue(savedFrom(returned))
     const { wrapper, dirty } = mountEditor()

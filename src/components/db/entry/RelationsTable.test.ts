@@ -39,8 +39,8 @@ const relations: Relation[] = [
 ]
 
 const names = [
-  { id: 'e2', name: '灰港商會', typeId: 't-fac', source: 'own' as const },
-  { id: 'e3', name: '沈舟', typeId: 't-char', source: 'own' as const },
+  { id: 'e2', handle: 'e2', name: '灰港商會', typeId: 't-fac', source: 'own' as const },
+  { id: 'e3', handle: 'e3', name: '沈舟', typeId: 't-char', source: 'own' as const },
 ]
 
 const stub = { render: () => null }

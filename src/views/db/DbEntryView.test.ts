@@ -63,7 +63,7 @@ const SlotStub = defineComponent({
 const stub = { render: () => null }
 
 function entryFixture(id: string, source: 'own' | 'group' | 'overridden' = 'own') {
-  return { id, typeId: 't-char', source, createdAt: 0, updatedAt: 0 }
+  return { id, typeId: 't-char', handle: id, source, createdAt: 0, updatedAt: 0 }
 }
 
 const ownValues = [
@@ -88,8 +88,8 @@ async function mountAt(path: string, { preloadSlots = true, prepare }: MountOpti
   vi.mocked(listEntrySummaries).mockResolvedValue([])
   vi.mocked(getEntry).mockImplementation(async (id) => entryFixture(id))
   vi.mocked(listEntryValues).mockResolvedValue(ownValues)
-  vi.mocked(listEntryAliases).mockResolvedValue([{ id: 'a1', text: '林默', isPrimary: true, origin: 'own' }])
-  vi.mocked(getEntryNames).mockResolvedValue([{ id: 'f1', name: '灰港商會', typeId: 't-fac', source: 'own' }])
+  vi.mocked(listEntryAliases).mockResolvedValue([{ id: 'a1', text: '林默', isPrimary: true, key: null, origin: 'own' }])
+  vi.mocked(getEntryNames).mockResolvedValue([{ id: 'f1', handle: 'f1', name: '灰港商會', typeId: 't-fac', source: 'own' }])
   prepare?.()
   const router = createRouter({
     history: createMemoryHistory(),
@@ -181,7 +181,7 @@ describe('DbEntryView loading and layout', () => {
 
   it('reloads when the entry changes', async () => {
     const { wrapper, router } = await mountAt('/db/t-char/e1')
-    vi.mocked(listEntryAliases).mockResolvedValue([{ id: 'a2', text: '沈舟', isPrimary: true, origin: 'own' }])
+    vi.mocked(listEntryAliases).mockResolvedValue([{ id: 'a2', text: '沈舟', isPrimary: true, key: null, origin: 'own' }])
     await router.push('/db/t-char/e2')
     await flushPromises()
     expect(getEntry).toHaveBeenLastCalledWith('e2')

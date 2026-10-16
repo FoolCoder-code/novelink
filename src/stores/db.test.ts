@@ -29,7 +29,7 @@ const nameSlot: Slot = {
 }
 
 function summary(id: string, name: string, typeId = 't-char'): EntrySummary {
-  return { id, typeId, source: 'own', name, listValues: [], mentionCount: 0, createdAt: 0, updatedAt: 0 }
+  return { id, typeId, handle: id, handleConflict: false, source: 'own', name, listValues: [], mentionCount: 0, createdAt: 0, updatedAt: 0 }
 }
 
 beforeEach(() => {
@@ -174,7 +174,7 @@ describe('db store refresh', () => {
 
 describe('db store names', () => {
   it('fetches only the ids that are not cached yet, in one call', async () => {
-    vi.mocked(getEntryNames).mockResolvedValue([{ id: 'e2', name: '沈舟', typeId: 't-char', source: 'own' }])
+    vi.mocked(getEntryNames).mockResolvedValue([{ id: 'e2', handle: 'e2', name: '沈舟', typeId: 't-char', source: 'own' }])
     const db = useDbStore()
     db.names.e1 = '林默'
     await db.cacheNames(['e1', 'e2', 'e2'])
@@ -419,7 +419,7 @@ describe('db store generation names and search', () => {
     const db = useDbStore()
     const p = db.cacheNames(['e2'])
     db.reset()
-    d.resolve([{ id: 'e2', name: '沈舟', typeId: 't-char', source: 'own' }])
+    d.resolve([{ id: 'e2', handle: 'e2', name: '沈舟', typeId: 't-char', source: 'own' }])
     await p
     expect(db.names).toEqual({})
     expect(db.loading).toBe(false)
