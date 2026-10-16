@@ -102,6 +102,10 @@ function cellId(index: number, field: SubField): string {
   return `${props.inputId}-${index}-${field.id}`
 }
 
+function cellName(index: number, field: SubField): string {
+  return `${field.name || field.id}（第 ${index + 1} 項）`
+}
+
 function commit(next: Row[]): void {
   emit('update:modelValue', next)
 }
@@ -160,6 +164,7 @@ function pad(n: number): string {
               :model-value="cellValue(item.row, field)"
               :options="field.options"
               :input-id="cellId(item.index, field)"
+              :aria-label="cellName(item.index, field)"
               :disabled="disabled"
               :lookup="lookup"
               @update:model-value="setCell(item.index, field, $event as Value)"

@@ -6,12 +6,13 @@ import TableField from './TableField.vue'
 vi.mock('../index', async () => {
   const { defineComponent, h } = await import('vue')
   const textInput = defineComponent({
-    props: ['modelValue', 'options', 'inputId', 'disabled', 'lookup'],
+    props: ['modelValue', 'options', 'inputId', 'disabled', 'lookup', 'ariaLabel'],
     emits: ['update:modelValue'],
     setup(props, { emit }) {
       return () =>
         h('input', {
           id: props.inputId,
+          'aria-label': props.ariaLabel,
           value: (props.modelValue as string | null) ?? '',
           disabled: props.disabled,
           onInput: (e: Event) => emit('update:modelValue', (e.target as HTMLInputElement).value),
@@ -19,12 +20,13 @@ vi.mock('../index', async () => {
     },
   })
   const numberInput = defineComponent({
-    props: ['modelValue', 'options', 'inputId', 'disabled', 'lookup'],
+    props: ['modelValue', 'options', 'inputId', 'disabled', 'lookup', 'ariaLabel'],
     emits: ['update:modelValue'],
     setup(props, { emit }) {
       return () =>
         h('input', {
           id: props.inputId,
+          'aria-label': props.ariaLabel,
           type: 'number',
           value: (props.modelValue as number | null) ?? '',
           disabled: props.disabled,
@@ -297,5 +299,29 @@ describe('TableField list, card, sort, group and reorder', () => {
     await wrapper.get('[data-testid="view-list"]').trigger('click')
     await wrapper.get('[data-testid="sort-f:qty"]').trigger('click')
     expect(nameValues(wrapper)).toEqual(['b', 'a', 'c'])
+  })
+})
+
+describe('TableField cell labels', () => {
+  it('names each cell by its column and stored row position', () => {
+    const wrapper = mountField(sample())
+    expect(wrapper.findAll('tbody input').map((input) => input.attributes('aria-label'))).toEqual([
+      '名稱（第 1 列）',
+      '數量（第 1 列）',
+      '名稱（第 2 列）',
+      '數量（第 2 列）',
+    ])
+  })
+
+  it('keeps the stored row position after a display-only sort, in every view', async () => {
+    const wrapper = mountField([
+      { name: 'lamp', qty: 2 },
+      { name: 'rope', qty: 1 },
+    ])
+    await wrapper.get('[data-testid="sort-f:qty"]').trigger('click')
+    const names = () => wrapper.findAll('input[id$="-name"]').map((input) => input.attributes('aria-label'))
+    expect(names()).toEqual(['名稱（第 2 列）', '名稱（第 1 列）'])
+    await wrapper.get('[data-testid="view-list"]').trigger('click')
+    expect(names()).toEqual(['名稱（第 2 列）', '名稱（第 1 列）'])
   })
 })

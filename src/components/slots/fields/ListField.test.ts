@@ -6,12 +6,13 @@ import ListField from './ListField.vue'
 vi.mock('../index', async () => {
   const { defineComponent, h } = await import('vue')
   const textInput = defineComponent({
-    props: ['modelValue', 'options', 'inputId', 'disabled', 'lookup'],
+    props: ['modelValue', 'options', 'inputId', 'disabled', 'lookup', 'ariaLabel'],
     emits: ['update:modelValue'],
     setup(props, { emit }) {
       return () =>
         h('input', {
           id: props.inputId,
+          'aria-label': props.ariaLabel,
           value: (props.modelValue as string | null) ?? '',
           disabled: props.disabled,
           onInput: (e: Event) => emit('update:modelValue', (e.target as HTMLInputElement).value),
@@ -19,12 +20,13 @@ vi.mock('../index', async () => {
     },
   })
   const numberInput = defineComponent({
-    props: ['modelValue', 'options', 'inputId', 'disabled', 'lookup'],
+    props: ['modelValue', 'options', 'inputId', 'disabled', 'lookup', 'ariaLabel'],
     emits: ['update:modelValue'],
     setup(props, { emit }) {
       return () =>
         h('input', {
           id: props.inputId,
+          'aria-label': props.ariaLabel,
           type: 'number',
           value: (props.modelValue as number | null) ?? '',
           disabled: props.disabled,
@@ -253,6 +255,30 @@ describe('ListField sort, group and reorder', () => {
     expect(wrapper.emitted('update:modelValue')![0][0]).toEqual([
       { text: 'b', n: 1 },
       { text: 'a', n: 7 },
+    ])
+  })
+})
+
+describe('ListField cell labels', () => {
+  it('names each cell by its field and stored item position', () => {
+    const wrapper = mountField(sample())
+    expect(wrapper.findAll('input').map((input) => input.attributes('aria-label'))).toEqual([
+      '文字（第 1 項）',
+      '數量（第 1 項）',
+      '文字（第 2 項）',
+      '數量（第 2 項）',
+    ])
+  })
+
+  it('keeps the stored position after a display-only sort', async () => {
+    const wrapper = mountField([
+      { text: 'beta', n: 2 },
+      { text: 'alpha', n: 1 },
+    ])
+    await wrapper.get('[data-testid="sort-f:text"]').trigger('click')
+    expect(wrapper.findAll('input[id$="-text"]').map((input) => input.attributes('aria-label'))).toEqual([
+      '文字（第 2 項）',
+      '文字（第 1 項）',
     ])
   })
 })
