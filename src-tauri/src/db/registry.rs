@@ -154,6 +154,55 @@ pub fn upsert_group(conn: &Connection, id: &str, path: &str, name: &str) -> Resu
     Ok(())
 }
 
+/// Registers a scanned project. An existing row keeps `last_opened`, `archived` and counts.
+/// A new row takes `last_opened_hint`. Same stale-path rule as `upsert_project`.
+#[allow(dead_code)]
+pub fn register_scanned_project(
+    conn: &Connection,
+    id: &str,
+    path: &str,
+    name: &str,
+    group_id: Option<&str>,
+    last_opened_hint: i64,
+) -> Result<()> {
+    let tx = begin_write(conn)?;
+    tx.execute(
+        "DELETE FROM projects WHERE path = ?1 AND id <> ?2",
+        params![path, id],
+    )?;
+    tx.execute(
+        "INSERT INTO projects (id, path, name, group_id, last_opened) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(id) DO UPDATE SET path = excluded.path, name = excluded.name,
+           group_id = excluded.group_id",
+        params![id, path, name, group_id, last_opened_hint],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Registers a scanned group. Same rules as `register_scanned_project`.
+#[allow(dead_code)]
+pub fn register_scanned_group(
+    conn: &Connection,
+    id: &str,
+    path: &str,
+    name: &str,
+    last_opened_hint: i64,
+) -> Result<()> {
+    let tx = begin_write(conn)?;
+    tx.execute(
+        "DELETE FROM groups WHERE path = ?1 AND id <> ?2",
+        params![path, id],
+    )?;
+    tx.execute(
+        "INSERT INTO groups (id, path, name, last_opened) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(id) DO UPDATE SET path = excluded.path, name = excluded.name",
+        params![id, path, name, last_opened_hint],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
 /// Lists projects, most recently opened first. `missing` is computed from the folder.
 pub fn list_projects(conn: &Connection) -> Result<Vec<ProjectRecord>> {
     let mut stmt = conn.prepare(
@@ -535,6 +584,55 @@ mod tests {
             delete_setting(&conn, "a"),
             Err(DbError::NotFound(_))
         ));
+    }
+
+    #[test]
+    fn scanned_project_keeps_known_row_state_and_takes_hint_when_new() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open_app(dir.path());
+        upsert_project(&conn, "p1", "/a", "P", None).unwrap();
+        set_stats(&conn, "p1", 500, 3).unwrap();
+        set_archived(&conn, "p1", true).unwrap();
+        conn.execute("UPDATE projects SET last_opened = 42 WHERE id = 'p1'", [])
+            .unwrap();
+        register_scanned_project(&conn, "p1", "/b", "P2", Some("g1"), 7).unwrap();
+        register_scanned_project(&conn, "p2", "/c", "C", None, 7).unwrap();
+        let rows = list_projects(&conn).unwrap();
+        let p1 = rows.iter().find(|p| p.id == "p1").unwrap();
+        assert_eq!((p1.path.as_str(), p1.name.as_str()), ("/b", "P2"));
+        assert_eq!(p1.group_id.as_deref(), Some("g1"));
+        assert_eq!(p1.last_opened, 42);
+        assert!(p1.archived);
+        assert_eq!((p1.word_count, p1.entry_count), (Some(500), Some(3)));
+        let p2 = rows.iter().find(|p| p.id == "p2").unwrap();
+        assert_eq!(p2.last_opened, 7);
+    }
+
+    #[test]
+    fn scanned_project_replaces_row_at_same_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open_app(dir.path());
+        upsert_project(&conn, "old", "/a", "Old", None).unwrap();
+        register_scanned_project(&conn, "new", "/a", "New", None, 1).unwrap();
+        let rows = list_projects(&conn).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, "new");
+    }
+
+    #[test]
+    fn scanned_group_keeps_last_opened_and_replaces_row_at_same_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open_app(dir.path());
+        register_scanned_group(&conn, "g1", "/a", "G", 9).unwrap();
+        register_scanned_group(&conn, "g1", "/a", "G2", 100).unwrap();
+        let rows = list_groups(&conn).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0].name.as_str(), rows[0].last_opened), ("G2", 9));
+        register_scanned_group(&conn, "g2", "/a", "Other", 5).unwrap();
+        let rows = list_groups(&conn).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, "g2");
+        assert_eq!(rows[0].last_opened, 5);
     }
 
     #[test]
