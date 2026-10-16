@@ -1,7 +1,7 @@
 //! Schema DDL and migrations. Ids are TEXT (UUIDv7).
 //! No cross-file FK: columns that point into the other file have no FK.
 
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 
 use super::open::{DbError, Kind, Result};
 
@@ -210,7 +210,17 @@ pub fn migrate(conn: &mut Connection, kind: Kind) -> Result<()> {
         });
     }
     for (index, sql) in steps.iter().enumerate().skip(current as usize) {
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let applied: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if applied > supported {
+            return Err(DbError::NewerSchema {
+                found: applied,
+                supported,
+            });
+        }
+        if applied > index as i64 {
+            continue;
+        }
         tx.execute_batch(sql)?;
         tx.execute_batch(&format!("PRAGMA user_version = {}", index + 1))?;
         tx.commit()?;
@@ -221,8 +231,10 @@ pub fn migrate(conn: &mut Connection, kind: Kind) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::open::{create_group, create_project, open_group, open_project};
+    use crate::db::open::{create_group, create_project, meta_set, open_group, open_project};
     use std::collections::BTreeSet;
+    use std::sync::Barrier;
+    use std::thread;
 
     fn table_names(conn: &Connection) -> BTreeSet<String> {
         let mut stmt = conn
@@ -478,5 +490,50 @@ mod tests {
             }
         ));
         assert_eq!(version(&conn), 3);
+    }
+
+    #[test]
+    fn concurrent_opens_of_version_one_file_apply_each_step_once() {
+        let cases = [
+            (Kind::Project, "project", PROJECT_MIGRATIONS, PROJECT_ONLY),
+            (Kind::Group, "group", GROUP_MIGRATIONS, GROUP_ONLY),
+        ];
+        for (kind, kind_name, steps, only) in cases {
+            let mut expected = set(SHARED);
+            expected.extend(set(only));
+            let open = |p: &std::path::Path| match kind {
+                Kind::Project => open_project(p).map(|(c, _)| c),
+                Kind::Group => open_group(p),
+            };
+            for round in 0..10 {
+                let dir = tempfile::tempdir().unwrap();
+                let path = dir.path().join(format!("race{round}.db"));
+                let seed = Connection::open(&path).unwrap();
+                seed.execute_batch(steps[0]).unwrap();
+                seed.execute_batch("PRAGMA user_version = 1; PRAGMA journal_mode = WAL")
+                    .unwrap();
+                meta_set(&seed, "id", "race").unwrap();
+                meta_set(&seed, "kind", kind_name).unwrap();
+                drop(seed);
+
+                let barrier = Barrier::new(2);
+                let (a, b) = thread::scope(|s| {
+                    let a = s.spawn(|| {
+                        barrier.wait();
+                        open(&path)
+                    });
+                    let b = s.spawn(|| {
+                        barrier.wait();
+                        open(&path)
+                    });
+                    (a.join().unwrap(), b.join().unwrap())
+                });
+                let (a, b) = (a.unwrap(), b.unwrap());
+                assert_eq!(version(&a), steps.len() as i64);
+                assert_eq!(version(&b), steps.len() as i64);
+                assert_eq!(table_names(&a), expected);
+                assert_eq!(table_names(&b), expected);
+            }
+        }
     }
 }
