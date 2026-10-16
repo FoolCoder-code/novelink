@@ -43,3 +43,23 @@ export function moveManuscriptNode(
 ): Promise<void> {
   return call<void>('manuscript_node_move', { id, newParent, index })
 }
+
+export function setManuscriptBody(
+  sceneId: string,
+  bodyJson: string | null,
+  wordCount: number,
+): Promise<void> {
+  return call<void>('manuscript_set_body', { sceneId, bodyJson, wordCount })
+}
+
+export function getManuscriptWordCount(id: string): Promise<number> {
+  return call<number>('manuscript_word_count', { id })
+}
+
+export function getManuscriptBookWordCount(): Promise<number> {
+  return call<number>('manuscript_book_word_count')
+}
+
+export function getManuscriptWordCounts(): Promise<Record<string, number>> {
+  return call<Record<string, number>>('manuscript_word_counts')
+}
