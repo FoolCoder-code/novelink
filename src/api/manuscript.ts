@@ -12,6 +12,17 @@ export interface ManuscriptNode {
   sort: number
 }
 
+export interface MentionInput {
+  entryId: string
+  aliasId: string | null
+  position: number
+}
+
+export interface Appearance {
+  entryId: string
+  count: number
+}
+
 export function getManuscriptTree(): Promise<ManuscriptNode[]> {
   return call<ManuscriptNode[]>('manuscript_tree')
 }
@@ -62,4 +73,16 @@ export function getManuscriptBookWordCount(): Promise<number> {
 
 export function getManuscriptWordCounts(): Promise<Record<string, number>> {
   return call<Record<string, number>>('manuscript_word_counts')
+}
+
+export function replaceMentions(sceneId: string, mentions: MentionInput[]): Promise<void> {
+  return call<void>('mentions_replace', { sceneId, mentions })
+}
+
+export function getSceneAppearances(sceneId: string): Promise<Appearance[]> {
+  return call<Appearance[]>('scene_appearances', { sceneId })
+}
+
+export function getScenesMentioning(entryId: string): Promise<string[]> {
+  return call<string[]>('scenes_mentioning', { entryId })
 }
