@@ -208,6 +208,14 @@ CREATE UNIQUE INDEX entry_aliases_key ON entry_aliases(entry_id, key) WHERE key 
 ";
 const V3_PROJECT_INDEXES: &str = "CREATE UNIQUE INDEX entry_alias_additions_key ON entry_alias_additions(group_entry_id, key) WHERE key IS NOT NULL;";
 
+/// Version 4: two-way relations and the side of each relation alias.
+const V4: &str = "
+ALTER TABLE relations ADD COLUMN bidirectional INTEGER NOT NULL DEFAULT 0 CHECK (bidirectional IN (0, 1));
+ALTER TABLE relation_aliases ADD COLUMN side TEXT NOT NULL DEFAULT 'source' CHECK (side IN ('source', 'target'));
+DROP INDEX relation_aliases_unique_text;
+CREATE UNIQUE INDEX relation_aliases_unique_side_text ON relation_aliases(relation_id, side, text);
+";
+
 /// Version 3: columns, then handles for existing entries, then unique indexes. One transaction.
 fn upgrade_v3(tx: &Transaction, columns: &str, indexes: &str) -> Result<()> {
     tx.execute_batch(V3_COLUMNS)?;
@@ -262,19 +270,21 @@ fn backfill_handles(tx: &Transaction) -> Result<()> {
 }
 
 /// Version 1 = shared DDL plus the project-only tables. Version 2 = unique indexes.
-/// Version 3 = handles and alias keys.
+/// Version 3 = handles and alias keys. Version 4 = two-way relations and alias sides.
 pub const PROJECT_MIGRATIONS: &[Step] = &[
     Step::Sql(concat!(common_ddl!(), project_ddl!())),
     Step::Sql(concat!(shared_v2_ddl!(), project_v2_ddl!())),
     Step::Rust(upgrade_v3_project),
+    Step::Sql(V4),
 ];
 
 /// Version 1 = shared DDL plus the group-only tables. Version 2 = unique indexes.
-/// Version 3 = handles and alias keys.
+/// Version 3 = handles and alias keys. Version 4 = two-way relations and alias sides.
 pub const GROUP_MIGRATIONS: &[Step] = &[
     Step::Sql(concat!(common_ddl!(), group_ddl!())),
     Step::Sql(shared_v2_ddl!()),
     Step::Rust(upgrade_v3_group),
+    Step::Sql(V4),
 ];
 
 /// Applies pending steps, one transaction each, bumping `user_version`.
@@ -397,13 +407,13 @@ mod tests {
     fn fresh_files_reach_current_version_and_migrate_is_noop() {
         let dir = tempfile::tempdir().unwrap();
         let mut g = create_group(&dir.path().join("g.db"), "G").unwrap();
-        assert_eq!(version(&g), 3);
+        assert_eq!(version(&g), 4);
         migrate(&mut g, Kind::Group).unwrap();
-        assert_eq!(version(&g), 3);
+        assert_eq!(version(&g), 4);
         let mut p = create_project(&dir.path().join("p.db"), "P", None).unwrap();
-        assert_eq!(version(&p), 3);
+        assert_eq!(version(&p), 4);
         migrate(&mut p, Kind::Project).unwrap();
-        assert_eq!(version(&p), 3);
+        assert_eq!(version(&p), 4);
     }
 
     #[test]
@@ -516,7 +526,7 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let mut conn = v2_file(&dir.path().join("v2.db"), kind, &fixture());
             migrate(&mut conn, kind).unwrap();
-            assert_eq!(version(&conn), 3);
+            assert_eq!(version(&conn), 4);
 
             let rows = handles(&conn);
             assert_eq!(rows.len(), fixture().len());
@@ -632,9 +642,115 @@ mod tests {
                 (a.join().unwrap(), b.join().unwrap())
             });
             let (a, b) = (a.unwrap(), b.unwrap());
-            assert_eq!(version(&a), 3);
-            assert_eq!(version(&b), 3);
+            assert_eq!(version(&a), 4);
+            assert_eq!(version(&b), 4);
             assert_eq!(handles(&a), handles(&b));
+        }
+    }
+
+    /// A version-3 file: steps 1-3 run by hand, `user_version` = 3.
+    fn v3_file(path: &Path, kind: Kind) -> Connection {
+        let steps = match kind {
+            Kind::Project => PROJECT_MIGRATIONS,
+            Kind::Group => GROUP_MIGRATIONS,
+        };
+        let mut conn = v2_file(path, kind, &[]);
+        let Step::Rust(run) = &steps[2] else {
+            panic!("expected the v3 Rust step");
+        };
+        let tx = conn.transaction().unwrap();
+        run(&tx).unwrap();
+        tx.commit().unwrap();
+        conn.execute_batch("PRAGMA user_version = 3").unwrap();
+        conn
+    }
+
+    fn seed_v3_relation(conn: &Connection) {
+        conn.execute(
+            "INSERT INTO relations (id, source_entry_id, target_entry_id, kind, created_at) VALUES ('r1', 'e1', 'e2', '友人', 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO relation_aliases (id, relation_id, text, sort) VALUES ('ra1', 'r1', '老友', 0), ('ra2', 'r1', '舊友', 1)",
+            [],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn version_four_adds_defaults_and_side_index() {
+        for kind in [Kind::Project, Kind::Group] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut conn = v3_file(&dir.path().join("v3.db"), kind);
+            seed_v3_relation(&conn);
+            migrate(&mut conn, kind).unwrap();
+            assert_eq!(version(&conn), 4);
+
+            let (bidi, side): (i64, String) = conn
+                .query_row(
+                    "SELECT r.bidirectional, a.side FROM relations r
+                     JOIN relation_aliases a ON a.relation_id = r.id WHERE a.id = 'ra1'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!((bidi, side.as_str()), (0, "source"));
+            let kept: i64 = conn
+                .query_row("SELECT count(*) FROM relation_aliases", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(kept, 2);
+
+            let index_exists = |name: &str| -> i64 {
+                conn.query_row(
+                    "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = ?1",
+                    [name],
+                    |r| r.get(0),
+                )
+                .unwrap()
+            };
+            assert_eq!(index_exists("relation_aliases_unique_text"), 0);
+            assert_eq!(index_exists("relation_aliases_unique_side_text"), 1);
+
+            conn.execute(
+                "INSERT INTO relation_aliases (id, relation_id, text, sort, side) VALUES ('ra3', 'r1', '老友', 2, 'target')",
+                [],
+            )
+            .unwrap();
+            let dup = conn.execute(
+                "INSERT INTO relation_aliases (id, relation_id, text, sort) VALUES ('ra4', 'r1', '老友', 3)",
+                [],
+            );
+            assert!(dup.is_err());
+            let bad_side = conn.execute(
+                "INSERT INTO relation_aliases (id, relation_id, text, sort, side) VALUES ('ra5', 'r1', '甲', 4, 'both')",
+                [],
+            );
+            assert!(bad_side.is_err());
+        }
+    }
+
+    #[test]
+    fn concurrent_opens_of_version_three_file_both_succeed() {
+        for round in 0..10 {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(format!("race{round}.db"));
+            drop(v3_file(&path, Kind::Project));
+
+            let barrier = Barrier::new(2);
+            let (a, b) = thread::scope(|s| {
+                let a = s.spawn(|| {
+                    barrier.wait();
+                    open_project(&path).map(|(c, _)| c)
+                });
+                let b = s.spawn(|| {
+                    barrier.wait();
+                    open_project(&path).map(|(c, _)| c)
+                });
+                (a.join().unwrap(), b.join().unwrap())
+            });
+            assert_eq!(version(&a.unwrap()), 4);
+            assert_eq!(version(&b.unwrap()), 4);
         }
     }
 
@@ -763,28 +879,28 @@ mod tests {
             err,
             DbError::NewerSchema {
                 found: 99,
-                supported: 3
+                supported: 4
             }
         ));
         assert_eq!(version(&conn), 99);
     }
 
     #[test]
-    fn version_four_file_is_rejected() {
+    fn version_five_file_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("p.db");
         drop(create_project(&path, "P", None).unwrap());
         let mut conn = open_project(&path).unwrap().0;
-        conn.execute_batch("PRAGMA user_version = 4").unwrap();
+        conn.execute_batch("PRAGMA user_version = 5").unwrap();
         let err = migrate(&mut conn, Kind::Project).unwrap_err();
         assert!(matches!(
             err,
             DbError::NewerSchema {
-                found: 4,
-                supported: 3
+                found: 5,
+                supported: 4
             }
         ));
-        assert_eq!(version(&conn), 4);
+        assert_eq!(version(&conn), 5);
     }
 
     #[test]
