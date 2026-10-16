@@ -74,6 +74,16 @@ watch(
 .nl-img-b[aria-disabled='true'] {
   cursor: default;
 }
+.nl-img-b:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nl-img-b,
+  .nl-img-in {
+    transition: none;
+  }
+}
 .nl-img__img {
   display: block;
   width: 100%;

@@ -1,6 +1,11 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import ImagePlaceholder from './ImagePlaceholder.vue'
+
+const sfc = readFileSync(resolve(process.cwd(), 'src/components/db/ImagePlaceholder.vue'), 'utf8')
+const bundle = readFileSync(resolve(process.cwd(), 'src/styles/bundle.css'), 'utf8')
 
 describe('ImagePlaceholder', () => {
   it('sets size and radius custom properties with defaults', () => {
@@ -96,5 +101,23 @@ describe('ImagePlaceholder', () => {
   it('omits aria-disabled when enabled', () => {
     const wrapper = mount(ImagePlaceholder, { props: { label: '圖片' } })
     expect(wrapper.find('button').attributes('aria-disabled')).toBeUndefined()
+  })
+})
+
+describe('ImagePlaceholder CSS', () => {
+  it('reuses the global collapse and expand rules', () => {
+    expect(bundle).toContain('.nl-img-b{position:absolute;left:0;top:0;width:12px;height:12px')
+    expect(bundle).toMatch(/\.nl-img:hover \.nl-img-b,\.nl-img:focus-within \.nl-img-b\{[^}]*width:var\(--w\)/)
+  })
+
+  it('removes the transition under prefers-reduced-motion', () => {
+    expect(sfc).toMatch(
+      /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.nl-img-b,\s*\.nl-img-in\s*\{\s*transition:\s*none/,
+    )
+  })
+
+  it('keeps a visible focus ring and never removes the outline', () => {
+    expect(sfc).toMatch(/\.nl-img-b:focus-visible\s*\{\s*outline:\s*2px solid var\(--focus-ring\)/)
+    expect(sfc).not.toMatch(/outline:\s*none/)
   })
 })
