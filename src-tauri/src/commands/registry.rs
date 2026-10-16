@@ -1,6 +1,4 @@
 //! Commands for the registry, global settings and the folder dialog. Logic lives in the `*_impl` functions.
-#![allow(dead_code)]
-
 use std::path::Path;
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
