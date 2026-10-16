@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { Check, ChevronDown, Columns2, LayoutGrid, List, Table } from 'lucide-vue-next'
 
 export interface ViewBarOption {
@@ -78,6 +78,47 @@ function select(m: Menu, value: string) {
   close(true)
 }
 
+function menuItems(): HTMLButtonElement[] {
+  const key = openKey.value
+  if (!key) return []
+  return Array.from(anchorEls[key]?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? [])
+}
+
+watch(openKey, async (key) => {
+  if (!key) return
+  await nextTick()
+  const items = menuItems()
+  const checked = items.findIndex((el) => el.getAttribute('aria-checked') === 'true')
+  items[Math.max(checked, 0)]?.focus()
+})
+
+function onButtonKey(event: KeyboardEvent, key: MenuKey) {
+  if (event.key !== 'ArrowDown') return
+  event.preventDefault()
+  openKey.value = key
+}
+
+function onItemKey(event: KeyboardEvent) {
+  if (event.key === 'Escape' || event.key === 'Tab') {
+    if (event.key === 'Escape') event.preventDefault()
+    close(true)
+    return
+  }
+  const items = menuItems()
+  const index = items.indexOf(event.currentTarget as HTMLButtonElement)
+  const count = items.length
+  const keys: Record<string, number | undefined> = {
+    ArrowDown: (index + 1) % count,
+    ArrowUp: (index - 1 + count) % count,
+    Home: 0,
+    End: count - 1,
+  }
+  const next = keys[event.key]
+  if (next === undefined) return
+  event.preventDefault()
+  items[next]?.focus()
+}
+
 function onDocPointerDown(event: Event) {
   const key = openKey.value
   if (!key) return
@@ -131,6 +172,7 @@ function onViewKey(event: KeyboardEvent, index: number) {
         :aria-expanded="openKey === m.key"
         :aria-controls="openKey === m.key ? `${uid}-${m.key}` : undefined"
         @click="toggle(m.key)"
+        @keydown="onButtonKey($event, m.key)"
       >
         {{ m.prefix }}：{{ currentLabel(m) }}
         <ChevronDown :size="12" aria-hidden="true" />
@@ -150,6 +192,7 @@ function onViewKey(event: KeyboardEvent, index: number) {
           role="menuitemradio"
           :aria-checked="opt.value === m.value"
           @click="select(m, opt.value)"
+          @keydown="onItemKey($event)"
         >
           {{ opt.label }}
           <Check v-if="opt.value === m.value" :size="12" aria-hidden="true" />

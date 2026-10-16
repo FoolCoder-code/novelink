@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import ViewBar from './ViewBar.vue'
 
@@ -173,6 +173,82 @@ describe('ViewBar menus', () => {
     expect(wrapper.find('[role="menu"]').attributes('aria-label')).toBe('排序')
     expect(group.attributes('aria-expanded')).toBe('false')
     expect(sort.attributes('aria-expanded')).toBe('true')
+    wrapper.unmount()
+  })
+})
+
+describe('ViewBar menu keyboard', () => {
+  function items(wrapper: ReturnType<typeof mount>) {
+    return wrapper.findAll('[role="menuitemradio"]')
+  }
+
+  it('opens with ArrowDown and focuses the current item', async () => {
+    const wrapper = mount(ViewBar, { props: { groupOptions, group: 'faction' }, attachTo: document.body })
+    const button = wrapper.find('[aria-haspopup="menu"]')
+    await button.trigger('keydown', { key: 'ArrowDown' })
+    await flushPromises()
+    expect(button.attributes('aria-expanded')).toBe('true')
+    expect(document.activeElement).toBe(items(wrapper)[1].element)
+    wrapper.unmount()
+  })
+
+  it('focuses the first item when the menu opens with no checked item', async () => {
+    const wrapper = mount(ViewBar, { props: { groupOptions }, attachTo: document.body })
+    await wrapper.find('[aria-haspopup="menu"]').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(items(wrapper)[0].element)
+    wrapper.unmount()
+  })
+
+  it('moves with ArrowDown and ArrowUp, wrapping at both ends', async () => {
+    const wrapper = mount(ViewBar, { props: { groupOptions }, attachTo: document.body })
+    await wrapper.find('[aria-haspopup="menu"]').trigger('click')
+    await flushPromises()
+    const list = items(wrapper)
+    await list[0].trigger('keydown', { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(list[1].element)
+    await list[1].trigger('keydown', { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(list[0].element)
+    await list[0].trigger('keydown', { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(list[2].element)
+    await list[2].trigger('keydown', { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(list[0].element)
+    wrapper.unmount()
+  })
+
+  it('jumps to the first and last item with Home and End', async () => {
+    const wrapper = mount(ViewBar, { props: { groupOptions }, attachTo: document.body })
+    await wrapper.find('[aria-haspopup="menu"]').trigger('click')
+    await flushPromises()
+    const list = items(wrapper)
+    await list[0].trigger('keydown', { key: 'End' })
+    expect(document.activeElement).toBe(list[2].element)
+    await list[2].trigger('keydown', { key: 'Home' })
+    expect(document.activeElement).toBe(list[0].element)
+    wrapper.unmount()
+  })
+
+  it('closes on Escape and returns focus to the button without emitting', async () => {
+    const wrapper = mount(ViewBar, { props: { groupOptions }, attachTo: document.body })
+    const button = wrapper.find('[aria-haspopup="menu"]')
+    await button.trigger('click')
+    await flushPromises()
+    await items(wrapper)[1].trigger('keydown', { key: 'Escape' })
+    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+    expect(button.attributes('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(button.element)
+    expect(wrapper.emitted('update:group')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('closes on Tab and returns focus to the button', async () => {
+    const wrapper = mount(ViewBar, { props: { groupOptions }, attachTo: document.body })
+    const button = wrapper.find('[aria-haspopup="menu"]')
+    await button.trigger('click')
+    await flushPromises()
+    await items(wrapper)[0].trigger('keydown', { key: 'Tab' })
+    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(button.element)
     wrapper.unmount()
   })
 })
