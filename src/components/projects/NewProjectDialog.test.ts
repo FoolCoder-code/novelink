@@ -213,6 +213,8 @@ describe('NewProjectDialog validation', () => {
     const { wrapper, toast } = setup()
     await flushPromises()
     expect(primary().disabled).toBe(false)
+    primary().focus()
+    expect(document.activeElement).toBe(primary())
     await wrapper.find('form').trigger('submit')
     expect(toast.current).toMatchObject({ text: '請輸入名稱', kind: 'error' })
     expect(document.activeElement).toBe(byId('np-name'))

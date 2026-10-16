@@ -107,6 +107,7 @@ describe('ImagePlaceholder', () => {
     const wrapper = mount(ImagePlaceholder, { props: { label: '圖片' }, attachTo: document.body })
     const button = wrapper.find('button').element as HTMLButtonElement
     button.focus()
+    expect(document.activeElement).toBe(button)
     button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
     expect(document.activeElement).not.toBe(button)
     expect(wrapper.emitted('select')).toHaveLength(1)
@@ -136,6 +137,7 @@ describe('ImagePlaceholder', () => {
     const wrapper = mount(ImagePlaceholder, { props: { label: '圖片', disabled: true }, attachTo: document.body })
     const button = wrapper.find('button').element as HTMLButtonElement
     button.focus()
+    expect(document.activeElement).toBe(button)
     button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
     expect(document.activeElement).not.toBe(button)
     expect(wrapper.emitted('select')).toBeUndefined()
