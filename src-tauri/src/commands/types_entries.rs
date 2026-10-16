@@ -732,10 +732,9 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let sessions = Sessions::default();
         put_group(&sessions, "g", &dir.path().join("g.db"));
-        let type_id = types_list_impl(&sessions, "g").unwrap()[0]
-            .entry_type
-            .id
-            .clone();
+        let type_id = type_create_impl(&sessions, "g", "道具", "c", "s")
+            .unwrap()
+            .id;
 
         let s = slot_create_impl(
             &sessions,
@@ -1159,10 +1158,8 @@ mod tests {
             ("invalid", GROUP_ONLY)
         );
 
-        assert_eq!(
-            slots_list_impl(&sessions, "p", &gtid).unwrap(),
-            vec![gslot.clone()]
-        );
+        let listed = slots_list_impl(&sessions, "p", &gtid).unwrap();
+        assert_eq!((listed.len(), &listed[3]), (4, &gslot));
         let seed = types_seed_builtin_impl(&sessions, "p").unwrap_err();
         assert_eq!(
             (seed.code.as_str(), seed.message.as_str()),
@@ -1278,10 +1275,8 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
-        assert_eq!(
-            slots_list_impl(&sessions, "p", &gtid).unwrap(),
-            vec![gslot.clone()]
-        );
+        let listed = slots_list_impl(&sessions, "p", &gtid).unwrap();
+        assert_eq!((listed.len(), &listed[3]), (4, &gslot));
 
         let err = entry_create_impl(&sessions, "p", "no-such-type", None).unwrap_err();
         assert_eq!(err.code, "notFound");

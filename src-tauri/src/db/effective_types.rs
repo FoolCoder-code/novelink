@@ -218,7 +218,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (gpath, gid) = seeded_group(dir.path());
         let g = open_group(&gpath).unwrap();
-        let gt = list_types(&g).unwrap()[0].id.clone();
+        let gt = create_type(&g, "群型", "c", "s").unwrap().id;
         let a = create_slot(&g, &gt, "年齡", SlotKind::Number, false, false, None).unwrap();
         let b = create_slot(&g, &gt, "身高", SlotKind::Text, false, false, None).unwrap();
         reorder_slots(&g, &gt, &[b.id.clone(), a.id.clone()]).unwrap();

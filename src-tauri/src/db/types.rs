@@ -89,6 +89,67 @@ const BUILTIN_TYPES: [(&str, &str, &str); 5] = [
     ("事件", "entity-event", "rounded-square"),
 ];
 
+struct BuiltinSlot {
+    type_name: &'static str,
+    name: &'static str,
+    kind: SlotKind,
+    show_in_list: bool,
+    options_json: Option<&'static str>,
+}
+
+/// Default slots of the built-in types. Listed per type in `sort` order.
+const BUILTIN_SLOTS: [BuiltinSlot; 7] = [
+    BuiltinSlot {
+        type_name: "角色",
+        name: "全名",
+        kind: SlotKind::Text,
+        show_in_list: true,
+        options_json: None,
+    },
+    BuiltinSlot {
+        type_name: "角色",
+        name: "年齡",
+        kind: SlotKind::Number,
+        show_in_list: false,
+        options_json: Some(r#"{"integer":true,"min":null,"max":null,"unit":null}"#),
+    },
+    BuiltinSlot {
+        type_name: "角色",
+        name: "簡介",
+        kind: SlotKind::LongText,
+        show_in_list: false,
+        options_json: None,
+    },
+    BuiltinSlot {
+        type_name: "地點",
+        name: "簡介",
+        kind: SlotKind::LongText,
+        show_in_list: false,
+        options_json: None,
+    },
+    BuiltinSlot {
+        type_name: "物品",
+        name: "簡介",
+        kind: SlotKind::LongText,
+        show_in_list: false,
+        options_json: None,
+    },
+    BuiltinSlot {
+        type_name: "勢力",
+        name: "簡介",
+        kind: SlotKind::LongText,
+        show_in_list: false,
+        options_json: None,
+    },
+    BuiltinSlot {
+        type_name: "事件",
+        name: "簡介",
+        kind: SlotKind::LongText,
+        show_in_list: false,
+        options_json: None,
+    },
+];
+
 fn clean_name(name: &str) -> Result<&str> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
@@ -301,17 +362,40 @@ pub fn reorder_slots(conn: &Connection, type_id: &str, ids_in_order: &[String]) 
     Ok(())
 }
 
-/// Inserts the five built-in types, only when `entry_types` is empty.
+/// Inserts the five built-in types and their default slots, only when `entry_types` is empty.
 pub fn seed_builtin_types(conn: &Connection) -> Result<()> {
     let tx = begin_write(conn)?;
     let count: i64 = tx.query_row("SELECT count(*) FROM entry_types", [], |r| r.get(0))?;
     if count > 0 {
         return Ok(());
     }
+    let mut type_ids: Vec<(&str, String)> = Vec::with_capacity(BUILTIN_TYPES.len());
     for (index, (name, color, shape)) in BUILTIN_TYPES.iter().enumerate() {
+        let id = new_id();
         tx.execute(
             "INSERT INTO entry_types (id, name, color, shape, sort) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![new_id(), name, color, shape, index as i64],
+            params![id, name, color, shape, index as i64],
+        )?;
+        type_ids.push((name, id));
+    }
+    for slot in &BUILTIN_SLOTS {
+        let type_id = type_ids
+            .iter()
+            .find(|(name, _)| *name == slot.type_name)
+            .map(|(_, id)| id)
+            .expect("builtin slot names a builtin type");
+        tx.execute(
+            "INSERT INTO slots (id, type_id, name, kind, required, show_in_list, options_json, sort)
+             VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6,
+                     (SELECT COALESCE(MAX(sort), -1) + 1 FROM slots WHERE type_id = ?2))",
+            params![
+                new_id(),
+                type_id,
+                slot.name,
+                slot.kind.as_str(),
+                slot.show_in_list,
+                slot.options_json
+            ],
         )?;
     }
     tx.commit()?;
@@ -583,14 +667,125 @@ mod tests {
         assert_eq!(types[4].shape, "rounded-square");
     }
 
+    /// Seeded slots as (type name, slot name, kind, show_in_list, options_json), in order.
+    fn seeded_slots(conn: &Connection) -> Vec<(String, String, SlotKind, bool, Option<String>)> {
+        let mut out = Vec::new();
+        for t in list_types(conn).unwrap() {
+            for s in list_slots(conn, &t.id).unwrap() {
+                assert_eq!(s.type_id, t.id);
+                assert!(!s.required);
+                out.push((
+                    t.name.clone(),
+                    s.name,
+                    s.kind,
+                    s.show_in_list,
+                    s.options_json,
+                ));
+            }
+        }
+        out
+    }
+
+    fn expected_default_slots() -> Vec<(String, String, SlotKind, bool, Option<String>)> {
+        let row = |t: &str, n: &str, k: SlotKind, show: bool, opts: Option<&str>| {
+            (
+                t.to_string(),
+                n.to_string(),
+                k,
+                show,
+                opts.map(String::from),
+            )
+        };
+        vec![
+            row("角色", "全名", SlotKind::Text, true, None),
+            row(
+                "角色",
+                "年齡",
+                SlotKind::Number,
+                false,
+                Some(r#"{"integer":true,"min":null,"max":null,"unit":null}"#),
+            ),
+            row("角色", "簡介", SlotKind::LongText, false, None),
+            row("地點", "簡介", SlotKind::LongText, false, None),
+            row("物品", "簡介", SlotKind::LongText, false, None),
+            row("勢力", "簡介", SlotKind::LongText, false, None),
+            row("事件", "簡介", SlotKind::LongText, false, None),
+        ]
+    }
+
+    #[test]
+    fn fresh_file_gets_default_slots() {
+        let (_dir, conn) = fresh_group();
+        seed_builtin_types(&conn).unwrap();
+        assert_eq!(seeded_slots(&conn), expected_default_slots());
+        let ids: Vec<String> = list_types(&conn)
+            .unwrap()
+            .iter()
+            .flat_map(|t| list_slots(&conn, &t.id).unwrap())
+            .map(|s| s.id)
+            .collect();
+        let unique: std::collections::HashSet<_> = ids.iter().collect();
+        assert_eq!(unique.len(), ids.len());
+    }
+
+    #[test]
+    fn seeding_twice_does_not_duplicate() {
+        let (_dir, conn) = fresh_group();
+        seed_builtin_types(&conn).unwrap();
+        seed_builtin_types(&conn).unwrap();
+        assert_eq!(list_types(&conn).unwrap().len(), 5);
+        assert_eq!(seeded_slots(&conn), expected_default_slots());
+    }
+
+    #[test]
+    fn file_with_custom_types_gets_no_slots() {
+        let (_dir, conn) = fresh_group();
+        let t = create_type(&conn, "Custom", "c", "s").unwrap();
+        seed_builtin_types(&conn).unwrap();
+        assert_eq!(list_types(&conn).unwrap(), vec![t.clone()]);
+        assert!(list_slots(&conn, &t.id).unwrap().is_empty());
+        let n: i64 = conn
+            .query_row("SELECT count(*) FROM slots", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn number_default_options_are_exact_json() {
+        let (_dir, conn) = fresh_group();
+        seed_builtin_types(&conn).unwrap();
+        let age = list_types(&conn)
+            .unwrap()
+            .iter()
+            .flat_map(|t| list_slots(&conn, &t.id).unwrap())
+            .find(|s| s.name == "年齡")
+            .unwrap();
+        let json: serde_json::Value =
+            serde_json::from_str(age.options_json.as_deref().unwrap()).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"integer": true, "min": null, "max": null, "unit": null})
+        );
+        assert_eq!(json.as_object().unwrap().len(), 4);
+    }
+
     #[test]
     fn works_on_project_file() {
         let dir = tempfile::tempdir().unwrap();
         let conn = create_project(&dir.path().join("p.db"), "P", None).unwrap();
         seed_builtin_types(&conn).unwrap();
         assert_eq!(list_types(&conn).unwrap().len(), 5);
+        assert_eq!(seeded_slots(&conn), expected_default_slots());
         let t = create_type(&conn, "Extra", "c", "s").unwrap();
         create_slot(&conn, &t.id, "a", SlotKind::Tags, false, true, None).unwrap();
         assert_eq!(list_slots(&conn, &t.id).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn works_on_group_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
+        seed_builtin_types(&conn).unwrap();
+        assert_eq!(seeded_slots(&conn), expected_default_slots());
     }
 }
