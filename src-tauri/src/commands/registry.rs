@@ -1,1 +1,396 @@
-//! Commands for the registry, global settings and the folder dialog.
+//! Commands for the registry, global settings and the folder dialog. Logic lives in the `*_impl` functions.
+#![allow(dead_code)]
+
+use std::path::Path;
+
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use serde::{Deserialize, Serialize};
+
+use crate::db::registry::{self, GroupRecord, ProjectRecord};
+use crate::ipc_error::IpcError;
+
+#[tauri::command]
+pub fn registry_projects(app: tauri::AppHandle) -> Result<Vec<ProjectRecord>, IpcError> {
+    registry_projects_impl(&super::registry_path(&app)?)
+}
+
+pub fn registry_projects_impl(registry: &Path) -> Result<Vec<ProjectRecord>, IpcError> {
+    Ok(registry::list_projects(&registry::open_registry(
+        registry,
+    )?)?)
+}
+
+#[tauri::command]
+pub fn registry_groups(app: tauri::AppHandle) -> Result<Vec<GroupRecord>, IpcError> {
+    registry_groups_impl(&super::registry_path(&app)?)
+}
+
+pub fn registry_groups_impl(registry: &Path) -> Result<Vec<GroupRecord>, IpcError> {
+    Ok(registry::list_groups(&registry::open_registry(registry)?)?)
+}
+
+#[tauri::command]
+pub fn registry_archive(app: tauri::AppHandle, id: String, archived: bool) -> Result<(), IpcError> {
+    registry_archive_impl(&super::registry_path(&app)?, &id, archived)
+}
+
+pub fn registry_archive_impl(registry: &Path, id: &str, archived: bool) -> Result<(), IpcError> {
+    Ok(registry::set_archived(
+        &registry::open_registry(registry)?,
+        id,
+        archived,
+    )?)
+}
+
+#[tauri::command]
+pub fn registry_forget_project(app: tauri::AppHandle, id: String) -> Result<(), IpcError> {
+    registry_forget_project_impl(&super::registry_path(&app)?, &id)
+}
+
+pub fn registry_forget_project_impl(registry: &Path, id: &str) -> Result<(), IpcError> {
+    Ok(registry::forget_project(
+        &registry::open_registry(registry)?,
+        id,
+    )?)
+}
+
+#[tauri::command]
+pub fn registry_forget_group(app: tauri::AppHandle, id: String) -> Result<(), IpcError> {
+    registry_forget_group_impl(&super::registry_path(&app)?, &id)
+}
+
+pub fn registry_forget_group_impl(registry: &Path, id: &str) -> Result<(), IpcError> {
+    Ok(registry::forget_group(
+        &registry::open_registry(registry)?,
+        id,
+    )?)
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingEntry {
+    pub key: String,
+    pub value_json: String,
+}
+
+#[tauri::command]
+pub fn settings_list(app: tauri::AppHandle) -> Result<Vec<SettingEntry>, IpcError> {
+    settings_list_impl(&super::registry_path(&app)?)
+}
+
+pub fn settings_list_impl(registry: &Path) -> Result<Vec<SettingEntry>, IpcError> {
+    let rows = registry::list_settings(&registry::open_registry(registry)?)?;
+    Ok(rows
+        .into_iter()
+        .map(|(key, value_json)| SettingEntry { key, value_json })
+        .collect())
+}
+
+#[tauri::command]
+pub fn setting_get(app: tauri::AppHandle, key: String) -> Result<Option<String>, IpcError> {
+    setting_get_impl(&super::registry_path(&app)?, &key)
+}
+
+pub fn setting_get_impl(registry: &Path, key: &str) -> Result<Option<String>, IpcError> {
+    Ok(registry::get_setting(
+        &registry::open_registry(registry)?,
+        key,
+    )?)
+}
+
+#[tauri::command]
+pub fn setting_set(app: tauri::AppHandle, key: String, value_json: String) -> Result<(), IpcError> {
+    setting_set_impl(&super::registry_path(&app)?, &key, &value_json)
+}
+
+pub fn setting_set_impl(registry: &Path, key: &str, value_json: &str) -> Result<(), IpcError> {
+    Ok(registry::set_setting(
+        &registry::open_registry(registry)?,
+        key,
+        value_json,
+    )?)
+}
+
+#[tauri::command]
+pub fn setting_delete(app: tauri::AppHandle, key: String) -> Result<(), IpcError> {
+    setting_delete_impl(&super::registry_path(&app)?, &key)
+}
+
+pub fn setting_delete_impl(registry: &Path, key: &str) -> Result<(), IpcError> {
+    Ok(registry::delete_setting(
+        &registry::open_registry(registry)?,
+        key,
+    )?)
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderCheck {
+    pub has_database: bool,
+    pub kind: Option<String>,
+    pub id: Option<String>,
+    pub name: Option<String>,
+}
+
+#[tauri::command]
+pub fn registry_check_folder(folder: String) -> Result<FolderCheck, IpcError> {
+    check_folder_impl(Path::new(&folder))
+}
+
+/// Reads `meta` without migrating. A file that is not a Novelink database is `invalid`.
+pub fn check_folder_impl(folder: &Path) -> Result<FolderCheck, IpcError> {
+    let db = folder.join("novelink.db");
+    if !db.exists() {
+        return Ok(FolderCheck {
+            has_database: false,
+            kind: None,
+            id: None,
+            name: None,
+        });
+    }
+    let conn =
+        Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(not_novelink)?;
+    let meta = |key: &str| -> Result<Option<String>, IpcError> {
+        conn.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
+            .optional()
+            .map_err(not_novelink)
+    };
+    Ok(FolderCheck {
+        has_database: true,
+        kind: meta("kind")?,
+        id: meta("id")?,
+        name: meta("name")?,
+    })
+}
+
+fn not_novelink(e: rusqlite::Error) -> IpcError {
+    IpcError {
+        code: "invalid".into(),
+        message: format!("not a Novelink file: {e}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::{create_group, create_project, meta_get, open_project};
+    use std::fs;
+    use std::path::PathBuf;
+
+    #[test]
+    fn check_folder_without_database_reports_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = check_folder_impl(&dir.path().join("nope")).unwrap();
+        assert_eq!(
+            missing,
+            FolderCheck {
+                has_database: false,
+                kind: None,
+                id: None,
+                name: None
+            }
+        );
+        let empty = folder(dir.path(), "empty", false);
+        assert!(!check_folder_impl(Path::new(&empty)).unwrap().has_database);
+    }
+
+    #[test]
+    fn check_folder_reads_project_meta() {
+        let dir = tempfile::tempdir().unwrap();
+        let pdir = dir.path().join("p");
+        fs::create_dir_all(&pdir).unwrap();
+        drop(create_project(&pdir.join("novelink.db"), "Book", None).unwrap());
+        let expected_id = {
+            let (conn, _) = open_project(&pdir.join("novelink.db")).unwrap();
+            meta_get(&conn, "id").unwrap().unwrap()
+        };
+        let check = check_folder_impl(&pdir).unwrap();
+        assert!(check.has_database);
+        assert_eq!(check.kind.as_deref(), Some("project"));
+        assert_eq!(check.id, Some(expected_id));
+        assert_eq!(check.name.as_deref(), Some("Book"));
+    }
+
+    #[test]
+    fn check_folder_reads_group_meta() {
+        let dir = tempfile::tempdir().unwrap();
+        let gdir = dir.path().join("g");
+        fs::create_dir_all(&gdir).unwrap();
+        drop(create_group(&gdir.join("novelink.db"), "Series").unwrap());
+        let check = check_folder_impl(&gdir).unwrap();
+        assert_eq!(check.kind.as_deref(), Some("group"));
+        assert!(check.id.is_some());
+        assert_eq!(check.name.as_deref(), Some("Series"));
+    }
+
+    #[test]
+    fn check_folder_rejects_non_database_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let fdir = folder(dir.path(), "junk", false);
+        fs::write(
+            Path::new(&fdir).join("novelink.db"),
+            b"this is plain text, not sqlite",
+        )
+        .unwrap();
+        assert_eq!(
+            check_folder_impl(Path::new(&fdir)).unwrap_err().code,
+            "invalid"
+        );
+    }
+
+    #[test]
+    fn settings_round_trip_list_and_delete() {
+        let dir = tempfile::tempdir().unwrap();
+        let reg = registry_at(dir.path());
+        setting_set_impl(&reg, "theme", "\"dark\"").unwrap();
+        setting_set_impl(&reg, "theme", "{\"v\":2}").unwrap();
+        setting_set_impl(&reg, "a", "1").unwrap();
+        assert_eq!(
+            setting_get_impl(&reg, "theme").unwrap().as_deref(),
+            Some("{\"v\":2}")
+        );
+        let entries = settings_list_impl(&reg).unwrap();
+        assert_eq!(
+            entries,
+            [
+                SettingEntry {
+                    key: "a".into(),
+                    value_json: "1".into()
+                },
+                SettingEntry {
+                    key: "theme".into(),
+                    value_json: "{\"v\":2}".into()
+                },
+            ]
+        );
+        setting_delete_impl(&reg, "theme").unwrap();
+        assert_eq!(setting_get_impl(&reg, "theme").unwrap(), None);
+        assert_eq!(
+            setting_delete_impl(&reg, "theme").unwrap_err().code,
+            "notFound"
+        );
+    }
+
+    #[test]
+    fn setting_rejects_invalid_json_and_unknown_key_is_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let reg = registry_at(dir.path());
+        assert_eq!(
+            setting_set_impl(&reg, "k", "{oops").unwrap_err().code,
+            "invalid"
+        );
+        assert_eq!(setting_get_impl(&reg, "k").unwrap(), None);
+        assert_eq!(setting_get_impl(&reg, "unknown").unwrap(), None);
+    }
+
+    fn registry_at(dir: &Path) -> PathBuf {
+        dir.join("app.db")
+    }
+
+    /// Creates `<dir>/<name>`, with an empty `novelink.db` when `with_db`.
+    fn folder(dir: &Path, name: &str, with_db: bool) -> String {
+        let folder = dir.join(name);
+        fs::create_dir_all(&folder).unwrap();
+        if with_db {
+            fs::write(folder.join("novelink.db"), b"").unwrap();
+        }
+        folder.to_str().unwrap().to_string()
+    }
+
+    #[test]
+    fn empty_registry_lists_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let reg = registry_at(dir.path());
+        assert!(registry_projects_impl(&reg).unwrap().is_empty());
+        assert!(registry_groups_impl(&reg).unwrap().is_empty());
+    }
+
+    #[test]
+    fn registry_file_is_created_on_first_use_with_missing_parent() {
+        let dir = tempfile::tempdir().unwrap();
+        let reg = dir.path().join("a").join("b").join("app.db");
+        assert!(!reg.exists());
+        registry_projects_impl(&reg).unwrap();
+        assert!(reg.exists());
+    }
+
+    #[test]
+    fn lists_report_missing_flags() {
+        let dir = tempfile::tempdir().unwrap();
+        let reg = registry_at(dir.path());
+        let conn = registry::open_registry(&reg).unwrap();
+        let p_ok = folder(dir.path(), "p-ok", true);
+        let p_gone = folder(dir.path(), "p-gone", false);
+        let g_gone = folder(dir.path(), "g-gone", false);
+        registry::upsert_project(&conn, "p1", &p_ok, "Ok", None).unwrap();
+        registry::upsert_project(&conn, "p2", &p_gone, "Gone", None).unwrap();
+        registry::upsert_group(&conn, "g1", &g_gone, "G").unwrap();
+        drop(conn);
+
+        let projects = registry_projects_impl(&reg).unwrap();
+        let missing: Vec<(&str, bool)> = projects
+            .iter()
+            .map(|p| (p.id.as_str(), p.missing))
+            .collect();
+        assert_eq!(missing.len(), 2);
+        assert!(missing.contains(&("p1", false)));
+        assert!(missing.contains(&("p2", true)));
+        let groups = registry_groups_impl(&reg).unwrap();
+        assert_eq!(groups.len(), 1);
+        assert!(groups[0].missing);
+    }
+
+    #[test]
+    fn archive_toggles_and_unknown_id_is_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let reg = registry_at(dir.path());
+        let conn = registry::open_registry(&reg).unwrap();
+        registry::upsert_project(&conn, "p1", "/a", "P", None).unwrap();
+        drop(conn);
+
+        registry_archive_impl(&reg, "p1", true).unwrap();
+        assert!(registry_projects_impl(&reg).unwrap()[0].archived);
+        registry_archive_impl(&reg, "p1", false).unwrap();
+        assert!(!registry_projects_impl(&reg).unwrap()[0].archived);
+        assert_eq!(
+            registry_archive_impl(&reg, "nope", true).unwrap_err().code,
+            "notFound"
+        );
+    }
+
+    #[test]
+    fn forget_project_removes_row_but_not_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let reg = registry_at(dir.path());
+        let pdir = folder(dir.path(), "p", true);
+        let conn = registry::open_registry(&reg).unwrap();
+        registry::upsert_project(&conn, "p1", &pdir, "P", None).unwrap();
+        drop(conn);
+
+        registry_forget_project_impl(&reg, "p1").unwrap();
+        assert!(registry_projects_impl(&reg).unwrap().is_empty());
+        assert!(Path::new(&pdir).join("novelink.db").exists());
+        assert_eq!(
+            registry_forget_project_impl(&reg, "p1").unwrap_err().code,
+            "notFound"
+        );
+    }
+
+    #[test]
+    fn forget_group_detaches_projects_and_keeps_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let reg = registry_at(dir.path());
+        let gdir = folder(dir.path(), "g", true);
+        let conn = registry::open_registry(&reg).unwrap();
+        registry::upsert_group(&conn, "g1", &gdir, "G").unwrap();
+        registry::upsert_project(&conn, "p1", "/p1", "P1", Some("g1")).unwrap();
+        drop(conn);
+
+        registry_forget_group_impl(&reg, "g1").unwrap();
+        assert!(registry_groups_impl(&reg).unwrap().is_empty());
+        let projects = registry_projects_impl(&reg).unwrap();
+        assert_eq!(projects.len(), 1);
+        assert_eq!(projects[0].group_id, None);
+        assert!(Path::new(&gdir).join("novelink.db").exists());
+    }
+}
