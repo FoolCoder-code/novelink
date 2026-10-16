@@ -9,6 +9,9 @@ use serde::{Deserialize, Serialize};
 use super::effective_entries::{EntrySource, group_available};
 use super::open::Result;
 
+/// Ids per `IN (...)` list, to stay under SQLite's bound-variable limit.
+const CHUNK: usize = 500;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ListValue {
@@ -52,6 +55,24 @@ fn per_file(files: &[&str], body: impl Fn(&str) -> String) -> String {
         .map(|f| body(f))
         .collect::<Vec<_>>()
         .join(" UNION ALL ")
+}
+
+/// Group entries are `Overridden` when they have a value override or an alias addition.
+fn source_of(grp: bool, overridden: bool) -> EntrySource {
+    match (grp, overridden) {
+        (false, _) => EntrySource::Own,
+        (true, false) => EntrySource::Group,
+        (true, true) => EntrySource::Overridden,
+    }
+}
+
+/// `?1,?2,...` and the matching bound values.
+fn in_list(ids: &[String]) -> (String, Vec<Value>) {
+    let list = (1..=ids.len())
+        .map(|i| format!("?{i}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    (list, ids.iter().cloned().map(Value::Text).collect())
 }
 
 fn type_arg(type_id: Option<&str>) -> Value {
@@ -275,11 +296,7 @@ pub fn entries_summary(conn: &Connection, type_id: Option<&str>) -> Result<Vec<E
                     })
                 })
                 .collect();
-            let source = match (b.grp, touched.contains(&b.id)) {
-                (false, _) => EntrySource::Own,
-                (true, false) => EntrySource::Group,
-                (true, true) => EntrySource::Overridden,
-            };
+            let source = source_of(b.grp, touched.contains(&b.id));
             EntrySummary {
                 source,
                 name: names
@@ -295,6 +312,63 @@ pub fn entries_summary(conn: &Connection, type_id: Option<&str>) -> Result<Vec<E
             }
         })
         .collect())
+}
+
+/// Statements: 2 group check + 1 count. Types with no entries are not listed.
+pub fn type_counts(conn: &Connection) -> Result<Vec<TypeCount>> {
+    let files = file_set(conn)?;
+    let sql = format!(
+        "SELECT type_id, COUNT(*) FROM ({}) GROUP BY type_id ORDER BY type_id",
+        per_file(&files, |f| format!("SELECT type_id FROM {f}.entries"))
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([], |r| {
+        Ok(TypeCount {
+            type_id: r.get(0)?,
+            count: r.get(1)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Names for the given ids, in input order. Unknown ids are omitted; `main` wins over `grp`.
+/// Per chunk of CHUNK ids: 3 statements (entries, names, overrides). Group check: 2, once.
+pub fn entry_names(conn: &Connection, ids: &[String]) -> Result<Vec<EntryName>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let files = file_set(conn)?;
+    let grp = files.contains(&"grp");
+    let mut found: HashMap<String, EntryName> = HashMap::new();
+    for chunk in ids.chunks(CHUNK) {
+        let (list, params) = in_list(chunk);
+        let mut bases = raw_entries(conn, &files, &format!("id IN ({list})"), &params)?;
+        let names = alias_names(conn, &files, &format!("a.entry_id IN ({list})"), &params)?;
+        let touched = if grp {
+            overridden_ids(conn, &format!("group_entry_id IN ({list})"), &params)?
+        } else {
+            HashSet::new()
+        };
+        bases.sort_by_key(|b| b.grp);
+        for b in bases {
+            if found.contains_key(&b.id) {
+                continue;
+            }
+            found.insert(
+                b.id.clone(),
+                EntryName {
+                    name: names
+                        .get(&(b.grp, b.id.clone()))
+                        .cloned()
+                        .unwrap_or_default(),
+                    source: source_of(b.grp, touched.contains(&b.id)),
+                    id: b.id,
+                    type_id: b.type_id,
+                },
+            );
+        }
+    }
+    Ok(ids.iter().filter_map(|id| found.get(id).cloned()).collect())
 }
 
 #[cfg(test)]
@@ -548,5 +622,125 @@ mod tests {
         assert_eq!(list[0].name, "Gray");
         assert_eq!(list[0].mention_count, 0);
         assert_eq!(list[0].list_values.len(), 1);
+    }
+
+    #[test]
+    fn type_counts_merge_own_and_group_and_skip_empty_types() {
+        let dir = TempDir::new().unwrap();
+        let gpath = dir.path().join("g.db");
+        let g = create_group(&gpath, "G").unwrap();
+        let gid = meta_get(&g, "id").unwrap().unwrap();
+        let t = create_type(&g, "角色", "c", "circle").unwrap().id;
+        for name in ["Gray", "Hal"] {
+            entries::create_entry(&g, &t, Some(name)).unwrap();
+        }
+        drop(g);
+
+        let ppath = dir.path().join("p.db");
+        drop(create_project(&ppath, "P", Some((&gid, gpath.to_str().unwrap()))).unwrap());
+        let (p, _) = open_project(&ppath).unwrap();
+        entries::create_entry(&p, &t, Some("Own")).unwrap();
+        let x = create_type(&p, "道具", "c", "triangle").unwrap().id;
+        entries::create_entry(&p, &x, Some("Sword")).unwrap();
+        create_type(&p, "空", "c", "circle").unwrap();
+
+        let mut expected = vec![
+            TypeCount {
+                type_id: t.clone(),
+                count: 3,
+            },
+            TypeCount {
+                type_id: x.clone(),
+                count: 1,
+            },
+        ];
+        expected.sort_by(|a, b| a.type_id.cmp(&b.type_id));
+        assert_eq!(type_counts(&p).unwrap(), expected);
+    }
+
+    #[test]
+    fn type_counts_plain_project_and_group_session() {
+        let dir = TempDir::new().unwrap();
+        let p = project(&dir);
+        let t = create_type(&p, "角色", "c", "circle").unwrap().id;
+        entries::create_entry(&p, &t, Some("A")).unwrap();
+        entries::create_entry(&p, &t, Some("B")).unwrap();
+        assert_eq!(
+            type_counts(&p).unwrap(),
+            vec![TypeCount {
+                type_id: t.clone(),
+                count: 2
+            }]
+        );
+
+        let g = create_group(&dir.path().join("g.db"), "G").unwrap();
+        let gt = create_type(&g, "角色", "c", "circle").unwrap().id;
+        entries::create_entry(&g, &gt, Some("C")).unwrap();
+        assert_eq!(
+            type_counts(&g).unwrap(),
+            vec![TypeCount {
+                type_id: gt,
+                count: 1
+            }]
+        );
+    }
+
+    #[test]
+    fn entry_names_follow_input_order_and_skip_unknown_ids() {
+        let dir = TempDir::new().unwrap();
+        let gpath = dir.path().join("g.db");
+        let g = create_group(&gpath, "G").unwrap();
+        let gid = meta_get(&g, "id").unwrap().unwrap();
+        let t = create_type(&g, "角色", "c", "circle").unwrap().id;
+        let g1 = entries::create_entry(&g, &t, Some("Gray")).unwrap().id;
+        let g2 = entries::create_entry(&g, &t, Some("Hal")).unwrap().id;
+        drop(g);
+
+        let ppath = dir.path().join("p.db");
+        drop(create_project(&ppath, "P", Some((&gid, gpath.to_str().unwrap()))).unwrap());
+        let (p, _) = open_project(&ppath).unwrap();
+        let own = entries::create_entry(&p, &t, Some("Own")).unwrap().id;
+
+        let ids = vec![g2.clone(), "missing".to_string(), own.clone(), g1.clone()];
+        let got = entry_names(&p, &ids).unwrap();
+        let shape: Vec<(&str, &str, EntrySource)> = got
+            .iter()
+            .map(|e| (e.id.as_str(), e.name.as_str(), e.source))
+            .collect();
+        assert_eq!(
+            shape,
+            vec![
+                (g2.as_str(), "Hal", EntrySource::Group),
+                (own.as_str(), "Own", EntrySource::Own),
+                (g1.as_str(), "Gray", EntrySource::Group),
+            ]
+        );
+        assert!(got.iter().all(|e| e.type_id == t));
+        assert!(entry_names(&p, &[]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn entry_names_longer_than_one_chunk() {
+        let dir = TempDir::new().unwrap();
+        let p = project(&dir);
+        let t = create_type(&p, "角色", "c", "circle").unwrap().id;
+        let ids: Vec<String> = (0..300)
+            .map(|i| {
+                entries::create_entry(&p, &t, Some(&format!("E{i}")))
+                    .unwrap()
+                    .id
+            })
+            .collect();
+        let mut input = Vec::new();
+        for (i, id) in ids.iter().enumerate() {
+            input.push(format!("unknown-{i}"));
+            input.push(id.clone());
+        }
+        assert!(input.len() > CHUNK);
+        let got = entry_names(&p, &input).unwrap();
+        assert_eq!(got.len(), 300);
+        for (e, id) in got.iter().zip(&ids) {
+            assert_eq!(&e.id, id);
+        }
     }
 }
