@@ -136,7 +136,18 @@ pub fn relation_aliases_list_impl(
     label: &str,
     relation_id: &str,
 ) -> Result<Vec<RelationAlias>, IpcError> {
-    sessions.with(label, |s| Ok(list_relation_aliases(s.conn(), relation_id)?))
+    sessions.with(label, |s| {
+        if reads_group(s) {
+            Ok(
+                crate::db::effective_entries::list_effective_relation_aliases(
+                    s.conn(),
+                    relation_id,
+                )?,
+            )
+        } else {
+            Ok(list_relation_aliases(s.conn(), relation_id)?)
+        }
+    })
 }
 
 pub fn alias_options_impl(
@@ -667,6 +678,27 @@ mod tests {
             .collect();
         assert!(texts.contains(&"老友".to_string()));
         assert!(texts.contains(&"恩師".to_string()));
+    }
+
+    #[test]
+    fn project_with_group_lists_group_relation_aliases() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        let ppath = path_str(&dir.path().join("p.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        let a = new_entry(&sessions, "g", "甲");
+        let b = new_entry(&sessions, "g", "乙");
+        let group_rel = relation_create_impl(&sessions, "g", &a, &b, "友人").unwrap();
+        relation_alias_add_impl(&sessions, "g", &group_rel.id, "老友").unwrap();
+        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath)).unwrap();
+
+        let texts: Vec<String> = relation_aliases_list_impl(&sessions, "p", &group_rel.id)
+            .unwrap()
+            .into_iter()
+            .map(|a| a.text)
+            .collect();
+        assert_eq!(texts, vec!["老友"]);
     }
 
     #[test]
