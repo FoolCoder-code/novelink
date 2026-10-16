@@ -38,7 +38,7 @@ Tauri 2 + Vue 3 (TypeScript, Pinia, Vue Router) desktop app for novelists. Targe
 ## Git
 
 - Run every git operation as the repo's configured identity (`FoolCoder <flywing951226@gmail.com>`). Never override author or committer.
-- Never commit anything under `docs/`.
+- Keep `docs/` internal. Never commit or push it.
 - Never push to `main`. Never force-push. Never merge.
 
 ## Workflow
