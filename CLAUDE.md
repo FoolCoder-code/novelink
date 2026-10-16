@@ -52,6 +52,7 @@ Tauri 2 + Vue 3 (TypeScript, Pinia, Vue Router) desktop app for novelists. Targe
 
 - Give each sub-agent **one** task.
 - Each sub-agent works in its own worktree on its own branch `agent/<task-slug>` and commits there only.
+- Commit often: after each small component or step, not once per feature. Each commit builds and passes tests.
 - A sub-agent reports the branch name and the verification result.
 
 ## Open decisions
