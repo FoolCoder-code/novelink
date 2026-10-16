@@ -180,7 +180,6 @@ pub fn entry_create_impl(
 }
 
 /// Sets the handle of an own entry. Group entries are read-only from a project.
-#[allow(dead_code)] // Registered in lib.rs by the lead.
 pub fn entry_handle_set_impl(
     sessions: &Sessions,
     label: &str,
@@ -538,8 +537,6 @@ pub fn entry_delete(
 ) -> Result<(), IpcError> {
     entry_delete_impl(&state, window.label(), &id)
 }
-
-#[allow(dead_code)] // Registered in lib.rs by the lead.
 #[tauri::command]
 pub fn entry_handle_set(
     window: tauri::Window,

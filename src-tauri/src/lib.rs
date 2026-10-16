@@ -39,6 +39,7 @@ pub fn run() {
             commands::summary::entries_summary,
             commands::summary::type_counts,
             commands::summary::entry_names,
+            commands::types_entries::entry_handle_set,
             commands::types_entries::entry_aliases,
             commands::types_entries::entry_alias_add,
             commands::types_entries::entry_alias_rename,
