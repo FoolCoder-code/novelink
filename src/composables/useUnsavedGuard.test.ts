@@ -1,5 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
@@ -14,6 +14,7 @@ type CloseHandler = (event: { preventDefault: () => void }) => Promise<void>
 let closeHandler: CloseHandler | null
 let guard: ReturnType<typeof useUnsavedGuard>
 const unlisten = vi.fn<() => void>()
+let mounted: { unmount: () => void }[] = []
 
 function source() {
   return { save: vi.fn<() => Promise<void>>(() => Promise.resolve()), discard: vi.fn<() => void>() }
@@ -53,6 +54,7 @@ async function mountPage(page: DirtySource = source()) {
     global: { plugins: [pinia, router] },
   })
   await flushPromises()
+  mounted.push(wrapper)
   return { wrapper, router, dirty: useDirtyStore() }
 }
 
@@ -69,8 +71,13 @@ async function leaveAndAnswer(
 
 beforeEach(() => {
   closeHandler = null
+  mounted = []
   unlisten.mockClear()
   useTauriWindow()
+})
+
+afterEach(() => {
+  mounted.forEach((wrapper) => wrapper.unmount())
 })
 
 describe('useUnsavedGuard', () => {
@@ -121,30 +128,18 @@ describe('useUnsavedGuard', () => {
     expect(dirty.confirmOpen).toBe(false)
   })
 
-  it('adds a beforeunload listener only while dirty', async () => {
+  it('prompts on beforeunload only while dirty', async () => {
     await mountPage()
-    const add = vi.spyOn(window, 'addEventListener')
-    const remove = vi.spyOn(window, 'removeEventListener')
     guard.markDirty()
     await flushPromises()
-    expect(add).toHaveBeenCalledWith('beforeunload', expect.any(Function))
+    const dirtyEvent = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(dirtyEvent)
+    expect(dirtyEvent.defaultPrevented).toBe(true)
     guard.markClean()
     await flushPromises()
-    expect(remove).toHaveBeenCalledWith('beforeunload', expect.any(Function))
-    add.mockRestore()
-    remove.mockRestore()
-  })
-
-  it('sets returnValue on beforeunload while dirty', async () => {
-    await mountPage()
-    const add = vi.spyOn(window, 'addEventListener')
-    guard.markDirty()
-    await flushPromises()
-    const handler = add.mock.calls.find(([type]) => type === 'beforeunload')![1] as (e: BeforeUnloadEvent) => void
-    const event = { returnValue: true } as BeforeUnloadEvent
-    handler(event)
-    expect(event.returnValue).toBe('')
-    add.mockRestore()
+    const cleanEvent = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(cleanEvent)
+    expect(cleanEvent.defaultPrevented).toBe(false)
   })
 
   it('prevents window close when the user cancels', async () => {
@@ -173,11 +168,11 @@ describe('useUnsavedGuard', () => {
     const { wrapper } = await mountPage()
     guard.markDirty()
     await flushPromises()
-    const remove = vi.spyOn(window, 'removeEventListener')
     wrapper.unmount()
     expect(unlisten).toHaveBeenCalledTimes(1)
-    expect(remove).toHaveBeenCalledWith('beforeunload', expect.any(Function))
-    remove.mockRestore()
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(false)
   })
 
   it('does not throw outside Tauri', async () => {

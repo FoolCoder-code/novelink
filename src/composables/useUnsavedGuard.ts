@@ -10,7 +10,8 @@ export function useUnsavedGuard(id: string, source: DirtySource) {
   let unmounted = false
 
   function onBeforeUnload(event: BeforeUnloadEvent) {
-    event.returnValue = ''
+    event.preventDefault()
+    event.returnValue = 'unsaved'
   }
 
   watch(dirtyHere, (isDirty) => {
