@@ -304,6 +304,7 @@ mod tests {
             "P",
             None,
             "blank",
+            true,
             None,
         )
         .unwrap();
@@ -408,7 +409,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let s = Sessions::default();
         let path = dir.path().join("g.db");
-        session_create_group_impl(&s, "g", path.to_str().unwrap(), "G", None).unwrap();
+        session_create_group_impl(&s, "g", path.to_str().unwrap(), "G", true, None).unwrap();
         for err in all_commands(&s, "g") {
             let err = err.expect("group session must reject the command");
             assert_eq!(err.code, "invalid");

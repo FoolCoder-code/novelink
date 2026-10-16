@@ -174,6 +174,7 @@ pub fn session_create_group_impl(
     label: &str,
     folder: &str,
     name: &str,
+    open: bool,
     registry: Option<&Path>,
 ) -> Result<SessionInfo, IpcError> {
     let folder = Path::new(folder);
@@ -182,14 +183,15 @@ pub fn session_create_group_impl(
     let conn = create_group(&file, name)?;
     seed_builtin_types(&conn)?;
     record_group(registry, &conn, folder);
-    register(
-        sessions,
-        label,
-        Session::Group {
-            conn,
-            path: folder.to_path_buf(),
-        },
-    )
+    let session = Session::Group {
+        conn,
+        path: folder.to_path_buf(),
+    };
+    if open {
+        register(sessions, label, session)
+    } else {
+        session.info()
+    }
 }
 
 pub fn session_create_project_impl(
@@ -199,6 +201,7 @@ pub fn session_create_project_impl(
     name: &str,
     group_folder: Option<&str>,
     template: &str,
+    open: bool,
     registry: Option<&Path>,
 ) -> Result<SessionInfo, IpcError> {
     let template = Template::parse(template)?;
@@ -228,15 +231,16 @@ pub fn session_create_project_impl(
         add_member(Path::new(gf), &id, folder)?;
     }
     record_project(registry, &conn, folder);
-    register(
-        sessions,
-        label,
-        Session::Project {
-            conn,
-            group_status,
-            path: folder.to_path_buf(),
-        },
-    )
+    let session = Session::Project {
+        conn,
+        group_status,
+        path: folder.to_path_buf(),
+    };
+    if open {
+        register(sessions, label, session)
+    } else {
+        session.info()
+    }
 }
 
 pub fn session_open_group_impl(
@@ -308,9 +312,17 @@ pub fn session_create_group(
     app: tauri::AppHandle,
     folder: String,
     name: String,
+    open: bool,
 ) -> Result<SessionInfo, IpcError> {
     let registry = super::registry_path(&app).ok();
-    session_create_group_impl(&state, window.label(), &folder, &name, registry.as_deref())
+    session_create_group_impl(
+        &state,
+        window.label(),
+        &folder,
+        &name,
+        open,
+        registry.as_deref(),
+    )
 }
 
 #[tauri::command]
@@ -322,6 +334,7 @@ pub fn session_create_project(
     name: String,
     group_folder: Option<String>,
     template: String,
+    open: bool,
 ) -> Result<SessionInfo, IpcError> {
     let registry = super::registry_path(&app).ok();
     session_create_project_impl(
@@ -331,6 +344,7 @@ pub fn session_create_project(
         &name,
         group_folder.as_deref(),
         &template,
+        open,
         registry.as_deref(),
     )
 }
@@ -441,15 +455,23 @@ mod tests {
         let gpath = path_str(&dir.path().join("g"));
         let ppath = path_str(&dir.path().join("p"));
 
-        let g = session_create_group_impl(&sessions, "w1", &gpath, "G", None).unwrap();
+        let g = session_create_group_impl(&sessions, "w1", &gpath, "G", true, None).unwrap();
         assert_eq!((g.kind.as_str(), g.name.as_str()), ("group", "G"));
         assert_eq!(g.path, gpath);
         assert_eq!(g.group_status, None);
         assert!(!g.id.is_empty());
 
-        let p =
-            session_create_project_impl(&sessions, "w2", &ppath, "P", Some(&gpath), "blank", None)
-                .unwrap();
+        let p = session_create_project_impl(
+            &sessions,
+            "w2",
+            &ppath,
+            "P",
+            Some(&gpath),
+            "blank",
+            true,
+            None,
+        )
+        .unwrap();
         assert_eq!((p.kind.as_str(), p.name.as_str()), ("project", "P"));
         assert_eq!(p.path, ppath);
         assert_eq!(p.group_status.as_deref(), Some("attached"));
@@ -468,9 +490,18 @@ mod tests {
         let sessions = Sessions::default();
         let gpath = path_str(&dir.path().join("g"));
         let ppath = path_str(&dir.path().join("p"));
-        session_create_group_impl(&sessions, "g", &gpath, "G", None).unwrap();
-        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath), "blank", None)
-            .unwrap();
+        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
+        session_create_project_impl(
+            &sessions,
+            "p",
+            &ppath,
+            "P",
+            Some(&gpath),
+            "blank",
+            true,
+            None,
+        )
+        .unwrap();
         for folder in [&gpath, &ppath] {
             assert!(db_of(folder).is_file());
             assert!(Path::new(folder).join("assets").is_dir());
@@ -482,8 +513,9 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let sessions = Sessions::default();
         let gpath = path_str(&dir.path().join("g"));
-        session_create_group_impl(&sessions, "a", &gpath, "G", None).unwrap();
-        let err = session_create_group_impl(&sessions, "b", &gpath, "Other", None).unwrap_err();
+        session_create_group_impl(&sessions, "a", &gpath, "G", true, None).unwrap();
+        let err =
+            session_create_group_impl(&sessions, "b", &gpath, "Other", true, None).unwrap_err();
         assert_eq!(err.code, "pathExists");
         assert!(session_info_impl(&sessions, "b").is_err());
     }
@@ -505,7 +537,8 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let sessions = Sessions::default();
         let ppath = path_str(&dir.path().join("p"));
-        session_create_project_impl(&sessions, "p", &ppath, "P", None, "blank", None).unwrap();
+        session_create_project_impl(&sessions, "p", &ppath, "P", None, "blank", true, None)
+            .unwrap();
         assert_eq!(
             tree(&sessions, "p"),
             [pair("chapter", "第 1 章"), pair("scene", "場景 1")]
@@ -518,9 +551,18 @@ mod tests {
         let sessions = Sessions::default();
         let gpath = path_str(&dir.path().join("g"));
         let ppath = path_str(&dir.path().join("p"));
-        session_create_group_impl(&sessions, "g", &gpath, "G", None).unwrap();
-        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath), "novel", None)
-            .unwrap();
+        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
+        session_create_project_impl(
+            &sessions,
+            "p",
+            &ppath,
+            "P",
+            Some(&gpath),
+            "novel",
+            true,
+            None,
+        )
+        .unwrap();
         assert_eq!(
             tree(&sessions, "p"),
             [
@@ -536,7 +578,8 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let sessions = Sessions::default();
         let ppath = path_str(&dir.path().join("p"));
-        session_create_project_impl(&sessions, "p", &ppath, "P", None, "short", None).unwrap();
+        session_create_project_impl(&sessions, "p", &ppath, "P", None, "short", true, None)
+            .unwrap();
         assert_eq!(
             tree(&sessions, "p"),
             [pair("chapter", "正文"), pair("scene", "正文")]
@@ -548,8 +591,9 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let sessions = Sessions::default();
         let ppath = path_str(&dir.path().join("p"));
-        let err = session_create_project_impl(&sessions, "p", &ppath, "P", None, "poem", None)
-            .unwrap_err();
+        let err =
+            session_create_project_impl(&sessions, "p", &ppath, "P", None, "poem", true, None)
+                .unwrap_err();
         assert_eq!(err.code, "invalid");
         assert!(!dir.path().join("p").exists());
     }
@@ -558,12 +602,24 @@ mod tests {
     fn two_windows_hold_two_files_and_close_is_per_window() {
         let dir = TempDir::new().unwrap();
         let sessions = Sessions::default();
-        let a =
-            session_create_group_impl(&sessions, "a", &path_str(&dir.path().join("a")), "A", None)
-                .unwrap();
-        let b =
-            session_create_group_impl(&sessions, "b", &path_str(&dir.path().join("b")), "B", None)
-                .unwrap();
+        let a = session_create_group_impl(
+            &sessions,
+            "a",
+            &path_str(&dir.path().join("a")),
+            "A",
+            true,
+            None,
+        )
+        .unwrap();
+        let b = session_create_group_impl(
+            &sessions,
+            "b",
+            &path_str(&dir.path().join("b")),
+            "B",
+            true,
+            None,
+        )
+        .unwrap();
         assert_ne!(a.id, b.id);
 
         assert_eq!(session_info_impl(&sessions, "a").unwrap(), a);
@@ -586,9 +642,18 @@ mod tests {
         let sessions = Sessions::default();
         let gpath = path_str(&dir.path().join("g"));
         let ppath = path_str(&dir.path().join("p"));
-        session_create_group_impl(&sessions, "g", &gpath, "G", None).unwrap();
-        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath), "blank", None)
-            .unwrap();
+        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
+        session_create_project_impl(
+            &sessions,
+            "p",
+            &ppath,
+            "P",
+            Some(&gpath),
+            "blank",
+            true,
+            None,
+        )
+        .unwrap();
         sessions.remove("g");
         sessions.remove("p");
 
@@ -614,9 +679,18 @@ mod tests {
         let sessions = Sessions::default();
         let gpath = path_str(&dir.path().join("g"));
         let ppath = path_str(&dir.path().join("p"));
-        session_create_group_impl(&sessions, "g", &gpath, "G", None).unwrap();
-        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath), "blank", None)
-            .unwrap();
+        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
+        session_create_project_impl(
+            &sessions,
+            "p",
+            &ppath,
+            "P",
+            Some(&gpath),
+            "blank",
+            true,
+            None,
+        )
+        .unwrap();
         sessions.remove("g");
         sessions.remove("p");
         fs::remove_file(db_of(&gpath)).unwrap();
@@ -630,8 +704,15 @@ mod tests {
     fn group_from_command_has_builtin_types() {
         let dir = TempDir::new().unwrap();
         let sessions = Sessions::default();
-        session_create_group_impl(&sessions, "g", &path_str(&dir.path().join("g")), "G", None)
-            .unwrap();
+        session_create_group_impl(
+            &sessions,
+            "g",
+            &path_str(&dir.path().join("g")),
+            "G",
+            true,
+            None,
+        )
+        .unwrap();
         let types = entry_types_list_impl(&sessions, "g").unwrap();
         assert_eq!(types.len(), 5);
         assert_eq!(types[0].name, "角色");
@@ -648,6 +729,7 @@ mod tests {
             "P",
             None,
             "blank",
+            true,
             None,
         )
         .unwrap();
@@ -659,7 +741,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let sessions = Sessions::default();
         let gpath = path_str(&dir.path().join("g"));
-        session_create_group_impl(&sessions, "g", &gpath, "G", None).unwrap();
+        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
         session_create_project_impl(
             &sessions,
             "p",
@@ -667,6 +749,7 @@ mod tests {
             "P",
             Some(&gpath),
             "blank",
+            true,
             None,
         )
         .unwrap();
@@ -685,6 +768,7 @@ mod tests {
             "P",
             Some(&gone),
             "blank",
+            true,
             None,
         )
         .unwrap_err();
@@ -709,10 +793,18 @@ mod tests {
         let sessions = Sessions::default();
         let gpath = path_str(&dir.path().join("g"));
         let ppath = path_str(&dir.path().join("p"));
-        session_create_group_impl(&sessions, "g", &gpath, "G", None).unwrap();
-        let p =
-            session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath), "blank", None)
-                .unwrap();
+        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
+        let p = session_create_project_impl(
+            &sessions,
+            "p",
+            &ppath,
+            "P",
+            Some(&gpath),
+            "blank",
+            true,
+            None,
+        )
+        .unwrap();
         assert_eq!(members(&gpath), [(p.id, ppath)]);
     }
 
@@ -722,10 +814,18 @@ mod tests {
         let sessions = Sessions::default();
         let gpath = path_str(&dir.path().join("g"));
         let ppath = path_str(&dir.path().join("p"));
-        session_create_group_impl(&sessions, "g", &gpath, "G", None).unwrap();
-        let p =
-            session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath), "blank", None)
-                .unwrap();
+        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
+        let p = session_create_project_impl(
+            &sessions,
+            "p",
+            &ppath,
+            "P",
+            Some(&gpath),
+            "blank",
+            true,
+            None,
+        )
+        .unwrap();
         sessions.remove("p");
         Connection::open(db_of(&gpath))
             .unwrap()
@@ -743,10 +843,18 @@ mod tests {
         let gpath = path_str(&dir.path().join("g"));
         let ppath = path_str(&dir.path().join("p"));
         let qpath = path_str(&dir.path().join("q"));
-        session_create_group_impl(&sessions, "g", &gpath, "G", None).unwrap();
-        let p =
-            session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath), "blank", None)
-                .unwrap();
+        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
+        let p = session_create_project_impl(
+            &sessions,
+            "p",
+            &ppath,
+            "P",
+            Some(&gpath),
+            "blank",
+            true,
+            None,
+        )
+        .unwrap();
         sessions.remove("p");
         fs::rename(&ppath, &qpath).unwrap();
 
@@ -762,10 +870,18 @@ mod tests {
         let a = path_str(&dir.path().join("a"));
         let b = path_str(&dir.path().join("b"));
         let ppath = path_str(&dir.path().join("p"));
-        session_create_group_impl(&sessions, "g", &a, "G", Some(&reg)).unwrap();
-        let p =
-            session_create_project_impl(&sessions, "p", &ppath, "P", Some(&a), "blank", Some(&reg))
-                .unwrap();
+        session_create_group_impl(&sessions, "g", &a, "G", true, Some(&reg)).unwrap();
+        let p = session_create_project_impl(
+            &sessions,
+            "p",
+            &ppath,
+            "P",
+            Some(&a),
+            "blank",
+            true,
+            Some(&reg),
+        )
+        .unwrap();
         sessions.remove("g");
         sessions.remove("p");
         fs::rename(&a, &b).unwrap();
@@ -795,7 +911,7 @@ mod tests {
         let reg = reg_db(&dir);
         let gpath = path_str(&dir.path().join("g"));
         let ppath = path_str(&dir.path().join("p"));
-        let g = session_create_group_impl(&sessions, "g", &gpath, "G", Some(&reg)).unwrap();
+        let g = session_create_group_impl(&sessions, "g", &gpath, "G", true, Some(&reg)).unwrap();
         let p = session_create_project_impl(
             &sessions,
             "p",
@@ -803,6 +919,7 @@ mod tests {
             "P",
             Some(&gpath),
             "blank",
+            true,
             Some(&reg),
         )
         .unwrap();
@@ -831,7 +948,7 @@ mod tests {
         let sessions = Sessions::default();
         let reg = reg_db(&dir);
         let ppath = path_str(&dir.path().join("p"));
-        session_create_project_impl(&sessions, "p", &ppath, "P", None, "novel", Some(&reg))
+        session_create_project_impl(&sessions, "p", &ppath, "P", None, "novel", true, Some(&reg))
             .unwrap();
         let type_id = sessions
             .with("p", |s| Ok(list_types(s.conn())?[0].id.clone()))
@@ -859,7 +976,7 @@ mod tests {
         let reg = blocker.join("app.db");
         let gpath = path_str(&dir.path().join("g"));
         let ppath = path_str(&dir.path().join("p"));
-        session_create_group_impl(&sessions, "g", &gpath, "G", Some(&reg)).unwrap();
+        session_create_group_impl(&sessions, "g", &gpath, "G", true, Some(&reg)).unwrap();
         session_create_project_impl(
             &sessions,
             "p",
@@ -867,10 +984,140 @@ mod tests {
             "P",
             Some(&gpath),
             "blank",
+            true,
             Some(&reg),
         )
         .unwrap();
         sessions.remove("p");
         session_open_project_impl(&sessions, "p", &ppath, Some(&reg)).unwrap();
+    }
+
+    #[test]
+    fn create_project_without_open_keeps_window_session() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let reg = reg_db(&dir);
+        let gpath = path_str(&dir.path().join("g"));
+        let first = path_str(&dir.path().join("first"));
+        let ppath = path_str(&dir.path().join("p"));
+        session_create_group_impl(&sessions, "w", &gpath, "G", true, Some(&reg)).unwrap();
+        let first_info = session_create_project_impl(
+            &sessions,
+            "w",
+            &first,
+            "First",
+            Some(&gpath),
+            "blank",
+            true,
+            Some(&reg),
+        )
+        .unwrap();
+
+        let info = session_create_project_impl(
+            &sessions,
+            "w",
+            &ppath,
+            "P",
+            Some(&gpath),
+            "novel",
+            false,
+            Some(&reg),
+        )
+        .unwrap();
+        assert_eq!(
+            (info.kind.as_str(), info.path.as_str()),
+            ("project", ppath.as_str())
+        );
+        assert!(db_of(&ppath).is_file());
+        assert!(Path::new(&ppath).join("assets").is_dir());
+        assert!(members(&gpath).contains(&(info.id.clone(), ppath.clone())));
+        let projects = list_projects(&open_registry(&reg).unwrap()).unwrap();
+        assert!(projects.iter().any(|p| p.id == info.id));
+        assert_eq!(session_info_impl(&sessions, "w").unwrap(), first_info);
+    }
+
+    #[test]
+    fn create_group_without_open_keeps_window_session() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let reg = reg_db(&dir);
+        let first = session_create_project_impl(
+            &sessions,
+            "w",
+            &path_str(&dir.path().join("p")),
+            "P",
+            None,
+            "blank",
+            true,
+            Some(&reg),
+        )
+        .unwrap();
+        let gpath = path_str(&dir.path().join("g"));
+
+        let info =
+            session_create_group_impl(&sessions, "w", &gpath, "G", false, Some(&reg)).unwrap();
+        assert_eq!(
+            (info.kind.as_str(), info.path.as_str()),
+            ("group", gpath.as_str())
+        );
+        assert!(db_of(&gpath).is_file());
+        assert!(Path::new(&gpath).join("assets").is_dir());
+        let groups = list_groups(&open_registry(&reg).unwrap()).unwrap();
+        assert!(groups.iter().any(|g| g.id == info.id));
+        assert_eq!(session_info_impl(&sessions, "w").unwrap(), first);
+    }
+
+    #[test]
+    fn create_without_open_and_no_session_stays_no_session() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g"));
+        session_create_group_impl(&sessions, "w", &gpath, "G", false, None).unwrap();
+        assert_eq!(
+            session_info_impl(&sessions, "w").unwrap_err().code,
+            "noSession"
+        );
+        let ppath = path_str(&dir.path().join("p"));
+        session_create_project_impl(&sessions, "w", &ppath, "P", None, "blank", false, None)
+            .unwrap();
+        assert_eq!(
+            session_info_impl(&sessions, "w").unwrap_err().code,
+            "noSession"
+        );
+    }
+
+    #[test]
+    fn create_without_open_into_existing_database_is_path_exists() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g"));
+        session_create_group_impl(&sessions, "a", &gpath, "G", true, None).unwrap();
+        let err =
+            session_create_group_impl(&sessions, "b", &gpath, "Other", false, None).unwrap_err();
+        assert_eq!(err.code, "pathExists");
+        let err =
+            session_create_project_impl(&sessions, "b", &gpath, "P", None, "blank", false, None)
+                .unwrap_err();
+        assert_eq!(err.code, "pathExists");
+        assert_eq!(
+            session_info_impl(&sessions, "b").unwrap_err().code,
+            "noSession"
+        );
+    }
+
+    #[test]
+    fn create_without_open_with_unknown_template_leaves_nothing_behind() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let ppath = path_str(&dir.path().join("p"));
+        let err =
+            session_create_project_impl(&sessions, "p", &ppath, "P", None, "poem", false, None)
+                .unwrap_err();
+        assert_eq!(err.code, "invalid");
+        assert!(!dir.path().join("p").exists());
+        assert_eq!(
+            session_info_impl(&sessions, "p").unwrap_err().code,
+            "noSession"
+        );
     }
 }
