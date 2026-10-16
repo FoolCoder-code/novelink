@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::Path;
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use super::ids;
@@ -238,6 +238,43 @@ fn affected(n: usize, kind: &str, id: &str) -> Result<()> {
     }
 }
 
+pub fn get_setting(conn: &Connection, key: &str) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT value_json FROM settings WHERE key = ?1",
+            [key],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// Stores a JSON value. Text that does not parse as JSON is rejected.
+pub fn set_setting(conn: &Connection, key: &str, value_json: &str) -> Result<()> {
+    if serde_json::from_str::<serde_json::Value>(value_json).is_err() {
+        return Err(DbError::Invalid(format!("setting {key} is not JSON")));
+    }
+    conn.execute(
+        "INSERT INTO settings (key, value_json) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
+        params![key, value_json],
+    )?;
+    Ok(())
+}
+
+/// Lists `(key, value_json)` pairs ordered by key.
+pub fn list_settings(conn: &Connection) -> Result<Vec<(String, String)>> {
+    let mut stmt = conn.prepare("SELECT key, value_json FROM settings ORDER BY key")?;
+    let rows = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+pub fn delete_setting(conn: &Connection, key: &str) -> Result<()> {
+    let n = conn.execute("DELETE FROM settings WHERE key = ?1", [key])?;
+    affected(n, "setting", key)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -441,5 +478,58 @@ mod tests {
             forget_group(&conn, "g1"),
             Err(DbError::NotFound(_))
         ));
+    }
+
+    #[test]
+    fn settings_round_trip_and_overwrite() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open_app(dir.path());
+        assert_eq!(get_setting(&conn, "theme").unwrap(), None);
+        set_setting(&conn, "theme", "\"dark\"").unwrap();
+        set_setting(&conn, "theme", "{\"v\":2}").unwrap();
+        assert_eq!(
+            get_setting(&conn, "theme").unwrap().as_deref(),
+            Some("{\"v\":2}")
+        );
+    }
+
+    #[test]
+    fn setting_rejects_non_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open_app(dir.path());
+        assert!(matches!(
+            set_setting(&conn, "k", "{oops"),
+            Err(DbError::Invalid(_))
+        ));
+        assert_eq!(get_setting(&conn, "k").unwrap(), None);
+    }
+
+    #[test]
+    fn settings_list_is_ordered_by_key_and_delete_works() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open_app(dir.path());
+        set_setting(&conn, "b", "1").unwrap();
+        set_setting(&conn, "a", "2").unwrap();
+        let keys: Vec<String> = list_settings(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|(k, _)| k)
+            .collect();
+        assert_eq!(keys, ["a", "b"]);
+        delete_setting(&conn, "a").unwrap();
+        assert_eq!(get_setting(&conn, "a").unwrap(), None);
+        assert!(matches!(
+            delete_setting(&conn, "a"),
+            Err(DbError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn write_on_one_connection_is_visible_to_another() {
+        let dir = tempfile::tempdir().unwrap();
+        let writer = open_app(dir.path());
+        let reader = open_app(dir.path());
+        upsert_project(&writer, "p1", "/a", "P", None).unwrap();
+        assert_eq!(list_projects(&reader).unwrap().len(), 1);
     }
 }
