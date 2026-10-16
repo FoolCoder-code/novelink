@@ -38,7 +38,10 @@ pub struct EntrySummary {
 #[serde(rename_all = "camelCase")]
 pub struct TypeCount {
     pub type_id: String,
+    /// Own plus group entries.
     pub count: i64,
+    /// Group entries only. Zero when the group is not available.
+    pub inherited: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -336,14 +339,18 @@ pub fn entries_summary(conn: &Connection, type_id: Option<&str>) -> Result<Vec<E
 pub fn type_counts(conn: &Connection) -> Result<Vec<TypeCount>> {
     let files = file_set(conn)?;
     let sql = format!(
-        "SELECT type_id, COUNT(*) FROM ({}) GROUP BY type_id ORDER BY type_id",
-        per_file(&files, |f| format!("SELECT type_id FROM {f}.entries"))
+        "SELECT type_id, COUNT(*), COALESCE(SUM(inherited), 0) FROM ({}) GROUP BY type_id ORDER BY type_id",
+        per_file(&files, |f| format!(
+            "SELECT type_id, {} AS inherited FROM {f}.entries",
+            i64::from(f == "grp")
+        ))
     );
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map([], |r| {
         Ok(TypeCount {
             type_id: r.get(0)?,
             count: r.get(1)?,
+            inherited: r.get(2)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -718,14 +725,42 @@ mod tests {
             TypeCount {
                 type_id: t.clone(),
                 count: 3,
+                inherited: 2,
             },
             TypeCount {
                 type_id: x.clone(),
                 count: 1,
+                inherited: 0,
             },
         ];
         expected.sort_by(|a, b| a.type_id.cmp(&b.type_id));
         assert_eq!(type_counts(&p).unwrap(), expected);
+    }
+
+    #[test]
+    fn type_counts_unavailable_group_inherits_nothing() {
+        let dir = TempDir::new().unwrap();
+        let gpath = dir.path().join("g.db");
+        let g = create_group(&gpath, "G").unwrap();
+        let gid = meta_get(&g, "id").unwrap().unwrap();
+        let t = create_type(&g, "角色", "c", "circle").unwrap().id;
+        entries::create_entry(&g, &t, Some("Gray")).unwrap();
+        drop(g);
+        let ppath = dir.path().join("p.db");
+        drop(create_project(&ppath, "P", Some((&gid, gpath.to_str().unwrap()))).unwrap());
+        std::fs::remove_file(&gpath).unwrap();
+
+        let (p, status) = open_project(&ppath).unwrap();
+        assert_ne!(status, GroupStatus::Attached);
+        entries::create_entry(&p, &t, Some("Own")).unwrap();
+        assert_eq!(
+            type_counts(&p).unwrap(),
+            vec![TypeCount {
+                type_id: t,
+                count: 1,
+                inherited: 0,
+            }]
+        );
     }
 
     #[test]
@@ -739,7 +774,8 @@ mod tests {
             type_counts(&p).unwrap(),
             vec![TypeCount {
                 type_id: t.clone(),
-                count: 2
+                count: 2,
+                inherited: 0,
             }]
         );
 
@@ -750,7 +786,8 @@ mod tests {
             type_counts(&g).unwrap(),
             vec![TypeCount {
                 type_id: gt,
-                count: 1
+                count: 1,
+                inherited: 0,
             }]
         );
     }

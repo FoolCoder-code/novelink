@@ -676,7 +676,7 @@ mod tests {
         let raw = Connection::open(db_of(&gpath)).unwrap();
         raw.execute_batch(
             "DROP INDEX relations_unique_kind;
-             DROP INDEX relation_aliases_unique_text;
+             DROP INDEX relation_aliases_unique_side_text;
              DROP INDEX entry_aliases_unique_text;
              PRAGMA user_version = 1;",
         )

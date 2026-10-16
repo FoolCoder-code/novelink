@@ -14,9 +14,10 @@ use crate::db::events::{
     list_events, list_lanes, list_unscheduled, rename_lane, reorder_lanes, update_event,
 };
 use crate::db::relations::{
-    Relation, RelationAlias, add_relation_alias, create_relation, delete_relation,
+    Relation, RelationAlias, add_relation_alias_side, create_relation_with, delete_relation,
     delete_relation_alias, list_alias_options_for_entry, list_relation_aliases,
-    list_relations_for_entry, rename_relation_alias, update_relation_kind,
+    list_relations_for_entry, rename_relation_alias, set_relation_bidirectional,
+    update_relation_kind,
 };
 use crate::ipc_error::IpcError;
 use crate::session::{Session, Sessions};
@@ -77,14 +78,27 @@ pub fn relation_create_impl(
     source_entry_id: &str,
     target_entry_id: &str,
     kind: &str,
+    bidirectional: bool,
 ) -> Result<Relation, IpcError> {
     sessions.with(label, |s| {
-        Ok(create_relation(
+        Ok(create_relation_with(
             s.conn(),
             source_entry_id,
             target_entry_id,
             kind,
+            bidirectional,
         )?)
+    })
+}
+
+pub fn relation_set_bidirectional_impl(
+    sessions: &Sessions,
+    label: &str,
+    id: &str,
+    bidirectional: bool,
+) -> Result<Relation, IpcError> {
+    sessions.with(label, |s| {
+        Ok(set_relation_bidirectional(s.conn(), id, bidirectional)?)
     })
 }
 
@@ -106,9 +120,10 @@ pub fn relation_alias_add_impl(
     label: &str,
     relation_id: &str,
     text: &str,
+    side: &str,
 ) -> Result<RelationAlias, IpcError> {
     sessions.with(label, |s| {
-        Ok(add_relation_alias(s.conn(), relation_id, text)?)
+        Ok(add_relation_alias_side(s.conn(), relation_id, side, text)?)
     })
 }
 
@@ -178,6 +193,7 @@ pub fn relation_create(
     source_entry_id: String,
     target_entry_id: String,
     kind: String,
+    bidirectional: Option<bool>,
 ) -> Result<Relation, IpcError> {
     relation_create_impl(
         &state,
@@ -185,7 +201,18 @@ pub fn relation_create(
         &source_entry_id,
         &target_entry_id,
         &kind,
+        bidirectional.unwrap_or(false),
     )
+}
+
+#[tauri::command]
+pub fn relation_set_bidirectional(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    id: String,
+    bidirectional: bool,
+) -> Result<Relation, IpcError> {
+    relation_set_bidirectional_impl(&state, window.label(), &id, bidirectional)
 }
 
 #[tauri::command]
@@ -213,8 +240,15 @@ pub fn relation_alias_add(
     state: tauri::State<'_, Sessions>,
     relation_id: String,
     text: String,
+    side: Option<String>,
 ) -> Result<RelationAlias, IpcError> {
-    relation_alias_add_impl(&state, window.label(), &relation_id, &text)
+    relation_alias_add_impl(
+        &state,
+        window.label(),
+        &relation_id,
+        &text,
+        side.as_deref().unwrap_or("source"),
+    )
 }
 
 #[tauri::command]
@@ -583,7 +617,7 @@ mod tests {
         let a = new_entry(&sessions, "g", "甲");
         let b = new_entry(&sessions, "g", "乙");
 
-        let rel = relation_create_impl(&sessions, "g", &a, &b, "友人").unwrap();
+        let rel = relation_create_impl(&sessions, "g", &a, &b, "友人", false).unwrap();
         assert_eq!(
             relations_for_entry_impl(&sessions, "g", &b).unwrap(),
             vec![rel.clone()]
@@ -591,7 +625,7 @@ mod tests {
         let rel = relation_update_kind_impl(&sessions, "g", &rel.id, "敵人").unwrap();
         assert_eq!(rel.kind, "敵人");
 
-        let alias = relation_alias_add_impl(&sessions, "g", &rel.id, "老友").unwrap();
+        let alias = relation_alias_add_impl(&sessions, "g", &rel.id, "老友", "source").unwrap();
         assert_eq!(
             relation_aliases_list_impl(&sessions, "g", &rel.id).unwrap(),
             vec![alias.clone()]
@@ -624,8 +658,8 @@ mod tests {
         session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
         let a = new_entry(&sessions, "g", "甲");
         let b = new_entry(&sessions, "g", "乙");
-        let rel = relation_create_impl(&sessions, "g", &a, &b, "友人").unwrap();
-        relation_alias_add_impl(&sessions, "g", &rel.id, "老友").unwrap();
+        let rel = relation_create_impl(&sessions, "g", &a, &b, "友人", false).unwrap();
+        relation_alias_add_impl(&sessions, "g", &rel.id, "老友", "source").unwrap();
 
         let opts = alias_options_impl(&sessions, "g", &a).unwrap();
         let kinds: Vec<AliasKind> = opts.iter().map(|o| o.kind).collect();
@@ -642,7 +676,7 @@ mod tests {
         session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
         let a = new_entry(&sessions, "g", "甲");
         let b = new_entry(&sessions, "g", "乙");
-        let group_rel = relation_create_impl(&sessions, "g", &a, &b, "友人").unwrap();
+        let group_rel = relation_create_impl(&sessions, "g", &a, &b, "友人", false).unwrap();
         session_create_project_impl(
             &sessions,
             "p",
@@ -655,9 +689,15 @@ mod tests {
         )
         .unwrap();
 
-        let own =
-            relation_create_impl(&sessions, "p", &a, &new_entry(&sessions, "g", "丙"), "師徒")
-                .unwrap();
+        let own = relation_create_impl(
+            &sessions,
+            "p",
+            &a,
+            &new_entry(&sessions, "g", "丙"),
+            "師徒",
+            false,
+        )
+        .unwrap();
         let rels = relations_for_entry_impl(&sessions, "p", &a).unwrap();
         assert_eq!(rels.len(), 2);
         assert!(rels.contains(&own));
@@ -673,8 +713,8 @@ mod tests {
         session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
         let a = new_entry(&sessions, "g", "甲");
         let b = new_entry(&sessions, "g", "乙");
-        let group_rel = relation_create_impl(&sessions, "g", &a, &b, "友人").unwrap();
-        relation_alias_add_impl(&sessions, "g", &group_rel.id, "老友").unwrap();
+        let group_rel = relation_create_impl(&sessions, "g", &a, &b, "友人", false).unwrap();
+        relation_alias_add_impl(&sessions, "g", &group_rel.id, "老友", "source").unwrap();
         session_create_project_impl(
             &sessions,
             "p",
@@ -686,8 +726,8 @@ mod tests {
             None,
         )
         .unwrap();
-        let own_rel = relation_create_impl(&sessions, "p", &a, &b, "師徒").unwrap();
-        relation_alias_add_impl(&sessions, "p", &own_rel.id, "恩師").unwrap();
+        let own_rel = relation_create_impl(&sessions, "p", &a, &b, "師徒", false).unwrap();
+        relation_alias_add_impl(&sessions, "p", &own_rel.id, "恩師", "source").unwrap();
 
         let texts: Vec<String> = alias_options_impl(&sessions, "p", &a)
             .unwrap()
@@ -707,8 +747,8 @@ mod tests {
         session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
         let a = new_entry(&sessions, "g", "甲");
         let b = new_entry(&sessions, "g", "乙");
-        let group_rel = relation_create_impl(&sessions, "g", &a, &b, "友人").unwrap();
-        relation_alias_add_impl(&sessions, "g", &group_rel.id, "老友").unwrap();
+        let group_rel = relation_create_impl(&sessions, "g", &a, &b, "友人", false).unwrap();
+        relation_alias_add_impl(&sessions, "g", &group_rel.id, "老友", "source").unwrap();
         session_create_project_impl(
             &sessions,
             "p",
@@ -730,6 +770,54 @@ mod tests {
     }
 
     #[test]
+    fn two_way_relation_and_target_alias_round_trip() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        let ppath = path_str(&dir.path().join("p.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
+        let a = new_entry(&sessions, "g", "甲");
+        let b = new_entry(&sessions, "g", "乙");
+        let rel = relation_create_impl(&sessions, "g", &a, &b, "友人", true).unwrap();
+        assert!(rel.bidirectional);
+        let dup = relation_create_impl(&sessions, "g", &b, &a, "友人", false).unwrap_err();
+        assert_eq!(dup.code, "invalid");
+        let alias = relation_alias_add_impl(&sessions, "g", &rel.id, "舊友", "target").unwrap();
+        assert_eq!(alias.side, "target");
+        let opts: Vec<AliasOption> = alias_options_impl(&sessions, "g", &b)
+            .unwrap()
+            .into_iter()
+            .filter(|o| o.kind == AliasKind::Relation)
+            .collect();
+        assert_eq!(opts.len(), 1);
+        assert_eq!(opts[0].text, "舊友");
+        let rel = relation_set_bidirectional_impl(&sessions, "g", &rel.id, false).unwrap();
+        assert!(!rel.bidirectional);
+        assert!(
+            alias_options_impl(&sessions, "g", &b)
+                .unwrap()
+                .iter()
+                .all(|o| o.kind == AliasKind::Entry)
+        );
+        let refused = relation_alias_add_impl(&sessions, "g", &rel.id, "x", "target");
+        assert_eq!(refused.unwrap_err().code, "invalid");
+
+        session_create_project_impl(
+            &sessions,
+            "p",
+            &ppath,
+            "P",
+            Some(&gpath),
+            "blank",
+            true,
+            None,
+        )
+        .unwrap();
+        let err = relation_set_bidirectional_impl(&sessions, "p", &rel.id, true).unwrap_err();
+        assert_eq!(err.code, "notFound");
+    }
+
+    #[test]
     fn project_with_group_rejects_writes_to_group_relation() {
         let dir = TempDir::new().unwrap();
         let sessions = Sessions::default();
@@ -738,7 +826,7 @@ mod tests {
         session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
         let a = new_entry(&sessions, "g", "甲");
         let b = new_entry(&sessions, "g", "乙");
-        let group_rel = relation_create_impl(&sessions, "g", &a, &b, "友人").unwrap();
+        let group_rel = relation_create_impl(&sessions, "g", &a, &b, "友人", false).unwrap();
         session_create_project_impl(
             &sessions,
             "p",
@@ -755,7 +843,8 @@ mod tests {
         assert_eq!(err.code, "notFound");
         let err = relation_delete_impl(&sessions, "p", &group_rel.id).unwrap_err();
         assert_eq!(err.code, "notFound");
-        let err = relation_alias_add_impl(&sessions, "p", &group_rel.id, "老友").unwrap_err();
+        let err =
+            relation_alias_add_impl(&sessions, "p", &group_rel.id, "老友", "source").unwrap_err();
         assert_eq!(err.code, "notFound");
     }
 
