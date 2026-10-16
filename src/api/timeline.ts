@@ -158,3 +158,19 @@ export async function deleteLane(id: string): Promise<void> {
 export async function reorderLanes(ids: string[]): Promise<void> {
   return call<void>('lanes_reorder', { ids })
 }
+
+export async function setEventOverride(
+  groupEventId: string,
+  field: string,
+  valueJson: string,
+): Promise<void> {
+  return call<void>('event_override_set', { groupEventId, field, valueJson })
+}
+
+export async function revertEventOverride(groupEventId: string, field: string): Promise<void> {
+  return call<void>('event_override_revert', { groupEventId, field })
+}
+
+export async function listEventOverrides(groupEventId: string): Promise<string[]> {
+  return call<string[]>('event_overrides_list', { groupEventId })
+}
