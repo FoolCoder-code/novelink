@@ -40,7 +40,14 @@ function cloneRows(rows: DraftRow[]): DraftRow[] {
 
 function snapshot(rows: DraftRow[]): string {
   return JSON.stringify(
-    rows.map((row) => [row.id, row.name, row.kind, row.required, row.showInList, serializeOptions(row.kind, row.options)]),
+    rows.map((row) => [
+      row.id,
+      row.name,
+      row.kind,
+      row.required,
+      row.showInList,
+      serializeOptions(row.kind, row.options),
+    ]),
   )
 }
 

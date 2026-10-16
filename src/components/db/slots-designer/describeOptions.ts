@@ -1,5 +1,13 @@
 import type { SlotKind } from '@/api/world'
-import type { ImageOptions, ListOptions, NumberOptions, Options, RelationOptions, SelectOptions, TableOptions } from '@/db/slots'
+import type {
+  ImageOptions,
+  ListOptions,
+  NumberOptions,
+  Options,
+  RelationOptions,
+  SelectOptions,
+  TableOptions,
+} from '@/db/slots'
 
 export function describeOptions(kind: SlotKind, options: Options, typeNames: Record<string, string> = {}): string {
   switch (kind) {
