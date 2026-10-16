@@ -1,0 +1,181 @@
+import { mount } from '@vue/test-utils'
+import { describe, expect, it, vi } from 'vitest'
+import type { ListOptions, SubField } from '@/db/slots'
+import ListField from './ListField.vue'
+
+vi.mock('../index', async () => {
+  const { defineComponent, h } = await import('vue')
+  const textInput = defineComponent({
+    props: ['modelValue', 'options', 'inputId', 'disabled', 'lookup'],
+    emits: ['update:modelValue'],
+    setup(props, { emit }) {
+      return () =>
+        h('input', {
+          id: props.inputId,
+          value: (props.modelValue as string | null) ?? '',
+          disabled: props.disabled,
+          onInput: (e: Event) => emit('update:modelValue', (e.target as HTMLInputElement).value),
+        })
+    },
+  })
+  const numberInput = defineComponent({
+    props: ['modelValue', 'options', 'inputId', 'disabled', 'lookup'],
+    emits: ['update:modelValue'],
+    setup(props, { emit }) {
+      return () =>
+        h('input', {
+          id: props.inputId,
+          type: 'number',
+          value: (props.modelValue as number | null) ?? '',
+          disabled: props.disabled,
+          onInput: (e: Event) => emit('update:modelValue', Number((e.target as HTMLInputElement).value)),
+        })
+    },
+  })
+  return { FIELD_COMPONENTS: { TEXT: textInput, NUMBER: numberInput } }
+})
+
+vi.mock('@/components/db/ViewBar.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  type Opt = { value: string; label: string }
+  const stub = defineComponent({
+    props: ['groupOptions', 'sortOptions', 'viewOptions', 'group', 'sort', 'view'],
+    emits: ['update:group', 'update:sort', 'update:view'],
+    setup(props, { emit }) {
+      const buttons = (list: Opt[] | undefined, kind: string, event: 'update:sort' | 'update:group' | 'update:view') =>
+        (list ?? []).map((o) =>
+          h('button', { type: 'button', 'data-testid': `${kind}-${o.value}`, onClick: () => emit(event, o.value) }, o.label),
+        )
+      return () =>
+        h('div', { class: 'viewbar-stub' }, [
+          ...buttons(props.sortOptions as Opt[], 'sort', 'update:sort'),
+          ...buttons(props.groupOptions as Opt[], 'group', 'update:group'),
+          ...buttons(props.viewOptions as Opt[], 'view', 'update:view'),
+        ])
+    },
+  })
+  return { default: stub }
+})
+
+const text = (id: string, name: string): SubField => ({ id, name, kind: 'TEXT', options: {} })
+const num = (id: string, name: string): SubField => ({
+  id,
+  name,
+  kind: 'NUMBER',
+  options: { integer: false, min: null, max: null, unit: null },
+})
+
+const fields: SubField[] = [text('text', '文字'), num('n', '數量')]
+const options = { itemFields: fields } as ListOptions
+
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === 'object') {
+    for (const child of Object.values(value)) deepFreeze(child)
+    Object.freeze(value)
+  }
+  return value
+}
+
+function rowsOf(list: Record<string, unknown>[]) {
+  return deepFreeze(list)
+}
+
+function mountField(
+  modelValue: Record<string, unknown>[] = [],
+  extra: Partial<{ disabled: boolean; invalid: boolean; options: ListOptions }> = {},
+) {
+  return mount(ListField, {
+    props: {
+      modelValue: rowsOf(modelValue),
+      options: extra.options ?? options,
+      inputId: 'list-1',
+      disabled: extra.disabled,
+      invalid: extra.invalid,
+    },
+  })
+}
+
+const sample = () => [
+  { text: 'alpha', n: 1 },
+  { text: 'beta', n: 2 },
+]
+
+describe('ListField basics', () => {
+  it('renders one item per row with cells', () => {
+    const wrapper = mountField(sample())
+    expect(wrapper.findAll('.list-field__item')).toHaveLength(2)
+    const inputs = wrapper.findAll('input')
+    expect(inputs).toHaveLength(4)
+    expect((inputs[0].element as HTMLInputElement).value).toBe('alpha')
+    expect((inputs[3].element as HTMLInputElement).value).toBe('2')
+    expect(wrapper.find('.list-field__index').text()).toBe('01')
+  })
+
+  it('adds an item built from field defaults', async () => {
+    const wrapper = mountField(sample())
+    await wrapper.get('.nl-pill__add').trigger('click')
+    const emitted = wrapper.emitted('update:modelValue')!
+    expect(emitted[0][0]).toEqual([...sample(), { text: '', n: null }])
+  })
+
+  it('removes an item by its aria-label', async () => {
+    const wrapper = mountField(sample())
+    await wrapper.get('button[aria-label="移除第 1 項"]').trigger('click')
+    expect(wrapper.emitted('update:modelValue')![0][0]).toEqual([{ text: 'beta', n: 2 }])
+  })
+
+  it('edits a cell and emits a new array without mutating the prop', async () => {
+    const list = sample()
+    const wrapper = mountField(list)
+    const input = wrapper.findAll('input')[2]
+    await input.setValue('gamma')
+    const emitted = wrapper.emitted('update:modelValue')![0][0] as Record<string, unknown>[]
+    expect(emitted).toEqual([
+      { text: 'alpha', n: 1 },
+      { text: 'gamma', n: 2 },
+    ])
+    expect(emitted).not.toBe(wrapper.props('modelValue'))
+    expect(list[1].text).toBe('beta')
+  })
+
+  it('preserves unknown keys and ignores orphan cell keys', async () => {
+    const wrapper = mountField([{ text: 'alpha', n: 1, legacy: 'keep', gone: 'x' }])
+    expect(wrapper.findAll('input')).toHaveLength(2)
+    await wrapper.findAll('input')[0].setValue('beta')
+    const [row] = wrapper.emitted('update:modelValue')![0][0] as Record<string, unknown>[]
+    expect(row).toEqual({ text: 'beta', n: 1, legacy: 'keep', gone: 'x' })
+  })
+
+  it('shows a disabled hint when no fields are set', () => {
+    const wrapper = mountField([], { options: { itemFields: [] } })
+    const hint = wrapper.get('button#list-1')
+    expect(hint.attributes('disabled')).toBeDefined()
+    expect(hint.text()).toContain('尚未設定欄位')
+  })
+
+  it('honors disabled on add, remove and cells', () => {
+    const wrapper = mountField(sample(), { disabled: true })
+    expect(wrapper.get('.nl-pill__add').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('button[aria-label="移除第 1 項"]').attributes('disabled')).toBeDefined()
+    for (const input of wrapper.findAll('input')) expect(input.attributes('disabled')).toBeDefined()
+  })
+
+  it('wires inputId to the add button and sets aria-invalid', () => {
+    const wrapper = mountField(sample(), { invalid: true })
+    expect(wrapper.get('.nl-pill__add').attributes('id')).toBe('list-1')
+    expect(wrapper.attributes('aria-invalid')).toBe('true')
+  })
+
+  it('gives every icon-only button an aria-label', () => {
+    const wrapper = mountField(sample())
+    for (const button of wrapper.findAll('button')) {
+      if (button.text() === '') expect(button.attributes('aria-label')).toBeTruthy()
+    }
+  })
+
+  it('shows the field name as a label in the fields view', async () => {
+    const wrapper = mountField(sample())
+    await wrapper.get('[data-testid="view-fields"]').trigger('click')
+    expect(wrapper.find('.list-field__cells--fields').exists()).toBe(true)
+  })
+})
