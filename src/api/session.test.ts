@@ -70,7 +70,7 @@ const sessionTs = readSource('src/api/session.ts')
 
 it('wraps every #[tauri::command] in session.rs', () => {
   const rust = readSource('src-tauri/src/commands/session.rs')
-  const names = [...rust.matchAll(/#\[tauri::command\][\s\S]*?fn (\w+)/g)].map((m) => m[1])
+  const names = [...rust.matchAll(/#\[tauri::command(?:\([^)]*\))?\][\s\S]*?fn (\w+)/g)].map((m) => m[1])
   expect(names).toHaveLength(6)
   for (const name of names) expect(sessionTs).toContain(`'${name}'`)
 })

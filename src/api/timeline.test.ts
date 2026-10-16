@@ -76,7 +76,7 @@ const libSource = readRepo('src-tauri/src/lib.rs')
 
 const rustCommands = [
   ...readRepo('src-tauri/src/commands/relations_events.rs').matchAll(
-    /#\[tauri::command\]\s*pub\s+(?:async\s+)?fn\s+(\w+)/g,
+    /#\[tauri::command(?:\([^)]*\))?\]\s*pub\s+(?:async\s+)?fn\s+(\w+)/g,
   ),
 ].map((m) => m[1])
 const wrapperCommands = [...timelineSource.matchAll(/call<[^>]*>\(\s*'(\w+)'/g)].map((m) => m[1])
