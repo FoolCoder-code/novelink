@@ -3,6 +3,7 @@
 
 mod effective_entries;
 mod effective_events;
+mod effective_types;
 mod entries;
 mod events;
 mod ids;
