@@ -1,1 +1,303 @@
 //! Effective reads of entry types and slots (project files with a group; group types are read-only).
+
+use rusqlite::{Connection, OptionalExtension, Row, types::Type};
+use serde::{Deserialize, Serialize};
+
+use super::effective_entries::group_available;
+use super::open::{DbError, Result};
+use super::types::{EntryType, Slot, SlotKind};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TypeSource {
+    Own,
+    Group,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EffectiveType {
+    pub entry_type: EntryType,
+    pub source: TypeSource,
+}
+
+fn type_row(r: &Row) -> rusqlite::Result<EntryType> {
+    Ok(EntryType {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        color: r.get(2)?,
+        shape: r.get(3)?,
+        sort: r.get(4)?,
+    })
+}
+
+fn slot_row(r: &Row) -> rusqlite::Result<Slot> {
+    let kind: String = r.get(3)?;
+    let kind = SlotKind::parse(&kind)
+        .map_err(|_| rusqlite::Error::InvalidColumnType(3, kind, Type::Text))?;
+    Ok(Slot {
+        id: r.get(0)?,
+        type_id: r.get(1)?,
+        name: r.get(2)?,
+        kind,
+        required: r.get(4)?,
+        show_in_list: r.get(5)?,
+        options_json: r.get(6)?,
+        sort: r.get(7)?,
+    })
+}
+
+/// `schema` is only ever `"main"` or `"grp"`, never user input.
+fn raw_types(conn: &Connection, schema: &str) -> Result<Vec<EntryType>> {
+    let sql =
+        format!("SELECT id, name, color, shape, sort FROM {schema}.entry_types ORDER BY sort, id");
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([], type_row)?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+fn tag(types: Vec<EntryType>, source: TypeSource) -> Vec<EffectiveType> {
+    types
+        .into_iter()
+        .map(|entry_type| EffectiveType { entry_type, source })
+        .collect()
+}
+
+pub fn list_effective_types(conn: &Connection) -> Result<Vec<EffectiveType>> {
+    let mut out = tag(raw_types(conn, "main")?, TypeSource::Own);
+    if group_available(conn)? {
+        out.extend(tag(raw_types(conn, "grp")?, TypeSource::Group));
+    }
+    Ok(out)
+}
+
+fn find_type(conn: &Connection, schema: &str, id: &str) -> Result<Option<EntryType>> {
+    let sql =
+        format!("SELECT id, name, color, shape, sort FROM {schema}.entry_types WHERE id = ?1");
+    Ok(conn.query_row(&sql, [id], type_row).optional()?)
+}
+
+/// Own types win. The group is checked only when the id is not an own type.
+pub fn get_effective_type(conn: &Connection, id: &str) -> Result<EffectiveType> {
+    if let Some(entry_type) = find_type(conn, "main", id)? {
+        return Ok(EffectiveType {
+            entry_type,
+            source: TypeSource::Own,
+        });
+    }
+    if group_available(conn)? {
+        if let Some(entry_type) = find_type(conn, "grp", id)? {
+            return Ok(EffectiveType {
+                entry_type,
+                source: TypeSource::Group,
+            });
+        }
+    }
+    Err(DbError::NotFound(format!("entry type {id}")))
+}
+
+/// `schema` is only ever `"main"` or `"grp"`, never user input.
+fn raw_slots(conn: &Connection, schema: &str, type_id: &str) -> Result<Vec<Slot>> {
+    let sql = format!(
+        "SELECT id, type_id, name, kind, required, show_in_list, options_json, sort
+         FROM {schema}.slots WHERE type_id = ?1 ORDER BY sort, id"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([type_id], slot_row)?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+pub fn list_effective_slots(conn: &Connection, type_id: &str) -> Result<Vec<Slot>> {
+    let schema = match get_effective_type(conn, type_id)?.source {
+        TypeSource::Own => "main",
+        TypeSource::Group => "grp",
+    };
+    raw_slots(conn, schema, type_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::types::{SlotKind, create_slot, create_type, reorder_slots, reorder_types};
+    use crate::db::{
+        GroupStatus, create_group, create_project, list_types, meta_get, open_group, open_project,
+        seed_builtin_types,
+    };
+    use std::path::{Path, PathBuf};
+
+    /// Group with the five built-in types, reordered so sort differs from creation order.
+    /// Returns `(path, group_id)`.
+    fn seeded_group(dir: &Path) -> (PathBuf, String) {
+        let path = dir.join("group.db");
+        let g = create_group(&path, "G").unwrap();
+        let gid = meta_get(&g, "id").unwrap().unwrap();
+        seed_builtin_types(&g).unwrap();
+        let ids: Vec<String> = list_types(&g)
+            .unwrap()
+            .into_iter()
+            .rev()
+            .map(|t| t.id)
+            .collect();
+        reorder_types(&g, &ids).unwrap();
+        (path, gid)
+    }
+
+    fn attached_project(dir: &Path, gid: &str, gpath: &Path) -> Connection {
+        let ppath = dir.join("project.db");
+        drop(create_project(&ppath, "P", Some((gid, gpath.to_str().unwrap()))).unwrap());
+        let (conn, status) = open_project(&ppath).unwrap();
+        assert_eq!(status, GroupStatus::Attached);
+        conn
+    }
+
+    fn plain_project(dir: &Path) -> Connection {
+        let ppath = dir.join("project.db");
+        drop(create_project(&ppath, "P", None).unwrap());
+        let (conn, status) = open_project(&ppath).unwrap();
+        assert_eq!(status, GroupStatus::None);
+        conn
+    }
+
+    fn names(types: &[EffectiveType]) -> Vec<String> {
+        types.iter().map(|t| t.entry_type.name.clone()).collect()
+    }
+
+    fn slot_names(slots: &[Slot]) -> Vec<String> {
+        slots.iter().map(|s| s.name.clone()).collect()
+    }
+
+    #[test]
+    fn own_types_then_group_types_with_sources() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid) = seeded_group(dir.path());
+        let conn = attached_project(dir.path(), &gid, &gpath);
+        let a = create_type(&conn, "A", "c", "s").unwrap();
+        let b = create_type(&conn, "B", "c", "s").unwrap();
+        reorder_types(&conn, &[b.id.clone(), a.id.clone()]).unwrap();
+
+        let listed = list_effective_types(&conn).unwrap();
+        assert_eq!(
+            names(&listed),
+            ["B", "A", "事件", "勢力", "物品", "地點", "角色"]
+        );
+        let sources: Vec<TypeSource> = listed.iter().map(|t| t.source).collect();
+        assert_eq!(sources[..2], [TypeSource::Own; 2]);
+        assert_eq!(sources[2..], [TypeSource::Group; 5]);
+    }
+
+    #[test]
+    fn project_without_group_sees_only_own_types() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = plain_project(dir.path());
+        assert!(!group_available(&conn).unwrap());
+        create_type(&conn, "我的", "c", "s").unwrap();
+        let listed = list_effective_types(&conn).unwrap();
+        assert_eq!(names(&listed), ["我的"]);
+        assert_eq!(listed[0].source, TypeSource::Own);
+    }
+
+    #[test]
+    fn get_effective_type_reports_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid) = seeded_group(dir.path());
+        let conn = attached_project(dir.path(), &gid, &gpath);
+        let own = create_type(&conn, "我的", "c", "s").unwrap();
+        let group_id = list_types(&open_group(&gpath).unwrap()).unwrap()[0]
+            .id
+            .clone();
+
+        let got = get_effective_type(&conn, &own.id).unwrap();
+        assert_eq!((got.entry_type, got.source), (own, TypeSource::Own));
+        let got = get_effective_type(&conn, &group_id).unwrap();
+        assert_eq!(got.source, TypeSource::Group);
+        assert_eq!(got.entry_type.name, "事件");
+    }
+
+    #[test]
+    fn slots_come_from_the_owning_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid) = seeded_group(dir.path());
+        let g = open_group(&gpath).unwrap();
+        let gt = list_types(&g).unwrap()[0].id.clone();
+        let a = create_slot(&g, &gt, "年齡", SlotKind::Number, false, false, None).unwrap();
+        let b = create_slot(&g, &gt, "身高", SlotKind::Text, false, false, None).unwrap();
+        reorder_slots(&g, &gt, &[b.id.clone(), a.id.clone()]).unwrap();
+        drop(g);
+        let conn = attached_project(dir.path(), &gid, &gpath);
+
+        let slots = list_effective_slots(&conn, &gt).unwrap();
+        assert_eq!(slot_names(&slots), ["身高", "年齡"]);
+        assert_eq!(slots[1].kind, SlotKind::Number);
+
+        let own = create_type(&conn, "我的", "c", "s").unwrap();
+        let c = create_slot(&conn, &own.id, "甲", SlotKind::Tags, true, true, None).unwrap();
+        let d = create_slot(&conn, &own.id, "乙", SlotKind::Date, false, false, None).unwrap();
+        reorder_slots(&conn, &own.id, &[d.id.clone(), c.id.clone()]).unwrap();
+        let slots = list_effective_slots(&conn, &own.id).unwrap();
+        assert_eq!(slot_names(&slots), ["乙", "甲"]);
+        assert!(slots[1].required && slots[1].show_in_list);
+    }
+
+    #[test]
+    fn unknown_type_is_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid) = seeded_group(dir.path());
+        let conn = attached_project(dir.path(), &gid, &gpath);
+        assert!(matches!(
+            get_effective_type(&conn, "nope"),
+            Err(DbError::NotFound(_))
+        ));
+        assert!(matches!(
+            list_effective_slots(&conn, "nope"),
+            Err(DbError::NotFound(_))
+        ));
+
+        let plain_dir = tempfile::tempdir().unwrap();
+        let plain = plain_project(plain_dir.path());
+        assert!(matches!(
+            list_effective_slots(&plain, "nope"),
+            Err(DbError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn missing_group_file_keeps_own_types() {
+        let dir = tempfile::tempdir().unwrap();
+        let gone = dir.path().join("gone.db");
+        let ppath = dir.path().join("project.db");
+        drop(create_project(&ppath, "P", Some(("gid", gone.to_str().unwrap()))).unwrap());
+        let (conn, status) = open_project(&ppath).unwrap();
+        assert_eq!(status, GroupStatus::Unavailable);
+
+        let own = create_type(&conn, "我的", "c", "s").unwrap();
+        let listed = list_effective_types(&conn).unwrap();
+        assert_eq!(names(&listed), [own.name.as_str()]);
+        assert_eq!(listed[0].source, TypeSource::Own);
+        assert!(matches!(
+            get_effective_type(&conn, "g-id"),
+            Err(DbError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn newer_group_schema_is_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid) = seeded_group(dir.path());
+        let g = Connection::open(&gpath).unwrap();
+        g.execute_batch("PRAGMA user_version = 99").unwrap();
+        drop(g);
+        let conn = attached_project(dir.path(), &gid, &gpath);
+        let own = create_type(&conn, "我的", "c", "s").unwrap();
+        let supported = crate::db::schema::GROUP_MIGRATIONS.len() as i64;
+
+        assert!(matches!(
+            list_effective_types(&conn),
+            Err(DbError::NewerSchema { found: 99, supported: s }) if s == supported
+        ));
+        assert!(list_effective_slots(&conn, &own.id).is_ok());
+        assert!(matches!(
+            get_effective_type(&conn, "missing"),
+            Err(DbError::NewerSchema { .. })
+        ));
+    }
+}
