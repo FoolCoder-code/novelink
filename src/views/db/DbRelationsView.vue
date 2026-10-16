@@ -1,22 +1,23 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { onBeforeRouteUpdate, RouterLink, useRoute } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import AliasEditor from '@/components/db/entry/AliasEditor.vue'
 import AliasPreview from '@/components/db/entry/AliasPreview.vue'
+import HandleField from '@/components/db/entry/HandleField.vue'
 import RelationsTable from '@/components/db/entry/RelationsTable.vue'
 import EntryHeader from '@/components/db/entry/EntryHeader.vue'
 import { isIpcError } from '@/api/ipc'
 import { getEntry, listEntryAliases, type EffectiveAlias, type EffectiveEntry } from '@/api/world'
-import { useDirtyStore } from '@/stores/dirty'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
+import { useToastStore } from '@/stores/toast'
 
 const GENERIC_ERROR = '操作失敗，請再試一次'
 
 const route = useRoute()
 const db = useDbStore()
 const session = useSessionStore()
-const dirty = useDirtyStore()
+const toast = useToastStore()
 
 const prefix = computed(() => (session.kind === 'group' ? '/group/db' : '/db'))
 const typeId = computed(() => String(route.params.typeId ?? ''))
@@ -26,21 +27,16 @@ const type = computed(() => db.typeById(typeId.value))
 const entry = ref<EffectiveEntry | null>(null)
 const aliases = ref<EffectiveAlias[]>([])
 const notFound = ref(false)
-const loadError = ref<string | null>(null)
-const aliasState = ref({ dirty: false, valid: true, saving: false })
 const aliasVersion = ref(0)
-const editor = ref<{ save: () => Promise<void> } | null>(null)
 
 const primaryName = computed(() => aliases.value.find((a) => a.isPrimary)?.text ?? '')
-const canSave = computed(() => aliasState.value.dirty && aliasState.value.valid && !aliasState.value.saving)
+const handleConflict = computed(() => db.summaries.find((s) => s.id === entryId.value)?.handleConflict ?? false)
 
 async function load() {
   const id = entryId.value
   entry.value = null
   aliases.value = []
   notFound.value = false
-  loadError.value = null
-  aliasState.value = { dirty: false, valid: true, saving: false }
   try {
     const [found, list] = await Promise.all([getEntry(id), listEntryAliases(id)])
     if (entryId.value !== id) return
@@ -49,23 +45,23 @@ async function load() {
   } catch (e) {
     if (entryId.value !== id) return
     if (isIpcError(e) && e.code === 'notFound') notFound.value = true
-    else loadError.value = GENERIC_ERROR
+    else toast.pushError(e, GENERIC_ERROR)
   }
 }
 
-// Same component, new entry: a dirty draft must be saved or discarded first.
-onBeforeRouteUpdate((to, from) => {
-  if (to.params.entryId === from.params.entryId) return true
-  return dirty.confirmDiscard()
-})
-
-function onSaved(list: EffectiveAlias[]) {
-  aliases.value = list
+function onChanged() {
   aliasVersion.value += 1
+  void db.refresh().catch(() => undefined)
 }
 
-async function onSave() {
-  await editor.value?.save()
+function onAliasesChanged(list: EffectiveAlias[]) {
+  aliases.value = list
+  onChanged()
+}
+
+function onHandleChanged(next: EffectiveEntry) {
+  entry.value = next
+  onChanged()
 }
 
 watch(entryId, load, { immediate: true })
@@ -81,7 +77,6 @@ onMounted(() => {
       <p>找不到這個條目 Entry not found</p>
       <RouterLink :to="`${prefix}/${typeId}`">回到類型 Back to type</RouterLink>
     </div>
-    <p v-else-if="loadError" role="alert" class="nl-help nl-help--error">{{ loadError }}</p>
     <template v-else-if="entry">
       <EntryHeader
         :type-id="typeId"
@@ -92,21 +87,27 @@ onMounted(() => {
         :type-color="type?.entryType.color ?? ''"
         :source="entry.source"
         tab="relations"
-        :can-save="canSave"
-        :saving="aliasState.saving"
-        @save="onSave"
+        :handle="entry.handle"
+        :handle-conflict="handleConflict"
+        :show-save="false"
       />
       <div class="dr__body">
-        <AliasEditor
+        <HandleField
           :key="entryId"
-          ref="editor"
           :entry-id="entryId"
-          :aliases="aliases"
-          @state="aliasState = $event"
-          @saved="onSaved"
+          :handle="entry.handle"
+          :handle-conflict="handleConflict"
+          :readonly="entry.source === 'group'"
+          @changed="onHandleChanged"
         />
-        <RelationsTable :entry-id="entryId" @changed="aliasVersion += 1" />
-        <AliasPreview :entry-id="entryId" :version="aliasVersion" />
+        <AliasEditor :key="entryId" :entry-id="entryId" :aliases="aliases" @changed="onAliasesChanged" />
+        <RelationsTable :entry-id="entryId" @changed="onChanged" />
+        <AliasPreview
+          :entry-id="entryId"
+          :handle="entry.handle"
+          :entry-name="primaryName"
+          :version="aliasVersion"
+        />
       </div>
     </template>
   </div>

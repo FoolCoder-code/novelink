@@ -129,3 +129,30 @@ describe('EntryHeader', () => {
     expect(links[0].attributes('aria-current')).toBe('page')
   })
 })
+
+describe('EntryHeader handle', () => {
+  it('shows the handle as the mention when given', async () => {
+    const wrapper = await mountAt('/db/t1/e1', { handle: 'Test' })
+    expect(wrapper.find('.eh__mention').text()).toBe('@Test')
+  })
+
+  it('copies the handle mention', async () => {
+    const wrapper = await mountAt('/db/t1/e1', { handle: 'Test' })
+    const copy = wrapper.findAll('button').find((b) => b.text() === '複製引用 Copy @')!
+    await copy.trigger('click')
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith('@Test')
+  })
+
+  it('shows the conflict marker only when the handle conflicts', async () => {
+    expect((await mountAt('/db/t1/e1', { handle: 'Test' })).find('.eh__conflict').exists()).toBe(false)
+    const wrapper = await mountAt('/db/t1/e1', { handle: 'Test', handleConflict: true })
+    expect(wrapper.find('.eh__conflict').text()).toBe('代號衝突')
+  })
+
+  it('hides the save button when showSave is false and keeps the live region', async () => {
+    const wrapper = await mountAt('/db/t1/e1', { canSave: true, showSave: false })
+    expect(wrapper.find('.nl-btn--primary').exists()).toBe(false)
+    expect(wrapper.find('[role="status"]').exists()).toBe(true)
+  })
+})
