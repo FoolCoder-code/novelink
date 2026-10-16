@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   BUILTIN_VISUALS,
@@ -7,6 +9,61 @@ import {
   isShape,
   SHAPES,
 } from './entityVisual'
+
+const tokensCss = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8')
+
+function themeBlock(selector: string): string {
+  const start = tokensCss.indexOf(`${selector} {`)
+  if (start < 0) throw new Error(`missing theme block: ${selector}`)
+  return tokensCss.slice(start, tokensCss.indexOf('}', start))
+}
+
+function parseHexTokens(block: string): Map<string, string> {
+  const tokens = new Map<string, string>()
+  for (const match of block.matchAll(/--([\w-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)) {
+    tokens.set(match[1], match[2])
+  }
+  return tokens
+}
+
+const lightTokens = parseHexTokens(themeBlock(':root, [data-theme="light"]'))
+const darkOverrides = parseHexTokens(themeBlock('[data-theme="dark"]'))
+const themes = {
+  light: lightTokens,
+  dark: new Map([...lightTokens, ...darkOverrides]),
+}
+
+function channel(hex: string, offset: number): number {
+  const value = parseInt(hex.slice(offset, offset + 2), 16) / 255
+  return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+}
+
+function luminance(hex: string): number {
+  return 0.2126 * channel(hex, 1) + 0.7152 * channel(hex, 3) + 0.0722 * channel(hex, 5)
+}
+
+function contrastRatio(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+const SURFACES = ['surface-0', 'surface-1', 'surface-2'] as const
+
+describe('entity color contrast', () => {
+  for (const [theme, tokens] of Object.entries(themes)) {
+    for (const token of ENTITY_COLOR_TOKENS) {
+      for (const surface of SURFACES) {
+        it(`${theme}: --${token} on --${surface} is at least 3:1`, () => {
+          const fg = tokens.get(token)
+          const bg = tokens.get(surface)
+          expect(fg, `--${token} missing in ${theme}`).toBeDefined()
+          expect(bg, `--${surface} missing in ${theme}`).toBeDefined()
+          expect(contrastRatio(fg!, bg!)).toBeGreaterThanOrEqual(3)
+        })
+      }
+    }
+  }
+})
 
 describe('isShape', () => {
   it.each(SHAPES)('accepts %s', (shape) => {
