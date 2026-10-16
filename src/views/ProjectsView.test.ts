@@ -78,8 +78,8 @@ async function mountView(seed: ProjectRecord[] = projects, seedGroups: GroupReco
   const router = makeRouter()
   await router.push('/projects')
   const session = useSessionStore()
-  const openProject = vi.spyOn(session, 'openProject').mockResolvedValue()
-  const openGroup = vi.spyOn(session, 'openGroup').mockResolvedValue()
+  const openProject = vi.spyOn(session, 'openProject').mockResolvedValue(true)
+  const openGroup = vi.spyOn(session, 'openGroup').mockResolvedValue(true)
   const wrapper = mount(ProjectsView, { global: { plugins: [pinia, router] } })
   await flushPromises()
   return { wrapper, router, openProject, openGroup }
@@ -244,6 +244,45 @@ describe('ProjectsView flows', () => {
     await flushPromises()
     expect(openGroup).toHaveBeenCalledWith('/g/world')
     expect(router.currentRoute.value.path).toBe('/group/db')
+  })
+
+  it('stays put when opening a card is cancelled', async () => {
+    const { wrapper, router, openProject } = await mountView()
+    openProject.mockResolvedValue(false)
+    await wrapper.findAll('button.pc__open').find((b) => b.text() === '鐘樓遺事')!.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/projects')
+  })
+
+  it('stays put when opening a folder is cancelled', async () => {
+    const { wrapper, router, openProject } = await mountView()
+    openProject.mockResolvedValue(false)
+    vi.mocked(pickFolder).mockResolvedValue('/new/folder')
+    vi.mocked(checkFolder).mockResolvedValue({ ...folderOk, id: 'new' })
+    await wrapper.findAll('button').find((b) => b.text().startsWith('開啟資料夾'))!.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/projects')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('stays put when opening a group from the folder dialog is cancelled', async () => {
+    const { wrapper, router, openGroup } = await mountView()
+    openGroup.mockResolvedValue(false)
+    vi.mocked(pickFolder).mockResolvedValue('/g/new')
+    vi.mocked(checkFolder).mockResolvedValue({ hasDatabase: true, kind: 'group', id: 'g9', name: '新群組' })
+    await wrapper.findAll('button').find((b) => b.text().startsWith('開啟資料夾'))!.trigger('click')
+    await flushPromises()
+    expect(openGroup).toHaveBeenCalledWith('/g/new')
+    expect(router.currentRoute.value.path).toBe('/projects')
+  })
+
+  it('stays put when opening a group header is cancelled', async () => {
+    const { wrapper, router, openGroup } = await mountView()
+    openGroup.mockResolvedValue(false)
+    const dbButton = wrapper.get('section[aria-label="灰港宇宙"]').findAll('button').find((b) => b.text() === '設定庫')!
+    await dbButton.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/projects')
   })
 
   it('archives a project, calls the API and reloads', async () => {

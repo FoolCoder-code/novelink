@@ -44,14 +44,17 @@ export const useSessionStore = defineStore('session', () => {
     return hydrated.value ? Promise.resolve() : hydrate()
   }
 
-  async function openProject(folder: string) {
-    if (!(await useDirtyStore().confirmDiscard())) return
+  // Resolves false when the user cancels the unsaved-changes dialog.
+  async function openProject(folder: string): Promise<boolean> {
+    if (!(await useDirtyStore().confirmDiscard())) return false
     info.value = await openProjectSession(folder)
+    return true
   }
 
-  async function openGroup(folder: string) {
-    if (!(await useDirtyStore().confirmDiscard())) return
+  async function openGroup(folder: string): Promise<boolean> {
+    if (!(await useDirtyStore().confirmDiscard())) return false
     info.value = await openGroupSession(folder)
+    return true
   }
 
   async function createProject(
@@ -59,20 +62,23 @@ export const useSessionStore = defineStore('session', () => {
     name: string,
     groupFolder: string | null,
     template: ProjectTemplate,
-  ) {
-    if (!(await useDirtyStore().confirmDiscard())) return
+  ): Promise<boolean> {
+    if (!(await useDirtyStore().confirmDiscard())) return false
     info.value = await createProjectSession(folder, name, groupFolder, template)
+    return true
   }
 
-  async function createGroup(folder: string, name: string) {
-    if (!(await useDirtyStore().confirmDiscard())) return
+  async function createGroup(folder: string, name: string): Promise<boolean> {
+    if (!(await useDirtyStore().confirmDiscard())) return false
     info.value = await createGroupSession(folder, name)
+    return true
   }
 
-  async function close() {
-    if (!(await useDirtyStore().confirmDiscard())) return
+  async function close(): Promise<boolean> {
+    if (!(await useDirtyStore().confirmDiscard())) return false
     await closeSession()
     info.value = null
+    return true
   }
 
   return {
