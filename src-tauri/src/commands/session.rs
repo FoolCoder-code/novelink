@@ -3,11 +3,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, params};
 
 use crate::db::manuscript::{NodeKind, create_node};
 use crate::db::{
-    DbError, create_group, create_project, meta_get, open_group, open_project, seed_builtin_types,
+    DbError, GroupStatus, create_group, create_project, meta_get, open_group, open_project,
+    seed_builtin_types,
 };
 use crate::ipc_error::IpcError;
 use crate::session::{Session, SessionInfo, Sessions};
@@ -46,6 +47,17 @@ fn new_db_file(folder: &Path) -> Result<PathBuf, DbError> {
 fn make_folder(folder: &Path) -> Result<(), DbError> {
     fs::create_dir_all(folder.join("assets"))
         .map_err(|e| DbError::Invalid(format!("create folder: {e}")))
+}
+
+/// Records the project in the group's `members` table, keyed by its id.
+fn add_member(group_file: &Path, project_id: &str, folder: &Path) -> Result<(), DbError> {
+    let conn = open_group(group_file)?;
+    conn.execute(
+        "INSERT INTO members (project_id, path) VALUES (?1, ?2)
+         ON CONFLICT(project_id) DO UPDATE SET path = excluded.path",
+        params![project_id, folder.to_string_lossy()],
+    )?;
+    Ok(())
 }
 
 #[derive(Clone, Copy)]
@@ -135,6 +147,10 @@ pub fn session_create_project_impl(
     build_template(&conn, template)?;
     drop(conn);
     let (conn, group_status) = open_project(&file)?;
+    if let Some((_, gf)) = &group {
+        let id = meta_get(&conn, "id")?.unwrap_or_default();
+        add_member(Path::new(gf), &id, folder)?;
+    }
     register(
         sessions,
         label,
@@ -181,6 +197,12 @@ pub fn session_open_project_impl(
         let _ = open_group(Path::new(&gp));
     }
     let (conn, group_status) = open_project(&file)?;
+    if group_status == GroupStatus::Attached {
+        if let Some(gp) = meta_get(&conn, "group_path")? {
+            let id = meta_get(&conn, "id")?.unwrap_or_default();
+            let _ = add_member(Path::new(&gp), &id, folder);
+        }
+    }
     register(
         sessions,
         label,
@@ -586,5 +608,68 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err.code, "sqlite");
+    }
+
+    /// The group file's `members` rows as `(project_id, path)`.
+    fn members(gpath: &str) -> Vec<(String, String)> {
+        let conn = Connection::open(db_of(gpath)).unwrap();
+        let mut stmt = conn
+            .prepare("SELECT project_id, path FROM members ORDER BY project_id")
+            .unwrap();
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn member_row_is_written_on_create() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g"));
+        let ppath = path_str(&dir.path().join("p"));
+        session_create_group_impl(&sessions, "g", &gpath, "G", None).unwrap();
+        let p =
+            session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath), "blank", None)
+                .unwrap();
+        assert_eq!(members(&gpath), [(p.id, ppath)]);
+    }
+
+    #[test]
+    fn member_row_is_written_on_open() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g"));
+        let ppath = path_str(&dir.path().join("p"));
+        session_create_group_impl(&sessions, "g", &gpath, "G", None).unwrap();
+        let p =
+            session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath), "blank", None)
+                .unwrap();
+        sessions.remove("p");
+        Connection::open(db_of(&gpath))
+            .unwrap()
+            .execute("DELETE FROM members", [])
+            .unwrap();
+
+        session_open_project_impl(&sessions, "p", &ppath, None).unwrap();
+        assert_eq!(members(&gpath), [(p.id, ppath)]);
+    }
+
+    #[test]
+    fn member_path_follows_moved_project_folder() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g"));
+        let ppath = path_str(&dir.path().join("p"));
+        let qpath = path_str(&dir.path().join("q"));
+        session_create_group_impl(&sessions, "g", &gpath, "G", None).unwrap();
+        let p =
+            session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath), "blank", None)
+                .unwrap();
+        sessions.remove("p");
+        fs::rename(&ppath, &qpath).unwrap();
+
+        session_open_project_impl(&sessions, "p", &qpath, None).unwrap();
+        assert_eq!(members(&gpath), [(p.id, qpath)]);
     }
 }
