@@ -33,7 +33,8 @@ Tauri 2 + Vue 3 (TypeScript, Pinia, Vue Router) desktop app for novelists. Targe
 - Entity types: shape and color are user-configurable.
 - Write minimal comments. Limit each comment to 2-3 lines. Skip comments for trivial code.
 - Word count only counts. Add no goals or progress bars.
-- Local storage is **SQLite**. Run it from the Rust side. Keep schema migrations in `src-tauri/`.
+- Local storage is **SQLite**, one file per project and one per group. Run it from the Rust side. Keep schema migrations in `src-tauri/`.
+- Reads use the project's override first. If none exists, fall back to the group's value.
 
 ## Git
 
