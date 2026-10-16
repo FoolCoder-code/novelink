@@ -10,7 +10,7 @@ use super::entries::Entry;
 use super::handle::{KEY_IN_USE, clean_key, normalize_key};
 use super::ids::new_id;
 use super::open::{DbError, Result};
-use super::relations::{RELATION_COLUMNS, Relation, relation_from_row};
+use super::relations::{RELATION_COLUMNS, Relation, RelationOrigin, relation_from_row};
 use super::schema::GROUP_MIGRATIONS;
 use super::tx::begin_write;
 
@@ -404,20 +404,31 @@ pub fn remove_alias_addition(conn: &Connection, id: &str) -> Result<()> {
     Ok(())
 }
 
-fn touching_relations(conn: &Connection, schema: &str, entry_id: &str) -> Result<Vec<Relation>> {
+fn touching_relations(
+    conn: &Connection,
+    schema: &str,
+    entry_id: &str,
+    origin: RelationOrigin,
+) -> Result<Vec<Relation>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT {RELATION_COLUMNS} FROM {schema}.relations
          WHERE source_entry_id = ?1 OR target_entry_id = ?1"
     ))?;
     let rows = stmt.query_map([entry_id], relation_from_row)?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    let relations = rows.map(|row| row.map(|r| Relation { origin, ..r }));
+    Ok(relations.collect::<rusqlite::Result<_>>()?)
 }
 
 /// The project's relations plus the group's, touching the entry. Group relations are read-only here.
 pub fn list_effective_relations(conn: &Connection, entry_id: &str) -> Result<Vec<Relation>> {
-    let mut out = touching_relations(conn, "main", entry_id)?;
+    let mut out = touching_relations(conn, "main", entry_id, RelationOrigin::Own)?;
     if group_available(conn)? {
-        out.extend(touching_relations(conn, "grp", entry_id)?);
+        out.extend(touching_relations(
+            conn,
+            "grp",
+            entry_id,
+            RelationOrigin::Group,
+        )?);
     }
     out.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
     Ok(out)
@@ -778,6 +789,38 @@ mod tests {
             .unwrap()
             .map(|r| r.unwrap())
             .collect()
+    }
+
+    #[test]
+    fn effective_relations_tag_their_origin() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid, ann) = seeded_group(dir.path());
+        let group_rel = group_relation_id(&gpath);
+        let conn = attached_project(dir.path(), &gid, &gpath);
+        let own = create_relation(&conn, &ann, "p-entry", "弟子").unwrap();
+
+        let rels = list_effective_relations(&conn, &ann).unwrap();
+        assert_eq!(rels.len(), 2);
+        let origin_of = |id: &str| rels.iter().find(|r| r.id == id).unwrap().origin;
+        assert_eq!(origin_of(&group_rel), RelationOrigin::Group);
+        assert_eq!(origin_of(&own.id), RelationOrigin::Own);
+    }
+
+    #[test]
+    fn plain_project_and_group_session_only_list_own_origins() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = plain_project(dir.path());
+        create_relation(&conn, "a", "b", "x").unwrap();
+        let rels = list_effective_relations(&conn, "a").unwrap();
+        assert_eq!(rels.len(), 1);
+        assert_eq!(rels[0].origin, RelationOrigin::Own);
+
+        let gdir = tempfile::tempdir().unwrap();
+        let (gpath, _gid, ann) = seeded_group(gdir.path());
+        let group = open_group(&gpath).unwrap();
+        let rels = list_effective_relations(&group, &ann).unwrap();
+        assert_eq!(rels.len(), 1);
+        assert!(rels.iter().all(|r| r.origin == RelationOrigin::Own));
     }
 
     #[test]

@@ -7,6 +7,14 @@ use super::ids;
 use super::open::{DbError, Result};
 use super::tx::begin_write;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RelationOrigin {
+    #[default]
+    Own,
+    Group,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Relation {
@@ -17,6 +25,8 @@ pub struct Relation {
     pub created_at: i64,
     /// A two-way relation joins its entries in both directions. The pair counts as unordered.
     pub bidirectional: bool,
+    #[serde(default)]
+    pub origin: RelationOrigin,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -45,6 +55,7 @@ pub(super) fn relation_from_row(row: &Row) -> rusqlite::Result<Relation> {
         kind: row.get(3)?,
         created_at: row.get(4)?,
         bidirectional: row.get(5)?,
+        origin: RelationOrigin::Own,
     })
 }
 
@@ -129,6 +140,7 @@ pub fn create_relation_with(
         kind,
         created_at: ids::now_ms(),
         bidirectional,
+        origin: RelationOrigin::Own,
     };
     tx.execute(
         "INSERT INTO relations (id, source_entry_id, target_entry_id, kind, created_at, bidirectional)
@@ -678,6 +690,38 @@ mod tests {
         set_relation_bidirectional(&conn, &r.id, false).unwrap();
         set_relation_bidirectional(&conn, &r.id, true).unwrap();
         assert_eq!(list_alias_options_for_entry(&conn, "b").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn created_and_updated_relations_are_own() {
+        let (_dir, conn) = group();
+        let r = create_relation(&conn, "a", "b", "x").unwrap();
+        assert_eq!(r.origin, RelationOrigin::Own);
+        let updated = update_relation_kind(&conn, &r.id, "y").unwrap();
+        assert_eq!(updated.origin, RelationOrigin::Own);
+        let two_way = set_relation_bidirectional(&conn, &r.id, true).unwrap();
+        assert_eq!(two_way.origin, RelationOrigin::Own);
+        assert_eq!(
+            get_relation(&conn, &r.id).unwrap().origin,
+            RelationOrigin::Own
+        );
+    }
+
+    #[test]
+    fn origin_serializes_lowercase_and_defaults_when_missing() {
+        let (_dir, conn) = group();
+        let r = create_relation(&conn, "a", "b", "x").unwrap();
+        let json = serde_json::to_value(&r).unwrap();
+        assert_eq!(json["origin"], "own");
+        assert_eq!(
+            serde_json::to_value(RelationOrigin::Group).unwrap(),
+            "group"
+        );
+
+        let mut payload = json;
+        payload.as_object_mut().unwrap().remove("origin");
+        let parsed: Relation = serde_json::from_value(payload).unwrap();
+        assert_eq!(parsed.origin, RelationOrigin::Own);
     }
 
     #[test]
