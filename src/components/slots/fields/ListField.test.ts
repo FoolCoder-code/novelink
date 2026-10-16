@@ -179,3 +179,80 @@ describe('ListField basics', () => {
     expect(wrapper.find('.list-field__cells--fields').exists()).toBe(true)
   })
 })
+
+describe('ListField sort, group and reorder', () => {
+  const textValues = (wrapper: ReturnType<typeof mountField>) =>
+    wrapper.findAll('input[id$="-text"]').map((input) => (input.element as HTMLInputElement).value)
+
+  it('moves an item down in manual order and emits the new order', async () => {
+    const wrapper = mountField(sample())
+    await wrapper.get('button[aria-label="下移 Move down"]').trigger('click')
+    expect(wrapper.emitted('update:modelValue')![0][0]).toEqual([
+      { text: 'beta', n: 2 },
+      { text: 'alpha', n: 1 },
+    ])
+  })
+
+  it('disables move up on the first item and move down on the last', () => {
+    const wrapper = mountField(sample())
+    expect(wrapper.get('button[aria-label="上移 Move up"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.findAll('button[aria-label="下移 Move down"]')[1].attributes('disabled')).toBeDefined()
+  })
+
+  it('hides move buttons under a display-only sort and keeps stored order on edit', async () => {
+    const wrapper = mountField([
+      { text: 'beta', n: 2 },
+      { text: 'alpha', n: 1 },
+    ])
+    await wrapper.get('[data-testid="sort-f:text"]').trigger('click')
+    expect(wrapper.find('button[aria-label="上移 Move up"]').exists()).toBe(false)
+    expect(textValues(wrapper)).toEqual(['alpha', 'beta'])
+
+    await wrapper.findAll('input[id$="-text"]')[0].setValue('zeta')
+    expect(wrapper.emitted('update:modelValue')![0][0]).toEqual([
+      { text: 'beta', n: 2 },
+      { text: 'zeta', n: 1 },
+    ])
+  })
+
+  it('sorts numbers numerically and puts empty values last', async () => {
+    const wrapper = mountField([
+      { text: 'c', n: null },
+      { text: 'a', n: 10 },
+      { text: 'b', n: 9 },
+    ])
+    await wrapper.get('[data-testid="sort-f:n"]').trigger('click')
+    expect(textValues(wrapper)).toEqual(['b', 'a', 'c'])
+  })
+
+  it('offers only text fields for grouping', () => {
+    const wrapper = mountField(sample())
+    expect(wrapper.find('[data-testid="group-f:text"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="group-f:n"]').exists()).toBe(false)
+  })
+
+  it('renders group headings with an empty placeholder', async () => {
+    const wrapper = mountField([
+      { text: 'x', n: 1 },
+      { text: '', n: 2 },
+      { text: 'x', n: 3 },
+    ])
+    await wrapper.get('[data-testid="group-f:text"]').trigger('click')
+    const heads = wrapper.findAll('.list-field__group-head').map((head) => head.text())
+    expect(heads).toEqual(['x', '（空）'])
+    expect(wrapper.findAll('.list-field__group')[0].findAll('.list-field__item')).toHaveLength(2)
+  })
+
+  it('edits a grouped row through its stored index', async () => {
+    const wrapper = mountField([
+      { text: 'b', n: 1 },
+      { text: 'a', n: 2 },
+    ])
+    await wrapper.get('[data-testid="sort-f:text"]').trigger('click')
+    await wrapper.findAll('input[id$="-n"]')[0].setValue(7)
+    expect(wrapper.emitted('update:modelValue')![0][0]).toEqual([
+      { text: 'b', n: 1 },
+      { text: 'a', n: 7 },
+    ])
+  })
+})

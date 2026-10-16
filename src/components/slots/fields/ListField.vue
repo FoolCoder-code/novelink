@@ -1,8 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { X } from 'lucide-vue-next'
+import { ArrowDown, ArrowUp, X } from 'lucide-vue-next'
 import ViewBar from '@/components/db/ViewBar.vue'
-import { defaultValue, type ListOptions, type SubField, type Value } from '@/db/slots'
+import {
+  defaultValue,
+  isEmptyValue,
+  summarizeValue,
+  type DateValue,
+  type ListOptions,
+  type SubField,
+  type Value,
+} from '@/db/slots'
 import { FIELD_COMPONENTS } from '../index'
 import type { FieldProps } from '../types'
 
@@ -20,7 +28,71 @@ const viewOptions = [
   { value: 'fields', label: '欄位 Fields' },
 ]
 
-const items = computed(() => rows.value.map((row, index) => ({ row, index })))
+const sort = ref('manual')
+const group = ref('none')
+
+const sortOptions = computed(() => [
+  { value: 'manual', label: '手動 Manual' },
+  ...fields.value.map((field) => ({ value: `f:${field.id}`, label: field.name || field.id })),
+])
+const groupOptions = computed(() => [
+  { value: 'none', label: '無 None' },
+  ...fields.value
+    .filter((field) => field.kind === 'TEXT' || field.kind === 'SELECT')
+    .map((field) => ({ value: `f:${field.id}`, label: field.name || field.id })),
+])
+
+function findField(key: string, list: SubField[]): SubField | undefined {
+  return list.find((field) => `f:${field.id}` === key)
+}
+
+const sortField = computed(() => findField(sort.value, fields.value))
+const groupField = computed(() => {
+  const field = findField(group.value, fields.value)
+  return field && (field.kind === 'TEXT' || field.kind === 'SELECT') ? field : undefined
+})
+const isManual = computed(() => sortField.value === undefined)
+
+const ordered = computed(() => {
+  const indexed = rows.value.map((row, index) => ({ row, index }))
+  const field = sortField.value
+  if (!field) return indexed
+  return indexed.sort((a, b) => compareCells(field, cellValue(a.row, field), cellValue(b.row, field)))
+})
+
+const groups = computed(() => {
+  const field = groupField.value
+  if (!field) return [{ key: 0, label: null, items: ordered.value }]
+  const buckets = new Map<string, { row: Row; index: number }[]>()
+  for (const item of ordered.value) {
+    const label = groupLabel(field, cellValue(item.row, field))
+    buckets.set(label, [...(buckets.get(label) ?? []), item])
+  }
+  return [...buckets].map(([label, items], key) => ({ key, label, items }))
+})
+
+function sortKey(field: SubField, value: unknown): number | string | null {
+  if (isEmptyValue(field.kind, value as Value)) return null
+  if (field.kind === 'NUMBER') return value as number
+  if (field.kind === 'DATE') {
+    const date = value as DateValue
+    return date.year * 10000 + (date.month ?? 0) * 100 + (date.day ?? 0)
+  }
+  return summarizeValue(field.kind, field.options, value as Value, { entryNames: props.lookup?.names })
+}
+
+function compareCells(field: SubField, a: unknown, b: unknown): number {
+  const ka = sortKey(field, a)
+  const kb = sortKey(field, b)
+  if (ka === null || kb === null) return Number(ka === null) - Number(kb === null)
+  if (typeof ka === 'number' && typeof kb === 'number') return ka - kb
+  return String(ka).localeCompare(String(kb), 'zh-Hant')
+}
+
+function groupLabel(field: SubField, value: unknown): string {
+  if (isEmptyValue(field.kind, value as Value)) return '（空）'
+  return summarizeValue(field.kind, field.options, value as Value, {})
+}
 
 function cellValue(row: Row, field: SubField): unknown {
   return row[field.id] === undefined ? defaultValue(field.kind, field.options) : row[field.id]
@@ -47,6 +119,14 @@ function removeItem(index: number): void {
   commit(rows.value.filter((_, i) => i !== index))
 }
 
+function moveItem(index: number, delta: number): void {
+  const target = index + delta
+  if (target < 0 || target >= rows.value.length) return
+  const next = [...rows.value]
+  ;[next[index], next[target]] = [next[target], next[index]]
+  commit(next)
+}
+
 function pad(n: number): string {
   return String(n).padStart(2, '0')
 }
@@ -54,10 +134,23 @@ function pad(n: number): string {
 
 <template>
   <div class="nl-slot__box list-field" role="group" :aria-invalid="invalid ? 'true' : undefined">
-    <ViewBar :view-options="viewOptions" :view="view" @update:view="view = $event as 'list' | 'fields'" />
+    <ViewBar
+      :sort-options="sortOptions"
+      :sort="sort"
+      :group-options="groupOptions"
+      :group="group"
+      :view-options="viewOptions"
+      :view="view"
+      @update:sort="sort = $event"
+      @update:group="group = $event"
+      @update:view="view = $event as 'list' | 'fields'"
+    />
 
-    <ol v-if="fields.length" class="list-field__items">
-      <li v-for="item in items" :key="item.index" class="list-field__item">
+    <template v-if="fields.length">
+    <section v-for="section in groups" :key="section.key" class="list-field__group">
+      <p v-if="section.label !== null" class="list-field__group-head">{{ section.label }}</p>
+      <ol class="list-field__items">
+      <li v-for="item in section.items" :key="item.index" class="list-field__item">
         <span class="list-field__index nl-num">{{ pad(item.index + 1) }}</span>
         <div class="list-field__cells" :class="{ 'list-field__cells--fields': view === 'fields' }">
           <div v-for="field in fields" :key="field.id" class="list-field__cell">
@@ -74,6 +167,26 @@ function pad(n: number): string {
           </div>
         </div>
         <div class="list-field__actions">
+          <template v-if="isManual">
+            <button
+              type="button"
+              class="nl-btn nl-btn--ghost nl-btn--xs list-field__icon"
+              aria-label="上移 Move up"
+              :disabled="disabled || item.index === 0"
+              @click="moveItem(item.index, -1)"
+            >
+              <ArrowUp />
+            </button>
+            <button
+              type="button"
+              class="nl-btn nl-btn--ghost nl-btn--xs list-field__icon"
+              aria-label="下移 Move down"
+              :disabled="disabled || item.index === rows.length - 1"
+              @click="moveItem(item.index, 1)"
+            >
+              <ArrowDown />
+            </button>
+          </template>
           <button
             type="button"
             class="nl-btn nl-btn--ghost nl-btn--xs list-field__icon"
@@ -85,7 +198,9 @@ function pad(n: number): string {
           </button>
         </div>
       </li>
-    </ol>
+      </ol>
+    </section>
+    </template>
 
     <button
       v-if="fields.length"
