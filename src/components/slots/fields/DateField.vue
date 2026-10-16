@@ -42,6 +42,10 @@ function parts(y: string, m: string, d: string): Parts {
 
 const result = computed(() => parts(year.value, month.value, day.value))
 
+function partLabel(name: string): string {
+  return props.ariaLabel ? `${props.ariaLabel} ${name}` : name
+}
+
 function flagged(part: Part): boolean {
   return props.invalid || result.value.bad[part]
 }
@@ -90,7 +94,7 @@ watch(
       inputmode="numeric"
       class="nl-input nl-date__part nl-date__year"
       placeholder="年 Y"
-      aria-label="年 Year"
+      :aria-label="partLabel('年 Year')"
       :value="year"
       :readonly="disabled"
       :aria-disabled="disabled ? 'true' : undefined"
@@ -103,7 +107,7 @@ watch(
       inputmode="numeric"
       class="nl-input nl-date__part"
       placeholder="月 M"
-      aria-label="月 Month"
+      :aria-label="partLabel('月 Month')"
       :value="month"
       :readonly="disabled"
       :aria-disabled="disabled ? 'true' : undefined"
@@ -116,7 +120,7 @@ watch(
       inputmode="numeric"
       class="nl-input nl-date__part"
       placeholder="日 D"
-      aria-label="日 Day"
+      :aria-label="partLabel('日 Day')"
       :value="day"
       :readonly="disabled"
       :aria-disabled="disabled ? 'true' : undefined"

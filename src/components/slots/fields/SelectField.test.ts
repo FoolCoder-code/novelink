@@ -66,4 +66,9 @@ describe('SelectField', () => {
     expect(select.attributes('id')).toBe('s-1')
     expect(select.attributes('aria-invalid')).toBe('true')
   })
+
+  it('applies ariaLabel as aria-label only when provided', () => {
+    expect(mountField({ ariaLabel: '陣營 Camp' }).find('select').attributes('aria-label')).toBe('陣營 Camp')
+    expect(mountField().find('select').attributes('aria-label')).toBeUndefined()
+  })
 })

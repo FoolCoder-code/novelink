@@ -124,6 +124,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
       <button
         :id="inputId"
         ref="triggerRef"
+        :aria-label="ariaLabel ? `${ariaLabel} 新增` : undefined"
         type="button"
         class="nl-pill__add"
         aria-haspopup="listbox"
@@ -146,6 +147,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
       tabindex="-1"
       class="nl-multi__list"
       :aria-labelledby="inputId"
+      :aria-label="ariaLabel"
       :aria-activedescendant="available.length ? optionId(activeIndex) : undefined"
       @keydown="onListKeydown"
     >

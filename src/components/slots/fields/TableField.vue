@@ -107,6 +107,10 @@ function groupLabel(column: SubField, value: unknown): string {
   return summarizeValue(column.kind, column.options, value as Value, {})
 }
 
+function cellName(index: number, column: SubField): string {
+  return `${column.name || column.id}（第 ${index + 1} 列）`
+}
+
 function commit(next: Row[]): void {
   emit('update:modelValue', next)
 }
@@ -170,6 +174,7 @@ function moveRow(index: number, delta: number): void {
                   :model-value="cellValue(item.row, column)"
                   :options="column.options"
                   :input-id="cellId(item.index, column)"
+                  :aria-label="cellName(item.index, column)"
                   :disabled="disabled"
                   :lookup="lookup"
                   @update:model-value="setCell(item.index, column, $event as Value)"
@@ -227,6 +232,7 @@ function moveRow(index: number, delta: number): void {
                   :model-value="cellValue(item.row, column)"
                   :options="column.options"
                   :input-id="cellId(item.index, column)"
+                  :aria-label="cellName(item.index, column)"
                   :disabled="disabled"
                   :lookup="lookup"
                   @update:model-value="setCell(item.index, column, $event as Value)"

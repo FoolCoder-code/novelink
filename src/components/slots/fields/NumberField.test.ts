@@ -104,4 +104,9 @@ describe('NumberField', () => {
     expect(input.attributes('aria-disabled')).toBe('true')
     expect(input.attributes('aria-invalid')).toBe('true')
   })
+
+  it('applies ariaLabel as aria-label only when provided', () => {
+    expect(mountField({ ariaLabel: '年齡 Age' }).find('input').attributes('aria-label')).toBe('年齡 Age')
+    expect(mountField().find('input').attributes('aria-label')).toBeUndefined()
+  })
 })

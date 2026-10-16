@@ -37,4 +37,9 @@ describe('LongTextField', () => {
     expect(area.attributes('aria-disabled')).toBe('true')
     expect(area.attributes('aria-invalid')).toBe('true')
   })
+
+  it('applies ariaLabel as aria-label only when provided', () => {
+    expect(mountField({ ariaLabel: '摘要 Summary' }).find('textarea').attributes('aria-label')).toBe('摘要 Summary')
+    expect(mountField().find('textarea').attributes('aria-label')).toBeUndefined()
+  })
 })

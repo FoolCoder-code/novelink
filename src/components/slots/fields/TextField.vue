@@ -16,6 +16,7 @@ function onInput(event: Event) {
 <template>
   <input
     :id="inputId"
+    :aria-label="ariaLabel"
     type="text"
     class="nl-input"
     :value="text"

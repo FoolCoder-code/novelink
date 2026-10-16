@@ -122,4 +122,11 @@ describe('DateField', () => {
       expect(part.attributes('aria-invalid')).toBe('true')
     }
   })
+
+  it('derives the part labels from ariaLabel when provided', () => {
+    const { year, month, day } = inputs(mountField({ ariaLabel: '出生 Born' }))
+    expect(year.attributes('aria-label')).toBe('出生 Born 年 Year')
+    expect(month.attributes('aria-label')).toBe('出生 Born 月 Month')
+    expect(day.attributes('aria-label')).toBe('出生 Born 日 Day')
+  })
 })
