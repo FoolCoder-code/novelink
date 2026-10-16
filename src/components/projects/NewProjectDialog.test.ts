@@ -13,6 +13,10 @@ vi.mock('@/api/session')
 type Props = { open: boolean; groups: GroupRecord[] }
 const mounted: VueWrapper[] = []
 
+function group(overrides: Partial<GroupRecord>): GroupRecord {
+  return { id: 'g1', path: '/home/me/World', name: '世界觀', lastOpened: 0, projectCount: 0, missing: false, ...overrides }
+}
+
 function setup(props: Partial<Props> = {}) {
   const pinia: Pinia = createPinia()
   setActivePinia(pinia)
@@ -29,6 +33,7 @@ function setup(props: Partial<Props> = {}) {
 const byId = <T extends HTMLElement = HTMLInputElement>(id: string) => document.getElementById(id) as T | null
 const buttonWith = (text: string) =>
   [...document.querySelectorAll('button')].find((b) => b.textContent?.includes(text)) as HTMLButtonElement
+const primary = () => document.querySelector('.nl-btn--primary') as HTMLButtonElement
 
 beforeEach(() => {
   vi.mocked(getSetting).mockResolvedValue(null)
@@ -76,11 +81,10 @@ describe('NewProjectDialog shell', () => {
 
   it('keeps Tab inside the dialog', async () => {
     setup()
-    const items = [...document.querySelectorAll<HTMLElement>('section button, section input')]
+    const items = [...document.querySelectorAll<HTMLElement>('section button:not(:disabled), section input')]
     const last = items[items.length - 1]
     last.focus()
-    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
-    last.dispatchEvent(tab)
+    last.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
     expect(document.activeElement).toBe(items[0])
   })
 
@@ -105,5 +109,106 @@ describe('NewProjectDialog shell', () => {
     expect(radios[0].attributes('aria-checked')).toBe('false')
     expect(wrapper.find('.nl-newproj__title').text()).toContain('新增群組')
     expect(wrapper.find('label[for="np-name"]').text()).toContain('群組名稱')
+  })
+})
+
+describe('NewProjectDialog fields', () => {
+  it('prefills the location from the default projects folder setting', async () => {
+    vi.mocked(getSetting).mockResolvedValue(JSON.stringify('/home/me/Novelink'))
+    setup()
+    await flushPromises()
+    expect(getSetting).toHaveBeenCalledWith('defaultProjectsFolder')
+    expect(byId('np-location')?.value).toBe('/home/me/Novelink')
+  })
+
+  it('ignores a malformed setting', async () => {
+    vi.mocked(getSetting).mockResolvedValue('not json')
+    setup()
+    await flushPromises()
+    expect(byId('np-location')?.value).toBe('')
+  })
+
+  it('ignores a failing setting read', async () => {
+    vi.mocked(getSetting).mockRejectedValue(new Error('boom'))
+    setup()
+    await flushPromises()
+    expect(byId('np-location')?.value).toBe('')
+  })
+
+  it('sets the location from Browse', async () => {
+    vi.mocked(pickFolder).mockResolvedValue('/picked')
+    const { wrapper } = setup()
+    await flushPromises()
+    await wrapper.find('.nl-newproj__row button').trigger('click')
+    await flushPromises()
+    expect(pickFolder).toHaveBeenCalledWith('選擇位置')
+    expect(byId('np-location')?.value).toBe('/picked')
+  })
+
+  it('keeps the location when Browse is cancelled', async () => {
+    vi.mocked(getSetting).mockResolvedValue(JSON.stringify('/home/me/Novelink'))
+    const { wrapper } = setup()
+    await flushPromises()
+    await wrapper.find('.nl-newproj__row button').trigger('click')
+    await flushPromises()
+    expect(byId('np-location')?.value).toBe('/home/me/Novelink')
+  })
+
+  it('shows the resulting folder path under Location', async () => {
+    vi.mocked(getSetting).mockResolvedValue(JSON.stringify('/home/me/Novelink'))
+    const { wrapper } = setup()
+    await flushPromises()
+    await wrapper.find('#np-name').setValue('我的 小說/草稿')
+    expect(wrapper.find('#np-location-msg').text()).toBe('/home/me/Novelink/我的 小說-草稿')
+    expect(byId('np-location')?.getAttribute('aria-describedby')).toBe('np-location-msg')
+  })
+
+  it('offers only non-missing groups in the group select', () => {
+    const groups = [group({ id: 'g1', name: '世界觀' }), group({ id: 'g2', name: '舊群組', missing: true })]
+    const { wrapper } = setup({ groups })
+    const options = wrapper.findAll('#np-group option').map((o) => o.attributes('value'))
+    expect(options).toEqual(['', 'g1'])
+  })
+
+  it('hides the group select and template in group mode', async () => {
+    const { wrapper } = setup()
+    expect(wrapper.find('#np-group').exists()).toBe(true)
+    expect(wrapper.find('.nl-newproj__cards').exists()).toBe(true)
+    await wrapper.findAll('[role="radio"]')[1].trigger('click')
+    expect(wrapper.find('#np-group').exists()).toBe(false)
+    expect(wrapper.find('.nl-newproj__cards').exists()).toBe(false)
+  })
+})
+
+describe('NewProjectDialog validation', () => {
+  it('shows the name error for a blank name and marks the field invalid', async () => {
+    const { wrapper } = setup()
+    await wrapper.find('#np-name').setValue('   ')
+    const input = byId('np-name')!
+    expect(wrapper.find('#np-name-msg').text()).toContain('請輸入名稱')
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    expect(input.getAttribute('aria-describedby')).toBe('np-name-msg')
+  })
+
+  it('shows the location error when no location is set', async () => {
+    const { wrapper } = setup()
+    await wrapper.find('#np-name').setValue('新專案')
+    expect(wrapper.find('#np-location-msg').text()).toContain('請選擇位置')
+    expect(byId('np-location')?.getAttribute('aria-invalid')).toBe('true')
+  })
+
+  it('disables the primary button until the form is valid', async () => {
+    vi.mocked(getSetting).mockResolvedValue(JSON.stringify('/home/me/Novelink'))
+    const { wrapper } = setup()
+    await flushPromises()
+    expect(primary().disabled).toBe(true)
+    await wrapper.find('#np-name').setValue('新專案')
+    expect(primary().disabled).toBe(false)
+    expect(primary().textContent).toContain('建立專案')
+  })
+
+  it('has exactly one primary button', () => {
+    setup()
+    expect(document.querySelectorAll('.nl-btn--primary')).toHaveLength(1)
   })
 })

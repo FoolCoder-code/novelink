@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import type { GroupRecord } from '@/api/registry'
+import { pickFolder } from '@/api/dialog'
+import { getSetting, type GroupRecord } from '@/api/registry'
+import type { ProjectTemplate } from '@/api/session'
+import { folderName } from '@/utils/folderName'
 
 const props = defineProps<{
   open: boolean
@@ -19,23 +22,67 @@ const KINDS: { value: Kind; label: string }[] = [
   { value: 'group', label: '群組 Group' },
 ]
 
+const TEMPLATES: { value: ProjectTemplate; label: string }[] = [
+  { value: 'blank', label: '空白 — 只有一個場景' },
+  { value: 'novel', label: '長篇小說 — 卷／章／場景' },
+  { value: 'short', label: '短篇 — 單一文件' },
+]
+
 const TITLE_ID = 'np-title'
+const DEFAULT_FOLDER_KEY = 'defaultProjectsFolder'
 const FOCUSABLE = 'button, input, select, [tabindex]'
 
 const dialogEl = ref<HTMLElement | null>(null)
 const nameInput = ref<HTMLInputElement | null>(null)
 const kind = ref<Kind>('project')
 const name = ref('')
+const location = ref('')
+const groupId = ref('')
+const template = ref<ProjectTemplate>('blank')
+const touched = ref(false)
+
 const isGroup = computed(() => kind.value === 'group')
 const title = computed(() => (isGroup.value ? '新增群組 New group' : '新增專案 New project'))
+const primaryLabel = computed(() => (isGroup.value ? '建立群組 Create' : '建立專案 Create'))
+const groupOptions = computed(() => props.groups.filter((g) => !g.missing))
+const folder = computed(() => folderName(name.value))
+const valid = computed(() => folder.value !== '' && location.value !== '')
+
+const nameError = computed(() => (touched.value && folder.value === '' ? '請輸入名稱' : ''))
+const locationError = computed(() => (touched.value && location.value === '' ? '請選擇位置' : ''))
+const folderPath = computed(() =>
+  folder.value && location.value ? `${location.value.replace(/[\\/]+$/, '')}/${folder.value}` : '',
+)
 
 let returnFocus: HTMLElement | null = null
 
-function activate() {
+async function activate() {
   returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
   kind.value = 'project'
   name.value = ''
+  groupId.value = ''
+  template.value = 'blank'
+  location.value = ''
+  touched.value = false
   nameInput.value?.focus()
+  await loadDefaultLocation()
+}
+
+async function loadDefaultLocation() {
+  let saved = ''
+  try {
+    const parsed: unknown = JSON.parse((await getSetting(DEFAULT_FOLDER_KEY)) ?? 'null')
+    if (typeof parsed === 'string') saved = parsed
+  } catch {
+    /* absent or malformed: leave the location empty */
+  }
+  if (location.value === '') location.value = saved
+}
+
+async function browse() {
+  touched.value = true
+  const picked = await pickFolder('選擇位置')
+  if (picked) location.value = picked
 }
 
 function restoreFocus() {
@@ -46,14 +93,14 @@ function restoreFocus() {
 watch(
   () => props.open,
   (isOpen) => {
-    if (isOpen) activate()
+    if (isOpen) void activate()
     else restoreFocus()
   },
   { flush: 'post' },
 )
 
 onMounted(() => {
-  if (props.open) activate()
+  if (props.open) void activate()
 })
 
 onUnmounted(restoreFocus)
@@ -92,6 +139,10 @@ function onRadioKey(e: KeyboardEvent, values: string[], current: string, pick: (
 function onKindKey(e: KeyboardEvent) {
   onRadioKey(e, KINDS.map((k) => k.value), kind.value, (v) => (kind.value = v as Kind))
 }
+
+function onTemplateKey(e: KeyboardEvent) {
+  onRadioKey(e, TEMPLATES.map((t) => t.value), template.value, (v) => (template.value = v as ProjectTemplate))
+}
 </script>
 
 <template>
@@ -123,13 +174,85 @@ function onKindKey(e: KeyboardEvent) {
         </button>
       </div>
 
-      <div class="nl-field">
+      <div class="nl-field" :class="{ 'nl-field--error': nameError }">
         <label class="nl-label" for="np-name">{{ isGroup ? '群組名稱 Name' : '專案名稱 Name' }}</label>
-        <input id="np-name" ref="nameInput" v-model="name" class="nl-input" type="text" autocomplete="off" />
+        <input
+          id="np-name"
+          ref="nameInput"
+          v-model="name"
+          class="nl-input"
+          type="text"
+          autocomplete="off"
+          :aria-invalid="nameError ? 'true' : undefined"
+          :aria-describedby="nameError ? 'np-name-msg' : undefined"
+          @input="touched = true"
+          @blur="touched = true"
+        />
+        <p v-if="nameError" id="np-name-msg" class="nl-help nl-help--error">
+          <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M8 2l7 12H1z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+            <path d="M8 6.5v3M8 11.5v.01" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+          </svg>
+          {{ nameError }}
+        </p>
       </div>
+
+      <div class="nl-field" :class="{ 'nl-field--error': locationError }">
+        <label class="nl-label" for="np-location">位置 Location</label>
+        <div class="nl-newproj__row">
+          <input
+            id="np-location"
+            class="nl-input"
+            type="text"
+            readonly
+            :value="location"
+            :aria-invalid="locationError ? 'true' : undefined"
+            :aria-describedby="locationError || folderPath ? 'np-location-msg' : undefined"
+          />
+          <button type="button" class="nl-btn nl-btn--secondary" @click="browse">瀏覽 Browse</button>
+        </div>
+        <p v-if="locationError" id="np-location-msg" class="nl-help nl-help--error">
+          <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M8 2l7 12H1z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+            <path d="M8 6.5v3M8 11.5v.01" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+          </svg>
+          {{ locationError }}
+        </p>
+        <p v-else-if="folderPath" id="np-location-msg" class="nl-help">{{ folderPath }}</p>
+      </div>
+
+      <template v-if="!isGroup">
+        <div class="nl-field">
+          <label class="nl-label" for="np-group">所屬群組 Group</label>
+          <select id="np-group" v-model="groupId" class="nl-input">
+            <option value="">無（獨立專案）</option>
+            <option v-for="g in groupOptions" :key="g.id" :value="g.id">{{ g.name }}</option>
+          </select>
+        </div>
+
+        <div class="nl-field">
+          <span id="np-template" class="nl-label">範本 Template</span>
+          <div role="radiogroup" aria-labelledby="np-template" class="nl-newproj__cards">
+            <button
+              v-for="t in TEMPLATES"
+              :key="t.value"
+              type="button"
+              role="radio"
+              class="nl-newproj__card"
+              :aria-checked="template === t.value ? 'true' : 'false'"
+              :tabindex="template === t.value ? 0 : -1"
+              @click="template = t.value"
+              @keydown="onTemplateKey"
+            >
+              {{ t.label }}
+            </button>
+          </div>
+        </div>
+      </template>
 
       <footer class="nl-newproj__actions">
         <button type="button" class="nl-btn nl-btn--secondary" @click="emit('close')">取消 Cancel</button>
+        <button type="button" class="nl-btn nl-btn--primary" :disabled="!valid">{{ primaryLabel }}</button>
       </footer>
     </section>
   </div>
@@ -181,6 +304,44 @@ function onKindKey(e: KeyboardEvent) {
 
 .nl-newproj .nl-field {
   width: 100%;
+}
+
+.nl-newproj__row {
+  display: flex;
+  gap: 8px;
+}
+
+.nl-newproj__row .nl-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.nl-newproj__cards {
+  display: flex;
+  gap: 8px;
+}
+
+.nl-newproj__card {
+  flex: 1;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-0);
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nl-newproj__card:hover {
+  color: var(--ink);
+}
+
+.nl-newproj__card[aria-checked='true'] {
+  border-color: var(--accent);
+  background: var(--surface-3);
+  color: var(--ink);
 }
 
 .nl-newproj__actions {
