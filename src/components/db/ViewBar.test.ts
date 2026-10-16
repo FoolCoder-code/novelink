@@ -76,3 +76,103 @@ describe('ViewBar view switch', () => {
     expect(compact.classes()).toContain('nl-vb--compact')
   })
 })
+
+const groupOptions = [
+  { value: 'type', label: '類型' },
+  { value: 'faction', label: '勢力' },
+  { value: 'none', label: '無' },
+]
+const sortOptions = [
+  { value: 'count', label: '次數' },
+  { value: 'name', label: '名稱' },
+]
+
+describe('ViewBar menus', () => {
+  it('renders only the control groups that have options', () => {
+    const wrapper = mount(ViewBar, { props: { sortOptions, viewOptions } })
+    const menus = wrapper.findAll('[aria-haspopup="menu"]')
+    expect(menus.map((m) => m.text())).toEqual(['排序：次數'])
+    expect(wrapper.findAll('[role="radiogroup"]')).toHaveLength(1)
+  })
+
+  it('shows the group and sort buttons with their current labels', () => {
+    const wrapper = mount(ViewBar, { props: { groupOptions, sortOptions, group: 'faction', sort: 'name' } })
+    const menus = wrapper.findAll('button[aria-haspopup="menu"]')
+    expect(menus.map((m) => m.text())).toEqual(['分組：勢力', '排序：名稱'])
+    expect(menus.map((m) => m.attributes('aria-expanded'))).toEqual(['false', 'false'])
+  })
+
+  it('uses the custom prefix labels', () => {
+    const wrapper = mount(ViewBar, { props: { groupOptions, groupLabel: '依', group: 'type' } })
+    expect(wrapper.find('[aria-haspopup="menu"]').text()).toBe('依：類型')
+  })
+
+  it('opens the menu on click and marks the current item', async () => {
+    const wrapper = mount(ViewBar, { props: { groupOptions, group: 'faction' } })
+    const button = wrapper.find('[aria-haspopup="menu"]')
+    await button.trigger('click')
+    expect(button.attributes('aria-expanded')).toBe('true')
+    const menu = wrapper.find('[role="menu"]')
+    expect(menu.exists()).toBe(true)
+    const items = menu.findAll('[role="menuitemradio"]')
+    expect(items.map((i) => i.text())).toEqual(['類型', '勢力', '無'])
+    expect(items.map((i) => i.attributes('aria-checked'))).toEqual(['false', 'true', 'false'])
+  })
+
+  it('closes the menu when the button is clicked again', async () => {
+    const wrapper = mount(ViewBar, { props: { groupOptions } })
+    const button = wrapper.find('[aria-haspopup="menu"]')
+    await button.trigger('click')
+    await button.trigger('click')
+    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+    expect(button.attributes('aria-expanded')).toBe('false')
+  })
+
+  it('emits update:group with the value and closes on selection', async () => {
+    const wrapper = mount(ViewBar, { props: { groupOptions, group: 'type' }, attachTo: document.body })
+    await wrapper.find('[aria-haspopup="menu"]').trigger('click')
+    await wrapper.findAll('[role="menuitemradio"]')[2].trigger('click')
+    expect(wrapper.emitted('update:group')).toEqual([['none']])
+    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.find('[aria-haspopup="menu"]').element)
+    wrapper.unmount()
+  })
+
+  it('emits update:sort on selection of the sort menu', async () => {
+    const wrapper = mount(ViewBar, { props: { sortOptions, sort: 'count' } })
+    await wrapper.find('[aria-haspopup="menu"]').trigger('click')
+    await wrapper.findAll('[role="menuitemradio"]')[1].trigger('click')
+    expect(wrapper.emitted('update:sort')).toEqual([['name']])
+    expect(wrapper.emitted('update:group')).toBeUndefined()
+  })
+
+  it('closes on an outside pointer down', async () => {
+    const wrapper = mount(ViewBar, { props: { groupOptions }, attachTo: document.body })
+    await wrapper.find('[aria-haspopup="menu"]').trigger('click')
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('keeps the menu open on a pointer down inside it', async () => {
+    const wrapper = mount(ViewBar, { props: { groupOptions }, attachTo: document.body })
+    await wrapper.find('[aria-haspopup="menu"]').trigger('click')
+    wrapper.find('[role="menu"]').element.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('[role="menu"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('allows only one menu open at a time', async () => {
+    const wrapper = mount(ViewBar, { props: { groupOptions, sortOptions }, attachTo: document.body })
+    const [group, sort] = wrapper.findAll('[aria-haspopup="menu"]')
+    await group.trigger('click')
+    await sort.trigger('click')
+    expect(wrapper.findAll('[role="menu"]')).toHaveLength(1)
+    expect(wrapper.find('[role="menu"]').attributes('aria-label')).toBe('排序')
+    expect(group.attributes('aria-expanded')).toBe('false')
+    expect(sort.attributes('aria-expanded')).toBe('true')
+    wrapper.unmount()
+  })
+})

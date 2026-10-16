@@ -1,11 +1,20 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { Columns2, LayoutGrid, List, Table } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import { Check, ChevronDown, Columns2, LayoutGrid, List, Table } from 'lucide-vue-next'
 
 export interface ViewBarOption {
   value: string
   label: string
   icon?: 'list' | 'columns' | 'table' | 'grid'
+}
+
+type MenuKey = 'group' | 'sort'
+
+interface Menu {
+  key: MenuKey
+  prefix: string
+  options: ViewBarOption[]
+  value?: string
 }
 
 const props = withDefaults(
@@ -30,12 +39,54 @@ const emit = defineEmits<{
 }>()
 
 const icons = { list: List, columns: Columns2, table: Table, grid: LayoutGrid }
+const uid = useId()
+const openKey = ref<MenuKey | null>(null)
+const anchorEls: Partial<Record<MenuKey, HTMLElement | undefined>> = {}
+const buttonEls: Partial<Record<MenuKey, HTMLButtonElement | undefined>> = {}
 const viewEls: (HTMLButtonElement | undefined)[] = []
+
+const menus = computed<Menu[]>(() =>
+  [
+    { key: 'group' as const, prefix: props.groupLabel, options: props.groupOptions ?? [], value: props.group },
+    { key: 'sort' as const, prefix: props.sortLabel, options: props.sortOptions ?? [], value: props.sort },
+  ].filter((m) => m.options.length > 0),
+)
 
 const viewTabStop = computed(() => {
   const i = (props.viewOptions ?? []).findIndex((o) => o.value === props.view)
   return i < 0 ? 0 : i
 })
+
+function currentLabel(m: Menu) {
+  return m.options.find((o) => o.value === m.value)?.label ?? m.options[0].label
+}
+
+function toggle(key: MenuKey) {
+  if (openKey.value === key) close(true)
+  else openKey.value = key
+}
+
+function close(returnFocus: boolean) {
+  const key = openKey.value
+  openKey.value = null
+  if (returnFocus && key) buttonEls[key]?.focus()
+}
+
+function select(m: Menu, value: string) {
+  if (m.key === 'group') emit('update:group', value)
+  else emit('update:sort', value)
+  close(true)
+}
+
+function onDocPointerDown(event: Event) {
+  const key = openKey.value
+  if (!key) return
+  const anchor = anchorEls[key]
+  if (anchor && !anchor.contains(event.target as Node)) close(false)
+}
+
+onMounted(() => document.addEventListener('pointerdown', onDocPointerDown))
+onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDown))
 
 function selectView(index: number) {
   const option = props.viewOptions?.[index]
@@ -66,6 +117,45 @@ function onViewKey(event: KeyboardEvent, index: number) {
     role="toolbar"
     aria-label="檢視 View options"
   >
+    <div
+      v-for="m in menus"
+      :key="m.key"
+      :ref="(el) => (anchorEls[m.key] = el as HTMLElement | undefined)"
+      class="vb-anchor"
+    >
+      <button
+        :ref="(el) => (buttonEls[m.key] = el as HTMLButtonElement | undefined)"
+        type="button"
+        class="nl-vb__menu"
+        aria-haspopup="menu"
+        :aria-expanded="openKey === m.key"
+        :aria-controls="openKey === m.key ? `${uid}-${m.key}` : undefined"
+        @click="toggle(m.key)"
+      >
+        {{ m.prefix }}：{{ currentLabel(m) }}
+        <ChevronDown :size="12" aria-hidden="true" />
+      </button>
+      <div
+        v-if="openKey === m.key"
+        :id="`${uid}-${m.key}`"
+        class="vb-menu"
+        role="menu"
+        :aria-label="m.prefix"
+      >
+        <button
+          v-for="opt in m.options"
+          :key="opt.value"
+          type="button"
+          class="vb-menu__item"
+          role="menuitemradio"
+          :aria-checked="opt.value === m.value"
+          @click="select(m, opt.value)"
+        >
+          {{ opt.label }}
+          <Check v-if="opt.value === m.value" :size="12" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
     <div v-if="viewOptions?.length" class="nl-seg" role="radiogroup" aria-label="檢視方式 View mode">
       <button
         v-for="(opt, i) in viewOptions"
@@ -90,8 +180,42 @@ function onViewKey(event: KeyboardEvent, index: number) {
 .nl-vb--compact { gap: 4px; }
 .nl-vb--compact .nl-vb__menu { height: var(--control-xs); padding: 0 6px; font-size: 11px; }
 .nl-vb--compact .nl-seg__item { width: 22px; height: 20px; }
+.vb-anchor { position: relative; }
+.vb-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 120px;
+  padding: 4px;
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+.vb-menu__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: var(--control-sm);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.vb-menu__item:hover { background: var(--surface-0); }
 .nl-seg__item:focus-visible,
-.nl-vb__menu:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.nl-vb__menu:focus-visible,
+.vb-menu__item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   .nl-seg__item, .nl-vb__menu { transition: none; }
 }
