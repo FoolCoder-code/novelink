@@ -14,11 +14,11 @@ declare module 'vue-router' {
 }
 
 const scopes: NavScope[] = ['project', 'group']
-const publicPaths = new Set(['/projects', '/settings/global'])
+const publicPaths = new Set(['/projects'])
 const dbPrefixes = ['/db', '/group/db']
 
 function stubRoutes(): RouteRecordRaw[] {
-  const seen = new Set<string>(['/overview', '/projects', ...dbPrefixes])
+  const seen = new Set<string>(['/overview', '/projects', '/settings/global', ...dbPrefixes])
   const routes: RouteRecordRaw[] = []
   for (const scope of scopes) {
     const { top, bottom } = navigationFor(scope)
@@ -86,6 +86,11 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
         path: '/projects',
         component: () => import('@/views/ProjectsView.vue'),
         meta: { title: '專案 Projects', public: true },
+      },
+      {
+        path: '/settings/global',
+        component: () => import('@/views/GlobalSettingsView.vue'),
+        meta: { title: '全域設定 Global settings', public: true },
       },
       ...dbRoutes('/db'),
       ...dbRoutes('/group/db'),

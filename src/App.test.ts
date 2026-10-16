@@ -9,6 +9,10 @@ import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 
 vi.mock('@/api/session')
+vi.mock('@/api/registry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/registry')>()),
+  getSetting: vi.fn(() => Promise.resolve(null)),
+}))
 
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({
@@ -120,8 +124,7 @@ describe('App', () => {
   it('navigates from the reduced navigation with no session', async () => {
     const { wrapper, router } = await mountAt('/projects', null)
     await wrapper.find('button[aria-label="全域設定 Global settings"]').trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/settings/global')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/settings/global'))
   })
 })
 
