@@ -319,3 +319,52 @@ describe('DbEntryView save, guard and group flows', () => {
     expect(wrapper.text()).not.toContain('儲存後套用群組值')
   })
 })
+
+describe('DbEntryView required error visibility', () => {
+  const withEmptyName = ownValues.map((v) => (v.slotId === 'name' ? { ...v, valueJson: '""' } : v))
+  const emptyNameSetup = { prepare: () => vi.mocked(listEntryValues).mockResolvedValue(withEmptyName) }
+
+  it('does not show required errors right after load', async () => {
+    const { wrapper } = await mountAt('/db/t-char/e1', emptyNameSetup)
+    expect(wrapper.findAll('.slot-stub')[0].attributes('data-error')).toBe('')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('shows the required error after a Save attempt', async () => {
+    const { wrapper } = await mountAt('/db/t-char/e1', emptyNameSetup)
+    wrapper.findAllComponents(SlotStub)[1].vm.$emit('update:modelValue', 30)
+    await flushPromises()
+    await wrapper.find('.nl-btn--primary').trigger('click')
+    await flushPromises()
+    expect(saveEntry).not.toHaveBeenCalled()
+    expect(wrapper.findAll('.slot-stub')[0].attributes('data-error')).toBe(REQUIRED_MESSAGE)
+  })
+
+  it('shows the required error for a touched empty field', async () => {
+    const { wrapper } = await mountAt('/db/t-char/e1', emptyNameSetup)
+    wrapper.findAllComponents(SlotStub)[0].vm.$emit('update:modelValue', '')
+    await flushPromises()
+    expect(wrapper.findAll('.slot-stub')[0].attributes('data-error')).toBe(REQUIRED_MESSAGE)
+  })
+
+  it('shows the required error after the field loses focus', async () => {
+    const { wrapper } = await mountAt('/db/t-char/e1', emptyNameSetup)
+    await wrapper.find('[data-slot="name"]').trigger('focusout')
+    await flushPromises()
+    expect(wrapper.findAll('.slot-stub')[0].attributes('data-error')).toBe(REQUIRED_MESSAGE)
+  })
+
+  it('hides the errors again when another entry loads', async () => {
+    const { wrapper, router } = await mountAt('/db/t-char/e1', emptyNameSetup)
+    wrapper.findAllComponents(SlotStub)[1].vm.$emit('update:modelValue', 30)
+    await flushPromises()
+    await wrapper.find('.nl-btn--primary').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.slot-stub')[0].attributes('data-error')).toBe(REQUIRED_MESSAGE)
+    vi.spyOn(useDirtyStore(), 'confirmDiscard').mockResolvedValue(true)
+    await router.push('/db/t-char/e2')
+    await flushPromises()
+    expect(getEntry).toHaveBeenLastCalledWith('e2')
+    expect(wrapper.findAll('.slot-stub')[0].attributes('data-error')).toBe('')
+  })
+})

@@ -10,7 +10,7 @@ import { getEntry, listEntryAliases, listEntryValues, type EffectiveEntry } from
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
-import type { ListOptions, RelationOptions, TableOptions } from '@/db/slots'
+import type { ListOptions, RelationOptions, TableOptions, Value } from '@/db/slots'
 import type { DraftField } from '@/components/db/entry/useEntryDraft'
 
 const GENERIC_ERROR = '操作失敗，請再試一次。'
@@ -23,7 +23,25 @@ const prefix = computed(() => (route.path.startsWith('/group') ? '/group/db' : '
 const type = computed(() => db.typeById(typeId.value)?.entryType)
 
 const draft = useEntryDraft(() => db.slots[typeId.value] ?? [])
-const errors = computed(() => draft.errors())
+// Required errors show only after a Save attempt or after the field is touched.
+const attempted = ref(false)
+const touched = ref<Record<string, boolean>>({})
+const shownErrors = computed(() => {
+  const out: Record<string, string> = {}
+  for (const [id, message] of Object.entries(draft.errors())) {
+    if (attempted.value || touched.value[id]) out[id] = message
+  }
+  return out
+})
+
+function markTouched(slotId: string) {
+  touched.value = { ...touched.value, [slotId]: true }
+}
+
+function edit(slotId: string, value: Value) {
+  markTouched(slotId)
+  draft.setValue(slotId, value)
+}
 
 const loading = ref(true)
 const notFound = ref(false)
@@ -81,6 +99,8 @@ async function load() {
   notFound.value = false
   loadError.value = null
   saveError.value = null
+  attempted.value = false
+  touched.value = {}
   try {
     if (!db.slots[tid]) await db.loadSlots(tid)
     if (!db.slots[tid]) {
@@ -125,6 +145,7 @@ function focusField(slotId: string) {
 
 // Returns false when the save was blocked or failed; the page keeps the draft.
 async function persist(): Promise<boolean> {
+  attempted.value = true
   const errs = draft.errors()
   const invalid = draft.fieldList.value.find((f) => errs[f.slot.id])
   if (invalid) {
@@ -190,6 +211,7 @@ watch(() => [typeId.value, entryId.value], load, { immediate: true })
           :data-slot="f.slot.id"
           class="dbe-entry__cell"
           :class="{ 'dbe-entry__cell--wide': f.slot.kind === 'LONG_TEXT' }"
+          @focusout="markTouched(f.slot.id)"
         >
           <SlotField
             :label="f.slot.name"
@@ -200,8 +222,8 @@ watch(() => [typeId.value, entryId.value], load, { immediate: true })
             :required="f.slot.required"
             :lookup="db.lookup"
             :relation-target-name="f.slot.kind === 'RELATION' ? targetName(f) : undefined"
-            :error="errors[f.slot.id] ?? null"
-            @update:model-value="draft.setValue(f.slot.id, $event)"
+            :error="shownErrors[f.slot.id] ?? null"
+            @update:model-value="edit(f.slot.id, $event)"
             @override="draft.override(f.slot.id)"
             @revert="draft.revert(f.slot.id)"
           />
