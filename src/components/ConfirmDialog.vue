@@ -1,0 +1,132 @@
+<script setup lang="ts">
+import { ref, watch } from 'vue'
+import { useDirtyStore } from '@/stores/dirty'
+
+const TITLE_ID = 'cd-title'
+const TEXT_ID = 'cd-text'
+const FOCUSABLE = 'button, input, select, [tabindex]'
+
+const dirty = useDirtyStore()
+const dialogEl = ref<HTMLElement | null>(null)
+const cancelBtn = ref<HTMLButtonElement | null>(null)
+let returnFocus: HTMLElement | null = null
+
+watch(
+  () => dirty.confirmOpen,
+  (isOpen) => {
+    if (isOpen) {
+      returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      cancelBtn.value?.focus()
+    } else {
+      returnFocus?.focus()
+      returnFocus = null
+    }
+  },
+  { flush: 'post' },
+)
+
+function trapTab(e: KeyboardEvent) {
+  const root = dialogEl.value
+  if (!root) return
+  const items = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+    (el) => !(el as HTMLButtonElement).disabled && el.tabIndex >= 0,
+  )
+  const first = items[0]
+  const last = items[items.length - 1]
+  if (!first || !last) return
+  const active = document.activeElement
+  const outside = !root.contains(active)
+  if (e.shiftKey && (active === first || outside)) {
+    e.preventDefault()
+    last.focus()
+  } else if (!e.shiftKey && (active === last || outside)) {
+    e.preventDefault()
+    first.focus()
+  }
+}
+</script>
+
+<template>
+  <div v-if="dirty.confirmOpen" class="nl-confirm-scrim">
+    <section
+      ref="dialogEl"
+      class="nl-confirm"
+      role="alertdialog"
+      aria-modal="true"
+      :aria-labelledby="TITLE_ID"
+      :aria-describedby="TEXT_ID"
+      @keydown.esc.stop="dirty.answer('cancel')"
+      @keydown.tab="trapTab"
+    >
+      <h2 :id="TITLE_ID" class="nl-confirm__title">有未儲存的變更 Unsaved changes</h2>
+      <p :id="TEXT_ID" class="nl-confirm__text">離開前要儲存目前的變更嗎？</p>
+
+      <footer class="nl-confirm__actions">
+        <button ref="cancelBtn" type="button" class="nl-btn nl-btn--secondary" @click="dirty.answer('cancel')">
+          取消 Cancel
+        </button>
+        <button type="button" class="nl-btn nl-btn--secondary nl-confirm__danger" @click="dirty.answer('discard')">
+          捨棄 Discard
+        </button>
+        <button type="button" class="nl-btn nl-btn--primary" @click="dirty.answer('save')">儲存 Save</button>
+      </footer>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.nl-confirm-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 110px;
+  background: var(--scrim);
+}
+
+.nl-confirm {
+  width: 420px;
+  max-width: calc(100vw - 32px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  background: var(--surface-2);
+  color: var(--ink);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-popover);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.nl-confirm :focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.nl-confirm__title {
+  margin: 0;
+  font-size: 18px;
+  line-height: 26px;
+  font-weight: 600;
+}
+
+.nl-confirm__text {
+  margin: 0;
+  color: var(--ink-muted);
+}
+
+.nl-confirm__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.nl-confirm__danger {
+  color: var(--danger);
+}
+</style>
