@@ -1,1 +1,593 @@
 //! Entry types and slots.
+
+use rusqlite::{Connection, OptionalExtension, Row, params, types::Type};
+use serde::{Deserialize, Serialize};
+
+use super::ids::new_id;
+use super::open::{DbError, Result};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SlotKind {
+    Text,
+    LongText,
+    Number,
+    Date,
+    Select,
+    MultiSelect,
+    Tags,
+    Relation,
+    List,
+    Table,
+    Image,
+}
+
+impl SlotKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SlotKind::Text => "TEXT",
+            SlotKind::LongText => "LONG_TEXT",
+            SlotKind::Number => "NUMBER",
+            SlotKind::Date => "DATE",
+            SlotKind::Select => "SELECT",
+            SlotKind::MultiSelect => "MULTI_SELECT",
+            SlotKind::Tags => "TAGS",
+            SlotKind::Relation => "RELATION",
+            SlotKind::List => "LIST",
+            SlotKind::Table => "TABLE",
+            SlotKind::Image => "IMAGE",
+        }
+    }
+
+    pub fn parse(s: &str) -> Result<SlotKind> {
+        Ok(match s {
+            "TEXT" => SlotKind::Text,
+            "LONG_TEXT" => SlotKind::LongText,
+            "NUMBER" => SlotKind::Number,
+            "DATE" => SlotKind::Date,
+            "SELECT" => SlotKind::Select,
+            "MULTI_SELECT" => SlotKind::MultiSelect,
+            "TAGS" => SlotKind::Tags,
+            "RELATION" => SlotKind::Relation,
+            "LIST" => SlotKind::List,
+            "TABLE" => SlotKind::Table,
+            "IMAGE" => SlotKind::Image,
+            other => return Err(DbError::Invalid(format!("unknown slot kind {other}"))),
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntryType {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+    pub shape: String,
+    pub sort: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Slot {
+    pub id: String,
+    pub type_id: String,
+    pub name: String,
+    pub kind: SlotKind,
+    pub required: bool,
+    pub show_in_list: bool,
+    pub options_json: Option<String>,
+    pub sort: i64,
+}
+
+const BUILTIN_TYPES: [(&str, &str, &str); 5] = [
+    ("角色", "entity-character", "circle"),
+    ("地點", "entity-location", "diamond"),
+    ("物品", "entity-item", "triangle"),
+    ("勢力", "entity-faction", "hexagon"),
+    ("事件", "entity-event", "rounded-square"),
+];
+
+fn clean_name(name: &str) -> Result<&str> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err(DbError::Invalid("name is empty".into()));
+    }
+    Ok(trimmed)
+}
+
+fn check_options_json(options_json: Option<&str>) -> Result<()> {
+    if let Some(json) = options_json {
+        serde_json::from_str::<serde_json::Value>(json)
+            .map_err(|e| DbError::Invalid(format!("options_json: {e}")))?;
+    }
+    Ok(())
+}
+
+fn type_from_row(r: &Row) -> rusqlite::Result<EntryType> {
+    Ok(EntryType {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        color: r.get(2)?,
+        shape: r.get(3)?,
+        sort: r.get(4)?,
+    })
+}
+
+fn slot_from_row(r: &Row) -> rusqlite::Result<Slot> {
+    let kind: String = r.get(3)?;
+    let kind = SlotKind::parse(&kind)
+        .map_err(|_| rusqlite::Error::InvalidColumnType(3, kind, Type::Text))?;
+    Ok(Slot {
+        id: r.get(0)?,
+        type_id: r.get(1)?,
+        name: r.get(2)?,
+        kind,
+        required: r.get(4)?,
+        show_in_list: r.get(5)?,
+        options_json: r.get(6)?,
+        sort: r.get(7)?,
+    })
+}
+
+pub fn create_type(conn: &Connection, name: &str, color: &str, shape: &str) -> Result<EntryType> {
+    let name = clean_name(name)?;
+    let id = new_id();
+    conn.execute(
+        "INSERT INTO entry_types (id, name, color, shape, sort)
+         VALUES (?1, ?2, ?3, ?4, (SELECT COALESCE(MAX(sort), -1) + 1 FROM entry_types))",
+        params![id, name, color, shape],
+    )?;
+    get_type(conn, &id)
+}
+
+pub fn get_type(conn: &Connection, id: &str) -> Result<EntryType> {
+    conn.query_row(
+        "SELECT id, name, color, shape, sort FROM entry_types WHERE id = ?1",
+        [id],
+        type_from_row,
+    )
+    .optional()?
+    .ok_or_else(|| DbError::NotFound(format!("entry type {id}")))
+}
+
+pub fn list_types(conn: &Connection) -> Result<Vec<EntryType>> {
+    let mut stmt =
+        conn.prepare("SELECT id, name, color, shape, sort FROM entry_types ORDER BY sort, id")?;
+    let rows = stmt.query_map([], type_from_row)?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+pub fn update_type(
+    conn: &Connection,
+    id: &str,
+    name: &str,
+    color: &str,
+    shape: &str,
+) -> Result<EntryType> {
+    let name = clean_name(name)?;
+    let changed = conn.execute(
+        "UPDATE entry_types SET name = ?2, color = ?3, shape = ?4 WHERE id = ?1",
+        params![id, name, color, shape],
+    )?;
+    if changed == 0 {
+        return Err(DbError::NotFound(format!("entry type {id}")));
+    }
+    get_type(conn, id)
+}
+
+/// Removes the type. Its slots go with it by FK cascade.
+pub fn delete_type(conn: &Connection, id: &str) -> Result<()> {
+    let changed = conn.execute("DELETE FROM entry_types WHERE id = ?1", [id])?;
+    if changed == 0 {
+        return Err(DbError::NotFound(format!("entry type {id}")));
+    }
+    Ok(())
+}
+
+/// Sets `sort` to each id's position in `ids_in_order`, in one transaction.
+pub fn reorder_types(conn: &Connection, ids_in_order: &[String]) -> Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    for (index, id) in ids_in_order.iter().enumerate() {
+        let changed = tx.execute(
+            "UPDATE entry_types SET sort = ?1 WHERE id = ?2",
+            params![index as i64, id],
+        )?;
+        if changed == 0 {
+            return Err(DbError::NotFound(format!("entry type {id}")));
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn create_slot(
+    conn: &Connection,
+    type_id: &str,
+    name: &str,
+    kind: SlotKind,
+    required: bool,
+    show_in_list: bool,
+    options_json: Option<&str>,
+) -> Result<Slot> {
+    let name = clean_name(name)?;
+    check_options_json(options_json)?;
+    get_type(conn, type_id)?;
+    let id = new_id();
+    conn.execute(
+        "INSERT INTO slots (id, type_id, name, kind, required, show_in_list, options_json, sort)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7,
+                 (SELECT COALESCE(MAX(sort), -1) + 1 FROM slots WHERE type_id = ?2))",
+        params![
+            id,
+            type_id,
+            name,
+            kind.as_str(),
+            required,
+            show_in_list,
+            options_json
+        ],
+    )?;
+    get_slot(conn, &id)
+}
+
+pub fn get_slot(conn: &Connection, id: &str) -> Result<Slot> {
+    conn.query_row(
+        "SELECT id, type_id, name, kind, required, show_in_list, options_json, sort
+         FROM slots WHERE id = ?1",
+        [id],
+        slot_from_row,
+    )
+    .optional()?
+    .ok_or_else(|| DbError::NotFound(format!("slot {id}")))
+}
+
+pub fn list_slots(conn: &Connection, type_id: &str) -> Result<Vec<Slot>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, type_id, name, kind, required, show_in_list, options_json, sort
+         FROM slots WHERE type_id = ?1 ORDER BY sort, id",
+    )?;
+    let rows = stmt.query_map([type_id], slot_from_row)?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// `kind` is not changeable and has no parameter here.
+pub fn update_slot(
+    conn: &Connection,
+    id: &str,
+    name: &str,
+    required: bool,
+    show_in_list: bool,
+    options_json: Option<&str>,
+) -> Result<Slot> {
+    let name = clean_name(name)?;
+    check_options_json(options_json)?;
+    let changed = conn.execute(
+        "UPDATE slots SET name = ?2, required = ?3, show_in_list = ?4, options_json = ?5
+         WHERE id = ?1",
+        params![id, name, required, show_in_list, options_json],
+    )?;
+    if changed == 0 {
+        return Err(DbError::NotFound(format!("slot {id}")));
+    }
+    get_slot(conn, id)
+}
+
+pub fn delete_slot(conn: &Connection, id: &str) -> Result<()> {
+    let changed = conn.execute("DELETE FROM slots WHERE id = ?1", [id])?;
+    if changed == 0 {
+        return Err(DbError::NotFound(format!("slot {id}")));
+    }
+    Ok(())
+}
+
+/// Sets `sort` for the slots of one type, in one transaction. A slot of another type is NotFound.
+pub fn reorder_slots(conn: &Connection, type_id: &str, ids_in_order: &[String]) -> Result<()> {
+    get_type(conn, type_id)?;
+    let tx = conn.unchecked_transaction()?;
+    for (index, id) in ids_in_order.iter().enumerate() {
+        let changed = tx.execute(
+            "UPDATE slots SET sort = ?1 WHERE id = ?2 AND type_id = ?3",
+            params![index as i64, id, type_id],
+        )?;
+        if changed == 0 {
+            return Err(DbError::NotFound(format!("slot {id}")));
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// Inserts the five built-in types, only when `entry_types` is empty.
+pub fn seed_builtin_types(conn: &Connection) -> Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    let count: i64 = tx.query_row("SELECT count(*) FROM entry_types", [], |r| r.get(0))?;
+    if count > 0 {
+        return Ok(());
+    }
+    for (index, (name, color, shape)) in BUILTIN_TYPES.iter().enumerate() {
+        tx.execute(
+            "INSERT INTO entry_types (id, name, color, shape, sort) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![new_id(), name, color, shape, index as i64],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::open::{create_group, create_project};
+
+    fn fresh_group() -> (tempfile::TempDir, Connection) {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
+        (dir, conn)
+    }
+
+    fn names(conn: &Connection) -> Vec<String> {
+        list_types(conn)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.name)
+            .collect()
+    }
+
+    fn is_not_found<T: std::fmt::Debug>(r: Result<T>) -> bool {
+        matches!(r, Err(DbError::NotFound(_)))
+    }
+
+    fn is_invalid<T: std::fmt::Debug>(r: Result<T>) -> bool {
+        matches!(r, Err(DbError::Invalid(_)))
+    }
+
+    #[test]
+    fn type_crud_round_trip() {
+        let (_dir, conn) = fresh_group();
+        let t = create_type(&conn, "  角色 ", "entity-character", "circle").unwrap();
+        assert_eq!(t.name, "角色");
+        assert_eq!(t.sort, 0);
+        assert_eq!(get_type(&conn, &t.id).unwrap(), t);
+
+        let u = update_type(&conn, &t.id, "人物", "red", "square").unwrap();
+        assert_eq!(
+            (u.name.as_str(), u.color.as_str(), u.shape.as_str()),
+            ("人物", "red", "square")
+        );
+        assert_eq!(list_types(&conn).unwrap(), vec![u.clone()]);
+
+        delete_type(&conn, &t.id).unwrap();
+        assert!(list_types(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn types_append_and_reorder() {
+        let (_dir, conn) = fresh_group();
+        let a = create_type(&conn, "A", "c", "s").unwrap();
+        let b = create_type(&conn, "B", "c", "s").unwrap();
+        let c = create_type(&conn, "C", "c", "s").unwrap();
+        assert_eq!((a.sort, b.sort, c.sort), (0, 1, 2));
+        assert_eq!(names(&conn), ["A", "B", "C"]);
+
+        reorder_types(&conn, &[c.id.clone(), a.id.clone(), b.id.clone()]).unwrap();
+        assert_eq!(names(&conn), ["C", "A", "B"]);
+    }
+
+    #[test]
+    fn failed_reorder_changes_nothing() {
+        let (_dir, conn) = fresh_group();
+        let a = create_type(&conn, "A", "c", "s").unwrap();
+        let b = create_type(&conn, "B", "c", "s").unwrap();
+        let r = reorder_types(&conn, &[b.id.clone(), "missing".into(), a.id.clone()]);
+        assert!(is_not_found(r));
+        assert_eq!(names(&conn), ["A", "B"]);
+    }
+
+    #[test]
+    fn slot_crud_round_trip() {
+        let (_dir, conn) = fresh_group();
+        let t = create_type(&conn, "T", "c", "s").unwrap();
+        let s = create_slot(
+            &conn,
+            &t.id,
+            "年齡",
+            SlotKind::Number,
+            true,
+            false,
+            Some("{\"min\":0}"),
+        )
+        .unwrap();
+        assert_eq!(s.kind, SlotKind::Number);
+        assert!(s.required && !s.show_in_list);
+        assert_eq!(s.options_json.as_deref(), Some("{\"min\":0}"));
+        assert_eq!(get_slot(&conn, &s.id).unwrap(), s);
+
+        let u = update_slot(&conn, &s.id, "歲數", false, true, None).unwrap();
+        assert_eq!(u.name, "歲數");
+        assert!(!u.required && u.show_in_list);
+        assert_eq!(u.options_json, None);
+        assert_eq!(u.kind, SlotKind::Number);
+
+        delete_slot(&conn, &s.id).unwrap();
+        assert!(list_slots(&conn, &t.id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn every_kind_round_trips() {
+        let kinds = [
+            SlotKind::Text,
+            SlotKind::LongText,
+            SlotKind::Number,
+            SlotKind::Date,
+            SlotKind::Select,
+            SlotKind::MultiSelect,
+            SlotKind::Tags,
+            SlotKind::Relation,
+            SlotKind::List,
+            SlotKind::Table,
+            SlotKind::Image,
+        ];
+        let (_dir, conn) = fresh_group();
+        let t = create_type(&conn, "T", "c", "s").unwrap();
+        for kind in kinds {
+            let s = create_slot(&conn, &t.id, "x", kind, false, false, None).unwrap();
+            assert_eq!(get_slot(&conn, &s.id).unwrap().kind, kind);
+            assert_eq!(SlotKind::parse(kind.as_str()).unwrap(), kind);
+            let json = serde_json::to_string(&kind).unwrap();
+            assert_eq!(json, format!("\"{}\"", kind.as_str()));
+        }
+        assert!(is_invalid(SlotKind::parse("text")));
+    }
+
+    #[test]
+    fn slots_order_and_reorder() {
+        let (_dir, conn) = fresh_group();
+        let t = create_type(&conn, "T", "c", "s").unwrap();
+        let other = create_type(&conn, "O", "c", "s").unwrap();
+        let a = create_slot(&conn, &t.id, "a", SlotKind::Text, false, false, None).unwrap();
+        let b = create_slot(&conn, &t.id, "b", SlotKind::Text, false, false, None).unwrap();
+        let o = create_slot(&conn, &other.id, "o", SlotKind::Text, false, false, None).unwrap();
+        assert_eq!((a.sort, b.sort, o.sort), (0, 1, 0));
+
+        reorder_slots(&conn, &t.id, &[b.id.clone(), a.id.clone()]).unwrap();
+        let order: Vec<String> = list_slots(&conn, &t.id)
+            .unwrap()
+            .into_iter()
+            .map(|s| s.name)
+            .collect();
+        assert_eq!(order, ["b", "a"]);
+
+        let r = reorder_slots(&conn, &t.id, &[o.id.clone()]);
+        assert!(is_not_found(r));
+        assert_eq!(list_slots(&conn, &t.id).unwrap()[0].name, "b");
+    }
+
+    #[test]
+    fn delete_type_removes_its_slots() {
+        let (_dir, conn) = fresh_group();
+        let t = create_type(&conn, "T", "c", "s").unwrap();
+        create_slot(&conn, &t.id, "a", SlotKind::Text, false, false, None).unwrap();
+        create_slot(&conn, &t.id, "b", SlotKind::Text, false, false, None).unwrap();
+        delete_type(&conn, &t.id).unwrap();
+        let n: i64 = conn
+            .query_row("SELECT count(*) FROM slots", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn unknown_ids_are_not_found() {
+        let (_dir, conn) = fresh_group();
+        let t = create_type(&conn, "T", "c", "s").unwrap();
+        assert!(is_not_found(get_type(&conn, "nope")));
+        assert!(is_not_found(update_type(&conn, "nope", "x", "c", "s")));
+        assert!(is_not_found(delete_type(&conn, "nope")));
+        assert!(is_not_found(reorder_types(&conn, &["nope".into()])));
+        assert!(is_not_found(get_slot(&conn, "nope")));
+        assert!(is_not_found(update_slot(
+            &conn, "nope", "x", false, false, None
+        )));
+        assert!(is_not_found(delete_slot(&conn, "nope")));
+        assert!(is_not_found(reorder_slots(&conn, "nope", &[])));
+        assert!(is_not_found(create_slot(
+            &conn,
+            "nope",
+            "x",
+            SlotKind::Text,
+            false,
+            false,
+            None
+        )));
+        assert!(list_slots(&conn, &t.id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn empty_name_is_invalid() {
+        let (_dir, conn) = fresh_group();
+        let t = create_type(&conn, "T", "c", "s").unwrap();
+        let s = create_slot(&conn, &t.id, "a", SlotKind::Text, false, false, None).unwrap();
+        assert!(is_invalid(create_type(&conn, "   ", "c", "s")));
+        assert!(is_invalid(update_type(&conn, &t.id, "", "c", "s")));
+        assert!(is_invalid(create_slot(
+            &conn,
+            &t.id,
+            " ",
+            SlotKind::Text,
+            false,
+            false,
+            None
+        )));
+        assert!(is_invalid(update_slot(
+            &conn, &s.id, "", false, false, None
+        )));
+    }
+
+    #[test]
+    fn bad_options_json_is_invalid() {
+        let (_dir, conn) = fresh_group();
+        let t = create_type(&conn, "T", "c", "s").unwrap();
+        let s = create_slot(&conn, &t.id, "a", SlotKind::Select, false, false, None).unwrap();
+        for bad in ["{oops", ""] {
+            assert!(is_invalid(create_slot(
+                &conn,
+                &t.id,
+                "b",
+                SlotKind::Select,
+                false,
+                false,
+                Some(bad)
+            )));
+            assert!(is_invalid(update_slot(
+                &conn,
+                &s.id,
+                "a",
+                false,
+                false,
+                Some(bad)
+            )));
+        }
+    }
+
+    #[test]
+    fn update_slot_cannot_change_kind() {
+        let (_dir, conn) = fresh_group();
+        let t = create_type(&conn, "T", "c", "s").unwrap();
+        let s = create_slot(&conn, &t.id, "a", SlotKind::Date, false, false, None).unwrap();
+        let u = update_slot(&conn, &s.id, "a2", true, true, None).unwrap();
+        assert_eq!(u.kind, SlotKind::Date);
+        assert_eq!(get_slot(&conn, &s.id).unwrap().kind, SlotKind::Date);
+    }
+
+    #[test]
+    fn seed_is_idempotent_and_creates_five_types() {
+        let (_dir, conn) = fresh_group();
+        seed_builtin_types(&conn).unwrap();
+        seed_builtin_types(&conn).unwrap();
+        let types = list_types(&conn).unwrap();
+        assert_eq!(types.len(), 5);
+        assert_eq!(
+            types.iter().map(|t| t.color.as_str()).collect::<Vec<_>>(),
+            [
+                "entity-character",
+                "entity-location",
+                "entity-item",
+                "entity-faction",
+                "entity-event"
+            ]
+        );
+        assert_eq!(types[0].shape, "circle");
+        assert_eq!(types[4].shape, "rounded-square");
+    }
+
+    #[test]
+    fn works_on_project_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_project(&dir.path().join("p.db"), "P", None).unwrap();
+        seed_builtin_types(&conn).unwrap();
+        assert_eq!(list_types(&conn).unwrap().len(), 5);
+        let t = create_type(&conn, "Extra", "c", "s").unwrap();
+        create_slot(&conn, &t.id, "a", SlotKind::Tags, false, true, None).unwrap();
+        assert_eq!(list_slots(&conn, &t.id).unwrap().len(), 1);
+    }
+}
