@@ -14,6 +14,7 @@ import {
 import { getEntry, listEntryAliases, type EffectiveAlias, type EffectiveEntry } from '@/api/world'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
+import { useToastStore } from '@/stores/toast'
 
 interface Row {
   id: string
@@ -22,7 +23,6 @@ interface Row {
   count: number
 }
 
-const GENERIC_ERROR = '操作失敗，請再試一次'
 const LABEL: Record<NodeKind, (n: number) => string> = {
   volume: (n) => `第 ${n} 卷`,
   chapter: (n) => `第 ${n} 章`,
@@ -32,6 +32,7 @@ const LABEL: Record<NodeKind, (n: number) => string> = {
 const route = useRoute()
 const db = useDbStore()
 const session = useSessionStore()
+const toast = useToastStore()
 
 const typeId = computed(() => String(route.params.typeId ?? ''))
 const entryId = computed(() => String(route.params.entryId ?? ''))
@@ -41,9 +42,9 @@ const isGroup = computed(() => session.kind === 'group')
 const entry = ref<EffectiveEntry | null>(null)
 const aliases = ref<EffectiveAlias[]>([])
 const rows = ref<Row[]>([])
-const loadError = ref<string | null>(null)
+const loaded = ref(false)
+const failed = ref(false)
 const sortKey = ref('order')
-const viewKey = ref('list')
 
 const primaryName = computed(() => aliases.value.find((a) => a.isPrimary)?.text ?? '')
 
@@ -51,7 +52,6 @@ const sortOptions = [
   { value: 'order', label: '章節順序' },
   { value: 'mentions', label: '提及次數' },
 ]
-const viewOptions = [{ value: 'list', label: '清單 List', icon: 'list' as const }]
 
 const sorted = computed(() => {
   const list = [...rows.value]
@@ -102,7 +102,8 @@ async function load() {
   entry.value = null
   aliases.value = []
   rows.value = []
-  loadError.value = null
+  loaded.value = false
+  failed.value = false
   try {
     const [found, list] = await Promise.all([getEntry(id), listEntryAliases(id)])
     if (entryId.value !== id) return
@@ -111,7 +112,11 @@ async function load() {
     if (!isGroup.value) rows.value = await loadRows(id)
   } catch (e) {
     if (entryId.value !== id) return
-    loadError.value = isIpcError(e) && e.code === 'notFound' ? '找不到這個條目 Entry not found' : GENERIC_ERROR
+    failed.value = true
+    if (isIpcError(e) && e.code === 'notFound') toast.push('找不到這個條目 Entry not found')
+    else toast.pushError(e)
+  } finally {
+    if (entryId.value === id) loaded.value = true
   }
 }
 
@@ -141,7 +146,7 @@ onMounted(() => {
 
 <template>
   <div class="da">
-    <p v-if="loadError" role="alert" class="nl-help nl-help--error">{{ loadError }}</p>
+    <p v-if="!loaded" class="nl-help">載入中… Loading</p>
     <template v-else-if="entry">
       <EntryHeader
         :type-id="typeId"
@@ -158,14 +163,11 @@ onMounted(() => {
       <template v-else>
         <ViewBar
           :sort-options="sortOptions"
-          :view-options="viewOptions"
           :sort="sortKey"
-          :view="viewKey"
           @update:sort="sortKey = $event"
-          @update:view="viewKey = $event"
         />
-        <p v-if="rows.length === 0" class="nl-help">這個條目還沒有出現在任何場景</p>
-        <ul v-else class="da__list">
+        <p v-if="rows.length === 0 && !failed" class="nl-help">這個條目還沒有出現在任何場景</p>
+        <ul v-else-if="rows.length > 0" class="da__list">
           <li v-for="row in sorted" :key="row.id" class="da__item">
             <span class="da__path">{{ row.path }}</span>
             <span class="nl-num">提及 {{ row.count }} 次</span>

@@ -14,41 +14,63 @@ import {
   deleteRelationAlias,
   listRelationAliases,
   listRelationsForEntry,
+  setRelationBidirectional,
   updateRelationKind,
   type Relation,
   type RelationAlias,
 } from '@/api/timeline'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
+import { useToastStore } from '@/stores/toast'
+
+type Direction = 'out' | 'in' | 'both'
+type AliasSide = RelationAlias['side']
+
+interface AliasGroup {
+  side: AliasSide
+  label: string
+  items: RelationAlias[]
+  editable: boolean
+}
 
 interface RelRow {
   relation: Relation
   aliases: RelationAlias[]
-  direction: 'out' | 'in'
+  direction: Direction
   otherId: string
+}
+
+const DIRECTIONS: { value: Direction; label: string }[] = [
+  { value: 'out', label: '指向' },
+  { value: 'in', label: '被指向' },
+  { value: 'both', label: '雙向 Both' },
+]
+const DIRECTION_TEXT: Record<Direction, string> = {
+  out: '→ 指向',
+  in: '← 被指向',
+  both: '↔ 雙向',
 }
 
 const props = defineProps<{ entryId: string }>()
 const emit = defineEmits<{ changed: [] }>()
 
-const GENERIC_ERROR = '操作失敗，請再試一次'
 const GROUP_ERROR = '這是群組的關係，請在群組中修改 This relation belongs to the group'
 const DEBOUNCE_MS = 200
 
 const db = useDbStore()
 const session = useSessionStore()
+const toast = useToastStore()
 const uid = useId()
 const prefix = computed(() => (session.kind === 'group' ? '/group/db' : '/db'))
 
 const rows = ref<RelRow[]>([])
 const names = ref<Record<string, EntryName>>({})
-const actionError = ref<string | null>(null)
+const invalid = ref<string | null>(null)
 const confirmingId = ref<string | null>(null)
 const aliasDrafts = reactive<Record<string, string>>({})
 
 const groupKey = ref('none')
 const sortKey = ref('target')
-const viewKey = ref('table')
 
 const groupOptions = [
   { value: 'none', label: '無' },
@@ -59,30 +81,22 @@ const sortOptions = [
   { value: 'kind', label: '種類' },
   { value: 'created', label: '建立順序' },
 ]
-const viewOptions = [
-  { value: 'list', label: '列表 List', icon: 'list' as const },
-  { value: 'table', label: '表格 Table', icon: 'table' as const },
-]
 
 const newKind = ref('')
-const direction = ref<'out' | 'in'>('out')
+const direction = ref<Direction>('out')
 const query = ref('')
 const picked = ref<EntryRef | null>(null)
 const results = ref<EntryRef[]>([])
 const open = ref(false)
 const activeIndex = ref(-1)
-const formError = ref<string | null>(null)
 const listId = `${uid}-list`
 const comboId = `${uid}-target`
 const kindId = `${uid}-kind`
 let timer: ReturnType<typeof setTimeout> | undefined
 
-function apiMessage(e: unknown): string {
-  if (isIpcError(e)) {
-    if (e.code === 'invalid') return e.message
-    if (e.code === 'notFound') return GROUP_ERROR
-  }
-  return GENERIC_ERROR
+function reportError(e: unknown) {
+  if (isIpcError(e) && e.code === 'notFound') toast.push(GROUP_ERROR)
+  else toast.pushError(e)
 }
 
 function nameOf(id: string): string {
@@ -128,27 +142,25 @@ async function load() {
     const found = others.length > 0 ? await getEntryNames(others) : []
     if (props.entryId !== id) return
     names.value = Object.fromEntries(found.map((n) => [n.id, n]))
-    for (const r of list) aliasDrafts[r.id] ??= ''
     rows.value = list.map((relation, i) => {
       const out = relation.sourceEntryId === id
       return {
         relation,
         aliases: aliasLists[i],
-        direction: out ? 'out' : 'in',
+        direction: relation.bidirectional ? 'both' : out ? 'out' : 'in',
         otherId: out ? relation.targetEntryId : relation.sourceEntryId,
       }
     })
   } catch (e) {
-    if (props.entryId === id) actionError.value = apiMessage(e)
+    if (props.entryId === id) toast.pushError(e)
   }
 }
 
 async function mutate(task: () => Promise<unknown>): Promise<boolean> {
-  actionError.value = null
   try {
     await task()
   } catch (e) {
-    actionError.value = apiMessage(e)
+    reportError(e)
     return false
   }
   await load()
@@ -159,12 +171,13 @@ async function mutate(task: () => Promise<unknown>): Promise<boolean> {
 async function commitKind(row: RelRow, event: Event) {
   const input = event.target as HTMLInputElement
   const kind = input.value.trim()
-  if (kind === row.relation.kind) return
   if (!kind) {
-    actionError.value = '種類不可為空'
-    input.value = row.relation.kind
+    invalid.value = kindField(row)
+    toast.push('種類不可為空')
     return
   }
+  invalid.value = null
+  if (kind === row.relation.kind) return
   const ok = await mutate(() => updateRelationKind(row.relation.id, kind))
   if (!ok) input.value = row.relation.kind
 }
@@ -172,6 +185,7 @@ async function commitKind(row: RelRow, event: Event) {
 function revertKind(row: RelRow, event: Event) {
   const input = event.target as HTMLInputElement
   input.value = row.relation.kind
+  invalid.value = null
 }
 
 async function removeRelation(row: RelRow) {
@@ -179,19 +193,53 @@ async function removeRelation(row: RelRow) {
   await mutate(() => deleteRelation(row.relation.id))
 }
 
-async function addAlias(row: RelRow) {
-  const id = row.relation.id
-  const text = (aliasDrafts[id] ?? '').trim()
+function draftKey(relationId: string, side: AliasSide): string {
+  return `${relationId}:${side}`
+}
+
+function kindField(row: RelRow): string {
+  return `kind:${row.relation.id}`
+}
+
+function aliasField(row: RelRow, group: AliasGroup): string {
+  return `alias:${draftKey(row.relation.id, group.side)}`
+}
+
+// One-way: only the source's aliases, editable at the source end. Two-way: both ends.
+function aliasGroups(row: RelRow): AliasGroup[] {
+  const mine: AliasSide = row.relation.sourceEntryId === props.entryId ? 'source' : 'target'
+  if (!row.relation.bidirectional) {
+    return mine === 'source'
+      ? [{ side: 'source', label: '此條目的稱呼', items: row.aliases, editable: true }]
+      : [{ side: 'source', label: '對方的稱呼', items: row.aliases, editable: false }]
+  }
+  const theirs: AliasSide = mine === 'source' ? 'target' : 'source'
+  return [
+    { side: mine, label: '此條目的稱呼', items: row.aliases.filter((a) => a.side === mine), editable: true },
+    { side: theirs, label: '對方的稱呼', items: row.aliases.filter((a) => a.side === theirs), editable: true },
+  ]
+}
+
+async function setBidirectional(row: RelRow) {
+  await mutate(() => setRelationBidirectional(row.relation.id, !row.relation.bidirectional))
+}
+
+async function addAlias(row: RelRow, group: AliasGroup) {
+  const key = draftKey(row.relation.id, group.side)
+  const text = (aliasDrafts[key] ?? '').trim()
   if (!text) {
-    actionError.value = '別名不可為空'
+    invalid.value = aliasField(row, group)
+    toast.push('別名不可為空')
     return
   }
-  if (row.aliases.some((a) => a.text === text)) {
-    actionError.value = '別名重複'
+  if (group.items.some((a) => a.text === text)) {
+    invalid.value = aliasField(row, group)
+    toast.push('別名重複')
     return
   }
-  const ok = await mutate(() => addRelationAlias(id, text))
-  if (ok) aliasDrafts[id] = ''
+  invalid.value = null
+  const ok = await mutate(() => addRelationAlias(row.relation.id, text, group.side))
+  if (ok) aliasDrafts[key] = ''
 }
 
 async function removeAlias(alias: RelationAlias) {
@@ -199,6 +247,7 @@ async function removeAlias(alias: RelationAlias) {
 }
 
 function onQuery() {
+  invalid.value = null
   picked.value = null
   open.value = true
   clearTimeout(timer)
@@ -237,25 +286,38 @@ function onComboKey(event: KeyboardEvent) {
   }
 }
 
+function onDirKey(event: KeyboardEvent, index: number) {
+  const step = ({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 } as Record<string, number>)[event.key]
+  if (!step) return
+  event.preventDefault()
+  const next = (index + step + DIRECTIONS.length) % DIRECTIONS.length
+  direction.value = DIRECTIONS[next].value
+  const buttons = (event.currentTarget as HTMLElement).parentElement?.querySelectorAll<HTMLElement>('[role="radio"]')
+  buttons?.[next]?.focus()
+}
+
 async function addRelation() {
-  formError.value = null
   const kind = newKind.value.trim()
   const target = picked.value
   if (!kind) {
-    formError.value = '請輸入關係種類'
+    invalid.value = 'newKind'
+    toast.push('請輸入關係種類')
     return
   }
   if (!target) {
-    formError.value = '請選擇對象'
+    invalid.value = 'target'
+    toast.push('請選擇對象')
     return
   }
   if (target.id === props.entryId) {
-    formError.value = '不能與自己建立關係'
+    invalid.value = 'target'
+    toast.push('不能與自己建立關係')
     return
   }
+  invalid.value = null
   const [source, dest] =
-    direction.value === 'out' ? [props.entryId, target.id] : [target.id, props.entryId]
-  const ok = await mutate(() => createRelation(source, dest, kind))
+    direction.value === 'in' ? [target.id, props.entryId] : [props.entryId, target.id]
+  const ok = await mutate(() => createRelation(source, dest, kind, direction.value === 'both'))
   if (!ok) return
   newKind.value = ''
   query.value = ''
@@ -266,9 +328,8 @@ watch(
   () => props.entryId,
   () => {
     rows.value = []
-    actionError.value = null
+    invalid.value = null
     confirmingId.value = null
-    formError.value = null
     void load()
   },
   { immediate: true },
@@ -285,18 +346,13 @@ onBeforeUnmount(() => clearTimeout(timer))
     <ViewBar
       :group-options="groupOptions"
       :sort-options="sortOptions"
-      :view-options="viewOptions"
       :group="groupKey"
       :sort="sortKey"
-      :view="viewKey"
       @update:group="groupKey = $event"
       @update:sort="sortKey = $event"
-      @update:view="viewKey = $event"
     />
 
-    <p v-if="actionError" role="alert" class="nl-help nl-help--error">{{ actionError }}</p>
-
-    <table class="rt__table" :class="{ 'rt__table--list': viewKey === 'list' }">
+    <table class="rt__table">
       <thead>
         <tr>
           <th scope="col">方向 Direction</th>
@@ -317,13 +373,27 @@ onBeforeUnmount(() => clearTimeout(timer))
           <th scope="rowgroup" colspan="5" class="rt__group">{{ group.label }}</th>
         </tr>
         <tr v-for="row in group.items" :key="row.relation.id">
-          <td>{{ row.direction === 'out' ? '→ 指向' : '← 被指向' }}</td>
+          <td>
+            <span class="nl-switch">
+              <span>{{ DIRECTION_TEXT[row.direction] }}</span>
+              <button
+                type="button"
+                role="switch"
+                class="nl-switch__track"
+                aria-label="雙向 Both"
+                :aria-checked="row.relation.bidirectional ? 'true' : 'false'"
+                @click="setBidirectional(row)"
+              />
+            </span>
+          </td>
           <td>
             <input
               class="nl-input rt__kind"
               type="text"
               aria-label="種類 Kind"
               :value="row.relation.kind"
+              :aria-invalid="invalid === kindField(row) ? 'true' : undefined"
+              @input="invalid = null"
               @change="commitKind(row, $event)"
               @keydown.esc="revertKind(row, $event)"
             />
@@ -343,11 +413,13 @@ onBeforeUnmount(() => clearTimeout(timer))
             </span>
           </td>
           <td>
-            <div class="rt__aliases">
-              <ul class="rt__pills" aria-label="此關係下的別名 Aliases in context">
-                <li v-for="alias in row.aliases" :key="alias.id" class="nl-pill">
+            <div v-for="group in aliasGroups(row)" :key="group.side + group.label" class="rt__aliases">
+              <span class="rt__alias-label">{{ group.label }}</span>
+              <ul class="rt__pills" :aria-label="group.label">
+                <li v-for="alias in group.items" :key="alias.id" class="nl-pill">
                   {{ alias.text }}
                   <button
+                    v-if="group.editable"
                     type="button"
                     class="nl-pill__x"
                     :aria-label="`移除關係別名 Remove ${alias.text}`"
@@ -357,13 +429,19 @@ onBeforeUnmount(() => clearTimeout(timer))
                   </button>
                 </li>
               </ul>
-              <form class="rt__alias-form" @submit.prevent="addAlias(row)">
+              <form
+                v-if="group.editable"
+                class="rt__alias-form"
+                @submit.prevent="addAlias(row, group)"
+              >
                 <input
-                  v-model="aliasDrafts[row.relation.id]"
+                  v-model="aliasDrafts[draftKey(row.relation.id, group.side)]"
                   type="text"
                   class="nl-input rt__alias-input"
-                  :aria-label="`新增關係別名 Add alias for ${nameOf(row.otherId)}`"
+                  :aria-label="`${group.label} 新增關係別名 Add alias`"
                   placeholder="新別名"
+                  :aria-invalid="invalid === aliasField(row, group) ? 'true' : undefined"
+                  @input="invalid = null"
                 />
                 <button type="submit" class="nl-btn nl-btn--secondary nl-btn--xs">新增 Add</button>
               </form>
@@ -395,26 +473,28 @@ onBeforeUnmount(() => clearTimeout(timer))
 
     <form class="rt__form" aria-label="新增關係 Add relation" @submit.prevent="addRelation">
       <label class="nl-label" :for="kindId">種類 Kind</label>
-      <input :id="kindId" v-model="newKind" type="text" class="nl-input rt__form-kind" />
+      <input
+        :id="kindId"
+        v-model="newKind"
+        type="text"
+        class="nl-input rt__form-kind"
+        :aria-invalid="invalid === 'newKind' ? 'true' : undefined"
+        @input="invalid = null"
+      />
 
       <div class="nl-seg" role="radiogroup" aria-label="方向 Direction">
         <button
+          v-for="(opt, i) in DIRECTIONS"
+          :key="opt.value"
           type="button"
           class="nl-seg__item"
           role="radio"
-          :aria-checked="direction === 'out'"
-          @click="direction = 'out'"
+          :aria-checked="direction === opt.value ? 'true' : 'false'"
+          :tabindex="direction === opt.value ? 0 : -1"
+          @click="direction = opt.value"
+          @keydown="onDirKey($event, i)"
         >
-          指向
-        </button>
-        <button
-          type="button"
-          class="nl-seg__item"
-          role="radio"
-          :aria-checked="direction === 'in'"
-          @click="direction = 'in'"
-        >
-          被指向
+          {{ opt.label }}
         </button>
       </div>
 
@@ -427,6 +507,7 @@ onBeforeUnmount(() => clearTimeout(timer))
           class="nl-input"
           role="combobox"
           aria-autocomplete="list"
+          :aria-invalid="invalid === 'target' ? 'true' : undefined"
           :aria-expanded="open ? 'true' : 'false'"
           :aria-controls="listId"
           :aria-activedescendant="open && activeIndex >= 0 ? optionId(activeIndex) : undefined"
@@ -451,7 +532,6 @@ onBeforeUnmount(() => clearTimeout(timer))
       </div>
 
       <button type="submit" class="nl-btn nl-btn--secondary nl-btn--sm">＋ 新增關係</button>
-      <p v-if="formError" class="nl-help nl-help--error rt__form-error">{{ formError }}</p>
     </form>
   </section>
 </template>
@@ -500,9 +580,6 @@ onBeforeUnmount(() => clearTimeout(timer))
   vertical-align: middle;
   color: var(--ink);
 }
-.rt__table--list td {
-  padding-block: 4px;
-}
 .rt__group {
   padding-top: 12px;
   color: var(--ink);
@@ -526,6 +603,10 @@ onBeforeUnmount(() => clearTimeout(timer))
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+.rt__alias-label {
+  color: var(--ink-muted);
+  font-size: 12px;
 }
 .rt__pills {
   display: flex;
@@ -594,8 +675,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 .rt__option[aria-selected='true'] {
   background: var(--accent-tint);
 }
-.rt__form-error {
-  flex-basis: 100%;
-  margin: 0;
+.rt .nl-input[aria-invalid='true'] {
+  border-color: var(--danger);
 }
 </style>
