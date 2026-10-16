@@ -38,6 +38,8 @@ function entry(id: string, name: string, extra: Partial<EntrySummary> = {}): Ent
   return {
     id,
     typeId: 't-char',
+    handle: id,
+    handleConflict: false,
     source: 'own',
     name,
     listValues: [],
@@ -172,7 +174,7 @@ describe('EntryList rows', () => {
   it('resolves relation names before showing the subtitle', async () => {
     const relation: Slot = { ...titleSlot, id: 'r1', name: '勢力', kind: 'RELATION', optionsJson: '{"targetTypeId":null,"multiple":false}' }
     const summaries = [entry('e1', '林默', { listValues: [{ slotId: 'r1', valueJson: '"e9"' }] })]
-    const names = [{ id: 'e9', name: '灰港商會', typeId: 't-fac', source: 'own' as const }]
+    const names = [{ id: 'e9', handle: 'e9', name: '灰港商會', typeId: 't-fac', source: 'own' as const }]
     const { wrapper, db } = await setup('/db/t-char', { slots: [relation], summaries, names })
     expect(getEntryNames).toHaveBeenCalledWith(['e9'])
     expect(db.names.e9).toBe('灰港商會')
@@ -252,7 +254,7 @@ describe('EntryList ViewBar', () => {
 
 describe('EntryList create', () => {
   it('creates a primary alias entry, refreshes, and opens it', async () => {
-    vi.mocked(createEntry).mockResolvedValue({ id: 'e-new', typeId: 't-char', source: 'own', createdAt: 0, updatedAt: 0 })
+    vi.mocked(createEntry).mockResolvedValue({ id: 'e-new', typeId: 't-char', handle: 'e-new', source: 'own', createdAt: 0, updatedAt: 0 })
     const { wrapper, router, db } = await setup()
     const refresh = vi.spyOn(db, 'refresh')
     await button(wrapper, '新增條目').trigger('click')
