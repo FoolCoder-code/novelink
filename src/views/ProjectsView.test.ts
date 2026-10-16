@@ -265,6 +265,17 @@ describe('ProjectsView flows', () => {
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
+  it('stays put when opening a group from the folder dialog is cancelled', async () => {
+    const { wrapper, router, openGroup } = await mountView()
+    openGroup.mockResolvedValue(false)
+    vi.mocked(pickFolder).mockResolvedValue('/g/new')
+    vi.mocked(checkFolder).mockResolvedValue({ hasDatabase: true, kind: 'group', id: 'g9', name: '新群組' })
+    await wrapper.findAll('button').find((b) => b.text().startsWith('開啟資料夾'))!.trigger('click')
+    await flushPromises()
+    expect(openGroup).toHaveBeenCalledWith('/g/new')
+    expect(router.currentRoute.value.path).toBe('/projects')
+  })
+
   it('stays put when opening a group header is cancelled', async () => {
     const { wrapper, router, openGroup } = await mountView()
     openGroup.mockResolvedValue(false)
