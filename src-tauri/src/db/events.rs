@@ -244,7 +244,7 @@ fn date_key(d: &EventDate) -> (i64, i64, i64, i64) {
     )
 }
 
-fn validate(input: &EventInput) -> Result<()> {
+pub(super) fn validate(input: &EventInput) -> Result<()> {
     if input.title.trim().is_empty() {
         return Err(invalid("title must not be empty"));
     }
