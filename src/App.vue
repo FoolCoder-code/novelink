@@ -2,13 +2,16 @@
 import { computed } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import AppShell from '@/components/shell/AppShell.vue'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import { useShortcut } from '@/composables/useShortcut'
+import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
 import { currentNavId, navigationFor } from '@/shell/navigation'
 
 const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
+const dirty = useDirtyStore()
 
 const sessionlessIds = ['projects', 'global-settings']
 const nav = computed(() => {
@@ -34,7 +37,7 @@ useShortcut('mod+k', openPalette)
     :nav-top="nav.top"
     :nav-bottom="nav.bottom"
     :current="current"
-    :saved="true"
+    :saved="!dirty.isDirty"
     :scope="session.kind === 'group' ? 'GROUP' : undefined"
     :project-name="session.title"
     @navigate="navigate"
@@ -42,4 +45,5 @@ useShortcut('mod+k', openPalette)
   >
     <RouterView />
   </AppShell>
+  <ConfirmDialog />
 </template>

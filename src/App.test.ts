@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory } from 'vue-router'
 import { sessionInfo, type SessionInfo } from '@/api/session'
+import { useDirtyStore } from '@/stores/dirty'
 
 vi.mock('@/api/session')
 
@@ -77,6 +78,29 @@ describe('App', () => {
     await wrapper.find('button[aria-label="寫作 Writing"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/write')
+  })
+
+  it('shows Unsaved while a page holds unsaved changes', async () => {
+    const { wrapper } = await mountAt('/db', projectSession)
+    expect(wrapper.find('.nl-status__ok').exists()).toBe(true)
+    const dirty = useDirtyStore()
+    dirty.register('entry', { save: () => Promise.resolve(), discard: () => {} })
+    dirty.setDirty('entry', true)
+    await flushPromises()
+    expect(wrapper.find('.nl-status__warn').exists()).toBe(true)
+    expect(wrapper.text()).toContain('未儲存 Unsaved')
+  })
+
+  it('mounts the unsaved-changes dialog at the app root', async () => {
+    const { wrapper } = await mountAt('/db', projectSession)
+    const dirty = useDirtyStore()
+    dirty.register('entry', { save: () => Promise.resolve(), discard: () => {} })
+    dirty.setDirty('entry', true)
+    const result = dirty.confirmDiscard()
+    await flushPromises()
+    expect(wrapper.find('[role="alertdialog"]').exists()).toBe(true)
+    dirty.answer('cancel')
+    await expect(result).resolves.toBe(false)
   })
 
   it('navigates from the reduced navigation with no session', async () => {
