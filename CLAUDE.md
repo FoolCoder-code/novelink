@@ -1,0 +1,56 @@
+# Novelink
+
+Tauri 2 + Vue 3 (TypeScript, Pinia, Vue Router) desktop app for novelists. Targets Windows and Linux (WebKitGTK).
+
+## Sources of truth
+
+- Design: `novelink-design/HANDOFF.md`. Section "增補 v3" **overrides** v2.
+- Tokens and `nl-` component styles: `src/styles/`. Copied from `novelink-design/`. Keep them in sync.
+- Pages in `novelink-design/pages/*.dc.html` are references. Rewrite them as Vue SFCs. Do not copy the markup.
+
+## Commands
+
+| Task | Command |
+|---|---|
+| Dev app | `pnpm tauri dev` |
+| Typecheck | `pnpm typecheck` |
+| Test | `pnpm test` |
+| Build frontend | `pnpm build` |
+| Check Rust | `cargo check --manifest-path src-tauri/Cargo.toml` |
+
+## Rules
+
+- Use CSS variables from `tokens.css`. Never hard-code colors.
+- Entity type = shape + text + color. Label text always uses `--ink`.
+- Primary button text uses `--on-accent`. Allow one primary button per view.
+- Wrap every collection in a ViewBar.
+- Use semantic elements. Give every icon button an `aria-label`.
+- Keep the 2px focus ring. Honor `prefers-reduced-motion`.
+- Use only 11px and 22px for mono text.
+- Never rely on `text-wrap`.
+- Interface labels show two languages, for example "專案 Projects". Do not add an i18n framework or string-resource format until the author decides.
+- Settings never inherit. Only Group → Project inheritance exists, for DB entries and timeline events. Override per field.
+- Entity types: shape and color are user-configurable.
+- Word count only counts. Add no goals or progress bars.
+- Local storage is **SQLite**. Run it from the Rust side. Keep schema migrations in `src-tauri/`.
+
+## Git
+
+- Run every git operation as the repo's configured identity (`FoolCoder <flywing951226@gmail.com>`). Never override author or committer.
+- Never push to `main`. Never force-push. Never merge.
+
+## Sub-agents
+
+- Give each sub-agent **one** task.
+- Each sub-agent opens its own branch `agent/<task-slug>` and commits there only.
+- A sub-agent reports the branch name and the verification result.
+
+## Open decisions
+
+Ask the author before you implement: timeline calendar and eras, graph layout at scale.
+
+## Done when
+
+- `pnpm typecheck` and `pnpm test` pass.
+- `cargo check` passes if you touched `src-tauri/`.
+- Report any rule you could not satisfy.

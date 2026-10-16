@@ -1,0 +1,29 @@
+<!-- @dsCard group="Forms" height=176 subtitle="Default, filled, error and disabled states" -->
+<!doctype html>
+<html><head><meta charset="utf-8"></head>
+<body class="nl">
+<div class="nl-row" style="align-items:flex-start;gap:24px">
+  <label class="nl-field">
+    <span class="nl-label">條目名稱 Name</span>
+    <input class="nl-input" placeholder="例如：林默 Lin Mo">
+    <span class="nl-help">在文稿中輸入名稱即可自動連結。</span>
+  </label>
+  <label class="nl-field">
+    <span class="nl-label">所屬勢力 Faction</span>
+    <input class="nl-input" value="灰港商會">
+    <span class="nl-help">最多 1 個主要勢力。</span>
+  </label>
+  <label class="nl-field nl-field--error">
+    <span class="nl-label">出生年份 Birth year</span>
+    <input class="nl-input" value="四百十二" aria-invalid="true">
+    <span class="nl-help nl-help--error">
+      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" fill="currentColor"><path d="M6 1 11.5 11H.5Z"/></svg>
+      錯誤：請輸入數字，例如 412。
+    </span>
+  </label>
+  <label class="nl-field">
+    <span class="nl-label">建立者 Created by</span>
+    <input class="nl-input" value="Pac" disabled>
+  </label>
+</div>
+</body></html>
