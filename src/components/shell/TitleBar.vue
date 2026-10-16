@@ -1,11 +1,17 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Copy, Minus, Square, X } from 'lucide-vue-next'
+import { Copy, Minus, Search, Square, X } from 'lucide-vue-next'
 
 defineProps<{
   /** Optional mono label shown next to the app name, for example "GROUP". */
   scope?: string
+  /** Current project name, shown after the brand. */
+  projectName?: string
+}>()
+
+const emit = defineEmits<{
+  search: []
 }>()
 
 const maximized = ref(false)
@@ -72,6 +78,18 @@ onBeforeUnmount(() => {
       <span data-tauri-drag-region>NOVELINK</span>
       <span v-if="scope" class="nl-titlebar__scope" data-tauri-drag-region>{{ scope }}</span>
     </div>
+    <span v-if="projectName" class="nl-titlebar__project" data-tauri-drag-region>{{ projectName }}</span>
+    <button
+      type="button"
+      class="nl-titlebar__search"
+      aria-label="搜尋 Search"
+      aria-keyshortcuts="Control+K"
+      @click="emit('search')"
+    >
+      <Search aria-hidden="true" />
+      <span>搜尋或輸入指令</span>
+      <kbd class="nl-kbd">Ctrl K</kbd>
+    </button>
     <div class="nl-wc">
       <button type="button" aria-label="最小化 Minimize" @click="minimize">
         <Minus aria-hidden="true" />
@@ -97,5 +115,31 @@ onBeforeUnmount(() => {
   font-size: 11px;
   letter-spacing: .02em;
   color: var(--ink-muted);
+}
+
+.nl-titlebar__project {
+  margin-left: 8px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.nl-titlebar__search {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.nl-titlebar__search svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+.nl-titlebar__search .nl-kbd {
+  margin-left: auto;
+}
+
+.nl-titlebar__search:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 </style>

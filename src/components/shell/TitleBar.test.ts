@@ -29,7 +29,7 @@ describe('TitleBar', () => {
   it('renders three window buttons with bilingual aria-labels', async () => {
     const wrapper = mount(TitleBar)
     await flushPromises()
-    const buttons = wrapper.findAll('button')
+    const buttons = wrapper.findAll('.nl-wc button')
     expect(buttons).toHaveLength(3)
     expect(buttons.map((b) => b.attributes('aria-label'))).toEqual([
       '最小化 Minimize',
@@ -42,7 +42,7 @@ describe('TitleBar', () => {
   it('calls minimize, toggleMaximize and close on the matching buttons', async () => {
     const wrapper = mount(TitleBar)
     await flushPromises()
-    const [minimizeBtn, maximizeBtn, closeBtn] = wrapper.findAll('button')
+    const [minimizeBtn, maximizeBtn, closeBtn] = wrapper.findAll('.nl-wc button')
 
     await minimizeBtn.trigger('click')
     expect(win.minimize).toHaveBeenCalledTimes(1)
@@ -60,7 +60,7 @@ describe('TitleBar', () => {
     win.isMaximized.mockResolvedValue(true)
     const wrapper = mount(TitleBar)
     await flushPromises()
-    expect(wrapper.findAll('button')[1].attributes('aria-label')).toBe('還原 Restore')
+    expect(wrapper.findAll('.nl-wc button')[1].attributes('aria-label')).toBe('還原 Restore')
   })
 
   it('renders the scope label only when the scope prop is set', async () => {
@@ -71,5 +71,37 @@ describe('TitleBar', () => {
     const withoutScope = mount(TitleBar)
     await flushPromises()
     expect(withoutScope.find('.nl-titlebar__scope').exists()).toBe(false)
+  })
+
+  it('renders the project name with the drag attribute only when set', async () => {
+    const withProject = mount(TitleBar, { props: { projectName: '黑塔劄記' } })
+    await flushPromises()
+    const project = withProject.find('.nl-titlebar__project')
+    expect(project.text()).toBe('黑塔劄記')
+    expect(project.attributes()).toHaveProperty('data-tauri-drag-region')
+
+    const withoutProject = mount(TitleBar)
+    await flushPromises()
+    expect(withoutProject.find('.nl-titlebar__project').exists()).toBe(false)
+  })
+
+  it('renders the search button with aria attributes and no drag attribute', async () => {
+    const wrapper = mount(TitleBar)
+    await flushPromises()
+    const search = wrapper.find('.nl-titlebar__search')
+    expect(search.element.tagName).toBe('BUTTON')
+    expect(search.attributes('type')).toBe('button')
+    expect(search.attributes('aria-label')).toBe('搜尋 Search')
+    expect(search.attributes('aria-keyshortcuts')).toBe('Control+K')
+    expect(search.text()).toContain('搜尋或輸入指令')
+    expect(search.text()).toContain('Ctrl K')
+    expect(search.attributes()).not.toHaveProperty('data-tauri-drag-region')
+  })
+
+  it('emits search when the search button is clicked', async () => {
+    const wrapper = mount(TitleBar)
+    await flushPromises()
+    await wrapper.find('.nl-titlebar__search').trigger('click')
+    expect(wrapper.emitted('search')).toHaveLength(1)
   })
 })
