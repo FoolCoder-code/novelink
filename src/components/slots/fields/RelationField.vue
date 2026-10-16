@@ -199,6 +199,7 @@ onBeforeUnmount(() => {
       <input
         :id="inputId"
         class="nl-relation__input"
+        :aria-label="ariaLabel"
         type="text"
         role="combobox"
         autocomplete="off"
@@ -221,6 +222,7 @@ onBeforeUnmount(() => {
       role="listbox"
       class="nl-relation__list"
       :aria-labelledby="inputId"
+      :aria-label="ariaLabel"
     >
       <div
         v-for="(entry, index) in visible"

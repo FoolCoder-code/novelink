@@ -76,6 +76,7 @@ function onKeydown(event: KeyboardEvent) {
     <input
       :id="inputId"
       class="nl-tags__input"
+      :aria-label="ariaLabel"
       type="text"
       placeholder="+ 標籤"
       :value="draft"

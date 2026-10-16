@@ -51,6 +51,7 @@ function remove(path: string) {
     :id="inputId"
     class="nl-image"
     tabindex="0"
+    :aria-label="ariaLabel"
     aria-disabled="true"
     :aria-invalid="invalid ? 'true' : undefined"
     :aria-describedby="helpId"

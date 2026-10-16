@@ -22,7 +22,7 @@ const mounted: Wrapper[] = []
 
 function mountField(
   modelValue: string | string[] | null,
-  flags: { multiple?: boolean; disabled?: boolean; invalid?: boolean } = {},
+  flags: { multiple?: boolean; disabled?: boolean; invalid?: boolean; ariaLabel?: string } = {},
 ): Wrapper {
   const wrapper = mount(ImageField, {
     attachTo: document.body,
@@ -32,6 +32,7 @@ function mountField(
       inputId: 'portrait',
       disabled: flags.disabled,
       invalid: flags.invalid,
+      ariaLabel: flags.ariaLabel,
     },
     global: { stubs: { ImagePlaceholder: placeholderStub } },
   })
@@ -104,5 +105,12 @@ describe('ImageField', () => {
     expect(first.attributes('aria-label')).toBe('移除圖片 one.png')
     expect(first.attributes('aria-invalid')).toBe('true')
     expect(wrapper.findAll('#portrait')).toHaveLength(1)
+  })
+
+  it('applies ariaLabel to the empty-state focus target only when provided', () => {
+    expect(mountField(null, { ariaLabel: '肖像 Portrait' }).get('#portrait').attributes('aria-label')).toBe(
+      '肖像 Portrait',
+    )
+    expect(mountField(null).get('#portrait').attributes('aria-label')).toBeUndefined()
   })
 })

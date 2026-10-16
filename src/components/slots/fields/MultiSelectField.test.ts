@@ -14,7 +14,7 @@ const mounted: Wrapper[] = []
 
 function mountField(
   modelValue: string[] = [],
-  flags: { disabled?: boolean; invalid?: boolean; choices?: Choice[] } = {},
+  flags: { disabled?: boolean; invalid?: boolean; choices?: Choice[]; ariaLabel?: string } = {},
 ): Wrapper {
   const wrapper = mount(MultiSelectField, {
     attachTo: document.body,
@@ -24,6 +24,7 @@ function mountField(
       inputId: 'traits',
       disabled: flags.disabled,
       invalid: flags.invalid,
+      ariaLabel: flags.ariaLabel,
     },
   })
   mounted.push(wrapper)
@@ -162,5 +163,17 @@ describe('MultiSelectField', () => {
   it('marks the trigger invalid', () => {
     const wrapper = mountField([], { invalid: true })
     expect(trigger(wrapper).attributes('aria-invalid')).toBe('true')
+  })
+
+  it('applies ariaLabel to the trigger and the listbox only when provided', async () => {
+    const named = mountField([], { ariaLabel: '陣營 Camp' })
+    expect(trigger(named).attributes('aria-label')).toBe('陣營 Camp 新增')
+    await trigger(named).trigger('click')
+    expect(named.get('[role="listbox"]').attributes('aria-label')).toBe('陣營 Camp')
+
+    const plain = mountField()
+    expect(trigger(plain).attributes('aria-label')).toBeUndefined()
+    await trigger(plain).trigger('click')
+    expect(plain.get('[role="listbox"]').attributes('aria-label')).toBeUndefined()
   })
 })

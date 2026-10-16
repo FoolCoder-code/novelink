@@ -2,7 +2,10 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import TagsField from './TagsField.vue'
 
-function mountTags(modelValue: string[] = [], flags: { disabled?: boolean; invalid?: boolean } = {}) {
+function mountTags(
+  modelValue: string[] = [],
+  flags: { disabled?: boolean; invalid?: boolean; ariaLabel?: string } = {},
+) {
   return mount(TagsField, { props: { modelValue, options: {}, inputId: 'tags-1', ...flags } })
 }
 
@@ -88,5 +91,10 @@ describe('TagsField', () => {
   it('marks the input invalid', () => {
     const wrapper = mountTags([], { invalid: true })
     expect(wrapper.get('input').attributes('aria-invalid')).toBe('true')
+  })
+
+  it('applies ariaLabel to the input only when provided', () => {
+    expect(mountTags([], { ariaLabel: '標籤 Tags' }).get('input').attributes('aria-label')).toBe('標籤 Tags')
+    expect(mountTags().get('input').attributes('aria-label')).toBeUndefined()
   })
 })

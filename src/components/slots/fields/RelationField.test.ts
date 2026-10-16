@@ -21,7 +21,7 @@ function makeLookup(names: Record<string, string> = {}, found: EntryRef[] = entr
 function mountField(
   modelValue: string | string[] | null,
   options: { targetTypeId?: string | null; multiple?: boolean },
-  flags: { lookup?: RelationLookup; disabled?: boolean; invalid?: boolean } = {},
+  flags: { lookup?: RelationLookup; disabled?: boolean; invalid?: boolean; ariaLabel?: string } = {},
 ): Wrapper {
   const wrapper = mount(RelationField, {
     attachTo: document.body,
@@ -222,5 +222,16 @@ describe('RelationField', () => {
   it('marks the input invalid', () => {
     const wrapper = mountField(null, {}, { lookup: makeLookup(), invalid: true })
     expect(input(wrapper).attributes('aria-invalid')).toBe('true')
+  })
+
+  it('applies ariaLabel to the input and the listbox only when provided', async () => {
+    const named = mountField(null, {}, { lookup: makeLookup(), ariaLabel: '陣營 Camp' })
+    expect(input(named).attributes('aria-label')).toBe('陣營 Camp')
+    await input(named).trigger('click')
+    await flushPromises()
+    expect(named.get('[role="listbox"]').attributes('aria-label')).toBe('陣營 Camp')
+
+    const plain = mountField(null, {}, { lookup: makeLookup() })
+    expect(input(plain).attributes('aria-label')).toBeUndefined()
   })
 })
