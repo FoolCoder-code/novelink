@@ -104,6 +104,18 @@ describe('app router', () => {
     }
   })
 
+  it('resolves the appearances tab under each prefix', () => {
+    const router = createAppRouter(createMemoryHistory())
+    for (const prefix of ['/db', '/group/db']) {
+      expect(router.resolve(`${prefix}/abc/e1/appearances`).matched.at(-1)?.path).toBe(
+        `${prefix}/:typeId/:entryId/appearances`,
+      )
+    }
+    expect(router.resolve('/db/x/e/appearances').matched.at(-1)?.path).toBe(
+      '/db/:typeId/:entryId/appearances',
+    )
+  })
+
   it('gives nested DB paths the DB title', () => {
     const router = createAppRouter(createMemoryHistory())
     expect(router.resolve('/db/abc/e1').meta.title).toBe('設定庫 DB')

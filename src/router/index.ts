@@ -68,6 +68,7 @@ function dbRoutes(prefix: string): RouteRecordRaw[] {
             { path: '', component: () => import('@/views/db/DbEmptyDetail.vue') },
             { path: ':entryId', component: () => import('@/views/db/DbEntryView.vue') },
             { path: ':entryId/relations', component: () => import('@/views/db/DbRelationsView.vue') },
+            { path: ':entryId/appearances', component: () => import('@/views/db/DbAppearancesView.vue') },
           ],
         },
       ],

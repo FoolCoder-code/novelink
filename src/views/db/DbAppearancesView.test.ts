@@ -1,0 +1,148 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { h, type Component } from 'vue'
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+import {
+  getManuscriptTree,
+  getSceneAppearances,
+  getScenesMentioning,
+  type ManuscriptNode,
+} from '@/api/manuscript'
+import { getTypeCounts } from '@/api/summary'
+import { getEntry, listEntryAliases, listTypes, type EffectiveType } from '@/api/world'
+import ViewBar from '@/components/db/ViewBar.vue'
+import { useSessionStore } from '@/stores/session'
+import DbAppearancesView from './DbAppearancesView.vue'
+
+vi.mock('@/api/manuscript')
+vi.mock('@/api/summary')
+vi.mock('@/api/world')
+vi.mock('@/components/db/entry/EntryHeader.vue', async () => {
+  const { defineComponent, h: create } = await import('vue')
+  return {
+    default: defineComponent({
+      props: ['typeId', 'entryId', 'entryName', 'typeName', 'typeShape', 'typeColor', 'source', 'tab'],
+      setup(props) {
+        return () => create('div', { class: 'header-stub', 'data-name': props.entryName, 'data-tab': props.tab })
+      },
+    }),
+  }
+})
+
+const characterType: EffectiveType = {
+  entryType: { id: 't-char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0 },
+  source: 'own',
+}
+
+// v1 > c1 > s2; v1 > c2 > s1, s3; v2 > c3 > s4
+const tree: ManuscriptNode[] = [
+  { id: 'v1', parentId: null, kind: 'volume', title: '卷一', bodyJson: null, wordCount: 0, sort: 0 },
+  { id: 'v2', parentId: null, kind: 'volume', title: '卷二', bodyJson: null, wordCount: 0, sort: 1 },
+  { id: 'c1', parentId: 'v1', kind: 'chapter', title: '一', bodyJson: null, wordCount: 0, sort: 0 },
+  { id: 'c2', parentId: 'v1', kind: 'chapter', title: '二', bodyJson: null, wordCount: 0, sort: 1 },
+  { id: 'c3', parentId: 'v2', kind: 'chapter', title: '三', bodyJson: null, wordCount: 0, sort: 0 },
+  { id: 's1', parentId: 'c2', kind: 'scene', title: '甲', bodyJson: null, wordCount: 0, sort: 0 },
+  { id: 's2', parentId: 'c1', kind: 'scene', title: '乙', bodyJson: null, wordCount: 0, sort: 0 },
+  { id: 's3', parentId: 'c2', kind: 'scene', title: '丙', bodyJson: null, wordCount: 0, sort: 1 },
+  { id: 's4', parentId: 'c3', kind: 'scene', title: '丁', bodyJson: null, wordCount: 0, sort: 0 },
+]
+
+const stub: Component = { render: () => h('div') }
+
+const appearances: Record<string, { entryId: string; count: number }[]> = {
+  s1: [{ entryId: 'e1', count: 2 }],
+  s3: [
+    { entryId: 'e1', count: 5 },
+    { entryId: 'e2', count: 1 },
+  ],
+  s4: [{ entryId: 'e1', count: 1 }],
+}
+
+async function mountView(kind: 'project' | 'group' = 'project') {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  useSessionStore().info = { kind, path: '/p', id: 'p1', name: 'N', groupStatus: null }
+  const prefix = kind === 'group' ? '/group/db' : '/db'
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/db/:typeId/:entryId/appearances', component: DbAppearancesView },
+      { path: '/group/db/:typeId/:entryId/appearances', component: DbAppearancesView },
+      { path: '/db/:typeId', component: stub },
+    ],
+  })
+  await router.push(`${prefix}/t-char/e1/appearances`)
+  await router.isReady()
+  const wrapper = mount({ render: () => h(RouterView) }, { global: { plugins: [pinia, router] } })
+  await flushPromises()
+  return { wrapper }
+}
+
+function items(wrapper: ReturnType<typeof mount>) {
+  return wrapper.findAll('li').map((li) => li.text())
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  vi.mocked(listTypes).mockResolvedValue([characterType])
+  vi.mocked(getTypeCounts).mockResolvedValue([])
+  vi.mocked(getEntry).mockResolvedValue({ id: 'e1', typeId: 't-char', source: 'own', createdAt: 1, updatedAt: 1 })
+  vi.mocked(listEntryAliases).mockResolvedValue([{ id: 'a1', text: '林默', isPrimary: true, origin: 'own' }])
+  vi.mocked(getManuscriptTree).mockResolvedValue(tree)
+  vi.mocked(getScenesMentioning).mockResolvedValue(['s4', 's3', 's1'])
+  vi.mocked(getSceneAppearances).mockImplementation((sid) => Promise.resolve(appearances[sid] ?? []))
+})
+
+describe('DbAppearancesView project list', () => {
+  it('lists mentioning scenes by their volume and chapter path in manuscript order', async () => {
+    const { wrapper } = await mountView()
+    expect(items(wrapper)).toEqual([
+      '第 1 卷 › 第 2 章 › 場景 1提及 2 次',
+      '第 1 卷 › 第 2 章 › 場景 2提及 5 次',
+      '第 2 卷 › 第 1 章 › 場景 1提及 1 次',
+    ])
+  })
+
+  it('counts only mentions of this entry', async () => {
+    const { wrapper } = await mountView()
+    expect(items(wrapper)[1]).toContain('提及 5 次')
+    expect(getSceneAppearances).toHaveBeenCalledTimes(3)
+  })
+
+  it('sorts by mention count when asked', async () => {
+    const { wrapper } = await mountView()
+    wrapper.findComponent(ViewBar).vm.$emit('update:sort', 'mentions')
+    await flushPromises()
+    expect(items(wrapper).map((t) => t.slice(-6))).toEqual(['提及 5 次', '提及 2 次', '提及 1 次'])
+  })
+
+  it('wraps the list in a ViewBar with sort and view options', async () => {
+    const { wrapper } = await mountView()
+    expect(wrapper.findComponent(ViewBar).exists()).toBe(true)
+    expect(wrapper.find('[role="toolbar"]').text()).toContain('章節順序')
+  })
+
+  it('passes the appearances tab to the header', async () => {
+    const { wrapper } = await mountView()
+    expect(wrapper.find('.header-stub').attributes('data-tab')).toBe('appearances')
+  })
+
+  it('shows the empty state when no scene mentions the entry', async () => {
+    vi.mocked(getScenesMentioning).mockResolvedValue([])
+    const { wrapper } = await mountView()
+    expect(wrapper.text()).toContain('這個條目還沒有出現在任何場景')
+    expect(wrapper.findAll('li')).toHaveLength(0)
+  })
+})
+
+describe('DbAppearancesView group session', () => {
+  it('shows the group message and makes no manuscript calls', async () => {
+    const { wrapper } = await mountView('group')
+    expect(wrapper.text()).toContain('群組沒有稿件，出現章節只在專案中顯示')
+    expect(getScenesMentioning).not.toHaveBeenCalled()
+    expect(getManuscriptTree).not.toHaveBeenCalled()
+    expect(getSceneAppearances).not.toHaveBeenCalled()
+    expect(wrapper.findComponent(ViewBar).exists()).toBe(false)
+  })
+})
