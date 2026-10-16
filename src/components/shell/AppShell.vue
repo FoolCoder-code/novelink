@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { Comment, Fragment, Text, ref, useSlots } from 'vue'
+import type { VNode } from 'vue'
 import NavRail from './NavRail.vue'
 import type { NavItem } from './NavRail.vue'
 import ResizablePane from './ResizablePane.vue'
@@ -17,17 +18,35 @@ const props = withDefaults(defineProps<{
   statusItems?: StatusItem[]
   showSidebar?: boolean
   showInspector?: boolean
+  /** Keeps the inspector visible even when its slot is empty. */
+  inspectorPersistent?: boolean
   focus?: boolean
 }>(), {
   statusItems: () => [],
   showSidebar: true,
   showInspector: true,
+  inspectorPersistent: false,
   focus: false,
 })
 
 const emit = defineEmits<{ navigate: [id: string]; search: [] }>()
 
+const slots = useSlots()
 const sidebarWidth = ref(240)
+
+function hasRealContent(nodes: VNode[]): boolean {
+  return nodes.some((node) => {
+    if (node.type === Comment) return false
+    if (node.type === Text) return String(node.children ?? '').trim() !== ''
+    if (node.type === Fragment) return Array.isArray(node.children) && hasRealContent(node.children as VNode[])
+    return true
+  })
+}
+
+function inspectorHasContent(): boolean {
+  const render = slots.inspector
+  return render ? hasRealContent(render()) : false
+}
 </script>
 
 <template>
@@ -62,7 +81,8 @@ const sidebarWidth = ref(240)
           <slot />
         </main>
         <aside
-          v-if="props.showInspector"
+          v-if="props.showInspector && (props.inspectorPersistent || inspectorHasContent())"
+          id="shell-inspector"
           class="nl-shell__inspector"
           aria-label="檢視面板 Inspector"
         >

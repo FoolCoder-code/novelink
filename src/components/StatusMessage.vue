@@ -1,0 +1,99 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useToastStore } from '@/stores/toast'
+import type { ToastKind } from '@/stores/toast'
+
+const toast = useToastStore()
+const message = computed(() => toast.current)
+const labels: Record<ToastKind, string> = { error: '錯誤：', success: '完成：', info: '' }
+
+function labelOf(kind: ToastKind) {
+  return labels[kind]
+}
+</script>
+
+<template>
+  <span class="nl-status-message">
+    <!-- Both live regions stay mounted so screen readers announce each change. -->
+    <span role="alert" aria-live="assertive" aria-atomic="true">
+      <button
+        v-if="message?.kind === 'error'"
+        type="button"
+        class="nl-status-message__button nl-status-message__button--error"
+        aria-label="清除訊息 Dismiss message"
+        :title="message.text"
+        @click="toast.clear()"
+      >
+        <span class="nl-status-message__text">
+          <span class="nl-status-message__label">{{ labelOf('error') }}</span>{{ message.text }}
+        </span>
+      </button>
+    </span>
+    <span role="status" aria-live="polite" aria-atomic="true">
+      <button
+        v-if="message && message.kind !== 'error'"
+        type="button"
+        class="nl-status-message__button"
+        :class="`nl-status-message__button--${message.kind}`"
+        aria-label="清除訊息 Dismiss message"
+        :title="message.text"
+        @click="toast.clear()"
+      >
+        <span class="nl-status-message__text">
+          <span v-if="labelOf(message.kind)" class="nl-status-message__label">{{ labelOf(message.kind) }}</span>{{ message.text }}
+        </span>
+      </button>
+    </span>
+  </span>
+</template>
+
+<style scoped>
+.nl-status-message {
+  display: inline-flex;
+  min-width: 0;
+}
+
+.nl-status-message__button {
+  display: block;
+  max-width: 50vw;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nl-status-message__button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.nl-status-message__text {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.nl-status-message__label {
+  margin-right: 4px;
+}
+
+.nl-status-message__button--error .nl-status-message__label {
+  color: var(--danger);
+}
+
+.nl-status-message__button--success .nl-status-message__label {
+  color: var(--success);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nl-status-message__button {
+    transition: none;
+  }
+}
+</style>

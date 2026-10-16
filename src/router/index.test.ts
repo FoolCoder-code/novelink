@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { sessionInfo, type SessionInfo } from '@/api/session'
 import { listTypes, type EffectiveType } from '@/api/world'
 import { navigationFor, type NavScope } from '@/shell/navigation'
+import GlobalSettingsView from '@/views/GlobalSettingsView.vue'
 import { createAppRouter } from './index'
 
 vi.mock('@/api/session')
@@ -175,6 +176,17 @@ describe('app router', () => {
     expect(router.currentRoute.value.path).toBe('/projects')
     await router.push('/settings/global')
     expect(router.currentRoute.value.path).toBe('/settings/global')
+  })
+
+  it('routes /settings/global explicitly to the global settings view', async () => {
+    const router = createAppRouter(createMemoryHistory())
+    const matched = router.resolve('/settings/global').matched
+    expect(matched).toHaveLength(1)
+    expect(matched[0]?.meta.public).toBe(true)
+    expect(matched[0]?.meta.title).toBe('全域設定 Global settings')
+    const load = matched[0]?.components?.default as () => Promise<{ default: unknown }>
+    const module = await load()
+    expect(module.default).toBe(GlobalSettingsView)
   })
 
   it('sends a project session on a group path to /overview', async () => {

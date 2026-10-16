@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import AppShell from '@/components/shell/AppShell.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
+import StatusMessage from '@/components/StatusMessage.vue'
 import { useShortcut } from '@/composables/useShortcut'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
+import { useSettingsStore } from '@/stores/settings'
 import { currentNavId, navigationFor } from '@/shell/navigation'
 
 const route = useRoute()
@@ -14,6 +16,11 @@ const router = useRouter()
 const session = useSessionStore()
 const dirty = useDirtyStore()
 const db = useDbStore()
+const settings = useSettingsStore()
+
+onMounted(() => {
+  void settings.load()
+})
 
 const sessionlessIds = ['projects', 'global-settings']
 const nav = computed(() => {
@@ -49,10 +56,14 @@ useShortcut('mod+k', openPalette)
     :scope="session.kind === 'group' ? 'GROUP' : undefined"
     :project-name="session.title"
     :show-sidebar="route.meta.sidebar === true"
+    :inspector-persistent="settings.inspectorPersistent"
     @navigate="navigate"
     @search="openPalette"
   >
     <RouterView />
+    <template #status-end>
+      <StatusMessage />
+    </template>
   </AppShell>
   <ConfirmDialog />
 </template>

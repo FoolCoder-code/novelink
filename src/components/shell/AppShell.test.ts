@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
-import { defineComponent, h } from 'vue'
+import { Comment, defineComponent, h } from 'vue'
 
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({
@@ -85,6 +85,49 @@ describe('AppShell search forwarding', () => {
     const w = mount(AppShell, { props: { navTop: [], navBottom: [], current: '', saved: true } })
     await w.get('.nl-titlebar__search').trigger('click')
     expect(w.emitted('search')).toHaveLength(1)
+  })
+})
+
+describe('AppShell inspector', () => {
+  const base = { sidebar: '<div>SIDEBAR_SLOT</div>', default: '<div>MAIN_SLOT</div>' }
+
+  it('hides the inspector when its slot is missing', () => {
+    const w = mount(AppShell, { props: { navTop, navBottom, current: 'overview', saved: true }, slots: base })
+    expect(w.find('#shell-inspector').exists()).toBe(false)
+  })
+
+  it('hides the inspector when its slot only renders comments or whitespace', () => {
+    const emptySlots = [
+      { inspector: () => h(Comment, 'v-if') },
+      { inspector: () => [h(Comment, 'a'), ' '] },
+      { inspector: () => [] },
+    ]
+    for (const extra of emptySlots) {
+      const w = mount(AppShell, {
+        props: { navTop, navBottom, current: 'overview', saved: true },
+        slots: { ...base, ...extra },
+      })
+      expect(w.find('#shell-inspector').exists()).toBe(false)
+    }
+  })
+
+  it('shows the inspector when its slot has content', () => {
+    const w = mountShell()
+    expect(w.find('aside#shell-inspector').exists()).toBe(true)
+    expect(w.text()).toContain('INSPECTOR_SLOT')
+  })
+
+  it('shows the inspector when persistent even with an empty slot', () => {
+    const w = mount(AppShell, {
+      props: { navTop, navBottom, current: 'overview', saved: true, inspectorPersistent: true },
+      slots: base,
+    })
+    expect(w.find('aside#shell-inspector').exists()).toBe(true)
+  })
+
+  it('keeps the inspector hidden when showInspector is false, even if persistent', () => {
+    const w = mountShell({ showInspector: false, inspectorPersistent: true })
+    expect(w.find('#shell-inspector').exists()).toBe(false)
   })
 })
 
