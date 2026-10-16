@@ -71,10 +71,54 @@ pub fn list_effective_types(conn: &Connection) -> Result<Vec<EffectiveType>> {
     Ok(out)
 }
 
+fn find_type(conn: &Connection, schema: &str, id: &str) -> Result<Option<EntryType>> {
+    let sql =
+        format!("SELECT id, name, color, shape, sort FROM {schema}.entry_types WHERE id = ?1");
+    Ok(conn.query_row(&sql, [id], type_row).optional()?)
+}
+
+/// Own types win. The group is checked only when the id is not an own type.
+pub fn get_effective_type(conn: &Connection, id: &str) -> Result<EffectiveType> {
+    if let Some(entry_type) = find_type(conn, "main", id)? {
+        return Ok(EffectiveType {
+            entry_type,
+            source: TypeSource::Own,
+        });
+    }
+    if group_available(conn)? {
+        if let Some(entry_type) = find_type(conn, "grp", id)? {
+            return Ok(EffectiveType {
+                entry_type,
+                source: TypeSource::Group,
+            });
+        }
+    }
+    Err(DbError::NotFound(format!("entry type {id}")))
+}
+
+/// `schema` is only ever `"main"` or `"grp"`, never user input.
+fn raw_slots(conn: &Connection, schema: &str, type_id: &str) -> Result<Vec<Slot>> {
+    let sql = format!(
+        "SELECT id, type_id, name, kind, required, show_in_list, options_json, sort
+         FROM {schema}.slots WHERE type_id = ?1 ORDER BY sort, id"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([type_id], slot_row)?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+pub fn list_effective_slots(conn: &Connection, type_id: &str) -> Result<Vec<Slot>> {
+    let schema = match get_effective_type(conn, type_id)?.source {
+        TypeSource::Own => "main",
+        TypeSource::Group => "grp",
+    };
+    raw_slots(conn, schema, type_id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::types::{create_slot, create_type, reorder_types};
+    use crate::db::types::{SlotKind, create_slot, create_type, reorder_slots, reorder_types};
     use crate::db::{
         GroupStatus, create_group, create_project, list_types, meta_get, open_group, open_project,
         seed_builtin_types,
@@ -118,6 +162,10 @@ mod tests {
         types.iter().map(|t| t.entry_type.name.clone()).collect()
     }
 
+    fn slot_names(slots: &[Slot]) -> Vec<String> {
+        slots.iter().map(|s| s.name.clone()).collect()
+    }
+
     #[test]
     fn own_types_then_group_types_with_sources() {
         let dir = tempfile::tempdir().unwrap();
@@ -146,5 +194,47 @@ mod tests {
         let listed = list_effective_types(&conn).unwrap();
         assert_eq!(names(&listed), ["我的"]);
         assert_eq!(listed[0].source, TypeSource::Own);
+    }
+
+    #[test]
+    fn get_effective_type_reports_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid) = seeded_group(dir.path());
+        let conn = attached_project(dir.path(), &gid, &gpath);
+        let own = create_type(&conn, "我的", "c", "s").unwrap();
+        let group_id = list_types(&open_group(&gpath).unwrap()).unwrap()[0]
+            .id
+            .clone();
+
+        let got = get_effective_type(&conn, &own.id).unwrap();
+        assert_eq!((got.entry_type, got.source), (own, TypeSource::Own));
+        let got = get_effective_type(&conn, &group_id).unwrap();
+        assert_eq!(got.source, TypeSource::Group);
+        assert_eq!(got.entry_type.name, "事件");
+    }
+
+    #[test]
+    fn slots_come_from_the_owning_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid) = seeded_group(dir.path());
+        let g = open_group(&gpath).unwrap();
+        let gt = list_types(&g).unwrap()[0].id.clone();
+        let a = create_slot(&g, &gt, "年齡", SlotKind::Number, false, false, None).unwrap();
+        let b = create_slot(&g, &gt, "身高", SlotKind::Text, false, false, None).unwrap();
+        reorder_slots(&g, &gt, &[b.id.clone(), a.id.clone()]).unwrap();
+        drop(g);
+        let conn = attached_project(dir.path(), &gid, &gpath);
+
+        let slots = list_effective_slots(&conn, &gt).unwrap();
+        assert_eq!(slot_names(&slots), ["身高", "年齡"]);
+        assert_eq!(slots[1].kind, SlotKind::Number);
+
+        let own = create_type(&conn, "我的", "c", "s").unwrap();
+        let c = create_slot(&conn, &own.id, "甲", SlotKind::Tags, true, true, None).unwrap();
+        let d = create_slot(&conn, &own.id, "乙", SlotKind::Date, false, false, None).unwrap();
+        reorder_slots(&conn, &own.id, &[d.id.clone(), c.id.clone()]).unwrap();
+        let slots = list_effective_slots(&conn, &own.id).unwrap();
+        assert_eq!(slot_names(&slots), ["乙", "甲"]);
+        assert!(slots[1].required && slots[1].show_in_list);
     }
 }
