@@ -1,0 +1,390 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { Plus } from 'lucide-vue-next'
+import EntityShape from '@/components/db/EntityShape.vue'
+import ViewBar from '@/components/db/ViewBar.vue'
+import { isIpcError } from '@/api/ipc'
+import type { EntrySummary } from '@/api/summary'
+import { createEntry, type EntrySource, type Slot } from '@/api/world'
+import { parseOptions, parseValue, summarizeValue, type Options, type Value } from '@/db/slots'
+import { useDbStore } from '@/stores/db'
+import { useSessionStore } from '@/stores/session'
+
+type SortKey = 'name' | 'mentions' | 'updated' | 'created'
+type ViewKey = 'list' | 'grid' | 'table'
+
+interface Group {
+  key: string
+  label: string
+  items: EntrySummary[]
+}
+
+const GENERIC_ERROR = '操作失敗，請再試一次。'
+const SOURCE_LABELS: Record<EntrySource, string> = {
+  own: '自有 Own',
+  group: '群組 Group',
+  overridden: '覆寫 Overridden',
+}
+
+const db = useDbStore()
+const session = useSessionStore()
+const route = useRoute()
+const router = useRouter()
+
+const query = ref('')
+const groupKey = ref('none')
+const sortKey = ref<SortKey>('name')
+const viewKey = ref<ViewKey>('list')
+const creating = ref(false)
+const actionError = ref<string | null>(null)
+
+const prefix = computed(() => (session.kind === 'group' ? '/group/db' : '/db'))
+const typeId = computed(() => String(route.params.typeId ?? ''))
+const entryId = computed(() => (typeof route.params.entryId === 'string' ? route.params.entryId : null))
+const type = computed(() => db.typeById(typeId.value))
+const slots = computed(() => db.slots[typeId.value] ?? [])
+const listSlots = computed(() => slots.value.filter((s) => s.showInList).sort((a, b) => a.sort - b.sort))
+const all = computed(() => db.summaries.filter((s) => s.typeId === typeId.value))
+const count = computed(() => db.counts[typeId.value] ?? all.value.length)
+const firstTypeTo = computed(() => (db.types[0] ? `${prefix.value}/${db.types[0].entryType.id}` : prefix.value))
+
+const groupOptions = computed(() => [
+  { value: 'none', label: '無' },
+  { value: 'source', label: '來源' },
+  ...listSlots.value.map((s) => ({ value: s.id, label: s.name })),
+])
+const sortOptions = [
+  { value: 'name', label: '名稱' },
+  { value: 'mentions', label: '提及次數' },
+  { value: 'updated', label: '最近更新' },
+  { value: 'created', label: '建立時間' },
+]
+const viewOptions = [
+  { value: 'list', label: '列表 List', icon: 'list' as const },
+  { value: 'grid', label: '格狀 Grid', icon: 'grid' as const },
+  { value: 'table', label: '表格 Table', icon: 'table' as const },
+]
+
+function entryTo(id: string): string {
+  return `${prefix.value}/${typeId.value}/${id}`
+}
+
+function cellText(s: EntrySummary, slot: Slot): string {
+  const lv = s.listValues.find((v) => v.slotId === slot.id)
+  if (!lv) return ''
+  const options = parseOptions(slot.kind, slot.optionsJson) as Options
+  const value = parseValue(slot.kind, options, lv.valueJson)
+  return summarizeValue(slot.kind, options, value, { entryNames: db.names })
+}
+
+function subtitle(s: EntrySummary): string {
+  return listSlots.value
+    .map((slot) => cellText(s, slot))
+    .filter((text) => text !== '')
+    .join(' · ')
+}
+
+function marker(s: EntrySummary): string {
+  if (s.source === 'group') return '↓ 群組'
+  if (s.source === 'overridden') return '● 覆寫'
+  return ''
+}
+
+function compare(key: SortKey): (a: EntrySummary, b: EntrySummary) => number {
+  switch (key) {
+    case 'mentions':
+      return (a, b) => b.mentionCount - a.mentionCount
+    case 'updated':
+      return (a, b) => b.updatedAt - a.updatedAt
+    case 'created':
+      return (a, b) => b.createdAt - a.createdAt
+    default:
+      return (a, b) => a.name.localeCompare(b.name, 'zh-Hant')
+  }
+}
+
+// The summary carries only the primary alias, so search matches names only.
+const visible = computed(() => {
+  const q = query.value.trim().toLowerCase()
+  const matched = q ? all.value.filter((s) => s.name.toLowerCase().includes(q)) : all.value
+  return [...matched].sort(compare(sortKey.value))
+})
+
+const groups = computed<Group[]>(() => {
+  const slot = listSlots.value.find((s) => s.id === groupKey.value)
+  if (groupKey.value !== 'source' && !slot) return [{ key: 'all', label: '', items: visible.value }]
+  const byKey = new Map<string, Group>()
+  for (const s of visible.value) {
+    const key = slot ? cellText(s, slot) : s.source
+    const label = slot ? key || '未填 Empty' : SOURCE_LABELS[s.source]
+    const group = byKey.get(key) ?? { key, label, items: [] }
+    group.items.push(s)
+    byKey.set(key, group)
+  }
+  const order = Object.keys(SOURCE_LABELS)
+  const rank = (g: Group) => (slot ? (g.key === '' ? 1 : 0) : order.indexOf(g.key))
+  return [...byKey.values()].sort((a, b) => rank(a) - rank(b))
+})
+
+function relationIdsOf(value: Value): string[] {
+  if (typeof value === 'string') return [value]
+  return Array.isArray(value) ? (value as unknown[]).filter((v): v is string => typeof v === 'string') : []
+}
+
+// Relation targets need names before the subtitle can show them.
+const relationIds = computed(() =>
+  listSlots.value
+    .filter((slot) => slot.kind === 'RELATION')
+    .flatMap((slot) =>
+      all.value.flatMap((s) => {
+        const lv = s.listValues.find((v) => v.slotId === slot.id)
+        if (!lv) return []
+        const options = parseOptions(slot.kind, slot.optionsJson) as Options
+        return relationIdsOf(parseValue(slot.kind, options, lv.valueJson))
+      }),
+    ),
+)
+
+watch(
+  () => (db.typeById(typeId.value) ? typeId.value : null),
+  (id) => {
+    if (id) void db.selectType(id)
+  },
+  { immediate: true },
+)
+
+watch(relationIds, (ids) => void db.cacheNames(ids), { immediate: true })
+
+watch(typeId, () => {
+  query.value = ''
+  groupKey.value = 'none'
+  actionError.value = null
+})
+
+async function create() {
+  creating.value = true
+  actionError.value = null
+  try {
+    const entry = await createEntry(typeId.value, '新條目')
+    await db.refresh()
+    await router.push(entryTo(entry.id))
+  } catch (e) {
+    actionError.value = isIpcError(e) ? e.message : GENERIC_ERROR
+  } finally {
+    creating.value = false
+  }
+}
+</script>
+
+<template>
+  <section class="el">
+    <template v-if="type">
+      <header class="el__head">
+        <div class="el__heading">
+          <h1 class="el__title">{{ type.entryType.name }}</h1>
+          <span class="el__count">{{ count }} ENTRIES</span>
+        </div>
+        <button type="button" class="nl-btn nl-btn--secondary" :disabled="creating" @click="create">
+          <Plus aria-hidden="true" />
+          新增條目
+        </button>
+      </header>
+      <p v-if="actionError" class="nl-help nl-help--error" role="alert">{{ actionError }}</p>
+      <div class="el__tools">
+        <input
+          v-model="query"
+          type="search"
+          class="nl-input el__search"
+          aria-label="搜尋條目或別名 Search"
+          placeholder="搜尋條目或別名 Search"
+        />
+        <ViewBar
+          v-model:group="groupKey"
+          v-model:sort="sortKey"
+          v-model:view="viewKey"
+          :group-options="groupOptions"
+          :sort-options="sortOptions"
+          :view-options="viewOptions"
+          compact
+        />
+      </div>
+
+      <div class="el__body">
+        <p v-if="db.loading && all.length === 0" class="el__state">載入中 Loading</p>
+        <p v-else-if="all.length === 0" class="el__state">尚無條目。按「新增條目」開始。</p>
+        <p v-else-if="visible.length === 0" class="el__state">沒有符合的條目。</p>
+
+        <template v-else>
+          <section v-for="g in groups" :key="g.key" class="el__group">
+            <h2 v-if="g.label" class="el__group-title">{{ g.label }}</h2>
+
+            <ul v-if="viewKey === 'list'" class="el__list">
+              <li v-for="s in g.items" :key="s.id">
+                <RouterLink v-slot="{ href, navigate }" :to="entryTo(s.id)" custom>
+                  <a
+                    :href="href"
+                    class="el__row"
+                    :aria-current="s.id === entryId ? 'page' : undefined"
+                    @click="navigate"
+                  >
+                    <EntityShape :shape="type.entryType.shape" :color="type.entryType.color" />
+                    <span class="el__text">
+                      <span class="el__name">
+                        {{ s.name }}
+                        <span v-if="marker(s)" class="el__marker">{{ marker(s) }}</span>
+                      </span>
+                      <span class="el__sub">{{ subtitle(s) }}</span>
+                    </span>
+                    <span class="el__mentions">{{ s.mentionCount }}</span>
+                  </a>
+                </RouterLink>
+              </li>
+            </ul>
+
+            <ul v-else-if="viewKey === 'grid'" class="el__grid">
+              <li v-for="s in g.items" :key="s.id">
+                <RouterLink v-slot="{ href, navigate }" :to="entryTo(s.id)" custom>
+                  <a
+                    :href="href"
+                    class="el__card"
+                    :aria-current="s.id === entryId ? 'page' : undefined"
+                    @click="navigate"
+                  >
+                    <span class="el__card-head">
+                      <EntityShape :shape="type.entryType.shape" :color="type.entryType.color" />
+                      <span class="el__name">{{ s.name }}</span>
+                    </span>
+                    <span class="el__sub">{{ subtitle(s) }}</span>
+                    <span class="el__card-foot">
+                      <span class="el__marker">{{ marker(s) }}</span>
+                      <span class="el__mentions">{{ s.mentionCount }}</span>
+                    </span>
+                  </a>
+                </RouterLink>
+              </li>
+            </ul>
+
+            <table v-else class="el__table">
+              <thead>
+                <tr>
+                  <th scope="col">名稱 Name</th>
+                  <th scope="col">來源 Source</th>
+                  <th scope="col">提及 Mentions</th>
+                  <th v-for="slot in listSlots" :key="slot.id" scope="col">{{ slot.name }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="s in g.items" :key="s.id">
+                  <td>
+                    <RouterLink v-slot="{ href, navigate }" :to="entryTo(s.id)" custom>
+                      <a
+                        :href="href"
+                        class="el__link"
+                        :aria-current="s.id === entryId ? 'page' : undefined"
+                        @click="navigate"
+                      >{{ s.name }}</a>
+                    </RouterLink>
+                  </td>
+                  <td>{{ SOURCE_LABELS[s.source] }}</td>
+                  <td class="el__mentions">{{ s.mentionCount }}</td>
+                  <td v-for="slot in listSlots" :key="slot.id">{{ cellText(s, slot) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+        </template>
+      </div>
+    </template>
+
+    <div v-else class="el__state el__missing" role="status">
+      <p v-if="db.loading">載入中 Loading</p>
+      <template v-else>
+        <p>找不到這個類型 Type not found</p>
+        <RouterLink :to="firstTypeTo" class="nl-btn nl-btn--secondary">回到第一個類型</RouterLink>
+      </template>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.el {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 320px;
+  height: 100%;
+  min-height: 0;
+  flex: none;
+  padding: 16px 12px 0;
+  border-right: 1px solid var(--border);
+}
+.el__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.el__heading { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.el__title { margin: 0; color: var(--ink); font-size: 18px; font-weight: 600; }
+.el__count {
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+.el__head .nl-btn svg { margin-right: 4px; }
+.el__tools { display: grid; gap: 8px; margin-bottom: 12px; }
+.el__search { width: 100%; }
+.el__body { flex: 1 1 auto; min-height: 0; overflow: auto; padding-bottom: 16px; }
+.el__state { margin: 16px 0; color: var(--ink-muted); font-size: 13px; }
+.el__missing { display: grid; justify-items: start; gap: 12px; }
+.el__group { margin-bottom: 12px; }
+.el__group-title { margin: 8px 0 4px; color: var(--ink-muted); font-size: 12px; font-weight: 500; }
+.el__list, .el__grid { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.el__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control-lg);
+  padding: 4px 8px;
+  border-radius: var(--radius-md);
+  color: var(--ink);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background var(--dur-snap) var(--ease-out);
+}
+.el__row:hover { background: var(--surface-0); }
+.el__row[aria-current='page'] { background: var(--accent-tint); color: var(--accent-text); }
+.el__text { display: grid; flex: 1 1 auto; min-width: 0; }
+.el__name { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.el__sub { color: var(--ink-muted); font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.el__marker { flex: none; color: var(--ink-muted); font-size: 11px; }
+.el__mentions {
+  flex: none;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.el__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.el__card {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  color: var(--ink);
+  text-decoration: none;
+  cursor: pointer;
+}
+.el__card[aria-current='page'] { background: var(--accent-tint); color: var(--accent-text); }
+.el__card-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.el__card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.el__table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.el__table th { padding: 4px 6px; border-bottom: 1px solid var(--border); color: var(--ink-muted); font-weight: 500; text-align: left; }
+.el__table td { padding: 6px; border-bottom: 1px solid var(--border); color: var(--ink); vertical-align: top; }
+.el__table .el__mentions { text-align: right; }
+.el__link { color: var(--ink); text-decoration: none; }
+.el__link[aria-current='page'] { color: var(--accent-text); }
+@media (prefers-reduced-motion: reduce) {
+  .el__row { transition: none; }
+}
+</style>
