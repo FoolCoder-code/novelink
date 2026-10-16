@@ -12,10 +12,13 @@ export interface SessionInfo {
   id: string
   name: string
   groupStatus: GroupStatus | null
+  groupId: string | null
+  groupFolder: string | null
 }
 
-export function createGroupSession(folder: string, name: string): Promise<SessionInfo> {
-  return call<SessionInfo>('session_create_group', { folder, name })
+/** With `open` false the group is only created: the window's current session stays as it is. */
+export function createGroupSession(folder: string, name: string, open = true): Promise<SessionInfo> {
+  return call<SessionInfo>('session_create_group', { folder, name, open })
 }
 
 export function createProjectSession(
@@ -23,8 +26,9 @@ export function createProjectSession(
   name: string,
   groupFolder: string | null,
   template: ProjectTemplate,
+  open = true,
 ): Promise<SessionInfo> {
-  return call<SessionInfo>('session_create_project', { folder, name, groupFolder, template })
+  return call<SessionInfo>('session_create_project', { folder, name, groupFolder, template, open })
 }
 
 export function openGroupSession(folder: string): Promise<SessionInfo> {

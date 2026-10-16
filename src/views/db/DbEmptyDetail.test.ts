@@ -17,7 +17,7 @@ const stub = { render: () => null }
 async function mountWith(props: Record<string, unknown>, kind: 'project' | 'group' = 'project') {
   const pinia = createPinia()
   setActivePinia(pinia)
-  useSessionStore().info = { kind, path: '/p', id: 'p1', name: 'N', groupStatus: null }
+  useSessionStore().info = { kind, path: '/p', id: 'p1', name: 'N', groupStatus: null, groupId: null, groupFolder: null }
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [

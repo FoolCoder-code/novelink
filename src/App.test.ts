@@ -28,6 +28,8 @@ const projectSession: SessionInfo = {
   id: 'p1',
   name: '長篇 Novel',
   groupStatus: 'none',
+  groupId: null,
+  groupFolder: null,
 }
 
 const groupSession: SessionInfo = {
@@ -36,6 +38,8 @@ const groupSession: SessionInfo = {
   id: 'g1',
   name: '世界觀 World',
   groupStatus: null,
+  groupId: null,
+  groupFolder: null,
 }
 
 async function mountAt(path: string, info: SessionInfo | null) {

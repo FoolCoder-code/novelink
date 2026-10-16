@@ -24,7 +24,7 @@ const Root = { render: () => h(RouterView) }
 async function mountAt(path: string) {
   const pinia = createPinia()
   setActivePinia(pinia)
-  useSessionStore().info = { kind: 'project', path: '/p', id: 'p1', name: 'N', groupStatus: null }
+  useSessionStore().info = { kind: 'project', path: '/p', id: 'p1', name: 'N', groupStatus: null, groupId: null, groupFolder: null }
   useDbStore().types = [characters]
   vi.mocked(listSlots).mockResolvedValue([])
   vi.mocked(listEntrySummaries).mockResolvedValue([])

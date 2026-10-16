@@ -20,6 +20,8 @@ const project: SessionInfo = {
   id: 'p1',
   name: '長篇 Novel',
   groupStatus: 'none',
+  groupId: null,
+  groupFolder: null,
 }
 
 const group: SessionInfo = {
@@ -28,6 +30,8 @@ const group: SessionInfo = {
   id: 'g1',
   name: '世界觀 World',
   groupStatus: null,
+  groupId: null,
+  groupFolder: null,
 }
 
 const noSession = { code: 'noSession', message: 'no session' }

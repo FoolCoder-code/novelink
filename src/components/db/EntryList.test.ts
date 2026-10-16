@@ -75,7 +75,7 @@ async function setup(
 ) {
   const pinia = createPinia()
   setActivePinia(pinia)
-  useSessionStore().info = { kind: options.kind ?? 'project', path: '/p', id: 'p1', name: 'N', groupStatus: null }
+  useSessionStore().info = { kind: options.kind ?? 'project', path: '/p', id: 'p1', name: 'N', groupStatus: null, groupId: null, groupFolder: null }
   vi.mocked(listTypes).mockResolvedValue([characters, factions])
   vi.mocked(getTypeCounts).mockResolvedValue([{ typeId: 't-char', count: 24 }])
   vi.mocked(listSlots).mockResolvedValue(options.slots ?? [titleSlot, hiddenSlot])

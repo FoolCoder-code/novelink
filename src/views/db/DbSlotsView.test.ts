@@ -51,7 +51,7 @@ const wrappers: VueWrapper[] = []
 async function mountAt(path: string, kind: 'project' | 'group' = 'project') {
   const pinia = createPinia()
   setActivePinia(pinia)
-  useSessionStore().info = { kind, path: '/p', id: 'p1', name: 'N', groupStatus: null }
+  useSessionStore().info = { kind, path: '/p', id: 'p1', name: 'N', groupStatus: null, groupId: null, groupFolder: null }
   useDbStore().types = [characters, factions]
   const router = createRouter({
     history: createMemoryHistory(),

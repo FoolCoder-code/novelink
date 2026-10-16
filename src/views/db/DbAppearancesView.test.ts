@@ -62,7 +62,7 @@ const appearances: Record<string, { entryId: string; count: number }[]> = {
 async function mountView(kind: 'project' | 'group' = 'project') {
   const pinia = createPinia()
   setActivePinia(pinia)
-  useSessionStore().info = { kind, path: '/p', id: 'p1', name: 'N', groupStatus: null }
+  useSessionStore().info = { kind, path: '/p', id: 'p1', name: 'N', groupStatus: null, groupId: null, groupFolder: null }
   const prefix = kind === 'group' ? '/group/db' : '/db'
   const router = createRouter({
     history: createMemoryHistory(),

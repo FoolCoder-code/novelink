@@ -54,7 +54,7 @@ function entryOf(id: string) {
 async function mountView(path = '/db/t-char/e1/relations') {
   const pinia = createPinia()
   setActivePinia(pinia)
-  useSessionStore().info = { kind: 'project', path: '/p', id: 'p1', name: 'N', groupStatus: null }
+  useSessionStore().info = { kind: 'project', path: '/p', id: 'p1', name: 'N', groupStatus: null, groupId: null, groupFolder: null }
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [

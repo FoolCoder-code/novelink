@@ -41,7 +41,7 @@ function makeRouter() {
 async function setup(path = '/db/t-char', kind: 'project' | 'group' = 'project') {
   const pinia = createPinia()
   setActivePinia(pinia)
-  useSessionStore().info = { kind, path: '/p', id: 'p1', name: 'N', groupStatus: null }
+  useSessionStore().info = { kind, path: '/p', id: 'p1', name: 'N', groupStatus: null, groupId: null, groupFolder: null }
   const db = useDbStore()
   db.types = [characters, factions]
   db.counts = { 't-char': 24, 't-fac': 6 }
