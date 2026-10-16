@@ -120,19 +120,22 @@ export const useDbStore = defineStore('db', () => {
     })
 
   const cacheNames = (ids: string[]) =>
-    run(async () => {
+    run(async (gen) => {
       const missing = [...new Set(ids)].filter((id) => !Object.hasOwn(names.value, id))
       if (missing.length === 0) return
       const found = await getEntryNames(missing)
+      if (gen !== generation) return
       for (const e of found) names.value[e.id] = e.name
     })
 
   async function searchEntries(query: string, typeId: string | null): Promise<EntryRef[]> {
+    const gen = generation
     try {
       const key = typeId ?? ''
       let list = searchCache.get(key)
       if (!list) {
         list = await listEntrySummaries(typeId)
+        if (gen !== generation) return []
         searchCache.set(key, list)
       }
       const q = query.trim().toLowerCase()
@@ -143,7 +146,7 @@ export const useDbStore = defineStore('db', () => {
       for (const r of refs) names.value[r.id] = r.name
       return refs
     } catch (e) {
-      error.value = isIpcError(e) ? e.message : GENERIC_ERROR
+      if (gen === generation) error.value = isIpcError(e) ? e.message : GENERIC_ERROR
       return []
     }
   }

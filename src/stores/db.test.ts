@@ -411,3 +411,44 @@ describe('db store generation', () => {
     expect(db.types).toEqual([characters])
   })
 })
+
+describe('db store generation names and search', () => {
+  it('drops cacheNames results that resolve after reset', async () => {
+    const d = deferred<Awaited<ReturnType<typeof getEntryNames>>>()
+    vi.mocked(getEntryNames).mockReturnValueOnce(d.promise)
+    const db = useDbStore()
+    const p = db.cacheNames(['e2'])
+    db.reset()
+    d.resolve([{ id: 'e2', name: '沈舟', typeId: 't-char', source: 'own' }])
+    await p
+    expect(db.names).toEqual({})
+    expect(db.loading).toBe(false)
+  })
+
+  it('drops a search that resolves after reset and leaves the cache empty', async () => {
+    const d = deferred<EntrySummary[]>()
+    vi.mocked(listEntrySummaries).mockReturnValueOnce(d.promise)
+    const db = useDbStore()
+    const p = db.lookup.search('林', 't-char')
+    db.reset()
+    d.resolve([summary('e1', '林默')])
+    await expect(p).resolves.toEqual([])
+    expect(db.names).toEqual({})
+    expect(db.error).toBeNull()
+    vi.mocked(listEntrySummaries).mockResolvedValueOnce([summary('e2', '沈舟')])
+    const refs = await db.lookup.search('沈', 't-char')
+    expect(listEntrySummaries).toHaveBeenCalledTimes(2)
+    expect(refs).toEqual([{ id: 'e2', name: '沈舟', typeId: 't-char' }])
+  })
+
+  it('does not set error from a stale search that fails', async () => {
+    const d = deferred<EntrySummary[]>()
+    vi.mocked(listEntrySummaries).mockReturnValueOnce(d.promise)
+    const db = useDbStore()
+    const p = db.lookup.search('林', null)
+    db.reset()
+    d.reject({ code: 'sqlite', message: '舊檔案錯誤' })
+    await expect(p).resolves.toEqual([])
+    expect(db.error).toBeNull()
+  })
+})
