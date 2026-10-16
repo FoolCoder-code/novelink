@@ -110,9 +110,40 @@ describe('RelationsTable rows', () => {
     expect(out.text()).toContain('→ 指向')
     expect(out.text()).toContain('灰港商會')
     expect(out.text()).toContain('商會信差')
-    const incoming = rowFor(wrapper, '同伴')!
-    expect(incoming.text()).toContain('← 被指向')
-    expect(incoming.text()).toContain('沈舟')
+    const twoWay = rowFor(wrapper, '同伴')!
+    expect(twoWay.text()).toContain('↔ 雙向')
+    expect(twoWay.text()).toContain('沈舟')
+  })
+
+  it('shows 被指向 for a one-way relation pointing at this entry', async () => {
+    vi.mocked(listRelationsForEntry).mockResolvedValue([
+      { id: 'r3', sourceEntryId: 'e3', targetEntryId: 'e1', kind: '僱用', createdAt: 1, bidirectional: false },
+      { id: 'r4', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '合夥', createdAt: 2, bidirectional: true },
+    ])
+    const { wrapper } = await mountTable()
+    expect(rowFor(wrapper, '僱用')!.text()).toContain('← 被指向')
+    expect(rowFor(wrapper, '合夥')!.text()).toContain('↔ 雙向')
+  })
+
+  it('renders the three direction options with 指向 selected by default', async () => {
+    const { wrapper } = await mountTable()
+    const radios = wrapper.findAll('form.rt__form button[role="radio"]')
+    expect(radios.map((r) => r.text())).toEqual(['指向', '被指向', '雙向 Both'])
+    expect(radios.map((r) => r.attributes('aria-checked'))).toEqual(['true', 'false', 'false'])
+    expect(radios.map((r) => r.attributes('tabindex'))).toEqual(['0', '-1', '-1'])
+  })
+
+  it('moves the direction with arrow keys and wraps around', async () => {
+    const { wrapper } = await mountTable()
+    const radios = wrapper.findAll('form.rt__form button[role="radio"]')
+    await radios[0].trigger('keydown', { key: 'ArrowRight' })
+    expect(radios.map((r) => r.attributes('aria-checked'))).toEqual(['false', 'true', 'false'])
+    await radios[1].trigger('keydown', { key: 'ArrowDown' })
+    expect(radios.map((r) => r.attributes('aria-checked'))).toEqual(['false', 'false', 'true'])
+    await radios[2].trigger('keydown', { key: 'ArrowRight' })
+    expect(radios.map((r) => r.attributes('aria-checked'))).toEqual(['true', 'false', 'false'])
+    await radios[0].trigger('keydown', { key: 'ArrowLeft' })
+    expect(radios.map((r) => r.attributes('aria-checked'))).toEqual(['false', 'false', 'true'])
   })
 
   it('looks up every other entry name in one call', async () => {
@@ -178,8 +209,19 @@ describe('RelationsTable add relation', () => {
     await wrapper.findAll('[role="option"]')[0].trigger('mousedown')
     await wrapper.find('form.rt__form').trigger('submit')
     await flushPromises()
-    expect(createRelation).toHaveBeenCalledWith('e1', 'e3', '同伴')
+    expect(createRelation).toHaveBeenCalledWith('e1', 'e3', '同伴', false)
     expect(listRelationsForEntry).toHaveBeenCalledTimes(2)
+  })
+
+  it('creates a two-way relation when the direction is 雙向', async () => {
+    const { wrapper } = await mountTable({ search: [{ id: 'e3', name: '沈舟', typeId: 't-char' }] })
+    await wrapper.findAll('form.rt__form button[role="radio"]')[2].trigger('click')
+    await wrapper.find('.rt__form-kind').setValue('同伴')
+    await pickFirst(wrapper, '沈')
+    await wrapper.findAll('[role="option"]')[0].trigger('mousedown')
+    await wrapper.find('form.rt__form').trigger('submit')
+    await flushPromises()
+    expect(createRelation).toHaveBeenCalledWith('e1', 'e3', '同伴', true)
   })
 
   it('creates an incoming relation when the direction is 被指向', async () => {
@@ -190,7 +232,7 @@ describe('RelationsTable add relation', () => {
     await wrapper.findAll('[role="option"]')[0].trigger('mousedown')
     await wrapper.find('form.rt__form').trigger('submit')
     await flushPromises()
-    expect(createRelation).toHaveBeenCalledWith('e3', 'e1', '僱用')
+    expect(createRelation).toHaveBeenCalledWith('e3', 'e1', '僱用', false)
   })
 
   it('moves through options with arrow keys and picks with Enter', async () => {
@@ -207,7 +249,7 @@ describe('RelationsTable add relation', () => {
     await combo.trigger('keydown', { key: 'Enter' })
     await wrapper.find('form.rt__form').trigger('submit')
     await flushPromises()
-    expect(createRelation).toHaveBeenCalledWith('e1', 'e3', '同伴')
+    expect(createRelation).toHaveBeenCalledWith('e1', 'e3', '同伴', false)
   })
 
   it('closes the options with Escape', async () => {

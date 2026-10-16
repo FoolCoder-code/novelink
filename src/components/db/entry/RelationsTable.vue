@@ -21,11 +21,24 @@ import {
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 
+type Direction = 'out' | 'in' | 'both'
+
 interface RelRow {
   relation: Relation
   aliases: RelationAlias[]
-  direction: 'out' | 'in'
+  direction: Direction
   otherId: string
+}
+
+const DIRECTIONS: { value: Direction; label: string }[] = [
+  { value: 'out', label: '指向' },
+  { value: 'in', label: '被指向' },
+  { value: 'both', label: '雙向 Both' },
+]
+const DIRECTION_TEXT: Record<Direction, string> = {
+  out: '→ 指向',
+  in: '← 被指向',
+  both: '↔ 雙向',
 }
 
 const props = defineProps<{ entryId: string }>()
@@ -60,7 +73,7 @@ const sortOptions = [
 ]
 
 const newKind = ref('')
-const direction = ref<'out' | 'in'>('out')
+const direction = ref<Direction>('out')
 const query = ref('')
 const picked = ref<EntryRef | null>(null)
 const results = ref<EntryRef[]>([])
@@ -129,7 +142,7 @@ async function load() {
       return {
         relation,
         aliases: aliasLists[i],
-        direction: out ? 'out' : 'in',
+        direction: relation.bidirectional ? 'both' : out ? 'out' : 'in',
         otherId: out ? relation.targetEntryId : relation.sourceEntryId,
       }
     })
@@ -232,6 +245,16 @@ function onComboKey(event: KeyboardEvent) {
   }
 }
 
+function onDirKey(event: KeyboardEvent, index: number) {
+  const step = ({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 } as Record<string, number>)[event.key]
+  if (!step) return
+  event.preventDefault()
+  const next = (index + step + DIRECTIONS.length) % DIRECTIONS.length
+  direction.value = DIRECTIONS[next].value
+  const buttons = (event.currentTarget as HTMLElement).parentElement?.querySelectorAll<HTMLElement>('[role="radio"]')
+  buttons?.[next]?.focus()
+}
+
 async function addRelation() {
   formError.value = null
   const kind = newKind.value.trim()
@@ -249,8 +272,8 @@ async function addRelation() {
     return
   }
   const [source, dest] =
-    direction.value === 'out' ? [props.entryId, target.id] : [target.id, props.entryId]
-  const ok = await mutate(() => createRelation(source, dest, kind))
+    direction.value === 'in' ? [target.id, props.entryId] : [props.entryId, target.id]
+  const ok = await mutate(() => createRelation(source, dest, kind, direction.value === 'both'))
   if (!ok) return
   newKind.value = ''
   query.value = ''
@@ -309,7 +332,7 @@ onBeforeUnmount(() => clearTimeout(timer))
           <th scope="rowgroup" colspan="5" class="rt__group">{{ group.label }}</th>
         </tr>
         <tr v-for="row in group.items" :key="row.relation.id">
-          <td>{{ row.direction === 'out' ? '→ 指向' : '← 被指向' }}</td>
+          <td>{{ DIRECTION_TEXT[row.direction] }}</td>
           <td>
             <input
               class="nl-input rt__kind"
@@ -391,22 +414,17 @@ onBeforeUnmount(() => clearTimeout(timer))
 
       <div class="nl-seg" role="radiogroup" aria-label="方向 Direction">
         <button
+          v-for="(opt, i) in DIRECTIONS"
+          :key="opt.value"
           type="button"
           class="nl-seg__item"
           role="radio"
-          :aria-checked="direction === 'out'"
-          @click="direction = 'out'"
+          :aria-checked="direction === opt.value ? 'true' : 'false'"
+          :tabindex="direction === opt.value ? 0 : -1"
+          @click="direction = opt.value"
+          @keydown="onDirKey($event, i)"
         >
-          指向
-        </button>
-        <button
-          type="button"
-          class="nl-seg__item"
-          role="radio"
-          :aria-checked="direction === 'in'"
-          @click="direction = 'in'"
-        >
-          被指向
+          {{ opt.label }}
         </button>
       </div>
 
