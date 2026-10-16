@@ -1,3 +1,5 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const { call } = vi.hoisted(() => ({ call: vi.fn() }))
@@ -55,4 +57,28 @@ it.each(cases)('%s calls call() with the exact command and arguments', async (_n
   await run()
   expect(call).toHaveBeenCalledTimes(1)
   expect(call.mock.calls[0]).toStrictEqual(expected)
+})
+
+const readRepo = (path: string) => readFileSync(`${process.cwd()}/${path}`, 'utf8')
+const timelineSource = readRepo('src/api/timeline.ts')
+const libSource = readRepo('src-tauri/src/lib.rs')
+
+const rustCommands = [
+  ...readRepo('src-tauri/src/commands/relations_events.rs').matchAll(
+    /#\[tauri::command\]\s*pub\s+(?:async\s+)?fn\s+(\w+)/g,
+  ),
+].map((m) => m[1])
+const wrapperCommands = [...timelineSource.matchAll(/call<[^>]*>\(\s*'(\w+)'/g)].map((m) => m[1])
+
+it('finds commands on both sides', () => {
+  expect(rustCommands.length).toBeGreaterThan(0)
+  expect(wrapperCommands.length).toBeGreaterThan(0)
+})
+
+it.each(rustCommands)('wraps Rust command %s', (name) => {
+  expect(timelineSource).toContain(`'${name}'`)
+})
+
+it.each(wrapperCommands)('registers %s in lib.rs', (name) => {
+  expect(libSource).toMatch(new RegExp(`commands::relations_events::${name}\\b`))
 })
