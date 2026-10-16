@@ -369,22 +369,44 @@ mod tests {
         assert_eq!(err.code, "notFound");
     }
 
-    #[test]
-    fn absent_session_is_no_session() {
-        let s = Sessions::default();
-        let err = manuscript_tree_impl(&s, "nobody").unwrap_err();
-        assert_eq!(err.code, "noSession");
+    /// Every command, for the guard tests. The ids are fake: the guard runs before any lookup.
+    fn all_commands(s: &Sessions, label: &str) -> Vec<Option<IpcError>> {
+        vec![
+            manuscript_tree_impl(s, label).err(),
+            manuscript_children_impl(s, label, None).err(),
+            manuscript_node_create_impl(s, label, None, NodeKind::Volume, "v").err(),
+            manuscript_node_rename_impl(s, label, "x", "t").err(),
+            manuscript_node_delete_impl(s, label, "x").err(),
+            manuscript_node_move_impl(s, label, "x", None, 0).err(),
+            manuscript_set_body_impl(s, label, "x", None, 0).err(),
+            manuscript_word_count_impl(s, label, "x").err(),
+            manuscript_book_word_count_impl(s, label).err(),
+            manuscript_word_counts_impl(s, label).err(),
+            mentions_replace_impl(s, label, "x", &[]).err(),
+            scene_appearances_impl(s, label, "x").err(),
+            scenes_mentioning_impl(s, label, "x").err(),
+        ]
     }
 
     #[test]
-    fn group_session_rejects_tree_commands() {
+    fn group_session_rejects_every_command() {
         let dir = TempDir::new().unwrap();
         let s = Sessions::default();
         let path = dir.path().join("g.db");
         session_create_group_impl(&s, "g", path.to_str().unwrap(), "G").unwrap();
-        let err = manuscript_tree_impl(&s, "g").unwrap_err();
-        assert_eq!(err.code, "invalid");
-        assert_eq!(err.message, PROJECT_ONLY);
+        for err in all_commands(&s, "g") {
+            let err = err.expect("group session must reject the command");
+            assert_eq!(err.code, "invalid");
+            assert_eq!(err.message, PROJECT_ONLY);
+        }
+    }
+
+    #[test]
+    fn absent_session_rejects_every_command_with_no_session() {
+        let s = Sessions::default();
+        for err in all_commands(&s, "nobody") {
+            assert_eq!(err.expect("must fail").code, "noSession");
+        }
     }
 
     fn create(s: &Sessions, parent: Option<&Node>, kind: NodeKind, title: &str) -> Node {
