@@ -3,7 +3,9 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory } from 'vue-router'
 import { sessionInfo, type SessionInfo } from '@/api/session'
+import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
+import { useSessionStore } from '@/stores/session'
 
 vi.mock('@/api/session')
 
@@ -108,5 +110,34 @@ describe('App', () => {
     await wrapper.find('button[aria-label="全域設定 Global settings"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/settings/global')
+  })
+})
+
+describe('App sidebar and DB store', () => {
+  it('hides the sidebar on routes without sidebar meta', async () => {
+    const { wrapper } = await mountAt('/write', projectSession)
+    expect(wrapper.find('#shell-sidebar').exists()).toBe(false)
+  })
+
+  it('shows the sidebar on routes with sidebar meta', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    vi.mocked(sessionInfo).mockResolvedValue(projectSession)
+    const router = createAppRouter(createMemoryHistory())
+    router.addRoute({ path: '/with-sidebar', component: { render: () => null }, meta: { sidebar: true } })
+    await router.push('/with-sidebar')
+    await router.isReady()
+    const wrapper = mount(App, { global: { plugins: [pinia, router] } })
+    await flushPromises()
+    expect(wrapper.find('#shell-sidebar').exists()).toBe(true)
+  })
+
+  it('resets the DB store when the open session changes', async () => {
+    await mountAt('/write', projectSession)
+    const db = useDbStore()
+    db.currentTypeId = 't-char'
+    useSessionStore().info = { ...projectSession, id: 'p2' }
+    await flushPromises()
+    expect(db.currentTypeId).toBeNull()
   })
 })

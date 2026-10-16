@@ -7,6 +7,8 @@ declare module 'vue-router' {
     title?: string
     /** Reachable without an open session. */
     public?: boolean
+    /** Shows the shell sidebar pane. */
+    sidebar?: boolean
   }
 }
 
