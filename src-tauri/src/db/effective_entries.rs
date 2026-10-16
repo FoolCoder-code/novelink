@@ -440,6 +440,44 @@ pub fn alias_options(conn: &Connection, entry_id: &str) -> Result<Vec<AliasOptio
     Ok(out)
 }
 
+/// Aliases of a relation from the project when it is a project relation, else from the group when it is a group relation.
+pub fn list_effective_relation_aliases(
+    conn: &Connection,
+    relation_id: &str,
+) -> Result<Vec<super::relations::RelationAlias>> {
+    let mut schema = None;
+    for candidate in ["main", "grp"] {
+        if candidate == "grp" && !group_available(conn)? {
+            break;
+        }
+        let found: bool = conn.query_row(
+            &format!("SELECT EXISTS (SELECT 1 FROM {candidate}.relations WHERE id = ?1)"),
+            [relation_id],
+            |r| r.get(0),
+        )?;
+        if found {
+            schema = Some(candidate);
+            break;
+        }
+    }
+    let Some(schema) = schema else {
+        return Ok(Vec::new());
+    };
+    let mut stmt = conn.prepare(&format!(
+        "SELECT id, relation_id, text, sort FROM {schema}.relation_aliases
+         WHERE relation_id = ?1 ORDER BY sort, id"
+    ))?;
+    let rows = stmt.query_map([relation_id], |r| {
+        Ok(super::relations::RelationAlias {
+            id: r.get(0)?,
+            relation_id: r.get(1)?,
+            text: r.get(2)?,
+            sort: r.get(3)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -751,5 +789,71 @@ mod tests {
             .unwrap();
         let conn = attached_project(dir.path(), &gid, &gpath);
         assert!(matches!(group_available(&conn), Err(DbError::Invalid(_))));
+    }
+
+    fn group_relation_id(gpath: &Path) -> String {
+        open_group(gpath)
+            .unwrap()
+            .query_row("SELECT id FROM relations", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    fn alias_texts(conn: &Connection, relation_id: &str) -> Vec<String> {
+        list_effective_relation_aliases(conn, relation_id)
+            .unwrap()
+            .into_iter()
+            .map(|a| a.text)
+            .collect()
+    }
+
+    #[test]
+    fn own_relation_aliases_are_listed_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid, ann) = seeded_group(dir.path());
+        let conn = attached_project(dir.path(), &gid, &gpath);
+        let hero = create_entry(&conn, "t1", Some("Hero")).unwrap().id;
+        let rel = create_relation(&conn, &ann, &hero, "弟子").unwrap();
+        add_relation_alias(&conn, &rel.id, "徒弟").unwrap();
+        add_relation_alias(&conn, &rel.id, "門人").unwrap();
+        assert_eq!(alias_texts(&conn, &rel.id), vec!["徒弟", "門人"]);
+    }
+
+    #[test]
+    fn group_relation_aliases_are_seen_through_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid, _) = seeded_group(dir.path());
+        let group_rel = group_relation_id(&gpath);
+        add_relation_alias(&open_group(&gpath).unwrap(), &group_rel, "老師").unwrap();
+        let conn = attached_project(dir.path(), &gid, &gpath);
+        assert_eq!(alias_texts(&conn, &group_rel), vec!["師父", "老師"]);
+        assert!(alias_texts(&conn, "missing").is_empty());
+    }
+
+    #[test]
+    fn without_group_only_own_relation_aliases_are_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = plain_project(dir.path());
+        let a = create_entry(&conn, "t1", Some("甲")).unwrap().id;
+        let b = create_entry(&conn, "t1", Some("乙")).unwrap().id;
+        let rel = create_relation(&conn, &a, &b, "友人").unwrap();
+        add_relation_alias(&conn, &rel.id, "老友").unwrap();
+        assert_eq!(alias_texts(&conn, &rel.id), vec!["老友"]);
+        assert!(alias_texts(&conn, "g-rel").is_empty());
+    }
+
+    #[test]
+    fn missing_group_file_lists_own_relation_aliases_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let gone = dir.path().join("gone.db");
+        let ppath = dir.path().join("project.db");
+        drop(create_project(&ppath, "P", Some(("gid", gone.to_str().unwrap()))).unwrap());
+        let (conn, status) = open_project(&ppath).unwrap();
+        assert_eq!(status, GroupStatus::Unavailable);
+        let a = create_entry(&conn, "t1", Some("甲")).unwrap().id;
+        let b = create_entry(&conn, "t1", Some("乙")).unwrap().id;
+        let rel = create_relation(&conn, &a, &b, "友人").unwrap();
+        add_relation_alias(&conn, &rel.id, "老友").unwrap();
+        assert_eq!(alias_texts(&conn, &rel.id), vec!["老友"]);
+        assert!(alias_texts(&conn, "g-rel").is_empty());
     }
 }
