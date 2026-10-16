@@ -1,23 +1,37 @@
 # Novelink
 
-## Troubleshooting
+Desktop writing workbench for long-form novelists. Write, organize a world database, plan a timeline and explore relationships in one place. Windows and Linux; Traditional Chinese and English.
 
-**Crash on Linux (Wayland + NVIDIA):** the app exits about one second after launch with
-`Gdk-Message: Error 71 (Protocol error) dispatching to Wayland display` (WebKit bug 280210).
+## Stack
 
-**Automatic behavior:** when the session is Wayland and `/proc/driver/nvidia` exists, Novelink
-sets `__NV_DISABLE_EXPLICIT_SYNC=1` before WebKitGTK starts. If you already set any `WEBKIT_*`
-or `__NV_*` variable, Novelink changes nothing.
+Tauri 2, Vue 3, TypeScript, Pinia, Vue Router, SQLite.
 
-**Escape hatch:** choose the renderer yourself with `NOVELINK_WEBKIT_RENDERER`:
+## Requirements
 
-- `native`: no workaround
-- `nvsync`: `__NV_DISABLE_EXPLICIT_SYNC=1`
-- `shm`: `WEBKIT_DMABUF_RENDERER_FORCE_SHM=1`
-- `legacy`: `WEBKIT_DISABLE_DMABUF_RENDERER=1` (uses more CPU for repaints)
+- Node.js and pnpm
+- Rust (stable)
+- Linux only: the [Tauri system dependencies](https://v2.tauri.app/start/prerequisites/) (WebKitGTK 4.1)
 
-Unknown values are ignored and the automatic behavior applies.
+## Quick start
 
 ```sh
-NOVELINK_WEBKIT_RENDERER=shm pnpm tauri dev
+pnpm install
+pnpm tauri dev
 ```
+
+## Commands
+
+| Task | Command |
+|---|---|
+| Run the app | `pnpm tauri dev` |
+| Typecheck | `pnpm typecheck` |
+| Test frontend | `pnpm test` |
+| Test Rust | `cargo test --manifest-path src-tauri/Cargo.toml` |
+| Build frontend | `pnpm build` |
+| Package the app | `pnpm tauri build` |
+
+## Layout
+
+- `src/` Vue app (components, router, stores, views)
+- `src-tauri/` Rust shell
+- `novelink-design/` design reference and tokens
