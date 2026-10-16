@@ -79,13 +79,15 @@ export function useSlotsDraft(slots: Slot[] = []) {
     if (!row) return
     const { kind, options, ...rest } = patch
     Object.assign(row, rest)
-    // The API forbids changing the kind of a saved slot.
-    if (kind !== undefined && row.id === null && kind !== row.kind) {
-      row.kind = kind
-      row.options = options ?? defaultOptions(kind)
-    } else if (options !== undefined) {
-      row.options = options
+    if (kind !== undefined && kind !== row.kind) {
+      // The API forbids changing the kind of a saved slot, so its options are dropped too.
+      if (row.id === null) {
+        row.kind = kind
+        row.options = options ?? defaultOptions(kind)
+      }
+      return
     }
+    if (options !== undefined) row.options = options
   }
 
   function move(key: string, delta: number) {

@@ -85,7 +85,7 @@ describe('useSlotsDraft', () => {
 
   it('never changes the kind of a saved row', () => {
     const draft = useSlotsDraft(base)
-    draft.update('s1', { kind: 'NUMBER' })
+    draft.update('s1', { kind: 'NUMBER', options: { integer: true, min: null, max: null, unit: null } })
     expect(draft.rows.value[0].kind).toBe('TEXT')
     expect(draft.rows.value[0].options).toEqual({})
     expect(draft.dirty.value).toBe(false)
