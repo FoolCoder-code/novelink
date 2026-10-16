@@ -1,0 +1,176 @@
+import { call } from './ipc'
+
+export interface Relation {
+  id: string
+  sourceEntryId: string
+  targetEntryId: string
+  kind: string
+  createdAt: number
+}
+
+export interface RelationAlias {
+  id: string
+  relationId: string
+  text: string
+  sort: number
+}
+
+export type AliasKind = 'entry' | 'relation'
+
+export interface AliasOption {
+  id: string
+  text: string
+  kind: AliasKind
+}
+
+export interface Lane {
+  id: string
+  name: string
+  sort: number
+}
+
+export type Precision = 'year' | 'month' | 'day' | 'hour'
+
+export interface EventDate {
+  year: number
+  month: number | null
+  day: number | null
+  hour: number | null
+}
+
+export interface Event {
+  id: string
+  title: string
+  laneId: string | null
+  start: EventDate | null
+  end: EventDate | null
+  precision: Precision | null
+  locationEntryId: string | null
+  sceneId: string | null
+  description: string | null
+  image: string | null
+  participants: string[]
+  createdAt: number
+  updatedAt: number
+}
+
+export interface EventInput {
+  title: string
+  laneId: string | null
+  start: EventDate | null
+  end: EventDate | null
+  precision: Precision | null
+  locationEntryId: string | null
+  sceneId: string | null
+  description: string | null
+  image: string | null
+  participants: string[]
+}
+
+export type EventSource = 'own' | 'group' | 'overridden'
+
+export interface EffectiveEvent {
+  event: Event
+  source: EventSource
+  overriddenFields: string[]
+}
+
+export async function listRelationsForEntry(entryId: string): Promise<Relation[]> {
+  return call<Relation[]>('relations_for_entry', { entryId })
+}
+
+export async function createRelation(
+  sourceEntryId: string,
+  targetEntryId: string,
+  kind: string,
+): Promise<Relation> {
+  return call<Relation>('relation_create', { sourceEntryId, targetEntryId, kind })
+}
+
+export async function updateRelationKind(id: string, kind: string): Promise<Relation> {
+  return call<Relation>('relation_update_kind', { id, kind })
+}
+
+export async function deleteRelation(id: string): Promise<void> {
+  return call<void>('relation_delete', { id })
+}
+
+export async function addRelationAlias(relationId: string, text: string): Promise<RelationAlias> {
+  return call<RelationAlias>('relation_alias_add', { relationId, text })
+}
+
+export async function renameRelationAlias(id: string, text: string): Promise<RelationAlias> {
+  return call<RelationAlias>('relation_alias_rename', { id, text })
+}
+
+export async function deleteRelationAlias(id: string): Promise<void> {
+  return call<void>('relation_alias_delete', { id })
+}
+
+export async function listRelationAliases(relationId: string): Promise<RelationAlias[]> {
+  return call<RelationAlias[]>('relation_aliases_list', { relationId })
+}
+
+export async function listAliasOptions(entryId: string): Promise<AliasOption[]> {
+  return call<AliasOption[]>('alias_options', { entryId })
+}
+
+export async function createEvent(input: EventInput): Promise<Event> {
+  return call<Event>('event_create', { input })
+}
+
+export async function updateEvent(id: string, input: EventInput): Promise<Event> {
+  return call<Event>('event_update', { id, input })
+}
+
+export async function deleteEvent(id: string): Promise<void> {
+  return call<void>('event_delete', { id })
+}
+
+export async function getEvent(id: string): Promise<EffectiveEvent> {
+  return call<EffectiveEvent>('event_get', { id })
+}
+
+export async function listEvents(laneId: string | null): Promise<EffectiveEvent[]> {
+  return call<EffectiveEvent[]>('events_list', { laneId })
+}
+
+export async function listUnscheduledEvents(): Promise<EffectiveEvent[]> {
+  return call<EffectiveEvent[]>('events_unscheduled')
+}
+
+export async function listLanes(): Promise<Lane[]> {
+  return call<Lane[]>('lanes_list')
+}
+
+export async function createLane(name: string): Promise<Lane> {
+  return call<Lane>('lane_create', { name })
+}
+
+export async function renameLane(id: string, name: string): Promise<Lane> {
+  return call<Lane>('lane_rename', { id, name })
+}
+
+export async function deleteLane(id: string): Promise<void> {
+  return call<void>('lane_delete', { id })
+}
+
+export async function reorderLanes(ids: string[]): Promise<void> {
+  return call<void>('lanes_reorder', { ids })
+}
+
+export async function setEventOverride(
+  groupEventId: string,
+  field: string,
+  valueJson: string,
+): Promise<void> {
+  return call<void>('event_override_set', { groupEventId, field, valueJson })
+}
+
+export async function revertEventOverride(groupEventId: string, field: string): Promise<void> {
+  return call<void>('event_override_revert', { groupEventId, field })
+}
+
+export async function listEventOverrides(groupEventId: string): Promise<string[]> {
+  return call<string[]>('event_overrides_list', { groupEventId })
+}
