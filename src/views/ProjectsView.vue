@@ -37,8 +37,7 @@ async function run(task: () => Promise<void>) {
 async function openProjectCard(p: ProjectRecord) {
   if (p.missing) return
   await run(async () => {
-    await session.openProject(p.path)
-    await router.push('/overview')
+    if (await session.openProject(p.path)) await router.push('/overview')
   })
 }
 
@@ -52,12 +51,10 @@ async function openFolder() {
       return
     }
     if (check.kind === 'group') {
-      await session.openGroup(folder)
-      await router.push('/group/overview')
+      if (await session.openGroup(folder)) await router.push('/group/overview')
       return
     }
-    await session.openProject(folder)
-    await router.push('/overview')
+    if (await session.openProject(folder)) await router.push('/overview')
   })
 }
 
@@ -74,8 +71,7 @@ async function locate(p: ProjectRecord) {
       localError.value = `這個資料夾不是「${p.name}」`
       return
     }
-    await session.openProject(folder)
-    await router.push('/overview')
+    if (await session.openProject(folder)) await router.push('/overview')
   })
 }
 
@@ -91,8 +87,7 @@ async function forget(p: ProjectRecord) {
 
 async function openGroup(group: GroupRecord, target: keyof typeof groupRoutes) {
   await run(async () => {
-    await session.openGroup(group.path)
-    await router.push(groupRoutes[target])
+    if (await session.openGroup(group.path)) await router.push(groupRoutes[target])
   })
 }
 

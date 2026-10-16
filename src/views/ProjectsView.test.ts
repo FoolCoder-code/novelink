@@ -246,6 +246,34 @@ describe('ProjectsView flows', () => {
     expect(router.currentRoute.value.path).toBe('/group/db')
   })
 
+  it('stays put when opening a card is cancelled', async () => {
+    const { wrapper, router, openProject } = await mountView()
+    openProject.mockResolvedValue(false)
+    await wrapper.findAll('button.pc__open').find((b) => b.text() === '鐘樓遺事')!.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/projects')
+  })
+
+  it('stays put when opening a folder is cancelled', async () => {
+    const { wrapper, router, openProject } = await mountView()
+    openProject.mockResolvedValue(false)
+    vi.mocked(pickFolder).mockResolvedValue('/new/folder')
+    vi.mocked(checkFolder).mockResolvedValue({ ...folderOk, id: 'new' })
+    await wrapper.findAll('button').find((b) => b.text().startsWith('開啟資料夾'))!.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/projects')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('stays put when opening a group header is cancelled', async () => {
+    const { wrapper, router, openGroup } = await mountView()
+    openGroup.mockResolvedValue(false)
+    const dbButton = wrapper.get('section[aria-label="灰港宇宙"]').findAll('button').find((b) => b.text() === '設定庫')!
+    await dbButton.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/projects')
+  })
+
   it('archives a project, calls the API and reloads', async () => {
     const { wrapper } = await mountView()
     vi.mocked(listRegistryProjects).mockClear()
