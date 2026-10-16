@@ -1,6 +1,8 @@
 //! Manuscript commands. The manuscript exists only in project files.
 #![allow(dead_code)]
 
+use std::collections::HashMap;
+
 use rusqlite::Connection;
 
 use crate::db::DbError;
@@ -75,6 +77,100 @@ pub fn manuscript_node_move_impl(
     with_project(sessions, label, |c| {
         manuscript::move_node(c, id, new_parent, index)
     })
+}
+
+pub fn manuscript_set_body_impl(
+    sessions: &Sessions,
+    label: &str,
+    scene_id: &str,
+    body_json: Option<&str>,
+    word_count: i64,
+) -> Result<(), IpcError> {
+    with_project(sessions, label, |c| {
+        manuscript::set_body(c, scene_id, body_json, word_count)
+    })
+}
+
+pub fn manuscript_word_count_impl(
+    sessions: &Sessions,
+    label: &str,
+    id: &str,
+) -> Result<i64, IpcError> {
+    with_project(sessions, label, |c| manuscript::node_word_count(c, id))
+}
+
+pub fn manuscript_book_word_count_impl(sessions: &Sessions, label: &str) -> Result<i64, IpcError> {
+    with_project(sessions, label, manuscript::book_word_count)
+}
+
+/// Each scene adds its count to itself and to every ancestor. Every node gets a row, even at zero.
+const WORD_COUNTS_SQL: &str = "
+    WITH RECURSIVE up(scene_id, anc_id) AS (
+        SELECT id, id FROM manuscript_nodes WHERE kind = 'scene'
+        UNION ALL
+        SELECT up.scene_id, n.parent_id FROM up
+        JOIN manuscript_nodes n ON n.id = up.anc_id
+        WHERE n.parent_id IS NOT NULL
+    )
+    SELECT n.id, COALESCE(SUM(m.word_count), 0)
+    FROM manuscript_nodes n
+    LEFT JOIN up ON up.anc_id = n.id
+    LEFT JOIN manuscript_nodes m ON m.id = up.scene_id
+    GROUP BY n.id";
+
+pub fn manuscript_word_counts_impl(
+    sessions: &Sessions,
+    label: &str,
+) -> Result<HashMap<String, i64>, IpcError> {
+    with_project(sessions, label, |c| {
+        let mut stmt = c.prepare(WORD_COUNTS_SQL)?;
+        let counts = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
+            .collect::<rusqlite::Result<HashMap<String, i64>>>()?;
+        Ok(counts)
+    })
+}
+
+#[tauri::command]
+pub fn manuscript_set_body(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    scene_id: String,
+    body_json: Option<String>,
+    word_count: i64,
+) -> Result<(), IpcError> {
+    manuscript_set_body_impl(
+        &state,
+        window.label(),
+        &scene_id,
+        body_json.as_deref(),
+        word_count,
+    )
+}
+
+#[tauri::command]
+pub fn manuscript_word_count(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    id: String,
+) -> Result<i64, IpcError> {
+    manuscript_word_count_impl(&state, window.label(), &id)
+}
+
+#[tauri::command]
+pub fn manuscript_book_word_count(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+) -> Result<i64, IpcError> {
+    manuscript_book_word_count_impl(&state, window.label())
+}
+
+#[tauri::command]
+pub fn manuscript_word_counts(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+) -> Result<HashMap<String, i64>, IpcError> {
+    manuscript_word_counts_impl(&state, window.label())
 }
 
 #[tauri::command]
@@ -230,5 +326,72 @@ mod tests {
         let err = manuscript_tree_impl(&s, "g").unwrap_err();
         assert_eq!(err.code, "invalid");
         assert_eq!(err.message, PROJECT_ONLY);
+    }
+
+    fn create(s: &Sessions, parent: Option<&Node>, kind: NodeKind, title: &str) -> Node {
+        let parent_id = parent.map(|p| p.id.as_str());
+        manuscript_node_create_impl(s, "w", parent_id, kind, title).unwrap()
+    }
+
+    #[test]
+    fn body_and_counts_roll_up_and_match_bulk_map() {
+        let dir = TempDir::new().unwrap();
+        let s = project(&dir);
+        let v1 = create(&s, None, NodeKind::Volume, "v1");
+        let v2 = create(&s, None, NodeKind::Volume, "v2");
+        let c1 = create(&s, Some(&v1), NodeKind::Chapter, "c1");
+        let c2 = create(&s, Some(&v1), NodeKind::Chapter, "c2");
+        let c3 = create(&s, Some(&v2), NodeKind::Chapter, "empty");
+        let loose = create(&s, None, NodeKind::Chapter, "loose");
+        let s1 = create(&s, Some(&c1), NodeKind::Scene, "s1");
+        let s2 = create(&s, Some(&c1), NodeKind::Scene, "s2");
+        let s3 = create(&s, Some(&c2), NodeKind::Scene, "s3");
+        let s4 = create(&s, Some(&loose), NodeKind::Scene, "s4");
+        manuscript_set_body_impl(&s, "w", &s1.id, Some(r#"{"type":"doc"}"#), 10).unwrap();
+        manuscript_set_body_impl(&s, "w", &s2.id, None, 5).unwrap();
+        manuscript_set_body_impl(&s, "w", &s3.id, None, 7).unwrap();
+        manuscript_set_body_impl(&s, "w", &s4.id, None, 3).unwrap();
+
+        let count = |id: &str| manuscript_word_count_impl(&s, "w", id).unwrap();
+        assert_eq!(count(&s1.id), 10);
+        assert_eq!(count(&c1.id), 15);
+        assert_eq!(count(&v1.id), 22);
+        assert_eq!(count(&c3.id), 0);
+        assert_eq!(count(&v2.id), 0);
+        assert_eq!(manuscript_book_word_count_impl(&s, "w").unwrap(), 25);
+
+        let bulk = manuscript_word_counts_impl(&s, "w").unwrap();
+        let tree = manuscript_tree_impl(&s, "w").unwrap();
+        assert_eq!(bulk.len(), tree.len());
+        for n in &tree {
+            assert_eq!(bulk[&n.id], count(&n.id), "node {}", n.title);
+        }
+        assert_eq!(bulk[&c2.id], 7);
+        assert_eq!(bulk[&loose.id], 3);
+    }
+
+    #[test]
+    fn body_rules_and_clear() {
+        let dir = TempDir::new().unwrap();
+        let s = project(&dir);
+        let c = create(&s, None, NodeKind::Chapter, "c");
+        let sc = create(&s, Some(&c), NodeKind::Scene, "s");
+
+        let err = manuscript_set_body_impl(&s, "w", &c.id, Some("{}"), 0).unwrap_err();
+        assert_eq!(err.code, "invalid");
+        let err = manuscript_set_body_impl(&s, "w", &sc.id, Some("{not json"), 0).unwrap_err();
+        assert_eq!(err.code, "invalid");
+        let err = manuscript_set_body_impl(&s, "w", &sc.id, Some("{}"), -1).unwrap_err();
+        assert_eq!(err.code, "invalid");
+        let err = manuscript_set_body_impl(&s, "w", "missing", None, 0).unwrap_err();
+        assert_eq!(err.code, "notFound");
+        let err = manuscript_word_count_impl(&s, "w", "missing").unwrap_err();
+        assert_eq!(err.code, "notFound");
+
+        manuscript_set_body_impl(&s, "w", &sc.id, Some("{}"), 4).unwrap();
+        manuscript_set_body_impl(&s, "w", &sc.id, None, 0).unwrap();
+        let tree = manuscript_tree_impl(&s, "w").unwrap();
+        assert_eq!(tree[1].body_json, None);
+        assert_eq!(manuscript_book_word_count_impl(&s, "w").unwrap(), 0);
     }
 }
