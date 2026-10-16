@@ -1,12 +1,13 @@
 //! Per-window open files. Each window label holds at most one session.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
+use crate::db::registry::{list_groups, open_registry};
 use crate::db::{GroupStatus, meta_get};
 use crate::ipc_error::IpcError;
 
@@ -30,6 +31,8 @@ pub struct SessionInfo {
     pub id: String,
     pub name: String,
     pub group_status: Option<String>,
+    pub group_id: Option<String>,
+    pub group_folder: Option<String>,
 }
 
 impl Session {
@@ -39,7 +42,8 @@ impl Session {
         }
     }
 
-    pub fn info(&self) -> Result<SessionInfo, IpcError> {
+    /// The registry, when given, is preferred for a project's group folder.
+    pub fn info(&self, registry: Option<&Path>) -> Result<SessionInfo, IpcError> {
         let (kind, path, group_status) = match self {
             Session::Project {
                 group_status, path, ..
@@ -50,14 +54,47 @@ impl Session {
             ),
             Session::Group { path, .. } => ("group", path, None),
         };
+        let (group_id, group_folder) = match self {
+            Session::Project { .. } => project_group(self.conn(), registry)?,
+            Session::Group { .. } => (None, None),
+        };
         Ok(SessionInfo {
             kind: kind.into(),
             path: path.to_string_lossy().into_owned(),
             id: meta_get(self.conn(), "id")?.unwrap_or_default(),
             name: meta_get(self.conn(), "name")?.unwrap_or_default(),
             group_status,
+            group_id,
+            group_folder,
         })
     }
+}
+
+/// The project's group id and folder. The registry's folder wins while it still holds the group.
+fn project_group(
+    conn: &Connection,
+    registry: Option<&Path>,
+) -> Result<(Option<String>, Option<String>), IpcError> {
+    let Some(group_id) = meta_get(conn, "group_id")? else {
+        return Ok((None, None));
+    };
+    let from_registry = registry
+        .and_then(|path| open_registry(path).ok())
+        .and_then(|reg| list_groups(&reg).ok())
+        .and_then(|groups| {
+            groups
+                .into_iter()
+                .find(|g| g.id == group_id && !g.missing)
+                .map(|g| g.path)
+        });
+    let folder = from_registry.or_else(|| {
+        let group_path = meta_get(conn, "group_path").ok().flatten()?;
+        Path::new(&group_path)
+            .parent()
+            .filter(|d| !d.as_os_str().is_empty())
+            .map(|d| d.to_string_lossy().into_owned())
+    });
+    Ok((Some(group_id), folder))
 }
 
 fn status_name(status: GroupStatus) -> &'static str {
