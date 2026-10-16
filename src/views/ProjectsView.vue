@@ -6,12 +6,14 @@ import GroupHeader from '@/components/projects/GroupHeader.vue'
 import NewProjectDialog from '@/components/projects/NewProjectDialog.vue'
 import ProjectCard from '@/components/projects/ProjectCard.vue'
 import { pickFolder } from '@/api/dialog'
-import { checkFolder, type GroupRecord, type ProjectRecord } from '@/api/registry'
-import { messageOf, useRegistryStore } from '@/stores/registry'
+import { checkFolder, scanFolder, type GroupRecord, type ProjectRecord, type ScanReport } from '@/api/registry'
+import { useRegistryStore } from '@/stores/registry'
 import { useSessionStore } from '@/stores/session'
+import { useToastStore } from '@/stores/toast'
 
 const registry = useRegistryStore()
 const session = useSessionStore()
+const toast = useToastStore()
 const router = useRouter()
 
 const query = ref('')
@@ -20,17 +22,50 @@ const sort = ref<'recent' | 'name'>('recent')
 const viewMode = ref<'cards' | 'list'>('cards')
 const archivedOpen = ref(false)
 const dialogOpen = ref(false)
-const localError = ref<string | null>(null)
-const alertText = computed(() => localError.value ?? registry.error)
+const scanning = ref(false)
 const NOT_NOVELINK = '這個資料夾沒有 Novelink 專案或群組'
 const groupRoutes = { db: '/group/db', timeline: '/group/timeline', settings: '/group/settings' } as const
 
 async function run(task: () => Promise<void>) {
-  localError.value = null
   try {
     await task()
   } catch (e) {
-    localError.value = messageOf(e)
+    toast.pushError(e)
+  }
+}
+
+// Registry mutations report failures on registry.error instead of throwing.
+function reportRegistryError(): boolean {
+  if (!registry.error) return false
+  toast.push(registry.error)
+  return true
+}
+
+function scanSummary(report: ScanReport): { text: string; kind: 'success' | 'info' } {
+  const found = [...report.projects, ...report.groups]
+  const newCount = found.filter((item) => item.isNew).length
+  let text = found.length
+    ? `找到 ${report.projects.length} 個專案、${report.groups.length} 個群組（新加入 ${newCount} 個）`
+    : '沒有找到 Novelink 專案或群組'
+  if (report.skipped || report.errors) text += `；略過 ${report.skipped}、無法讀取 ${report.errors}`
+  if (report.truncated) text += '。已達搜尋上限，結果可能不完整'
+  return { text, kind: found.length ? 'success' : 'info' }
+}
+
+async function searchSubfolders() {
+  try {
+    const folder = await pickFolder('搜尋子目錄')
+    if (!folder) return
+    scanning.value = true
+    const report = await scanFolder(folder)
+    await registry.load()
+    if (reportRegistryError()) return
+    const summary = scanSummary(report)
+    toast.push(summary.text, summary.kind)
+  } catch (e) {
+    toast.pushError(e)
+  } finally {
+    scanning.value = false
   }
 }
 
@@ -47,7 +82,7 @@ async function openFolder() {
     if (!folder) return
     const check = await checkFolder(folder)
     if (!check.hasDatabase) {
-      localError.value = NOT_NOVELINK
+      toast.push(NOT_NOVELINK)
       return
     }
     if (check.kind === 'group') {
@@ -64,11 +99,11 @@ async function locate(p: ProjectRecord) {
     if (!folder) return
     const check = await checkFolder(folder)
     if (!check.hasDatabase) {
-      localError.value = NOT_NOVELINK
+      toast.push(NOT_NOVELINK)
       return
     }
     if (check.kind !== 'project' || check.id !== p.id) {
-      localError.value = `這個資料夾不是「${p.name}」`
+      toast.push(`這個資料夾不是「${p.name}」`)
       return
     }
     if (await session.openProject(folder)) await router.push('/overview')
@@ -76,13 +111,13 @@ async function locate(p: ProjectRecord) {
 }
 
 async function toggleArchive(p: ProjectRecord) {
-  localError.value = null
   await registry.archive(p.id, !p.archived)
+  reportRegistryError()
 }
 
 async function forget(p: ProjectRecord) {
-  localError.value = null
   await registry.forgetProject(p.id)
+  reportRegistryError()
 }
 
 async function openGroup(group: GroupRecord, target: keyof typeof groupRoutes) {
@@ -91,13 +126,14 @@ async function openGroup(group: GroupRecord, target: keyof typeof groupRoutes) {
   })
 }
 
-async function onCreated(kind: 'project' | 'group') {
+async function onCreated() {
   dialogOpen.value = false
-  await router.push(kind === 'group' ? '/group/overview' : '/overview')
+  await registry.load()
+  reportRegistryError()
 }
 
 onMounted(() => {
-  void registry.load()
+  void registry.load().then(reportRegistryError)
 })
 
 function visible(list: ProjectRecord[]): ProjectRecord[] {
@@ -137,6 +173,9 @@ function isCurrent(p: ProjectRecord): boolean {
       <h1 class="pv__title">專案 Projects</h1>
       <div class="pv__buttons">
         <button type="button" class="nl-btn nl-btn--secondary" @click="openFolder">開啟資料夾 Open folder</button>
+        <button type="button" class="nl-btn nl-btn--secondary" :disabled="scanning" @click="searchSubfolders">
+          {{ scanning ? '搜尋中… Searching' : '搜尋子目錄 Search (sub)directory' }}
+        </button>
         <button type="button" class="nl-btn nl-btn--primary" @click="dialogOpen = true">新增專案 New</button>
       </div>
     </div>
@@ -180,8 +219,6 @@ function isCurrent(p: ProjectRecord): boolean {
         </div>
       </div>
     </div>
-
-    <p v-if="alertText" role="alert" class="pv__alert">{{ alertText }}</p>
 
     <p v-if="!registry.loading && registry.projects.length === 0" class="pv__empty">
       尚無專案。按 <strong>新增專案 New</strong> 或 <strong>開啟資料夾 Open folder</strong> 開始。
@@ -361,15 +398,6 @@ function isCurrent(p: ProjectRecord): boolean {
 .pv__toggle svg { flex: none; width: 16px; height: 16px; }
 
 .pv__num { color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
-
-.pv__alert {
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--danger);
-  border-radius: var(--radius-md);
-  color: var(--danger);
-  font-size: 13px;
-}
 
 .pv__empty { color: var(--ink-muted); font-size: 14px; }
 .pv__empty strong { color: var(--accent-text); font-weight: 600; }

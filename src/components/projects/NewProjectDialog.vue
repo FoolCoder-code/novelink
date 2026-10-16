@@ -5,6 +5,7 @@ import { isIpcError } from '@/api/ipc'
 import { getSetting, type GroupRecord } from '@/api/registry'
 import type { ProjectTemplate } from '@/api/session'
 import { useSessionStore } from '@/stores/session'
+import { useToastStore } from '@/stores/toast'
 import { folderName } from '@/utils/folderName'
 
 const props = defineProps<{
@@ -36,29 +37,27 @@ const PATH_EXISTS_MESSAGE = '這個位置已有 Novelink 資料庫，請換一�
 const FOCUSABLE = 'button, input, select, [tabindex]'
 
 const session = useSessionStore()
+const toast = useToastStore()
 const dialogEl = ref<HTMLElement | null>(null)
 const nameInput = ref<HTMLInputElement | null>(null)
+const locationInput = ref<HTMLInputElement | null>(null)
 const kind = ref<Kind>('project')
 const name = ref('')
 const location = ref('')
 const groupId = ref('')
 const template = ref<ProjectTemplate>('blank')
-const touched = ref(false)
+const attempted = ref(false)
 const submitting = ref(false)
-const errorMessage = ref('')
 
 const isGroup = computed(() => kind.value === 'group')
 const title = computed(() => (isGroup.value ? '新增群組 New group' : '新增專案 New project'))
 const primaryLabel = computed(() => (isGroup.value ? '建立群組 Create' : '建立專案 Create'))
 const groupOptions = computed(() => props.groups.filter((g) => !g.missing))
 const folder = computed(() => folderName(name.value))
-const valid = computed(() => folder.value !== '' && location.value !== '')
-const canSubmit = computed(() => valid.value && !submitting.value)
-
-const nameError = computed(() => (touched.value && folder.value === '' ? '請輸入名稱' : ''))
-const locationError = computed(() => (touched.value && location.value === '' ? '請選擇位置' : ''))
-const folderPath = computed(() =>
-  folder.value && location.value ? `${location.value.replace(/[\\/]+$/, '')}/${folder.value}` : '',
+const nameInvalid = computed(() => attempted.value && folder.value === '')
+const locationInvalid = computed(() => attempted.value && location.value === '')
+const finalPath = computed(() =>
+  folder.value && location.value ? `${location.value.replace(/[\\/]+$/, '')}/${folder.value}` : location.value,
 )
 
 let returnFocus: HTMLElement | null = null
@@ -70,9 +69,8 @@ async function activate() {
   groupId.value = ''
   template.value = 'blank'
   location.value = ''
-  touched.value = false
+  attempted.value = false
   submitting.value = false
-  errorMessage.value = ''
   nameInput.value?.focus()
   await loadDefaultLocation()
 }
@@ -89,33 +87,43 @@ async function loadDefaultLocation() {
 }
 
 async function browse() {
-  touched.value = true
   const picked = await pickFolder('選擇位置')
   if (picked) location.value = picked
 }
 
-function errorText(e: unknown): string {
-  if (!isIpcError(e)) return '建立失敗 Create failed'
-  return e.code === 'pathExists' ? PATH_EXISTS_MESSAGE : e.message
+function firstProblem(): { message: string; focus: () => void } | null {
+  if (folder.value === '') return { message: '請輸入名稱', focus: () => nameInput.value?.focus() }
+  if (location.value === '') return { message: '請選擇位置', focus: () => locationInput.value?.focus() }
+  return null
 }
 
 async function submit() {
-  if (!canSubmit.value) return
+  if (submitting.value) return
+  attempted.value = true
+  const problem = firstProblem()
+  if (problem) {
+    toast.push(problem.message)
+    problem.focus()
+    return
+  }
   submitting.value = true
-  errorMessage.value = ''
-  const target = folderPath.value
   const label = name.value.trim()
   try {
-    let done: boolean
-    if (isGroup.value) {
-      done = await session.createGroup(target, label)
-    } else {
-      const groupPath = groupOptions.value.find((g) => g.id === groupId.value)?.path ?? null
-      done = await session.createProject(target, label, groupPath, template.value)
-    }
-    if (done) emit('created', kind.value)
+    const done = isGroup.value
+      ? await session.createGroup(finalPath.value, label, false)
+      : await session.createProject(
+          finalPath.value,
+          label,
+          groupOptions.value.find((g) => g.id === groupId.value)?.path ?? null,
+          template.value,
+          false,
+        )
+    if (!done) return
+    toast.push(`已建立${isGroup.value ? '群組' : '專案'}「${label}」`, 'success')
+    emit('created', kind.value)
   } catch (e) {
-    errorMessage.value = errorText(e)
+    if (isIpcError(e) && e.code === 'pathExists') toast.push(PATH_EXISTS_MESSAGE)
+    else toast.pushError(e, '建立失敗 Create failed')
   } finally {
     submitting.value = false
   }
@@ -211,7 +219,7 @@ function onTemplateKey(e: KeyboardEvent) {
           </button>
         </div>
 
-        <div class="nl-field" :class="{ 'nl-field--error': nameError }">
+        <div class="nl-field" :class="{ 'nl-field--error': nameInvalid }">
           <label class="nl-label" for="np-name">{{ isGroup ? '群組名稱 Name' : '專案名稱 Name' }}</label>
           <input
             id="np-name"
@@ -220,42 +228,25 @@ function onTemplateKey(e: KeyboardEvent) {
             class="nl-input"
             type="text"
             autocomplete="off"
-            :aria-invalid="nameError ? 'true' : undefined"
-            :aria-describedby="nameError ? 'np-name-msg' : undefined"
-            @input="touched = true"
-            @blur="touched = true"
+            :aria-invalid="nameInvalid ? 'true' : undefined"
           />
-          <p v-if="nameError" id="np-name-msg" class="nl-help nl-help--error">
-            <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M8 2l7 12H1z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-              <path d="M8 6.5v3M8 11.5v.01" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-            </svg>
-            {{ nameError }}
-          </p>
         </div>
 
-        <div class="nl-field" :class="{ 'nl-field--error': locationError }">
+        <div class="nl-field" :class="{ 'nl-field--error': locationInvalid }">
           <label class="nl-label" for="np-location">位置 Location</label>
           <div class="nl-newproj__row">
             <input
               id="np-location"
+              ref="locationInput"
               class="nl-input"
               type="text"
               readonly
-              :value="location"
-              :aria-invalid="locationError ? 'true' : undefined"
-              :aria-describedby="locationError || folderPath ? 'np-location-msg' : undefined"
+              aria-label="位置 Location（最終路徑）"
+              :value="finalPath"
+              :aria-invalid="locationInvalid ? 'true' : undefined"
             />
             <button type="button" class="nl-btn nl-btn--secondary" @click="browse">瀏覽 Browse</button>
           </div>
-          <p v-if="locationError" id="np-location-msg" class="nl-help nl-help--error">
-            <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M8 2l7 12H1z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-              <path d="M8 6.5v3M8 11.5v.01" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-            </svg>
-            {{ locationError }}
-          </p>
-          <p v-else-if="folderPath" id="np-location-msg" class="nl-help">{{ folderPath }}</p>
         </div>
 
         <template v-if="!isGroup">
@@ -287,11 +278,9 @@ function onTemplateKey(e: KeyboardEvent) {
           </div>
         </template>
 
-        <p v-if="errorMessage" role="alert" class="nl-newproj__alert">{{ errorMessage }}</p>
-
         <footer class="nl-newproj__actions">
           <button type="button" class="nl-btn nl-btn--secondary" @click="emit('close')">取消 Cancel</button>
-          <button type="submit" class="nl-btn nl-btn--primary" :disabled="!canSubmit">{{ primaryLabel }}</button>
+          <button type="submit" class="nl-btn nl-btn--primary" :disabled="submitting">{{ primaryLabel }}</button>
         </footer>
       </form>
     </section>
@@ -342,12 +331,6 @@ function onTemplateKey(e: KeyboardEvent) {
   display: flex;
   flex-direction: column;
   gap: 14px;
-}
-
-.nl-newproj__alert {
-  margin: 0;
-  color: var(--danger);
-  font-size: 13px;
 }
 
 .nl-newproj__kind {

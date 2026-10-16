@@ -102,6 +102,47 @@ describe('ImagePlaceholder', () => {
     const wrapper = mount(ImagePlaceholder, { props: { label: '圖片' } })
     expect(wrapper.find('button').attributes('aria-disabled')).toBeUndefined()
   })
+
+  it('blurs the button after a mouse click', async () => {
+    const wrapper = mount(ImagePlaceholder, { props: { label: '圖片' }, attachTo: document.body })
+    const button = wrapper.find('button').element as HTMLButtonElement
+    button.focus()
+    expect(document.activeElement).toBe(button)
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    expect(document.activeElement).not.toBe(button)
+    expect(wrapper.emitted('select')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('keeps focus after keyboard activation', async () => {
+    const wrapper = mount(ImagePlaceholder, { props: { label: '圖片' }, attachTo: document.body })
+    const button = wrapper.find('button').element as HTMLButtonElement
+    button.focus()
+    await wrapper.find('button').trigger('keydown', { key: 'Enter' })
+    expect(document.activeElement).toBe(button)
+    expect(wrapper.emitted('select')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('keeps focus for a click without mouse detail', async () => {
+    const wrapper = mount(ImagePlaceholder, { props: { label: '圖片' }, attachTo: document.body })
+    const button = wrapper.find('button').element as HTMLButtonElement
+    button.focus()
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
+    expect(document.activeElement).toBe(button)
+    wrapper.unmount()
+  })
+
+  it('blurs a disabled placeholder after a mouse click without selecting', async () => {
+    const wrapper = mount(ImagePlaceholder, { props: { label: '圖片', disabled: true }, attachTo: document.body })
+    const button = wrapper.find('button').element as HTMLButtonElement
+    button.focus()
+    expect(document.activeElement).toBe(button)
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    expect(document.activeElement).not.toBe(button)
+    expect(wrapper.emitted('select')).toBeUndefined()
+    wrapper.unmount()
+  })
 })
 
 describe('ImagePlaceholder CSS', () => {

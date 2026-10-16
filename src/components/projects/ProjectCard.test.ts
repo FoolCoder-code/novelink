@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
+import ImagePlaceholder from '@/components/db/ImagePlaceholder.vue'
 import type { ProjectRecord } from '@/api/registry'
 import ProjectCard from './ProjectCard.vue'
 
@@ -77,4 +80,37 @@ describe('ProjectCard', () => {
     expect(wrapper.classes()).toContain('pc--list')
     expect(wrapper.find('.pc__cover').exists()).toBe(false)
   })
+
+  it('renders the cover through a disabled ImagePlaceholder', () => {
+    const wrapper = mount(ProjectCard, { props: { project } })
+    const cover = wrapper.findComponent(ImagePlaceholder)
+    expect(cover.exists()).toBe(true)
+    expect(cover.props('label')).toBe('封面 Cover')
+    expect(cover.props('disabled')).toBe(true)
+  })
+
+  it('gives both missing-card actions the secondary button class', () => {
+    const missing = mount(ProjectCard, { props: { project: { ...project, missing: true } } })
+    const buttons = missing.findAll('.pc__actions button')
+    expect(buttons).toHaveLength(2)
+    for (const button of buttons) expect(button.classes()).toEqual(expect.arrayContaining(['nl-btn--xs', 'nl-btn--secondary']))
+  })
+
+  it('lets the top row and tags wrap without overflow', () => {
+    const top = readRule('.pc__top')
+    expect(top).toMatch(/flex-wrap:\s*wrap/)
+    expect(top).toMatch(/min-width:\s*0/)
+    expect(readRule('.pc__tags .nl-tag')).toMatch(/white-space:\s*nowrap/)
+    expect(readRule('.pc__tags .nl-tag')).toMatch(/text-overflow:\s*ellipsis/)
+    expect(readRule('.pc__tags .nl-tag')).toMatch(/max-width:\s*100%/)
+    const wrapper = mount(ProjectCard, { props: { project, current: true } })
+    expect(wrapper.find('.pc__tags').exists()).toBe(true)
+    expect(wrapper.find('.pc__current').exists()).toBe(true)
+  })
 })
+
+function readRule(selector: string): string {
+  const css = readFileSync(resolve(process.cwd(), 'src/components/projects/ProjectCard.vue'), 'utf8')
+  const start = css.indexOf(`${selector} {`)
+  return start < 0 ? '' : css.slice(start, css.indexOf('}', start))
+}

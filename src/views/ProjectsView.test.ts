@@ -9,10 +9,13 @@ import {
   forgetRegistryProject,
   listRegistryGroups,
   listRegistryProjects,
+  scanFolder,
   type GroupRecord,
   type ProjectRecord,
+  type ScanReport,
 } from '@/api/registry'
 import { useSessionStore } from '@/stores/session'
+import { useToastStore } from '@/stores/toast'
 import ProjectsView from './ProjectsView.vue'
 
 vi.mock('@/api/registry')
@@ -207,13 +210,14 @@ describe('ProjectsView flows', () => {
     expect(router.currentRoute.value.path).toBe('/group/overview')
   })
 
-  it('shows an inline error when the folder has no database', async () => {
+  it('toasts when the folder has no database', async () => {
     const { wrapper, openProject } = await mountView()
     vi.mocked(pickFolder).mockResolvedValue('/empty')
     vi.mocked(checkFolder).mockResolvedValue({ hasDatabase: false, kind: null, id: null, name: null })
     await wrapper.findAll('button').find((b) => b.text().startsWith('開啟資料夾'))!.trigger('click')
     await flushPromises()
-    expect(wrapper.get('[role="alert"]').text()).toBe('這個資料夾沒有 Novelink 專案或群組')
+    expect(useToastStore().current).toMatchObject({ text: '這個資料夾沒有 Novelink 專案或群組', kind: 'error' })
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(openProject).not.toHaveBeenCalled()
   })
 
@@ -228,13 +232,13 @@ describe('ProjectsView flows', () => {
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
-  it('shows IPC errors in the alert without throwing', async () => {
+  it('toasts IPC errors without throwing', async () => {
     const { wrapper } = await mountView()
     vi.mocked(pickFolder).mockResolvedValue('/bad')
     vi.mocked(checkFolder).mockRejectedValue({ code: 'invalid', message: '資料夾無法讀取' })
     await wrapper.findAll('button').find((b) => b.text().startsWith('開啟資料夾'))!.trigger('click')
     await flushPromises()
-    expect(wrapper.get('[role="alert"]').text()).toBe('資料夾無法讀取')
+    expect(useToastStore().current).toMatchObject({ text: '資料夾無法讀取', kind: 'error' })
   })
 
   it('opens a group section action and navigates to its page', async () => {
@@ -319,23 +323,150 @@ describe('ProjectsView flows', () => {
     expect(router.currentRoute.value.path).toBe('/overview')
   })
 
-  it('shows an inline error when the relocated folder is a different project', async () => {
+  it('toasts when the relocated folder is a different project', async () => {
     const missing = project({ id: 'm1', name: '失蹤的稿', missing: true })
     const { wrapper, openProject } = await mountView([missing], [])
     vi.mocked(pickFolder).mockResolvedValue('/other')
     vi.mocked(checkFolder).mockResolvedValue({ hasDatabase: true, kind: 'project', id: 'zzz', name: '別的' })
     await wrapper.findAll('button').find((b) => b.text() === '重新定位 Locate')!.trigger('click')
     await flushPromises()
-    expect(wrapper.get('[role="alert"]').text()).toBe('這個資料夾不是「失蹤的稿」')
+    expect(useToastStore().current?.text).toBe('這個資料夾不是「失蹤的稿」')
     expect(openProject).not.toHaveBeenCalled()
   })
 
-  it('routes to overview or group overview after a dialog create', async () => {
-    const { wrapper, router } = await mountView()
+  it('creates from the dialog without navigating or opening, then reloads the registry', async () => {
+    const { wrapper, router, openProject, openGroup } = await mountView()
+    vi.mocked(listRegistryProjects).mockClear()
     await wrapper.get('.nl-btn--primary').trigger('click')
     await wrapper.get('[role="dialog"] button').trigger('click')
     await flushPromises()
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
-    expect(router.currentRoute.value.path).toBe('/group/overview')
+    expect(router.currentRoute.value.path).toBe('/projects')
+    expect(openProject).not.toHaveBeenCalled()
+    expect(openGroup).not.toHaveBeenCalled()
+    expect(listRegistryProjects).toHaveBeenCalledTimes(1)
+  })
+
+  it('toasts an archive failure from the registry', async () => {
+    const { wrapper } = await mountView()
+    vi.mocked(archiveRegistryProject).mockRejectedValue({ code: 'io', message: '封存失敗' })
+    await cardMenu(wrapper, '灰港之夜').trigger('click')
+    await wrapper.findAll('[role="menuitem"]')[0].trigger('click')
+    await flushPromises()
+    expect(useToastStore().current).toMatchObject({ text: '封存失敗', kind: 'error' })
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('toasts a registry load failure on mount', async () => {
+    vi.mocked(listRegistryGroups).mockResolvedValue([])
+    vi.mocked(listRegistryProjects).mockRejectedValue({ code: 'io', message: '讀取失敗' })
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const router = makeRouter()
+    await router.push('/projects')
+    const wrapper = mount(ProjectsView, { global: { plugins: [pinia, router] } })
+    await flushPromises()
+    expect(useToastStore().current).toMatchObject({ text: '讀取失敗', kind: 'error' })
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+})
+
+describe('ProjectsView subfolder search', () => {
+  const item = (id: string, isNew: boolean) => ({ id, name: id, path: `/s/${id}`, isNew })
+  const report = (over: Partial<ScanReport> = {}): ScanReport => ({
+    projects: [],
+    groups: [],
+    skipped: 0,
+    errors: 0,
+    truncated: false,
+    ...over,
+  })
+  const scanButton = (wrapper: VueWrapper) =>
+    wrapper.findAll('button').find((b) => b.text().startsWith('搜尋子目錄') || b.text().startsWith('搜尋中'))!
+
+  beforeEach(() => {
+    vi.mocked(pickFolder).mockResolvedValue('/scan')
+  })
+
+  it('does nothing when the folder dialog is cancelled', async () => {
+    const { wrapper, openProject } = await mountView()
+    vi.mocked(pickFolder).mockResolvedValue(null)
+    vi.mocked(listRegistryProjects).mockClear()
+    await scanButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(pickFolder).toHaveBeenCalledWith('搜尋子目錄')
+    expect(scanFolder).not.toHaveBeenCalled()
+    expect(listRegistryProjects).not.toHaveBeenCalled()
+    expect(useToastStore().current).toBeNull()
+    expect(openProject).not.toHaveBeenCalled()
+  })
+
+  it('scans, reloads and summarizes found items as success', async () => {
+    const { wrapper, openProject } = await mountView()
+    vi.mocked(scanFolder).mockResolvedValue(
+      report({ projects: [item('a', true), item('b', false)], groups: [item('g', true)] }),
+    )
+    vi.mocked(listRegistryProjects).mockClear()
+    await scanButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(scanFolder).toHaveBeenCalledWith('/scan')
+    expect(listRegistryProjects).toHaveBeenCalledTimes(1)
+    expect(useToastStore().current).toMatchObject({
+      text: '找到 2 個專案、1 個群組（新加入 2 個）',
+      kind: 'success',
+    })
+    expect(openProject).not.toHaveBeenCalled()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+  })
+
+  it('appends skipped and unreadable counts', async () => {
+    const { wrapper } = await mountView()
+    vi.mocked(scanFolder).mockResolvedValue(report({ projects: [item('a', false)], skipped: 3, errors: 1 }))
+    await scanButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(useToastStore().current?.text).toBe('找到 1 個專案、0 個群組（新加入 0 個）；略過 3、無法讀取 1')
+  })
+
+  it('appends the truncation note', async () => {
+    const { wrapper } = await mountView()
+    vi.mocked(scanFolder).mockResolvedValue(report({ groups: [item('g', true)], truncated: true }))
+    await scanButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(useToastStore().current?.text).toBe(
+      '找到 0 個專案、1 個群組（新加入 1 個）。已達搜尋上限，結果可能不完整',
+    )
+  })
+
+  it('reports nothing found as info', async () => {
+    const { wrapper } = await mountView()
+    vi.mocked(scanFolder).mockResolvedValue(report())
+    await scanButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(useToastStore().current).toMatchObject({ text: '沒有找到 Novelink 專案或群組', kind: 'info' })
+  })
+
+  it('shows a pending label and disables the button while scanning', async () => {
+    const { wrapper } = await mountView()
+    vi.mocked(scanFolder).mockReturnValue(new Promise(() => {}))
+    await scanButton(wrapper).trigger('click')
+    await flushPromises()
+    const pending = wrapper.findAll('button').find((b) => b.text().startsWith('搜尋中'))!
+    expect(pending.text()).toBe('搜尋中… Searching')
+    expect(pending.attributes('disabled')).toBeDefined()
+  })
+
+  it('toasts a scan failure', async () => {
+    const { wrapper } = await mountView()
+    vi.mocked(scanFolder).mockRejectedValue({ code: 'io', message: '掃描失敗' })
+    await scanButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(useToastStore().current).toMatchObject({ text: '掃描失敗', kind: 'error' })
+    expect(scanButton(wrapper).attributes('disabled')).toBeUndefined()
+  })
+
+  it('keeps the search button secondary and the page to one primary button', async () => {
+    const { wrapper } = await mountView()
+    expect(scanButton(wrapper).classes()).toContain('nl-btn--secondary')
+    expect(wrapper.findAll('.nl-btn--primary')).toHaveLength(1)
   })
 })

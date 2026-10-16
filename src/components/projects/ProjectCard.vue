@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import ImagePlaceholder from '@/components/db/ImagePlaceholder.vue'
 import type { ProjectRecord } from '@/api/registry'
 import { formatLastOpened } from '@/utils/formatLastOpened'
 
@@ -30,11 +31,7 @@ function fromMenu(action: () => void) {
 <template>
   <article class="pc" :class="[`pc--${mode}`, { 'pc--missing': project.missing }]">
     <div class="pc__top">
-      <span v-if="mode === 'card'" class="nl-img pc__cover" style="--w: 200px; --h: 110px; --r: var(--radius-md)">
-        <button type="button" class="nl-img-b" aria-label="封面 Cover">
-          <span class="nl-img-in">封面</span>
-        </button>
-      </span>
+      <ImagePlaceholder v-if="mode === 'card'" class="pc__cover" label="封面 Cover" disabled />
       <span class="pc__tags">
         <span v-if="current" class="nl-tag pc__current">目前開啟</span>
         <span v-if="project.missing" class="nl-tag pc__missing">找不到 Missing</span>
@@ -79,7 +76,7 @@ function fromMenu(action: () => void) {
       <button type="button" class="nl-btn nl-btn--xs nl-btn--secondary" @click="emit('locate', project)">
         重新定位 Locate
       </button>
-      <button type="button" class="nl-btn nl-btn--xs nl-btn--ghost" @click="emit('forget', project)">
+      <button type="button" class="nl-btn nl-btn--xs nl-btn--secondary" @click="emit('forget', project)">
         從清單移除（不刪除檔案）
       </button>
     </div>
@@ -92,6 +89,7 @@ function fromMenu(action: () => void) {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
   min-height: 128px;
   padding: 0 16px 12px;
   background: var(--surface-2);
@@ -101,15 +99,34 @@ function fromMenu(action: () => void) {
 
 .pc__top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  height: 40px;
+  min-width: 0;
+  height: auto;
+  min-height: 40px;
 }
 
 .pc__cover { position: relative; z-index: 1; }
-.pc__cover .nl-img-in { font-family: var(--font-mono); font-size: 11px; line-height: 16px; color: var(--ink-muted); }
 
-.pc__tags { display: inline-flex; gap: 6px; }
+.pc__tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pc__tags .nl-tag {
+  display: inline-block;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  line-height: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .pc__current {
   border-color: var(--accent-text);

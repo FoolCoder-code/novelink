@@ -17,8 +17,10 @@ const emit = defineEmits<{ select: [] }>()
 const failed = ref(false)
 const hasImage = computed(() => !!props.src && !failed.value)
 
-function activate(event?: Event) {
+// A mouse click leaves the button focused, so blur it to collapse the placeholder.
+function activate(event?: MouseEvent | KeyboardEvent) {
   event?.preventDefault()
+  if (event instanceof MouseEvent && event.detail > 0) (event.currentTarget as HTMLElement).blur()
   if (!props.disabled) emit('select')
 }
 
