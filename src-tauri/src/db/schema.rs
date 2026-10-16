@@ -1,8 +1,13 @@
 //! Schema DDL and migrations. Ids are TEXT (UUIDv7).
 //! No cross-file FK: columns that point into the other file have no FK.
 
-use rusqlite::{Connection, TransactionBehavior};
+use std::collections::HashSet;
 
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+
+use super::handle::{
+    MAX_HANDLE_GRAPHEMES, fallback_handle, normalize_key, sanitize, unique_handle,
+};
 use super::open::{DbError, Kind, Result};
 
 macro_rules! common_ddl {
@@ -185,14 +190,92 @@ CREATE UNIQUE INDEX entry_alias_additions_unique_text ON entry_alias_additions(g
     };
 }
 
+/// One migration step. Each version is one step, run in one transaction.
+pub enum Step {
+    Sql(&'static str),
+    Rust(fn(&Transaction) -> Result<()>),
+}
+
+const V3_COLUMNS: &str = "
+ALTER TABLE entries ADD COLUMN handle TEXT;
+ALTER TABLE entries ADD COLUMN handle_key TEXT;
+ALTER TABLE entry_aliases ADD COLUMN key TEXT;
+";
+const V3_PROJECT_COLUMNS: &str = "ALTER TABLE entry_alias_additions ADD COLUMN key TEXT;";
+const V3_INDEXES: &str = "
+CREATE UNIQUE INDEX entries_handle_key ON entries(handle_key);
+CREATE UNIQUE INDEX entry_aliases_key ON entry_aliases(entry_id, key) WHERE key IS NOT NULL;
+";
+const V3_PROJECT_INDEXES: &str = "CREATE UNIQUE INDEX entry_alias_additions_key ON entry_alias_additions(group_entry_id, key) WHERE key IS NOT NULL;";
+
+/// Version 3: columns, then handles for existing entries, then unique indexes. One transaction.
+fn upgrade_v3(tx: &Transaction, columns: &str, indexes: &str) -> Result<()> {
+    tx.execute_batch(V3_COLUMNS)?;
+    tx.execute_batch(columns)?;
+    backfill_handles(tx)?;
+    tx.execute_batch(V3_INDEXES)?;
+    tx.execute_batch(indexes)?;
+    Ok(())
+}
+
+fn upgrade_v3_project(tx: &Transaction) -> Result<()> {
+    upgrade_v3(tx, V3_PROJECT_COLUMNS, V3_PROJECT_INDEXES)
+}
+
+fn upgrade_v3_group(tx: &Transaction) -> Result<()> {
+    upgrade_v3(tx, "", "")
+}
+
+/// Gives every entry a unique handle, in `created_at, id` order. The primary alias (or the
+/// lowest-sort one) is the base. Entries of one file only; cross-file conflicts are read-time.
+fn backfill_handles(tx: &Transaction) -> Result<()> {
+    let ids: Vec<String> = {
+        let mut stmt = tx.prepare("SELECT id FROM entries ORDER BY created_at, id")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    let mut assigned: HashSet<String> = HashSet::new();
+    for id in ids {
+        let text: Option<String> = tx
+            .query_row(
+                "SELECT text FROM entry_aliases WHERE entry_id = ?1
+                 ORDER BY is_primary DESC, sort, id LIMIT 1",
+                [&id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let base = sanitize(&text.unwrap_or_default(), MAX_HANDLE_GRAPHEMES);
+        let base = if base.is_empty() {
+            fallback_handle(&id)
+        } else {
+            base
+        };
+        let handle = unique_handle(&|k| assigned.contains(k), &base);
+        let key = normalize_key(&handle);
+        tx.execute(
+            "UPDATE entries SET handle = ?2, handle_key = ?3 WHERE id = ?1",
+            params![id, handle, key],
+        )?;
+        assigned.insert(key);
+    }
+    Ok(())
+}
+
 /// Version 1 = shared DDL plus the project-only tables. Version 2 = unique indexes.
-pub const PROJECT_MIGRATIONS: &[&str] = &[
-    concat!(common_ddl!(), project_ddl!()),
-    concat!(shared_v2_ddl!(), project_v2_ddl!()),
+/// Version 3 = handles and alias keys.
+pub const PROJECT_MIGRATIONS: &[Step] = &[
+    Step::Sql(concat!(common_ddl!(), project_ddl!())),
+    Step::Sql(concat!(shared_v2_ddl!(), project_v2_ddl!())),
+    Step::Rust(upgrade_v3_project),
 ];
 
 /// Version 1 = shared DDL plus the group-only tables. Version 2 = unique indexes.
-pub const GROUP_MIGRATIONS: &[&str] = &[concat!(common_ddl!(), group_ddl!()), shared_v2_ddl!()];
+/// Version 3 = handles and alias keys.
+pub const GROUP_MIGRATIONS: &[Step] = &[
+    Step::Sql(concat!(common_ddl!(), group_ddl!())),
+    Step::Sql(shared_v2_ddl!()),
+    Step::Rust(upgrade_v3_group),
+];
 
 /// Applies pending steps, one transaction each, bumping `user_version`.
 /// Errors with `NewerSchema` if the file is newer than this build. Never downgrades.
@@ -209,7 +292,7 @@ pub fn migrate(conn: &mut Connection, kind: Kind) -> Result<()> {
             supported,
         });
     }
-    for (index, sql) in steps.iter().enumerate().skip(current as usize) {
+    for (index, step) in steps.iter().enumerate().skip(current as usize) {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let applied: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if applied > supported {
@@ -221,7 +304,10 @@ pub fn migrate(conn: &mut Connection, kind: Kind) -> Result<()> {
         if applied > index as i64 {
             continue;
         }
-        tx.execute_batch(sql)?;
+        match step {
+            Step::Sql(sql) => tx.execute_batch(sql)?,
+            Step::Rust(run) => run(&tx)?,
+        }
         tx.execute_batch(&format!("PRAGMA user_version = {}", index + 1))?;
         tx.commit()?;
     }
@@ -231,8 +317,11 @@ pub fn migrate(conn: &mut Connection, kind: Kind) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::handle::{normalize_key, validate_handle};
     use crate::db::open::{create_group, create_project, meta_set, open_group, open_project};
-    use std::collections::BTreeSet;
+    use rusqlite::params;
+    use std::collections::{BTreeSet, HashSet};
+    use std::path::Path;
     use std::sync::Barrier;
     use std::thread;
 
@@ -297,17 +386,24 @@ mod tests {
         assert_eq!(table_names(&conn), expected);
     }
 
+    fn run_sql(conn: &Connection, step: &Step) {
+        match step {
+            Step::Sql(sql) => conn.execute_batch(sql).unwrap(),
+            Step::Rust(_) => panic!("expected a SQL step"),
+        }
+    }
+
     #[test]
-    fn fresh_files_reach_version_two_and_migrate_is_noop() {
+    fn fresh_files_reach_current_version_and_migrate_is_noop() {
         let dir = tempfile::tempdir().unwrap();
         let mut g = create_group(&dir.path().join("g.db"), "G").unwrap();
-        assert_eq!(version(&g), 2);
+        assert_eq!(version(&g), 3);
         migrate(&mut g, Kind::Group).unwrap();
-        assert_eq!(version(&g), 2);
+        assert_eq!(version(&g), 3);
         let mut p = create_project(&dir.path().join("p.db"), "P", None).unwrap();
-        assert_eq!(version(&p), 2);
+        assert_eq!(version(&p), 3);
         migrate(&mut p, Kind::Project).unwrap();
-        assert_eq!(version(&p), 2);
+        assert_eq!(version(&p), 3);
     }
 
     #[test]
@@ -320,7 +416,7 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("v1.db");
             let mut conn = Connection::open(&path).unwrap();
-            conn.execute_batch(steps[0]).unwrap();
+            run_sql(&conn, &steps[0]);
             conn.execute_batch("PRAGMA user_version = 1").unwrap();
             insert_entry(&conn, "e1");
             conn.execute(
@@ -330,7 +426,7 @@ mod tests {
             .unwrap();
 
             migrate(&mut conn, kind).unwrap();
-            assert_eq!(version(&conn), 2);
+            assert_eq!(version(&conn), steps.len() as i64);
             let kept: i64 = conn
                 .query_row("SELECT count(*) FROM entry_aliases", [], |r| r.get(0))
                 .unwrap();
@@ -340,6 +436,183 @@ mod tests {
                 [],
             );
             assert!(dup.is_err());
+        }
+    }
+
+    const FAMILY: &str = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+    type Aliases = Vec<(String, bool, i64)>;
+
+    /// Entries (id, aliases as (text, is_primary, sort)) in `created_at` order. Ids share a prefix,
+    /// so fallback handles collide.
+    fn fixture() -> Vec<(String, Aliases)> {
+        let primary = |t: &str| vec![(t.to_string(), true, 0)];
+        let id = |n: usize| format!("0190f3a2-{n:04}");
+        vec![
+            (id(1), primary("Test")),
+            (id(2), primary("Test")),
+            (id(3), primary("Test")),
+            (id(4), primary("新條目")),
+            (id(5), primary("😀")),
+            (id(6), primary(FAMILY)),
+            (id(7), primary("e\u{301}")),
+            (id(8), primary("\u{e9}")),
+            (id(9), primary("test")),
+            (id(10), vec![]),
+            (id(11), primary("林 默 @x")),
+            (id(12), primary(&"a".repeat(60))),
+            (id(13), primary("@@@")),
+            (id(14), vec![]),
+            (
+                id(15),
+                vec![("Second".into(), false, 1), ("First".into(), false, 0)],
+            ),
+        ]
+    }
+
+    /// A version-2 file: the first two steps run by hand, `rows` inserted, `user_version` = 2.
+    fn v2_file(path: &Path, kind: Kind, rows: &[(String, Aliases)]) -> Connection {
+        let (steps, name) = match kind {
+            Kind::Project => (PROJECT_MIGRATIONS, "project"),
+            Kind::Group => (GROUP_MIGRATIONS, "group"),
+        };
+        let conn = Connection::open(path).unwrap();
+        run_sql(&conn, &steps[0]);
+        run_sql(&conn, &steps[1]);
+        conn.execute_batch("PRAGMA user_version = 2; PRAGMA journal_mode = WAL")
+            .unwrap();
+        meta_set(&conn, "id", "v2").unwrap();
+        meta_set(&conn, "kind", name).unwrap();
+        for (n, (id, aliases)) in rows.iter().enumerate() {
+            conn.execute(
+                "INSERT INTO entries (id, type_id, created_at, updated_at) VALUES (?1, 't', ?2, 0)",
+                params![id, n as i64],
+            )
+            .unwrap();
+            for (text, primary, sort) in aliases {
+                conn.execute(
+                    "INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![format!("{id}/{sort}"), id, text, primary, sort],
+                )
+                .unwrap();
+            }
+        }
+        conn
+    }
+
+    /// `(id, handle, handle_key)` of every entry, ordered by id.
+    fn handles(conn: &Connection) -> Vec<(String, String, String)> {
+        let mut stmt = conn
+            .prepare("SELECT id, handle, handle_key FROM entries ORDER BY id")
+            .unwrap();
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn version_two_backfill_gives_valid_unique_handles() {
+        for kind in [Kind::Project, Kind::Group] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut conn = v2_file(&dir.path().join("v2.db"), kind, &fixture());
+            migrate(&mut conn, kind).unwrap();
+            assert_eq!(version(&conn), 3);
+
+            let rows = handles(&conn);
+            assert_eq!(rows.len(), fixture().len());
+            let mut keys = HashSet::new();
+            for (_, handle, key) in &rows {
+                validate_handle(handle).unwrap();
+                assert_eq!(key, &normalize_key(handle));
+                assert!(keys.insert(key.clone()), "duplicate key {key}");
+            }
+            let names: Vec<&str> = rows.iter().map(|r| r.1.as_str()).collect();
+            assert_eq!(
+                names,
+                vec![
+                    "Test",
+                    "Test-2",
+                    "Test-3",
+                    "新條目",
+                    "😀",
+                    FAMILY,
+                    "\u{e9}",
+                    "\u{e9}-2",
+                    "test-4",
+                    "entry-0190f3a2",
+                    "林-默-x",
+                    &"a".repeat(40),
+                    "entry-0190f3a2-2",
+                    "entry-0190f3a2-3",
+                    "First",
+                ]
+            );
+            let aliased: i64 = conn
+                .query_row(
+                    "SELECT count(*) FROM entry_aliases WHERE key IS NOT NULL",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(aliased, 0);
+        }
+    }
+
+    #[test]
+    fn backfill_is_deterministic() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut a = v2_file(&dir.path().join("a.db"), Kind::Project, &fixture());
+        let mut b = v2_file(&dir.path().join("b.db"), Kind::Project, &fixture());
+        migrate(&mut a, Kind::Project).unwrap();
+        migrate(&mut b, Kind::Project).unwrap();
+        assert_eq!(handles(&a), handles(&b));
+    }
+
+    #[test]
+    fn version_three_adds_the_key_column_and_indexes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = v2_file(&dir.path().join("p.db"), Kind::Project, &[]);
+        migrate(&mut conn, Kind::Project).unwrap();
+        let index_exists = |name: &str| -> i64 {
+            conn.query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = ?1",
+                [name],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        for name in [
+            "entries_handle_key",
+            "entry_aliases_key",
+            "entry_alias_additions_key",
+        ] {
+            assert_eq!(index_exists(name), 1, "{name}");
+        }
+    }
+
+    #[test]
+    fn concurrent_opens_of_version_two_file_both_succeed() {
+        for round in 0..10 {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(format!("race{round}.db"));
+            drop(v2_file(&path, Kind::Project, &fixture()));
+
+            let barrier = Barrier::new(2);
+            let (a, b) = thread::scope(|s| {
+                let a = s.spawn(|| {
+                    barrier.wait();
+                    open_project(&path).map(|(c, _)| c)
+                });
+                let b = s.spawn(|| {
+                    barrier.wait();
+                    open_project(&path).map(|(c, _)| c)
+                });
+                (a.join().unwrap(), b.join().unwrap())
+            });
+            let (a, b) = (a.unwrap(), b.unwrap());
+            assert_eq!(version(&a), 3);
+            assert_eq!(version(&b), 3);
+            assert_eq!(handles(&a), handles(&b));
         }
     }
 
@@ -468,28 +741,28 @@ mod tests {
             err,
             DbError::NewerSchema {
                 found: 99,
-                supported: 2
+                supported: 3
             }
         ));
         assert_eq!(version(&conn), 99);
     }
 
     #[test]
-    fn version_three_file_is_rejected() {
+    fn version_four_file_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("p.db");
         drop(create_project(&path, "P", None).unwrap());
         let mut conn = open_project(&path).unwrap().0;
-        conn.execute_batch("PRAGMA user_version = 3").unwrap();
+        conn.execute_batch("PRAGMA user_version = 4").unwrap();
         let err = migrate(&mut conn, Kind::Project).unwrap_err();
         assert!(matches!(
             err,
             DbError::NewerSchema {
-                found: 3,
-                supported: 2
+                found: 4,
+                supported: 3
             }
         ));
-        assert_eq!(version(&conn), 3);
+        assert_eq!(version(&conn), 4);
     }
 
     #[test]
@@ -509,7 +782,7 @@ mod tests {
                 let dir = tempfile::tempdir().unwrap();
                 let path = dir.path().join(format!("race{round}.db"));
                 let seed = Connection::open(&path).unwrap();
-                seed.execute_batch(steps[0]).unwrap();
+                run_sql(&seed, &steps[0]);
                 seed.execute_batch("PRAGMA user_version = 1; PRAGMA journal_mode = WAL")
                     .unwrap();
                 meta_set(&seed, "id", "race").unwrap();
