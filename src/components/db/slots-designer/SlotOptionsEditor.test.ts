@@ -1,0 +1,128 @@
+import { mount } from '@vue/test-utils'
+import { describe, expect, it } from 'vitest'
+import type { SlotKind } from '@/api/world'
+import type { Options } from '@/db/slots'
+import SlotOptionsEditor from './SlotOptionsEditor.vue'
+
+function make(kind: string, options: Options, extra: Record<string, unknown> = {}) {
+  return mount(SlotOptionsEditor, {
+    props: { kind: kind as SlotKind, options, ...extra },
+  })
+}
+
+function input(wrapper: ReturnType<typeof make>, label: string) {
+  const el = wrapper.findAll('label').find((l) => l.text() === label)
+  if (!el) throw new Error(`no label ${label}`)
+  return wrapper.find(`#${el.attributes('for')}`)
+}
+
+describe('SlotOptionsEditor NUMBER', () => {
+  const base = { integer: false, min: null, max: null, unit: null }
+
+  it('renders from options', () => {
+    const wrapper = make('NUMBER', { ...base, min: 1, max: 9, unit: '歲' })
+    expect(input(wrapper, '最小值 Min').element).toHaveProperty('value', '1')
+    expect(input(wrapper, '最大值 Max').element).toHaveProperty('value', '9')
+    expect(input(wrapper, '單位 Unit').element).toHaveProperty('value', '歲')
+    expect(wrapper.find('[role="switch"]').attributes('aria-checked')).toBe('false')
+  })
+
+  it('toggles integer by emitting a new object and keeps the prop untouched', async () => {
+    const options = { ...base }
+    const wrapper = make('NUMBER', options)
+    await wrapper.find('[role="switch"]').trigger('click')
+    const [[next]] = wrapper.emitted('update:options') as [Options][]
+    expect(next).toEqual({ ...base, integer: true })
+    expect(next).not.toBe(options)
+    expect(options.integer).toBe(false)
+  })
+
+  it('emits min and max as numbers and empty text as null', async () => {
+    const wrapper = make('NUMBER', { ...base, min: 2, max: 5 })
+    await input(wrapper, '最小值 Min').setValue('3.5')
+    await input(wrapper, '最大值 Max').setValue('  ')
+    expect(wrapper.emitted('update:options')).toEqual([
+      [{ ...base, min: 3.5, max: 5 }],
+      [{ ...base, min: 2, max: null }],
+    ])
+  })
+
+  it('rejects invalid text inline without emitting', async () => {
+    const wrapper = make('NUMBER', { ...base })
+    const min = input(wrapper, '最小值 Min')
+    await min.setValue('abc')
+    expect(wrapper.emitted('update:options')).toBeUndefined()
+    expect(min.attributes('aria-invalid')).toBe('true')
+    const described = min.attributes('aria-describedby') as string
+    expect(wrapper.find(`#${described}`).text()).toBe('請輸入有效數字')
+    expect(min.element).toHaveProperty('value', 'abc')
+  })
+
+  it('flags min greater than max but still emits', async () => {
+    const wrapper = make('NUMBER', { ...base, max: 3 })
+    const min = input(wrapper, '最小值 Min')
+    await min.setValue('10')
+    expect(wrapper.emitted('update:options')).toEqual([[{ ...base, min: 10, max: 3 }]])
+    expect(min.attributes('aria-invalid')).toBe('true')
+    expect(wrapper.text()).toContain('最小值不可大於最大值')
+  })
+
+  it('emits a trimmed unit and null for blank unit', async () => {
+    const wrapper = make('NUMBER', { ...base, unit: 'kg' })
+    const unit = input(wrapper, '單位 Unit')
+    await unit.setValue('  公斤  ')
+    await unit.setValue('   ')
+    expect(wrapper.emitted('update:options')).toEqual([
+      [{ ...base, unit: '公斤' }],
+      [{ ...base, unit: null }],
+    ])
+  })
+
+  it('keeps invalid draft text when the integer switch changes', async () => {
+    const wrapper = make('NUMBER', { ...base })
+    await input(wrapper, '最小值 Min').setValue('x')
+    await wrapper.setProps({ options: { ...base, integer: true } })
+    expect(input(wrapper, '最小值 Min').element).toHaveProperty('value', 'x')
+  })
+
+  it('emits nothing when disabled', async () => {
+    const wrapper = make('NUMBER', { ...base }, { disabled: true })
+    await wrapper.find('[role="switch"]').trigger('click')
+    await input(wrapper, '單位 Unit').setValue('kg')
+    expect(wrapper.emitted('update:options')).toBeUndefined()
+    expect(input(wrapper, '單位 Unit').attributes('disabled')).toBeDefined()
+  })
+
+  it('gives every input an accessible name', () => {
+    const wrapper = make('NUMBER', { ...base })
+    const controls = wrapper.findAll('input')
+    expect(controls).toHaveLength(3)
+    controls.forEach((el) => {
+      expect(wrapper.find(`label[for="${el.attributes('id')}"]`).exists()).toBe(true)
+    })
+    expect(wrapper.find('[role="switch"]').attributes('aria-labelledby')).toBeTruthy()
+  })
+})
+
+describe('SlotOptionsEditor IMAGE', () => {
+  it('binds the count segment to multiple', async () => {
+    const wrapper = make('IMAGE', { multiple: false })
+    const radios = () => wrapper.findAll('[role="radio"]')
+    expect(radios().map((r) => r.attributes('aria-checked'))).toEqual(['true', 'false'])
+    await radios()[1].trigger('click')
+    expect(wrapper.emitted('update:options')).toEqual([[{ multiple: true }]])
+  })
+
+  it('reflects multiple in the checked segment', () => {
+    const wrapper = make('IMAGE', { multiple: true })
+    expect(wrapper.findAll('[role="radio"]').map((r) => r.attributes('aria-checked'))).toEqual(['false', 'true'])
+  })
+})
+
+describe('SlotOptionsEditor kinds without options', () => {
+  it.each(['TEXT', 'LONG_TEXT', 'TAGS', 'DATE'])('shows the no-option note for %s', (kind) => {
+    const wrapper = make(kind, {})
+    expect(wrapper.text()).toContain('此類型沒有額外設定 No extra options')
+    expect(wrapper.find('input').exists()).toBe(false)
+  })
+})

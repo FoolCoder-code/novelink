@@ -1,13 +1,15 @@
 <script setup lang="ts">
+import { computed, ref, useId, watch } from 'vue'
 import type { SlotKind } from '@/api/world'
-import type { Options } from '@/db/slots'
+import type { ImageOptions, NumberOptions, Options } from '@/db/slots'
+import SegControl from './SegControl.vue'
 
 export interface TypeChoice {
   id: string
   name: string
 }
 
-defineProps<{
+const props = defineProps<{
   kind: SlotKind
   options: Options
   /** Types a RELATION slot can point at. */
@@ -15,9 +17,208 @@ defineProps<{
   disabled?: boolean
 }>()
 
-defineEmits<{ 'update:options': [options: Options] }>()
+const emit = defineEmits<{ 'update:options': [options: Options] }>()
+
+const uid = useId()
+
+function emitOptions(next: Options) {
+  if (props.disabled) return
+  emit('update:options', next)
+}
+
+const numberOptions = computed(() => props.options as NumberOptions)
+const imageOptions = computed(() => props.options as ImageOptions)
+
+// Drafts keep invalid or half-typed text visible while the prop stays valid.
+const minDraft = ref('')
+const maxDraft = ref('')
+const unitDraft = ref('')
+
+function numberText(value: number | null) {
+  return value == null ? '' : String(value)
+}
+
+/** Returns the number, null for empty, or undefined for invalid text. */
+function parseNumber(text: string): number | null | undefined {
+  const trimmed = text.trim()
+  if (trimmed === '') return null
+  const value = Number(trimmed)
+  return Number.isFinite(value) ? value : undefined
+}
+
+function syncDraft(draft: { value: string }, value: number | null) {
+  if (parseNumber(draft.value) !== value) draft.value = numberText(value)
+}
+
+watch(
+  () => numberOptions.value.min,
+  (min) => syncDraft(minDraft, min),
+  { immediate: true },
+)
+watch(
+  () => numberOptions.value.max,
+  (max) => syncDraft(maxDraft, max),
+  { immediate: true },
+)
+watch(
+  () => numberOptions.value.unit,
+  (unit) => {
+    if ((unitDraft.value.trim() || null) !== unit) unitDraft.value = unit ?? ''
+  },
+  { immediate: true },
+)
+
+const minValue = computed(() => parseNumber(minDraft.value))
+const maxValue = computed(() => parseNumber(maxDraft.value))
+const minInvalid = computed(() => minValue.value === undefined)
+const maxInvalid = computed(() => maxValue.value === undefined)
+const rangeInvalid = computed(() => {
+  const min = minValue.value
+  const max = maxValue.value
+  return typeof min === 'number' && typeof max === 'number' && min > max
+})
+
+const ids = {
+  integer: `${uid}-integer`,
+  integerLabel: `${uid}-integer-label`,
+  min: `${uid}-min`,
+  max: `${uid}-max`,
+  unit: `${uid}-unit`,
+  minErr: `${uid}-min-err`,
+  maxErr: `${uid}-max-err`,
+  rangeErr: `${uid}-range-err`,
+}
+
+function setInteger() {
+  emitOptions({ ...numberOptions.value, integer: !numberOptions.value.integer })
+}
+
+function onMinInput(text: string) {
+  minDraft.value = text
+  const value = parseNumber(text)
+  if (value === undefined || props.disabled) return
+  emitOptions({ ...numberOptions.value, min: value })
+}
+
+function onMaxInput(text: string) {
+  maxDraft.value = text
+  const value = parseNumber(text)
+  if (value === undefined || props.disabled) return
+  emitOptions({ ...numberOptions.value, max: value })
+}
+
+function onUnitInput(text: string) {
+  unitDraft.value = text
+  emitOptions({ ...numberOptions.value, unit: text.trim() || null })
+}
+
+const imageItems = [
+  { value: 'single', label: '單張 Single' },
+  { value: 'multiple', label: '多張 Multiple' },
+]
+
+function setImageMode(mode: string) {
+  emitOptions({ ...imageOptions.value, multiple: mode === 'multiple' })
+}
+
+const hasNoOptions = computed(() => ['TEXT', 'LONG_TEXT', 'TAGS', 'DATE'].includes(props.kind))
 </script>
 
 <template>
-  <div />
+  <div class="slot-opts">
+    <template v-if="props.kind === 'NUMBER'">
+      <div class="nl-switch">
+        <button
+          :id="ids.integer"
+          type="button"
+          role="switch"
+          class="nl-switch__track"
+          :aria-checked="numberOptions.integer"
+          :aria-labelledby="ids.integerLabel"
+          :disabled="disabled"
+          @click="setInteger"
+        />
+        <span :id="ids.integerLabel">整數 Integer</span>
+      </div>
+
+      <div class="nl-field">
+        <label class="nl-label" :for="ids.min">最小值 Min</label>
+        <input
+          :id="ids.min"
+          class="nl-input"
+          type="text"
+          inputmode="decimal"
+          :value="minDraft"
+          :disabled="disabled"
+          :aria-invalid="minInvalid || rangeInvalid || undefined"
+          :aria-describedby="minInvalid ? ids.minErr : rangeInvalid ? ids.rangeErr : undefined"
+          @input="onMinInput(($event.target as HTMLInputElement).value)"
+        />
+        <span v-if="minInvalid" :id="ids.minErr" class="slot-opts__error">請輸入有效數字</span>
+      </div>
+
+      <div class="nl-field">
+        <label class="nl-label" :for="ids.max">最大值 Max</label>
+        <input
+          :id="ids.max"
+          class="nl-input"
+          type="text"
+          inputmode="decimal"
+          :value="maxDraft"
+          :disabled="disabled"
+          :aria-invalid="maxInvalid || rangeInvalid || undefined"
+          :aria-describedby="maxInvalid ? ids.maxErr : rangeInvalid ? ids.rangeErr : undefined"
+          @input="onMaxInput(($event.target as HTMLInputElement).value)"
+        />
+        <span v-if="maxInvalid" :id="ids.maxErr" class="slot-opts__error">請輸入有效數字</span>
+        <span v-if="rangeInvalid" :id="ids.rangeErr" class="slot-opts__error">最小值不可大於最大值</span>
+      </div>
+
+      <div class="nl-field">
+        <label class="nl-label" :for="ids.unit">單位 Unit</label>
+        <input
+          :id="ids.unit"
+          class="nl-input"
+          type="text"
+          :value="unitDraft"
+          :disabled="disabled"
+          @input="onUnitInput(($event.target as HTMLInputElement).value)"
+        />
+      </div>
+    </template>
+
+    <template v-else-if="props.kind === 'IMAGE'">
+      <SegControl
+        label="數量 Count"
+        :items="imageItems"
+        :model-value="imageOptions.multiple ? 'multiple' : 'single'"
+        :disabled="disabled"
+        @update:model-value="setImageMode"
+      />
+    </template>
+
+    <p v-else-if="hasNoOptions" class="slot-opts__muted">此類型沒有額外設定 No extra options</p>
+  </div>
 </template>
+
+<style scoped>
+.slot-opts {
+  display: grid;
+  gap: 12px;
+}
+
+.slot-opts .nl-field {
+  width: 100%;
+}
+
+.slot-opts__muted {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.slot-opts__error {
+  font-size: 12px;
+  color: var(--danger);
+}
+</style>
