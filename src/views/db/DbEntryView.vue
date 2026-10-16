@@ -10,7 +10,7 @@ import { getEntry, listEntryAliases, listEntryValues, type EffectiveEntry } from
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
-import type { RelationOptions, Value } from '@/db/slots'
+import type { ListOptions, RelationOptions, TableOptions } from '@/db/slots'
 import type { DraftField } from '@/components/db/entry/useEntryDraft'
 
 const GENERIC_ERROR = '操作失敗，請再試一次。'
@@ -55,12 +55,21 @@ onBeforeRouteUpdate(async (to, from) => {
 
 let seq = 0
 
+function idsOf(value: unknown): string[] {
+  if (typeof value === 'string') return [value]
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []
+}
+
+// Covers top-level RELATION slots and RELATION columns or items inside LIST and TABLE.
 function relationIds(): string[] {
   return draft.fieldList.value.flatMap((f) => {
-    if (f.slot.kind !== 'RELATION') return []
-    const v: Value = f.value
-    if (typeof v === 'string') return [v]
-    return Array.isArray(v) ? (v as string[]) : []
+    if (f.slot.kind === 'RELATION') return idsOf(f.value)
+    if (f.slot.kind !== 'LIST' && f.slot.kind !== 'TABLE') return []
+    const subs = f.slot.kind === 'LIST' ? (f.options as ListOptions).itemFields : (f.options as TableOptions).columns
+    const rows = Array.isArray(f.value) ? (f.value as Record<string, unknown>[]) : []
+    return subs
+      .filter((sub) => sub.kind === 'RELATION')
+      .flatMap((sub) => rows.flatMap((row) => idsOf(row[sub.id])))
   })
 }
 
@@ -74,7 +83,13 @@ async function load() {
   saveError.value = null
   try {
     if (!db.slots[tid]) await db.loadSlots(tid)
-    if (!db.slots[tid]) throw new Error(db.error ?? GENERIC_ERROR)
+    if (!db.slots[tid]) {
+      if (token === seq) {
+        entry.value = null
+        loadError.value = db.error ?? GENERIC_ERROR
+      }
+      return
+    }
     const [found, values, aliases] = await Promise.all([
       getEntry(id),
       listEntryValues(id),

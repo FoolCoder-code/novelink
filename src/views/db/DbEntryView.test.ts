@@ -160,6 +160,19 @@ describe('DbEntryView loading and layout', () => {
     expect(wrapper.find('[role="alert"]').text()).toBe('讀取失敗')
   })
 
+  it('caches RELATION ids nested in TABLE columns', async () => {
+    const table = slot('inv', '隨身物品', 'TABLE', 4, {
+      optionsJson: '{"columns":[{"id":"item","name":"物品","kind":"RELATION","options":{"targetTypeId":null,"multiple":false}}],"defaultView":"table"}',
+    })
+    await mountAt('/db/t-char/e1', {
+      prepare: () => {
+        useDbStore().slots = { 't-char': [...slots, table] }
+        vi.mocked(listEntryValues).mockResolvedValue([...ownValues, { slotId: 'inv', valueJson: '[{"item":"f2"}]', source: 'own' }])
+      },
+    })
+    expect(getEntryNames).toHaveBeenCalledWith(['f1', 'f2'])
+  })
+
   it('loads the slots first when they are not cached', async () => {
     await mountAt('/db/t-char/e1', { preloadSlots: false })
     expect(listSlots).toHaveBeenCalledWith('t-char')
