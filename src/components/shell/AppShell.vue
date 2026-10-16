@@ -54,7 +54,7 @@ const sidebarWidth = ref(240)
           side="right"
           label="側欄寬度 Sidebar width"
         >
-          <aside class="nl-shell__sidebar" aria-label="側欄 Sidebar">
+          <aside id="shell-sidebar" class="nl-shell__sidebar" aria-label="側欄 Sidebar">
             <slot name="sidebar" />
           </aside>
         </ResizablePane>

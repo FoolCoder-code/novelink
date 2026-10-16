@@ -87,3 +87,9 @@ describe('AppShell search forwarding', () => {
     expect(w.emitted('search')).toHaveLength(1)
   })
 })
+
+describe('AppShell sidebar target', () => {
+  it('gives the sidebar aside the shell-sidebar id for teleports', () => {
+    expect(mountShell().find('aside#shell-sidebar').exists()).toBe(true)
+  })
+})

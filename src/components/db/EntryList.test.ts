@@ -1,0 +1,299 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { getEntryNames, getTypeCounts, listEntrySummaries, type EntryName, type EntrySummary } from '@/api/summary'
+import { createEntry, listSlots, listTypes, type EffectiveType, type Slot } from '@/api/world'
+import { useDbStore } from '@/stores/db'
+import { useSessionStore } from '@/stores/session'
+import EntryList from './EntryList.vue'
+
+vi.mock('@/api/world')
+vi.mock('@/api/summary')
+
+const characters: EffectiveType = {
+  entryType: { id: 't-char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0 },
+  source: 'own',
+}
+
+const factions: EffectiveType = {
+  entryType: { id: 't-fac', name: '勢力', color: 'entity-faction', shape: 'hexagon', sort: 1 },
+  source: 'group',
+}
+
+const titleSlot: Slot = {
+  id: 's1',
+  typeId: 't-char',
+  name: '稱號',
+  kind: 'TEXT',
+  required: false,
+  showInList: true,
+  optionsJson: null,
+  sort: 0,
+}
+
+const hiddenSlot: Slot = { ...titleSlot, id: 's2', name: '隱藏', showInList: false, sort: 1 }
+
+function entry(id: string, name: string, extra: Partial<EntrySummary> = {}): EntrySummary {
+  return {
+    id,
+    typeId: 't-char',
+    source: 'own',
+    name,
+    listValues: [],
+    mentionCount: 0,
+    createdAt: 0,
+    updatedAt: 0,
+    ...extra,
+  }
+}
+
+const sample: EntrySummary[] = [
+  entry('e1', '林默', { mentionCount: 42, updatedAt: 3, createdAt: 1, listValues: [{ slotId: 's1', valueJson: '"主角"' }] }),
+  entry('e2', '沈舟', { source: 'group', mentionCount: 31, updatedAt: 2, createdAt: 4, listValues: [{ slotId: 's1', valueJson: '"同伴"' }] }),
+  entry('e3', '蘇禾', { source: 'overridden', mentionCount: 18, updatedAt: 1, createdAt: 2, listValues: [{ slotId: 's1', valueJson: '"稽查"' }] }),
+  entry('e4', '阿潮', { mentionCount: 4, updatedAt: 4, createdAt: 3 }),
+]
+
+const stub = { render: () => null }
+
+function makeRouter() {
+  return createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/db/:typeId', component: stub },
+      { path: '/db/:typeId/:entryId', component: stub },
+      { path: '/group/db/:typeId', component: stub },
+      { path: '/group/db/:typeId/:entryId', component: stub },
+    ],
+  })
+}
+
+async function setup(
+  path = '/db/t-char',
+  options: { summaries?: EntrySummary[]; slots?: Slot[]; kind?: 'project' | 'group'; names?: EntryName[] } = {},
+) {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  useSessionStore().info = { kind: options.kind ?? 'project', path: '/p', id: 'p1', name: 'N', groupStatus: null }
+  vi.mocked(listTypes).mockResolvedValue([characters, factions])
+  vi.mocked(getTypeCounts).mockResolvedValue([{ typeId: 't-char', count: 24 }])
+  vi.mocked(listSlots).mockResolvedValue(options.slots ?? [titleSlot, hiddenSlot])
+  vi.mocked(listEntrySummaries).mockResolvedValue(options.summaries ?? sample)
+  vi.mocked(getEntryNames).mockResolvedValue(options.names ?? [])
+  const db = useDbStore()
+  db.types = [characters, factions]
+  db.counts = { 't-char': 24 }
+  const router = makeRouter()
+  await router.push(path)
+  await router.isReady()
+  const wrapper = mount(EntryList, { global: { plugins: [pinia, router] } })
+  await flushPromises()
+  return { wrapper, router, db }
+}
+
+function rowNames(wrapper: { findAll: (s: string) => { text: () => string }[] }) {
+  return wrapper.findAll('.el__row .el__name').map((el) => el.text().split(/\s/)[0])
+}
+
+function button(wrapper: { findAll: (s: string) => { text: () => string; trigger: (e: string) => Promise<void> }[] }, text: string) {
+  const found = wrapper.findAll('button').find((b) => b.text().includes(text))
+  if (!found) throw new Error(`no button ${text}`)
+  return found
+}
+
+async function pickMenu(wrapper: ReturnType<typeof mount>, menu: string, item: string) {
+  await button(wrapper, menu).trigger('click')
+  const option = wrapper.findAll('[role="menuitemradio"]').find((o) => o.text().includes(item))
+  await option!.trigger('click')
+  await flushPromises()
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+})
+
+describe('EntryList header', () => {
+  it('shows the type name and the entry count', async () => {
+    const { wrapper } = await setup()
+    expect(wrapper.find('h1').text()).toBe('角色')
+    expect(wrapper.text()).toContain('24 ENTRIES')
+  })
+
+  it('selects the type from the route on mount', async () => {
+    await setup()
+    expect(listEntrySummaries).toHaveBeenCalledWith('t-char')
+    expect(listSlots).toHaveBeenCalledWith('t-char')
+  })
+
+  it('reselects when the route type changes', async () => {
+    const { router } = await setup()
+    vi.mocked(listEntrySummaries).mockClear()
+    await router.push('/db/t-fac')
+    await flushPromises()
+    expect(listEntrySummaries).toHaveBeenCalledWith('t-fac')
+  })
+})
+
+describe('EntryList rows', () => {
+  it('renders a row per entry with its list value as subtitle', async () => {
+    const { wrapper } = await setup()
+    expect(rowNames(wrapper)).toEqual(['沈舟', '林默', '阿潮', '蘇禾'])
+    expect(wrapper.text()).toContain('主角')
+    expect(wrapper.text()).not.toContain('隱藏')
+  })
+
+  it('shows mention counts', async () => {
+    const { wrapper } = await setup()
+    const counts = wrapper.findAll('.el__row .el__mentions').map((c) => c.text())
+    expect(counts).toEqual(['31', '42', '4', '18'])
+  })
+
+  it('marks group and overridden entries with text markers', async () => {
+    const { wrapper } = await setup()
+    expect(wrapper.text()).toContain('↓ 群組')
+    expect(wrapper.text()).toContain('● 覆寫')
+  })
+
+  it('marks the row for the entry in the URL as the current page', async () => {
+    const { wrapper } = await setup('/db/t-char/e1')
+    const current = wrapper.findAll('.el__row').filter((r) => r.attributes('aria-current') === 'page')
+    expect(current).toHaveLength(1)
+    expect(current[0].text()).toContain('林默')
+  })
+
+  it('navigates to the entry when a row is selected', async () => {
+    const { wrapper, router } = await setup()
+    await wrapper.findAll('.el__row')[1].trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/db/t-char/e1')
+  })
+
+  it('resolves relation names before showing the subtitle', async () => {
+    const relation: Slot = { ...titleSlot, id: 'r1', name: '勢力', kind: 'RELATION', optionsJson: '{"targetTypeId":null,"multiple":false}' }
+    const summaries = [entry('e1', '林默', { listValues: [{ slotId: 'r1', valueJson: '"e9"' }] })]
+    const names = [{ id: 'e9', name: '灰港商會', typeId: 't-fac', source: 'own' as const }]
+    const { wrapper, db } = await setup('/db/t-char', { slots: [relation], summaries, names })
+    expect(getEntryNames).toHaveBeenCalledWith(['e9'])
+    expect(db.names.e9).toBe('灰港商會')
+    expect(wrapper.text()).toContain('灰港商會')
+  })
+})
+
+describe('EntryList search', () => {
+  it('filters names case-insensitively', async () => {
+    const summaries = [entry('e1', 'Alpha'), entry('e2', 'beta'), entry('e3', 'alphabet')]
+    const { wrapper } = await setup('/db/t-char', { summaries })
+    await wrapper.find('input[type="search"]').setValue('ALPHA')
+    expect(rowNames(wrapper)).toEqual(['Alpha', 'alphabet'])
+  })
+
+  it('shows a no-match message when nothing matches', async () => {
+    const { wrapper } = await setup()
+    await wrapper.find('input[type="search"]').setValue('不存在')
+    expect(wrapper.text()).toContain('沒有符合的條目')
+    expect(wrapper.findAll('.el__row')).toHaveLength(0)
+  })
+
+  it('labels the search input', async () => {
+    const { wrapper } = await setup()
+    expect(wrapper.find('input[type="search"]').attributes('aria-label')).toBe('搜尋條目或別名 Search')
+  })
+})
+
+describe('EntryList ViewBar', () => {
+  it('sorts by name by default', async () => {
+    const { wrapper } = await setup()
+    expect(rowNames(wrapper)).toEqual(['沈舟', '林默', '阿潮', '蘇禾'])
+  })
+
+  it('sorts by mention count', async () => {
+    const { wrapper } = await setup()
+    await pickMenu(wrapper, '排序', '提及次數')
+    expect(rowNames(wrapper)).toEqual(['林默', '沈舟', '蘇禾', '阿潮'])
+  })
+
+  it('groups by source', async () => {
+    const { wrapper } = await setup()
+    await pickMenu(wrapper, '分組', '來源')
+    const titles = wrapper.findAll('.el__group-title').map((t) => t.text())
+    expect(titles).toEqual(['自有 Own', '群組 Group', '覆寫 Overridden'])
+  })
+
+  it('groups by a list slot using the summarized value', async () => {
+    const { wrapper } = await setup()
+    await pickMenu(wrapper, '分組', '稱號')
+    const titles = wrapper.findAll('.el__group-title').map((t) => t.text())
+    expect(titles).toEqual(['同伴', '主角', '稽查', '未填 Empty'])
+  })
+
+  it('does not offer hidden slots as group options', async () => {
+    const { wrapper } = await setup()
+    await button(wrapper, '分組').trigger('click')
+    const labels = wrapper.findAll('[role="menuitemradio"]').map((o) => o.text())
+    expect(labels.some((l) => l.includes('隱藏'))).toBe(false)
+  })
+
+  it('switches to the grid view', async () => {
+    const { wrapper } = await setup()
+    await wrapper.find('[role="radio"][aria-label="格狀 Grid"]').trigger('click')
+    expect(wrapper.findAll('.el__card')).toHaveLength(4)
+    expect(wrapper.find('table').exists()).toBe(false)
+  })
+
+  it('switches to the table view with name, source, mention and list columns', async () => {
+    const { wrapper } = await setup()
+    await wrapper.find('[role="radio"][aria-label="表格 Table"]').trigger('click')
+    const headers = wrapper.findAll('th').map((th) => th.text())
+    expect(headers).toEqual(['名稱 Name', '來源 Source', '提及 Mentions', '稱號'])
+    expect(wrapper.findAll('tbody tr')).toHaveLength(4)
+  })
+})
+
+describe('EntryList create', () => {
+  it('creates a primary alias entry, refreshes, and opens it', async () => {
+    vi.mocked(createEntry).mockResolvedValue({ id: 'e-new', typeId: 't-char', source: 'own', createdAt: 0, updatedAt: 0 })
+    const { wrapper, router, db } = await setup()
+    const refresh = vi.spyOn(db, 'refresh')
+    await button(wrapper, '新增條目').trigger('click')
+    await flushPromises()
+    expect(createEntry).toHaveBeenCalledWith('t-char', '新條目')
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.path).toBe('/db/t-char/e-new')
+  })
+
+  it('shows an error when creating fails', async () => {
+    vi.mocked(createEntry).mockRejectedValue({ code: 'sqlite', message: '寫入失敗' })
+    const { wrapper, router } = await setup()
+    await button(wrapper, '新增條目').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').text()).toBe('寫入失敗')
+    expect(router.currentRoute.value.path).toBe('/db/t-char')
+  })
+})
+
+describe('EntryList states', () => {
+  it('shows the empty state when the type has no entries', async () => {
+    const { wrapper } = await setup('/db/t-char', { summaries: [] })
+    expect(wrapper.text()).toContain('尚無條目。按「新增條目」開始。')
+  })
+
+  it('shows a loading message while entries load', async () => {
+    const { wrapper, db } = await setup('/db/t-char', { summaries: [] })
+    db.loading = true
+    await flushPromises()
+    expect(wrapper.text()).toContain('載入中')
+  })
+
+  it('shows a not-found message with a link to the first type for an unknown type', async () => {
+    const { wrapper } = await setup('/db/nope')
+    expect(wrapper.text()).toContain('找不到這個類型')
+    const link = wrapper.findAll('a').find((a) => a.text().includes('回到第一個類型'))
+    expect(link?.attributes('href')).toBe('/db/t-char')
+  })
+
+  it('links group session entries under the group prefix', async () => {
+    const { wrapper } = await setup('/group/db/t-char', { kind: 'group' })
+    expect(wrapper.findAll('.el__row')[0].attributes('href')).toBe('/group/db/t-char/e2')
+  })
+})

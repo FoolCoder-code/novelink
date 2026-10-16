@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import AppShell from '@/components/shell/AppShell.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import { useShortcut } from '@/composables/useShortcut'
+import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
 import { currentNavId, navigationFor } from '@/shell/navigation'
@@ -12,6 +13,7 @@ const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
 const dirty = useDirtyStore()
+const db = useDbStore()
 
 const sessionlessIds = ['projects', 'global-settings']
 const nav = computed(() => {
@@ -20,6 +22,12 @@ const nav = computed(() => {
   return { top: [], bottom: full.bottom.filter((i) => sessionlessIds.includes(i.id)) }
 })
 const current = computed(() => currentNavId(session.scope, route.path))
+
+// A different open file means different DB data.
+watch(
+  () => session.info?.id,
+  () => db.reset(),
+)
 
 // Command palette lands in a later task.
 function openPalette() {}
@@ -40,6 +48,7 @@ useShortcut('mod+k', openPalette)
     :saved="!dirty.isDirty"
     :scope="session.kind === 'group' ? 'GROUP' : undefined"
     :project-name="session.title"
+    :show-sidebar="route.meta.sidebar === true"
     @navigate="navigate"
     @search="openPalette"
   >
