@@ -1077,6 +1077,164 @@ mod tests {
     }
 
     #[test]
+    fn project_cannot_change_group_types_slots_or_entries() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = dir.path().join("g.db");
+        let gid = put_group(&sessions, "g", &gpath);
+        put_project(
+            &sessions,
+            "p",
+            &dir.path().join("p.db"),
+            Some((gid.as_str(), gpath.as_path())),
+        );
+
+        let gtid = types_list_impl(&sessions, "g").unwrap()[0]
+            .entry_type
+            .id
+            .clone();
+        let gslot = slot_create_impl(
+            &sessions,
+            "g",
+            &gtid,
+            "a",
+            SlotKind::Text,
+            false,
+            false,
+            None,
+        )
+        .unwrap();
+        let ge = entry_create_impl(&sessions, "g", &gtid, Some("Hero")).unwrap();
+
+        let code = |r: Result<(), IpcError>| r.unwrap_err().code;
+        assert_eq!(code(type_delete_impl(&sessions, "p", &gtid)), "notFound");
+        assert_eq!(
+            code(type_update_impl(&sessions, "p", &gtid, "x", "c", "s").map(|_| ())),
+            "notFound"
+        );
+        assert_eq!(
+            code(types_reorder_impl(
+                &sessions,
+                "p",
+                std::slice::from_ref(&gtid)
+            )),
+            "notFound"
+        );
+        assert_eq!(
+            code(
+                slot_create_impl(
+                    &sessions,
+                    "p",
+                    &gtid,
+                    "b",
+                    SlotKind::Text,
+                    false,
+                    false,
+                    None
+                )
+                .map(|_| ())
+            ),
+            "notFound"
+        );
+        assert_eq!(
+            code(slot_update_impl(&sessions, "p", &gslot.id, "b", false, false, None).map(|_| ())),
+            "notFound"
+        );
+        assert_eq!(
+            code(slot_delete_impl(&sessions, "p", &gslot.id)),
+            "notFound"
+        );
+        assert_eq!(
+            code(slots_reorder_impl(
+                &sessions,
+                "p",
+                &gtid,
+                std::slice::from_ref(&gslot.id)
+            )),
+            "notFound"
+        );
+        assert_eq!(
+            code(entry_create_impl(&sessions, "p", &gtid, None).map(|_| ())),
+            "notFound"
+        );
+        let delete = entry_delete_impl(&sessions, "p", &ge.id).unwrap_err();
+        assert_eq!(
+            (delete.code.as_str(), delete.message.as_str()),
+            ("invalid", GROUP_ONLY)
+        );
+
+        assert_eq!(
+            slots_list_impl(&sessions, "p", &gtid).unwrap(),
+            vec![gslot.clone()]
+        );
+        let seed = types_seed_builtin_impl(&sessions, "p").unwrap_err();
+        assert_eq!(
+            (seed.code.as_str(), seed.message.as_str()),
+            ("invalid", "this project uses its group's types")
+        );
+    }
+
+    #[test]
+    fn unavailable_group_gives_own_data_only() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = dir.path().join("g.db");
+        let ppath = dir.path().join("p.db");
+        let gid = put_group(&sessions, "g", &gpath);
+        put_project(
+            &sessions,
+            "p",
+            &ppath,
+            Some((gid.as_str(), gpath.as_path())),
+        );
+        sessions.remove("g");
+        sessions.remove("p");
+        std::fs::remove_file(&gpath).unwrap();
+
+        let (conn, group_status) = open_project(&ppath).unwrap();
+        assert_eq!(group_status, GroupStatus::Unavailable);
+        sessions.insert(
+            "p",
+            Session::Project {
+                conn,
+                group_status,
+                path: ppath.clone(),
+            },
+        );
+
+        assert!(types_list_impl(&sessions, "p").unwrap().is_empty());
+        types_seed_builtin_impl(&sessions, "p").unwrap();
+        let tid = types_list_impl(&sessions, "p").unwrap()[0]
+            .entry_type
+            .id
+            .clone();
+        let e = entry_create_impl(&sessions, "p", &tid, Some("Own")).unwrap();
+        let listed = entries_list_impl(&sessions, "p", None).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].source, EntrySource::Own);
+        assert_eq!(
+            entry_aliases_impl(&sessions, "p", &e.id).unwrap()[0].origin,
+            AliasOrigin::Own
+        );
+        assert_eq!(entry_get_impl(&sessions, "p", &e.id).unwrap(), e);
+    }
+
+    #[test]
+    fn missing_session_is_no_session() {
+        let sessions = Sessions::default();
+        assert_eq!(
+            entries_list_impl(&sessions, "nobody", None)
+                .unwrap_err()
+                .code,
+            "noSession"
+        );
+        assert_eq!(
+            types_list_impl(&sessions, "nobody").unwrap_err().code,
+            "noSession"
+        );
+    }
+
+    #[test]
     fn plain_project_lists_own_types() {
         let dir = TempDir::new().unwrap();
         let sessions = Sessions::default();
