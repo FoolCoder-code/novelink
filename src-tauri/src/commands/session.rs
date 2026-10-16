@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, params};
 
-use crate::db::manuscript::{NodeKind, create_node};
+use crate::db::entries::list_entries;
+use crate::db::manuscript::{NodeKind, book_word_count, create_node};
+use crate::db::registry::{open_registry, set_stats, upsert_group, upsert_project};
 use crate::db::{
     DbError, GroupStatus, create_group, create_project, meta_get, open_group, open_project,
     seed_builtin_types,
@@ -60,6 +62,42 @@ fn add_member(group_file: &Path, project_id: &str, folder: &Path) -> Result<(), 
     Ok(())
 }
 
+/// Best effort: a registry failure is logged and never fails the command.
+fn record_registry(
+    registry: Option<&Path>,
+    record: impl FnOnce(&Connection) -> Result<(), DbError>,
+) {
+    let Some(path) = registry else { return };
+    if let Err(e) = open_registry(path).and_then(|reg| record(&reg)) {
+        log::warn!("registry: {e}");
+    }
+}
+
+fn record_group(registry: Option<&Path>, conn: &Connection, folder: &Path) {
+    record_registry(registry, |reg| {
+        let id = meta_get(conn, "id")?.unwrap_or_default();
+        let name = meta_get(conn, "name")?.unwrap_or_default();
+        upsert_group(reg, &id, &folder.to_string_lossy(), &name)
+    });
+}
+
+fn record_project(registry: Option<&Path>, conn: &Connection, folder: &Path) {
+    record_registry(registry, |reg| {
+        let id = meta_get(conn, "id")?.unwrap_or_default();
+        let name = meta_get(conn, "name")?.unwrap_or_default();
+        let group_id = meta_get(conn, "group_id")?;
+        upsert_project(
+            reg,
+            &id,
+            &folder.to_string_lossy(),
+            &name,
+            group_id.as_deref(),
+        )?;
+        let entries = list_entries(conn, None)?.len() as i64;
+        set_stats(reg, &id, book_word_count(conn)?, entries)
+    });
+}
+
 #[derive(Clone, Copy)]
 enum Template {
     Blank,
@@ -99,13 +137,14 @@ pub fn session_create_group_impl(
     label: &str,
     folder: &str,
     name: &str,
-    _registry: Option<&Path>,
+    registry: Option<&Path>,
 ) -> Result<SessionInfo, IpcError> {
     let folder = Path::new(folder);
     let file = new_db_file(folder)?;
     make_folder(folder)?;
     let conn = create_group(&file, name)?;
     seed_builtin_types(&conn)?;
+    record_group(registry, &conn, folder);
     register(
         sessions,
         label,
@@ -123,7 +162,7 @@ pub fn session_create_project_impl(
     name: &str,
     group_folder: Option<&str>,
     template: &str,
-    _registry: Option<&Path>,
+    registry: Option<&Path>,
 ) -> Result<SessionInfo, IpcError> {
     let template = Template::parse(template)?;
     let folder = Path::new(folder);
@@ -151,6 +190,7 @@ pub fn session_create_project_impl(
         let id = meta_get(&conn, "id")?.unwrap_or_default();
         add_member(Path::new(gf), &id, folder)?;
     }
+    record_project(registry, &conn, folder);
     register(
         sessions,
         label,
@@ -166,10 +206,11 @@ pub fn session_open_group_impl(
     sessions: &Sessions,
     label: &str,
     folder: &str,
-    _registry: Option<&Path>,
+    registry: Option<&Path>,
 ) -> Result<SessionInfo, IpcError> {
     let folder = Path::new(folder);
     let conn = open_group(&db_file(folder)?)?;
+    record_group(registry, &conn, folder);
     register(
         sessions,
         label,
@@ -184,7 +225,7 @@ pub fn session_open_project_impl(
     sessions: &Sessions,
     label: &str,
     folder: &str,
-    _registry: Option<&Path>,
+    registry: Option<&Path>,
 ) -> Result<SessionInfo, IpcError> {
     let folder = Path::new(folder);
     let file = db_file(folder)?;
@@ -203,6 +244,7 @@ pub fn session_open_project_impl(
             let _ = add_member(Path::new(&gp), &id, folder);
         }
     }
+    record_project(registry, &conn, folder);
     register(
         sessions,
         label,
@@ -293,6 +335,8 @@ pub fn session_close(window: tauri::Window, state: tauri::State<'_, Sessions>) {
 
 #[cfg(test)]
 mod tests {
+    use crate::db::entries::create_entry;
+    use crate::db::registry::{list_groups, list_projects, open_registry};
     use crate::db::{EntryType, list_types};
 
     /// The connection's own types only (no group types).
@@ -671,5 +715,95 @@ mod tests {
 
         session_open_project_impl(&sessions, "p", &qpath, None).unwrap();
         assert_eq!(members(&gpath), [(p.id, qpath)]);
+    }
+
+    fn reg_db(dir: &TempDir) -> PathBuf {
+        dir.path().join("app.db")
+    }
+
+    #[test]
+    fn registry_rows_carry_id_name_and_group() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let reg = reg_db(&dir);
+        let gpath = path_str(&dir.path().join("g"));
+        let ppath = path_str(&dir.path().join("p"));
+        let g = session_create_group_impl(&sessions, "g", &gpath, "G", Some(&reg)).unwrap();
+        let p = session_create_project_impl(
+            &sessions,
+            "p",
+            &ppath,
+            "P",
+            Some(&gpath),
+            "blank",
+            Some(&reg),
+        )
+        .unwrap();
+
+        let conn = open_registry(&reg).unwrap();
+        let groups = list_groups(&conn).unwrap();
+        assert_eq!(groups.len(), 1);
+        assert_eq!(
+            (groups[0].id.as_str(), groups[0].path.as_str()),
+            (g.id.as_str(), gpath.as_str())
+        );
+        assert_eq!(groups[0].name, "G");
+        let projects = list_projects(&conn).unwrap();
+        assert_eq!(projects.len(), 1);
+        assert_eq!(
+            (projects[0].id.as_str(), projects[0].path.as_str()),
+            (p.id.as_str(), ppath.as_str())
+        );
+        assert_eq!(projects[0].name, "P");
+        assert_eq!(projects[0].group_id.as_deref(), Some(g.id.as_str()));
+    }
+
+    #[test]
+    fn registry_stats_count_own_entries_on_reopen() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let reg = reg_db(&dir);
+        let ppath = path_str(&dir.path().join("p"));
+        session_create_project_impl(&sessions, "p", &ppath, "P", None, "novel", Some(&reg))
+            .unwrap();
+        let type_id = sessions
+            .with("p", |s| Ok(list_types(s.conn())?[0].id.clone()))
+            .unwrap();
+        sessions
+            .with("p", |s| {
+                create_entry(s.conn(), &type_id, Some("甲"))?;
+                Ok(())
+            })
+            .unwrap();
+        sessions.remove("p");
+
+        session_open_project_impl(&sessions, "p", &ppath, Some(&reg)).unwrap();
+        let rows = list_projects(&open_registry(&reg).unwrap()).unwrap();
+        assert_eq!(rows[0].entry_count, Some(1));
+        assert_eq!(rows[0].word_count, Some(0));
+    }
+
+    #[test]
+    fn registry_failure_does_not_fail_the_command() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let blocker = dir.path().join("afile");
+        fs::write(&blocker, b"").unwrap();
+        let reg = blocker.join("app.db");
+        let gpath = path_str(&dir.path().join("g"));
+        let ppath = path_str(&dir.path().join("p"));
+        session_create_group_impl(&sessions, "g", &gpath, "G", Some(&reg)).unwrap();
+        session_create_project_impl(
+            &sessions,
+            "p",
+            &ppath,
+            "P",
+            Some(&gpath),
+            "blank",
+            Some(&reg),
+        )
+        .unwrap();
+        sessions.remove("p");
+        session_open_project_impl(&sessions, "p", &ppath, Some(&reg)).unwrap();
     }
 }
