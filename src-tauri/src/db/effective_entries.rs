@@ -736,10 +736,20 @@ mod tests {
         let conn = attached_project(dir.path(), &gid, &gpath);
         assert!(matches!(
             group_available(&conn),
-            Err(DbError::NewerSchema {
-                found: 99,
-                supported: 1
-            })
+            Err(DbError::NewerSchema { found: 99, supported })
+                if supported == crate::db::schema::GROUP_MIGRATIONS.len() as i64
         ));
+    }
+
+    #[test]
+    fn outdated_group_file_asks_for_an_upgrade() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid, _) = seeded_group(dir.path());
+        Connection::open(&gpath)
+            .unwrap()
+            .execute_batch("PRAGMA user_version = 1")
+            .unwrap();
+        let conn = attached_project(dir.path(), &gid, &gpath);
+        assert!(matches!(group_available(&conn), Err(DbError::Invalid(_))));
     }
 }
