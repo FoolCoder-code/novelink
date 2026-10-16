@@ -193,6 +193,51 @@ pub fn list_groups(conn: &Connection) -> Result<Vec<GroupRecord>> {
     Ok(rows)
 }
 
+/// Sets the archived flag. Archived projects do not count toward a group's `project_count`.
+pub fn set_archived(conn: &Connection, id: &str, archived: bool) -> Result<()> {
+    let n = conn.execute(
+        "UPDATE projects SET archived = ?2 WHERE id = ?1",
+        params![id, archived],
+    )?;
+    affected(n, "project", id)
+}
+
+pub fn set_stats(conn: &Connection, id: &str, word_count: i64, entry_count: i64) -> Result<()> {
+    let n = conn.execute(
+        "UPDATE projects SET word_count = ?2, entry_count = ?3 WHERE id = ?1",
+        params![id, word_count, entry_count],
+    )?;
+    affected(n, "project", id)
+}
+
+/// Removes the registry row only. No file on disk changes.
+pub fn forget_project(conn: &Connection, id: &str) -> Result<()> {
+    let n = conn.execute("DELETE FROM projects WHERE id = ?1", [id])?;
+    affected(n, "project", id)
+}
+
+/// Removes the group row and clears `group_id` on its projects, in one transaction.
+/// No file on disk changes.
+pub fn forget_group(conn: &Connection, id: &str) -> Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
+        "UPDATE projects SET group_id = NULL WHERE group_id = ?1",
+        [id],
+    )?;
+    let n = tx.execute("DELETE FROM groups WHERE id = ?1", [id])?;
+    affected(n, "group", id)?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn affected(n: usize, kind: &str, id: &str) -> Result<()> {
+    if n == 0 {
+        Err(DbError::NotFound(format!("{kind} {id}")))
+    } else {
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -322,5 +367,79 @@ mod tests {
             .map(|p| p.id)
             .collect();
         assert_eq!(ids, ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn archive_toggles_and_unknown_id_is_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open_app(dir.path());
+        upsert_project(&conn, "p1", "/a", "P", None).unwrap();
+        set_archived(&conn, "p1", true).unwrap();
+        assert!(list_projects(&conn).unwrap()[0].archived);
+        set_archived(&conn, "p1", false).unwrap();
+        assert!(!list_projects(&conn).unwrap()[0].archived);
+        assert!(matches!(
+            set_archived(&conn, "nope", true),
+            Err(DbError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn project_count_ignores_archived_projects() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open_app(dir.path());
+        upsert_group(&conn, "g1", "/g", "G").unwrap();
+        upsert_project(&conn, "p1", "/p1", "P1", Some("g1")).unwrap();
+        upsert_project(&conn, "p2", "/p2", "P2", Some("g1")).unwrap();
+        set_archived(&conn, "p2", true).unwrap();
+        assert_eq!(list_groups(&conn).unwrap()[0].project_count, 1);
+    }
+
+    #[test]
+    fn stats_are_stored_and_unknown_id_is_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open_app(dir.path());
+        upsert_project(&conn, "p1", "/a", "P", None).unwrap();
+        set_stats(&conn, "p1", 1200, 14).unwrap();
+        let p = &list_projects(&conn).unwrap()[0];
+        assert_eq!((p.word_count, p.entry_count), (Some(1200), Some(14)));
+        assert!(matches!(
+            set_stats(&conn, "nope", 1, 1),
+            Err(DbError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn forget_project_removes_row_but_not_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open_app(dir.path());
+        let pdir = folder(dir.path(), "p", true);
+        upsert_project(&conn, "p1", &pdir, "P", None).unwrap();
+        forget_project(&conn, "p1").unwrap();
+        assert!(list_projects(&conn).unwrap().is_empty());
+        assert!(Path::new(&pdir).join("novelink.db").exists());
+        assert!(matches!(
+            forget_project(&conn, "p1"),
+            Err(DbError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn forget_group_clears_project_group_id_and_keeps_projects() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open_app(dir.path());
+        let gdir = folder(dir.path(), "g", true);
+        upsert_group(&conn, "g1", &gdir, "G").unwrap();
+        upsert_project(&conn, "p1", "/p1", "P1", Some("g1")).unwrap();
+        forget_group(&conn, "g1").unwrap();
+        assert!(list_groups(&conn).unwrap().is_empty());
+        let projects = list_projects(&conn).unwrap();
+        assert_eq!(projects.len(), 1);
+        assert_eq!(projects[0].group_id, None);
+        assert!(Path::new(&gdir).join("novelink.db").exists());
+        assert!(matches!(
+            forget_group(&conn, "g1"),
+            Err(DbError::NotFound(_))
+        ));
     }
 }
