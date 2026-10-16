@@ -1,9 +1,12 @@
 //! Entry type, slot, entry and alias commands. Logic lives in the `*_impl` functions.
 #![allow(dead_code)]
 
+use rusqlite::{Connection, OptionalExtension};
+
 use crate::db::effective_entries::{
-    EffectiveEntry, EffectiveValue, EntrySource, effective_values, get_effective_entry,
-    list_effective_entries, list_overrides, revert_override, set_override,
+    AliasOrigin, EffectiveAlias, EffectiveEntry, EffectiveValue, EntrySource, add_alias_addition,
+    effective_aliases, effective_values, get_effective_entry, group_available,
+    list_effective_entries, list_overrides, remove_alias_addition, revert_override, set_override,
 };
 use crate::db::effective_types::{EffectiveType, list_effective_slots, list_effective_types};
 use crate::db::types::{self, EntryType, Slot, SlotKind};
@@ -13,8 +16,15 @@ use crate::session::{Session, Sessions};
 
 const GROUP_ONLY: &str = "group data can only be changed from the group";
 
+fn invalid(message: &str) -> IpcError {
+    IpcError {
+        code: "invalid".into(),
+        message: message.into(),
+    }
+}
+
 fn group_only() -> IpcError {
-    DbError::Invalid(GROUP_ONLY.into()).into()
+    invalid(GROUP_ONLY)
 }
 
 pub fn types_list_impl(sessions: &Sessions, label: &str) -> Result<Vec<EffectiveType>, IpcError> {
@@ -67,7 +77,7 @@ pub fn types_seed_builtin_impl(sessions: &Sessions, label: &str) -> Result<(), I
                 ..
             }
         ) {
-            return Err(DbError::Invalid("this project uses its group's types".into()).into());
+            return Err(invalid("this project uses its group's types"));
         }
         Ok(seed_builtin_types(s.conn())?)
     })
@@ -233,6 +243,201 @@ pub fn entry_overrides_impl(
         }
         Ok(list_overrides(conn, entry_id)?)
     })
+}
+
+enum AliasLoc {
+    Own,
+    Group,
+    Addition { group_entry_id: String },
+}
+
+/// Finds where an alias lives. `main` holds additions only in a project file.
+fn alias_location(conn: &Connection, id: &str, is_project: bool) -> Result<AliasLoc, DbError> {
+    let own: Option<i64> = conn
+        .query_row(
+            "SELECT 1 FROM main.entry_aliases WHERE id = ?1",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if own.is_some() {
+        return Ok(AliasLoc::Own);
+    }
+    if is_project {
+        let gid: Option<String> = conn
+            .query_row(
+                "SELECT group_entry_id FROM main.entry_alias_additions WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(group_entry_id) = gid {
+            return Ok(AliasLoc::Addition { group_entry_id });
+        }
+    }
+    if group_available(conn)? {
+        let grp: Option<i64> = conn
+            .query_row("SELECT 1 FROM grp.entry_aliases WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        if grp.is_some() {
+            return Ok(AliasLoc::Group);
+        }
+    }
+    Err(DbError::NotFound(format!("alias {id}")))
+}
+
+/// Renames a project alias addition. It is removed and added again, so its id changes.
+fn rename_addition(
+    conn: &Connection,
+    id: &str,
+    group_entry_id: &str,
+    text: &str,
+) -> Result<(), DbError> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(DbError::Invalid("alias text is empty".into()));
+    }
+    if effective_aliases(conn, group_entry_id)?
+        .iter()
+        .any(|a| a.id != id && a.text == text)
+    {
+        return Err(DbError::Invalid(format!("duplicate alias: {text}")));
+    }
+    remove_alias_addition(conn, id)?;
+    add_alias_addition(conn, group_entry_id, text)?;
+    Ok(())
+}
+
+pub fn entry_aliases_impl(
+    sessions: &Sessions,
+    label: &str,
+    entry_id: &str,
+) -> Result<Vec<EffectiveAlias>, IpcError> {
+    sessions.with(label, |s| Ok(effective_aliases(s.conn(), entry_id)?))
+}
+
+/// Group entries get a project alias addition. Own entries get a plain alias.
+pub fn entry_alias_add_impl(
+    sessions: &Sessions,
+    label: &str,
+    entry_id: &str,
+    text: &str,
+) -> Result<EffectiveAlias, IpcError> {
+    sessions.with(label, |s| {
+        let conn = s.conn();
+        match get_effective_entry(conn, entry_id)?.source {
+            EntrySource::Own => {
+                let a = entries::add_alias(conn, entry_id, text)?;
+                Ok(EffectiveAlias {
+                    id: a.id,
+                    text: a.text,
+                    is_primary: a.is_primary,
+                    origin: AliasOrigin::Own,
+                })
+            }
+            _ => Ok(add_alias_addition(conn, entry_id, text)?),
+        }
+    })
+}
+
+pub fn entry_alias_rename_impl(
+    sessions: &Sessions,
+    label: &str,
+    alias_id: &str,
+    text: &str,
+) -> Result<(), IpcError> {
+    sessions.with(label, |s| {
+        let is_project = matches!(s, Session::Project { .. });
+        let conn = s.conn();
+        match alias_location(conn, alias_id, is_project)? {
+            AliasLoc::Own => Ok(entries::rename_alias(conn, alias_id, text)?),
+            AliasLoc::Group => Err(group_only()),
+            AliasLoc::Addition { group_entry_id } => {
+                Ok(rename_addition(conn, alias_id, &group_entry_id, text)?)
+            }
+        }
+    })
+}
+
+pub fn entry_alias_set_primary_impl(
+    sessions: &Sessions,
+    label: &str,
+    alias_id: &str,
+) -> Result<(), IpcError> {
+    sessions.with(label, |s| {
+        let is_project = matches!(s, Session::Project { .. });
+        let conn = s.conn();
+        match alias_location(conn, alias_id, is_project)? {
+            AliasLoc::Own => Ok(entries::set_primary_alias(conn, alias_id)?),
+            AliasLoc::Group => Err(group_only()),
+            AliasLoc::Addition { .. } => Err(invalid("alias additions are never primary")),
+        }
+    })
+}
+
+pub fn entry_alias_remove_impl(
+    sessions: &Sessions,
+    label: &str,
+    alias_id: &str,
+) -> Result<(), IpcError> {
+    sessions.with(label, |s| {
+        let is_project = matches!(s, Session::Project { .. });
+        let conn = s.conn();
+        match alias_location(conn, alias_id, is_project)? {
+            AliasLoc::Own => Ok(entries::delete_alias(conn, alias_id)?),
+            AliasLoc::Group => Err(group_only()),
+            AliasLoc::Addition { .. } => Ok(remove_alias_addition(conn, alias_id)?),
+        }
+    })
+}
+
+#[tauri::command]
+pub fn entry_aliases(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    entry_id: String,
+) -> Result<Vec<EffectiveAlias>, IpcError> {
+    entry_aliases_impl(&state, window.label(), &entry_id)
+}
+
+#[tauri::command]
+pub fn entry_alias_add(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    entry_id: String,
+    text: String,
+) -> Result<EffectiveAlias, IpcError> {
+    entry_alias_add_impl(&state, window.label(), &entry_id, &text)
+}
+
+#[tauri::command]
+pub fn entry_alias_rename(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    alias_id: String,
+    text: String,
+) -> Result<(), IpcError> {
+    entry_alias_rename_impl(&state, window.label(), &alias_id, &text)
+}
+
+#[tauri::command]
+pub fn entry_alias_set_primary(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    alias_id: String,
+) -> Result<(), IpcError> {
+    entry_alias_set_primary_impl(&state, window.label(), &alias_id)
+}
+
+#[tauri::command]
+pub fn entry_alias_remove(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    alias_id: String,
+) -> Result<(), IpcError> {
+    entry_alias_remove_impl(&state, window.label(), &alias_id)
 }
 
 #[tauri::command]
@@ -777,6 +982,98 @@ mod tests {
             entry_get_impl(&sessions, "p", &ge.id).unwrap().source,
             EntrySource::Group
         );
+    }
+
+    #[test]
+    fn group_alias_crud_round_trip() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        put_group(&sessions, "g", &dir.path().join("g.db"));
+        let tid = types_list_impl(&sessions, "g").unwrap()[0]
+            .entry_type
+            .id
+            .clone();
+        let e = entry_create_impl(&sessions, "g", &tid, None).unwrap();
+
+        let a = entry_alias_add_impl(&sessions, "g", &e.id, "A").unwrap();
+        let b = entry_alias_add_impl(&sessions, "g", &e.id, "B").unwrap();
+        assert_eq!((a.is_primary, b.is_primary), (true, false));
+        assert_eq!(a.origin, AliasOrigin::Own);
+        let v = serde_json::to_value(&b).unwrap();
+        assert_eq!(
+            (v["isPrimary"].clone(), v["origin"].clone()),
+            (false.into(), "own".into())
+        );
+
+        entry_alias_set_primary_impl(&sessions, "g", &b.id).unwrap();
+        entry_alias_rename_impl(&sessions, "g", &a.id, "AA").unwrap();
+        let texts: Vec<(String, bool)> = entry_aliases_impl(&sessions, "g", &e.id)
+            .unwrap()
+            .into_iter()
+            .map(|x| (x.text, x.is_primary))
+            .collect();
+        assert_eq!(texts, [("B".into(), true), ("AA".into(), false)]);
+
+        entry_alias_remove_impl(&sessions, "g", &a.id).unwrap();
+        assert_eq!(entry_aliases_impl(&sessions, "g", &e.id).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn project_alias_routing_on_group_entry() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = dir.path().join("g.db");
+        let gid = put_group(&sessions, "g", &gpath);
+        put_project(
+            &sessions,
+            "p",
+            &dir.path().join("p.db"),
+            Some((gid.as_str(), gpath.as_path())),
+        );
+
+        let tid = types_list_impl(&sessions, "g").unwrap()[0]
+            .entry_type
+            .id
+            .clone();
+        let ge = entry_create_impl(&sessions, "g", &tid, Some("Hero")).unwrap();
+        let group_alias = entry_aliases_impl(&sessions, "p", &ge.id).unwrap()[0]
+            .id
+            .clone();
+
+        let add = entry_alias_add_impl(&sessions, "p", &ge.id, "Protagonist").unwrap();
+        assert_eq!((add.origin, add.is_primary), (AliasOrigin::Project, false));
+        let origins: Vec<AliasOrigin> = entry_aliases_impl(&sessions, "p", &ge.id)
+            .unwrap()
+            .into_iter()
+            .map(|a| a.origin)
+            .collect();
+        assert_eq!(origins, [AliasOrigin::Group, AliasOrigin::Project]);
+
+        let err = entry_alias_add_impl(&sessions, "p", &ge.id, "Hero").unwrap_err();
+        assert_eq!(err.code, "invalid");
+
+        entry_alias_rename_impl(&sessions, "p", &add.id, "Lead").unwrap();
+        let texts: Vec<String> = entry_aliases_impl(&sessions, "p", &ge.id)
+            .unwrap()
+            .into_iter()
+            .map(|a| a.text)
+            .collect();
+        assert_eq!(texts, ["Hero", "Lead"]);
+        let lead = entry_aliases_impl(&sessions, "p", &ge.id).unwrap()[1]
+            .id
+            .clone();
+        entry_alias_remove_impl(&sessions, "p", &lead).unwrap();
+        assert_eq!(entry_aliases_impl(&sessions, "p", &ge.id).unwrap().len(), 1);
+
+        let e = entry_alias_rename_impl(&sessions, "p", &group_alias, "Renamed").unwrap_err();
+        assert_eq!(
+            (e.code.as_str(), e.message.as_str()),
+            ("invalid", GROUP_ONLY)
+        );
+        let e = entry_alias_set_primary_impl(&sessions, "p", &group_alias).unwrap_err();
+        assert_eq!(e.message, GROUP_ONLY);
+        let e = entry_alias_remove_impl(&sessions, "p", &group_alias).unwrap_err();
+        assert_eq!(e.message, GROUP_ONLY);
     }
 
     #[test]
