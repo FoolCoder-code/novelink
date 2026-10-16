@@ -3,9 +3,12 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { defineComponent, h } from 'vue'
+import { saveEntry } from '@/api/save'
 import { getEntryNames, getTypeCounts, listEntrySummaries } from '@/api/summary'
 import { getEntry, listEntryAliases, listEntryValues, listSlots, listTypes, type EffectiveType, type Slot } from '@/api/world'
+import { REQUIRED_MESSAGE } from '@/components/db/entry/useEntryDraft'
 import { useDbStore } from '@/stores/db'
+import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
 import DbEntryView from './DbEntryView.vue'
 
@@ -182,5 +185,124 @@ describe('DbEntryView loading and layout', () => {
     expect(wrapper.text()).toContain('這是群組條目。覆寫的欄位只影響這個專案。')
     expect(wrapper.findAll('.slot-stub')[0].attributes('data-state')).toBe('inherited')
     expect(wrapper.findAll('.slot-stub')[1].attributes('data-state')).toBe('inherited')
+  })
+})
+
+describe('DbEntryView save, guard and group flows', () => {
+  it('saves the changed slot, rebases the draft and refreshes the list', async () => {
+    vi.mocked(saveEntry).mockResolvedValue({
+      entry: entryFixture('e1'),
+      values: ownValues.map((v) => (v.slotId === 'age' ? { ...v, valueJson: '30' } : v)),
+      aliases: [],
+    })
+    const { wrapper } = await mountAt('/db/t-char/e1')
+    wrapper.findAllComponents(SlotStub)[1].vm.$emit('update:modelValue', 30)
+    await flushPromises()
+    expect(useDirtyStore().isDirty).toBe(true)
+    await wrapper.find('.nl-btn--primary').trigger('click')
+    await flushPromises()
+    expect(saveEntry).toHaveBeenCalledWith('e1', { values: [{ slotId: 'age', valueJson: '30' }], aliases: null })
+    expect(useDirtyStore().isDirty).toBe(false)
+    expect(wrapper.find('.nl-btn--primary').attributes('disabled')).toBeDefined()
+    expect(listTypes).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps Save disabled and makes no call when nothing changed', async () => {
+    const { wrapper } = await mountAt('/db/t-char/e1')
+    expect(wrapper.find('.nl-btn--primary').attributes('disabled')).toBeDefined()
+    expect(saveEntry).not.toHaveBeenCalled()
+  })
+
+  it('blocks save on a required empty field and shows the error on it', async () => {
+    const { wrapper } = await mountAt('/db/t-char/e1')
+    wrapper.findAllComponents(SlotStub)[0].vm.$emit('update:modelValue', '')
+    await flushPromises()
+    await wrapper.find('.nl-btn--primary').trigger('click')
+    await flushPromises()
+    expect(saveEntry).not.toHaveBeenCalled()
+    expect(wrapper.findAll('.slot-stub')[0].attributes('data-error')).toBe(REQUIRED_MESSAGE)
+    expect(useDirtyStore().isDirty).toBe(true)
+  })
+
+  it('shows the API error in an alert and keeps the draft dirty', async () => {
+    vi.mocked(saveEntry).mockRejectedValue({ code: 'sqlite', message: '寫入失敗' })
+    const { wrapper } = await mountAt('/db/t-char/e1')
+    wrapper.findAllComponents(SlotStub)[1].vm.$emit('update:modelValue', 30)
+    await flushPromises()
+    await wrapper.find('.nl-btn--primary').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').text()).toBe('寫入失敗')
+    expect(useDirtyStore().isDirty).toBe(true)
+  })
+
+  it('registers the unsaved guard and unregisters it on unmount', async () => {
+    const { wrapper } = await mountAt('/db/t-char/e1')
+    const dirty = useDirtyStore()
+    expect(dirty.sources.has('entry:e1')).toBe(true)
+    wrapper.findAllComponents(SlotStub)[1].vm.$emit('update:modelValue', 30)
+    await flushPromises()
+    expect(dirty.dirtyIds).toEqual(['entry:e1'])
+    wrapper.unmount()
+    expect(dirty.sources.has('entry:e1')).toBe(false)
+  })
+
+  it('asks before switching entries and stays when cancelled', async () => {
+    const { wrapper, router } = await mountAt('/db/t-char/e1')
+    wrapper.findAllComponents(SlotStub)[1].vm.$emit('update:modelValue', 30)
+    await flushPromises()
+    vi.spyOn(useDirtyStore(), 'confirmDiscard').mockResolvedValue(false)
+    await router.push('/db/t-char/e2')
+    await flushPromises()
+    expect(router.currentRoute.value.params.entryId).toBe('e1')
+  })
+
+  it('overrides an inherited group slot and saves the overridden value', async () => {
+    vi.mocked(saveEntry).mockResolvedValue({
+      entry: entryFixture('e1', 'overridden'),
+      values: [{ slotId: 'name', valueJson: '"專案名"', source: 'override' }],
+      aliases: [],
+    })
+    const { wrapper } = await mountAt('/db/t-char/e1', {
+      prepare: () => {
+        vi.mocked(getEntry).mockResolvedValue(entryFixture('e1', 'group'))
+        vi.mocked(listEntryValues).mockResolvedValue([{ slotId: 'name', valueJson: '"群組名"', source: 'group' }])
+      },
+    })
+    expect(wrapper.findAll('.slot-stub')[0].attributes('data-state')).toBe('inherited')
+    wrapper.findAllComponents(SlotStub)[0].vm.$emit('override')
+    await flushPromises()
+    expect(wrapper.findAll('.slot-stub')[0].attributes('data-state')).toBe('overridden')
+    wrapper.findAllComponents(SlotStub)[0].vm.$emit('update:modelValue', '專案名')
+    await flushPromises()
+    await wrapper.find('.nl-btn--primary').trigger('click')
+    await flushPromises()
+    expect(saveEntry).toHaveBeenCalledWith('e1', {
+      values: [{ slotId: 'name', valueJson: '"專案名"' }],
+      aliases: null,
+    })
+    expect(wrapper.findAll('.slot-stub')[0].attributes('data-state')).toBe('overridden')
+  })
+
+  it('reverts a baseline override, shows the hint, and sends null on save', async () => {
+    vi.mocked(saveEntry).mockResolvedValue({
+      entry: entryFixture('e1', 'group'),
+      values: [{ slotId: 'age', valueJson: '40', source: 'group' }],
+      aliases: [],
+    })
+    const { wrapper } = await mountAt('/db/t-char/e1', {
+      prepare: () => {
+        vi.mocked(getEntry).mockResolvedValue(entryFixture('e1', 'group'))
+        vi.mocked(listEntryValues).mockResolvedValue([{ slotId: 'age', valueJson: '40', source: 'override' }])
+      },
+    })
+    expect(wrapper.findAll('.slot-stub')[1].attributes('data-state')).toBe('overridden')
+    wrapper.findAllComponents(SlotStub)[1].vm.$emit('revert')
+    await flushPromises()
+    expect(wrapper.findAll('.slot-stub')[1].attributes('data-state')).toBe('inherited')
+    expect(wrapper.text()).toContain('儲存後套用群組值')
+    await wrapper.find('.nl-btn--primary').trigger('click')
+    await flushPromises()
+    expect(saveEntry).toHaveBeenCalledWith('e1', { values: [{ slotId: 'age', valueJson: null }], aliases: null })
+    expect(wrapper.text()).not.toContain('儲存後套用群組值')
   })
 })

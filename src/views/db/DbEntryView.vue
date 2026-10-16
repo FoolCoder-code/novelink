@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { onBeforeRouteUpdate, RouterLink, useRoute } from 'vue-router'
 import EntryHeader from '@/components/db/entry/EntryHeader.vue'
 import { useEntryDraft } from '@/components/db/entry/useEntryDraft'
 import SlotField from '@/components/slots/SlotField.vue'
 import { isIpcError } from '@/api/ipc'
+import { saveEntry } from '@/api/save'
 import { getEntry, listEntryAliases, listEntryValues, type EffectiveEntry } from '@/api/world'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useDbStore } from '@/stores/db'
+import { useDirtyStore } from '@/stores/dirty'
 import type { RelationOptions, Value } from '@/db/slots'
 import type { DraftField } from '@/components/db/entry/useEntryDraft'
 
@@ -27,6 +30,28 @@ const notFound = ref(false)
 const loadError = ref<string | null>(null)
 const entry = ref<EffectiveEntry | null>(null)
 const entryName = ref('')
+const saving = ref(false)
+const saveError = ref<string | null>(null)
+const gridEl = ref<HTMLElement | null>(null)
+
+const dirtyStore = useDirtyStore()
+const guard = useUnsavedGuard(`entry:${entryId.value}`, {
+  save: async () => {
+    if (!(await persist())) throw new Error('save blocked')
+  },
+  discard: () => draft.discard(),
+})
+
+watch(
+  () => draft.dirty.value,
+  (dirty) => (dirty ? guard.markDirty() : guard.markClean()),
+)
+
+// Leaving for another entry or type asks first; the reload runs after the switch.
+onBeforeRouteUpdate(async (to, from) => {
+  if (to.params.typeId === from.params.typeId && to.params.entryId === from.params.entryId) return true
+  return dirtyStore.confirmDiscard()
+})
 
 let seq = 0
 
@@ -46,6 +71,7 @@ async function load() {
   loading.value = true
   notFound.value = false
   loadError.value = null
+  saveError.value = null
   try {
     if (!db.slots[tid]) await db.loadSlots(tid)
     if (!db.slots[tid]) throw new Error(db.error ?? GENERIC_ERROR)
@@ -75,6 +101,46 @@ function targetName(f: DraftField): string | undefined {
   return target ? db.typeById(target)?.entryType.name : undefined
 }
 
+function focusField(slotId: string) {
+  const selector = ['input', 'textarea', 'select', 'button']
+    .map((tag) => `[data-slot="${slotId}"] .nl-slot__field ${tag}`)
+    .join(', ')
+  gridEl.value?.querySelector<HTMLElement>(selector)?.focus()
+}
+
+// Returns false when the save was blocked or failed; the page keeps the draft.
+async function persist(): Promise<boolean> {
+  const errs = draft.errors()
+  const invalid = draft.fieldList.value.find((f) => errs[f.slot.id])
+  if (invalid) {
+    focusField(invalid.slot.id)
+    return false
+  }
+  const changes = draft.toChanges()
+  if (changes.values.length === 0) {
+    guard.markClean()
+    return true
+  }
+  saving.value = true
+  saveError.value = null
+  try {
+    const saved = await saveEntry(entryId.value, changes)
+    entry.value = saved.entry
+    draft.reset({ source: saved.entry.source, values: saved.values })
+    try {
+      await db.refresh()
+    } catch {
+      /* the list refreshes on the next visit */
+    }
+    return true
+  } catch (e) {
+    saveError.value = isIpcError(e) ? e.message : GENERIC_ERROR
+    return false
+  } finally {
+    saving.value = false
+  }
+}
+
 watch(() => [typeId.value, entryId.value], load, { immediate: true })
 </script>
 
@@ -96,12 +162,17 @@ watch(() => [typeId.value, entryId.value], load, { immediate: true })
         :type-color="type?.color ?? ''"
         :source="entry.source"
         tab="profile"
+        :can-save="draft.dirty.value"
+        :saving="saving"
+        @save="persist"
       />
+      <p v-if="saveError" class="nl-help nl-help--error dbe-entry__alert" role="alert">{{ saveError }}</p>
       <p v-if="draft.isGroup.value" class="dbe-entry__hint">這是群組條目。覆寫的欄位只影響這個專案。</p>
-      <div class="dbe-entry__grid">
+      <div ref="gridEl" class="dbe-entry__grid">
         <div
           v-for="f in draft.fieldList.value"
           :key="f.slot.id"
+          :data-slot="f.slot.id"
           class="dbe-entry__cell"
           :class="{ 'dbe-entry__cell--wide': f.slot.kind === 'LONG_TEXT' }"
         >
@@ -116,7 +187,10 @@ watch(() => [typeId.value, entryId.value], load, { immediate: true })
             :relation-target-name="f.slot.kind === 'RELATION' ? targetName(f) : undefined"
             :error="errors[f.slot.id] ?? null"
             @update:model-value="draft.setValue(f.slot.id, $event)"
+            @override="draft.override(f.slot.id)"
+            @revert="draft.revert(f.slot.id)"
           />
+          <p v-if="draft.isReverted(f.slot.id)" class="nl-help dbe-entry__revert">儲存後套用群組值 Applies on save</p>
         </div>
       </div>
     </template>
@@ -153,6 +227,8 @@ watch(() => [typeId.value, entryId.value], load, { immediate: true })
   gap: 16px 20px;
   padding: 0 24px;
 }
+.dbe-entry__alert { margin: 0; padding: 0 24px; }
+.dbe-entry__revert { margin: 4px 0 0; }
 .dbe-entry__cell { min-width: 0; }
 .dbe-entry__cell--wide { grid-column: 1 / -1; }
 @container (max-width: 900px) {
