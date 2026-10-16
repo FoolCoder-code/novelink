@@ -1,0 +1,359 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { getEntryNames } from '@/api/summary'
+import {
+  addRelationAlias,
+  createRelation,
+  deleteRelation,
+  deleteRelationAlias,
+  listRelationAliases,
+  listRelationsForEntry,
+  updateRelationKind,
+  type Relation,
+} from '@/api/timeline'
+import type { EffectiveType } from '@/api/world'
+import type { EntryRef } from '@/components/slots/types'
+import ViewBar from '@/components/db/ViewBar.vue'
+import { useDbStore } from '@/stores/db'
+import { useSessionStore } from '@/stores/session'
+import RelationsTable from './RelationsTable.vue'
+
+vi.mock('@/api/summary')
+vi.mock('@/api/timeline')
+vi.mock('@/api/world')
+
+const characterType: EffectiveType = {
+  entryType: { id: 't-char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0 },
+  source: 'own',
+}
+const factionType: EffectiveType = {
+  entryType: { id: 't-fac', name: '勢力', color: 'entity-faction', shape: 'hexagon', sort: 1 },
+  source: 'own',
+}
+
+const relations: Relation[] = [
+  { id: 'r1', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '隸屬', createdAt: 2 },
+  { id: 'r2', sourceEntryId: 'e3', targetEntryId: 'e1', kind: '同伴', createdAt: 1 },
+]
+
+const names = [
+  { id: 'e2', name: '灰港商會', typeId: 't-fac', source: 'own' as const },
+  { id: 'e3', name: '沈舟', typeId: 't-char', source: 'own' as const },
+]
+
+const stub = { render: () => null }
+
+function relationAliases(id: string) {
+  return id === 'r1' ? [{ id: 'ra1', relationId: 'r1', text: '商會信差', sort: 0 }] : []
+}
+
+interface MountOptions {
+  kind?: 'project' | 'group'
+  search?: EntryRef[]
+}
+
+async function mountTable({ kind = 'project', search = [] }: MountOptions = {}) {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  useSessionStore().info = { kind, path: '/p', id: 'p1', name: 'N', groupStatus: null }
+  const db = useDbStore()
+  db.types = [characterType, factionType]
+  vi.spyOn(db.lookup, 'search').mockResolvedValue(search)
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/db/:typeId/:entryId', component: stub },
+      { path: '/group/db/:typeId/:entryId', component: stub },
+    ],
+  })
+  const wrapper = mount(RelationsTable, {
+    props: { entryId: 'e1' },
+    global: { plugins: [pinia, router] },
+    attachTo: document.body,
+  })
+  await flushPromises()
+  return { wrapper, db }
+}
+
+function kindInput(wrapper: VueWrapper, kind: string) {
+  return wrapper.findAll('input[aria-label="種類 Kind"]').find((i) => (i.element as HTMLInputElement).value === kind)
+}
+
+function rowFor(wrapper: VueWrapper, kind: string) {
+  return wrapper.findAll('tbody tr').find((tr) => tr.findAll('input[aria-label="種類 Kind"]').some((i) => (i.element as HTMLInputElement).value === kind))
+}
+
+function waitForDebounce() {
+  return new Promise((resolve) => setTimeout(resolve, 220))
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  vi.mocked(listRelationsForEntry).mockResolvedValue(relations)
+  vi.mocked(listRelationAliases).mockImplementation((id) => Promise.resolve(relationAliases(id)))
+  vi.mocked(getEntryNames).mockResolvedValue(names)
+  vi.mocked(createRelation).mockResolvedValue(relations[0])
+  vi.mocked(updateRelationKind).mockResolvedValue(relations[0])
+  vi.mocked(deleteRelation).mockResolvedValue()
+  vi.mocked(addRelationAlias).mockResolvedValue({ id: 'ra2', relationId: 'r1', text: '港邊人', sort: 1 })
+  vi.mocked(deleteRelationAlias).mockResolvedValue()
+})
+
+describe('RelationsTable rows', () => {
+  it('shows direction, kind, target name and context aliases for each relation', async () => {
+    const { wrapper } = await mountTable()
+    expect(kindInput(wrapper, '隸屬')).toBeDefined()
+    const out = rowFor(wrapper, '隸屬')!
+    expect(out.text()).toContain('→ 指向')
+    expect(out.text()).toContain('灰港商會')
+    expect(out.text()).toContain('商會信差')
+    const incoming = rowFor(wrapper, '同伴')!
+    expect(incoming.text()).toContain('← 被指向')
+    expect(incoming.text()).toContain('沈舟')
+  })
+
+  it('looks up every other entry name in one call', async () => {
+    await mountTable()
+    expect(getEntryNames).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(getEntryNames).mock.calls[0][0]).toEqual(['e2', 'e3'])
+  })
+
+  it('shows the empty state with no relations', async () => {
+    vi.mocked(listRelationsForEntry).mockResolvedValue([])
+    const { wrapper } = await mountTable()
+    expect(wrapper.text()).toContain('尚無關係')
+    expect(getEntryNames).not.toHaveBeenCalled()
+  })
+
+  it('links each target to its profile route under the project prefix', async () => {
+    const { wrapper } = await mountTable()
+    const link = rowFor(wrapper, '隸屬')!.find('a')
+    expect(link.text()).toBe('灰港商會')
+    expect(link.attributes('href')).toBe('/db/t-fac/e2')
+  })
+
+  it('links targets under the group prefix in a group session', async () => {
+    const { wrapper } = await mountTable({ kind: 'group' })
+    expect(rowFor(wrapper, '隸屬')!.find('a').attributes('href')).toBe('/group/db/t-fac/e2')
+  })
+
+  it('wraps the table in a ViewBar with grouping, sorting and view options', async () => {
+    const { wrapper } = await mountTable()
+    expect(wrapper.findComponent(ViewBar).exists()).toBe(true)
+    expect(wrapper.find('[role="toolbar"]').exists()).toBe(true)
+  })
+
+  it('groups rows by kind when asked', async () => {
+    const { wrapper } = await mountTable()
+    wrapper.findComponent(ViewBar).vm.$emit('update:group', 'kind')
+    await flushPromises()
+    const headers = wrapper.findAll('th[scope="rowgroup"]').map((th) => th.text())
+    expect(headers).toEqual(['隸屬', '同伴'])
+  })
+
+  it('sorts rows by creation order when asked', async () => {
+    const { wrapper } = await mountTable()
+    wrapper.findComponent(ViewBar).vm.$emit('update:sort', 'created')
+    await flushPromises()
+    const kinds = wrapper.findAll('input[aria-label="種類 Kind"]').map((i) => (i.element as HTMLInputElement).value)
+    expect(kinds).toEqual(['同伴', '隸屬'])
+  })
+
+  it('applies the compact class in list view', async () => {
+    const { wrapper } = await mountTable()
+    expect(wrapper.find('table').classes()).not.toContain('rt__table--list')
+    wrapper.findComponent(ViewBar).vm.$emit('update:view', 'list')
+    await flushPromises()
+    expect(wrapper.find('table').classes()).toContain('rt__table--list')
+  })
+})
+
+describe('RelationsTable add relation', () => {
+  async function pickFirst(wrapper: VueWrapper, query: string) {
+    await wrapper.find('input[role="combobox"]').setValue(query)
+    await waitForDebounce()
+    await flushPromises()
+  }
+
+  it('creates an outgoing relation when the direction is 指向', async () => {
+    const { wrapper } = await mountTable({ search: [{ id: 'e3', name: '沈舟', typeId: 't-char' }] })
+    await wrapper.find('.rt__form-kind').setValue('同伴')
+    await pickFirst(wrapper, '沈')
+    await wrapper.findAll('[role="option"]')[0].trigger('mousedown')
+    await wrapper.find('form.rt__form').trigger('submit')
+    await flushPromises()
+    expect(createRelation).toHaveBeenCalledWith('e1', 'e3', '同伴')
+    expect(listRelationsForEntry).toHaveBeenCalledTimes(2)
+  })
+
+  it('creates an incoming relation when the direction is 被指向', async () => {
+    const { wrapper } = await mountTable({ search: [{ id: 'e3', name: '沈舟', typeId: 't-char' }] })
+    await wrapper.findAll('form.rt__form button[role="radio"]')[1].trigger('click')
+    await wrapper.find('.rt__form-kind').setValue('僱用')
+    await pickFirst(wrapper, '沈')
+    await wrapper.findAll('[role="option"]')[0].trigger('mousedown')
+    await wrapper.find('form.rt__form').trigger('submit')
+    await flushPromises()
+    expect(createRelation).toHaveBeenCalledWith('e3', 'e1', '僱用')
+  })
+
+  it('moves through options with arrow keys and picks with Enter', async () => {
+    const { wrapper } = await mountTable({ search: [
+      { id: 'e2', name: '灰港商會', typeId: 't-fac' },
+      { id: 'e3', name: '沈舟', typeId: 't-char' },
+    ] })
+    const combo = wrapper.find('input[role="combobox"]')
+    await wrapper.find('.rt__form-kind').setValue('同伴')
+    await pickFirst(wrapper, '')
+    expect(combo.attributes('aria-expanded')).toBe('true')
+    await combo.trigger('keydown', { key: 'ArrowDown' })
+    expect(combo.attributes('aria-activedescendant')).toBeDefined()
+    await combo.trigger('keydown', { key: 'Enter' })
+    await wrapper.find('form.rt__form').trigger('submit')
+    await flushPromises()
+    expect(createRelation).toHaveBeenCalledWith('e1', 'e3', '同伴')
+  })
+
+  it('closes the options with Escape', async () => {
+    const { wrapper } = await mountTable({ search: [{ id: 'e3', name: '沈舟', typeId: 't-char' }] })
+    const combo = wrapper.find('input[role="combobox"]')
+    await pickFirst(wrapper, '沈')
+    await combo.trigger('keydown', { key: 'Escape' })
+    expect(combo.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('[role="listbox"]').exists()).toBe(false)
+  })
+
+  it('blocks a self relation inline without calling the API', async () => {
+    const { wrapper } = await mountTable({ search: [{ id: 'e1', name: '林默', typeId: 't-char' }] })
+    await wrapper.find('.rt__form-kind').setValue('自我')
+    await pickFirst(wrapper, '林')
+    await wrapper.findAll('[role="option"]')[0].trigger('mousedown')
+    await wrapper.find('form.rt__form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('.rt__form-error').text()).toBe('不能與自己建立關係')
+    expect(createRelation).not.toHaveBeenCalled()
+  })
+
+  it('requires a kind and a target', async () => {
+    const { wrapper } = await mountTable()
+    await wrapper.find('form.rt__form').trigger('submit')
+    expect(wrapper.find('.rt__form-error').text()).toBe('請輸入關係種類')
+    await wrapper.find('.rt__form-kind').setValue('同伴')
+    await wrapper.find('form.rt__form').trigger('submit')
+    expect(wrapper.find('.rt__form-error').text()).toBe('請選擇對象')
+    expect(createRelation).not.toHaveBeenCalled()
+  })
+})
+
+describe('RelationsTable edits', () => {
+  it('updates the kind when the inline input commits a new value', async () => {
+    const { wrapper } = await mountTable()
+    const input = kindInput(wrapper, '隸屬')!
+    const el = input.element as HTMLInputElement
+    el.value = '從屬'
+    await input.trigger('change')
+    expect(updateRelationKind).toHaveBeenCalledWith('r1', '從屬')
+  })
+
+  it('rejects an empty kind and restores the value', async () => {
+    const { wrapper } = await mountTable()
+    const input = kindInput(wrapper, '隸屬')!
+    const el = input.element as HTMLInputElement
+    el.value = '   '
+    await input.trigger('change')
+    expect(updateRelationKind).not.toHaveBeenCalled()
+    expect(wrapper.find('[role="alert"]').text()).toBe('種類不可為空')
+    expect((input.element as HTMLInputElement).value).toBe('隸屬')
+  })
+
+  it('reverts the kind on Escape', async () => {
+    const { wrapper } = await mountTable()
+    const input = kindInput(wrapper, '隸屬')!
+    const el = input.element as HTMLInputElement
+    el.value = '改'
+    await input.trigger('keydown', { key: 'Escape' })
+    expect((input.element as HTMLInputElement).value).toBe('隸屬')
+  })
+
+  it('adds a relation alias and reloads', async () => {
+    const { wrapper } = await mountTable()
+    const row = rowFor(wrapper, '隸屬')!
+    await row.find('input.rt__alias-input').setValue('港邊人')
+    await row.find('form.rt__alias-form').trigger('submit')
+    await flushPromises()
+    expect(addRelationAlias).toHaveBeenCalledWith('r1', '港邊人')
+    expect(listRelationsForEntry).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects a duplicate relation alias', async () => {
+    const { wrapper } = await mountTable()
+    const row = rowFor(wrapper, '隸屬')!
+    await row.find('input.rt__alias-input').setValue('商會信差')
+    await row.find('form.rt__alias-form').trigger('submit')
+    expect(addRelationAlias).not.toHaveBeenCalled()
+    expect(wrapper.find('[role="alert"]').text()).toBe('別名重複')
+  })
+
+  it('removes a relation alias by its pill button', async () => {
+    const { wrapper } = await mountTable()
+    const row = rowFor(wrapper, '隸屬')!
+    await row.find('button[aria-label="移除關係別名 Remove 商會信差"]').trigger('click')
+    await flushPromises()
+    expect(deleteRelationAlias).toHaveBeenCalledWith('ra1')
+  })
+
+  it('removes a relation only after the second confirmation', async () => {
+    const { wrapper } = await mountTable()
+    const row = rowFor(wrapper, '隸屬')!
+    await row.findAll('button').find((b) => b.text() === '移除')!.trigger('click')
+    expect(row.text()).toContain('確定移除？')
+    expect(deleteRelation).not.toHaveBeenCalled()
+
+    await row.findAll('button').find((b) => b.text() === '取消')!.trigger('click')
+    expect(rowFor(wrapper, '隸屬')!.text()).not.toContain('確定移除？')
+
+    await rowFor(wrapper, '隸屬')!.findAll('button').find((b) => b.text() === '移除')!.trigger('click')
+    await rowFor(wrapper, '隸屬')!.findAll('button').find((b) => b.text() === '確定')!.trigger('click')
+    await flushPromises()
+    expect(deleteRelation).toHaveBeenCalledWith('r1')
+  })
+})
+
+describe('RelationsTable errors', () => {
+  it('shows an invalid-code message from the API', async () => {
+    vi.mocked(deleteRelation).mockRejectedValue({ code: 'invalid', message: '關係不合法' })
+    const { wrapper } = await mountTable()
+    const row = rowFor(wrapper, '隸屬')!
+    await row.findAll('button').find((b) => b.text() === '移除')!.trigger('click')
+    await rowFor(wrapper, '隸屬')!.findAll('button').find((b) => b.text() === '確定')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').text()).toBe('關係不合法')
+  })
+
+  it('explains that a notFound relation belongs to the group', async () => {
+    vi.mocked(deleteRelation).mockRejectedValue({ code: 'notFound', message: 'x' })
+    const { wrapper } = await mountTable()
+    const row = rowFor(wrapper, '隸屬')!
+    await row.findAll('button').find((b) => b.text() === '移除')!.trigger('click')
+    await rowFor(wrapper, '隸屬')!.findAll('button').find((b) => b.text() === '確定')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').text()).toBe(
+      '這是群組的關係，請在群組中修改 This relation belongs to the group',
+    )
+  })
+
+  it('shows a generic message for other errors', async () => {
+    vi.mocked(createRelation).mockRejectedValue({ code: 'sqlite', message: 'locked' })
+    const { wrapper } = await mountTable({ search: [{ id: 'e3', name: '沈舟', typeId: 't-char' }] })
+    await wrapper.find('.rt__form-kind').setValue('同伴')
+    await wrapper.find('input[role="combobox"]').setValue('沈')
+    await waitForDebounce()
+    await flushPromises()
+    await wrapper.findAll('[role="option"]')[0].trigger('mousedown')
+    await wrapper.find('form.rt__form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').text()).toBe('操作失敗，請再試一次')
+  })
+})
