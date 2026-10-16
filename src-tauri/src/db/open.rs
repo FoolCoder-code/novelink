@@ -3,7 +3,10 @@
 use std::fmt;
 use std::path::Path;
 
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use std::thread;
+use std::time::Duration;
+
+use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension};
 
 use super::{ids, schema};
 
@@ -216,10 +219,26 @@ fn open_conn(path: &Path, create: bool) -> Result<Connection> {
         flags |= OpenFlags::SQLITE_OPEN_CREATE;
     }
     let conn = Connection::open_with_flags(path, flags)?;
-    conn.execute_batch(
-        "PRAGMA main.journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;",
-    )?;
+    set_wal(&conn)?;
+    conn.execute_batch("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;")?;
     Ok(conn)
+}
+
+/// Sets WAL mode. Retries on BUSY/LOCKED, which `busy_timeout` does not cover on a new file.
+pub(super) fn set_wal(conn: &Connection) -> rusqlite::Result<()> {
+    const ATTEMPTS: u32 = 20;
+    for attempt in 1..=ATTEMPTS {
+        match conn.execute_batch("PRAGMA main.journal_mode=WAL;") {
+            Err(rusqlite::Error::SqliteFailure(e, _))
+                if matches!(e.code, ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
+                    && attempt < ATTEMPTS =>
+            {
+                thread::sleep(Duration::from_millis(25));
+            }
+            other => return other,
+        }
+    }
+    unreachable!("the last attempt always returns")
 }
 
 fn create_conn(path: &Path) -> Result<Connection> {
@@ -504,5 +523,36 @@ mod tests {
             .query_row("SELECT count(*) FROM entries", [], |r| r.get(0))
             .unwrap();
         assert_eq!(seen, 1);
+    }
+
+    /// Two threads open the same rollback-mode file; both must reach WAL.
+    #[test]
+    fn concurrent_opens_of_a_rollback_file_both_reach_wal() {
+        for round in 0..20 {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(format!("project{round}.db"));
+            let seed = Connection::open(&path).unwrap();
+            seed.execute_batch("CREATE TABLE t (x INTEGER)").unwrap();
+            drop(seed);
+            let barrier = std::sync::Barrier::new(2);
+            let (a, b) = thread::scope(|s| {
+                let a = s.spawn(|| {
+                    barrier.wait();
+                    open_conn(&path, false)
+                });
+                let b = s.spawn(|| {
+                    barrier.wait();
+                    open_conn(&path, false)
+                });
+                (a.join().unwrap(), b.join().unwrap())
+            });
+            for conn in [a, b] {
+                let mode: String = conn
+                    .unwrap()
+                    .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+                    .unwrap();
+                assert_eq!(mode, "wal");
+            }
+        }
     }
 }
