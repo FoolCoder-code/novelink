@@ -579,7 +579,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let sessions = Sessions::default();
         let gpath = path_str(&dir.path().join("g.db"));
-        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        session_create_group_impl(&sessions, "g", &gpath, "G", None).unwrap();
         let a = new_entry(&sessions, "g", "甲");
         let b = new_entry(&sessions, "g", "乙");
 
@@ -621,7 +621,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let sessions = Sessions::default();
         let gpath = path_str(&dir.path().join("g.db"));
-        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        session_create_group_impl(&sessions, "g", &gpath, "G", None).unwrap();
         let a = new_entry(&sessions, "g", "甲");
         let b = new_entry(&sessions, "g", "乙");
         let rel = relation_create_impl(&sessions, "g", &a, &b, "友人").unwrap();
@@ -639,11 +639,12 @@ mod tests {
         let sessions = Sessions::default();
         let gpath = path_str(&dir.path().join("g.db"));
         let ppath = path_str(&dir.path().join("p.db"));
-        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        session_create_group_impl(&sessions, "g", &gpath, "G", None).unwrap();
         let a = new_entry(&sessions, "g", "甲");
         let b = new_entry(&sessions, "g", "乙");
         let group_rel = relation_create_impl(&sessions, "g", &a, &b, "友人").unwrap();
-        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath)).unwrap();
+        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath), "blank", None)
+            .unwrap();
 
         let own =
             relation_create_impl(&sessions, "p", &a, &new_entry(&sessions, "g", "丙"), "師徒")
@@ -660,12 +661,13 @@ mod tests {
         let sessions = Sessions::default();
         let gpath = path_str(&dir.path().join("g.db"));
         let ppath = path_str(&dir.path().join("p.db"));
-        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        session_create_group_impl(&sessions, "g", &gpath, "G", None).unwrap();
         let a = new_entry(&sessions, "g", "甲");
         let b = new_entry(&sessions, "g", "乙");
         let group_rel = relation_create_impl(&sessions, "g", &a, &b, "友人").unwrap();
         relation_alias_add_impl(&sessions, "g", &group_rel.id, "老友").unwrap();
-        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath)).unwrap();
+        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath), "blank", None)
+            .unwrap();
         let own_rel = relation_create_impl(&sessions, "p", &a, &b, "師徒").unwrap();
         relation_alias_add_impl(&sessions, "p", &own_rel.id, "恩師").unwrap();
 
@@ -684,12 +686,13 @@ mod tests {
         let sessions = Sessions::default();
         let gpath = path_str(&dir.path().join("g.db"));
         let ppath = path_str(&dir.path().join("p.db"));
-        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        session_create_group_impl(&sessions, "g", &gpath, "G", None).unwrap();
         let a = new_entry(&sessions, "g", "甲");
         let b = new_entry(&sessions, "g", "乙");
         let group_rel = relation_create_impl(&sessions, "g", &a, &b, "友人").unwrap();
         relation_alias_add_impl(&sessions, "g", &group_rel.id, "老友").unwrap();
-        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath)).unwrap();
+        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath), "blank", None)
+            .unwrap();
 
         let texts: Vec<String> = relation_aliases_list_impl(&sessions, "p", &group_rel.id)
             .unwrap()
@@ -705,11 +708,12 @@ mod tests {
         let sessions = Sessions::default();
         let gpath = path_str(&dir.path().join("g.db"));
         let ppath = path_str(&dir.path().join("p.db"));
-        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        session_create_group_impl(&sessions, "g", &gpath, "G", None).unwrap();
         let a = new_entry(&sessions, "g", "甲");
         let b = new_entry(&sessions, "g", "乙");
         let group_rel = relation_create_impl(&sessions, "g", &a, &b, "友人").unwrap();
-        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath)).unwrap();
+        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath), "blank", None)
+            .unwrap();
 
         let err = relation_update_kind_impl(&sessions, "p", &group_rel.id, "敵人").unwrap_err();
         assert_eq!(err.code, "notFound");
@@ -758,7 +762,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let sessions = Sessions::default();
         let gpath = path_str(&dir.path().join("g.db"));
-        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        session_create_group_impl(&sessions, "g", &gpath, "G", None).unwrap();
         let lane = lane_create_impl(&sessions, "g", "主線").unwrap();
         let e1 = add_event(
             &sessions,
@@ -795,10 +799,11 @@ mod tests {
         let sessions = Sessions::default();
         let gpath = path_str(&dir.path().join("g.db"));
         let ppath = path_str(&dir.path().join("p.db"));
-        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        session_create_group_impl(&sessions, "g", &gpath, "G", None).unwrap();
         let group_event = add_event(&sessions, "g", scheduled("群組事件", None, 1990));
         add_event(&sessions, "g", unscheduled("群組未定"));
-        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath)).unwrap();
+        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath), "blank", None)
+            .unwrap();
         let own_event = add_event(&sessions, "p", scheduled("自己事件", None, 2000));
         add_event(&sessions, "p", unscheduled("自己未定"));
 
@@ -827,6 +832,8 @@ mod tests {
             &path_str(&dir.path().join("p.db")),
             "P",
             None,
+            "blank",
+            None,
         )
         .unwrap();
         let id = add_event(&sessions, "p", scheduled("一", None, 1990));
@@ -842,9 +849,10 @@ mod tests {
         let sessions = Sessions::default();
         let gpath = path_str(&dir.path().join("g.db"));
         let ppath = path_str(&dir.path().join("p.db"));
-        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        session_create_group_impl(&sessions, "g", &gpath, "G", None).unwrap();
         let group_event = add_event(&sessions, "g", scheduled("群組", None, 1990));
-        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath)).unwrap();
+        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath), "blank", None)
+            .unwrap();
 
         event_override_set_impl(&sessions, "p", &group_event, "title", "\"專案\"").unwrap();
         assert_eq!(
@@ -873,9 +881,10 @@ mod tests {
         let sessions = Sessions::default();
         let gpath = path_str(&dir.path().join("g.db"));
         let ppath = path_str(&dir.path().join("p.db"));
-        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        session_create_group_impl(&sessions, "g", &gpath, "G", None).unwrap();
         let group_event = add_event(&sessions, "g", scheduled("群組", None, 1990));
-        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath)).unwrap();
+        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath), "blank", None)
+            .unwrap();
 
         let err = event_update_impl(&sessions, "p", &group_event, &scheduled("改", None, 1991))
             .unwrap_err();
@@ -889,7 +898,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let sessions = Sessions::default();
         let gpath = path_str(&dir.path().join("g.db"));
-        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        session_create_group_impl(&sessions, "g", &gpath, "G", None).unwrap();
         let id = add_event(&sessions, "g", scheduled("群組", None, 1990));
         let err = event_override_set_impl(&sessions, "g", &id, "title", "\"改\"").unwrap_err();
         assert_eq!(err.code, "notFound");
@@ -904,8 +913,14 @@ mod tests {
     fn event_create_update_delete_round_trip() {
         let dir = TempDir::new().unwrap();
         let sessions = Sessions::default();
-        session_create_group_impl(&sessions, "g", &path_str(&dir.path().join("g.db")), "G")
-            .unwrap();
+        session_create_group_impl(
+            &sessions,
+            "g",
+            &path_str(&dir.path().join("g.db")),
+            "G",
+            None,
+        )
+        .unwrap();
         let created = event_create_impl(&sessions, "g", &scheduled("一", None, 1990)).unwrap();
         let updated =
             event_update_impl(&sessions, "g", &created.id, &scheduled("二", None, 1991)).unwrap();
@@ -924,7 +939,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let sessions = Sessions::default();
         let gpath = path_str(&dir.path().join("g.db"));
-        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        session_create_group_impl(&sessions, "g", &gpath, "G", None).unwrap();
         let x = lane_create_impl(&sessions, "g", "第一卷").unwrap();
         let y = lane_create_impl(&sessions, "g", "第二卷").unwrap();
         let ids = |v: Vec<Lane>| v.into_iter().map(|l| l.id).collect::<Vec<_>>();
@@ -954,9 +969,10 @@ mod tests {
         let sessions = Sessions::default();
         let gpath = path_str(&dir.path().join("g.db"));
         let ppath = path_str(&dir.path().join("p.db"));
-        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        session_create_group_impl(&sessions, "g", &gpath, "G", None).unwrap();
         let group_lane = lane_create_impl(&sessions, "g", "群組線").unwrap();
-        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath)).unwrap();
+        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath), "blank", None)
+            .unwrap();
         let own_lane = lane_create_impl(&sessions, "p", "自己線").unwrap();
 
         let names: Vec<String> = lanes_list_impl(&sessions, "p")
@@ -988,6 +1004,8 @@ mod tests {
             "p",
             &path_str(&dir.path().join("p.db")),
             "P",
+            None,
+            "blank",
             None,
         )
         .unwrap();
