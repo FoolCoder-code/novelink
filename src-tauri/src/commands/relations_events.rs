@@ -1,17 +1,19 @@
 //! Relation and timeline event commands.
 #![allow(dead_code)]
 
+use crate::db::DbError;
 use crate::db::GroupStatus;
 use crate::db::effective_entries::{
     AliasKind, AliasOption, alias_options as effective_alias_options, list_effective_relations,
 };
 use crate::db::effective_events::{
     EffectiveEvent, EventSource, get_effective_event, list_effective_events, list_effective_lanes,
+    list_event_overrides, revert_event_override, set_event_override,
 };
 use crate::db::entries::list_aliases;
 use crate::db::events::{
-    Event, Lane, create_lane, delete_lane, get_event, list_events, list_lanes, list_unscheduled,
-    rename_lane, reorder_lanes,
+    Event, EventInput, Lane, create_event, create_lane, delete_event, delete_lane, get_event,
+    list_events, list_lanes, list_unscheduled, rename_lane, reorder_lanes, update_event,
 };
 use crate::db::relations::{
     Relation, RelationAlias, add_relation_alias, create_relation, delete_relation,
@@ -305,6 +307,75 @@ pub fn event_get_impl(
     })
 }
 
+pub fn event_create_impl(
+    sessions: &Sessions,
+    label: &str,
+    input: &EventInput,
+) -> Result<Event, IpcError> {
+    sessions.with(label, |s| Ok(create_event(s.conn(), input)?))
+}
+
+pub fn event_update_impl(
+    sessions: &Sessions,
+    label: &str,
+    id: &str,
+    input: &EventInput,
+) -> Result<Event, IpcError> {
+    sessions.with(label, |s| Ok(update_event(s.conn(), id, input)?))
+}
+
+pub fn event_delete_impl(sessions: &Sessions, label: &str, id: &str) -> Result<(), IpcError> {
+    sessions.with(label, |s| Ok(delete_event(s.conn(), id)?))
+}
+
+/// Overrides exist only in a project attached to a group. Elsewhere the group id is not found.
+pub fn event_override_set_impl(
+    sessions: &Sessions,
+    label: &str,
+    group_event_id: &str,
+    field: &str,
+    value_json: &str,
+) -> Result<(), IpcError> {
+    sessions.with(label, |s| {
+        if !reads_group(s) {
+            return Err(DbError::NotFound(format!("group event {group_event_id}")).into());
+        }
+        Ok(set_event_override(
+            s.conn(),
+            group_event_id,
+            field,
+            value_json,
+        )?)
+    })
+}
+
+pub fn event_override_revert_impl(
+    sessions: &Sessions,
+    label: &str,
+    group_event_id: &str,
+    field: &str,
+) -> Result<(), IpcError> {
+    sessions.with(label, |s| {
+        if !reads_group(s) {
+            return Err(DbError::NotFound(format!("group event {group_event_id}")).into());
+        }
+        Ok(revert_event_override(s.conn(), group_event_id, field)?)
+    })
+}
+
+pub fn event_overrides_list_impl(
+    sessions: &Sessions,
+    label: &str,
+    group_event_id: &str,
+) -> Result<Vec<String>, IpcError> {
+    sessions.with(label, |s| {
+        if !reads_group(s) {
+            return Ok(Vec::new());
+        }
+        Ok(list_event_overrides(s.conn(), group_event_id)?)
+    })
+}
+
 pub fn lanes_list_impl(sessions: &Sessions, label: &str) -> Result<Vec<Lane>, IpcError> {
     sessions.with(label, |s| {
         if reads_group(s) {
@@ -341,6 +412,64 @@ pub fn lanes_reorder_impl(
         let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
         Ok(reorder_lanes(s.conn(), &ids)?)
     })
+}
+
+#[tauri::command]
+pub fn event_create(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    input: EventInput,
+) -> Result<Event, IpcError> {
+    event_create_impl(&state, window.label(), &input)
+}
+
+#[tauri::command]
+pub fn event_update(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    id: String,
+    input: EventInput,
+) -> Result<Event, IpcError> {
+    event_update_impl(&state, window.label(), &id, &input)
+}
+
+#[tauri::command]
+pub fn event_delete(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    id: String,
+) -> Result<(), IpcError> {
+    event_delete_impl(&state, window.label(), &id)
+}
+
+#[tauri::command]
+pub fn event_override_set(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    group_event_id: String,
+    field: String,
+    value_json: String,
+) -> Result<(), IpcError> {
+    event_override_set_impl(&state, window.label(), &group_event_id, &field, &value_json)
+}
+
+#[tauri::command]
+pub fn event_override_revert(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    group_event_id: String,
+    field: String,
+) -> Result<(), IpcError> {
+    event_override_revert_impl(&state, window.label(), &group_event_id, &field)
+}
+
+#[tauri::command]
+pub fn event_overrides_list(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    group_event_id: String,
+) -> Result<Vec<String>, IpcError> {
+    event_overrides_list_impl(&state, window.label(), &group_event_id)
 }
 
 #[tauri::command]
@@ -675,6 +804,89 @@ mod tests {
         assert_eq!(got.source, EventSource::Own);
         assert!(got.overridden_fields.is_empty());
         assert_eq!(events_list_impl(&sessions, "p", None).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn project_overrides_set_list_and_revert_group_event() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        let ppath = path_str(&dir.path().join("p.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        let group_event = add_event(&sessions, "g", scheduled("群組", None, 1990));
+        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath)).unwrap();
+
+        event_override_set_impl(&sessions, "p", &group_event, "title", "\"專案\"").unwrap();
+        assert_eq!(
+            event_overrides_list_impl(&sessions, "p", &group_event).unwrap(),
+            vec!["title"]
+        );
+        let got = event_get_impl(&sessions, "p", &group_event).unwrap();
+        assert_eq!(got.event.title, "專案");
+        assert_eq!(got.source, EventSource::Overridden);
+        assert_eq!(got.overridden_fields, vec!["title"]);
+
+        event_override_revert_impl(&sessions, "p", &group_event, "title").unwrap();
+        assert!(
+            event_overrides_list_impl(&sessions, "p", &group_event)
+                .unwrap()
+                .is_empty()
+        );
+        let got = event_get_impl(&sessions, "p", &group_event).unwrap();
+        assert_eq!(got.event.title, "群組");
+        assert_eq!(got.source, EventSource::Group);
+    }
+
+    #[test]
+    fn project_rejects_event_writes_to_group_event() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        let ppath = path_str(&dir.path().join("p.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        let group_event = add_event(&sessions, "g", scheduled("群組", None, 1990));
+        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath)).unwrap();
+
+        let err = event_update_impl(&sessions, "p", &group_event, &scheduled("改", None, 1991))
+            .unwrap_err();
+        assert_eq!(err.code, "notFound");
+        let err = event_delete_impl(&sessions, "p", &group_event).unwrap_err();
+        assert_eq!(err.code, "notFound");
+    }
+
+    #[test]
+    fn overrides_are_not_found_outside_an_attached_project() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        let id = add_event(&sessions, "g", scheduled("群組", None, 1990));
+        let err = event_override_set_impl(&sessions, "g", &id, "title", "\"改\"").unwrap_err();
+        assert_eq!(err.code, "notFound");
+        assert!(
+            event_overrides_list_impl(&sessions, "g", &id)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn event_create_update_delete_round_trip() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        session_create_group_impl(&sessions, "g", &path_str(&dir.path().join("g.db")), "G")
+            .unwrap();
+        let created = event_create_impl(&sessions, "g", &scheduled("一", None, 1990)).unwrap();
+        let updated =
+            event_update_impl(&sessions, "g", &created.id, &scheduled("二", None, 1991)).unwrap();
+        assert_eq!(updated.title, "二");
+        event_delete_impl(&sessions, "g", &created.id).unwrap();
+        assert_eq!(
+            event_get_impl(&sessions, "g", &created.id)
+                .unwrap_err()
+                .code,
+            "notFound"
+        );
     }
 
     #[test]
