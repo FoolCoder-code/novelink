@@ -35,10 +35,11 @@ const groupSession: SessionInfo = {
   groupStatus: null,
 }
 
-async function mountAt(path: string, info: SessionInfo) {
+async function mountAt(path: string, info: SessionInfo | null) {
   const pinia = createPinia()
   setActivePinia(pinia)
-  vi.mocked(sessionInfo).mockResolvedValue(info)
+  if (info) vi.mocked(sessionInfo).mockResolvedValue(info)
+  else vi.mocked(sessionInfo).mockRejectedValue({ code: 'noSession', message: 'none' })
   const router = createAppRouter(createMemoryHistory())
   await router.push(path)
   await router.isReady()
@@ -54,12 +55,21 @@ describe('App', () => {
     expect(db.attributes('aria-current')).toBe('page')
   })
 
-  it('shows the GROUP label only in group scope', async () => {
-    const group = await mountAt('/group/db', groupSession)
-    expect(group.wrapper.find('.nl-titlebar__scope').text()).toBe('GROUP')
+  it('shows the project name and no GROUP label in a project session', async () => {
+    const { wrapper } = await mountAt('/db', projectSession)
+    expect(wrapper.find('.nl-titlebar__project').text()).toBe('長篇 Novel')
+    expect(wrapper.find('.nl-titlebar__scope').exists()).toBe(false)
+  })
 
-    const project = await mountAt('/db', projectSession)
-    expect(project.wrapper.find('.nl-titlebar__scope').exists()).toBe(false)
+  it('shows the GROUP label in a group session', async () => {
+    const { wrapper } = await mountAt('/group/db', groupSession)
+    expect(wrapper.find('.nl-titlebar__scope').text()).toBe('GROUP')
+  })
+
+  it('shows only the reduced navigation with no session', async () => {
+    const { wrapper } = await mountAt('/projects', null)
+    const labels = wrapper.findAll('.nl-rail button').map((b) => b.attributes('aria-label'))
+    expect(labels).toEqual(['專案 Projects', '全域設定 Global settings'])
   })
 
   it('navigates when a nav button is clicked', async () => {
@@ -67,5 +77,12 @@ describe('App', () => {
     await wrapper.find('button[aria-label="寫作 Writing"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/write')
+  })
+
+  it('navigates from the reduced navigation with no session', async () => {
+    const { wrapper, router } = await mountAt('/projects', null)
+    await wrapper.find('button[aria-label="全域設定 Global settings"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/settings/global')
   })
 })

@@ -3,14 +3,20 @@ import { computed } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import AppShell from '@/components/shell/AppShell.vue'
 import { useShortcut } from '@/composables/useShortcut'
-import { currentNavId, navigationFor, type NavScope } from '@/shell/navigation'
+import { useSessionStore } from '@/stores/session'
+import { currentNavId, navigationFor } from '@/shell/navigation'
 
 const route = useRoute()
 const router = useRouter()
+const session = useSessionStore()
 
-const scope = computed<NavScope>(() => (route.path.startsWith('/group') ? 'group' : 'project'))
-const nav = computed(() => navigationFor(scope.value))
-const current = computed(() => currentNavId(scope.value, route.path))
+const sessionlessIds = ['projects', 'global-settings']
+const nav = computed(() => {
+  const full = navigationFor(session.scope)
+  if (session.hasSession) return full
+  return { top: [], bottom: full.bottom.filter((i) => sessionlessIds.includes(i.id)) }
+})
+const current = computed(() => currentNavId(session.scope, route.path))
 
 // Command palette lands in a later task.
 function openPalette() {}
@@ -29,7 +35,8 @@ useShortcut('mod+k', openPalette)
     :nav-bottom="nav.bottom"
     :current="current"
     :saved="true"
-    :scope="scope === 'group' ? 'GROUP' : undefined"
+    :scope="session.kind === 'group' ? 'GROUP' : undefined"
+    :project-name="session.title"
     @navigate="navigate"
     @search="openPalette"
   >
