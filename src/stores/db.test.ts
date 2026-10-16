@@ -2,6 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getEntryNames, getTypeCounts, listEntrySummaries, type EntrySummary } from '@/api/summary'
 import { listSlots, listTypes, type EffectiveType, type Slot } from '@/api/world'
+import { useToastStore } from '@/stores/toast'
 import { useDbStore } from './db'
 
 vi.mock('@/api/world')
@@ -450,5 +451,82 @@ describe('db store generation names and search', () => {
     d.reject({ code: 'sqlite', message: '舊檔案錯誤' })
     await expect(p).resolves.toEqual([])
     expect(db.error).toBeNull()
+  })
+})
+
+describe('db store inherited counts', () => {
+  it('fills inheritedCounts from the inherited value and keeps counts as totals', async () => {
+    vi.mocked(getTypeCounts).mockResolvedValue([{ typeId: 't-char', count: 24, inherited: 5 }])
+    const db = useDbStore()
+    await db.loadCounts()
+    expect(db.counts).toEqual({ 't-char': 24 })
+    expect(db.inheritedCounts).toEqual({ 't-char': 5 })
+  })
+
+  it('updates inheritedCounts on refresh', async () => {
+    vi.mocked(listTypes).mockResolvedValue([characters])
+    vi.mocked(getTypeCounts).mockResolvedValue([{ typeId: 't-char', count: 3, inherited: 2 }])
+    const db = useDbStore()
+    await db.refresh()
+    expect(db.inheritedCounts).toEqual({ 't-char': 2 })
+  })
+
+  it('clears inheritedCounts on reset', async () => {
+    vi.mocked(getTypeCounts).mockResolvedValue([{ typeId: 't-char', count: 3, inherited: 2 }])
+    const db = useDbStore()
+    await db.loadCounts()
+    db.reset()
+    expect(db.inheritedCounts).toEqual({})
+  })
+
+  it('drops a loadCounts result that resolves after reset', async () => {
+    const d = deferred<CountRows>()
+    vi.mocked(getTypeCounts).mockReturnValueOnce(d.promise)
+    const db = useDbStore()
+    const p = db.loadCounts()
+    db.reset()
+    d.resolve([{ typeId: 't-char', count: 24, inherited: 5 }])
+    await p
+    expect(db.inheritedCounts).toEqual({})
+  })
+})
+
+describe('db store toasts', () => {
+  it('pushes an IpcError message as an error toast', async () => {
+    vi.mocked(listTypes).mockRejectedValue({ code: 'sqlite', message: '資料庫錯誤' })
+    const db = useDbStore()
+    const toast = useToastStore()
+    const spy = vi.spyOn(toast, 'pushError')
+    await db.loadTypes()
+    expect(spy).toHaveBeenCalledTimes(1)
+    expect(toast.current).toMatchObject({ text: '資料庫錯誤', kind: 'error' })
+  })
+
+  it('pushes the generic message for other failures', async () => {
+    vi.mocked(getTypeCounts).mockRejectedValue(new Error('boom'))
+    const db = useDbStore()
+    const toast = useToastStore()
+    await db.loadCounts()
+    expect(toast.current).toMatchObject({ text: '操作失敗，請再試一次。', kind: 'error' })
+  })
+
+  it('pushes a toast when a search fails', async () => {
+    vi.mocked(listEntrySummaries).mockRejectedValue({ code: 'sqlite', message: '搜尋錯誤' })
+    const db = useDbStore()
+    const toast = useToastStore()
+    await db.lookup.search('林', null)
+    expect(toast.current?.text).toBe('搜尋錯誤')
+  })
+
+  it('does not push a toast from a stale request that fails', async () => {
+    const d = deferred<EntrySummary[]>()
+    vi.mocked(listEntrySummaries).mockReturnValueOnce(d.promise)
+    const db = useDbStore()
+    const toast = useToastStore()
+    const p = db.lookup.search('林', null)
+    db.reset()
+    d.reject({ code: 'sqlite', message: '舊檔案錯誤' })
+    await p
+    expect(toast.current).toBeNull()
   })
 })

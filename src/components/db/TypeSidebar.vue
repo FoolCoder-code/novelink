@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { Plus, SlidersHorizontal } from 'lucide-vue-next'
+import { ArrowDown, Plus, SlidersHorizontal } from 'lucide-vue-next'
 import EntityShape from '@/components/db/EntityShape.vue'
 import NewTypeDialog from '@/components/db/NewTypeDialog.vue'
+import VersionSwitch from '@/components/db/VersionSwitch.vue'
 import type { EffectiveType } from '@/api/world'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
@@ -21,6 +22,10 @@ function typeTo(id: string): string {
   return `${prefix.value}/${id}`
 }
 
+function inheritedLabel(n: number): string {
+  return `繼承自群組 ${n} 個 Inherited from the group`
+}
+
 function isActive(t: EffectiveType): boolean {
   return activeTypeId.value === t.entryType.id
 }
@@ -34,7 +39,10 @@ async function onCreated(typeId: string) {
 
 <template>
   <div class="dbs">
-    <h2 class="dbs__title">設定庫 DB</h2>
+    <div class="dbs__head">
+      <h2 class="dbs__title">設定庫 DB</h2>
+      <VersionSwitch />
+    </div>
     <nav class="dbs__nav" aria-label="類型 Types">
       <ul class="dbs__list">
         <li v-for="t in db.types" :key="t.entryType.id">
@@ -47,14 +55,18 @@ async function onCreated(typeId: string) {
             >
               <EntityShape :shape="t.entryType.shape" :color="t.entryType.color" />
               <span class="dbs__name">{{ t.entryType.name }}</span>
-              <span
-                v-if="t.source === 'group'"
-                class="dbs__group"
-                role="img"
-                title="群組類型 Group type"
-                aria-label="群組類型 Group type"
-              >↓</span>
+              <span v-if="t.source === 'group'" class="dbs__group" title="群組類型 Group type">群組 Group</span>
               <span class="dbs__count">{{ db.counts[t.entryType.id] ?? 0 }}</span>
+              <span
+                v-if="(db.inheritedCounts[t.entryType.id] ?? 0) > 0"
+                class="dbs__inherited"
+                role="img"
+                :aria-label="inheritedLabel(db.inheritedCounts[t.entryType.id] ?? 0)"
+                :title="inheritedLabel(db.inheritedCounts[t.entryType.id] ?? 0)"
+              >
+                <ArrowDown aria-hidden="true" :size="11" />
+                {{ db.inheritedCounts[t.entryType.id] }}
+              </span>
             </a>
           </RouterLink>
         </li>
@@ -89,8 +101,15 @@ async function onCreated(typeId: string) {
   height: 100%;
   padding: 16px 8px 12px;
 }
-.dbs__title {
+.dbs__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   margin: 0 8px 12px;
+}
+.dbs__title {
+  margin: 0;
   color: var(--ink);
   font-size: 14px;
   font-weight: 600;
@@ -123,7 +142,17 @@ async function onCreated(typeId: string) {
 .dbs__row:hover { background: var(--surface-1); }
 .dbs__row[aria-current='page'] { background: var(--accent-tint); color: var(--accent-text); }
 .dbs__name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.dbs__group { color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; }
+.dbs__group { flex: none; color: var(--ink-muted); font-size: 11px; }
+.dbs__inherited {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
 .dbs__count {
   color: var(--ink-muted);
   font-family: var(--font-mono);

@@ -1,9 +1,10 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { isIpcError } from '@/api/ipc'
-import { getEntryNames, getTypeCounts, listEntrySummaries, type EntrySummary } from '@/api/summary'
+import { getEntryNames, getTypeCounts, listEntrySummaries, type EntrySummary, type TypeCount } from '@/api/summary'
 import { listSlots, listTypes, type EffectiveType, type Slot } from '@/api/world'
 import type { EntryRef, RelationLookup } from '@/components/slots/types'
+import { useToastStore } from '@/stores/toast'
 
 const GENERIC_ERROR = '操作失敗，請再試一次。'
 const EMPTY_QUERY_LIMIT = 20
@@ -11,12 +12,14 @@ const EMPTY_QUERY_LIMIT = 20
 export const useDbStore = defineStore('db', () => {
   const types = ref<EffectiveType[]>([])
   const counts = ref<Record<string, number>>({})
+  const inheritedCounts = ref<Record<string, number>>({})
   const slots = ref<Record<string, Slot[]>>({})
   const summaries = ref<EntrySummary[]>([])
   const currentTypeId = ref<string | null>(null)
   const names = ref<Record<string, string>>({})
   const loading = ref(false)
   const error = ref<string | null>(null)
+  const toast = useToastStore()
 
   // Search results per type; dropped on refresh and reset.
   let searchCache = new Map<string, EntrySummary[]>()
@@ -41,13 +44,23 @@ export const useDbStore = defineStore('db', () => {
     try {
       await task()
     } catch (e) {
-      if (gen === generation) error.value = isIpcError(e) ? e.message : GENERIC_ERROR
+      if (gen === generation) fail(e)
     } finally {
       if (gen === generation) {
         busy = Math.max(0, busy - 1)
         loading.value = busy > 0
       }
     }
+  }
+
+  function fail(e: unknown) {
+    error.value = isIpcError(e) ? e.message : GENERIC_ERROR
+    toast.pushError(e, GENERIC_ERROR)
+  }
+
+  function applyCounts(rows: TypeCount[]) {
+    counts.value = Object.fromEntries(rows.map((r) => [r.typeId, r.count]))
+    inheritedCounts.value = Object.fromEntries(rows.map((r) => [r.typeId, r.inherited]))
   }
 
   function run(task: (gen: number) => Promise<void>): Promise<void> {
@@ -91,7 +104,7 @@ export const useDbStore = defineStore('db', () => {
     run(async (gen) => {
       const rows = await getTypeCounts()
       if (gen !== generation) return
-      counts.value = Object.fromEntries(rows.map((r) => [r.typeId, r.count]))
+      applyCounts(rows)
     })
 
   const loadSlots = (typeId: string) => run((gen) => fetchSlots(typeId, gen))
@@ -115,7 +128,7 @@ export const useDbStore = defineStore('db', () => {
       const [list, rows] = await Promise.all([listTypes(), getTypeCounts()])
       if (gen !== generation) return
       types.value = list
-      counts.value = Object.fromEntries(rows.map((r) => [r.typeId, r.count]))
+      applyCounts(rows)
       if (currentTypeId.value) await loadCurrent(currentTypeId.value, gen)
     })
 
@@ -146,7 +159,7 @@ export const useDbStore = defineStore('db', () => {
       for (const r of refs) names.value[r.id] = r.name
       return refs
     } catch (e) {
-      if (gen === generation) error.value = isIpcError(e) ? e.message : GENERIC_ERROR
+      if (gen === generation) fail(e)
       return []
     }
   }
@@ -160,6 +173,7 @@ export const useDbStore = defineStore('db', () => {
     generation += 1
     types.value = []
     counts.value = {}
+    inheritedCounts.value = {}
     slots.value = {}
     summaries.value = []
     currentTypeId.value = null
@@ -173,6 +187,7 @@ export const useDbStore = defineStore('db', () => {
   return {
     types,
     counts,
+    inheritedCounts,
     slots,
     summaries,
     currentTypeId,

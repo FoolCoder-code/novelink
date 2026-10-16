@@ -10,17 +10,27 @@ import { getEntry, listEntryAliases, listEntryValues, type EffectiveEntry } from
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
+import { useSessionStore } from '@/stores/session'
+import { useToastStore } from '@/stores/toast'
 import type { ListOptions, RelationOptions, TableOptions, Value } from '@/db/slots'
 import type { DraftField } from '@/components/db/entry/useEntryDraft'
 
-const GENERIC_ERROR = '操作失敗，請再試一次。'
-
 const route = useRoute()
 const db = useDbStore()
+const session = useSessionStore()
+const toast = useToastStore()
 const typeId = computed(() => String(route.params.typeId))
 const entryId = computed(() => String(route.params.entryId))
 const prefix = computed(() => (route.path.startsWith('/group') ? '/group/db' : '/db'))
 const type = computed(() => db.typeById(typeId.value)?.entryType)
+const noSlots = computed(() => db.slots[typeId.value]?.length === 0)
+const slotsInGroup = computed(() => db.isGroupType(typeId.value) && session.kind === 'project')
+const summary = computed(() => db.summaries.find((s) => s.id === entryId.value))
+const emptyText = computed(() =>
+  slotsInGroup.value
+    ? '這個類型的欄位在群組中設計，專案內無法修改 Fields are designed in the group'
+    : '欄位定義條目的資料，新增後才能填寫 Fields define what each entry holds',
+)
 
 const draft = useEntryDraft(() => db.slots[typeId.value] ?? [])
 // Required errors show only after a Save attempt or after the field is touched.
@@ -45,11 +55,9 @@ function edit(slotId: string, value: Value) {
 
 const loading = ref(true)
 const notFound = ref(false)
-const loadError = ref<string | null>(null)
 const entry = ref<EffectiveEntry | null>(null)
 const entryName = ref('')
 const saving = ref(false)
-const saveError = ref<string | null>(null)
 const gridEl = ref<HTMLElement | null>(null)
 
 const dirtyStore = useDirtyStore()
@@ -97,17 +105,12 @@ async function load() {
   const id = entryId.value
   loading.value = true
   notFound.value = false
-  loadError.value = null
-  saveError.value = null
   attempted.value = false
   touched.value = {}
   try {
     if (!db.slots[tid]) await db.loadSlots(tid)
     if (!db.slots[tid]) {
-      if (token === seq) {
-        entry.value = null
-        loadError.value = db.error ?? GENERIC_ERROR
-      }
+      if (token === seq) entry.value = null
       return
     }
     const [found, values, aliases] = await Promise.all([
@@ -125,7 +128,7 @@ async function load() {
     if (token !== seq) return
     entry.value = null
     if (isIpcError(e) && e.code === 'notFound') notFound.value = true
-    else loadError.value = isIpcError(e) ? e.message : GENERIC_ERROR
+    else toast.pushError(e)
   } finally {
     if (token === seq) loading.value = false
   }
@@ -158,7 +161,6 @@ async function persist(): Promise<boolean> {
     return true
   }
   saving.value = true
-  saveError.value = null
   try {
     const saved = await saveEntry(entryId.value, changes)
     entry.value = saved.entry
@@ -170,7 +172,7 @@ async function persist(): Promise<boolean> {
     }
     return true
   } catch (e) {
-    saveError.value = isIpcError(e) ? e.message : GENERIC_ERROR
+    toast.pushError(e)
     return false
   } finally {
     saving.value = false
@@ -187,7 +189,6 @@ watch(() => [typeId.value, entryId.value], load, { immediate: true })
       <p>找不到此條目。Entry not found.</p>
       <RouterLink :to="`${prefix}/${typeId}`">返回類型 Back to type</RouterLink>
     </div>
-    <p v-else-if="loadError" class="nl-help nl-help--error" role="alert">{{ loadError }}</p>
     <template v-else-if="entry">
       <EntryHeader
         :type-id="typeId"
@@ -198,13 +199,25 @@ watch(() => [typeId.value, entryId.value], load, { immediate: true })
         :type-color="type?.color ?? ''"
         :source="entry.source"
         tab="profile"
+        :handle="entry.handle"
+        :handle-conflict="summary?.handleConflict ?? false"
+        show-save
         :can-save="draft.dirty.value"
         :saving="saving"
         @save="persist"
       />
-      <p v-if="saveError" class="nl-help nl-help--error dbe-entry__alert" role="alert">{{ saveError }}</p>
       <p v-if="draft.isGroup.value" class="dbe-entry__hint">這是群組條目。覆寫的欄位只影響這個專案。</p>
-      <div ref="gridEl" class="dbe-entry__grid">
+      <div v-if="noSlots" class="dbe-entry__empty">
+        <h2 class="dbe-entry__empty-title">這個類型還沒有欄位 This type has no fields yet</h2>
+        <p class="dbe-entry__empty-text">{{ emptyText }}</p>
+        <RouterLink
+          v-if="!slotsInGroup"
+          :to="`${prefix}/${typeId}/slots`"
+          class="nl-btn nl-btn--secondary dbe-entry__empty-link"
+        >前往欄位設計 Slot designer</RouterLink>
+        <p v-else class="nl-help">請在群組中設計欄位 Design the fields in the group</p>
+      </div>
+      <div v-else ref="gridEl" class="dbe-entry__grid">
         <div
           v-for="f in draft.fieldList.value"
           :key="f.slot.id"
@@ -264,7 +277,18 @@ watch(() => [typeId.value, entryId.value], load, { immediate: true })
   gap: 16px 20px;
   padding: 0 24px;
 }
-.dbe-entry__alert { margin: 0; padding: 0 24px; }
+.dbe-entry__empty {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin: 0 24px;
+  padding: 24px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-lg);
+}
+.dbe-entry__empty-title { margin: 0; color: var(--ink); font-size: 15px; font-weight: 600; }
+.dbe-entry__empty-text { margin: 0; color: var(--ink-muted); font-size: 13px; }
+.dbe-entry__empty-link { margin-top: 4px; text-decoration: none; }
 .dbe-entry__revert { margin: 4px 0 0; }
 .dbe-entry__cell { min-width: 0; }
 .dbe-entry__cell--wide { grid-column: 1 / -1; }

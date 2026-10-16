@@ -3,6 +3,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createType, type EntryType, type EffectiveType } from '@/api/world'
 import { useDbStore } from '@/stores/db'
+import { useToastStore } from '@/stores/toast'
 import NewTypeDialog from './NewTypeDialog.vue'
 
 vi.mock('@/api/world')
@@ -22,7 +23,6 @@ function existing(name: string): EffectiveType {
 
 const createdType: EntryType = { id: 't9', name: '勇者', color: 'entity-event', shape: 'diamond', sort: 0 }
 const primaryButton = () => document.querySelector<HTMLButtonElement>('.nl-btn--primary')!
-const alertText = () => document.querySelector('[role="alert"]')?.textContent?.trim()
 
 beforeEach(() => {
   pinia = createPinia()
@@ -171,33 +171,47 @@ async function typeName(value: string) {
 }
 
 describe('NewTypeDialog validation', () => {
-  it('shows the empty-name message after the field is blurred', async () => {
+  it('keeps the primary button enabled while the form is empty', () => {
     setup()
-    nameInput().dispatchEvent(new Event('blur'))
-    await flushPromises()
-    expect(document.getElementById('nt-name-msg')?.textContent).toContain('請輸入名稱')
-    expect(nameInput().getAttribute('aria-invalid')).toBe('true')
-    expect(nameInput().getAttribute('aria-describedby')).toBe('nt-name-msg')
-    expect(primaryButton().disabled).toBe(true)
+    expect(primaryButton().disabled).toBe(false)
+    expect(document.querySelector('[role="alert"]')).toBeNull()
   })
 
-  it('rejects a name that matches an existing type case-insensitively', async () => {
+  it('pushes the empty-name toast, marks and focuses the field, and does not submit', async () => {
+    setup()
+    primaryButton().click()
+    await flushPromises()
+    expect(useToastStore().current).toMatchObject({ text: '請輸入名稱', kind: 'error' })
+    expect(nameInput().getAttribute('aria-invalid')).toBe('true')
+    expect(nameInput().closest('.nl-field')?.classList).toContain('nl-field--error')
+    expect(document.activeElement).toBe(nameInput())
+    expect(createType).not.toHaveBeenCalled()
+  })
+
+  it('pushes the duplicate-name toast for a name that matches an existing type case-insensitively', async () => {
     setup()
     useDbStore().types.push(existing('Hero'))
     await typeName('  hero ')
-    expect(document.getElementById('nt-name-msg')?.textContent).toContain('已有同名類型')
+    primaryButton().click()
+    await flushPromises()
+    expect(useToastStore().current?.text).toBe('已有同名類型')
     expect(nameInput().getAttribute('aria-invalid')).toBe('true')
-    expect(primaryButton().disabled).toBe(true)
+    expect(createType).not.toHaveBeenCalled()
   })
 
-  it('has exactly one primary button and enables it for a valid name', async () => {
+  it('clears the invalid state once the name is fixed', async () => {
+    setup()
+    primaryButton().click()
+    await flushPromises()
+    await typeName('勇者')
+    expect(nameInput().getAttribute('aria-invalid')).toBeNull()
+    expect(nameInput().closest('.nl-field')?.classList).not.toContain('nl-field--error')
+  })
+
+  it('has exactly one primary button', () => {
     setup()
     expect(document.querySelectorAll('.nl-btn--primary')).toHaveLength(1)
     expect(primaryButton().textContent).toContain('建立類型 Create')
-    expect(primaryButton().disabled).toBe(true)
-    await typeName('勇者')
-    expect(primaryButton().disabled).toBe(false)
-    expect(document.getElementById('nt-name-msg')).toBeNull()
   })
 })
 
@@ -227,25 +241,26 @@ describe('NewTypeDialog submit', () => {
     expect(wrapper.emitted('created')).toEqual([['t9']])
   })
 
-  it('shows the IPC error message and keeps the form intact on failure', async () => {
+  it('pushes the IPC error message as a toast and keeps the form intact on failure', async () => {
     vi.mocked(createType).mockRejectedValue({ code: 'sqlite', message: '寫入失敗' })
     const wrapper = setup()
     await typeName('勇者')
     await wrapper.find('form').trigger('submit')
     await flushPromises()
-    expect(alertText()).toBe('寫入失敗')
+    expect(useToastStore().current).toMatchObject({ text: '寫入失敗', kind: 'error' })
+    expect(document.querySelector('[role="alert"]')).toBeNull()
     expect(wrapper.emitted('created')).toBeUndefined()
     expect(document.querySelector('[role="dialog"]')).not.toBeNull()
     expect(nameInput().value).toBe('勇者')
   })
 
-  it('shows the generic message for non-IPC errors', async () => {
+  it('pushes the create-failed toast for non-IPC errors', async () => {
     vi.mocked(createType).mockRejectedValue(new Error('net'))
     const wrapper = setup()
     await typeName('勇者')
     await wrapper.find('form').trigger('submit')
     await flushPromises()
-    expect(alertText()).toBe('建立失敗 Create failed')
+    expect(useToastStore().current?.text).toBe('建立失敗 Create failed')
     expect(wrapper.emitted('created')).toBeUndefined()
   })
 

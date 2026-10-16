@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { onBeforeRouteUpdate, RouterLink, useRoute } from 'vue-router'
-import { isIpcError } from '@/api/ipc'
 import { saveSlots } from '@/api/save'
 import type { Slot } from '@/api/world'
 import EntityShape from '@/components/db/EntityShape.vue'
@@ -12,13 +11,14 @@ import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
+import { useToastStore } from '@/stores/toast'
 
-const GENERIC_ERROR = '操作失敗，請再試一次。'
 const BLOCKED_MESSAGE = '請先修正標示的欄位'
 
 const route = useRoute()
 const db = useDbStore()
 const session = useSessionStore()
+const toast = useToastStore()
 const dirtyStore = useDirtyStore()
 const draft = useSlotsDraft()
 const rows = computed(() => draft.rows.value)
@@ -36,7 +36,6 @@ const canSave = computed(
 
 const loaded = ref(false)
 const saving = ref(false)
-const alertText = ref<string | null>(null)
 const selectedKey = ref<string | null>(null)
 const table = ref<InstanceType<typeof SlotTable> | null>(null)
 const selectedRow = computed(() => rows.value.find((row) => row.key === selectedKey.value) ?? null)
@@ -58,7 +57,6 @@ async function load(id: string) {
   await db.loadSlots(id)
   draft.reset(db.slots[id] ?? [])
   selectedKey.value = null
-  alertText.value = db.error
   loaded.value = true
 }
 
@@ -84,11 +82,10 @@ function rebase(saved: Slot[]) {
 
 // Throws when nothing was saved, so the unsaved-changes flow keeps the draft.
 async function commit(): Promise<void> {
-  alertText.value = null
   const first = rows.value.find((row) => issues.value[row.key])
   if (first) {
     selectedKey.value = first.key
-    alertText.value = BLOCKED_MESSAGE
+    toast.push(BLOCKED_MESSAGE, 'error')
     await nextTick()
     table.value?.focusRow(first.key)
     throw new Error(BLOCKED_MESSAGE)
@@ -97,7 +94,7 @@ async function commit(): Promise<void> {
   try {
     rebase(await saveSlots(typeId.value, draft.toDrafts()))
   } catch (e) {
-    alertText.value = isIpcError(e) ? e.message : GENERIC_ERROR
+    toast.pushError(e)
     throw e
   } finally {
     saving.value = false
@@ -114,12 +111,11 @@ async function onSave() {
   try {
     await commit()
   } catch {
-    /* the alert already explains the failure */
+    /* the toast already explains the failure */
   }
 }
 
 function addSlot() {
-  alertText.value = null
   selectedKey.value = draft.add()
 }
 
@@ -166,7 +162,6 @@ function deleteSelected() {
       </header>
 
       <p v-if="readOnly" role="note" class="dsv__note">這是群組的類型，請在群組中修改 This type belongs to the group</p>
-      <p v-if="alertText" role="alert" class="nl-help nl-help--error">{{ alertText }}</p>
 
       <div class="dsv__body">
         <SlotTable
