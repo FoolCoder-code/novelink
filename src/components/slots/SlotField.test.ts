@@ -85,18 +85,17 @@ describe('SlotField', () => {
     expect(wrapper.emitted('revert')).toHaveLength(1)
   })
 
-  it('shows the error with role alert and wires aria attributes to the control', async () => {
-    const wrapper = mountSlot({ error: '欄位名稱重複' })
-    const alert = wrapper.find('[role="alert"]')
-    const control = wrapper.find('input')
-    expect(alert.text()).toContain('欄位名稱重複')
-    expect(control.attributes('aria-invalid')).toBe('true')
-    expect(control.attributes('aria-describedby')).toBe(alert.attributes('id'))
+  it('marks the control invalid and highlights the field without rendering the error text', async () => {
+    const wrapper = mountSlot({ error: '此欄位為必填 Required' })
+    expect(wrapper.find('input').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.find('input').attributes('aria-describedby')).toBeUndefined()
+    expect(wrapper.find('.nl-slot__field--invalid').exists()).toBe(true)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('此欄位為必填')
 
     await wrapper.setProps({ error: null })
-    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-    expect(wrapper.find('input').attributes('aria-describedby')).toBeUndefined()
     expect(wrapper.find('input').attributes('aria-invalid')).toBeUndefined()
+    expect(wrapper.find('.nl-slot__field--invalid').exists()).toBe(false)
   })
 
   it('forwards field updates', async () => {

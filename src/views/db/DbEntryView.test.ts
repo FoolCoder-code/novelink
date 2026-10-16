@@ -57,7 +57,7 @@ const SlotStub = defineComponent({
           'data-target': props.relationTargetName ?? '',
           'data-error': props.error ?? '',
         },
-        String(props.modelValue ?? ''),
+        [String(props.modelValue ?? ''), h('div', { class: 'nl-slot__field' }, [h('input')])],
       )
   },
 })
@@ -75,16 +75,19 @@ const ownValues = [
   { slotId: 'faction', valueJson: '"f1"', source: 'own' as const },
 ]
 
-type MountOptions = { preloadSlots?: boolean; prepare?: () => void; kind?: 'project' | 'group' }
+type MountOptions = { preloadSlots?: boolean; prepare?: () => void; kind?: 'project' | 'group'; slotList?: Slot[] }
 
-async function mountAt(path: string, { preloadSlots = true, prepare, kind = 'project' }: MountOptions = {}) {
+async function mountAt(
+  path: string,
+  { preloadSlots = true, prepare, kind = 'project', slotList = slots }: MountOptions = {},
+) {
   const pinia = createPinia()
   setActivePinia(pinia)
   useSessionStore().info = { kind, path: '/p', id: 'p1', name: 'N', groupStatus: null, groupId: null, groupFolder: null }
   const db = useDbStore()
   db.types = [characters, factions]
-  if (preloadSlots) db.slots = { 't-char': slots }
-  vi.mocked(listSlots).mockResolvedValue(slots)
+  if (preloadSlots) db.slots = { 't-char': slotList }
+  vi.mocked(listSlots).mockResolvedValue(slotList)
   vi.mocked(listTypes).mockResolvedValue([characters, factions])
   vi.mocked(getTypeCounts).mockResolvedValue([])
   vi.mocked(listEntrySummaries).mockResolvedValue([])
@@ -318,6 +321,7 @@ describe('DbEntryView save, guard and group flows', () => {
     await flushPromises()
     expect(saveEntry).not.toHaveBeenCalled()
     expect(wrapper.findAll('.slot-stub')[0].attributes('data-error')).toBe(REQUIRED_MESSAGE)
+    expect(useToastStore().current?.text).toBe('此欄位為必填：全名 Required')
     expect(useDirtyStore().isDirty).toBe(true)
   })
 
@@ -437,6 +441,50 @@ describe('DbEntryView required error visibility', () => {
     await wrapper.find('[data-slot="name"]').trigger('focusout')
     await flushPromises()
     expect(wrapper.findAll('.slot-stub')[0].attributes('data-error')).toBe(REQUIRED_MESSAGE)
+  })
+
+  it('pushes one toast and focuses the first invalid field in slot order on Save', async () => {
+    const requiredSlots = [
+      slot('name', '全名', 'TEXT', 0, { required: true }),
+      slot('age', '年齡', 'NUMBER', 1, { required: true }),
+      slot('note', '簡介', 'LONG_TEXT', 2),
+    ]
+    const values = ownValues.map((v) => (v.slotId === 'name' || v.slotId === 'age' ? { ...v, valueJson: '""' } : v))
+    const { wrapper } = await mountAt('/db/t-char/e1', {
+      slotList: requiredSlots,
+      prepare: () => vi.mocked(listEntryValues).mockResolvedValue(values),
+    })
+    const push = vi.spyOn(useToastStore(), 'push')
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    wrapper.findAllComponents(SlotStub)[2].vm.$emit('update:modelValue', '改過的簡介')
+    await flushPromises()
+    await wrapper.find('.nl-btn--primary').trigger('click')
+    await flushPromises()
+    expect(saveEntry).not.toHaveBeenCalled()
+    expect(push).toHaveBeenCalledTimes(1)
+    expect(push).toHaveBeenCalledWith('此欄位為必填：全名 Required')
+    expect(focus.mock.contexts[0]).toBe(wrapper.find('[data-slot="name"] input').element)
+    focus.mockRestore()
+  })
+
+  it('pushes no toast when a required field is only touched and left empty', async () => {
+    const { wrapper } = await mountAt('/db/t-char/e1', emptyNameSetup)
+    const push = vi.spyOn(useToastStore(), 'push')
+    await wrapper.find('[data-slot="name"]').trigger('focusout')
+    await flushPromises()
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('pushes no toast when the form is valid and saves', async () => {
+    vi.mocked(saveEntry).mockResolvedValue({ entry: entryFixture('e1'), values: ownValues, aliases: [] })
+    const { wrapper } = await mountAt('/db/t-char/e1')
+    const push = vi.spyOn(useToastStore(), 'push')
+    wrapper.findAllComponents(SlotStub)[1].vm.$emit('update:modelValue', 30)
+    await flushPromises()
+    await wrapper.find('.nl-btn--primary').trigger('click')
+    await flushPromises()
+    expect(saveEntry).toHaveBeenCalledTimes(1)
+    expect(push).not.toHaveBeenCalled()
   })
 
   it('hides the errors again when another entry loads', async () => {
