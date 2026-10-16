@@ -1,0 +1,601 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, reactive, ref, useId, watch } from 'vue'
+import { RouterLink } from 'vue-router'
+import { X } from 'lucide-vue-next'
+import EntityShape from '@/components/db/EntityShape.vue'
+import ViewBar from '@/components/db/ViewBar.vue'
+import type { EntryRef } from '@/components/slots/types'
+import { isIpcError } from '@/api/ipc'
+import { getEntryNames, type EntryName } from '@/api/summary'
+import {
+  addRelationAlias,
+  createRelation,
+  deleteRelation,
+  deleteRelationAlias,
+  listRelationAliases,
+  listRelationsForEntry,
+  updateRelationKind,
+  type Relation,
+  type RelationAlias,
+} from '@/api/timeline'
+import { useDbStore } from '@/stores/db'
+import { useSessionStore } from '@/stores/session'
+
+interface RelRow {
+  relation: Relation
+  aliases: RelationAlias[]
+  direction: 'out' | 'in'
+  otherId: string
+}
+
+const props = defineProps<{ entryId: string }>()
+const emit = defineEmits<{ changed: [] }>()
+
+const GENERIC_ERROR = '操作失敗，請再試一次'
+const GROUP_ERROR = '這是群組的關係，請在群組中修改 This relation belongs to the group'
+const DEBOUNCE_MS = 200
+
+const db = useDbStore()
+const session = useSessionStore()
+const uid = useId()
+const prefix = computed(() => (session.kind === 'group' ? '/group/db' : '/db'))
+
+const rows = ref<RelRow[]>([])
+const names = ref<Record<string, EntryName>>({})
+const actionError = ref<string | null>(null)
+const confirmingId = ref<string | null>(null)
+const aliasDrafts = reactive<Record<string, string>>({})
+
+const groupKey = ref('none')
+const sortKey = ref('target')
+const viewKey = ref('table')
+
+const groupOptions = [
+  { value: 'none', label: '無' },
+  { value: 'kind', label: '種類' },
+]
+const sortOptions = [
+  { value: 'target', label: '對象' },
+  { value: 'kind', label: '種類' },
+  { value: 'created', label: '建立順序' },
+]
+const viewOptions = [
+  { value: 'list', label: '列表 List', icon: 'list' as const },
+  { value: 'table', label: '表格 Table', icon: 'table' as const },
+]
+
+const newKind = ref('')
+const direction = ref<'out' | 'in'>('out')
+const query = ref('')
+const picked = ref<EntryRef | null>(null)
+const results = ref<EntryRef[]>([])
+const open = ref(false)
+const activeIndex = ref(-1)
+const formError = ref<string | null>(null)
+const listId = `${uid}-list`
+const comboId = `${uid}-target`
+const kindId = `${uid}-kind`
+let timer: ReturnType<typeof setTimeout> | undefined
+
+function apiMessage(e: unknown): string {
+  if (isIpcError(e)) {
+    if (e.code === 'invalid') return e.message
+    if (e.code === 'notFound') return GROUP_ERROR
+  }
+  return GENERIC_ERROR
+}
+
+function nameOf(id: string): string {
+  return names.value[id]?.name ?? '未知條目 Unknown entry'
+}
+
+function typeOf(id: string) {
+  const typeId = names.value[id]?.typeId
+  return typeId ? db.typeById(typeId) : undefined
+}
+
+function compare(key: string): (a: RelRow, b: RelRow) => number {
+  switch (key) {
+    case 'kind':
+      return (a, b) => a.relation.kind.localeCompare(b.relation.kind, 'zh-Hant')
+    case 'created':
+      return (a, b) => a.relation.createdAt - b.relation.createdAt
+    default:
+      return (a, b) => nameOf(a.otherId).localeCompare(nameOf(b.otherId), 'zh-Hant')
+  }
+}
+
+const groups = computed(() => {
+  const sorted = [...rows.value].sort(compare(sortKey.value))
+  if (groupKey.value === 'none') return [{ key: 'all', label: '', items: sorted }]
+  const byKind = new Map<string, RelRow[]>()
+  for (const row of sorted) {
+    const list = byKind.get(row.relation.kind) ?? []
+    list.push(row)
+    byKind.set(row.relation.kind, list)
+  }
+  return [...byKind].map(([kind, items]) => ({ key: kind, label: kind, items }))
+})
+
+async function load() {
+  const id = props.entryId
+  try {
+    const list = await listRelationsForEntry(id)
+    const aliasLists = await Promise.all(list.map((r) => listRelationAliases(r.id)))
+    const others = [
+      ...new Set(list.map((r) => (r.sourceEntryId === id ? r.targetEntryId : r.sourceEntryId))),
+    ]
+    const found = others.length > 0 ? await getEntryNames(others) : []
+    if (props.entryId !== id) return
+    names.value = Object.fromEntries(found.map((n) => [n.id, n]))
+    for (const r of list) aliasDrafts[r.id] ??= ''
+    rows.value = list.map((relation, i) => {
+      const out = relation.sourceEntryId === id
+      return {
+        relation,
+        aliases: aliasLists[i],
+        direction: out ? 'out' : 'in',
+        otherId: out ? relation.targetEntryId : relation.sourceEntryId,
+      }
+    })
+  } catch (e) {
+    if (props.entryId === id) actionError.value = apiMessage(e)
+  }
+}
+
+async function mutate(task: () => Promise<unknown>): Promise<boolean> {
+  actionError.value = null
+  try {
+    await task()
+  } catch (e) {
+    actionError.value = apiMessage(e)
+    return false
+  }
+  await load()
+  emit('changed')
+  return true
+}
+
+async function commitKind(row: RelRow, event: Event) {
+  const input = event.target as HTMLInputElement
+  const kind = input.value.trim()
+  if (kind === row.relation.kind) return
+  if (!kind) {
+    actionError.value = '種類不可為空'
+    input.value = row.relation.kind
+    return
+  }
+  const ok = await mutate(() => updateRelationKind(row.relation.id, kind))
+  if (!ok) input.value = row.relation.kind
+}
+
+function revertKind(row: RelRow, event: Event) {
+  const input = event.target as HTMLInputElement
+  input.value = row.relation.kind
+}
+
+async function removeRelation(row: RelRow) {
+  confirmingId.value = null
+  await mutate(() => deleteRelation(row.relation.id))
+}
+
+async function addAlias(row: RelRow) {
+  const id = row.relation.id
+  const text = (aliasDrafts[id] ?? '').trim()
+  if (!text) {
+    actionError.value = '別名不可為空'
+    return
+  }
+  if (row.aliases.some((a) => a.text === text)) {
+    actionError.value = '別名重複'
+    return
+  }
+  const ok = await mutate(() => addRelationAlias(id, text))
+  if (ok) aliasDrafts[id] = ''
+}
+
+async function removeAlias(alias: RelationAlias) {
+  await mutate(() => deleteRelationAlias(alias.id))
+}
+
+function onQuery() {
+  picked.value = null
+  open.value = true
+  clearTimeout(timer)
+  timer = setTimeout(async () => {
+    results.value = await db.lookup.search(query.value, null)
+    activeIndex.value = results.value.length > 0 ? 0 : -1
+  }, DEBOUNCE_MS)
+}
+
+function pick(entry: EntryRef) {
+  picked.value = entry
+  query.value = entry.name
+  open.value = false
+  activeIndex.value = -1
+}
+
+function optionId(i: number) {
+  return `${uid}-opt-${i}`
+}
+
+function onComboKey(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    if (open.value) event.preventDefault()
+    open.value = false
+    return
+  }
+  if (!open.value || results.value.length === 0) return
+  const count = results.value.length
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault()
+    const step = event.key === 'ArrowDown' ? 1 : -1
+    activeIndex.value = (activeIndex.value + step + count) % count
+  } else if (event.key === 'Enter' && activeIndex.value >= 0) {
+    event.preventDefault()
+    pick(results.value[activeIndex.value])
+  }
+}
+
+async function addRelation() {
+  formError.value = null
+  const kind = newKind.value.trim()
+  const target = picked.value
+  if (!kind) {
+    formError.value = '請輸入關係種類'
+    return
+  }
+  if (!target) {
+    formError.value = '請選擇對象'
+    return
+  }
+  if (target.id === props.entryId) {
+    formError.value = '不能與自己建立關係'
+    return
+  }
+  const [source, dest] =
+    direction.value === 'out' ? [props.entryId, target.id] : [target.id, props.entryId]
+  const ok = await mutate(() => createRelation(source, dest, kind))
+  if (!ok) return
+  newKind.value = ''
+  query.value = ''
+  picked.value = null
+}
+
+watch(
+  () => props.entryId,
+  () => {
+    rows.value = []
+    actionError.value = null
+    confirmingId.value = null
+    formError.value = null
+    void load()
+  },
+  { immediate: true },
+)
+
+onBeforeUnmount(() => clearTimeout(timer))
+</script>
+
+<template>
+  <section class="rt" aria-labelledby="rt-title">
+    <div class="rt__head">
+      <h2 id="rt-title" class="rt__title">關係 Relations</h2>
+    </div>
+    <ViewBar
+      :group-options="groupOptions"
+      :sort-options="sortOptions"
+      :view-options="viewOptions"
+      :group="groupKey"
+      :sort="sortKey"
+      :view="viewKey"
+      @update:group="groupKey = $event"
+      @update:sort="sortKey = $event"
+      @update:view="viewKey = $event"
+    />
+
+    <p v-if="actionError" role="alert" class="nl-help nl-help--error">{{ actionError }}</p>
+
+    <table class="rt__table" :class="{ 'rt__table--list': viewKey === 'list' }">
+      <thead>
+        <tr>
+          <th scope="col">方向 Direction</th>
+          <th scope="col">種類 Kind</th>
+          <th scope="col">對象 Target</th>
+          <th scope="col">此關係下的別名 Aliases in context</th>
+          <th scope="col"><span class="rt__sr">操作 Actions</span></th>
+        </tr>
+      </thead>
+      <tbody v-if="rows.length === 0">
+        <tr>
+          <td colspan="5" class="nl-help">尚無關係</td>
+        </tr>
+      </tbody>
+      <template v-else>
+      <tbody v-for="group in groups" :key="group.key">
+        <tr v-if="group.label">
+          <th scope="rowgroup" colspan="5" class="rt__group">{{ group.label }}</th>
+        </tr>
+        <tr v-for="row in group.items" :key="row.relation.id">
+          <td>{{ row.direction === 'out' ? '→ 指向' : '← 被指向' }}</td>
+          <td>
+            <input
+              class="nl-input rt__kind"
+              type="text"
+              aria-label="種類 Kind"
+              :value="row.relation.kind"
+              @change="commitKind(row, $event)"
+              @keydown.esc="revertKind(row, $event)"
+            />
+          </td>
+          <td>
+            <span class="rt__target">
+              <EntityShape
+                :shape="typeOf(row.otherId)?.entryType.shape ?? 'circle'"
+                :color="typeOf(row.otherId)?.entryType.color ?? ''"
+                :label="typeOf(row.otherId)?.entryType.name ?? '未知類型'"
+              />
+              <RouterLink
+                v-if="names[row.otherId]"
+                :to="`${prefix}/${names[row.otherId].typeId}/${row.otherId}`"
+              >{{ nameOf(row.otherId) }}</RouterLink>
+              <span v-else>{{ nameOf(row.otherId) }}</span>
+            </span>
+          </td>
+          <td>
+            <div class="rt__aliases">
+              <ul class="rt__pills" aria-label="此關係下的別名 Aliases in context">
+                <li v-for="alias in row.aliases" :key="alias.id" class="nl-pill">
+                  {{ alias.text }}
+                  <button
+                    type="button"
+                    class="nl-pill__x"
+                    :aria-label="`移除關係別名 Remove ${alias.text}`"
+                    @click="removeAlias(alias)"
+                  >
+                    <X :size="10" aria-hidden="true" />
+                  </button>
+                </li>
+              </ul>
+              <form class="rt__alias-form" @submit.prevent="addAlias(row)">
+                <input
+                  v-model="aliasDrafts[row.relation.id]"
+                  type="text"
+                  class="nl-input rt__alias-input"
+                  :aria-label="`新增關係別名 Add alias for ${nameOf(row.otherId)}`"
+                  placeholder="新別名"
+                />
+                <button type="submit" class="nl-btn nl-btn--secondary nl-btn--xs">新增 Add</button>
+              </form>
+            </div>
+          </td>
+          <td>
+            <button
+              v-if="confirmingId !== row.relation.id"
+              type="button"
+              class="nl-btn nl-btn--secondary nl-btn--xs"
+              @click="confirmingId = row.relation.id"
+            >
+              移除
+            </button>
+            <span v-else class="rt__confirm">
+              <span>確定移除？</span>
+              <button type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="removeRelation(row)">
+                確定
+              </button>
+              <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" @click="confirmingId = null">
+                取消
+              </button>
+            </span>
+          </td>
+        </tr>
+      </tbody>
+      </template>
+    </table>
+
+    <form class="rt__form" aria-label="新增關係 Add relation" @submit.prevent="addRelation">
+      <label class="nl-label" :for="kindId">種類 Kind</label>
+      <input :id="kindId" v-model="newKind" type="text" class="nl-input rt__form-kind" />
+
+      <div class="nl-seg" role="radiogroup" aria-label="方向 Direction">
+        <button
+          type="button"
+          class="nl-seg__item"
+          role="radio"
+          :aria-checked="direction === 'out'"
+          @click="direction = 'out'"
+        >
+          指向
+        </button>
+        <button
+          type="button"
+          class="nl-seg__item"
+          role="radio"
+          :aria-checked="direction === 'in'"
+          @click="direction = 'in'"
+        >
+          被指向
+        </button>
+      </div>
+
+      <div class="rt__combo">
+        <label class="nl-label" :for="comboId">對象 Target</label>
+        <input
+          :id="comboId"
+          v-model="query"
+          type="text"
+          class="nl-input"
+          role="combobox"
+          aria-autocomplete="list"
+          :aria-expanded="open ? 'true' : 'false'"
+          :aria-controls="listId"
+          :aria-activedescendant="open && activeIndex >= 0 ? optionId(activeIndex) : undefined"
+          @input="onQuery"
+          @focus="onQuery"
+          @blur="open = false"
+          @keydown="onComboKey"
+        />
+        <ul v-if="open" :id="listId" role="listbox" aria-label="對象 Target" class="rt__list">
+          <li
+            v-for="(entry, i) in results"
+            :id="optionId(i)"
+            :key="entry.id"
+            role="option"
+            :aria-selected="i === activeIndex ? 'true' : 'false'"
+            class="rt__option"
+            @mousedown.prevent="pick(entry)"
+          >
+            {{ entry.name }}
+          </li>
+        </ul>
+      </div>
+
+      <button type="submit" class="nl-btn nl-btn--secondary nl-btn--sm">＋ 新增關係</button>
+      <p v-if="formError" class="nl-help nl-help--error rt__form-error">{{ formError }}</p>
+    </form>
+  </section>
+</template>
+
+<style scoped>
+.rt {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.rt :focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.rt__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.rt__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.rt__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.rt__table th {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  vertical-align: bottom;
+}
+.rt__table td {
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+  color: var(--ink);
+}
+.rt__table--list td {
+  padding-block: 4px;
+}
+.rt__group {
+  padding-top: 12px;
+  color: var(--ink);
+  font-weight: 600;
+  text-align: left;
+}
+.rt__kind {
+  width: 96px;
+}
+.rt__target {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.rt__target a {
+  color: var(--accent-text);
+}
+.rt__aliases {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.rt__pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rt__alias-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.rt__alias-input {
+  width: 120px;
+  height: var(--control-xs);
+  font-size: 12px;
+}
+.rt__confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.rt__form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+.rt__form-kind {
+  width: 120px;
+}
+.rt__combo {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  min-width: 200px;
+}
+.rt__combo .nl-input {
+  width: 100%;
+}
+.rt__list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  margin: 4px 0 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+.rt__option {
+  min-height: var(--control-sm);
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.rt__option[aria-selected='true'] {
+  background: var(--accent-tint);
+}
+.rt__form-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+</style>
