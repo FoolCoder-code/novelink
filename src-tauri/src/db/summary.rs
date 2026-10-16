@@ -26,6 +26,8 @@ pub struct EntrySummary {
     pub type_id: String,
     pub source: EntrySource,
     pub name: String,
+    pub handle: String,
+    pub handle_conflict: bool,
     pub list_values: Vec<ListValue>,
     pub mention_count: i64,
     pub created_at: i64,
@@ -44,6 +46,7 @@ pub struct TypeCount {
 pub struct EntryName {
     pub id: String,
     pub name: String,
+    pub handle: String,
     pub type_id: String,
     pub source: EntrySource,
 }
@@ -85,19 +88,30 @@ struct Base {
     type_id: String,
     created_at: i64,
     updated_at: i64,
+    handle: String,
+    /// A project entry whose handle key a group entry also has.
+    conflict: bool,
 }
 
 /// 1 statement: entries of the given files matching `where_sql`, ordered by `created_at, id`.
+/// `handle_conflict` is computed here, so no extra statement is needed.
 fn raw_entries(
     conn: &Connection,
     files: &[&str],
     where_sql: &str,
     params: &[Value],
 ) -> Result<Vec<Base>> {
+    let grp_attached = files.contains(&"grp");
     let sql = per_file(files, |f| {
+        let conflict = if f == "main" && grp_attached {
+            "EXISTS (SELECT 1 FROM grp.entries g WHERE g.handle_key = e.handle_key)"
+        } else {
+            "0"
+        };
         format!(
-            "SELECT '{f}' AS src, id, type_id, created_at, updated_at
-             FROM {f}.entries WHERE {where_sql}"
+            "SELECT '{f}' AS src, e.id, e.type_id, e.created_at, e.updated_at,
+                    COALESCE(e.handle, '') AS handle, {conflict} AS conflict
+             FROM {f}.entries AS e WHERE {where_sql}"
         )
     });
     let mut stmt = conn.prepare(&format!("{sql} ORDER BY created_at, id"))?;
@@ -108,6 +122,8 @@ fn raw_entries(
             type_id: r.get(2)?,
             created_at: r.get(3)?,
             updated_at: r.get(4)?,
+            handle: r.get(5)?,
+            conflict: r.get::<_, i64>(6)? != 0,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -303,6 +319,8 @@ pub fn entries_summary(conn: &Connection, type_id: Option<&str>) -> Result<Vec<E
                     .get(&(b.grp, b.id.clone()))
                     .cloned()
                     .unwrap_or_default(),
+                handle: b.handle,
+                handle_conflict: b.conflict,
                 list_values,
                 mention_count: mentions.get(&b.id).copied().unwrap_or(0),
                 id: b.id,
@@ -362,6 +380,7 @@ pub fn entry_names(conn: &Connection, ids: &[String]) -> Result<Vec<EntryName>> 
                         .cloned()
                         .unwrap_or_default(),
                     source: source_of(b.grp, touched.contains(&b.id)),
+                    handle: b.handle,
                     id: b.id,
                     type_id: b.type_id,
                 },
@@ -498,6 +517,57 @@ mod tests {
             list.iter()
                 .all(|e| e.list_values.len() == 3 && !e.name.is_empty())
         );
+    }
+
+    #[test]
+    fn handles_and_read_time_conflicts_across_files() {
+        let dir = TempDir::new().unwrap();
+        let gpath = dir.path().join("g.db");
+        let g = create_group(&gpath, "G").unwrap();
+        let gid = meta_get(&g, "id").unwrap().unwrap();
+        let t = create_type(&g, "角色", "c", "circle").unwrap().id;
+        let ppath = dir.path().join("p.db");
+        drop(create_project(&ppath, "P", Some((&gid, gpath.to_str().unwrap()))).unwrap());
+        let (p, status) = open_project(&ppath).unwrap();
+        assert_eq!(status, GroupStatus::Attached);
+
+        let mine = entries::create_entry(&p, &t, Some("Ann")).unwrap().id;
+        let plain = entries::create_entry(&p, &t, Some("Bo")).unwrap().id;
+        let theirs = entries::create_entry(&g, &t, Some("Ann")).unwrap().id;
+
+        let list = entries_summary(&p, None).unwrap();
+        let mine_s = find(&list, &mine);
+        assert_eq!(mine_s.handle, "Ann");
+        assert!(mine_s.handle_conflict);
+        assert!(!find(&list, &plain).handle_conflict);
+        let theirs_s = find(&list, &theirs);
+        assert_eq!(theirs_s.handle, "Ann");
+        assert!(!theirs_s.handle_conflict);
+        let names = entry_names(&p, std::slice::from_ref(&mine)).unwrap();
+        assert_eq!(names[0].handle, "Ann");
+        assert_eq!(
+            crate::db::effective_entries::get_effective_entry(&p, &plain)
+                .unwrap()
+                .handle,
+            "Bo"
+        );
+
+        let group_list = entries_summary(&g, None).unwrap();
+        assert!(group_list.iter().all(|e| !e.handle_conflict));
+    }
+
+    #[test]
+    fn null_handle_reads_as_empty_string() {
+        let dir = TempDir::new().unwrap();
+        let p = project(&dir);
+        p.execute(
+            "INSERT INTO entries (id, type_id, created_at, updated_at) VALUES ('raw', 't', 0, 0)",
+            [],
+        )
+        .unwrap();
+        assert_eq!(find(&entries_summary(&p, None).unwrap(), "raw").handle, "");
+        let names = entry_names(&p, &["raw".to_string()]).unwrap();
+        assert_eq!(names[0].handle, "");
     }
 
     #[test]

@@ -32,6 +32,7 @@ pub struct EffectiveEntry {
     pub source: EntrySource,
     pub created_at: i64,
     pub updated_at: i64,
+    pub handle: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,6 +156,7 @@ fn to_effective(entry: Entry, source: EntrySource) -> EffectiveEntry {
         source,
         created_at: entry.created_at,
         updated_at: entry.updated_at,
+        handle: entry.handle,
     }
 }
 
