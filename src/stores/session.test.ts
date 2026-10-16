@@ -116,8 +116,25 @@ describe('session store', () => {
     vi.mocked(createProjectSession).mockResolvedValue(project)
     const store = useSessionStore()
     await store.createProject('/p/novel', '長篇 Novel', null, 'novel')
-    expect(createProjectSession).toHaveBeenCalledWith('/p/novel', '長篇 Novel', null, 'novel')
+    expect(createProjectSession).toHaveBeenCalledWith('/p/novel', '長篇 Novel', null, 'novel', true)
     expect(store.info).toEqual(project)
+  })
+
+  it('creates without opening when open is false and skips the unsaved-changes check', async () => {
+    vi.mocked(createProjectSession).mockResolvedValue(project)
+    vi.mocked(createGroupSession).mockResolvedValue(group)
+    const store = useSessionStore()
+    store.info = group
+    const dirty = useDirtyStore()
+    dirty.register('entry', { save: vi.fn(() => Promise.resolve()), discard: vi.fn() })
+    dirty.setDirty('entry', true)
+    const confirm = vi.spyOn(dirty, 'confirmDiscard')
+    expect(await store.createProject('/p/novel', '長篇 Novel', null, 'novel', false)).toBe(true)
+    expect(await store.createGroup('/g/world', '世界觀 World', false)).toBe(true)
+    expect(confirm).not.toHaveBeenCalled()
+    expect(createProjectSession).toHaveBeenCalledWith('/p/novel', '長篇 Novel', null, 'novel', false)
+    expect(createGroupSession).toHaveBeenCalledWith('/g/world', '世界觀 World', false)
+    expect(store.info).toEqual(group)
   })
 
   it('sets info when a group is created', async () => {

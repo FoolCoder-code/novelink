@@ -57,20 +57,24 @@ export const useSessionStore = defineStore('session', () => {
     return true
   }
 
+  // With open false the window's session is kept and no unsaved-changes check runs.
   async function createProject(
     folder: string,
     name: string,
     groupFolder: string | null,
     template: ProjectTemplate,
+    open = true,
   ): Promise<boolean> {
-    if (!(await useDirtyStore().confirmDiscard())) return false
-    info.value = await createProjectSession(folder, name, groupFolder, template)
+    if (open && !(await useDirtyStore().confirmDiscard())) return false
+    const created = await createProjectSession(folder, name, groupFolder, template, open)
+    if (open) info.value = created
     return true
   }
 
-  async function createGroup(folder: string, name: string): Promise<boolean> {
-    if (!(await useDirtyStore().confirmDiscard())) return false
-    info.value = await createGroupSession(folder, name)
+  async function createGroup(folder: string, name: string, open = true): Promise<boolean> {
+    if (open && !(await useDirtyStore().confirmDiscard())) return false
+    const created = await createGroupSession(folder, name, open)
+    if (open) info.value = created
     return true
   }
 
