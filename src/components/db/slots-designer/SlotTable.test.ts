@@ -1,0 +1,128 @@
+import { mount } from '@vue/test-utils'
+import { describe, expect, it } from 'vitest'
+import { defaultOptions, SLOT_KIND_LABELS } from '@/db/slots'
+import SlotTable from './SlotTable.vue'
+import type { DraftRow } from './useSlotsDraft'
+
+function row(key: string, overrides: Partial<DraftRow> = {}): DraftRow {
+  return {
+    key,
+    id: key,
+    name: `欄位 ${key}`,
+    kind: 'TEXT',
+    required: false,
+    showInList: false,
+    options: {},
+    ...overrides,
+  }
+}
+
+const rows: DraftRow[] = [
+  row('a', { name: '全名', required: true, showInList: true }),
+  row('b', { name: '所屬勢力', kind: 'RELATION', options: { targetTypeId: 't2', multiple: false } }),
+  row('c', { name: '經歷', kind: 'LIST', options: defaultOptions('LIST') }),
+]
+
+const typeNames = { t2: '勢力' }
+
+function mountTable(props: Partial<{ rows: DraftRow[]; selectedKey: string | null; errors: Record<string, string>; disabled: boolean }> = {}) {
+  return mount(SlotTable, {
+    props: { rows, selectedKey: null, errors: {}, typeNames, ...props },
+  })
+}
+
+describe('SlotTable', () => {
+  it('renders a real table with scoped column headers', () => {
+    const wrapper = mountTable()
+    expect(wrapper.find('table').exists()).toBe(true)
+    const headers = wrapper.findAll('th')
+    expect(headers.map((th) => th.text())).toEqual(['名稱 NAME', '類型 TYPE', '設定 OPTIONS', '必填', '列表顯示', '排序 Order'])
+    for (const th of headers) expect(th.attributes('scope')).toBe('col')
+  })
+
+  it('renders one body row per slot with name, kind badge and options description', () => {
+    const wrapper = mountTable()
+    const trs = wrapper.findAll('tbody tr')
+    expect(trs).toHaveLength(3)
+    expect(trs[0].find('.st__name').text()).toBe('全名')
+    expect(trs[0].find('.nl-tag').text()).toBe('TEXT')
+    expect(trs[0].find('.st__options').text()).toBe('單行')
+    expect(trs[1].find('.st__options').text()).toBe('→ 勢力（單選）')
+    expect(trs[2].find('.st__options').text()).toBe('日期 + 文字')
+  })
+
+  it('shows required and show-in-list as a check or dash with hidden yes and no text', () => {
+    const wrapper = mountTable()
+    const cells = wrapper.findAll('tbody tr')[0].findAll('td')
+    expect(cells[3].find('.st__check').text()).toBe('✓')
+    expect(cells[3].find('.st__sr').text()).toBe('是')
+    expect(cells[4].find('.st__check').exists()).toBe(true)
+    const other = wrapper.findAll('tbody tr')[1].findAll('td')
+    expect(other[3].find('.st__dash').text()).toBe('—')
+    expect(other[3].find('.st__sr').text()).toBe('否')
+  })
+
+  it('marks only the selected row with aria-current and the tint class', () => {
+    const wrapper = mountTable({ selectedKey: 'b' })
+    const trs = wrapper.findAll('tbody tr')
+    expect(trs[1].attributes('aria-current')).toBe('true')
+    expect(trs[1].classes()).toContain('st__row--selected')
+    expect(trs[0].attributes('aria-current')).toBeUndefined()
+    expect(trs[0].classes()).not.toContain('st__row--selected')
+  })
+
+  it('emits select with the key when a name button is clicked', async () => {
+    const wrapper = mountTable()
+    await wrapper.findAll('.st__name')[2].trigger('click')
+    expect(wrapper.emitted('select')).toEqual([['c']])
+  })
+
+  it('emits move with the delta from the move buttons', async () => {
+    const wrapper = mountTable()
+    await wrapper.findAll('tbody tr')[1].find('[aria-label="上移 Move up"]').trigger('click')
+    await wrapper.findAll('tbody tr')[1].find('[aria-label="下移 Move down"]').trigger('click')
+    expect(wrapper.emitted('move')).toEqual([
+      ['b', -1],
+      ['b', 1],
+    ])
+  })
+
+  it('disables move up on the first row and move down on the last row', () => {
+    const wrapper = mountTable()
+    const trs = wrapper.findAll('tbody tr')
+    expect(trs[0].find('[aria-label="上移 Move up"]').attributes('disabled')).toBeDefined()
+    expect(trs[0].find('[aria-label="下移 Move down"]').attributes('disabled')).toBeUndefined()
+    expect(trs[2].find('[aria-label="下移 Move down"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('disables every move button when disabled', () => {
+    const wrapper = mountTable({ disabled: true })
+    for (const button of wrapper.findAll('button[aria-label^="上移"], button[aria-label^="下移"]')) {
+      expect(button.attributes('disabled')).toBeDefined()
+    }
+  })
+
+  it('shows the validation message in the failing row as text', () => {
+    const wrapper = mountTable({ errors: { b: '欄位名稱重複' } })
+    const trs = wrapper.findAll('tbody tr')
+    expect(trs[1].text()).toContain('欄位名稱重複')
+    expect(trs[0].text()).not.toContain('欄位名稱重複')
+  })
+
+  it('lists every slot kind as an informational pill', () => {
+    const wrapper = mountTable()
+    const pills = wrapper.findAll('.st__pill').map((pill) => pill.text())
+    expect(pills).toEqual(Object.values(SLOT_KIND_LABELS))
+    expect(wrapper.text()).toContain('可用的欄位類型 Slot types')
+  })
+
+  it('focuses the name button of a row by key', () => {
+    const wrapper = mount(SlotTable, {
+      props: { rows, selectedKey: null, errors: {}, typeNames },
+      attachTo: document.body,
+    })
+    wrapper.vm.focusRow('b')
+    expect(document.activeElement).toBe(wrapper.findAll('.st__name')[1].element)
+    wrapper.unmount()
+  })
+})
