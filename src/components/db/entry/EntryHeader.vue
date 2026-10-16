@@ -17,6 +17,11 @@ const props = defineProps<{
   tab: EntryTab
   canSave?: boolean
   saving?: boolean
+  /** The entry's handle, shown as @handle. */
+  handle?: string
+  handleConflict?: boolean
+  /** The Save button belongs to the profile tab only. */
+  showSave?: boolean
 }>()
 
 const emit = defineEmits<{ save: [] }>()
