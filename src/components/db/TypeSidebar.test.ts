@@ -8,6 +8,7 @@ import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 import NewTypeDialog from './NewTypeDialog.vue'
 import TypeSidebar from './TypeSidebar.vue'
+import VersionSwitch from './VersionSwitch.vue'
 
 vi.mock('@/api/world')
 vi.mock('@/api/summary')
@@ -38,13 +39,18 @@ function makeRouter() {
   })
 }
 
-async function setup(path = '/db/t-char', kind: 'project' | 'group' = 'project') {
+async function setup(
+  path = '/db/t-char',
+  kind: 'project' | 'group' = 'project',
+  inherited: Record<string, number> = {},
+) {
   const pinia = createPinia()
   setActivePinia(pinia)
   useSessionStore().info = { kind, path: '/p', id: 'p1', name: 'N', groupStatus: null, groupId: null, groupFolder: null }
   const db = useDbStore()
   db.types = [characters, factions]
   db.counts = { 't-char': 24, 't-fac': 6 }
+  db.inheritedCounts = { 't-char': 0, 't-fac': 0, ...inherited }
   const router = makeRouter()
   await router.push(path)
   await router.isReady()
@@ -65,7 +71,7 @@ describe('TypeSidebar', () => {
     const { wrapper } = await setup()
     expect(wrapper.find('h2').text()).toBe('設定庫 DB')
     expect(wrapper.find('nav[aria-label="類型 Types"]').exists()).toBe(true)
-    expect(wrapper.findAll('nav a').map((a) => a.text())).toEqual(['角色24', '勢力↓6'])
+    expect(wrapper.findAll('nav a').map((a) => a.text())).toEqual(['角色24', '勢力群組 Group6'])
   })
 
   it('shows each type with its shape and entry count', async () => {
@@ -80,11 +86,28 @@ describe('TypeSidebar', () => {
     expect(row(wrapper, 1).attributes('aria-current')).toBeUndefined()
   })
 
-  it('marks a group type with the group marker', async () => {
+  it('marks a group type with the visible group tag', async () => {
     const { wrapper } = await setup()
-    const marker = row(wrapper, 1).find('[aria-label="群組類型 Group type"]')
-    expect(marker.text()).toBe('↓')
-    expect(row(wrapper, 0).find('[aria-label="群組類型 Group type"]').exists()).toBe(false)
+    const tag = row(wrapper, 1).find('[title="群組類型 Group type"]')
+    expect(tag.text()).toBe('群組 Group')
+    expect(row(wrapper, 0).find('.dbs__group').exists()).toBe(false)
+  })
+
+  it('shows the inherited count as a separate element only when it is above zero', async () => {
+    const { wrapper } = await setup('/db/t-char', 'project', { 't-char': 2 })
+    const inherited = row(wrapper, 0).find('.dbs__inherited')
+    expect(inherited.text()).toBe('2')
+    expect(inherited.attributes('aria-label')).toBe('繼承自群組 2 個 Inherited from the group')
+    expect(inherited.attributes('title')).toBe('繼承自群組 2 個 Inherited from the group')
+    expect(inherited.find('svg').attributes('aria-hidden')).toBe('true')
+    expect(row(wrapper, 0).find('.dbs__count').text()).toBe('24')
+    expect(row(wrapper, 1).find('.dbs__inherited').exists()).toBe(false)
+  })
+
+  it('mounts the version switch in the heading row', async () => {
+    const { wrapper } = await setup()
+    expect(wrapper.findComponent(VersionSwitch).exists()).toBe(true)
+    expect(wrapper.find('.dbs__head h2').text()).toBe('設定庫 DB')
   })
 
   it('links rows to the project DB prefix', async () => {
