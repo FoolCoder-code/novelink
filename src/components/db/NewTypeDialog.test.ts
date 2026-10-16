@@ -1,14 +1,34 @@
+import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createType, type EntryType, type EffectiveType } from '@/api/world'
+import { useDbStore } from '@/stores/db'
 import NewTypeDialog from './NewTypeDialog.vue'
 
+vi.mock('@/api/world')
+
 const mounted: VueWrapper[] = []
+let pinia: Pinia
 
 function setup(open = true) {
-  const wrapper = mount(NewTypeDialog, { props: { open }, attachTo: document.body })
+  const wrapper = mount(NewTypeDialog, { props: { open }, attachTo: document.body, global: { plugins: [pinia] } })
   mounted.push(wrapper)
   return wrapper
 }
+
+function existing(name: string): EffectiveType {
+  return { entryType: { id: name, name, color: 'entity-item', shape: 'circle', sort: 0 }, source: 'own' }
+}
+
+const createdType: EntryType = { id: 't9', name: '勇者', color: 'entity-event', shape: 'diamond', sort: 0 }
+const primaryButton = () => document.querySelector<HTMLButtonElement>('.nl-btn--primary')!
+const alertText = () => document.querySelector('[role="alert"]')?.textContent?.trim()
+
+beforeEach(() => {
+  pinia = createPinia()
+  setActivePinia(pinia)
+  vi.mocked(createType).mockReset()
+})
 
 const nameInput = () => document.getElementById('nt-name') as HTMLInputElement
 const buttonWith = (text: string) =>
@@ -141,5 +161,102 @@ describe('NewTypeDialog pickers', () => {
     await flushPromises()
     expect(checked(shapeOptions())?.textContent).toContain('Circle')
     expect(checked(colorOptions())?.textContent).toContain('角色色')
+  })
+})
+
+async function typeName(value: string) {
+  nameInput().value = value
+  nameInput().dispatchEvent(new Event('input'))
+  await flushPromises()
+}
+
+describe('NewTypeDialog validation', () => {
+  it('shows the empty-name message after the field is blurred', async () => {
+    setup()
+    nameInput().dispatchEvent(new Event('blur'))
+    await flushPromises()
+    expect(document.getElementById('nt-name-msg')?.textContent).toContain('請輸入名稱')
+    expect(nameInput().getAttribute('aria-invalid')).toBe('true')
+    expect(nameInput().getAttribute('aria-describedby')).toBe('nt-name-msg')
+    expect(primaryButton().disabled).toBe(true)
+  })
+
+  it('rejects a name that matches an existing type case-insensitively', async () => {
+    setup()
+    useDbStore().types.push(existing('Hero'))
+    await typeName('  hero ')
+    expect(document.getElementById('nt-name-msg')?.textContent).toContain('已有同名類型')
+    expect(nameInput().getAttribute('aria-invalid')).toBe('true')
+    expect(primaryButton().disabled).toBe(true)
+  })
+
+  it('has exactly one primary button and enables it for a valid name', async () => {
+    setup()
+    expect(document.querySelectorAll('.nl-btn--primary')).toHaveLength(1)
+    expect(primaryButton().textContent).toContain('建立類型 Create')
+    expect(primaryButton().disabled).toBe(true)
+    await typeName('勇者')
+    expect(primaryButton().disabled).toBe(false)
+    expect(document.getElementById('nt-name-msg')).toBeNull()
+  })
+})
+
+describe('NewTypeDialog submit', () => {
+  it('creates the type with the trimmed name, color and shape, then refreshes and emits created', async () => {
+    vi.mocked(createType).mockResolvedValue(createdType)
+    const wrapper = setup()
+    const refresh = vi.spyOn(useDbStore(), 'refresh').mockResolvedValue()
+    await typeName('  勇者  ')
+    document.querySelectorAll<HTMLButtonElement>('[aria-labelledby="nt-shape-label"] [role="radio"]')[1].click()
+    document.querySelectorAll<HTMLButtonElement>('[aria-labelledby="nt-color-label"] [role="radio"]')[4].click()
+    await flushPromises()
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(createType).toHaveBeenCalledWith('勇者', 'entity-event', 'diamond')
+    expect(refresh).toHaveBeenCalledOnce()
+    expect(wrapper.emitted('created')).toEqual([['t9']])
+  })
+
+  it('still emits created when the list refresh fails', async () => {
+    vi.mocked(createType).mockResolvedValue(createdType)
+    const wrapper = setup()
+    vi.spyOn(useDbStore(), 'refresh').mockRejectedValue(new Error('boom'))
+    await typeName('勇者')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.emitted('created')).toEqual([['t9']])
+  })
+
+  it('shows the IPC error message and keeps the form intact on failure', async () => {
+    vi.mocked(createType).mockRejectedValue({ code: 'sqlite', message: '寫入失敗' })
+    const wrapper = setup()
+    await typeName('勇者')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(alertText()).toBe('寫入失敗')
+    expect(wrapper.emitted('created')).toBeUndefined()
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(nameInput().value).toBe('勇者')
+  })
+
+  it('shows the generic message for non-IPC errors', async () => {
+    vi.mocked(createType).mockRejectedValue(new Error('net'))
+    const wrapper = setup()
+    await typeName('勇者')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(alertText()).toBe('建立失敗 Create failed')
+    expect(wrapper.emitted('created')).toBeUndefined()
+  })
+
+  it('disables submit while the create is pending', async () => {
+    vi.mocked(createType).mockReturnValue(new Promise<EntryType>(() => {}))
+    const wrapper = setup()
+    await typeName('勇者')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(primaryButton().disabled).toBe(true)
+    await wrapper.find('form').trigger('submit')
+    expect(createType).toHaveBeenCalledOnce()
   })
 })
