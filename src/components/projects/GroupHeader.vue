@@ -1,0 +1,44 @@
+<script setup lang="ts">
+import { FolderOpen } from 'lucide-vue-next'
+import type { GroupRecord } from '@/api/registry'
+
+defineProps<{ group: GroupRecord; count: number }>()
+
+const emit = defineEmits<{ navigate: [target: 'db' | 'timeline' | 'settings'] }>()
+</script>
+
+<template>
+  <header class="gh">
+    <FolderOpen class="gh__icon" :size="16" aria-hidden="true" />
+    <h2 class="gh__name">{{ group.name }}</h2>
+    <span class="nl-tag gh__tag">GROUP</span>
+    <span class="gh__count">{{ count }} 專案</span>
+    <nav class="gh__actions" aria-label="群組動作 Group actions">
+      <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" @click="emit('navigate', 'db')">設定庫</button>
+      <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" @click="emit('navigate', 'timeline')">時間軸</button>
+      <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" @click="emit('navigate', 'settings')">設定</button>
+    </nav>
+  </header>
+</template>
+
+<style scoped>
+.gh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  margin-bottom: 8px;
+}
+
+.gh__icon { color: var(--ink-muted); flex: none; }
+
+.gh__name { margin: 0; font-size: 15px; line-height: 22px; font-weight: 600; }
+
+.gh__tag { border-color: var(--accent-text); color: var(--accent-text); }
+
+.gh__count { color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
+
+.gh__actions { display: flex; gap: 4px; margin-left: auto; }
+
+.gh__actions .nl-btn { color: var(--accent-text); }
+</style>

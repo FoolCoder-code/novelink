@@ -1,0 +1,302 @@
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { pickFolder } from '@/api/dialog'
+import {
+  archiveRegistryProject,
+  checkFolder,
+  forgetRegistryProject,
+  listRegistryGroups,
+  listRegistryProjects,
+  type GroupRecord,
+  type ProjectRecord,
+} from '@/api/registry'
+import { useSessionStore } from '@/stores/session'
+import ProjectsView from './ProjectsView.vue'
+
+vi.mock('@/api/registry')
+vi.mock('@/api/session')
+vi.mock('@/api/dialog')
+vi.mock('@/components/projects/NewProjectDialog.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  return {
+    default: defineComponent({
+      name: 'NewProjectDialogStub',
+      props: { open: Boolean, groups: { type: Array, default: () => [] } },
+      emits: ['close', 'created'],
+      setup(props, { emit }) {
+        return () =>
+          props.open
+            ? h('div', { role: 'dialog' }, [h('button', { type: 'button', onClick: () => emit('created', 'group') }, 'stub-created')])
+            : null
+      },
+    }),
+  }
+})
+
+const now = Date.now()
+
+function project(over: Partial<ProjectRecord> & Pick<ProjectRecord, 'id' | 'name'>): ProjectRecord {
+  return {
+    path: `/p/${over.id}`,
+    groupId: null,
+    archived: false,
+    lastOpened: now - 1000,
+    wordCount: 1000,
+    entryCount: 3,
+    missing: false,
+    ...over,
+  }
+}
+
+const groups: GroupRecord[] = [
+  { id: 'g1', path: '/g/world', name: '灰港宇宙', lastOpened: now, projectCount: 2, missing: false },
+]
+
+const projects: ProjectRecord[] = [
+  project({ id: 'p1', name: '灰港之夜', groupId: 'g1', lastOpened: now - 3000 }),
+  project({ id: 'p2', name: '潮間帶', groupId: 'g1', lastOpened: now - 1000 }),
+  project({ id: 'p3', name: '鐘樓遺事', lastOpened: now - 2000 }),
+  project({ id: 'p4', name: '封存的稿', archived: true, lastOpened: now - 4000 }),
+]
+
+function makeRouter() {
+  return createRouter({
+    history: createMemoryHistory(),
+    routes: ['/overview', '/group/overview', '/group/db', '/group/timeline', '/group/settings', '/projects'].map(
+      (path) => ({ path, component: { render: () => null } }),
+    ),
+  })
+}
+
+async function mountView(seed: ProjectRecord[] = projects, seedGroups: GroupRecord[] = groups) {
+  vi.mocked(listRegistryProjects).mockResolvedValue(seed)
+  vi.mocked(listRegistryGroups).mockResolvedValue(seedGroups)
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const router = makeRouter()
+  await router.push('/projects')
+  const session = useSessionStore()
+  const openProject = vi.spyOn(session, 'openProject').mockResolvedValue()
+  const openGroup = vi.spyOn(session, 'openGroup').mockResolvedValue()
+  const wrapper = mount(ProjectsView, { global: { plugins: [pinia, router] } })
+  await flushPromises()
+  return { wrapper, router, openProject, openGroup }
+}
+
+function names(wrapper: VueWrapper): string[] {
+  return wrapper.findAll('.pc__open, .pc__name').map((el) => el.text())
+}
+
+function cardMenu(wrapper: VueWrapper, name: string) {
+  const card = wrapper.findAll('article').find((a) => a.text().includes(name))!
+  return card.get('[aria-label="更多動作 More actions"]')
+}
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  vi.clearAllMocks()
+})
+
+describe('ProjectsView layout', () => {
+  it('loads the registry on mount and renders group and ungrouped sections with counts', async () => {
+    const { wrapper } = await mountView()
+    expect(listRegistryProjects).toHaveBeenCalled()
+    expect(wrapper.get('h1').text()).toBe('專案 Projects')
+    expect(wrapper.get('section[aria-label="灰港宇宙"] h2').text()).toBe('灰港宇宙')
+    expect(wrapper.get('section[aria-label="灰港宇宙"]').text()).toContain('2 專案')
+    expect(wrapper.get('[aria-labelledby="pv-ungrouped"]').text()).toContain('1 專案')
+  })
+
+  it('keeps the archived section collapsed until expanded', async () => {
+    const { wrapper } = await mountView()
+    expect(wrapper.find('#pv-archived').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('封存的稿')
+    await wrapper.get('button[aria-controls="pv-archived"]').trigger('click')
+    expect(wrapper.get('#pv-archived').text()).toContain('封存的稿')
+  })
+
+  it('filters by name case-insensitively', async () => {
+    const { wrapper } = await mountView([project({ id: 'a', name: 'Alpha Night' }), project({ id: 'b', name: 'Beta' })])
+    await wrapper.get('input[aria-label="搜尋專案"]').setValue('ALPHA')
+    expect(names(wrapper)).toEqual(['Alpha Night'])
+  })
+
+  it('sorts by name when the sort control changes', async () => {
+    const { wrapper } = await mountView([
+      project({ id: 'a', name: '潮間帶', lastOpened: now - 5000 }),
+      project({ id: 'b', name: '鐘樓遺事', lastOpened: now - 1000 }),
+    ])
+    expect(names(wrapper)).toEqual(['鐘樓遺事', '潮間帶'])
+    await wrapper.findAll('.nl-vb__menu')[1].trigger('click')
+    expect(wrapper.findAll('.nl-vb__menu')[1].text()).toBe('排序：名稱')
+    expect(names(wrapper)).toEqual(['潮間帶', '鐘樓遺事'])
+  })
+
+  it('shows a flat list when grouping is off', async () => {
+    const { wrapper } = await mountView()
+    await wrapper.findAll('.nl-vb__menu')[0].trigger('click')
+    expect(wrapper.findAll('.nl-vb__menu')[0].text()).toBe('分組：無')
+    expect(wrapper.find('[aria-label="灰港宇宙"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-labelledby="pv-ungrouped"]').exists()).toBe(false)
+    expect(names(wrapper)).toContain('潮間帶')
+  })
+
+  it('shows the empty state when there are no projects', async () => {
+    const { wrapper } = await mountView([], [])
+    expect(wrapper.text()).toContain('尚無專案')
+  })
+
+  it('renders exactly one primary button', async () => {
+    const { wrapper } = await mountView()
+    expect(wrapper.findAll('.nl-btn--primary')).toHaveLength(1)
+  })
+
+  it('opens the new project dialog from the New button', async () => {
+    const { wrapper } = await mountView()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    await wrapper.get('.nl-btn--primary').trigger('click')
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+  })
+
+  it('marks the project matching the open session as current', async () => {
+    const { wrapper } = await mountView()
+    useSessionStore().info = { kind: 'project', path: '/p/p2', id: 'p2', name: '潮間帶', groupStatus: 'none' }
+    await flushPromises()
+    const tags = wrapper.findAll('.pc__current')
+    expect(tags).toHaveLength(1)
+    expect(tags[0].element.closest('article')?.textContent).toContain('潮間帶')
+  })
+})
+
+describe('ProjectsView flows', () => {
+  const folderOk = { hasDatabase: true, kind: 'project', id: 'p1', name: '灰港之夜' }
+
+  beforeEach(() => {
+    vi.mocked(archiveRegistryProject).mockResolvedValue()
+    vi.mocked(forgetRegistryProject).mockResolvedValue()
+  })
+
+  it('opens a card and navigates to overview', async () => {
+    const { wrapper, router, openProject } = await mountView()
+    await wrapper.findAll('button.pc__open').find((b) => b.text() === '鐘樓遺事')!.trigger('click')
+    await flushPromises()
+    expect(openProject).toHaveBeenCalledWith('/p/p3')
+    expect(router.currentRoute.value.path).toBe('/overview')
+  })
+
+  it('opens a project from the open-folder dialog', async () => {
+    const { wrapper, router, openProject } = await mountView()
+    vi.mocked(pickFolder).mockResolvedValue('/new/folder')
+    vi.mocked(checkFolder).mockResolvedValue({ ...folderOk, id: 'new' })
+    await wrapper.findAll('button').find((b) => b.text().startsWith('開啟資料夾'))!.trigger('click')
+    await flushPromises()
+    expect(pickFolder).toHaveBeenCalledWith('開啟資料夾')
+    expect(openProject).toHaveBeenCalledWith('/new/folder')
+    expect(router.currentRoute.value.path).toBe('/overview')
+  })
+
+  it('opens a group from the open-folder dialog and navigates to group overview', async () => {
+    const { wrapper, router, openGroup } = await mountView()
+    vi.mocked(pickFolder).mockResolvedValue('/g/new')
+    vi.mocked(checkFolder).mockResolvedValue({ hasDatabase: true, kind: 'group', id: 'g9', name: '新群組' })
+    await wrapper.findAll('button').find((b) => b.text().startsWith('開啟資料夾'))!.trigger('click')
+    await flushPromises()
+    expect(openGroup).toHaveBeenCalledWith('/g/new')
+    expect(router.currentRoute.value.path).toBe('/group/overview')
+  })
+
+  it('shows an inline error when the folder has no database', async () => {
+    const { wrapper, openProject } = await mountView()
+    vi.mocked(pickFolder).mockResolvedValue('/empty')
+    vi.mocked(checkFolder).mockResolvedValue({ hasDatabase: false, kind: null, id: null, name: null })
+    await wrapper.findAll('button').find((b) => b.text().startsWith('開啟資料夾'))!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('這個資料夾沒有 Novelink 專案或群組')
+    expect(openProject).not.toHaveBeenCalled()
+  })
+
+  it('does nothing when the folder dialog is cancelled', async () => {
+    const { wrapper, openProject, openGroup } = await mountView()
+    vi.mocked(pickFolder).mockResolvedValue(null)
+    await wrapper.findAll('button').find((b) => b.text().startsWith('開啟資料夾'))!.trigger('click')
+    await flushPromises()
+    expect(checkFolder).not.toHaveBeenCalled()
+    expect(openProject).not.toHaveBeenCalled()
+    expect(openGroup).not.toHaveBeenCalled()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('shows IPC errors in the alert without throwing', async () => {
+    const { wrapper } = await mountView()
+    vi.mocked(pickFolder).mockResolvedValue('/bad')
+    vi.mocked(checkFolder).mockRejectedValue({ code: 'invalid', message: '資料夾無法讀取' })
+    await wrapper.findAll('button').find((b) => b.text().startsWith('開啟資料夾'))!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('資料夾無法讀取')
+  })
+
+  it('opens a group section action and navigates to its page', async () => {
+    const { wrapper, router, openGroup } = await mountView()
+    const dbButton = wrapper.get('section[aria-label="灰港宇宙"]').findAll('button').find((b) => b.text() === '設定庫')!
+    await dbButton.trigger('click')
+    await flushPromises()
+    expect(openGroup).toHaveBeenCalledWith('/g/world')
+    expect(router.currentRoute.value.path).toBe('/group/db')
+  })
+
+  it('archives a project, calls the API and reloads', async () => {
+    const { wrapper } = await mountView()
+    vi.mocked(listRegistryProjects).mockClear()
+    await cardMenu(wrapper, '灰港之夜').trigger('click')
+    await wrapper.findAll('[role="menuitem"]')[0].trigger('click')
+    await flushPromises()
+    expect(archiveRegistryProject).toHaveBeenCalledWith('p1', true)
+    expect(listRegistryProjects).toHaveBeenCalledTimes(1)
+  })
+
+  it('forgets a project from the menu, calls the API and reloads', async () => {
+    const { wrapper } = await mountView()
+    vi.mocked(listRegistryProjects).mockClear()
+    await cardMenu(wrapper, '灰港之夜').trigger('click')
+    await wrapper.findAll('[role="menuitem"]')[1].trigger('click')
+    await flushPromises()
+    expect(forgetRegistryProject).toHaveBeenCalledWith('p1')
+    expect(listRegistryProjects).toHaveBeenCalledTimes(1)
+  })
+
+  it('missing card cannot open and can be relocated to the same project', async () => {
+    const missing = project({ id: 'm1', name: '失蹤的稿', missing: true })
+    const { wrapper, openProject, router } = await mountView([missing], [])
+    expect(wrapper.text()).toContain('找不到 Missing')
+    expect(wrapper.find('button.pc__open').exists()).toBe(false)
+
+    vi.mocked(pickFolder).mockResolvedValue('/moved')
+    vi.mocked(checkFolder).mockResolvedValue({ hasDatabase: true, kind: 'project', id: 'm1', name: '失蹤的稿' })
+    await wrapper.findAll('button').find((b) => b.text() === '重新定位 Locate')!.trigger('click')
+    await flushPromises()
+    expect(openProject).toHaveBeenCalledWith('/moved')
+    expect(router.currentRoute.value.path).toBe('/overview')
+  })
+
+  it('shows an inline error when the relocated folder is a different project', async () => {
+    const missing = project({ id: 'm1', name: '失蹤的稿', missing: true })
+    const { wrapper, openProject } = await mountView([missing], [])
+    vi.mocked(pickFolder).mockResolvedValue('/other')
+    vi.mocked(checkFolder).mockResolvedValue({ hasDatabase: true, kind: 'project', id: 'zzz', name: '別的' })
+    await wrapper.findAll('button').find((b) => b.text() === '重新定位 Locate')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('這個資料夾不是「失蹤的稿」')
+    expect(openProject).not.toHaveBeenCalled()
+  })
+
+  it('routes to overview or group overview after a dialog create', async () => {
+    const { wrapper, router } = await mountView()
+    await wrapper.get('.nl-btn--primary').trigger('click')
+    await wrapper.get('[role="dialog"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(router.currentRoute.value.path).toBe('/group/overview')
+  })
+})

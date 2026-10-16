@@ -1,9 +1,374 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { ChevronDown, ChevronRight, LayoutGrid, List } from 'lucide-vue-next'
+import { useRouter } from 'vue-router'
+import GroupHeader from '@/components/projects/GroupHeader.vue'
+import NewProjectDialog from '@/components/projects/NewProjectDialog.vue'
+import ProjectCard from '@/components/projects/ProjectCard.vue'
+import { pickFolder } from '@/api/dialog'
+import { checkFolder, type GroupRecord, type ProjectRecord } from '@/api/registry'
+import { messageOf, useRegistryStore } from '@/stores/registry'
+import { useSessionStore } from '@/stores/session'
+
+const registry = useRegistryStore()
+const session = useSessionStore()
+const router = useRouter()
+
+const query = ref('')
+const grouped = ref(true)
+const sort = ref<'recent' | 'name'>('recent')
+const viewMode = ref<'cards' | 'list'>('cards')
+const archivedOpen = ref(false)
+const dialogOpen = ref(false)
+const localError = ref<string | null>(null)
+const alertText = computed(() => localError.value ?? registry.error)
+const NOT_NOVELINK = '這個資料夾沒有 Novelink 專案或群組'
+const groupRoutes = { db: '/group/db', timeline: '/group/timeline', settings: '/group/settings' } as const
+
+async function run(task: () => Promise<void>) {
+  localError.value = null
+  try {
+    await task()
+  } catch (e) {
+    localError.value = messageOf(e)
+  }
+}
+
+async function openProjectCard(p: ProjectRecord) {
+  if (p.missing) return
+  await run(async () => {
+    await session.openProject(p.path)
+    await router.push('/overview')
+  })
+}
+
+async function openFolder() {
+  await run(async () => {
+    const folder = await pickFolder('開啟資料夾')
+    if (!folder) return
+    const check = await checkFolder(folder)
+    if (!check.hasDatabase) {
+      localError.value = NOT_NOVELINK
+      return
+    }
+    if (check.kind === 'group') {
+      await session.openGroup(folder)
+      await router.push('/group/overview')
+      return
+    }
+    await session.openProject(folder)
+    await router.push('/overview')
+  })
+}
+
+async function locate(p: ProjectRecord) {
+  await run(async () => {
+    const folder = await pickFolder('重新定位專案')
+    if (!folder) return
+    const check = await checkFolder(folder)
+    if (!check.hasDatabase) {
+      localError.value = NOT_NOVELINK
+      return
+    }
+    if (check.kind !== 'project' || check.id !== p.id) {
+      localError.value = `這個資料夾不是「${p.name}」`
+      return
+    }
+    await session.openProject(folder)
+    await router.push('/overview')
+  })
+}
+
+async function toggleArchive(p: ProjectRecord) {
+  localError.value = null
+  await registry.archive(p.id, !p.archived)
+}
+
+async function forget(p: ProjectRecord) {
+  localError.value = null
+  await registry.forgetProject(p.id)
+}
+
+async function openGroup(group: GroupRecord, target: keyof typeof groupRoutes) {
+  await run(async () => {
+    await session.openGroup(group.path)
+    await router.push(groupRoutes[target])
+  })
+}
+
+async function onCreated(kind: 'project' | 'group') {
+  dialogOpen.value = false
+  await router.push(kind === 'group' ? '/group/overview' : '/overview')
+}
+
+onMounted(() => {
+  void registry.load()
+})
+
+function visible(list: ProjectRecord[]): ProjectRecord[] {
+  const q = query.value.trim().toLowerCase()
+  const matched = q ? list.filter((p) => p.name.toLowerCase().includes(q)) : list
+  return [...matched].sort((a, b) =>
+    sort.value === 'name'
+      ? a.name.localeCompare(b.name, 'zh-Hant')
+      : b.lastOpened - a.lastOpened,
+  )
+}
+
+const active = computed(() => visible(registry.projects.filter((p) => !p.archived)))
+const archived = computed(() => visible(registry.projects.filter((p) => p.archived)))
+
+const knownGroupIds = computed(() => new Set(registry.groups.map((g) => g.id)))
+const ungrouped = computed(() =>
+  active.value.filter((p) => !p.groupId || !knownGroupIds.value.has(p.groupId)),
+)
+const groupSections = computed(() =>
+  registry.groups
+    .map((group) => ({
+      group,
+      projects: active.value.filter((p) => p.groupId === group.id),
+    }))
+    .filter((s) => !query.value.trim() || s.projects.length > 0),
+)
+
+function isCurrent(p: ProjectRecord): boolean {
+  return session.info?.id === p.id
+}
+</script>
+
 <template>
-  <section class="projects">
-    <h1>專案 Projects</h1>
+  <section class="pv">
+    <div class="pv__head">
+      <h1 class="pv__title">專案 Projects</h1>
+      <div class="pv__buttons">
+        <button type="button" class="nl-btn nl-btn--secondary" @click="openFolder">開啟資料夾 Open folder</button>
+        <button type="button" class="nl-btn nl-btn--primary" @click="dialogOpen = true">新增專案 New</button>
+      </div>
+    </div>
+
+    <div class="pv__bar">
+      <input
+        v-model="query"
+        type="search"
+        class="nl-input pv__search"
+        placeholder="搜尋專案"
+        aria-label="搜尋專案"
+      />
+      <div class="nl-vb" role="toolbar" aria-label="檢視 View options">
+        <button type="button" class="nl-vb__menu" @click="grouped = !grouped">
+          {{ grouped ? '分組：群組' : '分組：無' }}
+        </button>
+        <button type="button" class="nl-vb__menu" @click="sort = sort === 'recent' ? 'name' : 'recent'">
+          {{ sort === 'recent' ? '排序：最近開啟' : '排序：名稱' }}
+        </button>
+        <div class="nl-seg" role="radiogroup" aria-label="檢視方式 View mode">
+          <button
+            type="button"
+            role="radio"
+            class="nl-seg__item"
+            aria-label="卡片 Cards"
+            :aria-checked="viewMode === 'cards'"
+            @click="viewMode = 'cards'"
+          >
+            <LayoutGrid aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            role="radio"
+            class="nl-seg__item"
+            aria-label="清單 List"
+            :aria-checked="viewMode === 'list'"
+            @click="viewMode = 'list'"
+          >
+            <List aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <p v-if="alertText" role="alert" class="pv__alert">{{ alertText }}</p>
+
+    <p v-if="!registry.loading && registry.projects.length === 0" class="pv__empty">
+      尚無專案。按 <strong>新增專案 New</strong> 或 <strong>開啟資料夾 Open folder</strong> 開始。
+    </p>
+
+    <template v-else>
+      <template v-if="grouped">
+        <section
+          v-for="s in groupSections"
+          :key="s.group.id"
+          class="pv__box"
+          :aria-label="s.group.name"
+        >
+          <GroupHeader
+            :group="s.group"
+            :count="s.projects.length"
+            @navigate="(target) => openGroup(s.group, target)"
+          />
+          <ul class="pv__list" :class="viewMode">
+            <li v-for="p in s.projects" :key="p.id">
+              <ProjectCard
+              :project="p"
+              :current="isCurrent(p)"
+              :mode="viewMode === 'cards' ? 'card' : 'list'"
+              @open="openProjectCard"
+              @toggle-archive="toggleArchive"
+              @forget="forget"
+              @locate="locate"
+            />
+            </li>
+          </ul>
+        </section>
+
+        <section class="pv__box" aria-labelledby="pv-ungrouped">
+          <header class="pv__sub">
+            <h2 id="pv-ungrouped" class="pv__h2">未分組 Ungrouped</h2>
+            <span class="pv__count">{{ ungrouped.length }} 專案</span>
+          </header>
+          <ul class="pv__list" :class="viewMode">
+            <li v-for="p in ungrouped" :key="p.id">
+              <ProjectCard
+              :project="p"
+              :current="isCurrent(p)"
+              :mode="viewMode === 'cards' ? 'card' : 'list'"
+              @open="openProjectCard"
+              @toggle-archive="toggleArchive"
+              @forget="forget"
+              @locate="locate"
+            />
+            </li>
+          </ul>
+        </section>
+      </template>
+
+      <section v-else class="pv__box" aria-label="全部專案 All projects">
+        <ul class="pv__list" :class="viewMode">
+          <li v-for="p in active" :key="p.id">
+            <ProjectCard
+              :project="p"
+              :current="isCurrent(p)"
+              :mode="viewMode === 'cards' ? 'card' : 'list'"
+              @open="openProjectCard"
+              @toggle-archive="toggleArchive"
+              @forget="forget"
+              @locate="locate"
+            />
+          </li>
+        </ul>
+      </section>
+
+      <section class="pv__archive" aria-label="封存 Archived">
+        <h2 class="pv__h2">
+          <button
+            type="button"
+            class="pv__toggle"
+            :aria-expanded="archivedOpen"
+            aria-controls="pv-archived"
+            @click="archivedOpen = !archivedOpen"
+          >
+            <ChevronDown v-if="archivedOpen" aria-hidden="true" />
+            <ChevronRight v-else aria-hidden="true" />
+            封存 Archived
+            <span class="pv__num">{{ archived.length }}</span>
+          </button>
+        </h2>
+        <ul v-if="archivedOpen" id="pv-archived" class="pv__list" :class="viewMode">
+          <li v-for="p in archived" :key="p.id">
+            <ProjectCard
+              :project="p"
+              :current="isCurrent(p)"
+              :mode="viewMode === 'cards' ? 'card' : 'list'"
+              @open="openProjectCard"
+              @toggle-archive="toggleArchive"
+              @forget="forget"
+              @locate="locate"
+            />
+          </li>
+        </ul>
+      </section>
+    </template>
+
+    <NewProjectDialog
+      :open="dialogOpen"
+      :groups="registry.groups"
+      @close="dialogOpen = false"
+      @created="onCreated"
+    />
   </section>
 </template>
 
 <style scoped>
-.projects { padding: var(--space-4); }
+.pv {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 100%;
+  padding: var(--space-6) var(--space-8) var(--space-8);
+  box-sizing: border-box;
+}
+
+.pv__head,
+.pv__sub,
+.pv__buttons,
+.pv__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pv__head { justify-content: space-between; }
+.pv__title { margin: 0; font-size: 24px; line-height: 32px; font-weight: 600; }
+.pv__bar { flex-wrap: wrap; justify-content: space-between; }
+.pv__search { width: 280px; }
+
+.pv__box {
+  padding: var(--space-3);
+  background: var(--surface-0);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+}
+
+.pv__sub { margin-bottom: var(--space-2); }
+.pv__h2 { margin: 0; font-size: 15px; line-height: 22px; font-weight: 600; }
+.pv__count { color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
+
+.pv__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pv__list.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-4);
+}
+
+.pv__list.list { display: grid; gap: 4px; }
+
+.pv__archive { display: grid; gap: var(--space-2); }
+
+.pv__toggle {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.pv__num { margin-left: var(--space-1); color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
+
+.pv__alert {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-md);
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.pv__empty { color: var(--ink-muted); font-size: 14px; }
+.pv__empty strong { color: var(--accent-text); font-weight: 600; }
 </style>
