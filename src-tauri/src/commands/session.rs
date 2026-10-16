@@ -7,10 +7,10 @@ use rusqlite::{Connection, params};
 
 use crate::db::entries::list_entries;
 use crate::db::manuscript::{NodeKind, book_word_count, create_node};
-use crate::db::registry::{open_registry, set_stats, upsert_group, upsert_project};
+use crate::db::registry::{list_groups, open_registry, set_stats, upsert_group, upsert_project};
 use crate::db::{
-    DbError, GroupStatus, create_group, create_project, meta_get, open_group, open_project,
-    seed_builtin_types,
+    DbError, GroupStatus, create_group, create_project, meta_get, meta_set, open_group,
+    open_project, seed_builtin_types,
 };
 use crate::ipc_error::IpcError;
 use crate::session::{Session, SessionInfo, Sessions};
@@ -96,6 +96,43 @@ fn record_project(registry: Option<&Path>, conn: &Connection, folder: &Path) {
         let entries = list_entries(conn, None)?.len() as i64;
         set_stats(reg, &id, book_word_count(conn)?, entries)
     });
+}
+
+/// Opens a project. If its group is missing or mismatched, a registry copy of that group
+/// at another folder heals `group_path` and the project re-attaches once.
+fn open_project_healed(
+    file: &Path,
+    registry: Option<&Path>,
+) -> Result<(Connection, GroupStatus), DbError> {
+    let (conn, status) = open_project(file)?;
+    if !matches!(status, GroupStatus::Unavailable | GroupStatus::IdMismatch) {
+        return Ok((conn, status));
+    }
+    let Some(group_id) = meta_get(&conn, "group_id")? else {
+        return Ok((conn, status));
+    };
+    let Some(group_file) = find_group_file(registry, &group_id) else {
+        return Ok((conn, status));
+    };
+    meta_set(&conn, "group_path", &group_file.to_string_lossy())?;
+    drop(conn);
+    open_project(file)
+}
+
+/// The registry's group at a folder whose database still has this `meta.id`.
+fn find_group_file(registry: Option<&Path>, group_id: &str) -> Option<PathBuf> {
+    let reg = open_registry(registry?).ok()?;
+    list_groups(&reg)
+        .ok()?
+        .into_iter()
+        .filter(|g| g.id == group_id)
+        .map(|g| Path::new(&g.path).join(DB_FILE))
+        .find(|file| file.exists() && file_group_id(file).as_deref() == Some(group_id))
+}
+
+fn file_group_id(file: &Path) -> Option<String> {
+    let conn = open_group(file).ok()?;
+    meta_get(&conn, "id").ok().flatten()
 }
 
 #[derive(Clone, Copy)]
@@ -237,7 +274,7 @@ pub fn session_open_project_impl(
         // A missing or broken group is reported as `unavailable` by open_project.
         let _ = open_group(Path::new(&gp));
     }
-    let (conn, group_status) = open_project(&file)?;
+    let (conn, group_status) = open_project_healed(&file, registry)?;
     if group_status == GroupStatus::Attached {
         if let Some(gp) = meta_get(&conn, "group_path")? {
             let id = meta_get(&conn, "id")?.unwrap_or_default();
@@ -715,6 +752,36 @@ mod tests {
 
         session_open_project_impl(&sessions, "p", &qpath, None).unwrap();
         assert_eq!(members(&gpath), [(p.id, qpath)]);
+    }
+
+    #[test]
+    fn moved_group_is_healed_from_registry() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let reg = reg_db(&dir);
+        let a = path_str(&dir.path().join("a"));
+        let b = path_str(&dir.path().join("b"));
+        let ppath = path_str(&dir.path().join("p"));
+        session_create_group_impl(&sessions, "g", &a, "G", Some(&reg)).unwrap();
+        let p =
+            session_create_project_impl(&sessions, "p", &ppath, "P", Some(&a), "blank", Some(&reg))
+                .unwrap();
+        sessions.remove("g");
+        sessions.remove("p");
+        fs::rename(&a, &b).unwrap();
+        session_open_group_impl(&sessions, "g", &b, Some(&reg)).unwrap();
+        sessions.remove("g");
+
+        let info = session_open_project_impl(&sessions, "p", &ppath, Some(&reg)).unwrap();
+        assert_eq!(info.group_status.as_deref(), Some("attached"));
+        let group_path: String = Connection::open(db_of(&ppath))
+            .unwrap()
+            .query_row("SELECT value FROM meta WHERE key = 'group_path'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(group_path, path_str(&db_of(&b)));
+        assert_eq!(members(&b), [(p.id, ppath)]);
     }
 
     fn reg_db(dir: &TempDir) -> PathBuf {
