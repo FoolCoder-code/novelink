@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::ids::{new_id, now_ms};
 use super::open::{DbError, Result};
+use super::tx::begin_write;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -170,7 +171,7 @@ pub fn rename_lane(conn: &Connection, id: &str, name: &str) -> Result<Lane> {
 
 /// Deletes the lane and clears `lane_id` on its events, in one transaction.
 pub fn delete_lane(conn: &Connection, id: &str) -> Result<()> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_write(conn)?;
     let n = tx.execute("DELETE FROM lanes WHERE id = ?1", [id])?;
     if n == 0 {
         return Err(DbError::NotFound(format!("lane {id}")));
@@ -186,7 +187,7 @@ pub fn reorder_lanes(conn: &Connection, ids_in_order: &[&str]) -> Result<()> {
     if !ids_in_order.iter().all(|id| seen.insert(*id)) {
         return Err(invalid("duplicate lane id"));
     }
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_write(conn)?;
     for (i, id) in ids_in_order.iter().enumerate() {
         let n = tx.execute(
             "UPDATE lanes SET sort = ?1 WHERE id = ?2",
@@ -389,7 +390,7 @@ pub fn create_event(conn: &Connection, input: &EventInput) -> Result<Event> {
     validate(input)?;
     let id = new_id();
     let now = now_ms();
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_write(conn)?;
     tx.execute(
         "INSERT INTO events (id, title, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)",
         params![id, input.title.trim(), now],
@@ -410,7 +411,7 @@ pub fn get_event(conn: &Connection, id: &str) -> Result<Event> {
 
 pub fn update_event(conn: &Connection, id: &str, input: &EventInput) -> Result<Event> {
     validate(input)?;
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_write(conn)?;
     write_event(&tx, id, input, now_ms())?;
     tx.commit()?;
     get_event(conn, id)

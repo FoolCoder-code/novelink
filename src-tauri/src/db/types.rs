@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::ids::new_id;
 use super::open::{DbError, Result};
+use super::tx::begin_write;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -187,7 +188,7 @@ pub fn delete_type(conn: &Connection, id: &str) -> Result<()> {
 
 /// Sets `sort` to each id's position in `ids_in_order`, in one transaction.
 pub fn reorder_types(conn: &Connection, ids_in_order: &[String]) -> Result<()> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_write(conn)?;
     for (index, id) in ids_in_order.iter().enumerate() {
         let changed = tx.execute(
             "UPDATE entry_types SET sort = ?1 WHERE id = ?2",
@@ -212,9 +213,10 @@ pub fn create_slot(
 ) -> Result<Slot> {
     let name = clean_name(name)?;
     check_options_json(options_json)?;
-    get_type(conn, type_id)?;
+    let tx = begin_write(conn)?;
+    get_type(&tx, type_id)?;
     let id = new_id();
-    conn.execute(
+    tx.execute(
         "INSERT INTO slots (id, type_id, name, kind, required, show_in_list, options_json, sort)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7,
                  (SELECT COALESCE(MAX(sort), -1) + 1 FROM slots WHERE type_id = ?2))",
@@ -228,6 +230,7 @@ pub fn create_slot(
             options_json
         ],
     )?;
+    tx.commit()?;
     get_slot(conn, &id)
 }
 
@@ -283,8 +286,8 @@ pub fn delete_slot(conn: &Connection, id: &str) -> Result<()> {
 
 /// Sets `sort` for the slots of one type, in one transaction. A slot of another type is NotFound.
 pub fn reorder_slots(conn: &Connection, type_id: &str, ids_in_order: &[String]) -> Result<()> {
-    get_type(conn, type_id)?;
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_write(conn)?;
+    get_type(&tx, type_id)?;
     for (index, id) in ids_in_order.iter().enumerate() {
         let changed = tx.execute(
             "UPDATE slots SET sort = ?1 WHERE id = ?2 AND type_id = ?3",
@@ -300,7 +303,7 @@ pub fn reorder_slots(conn: &Connection, type_id: &str, ids_in_order: &[String]) 
 
 /// Inserts the five built-in types, only when `entry_types` is empty.
 pub fn seed_builtin_types(conn: &Connection) -> Result<()> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_write(conn)?;
     let count: i64 = tx.query_row("SELECT count(*) FROM entry_types", [], |r| r.get(0))?;
     if count > 0 {
         return Ok(());
