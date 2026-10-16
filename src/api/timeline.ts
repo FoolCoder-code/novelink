@@ -7,6 +7,8 @@ export interface Relation {
   kind: string
   createdAt: number
   bidirectional: boolean
+  /** Where the relation lives. Absent means own; `group` is read-only in a project. */
+  origin?: 'own' | 'group'
 }
 
 export interface RelationAlias {

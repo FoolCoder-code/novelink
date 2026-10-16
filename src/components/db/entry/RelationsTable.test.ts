@@ -510,3 +510,77 @@ describe('RelationsTable errors', () => {
     expect(useToastStore().current?.text).toBe('操作失敗，請再試一次。')
   })
 })
+
+describe('RelationsTable group relations', () => {
+  const groupOneWay: Relation = { id: 'g1', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '盟約', createdAt: 3, bidirectional: false, origin: 'group' }
+  const groupTwoWay: Relation = { id: 'g2', sourceEntryId: 'e3', targetEntryId: 'e1', kind: '舊識', createdAt: 4, bidirectional: true, origin: 'group' }
+
+  function groupRowFor(wrapper: VueWrapper, kind: string) {
+    return wrapper.findAll('tbody tr').find((tr) => tr.text().includes(kind) && tr.text().includes('↓ 群組'))
+  }
+
+  beforeEach(() => {
+    vi.mocked(listRelationAliases).mockImplementation((id) =>
+      Promise.resolve(
+        id === 'g1' ? [{ id: 'ga1', relationId: 'g1', text: '盟友', sort: 0, side: 'source' }] : relationAliases(id),
+      ),
+    )
+  })
+
+  it('shows the group marker and read-only kind without edit controls', async () => {
+    vi.mocked(listRelationsForEntry).mockResolvedValue([groupOneWay])
+    const { wrapper } = await mountTable()
+    const row = groupRowFor(wrapper, '盟約')!
+    expect(row.find('.rt__origin').text()).toBe('↓ 群組')
+    expect(row.find('.rt__origin').attributes('title')).toBe('這是群組的關係，請在群組中修改')
+    expect(row.find('.rt__kind-group').text()).toContain('盟約')
+    expect(row.find('input').exists()).toBe(false)
+    expect(row.find('button[role="switch"]').exists()).toBe(false)
+    expect(row.text()).toContain('→ 指向')
+    expect(row.find('form.rt__alias-form').exists()).toBe(false)
+    expect(row.find('input.rt__alias-input').exists()).toBe(false)
+    expect(row.find('button[aria-label^="移除關係別名"]').exists()).toBe(false)
+    expect(row.findAll('button').find((b) => b.text() === '移除')).toBeUndefined()
+  })
+
+  it('shows the two-way state as text for a group relation', async () => {
+    vi.mocked(listRelationsForEntry).mockResolvedValue([groupTwoWay])
+    const { wrapper } = await mountTable()
+    const row = groupRowFor(wrapper, '舊識')!
+    expect(row.text()).toContain('↔ 雙向')
+    expect(row.find('button[role="switch"]').exists()).toBe(false)
+    expect(row.find('button').exists()).toBe(false)
+  })
+
+  it('keeps group aliases as read-only pills', async () => {
+    vi.mocked(listRelationsForEntry).mockResolvedValue([groupOneWay])
+    const { wrapper } = await mountTable()
+    const row = groupRowFor(wrapper, '盟約')!
+    expect(row.find('ul.rt__pills').text()).toContain('盟友')
+    expect(row.find('ul.rt__pills button').exists()).toBe(false)
+  })
+
+  it('keeps every edit control on own rows in a mixed table', async () => {
+    vi.mocked(listRelationsForEntry).mockResolvedValue([relations[0], groupOneWay, { ...relations[1], origin: 'own' }])
+    const { wrapper } = await mountTable()
+    const own = rowFor(wrapper, '隸屬')!
+    expect(own.find('button[role="switch"]').exists()).toBe(true)
+    expect(own.find('input[aria-label="種類 Kind"]').exists()).toBe(true)
+    expect(own.find('form.rt__alias-form').exists()).toBe(true)
+    expect(own.findAll('button').find((b) => b.text() === '移除')).toBeDefined()
+    const twoWay = rowFor(wrapper, '同伴')!
+    expect(twoWay.find('button[role="switch"]').exists()).toBe(true)
+    expect(twoWay.find('.rt__origin').exists()).toBe(false)
+    expect(groupRowFor(wrapper, '盟約')!.find('button[role="switch"]').exists()).toBe(false)
+    expect(wrapper.findAll('.rt__origin')).toHaveLength(1)
+  })
+
+  it('treats a relation without origin as own', async () => {
+    vi.mocked(listRelationsForEntry).mockResolvedValue([{ ...relations[0], origin: undefined }])
+    const { wrapper } = await mountTable()
+    const row = rowFor(wrapper, '隸屬')!
+    expect(row.find('.rt__origin').exists()).toBe(false)
+    expect(row.find('button[role="switch"]').exists()).toBe(true)
+    expect(row.find('input[aria-label="種類 Kind"]').exists()).toBe(true)
+  })
+})

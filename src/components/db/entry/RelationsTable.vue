@@ -55,6 +55,7 @@ const props = defineProps<{ entryId: string }>()
 const emit = defineEmits<{ changed: [] }>()
 
 const GROUP_ERROR = '這是群組的關係，請在群組中修改 This relation belongs to the group'
+const GROUP_TITLE = '這是群組的關係，請在群組中修改'
 const DEBOUNCE_MS = 200
 
 const db = useDbStore()
@@ -97,6 +98,10 @@ let timer: ReturnType<typeof setTimeout> | undefined
 function reportError(e: unknown) {
   if (isIpcError(e) && e.code === 'notFound') toast.push(GROUP_ERROR)
   else toast.pushError(e)
+}
+
+function isGroup(row: RelRow): boolean {
+  return row.relation.origin === 'group'
 }
 
 function nameOf(id: string): string {
@@ -206,17 +211,19 @@ function aliasField(row: RelRow, group: AliasGroup): string {
 }
 
 // One-way: only the source's aliases, editable at the source end. Two-way: both ends.
+// Group relations are read-only here, so their aliases never become editable.
 function aliasGroups(row: RelRow): AliasGroup[] {
+  const own = !isGroup(row)
   const mine: AliasSide = row.relation.sourceEntryId === props.entryId ? 'source' : 'target'
   if (!row.relation.bidirectional) {
     return mine === 'source'
-      ? [{ side: 'source', label: '此條目的稱呼', items: row.aliases, editable: true }]
+      ? [{ side: 'source', label: '此條目的稱呼', items: row.aliases, editable: own }]
       : [{ side: 'source', label: '對方的稱呼', items: row.aliases, editable: false }]
   }
   const theirs: AliasSide = mine === 'source' ? 'target' : 'source'
   return [
-    { side: mine, label: '此條目的稱呼', items: row.aliases.filter((a) => a.side === mine), editable: true },
-    { side: theirs, label: '對方的稱呼', items: row.aliases.filter((a) => a.side === theirs), editable: true },
+    { side: mine, label: '此條目的稱呼', items: row.aliases.filter((a) => a.side === mine), editable: own },
+    { side: theirs, label: '對方的稱呼', items: row.aliases.filter((a) => a.side === theirs), editable: own },
   ]
 }
 
@@ -374,7 +381,8 @@ onBeforeUnmount(() => clearTimeout(timer))
         </tr>
         <tr v-for="row in group.items" :key="row.relation.id">
           <td>
-            <span class="nl-switch">
+            <span v-if="isGroup(row)">{{ DIRECTION_TEXT[row.direction] }}</span>
+            <span v-else class="nl-switch">
               <span>{{ DIRECTION_TEXT[row.direction] }}</span>
               <button
                 type="button"
@@ -387,7 +395,12 @@ onBeforeUnmount(() => clearTimeout(timer))
             </span>
           </td>
           <td>
+            <span v-if="isGroup(row)" class="rt__kind-group">
+              <span>{{ row.relation.kind }}</span>
+              <span class="rt__origin" :title="GROUP_TITLE">↓ 群組</span>
+            </span>
             <input
+              v-else
               class="nl-input rt__kind"
               type="text"
               aria-label="種類 Kind"
@@ -449,14 +462,14 @@ onBeforeUnmount(() => clearTimeout(timer))
           </td>
           <td>
             <button
-              v-if="confirmingId !== row.relation.id"
+              v-if="!isGroup(row) && confirmingId !== row.relation.id"
               type="button"
               class="nl-btn nl-btn--secondary nl-btn--xs"
               @click="confirmingId = row.relation.id"
             >
               移除
             </button>
-            <span v-else class="rt__confirm">
+            <span v-else-if="!isGroup(row)" class="rt__confirm">
               <span>確定移除？</span>
               <button type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="removeRelation(row)">
                 確定
@@ -588,6 +601,16 @@ onBeforeUnmount(() => clearTimeout(timer))
 }
 .rt__kind {
   width: 96px;
+}
+.rt__kind-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.rt__origin {
+  color: var(--ink-muted);
+  font-size: 12px;
 }
 .rt__target {
   display: inline-flex;
