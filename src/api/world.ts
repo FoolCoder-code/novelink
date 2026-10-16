@@ -103,6 +103,7 @@ export type ValueSource = 'own' | 'group' | 'override'
 export interface EffectiveEntry {
   id: string
   typeId: string
+  handle: string
   source: EntrySource
   createdAt: number
   updatedAt: number
@@ -151,6 +152,7 @@ export type AliasOrigin = 'own' | 'group' | 'project'
 export interface EffectiveAlias {
   id: string
   text: string
+  key: string | null
   isPrimary: boolean
   origin: AliasOrigin
 }
@@ -173,4 +175,8 @@ export function setPrimaryEntryAlias(aliasId: string): Promise<void> {
 
 export function removeEntryAlias(aliasId: string): Promise<void> {
   return call<void>('entry_alias_remove', { aliasId })
+}
+
+export function setEntryHandle(entryId: string, handle: string): Promise<EffectiveEntry> {
+  return call<EffectiveEntry>('entry_handle_set', { entryId, handle })
 }

@@ -10,11 +10,15 @@ export interface ValueChange {
 export interface AliasDraft {
   id: string | null
   text: string
+  /** Optional short key used to pick this name in a mention. */
+  key?: string | null
   isPrimary: boolean
 }
 
 export interface EntryChanges {
   values: ValueChange[]
+  /** `null` or absent leaves the handle unchanged. */
+  handle?: string | null
   /** `null` leaves the aliases unchanged. */
   aliases: AliasDraft[] | null
 }
