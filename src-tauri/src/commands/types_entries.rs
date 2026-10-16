@@ -2,7 +2,8 @@
 #![allow(dead_code)]
 
 use crate::db::effective_entries::{
-    EffectiveEntry, EntrySource, get_effective_entry, list_effective_entries,
+    EffectiveEntry, EffectiveValue, EntrySource, effective_values, get_effective_entry,
+    list_effective_entries, list_overrides, revert_override, set_override,
 };
 use crate::db::effective_types::{EffectiveType, list_effective_slots, list_effective_types};
 use crate::db::types::{self, EntryType, Slot, SlotKind};
@@ -178,6 +179,101 @@ pub fn entry_delete_impl(sessions: &Sessions, label: &str, id: &str) -> Result<(
     })
 }
 
+pub fn entry_values_impl(
+    sessions: &Sessions,
+    label: &str,
+    entry_id: &str,
+) -> Result<Vec<EffectiveValue>, IpcError> {
+    sessions.with(label, |s| Ok(effective_values(s.conn(), entry_id)?))
+}
+
+/// Group entries write an override. Own entries write their own value.
+pub fn entry_value_set_impl(
+    sessions: &Sessions,
+    label: &str,
+    entry_id: &str,
+    slot_id: &str,
+    value_json: &str,
+) -> Result<(), IpcError> {
+    sessions.with(label, |s| {
+        let conn = s.conn();
+        match get_effective_entry(conn, entry_id)?.source {
+            EntrySource::Own => Ok(entries::set_value(conn, entry_id, slot_id, value_json)?),
+            _ => Ok(set_override(conn, entry_id, slot_id, value_json)?),
+        }
+    })
+}
+
+/// Group entries drop their override, so the group value applies again.
+pub fn entry_value_clear_impl(
+    sessions: &Sessions,
+    label: &str,
+    entry_id: &str,
+    slot_id: &str,
+) -> Result<(), IpcError> {
+    sessions.with(label, |s| {
+        let conn = s.conn();
+        match get_effective_entry(conn, entry_id)?.source {
+            EntrySource::Own => Ok(entries::clear_value(conn, entry_id, slot_id)?),
+            _ => Ok(revert_override(conn, entry_id, slot_id)?),
+        }
+    })
+}
+
+/// Slot ids overridden on a group entry. Own entries have none.
+pub fn entry_overrides_impl(
+    sessions: &Sessions,
+    label: &str,
+    entry_id: &str,
+) -> Result<Vec<String>, IpcError> {
+    sessions.with(label, |s| {
+        let conn = s.conn();
+        if get_effective_entry(conn, entry_id)?.source == EntrySource::Own {
+            return Ok(Vec::new());
+        }
+        Ok(list_overrides(conn, entry_id)?)
+    })
+}
+
+#[tauri::command]
+pub fn entry_values(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    entry_id: String,
+) -> Result<Vec<EffectiveValue>, IpcError> {
+    entry_values_impl(&state, window.label(), &entry_id)
+}
+
+#[tauri::command]
+pub fn entry_value_set(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    entry_id: String,
+    slot_id: String,
+    value_json: String,
+) -> Result<(), IpcError> {
+    entry_value_set_impl(&state, window.label(), &entry_id, &slot_id, &value_json)
+}
+
+#[tauri::command]
+pub fn entry_value_clear(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    entry_id: String,
+    slot_id: String,
+) -> Result<(), IpcError> {
+    entry_value_clear_impl(&state, window.label(), &entry_id, &slot_id)
+}
+
+#[tauri::command]
+pub fn entry_overrides(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    entry_id: String,
+) -> Result<Vec<String>, IpcError> {
+    entry_overrides_impl(&state, window.label(), &entry_id)
+}
+
 #[tauri::command]
 pub fn entries_list(
     window: tauri::Window,
@@ -347,6 +443,7 @@ pub fn slots_reorder(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::effective_entries::ValueSource;
     use crate::db::effective_types::TypeSource;
     use crate::db::{create_group, create_project, meta_get, open_project};
     use std::path::Path;
@@ -569,6 +666,112 @@ mod tests {
                 .unwrap()
                 .len(),
             1
+        );
+        assert_eq!(
+            entry_get_impl(&sessions, "p", &ge.id).unwrap().source,
+            EntrySource::Group
+        );
+    }
+
+    #[test]
+    fn own_entry_values_round_trip() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        put_group(&sessions, "g", &dir.path().join("g.db"));
+        let tid = types_list_impl(&sessions, "g").unwrap()[0]
+            .entry_type
+            .id
+            .clone();
+        let e = entry_create_impl(&sessions, "g", &tid, None).unwrap();
+        let slot = slot_create_impl(
+            &sessions,
+            "g",
+            &tid,
+            "a",
+            SlotKind::Text,
+            false,
+            false,
+            None,
+        )
+        .unwrap();
+
+        entry_value_set_impl(&sessions, "g", &e.id, &slot.id, "\"x\"").unwrap();
+        let values = entry_values_impl(&sessions, "g", &e.id).unwrap();
+        assert_eq!(values.len(), 1);
+        assert_eq!(
+            (values[0].value_json.as_str(), values[0].source),
+            ("\"x\"", ValueSource::Own)
+        );
+        assert_eq!(serde_json::to_value(&values[0]).unwrap()["source"], "own");
+        assert!(
+            entry_overrides_impl(&sessions, "g", &e.id)
+                .unwrap()
+                .is_empty()
+        );
+
+        entry_value_clear_impl(&sessions, "g", &e.id, &slot.id).unwrap();
+        assert!(entry_values_impl(&sessions, "g", &e.id).unwrap().is_empty());
+        let err = entry_value_set_impl(&sessions, "g", "missing", &slot.id, "1").unwrap_err();
+        assert_eq!(err.code, "notFound");
+    }
+
+    #[test]
+    fn project_writes_group_values_as_overrides() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = dir.path().join("g.db");
+        let gid = put_group(&sessions, "g", &gpath);
+        put_project(
+            &sessions,
+            "p",
+            &dir.path().join("p.db"),
+            Some((gid.as_str(), gpath.as_path())),
+        );
+
+        let tid = types_list_impl(&sessions, "g").unwrap()[0]
+            .entry_type
+            .id
+            .clone();
+        let ge = entry_create_impl(&sessions, "g", &tid, Some("Hero")).unwrap();
+        let slot = slot_create_impl(
+            &sessions,
+            "g",
+            &tid,
+            "a",
+            SlotKind::Text,
+            false,
+            false,
+            None,
+        )
+        .unwrap();
+        entry_value_set_impl(&sessions, "g", &ge.id, &slot.id, "\"group\"").unwrap();
+
+        entry_value_set_impl(&sessions, "p", &ge.id, &slot.id, "\"mine\"").unwrap();
+        let values = entry_values_impl(&sessions, "p", &ge.id).unwrap();
+        assert_eq!(values.len(), 1);
+        assert_eq!(values[0].value_json, "\"mine\"");
+        assert_eq!(values[0].source, ValueSource::Override);
+        assert_eq!(
+            entry_overrides_impl(&sessions, "p", &ge.id).unwrap(),
+            [slot.id.clone()]
+        );
+        assert_eq!(
+            entry_get_impl(&sessions, "p", &ge.id).unwrap().source,
+            EntrySource::Overridden
+        );
+        assert_eq!(
+            entry_values_impl(&sessions, "g", &ge.id).unwrap()[0].value_json,
+            "\"group\""
+        );
+
+        entry_value_clear_impl(&sessions, "p", &ge.id, &slot.id).unwrap();
+        let values = entry_values_impl(&sessions, "p", &ge.id).unwrap();
+        assert_eq!(values[0].value_json, "\"group\"");
+        assert_eq!(values[0].source, ValueSource::Group);
+        assert!(
+            entry_overrides_impl(&sessions, "p", &ge.id)
+                .unwrap()
+                .is_empty()
         );
         assert_eq!(
             entry_get_impl(&sessions, "p", &ge.id).unwrap().source,
