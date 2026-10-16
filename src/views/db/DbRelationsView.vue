@@ -81,7 +81,12 @@ onMounted(() => {
       <div class="dr__body">
         <AliasEditor :key="entryId" :entry-id="entryId" :aliases="aliases" @changed="onAliasesChanged" />
         <RelationsTable :entry-id="entryId" @changed="aliasVersion += 1" />
-        <AliasPreview :entry-id="entryId" :version="aliasVersion" />
+        <AliasPreview
+          :entry-id="entryId"
+          :handle="entry.handle"
+          :entry-name="primaryName"
+          :version="aliasVersion"
+        />
       </div>
     </template>
   </div>

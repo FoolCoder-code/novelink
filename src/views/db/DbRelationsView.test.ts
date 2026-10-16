@@ -5,7 +5,7 @@ import { h, type Component } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { getEntryNames, getTypeCounts } from '@/api/summary'
 import { getEntry, listEntryAliases, listTypes, type EffectiveAlias, type EffectiveType } from '@/api/world'
-import { listAliasOptions, listRelationsForEntry } from '@/api/timeline'
+import { listRelationsForEntry } from '@/api/timeline'
 import AliasEditor from '@/components/db/entry/AliasEditor.vue'
 import AliasPreview from '@/components/db/entry/AliasPreview.vue'
 import RelationsTable from '@/components/db/entry/RelationsTable.vue'
@@ -80,7 +80,6 @@ beforeEach(() => {
   vi.mocked(getEntry).mockImplementation((id) => Promise.resolve(entryOf(id)))
   vi.mocked(listEntryAliases).mockResolvedValue(aliases)
   vi.mocked(listRelationsForEntry).mockResolvedValue([])
-  vi.mocked(listAliasOptions).mockResolvedValue([])
   vi.mocked(getEntryNames).mockResolvedValue([])
 })
 
@@ -118,10 +117,10 @@ describe('DbRelationsView states', () => {
 
   it('reloads the preview when a relation changes', async () => {
     const { wrapper } = await mountView()
-    expect(listAliasOptions).toHaveBeenCalledTimes(1)
+    const before = vi.mocked(listEntryAliases).mock.calls.length
     wrapper.findComponent(RelationsTable).vm.$emit('changed')
     await flushPromises()
-    expect(listAliasOptions).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(listEntryAliases).mock.calls.length).toBeGreaterThan(before)
   })
 })
 
