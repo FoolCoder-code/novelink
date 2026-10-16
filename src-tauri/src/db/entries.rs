@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 
 use super::effective_entries::{GROUP_ONLY, group_available};
 use super::handle::{
-    MAX_HANDLE_GRAPHEMES, clean_handle, fallback_handle, normalize_key, sanitize, unique_handle,
+    HANDLE_IN_USE, KEY_IN_USE, MAX_HANDLE_GRAPHEMES, clean_handle, clean_key, fallback_handle,
+    normalize_key, sanitize, unique_handle,
 };
 use super::ids::{new_id, now_ms};
 use super::open::{DbError, Result};
@@ -32,6 +33,7 @@ pub struct EntryAlias {
     pub text: String,
     pub is_primary: bool,
     pub sort: i64,
+    pub key: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -58,6 +60,7 @@ fn alias_from_row(r: &rusqlite::Row) -> rusqlite::Result<EntryAlias> {
         text: r.get(2)?,
         is_primary: r.get(3)?,
         sort: r.get(4)?,
+        key: r.get(5)?,
     })
 }
 
@@ -135,9 +138,7 @@ pub(crate) fn write_handle(conn: &Connection, entry_id: &str, handle: &str) -> R
         return Ok(false);
     }
     if handle_keys_in_use(conn, Some(entry_id))?.contains(&normalize_key(handle)) {
-        return Err(DbError::Invalid(
-            "代號已被使用 Handle already in use".into(),
-        ));
+        return Err(DbError::Invalid(HANDLE_IN_USE.into()));
     }
     conn.execute(
         "UPDATE entries SET handle = ?2, handle_key = ?3 WHERE id = ?1",
@@ -299,10 +300,27 @@ pub fn clear_value(conn: &Connection, entry_id: &str, slot_id: &str) -> Result<(
 
 /// The first alias of an entry becomes primary. New aliases are appended by `sort`.
 pub fn add_alias(conn: &Connection, entry_id: &str, text: &str) -> Result<EntryAlias> {
+    add_alias_with_key(conn, entry_id, text, None)
+}
+
+/// Like `add_alias`, with an optional key. A key is unique within the entry, ignoring case.
+pub fn add_alias_with_key(
+    conn: &Connection,
+    entry_id: &str,
+    text: &str,
+    key: Option<&str>,
+) -> Result<EntryAlias> {
     let text = clean_alias(text)?;
+    let key = key.map(clean_key).transpose()?;
     let tx = begin_write(conn)?;
     ensure_entry(&tx, entry_id)?;
     ensure_unique_text(&tx, entry_id, text, None)?;
+    if let Some(key) = &key {
+        let taken = entry_keys(&tx, entry_id)?;
+        if taken.iter().any(|k| normalize_key(k) == normalize_key(key)) {
+            return Err(DbError::Invalid(KEY_IN_USE.into()));
+        }
+    }
     let has_primary: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM entry_aliases WHERE entry_id = ?1 AND is_primary = 1)",
         [entry_id],
@@ -319,19 +337,35 @@ pub fn add_alias(conn: &Connection, entry_id: &str, text: &str) -> Result<EntryA
         text: text.to_string(),
         is_primary: !has_primary,
         sort,
+        key,
     };
     tx.execute(
-        "INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![alias.id, alias.entry_id, alias.text, alias.is_primary, alias.sort],
+        "INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort, key) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            alias.id,
+            alias.entry_id,
+            alias.text,
+            alias.is_primary,
+            alias.sort,
+            alias.key
+        ],
     )?;
     tx.commit()?;
     Ok(alias)
 }
 
+/// The non-null keys of an entry's own aliases.
+fn entry_keys(conn: &Connection, entry_id: &str) -> Result<Vec<String>> {
+    let mut stmt =
+        conn.prepare("SELECT key FROM entry_aliases WHERE entry_id = ?1 AND key IS NOT NULL")?;
+    let rows = stmt.query_map([entry_id], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Primary alias first, then by `sort`.
 pub fn list_aliases(conn: &Connection, entry_id: &str) -> Result<Vec<EntryAlias>> {
     let mut stmt = conn.prepare(
-        "SELECT id, entry_id, text, is_primary, sort FROM entry_aliases
+        "SELECT id, entry_id, text, is_primary, sort, key FROM entry_aliases
          WHERE entry_id = ?1
          ORDER BY is_primary DESC, sort, id",
     )?;

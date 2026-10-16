@@ -7,6 +7,8 @@ use super::open::{DbError, Result};
 
 pub const MAX_HANDLE_GRAPHEMES: usize = 40;
 pub const MAX_KEY_GRAPHEMES: usize = 20;
+pub const HANDLE_IN_USE: &str = "代號已被使用 Handle already in use";
+pub const KEY_IN_USE: &str = "鍵已被使用 Key already in use";
 
 /// Reserved for the future @ syntax. Half-width first, then the full-width forms.
 const FORBIDDEN: &[char] = &[

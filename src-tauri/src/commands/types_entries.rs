@@ -4,8 +4,9 @@ use rusqlite::{Connection, OptionalExtension};
 use crate::db::effective_entries::GROUP_ONLY;
 use crate::db::effective_entries::{
     AliasOrigin, EffectiveAlias, EffectiveEntry, EffectiveValue, EntrySource, add_alias_addition,
-    effective_aliases, effective_values, get_effective_entry, group_available,
-    list_effective_entries, list_overrides, remove_alias_addition, revert_override, set_override,
+    add_alias_addition_with_key, effective_aliases, effective_values, get_effective_entry,
+    group_available, list_effective_entries, list_overrides, remove_alias_addition,
+    revert_override, set_override,
 };
 use crate::db::effective_types::{
     EffectiveType, get_effective_type, list_effective_slots, list_effective_types,
@@ -304,8 +305,12 @@ fn rename_addition(
     {
         return Err(DbError::Invalid(format!("duplicate alias: {text}")));
     }
+    let key = effective_aliases(conn, group_entry_id)?
+        .into_iter()
+        .find(|a| a.id == id)
+        .and_then(|a| a.key);
     remove_alias_addition(conn, id)?;
-    add_alias_addition(conn, group_entry_id, text)?;
+    add_alias_addition_with_key(conn, group_entry_id, text, key.as_deref())?;
     Ok(())
 }
 
@@ -334,6 +339,7 @@ pub fn entry_alias_add_impl(
                     text: a.text,
                     is_primary: a.is_primary,
                     origin: AliasOrigin::Own,
+                    key: a.key,
                 })
             }
             _ => Ok(add_alias_addition(conn, entry_id, text)?),
@@ -1073,6 +1079,42 @@ mod tests {
         assert_eq!(e.message, GROUP_ONLY);
         let e = entry_alias_remove_impl(&sessions, "p", &group_alias).unwrap_err();
         assert_eq!(e.message, GROUP_ONLY);
+    }
+
+    #[test]
+    fn renaming_a_project_addition_keeps_its_key() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = dir.path().join("g.db");
+        let gid = put_group(&sessions, "g", &gpath);
+        put_project(
+            &sessions,
+            "p",
+            &dir.path().join("p.db"),
+            Some((gid.as_str(), gpath.as_path())),
+        );
+        let tid = types_list_impl(&sessions, "g").unwrap()[0]
+            .entry_type
+            .id
+            .clone();
+        let ge = entry_create_impl(&sessions, "g", &tid, Some("Hero")).unwrap();
+        let added = sessions
+            .with("p", |s| {
+                Ok(crate::db::effective_entries::add_alias_addition_with_key(
+                    s.conn(),
+                    &ge.id,
+                    "Protagonist",
+                    Some("side"),
+                )?)
+            })
+            .unwrap();
+        entry_alias_rename_impl(&sessions, "p", &added.id, "Lead").unwrap();
+        let lead = entry_aliases_impl(&sessions, "p", &ge.id)
+            .unwrap()
+            .into_iter()
+            .find(|a| a.text == "Lead")
+            .unwrap();
+        assert_eq!(lead.key.as_deref(), Some("side"));
     }
 
     #[test]
