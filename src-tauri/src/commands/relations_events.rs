@@ -593,6 +593,7 @@ mod tests {
     use crate::db::entries::create_entry;
     use crate::db::events::{EventDate, EventInput, Precision, create_event};
     use crate::db::list_types;
+    use crate::db::relations::RelationOrigin;
     use tempfile::TempDir;
 
     fn path_str(p: &std::path::Path) -> String {
@@ -701,7 +702,52 @@ mod tests {
         let rels = relations_for_entry_impl(&sessions, "p", &a).unwrap();
         assert_eq!(rels.len(), 2);
         assert!(rels.contains(&own));
-        assert!(rels.contains(&group_rel));
+        assert!(rels.contains(&Relation {
+            origin: RelationOrigin::Group,
+            ..group_rel
+        }));
+    }
+
+    #[test]
+    fn relation_origins_through_sessions() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        let ppath = path_str(&dir.path().join("p.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
+        let a = new_entry(&sessions, "g", "甲");
+        let b = new_entry(&sessions, "g", "乙");
+        let c = new_entry(&sessions, "g", "丙");
+        let group_rel = relation_create_impl(&sessions, "g", &a, &b, "友人", false).unwrap();
+        assert_eq!(group_rel.origin, RelationOrigin::Own);
+        session_create_project_impl(
+            &sessions,
+            "p",
+            &ppath,
+            "P",
+            Some(&gpath),
+            "blank",
+            true,
+            None,
+        )
+        .unwrap();
+
+        let own = relation_create_impl(&sessions, "p", &a, &c, "師徒", false).unwrap();
+        assert_eq!(own.origin, RelationOrigin::Own);
+        let own = relation_update_kind_impl(&sessions, "p", &own.id, "師父").unwrap();
+        assert_eq!(own.origin, RelationOrigin::Own);
+        let own = relation_set_bidirectional_impl(&sessions, "p", &own.id, true).unwrap();
+        assert_eq!(own.origin, RelationOrigin::Own);
+
+        let rels = relations_for_entry_impl(&sessions, "p", &a).unwrap();
+        assert_eq!(rels.len(), 2);
+        let origin_of = |id: &str| rels.iter().find(|r| r.id == id).unwrap().origin;
+        assert_eq!(origin_of(&group_rel.id), RelationOrigin::Group);
+        assert_eq!(origin_of(&own.id), RelationOrigin::Own);
+
+        let group_rels = relations_for_entry_impl(&sessions, "g", &a).unwrap();
+        assert_eq!(group_rels.len(), 1);
+        assert_eq!(group_rels[0].origin, RelationOrigin::Own);
     }
 
     #[test]
