@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { isIpcError } from '@/api/ipc'
+import { useToastStore } from '@/stores/toast'
 import {
   archiveRegistryProject,
   forgetRegistryGroup,
@@ -30,6 +31,7 @@ export const useRegistryStore = defineStore('registry', () => {
       groups.value = g
     } catch (e) {
       error.value = messageOf(e)
+      useToastStore().pushError(e)
     } finally {
       loading.value = false
     }
@@ -40,6 +42,7 @@ export const useRegistryStore = defineStore('registry', () => {
       await action()
     } catch (e) {
       error.value = messageOf(e)
+      useToastStore().pushError(e)
       return
     }
     await load()

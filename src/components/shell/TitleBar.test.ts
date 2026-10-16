@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -24,6 +26,17 @@ describe('TitleBar', () => {
   it('marks the root as a Tauri drag region', () => {
     const wrapper = mount(TitleBar)
     expect(wrapper.attributes()).toHaveProperty('data-tauri-drag-region')
+  })
+
+  it('gives the project name the same mono font as the brand', () => {
+    const wrapper = mount(TitleBar, { props: { projectName: '長篇 Novel' } })
+    expect(wrapper.get('.nl-titlebar__project').text()).toBe('長篇 Novel')
+    const source = readFileSync(resolve(process.cwd(), 'src/components/shell/TitleBar.vue'), 'utf8')
+    const rule = source.match(/\.nl-titlebar__project \{([^}]*)\}/)?.[1] ?? ''
+    expect(rule).toContain('font-family: var(--font-mono)')
+    expect(rule).toContain('font-size: 11px')
+    expect(rule).toContain('letter-spacing: .02em')
+    expect(rule).toContain('color: var(--ink-muted)')
   })
 
   it('renders three window buttons with bilingual aria-labels', async () => {

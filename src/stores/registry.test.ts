@@ -9,6 +9,7 @@ import {
   type GroupRecord,
   type ProjectRecord,
 } from '@/api/registry'
+import { useToastStore } from '@/stores/toast'
 import { useRegistryStore } from './registry'
 
 vi.mock('@/api/registry')
@@ -89,5 +90,19 @@ describe('registry store', () => {
     await store.archive('p1', true)
     expect(store.error).toBe('找不到專案')
     expect(listRegistryProjects).not.toHaveBeenCalled()
+  })
+
+  it('pushes a toast when a load fails', async () => {
+    vi.mocked(listRegistryProjects).mockRejectedValue({ code: 'sqlite', message: '讀取失敗' })
+    await useRegistryStore().load()
+    expect(useToastStore().current).toMatchObject({ text: '讀取失敗', kind: 'error' })
+    useToastStore().clear()
+  })
+
+  it('pushes a toast when a mutation fails', async () => {
+    vi.mocked(archiveRegistryProject).mockRejectedValue({ code: 'notFound', message: '找不到專案' })
+    await useRegistryStore().archive('p1', true)
+    expect(useToastStore().current).toMatchObject({ text: '找不到專案', kind: 'error' })
+    useToastStore().clear()
   })
 })

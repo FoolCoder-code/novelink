@@ -119,7 +119,9 @@ onBeforeUnmount(() => {
 
 .nl-titlebar__project {
   margin-left: 8px;
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: .02em;
   color: var(--ink-muted);
 }
 
