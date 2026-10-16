@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import type { SlotKind } from '@/api/world'
-import type { ImageOptions, NumberOptions, Options } from '@/db/slots'
+import type { Choice, ImageOptions, NumberOptions, Options, RelationOptions, SelectOptions } from '@/db/slots'
+import ChoicesEditor from './ChoicesEditor.vue'
+import RelationEditor from './RelationEditor.vue'
 import SegControl from './SegControl.vue'
 
 export interface TypeChoice {
@@ -28,6 +30,12 @@ function emitOptions(next: Options) {
 
 const numberOptions = computed(() => props.options as NumberOptions)
 const imageOptions = computed(() => props.options as ImageOptions)
+const selectChoices = computed(() => (props.options as SelectOptions).choices)
+const relationOptions = computed(() => props.options as RelationOptions)
+
+function setChoices(choices: Choice[]) {
+  emitOptions({ choices })
+}
 
 // Drafts keep invalid or half-typed text visible while the prop stays valid.
 const minDraft = ref('')
@@ -196,6 +204,21 @@ const hasNoOptions = computed(() => ['TEXT', 'LONG_TEXT', 'TAGS', 'DATE'].includ
         @update:model-value="setImageMode"
       />
     </template>
+
+    <ChoicesEditor
+      v-else-if="props.kind === 'SELECT' || props.kind === 'MULTI_SELECT'"
+      :choices="selectChoices"
+      :disabled="disabled"
+      @update:choices="setChoices"
+    />
+
+    <RelationEditor
+      v-else-if="props.kind === 'RELATION'"
+      :options="relationOptions"
+      :type-choices="typeChoices ?? []"
+      :disabled="disabled"
+      @update:options="emitOptions"
+    />
 
     <p v-else-if="hasNoOptions" class="slot-opts__muted">此類型沒有額外設定 No extra options</p>
   </div>

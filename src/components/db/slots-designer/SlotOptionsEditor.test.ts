@@ -126,3 +126,34 @@ describe('SlotOptionsEditor kinds without options', () => {
     expect(wrapper.find('input').exists()).toBe(false)
   })
 })
+
+describe('SlotOptionsEditor SELECT, MULTI_SELECT and RELATION', () => {
+  const choices = [
+    { id: 'a', label: '存活' },
+    { id: 'b', label: '死亡' },
+  ]
+
+  it.each(['SELECT', 'MULTI_SELECT'])('renders %s choices and emits a new choices object', async (kind) => {
+    const options = { choices }
+    const wrapper = make(kind, options)
+    expect(wrapper.findAll('input').map((i) => i.element.value)).toEqual(['存活', '死亡'])
+    await wrapper.find('.nl-pill__add').trigger('click')
+    const [[next]] = wrapper.emitted('update:options') as [Options][]
+    expect(next).toEqual({ choices: [...choices, { id: expect.any(String), label: '' }] })
+    expect(options.choices).toHaveLength(2)
+  })
+
+  it('passes relation type choices through and emits the new target', async () => {
+    const typeChoices = [{ id: 't1', name: '角色 Character' }]
+    const wrapper = make('RELATION', { targetTypeId: null, multiple: false }, { typeChoices })
+    expect(wrapper.findAll('option').map((o) => o.text())).toEqual(['—（請選擇）', '角色 Character'])
+    await wrapper.find('select').setValue('t1')
+    expect(wrapper.emitted('update:options')).toEqual([[{ targetTypeId: 't1', multiple: false }]])
+  })
+
+  it('emits nothing from the choices editor when disabled', async () => {
+    const wrapper = make('SELECT', { choices }, { disabled: true })
+    await wrapper.find('.nl-pill__add').trigger('click')
+    expect(wrapper.emitted('update:options')).toBeUndefined()
+  })
+})
