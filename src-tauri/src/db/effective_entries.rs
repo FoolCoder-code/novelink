@@ -13,6 +13,8 @@ use super::relations::Relation;
 use super::schema::GROUP_MIGRATIONS;
 use super::tx::begin_write;
 
+pub const GROUP_ONLY: &str = "group data can only be changed from the group";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum EntrySource {
@@ -103,6 +105,7 @@ fn entry_row(r: &Row) -> rusqlite::Result<Entry> {
         type_id: r.get(1)?,
         created_at: r.get(2)?,
         updated_at: r.get(3)?,
+        handle: r.get(4)?,
     })
 }
 
@@ -110,7 +113,8 @@ fn raw_entry(conn: &Connection, schema: &str, id: &str) -> Result<Option<Entry>>
     Ok(conn
         .query_row(
             &format!(
-                "SELECT id, type_id, created_at, updated_at FROM {schema}.entries WHERE id = ?1"
+                "SELECT id, type_id, created_at, updated_at, COALESCE(handle, '')
+                 FROM {schema}.entries WHERE id = ?1"
             ),
             [id],
             entry_row,
@@ -120,7 +124,7 @@ fn raw_entry(conn: &Connection, schema: &str, id: &str) -> Result<Option<Entry>>
 
 fn list_raw(conn: &Connection, schema: &str, type_id: Option<&str>) -> Result<Vec<Entry>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT id, type_id, created_at, updated_at FROM {schema}.entries
+        "SELECT id, type_id, created_at, updated_at, COALESCE(handle, '') FROM {schema}.entries
          WHERE ?1 IS NULL OR type_id = ?1"
     ))?;
     let rows = stmt.query_map([type_id], entry_row)?;

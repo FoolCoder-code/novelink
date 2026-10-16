@@ -6,15 +6,14 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use crate::db::effective_entries::{
-    AliasOrigin, EffectiveAlias, EffectiveEntry, EffectiveValue, EntrySource, effective_aliases,
-    effective_values, get_effective_entry,
+    AliasOrigin, EffectiveAlias, EffectiveEntry, EffectiveValue, EntrySource, GROUP_ONLY,
+    effective_aliases, effective_values, get_effective_entry,
 };
 use crate::db::entries::{EntryAlias, list_aliases, touch_entry};
 use crate::db::tx::begin_write;
 use crate::db::types::{Slot, SlotKind, list_slots};
 use crate::db::{DbError, Result, new_id};
 
-const GROUP_ONLY: &str = "group data can only be changed from the group";
 /// Frees alias texts mid-batch, so renames and primary swaps do not hit the unique indexes.
 const TEMP_PREFIX: &str = "tmp:";
 

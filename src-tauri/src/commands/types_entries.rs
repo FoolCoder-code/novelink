@@ -1,6 +1,7 @@
 //! Entry type, slot, entry and alias commands. Logic lives in the `*_impl` functions.
 use rusqlite::{Connection, OptionalExtension};
 
+use crate::db::effective_entries::GROUP_ONLY;
 use crate::db::effective_entries::{
     AliasOrigin, EffectiveAlias, EffectiveEntry, EffectiveValue, EntrySource, add_alias_addition,
     effective_aliases, effective_values, get_effective_entry, group_available,
@@ -13,8 +14,6 @@ use crate::db::types::{self, EntryType, Slot, SlotKind};
 use crate::db::{DbError, GroupStatus, entries, seed_builtin_types};
 use crate::ipc_error::IpcError;
 use crate::session::{Session, Sessions};
-
-const GROUP_ONLY: &str = "group data can only be changed from the group";
 
 fn invalid(message: &str) -> IpcError {
     IpcError {

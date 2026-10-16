@@ -79,6 +79,20 @@ pub fn validate_key(s: &str) -> Result<()> {
     validate(s, MAX_KEY_GRAPHEMES, ("鍵", "Key"))
 }
 
+/// Trims, NFC-normalizes and validates a handle typed by a user.
+pub fn clean_handle(raw: &str) -> Result<String> {
+    let handle = normalize_nfc(raw.trim());
+    validate_handle(&handle)?;
+    Ok(handle)
+}
+
+/// Trims, NFC-normalizes and validates an alias key typed by a user.
+pub fn clean_key(raw: &str) -> Result<String> {
+    let key = normalize_nfc(raw.trim());
+    validate_key(&key)?;
+    Ok(key)
+}
+
 /// Returns `base` when its key is free, else the first free `base-N`, re-truncating `base` to fit.
 pub fn unique_handle(taken: &dyn Fn(&str) -> bool, base: &str) -> String {
     if !taken(&normalize_key(base)) {
