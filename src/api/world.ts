@@ -145,3 +145,32 @@ export function clearEntryValue(entryId: string, slotId: string): Promise<void> 
 export function listEntryOverrides(entryId: string): Promise<string[]> {
   return call<string[]>('entry_overrides', { entryId })
 }
+
+export type AliasOrigin = 'own' | 'group' | 'project'
+
+export interface EffectiveAlias {
+  id: string
+  text: string
+  isPrimary: boolean
+  origin: AliasOrigin
+}
+
+export function listEntryAliases(entryId: string): Promise<EffectiveAlias[]> {
+  return call<EffectiveAlias[]>('entry_aliases', { entryId })
+}
+
+export function addEntryAlias(entryId: string, text: string): Promise<EffectiveAlias> {
+  return call<EffectiveAlias>('entry_alias_add', { entryId, text })
+}
+
+export function renameEntryAlias(aliasId: string, text: string): Promise<void> {
+  return call<void>('entry_alias_rename', { aliasId, text })
+}
+
+export function setPrimaryEntryAlias(aliasId: string): Promise<void> {
+  return call<void>('entry_alias_set_primary', { aliasId })
+}
+
+export function removeEntryAlias(aliasId: string): Promise<void> {
+  return call<void>('entry_alias_remove', { aliasId })
+}
