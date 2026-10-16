@@ -78,8 +78,8 @@ async function mountView(seed: ProjectRecord[] = projects, seedGroups: GroupReco
   const router = makeRouter()
   await router.push('/projects')
   const session = useSessionStore()
-  const openProject = vi.spyOn(session, 'openProject').mockResolvedValue()
-  const openGroup = vi.spyOn(session, 'openGroup').mockResolvedValue()
+  const openProject = vi.spyOn(session, 'openProject').mockResolvedValue(true)
+  const openGroup = vi.spyOn(session, 'openGroup').mockResolvedValue(true)
   const wrapper = mount(ProjectsView, { global: { plugins: [pinia, router] } })
   await flushPromises()
   return { wrapper, router, openProject, openGroup }

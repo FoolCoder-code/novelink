@@ -224,7 +224,7 @@ async function readyForm(props: Partial<Props> = {}) {
 describe('NewProjectDialog submit', () => {
   it('creates a blank project in the default location', async () => {
     const { wrapper, session } = await readyForm()
-    const spy = vi.spyOn(session, 'createProject').mockResolvedValue(undefined)
+    const spy = vi.spyOn(session, 'createProject').mockResolvedValue(true)
     await wrapper.find('form').trigger('submit')
     await flushPromises()
     expect(spy).toHaveBeenCalledWith('/home/me/Novelink/My Novel', 'My Novel', null, 'blank')
@@ -236,7 +236,7 @@ describe('NewProjectDialog submit', () => {
     [2, 'short'],
   ])('passes the template at index %i as %s', async (index, template) => {
     const { wrapper, session } = await readyForm()
-    const spy = vi.spyOn(session, 'createProject').mockResolvedValue(undefined)
+    const spy = vi.spyOn(session, 'createProject').mockResolvedValue(true)
     await wrapper.findAll('.nl-newproj__card')[index].trigger('click')
     await wrapper.find('form').trigger('submit')
     expect(spy).toHaveBeenCalledWith('/home/me/Novelink/My Novel', 'My Novel', null, template)
@@ -245,7 +245,7 @@ describe('NewProjectDialog submit', () => {
   it('passes the selected group path and trims the name', async () => {
     const groups = [group({ id: 'g1', path: '/home/me/World' })]
     const { wrapper, session } = await readyForm({ groups })
-    const spy = vi.spyOn(session, 'createProject').mockResolvedValue(undefined)
+    const spy = vi.spyOn(session, 'createProject').mockResolvedValue(true)
     await wrapper.find('#np-name').setValue('  My Novel  ')
     await wrapper.find('#np-group').setValue('g1')
     await wrapper.find('form').trigger('submit')
@@ -254,8 +254,8 @@ describe('NewProjectDialog submit', () => {
 
   it('creates a group in group mode', async () => {
     const { wrapper, session } = await readyForm()
-    const project = vi.spyOn(session, 'createProject').mockResolvedValue(undefined)
-    const groupSpy = vi.spyOn(session, 'createGroup').mockResolvedValue(undefined)
+    const project = vi.spyOn(session, 'createProject').mockResolvedValue(true)
+    const groupSpy = vi.spyOn(session, 'createGroup').mockResolvedValue(true)
     await wrapper.findAll('[role="radio"]')[1].trigger('click')
     await wrapper.find('#np-name').setValue('World')
     await wrapper.find('form').trigger('submit')

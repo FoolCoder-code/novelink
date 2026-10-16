@@ -135,9 +135,17 @@ describe('session store', () => {
     vi.mocked(closeSession).mockResolvedValue(undefined)
     const store = useSessionStore()
     store.info = project
-    await store.close()
+    expect(await store.close()).toBe(true)
     expect(closeSession).toHaveBeenCalledTimes(1)
     expect(store.info).toBeNull()
+  })
+
+  it('returns true from each action when nothing is dirty', async () => {
+    vi.mocked(openProjectSession).mockResolvedValue(project)
+    vi.mocked(createGroupSession).mockResolvedValue(group)
+    const store = useSessionStore()
+    expect(await store.openProject('/p/novel')).toBe(true)
+    expect(await store.createGroup('/g/world', '世界觀 World')).toBe(true)
   })
 })
 
@@ -184,7 +192,7 @@ describe('session store unsaved-change guard', () => {
       const result = action.run(store)
       await vi.waitFor(() => expect(dirty.confirmOpen).toBe(true))
       dirty.answer('cancel')
-      await result
+      expect(await result).toBe(false)
       expect(action.fn).not.toHaveBeenCalled()
       expect(store.info).toEqual(group)
       expect(page.discard).not.toHaveBeenCalled()
@@ -201,7 +209,7 @@ describe('session store unsaved-change guard', () => {
       const result = action.run(store)
       await vi.waitFor(() => expect(dirty.confirmOpen).toBe(true))
       dirty.answer('discard')
-      await result
+      expect(await result).toBe(true)
       expect(page.discard).toHaveBeenCalledTimes(1)
       expect(action.fn).toHaveBeenCalledTimes(1)
     })
