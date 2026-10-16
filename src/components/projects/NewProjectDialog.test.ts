@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { pickFolder } from '@/api/dialog'
 import { getSetting, type GroupRecord } from '@/api/registry'
 import { useSessionStore } from '@/stores/session'
+import { useToastStore } from '@/stores/toast'
 import NewProjectDialog from './NewProjectDialog.vue'
 
 vi.mock('@/api/dialog')
@@ -27,7 +28,7 @@ function setup(props: Partial<Props> = {}) {
   })
   mounted.push(wrapper)
   const session = useSessionStore()
-  return { wrapper, session }
+  return { wrapper, session, toast: useToastStore() }
 }
 
 const byId = <T extends HTMLElement = HTMLInputElement>(id: string) => document.getElementById(id) as T | null
@@ -154,13 +155,31 @@ describe('NewProjectDialog fields', () => {
     expect(byId('np-location')?.value).toBe('/home/me/Novelink')
   })
 
-  it('shows the resulting folder path under Location', async () => {
+  it('shows the final path in the read-only Location field', async () => {
     vi.mocked(getSetting).mockResolvedValue(JSON.stringify('/home/me/Novelink'))
     const { wrapper } = setup()
     await flushPromises()
+    const field = byId('np-location')!
+    expect(field.readOnly).toBe(true)
+    expect(field.getAttribute('aria-label')).toBe('位置 Location（最終路徑）')
+    expect(field.value).toBe('/home/me/Novelink')
     await wrapper.find('#np-name').setValue('我的 小說/草稿')
-    expect(wrapper.find('#np-location-msg').text()).toBe('/home/me/Novelink/我的 小說-草稿')
-    expect(byId('np-location')?.getAttribute('aria-describedby')).toBe('np-location-msg')
+    expect(field.value).toBe('/home/me/Novelink/我的 小說-草稿')
+    expect(wrapper.find('#np-location-msg').exists()).toBe(false)
+  })
+
+  it.each([
+    ['/home/me/', 'Novel', '/home/me/Novel'],
+    ['/home/me/', '', '/home/me/'],
+    ['/home/me/Novelink', '   ', '/home/me/Novelink'],
+    ['/home/me/Novelink', '///', '/home/me/Novelink'],
+    ['/home/me/Novelink', 'My Novel', '/home/me/Novelink/My Novel'],
+  ])('shows the final path for location %s and name %j as %s', async (location, nameValue, expected) => {
+    vi.mocked(getSetting).mockResolvedValue(JSON.stringify(location))
+    const { wrapper } = setup()
+    await flushPromises()
+    await wrapper.find('#np-name').setValue(nameValue)
+    expect(byId('np-location')?.value).toBe(expected)
   })
 
   it('offers only non-missing groups in the group select', () => {
@@ -181,30 +200,33 @@ describe('NewProjectDialog fields', () => {
 })
 
 describe('NewProjectDialog validation', () => {
-  it('shows the name error for a blank name and marks the field invalid', async () => {
+  it('marks the name invalid only after a submit attempt', async () => {
     const { wrapper } = setup()
     await wrapper.find('#np-name').setValue('   ')
-    const input = byId('np-name')!
-    expect(wrapper.find('#np-name-msg').text()).toContain('請輸入名稱')
-    expect(input.getAttribute('aria-invalid')).toBe('true')
-    expect(input.getAttribute('aria-describedby')).toBe('np-name-msg')
+    expect(byId('np-name')?.getAttribute('aria-invalid')).toBeNull()
+    await wrapper.find('form').trigger('submit')
+    expect(byId('np-name')?.getAttribute('aria-invalid')).toBe('true')
+    expect(byId('np-name')?.closest('.nl-field')?.classList.contains('nl-field--error')).toBe(true)
   })
 
-  it('shows the location error when no location is set', async () => {
-    const { wrapper } = setup()
-    await wrapper.find('#np-name').setValue('新專案')
-    expect(wrapper.find('#np-location-msg').text()).toContain('請選擇位置')
+  it('keeps the primary button enabled and toasts the name problem first', async () => {
+    const { wrapper, toast } = setup()
+    await flushPromises()
+    expect(primary().disabled).toBe(false)
+    await wrapper.find('form').trigger('submit')
+    expect(toast.current).toMatchObject({ text: '請輸入名稱', kind: 'error' })
+    expect(document.activeElement).toBe(byId('np-name'))
     expect(byId('np-location')?.getAttribute('aria-invalid')).toBe('true')
   })
 
-  it('disables the primary button until the form is valid', async () => {
-    vi.mocked(getSetting).mockResolvedValue(JSON.stringify('/home/me/Novelink'))
-    const { wrapper } = setup()
-    await flushPromises()
-    expect(primary().disabled).toBe(true)
+  it('toasts the location problem and focuses the location field when only the name is set', async () => {
+    const { wrapper, toast, session } = setup()
+    const spy = vi.spyOn(session, 'createProject')
     await wrapper.find('#np-name').setValue('新專案')
-    expect(primary().disabled).toBe(false)
-    expect(primary().textContent).toContain('建立專案')
+    await wrapper.find('form').trigger('submit')
+    expect(toast.current?.text).toBe('請選擇位置')
+    expect(document.activeElement).toBe(byId('np-location'))
+    expect(spy).not.toHaveBeenCalled()
   })
 
   it('has exactly one primary button', () => {
@@ -222,12 +244,13 @@ async function readyForm(props: Partial<Props> = {}) {
 }
 
 describe('NewProjectDialog submit', () => {
-  it('creates a blank project in the default location', async () => {
-    const { wrapper, session } = await readyForm()
+  it('creates a blank project without opening it, then toasts and emits created', async () => {
+    const { wrapper, session, toast } = await readyForm()
     const spy = vi.spyOn(session, 'createProject').mockResolvedValue(true)
     await wrapper.find('form').trigger('submit')
     await flushPromises()
-    expect(spy).toHaveBeenCalledWith('/home/me/Novelink/My Novel', 'My Novel', null, 'blank')
+    expect(spy).toHaveBeenCalledWith('/home/me/Novelink/My Novel', 'My Novel', null, 'blank', false)
+    expect(toast.current).toMatchObject({ text: '已建立專案「My Novel」', kind: 'success' })
     expect(wrapper.emitted('created')).toEqual([['project']])
   })
 
@@ -239,7 +262,7 @@ describe('NewProjectDialog submit', () => {
     const spy = vi.spyOn(session, 'createProject').mockResolvedValue(true)
     await wrapper.findAll('.nl-newproj__card')[index].trigger('click')
     await wrapper.find('form').trigger('submit')
-    expect(spy).toHaveBeenCalledWith('/home/me/Novelink/My Novel', 'My Novel', null, template)
+    expect(spy).toHaveBeenCalledWith('/home/me/Novelink/My Novel', 'My Novel', null, template, false)
   })
 
   it('passes the selected group path and trims the name', async () => {
@@ -249,31 +272,32 @@ describe('NewProjectDialog submit', () => {
     await wrapper.find('#np-name').setValue('  My Novel  ')
     await wrapper.find('#np-group').setValue('g1')
     await wrapper.find('form').trigger('submit')
-    expect(spy).toHaveBeenCalledWith('/home/me/Novelink/My Novel', 'My Novel', '/home/me/World', 'blank')
+    expect(spy).toHaveBeenCalledWith('/home/me/Novelink/My Novel', 'My Novel', '/home/me/World', 'blank', false)
   })
 
-  it('creates a group in group mode', async () => {
-    const { wrapper, session } = await readyForm()
+  it('creates a group without opening it in group mode', async () => {
+    const { wrapper, session, toast } = await readyForm()
     const project = vi.spyOn(session, 'createProject').mockResolvedValue(true)
     const groupSpy = vi.spyOn(session, 'createGroup').mockResolvedValue(true)
     await wrapper.findAll('[role="radio"]')[1].trigger('click')
     await wrapper.find('#np-name').setValue('World')
     await wrapper.find('form').trigger('submit')
     await flushPromises()
-    expect(groupSpy).toHaveBeenCalledWith('/home/me/Novelink/World', 'World')
+    expect(groupSpy).toHaveBeenCalledWith('/home/me/Novelink/World', 'World', false)
     expect(project).not.toHaveBeenCalled()
+    expect(toast.current).toMatchObject({ text: '已建立群組「World」', kind: 'success' })
     expect(wrapper.emitted('created')).toEqual([['group']])
     expect(primary().textContent).toContain('建立群組')
   })
 
   it('stays open with the form intact when the create is cancelled', async () => {
-    const { wrapper, session } = await readyForm()
+    const { wrapper, session, toast } = await readyForm()
     vi.spyOn(session, 'createProject').mockResolvedValue(false)
     await wrapper.find('form').trigger('submit')
     await flushPromises()
     expect(wrapper.emitted('created')).toBeUndefined()
     expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
-    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(toast.current).toBeNull()
     expect(byId('np-name')?.value).toBe('My Novel')
     expect(primary().disabled).toBe(false)
   })
@@ -288,23 +312,26 @@ describe('NewProjectDialog submit', () => {
     expect(primary().disabled).toBe(false)
   })
 
-  it('shows the pathExists message and keeps the form intact', async () => {
-    const { wrapper, session } = await readyForm()
+  it('toasts the pathExists message and keeps the form intact', async () => {
+    const { wrapper, session, toast } = await readyForm()
     vi.spyOn(session, 'createProject').mockRejectedValue({ code: 'pathExists', message: 'exists' })
     await wrapper.find('form').trigger('submit')
     await flushPromises()
-    expect(wrapper.find('[role="alert"]').text()).toBe('這個位置已有 Novelink 資料庫，請換一個名稱或位置')
+    expect(toast.current).toMatchObject({ text: '這個位置已有 Novelink 資料庫，請換一個名稱或位置', kind: 'error' })
     expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
     expect(byId('np-name')?.value).toBe('My Novel')
     expect(wrapper.emitted('created')).toBeUndefined()
+    expect(primary().disabled).toBe(false)
   })
 
-  it('shows other IPC error messages', async () => {
-    const { wrapper, session } = await readyForm()
+  it('toasts other IPC error messages and keeps the dialog open', async () => {
+    const { wrapper, session, toast } = await readyForm()
     vi.spyOn(session, 'createProject').mockRejectedValue({ code: 'invalid', message: '名稱不合法' })
     await wrapper.find('form').trigger('submit')
     await flushPromises()
-    expect(wrapper.find('[role="alert"]').text()).toBe('名稱不合法')
+    expect(toast.current).toMatchObject({ text: '名稱不合法', kind: 'error' })
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    expect(primary().disabled).toBe(false)
   })
 
   it('disables submit while the request is pending', async () => {
