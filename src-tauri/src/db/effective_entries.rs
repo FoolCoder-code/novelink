@@ -1,1 +1,745 @@
 //! Effective reads and overrides for entries, aliases and relations (project files with a group).
+//! Reads prefer the project's override. Without one, they fall back to the group's value.
+
+use std::cmp::Ordering;
+
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde::{Deserialize, Serialize};
+
+use super::entries::Entry;
+use super::ids::new_id;
+use super::open::{DbError, Result};
+use super::relations::Relation;
+use super::schema::GROUP_MIGRATIONS;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EntrySource {
+    Own,
+    Group,
+    Overridden,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EffectiveEntry {
+    pub id: String,
+    pub type_id: String,
+    pub source: EntrySource,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ValueSource {
+    Own,
+    Group,
+    Override,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EffectiveValue {
+    pub slot_id: String,
+    pub value_json: String,
+    pub source: ValueSource,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AliasOrigin {
+    Own,
+    Group,
+    Project,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EffectiveAlias {
+    pub id: String,
+    pub text: String,
+    pub is_primary: bool,
+    pub origin: AliasOrigin,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AliasKind {
+    Entry,
+    Relation,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AliasOption {
+    pub id: String,
+    pub text: String,
+    pub kind: AliasKind,
+}
+
+/// False when no group is attached. Errors when the attached group's schema is not the one this build expects.
+pub fn group_available(conn: &Connection) -> Result<bool> {
+    let mut stmt = conn.prepare("PRAGMA database_list")?;
+    let names: Vec<String> = stmt
+        .query_map([], |r| r.get(1))?
+        .collect::<rusqlite::Result<_>>()?;
+    if !names.iter().any(|n| n == "grp") {
+        return Ok(false);
+    }
+    let found: i64 = conn.query_row("PRAGMA grp.user_version", [], |r| r.get(0))?;
+    let supported = GROUP_MIGRATIONS.len() as i64;
+    match found.cmp(&supported) {
+        Ordering::Less => Err(DbError::Invalid("group file needs an upgrade".into())),
+        Ordering::Greater => Err(DbError::NewerSchema { found, supported }),
+        Ordering::Equal => Ok(true),
+    }
+}
+
+fn entry_row(r: &Row) -> rusqlite::Result<Entry> {
+    Ok(Entry {
+        id: r.get(0)?,
+        type_id: r.get(1)?,
+        created_at: r.get(2)?,
+        updated_at: r.get(3)?,
+    })
+}
+
+fn raw_entry(conn: &Connection, schema: &str, id: &str) -> Result<Option<Entry>> {
+    Ok(conn
+        .query_row(
+            &format!(
+                "SELECT id, type_id, created_at, updated_at FROM {schema}.entries WHERE id = ?1"
+            ),
+            [id],
+            entry_row,
+        )
+        .optional()?)
+}
+
+fn list_raw(conn: &Connection, schema: &str, type_id: Option<&str>) -> Result<Vec<Entry>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT id, type_id, created_at, updated_at FROM {schema}.entries
+         WHERE ?1 IS NULL OR type_id = ?1"
+    ))?;
+    let rows = stmt.query_map([type_id], entry_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// A group entry is `Overridden` when it has a value override or an alias addition.
+fn group_entry_source(conn: &Connection, group_entry_id: &str) -> Result<EntrySource> {
+    let touched: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM main.entry_value_overrides WHERE group_entry_id = ?1)
+            OR EXISTS (SELECT 1 FROM main.entry_alias_additions WHERE group_entry_id = ?1)",
+        [group_entry_id],
+        |r| r.get(0),
+    )?;
+    Ok(if touched {
+        EntrySource::Overridden
+    } else {
+        EntrySource::Group
+    })
+}
+
+fn to_effective(entry: Entry, source: EntrySource) -> EffectiveEntry {
+    EffectiveEntry {
+        id: entry.id,
+        type_id: entry.type_id,
+        source,
+        created_at: entry.created_at,
+        updated_at: entry.updated_at,
+    }
+}
+
+/// The project's entries, then the group's when available, ordered by `created_at, id`.
+pub fn list_effective_entries(
+    conn: &Connection,
+    type_id: Option<&str>,
+) -> Result<Vec<EffectiveEntry>> {
+    let mut out: Vec<EffectiveEntry> = list_raw(conn, "main", type_id)?
+        .into_iter()
+        .map(|e| to_effective(e, EntrySource::Own))
+        .collect();
+    if group_available(conn)? {
+        for entry in list_raw(conn, "grp", type_id)? {
+            let source = group_entry_source(conn, &entry.id)?;
+            out.push(to_effective(entry, source));
+        }
+    }
+    out.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
+    Ok(out)
+}
+
+/// Looks in the project first, then in the group.
+pub fn get_effective_entry(conn: &Connection, id: &str) -> Result<EffectiveEntry> {
+    if let Some(entry) = raw_entry(conn, "main", id)? {
+        return Ok(to_effective(entry, EntrySource::Own));
+    }
+    if group_available(conn)? {
+        if let Some(entry) = raw_entry(conn, "grp", id)? {
+            let source = group_entry_source(conn, id)?;
+            return Ok(to_effective(entry, source));
+        }
+    }
+    Err(DbError::NotFound(format!("entry {id}")))
+}
+
+fn ensure_group_entry(conn: &Connection, group_entry_id: &str) -> Result<()> {
+    let in_group = group_available(conn)? && raw_entry(conn, "grp", group_entry_id)?.is_some();
+    if in_group {
+        Ok(())
+    } else {
+        Err(DbError::NotFound(format!("group entry {group_entry_id}")))
+    }
+}
+
+fn value_source(source: &str) -> ValueSource {
+    if source == "override" {
+        ValueSource::Override
+    } else {
+        ValueSource::Group
+    }
+}
+
+/// Own entries read their own values. Group entries apply the project's overrides.
+pub fn effective_values(conn: &Connection, entry_id: &str) -> Result<Vec<EffectiveValue>> {
+    if get_effective_entry(conn, entry_id)?.source == EntrySource::Own {
+        let mut stmt = conn.prepare(
+            "SELECT slot_id, value_json FROM main.entry_values
+             WHERE entry_id = ?1 ORDER BY slot_id",
+        )?;
+        let rows = stmt.query_map([entry_id], |r| {
+            Ok(EffectiveValue {
+                slot_id: r.get(0)?,
+                value_json: r.get(1)?,
+                source: ValueSource::Own,
+            })
+        })?;
+        return Ok(rows.collect::<rusqlite::Result<_>>()?);
+    }
+    let mut stmt = conn.prepare(
+        "SELECT g.slot_id,
+                CASE WHEN o.slot_id IS NOT NULL THEN o.value_json ELSE g.value_json END,
+                CASE WHEN o.slot_id IS NOT NULL THEN 'override' ELSE 'group' END
+         FROM grp.entry_values g
+         LEFT JOIN main.entry_value_overrides o
+           ON o.group_entry_id = g.entry_id AND o.slot_id = g.slot_id
+         WHERE g.entry_id = ?1
+         UNION ALL
+         SELECT o.slot_id, o.value_json, 'override'
+         FROM main.entry_value_overrides o
+         WHERE o.group_entry_id = ?1
+           AND NOT EXISTS (
+             SELECT 1 FROM grp.entry_values g
+             WHERE g.entry_id = o.group_entry_id AND g.slot_id = o.slot_id
+           )
+         ORDER BY 1",
+    )?;
+    let rows = stmt.query_map([entry_id], |r| {
+        let source: String = r.get(2)?;
+        Ok(EffectiveValue {
+            slot_id: r.get(0)?,
+            value_json: r.get(1)?,
+            source: value_source(&source),
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Upserts an override. `value_json` must be valid JSON. The group entry must exist.
+pub fn set_override(
+    conn: &Connection,
+    group_entry_id: &str,
+    slot_id: &str,
+    value_json: &str,
+) -> Result<()> {
+    serde_json::from_str::<serde_json::Value>(value_json)
+        .map_err(|e| DbError::Invalid(format!("value_json: {e}")))?;
+    let tx = conn.unchecked_transaction()?;
+    ensure_group_entry(&tx, group_entry_id)?;
+    tx.execute(
+        "INSERT INTO main.entry_value_overrides (group_entry_id, slot_id, value_json)
+         VALUES (?1, ?2, ?3)
+         ON CONFLICT(group_entry_id, slot_id) DO UPDATE SET value_json = excluded.value_json",
+        params![group_entry_id, slot_id, value_json],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Deletes the override row, so the group value applies again. A missing row is fine.
+pub fn revert_override(conn: &Connection, group_entry_id: &str, slot_id: &str) -> Result<()> {
+    conn.execute(
+        "DELETE FROM main.entry_value_overrides WHERE group_entry_id = ?1 AND slot_id = ?2",
+        params![group_entry_id, slot_id],
+    )?;
+    Ok(())
+}
+
+pub fn list_overrides(conn: &Connection, group_entry_id: &str) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT slot_id FROM main.entry_value_overrides
+         WHERE group_entry_id = ?1 ORDER BY slot_id",
+    )?;
+    let rows = stmt.query_map([group_entry_id], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+fn alias_list(
+    conn: &Connection,
+    sql: &str,
+    entry_id: &str,
+    origin: AliasOrigin,
+) -> Result<Vec<EffectiveAlias>> {
+    let mut stmt = conn.prepare(sql)?;
+    let rows = stmt.query_map([entry_id], |r| {
+        Ok(EffectiveAlias {
+            id: r.get(0)?,
+            text: r.get(1)?,
+            is_primary: r.get(2)?,
+            origin,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Group entries list the group's aliases, then the project's additions (never primary).
+pub fn effective_aliases(conn: &Connection, entry_id: &str) -> Result<Vec<EffectiveAlias>> {
+    if get_effective_entry(conn, entry_id)?.source == EntrySource::Own {
+        return alias_list(
+            conn,
+            "SELECT id, text, is_primary FROM main.entry_aliases
+             WHERE entry_id = ?1 ORDER BY is_primary DESC, sort, id",
+            entry_id,
+            AliasOrigin::Own,
+        );
+    }
+    let mut out = alias_list(
+        conn,
+        "SELECT id, text, is_primary FROM grp.entry_aliases
+         WHERE entry_id = ?1 ORDER BY sort, id",
+        entry_id,
+        AliasOrigin::Group,
+    )?;
+    out.extend(alias_list(
+        conn,
+        "SELECT id, text, 0 FROM main.entry_alias_additions
+         WHERE group_entry_id = ?1 ORDER BY sort, id",
+        entry_id,
+        AliasOrigin::Project,
+    )?);
+    Ok(out)
+}
+
+/// Adds a project alias to a group entry. The trimmed text must not repeat an effective alias.
+pub fn add_alias_addition(
+    conn: &Connection,
+    group_entry_id: &str,
+    text: &str,
+) -> Result<EffectiveAlias> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(DbError::Invalid("alias text is empty".into()));
+    }
+    let tx = conn.unchecked_transaction()?;
+    ensure_group_entry(&tx, group_entry_id)?;
+    if effective_aliases(&tx, group_entry_id)?
+        .iter()
+        .any(|a| a.text == text)
+    {
+        return Err(DbError::Invalid(format!("duplicate alias: {text}")));
+    }
+    let alias = EffectiveAlias {
+        id: new_id(),
+        text: text.to_string(),
+        is_primary: false,
+        origin: AliasOrigin::Project,
+    };
+    tx.execute(
+        "INSERT INTO main.entry_alias_additions (id, group_entry_id, text, sort)
+         VALUES (?1, ?2, ?3,
+           (SELECT COALESCE(MAX(sort), -1) + 1 FROM main.entry_alias_additions
+            WHERE group_entry_id = ?2))",
+        params![alias.id, group_entry_id, alias.text],
+    )?;
+    tx.commit()?;
+    Ok(alias)
+}
+
+pub fn remove_alias_addition(conn: &Connection, id: &str) -> Result<()> {
+    if conn.execute("DELETE FROM main.entry_alias_additions WHERE id = ?1", [id])? == 0 {
+        return Err(DbError::NotFound(format!("alias addition {id}")));
+    }
+    Ok(())
+}
+
+fn relation_row(r: &Row) -> rusqlite::Result<Relation> {
+    Ok(Relation {
+        id: r.get(0)?,
+        source_entry_id: r.get(1)?,
+        target_entry_id: r.get(2)?,
+        kind: r.get(3)?,
+        created_at: r.get(4)?,
+    })
+}
+
+fn touching_relations(conn: &Connection, schema: &str, entry_id: &str) -> Result<Vec<Relation>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT id, source_entry_id, target_entry_id, kind, created_at FROM {schema}.relations
+         WHERE source_entry_id = ?1 OR target_entry_id = ?1"
+    ))?;
+    let rows = stmt.query_map([entry_id], relation_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The project's relations plus the group's, touching the entry. Group relations are read-only here.
+pub fn list_effective_relations(conn: &Connection, entry_id: &str) -> Result<Vec<Relation>> {
+    let mut out = touching_relations(conn, "main", entry_id)?;
+    if group_available(conn)? {
+        out.extend(touching_relations(conn, "grp", entry_id)?);
+    }
+    out.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
+    Ok(out)
+}
+
+fn relation_alias_options(
+    conn: &Connection,
+    schema: &str,
+    entry_id: &str,
+) -> Result<Vec<AliasOption>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT a.id, a.text FROM {schema}.relation_aliases a
+         JOIN {schema}.relations r ON r.id = a.relation_id
+         WHERE r.source_entry_id = ?1
+         ORDER BY r.created_at, r.id, a.sort, a.id"
+    ))?;
+    let rows = stmt.query_map([entry_id], |r| {
+        Ok(AliasOption {
+            id: r.get(0)?,
+            text: r.get(1)?,
+            kind: AliasKind::Relation,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Effective entry aliases, then relation aliases of relations sourced at the entry (project, then group).
+pub fn alias_options(conn: &Connection, entry_id: &str) -> Result<Vec<AliasOption>> {
+    let mut out: Vec<AliasOption> = effective_aliases(conn, entry_id)?
+        .into_iter()
+        .map(|a| AliasOption {
+            id: a.id,
+            text: a.text,
+            kind: AliasKind::Entry,
+        })
+        .collect();
+    out.extend(relation_alias_options(conn, "main", entry_id)?);
+    if group_available(conn)? {
+        out.extend(relation_alias_options(conn, "grp", entry_id)?);
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::entries::{add_alias, create_entry, set_value};
+    use crate::db::relations::{add_relation_alias, create_relation};
+    use crate::db::{
+        GroupStatus, create_group, create_project, meta_get, open_group, open_project,
+    };
+    use rusqlite::types::Value;
+    use std::path::{Path, PathBuf};
+
+    /// Group with entry `ann` (aliases "Ann" primary and "Annie"), slots s1 = "group" and s2 = 2,
+    /// and relation ann -> bob with alias "師父". Returns `(path, group_id, ann_id)`.
+    fn seeded_group(dir: &Path) -> (PathBuf, String, String) {
+        let path = dir.join("group.db");
+        let g = create_group(&path, "G").unwrap();
+        let gid = meta_get(&g, "id").unwrap().unwrap();
+        let ann = create_entry(&g, "t1", Some("Ann")).unwrap().id;
+        let bob = create_entry(&g, "t1", Some("Bob")).unwrap().id;
+        add_alias(&g, &ann, "Annie").unwrap();
+        set_value(&g, &ann, "s1", "\"group\"").unwrap();
+        set_value(&g, &ann, "s2", "2").unwrap();
+        let rel = create_relation(&g, &ann, &bob, "師徒").unwrap();
+        add_relation_alias(&g, &rel.id, "師父").unwrap();
+        (path, gid, ann)
+    }
+
+    fn attached_project(dir: &Path, gid: &str, gpath: &Path) -> Connection {
+        let ppath = dir.join("project.db");
+        drop(create_project(&ppath, "P", Some((gid, gpath.to_str().unwrap()))).unwrap());
+        let (conn, status) = open_project(&ppath).unwrap();
+        assert_eq!(status, GroupStatus::Attached);
+        conn
+    }
+
+    fn plain_project(dir: &Path) -> Connection {
+        let ppath = dir.join("project.db");
+        drop(create_project(&ppath, "P", None).unwrap());
+        let (conn, status) = open_project(&ppath).unwrap();
+        assert_eq!(status, GroupStatus::None);
+        conn
+    }
+
+    /// Every row of the group's data tables, as text.
+    fn snapshot(path: &Path) -> Vec<String> {
+        let conn = open_group(path).unwrap();
+        let mut out = Vec::new();
+        for sql in [
+            "SELECT * FROM entries ORDER BY id",
+            "SELECT * FROM entry_values ORDER BY entry_id, slot_id",
+            "SELECT * FROM entry_aliases ORDER BY id",
+            "SELECT * FROM relations ORDER BY id",
+            "SELECT * FROM relation_aliases ORDER BY id",
+        ] {
+            let mut stmt = conn.prepare(sql).unwrap();
+            let cols = stmt.column_count();
+            let rows = stmt
+                .query_map([], |r| {
+                    (0..cols)
+                        .map(|i| r.get::<_, Value>(i))
+                        .collect::<rusqlite::Result<Vec<_>>>()
+                })
+                .unwrap();
+            for row in rows {
+                out.push(format!("{:?}", row.unwrap()));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn without_group_only_own_data_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = plain_project(dir.path());
+        assert!(!group_available(&conn).unwrap());
+        let own = create_entry(&conn, "t1", Some("Hero")).unwrap();
+        set_value(&conn, &own.id, "s1", "1").unwrap();
+        let listed = list_effective_entries(&conn, None).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].source, EntrySource::Own);
+        assert_eq!(
+            effective_values(&conn, &own.id).unwrap()[0].source,
+            ValueSource::Own
+        );
+        assert_eq!(
+            effective_aliases(&conn, &own.id).unwrap()[0].origin,
+            AliasOrigin::Own
+        );
+        assert!(matches!(
+            get_effective_entry(&conn, "missing"),
+            Err(DbError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn group_values_fall_back_and_overrides_win() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid, ann) = seeded_group(dir.path());
+        let conn = attached_project(dir.path(), &gid, &gpath);
+        assert!(group_available(&conn).unwrap());
+        let value = |slot: &str| -> EffectiveValue {
+            effective_values(&conn, &ann)
+                .unwrap()
+                .into_iter()
+                .find(|v| v.slot_id == slot)
+                .unwrap()
+        };
+        assert_eq!(value("s1").value_json, "\"group\"");
+        assert_eq!(value("s1").source, ValueSource::Group);
+
+        for overridden in ["null", "\"\""] {
+            set_override(&conn, &ann, "s1", overridden).unwrap();
+            assert_eq!(value("s1").value_json, overridden);
+            assert_eq!(value("s1").source, ValueSource::Override);
+            revert_override(&conn, &ann, "s1").unwrap();
+            assert_eq!(value("s1").value_json, "\"group\"");
+            assert_eq!(value("s1").source, ValueSource::Group);
+        }
+
+        set_override(&conn, &ann, "s9", "7").unwrap();
+        assert_eq!(value("s9").source, ValueSource::Override);
+        assert_eq!(list_overrides(&conn, &ann).unwrap(), vec!["s9".to_string()]);
+        revert_override(&conn, &ann, "s9").unwrap();
+        assert!(list_overrides(&conn, &ann).unwrap().is_empty());
+        revert_override(&conn, &ann, "s9").unwrap();
+    }
+
+    #[test]
+    fn entry_source_flips_between_group_and_overridden() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid, ann) = seeded_group(dir.path());
+        let conn = attached_project(dir.path(), &gid, &gpath);
+        let source = |id: &str| get_effective_entry(&conn, id).unwrap().source;
+        assert_eq!(source(&ann), EntrySource::Group);
+        set_override(&conn, &ann, "s1", "1").unwrap();
+        assert_eq!(source(&ann), EntrySource::Overridden);
+        revert_override(&conn, &ann, "s1").unwrap();
+        assert_eq!(source(&ann), EntrySource::Group);
+
+        let own = create_entry(&conn, "t1", None).unwrap();
+        let listed = list_effective_entries(&conn, None).unwrap();
+        assert_eq!(listed.len(), 3);
+        assert!(
+            listed
+                .iter()
+                .any(|e| e.id == own.id && e.source == EntrySource::Own)
+        );
+        assert_eq!(list_effective_entries(&conn, Some("t1")).unwrap().len(), 3);
+        assert!(
+            list_effective_entries(&conn, Some("none"))
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn project_writes_never_touch_group_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid, ann) = seeded_group(dir.path());
+        let before = snapshot(&gpath);
+        let conn = attached_project(dir.path(), &gid, &gpath);
+        set_override(&conn, &ann, "s1", "1").unwrap();
+        add_alias_addition(&conn, &ann, "Ann Lee").unwrap();
+        let own = create_entry(&conn, "t1", None).unwrap();
+        create_relation(&conn, &ann, &own.id, "x").unwrap();
+        revert_override(&conn, &ann, "s1").unwrap();
+        assert_eq!(snapshot(&gpath), before);
+    }
+
+    #[test]
+    fn override_on_unknown_entry_is_not_found_and_bad_json_is_invalid() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid, ann) = seeded_group(dir.path());
+        let conn = attached_project(dir.path(), &gid, &gpath);
+        assert!(matches!(
+            set_override(&conn, "missing", "s1", "1"),
+            Err(DbError::NotFound(_))
+        ));
+        assert!(matches!(
+            set_override(&conn, &ann, "s1", "{oops"),
+            Err(DbError::Invalid(_))
+        ));
+        assert!(matches!(
+            set_override(&conn, &ann, "s1", ""),
+            Err(DbError::Invalid(_))
+        ));
+        assert!(list_overrides(&conn, &ann).unwrap().is_empty());
+    }
+
+    #[test]
+    fn alias_additions_follow_group_aliases_and_are_removable() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid, ann) = seeded_group(dir.path());
+        let conn = attached_project(dir.path(), &gid, &gpath);
+        let before = effective_aliases(&conn, &ann).unwrap();
+
+        let added = add_alias_addition(&conn, &ann, "  Ann Lee ").unwrap();
+        assert_eq!(added.text, "Ann Lee");
+        assert_eq!(added.origin, AliasOrigin::Project);
+        assert!(!added.is_primary);
+        let all = effective_aliases(&conn, &ann).unwrap();
+        assert_eq!(all.len(), before.len() + 1);
+        assert_eq!(&all[..before.len()], &before[..]);
+        assert_eq!(all.last().unwrap(), &added);
+        assert_eq!(
+            get_effective_entry(&conn, &ann).unwrap().source,
+            EntrySource::Overridden
+        );
+
+        for dup in ["Ann", "Annie", "Ann Lee", "  ", ""] {
+            assert!(matches!(
+                add_alias_addition(&conn, &ann, dup),
+                Err(DbError::Invalid(_))
+            ));
+        }
+        assert!(matches!(
+            add_alias_addition(&conn, "missing", "Zed"),
+            Err(DbError::NotFound(_))
+        ));
+
+        remove_alias_addition(&conn, &added.id).unwrap();
+        assert!(matches!(
+            remove_alias_addition(&conn, &added.id),
+            Err(DbError::NotFound(_))
+        ));
+        assert_eq!(effective_aliases(&conn, &ann).unwrap(), before);
+        assert_eq!(
+            get_effective_entry(&conn, &ann).unwrap().source,
+            EntrySource::Group
+        );
+    }
+
+    #[test]
+    fn alias_options_merge_entry_and_relation_aliases_from_both_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid, ann) = seeded_group(dir.path());
+        let conn = attached_project(dir.path(), &gid, &gpath);
+        let own_rel = create_relation(&conn, &ann, "p-entry", "弟子").unwrap();
+        add_relation_alias(&conn, &own_rel.id, "徒弟").unwrap();
+        let inbound = create_relation(&conn, "p-entry", &ann, "y").unwrap();
+        add_relation_alias(&conn, &inbound.id, "不該出現").unwrap();
+
+        let pairs: Vec<(String, AliasKind)> = alias_options(&conn, &ann)
+            .unwrap()
+            .into_iter()
+            .map(|o| (o.text, o.kind))
+            .collect();
+        assert_eq!(pairs.len(), 4);
+        for (text, kind) in [
+            ("Ann", AliasKind::Entry),
+            ("Annie", AliasKind::Entry),
+            ("徒弟", AliasKind::Relation),
+            ("師父", AliasKind::Relation),
+        ] {
+            assert!(pairs.contains(&(text.to_string(), kind)));
+        }
+        assert_eq!(list_effective_relations(&conn, &ann).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn missing_group_file_keeps_own_data_and_group_ids_are_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let gone = dir.path().join("gone.db");
+        let ppath = dir.path().join("project.db");
+        drop(create_project(&ppath, "P", Some(("gid", gone.to_str().unwrap()))).unwrap());
+        let (conn, status) = open_project(&ppath).unwrap();
+        assert_eq!(status, GroupStatus::Unavailable);
+        assert!(!group_available(&conn).unwrap());
+
+        let own = create_entry(&conn, "t1", Some("Hero")).unwrap();
+        assert_eq!(list_effective_entries(&conn, None).unwrap().len(), 1);
+        assert_eq!(effective_aliases(&conn, &own.id).unwrap().len(), 1);
+        assert!(matches!(
+            get_effective_entry(&conn, "g-id"),
+            Err(DbError::NotFound(_))
+        ));
+        assert!(matches!(
+            effective_values(&conn, "g-id"),
+            Err(DbError::NotFound(_))
+        ));
+        assert!(matches!(
+            set_override(&conn, "g-id", "s1", "1"),
+            Err(DbError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn newer_group_schema_is_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid, _) = seeded_group(dir.path());
+        let g = open_group(&gpath).unwrap();
+        g.execute_batch("PRAGMA user_version = 99").unwrap();
+        drop(g);
+        let conn = attached_project(dir.path(), &gid, &gpath);
+        assert!(matches!(
+            group_available(&conn),
+            Err(DbError::NewerSchema {
+                found: 99,
+                supported: 1
+            })
+        ));
+    }
+}
