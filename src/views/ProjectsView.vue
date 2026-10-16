@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { ChevronDown, ChevronRight, LayoutGrid, List } from 'lucide-vue-next'
+import { useRouter } from 'vue-router'
 import GroupHeader from '@/components/projects/GroupHeader.vue'
 import NewProjectDialog from '@/components/projects/NewProjectDialog.vue'
 import ProjectCard from '@/components/projects/ProjectCard.vue'
-import type { ProjectRecord } from '@/api/registry'
-import { useRegistryStore } from '@/stores/registry'
+import { pickFolder } from '@/api/dialog'
+import { checkFolder, type GroupRecord, type ProjectRecord } from '@/api/registry'
+import { messageOf, useRegistryStore } from '@/stores/registry'
 import { useSessionStore } from '@/stores/session'
 
 const registry = useRegistryStore()
 const session = useSessionStore()
+const router = useRouter()
 
 const query = ref('')
 const grouped = ref(true)
@@ -17,6 +20,86 @@ const sort = ref<'recent' | 'name'>('recent')
 const viewMode = ref<'cards' | 'list'>('cards')
 const archivedOpen = ref(false)
 const dialogOpen = ref(false)
+const localError = ref<string | null>(null)
+const alertText = computed(() => localError.value ?? registry.error)
+const NOT_NOVELINK = '這個資料夾沒有 Novelink 專案或群組'
+const groupRoutes = { db: '/group/db', timeline: '/group/timeline', settings: '/group/settings' } as const
+
+async function run(task: () => Promise<void>) {
+  localError.value = null
+  try {
+    await task()
+  } catch (e) {
+    localError.value = messageOf(e)
+  }
+}
+
+async function openProjectCard(p: ProjectRecord) {
+  if (p.missing) return
+  await run(async () => {
+    await session.openProject(p.path)
+    await router.push('/overview')
+  })
+}
+
+async function openFolder() {
+  await run(async () => {
+    const folder = await pickFolder('開啟資料夾')
+    if (!folder) return
+    const check = await checkFolder(folder)
+    if (!check.hasDatabase) {
+      localError.value = NOT_NOVELINK
+      return
+    }
+    if (check.kind === 'group') {
+      await session.openGroup(folder)
+      await router.push('/group/overview')
+      return
+    }
+    await session.openProject(folder)
+    await router.push('/overview')
+  })
+}
+
+async function locate(p: ProjectRecord) {
+  await run(async () => {
+    const folder = await pickFolder('重新定位專案')
+    if (!folder) return
+    const check = await checkFolder(folder)
+    if (!check.hasDatabase) {
+      localError.value = NOT_NOVELINK
+      return
+    }
+    if (check.kind !== 'project' || check.id !== p.id) {
+      localError.value = `這個資料夾不是「${p.name}」`
+      return
+    }
+    await session.openProject(folder)
+    await router.push('/overview')
+  })
+}
+
+async function toggleArchive(p: ProjectRecord) {
+  localError.value = null
+  await registry.archive(p.id, !p.archived)
+}
+
+async function forget(p: ProjectRecord) {
+  localError.value = null
+  await registry.forgetProject(p.id)
+}
+
+async function openGroup(group: GroupRecord, target: keyof typeof groupRoutes) {
+  await run(async () => {
+    await session.openGroup(group.path)
+    await router.push(groupRoutes[target])
+  })
+}
+
+async function onCreated(kind: 'project' | 'group') {
+  dialogOpen.value = false
+  await router.push(kind === 'group' ? '/group/overview' : '/overview')
+}
 
 onMounted(() => {
   void registry.load()
@@ -58,7 +141,7 @@ function isCurrent(p: ProjectRecord): boolean {
     <div class="pv__head">
       <h1 class="pv__title">專案 Projects</h1>
       <div class="pv__buttons">
-        <button type="button" class="nl-btn nl-btn--secondary">開啟資料夾 Open folder</button>
+        <button type="button" class="nl-btn nl-btn--secondary" @click="openFolder">開啟資料夾 Open folder</button>
         <button type="button" class="nl-btn nl-btn--primary" @click="dialogOpen = true">新增專案 New</button>
       </div>
     </div>
@@ -103,6 +186,8 @@ function isCurrent(p: ProjectRecord): boolean {
       </div>
     </div>
 
+    <p v-if="alertText" role="alert" class="pv__alert">{{ alertText }}</p>
+
     <p v-if="!registry.loading && registry.projects.length === 0" class="pv__empty">
       尚無專案。按 <strong>新增專案 New</strong> 或 <strong>開啟資料夾 Open folder</strong> 開始。
     </p>
@@ -115,10 +200,22 @@ function isCurrent(p: ProjectRecord): boolean {
           class="pv__box"
           :aria-label="s.group.name"
         >
-          <GroupHeader :group="s.group" :count="s.projects.length" />
+          <GroupHeader
+            :group="s.group"
+            :count="s.projects.length"
+            @navigate="(target) => openGroup(s.group, target)"
+          />
           <ul class="pv__list" :class="viewMode">
             <li v-for="p in s.projects" :key="p.id">
-              <ProjectCard :project="p" :current="isCurrent(p)" :mode="viewMode === 'cards' ? 'card' : 'list'" />
+              <ProjectCard
+              :project="p"
+              :current="isCurrent(p)"
+              :mode="viewMode === 'cards' ? 'card' : 'list'"
+              @open="openProjectCard"
+              @toggle-archive="toggleArchive"
+              @forget="forget"
+              @locate="locate"
+            />
             </li>
           </ul>
         </section>
@@ -130,7 +227,15 @@ function isCurrent(p: ProjectRecord): boolean {
           </header>
           <ul class="pv__list" :class="viewMode">
             <li v-for="p in ungrouped" :key="p.id">
-              <ProjectCard :project="p" :current="isCurrent(p)" :mode="viewMode === 'cards' ? 'card' : 'list'" />
+              <ProjectCard
+              :project="p"
+              :current="isCurrent(p)"
+              :mode="viewMode === 'cards' ? 'card' : 'list'"
+              @open="openProjectCard"
+              @toggle-archive="toggleArchive"
+              @forget="forget"
+              @locate="locate"
+            />
             </li>
           </ul>
         </section>
@@ -139,7 +244,15 @@ function isCurrent(p: ProjectRecord): boolean {
       <section v-else class="pv__box" aria-label="全部專案 All projects">
         <ul class="pv__list" :class="viewMode">
           <li v-for="p in active" :key="p.id">
-            <ProjectCard :project="p" :current="isCurrent(p)" :mode="viewMode === 'cards' ? 'card' : 'list'" />
+            <ProjectCard
+              :project="p"
+              :current="isCurrent(p)"
+              :mode="viewMode === 'cards' ? 'card' : 'list'"
+              @open="openProjectCard"
+              @toggle-archive="toggleArchive"
+              @forget="forget"
+              @locate="locate"
+            />
           </li>
         </ul>
       </section>
@@ -161,13 +274,26 @@ function isCurrent(p: ProjectRecord): boolean {
         </h2>
         <ul v-if="archivedOpen" id="pv-archived" class="pv__list" :class="viewMode">
           <li v-for="p in archived" :key="p.id">
-            <ProjectCard :project="p" :current="isCurrent(p)" :mode="viewMode === 'cards' ? 'card' : 'list'" />
+            <ProjectCard
+              :project="p"
+              :current="isCurrent(p)"
+              :mode="viewMode === 'cards' ? 'card' : 'list'"
+              @open="openProjectCard"
+              @toggle-archive="toggleArchive"
+              @forget="forget"
+              @locate="locate"
+            />
           </li>
         </ul>
       </section>
     </template>
 
-    <NewProjectDialog :open="dialogOpen" :groups="registry.groups" @close="dialogOpen = false" />
+    <NewProjectDialog
+      :open="dialogOpen"
+      :groups="registry.groups"
+      @close="dialogOpen = false"
+      @created="onCreated"
+    />
   </section>
 </template>
 
@@ -233,6 +359,15 @@ function isCurrent(p: ProjectRecord): boolean {
 }
 
 .pv__num { margin-left: var(--space-1); color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
+
+.pv__alert {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-md);
+  color: var(--danger);
+  font-size: 13px;
+}
 
 .pv__empty { color: var(--ink-muted); font-size: 14px; }
 .pv__empty strong { color: var(--accent-text); font-weight: 600; }
