@@ -246,7 +246,8 @@ watch(() => [typeId.value, entryId.value], load, { immediate: true })
 .dbe-entry__revert { margin: 4px 0 0; }
 .dbe-entry__cell { min-width: 0; }
 .dbe-entry__cell--wide { grid-column: 1 / -1; }
-@container (max-width: 900px) {
+/* Two columns hold at the design's ~850px detail width, so collapse only below 640px. */
+@container (max-width: 640px) {
   .dbe-entry__grid { grid-template-columns: minmax(0, 1fr); }
 }
 </style>
