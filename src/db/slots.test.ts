@@ -7,8 +7,12 @@ import {
   newChoiceId,
   parseOptions,
   parseValue,
+  SIMPLE_KINDS,
+  SLOT_KIND_LABELS,
+  summarizeValue,
   serializeOptions,
   serializeValue,
+  validateSlotName,
   type Options,
   type Value,
 } from './slots'
@@ -396,6 +400,93 @@ describe('isEmptyValue', () => {
     ['IMAGE', ['a.png'], false],
   ] as [SlotKind, Value, boolean][])('%s %j -> %s', (kind, value, expected) => {
     expect(isEmptyValue(kind, value)).toBe(expected)
+  })
+})
+
+describe('summarizeValue', () => {
+  const ctx = { entryNames: { e1: '林默', e2: '沈舟' } }
+  const sel = selectOpts
+  const cases: [SlotKind, Options, Value, string][] = [
+    ['TEXT', {}, '  林默\n第二行', '林默'],
+    ['TEXT', {}, '\n\n  第一個非空  \n', '第一個非空'],
+    ['TEXT', {}, '   ', ''],
+    ['LONG_TEXT', {}, '', ''],
+    ['NUMBER', { ...numberOpts, unit: '歲' }, 27, '27 歲'],
+    ['NUMBER', numberOpts, 27, '27'],
+    ['NUMBER', numberOpts, 0, '0'],
+    ['NUMBER', numberOpts, null, ''],
+    ['DATE', {}, { year: 412, month: 3, day: 9 }, 'Y412-3-9'],
+    ['DATE', {}, { year: 412, month: 3, day: null }, 'Y412-3'],
+    ['DATE', {}, { year: 412, month: null, day: null }, 'Y412'],
+    ['DATE', {}, null, ''],
+    ['SELECT', sel, 'a', '存活'],
+    ['SELECT', sel, 'zzz', ''],
+    ['SELECT', sel, null, ''],
+    ['MULTI_SELECT', sel, ['b', 'zzz', 'a'], '死亡、存活'],
+    ['MULTI_SELECT', sel, [], ''],
+    ['TAGS', {}, ['主角', '信差'], '#主角 #信差'],
+    ['TAGS', {}, [], ''],
+    ['RELATION', singleRel, 'e1', '林默'],
+    ['RELATION', singleRel, 'zzz', '?'],
+    ['RELATION', singleRel, null, ''],
+    ['RELATION', multiRel, ['e1', 'e2'], '林默、沈舟'],
+    ['LIST', listOpts, [{ date: null, text: 'a' }, { date: null, text: 'b' }], '2 項'],
+    ['LIST', listOpts, [], ''],
+    ['TABLE', { columns: [], defaultView: 'table' }, [{}, {}, {}], '3 列'],
+    ['TABLE', { columns: [], defaultView: 'table' }, [], ''],
+    ['IMAGE', { multiple: false }, 'assets/a.png', '圖片'],
+    ['IMAGE', { multiple: true }, ['a.png', 'b.png'], '2 張'],
+    ['IMAGE', { multiple: true }, [], ''],
+  ]
+
+  it.each(cases)('%s %j -> %j', (kind, options, value, expected) => {
+    expect(summarizeValue(kind, options, value, ctx)).toBe(expected)
+  })
+
+  it('RELATION without any entry names falls back to ?', () => {
+    expect(summarizeValue('RELATION', singleRel, 'e1', {})).toBe('?')
+  })
+})
+
+describe('validateSlotName', () => {
+  it('asks for a name when empty after trim', () => {
+    expect(validateSlotName('', [])).toBe('請輸入欄位名稱')
+    expect(validateSlotName('   ', ['年齡'])).toBe('請輸入欄位名稱')
+  })
+
+  it('rejects a duplicate of another slot name', () => {
+    expect(validateSlotName('年齡', ['全名', '年齡'])).toBe('欄位名稱重複')
+    expect(validateSlotName(' 年齡 ', ['年齡'])).toBe('欄位名稱重複')
+  })
+
+  it('is case-sensitive', () => {
+    expect(validateSlotName('age', ['Age'])).toBeNull()
+  })
+
+  it('accepts a unique name', () => {
+    expect(validateSlotName('所屬勢力', ['全名', '年齡'])).toBeNull()
+  })
+})
+
+describe('labels', () => {
+  it('has a label for every slot kind', () => {
+    expect(SLOT_KIND_LABELS).toEqual({
+      TEXT: 'TEXT',
+      LONG_TEXT: 'LONG TEXT',
+      NUMBER: 'NUMBER',
+      DATE: 'DATE',
+      SELECT: 'SELECT',
+      MULTI_SELECT: 'MULTI-SELECT',
+      TAGS: 'TAGS',
+      RELATION: 'RELATION',
+      LIST: 'LIST',
+      TABLE: 'TABLE',
+      IMAGE: 'IMAGE',
+    })
+  })
+
+  it('lists the simple kinds used by LIST items and TABLE columns', () => {
+    expect(SIMPLE_KINDS).toEqual(['TEXT', 'NUMBER', 'DATE', 'SELECT', 'RELATION'])
   })
 })
 

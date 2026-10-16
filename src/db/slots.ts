@@ -326,3 +326,75 @@ function cleanRows(fields: SubField[], raw: unknown): Record<string, unknown>[] 
     return out
   })
 }
+
+export const SLOT_KIND_LABELS: Record<SlotKind, string> = {
+  TEXT: 'TEXT',
+  LONG_TEXT: 'LONG TEXT',
+  NUMBER: 'NUMBER',
+  DATE: 'DATE',
+  SELECT: 'SELECT',
+  MULTI_SELECT: 'MULTI-SELECT',
+  TAGS: 'TAGS',
+  RELATION: 'RELATION',
+  LIST: 'LIST',
+  TABLE: 'TABLE',
+  IMAGE: 'IMAGE',
+}
+
+export interface SummaryContext {
+  entryNames?: Record<string, string>
+}
+
+export function summarizeValue(kind: SlotKind, options: Options, value: Value, ctx: SummaryContext): string {
+  if (isEmptyValue(kind, value)) return ''
+  switch (kind) {
+    case 'TEXT':
+    case 'LONG_TEXT': {
+      const lines = (value as string).split('\n').map((line) => line.trim())
+      return lines.find((line) => line !== '') ?? ''
+    }
+    case 'NUMBER': {
+      const unit = (options as NumberOptions).unit
+      return unit ? `${value} ${unit}` : `${value}`
+    }
+    case 'DATE': {
+      const date = value as DateValue
+      const month = date.month != null ? `-${date.month}` : ''
+      const day = date.day != null ? `-${date.day}` : ''
+      return `Y${date.year}${month}${day}`
+    }
+    case 'SELECT':
+    case 'MULTI_SELECT': {
+      const ids = Array.isArray(value) ? (value as string[]) : [value as string]
+      return ids
+        .map((id) => choiceLabel(options, id))
+        .filter((label): label is string => label !== undefined)
+        .join('、')
+    }
+    case 'TAGS':
+      return (value as string[]).map((tag) => `#${tag}`).join(' ')
+    case 'RELATION': {
+      const ids = Array.isArray(value) ? (value as string[]) : [value as string]
+      return ids.map((id) => ctx.entryNames?.[id] ?? '?').join('、')
+    }
+    case 'LIST':
+      return `${(value as unknown[]).length} 項`
+    case 'TABLE':
+      return `${(value as unknown[]).length} 列`
+    case 'IMAGE':
+      return Array.isArray(value) ? `${value.length} 張` : '圖片'
+    default:
+      return ''
+  }
+}
+
+function choiceLabel(options: Options, id: string): string | undefined {
+  return (options as SelectOptions).choices.find((choice) => choice.id === id)?.label
+}
+
+export function validateSlotName(name: string, others: string[]): string | null {
+  const trimmed = name.trim()
+  if (trimmed === '') return '請輸入欄位名稱'
+  if (others.some((other) => other.trim() === trimmed)) return '欄位名稱重複'
+  return null
+}
