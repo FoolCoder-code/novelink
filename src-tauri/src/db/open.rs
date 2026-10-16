@@ -77,7 +77,14 @@ impl std::error::Error for DbError {
 
 impl From<rusqlite::Error> for DbError {
     fn from(e: rusqlite::Error) -> Self {
-        DbError::Sqlite(e)
+        match e {
+            rusqlite::Error::SqliteFailure(err, _)
+                if err.code == rusqlite::ErrorCode::ConstraintViolation =>
+            {
+                DbError::Invalid("constraint violated".to_string())
+            }
+            other => DbError::Sqlite(other),
+        }
     }
 }
 
@@ -263,12 +270,12 @@ mod tests {
     }
 
     #[test]
-    fn fresh_project_and_group_reach_version_one() {
+    fn fresh_project_and_group_reach_version_two() {
         let dir = tempfile::tempdir().unwrap();
         let g = create_group(&dir.path().join("g.db"), "G").unwrap();
         let p = create_project(&dir.path().join("p.db"), "P", None).unwrap();
-        assert_eq!(version(&g), 1);
-        assert_eq!(version(&p), 1);
+        assert_eq!(version(&g), 2);
+        assert_eq!(version(&p), 2);
     }
 
     #[test]

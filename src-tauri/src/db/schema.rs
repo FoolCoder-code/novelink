@@ -167,11 +167,32 @@ CREATE TABLE members (
     };
 }
 
-/// Version 1 = shared DDL plus the project-only tables.
-pub const PROJECT_MIGRATIONS: &[&str] = &[concat!(common_ddl!(), project_ddl!())];
+macro_rules! shared_v2_ddl {
+    () => {
+        "
+CREATE UNIQUE INDEX relations_unique_kind ON relations(source_entry_id, target_entry_id, kind);
+CREATE UNIQUE INDEX relation_aliases_unique_text ON relation_aliases(relation_id, text);
+CREATE UNIQUE INDEX entry_aliases_unique_text ON entry_aliases(entry_id, text);
+"
+    };
+}
 
-/// Version 1 = shared DDL plus the group-only tables.
-pub const GROUP_MIGRATIONS: &[&str] = &[concat!(common_ddl!(), group_ddl!())];
+macro_rules! project_v2_ddl {
+    () => {
+        "
+CREATE UNIQUE INDEX entry_alias_additions_unique_text ON entry_alias_additions(group_entry_id, text);
+"
+    };
+}
+
+/// Version 1 = shared DDL plus the project-only tables. Version 2 = unique indexes.
+pub const PROJECT_MIGRATIONS: &[&str] = &[
+    concat!(common_ddl!(), project_ddl!()),
+    concat!(shared_v2_ddl!(), project_v2_ddl!()),
+];
+
+/// Version 1 = shared DDL plus the group-only tables. Version 2 = unique indexes.
+pub const GROUP_MIGRATIONS: &[&str] = &[concat!(common_ddl!(), group_ddl!()), shared_v2_ddl!()];
 
 /// Applies pending steps, one transaction each, bumping `user_version`.
 /// Errors with `NewerSchema` if the file is newer than this build. Never downgrades.
@@ -200,7 +221,7 @@ pub fn migrate(conn: &mut Connection, kind: Kind) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::open::{create_group, create_project, open_group};
+    use crate::db::open::{create_group, create_project, open_group, open_project};
     use std::collections::BTreeSet;
 
     fn table_names(conn: &Connection) -> BTreeSet<String> {
@@ -265,12 +286,162 @@ mod tests {
     }
 
     #[test]
-    fn fresh_files_reach_version_one_and_migrate_is_noop() {
+    fn fresh_files_reach_version_two_and_migrate_is_noop() {
         let dir = tempfile::tempdir().unwrap();
         let mut g = create_group(&dir.path().join("g.db"), "G").unwrap();
-        assert_eq!(version(&g), 1);
+        assert_eq!(version(&g), 2);
         migrate(&mut g, Kind::Group).unwrap();
-        assert_eq!(version(&g), 1);
+        assert_eq!(version(&g), 2);
+        let mut p = create_project(&dir.path().join("p.db"), "P", None).unwrap();
+        assert_eq!(version(&p), 2);
+        migrate(&mut p, Kind::Project).unwrap();
+        assert_eq!(version(&p), 2);
+    }
+
+    #[test]
+    fn version_one_file_upgrades_and_keeps_data() {
+        let cases = [
+            (Kind::Project, PROJECT_MIGRATIONS),
+            (Kind::Group, GROUP_MIGRATIONS),
+        ];
+        for (kind, steps) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("v1.db");
+            let mut conn = Connection::open(&path).unwrap();
+            conn.execute_batch(steps[0]).unwrap();
+            conn.execute_batch("PRAGMA user_version = 1").unwrap();
+            insert_entry(&conn, "e1");
+            conn.execute(
+                "INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort) VALUES ('a1', 'e1', 'Name', 0, 0)",
+                [],
+            )
+            .unwrap();
+
+            migrate(&mut conn, kind).unwrap();
+            assert_eq!(version(&conn), 2);
+            let kept: i64 = conn
+                .query_row("SELECT count(*) FROM entry_aliases", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(kept, 1);
+            let dup = conn.execute(
+                "INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort) VALUES ('a2', 'e1', 'Name', 0, 1)",
+                [],
+            );
+            assert!(dup.is_err());
+        }
+    }
+
+    fn insert_entry(conn: &Connection, id: &str) {
+        conn.execute(
+            "INSERT INTO entries (id, type_id, created_at, updated_at) VALUES (?1, 't', 0, 0)",
+            [id],
+        )
+        .unwrap();
+    }
+
+    /// Opens two connections to one file, seeded with entries `e1`, `e2` and relation `r1`.
+    fn two_connections(dir: &std::path::Path, project: bool) -> (Connection, Connection) {
+        let path = dir.join("f.db");
+        let writer = if project {
+            create_project(&path, "P", None).unwrap()
+        } else {
+            create_group(&path, "G").unwrap()
+        };
+        let other = if project {
+            open_project(&path).unwrap().0
+        } else {
+            open_group(&path).unwrap()
+        };
+        insert_entry(&writer, "e1");
+        insert_entry(&writer, "e2");
+        writer
+            .execute(
+                "INSERT INTO relations (id, source_entry_id, target_entry_id, kind, created_at) VALUES ('r1', 'e1', 'e2', 'k', 0)",
+                [],
+            )
+            .unwrap();
+        (writer, other)
+    }
+
+    /// Writes `first` on one connection, then expects `dup` on the other to fail as `Invalid`.
+    fn assert_duplicate_rejected(writer: &Connection, other: &Connection, first: &str, dup: &str) {
+        writer.execute(first, []).unwrap();
+        let err = DbError::from(other.execute(dup, []).unwrap_err());
+        assert!(matches!(err, DbError::Invalid(_)), "got {err:?}");
+    }
+
+    #[test]
+    fn shared_unique_indexes_reject_duplicates_across_connections() {
+        for project in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let (writer, other) = two_connections(dir.path(), project);
+            assert_duplicate_rejected(
+                &writer,
+                &other,
+                "INSERT INTO relations (id, source_entry_id, target_entry_id, kind, created_at) VALUES ('r2', 'e1', 'e2', 'k2', 0)",
+                "INSERT INTO relations (id, source_entry_id, target_entry_id, kind, created_at) VALUES ('r3', 'e1', 'e2', 'k2', 0)",
+            );
+            assert_duplicate_rejected(
+                &writer,
+                &other,
+                "INSERT INTO relation_aliases (id, relation_id, text, sort) VALUES ('ra1', 'r1', 'x', 0)",
+                "INSERT INTO relation_aliases (id, relation_id, text, sort) VALUES ('ra2', 'r1', 'x', 1)",
+            );
+            assert_duplicate_rejected(
+                &writer,
+                &other,
+                "INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort) VALUES ('ea1', 'e1', 'Name', 0, 0)",
+                "INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort) VALUES ('ea2', 'e1', 'Name', 0, 1)",
+            );
+        }
+    }
+
+    #[test]
+    fn project_alias_additions_reject_duplicates_across_connections() {
+        let dir = tempfile::tempdir().unwrap();
+        let (writer, other) = two_connections(dir.path(), true);
+        assert_duplicate_rejected(
+            &writer,
+            &other,
+            "INSERT INTO entry_alias_additions (id, group_entry_id, text, sort) VALUES ('ad1', 'e1', 'Nick', 0)",
+            "INSERT INTO entry_alias_additions (id, group_entry_id, text, sort) VALUES ('ad2', 'e1', 'Nick', 1)",
+        );
+    }
+
+    #[test]
+    fn same_alias_text_on_different_owners_is_allowed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (writer, other) = two_connections(dir.path(), true);
+        writer
+            .execute(
+                "INSERT INTO relations (id, source_entry_id, target_entry_id, kind, created_at) VALUES ('r2', 'e1', 'e2', 'other', 0)",
+                [],
+            )
+            .unwrap();
+        other
+            .execute(
+                "INSERT INTO relation_aliases (id, relation_id, text, sort) VALUES ('ra1', 'r1', 'x', 0)",
+                [],
+            )
+            .unwrap();
+        other
+            .execute(
+                "INSERT INTO relation_aliases (id, relation_id, text, sort) VALUES ('ra2', 'r2', 'x', 0)",
+                [],
+            )
+            .unwrap();
+        other
+            .execute(
+                "INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort) VALUES ('ea1', 'e1', 'Name', 0, 0)",
+                [],
+            )
+            .unwrap();
+        other
+            .execute(
+                "INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort) VALUES ('ea2', 'e2', 'Name', 0, 0)",
+                [],
+            )
+            .unwrap();
     }
 
     #[test]
@@ -285,9 +456,27 @@ mod tests {
             err,
             DbError::NewerSchema {
                 found: 99,
-                supported: 1
+                supported: 2
             }
         ));
         assert_eq!(version(&conn), 99);
+    }
+
+    #[test]
+    fn version_three_file_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("p.db");
+        drop(create_project(&path, "P", None).unwrap());
+        let mut conn = open_project(&path).unwrap().0;
+        conn.execute_batch("PRAGMA user_version = 3").unwrap();
+        let err = migrate(&mut conn, Kind::Project).unwrap_err();
+        assert!(matches!(
+            err,
+            DbError::NewerSchema {
+                found: 3,
+                supported: 2
+            }
+        ));
+        assert_eq!(version(&conn), 3);
     }
 }
