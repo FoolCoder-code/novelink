@@ -1,0 +1,37 @@
+<script setup lang="ts">
+export interface StatusItem {
+  id: string
+  label: string
+  value: string
+}
+
+withDefaults(defineProps<{ saved: boolean; items?: StatusItem[] }>(), {
+  items: () => [],
+})
+</script>
+
+<template>
+  <footer class="nl-status">
+    <span v-if="saved" class="nl-status__ok" role="status">
+      <span class="nl-status__dot" aria-hidden="true" />
+      已儲存 Saved
+    </span>
+    <span v-else class="nl-status__warn" role="status">
+      <span class="nl-status__tri" aria-hidden="true" />
+      未儲存 Unsaved
+    </span>
+    <span v-for="item in items" :key="item.id" class="nl-status__item">
+      {{ item.label }} <span class="nl-status__num">{{ item.value }}</span>
+    </span>
+    <span class="nl-status__sp">
+      <slot name="end" />
+    </span>
+  </footer>
+</template>
+
+<style scoped>
+.nl-status__warn { display: inline-flex; align-items: center; gap: 6px; color: var(--warning); }
+.nl-status__tri { width: 6px; height: 6px; background: var(--warning); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.nl-status__item { white-space: nowrap; }
+.nl-status__num { color: var(--ink); }
+</style>
