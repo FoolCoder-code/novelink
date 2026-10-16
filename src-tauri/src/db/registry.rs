@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::ids;
 use super::open::{DbError, Result};
+use super::tx::begin_write;
 
 const REGISTRY_MIGRATIONS: &[&str] = &["
 CREATE TABLE projects (
@@ -121,7 +122,7 @@ pub fn upsert_project(
     name: &str,
     group_id: Option<&str>,
 ) -> Result<()> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_write(conn)?;
     tx.execute(
         "DELETE FROM projects WHERE path = ?1 AND id <> ?2",
         params![path, id],
@@ -138,7 +139,7 @@ pub fn upsert_project(
 
 /// Upserts by `id`. Deletes another row at the same `path` first, in the same transaction.
 pub fn upsert_group(conn: &Connection, id: &str, path: &str, name: &str) -> Result<()> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_write(conn)?;
     tx.execute(
         "DELETE FROM groups WHERE path = ?1 AND id <> ?2",
         params![path, id],
@@ -229,7 +230,7 @@ pub fn forget_project(conn: &Connection, id: &str) -> Result<()> {
 /// Removes the group row and clears `group_id` on its projects, in one transaction.
 /// No file on disk changes.
 pub fn forget_group(conn: &Connection, id: &str) -> Result<()> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_write(conn)?;
     tx.execute(
         "UPDATE projects SET group_id = NULL WHERE group_id = ?1",
         [id],
