@@ -212,3 +212,86 @@ describe('NewProjectDialog validation', () => {
     expect(document.querySelectorAll('.nl-btn--primary')).toHaveLength(1)
   })
 })
+
+async function readyForm(props: Partial<Props> = {}) {
+  vi.mocked(getSetting).mockResolvedValue(JSON.stringify('/home/me/Novelink'))
+  const ctx = setup(props)
+  await flushPromises()
+  await ctx.wrapper.find('#np-name').setValue('My Novel')
+  return ctx
+}
+
+describe('NewProjectDialog submit', () => {
+  it('creates a blank project in the default location', async () => {
+    const { wrapper, session } = await readyForm()
+    const spy = vi.spyOn(session, 'createProject').mockResolvedValue(undefined)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(spy).toHaveBeenCalledWith('/home/me/Novelink/My Novel', 'My Novel', null, 'blank')
+    expect(wrapper.emitted('created')).toEqual([['project']])
+  })
+
+  it.each([
+    [1, 'novel'],
+    [2, 'short'],
+  ])('passes the template at index %i as %s', async (index, template) => {
+    const { wrapper, session } = await readyForm()
+    const spy = vi.spyOn(session, 'createProject').mockResolvedValue(undefined)
+    await wrapper.findAll('.nl-newproj__card')[index].trigger('click')
+    await wrapper.find('form').trigger('submit')
+    expect(spy).toHaveBeenCalledWith('/home/me/Novelink/My Novel', 'My Novel', null, template)
+  })
+
+  it('passes the selected group path and trims the name', async () => {
+    const groups = [group({ id: 'g1', path: '/home/me/World' })]
+    const { wrapper, session } = await readyForm({ groups })
+    const spy = vi.spyOn(session, 'createProject').mockResolvedValue(undefined)
+    await wrapper.find('#np-name').setValue('  My Novel  ')
+    await wrapper.find('#np-group').setValue('g1')
+    await wrapper.find('form').trigger('submit')
+    expect(spy).toHaveBeenCalledWith('/home/me/Novelink/My Novel', 'My Novel', '/home/me/World', 'blank')
+  })
+
+  it('creates a group in group mode', async () => {
+    const { wrapper, session } = await readyForm()
+    const project = vi.spyOn(session, 'createProject').mockResolvedValue(undefined)
+    const groupSpy = vi.spyOn(session, 'createGroup').mockResolvedValue(undefined)
+    await wrapper.findAll('[role="radio"]')[1].trigger('click')
+    await wrapper.find('#np-name').setValue('World')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(groupSpy).toHaveBeenCalledWith('/home/me/Novelink/World', 'World')
+    expect(project).not.toHaveBeenCalled()
+    expect(wrapper.emitted('created')).toEqual([['group']])
+    expect(primary().textContent).toContain('建立群組')
+  })
+
+  it('shows the pathExists message and keeps the form intact', async () => {
+    const { wrapper, session } = await readyForm()
+    vi.spyOn(session, 'createProject').mockRejectedValue({ code: 'pathExists', message: 'exists' })
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').text()).toBe('這個位置已有 Novelink 資料庫，請換一個名稱或位置')
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    expect(byId('np-name')?.value).toBe('My Novel')
+    expect(wrapper.emitted('created')).toBeUndefined()
+  })
+
+  it('shows other IPC error messages', async () => {
+    const { wrapper, session } = await readyForm()
+    vi.spyOn(session, 'createProject').mockRejectedValue({ code: 'invalid', message: '名稱不合法' })
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').text()).toBe('名稱不合法')
+  })
+
+  it('disables submit while the request is pending', async () => {
+    const { wrapper, session } = await readyForm()
+    const spy = vi.spyOn(session, 'createProject').mockReturnValue(new Promise(() => {}))
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(primary().disabled).toBe(true)
+    await wrapper.find('form').trigger('submit')
+    expect(spy).toHaveBeenCalledTimes(1)
+  })
+})
