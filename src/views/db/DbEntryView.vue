@@ -152,6 +152,7 @@ async function persist(): Promise<boolean> {
   const errs = draft.errors()
   const invalid = draft.fieldList.value.find((f) => errs[f.slot.id])
   if (invalid) {
+    toast.push(`此欄位為必填：${invalid.slot.name} Required`)
     focusField(invalid.slot.id)
     return false
   }
