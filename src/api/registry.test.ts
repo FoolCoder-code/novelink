@@ -15,7 +15,9 @@ import {
   listRegistryGroups,
   listRegistryProjects,
   listSettings,
+  scanFolder,
   setSetting,
+  type ScanReport,
 } from './registry'
 
 beforeEach(() => call.mockReset())
@@ -47,6 +49,7 @@ it.each([
   ],
   ['deletes a setting', () => deleteSetting('theme'), 'setting_delete', { key: 'theme' }],
   ['checks a folder', () => checkFolder('/p'), 'registry_check_folder', { folder: '/p' }],
+  ['scans a folder', () => scanFolder('/p'), 'registry_scan_folder', { folder: '/p' }],
 ])('%s', async (_name, run, command, args) => {
   await run()
   if (args === undefined) expect(call).toHaveBeenCalledWith(command)
@@ -69,13 +72,25 @@ it('returns the result of the call', async () => {
   await expect(listRegistryProjects()).resolves.toEqual([project])
 })
 
+it('returns a ScanReport with the camelCase fields from Rust', async () => {
+  const report: ScanReport = {
+    projects: [{ id: 'p1', name: 'P', path: '/g/p', isNew: true }],
+    groups: [],
+    skipped: 2,
+    errors: 0,
+    truncated: false,
+  }
+  call.mockResolvedValue(report)
+  await expect(scanFolder('/g')).resolves.toEqual(report)
+})
+
 const readSource = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
 const registryTs = readSource('src/api/registry.ts')
 
 it('wraps every #[tauri::command] in registry.rs', () => {
   const rust = readSource('src-tauri/src/commands/registry.rs')
-  const names = [...rust.matchAll(/#\[tauri::command\][\s\S]*?fn (\w+)/g)].map((m) => m[1])
-  expect(names).toHaveLength(10)
+  const names = [...rust.matchAll(/#\[tauri::command(?:\([^)]*\))?\][\s\S]*?fn (\w+)/g)].map((m) => m[1])
+  expect(names).toHaveLength(11)
   for (const name of names) expect(registryTs).toContain(`'${name}'`)
 })
 
@@ -91,8 +106,9 @@ it('registers every command the wrappers call in lib.rs', async () => {
   await setSetting('', '')
   await deleteSetting('')
   await checkFolder('')
+  await scanFolder('')
   const lib = readSource('src-tauri/src/lib.rs')
   const used = call.mock.calls.map((c) => c[0] as string)
-  expect(used).toHaveLength(10)
+  expect(used).toHaveLength(11)
   for (const name of used) expect(lib).toContain(`commands::registry::${name}`)
 })

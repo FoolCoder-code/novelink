@@ -6,6 +6,7 @@ export interface Relation {
   targetEntryId: string
   kind: string
   createdAt: number
+  bidirectional: boolean
 }
 
 export interface RelationAlias {
@@ -13,6 +14,7 @@ export interface RelationAlias {
   relationId: string
   text: string
   sort: number
+  side: 'source' | 'target'
 }
 
 export type AliasKind = 'entry' | 'relation'
@@ -83,8 +85,13 @@ export async function createRelation(
   sourceEntryId: string,
   targetEntryId: string,
   kind: string,
+  bidirectional = false,
 ): Promise<Relation> {
-  return call<Relation>('relation_create', { sourceEntryId, targetEntryId, kind })
+  return call<Relation>('relation_create', { sourceEntryId, targetEntryId, kind, bidirectional })
+}
+
+export async function setRelationBidirectional(id: string, bidirectional: boolean): Promise<Relation> {
+  return call<Relation>('relation_set_bidirectional', { id, bidirectional })
 }
 
 export async function updateRelationKind(id: string, kind: string): Promise<Relation> {
@@ -95,8 +102,12 @@ export async function deleteRelation(id: string): Promise<void> {
   return call<void>('relation_delete', { id })
 }
 
-export async function addRelationAlias(relationId: string, text: string): Promise<RelationAlias> {
-  return call<RelationAlias>('relation_alias_add', { relationId, text })
+export async function addRelationAlias(
+  relationId: string,
+  text: string,
+  side: 'source' | 'target' = 'source',
+): Promise<RelationAlias> {
+  return call<RelationAlias>('relation_alias_add', { relationId, text, side })
 }
 
 export async function renameRelationAlias(id: string, text: string): Promise<RelationAlias> {

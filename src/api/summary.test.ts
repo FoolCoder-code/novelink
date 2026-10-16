@@ -17,6 +17,12 @@ const cases: [string, () => Promise<unknown>, unknown[]][] = [
   ['getEntryNames', () => summary.getEntryNames(['e1', 'e2']), ['entry_names', { ids: ['e1', 'e2'] }]],
 ]
 
+it('returns TypeCount rows with the inherited count', async () => {
+  const counts = [{ typeId: 't1', count: 5, inherited: 2 }]
+  call.mockResolvedValue(counts)
+  await expect(summary.getTypeCounts()).resolves.toEqual(counts)
+})
+
 it.each(cases)('%s calls the matching command with exact arguments', async (_name, run, expected) => {
   call.mockResolvedValue('result')
   await expect(run()).resolves.toBe('result')

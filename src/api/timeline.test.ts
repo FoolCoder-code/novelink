@@ -5,7 +5,7 @@ const { call } = vi.hoisted(() => ({ call: vi.fn() }))
 vi.mock('./ipc', () => ({ call }))
 
 import * as timeline from './timeline'
-import type { EventInput } from './timeline'
+import type { EventInput, Relation, RelationAlias } from './timeline'
 
 const input: EventInput = {
   title: 'Battle',
@@ -22,10 +22,13 @@ const input: EventInput = {
 
 const cases: Array<[string, () => Promise<unknown>, unknown[]]> = [
   ['relations_for_entry', () => timeline.listRelationsForEntry('e1'), ['relations_for_entry', { entryId: 'e1' }]],
-  ['relation_create', () => timeline.createRelation('a', 'b', 'mentor'), ['relation_create', { sourceEntryId: 'a', targetEntryId: 'b', kind: 'mentor' }]],
+  ['relation_create', () => timeline.createRelation('a', 'b', '師徒'), ['relation_create', { sourceEntryId: 'a', targetEntryId: 'b', kind: '師徒', bidirectional: false }]],
+  ['relation_create (bidirectional)', () => timeline.createRelation('a', 'b', '盟友', true), ['relation_create', { sourceEntryId: 'a', targetEntryId: 'b', kind: '盟友', bidirectional: true }]],
+  ['relation_set_bidirectional', () => timeline.setRelationBidirectional('r1', true), ['relation_set_bidirectional', { id: 'r1', bidirectional: true }]],
   ['relation_update_kind', () => timeline.updateRelationKind('r1', 'rival'), ['relation_update_kind', { id: 'r1', kind: 'rival' }]],
   ['relation_delete', () => timeline.deleteRelation('r1'), ['relation_delete', { id: 'r1' }]],
-  ['relation_alias_add', () => timeline.addRelationAlias('r1', '師父'), ['relation_alias_add', { relationId: 'r1', text: '師父' }]],
+  ['relation_alias_add', () => timeline.addRelationAlias('r1', '師父'), ['relation_alias_add', { relationId: 'r1', text: '師父', side: 'source' }]],
+  ['relation_alias_add (target side)', () => timeline.addRelationAlias('r1', '弟子', 'target'), ['relation_alias_add', { relationId: 'r1', text: '弟子', side: 'target' }]],
   ['relation_alias_rename', () => timeline.renameRelationAlias('a1', '恩師'), ['relation_alias_rename', { id: 'a1', text: '恩師' }]],
   ['relation_alias_delete', () => timeline.deleteRelationAlias('a1'), ['relation_alias_delete', { id: 'a1' }]],
   ['relation_aliases_list', () => timeline.listRelationAliases('r1'), ['relation_aliases_list', { relationId: 'r1' }]],
@@ -56,6 +59,15 @@ it.each(cases)('%s calls call() with the exact command and arguments', async (_n
   await run()
   expect(call).toHaveBeenCalledTimes(1)
   expect(call.mock.calls[0]).toStrictEqual(expected)
+})
+
+it('returns the bidirectional relation and the alias side from Rust', async () => {
+  const relation: Relation = { id: 'r1', sourceEntryId: 'a', targetEntryId: 'b', kind: '盟友', createdAt: 1, bidirectional: true }
+  const alias: RelationAlias = { id: 'al1', relationId: 'r1', text: '弟子', sort: 0, side: 'target' }
+  call.mockResolvedValueOnce(relation)
+  await expect(timeline.setRelationBidirectional('r1', true)).resolves.toEqual(relation)
+  call.mockResolvedValueOnce(alias)
+  await expect(timeline.addRelationAlias('r1', '弟子', 'target')).resolves.toEqual(alias)
 })
 
 const readRepo = (path: string) => readFileSync(`${process.cwd()}/${path}`, 'utf8')

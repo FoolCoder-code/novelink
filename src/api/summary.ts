@@ -22,7 +22,10 @@ export interface EntrySummary {
 
 export interface TypeCount {
   typeId: string
+  /** Own plus group entries. */
   count: number
+  /** Group entries only. Zero when the group is not available. */
+  inherited: number
 }
 
 export interface EntryName {

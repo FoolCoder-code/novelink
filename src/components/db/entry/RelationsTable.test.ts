@@ -12,6 +12,7 @@ import {
   listRelationsForEntry,
   updateRelationKind,
   type Relation,
+  type RelationAlias,
 } from '@/api/timeline'
 import type { EffectiveType } from '@/api/world'
 import type { EntryRef } from '@/components/slots/types'
@@ -34,8 +35,8 @@ const factionType: EffectiveType = {
 }
 
 const relations: Relation[] = [
-  { id: 'r1', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '隸屬', createdAt: 2 },
-  { id: 'r2', sourceEntryId: 'e3', targetEntryId: 'e1', kind: '同伴', createdAt: 1 },
+  { id: 'r1', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '隸屬', createdAt: 2, bidirectional: false },
+  { id: 'r2', sourceEntryId: 'e3', targetEntryId: 'e1', kind: '同伴', createdAt: 1, bidirectional: true },
 ]
 
 const names = [
@@ -45,8 +46,8 @@ const names = [
 
 const stub = { render: () => null }
 
-function relationAliases(id: string) {
-  return id === 'r1' ? [{ id: 'ra1', relationId: 'r1', text: '商會信差', sort: 0 }] : []
+function relationAliases(id: string): RelationAlias[] {
+  return id === 'r1' ? [{ id: 'ra1', relationId: 'r1', text: '商會信差', sort: 0, side: 'source' }] : []
 }
 
 interface MountOptions {
@@ -97,7 +98,7 @@ beforeEach(() => {
   vi.mocked(createRelation).mockResolvedValue(relations[0])
   vi.mocked(updateRelationKind).mockResolvedValue(relations[0])
   vi.mocked(deleteRelation).mockResolvedValue()
-  vi.mocked(addRelationAlias).mockResolvedValue({ id: 'ra2', relationId: 'r1', text: '港邊人', sort: 1 })
+  vi.mocked(addRelationAlias).mockResolvedValue({ id: 'ra2', relationId: 'r1', text: '港邊人', sort: 1, side: 'source' })
   vi.mocked(deleteRelationAlias).mockResolvedValue()
 })
 
