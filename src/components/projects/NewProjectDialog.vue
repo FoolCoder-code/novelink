@@ -381,7 +381,7 @@ function onTemplateKey(e: KeyboardEvent) {
   color: var(--ink-muted);
   font: inherit;
   font-size: 13px;
-  text-align: left;
+  text-align: center;
   cursor: pointer;
 }
 
