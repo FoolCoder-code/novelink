@@ -1,8 +1,17 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { X } from 'lucide-vue-next'
+import { ArrowDown, ArrowUp, X } from 'lucide-vue-next'
 import ViewBar from '@/components/db/ViewBar.vue'
-import { defaultValue, type SimpleKind, type SubField, type TableOptions, type Value } from '@/db/slots'
+import {
+  defaultValue,
+  isEmptyValue,
+  summarizeValue,
+  type DateValue,
+  type SimpleKind,
+  type SubField,
+  type TableOptions,
+  type Value,
+} from '@/db/slots'
 import { FIELD_COMPONENTS } from '../index'
 import type { FieldProps } from '../types'
 
@@ -29,7 +38,43 @@ const viewOptions = [
   { value: 'cards', label: '卡片 Cards' },
 ]
 
-const items = computed(() => rows.value.map((row, index) => ({ row, index })))
+const sort = ref('manual')
+const group = ref('none')
+
+const sortOptions = computed(() => [
+  { value: 'manual', label: '手動 Manual' },
+  ...columns.value.map((column) => ({ value: `f:${column.id}`, label: column.name || column.id })),
+])
+const groupOptions = computed(() => [
+  { value: 'none', label: '無 None' },
+  ...columns.value.map((column) => ({ value: `f:${column.id}`, label: column.name || column.id })),
+])
+
+function findColumn(key: string): SubField | undefined {
+  return columns.value.find((column) => `f:${column.id}` === key)
+}
+
+const sortColumn = computed(() => findColumn(sort.value))
+const groupColumn = computed(() => findColumn(group.value))
+const isManual = computed(() => sortColumn.value === undefined)
+
+const ordered = computed(() => {
+  const indexed = rows.value.map((row, index) => ({ row, index }))
+  const column = sortColumn.value
+  if (!column) return indexed
+  return indexed.sort((a, b) => compareCells(column, cellValue(a.row, column), cellValue(b.row, column)))
+})
+
+const groups = computed(() => {
+  const column = groupColumn.value
+  if (!column) return [{ key: 0, label: null, items: ordered.value }]
+  const buckets = new Map<string, { row: Row; index: number }[]>()
+  for (const item of ordered.value) {
+    const label = groupLabel(column, cellValue(item.row, column))
+    buckets.set(label, [...(buckets.get(label) ?? []), item])
+  }
+  return [...buckets].map(([label, items], key) => ({ key, label, items }))
+})
 
 function cellValue(row: Row, column: SubField): unknown {
   return row[column.id] === undefined ? defaultValue(column.kind, column.options) : row[column.id]
@@ -37,6 +82,29 @@ function cellValue(row: Row, column: SubField): unknown {
 
 function cellId(index: number, column: SubField): string {
   return `${props.inputId}-${index}-${column.id}`
+}
+
+function sortKey(column: SubField, value: unknown): number | string | null {
+  if (isEmptyValue(column.kind, value as Value)) return null
+  if (column.kind === 'NUMBER') return value as number
+  if (column.kind === 'DATE') {
+    const date = value as DateValue
+    return date.year * 10000 + (date.month ?? 0) * 100 + (date.day ?? 0)
+  }
+  return summarizeValue(column.kind, column.options, value as Value, { entryNames: props.lookup?.names })
+}
+
+function compareCells(column: SubField, a: unknown, b: unknown): number {
+  const ka = sortKey(column, a)
+  const kb = sortKey(column, b)
+  if (ka === null || kb === null) return Number(ka === null) - Number(kb === null)
+  if (typeof ka === 'number' && typeof kb === 'number') return ka - kb
+  return String(ka).localeCompare(String(kb), 'zh-Hant')
+}
+
+function groupLabel(column: SubField, value: unknown): string {
+  if (isEmptyValue(column.kind, value as Value)) return '（空）'
+  return summarizeValue(column.kind, column.options, value as Value, {})
 }
 
 function commit(next: Row[]): void {
@@ -55,11 +123,29 @@ function addRow(): void {
 function removeRow(index: number): void {
   commit(rows.value.filter((_, i) => i !== index))
 }
+
+function moveRow(index: number, delta: number): void {
+  const target = index + delta
+  if (target < 0 || target >= rows.value.length) return
+  const next = [...rows.value]
+  ;[next[index], next[target]] = [next[target], next[index]]
+  commit(next)
+}
 </script>
 
 <template>
   <div class="nl-slot__box table-field" role="group" :aria-invalid="invalid ? 'true' : undefined">
-    <ViewBar :view-options="viewOptions" :view="view" @update:view="view = $event as 'table' | 'list' | 'cards'" />
+    <ViewBar
+      :sort-options="sortOptions"
+      :sort="sort"
+      :group-options="groupOptions"
+      :group="group"
+      :view-options="viewOptions"
+      :view="view"
+      @update:sort="sort = $event"
+      @update:group="group = $event"
+      @update:view="view = $event as 'table' | 'list' | 'cards'"
+    />
 
     <template v-if="columns.length">
       <div v-if="view === 'table'" class="table-field__scroll">
@@ -73,8 +159,11 @@ function removeRow(index: number): void {
               <th scope="col"><span class="sr-only">操作 Actions</span></th>
             </tr>
           </thead>
-          <tbody>
-            <tr v-for="item in items" :key="item.index">
+          <tbody v-for="section in groups" :key="section.key">
+            <tr v-if="section.label !== null" class="table-field__group-row">
+              <th scope="rowgroup" :colspan="columns.length + 1">{{ section.label }}</th>
+            </tr>
+            <tr v-for="item in section.items" :key="item.index">
               <td v-for="column in columns" :key="column.id">
                 <component
                   :is="FIELD_COMPONENTS[column.kind]"
@@ -87,6 +176,26 @@ function removeRow(index: number): void {
                 />
               </td>
               <td class="table-field__actions">
+                <button
+                  v-if="isManual"
+                  type="button"
+                  class="nl-btn nl-btn--ghost nl-btn--xs table-field__icon"
+                  aria-label="上移 Move up"
+                  :disabled="disabled || item.index === 0"
+                  @click="moveRow(item.index, -1)"
+                >
+                  <ArrowUp />
+                </button>
+                <button
+                  v-if="isManual"
+                  type="button"
+                  class="nl-btn nl-btn--ghost nl-btn--xs table-field__icon"
+                  aria-label="下移 Move down"
+                  :disabled="disabled || item.index === rows.length - 1"
+                  @click="moveRow(item.index, 1)"
+                >
+                  <ArrowDown />
+                </button>
                 <button
                   type="button"
                   class="nl-btn nl-btn--ghost nl-btn--xs table-field__icon"
@@ -101,6 +210,63 @@ function removeRow(index: number): void {
           </tbody>
         </table>
       </div>
+
+      <template v-else>
+        <section v-for="section in groups" :key="section.key" class="table-field__group">
+          <p v-if="section.label !== null" class="table-field__group-head">{{ section.label }}</p>
+          <ol class="table-field__records">
+            <li
+              v-for="item in section.items"
+              :key="item.index"
+              :class="view === 'cards' ? 'table-field__card' : 'table-field__block'"
+            >
+              <div v-for="column in columns" :key="column.id" class="table-field__field">
+                <label class="table-field__name" :for="cellId(item.index, column)">{{ column.name || column.id }}</label>
+                <component
+                  :is="FIELD_COMPONENTS[column.kind]"
+                  :model-value="cellValue(item.row, column)"
+                  :options="column.options"
+                  :input-id="cellId(item.index, column)"
+                  :disabled="disabled"
+                  :lookup="lookup"
+                  @update:model-value="setCell(item.index, column, $event as Value)"
+                />
+              </div>
+              <div class="table-field__actions">
+                <button
+                  v-if="isManual"
+                  type="button"
+                  class="nl-btn nl-btn--ghost nl-btn--xs table-field__icon"
+                  aria-label="上移 Move up"
+                  :disabled="disabled || item.index === 0"
+                  @click="moveRow(item.index, -1)"
+                >
+                  <ArrowUp />
+                </button>
+                <button
+                  v-if="isManual"
+                  type="button"
+                  class="nl-btn nl-btn--ghost nl-btn--xs table-field__icon"
+                  aria-label="下移 Move down"
+                  :disabled="disabled || item.index === rows.length - 1"
+                  @click="moveRow(item.index, 1)"
+                >
+                  <ArrowDown />
+                </button>
+                <button
+                  type="button"
+                  class="nl-btn nl-btn--ghost nl-btn--xs table-field__icon"
+                  :aria-label="`移除第 ${item.index + 1} 列`"
+                  :disabled="disabled"
+                  @click="removeRow(item.index)"
+                >
+                  <X />
+                </button>
+              </div>
+            </li>
+          </ol>
+        </section>
+      </template>
     </template>
 
     <button
@@ -150,14 +316,61 @@ function removeRow(index: number): void {
   color: var(--ink-muted);
   white-space: nowrap;
 }
+.table-field__group-row th {
+  background: var(--surface-0);
+}
 .table-field__kind {
   margin-left: 4px;
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--ink-disabled);
 }
+.table-field__group-head {
+  margin: 4px 0 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+.table-field__records {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.table-field__block {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+.table-field__card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 12px;
+  padding: 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+.table-field__field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.table-field__name {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
 .table-field__actions {
-  width: 32px;
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
 }
 .table-field__icon {
   width: 24px;

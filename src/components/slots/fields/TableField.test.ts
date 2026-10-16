@@ -181,3 +181,121 @@ describe('TableField table view', () => {
     }
   })
 })
+
+describe('TableField list, card, sort, group and reorder', () => {
+  const nameValues = (wrapper: ReturnType<typeof mountField>) =>
+    wrapper.findAll('input[id$="-name"]').map((input) => (input.element as HTMLInputElement).value)
+
+  it('renders each row as a stacked block in the list view', async () => {
+    const wrapper = mountField(sample())
+    await wrapper.get('[data-testid="view-list"]').trigger('click')
+    expect(wrapper.find('table').exists()).toBe(false)
+    expect(wrapper.findAll('.table-field__block')).toHaveLength(2)
+    expect(wrapper.findAll('.table-field__block label')[0].text()).toBe('名稱')
+  })
+
+  it('renders each row as a bordered card in the cards view', async () => {
+    const wrapper = mountField(sample())
+    await wrapper.get('[data-testid="view-cards"]').trigger('click')
+    expect(wrapper.findAll('.table-field__card')).toHaveLength(2)
+  })
+
+  it('starts in the defaultView', () => {
+    const wrapper = mountField(sample(), { options: { columns, defaultView: 'cards' } })
+    expect(wrapper.find('table').exists()).toBe(false)
+    expect(wrapper.findAll('.table-field__card')).toHaveLength(2)
+  })
+
+  it('removes a row from the list view', async () => {
+    const wrapper = mountField(sample())
+    await wrapper.get('[data-testid="view-list"]').trigger('click')
+    await wrapper.get('button[aria-label="移除第 2 列"]').trigger('click')
+    expect(wrapper.emitted('update:modelValue')![0][0]).toEqual([{ name: 'rope', qty: 1 }])
+  })
+
+  it('moves a row down in manual order from the table', async () => {
+    const wrapper = mountField(sample())
+    await wrapper.get('button[aria-label="下移 Move down"]').trigger('click')
+    expect(wrapper.emitted('update:modelValue')![0][0]).toEqual([
+      { name: 'lamp', qty: 2 },
+      { name: 'rope', qty: 1 },
+    ])
+  })
+
+  it('moves a row up in manual order from the cards view', async () => {
+    const wrapper = mountField(sample())
+    await wrapper.get('[data-testid="view-cards"]').trigger('click')
+    await wrapper.findAll('button[aria-label="上移 Move up"]')[1].trigger('click')
+    expect(wrapper.emitted('update:modelValue')![0][0]).toEqual([
+      { name: 'lamp', qty: 2 },
+      { name: 'rope', qty: 1 },
+    ])
+  })
+
+  it('hides move buttons under a display-only sort and keeps stored order on edit', async () => {
+    const wrapper = mountField([
+      { name: 'lamp', qty: 2 },
+      { name: 'rope', qty: 1 },
+    ])
+    await wrapper.get('[data-testid="sort-f:qty"]').trigger('click')
+    expect(wrapper.find('button[aria-label="上移 Move up"]').exists()).toBe(false)
+    expect(wrapper.findAll('tbody input[id$="-qty"]').map((i) => (i.element as HTMLInputElement).value)).toEqual([
+      '1',
+      '2',
+    ])
+
+    await wrapper.findAll('input[id$="-name"]')[0].setValue('torch')
+    expect(wrapper.emitted('update:modelValue')![0][0]).toEqual([
+      { name: 'lamp', qty: 2 },
+      { name: 'torch', qty: 1 },
+    ])
+  })
+
+  it('edits the stored row when a sorted list view is edited', async () => {
+    const wrapper = mountField([
+      { name: 'rope', qty: 1 },
+      { name: 'lamp', qty: 2 },
+    ])
+    await wrapper.get('[data-testid="view-list"]').trigger('click')
+    await wrapper.get('[data-testid="sort-f:name"]').trigger('click')
+    expect(nameValues(wrapper)).toEqual(['lamp', 'rope'])
+    await wrapper.findAll('input[id$="-qty"]')[0].setValue(9)
+    expect(wrapper.emitted('update:modelValue')![0][0]).toEqual([
+      { name: 'rope', qty: 1 },
+      { name: 'lamp', qty: 9 },
+    ])
+  })
+
+  it('renders group heading rows in the table with an empty placeholder', async () => {
+    const wrapper = mountField([
+      { name: 'x', qty: 1 },
+      { name: '', qty: 2 },
+      { name: 'x', qty: 3 },
+    ])
+    await wrapper.get('[data-testid="group-f:name"]').trigger('click')
+    const heads = wrapper.findAll('.table-field__group-row th').map((th) => th.text())
+    expect(heads).toEqual(['x', '（空）'])
+  })
+
+  it('renders group headings in the list view', async () => {
+    const wrapper = mountField([
+      { name: 'x', qty: 1 },
+      { name: 'y', qty: 2 },
+    ])
+    await wrapper.get('[data-testid="view-cards"]').trigger('click')
+    await wrapper.get('[data-testid="group-f:name"]').trigger('click')
+    const heads = wrapper.findAll('.table-field__group-head').map((head) => head.text())
+    expect(heads).toEqual(['x', 'y'])
+  })
+
+  it('sorts numbers numerically and puts empty values last', async () => {
+    const wrapper = mountField([
+      { name: 'c', qty: null },
+      { name: 'a', qty: 10 },
+      { name: 'b', qty: 9 },
+    ])
+    await wrapper.get('[data-testid="view-list"]').trigger('click')
+    await wrapper.get('[data-testid="sort-f:qty"]').trigger('click')
+    expect(nameValues(wrapper)).toEqual(['b', 'a', 'c'])
+  })
+})
