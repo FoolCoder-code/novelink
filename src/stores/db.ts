@@ -21,6 +21,8 @@ export const useDbStore = defineStore('db', () => {
   // Search results per type; dropped on refresh and reset.
   let searchCache = new Map<string, EntrySummary[]>()
   let busy = 0
+  // Bumped by reset(). Work started in an older generation is dropped.
+  let generation = 0
 
   const currentType = computed(() => types.value.find((t) => t.entryType.id === currentTypeId.value))
   const currentSlots = computed(() => (currentTypeId.value ? slots.value[currentTypeId.value] ?? [] : []))
@@ -33,80 +35,88 @@ export const useDbStore = defineStore('db', () => {
     return typeById(id)?.source === 'group'
   }
 
-  async function track(task: () => Promise<void>) {
+  async function track(gen: number, task: () => Promise<void>) {
     busy += 1
     loading.value = true
     try {
       await task()
     } catch (e) {
-      error.value = isIpcError(e) ? e.message : GENERIC_ERROR
+      if (gen === generation) error.value = isIpcError(e) ? e.message : GENERIC_ERROR
     } finally {
-      busy = Math.max(0, busy - 1)
-      loading.value = busy > 0
+      if (gen === generation) {
+        busy = Math.max(0, busy - 1)
+        loading.value = busy > 0
+      }
     }
   }
 
-  function run(task: () => Promise<void>): Promise<void> {
+  function run(task: (gen: number) => Promise<void>): Promise<void> {
+    const gen = generation
     error.value = null
-    return track(task)
+    return track(gen, () => task(gen))
   }
 
   function cacheSummaryNames(list: EntrySummary[]) {
     for (const s of list) names.value[s.id] = s.name
   }
 
-  async function fetchSlots(typeId: string) {
-    slots.value = { ...slots.value, [typeId]: await listSlots(typeId) }
+  async function fetchSlots(typeId: string, gen: number) {
+    const list = await listSlots(typeId)
+    if (gen === generation) slots.value = { ...slots.value, [typeId]: list }
   }
 
-  async function fetchSummaries(typeId: string): Promise<EntrySummary[]> {
+  async function fetchSummaries(typeId: string, gen: number): Promise<EntrySummary[]> {
     const list = await listEntrySummaries(typeId)
-    cacheSummaryNames(list)
+    if (gen === generation) cacheSummaryNames(list)
     return list
   }
 
   // Skips the summaries if the user has already moved to another type.
-  async function loadCurrent(typeId: string) {
+  async function loadCurrent(typeId: string, gen: number) {
     await Promise.all([
-      fetchSlots(typeId),
-      fetchSummaries(typeId).then((list) => {
-        if (currentTypeId.value === typeId) summaries.value = list
+      fetchSlots(typeId, gen),
+      fetchSummaries(typeId, gen).then((list) => {
+        if (gen === generation && currentTypeId.value === typeId) summaries.value = list
       }),
     ])
   }
 
   const loadTypes = () =>
-    run(async () => {
-      types.value = await listTypes()
+    run(async (gen) => {
+      const list = await listTypes()
+      if (gen === generation) types.value = list
     })
 
   const loadCounts = () =>
-    run(async () => {
+    run(async (gen) => {
       const rows = await getTypeCounts()
+      if (gen !== generation) return
       counts.value = Object.fromEntries(rows.map((r) => [r.typeId, r.count]))
     })
 
-  const loadSlots = (typeId: string) => run(() => fetchSlots(typeId))
+  const loadSlots = (typeId: string) => run((gen) => fetchSlots(typeId, gen))
 
   const loadSummaries = (typeId: string) =>
-    run(async () => {
-      summaries.value = await fetchSummaries(typeId)
+    run(async (gen) => {
+      const list = await fetchSummaries(typeId, gen)
+      if (gen === generation) summaries.value = list
     })
 
   const selectType = (typeId: string) =>
-    run(async () => {
+    run(async (gen) => {
       if (currentTypeId.value !== typeId) summaries.value = []
       currentTypeId.value = typeId
-      await loadCurrent(typeId)
+      await loadCurrent(typeId, gen)
     })
 
   const refresh = () =>
-    run(async () => {
+    run(async (gen) => {
       searchCache = new Map()
       const [list, rows] = await Promise.all([listTypes(), getTypeCounts()])
+      if (gen !== generation) return
       types.value = list
       counts.value = Object.fromEntries(rows.map((r) => [r.typeId, r.count]))
-      if (currentTypeId.value) await loadCurrent(currentTypeId.value)
+      if (currentTypeId.value) await loadCurrent(currentTypeId.value, gen)
     })
 
   const cacheNames = (ids: string[]) =>
@@ -144,6 +154,7 @@ export const useDbStore = defineStore('db', () => {
   }))
 
   function reset() {
+    generation += 1
     types.value = []
     counts.value = {}
     slots.value = {}

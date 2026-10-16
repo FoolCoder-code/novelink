@@ -252,3 +252,162 @@ describe('db store reset', () => {
     expect(db.error).toBeNull()
   })
 })
+
+type CountRows = Awaited<ReturnType<typeof getTypeCounts>>
+
+function deferred<T>() {
+  let resolve!: (v: T) => void
+  let reject!: (e: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+describe('db store generation', () => {
+  it('drops a loadTypes result that resolves after reset', async () => {
+    const d = deferred<EffectiveType[]>()
+    vi.mocked(listTypes).mockReturnValueOnce(d.promise)
+    const db = useDbStore()
+    const p = db.loadTypes()
+    db.reset()
+    d.resolve([characters])
+    await p
+    expect(db.types).toEqual([])
+    expect(db.loading).toBe(false)
+  })
+
+  it('drops a loadCounts result that resolves after reset', async () => {
+    const d = deferred<CountRows>()
+    vi.mocked(getTypeCounts).mockReturnValueOnce(d.promise)
+    const db = useDbStore()
+    const p = db.loadCounts()
+    db.reset()
+    d.resolve([{ typeId: 't-char', count: 24 }])
+    await p
+    expect(db.counts).toEqual({})
+    expect(db.loading).toBe(false)
+  })
+
+  it('drops a loadSlots result that resolves after reset', async () => {
+    const d = deferred<Slot[]>()
+    vi.mocked(listSlots).mockReturnValueOnce(d.promise)
+    const db = useDbStore()
+    const p = db.loadSlots('t-char')
+    db.reset()
+    d.resolve([nameSlot])
+    await p
+    expect(db.slots).toEqual({})
+    expect(db.loading).toBe(false)
+  })
+
+  it('drops loadSummaries results and their names after reset', async () => {
+    const d = deferred<EntrySummary[]>()
+    vi.mocked(listEntrySummaries).mockReturnValueOnce(d.promise)
+    const db = useDbStore()
+    const p = db.loadSummaries('t-char')
+    db.reset()
+    d.resolve([summary('e1', '林默')])
+    await p
+    expect(db.summaries).toEqual([])
+    expect(db.names).toEqual({})
+    expect(db.loading).toBe(false)
+  })
+
+  it('drops a selectType that resolves after reset', async () => {
+    const ds = deferred<Slot[]>()
+    const dl = deferred<EntrySummary[]>()
+    vi.mocked(listSlots).mockReturnValueOnce(ds.promise)
+    vi.mocked(listEntrySummaries).mockReturnValueOnce(dl.promise)
+    const db = useDbStore()
+    const p = db.selectType('t-char')
+    db.reset()
+    ds.resolve([nameSlot])
+    dl.resolve([summary('e1', '林默')])
+    await p
+    expect(db.currentTypeId).toBeNull()
+    expect(db.slots).toEqual({})
+    expect(db.summaries).toEqual([])
+    expect(db.names).toEqual({})
+    expect(db.loading).toBe(false)
+  })
+
+  it('drops a refresh that resolves after reset and does not load the new type', async () => {
+    const d = deferred<EffectiveType[]>()
+    vi.mocked(listTypes).mockReturnValueOnce(d.promise)
+    vi.mocked(getTypeCounts).mockResolvedValue([{ typeId: 't-char', count: 3 }])
+    const db = useDbStore()
+    const p = db.refresh()
+    db.reset()
+    db.currentTypeId = 't-fac'
+    d.resolve([characters])
+    await p
+    expect(db.types).toEqual([])
+    expect(db.counts).toEqual({})
+    expect(listSlots).not.toHaveBeenCalled()
+    expect(listEntrySummaries).not.toHaveBeenCalled()
+    expect(db.loading).toBe(false)
+  })
+
+  it('does not set error from a stale request that fails', async () => {
+    const d = deferred<EffectiveType[]>()
+    vi.mocked(listTypes).mockReturnValueOnce(d.promise)
+    const db = useDbStore()
+    const p = db.loadTypes()
+    db.reset()
+    d.reject({ code: 'sqlite', message: '舊檔案錯誤' })
+    await p
+    expect(db.error).toBeNull()
+    expect(db.loading).toBe(false)
+  })
+
+  it('works normally for a request started after reset', async () => {
+    const d = deferred<EffectiveType[]>()
+    vi.mocked(listTypes).mockReturnValueOnce(d.promise)
+    const db = useDbStore()
+    const stale = db.loadTypes()
+    db.reset()
+    vi.mocked(listTypes).mockResolvedValueOnce([factions])
+    await db.loadTypes()
+    expect(db.types).toEqual([factions])
+    expect(db.loading).toBe(false)
+    d.resolve([characters])
+    await stale
+    expect(db.types).toEqual([factions])
+  })
+
+  it('keeps loading true while a newer request is in flight after a stale one ends', async () => {
+    const dA = deferred<EffectiveType[]>()
+    const dB = deferred<EffectiveType[]>()
+    vi.mocked(listTypes).mockReturnValueOnce(dA.promise).mockReturnValueOnce(dB.promise)
+    const db = useDbStore()
+    const pA = db.loadTypes()
+    db.reset()
+    const pB = db.loadTypes()
+    dA.resolve([characters])
+    await pA
+    expect(db.loading).toBe(true)
+    expect(db.types).toEqual([])
+    dB.resolve([factions])
+    await pB
+    expect(db.loading).toBe(false)
+    expect(db.types).toEqual([factions])
+  })
+
+  it('keeps overlapping requests in the same generation working as before', async () => {
+    const d1 = deferred<EffectiveType[]>()
+    const d2 = deferred<EffectiveType[]>()
+    vi.mocked(listTypes).mockReturnValueOnce(d1.promise).mockReturnValueOnce(d2.promise)
+    const db = useDbStore()
+    const p1 = db.loadTypes()
+    const p2 = db.loadTypes()
+    d2.resolve([factions])
+    await p2
+    expect(db.loading).toBe(true)
+    d1.resolve([characters])
+    await p1
+    expect(db.loading).toBe(false)
+    expect(db.types).toEqual([characters])
+  })
+})
