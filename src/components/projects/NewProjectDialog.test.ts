@@ -266,6 +266,28 @@ describe('NewProjectDialog submit', () => {
     expect(primary().textContent).toContain('建立群組')
   })
 
+  it('stays open with the form intact when the create is cancelled', async () => {
+    const { wrapper, session } = await readyForm()
+    vi.spyOn(session, 'createProject').mockResolvedValue(false)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.emitted('created')).toBeUndefined()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(byId('np-name')?.value).toBe('My Novel')
+    expect(primary().disabled).toBe(false)
+  })
+
+  it('does not emit created when a group create is cancelled', async () => {
+    const { wrapper, session } = await readyForm()
+    vi.spyOn(session, 'createGroup').mockResolvedValue(false)
+    await wrapper.findAll('[role="radio"]')[1].trigger('click')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.emitted('created')).toBeUndefined()
+    expect(primary().disabled).toBe(false)
+  })
+
   it('shows the pathExists message and keeps the form intact', async () => {
     const { wrapper, session } = await readyForm()
     vi.spyOn(session, 'createProject').mockRejectedValue({ code: 'pathExists', message: 'exists' })

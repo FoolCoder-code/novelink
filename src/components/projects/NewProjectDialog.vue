@@ -106,13 +106,14 @@ async function submit() {
   const target = folderPath.value
   const label = name.value.trim()
   try {
+    let done: boolean
     if (isGroup.value) {
-      await session.createGroup(target, label)
+      done = await session.createGroup(target, label)
     } else {
       const groupPath = groupOptions.value.find((g) => g.id === groupId.value)?.path ?? null
-      await session.createProject(target, label, groupPath, template.value)
+      done = await session.createProject(target, label, groupPath, template.value)
     }
-    emit('created', kind.value)
+    if (done) emit('created', kind.value)
   } catch (e) {
     errorMessage.value = errorText(e)
   } finally {
