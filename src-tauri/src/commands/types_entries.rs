@@ -1,11 +1,20 @@
 //! Entry type, slot, entry and alias commands. Logic lives in the `*_impl` functions.
 #![allow(dead_code)]
 
+use crate::db::effective_entries::{
+    EffectiveEntry, EntrySource, get_effective_entry, list_effective_entries,
+};
 use crate::db::effective_types::{EffectiveType, list_effective_slots, list_effective_types};
 use crate::db::types::{self, EntryType, Slot, SlotKind};
-use crate::db::{DbError, GroupStatus, seed_builtin_types};
+use crate::db::{DbError, GroupStatus, entries, seed_builtin_types};
 use crate::ipc_error::IpcError;
 use crate::session::{Session, Sessions};
+
+const GROUP_ONLY: &str = "group data can only be changed from the group";
+
+fn group_only() -> IpcError {
+    DbError::Invalid(GROUP_ONLY.into()).into()
+}
 
 pub fn types_list_impl(sessions: &Sessions, label: &str) -> Result<Vec<EffectiveType>, IpcError> {
     sessions.with(label, |s| Ok(list_effective_types(s.conn())?))
@@ -126,6 +135,84 @@ pub fn slots_reorder_impl(
     ids: &[String],
 ) -> Result<(), IpcError> {
     sessions.with(label, |s| Ok(types::reorder_slots(s.conn(), type_id, ids)?))
+}
+
+pub fn entries_list_impl(
+    sessions: &Sessions,
+    label: &str,
+    type_id: Option<&str>,
+) -> Result<Vec<EffectiveEntry>, IpcError> {
+    sessions.with(label, |s| Ok(list_effective_entries(s.conn(), type_id)?))
+}
+
+pub fn entry_get_impl(
+    sessions: &Sessions,
+    label: &str,
+    id: &str,
+) -> Result<EffectiveEntry, IpcError> {
+    sessions.with(label, |s| Ok(get_effective_entry(s.conn(), id)?))
+}
+
+/// The type must be an own type. Group types are not in `main`, so they are NotFound.
+pub fn entry_create_impl(
+    sessions: &Sessions,
+    label: &str,
+    type_id: &str,
+    primary_alias: Option<&str>,
+) -> Result<EffectiveEntry, IpcError> {
+    sessions.with(label, |s| {
+        let conn = s.conn();
+        types::get_type(conn, type_id)?;
+        let entry = entries::create_entry(conn, type_id, primary_alias)?;
+        Ok(get_effective_entry(conn, &entry.id)?)
+    })
+}
+
+pub fn entry_delete_impl(sessions: &Sessions, label: &str, id: &str) -> Result<(), IpcError> {
+    sessions.with(label, |s| {
+        let conn = s.conn();
+        if get_effective_entry(conn, id)?.source != EntrySource::Own {
+            return Err(group_only());
+        }
+        Ok(entries::delete_entry(conn, id)?)
+    })
+}
+
+#[tauri::command]
+pub fn entries_list(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    type_id: Option<String>,
+) -> Result<Vec<EffectiveEntry>, IpcError> {
+    entries_list_impl(&state, window.label(), type_id.as_deref())
+}
+
+#[tauri::command]
+pub fn entry_get(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    id: String,
+) -> Result<EffectiveEntry, IpcError> {
+    entry_get_impl(&state, window.label(), &id)
+}
+
+#[tauri::command]
+pub fn entry_create(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    type_id: String,
+    primary_alias: Option<String>,
+) -> Result<EffectiveEntry, IpcError> {
+    entry_create_impl(&state, window.label(), &type_id, primary_alias.as_deref())
+}
+
+#[tauri::command]
+pub fn entry_delete(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    id: String,
+) -> Result<(), IpcError> {
+    entry_delete_impl(&state, window.label(), &id)
 }
 
 #[tauri::command]
@@ -401,6 +488,92 @@ mod tests {
         put_group(&sessions, "g", &dir.path().join("g.db"));
         types_seed_builtin_impl(&sessions, "g").unwrap();
         assert_eq!(names(&types_list_impl(&sessions, "g").unwrap()).len(), 5);
+    }
+
+    #[test]
+    fn group_entry_crud_round_trip() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        put_group(&sessions, "g", &dir.path().join("g.db"));
+        let tid = types_list_impl(&sessions, "g").unwrap()[0]
+            .entry_type
+            .id
+            .clone();
+        let other = types_list_impl(&sessions, "g").unwrap()[1]
+            .entry_type
+            .id
+            .clone();
+
+        let e = entry_create_impl(&sessions, "g", &tid, Some(" Ann ")).unwrap();
+        assert_eq!(
+            (e.type_id.as_str(), e.source),
+            (tid.as_str(), EntrySource::Own)
+        );
+        assert_eq!(entry_get_impl(&sessions, "g", &e.id).unwrap(), e);
+        let v = serde_json::to_value(&e).unwrap();
+        assert_eq!(v["source"], "own");
+        assert!(v["createdAt"].is_i64());
+
+        assert_eq!(
+            entries_list_impl(&sessions, "g", None).unwrap(),
+            vec![e.clone()]
+        );
+        assert_eq!(
+            entries_list_impl(&sessions, "g", Some(&tid)).unwrap().len(),
+            1
+        );
+        assert!(
+            entries_list_impl(&sessions, "g", Some(&other))
+                .unwrap()
+                .is_empty()
+        );
+
+        entry_delete_impl(&sessions, "g", &e.id).unwrap();
+        assert!(entries_list_impl(&sessions, "g", None).unwrap().is_empty());
+        assert_eq!(
+            entry_get_impl(&sessions, "g", &e.id).unwrap_err().code,
+            "notFound"
+        );
+    }
+
+    #[test]
+    fn project_lists_own_then_group_entries() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = dir.path().join("g.db");
+        let gid = put_group(&sessions, "g", &gpath);
+        put_project(
+            &sessions,
+            "p",
+            &dir.path().join("p.db"),
+            Some((gid.as_str(), gpath.as_path())),
+        );
+
+        let gtid = types_list_impl(&sessions, "g").unwrap()[0]
+            .entry_type
+            .id
+            .clone();
+        let ge = entry_create_impl(&sessions, "g", &gtid, Some("Group Hero")).unwrap();
+        let ptid = type_create_impl(&sessions, "p", "我的", "c", "s")
+            .unwrap()
+            .id;
+        let pe = entry_create_impl(&sessions, "p", &ptid, Some("Own Hero")).unwrap();
+
+        let listed = entries_list_impl(&sessions, "p", None).unwrap();
+        assert_eq!(listed.len(), 2);
+        let source_of = |id: &str| listed.iter().find(|e| e.id == id).unwrap().source;
+        assert_eq!(source_of(&pe.id), EntrySource::Own);
+        assert_eq!(source_of(&ge.id), EntrySource::Group);
+        assert_eq!(
+            entries_list_impl(&sessions, "p", Some(&gtid))
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            entry_get_impl(&sessions, "p", &ge.id).unwrap().source,
+            EntrySource::Group
+        );
     }
 
     #[test]
