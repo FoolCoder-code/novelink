@@ -10,6 +10,8 @@ import { REQUIRED_MESSAGE } from '@/components/db/entry/useEntryDraft'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
+import { useToastStore } from '@/stores/toast'
+import EntryHeader from '@/components/db/entry/EntryHeader.vue'
 import DbEntryView from './DbEntryView.vue'
 
 vi.mock('@/api/world')
@@ -73,12 +75,12 @@ const ownValues = [
   { slotId: 'faction', valueJson: '"f1"', source: 'own' as const },
 ]
 
-type MountOptions = { preloadSlots?: boolean; prepare?: () => void }
+type MountOptions = { preloadSlots?: boolean; prepare?: () => void; kind?: 'project' | 'group' }
 
-async function mountAt(path: string, { preloadSlots = true, prepare }: MountOptions = {}) {
+async function mountAt(path: string, { preloadSlots = true, prepare, kind = 'project' }: MountOptions = {}) {
   const pinia = createPinia()
   setActivePinia(pinia)
-  useSessionStore().info = { kind: 'project', path: '/p', id: 'p1', name: 'N', groupStatus: null, groupId: null, groupFolder: null }
+  useSessionStore().info = { kind, path: '/p', id: 'p1', name: 'N', groupStatus: null, groupId: null, groupFolder: null }
   const db = useDbStore()
   db.types = [characters, factions]
   if (preloadSlots) db.slots = { 't-char': slots }
@@ -98,6 +100,8 @@ async function mountAt(path: string, { preloadSlots = true, prepare }: MountOpti
       { path: '/db/:typeId/:entryId', component: DbEntryView },
       { path: '/db/:typeId/:entryId/relations', component: stub },
       { path: '/db/:typeId/:entryId/appearances', component: stub },
+      { path: '/group/db/:typeId', component: stub },
+      { path: '/group/db/:typeId/:entryId', component: DbEntryView },
     ],
   })
   await router.push(path)
@@ -153,11 +157,91 @@ describe('DbEntryView loading and layout', () => {
     expect(wrapper.find('.slot-stub').exists()).toBe(false)
   })
 
-  it('shows other load failures in an alert', async () => {
+  it('pushes other load failures as a toast and shows no inline alert', async () => {
+    let spy: ReturnType<typeof vi.spyOn> | undefined
     const { wrapper } = await mountAt('/db/t-char/e1', {
-      prepare: () => vi.mocked(getEntry).mockRejectedValue({ code: 'sqlite', message: '讀取失敗' }),
+      prepare: () => {
+        spy = vi.spyOn(useToastStore(), 'pushError')
+        vi.mocked(getEntry).mockRejectedValue({ code: 'sqlite', message: '讀取失敗' })
+      },
     })
-    expect(wrapper.find('[role="alert"]').text()).toBe('讀取失敗')
+    expect(spy).toHaveBeenCalledTimes(1)
+    expect(useToastStore().current).toMatchObject({ text: '讀取失敗', kind: 'error' })
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.find('h1').exists()).toBe(false)
+  })
+
+  it('pushes a toast and shows no fields when the slots fail to load', async () => {
+    const { wrapper } = await mountAt('/db/t-char/e1', {
+      preloadSlots: false,
+      prepare: () => vi.mocked(listSlots).mockRejectedValue({ code: 'sqlite', message: '欄位讀取失敗' }),
+    })
+    expect(useToastStore().current?.text).toBe('欄位讀取失敗')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.find('.slot-stub').exists()).toBe(false)
+  })
+
+  it('passes the entry handle and handle conflict to the header', async () => {
+    const { wrapper } = await mountAt('/db/t-char/e1', {
+      prepare: () => {
+        useDbStore().summaries = [
+          { id: 'e1', typeId: 't-char', handle: 'lin', handleConflict: true, source: 'own', name: '林默', listValues: [], mentionCount: 0, createdAt: 0, updatedAt: 0 },
+        ]
+      },
+    })
+    expect(useDbStore().summaries).toHaveLength(1)
+    const header = wrapper.findComponent(EntryHeader)
+    expect(header.props('handle')).toBe('e1')
+    expect(header.props('handleConflict')).toBe(true)
+  })
+
+  it('passes handleConflict false when the entry is not in the summaries', async () => {
+    const { wrapper } = await mountAt('/db/t-char/e1')
+    expect(wrapper.findComponent(EntryHeader).props('handleConflict')).toBe(false)
+  })
+
+  it('shows the grid and no empty state when the type has fields', async () => {
+    const { wrapper } = await mountAt('/db/t-char/e1')
+    expect(wrapper.find('.dbe-entry__grid').exists()).toBe(true)
+    expect(wrapper.find('.dbe-entry__empty').exists()).toBe(false)
+  })
+
+  it('shows a guided empty state with a link to the slot designer for a type without fields', async () => {
+    const { wrapper } = await mountAt('/db/t-char/e1', {
+      prepare: () => {
+        useDbStore().slots = { 't-char': [] }
+      },
+    })
+    expect(wrapper.find('.dbe-entry__grid').exists()).toBe(false)
+    expect(wrapper.find('h2').text()).toBe('這個類型還沒有欄位 This type has no fields yet')
+    expect(wrapper.text()).toContain('欄位定義條目的資料')
+    const link = wrapper.findAll('a').find((a) => a.text().includes('前往欄位設計'))
+    expect(link?.attributes('href')).toBe('/db/t-char/slots')
+    expect(wrapper.find('h1').text()).toBe('林默')
+  })
+
+  it('replaces the slot link with a group note for a group type seen from a project', async () => {
+    const { wrapper } = await mountAt('/db/t-char/e1', {
+      prepare: () => {
+        useDbStore().types = [{ ...characters, source: 'group' }, factions]
+        useDbStore().slots = { 't-char': [] }
+      },
+    })
+    expect(wrapper.text()).toContain('這個類型的欄位在群組中設計')
+    expect(wrapper.text()).toContain('請在群組中設計欄位 Design the fields in the group')
+    expect(wrapper.findAll('a').some((a) => a.text().includes('前往欄位設計'))).toBe(false)
+  })
+
+  it('keeps the slot link for a group type seen from a group session', async () => {
+    const { wrapper } = await mountAt('/group/db/t-char/e1', {
+      kind: 'group',
+      prepare: () => {
+        useDbStore().types = [{ ...characters, source: 'group' }, factions]
+        useDbStore().slots = { 't-char': [] }
+      },
+    })
+    const link = wrapper.findAll('a').find((a) => a.text().includes('前往欄位設計'))
+    expect(link?.attributes('href')).toBe('/group/db/t-char/slots')
   })
 
   it('caches RELATION ids nested in TABLE columns', async () => {
@@ -237,14 +321,15 @@ describe('DbEntryView save, guard and group flows', () => {
     expect(useDirtyStore().isDirty).toBe(true)
   })
 
-  it('shows the API error in an alert and keeps the draft dirty', async () => {
+  it('pushes the API error as a toast and keeps the draft dirty', async () => {
     vi.mocked(saveEntry).mockRejectedValue({ code: 'sqlite', message: '寫入失敗' })
     const { wrapper } = await mountAt('/db/t-char/e1')
     wrapper.findAllComponents(SlotStub)[1].vm.$emit('update:modelValue', 30)
     await flushPromises()
     await wrapper.find('.nl-btn--primary').trigger('click')
     await flushPromises()
-    expect(wrapper.find('[role="alert"]').text()).toBe('寫入失敗')
+    expect(useToastStore().current?.text).toBe('寫入失敗')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(useDirtyStore().isDirty).toBe(true)
   })
 
