@@ -47,7 +47,7 @@ describe('db store loading', () => {
   })
 
   it('loads counts keyed by type id', async () => {
-    vi.mocked(getTypeCounts).mockResolvedValue([{ typeId: 't-char', count: 24 }])
+    vi.mocked(getTypeCounts).mockResolvedValue([{ typeId: 't-char', count: 24, inherited: 0 }])
     const db = useDbStore()
     await db.loadCounts()
     expect(db.counts).toEqual({ 't-char': 24 })
@@ -150,7 +150,7 @@ describe('db store selection', () => {
 describe('db store refresh', () => {
   it('reloads types, counts, and the current type', async () => {
     vi.mocked(listTypes).mockResolvedValue([characters])
-    vi.mocked(getTypeCounts).mockResolvedValue([{ typeId: 't-char', count: 3 }])
+    vi.mocked(getTypeCounts).mockResolvedValue([{ typeId: 't-char', count: 3, inherited: 0 }])
     vi.mocked(listSlots).mockResolvedValue([nameSlot])
     vi.mocked(listEntrySummaries).mockResolvedValue([summary('e1', '林默')])
     const db = useDbStore()
@@ -235,7 +235,7 @@ describe('db store reset', () => {
     vi.mocked(listTypes).mockResolvedValue([characters])
     vi.mocked(listSlots).mockResolvedValue([nameSlot])
     vi.mocked(listEntrySummaries).mockResolvedValue([summary('e1', '林默')])
-    vi.mocked(getTypeCounts).mockResolvedValue([{ typeId: 't-char', count: 1 }])
+    vi.mocked(getTypeCounts).mockResolvedValue([{ typeId: 't-char', count: 1, inherited: 0 }])
     const db = useDbStore()
     await db.loadTypes()
     await db.loadCounts()
@@ -284,7 +284,7 @@ describe('db store generation', () => {
     const db = useDbStore()
     const p = db.loadCounts()
     db.reset()
-    d.resolve([{ typeId: 't-char', count: 24 }])
+    d.resolve([{ typeId: 't-char', count: 24, inherited: 0 }])
     await p
     expect(db.counts).toEqual({})
     expect(db.loading).toBe(false)
@@ -336,7 +336,7 @@ describe('db store generation', () => {
   it('drops a refresh that resolves after reset and does not load the new type', async () => {
     const d = deferred<EffectiveType[]>()
     vi.mocked(listTypes).mockReturnValueOnce(d.promise)
-    vi.mocked(getTypeCounts).mockResolvedValue([{ typeId: 't-char', count: 3 }])
+    vi.mocked(getTypeCounts).mockResolvedValue([{ typeId: 't-char', count: 3, inherited: 0 }])
     const db = useDbStore()
     const p = db.refresh()
     db.reset()

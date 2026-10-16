@@ -79,7 +79,7 @@ async function setup(
   setActivePinia(pinia)
   useSessionStore().info = { kind: options.kind ?? 'project', path: '/p', id: 'p1', name: 'N', groupStatus: null, groupId: null, groupFolder: null }
   vi.mocked(listTypes).mockResolvedValue([characters, factions])
-  vi.mocked(getTypeCounts).mockResolvedValue([{ typeId: 't-char', count: 24 }])
+  vi.mocked(getTypeCounts).mockResolvedValue([{ typeId: 't-char', count: 24, inherited: 6 }])
   vi.mocked(listSlots).mockResolvedValue(options.slots ?? [titleSlot, hiddenSlot])
   vi.mocked(listEntrySummaries).mockResolvedValue(options.summaries ?? sample)
   vi.mocked(getEntryNames).mockResolvedValue(options.names ?? [])
