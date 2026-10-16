@@ -1,3 +1,6 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const { call } = vi.hoisted(() => ({ call: vi.fn() }))
@@ -61,4 +64,28 @@ it('returns the result of the call', async () => {
   const info = { kind: 'group', path: '/g.db', id: 'x', name: 'G', groupStatus: null }
   call.mockResolvedValue(info)
   await expect(openGroupSession('/g.db')).resolves.toEqual(info)
+})
+
+const readSource = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
+const sessionTs = readSource('src/api/session.ts')
+
+it('wraps every #[tauri::command] in session.rs', () => {
+  const rust = readSource('src-tauri/src/commands/session.rs')
+  const names = [...rust.matchAll(/#\[tauri::command\][\s\S]*?fn (\w+)/g)].map((m) => m[1])
+  expect(names).toHaveLength(6)
+  for (const name of names) expect(sessionTs).toContain(`'${name}'`)
+})
+
+it('registers every command the wrappers call in lib.rs', async () => {
+  call.mockResolvedValue(undefined)
+  await createGroupSession('', '')
+  await createProjectSession('', '', null)
+  await openGroupSession('')
+  await openProjectSession('')
+  await sessionInfo()
+  await closeSession()
+  const lib = readSource('src-tauri/src/lib.rs')
+  const used = call.mock.calls.map((c) => c[0] as string)
+  expect(used).toHaveLength(6)
+  for (const name of used) expect(lib).toContain(`commands::session::${name}`)
 })
