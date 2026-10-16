@@ -1,10 +1,12 @@
 //! Entry type, slot, entry and alias commands. Logic lives in the `*_impl` functions.
 use rusqlite::{Connection, OptionalExtension};
 
+use crate::db::effective_entries::GROUP_ONLY;
 use crate::db::effective_entries::{
     AliasOrigin, EffectiveAlias, EffectiveEntry, EffectiveValue, EntrySource, add_alias_addition,
-    effective_aliases, effective_values, get_effective_entry, group_available,
-    list_effective_entries, list_overrides, remove_alias_addition, revert_override, set_override,
+    add_alias_addition_with_key, effective_aliases, effective_values, get_effective_entry,
+    group_available, list_effective_entries, list_overrides, remove_alias_addition,
+    revert_override, set_override,
 };
 use crate::db::effective_types::{
     EffectiveType, get_effective_type, list_effective_slots, list_effective_types,
@@ -13,8 +15,6 @@ use crate::db::types::{self, EntryType, Slot, SlotKind};
 use crate::db::{DbError, GroupStatus, entries, seed_builtin_types};
 use crate::ipc_error::IpcError;
 use crate::session::{Session, Sessions};
-
-const GROUP_ONLY: &str = "group data can only be changed from the group";
 
 fn invalid(message: &str) -> IpcError {
     IpcError {
@@ -179,6 +179,24 @@ pub fn entry_create_impl(
     })
 }
 
+/// Sets the handle of an own entry. Group entries are read-only from a project.
+#[allow(dead_code)] // Registered in lib.rs by the lead.
+pub fn entry_handle_set_impl(
+    sessions: &Sessions,
+    label: &str,
+    entry_id: &str,
+    handle: &str,
+) -> Result<EffectiveEntry, IpcError> {
+    sessions.with(label, |s| {
+        let conn = s.conn();
+        if get_effective_entry(conn, entry_id)?.source != EntrySource::Own {
+            return Err(group_only());
+        }
+        entries::set_handle(conn, entry_id, handle)?;
+        Ok(get_effective_entry(conn, entry_id)?)
+    })
+}
+
 pub fn entry_delete_impl(sessions: &Sessions, label: &str, id: &str) -> Result<(), IpcError> {
     sessions.with(label, |s| {
         let conn = s.conn();
@@ -305,8 +323,12 @@ fn rename_addition(
     {
         return Err(DbError::Invalid(format!("duplicate alias: {text}")));
     }
+    let key = effective_aliases(conn, group_entry_id)?
+        .into_iter()
+        .find(|a| a.id == id)
+        .and_then(|a| a.key);
     remove_alias_addition(conn, id)?;
-    add_alias_addition(conn, group_entry_id, text)?;
+    add_alias_addition_with_key(conn, group_entry_id, text, key.as_deref())?;
     Ok(())
 }
 
@@ -335,6 +357,7 @@ pub fn entry_alias_add_impl(
                     text: a.text,
                     is_primary: a.is_primary,
                     origin: AliasOrigin::Own,
+                    key: a.key,
                 })
             }
             _ => Ok(add_alias_addition(conn, entry_id, text)?),
@@ -514,6 +537,17 @@ pub fn entry_delete(
     id: String,
 ) -> Result<(), IpcError> {
     entry_delete_impl(&state, window.label(), &id)
+}
+
+#[allow(dead_code)] // Registered in lib.rs by the lead.
+#[tauri::command]
+pub fn entry_handle_set(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    entry_id: String,
+    handle: String,
+) -> Result<EffectiveEntry, IpcError> {
+    entry_handle_set_impl(&state, window.label(), &entry_id, &handle)
 }
 
 #[tauri::command]
@@ -1073,6 +1107,82 @@ mod tests {
         assert_eq!(e.message, GROUP_ONLY);
         let e = entry_alias_remove_impl(&sessions, "p", &group_alias).unwrap_err();
         assert_eq!(e.message, GROUP_ONLY);
+    }
+
+    #[test]
+    fn entry_handle_set_routes_by_entry_owner() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = dir.path().join("g.db");
+        let gid = put_group(&sessions, "g", &gpath);
+        put_project(
+            &sessions,
+            "p",
+            &dir.path().join("p.db"),
+            Some((gid.as_str(), gpath.as_path())),
+        );
+        let tid = types_list_impl(&sessions, "g").unwrap()[0]
+            .entry_type
+            .id
+            .clone();
+        let ge = entry_create_impl(&sessions, "g", &tid, Some("Hero")).unwrap();
+        let pe = entry_create_impl(&sessions, "p", &tid, Some("Mine")).unwrap();
+
+        let err = entry_handle_set_impl(&sessions, "p", &ge.id, "Other").unwrap_err();
+        assert_eq!(err.code, "invalid");
+        assert_eq!(err.message, GROUP_ONLY);
+        assert_eq!(
+            entry_handle_set_impl(&sessions, "p", &pe.id, "Hero")
+                .unwrap_err()
+                .code,
+            "invalid"
+        );
+        let set = entry_handle_set_impl(&sessions, "p", &pe.id, "Mine2").unwrap();
+        assert_eq!(set.handle, "Mine2");
+        let renamed = entry_handle_set_impl(&sessions, "g", &ge.id, "Renamed").unwrap();
+        assert_eq!(renamed.handle, "Renamed");
+        assert_eq!(
+            entry_handle_set_impl(&sessions, "nobody", &ge.id, "X")
+                .unwrap_err()
+                .code,
+            "noSession"
+        );
+    }
+
+    #[test]
+    fn renaming_a_project_addition_keeps_its_key() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = dir.path().join("g.db");
+        let gid = put_group(&sessions, "g", &gpath);
+        put_project(
+            &sessions,
+            "p",
+            &dir.path().join("p.db"),
+            Some((gid.as_str(), gpath.as_path())),
+        );
+        let tid = types_list_impl(&sessions, "g").unwrap()[0]
+            .entry_type
+            .id
+            .clone();
+        let ge = entry_create_impl(&sessions, "g", &tid, Some("Hero")).unwrap();
+        let added = sessions
+            .with("p", |s| {
+                Ok(crate::db::effective_entries::add_alias_addition_with_key(
+                    s.conn(),
+                    &ge.id,
+                    "Protagonist",
+                    Some("side"),
+                )?)
+            })
+            .unwrap();
+        entry_alias_rename_impl(&sessions, "p", &added.id, "Lead").unwrap();
+        let lead = entry_aliases_impl(&sessions, "p", &ge.id)
+            .unwrap()
+            .into_iter()
+            .find(|a| a.text == "Lead")
+            .unwrap();
+        assert_eq!(lead.key.as_deref(), Some("side"));
     }
 
     #[test]

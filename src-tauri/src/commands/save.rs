@@ -95,7 +95,9 @@ mod tests {
                 id: None,
                 text: "Nick".into(),
                 is_primary: false,
+                key: None,
             }]),
+            handle: None,
         };
         assert_eq!(
             entry_save_impl(&sessions, "g", &entry, &no_primary)
@@ -106,6 +108,7 @@ mod tests {
         let ok = EntryChanges {
             values: vec![value(&slot, Some("\"new\""))],
             aliases: None,
+            handle: None,
         };
         let saved = entry_save_impl(&sessions, "g", &entry, &ok).unwrap();
         assert_eq!(saved.values[0].value_json, "\"new\"");
@@ -113,6 +116,7 @@ mod tests {
         let bad_json = EntryChanges {
             values: vec![value(&slot, Some("{"))],
             aliases: None,
+            handle: None,
         };
         assert_eq!(
             entry_save_impl(&sessions, "g", &entry, &bad_json)
@@ -150,11 +154,22 @@ mod tests {
     }
 
     #[test]
+    fn payloads_without_handle_or_key_still_deserialize() {
+        let changes: EntryChanges = serde_json::from_str(
+            r#"{"values":[],"aliases":[{"id":null,"text":"Ann","isPrimary":true}]}"#,
+        )
+        .unwrap();
+        assert_eq!(changes.handle, None);
+        assert_eq!(changes.aliases.unwrap()[0].key, None);
+    }
+
+    #[test]
     fn missing_session_is_no_session() {
         let sessions = Sessions::default();
         let changes = EntryChanges {
             values: vec![],
             aliases: None,
+            handle: None,
         };
         assert_eq!(
             entry_save_impl(&sessions, "nobody", "e", &changes)

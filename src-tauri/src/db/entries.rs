@@ -1,9 +1,16 @@
 //! Entries, values and aliases.
 //! SQLite storage: one file per project and one per group.
 
+use std::collections::HashSet;
+
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
+use super::effective_entries::{GROUP_ONLY, group_available};
+use super::handle::{
+    HANDLE_IN_USE, KEY_IN_USE, MAX_HANDLE_GRAPHEMES, clean_handle, clean_key, fallback_handle,
+    normalize_key, sanitize, unique_handle,
+};
 use super::ids::{new_id, now_ms};
 use super::open::{DbError, Result};
 use super::tx::begin_write;
@@ -15,6 +22,7 @@ pub struct Entry {
     pub type_id: String,
     pub created_at: i64,
     pub updated_at: i64,
+    pub handle: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -25,6 +33,7 @@ pub struct EntryAlias {
     pub text: String,
     pub is_primary: bool,
     pub sort: i64,
+    pub key: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -40,6 +49,7 @@ fn entry_from_row(r: &rusqlite::Row) -> rusqlite::Result<Entry> {
         type_id: r.get(1)?,
         created_at: r.get(2)?,
         updated_at: r.get(3)?,
+        handle: r.get(4)?,
     })
 }
 
@@ -50,6 +60,7 @@ fn alias_from_row(r: &rusqlite::Row) -> rusqlite::Result<EntryAlias> {
         text: r.get(2)?,
         is_primary: r.get(3)?,
         sort: r.get(4)?,
+        key: r.get(5)?,
     })
 }
 
@@ -100,6 +111,43 @@ fn ensure_unique_text(
     Ok(())
 }
 
+/// Every handle key in use: own entries (except `except_id`) plus the group's when available.
+fn handle_keys_in_use(conn: &Connection, except_id: Option<&str>) -> Result<HashSet<String>> {
+    let mut keys: HashSet<String> = {
+        let mut stmt = conn.prepare(
+            "SELECT handle_key FROM main.entries
+             WHERE handle_key IS NOT NULL AND id IS NOT ?1",
+        )?;
+        let rows = stmt.query_map([except_id], |r| r.get(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    if group_available(conn)? {
+        let mut stmt =
+            conn.prepare("SELECT handle_key FROM grp.entries WHERE handle_key IS NOT NULL")?;
+        for key in stmt.query_map([], |r| r.get::<_, String>(0))? {
+            keys.insert(key?);
+        }
+    }
+    Ok(keys)
+}
+
+/// Checks a validated handle against the keys in use, then writes it. Returns whether it changed.
+pub(crate) fn write_handle(conn: &Connection, entry_id: &str, handle: &str) -> Result<bool> {
+    let current = get_entry(conn, entry_id)?.handle;
+    if current == handle {
+        return Ok(false);
+    }
+    if handle_keys_in_use(conn, Some(entry_id))?.contains(&normalize_key(handle)) {
+        return Err(DbError::Invalid(HANDLE_IN_USE.into()));
+    }
+    conn.execute(
+        "UPDATE entries SET handle = ?2, handle_key = ?3 WHERE id = ?1",
+        params![entry_id, handle, normalize_key(handle)],
+    )?;
+    Ok(true)
+}
+
+/// The handle comes from the primary alias text, suffixed when taken. Own and group handles are checked.
 pub fn create_entry(
     conn: &Connection,
     type_id: &str,
@@ -107,16 +155,36 @@ pub fn create_entry(
 ) -> Result<Entry> {
     let primary = primary_alias.map(clean_alias).transpose()?;
     let now = now_ms();
-    let entry = Entry {
+    let mut entry = Entry {
         id: new_id(),
         type_id: type_id.to_string(),
         created_at: now,
         updated_at: now,
+        handle: String::new(),
     };
     let tx = begin_write(conn)?;
+    let taken = handle_keys_in_use(&tx, None)?;
+    let base = match primary {
+        Some(text) => sanitize(text, MAX_HANDLE_GRAPHEMES),
+        None => String::new(),
+    };
+    let base = if base.is_empty() {
+        fallback_handle(&entry.id)
+    } else {
+        base
+    };
+    entry.handle = unique_handle(&|k| taken.contains(k), &base);
     tx.execute(
-        "INSERT INTO entries (id, type_id, created_at, updated_at) VALUES (?1, ?2, ?3, ?4)",
-        params![entry.id, entry.type_id, entry.created_at, entry.updated_at],
+        "INSERT INTO entries (id, type_id, created_at, updated_at, handle, handle_key)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            entry.id,
+            entry.type_id,
+            entry.created_at,
+            entry.updated_at,
+            entry.handle,
+            normalize_key(&entry.handle)
+        ],
     )?;
     if let Some(text) = primary {
         tx.execute(
@@ -128,9 +196,34 @@ pub fn create_entry(
     Ok(entry)
 }
 
+/// Sets the handle of an own entry. A group entry is read-only from a project.
+pub fn set_handle(conn: &Connection, entry_id: &str, handle: &str) -> Result<Entry> {
+    let handle = clean_handle(handle)?;
+    let tx = begin_write(conn)?;
+    if let Err(DbError::NotFound(what)) = get_entry(&tx, entry_id) {
+        let in_group = group_available(&tx)?
+            && tx
+                .query_row("SELECT 1 FROM grp.entries WHERE id = ?1", [entry_id], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .optional()?
+                .is_some();
+        return Err(if in_group {
+            DbError::Invalid(GROUP_ONLY.into())
+        } else {
+            DbError::NotFound(what)
+        });
+    }
+    if write_handle(&tx, entry_id, &handle)? {
+        touch_entry(&tx, entry_id)?;
+    }
+    tx.commit()?;
+    get_entry(conn, entry_id)
+}
+
 pub fn get_entry(conn: &Connection, id: &str) -> Result<Entry> {
     conn.query_row(
-        "SELECT id, type_id, created_at, updated_at FROM entries WHERE id = ?1",
+        "SELECT id, type_id, created_at, updated_at, COALESCE(handle, '') FROM entries WHERE id = ?1",
         [id],
         entry_from_row,
     )
@@ -141,7 +234,7 @@ pub fn get_entry(conn: &Connection, id: &str) -> Result<Entry> {
 /// Lists entries oldest first, optionally only those of `type_id`.
 pub fn list_entries(conn: &Connection, type_id: Option<&str>) -> Result<Vec<Entry>> {
     let mut stmt = conn.prepare(
-        "SELECT id, type_id, created_at, updated_at FROM entries
+        "SELECT id, type_id, created_at, updated_at, COALESCE(handle, '') FROM entries
          WHERE ?1 IS NULL OR type_id = ?1
          ORDER BY created_at, id",
     )?;
@@ -207,10 +300,27 @@ pub fn clear_value(conn: &Connection, entry_id: &str, slot_id: &str) -> Result<(
 
 /// The first alias of an entry becomes primary. New aliases are appended by `sort`.
 pub fn add_alias(conn: &Connection, entry_id: &str, text: &str) -> Result<EntryAlias> {
+    add_alias_with_key(conn, entry_id, text, None)
+}
+
+/// Like `add_alias`, with an optional key. A key is unique within the entry, ignoring case.
+pub fn add_alias_with_key(
+    conn: &Connection,
+    entry_id: &str,
+    text: &str,
+    key: Option<&str>,
+) -> Result<EntryAlias> {
     let text = clean_alias(text)?;
+    let key = key.map(clean_key).transpose()?;
     let tx = begin_write(conn)?;
     ensure_entry(&tx, entry_id)?;
     ensure_unique_text(&tx, entry_id, text, None)?;
+    if let Some(key) = &key {
+        let taken = entry_keys(&tx, entry_id)?;
+        if taken.iter().any(|k| normalize_key(k) == normalize_key(key)) {
+            return Err(DbError::Invalid(KEY_IN_USE.into()));
+        }
+    }
     let has_primary: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM entry_aliases WHERE entry_id = ?1 AND is_primary = 1)",
         [entry_id],
@@ -227,19 +337,35 @@ pub fn add_alias(conn: &Connection, entry_id: &str, text: &str) -> Result<EntryA
         text: text.to_string(),
         is_primary: !has_primary,
         sort,
+        key,
     };
     tx.execute(
-        "INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![alias.id, alias.entry_id, alias.text, alias.is_primary, alias.sort],
+        "INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort, key) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            alias.id,
+            alias.entry_id,
+            alias.text,
+            alias.is_primary,
+            alias.sort,
+            alias.key
+        ],
     )?;
     tx.commit()?;
     Ok(alias)
 }
 
+/// The non-null keys of an entry's own aliases.
+fn entry_keys(conn: &Connection, entry_id: &str) -> Result<Vec<String>> {
+    let mut stmt =
+        conn.prepare("SELECT key FROM entry_aliases WHERE entry_id = ?1 AND key IS NOT NULL")?;
+    let rows = stmt.query_map([entry_id], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Primary alias first, then by `sort`.
 pub fn list_aliases(conn: &Connection, entry_id: &str) -> Result<Vec<EntryAlias>> {
     let mut stmt = conn.prepare(
-        "SELECT id, entry_id, text, is_primary, sort FROM entry_aliases
+        "SELECT id, entry_id, text, is_primary, sort, key FROM entry_aliases
          WHERE entry_id = ?1
          ORDER BY is_primary DESC, sort, id",
     )?;
@@ -296,7 +422,10 @@ pub fn delete_alias(conn: &Connection, id: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::{create_group, create_project, open_group};
+    use crate::db::{
+        GroupStatus, create_group, create_project, meta_get, open_group, open_project,
+    };
+    use std::path::Path;
     use std::sync::Barrier;
     use std::thread;
     use std::thread::sleep;
@@ -501,6 +630,164 @@ mod tests {
         assert_eq!(list_aliases(&conn, &e.id).unwrap().len(), 2);
         delete_entry(&conn, &e.id).unwrap();
         assert!(list_entries(&conn, None).unwrap().is_empty());
+    }
+
+    /// Group with entry "Gray" and a project attached to it. Returns (group conn, project conn, gray id).
+    fn attached_pair(dir: &Path) -> (Connection, Connection, String) {
+        let gpath = dir.join("g.db");
+        let g = create_group(&gpath, "G").unwrap();
+        let gid = meta_get(&g, "id").unwrap().unwrap();
+        let gray = create_entry(&g, "t1", Some("Gray")).unwrap().id;
+        let ppath = dir.join("p.db");
+        drop(create_project(&ppath, "P", Some((&gid, gpath.to_str().unwrap()))).unwrap());
+        let (p, status) = open_project(&ppath).unwrap();
+        assert_eq!(status, GroupStatus::Attached);
+        (g, p, gray)
+    }
+
+    #[test]
+    fn create_derives_handle_and_suffixes_duplicates() {
+        let (_dir, conn) = group();
+        let a = create_entry(&conn, "t1", Some("Test")).unwrap();
+        let b = create_entry(&conn, "t1", Some("Test")).unwrap();
+        let c = create_entry(&conn, "t1", Some("新條目")).unwrap();
+        let d = create_entry(&conn, "t1", Some("新條目")).unwrap();
+        assert_eq!(a.handle, "Test");
+        assert_eq!(b.handle, "Test-2");
+        assert_eq!(c.handle, "新條目");
+        assert_eq!(d.handle, "新條目-2");
+        assert_eq!(get_entry(&conn, &b.id).unwrap().handle, "Test-2");
+    }
+
+    #[test]
+    fn create_without_a_usable_name_uses_fallback() {
+        let (_dir, conn) = group();
+        let e = create_entry(&conn, "t1", None).unwrap();
+        let f = create_entry(&conn, "t1", Some("@@@")).unwrap();
+        assert!(e.handle.starts_with("entry-"));
+        assert!(f.handle.starts_with("entry-"));
+        assert_ne!(e.handle, f.handle);
+    }
+
+    #[test]
+    fn renaming_the_primary_and_adding_aliases_keep_the_handle() {
+        let (_dir, conn) = group();
+        let e = create_entry(&conn, "t1", Some("Test")).unwrap();
+        let primary = list_aliases(&conn, &e.id).unwrap()[0].id.clone();
+        rename_alias(&conn, &primary, "Other").unwrap();
+        add_alias(&conn, &e.id, "Extra").unwrap();
+        assert_eq!(get_entry(&conn, &e.id).unwrap().handle, "Test");
+    }
+
+    #[test]
+    fn set_handle_rejects_taken_keys_and_accepts_own_case_change() {
+        let (_dir, conn) = group();
+        let a = create_entry(&conn, "t1", Some("Test")).unwrap();
+        let b = create_entry(&conn, "t1", Some("Bee")).unwrap();
+        assert!(is_invalid(set_handle(&conn, &b.id, "Test")));
+        assert!(is_invalid(set_handle(&conn, &b.id, "TEST")));
+        assert!(is_invalid(set_handle(&conn, &b.id, "a b")));
+        assert_eq!(get_entry(&conn, &b.id).unwrap().handle, "Bee");
+        assert_eq!(set_handle(&conn, &a.id, "TEST").unwrap().handle, "TEST");
+        assert_eq!(set_handle(&conn, &a.id, "TEST").unwrap().handle, "TEST");
+        assert_eq!(
+            set_handle(&conn, &b.id, "  Other  ").unwrap().handle,
+            "Other"
+        );
+        assert_eq!(
+            set_handle(&conn, &b.id, "e\u{301}").unwrap().handle,
+            "\u{e9}"
+        );
+        assert!(is_not_found(set_handle(&conn, "missing", "X")));
+    }
+
+    #[test]
+    fn project_handles_avoid_group_handles() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_g, p, _gray) = attached_pair(dir.path());
+        let own = create_entry(&p, "t1", Some("Gray")).unwrap();
+        assert_eq!(own.handle, "Gray-2");
+        assert!(is_invalid(set_handle(&p, &own.id, "gray")));
+        let mine = create_entry(&p, "t1", Some("Mine")).unwrap();
+        assert!(is_invalid(set_handle(&p, &mine.id, "GRAY")));
+        assert_eq!(set_handle(&p, &mine.id, "Mine2").unwrap().handle, "Mine2");
+    }
+
+    #[test]
+    fn project_cannot_change_a_group_handle() {
+        let dir = tempfile::tempdir().unwrap();
+        let (g, p, gray) = attached_pair(dir.path());
+        let err = set_handle(&p, &gray, "Other").unwrap_err();
+        assert!(matches!(err, DbError::Invalid(ref m) if m == GROUP_ONLY));
+        assert_eq!(get_entry(&g, &gray).unwrap().handle, "Gray");
+    }
+
+    #[test]
+    fn group_handle_matching_a_project_handle_is_not_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let (g, p, _gray) = attached_pair(dir.path());
+        let own = create_entry(&p, "t1", Some("Ann")).unwrap();
+        let theirs = create_entry(&g, "t1", Some("Ann")).unwrap();
+        assert_eq!(get_entry(&p, &own.id).unwrap().handle, "Ann");
+        assert_eq!(theirs.handle, "Ann");
+    }
+
+    #[test]
+    fn concurrent_creates_of_one_name_get_distinct_handles() {
+        for round in 0..10 {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(format!("h{round}.db"));
+            drop(create_group(&path, "G").unwrap());
+            let barrier = Barrier::new(2);
+            let run = || {
+                let conn = open_group(&path).unwrap();
+                barrier.wait();
+                create_entry(&conn, "t1", Some("Test")).unwrap().handle
+            };
+            let (a, b) = thread::scope(|s| {
+                let a = s.spawn(run);
+                let b = s.spawn(run);
+                (a.join().unwrap(), b.join().unwrap())
+            });
+            let mut got = vec![a, b];
+            got.sort();
+            assert_eq!(got, vec!["Test".to_string(), "Test-2".to_string()]);
+        }
+    }
+
+    #[test]
+    fn concurrent_set_handle_to_one_value_keeps_one() {
+        for round in 0..10 {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(format!("s{round}.db"));
+            let (a_id, b_id) = {
+                let conn = create_group(&path, "G").unwrap();
+                let a = create_entry(&conn, "t1", Some("A")).unwrap().id;
+                let b = create_entry(&conn, "t1", Some("B")).unwrap().id;
+                (a, b)
+            };
+            let barrier = Barrier::new(2);
+            let (a, b) = thread::scope(|s| {
+                let a = s.spawn(|| {
+                    let conn = open_group(&path).unwrap();
+                    barrier.wait();
+                    set_handle(&conn, &a_id, "Same").is_ok()
+                });
+                let b = s.spawn(|| {
+                    let conn = open_group(&path).unwrap();
+                    barrier.wait();
+                    set_handle(&conn, &b_id, "Same").is_ok()
+                });
+                (a.join().unwrap(), b.join().unwrap())
+            });
+            assert!(a ^ b, "exactly one set_handle must succeed");
+            let conn = open_group(&path).unwrap();
+            let handles = [
+                get_entry(&conn, &a_id).unwrap().handle,
+                get_entry(&conn, &b_id).unwrap().handle,
+            ];
+            assert_eq!(handles.iter().filter(|h| *h == "Same").count(), 1);
+        }
     }
 
     #[test]

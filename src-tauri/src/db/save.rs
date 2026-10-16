@@ -6,15 +6,15 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use crate::db::effective_entries::{
-    AliasOrigin, EffectiveAlias, EffectiveEntry, EffectiveValue, EntrySource, effective_aliases,
-    effective_values, get_effective_entry,
+    AliasOrigin, EffectiveAlias, EffectiveEntry, EffectiveValue, EntrySource, GROUP_ONLY,
+    effective_aliases, effective_values, get_effective_entry,
 };
-use crate::db::entries::{EntryAlias, list_aliases, touch_entry};
+use crate::db::entries::{EntryAlias, list_aliases, touch_entry, write_handle};
+use crate::db::handle::{KEY_IN_USE, clean_handle, clean_key, normalize_key, normalize_nfc};
 use crate::db::tx::begin_write;
 use crate::db::types::{Slot, SlotKind, list_slots};
 use crate::db::{DbError, Result, new_id};
 
-const GROUP_ONLY: &str = "group data can only be changed from the group";
 /// Frees alias texts mid-batch, so renames and primary swaps do not hit the unique indexes.
 const TEMP_PREFIX: &str = "tmp:";
 
@@ -24,6 +24,7 @@ pub struct AliasDraft {
     pub id: Option<String>,
     pub text: String,
     pub is_primary: bool,
+    pub key: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -38,6 +39,7 @@ pub struct ValueChange {
 pub struct EntryChanges {
     pub values: Vec<ValueChange>,
     pub aliases: Option<Vec<AliasDraft>>,
+    pub handle: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -177,9 +179,21 @@ fn trim_drafts(drafts: &[AliasDraft]) -> Result<Vec<AliasDraft>> {
                 id: d.id.clone(),
                 text: text.to_string(),
                 is_primary: d.is_primary,
+                key: d.key.as_deref().map(clean_key).transpose()?,
             })
         })
         .collect()
+}
+
+/// Keys are unique within the list, ignoring case.
+fn check_keys(desired: &[AliasDraft]) -> Result<()> {
+    let mut seen = HashSet::new();
+    for key in desired.iter().filter_map(|d| d.key.as_deref()) {
+        if !seen.insert(normalize_key(key)) {
+            return Err(DbError::Invalid(KEY_IN_USE.into()));
+        }
+    }
+    Ok(())
 }
 
 /// Rejects duplicate ids and duplicate texts within the list.
@@ -201,6 +215,7 @@ fn check_unique(desired: &[AliasDraft]) -> Result<()> {
 
 fn check_own_aliases(current: &[EntryAlias], desired: &[AliasDraft]) -> Result<()> {
     check_unique(desired)?;
+    check_keys(desired)?;
     for d in desired {
         if let Some(id) = &d.id {
             if !current.iter().any(|a| &a.id == id) {
@@ -263,7 +278,7 @@ fn apply_own_aliases(
         changed = true;
     }
     tx.execute(
-        "UPDATE main.entry_aliases SET text = ?2 || id, is_primary = 0 WHERE entry_id = ?1",
+        "UPDATE main.entry_aliases SET text = ?2 || id, is_primary = 0, key = NULL WHERE entry_id = ?1",
         params![entry_id, TEMP_PREFIX],
     )?;
     for (index, d) in desired.iter().enumerate() {
@@ -271,20 +286,24 @@ fn apply_own_aliases(
         match &d.id {
             Some(id) => {
                 let unchanged = current.iter().find(|a| &a.id == id).is_some_and(|old| {
-                    old.text == d.text && old.is_primary == d.is_primary && old.sort == sort
+                    old.text == d.text
+                        && old.is_primary == d.is_primary
+                        && old.sort == sort
+                        && old.key == d.key
                 });
                 changed |= !unchanged;
                 tx.execute(
-                    "UPDATE main.entry_aliases SET text = ?2, is_primary = ?3, sort = ?4 WHERE id = ?1",
-                    params![id, d.text, d.is_primary, sort],
+                    "UPDATE main.entry_aliases SET text = ?2, is_primary = ?3, sort = ?4, key = ?5
+                     WHERE id = ?1",
+                    params![id, d.text, d.is_primary, sort, d.key],
                 )?;
             }
             None => {
                 changed = true;
                 tx.execute(
-                    "INSERT INTO main.entry_aliases (id, entry_id, text, is_primary, sort)
-                     VALUES (?1, ?2, ?3, ?4, ?5)",
-                    params![new_id(), entry_id, d.text, d.is_primary, sort],
+                    "INSERT INTO main.entry_aliases (id, entry_id, text, is_primary, sort, key)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![new_id(), entry_id, d.text, d.is_primary, sort, d.key],
                 )?;
             }
         }
@@ -295,6 +314,7 @@ fn apply_own_aliases(
 /// Group aliases must stay as they are. Only the project's additions may change.
 fn check_group_aliases(current: &[EffectiveAlias], desired: &[AliasDraft]) -> Result<()> {
     check_unique(desired)?;
+    check_keys(desired)?;
     for d in desired {
         if let Some(id) = &d.id {
             if !current.iter().any(|a| &a.id == id) {
@@ -311,7 +331,9 @@ fn check_group_aliases(current: &[EffectiveAlias], desired: &[AliasDraft]) -> Re
         let kept = desired
             .iter()
             .find(|d| d.id.as_deref() == Some(group.id.as_str()));
-        let same = kept.is_some_and(|d| d.text == group.text && d.is_primary == group.is_primary);
+        let same = kept.is_some_and(|d| {
+            d.text == group.text && d.is_primary == group.is_primary && d.key == group.key
+        });
         if !same {
             return Err(DbError::Invalid(GROUP_ONLY.into()));
         }
@@ -371,7 +393,7 @@ fn apply_additions(
         )?;
     }
     tx.execute(
-        "UPDATE main.entry_alias_additions SET text = ?2 || id WHERE group_entry_id = ?1",
+        "UPDATE main.entry_alias_additions SET text = ?2 || id, key = NULL WHERE group_entry_id = ?1",
         params![group_entry_id, TEMP_PREFIX],
     )?;
     for (index, d) in desired.iter().enumerate() {
@@ -380,20 +402,45 @@ fn apply_additions(
             Some(id) if group_ids.contains(id.as_str()) => {}
             Some(id) => {
                 tx.execute(
-                    "UPDATE main.entry_alias_additions SET text = ?2, sort = ?3 WHERE id = ?1",
-                    params![id, d.text, sort],
+                    "UPDATE main.entry_alias_additions SET text = ?2, sort = ?3, key = ?4 WHERE id = ?1",
+                    params![id, d.text, sort, d.key],
                 )?;
             }
             None => {
                 tx.execute(
-                    "INSERT INTO main.entry_alias_additions (id, group_entry_id, text, sort)
-                     VALUES (?1, ?2, ?3, ?4)",
-                    params![new_id(), group_entry_id, d.text, sort],
+                    "INSERT INTO main.entry_alias_additions (id, group_entry_id, text, sort, key)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![new_id(), group_entry_id, d.text, sort, d.key],
                 )?;
             }
         }
     }
     Ok(())
+}
+
+/// Own entries: the cleaned handle to write, if given. Group entries may only restate their handle.
+fn check_handle(
+    conn: &Connection,
+    entry_id: &str,
+    own: bool,
+    handle: Option<&str>,
+) -> Result<Option<String>> {
+    let Some(raw) = handle else {
+        return Ok(None);
+    };
+    if own {
+        return clean_handle(raw).map(Some);
+    }
+    let current: String = conn.query_row(
+        "SELECT COALESCE(handle, '') FROM grp.entries WHERE id = ?1",
+        [entry_id],
+        |r| r.get(0),
+    )?;
+    if normalize_nfc(raw.trim()) == current {
+        Ok(None)
+    } else {
+        Err(DbError::Invalid(GROUP_ONLY.into()))
+    }
 }
 
 /// Saves one entry's values and, when given, its full alias list, in one transaction.
@@ -405,6 +452,7 @@ pub fn save_entry(conn: &Connection, entry_id: &str, changes: &EntryChanges) -> 
         check_json("value_json", change.value_json.as_deref())?;
     }
     let desired = changes.aliases.as_deref().map(trim_drafts).transpose()?;
+    let handle = check_handle(&tx, entry_id, own, changes.handle.as_deref())?;
     let own_current = if own {
         list_aliases(&tx, entry_id)?
     } else {
@@ -427,6 +475,9 @@ pub fn save_entry(conn: &Connection, entry_id: &str, changes: &EntryChanges) -> 
         let mut changed = apply_own_values(&tx, entry_id, &changes.values)?;
         if let Some(desired) = &desired {
             changed |= apply_own_aliases(&tx, entry_id, &own_current, desired)?;
+        }
+        if let Some(handle) = &handle {
+            changed |= write_handle(&tx, entry_id, handle)?;
         }
         if changed {
             touch_entry(&tx, entry_id)?;
@@ -468,6 +519,7 @@ mod tests {
             id: id.map(str::to_string),
             text: text.into(),
             is_primary: primary,
+            key: None,
         }
     }
 
@@ -479,7 +531,11 @@ mod tests {
     }
 
     fn changes(values: Vec<ValueChange>, aliases: Option<Vec<AliasDraft>>) -> EntryChanges {
-        EntryChanges { values, aliases }
+        EntryChanges {
+            values,
+            aliases,
+            handle: None,
+        }
     }
 
     fn pairs(list: &[EffectiveAlias]) -> Vec<(String, bool)> {
@@ -662,6 +718,276 @@ mod tests {
         assert_eq!(effective_values(&conn, &id).unwrap(), before_values);
         assert_eq!(list_aliases(&conn, &id).unwrap(), before_aliases);
         assert_eq!(get_entry(&conn, &id).unwrap().updated_at, before.updated_at);
+    }
+
+    fn keyed(id: Option<&str>, text: &str, primary: bool, key: Option<&str>) -> AliasDraft {
+        AliasDraft {
+            id: id.map(str::to_string),
+            text: text.into(),
+            is_primary: primary,
+            key: key.map(str::to_string),
+        }
+    }
+
+    fn with_handle(handle: &str) -> EntryChanges {
+        EntryChanges {
+            values: vec![],
+            aliases: None,
+            handle: Some(handle.into()),
+        }
+    }
+
+    fn is_invalid<T>(r: Result<T>) -> bool {
+        matches!(r, Err(DbError::Invalid(_)))
+    }
+
+    /// The drafts that keep a group entry's aliases as they are.
+    fn group_drafts(conn: &Connection, entry_id: &str) -> Vec<AliasDraft> {
+        effective_aliases(conn, entry_id)
+            .unwrap()
+            .into_iter()
+            .filter(|a| a.origin == AliasOrigin::Group)
+            .map(|a| keyed(Some(a.id.as_str()), &a.text, a.is_primary, a.key.as_deref()))
+            .collect()
+    }
+
+    #[test]
+    fn own_alias_keys_are_unique_per_entry_ignoring_case() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
+        let id = own_entry(&conn);
+        let (ann, annie) = ids_of(&conn, &id);
+        let ok = changes(
+            vec![],
+            Some(vec![
+                keyed(Some(&ann), "Ann", true, Some("young")),
+                keyed(Some(&annie), "Annie", false, Some("Old")),
+            ]),
+        );
+        save_entry(&conn, &id, &ok).unwrap();
+        let keys: Vec<Option<String>> = list_aliases(&conn, &id)
+            .unwrap()
+            .into_iter()
+            .map(|a| a.key)
+            .collect();
+        assert_eq!(keys, vec![Some("young".into()), Some("Old".into())]);
+
+        let dup = changes(
+            vec![],
+            Some(vec![
+                keyed(Some(&ann), "Ann", true, Some("young")),
+                keyed(Some(&annie), "Annie", false, Some("YOUNG")),
+            ]),
+        );
+        assert!(is_invalid(save_entry(&conn, &id, &dup)));
+
+        let other = own_entry(&conn);
+        let (oa, oannie) = ids_of(&conn, &other);
+        let reuse = changes(
+            vec![],
+            Some(vec![
+                keyed(Some(&oa), "Ann", true, Some("young")),
+                keyed(Some(&oannie), "Annie", false, None),
+            ]),
+        );
+        save_entry(&conn, &other, &reuse).unwrap();
+    }
+
+    #[test]
+    fn own_alias_keys_swap_within_one_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
+        let id = own_entry(&conn);
+        let (ann, annie) = ids_of(&conn, &id);
+        let first = changes(
+            vec![],
+            Some(vec![
+                keyed(Some(&ann), "Ann", true, Some("x")),
+                keyed(Some(&annie), "Annie", false, Some("y")),
+            ]),
+        );
+        save_entry(&conn, &id, &first).unwrap();
+        let swapped = changes(
+            vec![],
+            Some(vec![
+                keyed(Some(&ann), "Ann", true, Some("y")),
+                keyed(Some(&annie), "Annie", false, Some("x")),
+            ]),
+        );
+        save_entry(&conn, &id, &swapped).unwrap();
+        let keys: Vec<Option<String>> = list_aliases(&conn, &id)
+            .unwrap()
+            .into_iter()
+            .map(|a| a.key)
+            .collect();
+        assert_eq!(keys, vec![Some("y".into()), Some("x".into())]);
+    }
+
+    #[test]
+    fn own_alias_keys_reject_bad_input_and_write_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
+        let id = own_entry(&conn);
+        let (ann, annie) = ids_of(&conn, &id);
+        let long = "k".repeat(21);
+        for bad in ["a@b", "   ", long.as_str()] {
+            let c = changes(
+                vec![],
+                Some(vec![
+                    keyed(Some(&ann), "Ann", true, Some(bad)),
+                    keyed(Some(&annie), "Annie", false, None),
+                ]),
+            );
+            assert!(is_invalid(save_entry(&conn, &id, &c)), "accepted {bad:?}");
+        }
+        assert!(
+            list_aliases(&conn, &id)
+                .unwrap()
+                .iter()
+                .all(|a| a.key.is_none())
+        );
+    }
+
+    #[test]
+    fn save_changes_handle_under_set_handle_rules() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
+        let id = own_entry(&conn);
+        create_entry(&conn, "t1", Some("Other")).unwrap();
+        assert_eq!(get_entry(&conn, &id).unwrap().handle, "Ann");
+        assert!(is_invalid(save_entry(&conn, &id, &with_handle("OTHER"))));
+        assert_eq!(get_entry(&conn, &id).unwrap().handle, "Ann");
+        save_entry(&conn, &id, &with_handle(" Fresh ")).unwrap();
+        assert_eq!(get_entry(&conn, &id).unwrap().handle, "Fresh");
+        save_entry(&conn, &id, &with_handle("Fresh")).unwrap();
+        assert_eq!(get_entry(&conn, &id).unwrap().handle, "Fresh");
+    }
+
+    #[test]
+    fn failed_handle_change_rolls_back_the_whole_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
+        let id = own_entry(&conn);
+        let (ann, _) = ids_of(&conn, &id);
+        let before_values = effective_values(&conn, &id).unwrap();
+        let before_aliases = list_aliases(&conn, &id).unwrap();
+        let before = get_entry(&conn, &id).unwrap();
+        conn.execute_batch(
+            "CREATE TRIGGER boom_handle BEFORE UPDATE OF handle ON entries WHEN NEW.handle = 'boom'
+             BEGIN SELECT RAISE(ABORT, 'boom'); END;",
+        )
+        .unwrap();
+
+        let r = save_entry(
+            &conn,
+            &id,
+            &EntryChanges {
+                values: vec![value("s1", Some("\"new\"")), value("s2", None)],
+                aliases: Some(vec![keyed(Some(&ann), "Renamed", true, Some("k"))]),
+                handle: Some("boom".into()),
+            },
+        );
+        assert!(r.is_err());
+        assert_eq!(effective_values(&conn, &id).unwrap(), before_values);
+        assert_eq!(list_aliases(&conn, &id).unwrap(), before_aliases);
+        let after = get_entry(&conn, &id).unwrap();
+        assert_eq!(after.handle, before.handle);
+        assert_eq!(after.updated_at, before.updated_at);
+    }
+
+    #[test]
+    fn project_cannot_change_group_handle_or_group_alias_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid, ann) = seeded_group(dir.path());
+        let g = open_group(&gpath).unwrap();
+        let (ga, gb) = ids_of(&g, &ann);
+        save_entry(
+            &g,
+            &ann,
+            &changes(
+                vec![],
+                Some(vec![
+                    keyed(Some(&ga), "Ann", true, Some("main")),
+                    keyed(Some(&gb), "Annie", false, None),
+                ]),
+            ),
+        )
+        .unwrap();
+        let p = attached(dir.path(), &gid, &gpath);
+
+        assert!(matches!(
+            save_entry(&p, &ann, &with_handle("Other")),
+            Err(DbError::Invalid(ref m)) if m == GROUP_ONLY
+        ));
+        save_entry(&p, &ann, &with_handle("Ann")).unwrap();
+
+        let mut drafts = group_drafts(&p, &ann);
+        drafts[0].key = None;
+        assert!(matches!(
+            save_entry(&p, &ann, &changes(vec![], Some(drafts))),
+            Err(DbError::Invalid(ref m)) if m == GROUP_ONLY
+        ));
+
+        let mine = create_entry(&p, "t1", Some("Mine")).unwrap().id;
+        assert!(is_invalid(save_entry(&p, &mine, &with_handle("Ann"))));
+    }
+
+    #[test]
+    fn project_addition_keys_are_unique_against_group_keys_and_each_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid, ann) = seeded_group(dir.path());
+        let g = open_group(&gpath).unwrap();
+        let (ga, gb) = ids_of(&g, &ann);
+        save_entry(
+            &g,
+            &ann,
+            &changes(
+                vec![],
+                Some(vec![
+                    keyed(Some(&ga), "Ann", true, Some("main")),
+                    keyed(Some(&gb), "Annie", false, None),
+                ]),
+            ),
+        )
+        .unwrap();
+        let p = attached(dir.path(), &gid, &gpath);
+
+        let mut clash = group_drafts(&p, &ann);
+        clash.push(keyed(None, "Side", false, Some("MAIN")));
+        assert!(is_invalid(save_entry(
+            &p,
+            &ann,
+            &changes(vec![], Some(clash))
+        )));
+
+        let mut twice = group_drafts(&p, &ann);
+        twice.push(keyed(None, "A", false, Some("x")));
+        twice.push(keyed(None, "B", false, Some("X")));
+        assert!(is_invalid(save_entry(
+            &p,
+            &ann,
+            &changes(vec![], Some(twice))
+        )));
+
+        let mut ok = group_drafts(&p, &ann);
+        ok.push(keyed(None, "A", false, Some("x")));
+        ok.push(keyed(None, "B", false, Some("y")));
+        save_entry(&p, &ann, &changes(vec![], Some(ok))).unwrap();
+
+        let eff = effective_aliases(&p, &ann).unwrap();
+        let id_of = |t: &str| eff.iter().find(|a| a.text == t).unwrap().id.clone();
+        let (a_id, b_id) = (id_of("A"), id_of("B"));
+        let mut swapped = group_drafts(&p, &ann);
+        swapped.push(keyed(Some(&a_id), "A", false, Some("y")));
+        swapped.push(keyed(Some(&b_id), "B", false, Some("x")));
+        save_entry(&p, &ann, &changes(vec![], Some(swapped))).unwrap();
+        let keys: Vec<Option<String>> = effective_aliases(&p, &ann)
+            .unwrap()
+            .into_iter()
+            .filter(|a| a.origin == AliasOrigin::Project)
+            .map(|a| a.key)
+            .collect();
+        assert_eq!(keys, vec![Some("y".into()), Some("x".into())]);
     }
 
     fn draft(id: Option<&str>, name: &str, kind: SlotKind) -> SlotDraft {

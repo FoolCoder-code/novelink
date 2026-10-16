@@ -7,11 +7,14 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
 use super::entries::Entry;
+use super::handle::{KEY_IN_USE, clean_key, normalize_key};
 use super::ids::new_id;
 use super::open::{DbError, Result};
 use super::relations::Relation;
 use super::schema::GROUP_MIGRATIONS;
 use super::tx::begin_write;
+
+pub const GROUP_ONLY: &str = "group data can only be changed from the group";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -29,6 +32,7 @@ pub struct EffectiveEntry {
     pub source: EntrySource,
     pub created_at: i64,
     pub updated_at: i64,
+    pub handle: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +66,7 @@ pub struct EffectiveAlias {
     pub text: String,
     pub is_primary: bool,
     pub origin: AliasOrigin,
+    pub key: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,6 +108,7 @@ fn entry_row(r: &Row) -> rusqlite::Result<Entry> {
         type_id: r.get(1)?,
         created_at: r.get(2)?,
         updated_at: r.get(3)?,
+        handle: r.get(4)?,
     })
 }
 
@@ -110,7 +116,8 @@ fn raw_entry(conn: &Connection, schema: &str, id: &str) -> Result<Option<Entry>>
     Ok(conn
         .query_row(
             &format!(
-                "SELECT id, type_id, created_at, updated_at FROM {schema}.entries WHERE id = ?1"
+                "SELECT id, type_id, created_at, updated_at, COALESCE(handle, '')
+                 FROM {schema}.entries WHERE id = ?1"
             ),
             [id],
             entry_row,
@@ -120,7 +127,7 @@ fn raw_entry(conn: &Connection, schema: &str, id: &str) -> Result<Option<Entry>>
 
 fn list_raw(conn: &Connection, schema: &str, type_id: Option<&str>) -> Result<Vec<Entry>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT id, type_id, created_at, updated_at FROM {schema}.entries
+        "SELECT id, type_id, created_at, updated_at, COALESCE(handle, '') FROM {schema}.entries
          WHERE ?1 IS NULL OR type_id = ?1"
     ))?;
     let rows = stmt.query_map([type_id], entry_row)?;
@@ -149,6 +156,7 @@ fn to_effective(entry: Entry, source: EntrySource) -> EffectiveEntry {
         source,
         created_at: entry.created_at,
         updated_at: entry.updated_at,
+        handle: entry.handle,
     }
 }
 
@@ -299,6 +307,7 @@ fn alias_list(
             text: r.get(1)?,
             is_primary: r.get(2)?,
             origin,
+            key: r.get(3)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -309,7 +318,7 @@ pub fn effective_aliases(conn: &Connection, entry_id: &str) -> Result<Vec<Effect
     if get_effective_entry(conn, entry_id)?.source == EntrySource::Own {
         return alias_list(
             conn,
-            "SELECT id, text, is_primary FROM main.entry_aliases
+            "SELECT id, text, is_primary, key FROM main.entry_aliases
              WHERE entry_id = ?1 ORDER BY is_primary DESC, sort, id",
             entry_id,
             AliasOrigin::Own,
@@ -317,14 +326,14 @@ pub fn effective_aliases(conn: &Connection, entry_id: &str) -> Result<Vec<Effect
     }
     let mut out = alias_list(
         conn,
-        "SELECT id, text, is_primary FROM grp.entry_aliases
+        "SELECT id, text, is_primary, key FROM grp.entry_aliases
          WHERE entry_id = ?1 ORDER BY sort, id",
         entry_id,
         AliasOrigin::Group,
     )?;
     out.extend(alias_list(
         conn,
-        "SELECT id, text, 0 FROM main.entry_alias_additions
+        "SELECT id, text, 0, key FROM main.entry_alias_additions
          WHERE group_entry_id = ?1 ORDER BY sort, id",
         entry_id,
         AliasOrigin::Project,
@@ -338,30 +347,51 @@ pub fn add_alias_addition(
     group_entry_id: &str,
     text: &str,
 ) -> Result<EffectiveAlias> {
+    add_alias_addition_with_key(conn, group_entry_id, text, None)
+}
+
+/// Like `add_alias_addition`, with an optional key. A key must not repeat a key of the group's
+/// aliases or of the other additions, ignoring case.
+pub fn add_alias_addition_with_key(
+    conn: &Connection,
+    group_entry_id: &str,
+    text: &str,
+    key: Option<&str>,
+) -> Result<EffectiveAlias> {
     let text = text.trim();
     if text.is_empty() {
         return Err(DbError::Invalid("alias text is empty".into()));
     }
+    let key = key.map(clean_key).transpose()?;
     let tx = begin_write(conn)?;
     ensure_group_entry(&tx, group_entry_id)?;
-    if effective_aliases(&tx, group_entry_id)?
-        .iter()
-        .any(|a| a.text == text)
-    {
+    let current = effective_aliases(&tx, group_entry_id)?;
+    if current.iter().any(|a| a.text == text) {
         return Err(DbError::Invalid(format!("duplicate alias: {text}")));
+    }
+    if let Some(key) = &key {
+        let norm = normalize_key(key);
+        if current
+            .iter()
+            .filter_map(|a| a.key.as_deref())
+            .any(|k| normalize_key(k) == norm)
+        {
+            return Err(DbError::Invalid(KEY_IN_USE.into()));
+        }
     }
     let alias = EffectiveAlias {
         id: new_id(),
         text: text.to_string(),
         is_primary: false,
         origin: AliasOrigin::Project,
+        key,
     };
     tx.execute(
-        "INSERT INTO main.entry_alias_additions (id, group_entry_id, text, sort)
+        "INSERT INTO main.entry_alias_additions (id, group_entry_id, text, sort, key)
          VALUES (?1, ?2, ?3,
            (SELECT COALESCE(MAX(sort), -1) + 1 FROM main.entry_alias_additions
-            WHERE group_entry_id = ?2))",
-        params![alias.id, group_entry_id, alias.text],
+            WHERE group_entry_id = ?2), ?4)",
+        params![alias.id, group_entry_id, alias.text, alias.key],
     )?;
     tx.commit()?;
     Ok(alias)
