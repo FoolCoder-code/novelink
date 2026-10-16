@@ -31,6 +31,7 @@ Tauri 2 + Vue 3 (TypeScript, Pinia, Vue Router) desktop app for novelists. Targe
 - Interface labels show two languages, for example "專案 Projects". Do not add an i18n framework or string-resource format until the author decides.
 - Settings never inherit. Only Group → Project inheritance exists, for DB entries and timeline events. Override per field.
 - Entity types: shape and color are user-configurable.
+- Write minimal comments. Limit each comment to 2-3 lines. Skip comments for trivial code.
 - Word count only counts. Add no goals or progress bars.
 - Local storage is **SQLite**. Run it from the Rust side. Keep schema migrations in `src-tauri/`.
 
