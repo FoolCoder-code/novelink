@@ -117,10 +117,11 @@ describe('DbAppearancesView project list', () => {
     expect(items(wrapper).map((t) => t.slice(-6))).toEqual(['提及 5 次', '提及 2 次', '提及 1 次'])
   })
 
-  it('wraps the list in a ViewBar with sort and view options', async () => {
+  it('wraps the list in a ViewBar with sort only', async () => {
     const { wrapper } = await mountView()
     expect(wrapper.findComponent(ViewBar).exists()).toBe(true)
     expect(wrapper.find('[role="toolbar"]').text()).toContain('章節順序')
+    expect(wrapper.find('[role="toolbar"]').text()).not.toContain('清單')
   })
 
   it('passes the appearances tab to the header', async () => {

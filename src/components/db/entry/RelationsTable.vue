@@ -48,7 +48,6 @@ const aliasDrafts = reactive<Record<string, string>>({})
 
 const groupKey = ref('none')
 const sortKey = ref('target')
-const viewKey = ref('table')
 
 const groupOptions = [
   { value: 'none', label: '無' },
@@ -58,10 +57,6 @@ const sortOptions = [
   { value: 'target', label: '對象' },
   { value: 'kind', label: '種類' },
   { value: 'created', label: '建立順序' },
-]
-const viewOptions = [
-  { value: 'list', label: '列表 List', icon: 'list' as const },
-  { value: 'table', label: '表格 Table', icon: 'table' as const },
 ]
 
 const newKind = ref('')
@@ -285,18 +280,15 @@ onBeforeUnmount(() => clearTimeout(timer))
     <ViewBar
       :group-options="groupOptions"
       :sort-options="sortOptions"
-      :view-options="viewOptions"
       :group="groupKey"
       :sort="sortKey"
-      :view="viewKey"
       @update:group="groupKey = $event"
       @update:sort="sortKey = $event"
-      @update:view="viewKey = $event"
     />
 
     <p v-if="actionError" role="alert" class="nl-help nl-help--error">{{ actionError }}</p>
 
-    <table class="rt__table" :class="{ 'rt__table--list': viewKey === 'list' }">
+    <table class="rt__table">
       <thead>
         <tr>
           <th scope="col">方向 Direction</th>
@@ -499,9 +491,6 @@ onBeforeUnmount(() => clearTimeout(timer))
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
   color: var(--ink);
-}
-.rt__table--list td {
-  padding-block: 4px;
 }
 .rt__group {
   padding-top: 12px;

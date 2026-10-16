@@ -43,7 +43,6 @@ const aliases = ref<EffectiveAlias[]>([])
 const rows = ref<Row[]>([])
 const loadError = ref<string | null>(null)
 const sortKey = ref('order')
-const viewKey = ref('list')
 
 const primaryName = computed(() => aliases.value.find((a) => a.isPrimary)?.text ?? '')
 
@@ -51,7 +50,6 @@ const sortOptions = [
   { value: 'order', label: '章節順序' },
   { value: 'mentions', label: '提及次數' },
 ]
-const viewOptions = [{ value: 'list', label: '清單 List', icon: 'list' as const }]
 
 const sorted = computed(() => {
   const list = [...rows.value]
@@ -158,11 +156,8 @@ onMounted(() => {
       <template v-else>
         <ViewBar
           :sort-options="sortOptions"
-          :view-options="viewOptions"
           :sort="sortKey"
-          :view="viewKey"
           @update:sort="sortKey = $event"
-          @update:view="viewKey = $event"
         />
         <p v-if="rows.length === 0" class="nl-help">這個條目還沒有出現在任何場景</p>
         <ul v-else class="da__list">

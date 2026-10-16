@@ -140,7 +140,7 @@ describe('RelationsTable rows', () => {
     expect(rowFor(wrapper, '隸屬')!.find('a').attributes('href')).toBe('/group/db/t-fac/e2')
   })
 
-  it('wraps the table in a ViewBar with grouping, sorting and view options', async () => {
+  it('wraps the table in a ViewBar with grouping and sorting', async () => {
     const { wrapper } = await mountTable()
     expect(wrapper.findComponent(ViewBar).exists()).toBe(true)
     expect(wrapper.find('[role="toolbar"]').exists()).toBe(true)
@@ -162,13 +162,6 @@ describe('RelationsTable rows', () => {
     expect(kinds).toEqual(['同伴', '隸屬'])
   })
 
-  it('applies the compact class in list view', async () => {
-    const { wrapper } = await mountTable()
-    expect(wrapper.find('table').classes()).not.toContain('rt__table--list')
-    wrapper.findComponent(ViewBar).vm.$emit('update:view', 'list')
-    await flushPromises()
-    expect(wrapper.find('table').classes()).toContain('rt__table--list')
-  })
 })
 
 describe('RelationsTable add relation', () => {
