@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { ENTITY_COLOR_TOKENS, type EntityColorToken, type Shape } from '@/db/entityVisual'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import EntityShape from '@/components/db/EntityShape.vue'
+import { ENTITY_COLOR_TOKENS, SHAPES, type EntityColorToken, type Shape } from '@/db/entityVisual'
 
 const props = defineProps<{ open: boolean }>()
 
@@ -11,7 +12,25 @@ const emit = defineEmits<{
 
 const TITLE_ID = 'nt-title'
 const NAME_ID = 'nt-name'
+const SHAPE_LABEL_ID = 'nt-shape-label'
+const COLOR_LABEL_ID = 'nt-color-label'
 const FOCUSABLE = 'button, input, [tabindex]'
+
+const SHAPE_OPTIONS: { value: Shape; label: string }[] = [
+  { value: 'circle', label: '圓 Circle' },
+  { value: 'diamond', label: '菱形 Diamond' },
+  { value: 'triangle', label: '三角形 Triangle' },
+  { value: 'hexagon', label: '六邊形 Hexagon' },
+  { value: 'rounded-square', label: '圓角方形 Rounded square' },
+]
+
+const COLOR_OPTIONS: { value: EntityColorToken; label: string }[] = [
+  { value: 'entity-character', label: '角色色' },
+  { value: 'entity-location', label: '地點色' },
+  { value: 'entity-item', label: '物品色' },
+  { value: 'entity-faction', label: '勢力色' },
+  { value: 'entity-event', label: '事件色' },
+]
 
 const dialogEl = ref<HTMLElement | null>(null)
 const nameInput = ref<HTMLInputElement | null>(null)
@@ -55,6 +74,23 @@ onMounted(() => {
 })
 
 onUnmounted(restoreFocus)
+
+function onRadioKey(e: KeyboardEvent, values: readonly string[], current: string, pick: (v: string) => void) {
+  const step = ['ArrowRight', 'ArrowDown'].includes(e.key) ? 1 : ['ArrowLeft', 'ArrowUp'].includes(e.key) ? -1 : 0
+  if (!step) return
+  e.preventDefault()
+  const group = (e.currentTarget as HTMLElement).closest('[role="radiogroup"]')
+  pick(values[(values.indexOf(current) + step + values.length) % values.length])
+  nextTick(() => group?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus())
+}
+
+function onShapeKey(e: KeyboardEvent) {
+  onRadioKey(e, SHAPES, shape.value, (v) => (shape.value = v as Shape))
+}
+
+function onColorKey(e: KeyboardEvent) {
+  onRadioKey(e, ENTITY_COLOR_TOKENS, color.value, (v) => (color.value = v as EntityColorToken))
+}
 
 function trapTab(e: KeyboardEvent) {
   const root = dialogEl.value
@@ -103,6 +139,54 @@ function trapTab(e: KeyboardEvent) {
             maxlength="40"
             autocomplete="off"
           />
+        </div>
+
+        <div class="nl-field">
+          <span :id="SHAPE_LABEL_ID" class="nl-label">形狀 Shape</span>
+          <div role="radiogroup" :aria-labelledby="SHAPE_LABEL_ID" class="nl-newtype__options">
+            <button
+              v-for="s in SHAPE_OPTIONS"
+              :key="s.value"
+              type="button"
+              role="radio"
+              class="nl-newtype__option"
+              :aria-checked="shape === s.value ? 'true' : 'false'"
+              :tabindex="shape === s.value ? 0 : -1"
+              @click="shape = s.value"
+              @keydown="onShapeKey"
+            >
+              <EntityShape :shape="s.value" :color="color" />
+              {{ s.label }}
+            </button>
+          </div>
+        </div>
+
+        <div class="nl-field">
+          <span :id="COLOR_LABEL_ID" class="nl-label">顏色 Color</span>
+          <div role="radiogroup" :aria-labelledby="COLOR_LABEL_ID" class="nl-newtype__options">
+            <button
+              v-for="c in COLOR_OPTIONS"
+              :key="c.value"
+              type="button"
+              role="radio"
+              class="nl-newtype__option"
+              :aria-checked="color === c.value ? 'true' : 'false'"
+              :tabindex="color === c.value ? 0 : -1"
+              @click="color = c.value"
+              @keydown="onColorKey"
+            >
+              <EntityShape :shape="shape" :color="c.value" />
+              {{ c.label }}
+            </button>
+          </div>
+        </div>
+
+        <div class="nl-newtype__preview">
+          <span class="nl-label">預覽 Preview</span>
+          <p class="nl-newtype__preview-row">
+            <EntityShape :shape="shape" :color="color" :size="16" />
+            <span class="nl-newtype__preview-name">{{ trimmed }}</span>
+          </p>
         </div>
 
         <p v-if="errorMessage" role="alert" class="nl-newtype__alert">{{ errorMessage }}</p>
@@ -164,6 +248,49 @@ function trapTab(e: KeyboardEvent) {
 
 .nl-newtype .nl-field {
   width: 100%;
+}
+
+.nl-newtype__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nl-newtype__option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-0);
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.nl-newtype__option:hover {
+  color: var(--ink);
+}
+
+.nl-newtype__option[aria-checked='true'] {
+  border-color: var(--accent);
+  background: var(--surface-3);
+  color: var(--ink);
+}
+
+.nl-newtype__preview {
+  display: grid;
+  gap: 6px;
+}
+
+.nl-newtype__preview-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--ink);
 }
 
 .nl-newtype__alert {
