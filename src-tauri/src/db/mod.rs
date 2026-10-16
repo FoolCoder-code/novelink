@@ -1,17 +1,17 @@
 //! SQLite storage: one file per project and one per group.
 #![allow(dead_code, unused_imports)]
 
-mod effective_entries;
-mod effective_events;
-mod effective_types;
-mod entries;
-mod events;
+pub mod effective_entries;
+pub mod effective_events;
+pub mod effective_types;
+pub mod entries;
+pub mod events;
 mod ids;
-mod manuscript;
+pub mod manuscript;
 mod open;
-mod relations;
+pub mod relations;
 mod schema;
-mod types;
+pub mod types;
 
 pub use ids::{new_id, now_ms};
 pub use open::{
