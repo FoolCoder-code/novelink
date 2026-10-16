@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId, watchEffect } from 'vue'
+import { computed, useId } from 'vue'
 import type { SlotKind } from '@/api/world'
 import { SLOT_KIND_LABELS, type Options, type Value } from '@/db/slots'
 import { FIELD_COMPONENTS } from './index'
@@ -25,24 +25,11 @@ const emit = defineEmits<{
 }>()
 
 const controlId = useId()
-const errorId = `${controlId}-error`
-const field = ref<HTMLElement | null>(null)
 const inherited = computed(() => props.state === 'inherited')
 const typeText = computed(() =>
   props.kind === 'RELATION' && props.relationTargetName
     ? `${SLOT_KIND_LABELS.RELATION} → ${props.relationTargetName}`
     : SLOT_KIND_LABELS[props.kind],
-)
-
-// The field contract has no describedby prop, so the shell sets it on the control.
-watchEffect(
-  () => {
-    const control = field.value?.querySelector(`[id="${controlId}"]`)
-    if (!control) return
-    if (props.error) control.setAttribute('aria-describedby', errorId)
-    else control.removeAttribute('aria-describedby')
-  },
-  { flush: 'post' },
 )
 </script>
 
@@ -60,7 +47,7 @@ watchEffect(
       <span class="nl-slot__mark">● 已覆寫</span>
       <button type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="emit('revert')">還原 Revert</button>
     </div>
-    <div ref="field" class="nl-slot__field">
+    <div class="nl-slot__field" :class="{ 'nl-slot__field--invalid': !!error }">
       <component
         :is="FIELD_COMPONENTS[kind]"
         :model-value="modelValue"
@@ -72,10 +59,6 @@ watchEffect(
         @update:model-value="emit('update:modelValue', $event)"
       />
     </div>
-    <p v-if="error" :id="errorId" class="nl-help nl-help--error" role="alert">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5l6 10.5H2z" /><path d="M8 6.5v3M8 11.5v.01" /></svg>
-      <span>錯誤：{{ error }}</span>
-    </p>
   </div>
 </template>
 
@@ -89,14 +72,5 @@ watchEffect(
 }
 .nl-slot__mark { font-size: 12px; line-height: 16px; color: var(--ink-muted); }
 .nl-slot__field { min-width: 0; }
-.nl-help--error svg {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
+.nl-slot__field--invalid { border: 1px solid var(--danger); border-radius: var(--radius-md); }
 </style>
