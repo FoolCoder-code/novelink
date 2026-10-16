@@ -179,6 +179,24 @@ pub fn entry_create_impl(
     })
 }
 
+/// Sets the handle of an own entry. Group entries are read-only from a project.
+#[allow(dead_code)] // Registered in lib.rs by the lead.
+pub fn entry_handle_set_impl(
+    sessions: &Sessions,
+    label: &str,
+    entry_id: &str,
+    handle: &str,
+) -> Result<EffectiveEntry, IpcError> {
+    sessions.with(label, |s| {
+        let conn = s.conn();
+        if get_effective_entry(conn, entry_id)?.source != EntrySource::Own {
+            return Err(group_only());
+        }
+        entries::set_handle(conn, entry_id, handle)?;
+        Ok(get_effective_entry(conn, entry_id)?)
+    })
+}
+
 pub fn entry_delete_impl(sessions: &Sessions, label: &str, id: &str) -> Result<(), IpcError> {
     sessions.with(label, |s| {
         let conn = s.conn();
@@ -519,6 +537,17 @@ pub fn entry_delete(
     id: String,
 ) -> Result<(), IpcError> {
     entry_delete_impl(&state, window.label(), &id)
+}
+
+#[allow(dead_code)] // Registered in lib.rs by the lead.
+#[tauri::command]
+pub fn entry_handle_set(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    entry_id: String,
+    handle: String,
+) -> Result<EffectiveEntry, IpcError> {
+    entry_handle_set_impl(&state, window.label(), &entry_id, &handle)
 }
 
 #[tauri::command]
@@ -1079,6 +1108,46 @@ mod tests {
         assert_eq!(e.message, GROUP_ONLY);
         let e = entry_alias_remove_impl(&sessions, "p", &group_alias).unwrap_err();
         assert_eq!(e.message, GROUP_ONLY);
+    }
+
+    #[test]
+    fn entry_handle_set_routes_by_entry_owner() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = dir.path().join("g.db");
+        let gid = put_group(&sessions, "g", &gpath);
+        put_project(
+            &sessions,
+            "p",
+            &dir.path().join("p.db"),
+            Some((gid.as_str(), gpath.as_path())),
+        );
+        let tid = types_list_impl(&sessions, "g").unwrap()[0]
+            .entry_type
+            .id
+            .clone();
+        let ge = entry_create_impl(&sessions, "g", &tid, Some("Hero")).unwrap();
+        let pe = entry_create_impl(&sessions, "p", &tid, Some("Mine")).unwrap();
+
+        let err = entry_handle_set_impl(&sessions, "p", &ge.id, "Other").unwrap_err();
+        assert_eq!(err.code, "invalid");
+        assert_eq!(err.message, GROUP_ONLY);
+        assert_eq!(
+            entry_handle_set_impl(&sessions, "p", &pe.id, "Hero")
+                .unwrap_err()
+                .code,
+            "invalid"
+        );
+        let set = entry_handle_set_impl(&sessions, "p", &pe.id, "Mine2").unwrap();
+        assert_eq!(set.handle, "Mine2");
+        let renamed = entry_handle_set_impl(&sessions, "g", &ge.id, "Renamed").unwrap();
+        assert_eq!(renamed.handle, "Renamed");
+        assert_eq!(
+            entry_handle_set_impl(&sessions, "nobody", &ge.id, "X")
+                .unwrap_err()
+                .code,
+            "noSession"
+        );
     }
 
     #[test]
