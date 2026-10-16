@@ -5,9 +5,14 @@ use crate::db::GroupStatus;
 use crate::db::effective_entries::{
     AliasKind, AliasOption, alias_options as effective_alias_options, list_effective_relations,
 };
-use crate::db::effective_events::list_effective_lanes;
+use crate::db::effective_events::{
+    EffectiveEvent, EventSource, get_effective_event, list_effective_events, list_effective_lanes,
+};
 use crate::db::entries::list_aliases;
-use crate::db::events::{Lane, create_lane, delete_lane, list_lanes, rename_lane, reorder_lanes};
+use crate::db::events::{
+    Event, Lane, create_lane, delete_lane, get_event, list_events, list_lanes, list_unscheduled,
+    rename_lane, reorder_lanes,
+};
 use crate::db::relations::{
     Relation, RelationAlias, add_relation_alias, create_relation, delete_relation,
     delete_relation_alias, list_alias_options_for_entry, list_relation_aliases,
@@ -238,6 +243,68 @@ pub fn alias_options(
     alias_options_impl(&state, window.label(), &entry_id)
 }
 
+fn own_event(event: Event) -> EffectiveEvent {
+    EffectiveEvent {
+        event,
+        source: EventSource::Own,
+        overridden_fields: Vec::new(),
+    }
+}
+
+pub fn events_list_impl(
+    sessions: &Sessions,
+    label: &str,
+    lane_id: Option<&str>,
+) -> Result<Vec<EffectiveEvent>, IpcError> {
+    sessions.with(label, |s| {
+        if reads_group(s) {
+            Ok(list_effective_events(s.conn(), lane_id)?)
+        } else {
+            Ok(list_events(s.conn(), lane_id)?
+                .into_iter()
+                .map(own_event)
+                .collect())
+        }
+    })
+}
+
+pub fn events_unscheduled_impl(
+    sessions: &Sessions,
+    label: &str,
+) -> Result<Vec<EffectiveEvent>, IpcError> {
+    sessions.with(label, |s| {
+        if reads_group(s) {
+            let mut out: Vec<EffectiveEvent> = list_effective_events(s.conn(), None)?
+                .into_iter()
+                .filter(|e| e.event.start.is_none())
+                .collect();
+            out.sort_by(|a, b| {
+                (a.event.created_at, &a.event.id).cmp(&(b.event.created_at, &b.event.id))
+            });
+            Ok(out)
+        } else {
+            Ok(list_unscheduled(s.conn())?
+                .into_iter()
+                .map(own_event)
+                .collect())
+        }
+    })
+}
+
+pub fn event_get_impl(
+    sessions: &Sessions,
+    label: &str,
+    id: &str,
+) -> Result<EffectiveEvent, IpcError> {
+    sessions.with(label, |s| {
+        if reads_group(s) {
+            Ok(get_effective_event(s.conn(), id)?)
+        } else {
+            Ok(own_event(get_event(s.conn(), id)?))
+        }
+    })
+}
+
 pub fn lanes_list_impl(sessions: &Sessions, label: &str) -> Result<Vec<Lane>, IpcError> {
     sessions.with(label, |s| {
         if reads_group(s) {
@@ -274,6 +341,32 @@ pub fn lanes_reorder_impl(
         let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
         Ok(reorder_lanes(s.conn(), &ids)?)
     })
+}
+
+#[tauri::command]
+pub fn events_list(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    lane_id: Option<String>,
+) -> Result<Vec<EffectiveEvent>, IpcError> {
+    events_list_impl(&state, window.label(), lane_id.as_deref())
+}
+
+#[tauri::command]
+pub fn events_unscheduled(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+) -> Result<Vec<EffectiveEvent>, IpcError> {
+    events_unscheduled_impl(&state, window.label())
+}
+
+#[tauri::command]
+pub fn event_get(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    id: String,
+) -> Result<EffectiveEvent, IpcError> {
+    event_get_impl(&state, window.label(), &id)
 }
 
 #[tauri::command]
@@ -326,6 +419,7 @@ mod tests {
     use super::*;
     use crate::commands::session::{session_create_group_impl, session_create_project_impl};
     use crate::db::entries::create_entry;
+    use crate::db::events::{EventDate, EventInput, Precision, create_event};
     use crate::db::list_types;
     use tempfile::TempDir;
 
@@ -464,6 +558,123 @@ mod tests {
         assert_eq!(err.code, "notFound");
         let err = relation_alias_add_impl(&sessions, "p", &group_rel.id, "老友").unwrap_err();
         assert_eq!(err.code, "notFound");
+    }
+
+    fn scheduled(title: &str, lane_id: Option<String>, year: i64) -> EventInput {
+        EventInput {
+            title: title.into(),
+            lane_id,
+            start: Some(EventDate {
+                year,
+                month: None,
+                day: None,
+                hour: None,
+            }),
+            end: None,
+            precision: Some(Precision::Year),
+            location_entry_id: None,
+            scene_id: None,
+            description: None,
+            image: None,
+            participants: Vec::new(),
+        }
+    }
+
+    fn unscheduled(title: &str) -> EventInput {
+        EventInput {
+            start: None,
+            precision: None,
+            ..scheduled(title, None, 0)
+        }
+    }
+
+    fn add_event(sessions: &Sessions, label: &str, input: EventInput) -> String {
+        sessions
+            .with(label, |s| Ok(create_event(s.conn(), &input)?.id))
+            .unwrap()
+    }
+
+    #[test]
+    fn group_events_list_by_lane_and_unscheduled() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        let lane = lane_create_impl(&sessions, "g", "主線").unwrap();
+        let e1 = add_event(
+            &sessions,
+            "g",
+            scheduled("開戰", Some(lane.id.clone()), 1990),
+        );
+        let e2 = add_event(&sessions, "g", scheduled("和談", None, 1980));
+        let e3 = add_event(&sessions, "g", unscheduled("未定"));
+
+        let all: Vec<String> = events_list_impl(&sessions, "g", None)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.event.id)
+            .collect();
+        assert_eq!(all, vec![e2.clone(), e1.clone(), e3.clone()]);
+        let in_lane = events_list_impl(&sessions, "g", Some(&lane.id)).unwrap();
+        assert_eq!(in_lane.len(), 1);
+        assert_eq!(in_lane[0].event.id, e1);
+        assert_eq!(in_lane[0].source, EventSource::Own);
+        assert!(in_lane[0].overridden_fields.is_empty());
+
+        let unsched = events_unscheduled_impl(&sessions, "g").unwrap();
+        assert_eq!(unsched.len(), 1);
+        assert_eq!(unsched[0].event.id, e3);
+        assert_eq!(
+            event_get_impl(&sessions, "g", &e1).unwrap().event.title,
+            "開戰"
+        );
+    }
+
+    #[test]
+    fn project_with_group_lists_group_events_as_group_source() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        let ppath = path_str(&dir.path().join("p.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        let group_event = add_event(&sessions, "g", scheduled("群組事件", None, 1990));
+        add_event(&sessions, "g", unscheduled("群組未定"));
+        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath)).unwrap();
+        let own_event = add_event(&sessions, "p", scheduled("自己事件", None, 2000));
+        add_event(&sessions, "p", unscheduled("自己未定"));
+
+        let listed = events_list_impl(&sessions, "p", None).unwrap();
+        assert_eq!(listed.len(), 4);
+        let grp = listed.iter().find(|e| e.event.id == group_event).unwrap();
+        assert_eq!(grp.source, EventSource::Group);
+        let own = listed.iter().find(|e| e.event.id == own_event).unwrap();
+        assert_eq!(own.source, EventSource::Own);
+
+        let unsched = events_unscheduled_impl(&sessions, "p").unwrap();
+        assert_eq!(unsched.len(), 2);
+        assert_eq!(
+            event_get_impl(&sessions, "p", &group_event).unwrap().source,
+            EventSource::Group
+        );
+    }
+
+    #[test]
+    fn project_without_group_wraps_own_events() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        session_create_project_impl(
+            &sessions,
+            "p",
+            &path_str(&dir.path().join("p.db")),
+            "P",
+            None,
+        )
+        .unwrap();
+        let id = add_event(&sessions, "p", scheduled("一", None, 1990));
+        let got = event_get_impl(&sessions, "p", &id).unwrap();
+        assert_eq!(got.source, EventSource::Own);
+        assert!(got.overridden_fields.is_empty());
+        assert_eq!(events_list_impl(&sessions, "p", None).unwrap().len(), 1);
     }
 
     #[test]
