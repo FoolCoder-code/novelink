@@ -1,0 +1,131 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import EntryHeader from './EntryHeader.vue'
+
+const stub = { render: () => null }
+
+const baseProps = {
+  typeId: 't1',
+  entryId: 'e1',
+  entryName: '林默',
+  typeName: '角色',
+  typeShape: 'circle',
+  typeColor: 'entity-character',
+  source: 'own' as const,
+  tab: 'profile' as const,
+}
+
+async function mountAt(path: string, props: Record<string, unknown> = {}) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/db/:typeId/:entryId', component: stub },
+      { path: '/db/:typeId/:entryId/relations', component: stub },
+      { path: '/db/:typeId/:entryId/appearances', component: stub },
+      { path: '/group/db/:typeId/:entryId', component: stub },
+      { path: '/group/db/:typeId/:entryId/relations', component: stub },
+      { path: '/group/db/:typeId/:entryId/appearances', component: stub },
+    ],
+  })
+  await router.push(path)
+  await router.isReady()
+  const wrapper = mount(EntryHeader, {
+    props: { ...baseProps, ...props },
+    global: { plugins: [router] },
+  })
+  await flushPromises()
+  return wrapper
+}
+
+const writeText = vi.fn()
+
+beforeEach(() => {
+  writeText.mockReset().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe('EntryHeader', () => {
+  it('shows the breadcrumb, title and mention', async () => {
+    const wrapper = await mountAt('/db/t1/e1')
+    expect(wrapper.find('.eh__crumb').text()).toBe('角色 / 林默')
+    expect(wrapper.find('h1').text()).toBe('林默')
+    expect(wrapper.find('.eh__mention').text()).toBe('@林默')
+    expect(wrapper.find('.nl-tag').text()).toContain('角色')
+  })
+
+  it('marks group and overridden sources with text and leaves own entries unmarked', async () => {
+    expect((await mountAt('/db/t1/e1', { source: 'group' })).find('.eh__mark').text()).toBe('↓ 群組')
+    expect((await mountAt('/db/t1/e1', { source: 'overridden' })).find('.eh__mark').text()).toBe('● 覆寫')
+    expect((await mountAt('/db/t1/e1', { source: 'own' })).find('.eh__mark').exists()).toBe(false)
+  })
+
+  it('copies the mention and shows feedback that clears after about 2 seconds', async () => {
+    vi.useFakeTimers()
+    const wrapper = await mountAt('/db/t1/e1')
+    const copy = wrapper.findAll('button').find((b) => b.text() === '複製引用 Copy @')!
+    await copy.trigger('click')
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith('@林默')
+    expect(wrapper.find('[role="status"]').text()).toBe('已複製 Copied')
+    vi.advanceTimersByTime(2000)
+    await flushPromises()
+    expect(wrapper.find('[role="status"]').text()).toBe('')
+  })
+
+  it('does not show copied feedback when the clipboard fails', async () => {
+    writeText.mockRejectedValue(new Error('denied'))
+    const wrapper = await mountAt('/db/t1/e1')
+    const copy = wrapper.findAll('button').find((b) => b.text() === '複製引用 Copy @')!
+    await copy.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="status"]').text()).toBe('')
+  })
+
+  it('renders one primary save button that is disabled unless canSave', async () => {
+    const wrapper = await mountAt('/db/t1/e1')
+    const primary = wrapper.findAll('.nl-btn--primary')
+    expect(primary).toHaveLength(1)
+    expect(primary[0].text()).toBe('儲存 Save')
+    expect(primary[0].attributes('disabled')).toBeDefined()
+  })
+
+  it('emits save when enabled and shows the saving state while saving', async () => {
+    const enabled = await mountAt('/db/t1/e1', { canSave: true })
+    await enabled.find('.nl-btn--primary').trigger('click')
+    expect(enabled.emitted('save')).toHaveLength(1)
+
+    const saving = await mountAt('/db/t1/e1', { canSave: true, saving: true })
+    const button = saving.find('.nl-btn--primary')
+    expect(button.text()).toBe('儲存中… Saving')
+    expect(button.attributes('disabled')).toBeDefined()
+    await button.trigger('click')
+    expect(saving.emitted('save')).toBeUndefined()
+  })
+
+  it('links the three tabs under the db prefix and marks the active one', async () => {
+    const wrapper = await mountAt('/db/t1/e1', { tab: 'relations' })
+    const links = wrapper.findAll('nav a')
+    expect(links.map((a) => a.attributes('href'))).toEqual([
+      '/db/t1/e1',
+      '/db/t1/e1/relations',
+      '/db/t1/e1/appearances',
+    ])
+    expect(links.map((a) => a.attributes('aria-current'))).toEqual([undefined, 'page', undefined])
+  })
+
+  it('uses the group prefix when the route is under /group', async () => {
+    const wrapper = await mountAt('/group/db/t1/e1', { tab: 'profile' })
+    const links = wrapper.findAll('nav a')
+    expect(links.map((a) => a.attributes('href'))).toEqual([
+      '/group/db/t1/e1',
+      '/group/db/t1/e1/relations',
+      '/group/db/t1/e1/appearances',
+    ])
+    expect(links[0].attributes('aria-current')).toBe('page')
+  })
+})
