@@ -1,11 +1,44 @@
 <script setup lang="ts">
-import type { Value } from '@/db/slots'
+import { computed } from 'vue'
+import type { SelectOptions, Value } from '@/db/slots'
 import type { FieldProps } from '../types'
 
-defineProps<FieldProps>()
-defineEmits<{ 'update:modelValue': [value: Value] }>()
+const props = defineProps<FieldProps>()
+const emit = defineEmits<{ 'update:modelValue': [value: Value] }>()
+
+const choices = computed(() => (props.options as SelectOptions).choices)
+const selected = computed(() => (typeof props.modelValue === 'string' ? props.modelValue : ''))
+const orphan = computed(
+  () => selected.value !== '' && !choices.value.some((choice) => choice.id === selected.value),
+)
+
+function onChange(event: Event) {
+  const el = event.target as HTMLSelectElement
+  if (props.disabled) {
+    el.value = selected.value
+    return
+  }
+  emit('update:modelValue', el.value === '' ? null : el.value)
+}
 </script>
 
 <template>
-  <div />
+  <select
+    :id="inputId"
+    class="nl-input nl-select"
+    :value="selected"
+    :aria-disabled="disabled ? 'true' : undefined"
+    :aria-invalid="invalid ? 'true' : undefined"
+    @change="onChange"
+  >
+    <option value="">—</option>
+    <option v-for="choice in choices" :key="choice.id" :value="choice.id">{{ choice.label }}</option>
+    <option v-if="orphan" :value="selected" disabled>（已刪除的選項）</option>
+  </select>
 </template>
+
+<style scoped>
+.nl-input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.nl-input[aria-invalid='true'] { border-color: var(--danger); }
+.nl-select[aria-disabled='true'] { background: var(--surface-0); color: var(--ink-disabled); box-shadow: none; }
+</style>
