@@ -297,7 +297,24 @@ mod tests {
     fn project(dir: &TempDir) -> Sessions {
         let sessions = Sessions::default();
         let path = dir.path().join("p.db");
-        session_create_project_impl(&sessions, "w", path.to_str().unwrap(), "P", None).unwrap();
+        session_create_project_impl(
+            &sessions,
+            "w",
+            path.to_str().unwrap(),
+            "P",
+            None,
+            "blank",
+            None,
+        )
+        .unwrap();
+        sessions
+            .with("w", |s| {
+                s.conn()
+                    .execute("DELETE FROM manuscript_nodes", [])
+                    .unwrap();
+                Ok(())
+            })
+            .unwrap();
         sessions
     }
 
@@ -391,7 +408,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let s = Sessions::default();
         let path = dir.path().join("g.db");
-        session_create_group_impl(&s, "g", path.to_str().unwrap(), "G").unwrap();
+        session_create_group_impl(&s, "g", path.to_str().unwrap(), "G", None).unwrap();
         for err in all_commands(&s, "g") {
             let err = err.expect("group session must reject the command");
             assert_eq!(err.code, "invalid");
