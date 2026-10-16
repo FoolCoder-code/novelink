@@ -1,6 +1,4 @@
 //! Commands for the batch saves. Logic lives in the `*_impl` functions.
-#![allow(dead_code)]
-
 use crate::db::Slot;
 use crate::db::save::{EntryChanges, EntrySaved, SlotDraft, save_entry, save_slots};
 use crate::ipc_error::IpcError;

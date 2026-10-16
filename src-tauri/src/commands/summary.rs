@@ -1,5 +1,4 @@
 //! Entry list read-model commands. Logic lives in `db::summary`; `*_impl` resolves the session.
-#![allow(dead_code)] // until the lead registers these commands in lib.rs
 
 use crate::db::summary::{self, EntryName, EntrySummary, TypeCount};
 use crate::ipc_error::IpcError;
