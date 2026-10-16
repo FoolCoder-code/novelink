@@ -1,6 +1,4 @@
 //! Manuscript commands. The manuscript exists only in project files.
-#![allow(dead_code)]
-
 use std::collections::HashMap;
 
 use rusqlite::Connection;

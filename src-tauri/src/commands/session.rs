@@ -1,10 +1,9 @@
-//! Open, create, inspect and close the file of this window. Also the first data command.
+//! Open, create, inspect and close the file of this window.
 
 use std::path::{Path, PathBuf};
 
 use crate::db::{
-    DbError, EntryType, create_group, create_project, list_types, meta_get, open_group,
-    open_project, seed_builtin_types,
+    DbError, create_group, create_project, meta_get, open_group, open_project, seed_builtin_types,
 };
 use crate::ipc_error::IpcError;
 use crate::session::{Session, SessionInfo, Sessions};
@@ -116,10 +115,6 @@ pub fn session_close_impl(sessions: &Sessions, label: &str) {
     sessions.remove(label);
 }
 
-pub fn entry_types_list_impl(sessions: &Sessions, label: &str) -> Result<Vec<EntryType>, IpcError> {
-    sessions.with(label, |s| Ok(list_types(s.conn())?))
-}
-
 #[tauri::command]
 pub fn session_create_group(
     window: tauri::Window,
@@ -172,16 +167,15 @@ pub fn session_close(window: tauri::Window, state: tauri::State<'_, Sessions>) {
     session_close_impl(&state, window.label());
 }
 
-#[tauri::command]
-pub fn entry_types_list(
-    window: tauri::Window,
-    state: tauri::State<'_, Sessions>,
-) -> Result<Vec<EntryType>, IpcError> {
-    entry_types_list_impl(&state, window.label())
-}
-
 #[cfg(test)]
 mod tests {
+    use crate::db::{EntryType, list_types};
+
+    /// The connection's own types only (no group types).
+    fn entry_types_list_impl(sessions: &Sessions, label: &str) -> Result<Vec<EntryType>, IpcError> {
+        sessions.with(label, |s| Ok(list_types(s.conn())?))
+    }
+
     use super::*;
     use rusqlite::Connection;
     use tempfile::TempDir;

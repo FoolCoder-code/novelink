@@ -1,6 +1,4 @@
 //! Relation and timeline event commands.
-#![allow(dead_code)]
-
 use crate::db::DbError;
 use crate::db::GroupStatus;
 use crate::db::effective_entries::{

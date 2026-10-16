@@ -1,6 +1,4 @@
 //! Entry type, slot, entry and alias commands. Logic lives in the `*_impl` functions.
-#![allow(dead_code)]
-
 use rusqlite::{Connection, OptionalExtension};
 
 use crate::db::effective_entries::{
