@@ -10,7 +10,7 @@ use super::entries::Entry;
 use super::handle::{KEY_IN_USE, clean_key, normalize_key};
 use super::ids::new_id;
 use super::open::{DbError, Result};
-use super::relations::Relation;
+use super::relations::{RELATION_COLUMNS, Relation, relation_from_row};
 use super::schema::GROUP_MIGRATIONS;
 use super::tx::begin_write;
 
@@ -404,22 +404,12 @@ pub fn remove_alias_addition(conn: &Connection, id: &str) -> Result<()> {
     Ok(())
 }
 
-fn relation_row(r: &Row) -> rusqlite::Result<Relation> {
-    Ok(Relation {
-        id: r.get(0)?,
-        source_entry_id: r.get(1)?,
-        target_entry_id: r.get(2)?,
-        kind: r.get(3)?,
-        created_at: r.get(4)?,
-    })
-}
-
 fn touching_relations(conn: &Connection, schema: &str, entry_id: &str) -> Result<Vec<Relation>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT id, source_entry_id, target_entry_id, kind, created_at FROM {schema}.relations
+        "SELECT {RELATION_COLUMNS} FROM {schema}.relations
          WHERE source_entry_id = ?1 OR target_entry_id = ?1"
     ))?;
-    let rows = stmt.query_map([entry_id], relation_row)?;
+    let rows = stmt.query_map([entry_id], relation_from_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -495,8 +485,8 @@ pub fn list_effective_relation_aliases(
         return Ok(Vec::new());
     };
     let mut stmt = conn.prepare(&format!(
-        "SELECT id, relation_id, text, sort FROM {schema}.relation_aliases
-         WHERE relation_id = ?1 ORDER BY sort, id"
+        "SELECT id, relation_id, text, sort, side FROM {schema}.relation_aliases
+         WHERE relation_id = ?1 ORDER BY side, sort, id"
     ))?;
     let rows = stmt.query_map([relation_id], |r| {
         Ok(super::relations::RelationAlias {
@@ -504,6 +494,7 @@ pub fn list_effective_relation_aliases(
             relation_id: r.get(1)?,
             text: r.get(2)?,
             sort: r.get(3)?,
+            side: r.get(4)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
