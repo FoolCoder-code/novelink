@@ -20,6 +20,7 @@ import type { EntryRef } from '@/components/slots/types'
 import ViewBar from '@/components/db/ViewBar.vue'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
+import { useToastStore } from '@/stores/toast'
 import RelationsTable from './RelationsTable.vue'
 
 vi.mock('@/api/summary')
@@ -270,24 +271,28 @@ describe('RelationsTable add relation', () => {
     expect(wrapper.find('[role="listbox"]').exists()).toBe(false)
   })
 
-  it('blocks a self relation inline without calling the API', async () => {
+  it('blocks a self relation with a toast and without calling the API', async () => {
     const { wrapper } = await mountTable({ search: [{ id: 'e1', name: '林默', typeId: 't-char' }] })
     await wrapper.find('.rt__form-kind').setValue('自我')
     await pickFirst(wrapper, '林')
     await wrapper.findAll('[role="option"]')[0].trigger('mousedown')
     await wrapper.find('form.rt__form').trigger('submit')
     await flushPromises()
-    expect(wrapper.find('.rt__form-error').text()).toBe('不能與自己建立關係')
+    expect(useToastStore().current?.text).toBe('不能與自己建立關係')
+    expect(wrapper.find('input[role="combobox"]').attributes('aria-invalid')).toBe('true')
     expect(createRelation).not.toHaveBeenCalled()
   })
 
-  it('requires a kind and a target', async () => {
+  it('requires a kind and a target with toasts and invalid fields', async () => {
     const { wrapper } = await mountTable()
     await wrapper.find('form.rt__form').trigger('submit')
-    expect(wrapper.find('.rt__form-error').text()).toBe('請輸入關係種類')
+    expect(useToastStore().current?.text).toBe('請輸入關係種類')
+    expect(wrapper.find('.rt__form-kind').attributes('aria-invalid')).toBe('true')
     await wrapper.find('.rt__form-kind').setValue('同伴')
+    expect(wrapper.find('.rt__form-kind').attributes('aria-invalid')).toBeUndefined()
     await wrapper.find('form.rt__form').trigger('submit')
-    expect(wrapper.find('.rt__form-error').text()).toBe('請選擇對象')
+    expect(useToastStore().current?.text).toBe('請選擇對象')
+    expect(wrapper.find('input[role="combobox"]').attributes('aria-invalid')).toBe('true')
     expect(createRelation).not.toHaveBeenCalled()
   })
 })
@@ -398,15 +403,15 @@ describe('RelationsTable edits', () => {
     expect(updateRelationKind).toHaveBeenCalledWith('r1', '從屬')
   })
 
-  it('rejects an empty kind and restores the value', async () => {
+  it('rejects an empty kind with a toast and marks the field invalid', async () => {
     const { wrapper } = await mountTable()
     const input = kindInput(wrapper, '隸屬')!
     const el = input.element as HTMLInputElement
     el.value = '   '
     await input.trigger('change')
     expect(updateRelationKind).not.toHaveBeenCalled()
-    expect(wrapper.find('[role="alert"]').text()).toBe('種類不可為空')
-    expect((input.element as HTMLInputElement).value).toBe('隸屬')
+    expect(useToastStore().current?.text).toBe('種類不可為空')
+    expect(input.attributes('aria-invalid')).toBe('true')
   })
 
   it('reverts the kind on Escape', async () => {
@@ -434,7 +439,8 @@ describe('RelationsTable edits', () => {
     await row.find('input.rt__alias-input').setValue('商會信差')
     await row.find('form.rt__alias-form').trigger('submit')
     expect(addRelationAlias).not.toHaveBeenCalled()
-    expect(wrapper.find('[role="alert"]').text()).toBe('別名重複')
+    expect(useToastStore().current?.text).toBe('別名重複')
+    expect(row.find('input.rt__alias-input').attributes('aria-invalid')).toBe('true')
   })
 
   it('removes a relation alias by its pill button', async () => {
@@ -463,14 +469,15 @@ describe('RelationsTable edits', () => {
 })
 
 describe('RelationsTable errors', () => {
-  it('shows an invalid-code message from the API', async () => {
+  it('shows an invalid-code message from the API as a toast', async () => {
     vi.mocked(deleteRelation).mockRejectedValue({ code: 'invalid', message: '關係不合法' })
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '隸屬')!
     await row.findAll('button').find((b) => b.text() === '移除')!.trigger('click')
     await rowFor(wrapper, '隸屬')!.findAll('button').find((b) => b.text() === '確定')!.trigger('click')
     await flushPromises()
-    expect(wrapper.find('[role="alert"]').text()).toBe('關係不合法')
+    expect(useToastStore().current).toMatchObject({ text: '關係不合法', kind: 'error' })
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
   it('explains that a notFound relation belongs to the group', async () => {
@@ -480,13 +487,13 @@ describe('RelationsTable errors', () => {
     await row.findAll('button').find((b) => b.text() === '移除')!.trigger('click')
     await rowFor(wrapper, '隸屬')!.findAll('button').find((b) => b.text() === '確定')!.trigger('click')
     await flushPromises()
-    expect(wrapper.find('[role="alert"]').text()).toBe(
+    expect(useToastStore().current?.text).toBe(
       '這是群組的關係，請在群組中修改 This relation belongs to the group',
     )
   })
 
   it('shows a generic message for other errors', async () => {
-    vi.mocked(createRelation).mockRejectedValue({ code: 'sqlite', message: 'locked' })
+    vi.mocked(createRelation).mockRejectedValue(new Error('locked'))
     const { wrapper } = await mountTable({ search: [{ id: 'e3', name: '沈舟', typeId: 't-char' }] })
     await wrapper.find('.rt__form-kind').setValue('同伴')
     await wrapper.find('input[role="combobox"]').setValue('沈')
@@ -495,6 +502,6 @@ describe('RelationsTable errors', () => {
     await wrapper.findAll('[role="option"]')[0].trigger('mousedown')
     await wrapper.find('form.rt__form').trigger('submit')
     await flushPromises()
-    expect(wrapper.find('[role="alert"]').text()).toBe('操作失敗，請再試一次')
+    expect(useToastStore().current?.text).toBe('操作失敗，請再試一次。')
   })
 })

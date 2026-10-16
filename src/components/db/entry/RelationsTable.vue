@@ -21,6 +21,7 @@ import {
 } from '@/api/timeline'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
+import { useToastStore } from '@/stores/toast'
 
 type Direction = 'out' | 'in' | 'both'
 type AliasSide = RelationAlias['side']
@@ -53,18 +54,18 @@ const DIRECTION_TEXT: Record<Direction, string> = {
 const props = defineProps<{ entryId: string }>()
 const emit = defineEmits<{ changed: [] }>()
 
-const GENERIC_ERROR = '操作失敗，請再試一次'
 const GROUP_ERROR = '這是群組的關係，請在群組中修改 This relation belongs to the group'
 const DEBOUNCE_MS = 200
 
 const db = useDbStore()
 const session = useSessionStore()
+const toast = useToastStore()
 const uid = useId()
 const prefix = computed(() => (session.kind === 'group' ? '/group/db' : '/db'))
 
 const rows = ref<RelRow[]>([])
 const names = ref<Record<string, EntryName>>({})
-const actionError = ref<string | null>(null)
+const invalid = ref<string | null>(null)
 const confirmingId = ref<string | null>(null)
 const aliasDrafts = reactive<Record<string, string>>({})
 
@@ -88,18 +89,14 @@ const picked = ref<EntryRef | null>(null)
 const results = ref<EntryRef[]>([])
 const open = ref(false)
 const activeIndex = ref(-1)
-const formError = ref<string | null>(null)
 const listId = `${uid}-list`
 const comboId = `${uid}-target`
 const kindId = `${uid}-kind`
 let timer: ReturnType<typeof setTimeout> | undefined
 
-function apiMessage(e: unknown): string {
-  if (isIpcError(e)) {
-    if (e.code === 'invalid') return e.message
-    if (e.code === 'notFound') return GROUP_ERROR
-  }
-  return GENERIC_ERROR
+function reportError(e: unknown) {
+  if (isIpcError(e) && e.code === 'notFound') toast.push(GROUP_ERROR)
+  else toast.pushError(e)
 }
 
 function nameOf(id: string): string {
@@ -155,16 +152,15 @@ async function load() {
       }
     })
   } catch (e) {
-    if (props.entryId === id) actionError.value = apiMessage(e)
+    if (props.entryId === id) reportError(e)
   }
 }
 
 async function mutate(task: () => Promise<unknown>): Promise<boolean> {
-  actionError.value = null
   try {
     await task()
   } catch (e) {
-    actionError.value = apiMessage(e)
+    reportError(e)
     return false
   }
   await load()
@@ -175,12 +171,13 @@ async function mutate(task: () => Promise<unknown>): Promise<boolean> {
 async function commitKind(row: RelRow, event: Event) {
   const input = event.target as HTMLInputElement
   const kind = input.value.trim()
-  if (kind === row.relation.kind) return
   if (!kind) {
-    actionError.value = '種類不可為空'
-    input.value = row.relation.kind
+    invalid.value = kindField(row)
+    toast.push('種類不可為空')
     return
   }
+  invalid.value = null
+  if (kind === row.relation.kind) return
   const ok = await mutate(() => updateRelationKind(row.relation.id, kind))
   if (!ok) input.value = row.relation.kind
 }
@@ -188,6 +185,7 @@ async function commitKind(row: RelRow, event: Event) {
 function revertKind(row: RelRow, event: Event) {
   const input = event.target as HTMLInputElement
   input.value = row.relation.kind
+  invalid.value = null
 }
 
 async function removeRelation(row: RelRow) {
@@ -197,6 +195,14 @@ async function removeRelation(row: RelRow) {
 
 function draftKey(relationId: string, side: AliasSide): string {
   return `${relationId}:${side}`
+}
+
+function kindField(row: RelRow): string {
+  return `kind:${row.relation.id}`
+}
+
+function aliasField(row: RelRow, group: AliasGroup): string {
+  return `alias:${draftKey(row.relation.id, group.side)}`
 }
 
 // One-way: only the source's aliases, editable at the source end. Two-way: both ends.
@@ -222,13 +228,16 @@ async function addAlias(row: RelRow, group: AliasGroup) {
   const key = draftKey(row.relation.id, group.side)
   const text = (aliasDrafts[key] ?? '').trim()
   if (!text) {
-    actionError.value = '別名不可為空'
+    invalid.value = aliasField(row, group)
+    toast.push('別名不可為空')
     return
   }
   if (group.items.some((a) => a.text === text)) {
-    actionError.value = '別名重複'
+    invalid.value = aliasField(row, group)
+    toast.push('別名重複')
     return
   }
+  invalid.value = null
   const ok = await mutate(() => addRelationAlias(row.relation.id, text, group.side))
   if (ok) aliasDrafts[key] = ''
 }
@@ -238,6 +247,7 @@ async function removeAlias(alias: RelationAlias) {
 }
 
 function onQuery() {
+  invalid.value = null
   picked.value = null
   open.value = true
   clearTimeout(timer)
@@ -287,21 +297,24 @@ function onDirKey(event: KeyboardEvent, index: number) {
 }
 
 async function addRelation() {
-  formError.value = null
   const kind = newKind.value.trim()
   const target = picked.value
   if (!kind) {
-    formError.value = '請輸入關係種類'
+    invalid.value = 'newKind'
+    toast.push('請輸入關係種類')
     return
   }
   if (!target) {
-    formError.value = '請選擇對象'
+    invalid.value = 'target'
+    toast.push('請選擇對象')
     return
   }
   if (target.id === props.entryId) {
-    formError.value = '不能與自己建立關係'
+    invalid.value = 'target'
+    toast.push('不能與自己建立關係')
     return
   }
+  invalid.value = null
   const [source, dest] =
     direction.value === 'in' ? [target.id, props.entryId] : [props.entryId, target.id]
   const ok = await mutate(() => createRelation(source, dest, kind, direction.value === 'both'))
@@ -315,9 +328,8 @@ watch(
   () => props.entryId,
   () => {
     rows.value = []
-    actionError.value = null
+    invalid.value = null
     confirmingId.value = null
-    formError.value = null
     void load()
   },
   { immediate: true },
@@ -339,8 +351,6 @@ onBeforeUnmount(() => clearTimeout(timer))
       @update:group="groupKey = $event"
       @update:sort="sortKey = $event"
     />
-
-    <p v-if="actionError" role="alert" class="nl-help nl-help--error">{{ actionError }}</p>
 
     <table class="rt__table">
       <thead>
@@ -382,6 +392,8 @@ onBeforeUnmount(() => clearTimeout(timer))
               type="text"
               aria-label="種類 Kind"
               :value="row.relation.kind"
+              :aria-invalid="invalid === kindField(row) ? 'true' : undefined"
+              @input="invalid = null"
               @change="commitKind(row, $event)"
               @keydown.esc="revertKind(row, $event)"
             />
@@ -428,6 +440,8 @@ onBeforeUnmount(() => clearTimeout(timer))
                   class="nl-input rt__alias-input"
                   :aria-label="`${group.label} 新增關係別名 Add alias`"
                   placeholder="新別名"
+                  :aria-invalid="invalid === aliasField(row, group) ? 'true' : undefined"
+                  @input="invalid = null"
                 />
                 <button type="submit" class="nl-btn nl-btn--secondary nl-btn--xs">新增 Add</button>
               </form>
@@ -459,7 +473,14 @@ onBeforeUnmount(() => clearTimeout(timer))
 
     <form class="rt__form" aria-label="新增關係 Add relation" @submit.prevent="addRelation">
       <label class="nl-label" :for="kindId">種類 Kind</label>
-      <input :id="kindId" v-model="newKind" type="text" class="nl-input rt__form-kind" />
+      <input
+        :id="kindId"
+        v-model="newKind"
+        type="text"
+        class="nl-input rt__form-kind"
+        :aria-invalid="invalid === 'newKind' ? 'true' : undefined"
+        @input="invalid = null"
+      />
 
       <div class="nl-seg" role="radiogroup" aria-label="方向 Direction">
         <button
@@ -486,6 +507,7 @@ onBeforeUnmount(() => clearTimeout(timer))
           class="nl-input"
           role="combobox"
           aria-autocomplete="list"
+          :aria-invalid="invalid === 'target' ? 'true' : undefined"
           :aria-expanded="open ? 'true' : 'false'"
           :aria-controls="listId"
           :aria-activedescendant="open && activeIndex >= 0 ? optionId(activeIndex) : undefined"
@@ -510,7 +532,6 @@ onBeforeUnmount(() => clearTimeout(timer))
       </div>
 
       <button type="submit" class="nl-btn nl-btn--secondary nl-btn--sm">＋ 新增關係</button>
-      <p v-if="formError" class="nl-help nl-help--error rt__form-error">{{ formError }}</p>
     </form>
   </section>
 </template>
@@ -654,8 +675,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 .rt__option[aria-selected='true'] {
   background: var(--accent-tint);
 }
-.rt__form-error {
-  flex-basis: 100%;
-  margin: 0;
+.rt .nl-input[aria-invalid='true'] {
+  border-color: var(--danger);
 }
 </style>

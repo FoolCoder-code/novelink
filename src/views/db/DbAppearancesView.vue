@@ -14,6 +14,7 @@ import {
 import { getEntry, listEntryAliases, type EffectiveAlias, type EffectiveEntry } from '@/api/world'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
+import { useToastStore } from '@/stores/toast'
 
 interface Row {
   id: string
@@ -22,7 +23,6 @@ interface Row {
   count: number
 }
 
-const GENERIC_ERROR = '操作失敗，請再試一次'
 const LABEL: Record<NodeKind, (n: number) => string> = {
   volume: (n) => `第 ${n} 卷`,
   chapter: (n) => `第 ${n} 章`,
@@ -32,6 +32,7 @@ const LABEL: Record<NodeKind, (n: number) => string> = {
 const route = useRoute()
 const db = useDbStore()
 const session = useSessionStore()
+const toast = useToastStore()
 
 const typeId = computed(() => String(route.params.typeId ?? ''))
 const entryId = computed(() => String(route.params.entryId ?? ''))
@@ -41,7 +42,7 @@ const isGroup = computed(() => session.kind === 'group')
 const entry = ref<EffectiveEntry | null>(null)
 const aliases = ref<EffectiveAlias[]>([])
 const rows = ref<Row[]>([])
-const loadError = ref<string | null>(null)
+const loaded = ref(false)
 const sortKey = ref('order')
 
 const primaryName = computed(() => aliases.value.find((a) => a.isPrimary)?.text ?? '')
@@ -100,7 +101,7 @@ async function load() {
   entry.value = null
   aliases.value = []
   rows.value = []
-  loadError.value = null
+  loaded.value = false
   try {
     const [found, list] = await Promise.all([getEntry(id), listEntryAliases(id)])
     if (entryId.value !== id) return
@@ -109,7 +110,10 @@ async function load() {
     if (!isGroup.value) rows.value = await loadRows(id)
   } catch (e) {
     if (entryId.value !== id) return
-    loadError.value = isIpcError(e) && e.code === 'notFound' ? '找不到這個條目 Entry not found' : GENERIC_ERROR
+    if (isIpcError(e) && e.code === 'notFound') toast.push('找不到這個條目 Entry not found')
+    else toast.pushError(e)
+  } finally {
+    if (entryId.value === id) loaded.value = true
   }
 }
 
@@ -139,7 +143,7 @@ onMounted(() => {
 
 <template>
   <div class="da">
-    <p v-if="loadError" role="alert" class="nl-help nl-help--error">{{ loadError }}</p>
+    <p v-if="!loaded" class="nl-help">載入中… Loading</p>
     <template v-else-if="entry">
       <EntryHeader
         :type-id="typeId"

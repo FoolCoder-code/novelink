@@ -13,6 +13,7 @@ import { getTypeCounts } from '@/api/summary'
 import { getEntry, listEntryAliases, listTypes, type EffectiveType } from '@/api/world'
 import ViewBar from '@/components/db/ViewBar.vue'
 import { useSessionStore } from '@/stores/session'
+import { useToastStore } from '@/stores/toast'
 import DbAppearancesView from './DbAppearancesView.vue'
 
 vi.mock('@/api/manuscript')
@@ -129,11 +130,27 @@ describe('DbAppearancesView project list', () => {
     expect(wrapper.find('.header-stub').attributes('data-tab')).toBe('appearances')
   })
 
-  it('shows the empty state when no scene mentions the entry', async () => {
+  it('shows the empty state only after loading finishes', async () => {
     vi.mocked(getScenesMentioning).mockResolvedValue([])
     const { wrapper } = await mountView()
     expect(wrapper.text()).toContain('這個條目還沒有出現在任何場景')
+    expect(wrapper.text()).not.toContain('載入中')
     expect(wrapper.findAll('li')).toHaveLength(0)
+  })
+
+  it('shows loading and no empty state while the scenes are pending', async () => {
+    vi.mocked(getScenesMentioning).mockReturnValue(new Promise(() => {}))
+    const { wrapper } = await mountView()
+    expect(wrapper.text()).toContain('載入中… Loading')
+    expect(wrapper.text()).not.toContain('這個條目還沒有出現在任何場景')
+  })
+
+  it('pushes a toast and no inline error when loading fails', async () => {
+    vi.mocked(getEntry).mockRejectedValue(new Error('boom'))
+    const { wrapper } = await mountView()
+    expect(useToastStore().current).toMatchObject({ text: '操作失敗，請再試一次。', kind: 'error' })
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('這個條目還沒有出現在任何場景')
   })
 })
 
