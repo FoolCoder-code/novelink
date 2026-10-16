@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import type { SlotKind } from '@/api/world'
-import type { Options } from '@/db/slots'
+import type { Options, SubField } from '@/db/slots'
 import SlotOptionsEditor from './SlotOptionsEditor.vue'
 
 function make(kind: string, options: Options, extra: Record<string, unknown> = {}) {
@@ -155,5 +155,46 @@ describe('SlotOptionsEditor SELECT, MULTI_SELECT and RELATION', () => {
     const wrapper = make('SELECT', { choices }, { disabled: true })
     await wrapper.find('.nl-pill__add').trigger('click')
     expect(wrapper.emitted('update:options')).toBeUndefined()
+  })
+})
+
+describe('SlotOptionsEditor LIST and TABLE', () => {
+  const itemFields: SubField[] = [
+    { id: 'd', name: '日期', kind: 'DATE', options: {} },
+    { id: 't', name: '文字', kind: 'TEXT', options: {} },
+  ]
+
+  it('LIST edits itemFields and keeps other shape intact', async () => {
+    const options = { itemFields }
+    const wrapper = make('LIST', options)
+    expect(wrapper.findAll('select.subfields__kind')).toHaveLength(2)
+    await wrapper.find('.nl-pill__add').trigger('click')
+    const [[next]] = wrapper.emitted('update:options') as [Options][]
+    expect(next).toEqual({ itemFields: [...itemFields, { id: expect.any(String), name: '', kind: 'TEXT', options: {} }] })
+    expect(options.itemFields).toHaveLength(2)
+  })
+
+  it('TABLE edits columns and keeps defaultView', async () => {
+    const wrapper = make('TABLE', { columns: itemFields, defaultView: 'list' })
+    await wrapper.find('[aria-label="移除欄位 文字"]').trigger('click')
+    expect(wrapper.emitted('update:options')).toEqual([[{ columns: [itemFields[0]], defaultView: 'list' }]])
+  })
+
+  it('TABLE binds defaultView to the segmented control', async () => {
+    const wrapper = make('TABLE', { columns: [], defaultView: 'table' })
+    const radios = () => wrapper.findAll('[role="radio"]')
+    expect(radios().map((r) => r.attributes('aria-checked'))).toEqual(['true', 'false', 'false'])
+    await radios()[2].trigger('click')
+    expect(wrapper.emitted('update:options')).toEqual([[{ columns: [], defaultView: 'cards' }]])
+  })
+
+  it('TABLE and LIST emit nothing when disabled', async () => {
+    const table = make('TABLE', { columns: itemFields, defaultView: 'table' }, { disabled: true })
+    await table.find('.nl-pill__add').trigger('click')
+    await table.findAll('[role="radio"]')[1].trigger('click')
+    expect(table.emitted('update:options')).toBeUndefined()
+    const list = make('LIST', { itemFields }, { disabled: true })
+    await list.find('.nl-pill__add').trigger('click')
+    expect(list.emitted('update:options')).toBeUndefined()
   })
 })

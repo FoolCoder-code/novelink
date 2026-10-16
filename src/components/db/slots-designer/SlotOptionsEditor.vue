@@ -1,10 +1,21 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import type { SlotKind } from '@/api/world'
-import type { Choice, ImageOptions, NumberOptions, Options, RelationOptions, SelectOptions } from '@/db/slots'
+import type {
+  Choice,
+  ImageOptions,
+  ListOptions,
+  NumberOptions,
+  Options,
+  RelationOptions,
+  SelectOptions,
+  SubField,
+  TableOptions,
+} from '@/db/slots'
 import ChoicesEditor from './ChoicesEditor.vue'
 import RelationEditor from './RelationEditor.vue'
 import SegControl from './SegControl.vue'
+import SubFieldsEditor from './SubFieldsEditor.vue'
 
 export interface TypeChoice {
   id: string
@@ -35,6 +46,27 @@ const relationOptions = computed(() => props.options as RelationOptions)
 
 function setChoices(choices: Choice[]) {
   emitOptions({ choices })
+}
+
+const listFields = computed(() => (props.options as ListOptions).itemFields)
+const tableOptions = computed(() => props.options as TableOptions)
+
+function setListFields(itemFields: SubField[]) {
+  emitOptions({ itemFields })
+}
+
+function setColumns(columns: SubField[]) {
+  emitOptions({ ...tableOptions.value, columns })
+}
+
+const viewItems = [
+  { value: 'table', label: '表格 Table' },
+  { value: 'list', label: '清單 List' },
+  { value: 'cards', label: '卡片 Cards' },
+]
+
+function setDefaultView(view: string) {
+  emitOptions({ ...tableOptions.value, defaultView: view as TableOptions['defaultView'] })
 }
 
 // Drafts keep invalid or half-typed text visible while the prop stays valid.
@@ -219,6 +251,36 @@ const hasNoOptions = computed(() => ['TEXT', 'LONG_TEXT', 'TAGS', 'DATE'].includ
       :disabled="disabled"
       @update:options="emitOptions"
     />
+
+    <template v-else-if="props.kind === 'LIST'">
+      <span class="nl-label">項目欄位 Item fields</span>
+      <SubFieldsEditor
+        label="項目欄位 Item fields"
+        :fields="listFields"
+        :type-choices="typeChoices"
+        :disabled="disabled"
+        @update:fields="setListFields"
+      />
+    </template>
+
+    <template v-else-if="props.kind === 'TABLE'">
+      <span class="nl-label">欄位 Columns</span>
+      <SubFieldsEditor
+        label="欄位 Columns"
+        :fields="tableOptions.columns"
+        :type-choices="typeChoices"
+        :disabled="disabled"
+        @update:fields="setColumns"
+      />
+      <span class="nl-label">預設檢視 Default view</span>
+      <SegControl
+        label="預設檢視 Default view"
+        :items="viewItems"
+        :model-value="tableOptions.defaultView"
+        :disabled="disabled"
+        @update:model-value="setDefaultView"
+      />
+    </template>
 
     <p v-else-if="hasNoOptions" class="slot-opts__muted">此類型沒有額外設定 No extra options</p>
   </div>
