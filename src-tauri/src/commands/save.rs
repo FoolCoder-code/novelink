@@ -22,7 +22,7 @@ pub fn slots_save_impl(
     sessions.with(label, |s| Ok(save_slots(s.conn(), type_id, slots)?))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn entry_save(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -32,7 +32,7 @@ pub fn entry_save(
     entry_save_impl(&state, window.label(), &entry_id, &changes)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn slots_save(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,

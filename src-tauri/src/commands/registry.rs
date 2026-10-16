@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::db::registry::{self, GroupRecord, ProjectRecord};
 use crate::ipc_error::IpcError;
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn registry_projects(app: tauri::AppHandle) -> Result<Vec<ProjectRecord>, IpcError> {
     registry_projects_impl(&super::registry_path(&app)?)
 }
@@ -23,7 +23,7 @@ pub fn registry_projects_impl(registry: &Path) -> Result<Vec<ProjectRecord>, Ipc
     )?)?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn registry_groups(app: tauri::AppHandle) -> Result<Vec<GroupRecord>, IpcError> {
     registry_groups_impl(&super::registry_path(&app)?)
 }
@@ -32,7 +32,7 @@ pub fn registry_groups_impl(registry: &Path) -> Result<Vec<GroupRecord>, IpcErro
     Ok(registry::list_groups(&registry::open_registry(registry)?)?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn registry_archive(app: tauri::AppHandle, id: String, archived: bool) -> Result<(), IpcError> {
     registry_archive_impl(&super::registry_path(&app)?, &id, archived)
 }
@@ -45,7 +45,7 @@ pub fn registry_archive_impl(registry: &Path, id: &str, archived: bool) -> Resul
     )?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn registry_forget_project(app: tauri::AppHandle, id: String) -> Result<(), IpcError> {
     registry_forget_project_impl(&super::registry_path(&app)?, &id)
 }
@@ -57,7 +57,7 @@ pub fn registry_forget_project_impl(registry: &Path, id: &str) -> Result<(), Ipc
     )?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn registry_forget_group(app: tauri::AppHandle, id: String) -> Result<(), IpcError> {
     registry_forget_group_impl(&super::registry_path(&app)?, &id)
 }
@@ -76,7 +76,7 @@ pub struct SettingEntry {
     pub value_json: String,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn settings_list(app: tauri::AppHandle) -> Result<Vec<SettingEntry>, IpcError> {
     settings_list_impl(&super::registry_path(&app)?)
 }
@@ -89,7 +89,7 @@ pub fn settings_list_impl(registry: &Path) -> Result<Vec<SettingEntry>, IpcError
         .collect())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn setting_get(app: tauri::AppHandle, key: String) -> Result<Option<String>, IpcError> {
     setting_get_impl(&super::registry_path(&app)?, &key)
 }
@@ -101,7 +101,7 @@ pub fn setting_get_impl(registry: &Path, key: &str) -> Result<Option<String>, Ip
     )?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn setting_set(app: tauri::AppHandle, key: String, value_json: String) -> Result<(), IpcError> {
     setting_set_impl(&super::registry_path(&app)?, &key, &value_json)
 }
@@ -114,7 +114,7 @@ pub fn setting_set_impl(registry: &Path, key: &str, value_json: &str) -> Result<
     )?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn setting_delete(app: tauri::AppHandle, key: String) -> Result<(), IpcError> {
     setting_delete_impl(&super::registry_path(&app)?, &key)
 }
@@ -135,7 +135,7 @@ pub struct FolderCheck {
     pub name: Option<String>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn registry_check_folder(folder: String) -> Result<FolderCheck, IpcError> {
     check_folder_impl(Path::new(&folder))
 }
