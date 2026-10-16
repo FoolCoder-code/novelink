@@ -33,6 +33,8 @@ pub struct RelationAlias {
 pub(super) const RELATION_COLUMNS: &str =
     "id, source_entry_id, target_entry_id, kind, created_at, bidirectional";
 const ALIAS_COLUMNS: &str = "id, relation_id, text, sort, side";
+const SOURCE: &str = "source";
+const TARGET: &str = "target";
 const DUPLICATE: &str = "此關係已存在 (this relation already exists)";
 
 pub(super) fn relation_from_row(row: &Row) -> rusqlite::Result<Relation> {
@@ -225,50 +227,77 @@ pub fn delete_relation(conn: &Connection, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Appends an alias to a relation. The text must be unique within that relation.
+/// Appends a source-side alias. See `add_relation_alias_side`.
 pub fn add_relation_alias(
     conn: &Connection,
     relation_id: &str,
     text: &str,
 ) -> Result<RelationAlias> {
+    add_relation_alias_side(conn, relation_id, SOURCE, text)
+}
+
+/// Appends an alias to one end of a relation. The text must be unique per relation and side.
+/// The target end needs a two-way relation.
+pub fn add_relation_alias_side(
+    conn: &Connection,
+    relation_id: &str,
+    side: &str,
+    text: &str,
+) -> Result<RelationAlias> {
+    check_side(side)?;
     let text = clean(text, "alias")?;
-    get_relation(conn, relation_id)?;
-    ensure_alias_text_free(conn, relation_id, &text, None)?;
+    let tx = begin_write(conn)?;
+    let relation = get_relation(&tx, relation_id)?;
+    if side == TARGET && !relation.bidirectional {
+        return Err(DbError::Invalid(
+            "目標端別名只適用於雙向關係 (target-side alias needs a two-way relation)".into(),
+        ));
+    }
+    ensure_alias_text_free(&tx, relation_id, side, &text, None)?;
     let alias = RelationAlias {
         id: ids::new_id(),
         relation_id: relation_id.to_string(),
         text,
-        sort: conn.query_row(
-            "SELECT COALESCE(MAX(sort) + 1, 0) FROM relation_aliases WHERE relation_id = ?1",
-            [relation_id],
+        sort: tx.query_row(
+            "SELECT COALESCE(MAX(sort) + 1, 0) FROM relation_aliases
+             WHERE relation_id = ?1 AND side = ?2",
+            params![relation_id, side],
             |r| r.get(0),
         )?,
-        side: "source".into(),
+        side: side.to_string(),
     };
-    conn.execute(
+    tx.execute(
         "INSERT INTO relation_aliases (id, relation_id, text, sort, side) VALUES (?1, ?2, ?3, ?4, ?5)",
         params![alias.id, alias.relation_id, alias.text, alias.sort, alias.side],
     )?;
+    tx.commit()?;
     Ok(alias)
 }
 
+/// Aliases the project can show: target-side aliases only while the relation is two-way.
 pub fn list_relation_aliases(conn: &Connection, relation_id: &str) -> Result<Vec<RelationAlias>> {
-    let mut stmt = conn.prepare(&format!(
-        "SELECT {ALIAS_COLUMNS} FROM relation_aliases WHERE relation_id = ?1 ORDER BY sort, id"
-    ))?;
+    let mut stmt = conn.prepare(
+        "SELECT a.id, a.relation_id, a.text, a.sort, a.side FROM relation_aliases a
+         JOIN relations r ON r.id = a.relation_id
+         WHERE a.relation_id = ?1 AND (a.side = 'source' OR r.bidirectional = 1)
+         ORDER BY a.side, a.sort, a.id",
+    )?;
     let rows = stmt.query_map([relation_id], alias_from_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 pub fn rename_relation_alias(conn: &Connection, id: &str, text: &str) -> Result<RelationAlias> {
     let text = clean(text, "alias")?;
-    let current = get_relation_alias(conn, id)?;
-    ensure_alias_text_free(conn, &current.relation_id, &text, Some(id))?;
-    conn.execute(
+    let tx = begin_write(conn)?;
+    let current = get_relation_alias(&tx, id)?;
+    ensure_alias_text_free(&tx, &current.relation_id, &current.side, &text, Some(id))?;
+    tx.execute(
         "UPDATE relation_aliases SET text = ?2 WHERE id = ?1",
         params![id, text],
     )?;
-    get_relation_alias(conn, id)
+    let updated = get_relation_alias(&tx, id)?;
+    tx.commit()?;
+    Ok(updated)
 }
 
 pub fn delete_relation_alias(conn: &Connection, id: &str) -> Result<()> {
@@ -278,7 +307,8 @@ pub fn delete_relation_alias(conn: &Connection, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Every alias of a relation where `entry_id` is the source. Used by the alias picker.
+/// Source-side aliases of relations sourced at the entry, plus target-side aliases of two-way
+/// relations targeting it. Used by the alias picker.
 pub fn list_alias_options_for_entry(
     conn: &Connection,
     entry_id: &str,
@@ -287,7 +317,8 @@ pub fn list_alias_options_for_entry(
         "SELECT a.id, a.relation_id, a.text, a.sort, a.side
          FROM relation_aliases a
          JOIN relations r ON r.id = a.relation_id
-         WHERE r.source_entry_id = ?1
+         WHERE (r.source_entry_id = ?1 AND a.side = 'source')
+            OR (r.target_entry_id = ?1 AND a.side = 'target' AND r.bidirectional = 1)
          ORDER BY r.created_at, r.id, a.sort, a.id",
     )?;
     let rows = stmt.query_map([entry_id], alias_from_row)?;
@@ -304,22 +335,34 @@ fn get_relation_alias(conn: &Connection, id: &str) -> Result<RelationAlias> {
     .ok_or_else(|| DbError::NotFound(format!("relation alias {id}")))
 }
 
+fn check_side(side: &str) -> Result<()> {
+    match side {
+        SOURCE | TARGET => Ok(()),
+        _ => Err(DbError::Invalid(
+            "側邊必須是 source 或 target (side must be source or target)".into(),
+        )),
+    }
+}
+
 fn ensure_alias_text_free(
     conn: &Connection,
     relation_id: &str,
+    side: &str,
     text: &str,
     except_id: Option<&str>,
 ) -> Result<()> {
     let taken: bool = conn.query_row(
         "SELECT EXISTS (
            SELECT 1 FROM relation_aliases
-           WHERE relation_id = ?1 AND text = ?2 AND id IS NOT ?3
+           WHERE relation_id = ?1 AND side = ?2 AND text = ?3 AND id IS NOT ?4
          )",
-        params![relation_id, text, except_id],
+        params![relation_id, side, text, except_id],
         |r| r.get(0),
     )?;
     if taken {
-        return Err(DbError::Invalid(format!("alias \"{text}\" already exists")));
+        return Err(DbError::Invalid(format!(
+            "別名「{text}」已存在 (alias already exists)"
+        )));
     }
     Ok(())
 }
@@ -550,6 +593,91 @@ mod tests {
                     .any(|r| matches!(r, Err(DbError::Invalid(_))))
             );
         }
+    }
+
+    #[test]
+    fn alias_text_is_unique_per_side() {
+        let (_dir, conn) = group();
+        let r = create_relation_with(&conn, "a", "b", "友人", true).unwrap();
+        let src = add_relation_alias(&conn, &r.id, "老友").unwrap();
+        let tgt = add_relation_alias_side(&conn, &r.id, "target", "老友").unwrap();
+        assert_eq!(tgt.side, "target");
+        assert!(is_invalid(add_relation_alias(&conn, &r.id, "老友")));
+        assert!(is_invalid(add_relation_alias_side(
+            &conn, &r.id, "target", "老友"
+        )));
+        rename_relation_alias(&conn, &tgt.id, "老友").unwrap();
+        rename_relation_alias(&conn, &src.id, "舊友").unwrap();
+        let sides: Vec<(String, String)> = list_relation_aliases(&conn, &r.id)
+            .unwrap()
+            .into_iter()
+            .map(|a| (a.side, a.text))
+            .collect();
+        assert_eq!(
+            sides,
+            vec![
+                ("source".to_string(), "舊友".to_string()),
+                ("target".to_string(), "老友".to_string())
+            ]
+        );
+    }
+
+    #[test]
+    fn target_side_and_bad_side_are_refused_while_directed() {
+        let (_dir, conn) = group();
+        let r = create_relation(&conn, "a", "b", "x").unwrap();
+        assert!(is_invalid(add_relation_alias_side(
+            &conn, &r.id, "target", "甲"
+        )));
+        assert!(is_invalid(add_relation_alias_side(
+            &conn, &r.id, "both", "甲"
+        )));
+        assert!(is_invalid(add_relation_alias_side(
+            &conn, &r.id, "source", "  "
+        )));
+        assert!(matches!(
+            add_relation_alias_side(&conn, "missing", "source", "甲"),
+            Err(DbError::NotFound(_))
+        ));
+        add_relation_alias_side(&conn, &r.id, "source", "甲").unwrap();
+    }
+
+    #[test]
+    fn alias_options_give_each_end_its_own_side() {
+        let (_dir, conn) = group();
+        let two_way = create_relation_with(&conn, "a", "b", "友人", true).unwrap();
+        add_relation_alias(&conn, &two_way.id, "老友").unwrap();
+        add_relation_alias_side(&conn, &two_way.id, "target", "舊友").unwrap();
+        let texts = |entry: &str| -> Vec<String> {
+            list_alias_options_for_entry(&conn, entry)
+                .unwrap()
+                .into_iter()
+                .map(|a| a.text)
+                .collect()
+        };
+        assert_eq!(texts("a"), vec!["老友"]);
+        assert_eq!(texts("b"), vec!["舊友"]);
+
+        let directed = create_relation(&conn, "c", "d", "x").unwrap();
+        add_relation_alias(&conn, &directed.id, "甲稱").unwrap();
+        assert_eq!(texts("c"), vec!["甲稱"]);
+        assert!(texts("d").is_empty());
+    }
+
+    #[test]
+    fn switching_direction_keeps_target_aliases() {
+        let (_dir, conn) = group();
+        let r = create_relation(&conn, "a", "b", "x").unwrap();
+        set_relation_bidirectional(&conn, &r.id, true).unwrap();
+        let tgt = add_relation_alias_side(&conn, &r.id, "target", "乙稱").unwrap();
+        set_relation_bidirectional(&conn, &r.id, false).unwrap();
+        assert!(list_relation_aliases(&conn, &r.id).unwrap().is_empty());
+        assert!(list_alias_options_for_entry(&conn, "b").unwrap().is_empty());
+        set_relation_bidirectional(&conn, &r.id, true).unwrap();
+        assert_eq!(list_relation_aliases(&conn, &r.id).unwrap(), vec![tgt]);
+        set_relation_bidirectional(&conn, &r.id, false).unwrap();
+        set_relation_bidirectional(&conn, &r.id, true).unwrap();
+        assert_eq!(list_alias_options_for_entry(&conn, "b").unwrap().len(), 1);
     }
 
     #[test]

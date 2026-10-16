@@ -431,7 +431,8 @@ fn relation_alias_options(
     let mut stmt = conn.prepare(&format!(
         "SELECT a.id, a.text FROM {schema}.relation_aliases a
          JOIN {schema}.relations r ON r.id = a.relation_id
-         WHERE r.source_entry_id = ?1
+         WHERE (r.source_entry_id = ?1 AND a.side = 'source')
+            OR (r.target_entry_id = ?1 AND a.side = 'target' AND r.bidirectional = 1)
          ORDER BY r.created_at, r.id, a.sort, a.id"
     ))?;
     let rows = stmt.query_map([entry_id], |r| {
@@ -485,8 +486,10 @@ pub fn list_effective_relation_aliases(
         return Ok(Vec::new());
     };
     let mut stmt = conn.prepare(&format!(
-        "SELECT id, relation_id, text, sort, side FROM {schema}.relation_aliases
-         WHERE relation_id = ?1 ORDER BY side, sort, id"
+        "SELECT a.id, a.relation_id, a.text, a.sort, a.side FROM {schema}.relation_aliases a
+         JOIN {schema}.relations r ON r.id = a.relation_id
+         WHERE a.relation_id = ?1 AND (a.side = 'source' OR r.bidirectional = 1)
+         ORDER BY a.side, a.sort, a.id"
     ))?;
     let rows = stmt.query_map([relation_id], |r| {
         Ok(super::relations::RelationAlias {
@@ -504,7 +507,9 @@ pub fn list_effective_relation_aliases(
 mod tests {
     use super::*;
     use crate::db::entries::{add_alias, create_entry, set_value};
-    use crate::db::relations::{add_relation_alias, create_relation};
+    use crate::db::relations::{
+        add_relation_alias, add_relation_alias_side, create_relation, create_relation_with,
+    };
     use crate::db::{
         GroupStatus, create_group, create_project, meta_get, open_group, open_project,
     };
@@ -730,6 +735,49 @@ mod tests {
             get_effective_entry(&conn, &ann).unwrap().source,
             EntrySource::Group
         );
+    }
+
+    #[test]
+    fn group_two_way_target_aliases_reach_the_target_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid, ann) = seeded_group(dir.path());
+        let g = open_group(&gpath).unwrap();
+        let bob = list_entries_ids(&g)
+            .into_iter()
+            .find(|id| *id != ann)
+            .unwrap();
+        let two_way = create_relation_with(&g, &ann, &bob, "友人", true).unwrap();
+        add_relation_alias(&g, &two_way.id, "老友").unwrap();
+        add_relation_alias_side(&g, &two_way.id, "target", "舊友").unwrap();
+        drop(g);
+        let conn = attached_project(dir.path(), &gid, &gpath);
+
+        let texts = |entry: &str| -> Vec<String> {
+            alias_options(&conn, entry)
+                .unwrap()
+                .into_iter()
+                .filter(|o| o.kind == AliasKind::Relation)
+                .map(|o| o.text)
+                .collect()
+        };
+        assert!(texts(&ann).contains(&"老友".to_string()));
+        assert!(!texts(&ann).contains(&"舊友".to_string()));
+        assert!(texts(&bob).contains(&"舊友".to_string()));
+        assert!(!texts(&bob).contains(&"老友".to_string()));
+        let target_alias = list_effective_relation_aliases(&conn, &two_way.id)
+            .unwrap()
+            .into_iter()
+            .find(|a| a.side == "target")
+            .unwrap();
+        assert_eq!(target_alias.text, "舊友");
+    }
+
+    fn list_entries_ids(conn: &Connection) -> Vec<String> {
+        let mut stmt = conn.prepare("SELECT id FROM entries ORDER BY id").unwrap();
+        stmt.query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
     }
 
     #[test]
