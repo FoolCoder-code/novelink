@@ -16,37 +16,25 @@ import {
 
 beforeEach(() => call.mockReset())
 
-it('creates a group session', async () => {
-  await createGroupSession('/g.db', 'G')
-  expect(call).toHaveBeenCalledWith('session_create_group', { path: '/g.db', name: 'G' })
-})
-
-it('creates a project session, with null for no group', async () => {
-  await createProjectSession('/p.db', 'P', null)
-  expect(call).toHaveBeenCalledWith('session_create_project', {
-    path: '/p.db',
-    name: 'P',
-    groupPath: null,
-  })
-})
-
-it('creates a project session attached to a group', async () => {
-  await createProjectSession('/p.db', 'P', '/g.db')
-  expect(call).toHaveBeenCalledWith('session_create_project', {
-    path: '/p.db',
-    name: 'P',
-    groupPath: '/g.db',
-  })
-})
-
-it('opens a group session', async () => {
-  await openGroupSession('/g.db')
-  expect(call).toHaveBeenCalledWith('session_open_group', { path: '/g.db' })
-})
-
-it('opens a project session', async () => {
-  await openProjectSession('/p.db')
-  expect(call).toHaveBeenCalledWith('session_open_project', { path: '/p.db' })
+it.each([
+  ['creates a group session', () => createGroupSession('/g', 'G'), 'session_create_group', { folder: '/g', name: 'G' }],
+  [
+    'creates a project session, with null for no group',
+    () => createProjectSession('/p', 'P', null, 'blank'),
+    'session_create_project',
+    { folder: '/p', name: 'P', groupFolder: null, template: 'blank' },
+  ],
+  [
+    'creates a project session attached to a group',
+    () => createProjectSession('/p', 'P', '/g', 'novel'),
+    'session_create_project',
+    { folder: '/p', name: 'P', groupFolder: '/g', template: 'novel' },
+  ],
+  ['opens a group session', () => openGroupSession('/g'), 'session_open_group', { folder: '/g' }],
+  ['opens a project session', () => openProjectSession('/p'), 'session_open_project', { folder: '/p' }],
+])('%s', async (_name, run, command, args) => {
+  await run()
+  expect(call).toHaveBeenCalledWith(command, args)
 })
 
 it('reads the session info', async () => {
@@ -60,9 +48,9 @@ it('closes the session', async () => {
 })
 
 it('returns the result of the call', async () => {
-  const info = { kind: 'group', path: '/g.db', id: 'x', name: 'G', groupStatus: null }
+  const info = { kind: 'group', path: '/g', id: 'x', name: 'G', groupStatus: null }
   call.mockResolvedValue(info)
-  await expect(openGroupSession('/g.db')).resolves.toEqual(info)
+  await expect(openGroupSession('/g')).resolves.toEqual(info)
 })
 
 const readSource = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
@@ -78,7 +66,7 @@ it('wraps every #[tauri::command] in session.rs', () => {
 it('registers every command the wrappers call in lib.rs', async () => {
   call.mockResolvedValue(undefined)
   await createGroupSession('', '')
-  await createProjectSession('', '', null)
+  await createProjectSession('', '', null, 'blank')
   await openGroupSession('')
   await openProjectSession('')
   await sessionInfo()

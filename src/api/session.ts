@@ -4,6 +4,8 @@ export type SessionKind = 'project' | 'group'
 
 export type GroupStatus = 'none' | 'attached' | 'unavailable' | 'idMismatch'
 
+export type ProjectTemplate = 'blank' | 'novel' | 'short'
+
 export interface SessionInfo {
   kind: SessionKind
   path: string
@@ -12,24 +14,25 @@ export interface SessionInfo {
   groupStatus: GroupStatus | null
 }
 
-export function createGroupSession(path: string, name: string): Promise<SessionInfo> {
-  return call<SessionInfo>('session_create_group', { path, name })
+export function createGroupSession(folder: string, name: string): Promise<SessionInfo> {
+  return call<SessionInfo>('session_create_group', { folder, name })
 }
 
 export function createProjectSession(
-  path: string,
+  folder: string,
   name: string,
-  groupPath: string | null,
+  groupFolder: string | null,
+  template: ProjectTemplate,
 ): Promise<SessionInfo> {
-  return call<SessionInfo>('session_create_project', { path, name, groupPath })
+  return call<SessionInfo>('session_create_project', { folder, name, groupFolder, template })
 }
 
-export function openGroupSession(path: string): Promise<SessionInfo> {
-  return call<SessionInfo>('session_open_group', { path })
+export function openGroupSession(folder: string): Promise<SessionInfo> {
+  return call<SessionInfo>('session_open_group', { folder })
 }
 
-export function openProjectSession(path: string): Promise<SessionInfo> {
-  return call<SessionInfo>('session_open_project', { path })
+export function openProjectSession(folder: string): Promise<SessionInfo> {
+  return call<SessionInfo>('session_open_project', { folder })
 }
 
 export function sessionInfo(): Promise<SessionInfo> {
@@ -39,3 +42,4 @@ export function sessionInfo(): Promise<SessionInfo> {
 export function closeSession(): Promise<void> {
   return call<void>('session_close')
 }
+
