@@ -6,6 +6,7 @@ pub mod effective_events;
 pub mod effective_types;
 pub mod entries;
 pub mod events;
+pub mod handle;
 mod ids;
 pub mod manuscript;
 mod open;
