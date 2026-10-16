@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::ids::new_id;
 use super::open::{DbError, Result};
+use super::tx::begin_write;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -173,14 +174,16 @@ pub fn create_node(
     title: &str,
 ) -> Result<Node> {
     let title = clean_title(title)?;
-    check_parent(conn, kind, parent_id)?;
+    let tx = begin_write(conn)?;
+    check_parent(&tx, kind, parent_id)?;
     let id = new_id();
-    let sort = next_sort(conn, parent_id)?;
-    conn.execute(
+    let sort = next_sort(&tx, parent_id)?;
+    tx.execute(
         "INSERT INTO manuscript_nodes (id, parent_id, kind, title, word_count, sort)
          VALUES (?1, ?2, ?3, ?4, 0, ?5)",
         params![id, parent_id, kind.as_str(), title, sort],
     )?;
+    tx.commit()?;
     get_node(conn, &id)
 }
 
@@ -264,8 +267,8 @@ pub fn move_node(
     new_parent: Option<&str>,
     index: usize,
 ) -> Result<()> {
-    let node = get_node(conn, id)?;
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_write(conn)?;
+    let node = get_node(&tx, id)?;
 
     let mut ancestor = new_parent.map(str::to_owned);
     while let Some(a) = ancestor {
@@ -310,13 +313,15 @@ pub fn set_body(
         serde_json::from_str::<serde_json::Value>(body)
             .map_err(|e| DbError::Invalid(format!("body is not valid JSON: {e}")))?;
     }
-    if kind_of(conn, scene_id)? != NodeKind::Scene {
+    let tx = begin_write(conn)?;
+    if kind_of(&tx, scene_id)? != NodeKind::Scene {
         return Err(DbError::Invalid("only scenes have a body".into()));
     }
-    let changed = conn.execute(
+    let changed = tx.execute(
         "UPDATE manuscript_nodes SET body_json = ?2, word_count = ?3 WHERE id = ?1",
         params![scene_id, body_json, word_count],
     )?;
+    tx.commit()?;
     expect_one(changed, scene_id)
 }
 
@@ -356,7 +361,7 @@ pub fn replace_mentions(
     scene_id: &str,
     mentions: &[MentionInput],
 ) -> Result<()> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_write(conn)?;
     if kind_of(&tx, scene_id)? != NodeKind::Scene {
         return Err(DbError::Invalid("mentions belong to scenes".into()));
     }

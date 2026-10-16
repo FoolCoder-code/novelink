@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::ids::{new_id, now_ms};
 use super::open::{DbError, Result};
+use super::tx::begin_write;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -112,7 +113,7 @@ pub fn create_entry(
         created_at: now,
         updated_at: now,
     };
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_write(conn)?;
     tx.execute(
         "INSERT INTO entries (id, type_id, created_at, updated_at) VALUES (?1, ?2, ?3, ?4)",
         params![entry.id, entry.type_id, entry.created_at, entry.updated_at],
@@ -171,7 +172,7 @@ pub fn touch_entry(conn: &Connection, id: &str) -> Result<()> {
 pub fn set_value(conn: &Connection, entry_id: &str, slot_id: &str, value_json: &str) -> Result<()> {
     serde_json::from_str::<serde_json::Value>(value_json)
         .map_err(|e| DbError::Invalid(format!("value_json: {e}")))?;
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_write(conn)?;
     touch_entry(&tx, entry_id)?;
     tx.execute(
         "INSERT INTO entry_values (entry_id, slot_id, value_json) VALUES (?1, ?2, ?3)
@@ -207,7 +208,7 @@ pub fn clear_value(conn: &Connection, entry_id: &str, slot_id: &str) -> Result<(
 /// The first alias of an entry becomes primary. New aliases are appended by `sort`.
 pub fn add_alias(conn: &Connection, entry_id: &str, text: &str) -> Result<EntryAlias> {
     let text = clean_alias(text)?;
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_write(conn)?;
     ensure_entry(&tx, entry_id)?;
     ensure_unique_text(&tx, entry_id, text, None)?;
     let has_primary: bool = tx.query_row(
@@ -248,7 +249,7 @@ pub fn list_aliases(conn: &Connection, entry_id: &str) -> Result<Vec<EntryAlias>
 
 pub fn rename_alias(conn: &Connection, id: &str, text: &str) -> Result<()> {
     let text = clean_alias(text)?;
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_write(conn)?;
     let (entry_id, _) = alias_owner(&tx, id)?;
     ensure_unique_text(&tx, &entry_id, text, Some(id))?;
     tx.execute(
@@ -261,7 +262,7 @@ pub fn rename_alias(conn: &Connection, id: &str, text: &str) -> Result<()> {
 
 /// Moves the primary flag to `alias_id` within one transaction.
 pub fn set_primary_alias(conn: &Connection, alias_id: &str) -> Result<()> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_write(conn)?;
     let (entry_id, _) = alias_owner(&tx, alias_id)?;
     tx.execute(
         "UPDATE entry_aliases SET is_primary = 0
@@ -278,7 +279,7 @@ pub fn set_primary_alias(conn: &Connection, alias_id: &str) -> Result<()> {
 
 /// Deleting the primary promotes the first remaining alias by `sort`, if any.
 pub fn delete_alias(conn: &Connection, id: &str) -> Result<()> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_write(conn)?;
     let (entry_id, was_primary) = alias_owner(&tx, id)?;
     tx.execute("DELETE FROM entry_aliases WHERE id = ?1", [id])?;
     if was_primary {
@@ -295,7 +296,9 @@ pub fn delete_alias(conn: &Connection, id: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::{create_group, create_project};
+    use crate::db::{create_group, create_project, open_group};
+    use std::sync::Barrier;
+    use std::thread;
     use std::thread::sleep;
     use std::time::Duration;
 
@@ -498,5 +501,38 @@ mod tests {
         assert_eq!(list_aliases(&conn, &e.id).unwrap().len(), 2);
         delete_entry(&conn, &e.id).unwrap();
         assert!(list_entries(&conn, None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn concurrent_adds_of_one_alias_text_keep_exactly_one() {
+        for round in 0..10 {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(format!("g{round}.db"));
+            let entry = {
+                let conn = create_group(&path, "G").unwrap();
+                create_entry(&conn, "t1", Some("Ann")).unwrap().id
+            };
+            let barrier = Barrier::new(2);
+            let run = || {
+                let conn = open_group(&path).unwrap();
+                barrier.wait();
+                add_alias(&conn, &entry, "Dup")
+            };
+            let (a, b) = thread::scope(|s| {
+                let a = s.spawn(run);
+                let b = s.spawn(run);
+                (a.join().unwrap(), b.join().unwrap())
+            });
+            let (ok, err): (Vec<_>, Vec<_>) = [a, b].into_iter().partition(|r| r.is_ok());
+            assert_eq!(ok.len(), 1);
+            assert!(matches!(err[0], Err(DbError::Invalid(_))));
+            let conn = open_group(&path).unwrap();
+            let dups = list_aliases(&conn, &entry)
+                .unwrap()
+                .iter()
+                .filter(|a| a.text == "Dup")
+                .count();
+            assert_eq!(dups, 1);
+        }
     }
 }

@@ -4,11 +4,12 @@
 use std::fs;
 use std::path::Path;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 
 use super::ids;
 use super::open::{DbError, Result};
+use super::tx::begin_write;
 
 const REGISTRY_MIGRATIONS: &[&str] = &["
 CREATE TABLE projects (
@@ -42,17 +43,17 @@ pub fn open_registry(path: &Path) -> Result<Connection> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         fs::create_dir_all(dir).map_err(|e| DbError::Invalid(format!("create directory: {e}")))?;
     }
-    let conn = Connection::open(path)?;
+    let mut conn = Connection::open(path)?;
     conn.execute_batch(
         "PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;",
     )?;
-    migrate(&conn)?;
+    migrate(&mut conn)?;
     Ok(conn)
 }
 
-/// Applies pending steps in one transaction each, bumping `user_version`.
+/// Applies pending steps in one IMMEDIATE transaction each, bumping `user_version`.
 /// Errors with `NewerSchema` if the file is newer than this build. Never downgrades.
-fn migrate(conn: &Connection) -> Result<()> {
+fn migrate(conn: &mut Connection) -> Result<()> {
     let supported = REGISTRY_MIGRATIONS.len() as i64;
     let current: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if current > supported {
@@ -66,7 +67,17 @@ fn migrate(conn: &Connection) -> Result<()> {
         .enumerate()
         .skip(current as usize)
     {
-        let tx = conn.unchecked_transaction()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let applied: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if applied > supported {
+            return Err(DbError::NewerSchema {
+                found: applied,
+                supported,
+            });
+        }
+        if applied > index as i64 {
+            continue;
+        }
         tx.execute_batch(sql)?;
         tx.execute_batch(&format!("PRAGMA user_version = {}", index + 1))?;
         tx.commit()?;
@@ -111,7 +122,7 @@ pub fn upsert_project(
     name: &str,
     group_id: Option<&str>,
 ) -> Result<()> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_write(conn)?;
     tx.execute(
         "DELETE FROM projects WHERE path = ?1 AND id <> ?2",
         params![path, id],
@@ -128,7 +139,7 @@ pub fn upsert_project(
 
 /// Upserts by `id`. Deletes another row at the same `path` first, in the same transaction.
 pub fn upsert_group(conn: &Connection, id: &str, path: &str, name: &str) -> Result<()> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_write(conn)?;
     tx.execute(
         "DELETE FROM groups WHERE path = ?1 AND id <> ?2",
         params![path, id],
@@ -219,7 +230,7 @@ pub fn forget_project(conn: &Connection, id: &str) -> Result<()> {
 /// Removes the group row and clears `group_id` on its projects, in one transaction.
 /// No file on disk changes.
 pub fn forget_group(conn: &Connection, id: &str) -> Result<()> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_write(conn)?;
     tx.execute(
         "UPDATE projects SET group_id = NULL WHERE group_id = ?1",
         [id],
@@ -278,6 +289,8 @@ pub fn delete_setting(conn: &Connection, key: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Barrier;
+    use std::thread;
 
     fn version(conn: &Connection) -> i64 {
         conn.query_row("PRAGMA user_version", [], |r| r.get(0))
@@ -531,5 +544,32 @@ mod tests {
         let reader = open_app(dir.path());
         upsert_project(&writer, "p1", "/a", "P", None).unwrap();
         assert_eq!(list_projects(&reader).unwrap().len(), 1);
+    }
+
+    /// The registry has one step, so a hand-built v1 file is already complete.
+    /// The race starts from an empty WAL file at version 0 instead.
+    #[test]
+    fn concurrent_first_opens_apply_the_registry_once() {
+        for round in 0..10 {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(format!("app{round}.db"));
+            let seed = Connection::open(&path).unwrap();
+            seed.execute_batch("PRAGMA journal_mode = WAL").unwrap();
+            drop(seed);
+            let barrier = Barrier::new(2);
+            let (a, b) = thread::scope(|s| {
+                let a = s.spawn(|| {
+                    barrier.wait();
+                    open_registry(&path)
+                });
+                let b = s.spawn(|| {
+                    barrier.wait();
+                    open_registry(&path)
+                });
+                (a.join().unwrap(), b.join().unwrap())
+            });
+            assert_eq!(version(&a.unwrap()), 1);
+            assert_eq!(version(&b.unwrap()), 1);
+        }
     }
 }

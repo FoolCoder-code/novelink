@@ -11,6 +11,7 @@ use super::ids::new_id;
 use super::open::{DbError, Result};
 use super::relations::Relation;
 use super::schema::GROUP_MIGRATIONS;
+use super::tx::begin_write;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -255,7 +256,7 @@ pub fn set_override(
 ) -> Result<()> {
     serde_json::from_str::<serde_json::Value>(value_json)
         .map_err(|e| DbError::Invalid(format!("value_json: {e}")))?;
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_write(conn)?;
     ensure_group_entry(&tx, group_entry_id)?;
     tx.execute(
         "INSERT INTO main.entry_value_overrides (group_entry_id, slot_id, value_json)
@@ -341,7 +342,7 @@ pub fn add_alias_addition(
     if text.is_empty() {
         return Err(DbError::Invalid("alias text is empty".into()));
     }
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_write(conn)?;
     ensure_group_entry(&tx, group_entry_id)?;
     if effective_aliases(&tx, group_entry_id)?
         .iter()
