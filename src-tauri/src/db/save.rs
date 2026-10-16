@@ -6,7 +6,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use crate::db::effective_entries::{
-    EffectiveAlias, EffectiveEntry, EffectiveValue, EntrySource, effective_aliases,
+    AliasOrigin, EffectiveAlias, EffectiveEntry, EffectiveValue, EntrySource, effective_aliases,
     effective_values, get_effective_entry,
 };
 use crate::db::entries::{EntryAlias, list_aliases, touch_entry};
@@ -291,28 +291,150 @@ fn apply_own_aliases(
     Ok(changed)
 }
 
-/// Saves one entry's values and, when given, its full alias list, in one transaction.
-pub fn save_entry(conn: &Connection, entry_id: &str, changes: &EntryChanges) -> Result<EntrySaved> {
-    let entry = get_effective_entry(conn, entry_id)?;
-    if entry.source != EntrySource::Own {
-        return Err(DbError::Invalid(GROUP_ONLY.into()));
+/// Group aliases must stay as they are. Only the project's additions may change.
+fn check_group_aliases(current: &[EffectiveAlias], desired: &[AliasDraft]) -> Result<()> {
+    check_unique(desired)?;
+    for d in desired {
+        if let Some(id) = &d.id {
+            if !current.iter().any(|a| &a.id == id) {
+                return Err(DbError::NotFound(format!("alias {id}")));
+            }
+        }
     }
+    let is_group = |id: &str| {
+        current
+            .iter()
+            .any(|a| a.id == id && a.origin == AliasOrigin::Group)
+    };
+    for group in current.iter().filter(|a| a.origin == AliasOrigin::Group) {
+        let kept = desired
+            .iter()
+            .find(|d| d.id.as_deref() == Some(group.id.as_str()));
+        let same = kept.is_some_and(|d| d.text == group.text && d.is_primary == group.is_primary);
+        if !same {
+            return Err(DbError::Invalid(GROUP_ONLY.into()));
+        }
+    }
+    let primary_addition = desired
+        .iter()
+        .any(|d| d.is_primary && !d.id.as_deref().is_some_and(|id| is_group(id)));
+    if primary_addition {
+        return Err(DbError::Invalid("project aliases cannot be primary".into()));
+    }
+    Ok(())
+}
+
+/// Group entries: an upsert of each override. A missing override is fine.
+fn apply_overrides(tx: &Connection, group_entry_id: &str, values: &[ValueChange]) -> Result<()> {
+    for change in values {
+        match &change.value_json {
+            Some(json) => {
+                tx.execute(
+                    "INSERT INTO main.entry_value_overrides (group_entry_id, slot_id, value_json)
+                     VALUES (?1, ?2, ?3)
+                     ON CONFLICT(group_entry_id, slot_id) DO UPDATE SET value_json = excluded.value_json",
+                    params![group_entry_id, change.slot_id, json],
+                )?;
+            }
+            None => {
+                tx.execute(
+                    "DELETE FROM main.entry_value_overrides WHERE group_entry_id = ?1 AND slot_id = ?2",
+                    params![group_entry_id, change.slot_id],
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Syncs the project's additions of a group entry with the desired list. Group aliases are skipped.
+fn apply_additions(
+    tx: &Connection,
+    group_entry_id: &str,
+    current: &[EffectiveAlias],
+    desired: &[AliasDraft],
+) -> Result<()> {
+    let kept: HashSet<&str> = desired.iter().filter_map(|d| d.id.as_deref()).collect();
+    let group_ids: HashSet<&str> = current
+        .iter()
+        .filter(|a| a.origin == AliasOrigin::Group)
+        .map(|a| a.id.as_str())
+        .collect();
+    for old in current
+        .iter()
+        .filter(|a| a.origin == AliasOrigin::Project && !kept.contains(a.id.as_str()))
+    {
+        tx.execute(
+            "DELETE FROM main.entry_alias_additions WHERE id = ?1",
+            [&old.id],
+        )?;
+    }
+    tx.execute(
+        "UPDATE main.entry_alias_additions SET text = ?2 || id WHERE group_entry_id = ?1",
+        params![group_entry_id, TEMP_PREFIX],
+    )?;
+    for (index, d) in desired.iter().enumerate() {
+        let sort = index as i64;
+        match &d.id {
+            Some(id) if group_ids.contains(id.as_str()) => {}
+            Some(id) => {
+                tx.execute(
+                    "UPDATE main.entry_alias_additions SET text = ?2, sort = ?3 WHERE id = ?1",
+                    params![id, d.text, sort],
+                )?;
+            }
+            None => {
+                tx.execute(
+                    "INSERT INTO main.entry_alias_additions (id, group_entry_id, text, sort)
+                     VALUES (?1, ?2, ?3, ?4)",
+                    params![new_id(), group_entry_id, d.text, sort],
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Saves one entry's values and, when given, its full alias list, in one transaction.
+/// Group entries write only overrides and project additions.
+pub fn save_entry(conn: &Connection, entry_id: &str, changes: &EntryChanges) -> Result<EntrySaved> {
+    let own = get_effective_entry(conn, entry_id)?.source == EntrySource::Own;
     for change in &changes.values {
         check_json("value_json", change.value_json.as_deref())?;
     }
     let desired = changes.aliases.as_deref().map(trim_drafts).transpose()?;
-    let current = list_aliases(conn, entry_id)?;
+    let own_current = if own {
+        list_aliases(conn, entry_id)?
+    } else {
+        Vec::new()
+    };
+    let group_current = if own {
+        Vec::new()
+    } else {
+        effective_aliases(conn, entry_id)?
+    };
     if let Some(desired) = &desired {
-        check_own_aliases(&current, desired)?;
+        if own {
+            check_own_aliases(&own_current, desired)?;
+        } else {
+            check_group_aliases(&group_current, desired)?;
+        }
     }
 
     let tx = conn.unchecked_transaction()?;
-    let mut changed = apply_own_values(&tx, entry_id, &changes.values)?;
-    if let Some(desired) = &desired {
-        changed |= apply_own_aliases(&tx, entry_id, &current, desired)?;
-    }
-    if changed {
-        touch_entry(&tx, entry_id)?;
+    if own {
+        let mut changed = apply_own_values(&tx, entry_id, &changes.values)?;
+        if let Some(desired) = &desired {
+            changed |= apply_own_aliases(&tx, entry_id, &own_current, desired)?;
+        }
+        if changed {
+            touch_entry(&tx, entry_id)?;
+        }
+    } else {
+        apply_overrides(&tx, entry_id, &changes.values)?;
+        if let Some(desired) = &desired {
+            apply_additions(&tx, entry_id, &group_current, desired)?;
+        }
     }
     tx.commit()?;
     Ok(EntrySaved {
@@ -325,10 +447,16 @@ pub fn save_entry(conn: &Connection, entry_id: &str, changes: &EntryChanges) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::effective_entries::{
+        AliasOrigin, ValueSource, effective_aliases, list_overrides,
+    };
     use crate::db::entries::{add_alias, create_entry, get_entry, set_value};
     use crate::db::types::{create_slot, create_type};
-    use crate::db::{create_group, create_project, open_group};
-    use std::path::Path;
+    use crate::db::{
+        GroupStatus, create_group, create_project, meta_get, open_group, open_project,
+    };
+    use rusqlite::types::Value;
+    use std::path::{Path, PathBuf};
     use std::thread::sleep;
     use std::time::Duration;
 
@@ -745,5 +873,206 @@ mod tests {
         );
         assert!(r.is_err());
         assert_eq!(list_slots(&conn, &t).unwrap(), before);
+    }
+
+    /// Group with entry `ann` (aliases "Ann" primary, "Annie") and value s1 = "group".
+    /// Returns `(group path, group id, ann id)`.
+    fn seeded_group(dir: &Path) -> (PathBuf, String, String) {
+        let path = dir.join("group.db");
+        let g = create_group(&path, "G").unwrap();
+        let gid = meta_get(&g, "id").unwrap().unwrap();
+        let ann = create_entry(&g, "t1", Some("Ann")).unwrap().id;
+        add_alias(&g, &ann, "Annie").unwrap();
+        set_value(&g, &ann, "s1", "\"group\"").unwrap();
+        (path, gid, ann)
+    }
+
+    fn attached(dir: &Path, gid: &str, gpath: &Path) -> Connection {
+        let ppath = dir.join("project.db");
+        drop(create_project(&ppath, "P", Some((gid, gpath.to_str().unwrap()))).unwrap());
+        let (conn, status) = open_project(&ppath).unwrap();
+        assert_eq!(status, GroupStatus::Attached);
+        conn
+    }
+
+    /// Every row of the group's data tables, as text.
+    fn group_rows(path: &Path) -> Vec<String> {
+        let conn = open_group(path).unwrap();
+        let mut out = Vec::new();
+        for table in ["entries", "entry_values", "entry_aliases"] {
+            let mut stmt = conn.prepare(&format!("SELECT * FROM {table}")).unwrap();
+            let cols = stmt.column_count();
+            let rows = stmt
+                .query_map([], |r| {
+                    (0..cols)
+                        .map(|i| r.get::<_, Value>(i))
+                        .collect::<rusqlite::Result<Vec<_>>>()
+                })
+                .unwrap();
+            for row in rows {
+                out.push(format!("{table} {:?}", row.unwrap()));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn group_value_set_makes_override_and_clear_reverts() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid, ann) = seeded_group(dir.path());
+        let before = group_rows(&gpath);
+        let conn = attached(dir.path(), &gid, &gpath);
+
+        let saved = save_entry(
+            &conn,
+            &ann,
+            &changes(vec![value("s1", Some("\"mine\""))], None),
+        )
+        .unwrap();
+        let s1 = saved.values.iter().find(|v| v.slot_id == "s1").unwrap();
+        assert_eq!(
+            (s1.value_json.as_str(), s1.source),
+            ("\"mine\"", ValueSource::Override)
+        );
+        assert_eq!(saved.entry.source, EntrySource::Overridden);
+
+        let saved = save_entry(&conn, &ann, &changes(vec![value("s1", None)], None)).unwrap();
+        let s1 = saved.values.iter().find(|v| v.slot_id == "s1").unwrap();
+        assert_eq!(
+            (s1.value_json.as_str(), s1.source),
+            ("\"group\"", ValueSource::Group)
+        );
+        assert_eq!(saved.entry.source, EntrySource::Group);
+        assert_eq!(group_rows(&gpath), before);
+    }
+
+    #[test]
+    fn group_aliases_add_rename_and_remove_project_additions() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid, ann) = seeded_group(dir.path());
+        let before = group_rows(&gpath);
+        let conn = attached(dir.path(), &gid, &gpath);
+        let group_drafts: Vec<AliasDraft> = effective_aliases(&conn, &ann)
+            .unwrap()
+            .iter()
+            .filter(|a| a.origin == AliasOrigin::Group)
+            .map(|a| alias_draft(Some(a.id.as_str()), &a.text, a.is_primary))
+            .collect();
+
+        let mut with_add = group_drafts.clone();
+        with_add.push(alias_draft(None, " Ann Lee ", false));
+        let saved = save_entry(&conn, &ann, &changes(vec![], Some(with_add))).unwrap();
+        let added = saved
+            .aliases
+            .iter()
+            .find(|a| a.text == "Ann Lee")
+            .unwrap()
+            .clone();
+        assert_eq!(added.origin, AliasOrigin::Project);
+        assert!(!added.is_primary);
+        assert_eq!(saved.entry.source, EntrySource::Overridden);
+
+        let mut renamed = group_drafts.clone();
+        renamed.push(alias_draft(Some(added.id.as_str()), "Lee", false));
+        let saved = save_entry(&conn, &ann, &changes(vec![], Some(renamed))).unwrap();
+        assert!(
+            saved
+                .aliases
+                .iter()
+                .any(|a| a.id == added.id && a.text == "Lee")
+        );
+
+        let saved = save_entry(&conn, &ann, &changes(vec![], Some(group_drafts))).unwrap();
+        assert_eq!(
+            pairs(&saved.aliases),
+            [("Ann".to_string(), true), ("Annie".to_string(), false)]
+        );
+        assert_eq!(saved.entry.source, EntrySource::Group);
+        assert_eq!(group_rows(&gpath), before);
+    }
+
+    #[test]
+    fn group_alias_changes_are_refused_and_write_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid, ann) = seeded_group(dir.path());
+        let before = group_rows(&gpath);
+        let conn = attached(dir.path(), &gid, &gpath);
+        let effective = effective_aliases(&conn, &ann).unwrap();
+        let id_of = |t: &str| effective.iter().find(|a| a.text == t).unwrap().id.clone();
+        let (ann_g, annie_g) = (id_of("Ann"), id_of("Annie"));
+        let (ann_id, annie_id) = (ann_g.as_str(), annie_g.as_str());
+        let cases: Vec<Vec<AliasDraft>> = vec![
+            vec![
+                alias_draft(Some(ann_id), "Ann", true),
+                alias_draft(Some(annie_id), "Anny", false),
+            ],
+            vec![alias_draft(Some(ann_id), "Ann", true)],
+            vec![
+                alias_draft(Some(ann_id), "Ann", false),
+                alias_draft(Some(annie_id), "Annie", true),
+            ],
+            vec![
+                alias_draft(Some(ann_id), "Ann", true),
+                alias_draft(Some(annie_id), "Annie", false),
+                alias_draft(None, "Zed", true),
+            ],
+            vec![
+                alias_draft(Some(ann_id), "Ann", true),
+                alias_draft(Some(annie_id), "Annie", false),
+                alias_draft(None, "Annie", false),
+            ],
+            vec![
+                alias_draft(Some(ann_id), "Ann", true),
+                alias_draft(Some(annie_id), "Annie", false),
+                alias_draft(None, " ", false),
+            ],
+            vec![
+                alias_draft(Some(ann_id), "Ann", true),
+                alias_draft(Some(annie_id), "Annie", false),
+                alias_draft(Some("nope"), "X", false),
+            ],
+        ];
+        for case in cases {
+            let r = save_entry(
+                &conn,
+                &ann,
+                &changes(vec![value("s1", Some("\"x\""))], Some(case.clone())),
+            );
+            assert!(r.is_err(), "{case:?}");
+            assert!(list_overrides(&conn, &ann).unwrap().is_empty());
+            assert_eq!(effective_aliases(&conn, &ann).unwrap(), effective);
+        }
+        assert_eq!(group_rows(&gpath), before);
+    }
+
+    #[test]
+    fn group_batch_failure_rolls_back_override_and_addition() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid, ann) = seeded_group(dir.path());
+        let before = group_rows(&gpath);
+        let conn = attached(dir.path(), &gid, &gpath);
+        conn.execute_batch(
+            "CREATE TRIGGER boom BEFORE INSERT ON entry_alias_additions WHEN NEW.text = 'boom'
+             BEGIN SELECT RAISE(ABORT, 'boom'); END;",
+        )
+        .unwrap();
+        let group_drafts: Vec<AliasDraft> = effective_aliases(&conn, &ann)
+            .unwrap()
+            .iter()
+            .filter(|a| a.origin == AliasOrigin::Group)
+            .map(|a| alias_draft(Some(a.id.as_str()), &a.text, a.is_primary))
+            .collect();
+        let mut drafts = group_drafts;
+        drafts.push(alias_draft(None, "boom", false));
+
+        let r = save_entry(
+            &conn,
+            &ann,
+            &changes(vec![value("s1", Some("\"x\""))], Some(drafts)),
+        );
+        assert!(r.is_err());
+        assert!(list_overrides(&conn, &ann).unwrap().is_empty());
+        assert_eq!(effective_aliases(&conn, &ann).unwrap().len(), 2);
+        assert_eq!(group_rows(&gpath), before);
     }
 }
