@@ -6,6 +6,7 @@ import { getEntryNames, getTypeCounts, listEntrySummaries, type EntryName, type 
 import { createEntry, listSlots, listTypes, type EffectiveType, type Slot } from '@/api/world'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
+import { useToastStore } from '@/stores/toast'
 import EntryList from './EntryList.vue'
 
 vi.mock('@/api/world')
@@ -86,6 +87,7 @@ async function setup(
   const db = useDbStore()
   db.types = [characters, factions]
   db.counts = { 't-char': 24 }
+  db.inheritedCounts = { 't-char': 6 }
   const router = makeRouter()
   await router.push(path)
   await router.isReady()
@@ -134,6 +136,47 @@ describe('EntryList header', () => {
     await router.push('/db/t-fac')
     await flushPromises()
     expect(listEntrySummaries).toHaveBeenCalledWith('t-fac')
+  })
+})
+
+describe('EntryList inherited counts', () => {
+  it('shows the inherited count next to the total in the header', async () => {
+    const { wrapper } = await setup()
+    const inherited = wrapper.find('.el__inherited')
+    expect(inherited.text()).toBe('6')
+    expect(inherited.attributes('aria-label')).toBe('繼承自群組 6 個 Inherited from the group')
+    expect(wrapper.find('.el__count').text()).toBe('24 ENTRIES')
+  })
+
+  it('hides the header inherited count when it is zero', async () => {
+    const { wrapper, db } = await setup()
+    db.inheritedCounts = { 't-char': 0 }
+    await flushPromises()
+    expect(wrapper.find('.el__inherited').exists()).toBe(false)
+  })
+
+  it('shows each group total and the inherited count only for groups with inherited items', async () => {
+    const { wrapper } = await setup()
+    await pickMenu(wrapper, '分組', '來源')
+    const heads = wrapper.findAll('.el__group-title')
+    expect(heads[0].find('.el__group-total').text()).toBe('2')
+    expect(heads[0].find('.el__inherited').exists()).toBe(false)
+    expect(heads[1].find('.el__group-total').text()).toBe('1')
+    expect(heads[1].find('.el__inherited').text()).toBe('1')
+    expect(heads[1].find('.el__inherited').attributes('title')).toBe('繼承自群組 1 個 Inherited from the group')
+    expect(heads[2].find('.el__inherited').text()).toBe('1')
+  })
+})
+
+describe('EntryList conflict marker', () => {
+  it('marks a row whose handle conflicts with a group entry', async () => {
+    const summaries = [entry('e1', '林默', { handleConflict: true }), entry('e2', '沈舟')]
+    const { wrapper } = await setup('/db/t-char', { summaries })
+    const marker = wrapper.find('[title="群組有另一個條目使用相同代號"]')
+    expect(marker.text()).toBe('代號衝突')
+    const rowText = (name: string) => wrapper.findAll('.el__row').find((r) => r.text().includes(name))!.text()
+    expect(rowText('林默')).toContain('代號衝突')
+    expect(rowText('沈舟')).not.toContain('代號衝突')
   })
 })
 
@@ -218,14 +261,14 @@ describe('EntryList ViewBar', () => {
   it('groups by source', async () => {
     const { wrapper } = await setup()
     await pickMenu(wrapper, '分組', '來源')
-    const titles = wrapper.findAll('.el__group-title').map((t) => t.text())
+    const titles = wrapper.findAll('.el__group-title > span:first-child').map((t) => t.text())
     expect(titles).toEqual(['自有 Own', '群組 Group', '覆寫 Overridden'])
   })
 
   it('groups by a list slot using the summarized value', async () => {
     const { wrapper } = await setup()
     await pickMenu(wrapper, '分組', '稱號')
-    const titles = wrapper.findAll('.el__group-title').map((t) => t.text())
+    const titles = wrapper.findAll('.el__group-title > span:first-child').map((t) => t.text())
     expect(titles).toEqual(['同伴', '主角', '稽查', '未填 Empty'])
   })
 
@@ -264,12 +307,14 @@ describe('EntryList create', () => {
     expect(router.currentRoute.value.path).toBe('/db/t-char/e-new')
   })
 
-  it('shows an error when creating fails', async () => {
+  it('pushes a toast and no inline error when creating fails', async () => {
     vi.mocked(createEntry).mockRejectedValue({ code: 'sqlite', message: '寫入失敗' })
     const { wrapper, router } = await setup()
+    const toast = useToastStore()
     await button(wrapper, '新增條目').trigger('click')
     await flushPromises()
-    expect(wrapper.find('[role="alert"]').text()).toBe('寫入失敗')
+    expect(toast.current).toMatchObject({ text: '寫入失敗', kind: 'error' })
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(router.currentRoute.value.path).toBe('/db/t-char')
   })
 })

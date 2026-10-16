@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { Plus } from 'lucide-vue-next'
+import { ArrowDown, Plus } from 'lucide-vue-next'
 import EntityShape from '@/components/db/EntityShape.vue'
 import ViewBar from '@/components/db/ViewBar.vue'
-import { isIpcError } from '@/api/ipc'
 import type { EntrySummary } from '@/api/summary'
 import { createEntry, type EntrySource, type Slot } from '@/api/world'
 import { parseOptions, parseValue, summarizeValue, type Options, type Value } from '@/db/slots'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
+import { useToastStore } from '@/stores/toast'
 
 type SortKey = 'name' | 'mentions' | 'updated' | 'created'
 type ViewKey = 'list' | 'grid' | 'table'
@@ -20,7 +20,6 @@ interface Group {
   items: EntrySummary[]
 }
 
-const GENERIC_ERROR = '操作失敗，請再試一次。'
 const SOURCE_LABELS: Record<EntrySource, string> = {
   own: '自有 Own',
   group: '群組 Group',
@@ -29,6 +28,7 @@ const SOURCE_LABELS: Record<EntrySource, string> = {
 
 const db = useDbStore()
 const session = useSessionStore()
+const toast = useToastStore()
 const route = useRoute()
 const router = useRouter()
 
@@ -37,7 +37,6 @@ const groupKey = ref('none')
 const sortKey = ref<SortKey>('name')
 const viewKey = ref<ViewKey>('list')
 const creating = ref(false)
-const actionError = ref<string | null>(null)
 
 const prefix = computed(() => (session.kind === 'group' ? '/group/db' : '/db'))
 const typeId = computed(() => String(route.params.typeId ?? ''))
@@ -47,6 +46,7 @@ const slots = computed(() => db.slots[typeId.value] ?? [])
 const listSlots = computed(() => slots.value.filter((s) => s.showInList).sort((a, b) => a.sort - b.sort))
 const all = computed(() => db.summaries.filter((s) => s.typeId === typeId.value))
 const count = computed(() => db.counts[typeId.value] ?? all.value.length)
+const typeInherited = computed(() => db.inheritedCounts[typeId.value] ?? 0)
 const firstTypeTo = computed(() => (db.types[0] ? `${prefix.value}/${db.types[0].entryType.id}` : prefix.value))
 
 const groupOptions = computed(() => [
@@ -83,6 +83,14 @@ function subtitle(s: EntrySummary): string {
     .map((slot) => cellText(s, slot))
     .filter((text) => text !== '')
     .join(' · ')
+}
+
+function inheritedLabel(n: number): string {
+  return `繼承自群組 ${n} 個 Inherited from the group`
+}
+
+function inheritedIn(g: Group): number {
+  return g.items.filter((s) => s.source !== 'own').length
 }
 
 function marker(s: EntrySummary): string {
@@ -159,18 +167,16 @@ watch(relationIds, (ids) => void db.cacheNames(ids), { immediate: true })
 watch(typeId, () => {
   query.value = ''
   groupKey.value = 'none'
-  actionError.value = null
 })
 
 async function create() {
   creating.value = true
-  actionError.value = null
   try {
     const entry = await createEntry(typeId.value, '新條目')
     await db.refresh()
     await router.push(entryTo(entry.id))
   } catch (e) {
-    actionError.value = isIpcError(e) ? e.message : GENERIC_ERROR
+    toast.pushError(e)
   } finally {
     creating.value = false
   }
@@ -184,13 +190,22 @@ async function create() {
         <div class="el__heading">
           <h1 class="el__title">{{ type.entryType.name }}</h1>
           <span class="el__count">{{ count }} ENTRIES</span>
+          <span
+            v-if="typeInherited > 0"
+            class="el__inherited"
+            role="img"
+            :aria-label="inheritedLabel(typeInherited)"
+            :title="inheritedLabel(typeInherited)"
+          >
+            <ArrowDown aria-hidden="true" :size="11" />
+            {{ typeInherited }}
+          </span>
         </div>
         <button type="button" class="nl-btn nl-btn--secondary" :disabled="creating" @click="create">
           <Plus aria-hidden="true" />
           新增條目
         </button>
       </header>
-      <p v-if="actionError" class="nl-help nl-help--error" role="alert">{{ actionError }}</p>
       <div class="el__tools">
         <input
           v-model="query"
@@ -217,7 +232,22 @@ async function create() {
 
         <template v-else>
           <section v-for="g in groups" :key="g.key" class="el__group">
-            <h2 v-if="g.label" class="el__group-title">{{ g.label }}</h2>
+            <h2 v-if="g.label" class="el__group-title">
+              <span>{{ g.label }}</span>
+              <span class="el__group-meta">
+                <span class="el__group-total">{{ g.items.length }}</span>
+                <span
+                  v-if="inheritedIn(g) > 0"
+                  class="el__inherited"
+                  role="img"
+                  :aria-label="inheritedLabel(inheritedIn(g))"
+                  :title="inheritedLabel(inheritedIn(g))"
+                >
+                  <ArrowDown aria-hidden="true" :size="11" />
+                  {{ inheritedIn(g) }}
+                </span>
+              </span>
+            </h2>
 
             <ul v-if="viewKey === 'list'" class="el__list">
               <li v-for="s in g.items" :key="s.id">
@@ -233,6 +263,7 @@ async function create() {
                       <span class="el__name">
                         {{ s.name }}
                         <span v-if="marker(s)" class="el__marker">{{ marker(s) }}</span>
+                        <span v-if="s.handleConflict" class="el__marker" title="群組有另一個條目使用相同代號">代號衝突</span>
                       </span>
                       <span class="el__sub">{{ subtitle(s) }}</span>
                     </span>
@@ -254,6 +285,7 @@ async function create() {
                     <span class="el__card-head">
                       <EntityShape :shape="type.entryType.shape" :color="type.entryType.color" />
                       <span class="el__name">{{ s.name }}</span>
+                      <span v-if="s.handleConflict" class="el__marker" title="群組有另一個條目使用相同代號">代號衝突</span>
                     </span>
                     <span class="el__sub">{{ subtitle(s) }}</span>
                     <span class="el__card-foot">
@@ -285,6 +317,7 @@ async function create() {
                         @click="navigate"
                       >{{ s.name }}</a>
                     </RouterLink>
+                    <span v-if="s.handleConflict" class="el__marker" title="群組有另一個條目使用相同代號">代號衝突</span>
                   </td>
                   <td>{{ SOURCE_LABELS[s.source] }}</td>
                   <td class="el__mentions">{{ s.mentionCount }}</td>
@@ -336,7 +369,25 @@ async function create() {
 .el__state { margin: 16px 0; color: var(--ink-muted); font-size: 13px; }
 .el__missing { display: grid; justify-items: start; gap: 12px; }
 .el__group { margin-bottom: 12px; }
-.el__group-title { margin: 8px 0 4px; color: var(--ink-muted); font-size: 12px; font-weight: 500; }
+.el__group-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0 4px;
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.el__group-meta { display: inline-flex; align-items: center; gap: 8px; }
+.el__group-total,
+.el__inherited {
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.el__inherited { display: inline-flex; align-items: center; gap: 2px; }
 .el__list, .el__grid { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .el__row {
   display: flex;
