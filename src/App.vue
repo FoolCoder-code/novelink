@@ -3,6 +3,7 @@ import { computed, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import AppShell from '@/components/shell/AppShell.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
+import StatusMessage from '@/components/StatusMessage.vue'
 import { useShortcut } from '@/composables/useShortcut'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
@@ -53,6 +54,9 @@ useShortcut('mod+k', openPalette)
     @search="openPalette"
   >
     <RouterView />
+    <template #status-end>
+      <StatusMessage />
+    </template>
   </AppShell>
   <ConfirmDialog />
 </template>

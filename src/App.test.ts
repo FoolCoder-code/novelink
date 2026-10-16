@@ -6,6 +6,7 @@ import { sessionInfo, type SessionInfo } from '@/api/session'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
+import { useToastStore } from '@/stores/toast'
 
 vi.mock('@/api/session')
 
@@ -106,6 +107,14 @@ describe('App', () => {
     expect(wrapper.find('[role="alertdialog"]').exists()).toBe(true)
     dirty.answer('cancel')
     await expect(result).resolves.toBe(false)
+  })
+
+  it('shows the toast message at the end of the status bar', async () => {
+    const { wrapper } = await mountAt('/db', projectSession)
+    useToastStore().push('寫入失敗', 'error')
+    await flushPromises()
+    const footer = wrapper.get('footer')
+    expect(footer.get('.nl-status-message button').text()).toContain('寫入失敗')
   })
 
   it('navigates from the reduced navigation with no session', async () => {
