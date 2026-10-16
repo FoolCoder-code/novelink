@@ -24,7 +24,7 @@ pub fn entry_names_impl(
     sessions.with(label, |s| Ok(summary::entry_names(s.conn(), ids)?))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn entries_summary(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -33,7 +33,7 @@ pub fn entries_summary(
     entries_summary_impl(&state, window.label(), type_id.as_deref())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn type_counts(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -41,7 +41,7 @@ pub fn type_counts(
     type_counts_impl(&state, window.label())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn entry_names(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,

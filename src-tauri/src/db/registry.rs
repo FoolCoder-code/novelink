@@ -8,7 +8,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 
 use super::ids;
-use super::open::{DbError, Result};
+use super::open::{DbError, Result, set_wal};
 use super::tx::begin_write;
 
 const REGISTRY_MIGRATIONS: &[&str] = &["
@@ -44,9 +44,8 @@ pub fn open_registry(path: &Path) -> Result<Connection> {
         fs::create_dir_all(dir).map_err(|e| DbError::Invalid(format!("create directory: {e}")))?;
     }
     let mut conn = Connection::open(path)?;
-    conn.execute_batch(
-        "PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;",
-    )?;
+    set_wal(&conn)?;
+    conn.execute_batch("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;")?;
     migrate(&mut conn)?;
     Ok(conn)
 }
@@ -666,6 +665,34 @@ mod tests {
             });
             assert_eq!(version(&a.unwrap()), 1);
             assert_eq!(version(&b.unwrap()), 1);
+        }
+    }
+
+    /// Two threads open a missing `app.db`; both must succeed and reach WAL.
+    #[test]
+    fn concurrent_opens_of_a_missing_registry_both_succeed() {
+        for round in 0..20 {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(format!("app{round}.db"));
+            let barrier = Barrier::new(2);
+            let (a, b) = thread::scope(|s| {
+                let a = s.spawn(|| {
+                    barrier.wait();
+                    open_registry(&path)
+                });
+                let b = s.spawn(|| {
+                    barrier.wait();
+                    open_registry(&path)
+                });
+                (a.join().unwrap(), b.join().unwrap())
+            });
+            for conn in [a, b] {
+                let conn = conn.unwrap();
+                let mode: String = conn
+                    .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+                    .unwrap();
+                assert_eq!(mode, "wal");
+            }
         }
     }
 }

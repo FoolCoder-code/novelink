@@ -318,7 +318,7 @@ pub fn session_close_impl(sessions: &Sessions, label: &str) {
     sessions.remove(label);
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn session_create_group(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -338,7 +338,7 @@ pub fn session_create_group(
     )
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn session_create_project(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -362,7 +362,7 @@ pub fn session_create_project(
     )
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn session_open_group(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -373,7 +373,7 @@ pub fn session_open_group(
     session_open_group_impl(&state, window.label(), &folder, registry.as_deref())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn session_open_project(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -384,7 +384,7 @@ pub fn session_open_project(
     session_open_project_impl(&state, window.label(), &folder, registry.as_deref())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn session_info(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -394,9 +394,13 @@ pub fn session_info(
     session_info_impl(&state, window.label(), registry.as_deref())
 }
 
-#[tauri::command]
-pub fn session_close(window: tauri::Window, state: tauri::State<'_, Sessions>) {
+#[tauri::command(async)]
+pub fn session_close(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+) -> Result<(), IpcError> {
     session_close_impl(&state, window.label());
+    Ok(())
 }
 
 #[cfg(test)]

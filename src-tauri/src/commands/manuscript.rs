@@ -160,7 +160,7 @@ pub fn scenes_mentioning_impl(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn manuscript_set_body(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -177,7 +177,7 @@ pub fn manuscript_set_body(
     )
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn manuscript_word_count(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -186,7 +186,7 @@ pub fn manuscript_word_count(
     manuscript_word_count_impl(&state, window.label(), &id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn manuscript_book_word_count(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -194,7 +194,7 @@ pub fn manuscript_book_word_count(
     manuscript_book_word_count_impl(&state, window.label())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn manuscript_word_counts(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -202,7 +202,7 @@ pub fn manuscript_word_counts(
     manuscript_word_counts_impl(&state, window.label())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn manuscript_tree(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -210,7 +210,7 @@ pub fn manuscript_tree(
     manuscript_tree_impl(&state, window.label())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn manuscript_children(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -219,7 +219,7 @@ pub fn manuscript_children(
     manuscript_children_impl(&state, window.label(), parent_id.as_deref())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn manuscript_node_create(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -230,7 +230,7 @@ pub fn manuscript_node_create(
     manuscript_node_create_impl(&state, window.label(), parent_id.as_deref(), kind, &title)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn manuscript_node_rename(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -240,7 +240,7 @@ pub fn manuscript_node_rename(
     manuscript_node_rename_impl(&state, window.label(), &id, &title)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn manuscript_node_delete(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -249,7 +249,7 @@ pub fn manuscript_node_delete(
     manuscript_node_delete_impl(&state, window.label(), &id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn manuscript_node_move(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -260,7 +260,7 @@ pub fn manuscript_node_move(
     manuscript_node_move_impl(&state, window.label(), &id, new_parent.as_deref(), index)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn mentions_replace(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -270,7 +270,7 @@ pub fn mentions_replace(
     mentions_replace_impl(&state, window.label(), &scene_id, &mentions)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn scene_appearances(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -279,7 +279,7 @@ pub fn scene_appearances(
     scene_appearances_impl(&state, window.label(), &scene_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn scenes_mentioning(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
