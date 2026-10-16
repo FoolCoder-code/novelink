@@ -31,6 +31,7 @@ watch(
 <template>
   <textarea
     :id="inputId"
+    :aria-label="ariaLabel"
     ref="area"
     class="nl-input nl-textarea"
     rows="3"

@@ -25,6 +25,7 @@ function onChange(event: Event) {
 <template>
   <select
     :id="inputId"
+    :aria-label="ariaLabel"
     class="nl-input nl-select"
     :value="selected"
     :aria-disabled="disabled ? 'true' : undefined"

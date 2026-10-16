@@ -54,6 +54,7 @@ watch(
   <div class="nl-num">
     <input
       :id="inputId"
+      :aria-label="ariaLabel"
       type="text"
       class="nl-input nl-num__input"
       :inputmode="opts.integer ? 'numeric' : 'decimal'"

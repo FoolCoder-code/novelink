@@ -18,6 +18,8 @@ export interface FieldProps {
   options: Options
   /** The `id` of the focusable control, so a `<label for>` can point at it. */
   inputId: string
+  /** Accessible name for the control when no visible label points at it (cells in LIST and TABLE). */
+  ariaLabel?: string
   disabled?: boolean
   invalid?: boolean
   lookup?: RelationLookup

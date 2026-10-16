@@ -41,4 +41,9 @@ describe('TextField', () => {
     expect(input.attributes('aria-invalid')).toBe('true')
     expect(mountField().find('input').attributes('aria-invalid')).toBeUndefined()
   })
+
+  it('applies ariaLabel as aria-label only when provided', () => {
+    expect(mountField({ ariaLabel: '姓名 Name' }).find('input').attributes('aria-label')).toBe('姓名 Name')
+    expect(mountField().find('input').attributes('aria-label')).toBeUndefined()
+  })
 })
