@@ -1,1 +1,974 @@
-//! Relation and timeline event commands (filled by a later task).
+//! Relation and timeline event commands.
+#![allow(dead_code)]
+
+use crate::db::DbError;
+use crate::db::GroupStatus;
+use crate::db::effective_entries::{
+    AliasKind, AliasOption, alias_options as effective_alias_options, list_effective_relations,
+};
+use crate::db::effective_events::{
+    EffectiveEvent, EventSource, get_effective_event, list_effective_events, list_effective_lanes,
+    list_event_overrides, revert_event_override, set_event_override,
+};
+use crate::db::entries::list_aliases;
+use crate::db::events::{
+    Event, EventInput, Lane, create_event, create_lane, delete_event, delete_lane, get_event,
+    list_events, list_lanes, list_unscheduled, rename_lane, reorder_lanes, update_event,
+};
+use crate::db::relations::{
+    Relation, RelationAlias, add_relation_alias, create_relation, delete_relation,
+    delete_relation_alias, list_alias_options_for_entry, list_relation_aliases,
+    list_relations_for_entry, rename_relation_alias, update_relation_kind,
+};
+use crate::ipc_error::IpcError;
+use crate::session::{Session, Sessions};
+
+/// True when the window's project reads through its attached group.
+fn reads_group(s: &Session) -> bool {
+    matches!(
+        s,
+        Session::Project {
+            group_status: GroupStatus::Attached,
+            ..
+        }
+    )
+}
+
+fn own_alias_options(
+    conn: &rusqlite::Connection,
+    entry_id: &str,
+) -> Result<Vec<AliasOption>, IpcError> {
+    let mut out: Vec<AliasOption> = list_aliases(conn, entry_id)?
+        .into_iter()
+        .map(|a| AliasOption {
+            id: a.id,
+            text: a.text,
+            kind: AliasKind::Entry,
+        })
+        .collect();
+    out.extend(
+        list_alias_options_for_entry(conn, entry_id)?
+            .into_iter()
+            .map(|a| AliasOption {
+                id: a.id,
+                text: a.text,
+                kind: AliasKind::Relation,
+            }),
+    );
+    Ok(out)
+}
+
+pub fn relations_for_entry_impl(
+    sessions: &Sessions,
+    label: &str,
+    entry_id: &str,
+) -> Result<Vec<Relation>, IpcError> {
+    sessions.with(label, |s| {
+        let rels = if reads_group(s) {
+            list_effective_relations(s.conn(), entry_id)?
+        } else {
+            list_relations_for_entry(s.conn(), entry_id)?
+        };
+        Ok(rels)
+    })
+}
+
+pub fn relation_create_impl(
+    sessions: &Sessions,
+    label: &str,
+    source_entry_id: &str,
+    target_entry_id: &str,
+    kind: &str,
+) -> Result<Relation, IpcError> {
+    sessions.with(label, |s| {
+        Ok(create_relation(
+            s.conn(),
+            source_entry_id,
+            target_entry_id,
+            kind,
+        )?)
+    })
+}
+
+pub fn relation_update_kind_impl(
+    sessions: &Sessions,
+    label: &str,
+    id: &str,
+    kind: &str,
+) -> Result<Relation, IpcError> {
+    sessions.with(label, |s| Ok(update_relation_kind(s.conn(), id, kind)?))
+}
+
+pub fn relation_delete_impl(sessions: &Sessions, label: &str, id: &str) -> Result<(), IpcError> {
+    sessions.with(label, |s| Ok(delete_relation(s.conn(), id)?))
+}
+
+pub fn relation_alias_add_impl(
+    sessions: &Sessions,
+    label: &str,
+    relation_id: &str,
+    text: &str,
+) -> Result<RelationAlias, IpcError> {
+    sessions.with(label, |s| {
+        Ok(add_relation_alias(s.conn(), relation_id, text)?)
+    })
+}
+
+pub fn relation_alias_rename_impl(
+    sessions: &Sessions,
+    label: &str,
+    id: &str,
+    text: &str,
+) -> Result<RelationAlias, IpcError> {
+    sessions.with(label, |s| Ok(rename_relation_alias(s.conn(), id, text)?))
+}
+
+pub fn relation_alias_delete_impl(
+    sessions: &Sessions,
+    label: &str,
+    id: &str,
+) -> Result<(), IpcError> {
+    sessions.with(label, |s| Ok(delete_relation_alias(s.conn(), id)?))
+}
+
+pub fn relation_aliases_list_impl(
+    sessions: &Sessions,
+    label: &str,
+    relation_id: &str,
+) -> Result<Vec<RelationAlias>, IpcError> {
+    sessions.with(label, |s| Ok(list_relation_aliases(s.conn(), relation_id)?))
+}
+
+pub fn alias_options_impl(
+    sessions: &Sessions,
+    label: &str,
+    entry_id: &str,
+) -> Result<Vec<AliasOption>, IpcError> {
+    sessions.with(label, |s| {
+        if reads_group(s) {
+            Ok(effective_alias_options(s.conn(), entry_id)?)
+        } else {
+            own_alias_options(s.conn(), entry_id)
+        }
+    })
+}
+
+#[tauri::command]
+pub fn relations_for_entry(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    entry_id: String,
+) -> Result<Vec<Relation>, IpcError> {
+    relations_for_entry_impl(&state, window.label(), &entry_id)
+}
+
+#[tauri::command]
+pub fn relation_create(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    source_entry_id: String,
+    target_entry_id: String,
+    kind: String,
+) -> Result<Relation, IpcError> {
+    relation_create_impl(
+        &state,
+        window.label(),
+        &source_entry_id,
+        &target_entry_id,
+        &kind,
+    )
+}
+
+#[tauri::command]
+pub fn relation_update_kind(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    id: String,
+    kind: String,
+) -> Result<Relation, IpcError> {
+    relation_update_kind_impl(&state, window.label(), &id, &kind)
+}
+
+#[tauri::command]
+pub fn relation_delete(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    id: String,
+) -> Result<(), IpcError> {
+    relation_delete_impl(&state, window.label(), &id)
+}
+
+#[tauri::command]
+pub fn relation_alias_add(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    relation_id: String,
+    text: String,
+) -> Result<RelationAlias, IpcError> {
+    relation_alias_add_impl(&state, window.label(), &relation_id, &text)
+}
+
+#[tauri::command]
+pub fn relation_alias_rename(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    id: String,
+    text: String,
+) -> Result<RelationAlias, IpcError> {
+    relation_alias_rename_impl(&state, window.label(), &id, &text)
+}
+
+#[tauri::command]
+pub fn relation_alias_delete(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    id: String,
+) -> Result<(), IpcError> {
+    relation_alias_delete_impl(&state, window.label(), &id)
+}
+
+#[tauri::command]
+pub fn relation_aliases_list(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    relation_id: String,
+) -> Result<Vec<RelationAlias>, IpcError> {
+    relation_aliases_list_impl(&state, window.label(), &relation_id)
+}
+
+#[tauri::command]
+pub fn alias_options(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    entry_id: String,
+) -> Result<Vec<AliasOption>, IpcError> {
+    alias_options_impl(&state, window.label(), &entry_id)
+}
+
+fn own_event(event: Event) -> EffectiveEvent {
+    EffectiveEvent {
+        event,
+        source: EventSource::Own,
+        overridden_fields: Vec::new(),
+    }
+}
+
+pub fn events_list_impl(
+    sessions: &Sessions,
+    label: &str,
+    lane_id: Option<&str>,
+) -> Result<Vec<EffectiveEvent>, IpcError> {
+    sessions.with(label, |s| {
+        if reads_group(s) {
+            Ok(list_effective_events(s.conn(), lane_id)?)
+        } else {
+            Ok(list_events(s.conn(), lane_id)?
+                .into_iter()
+                .map(own_event)
+                .collect())
+        }
+    })
+}
+
+pub fn events_unscheduled_impl(
+    sessions: &Sessions,
+    label: &str,
+) -> Result<Vec<EffectiveEvent>, IpcError> {
+    sessions.with(label, |s| {
+        if reads_group(s) {
+            let mut out: Vec<EffectiveEvent> = list_effective_events(s.conn(), None)?
+                .into_iter()
+                .filter(|e| e.event.start.is_none())
+                .collect();
+            out.sort_by(|a, b| {
+                (a.event.created_at, &a.event.id).cmp(&(b.event.created_at, &b.event.id))
+            });
+            Ok(out)
+        } else {
+            Ok(list_unscheduled(s.conn())?
+                .into_iter()
+                .map(own_event)
+                .collect())
+        }
+    })
+}
+
+pub fn event_get_impl(
+    sessions: &Sessions,
+    label: &str,
+    id: &str,
+) -> Result<EffectiveEvent, IpcError> {
+    sessions.with(label, |s| {
+        if reads_group(s) {
+            Ok(get_effective_event(s.conn(), id)?)
+        } else {
+            Ok(own_event(get_event(s.conn(), id)?))
+        }
+    })
+}
+
+pub fn event_create_impl(
+    sessions: &Sessions,
+    label: &str,
+    input: &EventInput,
+) -> Result<Event, IpcError> {
+    sessions.with(label, |s| Ok(create_event(s.conn(), input)?))
+}
+
+pub fn event_update_impl(
+    sessions: &Sessions,
+    label: &str,
+    id: &str,
+    input: &EventInput,
+) -> Result<Event, IpcError> {
+    sessions.with(label, |s| Ok(update_event(s.conn(), id, input)?))
+}
+
+pub fn event_delete_impl(sessions: &Sessions, label: &str, id: &str) -> Result<(), IpcError> {
+    sessions.with(label, |s| Ok(delete_event(s.conn(), id)?))
+}
+
+/// Overrides exist only in a project attached to a group. Elsewhere the group id is not found.
+pub fn event_override_set_impl(
+    sessions: &Sessions,
+    label: &str,
+    group_event_id: &str,
+    field: &str,
+    value_json: &str,
+) -> Result<(), IpcError> {
+    sessions.with(label, |s| {
+        if !reads_group(s) {
+            return Err(DbError::NotFound(format!("group event {group_event_id}")).into());
+        }
+        Ok(set_event_override(
+            s.conn(),
+            group_event_id,
+            field,
+            value_json,
+        )?)
+    })
+}
+
+pub fn event_override_revert_impl(
+    sessions: &Sessions,
+    label: &str,
+    group_event_id: &str,
+    field: &str,
+) -> Result<(), IpcError> {
+    sessions.with(label, |s| {
+        if !reads_group(s) {
+            return Err(DbError::NotFound(format!("group event {group_event_id}")).into());
+        }
+        Ok(revert_event_override(s.conn(), group_event_id, field)?)
+    })
+}
+
+pub fn event_overrides_list_impl(
+    sessions: &Sessions,
+    label: &str,
+    group_event_id: &str,
+) -> Result<Vec<String>, IpcError> {
+    sessions.with(label, |s| {
+        if !reads_group(s) {
+            return Ok(Vec::new());
+        }
+        Ok(list_event_overrides(s.conn(), group_event_id)?)
+    })
+}
+
+pub fn lanes_list_impl(sessions: &Sessions, label: &str) -> Result<Vec<Lane>, IpcError> {
+    sessions.with(label, |s| {
+        if reads_group(s) {
+            Ok(list_effective_lanes(s.conn())?)
+        } else {
+            Ok(list_lanes(s.conn())?)
+        }
+    })
+}
+
+pub fn lane_create_impl(sessions: &Sessions, label: &str, name: &str) -> Result<Lane, IpcError> {
+    sessions.with(label, |s| Ok(create_lane(s.conn(), name)?))
+}
+
+pub fn lane_rename_impl(
+    sessions: &Sessions,
+    label: &str,
+    id: &str,
+    name: &str,
+) -> Result<Lane, IpcError> {
+    sessions.with(label, |s| Ok(rename_lane(s.conn(), id, name)?))
+}
+
+pub fn lane_delete_impl(sessions: &Sessions, label: &str, id: &str) -> Result<(), IpcError> {
+    sessions.with(label, |s| Ok(delete_lane(s.conn(), id)?))
+}
+
+pub fn lanes_reorder_impl(
+    sessions: &Sessions,
+    label: &str,
+    ids: &[String],
+) -> Result<(), IpcError> {
+    sessions.with(label, |s| {
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        Ok(reorder_lanes(s.conn(), &ids)?)
+    })
+}
+
+#[tauri::command]
+pub fn event_create(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    input: EventInput,
+) -> Result<Event, IpcError> {
+    event_create_impl(&state, window.label(), &input)
+}
+
+#[tauri::command]
+pub fn event_update(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    id: String,
+    input: EventInput,
+) -> Result<Event, IpcError> {
+    event_update_impl(&state, window.label(), &id, &input)
+}
+
+#[tauri::command]
+pub fn event_delete(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    id: String,
+) -> Result<(), IpcError> {
+    event_delete_impl(&state, window.label(), &id)
+}
+
+#[tauri::command]
+pub fn event_override_set(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    group_event_id: String,
+    field: String,
+    value_json: String,
+) -> Result<(), IpcError> {
+    event_override_set_impl(&state, window.label(), &group_event_id, &field, &value_json)
+}
+
+#[tauri::command]
+pub fn event_override_revert(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    group_event_id: String,
+    field: String,
+) -> Result<(), IpcError> {
+    event_override_revert_impl(&state, window.label(), &group_event_id, &field)
+}
+
+#[tauri::command]
+pub fn event_overrides_list(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    group_event_id: String,
+) -> Result<Vec<String>, IpcError> {
+    event_overrides_list_impl(&state, window.label(), &group_event_id)
+}
+
+#[tauri::command]
+pub fn events_list(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    lane_id: Option<String>,
+) -> Result<Vec<EffectiveEvent>, IpcError> {
+    events_list_impl(&state, window.label(), lane_id.as_deref())
+}
+
+#[tauri::command]
+pub fn events_unscheduled(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+) -> Result<Vec<EffectiveEvent>, IpcError> {
+    events_unscheduled_impl(&state, window.label())
+}
+
+#[tauri::command]
+pub fn event_get(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    id: String,
+) -> Result<EffectiveEvent, IpcError> {
+    event_get_impl(&state, window.label(), &id)
+}
+
+#[tauri::command]
+pub fn lanes_list(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+) -> Result<Vec<Lane>, IpcError> {
+    lanes_list_impl(&state, window.label())
+}
+
+#[tauri::command]
+pub fn lane_create(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    name: String,
+) -> Result<Lane, IpcError> {
+    lane_create_impl(&state, window.label(), &name)
+}
+
+#[tauri::command]
+pub fn lane_rename(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    id: String,
+    name: String,
+) -> Result<Lane, IpcError> {
+    lane_rename_impl(&state, window.label(), &id, &name)
+}
+
+#[tauri::command]
+pub fn lane_delete(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    id: String,
+) -> Result<(), IpcError> {
+    lane_delete_impl(&state, window.label(), &id)
+}
+
+#[tauri::command]
+pub fn lanes_reorder(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    ids: Vec<String>,
+) -> Result<(), IpcError> {
+    lanes_reorder_impl(&state, window.label(), &ids)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::session::{session_create_group_impl, session_create_project_impl};
+    use crate::db::entries::create_entry;
+    use crate::db::events::{EventDate, EventInput, Precision, create_event};
+    use crate::db::list_types;
+    use tempfile::TempDir;
+
+    fn path_str(p: &std::path::Path) -> String {
+        p.to_str().unwrap().to_string()
+    }
+
+    fn new_entry(sessions: &Sessions, label: &str, name: &str) -> String {
+        sessions
+            .with(label, |s| {
+                let type_id = list_types(s.conn())?[0].id.clone();
+                Ok(create_entry(s.conn(), &type_id, Some(name))?.id)
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn group_relation_and_alias_round_trip() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        let a = new_entry(&sessions, "g", "甲");
+        let b = new_entry(&sessions, "g", "乙");
+
+        let rel = relation_create_impl(&sessions, "g", &a, &b, "友人").unwrap();
+        assert_eq!(
+            relations_for_entry_impl(&sessions, "g", &b).unwrap(),
+            vec![rel.clone()]
+        );
+        let rel = relation_update_kind_impl(&sessions, "g", &rel.id, "敵人").unwrap();
+        assert_eq!(rel.kind, "敵人");
+
+        let alias = relation_alias_add_impl(&sessions, "g", &rel.id, "老友").unwrap();
+        assert_eq!(
+            relation_aliases_list_impl(&sessions, "g", &rel.id).unwrap(),
+            vec![alias.clone()]
+        );
+        let alias = relation_alias_rename_impl(&sessions, "g", &alias.id, "舊友").unwrap();
+        let opts = alias_options_impl(&sessions, "g", &a).unwrap();
+        assert_eq!(opts.len(), 2);
+        assert_eq!(opts[1].text, "舊友");
+        assert_eq!(opts[1].kind, AliasKind::Relation);
+
+        relation_alias_delete_impl(&sessions, "g", &alias.id).unwrap();
+        assert!(
+            relation_aliases_list_impl(&sessions, "g", &rel.id)
+                .unwrap()
+                .is_empty()
+        );
+        relation_delete_impl(&sessions, "g", &rel.id).unwrap();
+        assert!(
+            relations_for_entry_impl(&sessions, "g", &a)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn alias_options_lists_entry_aliases_before_relation_aliases() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        let a = new_entry(&sessions, "g", "甲");
+        let b = new_entry(&sessions, "g", "乙");
+        let rel = relation_create_impl(&sessions, "g", &a, &b, "友人").unwrap();
+        relation_alias_add_impl(&sessions, "g", &rel.id, "老友").unwrap();
+
+        let opts = alias_options_impl(&sessions, "g", &a).unwrap();
+        let kinds: Vec<AliasKind> = opts.iter().map(|o| o.kind).collect();
+        assert_eq!(kinds, vec![AliasKind::Entry, AliasKind::Relation]);
+        assert_eq!(opts[1].text, "老友");
+    }
+
+    #[test]
+    fn project_with_group_reads_own_and_group_relations() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        let ppath = path_str(&dir.path().join("p.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        let a = new_entry(&sessions, "g", "甲");
+        let b = new_entry(&sessions, "g", "乙");
+        let group_rel = relation_create_impl(&sessions, "g", &a, &b, "友人").unwrap();
+        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath)).unwrap();
+
+        let own =
+            relation_create_impl(&sessions, "p", &a, &new_entry(&sessions, "g", "丙"), "師徒")
+                .unwrap();
+        let rels = relations_for_entry_impl(&sessions, "p", &a).unwrap();
+        assert_eq!(rels.len(), 2);
+        assert!(rels.contains(&own));
+        assert!(rels.contains(&group_rel));
+    }
+
+    #[test]
+    fn project_with_group_alias_options_merge_entry_and_relation_aliases() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        let ppath = path_str(&dir.path().join("p.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        let a = new_entry(&sessions, "g", "甲");
+        let b = new_entry(&sessions, "g", "乙");
+        let group_rel = relation_create_impl(&sessions, "g", &a, &b, "友人").unwrap();
+        relation_alias_add_impl(&sessions, "g", &group_rel.id, "老友").unwrap();
+        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath)).unwrap();
+        let own_rel = relation_create_impl(&sessions, "p", &a, &b, "師徒").unwrap();
+        relation_alias_add_impl(&sessions, "p", &own_rel.id, "恩師").unwrap();
+
+        let texts: Vec<String> = alias_options_impl(&sessions, "p", &a)
+            .unwrap()
+            .into_iter()
+            .map(|o| o.text)
+            .collect();
+        assert!(texts.contains(&"老友".to_string()));
+        assert!(texts.contains(&"恩師".to_string()));
+    }
+
+    #[test]
+    fn project_with_group_rejects_writes_to_group_relation() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        let ppath = path_str(&dir.path().join("p.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        let a = new_entry(&sessions, "g", "甲");
+        let b = new_entry(&sessions, "g", "乙");
+        let group_rel = relation_create_impl(&sessions, "g", &a, &b, "友人").unwrap();
+        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath)).unwrap();
+
+        let err = relation_update_kind_impl(&sessions, "p", &group_rel.id, "敵人").unwrap_err();
+        assert_eq!(err.code, "notFound");
+        let err = relation_delete_impl(&sessions, "p", &group_rel.id).unwrap_err();
+        assert_eq!(err.code, "notFound");
+        let err = relation_alias_add_impl(&sessions, "p", &group_rel.id, "老友").unwrap_err();
+        assert_eq!(err.code, "notFound");
+    }
+
+    fn scheduled(title: &str, lane_id: Option<String>, year: i64) -> EventInput {
+        EventInput {
+            title: title.into(),
+            lane_id,
+            start: Some(EventDate {
+                year,
+                month: None,
+                day: None,
+                hour: None,
+            }),
+            end: None,
+            precision: Some(Precision::Year),
+            location_entry_id: None,
+            scene_id: None,
+            description: None,
+            image: None,
+            participants: Vec::new(),
+        }
+    }
+
+    fn unscheduled(title: &str) -> EventInput {
+        EventInput {
+            start: None,
+            precision: None,
+            ..scheduled(title, None, 0)
+        }
+    }
+
+    fn add_event(sessions: &Sessions, label: &str, input: EventInput) -> String {
+        sessions
+            .with(label, |s| Ok(create_event(s.conn(), &input)?.id))
+            .unwrap()
+    }
+
+    #[test]
+    fn group_events_list_by_lane_and_unscheduled() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        let lane = lane_create_impl(&sessions, "g", "主線").unwrap();
+        let e1 = add_event(
+            &sessions,
+            "g",
+            scheduled("開戰", Some(lane.id.clone()), 1990),
+        );
+        let e2 = add_event(&sessions, "g", scheduled("和談", None, 1980));
+        let e3 = add_event(&sessions, "g", unscheduled("未定"));
+
+        let all: Vec<String> = events_list_impl(&sessions, "g", None)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.event.id)
+            .collect();
+        assert_eq!(all, vec![e2.clone(), e1.clone(), e3.clone()]);
+        let in_lane = events_list_impl(&sessions, "g", Some(&lane.id)).unwrap();
+        assert_eq!(in_lane.len(), 1);
+        assert_eq!(in_lane[0].event.id, e1);
+        assert_eq!(in_lane[0].source, EventSource::Own);
+        assert!(in_lane[0].overridden_fields.is_empty());
+
+        let unsched = events_unscheduled_impl(&sessions, "g").unwrap();
+        assert_eq!(unsched.len(), 1);
+        assert_eq!(unsched[0].event.id, e3);
+        assert_eq!(
+            event_get_impl(&sessions, "g", &e1).unwrap().event.title,
+            "開戰"
+        );
+    }
+
+    #[test]
+    fn project_with_group_lists_group_events_as_group_source() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        let ppath = path_str(&dir.path().join("p.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        let group_event = add_event(&sessions, "g", scheduled("群組事件", None, 1990));
+        add_event(&sessions, "g", unscheduled("群組未定"));
+        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath)).unwrap();
+        let own_event = add_event(&sessions, "p", scheduled("自己事件", None, 2000));
+        add_event(&sessions, "p", unscheduled("自己未定"));
+
+        let listed = events_list_impl(&sessions, "p", None).unwrap();
+        assert_eq!(listed.len(), 4);
+        let grp = listed.iter().find(|e| e.event.id == group_event).unwrap();
+        assert_eq!(grp.source, EventSource::Group);
+        let own = listed.iter().find(|e| e.event.id == own_event).unwrap();
+        assert_eq!(own.source, EventSource::Own);
+
+        let unsched = events_unscheduled_impl(&sessions, "p").unwrap();
+        assert_eq!(unsched.len(), 2);
+        assert_eq!(
+            event_get_impl(&sessions, "p", &group_event).unwrap().source,
+            EventSource::Group
+        );
+    }
+
+    #[test]
+    fn project_without_group_wraps_own_events() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        session_create_project_impl(
+            &sessions,
+            "p",
+            &path_str(&dir.path().join("p.db")),
+            "P",
+            None,
+        )
+        .unwrap();
+        let id = add_event(&sessions, "p", scheduled("一", None, 1990));
+        let got = event_get_impl(&sessions, "p", &id).unwrap();
+        assert_eq!(got.source, EventSource::Own);
+        assert!(got.overridden_fields.is_empty());
+        assert_eq!(events_list_impl(&sessions, "p", None).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn project_overrides_set_list_and_revert_group_event() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        let ppath = path_str(&dir.path().join("p.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        let group_event = add_event(&sessions, "g", scheduled("群組", None, 1990));
+        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath)).unwrap();
+
+        event_override_set_impl(&sessions, "p", &group_event, "title", "\"專案\"").unwrap();
+        assert_eq!(
+            event_overrides_list_impl(&sessions, "p", &group_event).unwrap(),
+            vec!["title"]
+        );
+        let got = event_get_impl(&sessions, "p", &group_event).unwrap();
+        assert_eq!(got.event.title, "專案");
+        assert_eq!(got.source, EventSource::Overridden);
+        assert_eq!(got.overridden_fields, vec!["title"]);
+
+        event_override_revert_impl(&sessions, "p", &group_event, "title").unwrap();
+        assert!(
+            event_overrides_list_impl(&sessions, "p", &group_event)
+                .unwrap()
+                .is_empty()
+        );
+        let got = event_get_impl(&sessions, "p", &group_event).unwrap();
+        assert_eq!(got.event.title, "群組");
+        assert_eq!(got.source, EventSource::Group);
+    }
+
+    #[test]
+    fn project_rejects_event_writes_to_group_event() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        let ppath = path_str(&dir.path().join("p.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        let group_event = add_event(&sessions, "g", scheduled("群組", None, 1990));
+        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath)).unwrap();
+
+        let err = event_update_impl(&sessions, "p", &group_event, &scheduled("改", None, 1991))
+            .unwrap_err();
+        assert_eq!(err.code, "notFound");
+        let err = event_delete_impl(&sessions, "p", &group_event).unwrap_err();
+        assert_eq!(err.code, "notFound");
+    }
+
+    #[test]
+    fn overrides_are_not_found_outside_an_attached_project() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        let id = add_event(&sessions, "g", scheduled("群組", None, 1990));
+        let err = event_override_set_impl(&sessions, "g", &id, "title", "\"改\"").unwrap_err();
+        assert_eq!(err.code, "notFound");
+        assert!(
+            event_overrides_list_impl(&sessions, "g", &id)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn event_create_update_delete_round_trip() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        session_create_group_impl(&sessions, "g", &path_str(&dir.path().join("g.db")), "G")
+            .unwrap();
+        let created = event_create_impl(&sessions, "g", &scheduled("一", None, 1990)).unwrap();
+        let updated =
+            event_update_impl(&sessions, "g", &created.id, &scheduled("二", None, 1991)).unwrap();
+        assert_eq!(updated.title, "二");
+        event_delete_impl(&sessions, "g", &created.id).unwrap();
+        assert_eq!(
+            event_get_impl(&sessions, "g", &created.id)
+                .unwrap_err()
+                .code,
+            "notFound"
+        );
+    }
+
+    #[test]
+    fn group_lanes_crud_and_order() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        let x = lane_create_impl(&sessions, "g", "第一卷").unwrap();
+        let y = lane_create_impl(&sessions, "g", "第二卷").unwrap();
+        let ids = |v: Vec<Lane>| v.into_iter().map(|l| l.id).collect::<Vec<_>>();
+        assert_eq!(
+            ids(lanes_list_impl(&sessions, "g").unwrap()),
+            vec![x.id.clone(), y.id.clone()]
+        );
+
+        lanes_reorder_impl(&sessions, "g", &[y.id.clone(), x.id.clone()]).unwrap();
+        assert_eq!(
+            ids(lanes_list_impl(&sessions, "g").unwrap()),
+            vec![y.id.clone(), x.id.clone()]
+        );
+
+        let renamed = lane_rename_impl(&sessions, "g", &x.id, "卷一").unwrap();
+        assert_eq!(renamed.name, "卷一");
+        lane_delete_impl(&sessions, "g", &y.id).unwrap();
+        assert_eq!(
+            ids(lanes_list_impl(&sessions, "g").unwrap()),
+            vec![x.id.clone()]
+        );
+    }
+
+    #[test]
+    fn project_with_group_lists_group_lanes_and_rejects_writes_to_them() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        let ppath = path_str(&dir.path().join("p.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G").unwrap();
+        let group_lane = lane_create_impl(&sessions, "g", "群組線").unwrap();
+        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath)).unwrap();
+        let own_lane = lane_create_impl(&sessions, "p", "自己線").unwrap();
+
+        let names: Vec<String> = lanes_list_impl(&sessions, "p")
+            .unwrap()
+            .into_iter()
+            .map(|l| l.name)
+            .collect();
+        assert!(names.contains(&"群組線".to_string()));
+        assert!(names.contains(&"自己線".to_string()));
+
+        let err = lane_rename_impl(&sessions, "p", &group_lane.id, "改").unwrap_err();
+        assert_eq!(err.code, "notFound");
+        let err = lane_delete_impl(&sessions, "p", &group_lane.id).unwrap_err();
+        assert_eq!(err.code, "notFound");
+        assert_eq!(
+            lane_rename_impl(&sessions, "p", &own_lane.id, "改")
+                .unwrap()
+                .name,
+            "改"
+        );
+    }
+
+    #[test]
+    fn project_without_group_lists_own_lanes_only() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        session_create_project_impl(
+            &sessions,
+            "p",
+            &path_str(&dir.path().join("p.db")),
+            "P",
+            None,
+        )
+        .unwrap();
+        lane_create_impl(&sessions, "p", "線").unwrap();
+        assert_eq!(lanes_list_impl(&sessions, "p").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn missing_session_is_no_session() {
+        let sessions = Sessions::default();
+        let err = relations_for_entry_impl(&sessions, "nobody", "x").unwrap_err();
+        assert_eq!(err.code, "noSession");
+    }
+}
