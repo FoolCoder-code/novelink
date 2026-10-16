@@ -18,3 +18,4 @@ pub use open::{
     open_group, open_project,
 };
 pub use schema::migrate;
+pub use types::{EntryType, Slot, SlotKind, list_types, seed_builtin_types};

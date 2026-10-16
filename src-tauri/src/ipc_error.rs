@@ -1,0 +1,86 @@
+//! Error type returned to the frontend.
+
+use serde::Serialize;
+
+use crate::db::DbError;
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IpcError {
+    pub code: String,
+    pub message: String,
+}
+
+impl IpcError {
+    pub fn no_session() -> Self {
+        Self {
+            code: "noSession".into(),
+            message: "no file is open in this window".into(),
+        }
+    }
+}
+
+impl From<DbError> for IpcError {
+    fn from(e: DbError) -> Self {
+        let code = match e {
+            DbError::NotFound(_) => "notFound",
+            DbError::Invalid(_) => "invalid",
+            DbError::NewerSchema { .. } => "newerSchema",
+            DbError::PathExists => "pathExists",
+            DbError::WrongKind { .. } => "wrongKind",
+            DbError::Sqlite(_) => "sqlite",
+        };
+        Self {
+            code: code.into(),
+            message: e.to_string(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_db_error_serializes_to_code_and_message() {
+        let cases = [
+            (DbError::Sqlite(rusqlite::Error::InvalidQuery), "sqlite"),
+            (
+                DbError::NewerSchema {
+                    found: 3,
+                    supported: 2,
+                },
+                "newerSchema",
+            ),
+            (
+                DbError::WrongKind {
+                    expected: "group",
+                    found: Some("project".into()),
+                },
+                "wrongKind",
+            ),
+            (DbError::PathExists, "pathExists"),
+            (DbError::NotFound("entry type x".into()), "notFound"),
+            (DbError::Invalid("name is empty".into()), "invalid"),
+        ];
+        for (err, code) in cases {
+            let v = serde_json::to_value(IpcError::from(err)).unwrap();
+            assert_eq!(v.as_object().unwrap().len(), 2);
+            assert_eq!(v["code"], code);
+            assert!(v["message"].is_string());
+        }
+    }
+
+    #[test]
+    fn sqlite_message_is_display_only() {
+        let err = IpcError::from(DbError::Sqlite(rusqlite::Error::InvalidQuery));
+        assert_eq!(err.message, "sqlite: Query is not read-only");
+    }
+
+    #[test]
+    fn no_session_shape() {
+        let v = serde_json::to_value(IpcError::no_session()).unwrap();
+        assert_eq!(v["code"], "noSession");
+        assert_eq!(v["message"], "no file is open in this window");
+    }
+}
