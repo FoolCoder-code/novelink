@@ -32,6 +32,7 @@ const cases: [string, () => Promise<unknown>, unknown[]][] = [
   ['clearEntryValue', () => world.clearEntryValue('e1', 's1'), ['entry_value_clear', { entryId: 'e1', slotId: 's1' }]],
   ['listEntryOverrides', () => world.listEntryOverrides('e1'), ['entry_overrides', { entryId: 'e1' }]],
   ['listEntryAliases', () => world.listEntryAliases('e1'), ['entry_aliases', { entryId: 'e1' }]],
+  ['setEntryHandle', () => world.setEntryHandle('e1', 'Test'), ['entry_handle_set', { entryId: 'e1', handle: 'Test' }]],
   ['addEntryAlias', () => world.addEntryAlias('e1', 'Lin'), ['entry_alias_add', { entryId: 'e1', text: 'Lin' }]],
   ['renameEntryAlias', () => world.renameEntryAlias('a1', 'Lin2'), ['entry_alias_rename', { aliasId: 'a1', text: 'Lin2' }]],
   ['setPrimaryEntryAlias', () => world.setPrimaryEntryAlias('a1'), ['entry_alias_set_primary', { aliasId: 'a1' }]],
@@ -51,7 +52,7 @@ const worldSource = read('src/api/world.ts')
 const wrapperCommands = [...worldSource.matchAll(/call<[^>]*>\('(\w+)'/g)].map((m) => m[1])
 
 it('finds the Rust commands', () => {
-  expect(rustCommands).toHaveLength(24)
+  expect(rustCommands).toHaveLength(25)
 })
 
 it.each(rustCommands)('wraps Rust command %s', (name) => {

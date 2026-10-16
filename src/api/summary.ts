@@ -9,6 +9,9 @@ export interface ListValue {
 export interface EntrySummary {
   id: string
   typeId: string
+  handle: string
+  /** True when this project entry shares its handle with a group entry. */
+  handleConflict: boolean
   source: EntrySource
   name: string
   listValues: ListValue[]
@@ -25,6 +28,7 @@ export interface TypeCount {
 export interface EntryName {
   id: string
   name: string
+  handle: string
   typeId: string
   source: EntrySource
 }
