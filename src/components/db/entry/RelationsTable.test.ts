@@ -67,6 +67,7 @@ interface MountOptions {
 async function mountTable({ kind = 'project', search = [] }: MountOptions = {}) {
   const pinia = createPinia()
   setActivePinia(pinia)
+  const pushError = vi.spyOn(useToastStore(), 'pushError')
   useSessionStore().info = { kind, path: '/p', id: 'p1', name: 'N', groupStatus: null, groupId: null, groupFolder: null }
   const db = useDbStore()
   db.types = [characterType, factionType]
@@ -84,7 +85,7 @@ async function mountTable({ kind = 'project', search = [] }: MountOptions = {}) 
     attachTo: document.body,
   })
   await flushPromises()
-  return { wrapper, db }
+  return { wrapper, db, pushError }
 }
 
 function kindInput(wrapper: VueWrapper, kind: string) {
@@ -185,6 +186,7 @@ describe('RelationsTable rows', () => {
     const { wrapper } = await mountTable()
     expect(wrapper.findComponent(ViewBar).exists()).toBe(true)
     expect(wrapper.find('[role="toolbar"]').exists()).toBe(true)
+    expect(wrapper.find('[role="radiogroup"][aria-label="檢視方式 View mode"]').exists()).toBe(false)
   })
 
   it('groups rows by kind when asked', async () => {
@@ -322,11 +324,12 @@ describe('RelationsTable two-way', () => {
 
   it('keeps the server state when the switch update fails', async () => {
     vi.mocked(setRelationBidirectional).mockRejectedValue({ code: 'invalid', message: '不能改為雙向' })
-    const { wrapper } = await mountTable()
+    const { wrapper, pushError } = await mountTable()
     await switchIn(rowFor(wrapper, '隸屬')).trigger('click')
     await flushPromises()
     expect(switchIn(rowFor(wrapper, '隸屬')).attributes('aria-checked')).toBe('false')
     expect(listRelationsForEntry).toHaveBeenCalledTimes(1)
+    expect(pushError).toHaveBeenCalledWith({ code: 'invalid', message: '不能改為雙向' })
   })
 
   it('shows only the source group for a one-way relation from this entry', async () => {
@@ -471,11 +474,12 @@ describe('RelationsTable edits', () => {
 describe('RelationsTable errors', () => {
   it('shows an invalid-code message from the API as a toast', async () => {
     vi.mocked(deleteRelation).mockRejectedValue({ code: 'invalid', message: '關係不合法' })
-    const { wrapper } = await mountTable()
+    const { wrapper, pushError } = await mountTable()
     const row = rowFor(wrapper, '隸屬')!
     await row.findAll('button').find((b) => b.text() === '移除')!.trigger('click')
     await rowFor(wrapper, '隸屬')!.findAll('button').find((b) => b.text() === '確定')!.trigger('click')
     await flushPromises()
+    expect(pushError).toHaveBeenCalledWith({ code: 'invalid', message: '關係不合法' })
     expect(useToastStore().current).toMatchObject({ text: '關係不合法', kind: 'error' })
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
@@ -494,7 +498,7 @@ describe('RelationsTable errors', () => {
 
   it('shows a generic message for other errors', async () => {
     vi.mocked(createRelation).mockRejectedValue(new Error('locked'))
-    const { wrapper } = await mountTable({ search: [{ id: 'e3', name: '沈舟', typeId: 't-char' }] })
+    const { wrapper, pushError } = await mountTable({ search: [{ id: 'e3', name: '沈舟', typeId: 't-char' }] })
     await wrapper.find('.rt__form-kind').setValue('同伴')
     await wrapper.find('input[role="combobox"]').setValue('沈')
     await waitForDebounce()
@@ -502,6 +506,7 @@ describe('RelationsTable errors', () => {
     await wrapper.findAll('[role="option"]')[0].trigger('mousedown')
     await wrapper.find('form.rt__form').trigger('submit')
     await flushPromises()
+    expect(pushError).toHaveBeenCalledWith(expect.any(Error))
     expect(useToastStore().current?.text).toBe('操作失敗，請再試一次。')
   })
 })

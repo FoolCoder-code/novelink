@@ -43,6 +43,7 @@ const entry = ref<EffectiveEntry | null>(null)
 const aliases = ref<EffectiveAlias[]>([])
 const rows = ref<Row[]>([])
 const loaded = ref(false)
+const failed = ref(false)
 const sortKey = ref('order')
 
 const primaryName = computed(() => aliases.value.find((a) => a.isPrimary)?.text ?? '')
@@ -102,6 +103,7 @@ async function load() {
   aliases.value = []
   rows.value = []
   loaded.value = false
+  failed.value = false
   try {
     const [found, list] = await Promise.all([getEntry(id), listEntryAliases(id)])
     if (entryId.value !== id) return
@@ -110,6 +112,7 @@ async function load() {
     if (!isGroup.value) rows.value = await loadRows(id)
   } catch (e) {
     if (entryId.value !== id) return
+    failed.value = true
     if (isIpcError(e) && e.code === 'notFound') toast.push('找不到這個條目 Entry not found')
     else toast.pushError(e)
   } finally {
@@ -163,8 +166,8 @@ onMounted(() => {
           :sort="sortKey"
           @update:sort="sortKey = $event"
         />
-        <p v-if="rows.length === 0" class="nl-help">這個條目還沒有出現在任何場景</p>
-        <ul v-else class="da__list">
+        <p v-if="rows.length === 0 && !failed" class="nl-help">這個條目還沒有出現在任何場景</p>
+        <ul v-else-if="rows.length > 0" class="da__list">
           <li v-for="row in sorted" :key="row.id" class="da__item">
             <span class="da__path">{{ row.path }}</span>
             <span class="nl-num">提及 {{ row.count }} 次</span>

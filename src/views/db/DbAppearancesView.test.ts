@@ -63,6 +63,7 @@ const appearances: Record<string, { entryId: string; count: number }[]> = {
 async function mountView(kind: 'project' | 'group' = 'project') {
   const pinia = createPinia()
   setActivePinia(pinia)
+  const pushError = vi.spyOn(useToastStore(), 'pushError')
   useSessionStore().info = { kind, path: '/p', id: 'p1', name: 'N', groupStatus: null, groupId: null, groupFolder: null }
   const prefix = kind === 'group' ? '/group/db' : '/db'
   const router = createRouter({
@@ -77,7 +78,7 @@ async function mountView(kind: 'project' | 'group' = 'project') {
   await router.isReady()
   const wrapper = mount({ render: () => h(RouterView) }, { global: { plugins: [pinia, router] } })
   await flushPromises()
-  return { wrapper }
+  return { wrapper, pushError }
 }
 
 function items(wrapper: ReturnType<typeof mount>) {
@@ -122,7 +123,7 @@ describe('DbAppearancesView project list', () => {
     const { wrapper } = await mountView()
     expect(wrapper.findComponent(ViewBar).exists()).toBe(true)
     expect(wrapper.find('[role="toolbar"]').text()).toContain('章節順序')
-    expect(wrapper.find('[role="toolbar"]').text()).not.toContain('清單')
+    expect(wrapper.find('[role="radiogroup"][aria-label="檢視方式 View mode"]').exists()).toBe(false)
   })
 
   it('passes the appearances tab to the header', async () => {
@@ -147,10 +148,19 @@ describe('DbAppearancesView project list', () => {
 
   it('pushes a toast and no inline error when loading fails', async () => {
     vi.mocked(getEntry).mockRejectedValue(new Error('boom'))
-    const { wrapper } = await mountView()
+    const { wrapper, pushError } = await mountView()
+    expect(pushError).toHaveBeenCalledWith(expect.any(Error))
     expect(useToastStore().current).toMatchObject({ text: '操作失敗，請再試一次。', kind: 'error' })
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('這個條目還沒有出現在任何場景')
+  })
+
+  it('does not show the empty state when the manuscript fails to load', async () => {
+    vi.mocked(getManuscriptTree).mockRejectedValue(new Error('boom'))
+    const { wrapper, pushError } = await mountView()
+    expect(pushError).toHaveBeenCalledWith(expect.any(Error))
+    expect(wrapper.text()).not.toContain('這個條目還沒有出現在任何場景')
+    expect(wrapper.text()).not.toContain('載入中')
   })
 })
 

@@ -152,7 +152,7 @@ async function load() {
       }
     })
   } catch (e) {
-    if (props.entryId === id) reportError(e)
+    if (props.entryId === id) toast.pushError(e)
   }
 }
 
