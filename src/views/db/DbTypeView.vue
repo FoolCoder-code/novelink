@@ -7,7 +7,9 @@ import EntryList from '@/components/db/EntryList.vue'
   <div class="dbt">
     <EntryList />
     <div class="dbt__detail">
-      <RouterView />
+      <RouterView v-slot="{ Component, route }">
+        <component :is="Component" :key="String(route.params.entryId ?? '')" />
+      </RouterView>
     </div>
   </div>
 </template>
