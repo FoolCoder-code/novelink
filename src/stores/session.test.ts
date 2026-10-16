@@ -9,6 +9,7 @@ import {
   sessionInfo,
   type SessionInfo,
 } from '@/api/session'
+import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from './session'
 
 vi.mock('@/api/session')
@@ -138,4 +139,71 @@ describe('session store', () => {
     expect(closeSession).toHaveBeenCalledTimes(1)
     expect(store.info).toBeNull()
   })
+})
+
+type SessionStore = ReturnType<typeof useSessionStore>
+
+const guarded: Record<string, { run: (s: SessionStore) => Promise<unknown>; mock: () => void; fn: unknown }> = {
+  openProject: {
+    run: (s) => s.openProject('/p/novel'),
+    mock: () => vi.mocked(openProjectSession).mockResolvedValue(project),
+    fn: openProjectSession,
+  },
+  openGroup: {
+    run: (s) => s.openGroup('/g/world'),
+    mock: () => vi.mocked(openGroupSession).mockResolvedValue(group),
+    fn: openGroupSession,
+  },
+  createProject: {
+    run: (s) => s.createProject('/p/novel', '長篇 Novel', null, 'novel'),
+    mock: () => vi.mocked(createProjectSession).mockResolvedValue(project),
+    fn: createProjectSession,
+  },
+  createGroup: {
+    run: (s) => s.createGroup('/g/world', '世界觀 World'),
+    mock: () => vi.mocked(createGroupSession).mockResolvedValue(group),
+    fn: createGroupSession,
+  },
+  close: {
+    run: (s) => s.close(),
+    mock: () => vi.mocked(closeSession).mockResolvedValue(undefined),
+    fn: closeSession,
+  },
+}
+
+describe('session store unsaved-change guard', () => {
+  for (const [name, action] of Object.entries(guarded)) {
+    it(`${name} aborts when the user cancels the dialog`, async () => {
+      action.mock()
+      const store = useSessionStore()
+      store.info = group
+      const dirty = useDirtyStore()
+      const page = { save: vi.fn(() => Promise.resolve()), discard: vi.fn() }
+      dirty.register('entry', page)
+      dirty.setDirty('entry', true)
+      const result = action.run(store)
+      await vi.waitFor(() => expect(dirty.confirmOpen).toBe(true))
+      dirty.answer('cancel')
+      await result
+      expect(action.fn).not.toHaveBeenCalled()
+      expect(store.info).toEqual(group)
+      expect(page.discard).not.toHaveBeenCalled()
+    })
+
+    it(`${name} proceeds when the user discards`, async () => {
+      action.mock()
+      const store = useSessionStore()
+      store.info = group
+      const dirty = useDirtyStore()
+      const page = { save: vi.fn(() => Promise.resolve()), discard: vi.fn() }
+      dirty.register('entry', page)
+      dirty.setDirty('entry', true)
+      const result = action.run(store)
+      await vi.waitFor(() => expect(dirty.confirmOpen).toBe(true))
+      dirty.answer('discard')
+      await result
+      expect(page.discard).toHaveBeenCalledTimes(1)
+      expect(action.fn).toHaveBeenCalledTimes(1)
+    })
+  }
 })

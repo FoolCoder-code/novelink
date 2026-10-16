@@ -11,6 +11,7 @@ import {
   type ProjectTemplate,
   type SessionInfo,
 } from '@/api/session'
+import { useDirtyStore } from '@/stores/dirty'
 import type { NavScope } from '@/shell/navigation'
 
 export const useSessionStore = defineStore('session', () => {
@@ -44,10 +45,12 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   async function openProject(folder: string) {
+    if (!(await useDirtyStore().confirmDiscard())) return
     info.value = await openProjectSession(folder)
   }
 
   async function openGroup(folder: string) {
+    if (!(await useDirtyStore().confirmDiscard())) return
     info.value = await openGroupSession(folder)
   }
 
@@ -57,14 +60,17 @@ export const useSessionStore = defineStore('session', () => {
     groupFolder: string | null,
     template: ProjectTemplate,
   ) {
+    if (!(await useDirtyStore().confirmDiscard())) return
     info.value = await createProjectSession(folder, name, groupFolder, template)
   }
 
   async function createGroup(folder: string, name: string) {
+    if (!(await useDirtyStore().confirmDiscard())) return
     info.value = await createGroupSession(folder, name)
   }
 
   async function close() {
+    if (!(await useDirtyStore().confirmDiscard())) return
     await closeSession()
     info.value = null
   }
