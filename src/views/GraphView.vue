@@ -419,6 +419,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .graph-page {
+  position: relative;
   height: 100%;
   display: flex;
   flex-direction: column;
