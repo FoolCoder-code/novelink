@@ -34,7 +34,7 @@ onMounted(() => {
 <template>
   <div class="dr">
     <AliasEditor :key="entryId" :entry-id="entryId" :aliases="ctx.aliases.value" @changed="onAliasesChanged" />
-    <RelationsTable :entry-id="entryId" @changed="onChanged" />
+    <RelationsTable :entry-id="entryId" :handle="entry.handle" @changed="onChanged" />
     <AliasPreview
       :entry-id="entryId"
       :handle="entry.handle"
