@@ -11,6 +11,7 @@ use crate::db::effective_entries::{
 };
 use crate::db::entries::{EntryAlias, HANDLE_SYNCED, list_aliases, touch_entry, write_handle};
 use crate::db::handle::{KEY_IN_USE, clean_handle, clean_key, normalize_key, normalize_nfc};
+use crate::db::project_slots::{is_project_slot, write_group_value};
 use crate::db::tx::begin_write;
 use crate::db::types::{Slot, SlotKind, list_slots};
 use crate::db::{DbError, Result, new_id};
@@ -348,8 +349,13 @@ fn check_group_aliases(current: &[EffectiveAlias], desired: &[AliasDraft]) -> Re
 }
 
 /// Group entries: an upsert of each override. A missing override is fine.
+/// Project slot values go to the project's own table.
 fn apply_overrides(tx: &Connection, group_entry_id: &str, values: &[ValueChange]) -> Result<()> {
     for change in values {
+        if is_project_slot(tx, &change.slot_id)? {
+            write_group_value(tx, group_entry_id, &change.slot_id, change.value_json.as_deref())?;
+            continue;
+        }
         match &change.value_json {
             Some(json) => {
                 tx.execute(

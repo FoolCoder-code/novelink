@@ -119,8 +119,8 @@ pub fn create_project(path: &Path, name: &str, group: Option<(&str, &str)>) -> R
 
 pub fn open_group(path: &Path) -> Result<Connection> {
     let mut conn = open_conn(path, false)?;
-    schema::migrate(&mut conn, Kind::Group)?;
     expect_kind(&conn, Kind::Group)?;
+    schema::migrate(&mut conn, Kind::Group)?;
     Ok(conn)
 }
 
@@ -128,8 +128,8 @@ pub fn open_group(path: &Path) -> Result<Connection> {
 /// The project always opens. Only the returned status says whether the group is usable.
 pub fn open_project(path: &Path) -> Result<(Connection, GroupStatus)> {
     let mut conn = open_conn(path, false)?;
-    schema::migrate(&mut conn, Kind::Project)?;
     expect_kind(&conn, Kind::Project)?;
+    schema::migrate(&mut conn, Kind::Project)?;
     let status = match (meta_get(&conn, "group_id")?, meta_get(&conn, "group_path")?) {
         (None, _) => GroupStatus::None,
         (Some(_), None) => GroupStatus::Unavailable,
@@ -289,12 +289,12 @@ mod tests {
     }
 
     #[test]
-    fn fresh_project_and_group_reach_version_five() {
+    fn fresh_project_and_group_reach_current_versions() {
         let dir = tempfile::tempdir().unwrap();
         let g = create_group(&dir.path().join("g.db"), "G").unwrap();
         let p = create_project(&dir.path().join("p.db"), "P", None).unwrap();
         assert_eq!(version(&g), 5);
-        assert_eq!(version(&p), 5);
+        assert_eq!(version(&p), 6);
     }
 
     #[test]

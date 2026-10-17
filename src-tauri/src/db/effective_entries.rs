@@ -10,6 +10,7 @@ use super::entries::Entry;
 use super::handle::{KEY_IN_USE, clean_key, normalize_key};
 use super::ids::new_id;
 use super::open::{DbError, Result};
+use super::project_slots::{is_project_slot, write_group_value};
 use super::relations::{RELATION_COLUMNS, Relation, RelationOrigin, relation_from_row};
 use super::schema::GROUP_MIGRATIONS;
 use super::tx::begin_write;
@@ -43,6 +44,7 @@ pub enum ValueSource {
     Own,
     Group,
     Override,
+    Project,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -227,14 +229,15 @@ fn ensure_group_entry(conn: &Connection, group_entry_id: &str) -> Result<()> {
 }
 
 fn value_source(source: &str) -> ValueSource {
-    if source == "override" {
-        ValueSource::Override
-    } else {
-        ValueSource::Group
+    match source {
+        "override" => ValueSource::Override,
+        "project" => ValueSource::Project,
+        _ => ValueSource::Group,
     }
 }
 
-/// Own entries read their own values. Group entries apply the project's overrides.
+/// Own entries read their own values. Group entries apply the project's overrides and add
+/// the project slot values (`project`) that live in the project file.
 pub fn effective_values(conn: &Connection, entry_id: &str) -> Result<Vec<EffectiveValue>> {
     if get_effective_entry(conn, entry_id)?.source == EntrySource::Own {
         let mut stmt = conn.prepare(
@@ -266,6 +269,10 @@ pub fn effective_values(conn: &Connection, entry_id: &str) -> Result<Vec<Effecti
              SELECT 1 FROM grp.entry_values g
              WHERE g.entry_id = o.group_entry_id AND g.slot_id = o.slot_id
            )
+         UNION ALL
+         SELECT p.slot_id, p.value_json, 'project'
+         FROM main.project_slot_values p
+         WHERE p.group_entry_id = ?1
          ORDER BY 1",
     )?;
     let rows = stmt.query_map([entry_id], |r| {
@@ -280,6 +287,7 @@ pub fn effective_values(conn: &Connection, entry_id: &str) -> Result<Vec<Effecti
 }
 
 /// Upserts an override. `value_json` must be valid JSON. The group entry must exist.
+/// A project slot id writes the project's value instead.
 pub fn set_override(
     conn: &Connection,
     group_entry_id: &str,
@@ -290,6 +298,10 @@ pub fn set_override(
         .map_err(|e| DbError::Invalid(format!("value_json: {e}")))?;
     let tx = begin_write(conn)?;
     ensure_group_entry(&tx, group_entry_id)?;
+    if is_project_slot(&tx, slot_id)? {
+        write_group_value(&tx, group_entry_id, slot_id, Some(value_json))?;
+        return Ok(tx.commit()?);
+    }
     tx.execute(
         "INSERT INTO main.entry_value_overrides (group_entry_id, slot_id, value_json)
          VALUES (?1, ?2, ?3)
@@ -302,6 +314,9 @@ pub fn set_override(
 
 /// Deletes the override row, so the group value applies again. A missing row is fine.
 pub fn revert_override(conn: &Connection, group_entry_id: &str, slot_id: &str) -> Result<()> {
+    if is_project_slot(conn, slot_id)? {
+        return write_group_value(conn, group_entry_id, slot_id, None);
+    }
     conn.execute(
         "DELETE FROM main.entry_value_overrides WHERE group_entry_id = ?1 AND slot_id = ?2",
         params![group_entry_id, slot_id],
