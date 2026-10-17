@@ -84,7 +84,7 @@ describe('db store loading', () => {
     const db = useDbStore()
     await db.loadTypes()
     await db.loadCounts()
-    expect(db.error).toBe('操作失敗，請再試一次。')
+    expect(db.error).toBe('操作失敗，請再試一次。 Action failed. Try again.')
     expect(db.types).toEqual([characters])
   })
 
@@ -507,7 +507,7 @@ describe('db store toasts', () => {
     const db = useDbStore()
     const toast = useToastStore()
     await db.loadCounts()
-    expect(toast.current).toMatchObject({ text: '操作失敗，請再試一次。', kind: 'error' })
+    expect(toast.current).toMatchObject({ text: '操作失敗，請再試一次。 Action failed. Try again.', kind: 'error' })
   })
 
   it('pushes a toast when a search fails', async () => {
