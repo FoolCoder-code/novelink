@@ -294,12 +294,20 @@ function moveRow(index: number, delta: number): void {
 <style scoped>
 .table-field {
   flex-direction: column;
+  flex-wrap: nowrap;
   align-items: stretch;
+  width: 100%;
+  min-width: 0;
   gap: 8px;
   padding: 8px;
 }
 .table-field[aria-invalid='true'] {
   border-color: var(--danger);
+}
+.table-field :deep(.nl-vb) {
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
 }
 .table-field__scroll {
   overflow-x: auto;
