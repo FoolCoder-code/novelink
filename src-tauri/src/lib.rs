@@ -3,6 +3,7 @@ mod db;
 mod ipc_error;
 #[cfg(target_os = "linux")]
 mod linux_env;
+mod logging;
 mod session;
 
 use session::Sessions;
@@ -15,6 +16,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(logging::plugin())
         .manage(Sessions::default())
         .invoke_handler(tauri::generate_handler![
             commands::session::session_create_group,
@@ -108,13 +110,7 @@ pub fn run() {
             }
         })
         .setup(move |app| {
-            if cfg!(debug_assertions) {
-                app.handle().plugin(
-                    tauri_plugin_log::Builder::default()
-                        .level(log::LevelFilter::Info)
-                        .build(),
-                )?;
-            }
+            logging::log_start(&app.package_info().version.to_string());
             #[cfg(target_os = "linux")]
             log::debug!("WebKit workaround: {:?}", webkit_workaround);
             Ok(())

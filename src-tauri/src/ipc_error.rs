@@ -3,6 +3,7 @@
 use serde::Serialize;
 
 use crate::db::DbError;
+use crate::logging;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -12,11 +13,17 @@ pub struct IpcError {
 }
 
 impl IpcError {
-    pub fn no_session() -> Self {
+    /// Every error sent to the frontend is logged here, at error level.
+    fn logged(code: &str, message: String) -> Self {
+        log::error!("{}", logging::ipc_error_line(code, &message));
         Self {
-            code: "noSession".into(),
-            message: "no file is open in this window".into(),
+            code: code.into(),
+            message,
         }
+    }
+
+    pub fn no_session() -> Self {
+        Self::logged("noSession", "no file is open in this window".into())
     }
 }
 
@@ -30,10 +37,7 @@ impl From<DbError> for IpcError {
             DbError::WrongKind { .. } => "wrongKind",
             DbError::Sqlite(_) => "sqlite",
         };
-        Self {
-            code: code.into(),
-            message: e.to_string(),
-        }
+        Self::logged(code, e.to_string())
     }
 }
 

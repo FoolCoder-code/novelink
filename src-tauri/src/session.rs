@@ -42,6 +42,19 @@ impl Session {
         }
     }
 
+    /// Kind and `meta.id`, for logs.
+    pub fn describe(&self) -> String {
+        let kind = match self {
+            Session::Project { .. } => "project",
+            Session::Group { .. } => "group",
+        };
+        let id = meta_get(self.conn(), "id")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        format!("kind={kind} id={id}")
+    }
+
     /// The registry, when given, is preferred for a project's group folder.
     pub fn info(&self, registry: Option<&Path>) -> Result<SessionInfo, IpcError> {
         let (kind, path, group_status) = match self {
@@ -119,8 +132,12 @@ impl Sessions {
             .insert(label.to_string(), Arc::new(Mutex::new(session)));
     }
 
+    /// Logs the close only when a session of this label was actually removed.
     pub fn remove(&self, label: &str) {
-        let _ = self.map().remove(label);
+        if let Some(slot) = self.map().remove(label) {
+            let session = slot.lock().unwrap_or_else(PoisonError::into_inner);
+            log::info!("session closed {}", session.describe());
+        }
     }
 
     pub fn with<T>(

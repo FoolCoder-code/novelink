@@ -25,6 +25,12 @@ fn register(
     registry: Option<&Path>,
 ) -> Result<SessionInfo, IpcError> {
     let info = session.info(registry)?;
+    let group_status = info.group_status.as_deref().unwrap_or("-");
+    log::info!(
+        "session opened kind={} id={} group_status={group_status}",
+        info.kind,
+        info.id
+    );
     sessions.insert(label, session);
     Ok(info)
 }
@@ -102,6 +108,15 @@ fn record_project(registry: Option<&Path>, conn: &Connection, folder: &Path) {
         let entries = list_entries(conn, None)?.len() as i64;
         set_stats(reg, &id, book_word_count(conn)?, entries)
     });
+}
+
+/// Best effort: a failed cleanup must not block opening the project.
+fn prune_orphans(conn: &Connection) {
+    match prune_orphan_rows(conn) {
+        Ok(0) => {}
+        Ok(count) => log::info!("orphan rows pruned count={count}"),
+        Err(e) => log::error!("orphan cleanup: {e}"),
+    }
 }
 
 /// Opens a project. If its group is missing or mismatched, a registry copy of that group
@@ -289,8 +304,7 @@ pub fn session_open_project_impl(
     }
     let (conn, group_status) = open_project_healed(&file, registry)?;
     if group_status == GroupStatus::Attached {
-        // Best effort: a failed cleanup must not block opening the project.
-        let _ = prune_orphan_rows(&conn);
+        prune_orphans(&conn);
         if let Some(gp) = meta_get(&conn, "group_path")? {
             let id = meta_get(&conn, "id")?.unwrap_or_default();
             let _ = add_member(Path::new(&gp), &id, folder);
