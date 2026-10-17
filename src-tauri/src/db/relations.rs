@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
-use super::effective_entries::{get_effective_entry, list_effective_relations};
+use super::effective_entries::{get_effective_entry, group_available, list_effective_relations};
 use super::handle::has_forbidden_char;
 use super::ids;
 use super::open::{DbError, Result};
@@ -297,12 +297,40 @@ pub fn add_relation_alias_side(
     let text = clean(text, "alias")?;
     let tx = begin_write(conn)?;
     get_relation(&tx, relation_id)?;
-    ensure_alias_text_free(&tx, relation_id, side, &text, None)?;
+    let alias = insert_alias(&tx, relation_id, side, text)?;
+    tx.commit()?;
+    Ok(alias)
+}
+
+/// Like `add_relation_alias_side`, but refuses a side the relation does not edit.
+/// A one-way relation takes target values only. Its source rows are legacy and read-only.
+pub fn add_editable_relation_alias(
+    conn: &Connection,
+    relation_id: &str,
+    side: &str,
+    text: &str,
+) -> Result<RelationAlias> {
+    check_side(side)?;
+    let text = clean(text, "alias")?;
+    let tx = begin_write(conn)?;
+    ensure_side_writable(&get_relation(&tx, relation_id)?, side)?;
+    let alias = insert_alias(&tx, relation_id, side, text)?;
+    tx.commit()?;
+    Ok(alias)
+}
+
+fn insert_alias(
+    conn: &Connection,
+    relation_id: &str,
+    side: &str,
+    text: String,
+) -> Result<RelationAlias> {
+    ensure_alias_text_free(conn, relation_id, side, &text, None)?;
     let alias = RelationAlias {
         id: ids::new_id(),
         relation_id: relation_id.to_string(),
         text,
-        sort: tx.query_row(
+        sort: conn.query_row(
             "SELECT COALESCE(MAX(sort) + 1, 0) FROM relation_aliases
              WHERE relation_id = ?1 AND side = ?2",
             params![relation_id, side],
@@ -310,11 +338,10 @@ pub fn add_relation_alias_side(
         )?,
         side: side.to_string(),
     };
-    tx.execute(
+    conn.execute(
         "INSERT INTO relation_aliases (id, relation_id, text, sort, side) VALUES (?1, ?2, ?3, ?4, ?5)",
         params![alias.id, alias.relation_id, alias.text, alias.sort, alias.side],
     )?;
-    tx.commit()?;
     Ok(alias)
 }
 
@@ -348,17 +375,30 @@ fn alias_values(
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// The side whose values an entry holds on a relation, or `None` when it holds none.
+/// A one-way relation's target holds values. Both ends of a two-way relation do.
+pub fn holding_side(relation: &Relation, entry_id: &str) -> Option<&'static str> {
+    if relation.target_entry_id == entry_id {
+        Some(TARGET)
+    } else if relation.source_entry_id == entry_id && relation.bidirectional {
+        Some(SOURCE)
+    } else {
+        None
+    }
+}
+
 /// Aliases an entry derives from its relations, sorted by key. Each relation pointing at the entry
 /// gives one; both ends of a two-way relation give one. Keys stay unique per entry.
 pub fn list_derived_aliases(conn: &Connection, entry_id: &str) -> Result<Vec<DerivedAlias>> {
     let mut by_key: BTreeMap<String, DerivedAlias> = BTreeMap::new();
     for relation in list_effective_relations(conn, entry_id)? {
-        let (side, other_id) = if relation.target_entry_id == entry_id {
-            (TARGET, relation.source_entry_id.clone())
-        } else if relation.source_entry_id == entry_id && relation.bidirectional {
-            (SOURCE, relation.target_entry_id.clone())
-        } else {
+        let Some(side) = holding_side(&relation, entry_id) else {
             continue;
+        };
+        let other_id = if side == TARGET {
+            relation.source_entry_id.clone()
+        } else {
+            relation.target_entry_id.clone()
         };
         let other = match get_effective_entry(conn, &other_id) {
             Ok(entry) => entry,
@@ -404,15 +444,30 @@ pub fn count_invalid_kinds(conn: &Connection) -> Result<i64> {
 pub fn rename_relation_alias(conn: &Connection, id: &str, text: &str) -> Result<RelationAlias> {
     let text = clean(text, "alias")?;
     let tx = begin_write(conn)?;
+    let updated = rename_in(&tx, id, &text)?;
+    tx.commit()?;
+    Ok(updated)
+}
+
+/// Like `rename_relation_alias`, but refuses a side the relation does not edit.
+pub fn rename_editable_relation_alias(conn: &Connection, id: &str, text: &str) -> Result<RelationAlias> {
+    let text = clean(text, "alias")?;
+    let tx = begin_write(conn)?;
     let current = get_relation_alias(&tx, id)?;
-    ensure_alias_text_free(&tx, &current.relation_id, &current.side, &text, Some(id))?;
-    tx.execute(
+    ensure_side_writable(&get_relation(&tx, &current.relation_id)?, &current.side)?;
+    let updated = rename_in(&tx, id, &text)?;
+    tx.commit()?;
+    Ok(updated)
+}
+
+fn rename_in(conn: &Connection, id: &str, text: &str) -> Result<RelationAlias> {
+    let current = get_relation_alias(conn, id)?;
+    ensure_alias_text_free(conn, &current.relation_id, &current.side, text, Some(id))?;
+    conn.execute(
         "UPDATE relation_aliases SET text = ?2 WHERE id = ?1",
         params![id, text],
     )?;
-    let updated = get_relation_alias(&tx, id)?;
-    tx.commit()?;
-    Ok(updated)
+    get_relation_alias(conn, id)
 }
 
 pub fn delete_relation_alias(conn: &Connection, id: &str) -> Result<()> {
@@ -422,8 +477,18 @@ pub fn delete_relation_alias(conn: &Connection, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Source-side values of relations sourced at the entry, plus target-side values of relations
-/// targeting it. Used by the alias picker.
+/// Like `delete_relation_alias`, but refuses a side the relation does not edit.
+pub fn delete_editable_relation_alias(conn: &Connection, id: &str) -> Result<()> {
+    let tx = begin_write(conn)?;
+    let current = get_relation_alias(&tx, id)?;
+    ensure_side_writable(&get_relation(&tx, &current.relation_id)?, &current.side)?;
+    tx.execute("DELETE FROM relation_aliases WHERE id = ?1", [id])?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Source-side values of two-way relations sourced at the entry, plus target-side values of
+/// relations targeting it. Used by the alias picker. Legacy source rows of one-way relations are skipped.
 pub fn list_alias_options_for_entry(
     conn: &Connection,
     entry_id: &str,
@@ -432,7 +497,7 @@ pub fn list_alias_options_for_entry(
         "SELECT a.id, a.relation_id, a.text, a.sort, a.side
          FROM relation_aliases a
          JOIN relations r ON r.id = a.relation_id
-         WHERE (r.source_entry_id = ?1 AND a.side = 'source')
+         WHERE (r.source_entry_id = ?1 AND r.bidirectional = 1 AND a.side = 'source')
             OR (r.target_entry_id = ?1 AND a.side = 'target')
          ORDER BY r.created_at, r.id, a.sort, a.id",
     )?;
@@ -448,6 +513,60 @@ fn get_relation_alias(conn: &Connection, id: &str) -> Result<RelationAlias> {
     )
     .optional()?
     .ok_or_else(|| DbError::NotFound(format!("relation alias {id}")))
+}
+
+/// Target values are always writable. Source values exist only on two-way relations.
+fn side_is_writable(relation: &Relation, side: &str) -> bool {
+    side == TARGET || relation.bidirectional
+}
+
+fn ensure_side_writable(relation: &Relation, side: &str) -> Result<()> {
+    if side_is_writable(relation, side) {
+        return Ok(());
+    }
+    Err(DbError::Invalid(
+        "這一側不可編輯 (this side is read-only for a one-way relation)".into(),
+    ))
+}
+
+/// Distinct kinds in the file and, when the group is available, in the group. Blank kinds are skipped.
+pub fn list_relation_kinds(conn: &Connection) -> Result<Vec<String>> {
+    let with_group = group_available(conn).unwrap_or(false);
+    let mut parts = vec!["SELECT trim(kind) AS k FROM main.relations"];
+    if with_group {
+        parts.push("SELECT trim(kind) AS k FROM grp.relations");
+    }
+    let mut stmt = conn.prepare(&format!(
+        "SELECT DISTINCT k FROM ({}) WHERE k <> '' ORDER BY k",
+        parts.join(" UNION ALL ")
+    ))?;
+    let rows = stmt.query_map([], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// A relation as one entry sees it. `own_side` is the side it may edit (`None` when read-only).
+/// `other_side` holds what this entry calls the other end, and is read-only here.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelationEnds {
+    pub relation: Relation,
+    pub own_side: Option<String>,
+    pub other_side: Option<String>,
+}
+
+/// Group relations are read-only from a project, so they have no `own_side` there.
+pub fn relation_ends(relation: &Relation, entry_id: &str) -> RelationEnds {
+    let other_id = if relation.source_entry_id == entry_id {
+        &relation.target_entry_id
+    } else {
+        &relation.source_entry_id
+    };
+    let own = holding_side(relation, entry_id).filter(|_| relation.origin == RelationOrigin::Own);
+    RelationEnds {
+        relation: relation.clone(),
+        own_side: own.map(str::to_string),
+        other_side: holding_side(relation, other_id).map(str::to_string),
+    }
 }
 
 fn check_side(side: &str) -> Result<()> {
@@ -580,7 +699,7 @@ mod tests {
     #[test]
     fn alias_add_rename_delete_and_order() {
         let (_dir, conn) = group();
-        let r = create_relation(&conn, "a", "b", "x").unwrap();
+        let r = create_relation_with(&conn, "a", "b", "x", true).unwrap();
         let first = add_relation_alias(&conn, &r.id, " 師父 ").unwrap();
         let second = add_relation_alias(&conn, &r.id, "老師").unwrap();
         assert_eq!(first.text, "師父");
@@ -615,17 +734,18 @@ mod tests {
     }
 
     #[test]
-    fn alias_options_only_come_from_relations_sourced_at_entry() {
+    fn alias_options_only_come_from_editable_sides_at_entry() {
         let (_dir, conn) = group();
-        let as_source = create_relation(&conn, "a", "b", "x").unwrap();
+        let as_source = create_relation_with(&conn, "a", "b", "x", true).unwrap();
         let as_target = create_relation(&conn, "c", "a", "y").unwrap();
         add_relation_alias(&conn, &as_source.id, "師父").unwrap();
-        add_relation_alias(&conn, &as_target.id, "徒弟").unwrap();
+        add_relation_alias_side(&conn, &as_target.id, "target", "徒弟").unwrap();
 
         let options = list_alias_options_for_entry(&conn, "a").unwrap();
-        assert_eq!(options.len(), 1);
+        assert_eq!(options.len(), 2);
         assert_eq!(options[0].text, "師父");
         assert_eq!(options[0].relation_id, as_source.id);
+        assert_eq!(options[1].text, "徒弟");
         assert!(list_alias_options_for_entry(&conn, "b").unwrap().is_empty());
     }
 
@@ -742,18 +862,14 @@ mod tests {
     fn target_side_is_allowed_while_directed_and_bad_side_is_refused() {
         let (_dir, conn) = group();
         let r = create_relation(&conn, "a", "b", "x").unwrap();
-        add_relation_alias_side(&conn, &r.id, "target", "甲").unwrap();
-        assert!(is_invalid(add_relation_alias_side(
-            &conn, &r.id, "both", "甲"
-        )));
-        assert!(is_invalid(add_relation_alias_side(
-            &conn, &r.id, "source", "  "
-        )));
+        add_editable_relation_alias(&conn, &r.id, "target", "甲").unwrap();
+        assert!(is_invalid(add_relation_alias_side(&conn, &r.id, "both", "甲")));
+        assert!(is_invalid(add_editable_relation_alias(&conn, &r.id, "source", "乙")));
+        assert!(is_invalid(add_relation_alias_side(&conn, &r.id, "target", "  ")));
         assert!(matches!(
-            add_relation_alias_side(&conn, "missing", "source", "甲"),
+            add_editable_relation_alias(&conn, "missing", "target", "甲"),
             Err(DbError::NotFound(_))
         ));
-        add_relation_alias_side(&conn, &r.id, "source", "甲").unwrap();
     }
 
     #[test]
@@ -773,9 +889,9 @@ mod tests {
         assert_eq!(texts("b"), vec!["舊友"]);
 
         let directed = create_relation(&conn, "c", "d", "x").unwrap();
-        add_relation_alias(&conn, &directed.id, "甲稱").unwrap();
-        assert_eq!(texts("c"), vec!["甲稱"]);
-        assert!(texts("d").is_empty());
+        add_relation_alias_side(&conn, &directed.id, "target", "甲稱").unwrap();
+        assert!(texts("c").is_empty());
+        assert_eq!(texts("d"), vec!["甲稱"]);
     }
 
     #[test]
@@ -911,24 +1027,27 @@ mod tests {
     }
 
     #[test]
-    fn legacy_source_rows_on_one_way_relations_are_kept_and_not_derived() {
+    fn legacy_source_rows_on_one_way_relations_are_kept_read_only_and_hidden() {
         let (_dir, conn, alice, bob, _) = project_with_people();
         let r = create_relation(&conn, &alice, &bob, "師徒").unwrap();
-        let legacy = add_relation_alias(&conn, &r.id, "舊別名").unwrap();
+        // Rows written before the target-only rule; the schema still allows them.
+        conn.execute(
+            "INSERT INTO relation_aliases (id, relation_id, text, sort, side)
+             VALUES ('legacy', ?1, '舊別名', 0, 'source')",
+            [&r.id],
+        )
+        .unwrap();
 
         assert!(list_derived_aliases(&conn, &alice).unwrap().is_empty());
-        assert_eq!(
-            list_derived_aliases(&conn, &bob).unwrap()[0].values.len(),
-            0
-        );
-        assert_eq!(
-            list_relation_aliases(&conn, &r.id).unwrap(),
-            vec![legacy.clone()]
-        );
-        assert_eq!(
-            list_alias_options_for_entry(&conn, &alice).unwrap(),
-            vec![legacy]
-        );
+        assert!(list_derived_aliases(&conn, &bob).unwrap()[0].values.is_empty());
+        assert_eq!(list_relation_aliases(&conn, &r.id).unwrap().len(), 1);
+        assert!(list_alias_options_for_entry(&conn, &alice).unwrap().is_empty());
+        assert!(is_invalid(add_editable_relation_alias(&conn, &r.id, "source", "新")));
+        assert!(is_invalid(rename_editable_relation_alias(&conn, "legacy", "新")));
+        assert!(is_invalid(delete_editable_relation_alias(&conn, "legacy")));
+        assert_eq!(list_relation_aliases(&conn, &r.id).unwrap().len(), 1);
+        let target = add_editable_relation_alias(&conn, &r.id, "target", "師父").unwrap();
+        assert_eq!(target.side, "target");
     }
 
     #[test]
@@ -936,6 +1055,84 @@ mod tests {
         let (_dir, conn, alice, bob, _) = project_with_people();
         create_relation(&conn, &alice, &bob, "師徒").unwrap();
         assert_eq!(list_derived_aliases(&conn, &bob).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn value_set_by_the_entry_that_is_called_changes_only_its_own_derived_alias() {
+        let (_dir, conn, alice, bob, _) = project_with_people();
+        let r = create_relation(&conn, &alice, &bob, "師徒").unwrap();
+        let key = format!("師徒:{}", handle_of(&conn, &alice));
+        add_relation_alias_side(&conn, &r.id, "target", "師父").unwrap();
+
+        let b = list_derived_aliases(&conn, &bob).unwrap();
+        assert_eq!(b.len(), 1);
+        assert_eq!(b[0].key, key);
+        assert_eq!(b[0].values[0].text, "師父");
+        assert!(list_derived_aliases(&conn, &alice).unwrap().is_empty());
+    }
+
+    #[test]
+    fn two_way_each_side_sets_its_own_derived_alias() {
+        let (_dir, conn, alice, bob, _) = project_with_people();
+        let r = create_relation_with(&conn, &alice, &bob, "友人", true).unwrap();
+        let alice_key = format!("友人:{}", handle_of(&conn, &bob));
+        let bob_key = format!("友人:{}", handle_of(&conn, &alice));
+
+        add_relation_alias(&conn, &r.id, "老友").unwrap();
+        let a = list_derived_aliases(&conn, &alice).unwrap();
+        assert_eq!(a[0].key, alice_key);
+        assert!(list_derived_aliases(&conn, &bob).unwrap()[0].values.is_empty());
+
+        add_relation_alias_side(&conn, &r.id, "target", "舊友").unwrap();
+        let b = list_derived_aliases(&conn, &bob).unwrap();
+        assert_eq!(b[0].key, bob_key);
+        assert_eq!(b[0].values[0].text, "舊友");
+    }
+
+    #[test]
+    fn relation_ends_name_the_editable_side_and_the_read_only_side() {
+        let (_dir, conn, alice, bob, carol) = project_with_people();
+        let one_way = create_relation(&conn, &alice, &bob, "師徒").unwrap();
+        let ends = relation_ends(&one_way, &alice);
+        assert_eq!(ends.own_side, None);
+        assert_eq!(ends.other_side.as_deref(), Some("target"));
+        let ends = relation_ends(&one_way, &bob);
+        assert_eq!(ends.own_side.as_deref(), Some("target"));
+        assert_eq!(ends.other_side, None);
+
+        let two_way = create_relation_with(&conn, &alice, &carol, "友人", true).unwrap();
+        let ends = relation_ends(&two_way, &alice);
+        assert_eq!(ends.own_side.as_deref(), Some("source"));
+        assert_eq!(ends.other_side.as_deref(), Some("target"));
+        let ends = relation_ends(&two_way, &carol);
+        assert_eq!(ends.own_side.as_deref(), Some("target"));
+        assert_eq!(ends.other_side.as_deref(), Some("source"));
+    }
+
+    #[test]
+    fn relation_ends_have_no_own_side_for_group_relations() {
+        let (_dir, conn, alice, bob, _) = project_with_people();
+        let mut r = create_relation_with(&conn, &alice, &bob, "友人", true).unwrap();
+        r.origin = RelationOrigin::Group;
+        let ends = relation_ends(&r, &alice);
+        assert_eq!(ends.own_side, None);
+        assert_eq!(ends.other_side.as_deref(), Some("target"));
+    }
+
+    #[test]
+    fn relation_kinds_are_distinct_trimmed_and_skip_blanks() {
+        let (_dir, conn, alice, bob, carol) = project_with_people();
+        create_relation(&conn, &alice, &bob, "師徒").unwrap();
+        // Raw rows: legacy kinds may carry stray spaces or be blank.
+        for (id, kind) in [("k1", " 師徒 "), ("k2", "友人"), ("k3", "   ")] {
+            conn.execute(
+                "INSERT INTO relations (id, source_entry_id, target_entry_id, kind, created_at)
+                 VALUES (?1, ?2, ?3, ?4, 0)",
+                params![id, carol, alice, kind],
+            )
+            .unwrap();
+        }
+        assert_eq!(list_relation_kinds(&conn).unwrap(), vec!["友人", "師徒"]);
     }
 
     #[test]
@@ -974,7 +1171,7 @@ mod tests {
     fn works_on_project_file() {
         let dir = tempfile::tempdir().unwrap();
         let conn = create_project(&dir.path().join("p.db"), "P", None).unwrap();
-        let r = create_relation(&conn, "a", "b", "x").unwrap();
+        let r = create_relation_with(&conn, "a", "b", "x", true).unwrap();
         add_relation_alias(&conn, &r.id, "師父").unwrap();
         assert_eq!(list_alias_options_for_entry(&conn, "a").unwrap().len(), 1);
         delete_relation(&conn, &r.id).unwrap();
