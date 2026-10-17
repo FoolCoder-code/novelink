@@ -114,6 +114,12 @@ pub fn run() {
             commands::manuscript::scene_appearances,
             commands::manuscript::scenes_mentioning,
             commands::mention::mention_resolve,
+            commands::calendar::calendar_rulesets_list,
+            commands::calendar::calendar_ruleset_create,
+            commands::calendar::calendar_ruleset_update,
+            commands::calendar::calendar_ruleset_delete,
+            commands::calendar::calendar_rulesets_reorder,
+            commands::calendar::calendar_validate,
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::Destroyed = event {
