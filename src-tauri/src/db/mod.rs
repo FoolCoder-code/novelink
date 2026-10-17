@@ -11,6 +11,7 @@ mod ids;
 pub mod manuscript;
 pub mod mention;
 mod open;
+pub mod orphans;
 pub mod registry;
 pub mod relations;
 pub mod save;
