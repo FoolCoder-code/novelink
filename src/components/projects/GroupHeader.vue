@@ -14,11 +14,11 @@ const label = useLabel()
     <FolderOpen class="gh__icon" :size="16" aria-hidden="true" />
     <h2 class="gh__name">{{ group.name }}</h2>
     <span class="nl-tag gh__tag">GROUP</span>
-    <span class="gh__count">{{ count }} 專案</span>
+    <span class="gh__count">{{ label(`${count} 專案`, `${count} projects`) }}</span>
     <nav class="gh__actions" :aria-label="label('群組動作', 'Group actions')">
-      <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" @click="emit('navigate', 'db')">設定庫</button>
-      <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" @click="emit('navigate', 'timeline')">時間軸</button>
-      <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" @click="emit('navigate', 'settings')">設定</button>
+      <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" @click="emit('navigate', 'db')">{{ label('設定庫', 'DB') }}</button>
+      <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" @click="emit('navigate', 'timeline')">{{ label('時間軸', 'Timeline') }}</button>
+      <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" @click="emit('navigate', 'settings')">{{ label('設定', 'Settings') }}</button>
     </nav>
   </header>
 </template>

@@ -260,7 +260,7 @@ describe('ProjectsView flows', () => {
 
   it('opens a group section action and navigates to its page', async () => {
     const { wrapper, router, openGroup } = await mountView()
-    const dbButton = wrapper.get('section[aria-label="灰港宇宙"]').findAll('button').find((b) => b.text() === '設定庫')!
+    const dbButton = wrapper.get('section[aria-label="灰港宇宙"]').findAll('button').find((b) => b.text() === '設定庫 DB')!
     await dbButton.trigger('click')
     await flushPromises()
     expect(openGroup).toHaveBeenCalledWith('/g/world')
@@ -300,7 +300,7 @@ describe('ProjectsView flows', () => {
   it('stays put when opening a group header is cancelled', async () => {
     const { wrapper, router, openGroup } = await mountView()
     openGroup.mockResolvedValue(false)
-    const dbButton = wrapper.get('section[aria-label="灰港宇宙"]').findAll('button').find((b) => b.text() === '設定庫')!
+    const dbButton = wrapper.get('section[aria-label="灰港宇宙"]').findAll('button').find((b) => b.text() === '設定庫 DB')!
     await dbButton.trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/projects')
