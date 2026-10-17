@@ -291,16 +291,19 @@ describe('RelationsTable add relation', () => {
     expect(wrapper.find('[role="listbox"]').exists()).toBe(false)
   })
 
-  it('blocks a self relation with a toast and without calling the API', async () => {
-    const { wrapper } = await mountTable({ search: [{ id: 'e1', name: '林默', typeId: 't-char' }] })
+  it('omits this entry from the target picker and its keyboard options', async () => {
+    const { wrapper } = await mountTable({ search: [
+      { id: 'e1', name: '林默', typeId: 't-char' },
+      { id: 'e3', name: '沈舟', typeId: 't-char' },
+    ] })
+    const combo = wrapper.find('.rt__combo input')
     await wrapper.find('.rt__form-kind').setValue('自我')
     await pickFirst(wrapper, '林')
-    await wrapper.findAll('[role="option"]')[0].trigger('mousedown')
+    expect(wrapper.findAll('[role="option"]').map((o) => o.text())).toEqual(['沈舟'])
+    await combo.trigger('keydown', { key: 'Enter' })
     await wrapper.find('form.rt__form').trigger('submit')
     await flushPromises()
-    expect(useToastStore().current?.text).toBe('不能與自己建立關係 Cannot relate an entry to itself')
-    expect(wrapper.find('.rt__combo input').attributes('aria-invalid')).toBe('true')
-    expect(createRelation).not.toHaveBeenCalled()
+    expect(createRelation).toHaveBeenCalledWith('e1', 'e3', '自我', false)
   })
 
   it('requires a kind and a target with toasts and invalid fields', async () => {

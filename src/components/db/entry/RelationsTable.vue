@@ -404,7 +404,8 @@ function onQuery() {
   open.value = true
   clearTimeout(timer)
   timer = setTimeout(async () => {
-    results.value = await db.lookup.search(query.value, null)
+    const found = await db.lookup.search(query.value, null)
+    results.value = found.filter((entry) => entry.id !== props.entryId)
     activeIndex.value = results.value.length > 0 ? 0 : -1
   }, DEBOUNCE_MS)
 }
