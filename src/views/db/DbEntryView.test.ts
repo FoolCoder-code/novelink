@@ -17,7 +17,7 @@ import {
   type EffectiveType,
   type Slot,
 } from '@/api/world'
-import { REQUIRED_MESSAGE } from '@/components/db/entry/useEntryDraft'
+import { requiredMessage } from '@/components/db/entry/useEntryDraft'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
@@ -336,7 +336,7 @@ describe('DbEntryView save, guard and group flows', () => {
     await wrapper.find('.nl-btn--primary').trigger('click')
     await flushPromises()
     expect(saveEntry).not.toHaveBeenCalled()
-    expect(wrapper.findAll('.slot-stub')[0].attributes('data-error')).toBe(REQUIRED_MESSAGE)
+    expect(wrapper.findAll('.slot-stub')[0].attributes('data-error')).toBe(requiredMessage())
     expect(useToastStore().current?.text).toBe('此欄位為必填：全名 Required: 全名')
     expect(useDirtyStore().isDirty).toBe(true)
   })
@@ -442,21 +442,21 @@ describe('DbEntryView required error visibility', () => {
     await wrapper.find('.nl-btn--primary').trigger('click')
     await flushPromises()
     expect(saveEntry).not.toHaveBeenCalled()
-    expect(wrapper.findAll('.slot-stub')[0].attributes('data-error')).toBe(REQUIRED_MESSAGE)
+    expect(wrapper.findAll('.slot-stub')[0].attributes('data-error')).toBe(requiredMessage())
   })
 
   it('shows the required error for a touched empty field', async () => {
     const { wrapper } = await mountAt('/db/t-char/e1', emptyNameSetup)
     wrapper.findAllComponents(SlotStub)[0].vm.$emit('update:modelValue', '')
     await flushPromises()
-    expect(wrapper.findAll('.slot-stub')[0].attributes('data-error')).toBe(REQUIRED_MESSAGE)
+    expect(wrapper.findAll('.slot-stub')[0].attributes('data-error')).toBe(requiredMessage())
   })
 
   it('shows the required error after the field loses focus', async () => {
     const { wrapper } = await mountAt('/db/t-char/e1', emptyNameSetup)
     await wrapper.find('[data-slot="name"]').trigger('focusout')
     await flushPromises()
-    expect(wrapper.findAll('.slot-stub')[0].attributes('data-error')).toBe(REQUIRED_MESSAGE)
+    expect(wrapper.findAll('.slot-stub')[0].attributes('data-error')).toBe(requiredMessage())
   })
 
   it('pushes one toast and focuses the first invalid field in slot order on Save', async () => {
@@ -509,7 +509,7 @@ describe('DbEntryView required error visibility', () => {
     await flushPromises()
     await wrapper.find('.nl-btn--primary').trigger('click')
     await flushPromises()
-    expect(wrapper.findAll('.slot-stub')[0].attributes('data-error')).toBe(REQUIRED_MESSAGE)
+    expect(wrapper.findAll('.slot-stub')[0].attributes('data-error')).toBe(requiredMessage())
     vi.spyOn(useDirtyStore(), 'confirmDiscard').mockResolvedValue(true)
     await router.push('/db/t-char/e2')
     await flushPromises()

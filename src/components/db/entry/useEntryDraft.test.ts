@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { EffectiveValue, Slot } from '@/api/world'
-import { useEntryDraft, REQUIRED_MESSAGE } from './useEntryDraft'
+import { requiredMessage, useEntryDraft } from './useEntryDraft'
 
 function slot(id: string, name: string, kind: Slot['kind'], extra: Partial<Slot> = {}, sort = 0): Slot {
   return {
@@ -185,7 +185,7 @@ describe('useEntryDraft errors', () => {
   it('reports required own slots that are empty', () => {
     const draft = useEntryDraft(required)
     draft.reset({ source: 'own', values: [val('name', '""'), val('age', '27')] })
-    expect(draft.errors()).toEqual({ name: REQUIRED_MESSAGE })
+    expect(draft.errors()).toEqual({ name: requiredMessage() })
   })
 
   it('reports nothing when required slots have values', () => {
@@ -204,7 +204,7 @@ describe('useEntryDraft errors', () => {
     const draft = useEntryDraft(required)
     draft.reset({ source: 'group', values: [] })
     draft.override('name')
-    expect(draft.errors()).toEqual({ name: REQUIRED_MESSAGE })
+    expect(draft.errors()).toEqual({ name: requiredMessage() })
   })
 })
 

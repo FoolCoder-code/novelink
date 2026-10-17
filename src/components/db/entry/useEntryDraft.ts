@@ -5,9 +5,6 @@ import { isEmptyValue, parseOptions, parseValue, serializeValue, type Options, t
 import type { FieldState } from '@/components/slots/types'
 import { labelNow } from '@/i18n/label'
 
-// Fixed text for existing imports. Use requiredMessage() so the text follows the language.
-export const REQUIRED_MESSAGE = '此欄位為必填 Required'
-
 export function requiredMessage(): string {
   return labelNow('此欄位為必填', 'Required')
 }
