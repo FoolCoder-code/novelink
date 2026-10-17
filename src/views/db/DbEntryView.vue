@@ -9,12 +9,10 @@ import SlotField from '@/components/slots/SlotField.vue'
 import type { EffectiveEntry } from '@/api/world'
 import { useLabel } from '@/i18n/label'
 import { useDbStore } from '@/stores/db'
-import { useSessionStore } from '@/stores/session'
 import type { RelationOptions } from '@/db/slots'
 
 const route = useRoute()
 const db = useDbStore()
-const session = useSessionStore()
 const ctx = useEntryContext()
 const label = useLabel()
 const typeId = computed(() => String(route.params.typeId))
@@ -25,12 +23,7 @@ const identityReadonly = computed(() => entry.value.source !== 'own')
 const prefix = computed(() => (route.path.startsWith('/group') ? '/group/db' : '/db'))
 const noSlots = computed(() => db.slots[typeId.value]?.length === 0)
 const slotsReady = computed(() => db.slots[typeId.value] !== undefined)
-const slotsInGroup = computed(() => db.isGroupType(typeId.value) && session.kind === 'project')
-const emptyText = computed(() =>
-  slotsInGroup.value
-    ? label('這個類型的欄位在群組中設計，專案內無法修改', 'Fields are designed in the group')
-    : label('欄位定義條目的資料，新增後才能填寫', 'Fields define what each entry holds'),
-)
+const emptyText = computed(() => label('欄位定義條目的資料，新增後才能填寫', 'Fields define what each entry holds'))
 
 function targetName(f: DraftField): string | undefined {
   const target = (f.options as RelationOptions).targetTypeId
@@ -79,11 +72,9 @@ function onNameChanged(next: EffectiveEntry, warning: string | null) {
         <h2 class="dbe-entry__empty-title">{{ label('這個類型還沒有欄位', 'This type has no fields yet') }}</h2>
         <p class="dbe-entry__empty-text">{{ emptyText }}</p>
         <RouterLink
-          v-if="!slotsInGroup"
           :to="`${prefix}/${typeId}/slots`"
           class="nl-btn nl-btn--secondary dbe-entry__empty-link"
         >{{ label('前往欄位設計', 'Slot designer') }}</RouterLink>
-        <p v-else class="nl-help">{{ label('請在群組中設計欄位', 'Design the fields in the group') }}</p>
       </div>
       <div v-else class="dbe-entry__grid">
         <div
@@ -101,6 +92,7 @@ function onNameChanged(next: EffectiveEntry, warning: string | null) {
             :model-value="f.value"
             :state="f.mode"
             :required="f.slot.required"
+            :project="f.slot.origin === 'project'"
             :lookup="db.lookup"
             :relation-target-name="f.slot.kind === 'RELATION' ? targetName(f) : undefined"
             :error="ctx.shownErrors.value[f.slot.id] ?? null"

@@ -108,4 +108,17 @@ describe('SlotField', () => {
     await wrapper.find('input').setValue('船夫')
     expect(wrapper.emitted('update:modelValue')).toEqual([['船夫']])
   })
+
+  it('tags a project field 專案 and offers no override or revert', () => {
+    const wrapper = mountSlot({ project: true, state: 'own' })
+    expect(wrapper.find('.nl-tag').text()).toBe('專案 Project')
+    expect(wrapper.find('.nl-slot__state').exists()).toBe(false)
+    expect(wrapper.findAll('button')).toHaveLength(0)
+    expect(wrapper.find('input').attributes('disabled')).toBeUndefined()
+  })
+
+  it('shows no project tag for a group or own field', () => {
+    expect(mountSlot({ state: 'inherited', groupName: '群組' }).find('.nl-tag').exists()).toBe(false)
+    expect(mountSlot({ state: 'own' }).find('.nl-tag').exists()).toBe(false)
+  })
 })
