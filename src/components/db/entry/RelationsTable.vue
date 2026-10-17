@@ -499,6 +499,7 @@ onBeforeUnmount(() => clearTimeout(timer))
       <thead>
         <tr>
           <th scope="col">{{ label('關係', 'Relation') }}</th>
+          <th scope="col">{{ label('雙向', 'Two-way') }}</th>
           <th scope="col">{{ label('對方對此條目的稱呼', 'Their names for this') }}</th>
           <th scope="col">{{ label('此條目對對方的稱呼', 'Names here for them') }}</th>
           <th scope="col"><span class="rt__sr">{{ label('操作', 'Actions') }}</span></th>
@@ -506,13 +507,13 @@ onBeforeUnmount(() => clearTimeout(timer))
       </thead>
       <tbody v-if="rows.length === 0">
         <tr>
-          <td colspan="6" class="nl-help">{{ label('尚無關係', 'No relations yet') }}</td>
+          <td colspan="5" class="nl-help">{{ label('尚無關係', 'No relations yet') }}</td>
         </tr>
       </tbody>
       <template v-else>
       <tbody v-for="group in groups" :key="group.key">
         <tr v-if="group.label">
-          <th scope="rowgroup" colspan="6" class="rt__group">{{ group.label }}</th>
+          <th scope="rowgroup" colspan="5" class="rt__group">{{ group.label }}</th>
         </tr>
         <tr v-for="row in group.items" :key="row.relation.id">
           <td>
@@ -574,21 +575,21 @@ onBeforeUnmount(() => clearTimeout(timer))
               </template>
               <span class="rt__sr">{{ directionWord(row) }}</span>
             </div>
-            <div class="rt__switch-row">
-              <span v-if="isGroup(row)" class="rt__origin" :title="label('這是群組的關係，請在群組中修改', 'This relation belongs to the group')">↓ {{ label('群組', 'Group') }}</span>
-              <template v-if="!isGroup(row) || row.relation.bidirectional">
-                <span :id="`${uid}-bi-${row.relation.id}`" class="rt__switch-label">{{ label('雙向', 'Two-way') }}</span>
-                <button
-                  v-if="!isGroup(row)"
-                  type="button"
-                  role="switch"
-                  class="nl-switch__track"
-                  :aria-labelledby="`${uid}-bi-${row.relation.id}`"
-                  :aria-checked="row.relation.bidirectional ? 'true' : 'false'"
-                  @click="setBidirectional(row)"
-                />
-              </template>
-            </div>
+            <span v-if="isGroup(row)" class="rt__origin" :title="label('這是群組的關係，請在群組中修改', 'This relation belongs to the group')">↓ {{ label('群組', 'Group') }}</span>
+          </td>
+          <td class="rt__two-way">
+            <template v-if="!isGroup(row)">
+              <span :id="`${uid}-bi-${row.relation.id}`" class="rt__sr">{{ label('雙向', 'Two-way') }}</span>
+              <button
+                type="button"
+                role="switch"
+                class="nl-switch__track"
+                :aria-labelledby="`${uid}-bi-${row.relation.id}`"
+                :aria-checked="row.relation.bidirectional ? 'true' : 'false'"
+                @click="setBidirectional(row)"
+              />
+            </template>
+            <span v-else-if="row.relation.bidirectional" class="rt__switch-label">{{ label('雙向', 'Two-way') }}</span>
           </td>
           <td>
             <ul class="rt__pills" :aria-label="label('對方對此條目的稱呼', 'Their names for this')">
@@ -871,20 +872,19 @@ onBeforeUnmount(() => clearTimeout(timer))
   align-items: center;
   height: var(--control-md);
 }
-.rt__switch-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 4px;
-}
 .rt__switch-label {
   color: var(--ink-muted);
   font-size: 12px;
 }
 .rt__origin {
+  display: block;
+  margin-top: 4px;
   color: var(--ink-muted);
   font-size: 12px;
+}
+.rt__two-way {
+  width: 1%;
+  white-space: nowrap;
 }
 .rt__field {
   display: grid;

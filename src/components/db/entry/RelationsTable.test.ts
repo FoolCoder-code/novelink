@@ -818,3 +818,20 @@ describe('RelationsTable copy mention', () => {
     expect(wrapper.text()).not.toContain('派生別名')
   })
 })
+
+describe('RelationsTable two-way column', () => {
+  it('puts the two-way switch in its own column, not in the sentence', async () => {
+    const { wrapper } = await mountTable()
+    expect(wrapper.findAll('thead th')[1].text()).toBe('雙向 Two-way')
+    const row = rowFor(wrapper, '隸屬')!
+    expect(row.find('.rt__sentence').find('button[role="switch"]').exists()).toBe(false)
+    expect(row.find('td.rt__two-way button[role="switch"]').exists()).toBe(true)
+  })
+
+  it('toggles the switch from the two-way column', async () => {
+    const { wrapper } = await mountTable()
+    await rowFor(wrapper, '隸屬')!.find('td.rt__two-way button[role="switch"]').trigger('click')
+    await flushPromises()
+    expect(setRelationBidirectional).toHaveBeenCalledWith('r1', true)
+  })
+})
