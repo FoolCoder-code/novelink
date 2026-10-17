@@ -64,6 +64,14 @@ export function targetPath(currentPath: string, ctx: TargetContext): string {
   return ctx.mode === 'toGroup' ? toGroupPath(currentPath, ctx) : toProjectPath(currentPath)
 }
 
+/** The entry's page in the other version, or null when the group has no copy of it. */
+export function entryTargetPath(typeId: string, entryId: string, ctx: TargetContext): string | null {
+  const path = `/db/${typeId}/${entryId}`
+  if (ctx.mode === 'toProject') return toProjectPath(path)
+  const mapped = toGroupPath(path, ctx)
+  return mapped === '/group/db' ? null : mapped
+}
+
 const groupUnavailable = () => labelNow('群組目前無法使用', 'The group is unavailable')
 const groupFolderMissing = () => labelNow('找不到群組資料夾', 'Group folder not found')
 const noMember = () => labelNow('沒有成員專案', 'No member project')
@@ -118,9 +126,21 @@ export function useVersionSwitch() {
   // The target is computed before the session changes, while the project's DB state is still loaded.
   async function switchTo(projectFolder?: string) {
     const m = mode.value
+    if (!m) return
+    await go(m, targetPath(router.currentRoute.value.path, context(m)), projectFolder)
+  }
+
+  // Does nothing when the other version has no copy of the entry.
+  async function switchToEntry(typeId: string, entryId: string, projectFolder?: string) {
+    const m = mode.value
+    if (!m) return
+    const target = entryTargetPath(typeId, entryId, context(m))
+    if (target !== null) await go(m, target, projectFolder)
+  }
+
+  async function go(m: VersionMode, target: string, projectFolder?: string) {
     const info = session.info
-    if (!m || !info || reason.value !== null) return
-    const target = targetPath(router.currentRoute.value.path, context(m))
+    if (!info || reason.value !== null) return
     try {
       let opened: boolean
       if (m === 'toGroup') {
@@ -143,5 +163,5 @@ export function useVersionSwitch() {
     }
   }
 
-  return { mode, canSwitch, reason, candidates, loadCandidates, switchTo }
+  return { mode, canSwitch, reason, candidates, loadCandidates, switchTo, switchToEntry }
 }

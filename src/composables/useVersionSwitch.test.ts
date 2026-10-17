@@ -11,7 +11,7 @@ import { useDbStore } from '@/stores/db'
 import { openGroupSession } from '@/api/session'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
-import { targetPath, useVersionSwitch, type TargetContext } from './useVersionSwitch'
+import { entryTargetPath, targetPath, useVersionSwitch, type TargetContext } from './useVersionSwitch'
 
 vi.mock('@/api/registry')
 vi.mock('@/api/session')
@@ -403,5 +403,61 @@ describe('useVersionSwitch reloads the DB for the new scope', () => {
     await flushPromises()
     expect(db.types.map((t) => t.entryType.id)).toEqual(['place'])
     expect(router.currentRoute.value.path).toBe('/group/db')
+  })
+})
+
+describe('entryTargetPath', () => {
+  it('maps a group or overridden entry to its group page', () => {
+    expect(entryTargetPath('char', 'e-group', toGroup())).toBe('/group/db/char/e-group')
+    expect(entryTargetPath('char', 'e-over', toGroup())).toBe('/group/db/char/e-over')
+  })
+
+  it('returns null for an own entry or an unknown id', () => {
+    expect(entryTargetPath('char', 'e-own', toGroup())).toBeNull()
+    expect(entryTargetPath('char', 'missing', toGroup())).toBeNull()
+  })
+
+  it('returns null when the type is not a group type', () => {
+    expect(entryTargetPath('own', 'e-group', toGroup())).toBeNull()
+  })
+
+  it('maps any entry to the project page from a group window', () => {
+    expect(entryTargetPath('char', 'e-group', toProject)).toBe('/db/char/e-group')
+  })
+})
+
+describe('useVersionSwitch switching by entry', () => {
+  beforeEach(() => {
+    vi.mocked(listRegistryProjects).mockReset()
+    vi.mocked(listTypes).mockResolvedValue([typeOf('char', 'group'), typeOf('own', 'own')])
+    vi.mocked(getTypeCounts).mockResolvedValue([])
+  })
+
+  it('opens the group at the entry page from another page', async () => {
+    const { v, session } = await setup('/db/char', projectInfo)
+    const open = vi.spyOn(session, 'openGroup').mockResolvedValue(true)
+    await v.switchToEntry('char', 'e-group')
+    await flushPromises()
+    expect(open).toHaveBeenCalledWith('/g/world')
+    expect(router.currentRoute.value.path).toBe('/group/db/char/e-group')
+  })
+
+  it('does nothing for an entry without a group copy', async () => {
+    const { v, session } = await setup('/db/char', projectInfo)
+    const open = vi.spyOn(session, 'openGroup').mockResolvedValue(true)
+    await v.switchToEntry('char', 'e-own')
+    expect(open).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.path).toBe('/db/char')
+  })
+
+  it('opens the given project at the entry page from a group window', async () => {
+    vi.mocked(listRegistryProjects).mockResolvedValue([record('a')])
+    const { v, session } = await setup('/group/db/char', groupInfo)
+    await v.loadCandidates()
+    const open = vi.spyOn(session, 'openProject').mockResolvedValue(true)
+    await v.switchToEntry('char', 'e-group', '/p/a')
+    await flushPromises()
+    expect(open).toHaveBeenCalledWith('/p/a')
+    expect(router.currentRoute.value.path).toBe('/db/char/e-group')
   })
 })
