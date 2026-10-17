@@ -530,3 +530,21 @@ describe('db store toasts', () => {
     expect(toast.current).toBeNull()
   })
 })
+
+describe('reloadScope', () => {
+  it('reloads the types and counts after a reset', async () => {
+    const db = useDbStore()
+    vi.mocked(listTypes).mockResolvedValue([characters])
+    vi.mocked(getTypeCounts).mockResolvedValue([{ typeId: 't-char', count: 4, inherited: 1 }])
+    await db.loadTypes()
+    await db.loadCounts()
+    db.reset()
+    expect(db.types).toEqual([])
+    vi.mocked(listTypes).mockResolvedValue([factions])
+    vi.mocked(getTypeCounts).mockResolvedValue([{ typeId: 't-fac', count: 2, inherited: 0 }])
+    await db.reloadScope()
+    expect(db.types).toEqual([factions])
+    expect(db.counts).toEqual({ 't-fac': 2 })
+    expect(db.inheritedCounts).toEqual({ 't-fac': 0 })
+  })
+})
