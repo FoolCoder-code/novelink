@@ -157,7 +157,7 @@ async function toggleSync() {
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  max-width: 360px;
+  width: 100%;
 }
 .hf__at {
   font-family: var(--font-mono);

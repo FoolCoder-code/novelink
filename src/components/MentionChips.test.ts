@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -43,5 +45,12 @@ describe('MentionChips', () => {
     await flushPromises()
     expect(wrapper.find('.mt-chips').exists()).toBe(false)
     expect(resolveMentionIds).not.toHaveBeenCalled()
+  })
+
+  it('takes its colours from the mention style variables, not a fixed tint', () => {
+    const source = readFileSync(resolve(__dirname, 'MentionChips.vue'), 'utf8')
+    expect(source).toContain("import './mentionStyle.css'")
+    expect(source).toContain('var(--mention-bg')
+    expect(source).not.toContain('var(--accent-tint)')
   })
 })
