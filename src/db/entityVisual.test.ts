@@ -10,6 +10,7 @@ import {
   isEntityColorToken,
   isHexColor,
   isShape,
+  normalizeHexColor,
   needsContrastOutline,
   SHAPES,
 } from './entityVisual'
@@ -76,11 +77,11 @@ describe('isEntityColorToken', () => {
 })
 
 describe('isHexColor', () => {
-  it.each(['#000000', '#a1b2c3', '#ffffff'])('accepts %s', (value) => {
+  it.each(['#000000', '#a1b2c3', '#ffffff', '#FFFFFF', '#A1b2C3'])('accepts %s', (value) => {
     expect(isHexColor(value)).toBe(true)
   })
 
-  it.each(['#FFFFFF', '#fff', '#ffffffff', 'ffffff', '#12345g', ' #ffffff', '', undefined, 1])(
+  it.each(['#GGGGGG', '#fff', '#ffffffff', 'ffffff', '#12345g', ' #ffffff', '', undefined, 1])(
     'rejects %j',
     (value) => {
       expect(isHexColor(value)).toBe(false)
@@ -88,11 +89,18 @@ describe('isHexColor', () => {
   )
 })
 
+describe('normalizeHexColor', () => {
+  it('lowercases any-case hex', () => {
+    expect(normalizeHexColor('#3A6EA5')).toBe('#3a6ea5')
+    expect(normalizeHexColor('#a1b2c3')).toBe('#a1b2c3')
+  })
+})
+
 describe('isEntityColor', () => {
   it('accepts palette tokens and hex values', () => {
     expect(isEntityColor('entity-item')).toBe(true)
     expect(isEntityColor('#3a6ea5')).toBe(true)
-    expect(isEntityColor('#3A6EA5')).toBe(false)
+    expect(isEntityColor('#3A6EA5')).toBe(true)
     expect(isEntityColor('red')).toBe(false)
   })
 })
@@ -102,12 +110,12 @@ describe('colorVar', () => {
     expect(colorVar('entity-location')).toBe('var(--entity-location)')
   })
 
-  it('passes a validated hex value through as the fill', () => {
+  it('passes a validated hex value through as the fill, lowercased', () => {
     expect(colorVar('#3a6ea5')).toBe('#3a6ea5')
+    expect(colorVar('#3A6EA5')).toBe('#3a6ea5')
   })
 
-  it('falls back for an uppercase or malformed hex value', () => {
-    expect(colorVar('#3A6EA5')).toBe('var(--ink-muted)')
+  it('falls back for a malformed hex value', () => {
     expect(colorVar('#3a6ea5; background: red')).toBe('var(--ink-muted)')
   })
 

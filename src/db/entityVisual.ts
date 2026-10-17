@@ -36,7 +36,12 @@ export const BUILTIN_VISUALS = {
 export type HexColor = `#${string}`
 
 export function isHexColor(value: unknown): value is HexColor {
-  return typeof value === 'string' && /^#[0-9a-f]{6}$/.test(value)
+  return typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value)
+}
+
+/// Lowercases a custom hex so it matches the stored form.
+export function normalizeHexColor(value: HexColor): HexColor {
+  return value.toLowerCase() as HexColor
 }
 
 /// A palette token or a custom `#rrggbb` value.
@@ -48,7 +53,7 @@ const FALLBACK_COLOR_VAR = 'var(--ink-muted)'
 
 // Only whitelisted tokens and validated hex reach the CSS; anything else gets a neutral fallback.
 export function colorVar(value: string): string {
-  if (isHexColor(value)) return value
+  if (isHexColor(value)) return normalizeHexColor(value)
   return isEntityColorToken(value) ? `var(--${value})` : FALLBACK_COLOR_VAR
 }
 
