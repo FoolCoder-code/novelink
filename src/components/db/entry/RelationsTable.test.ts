@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -1002,3 +1004,17 @@ describe('RelationsTable counterpart pairs', () => {
     expect(inRow.find('input[aria-label="重新命名 Rename 商會信差"]').exists()).toBe(false)
   })
 })
+
+describe('RelationsTable add row fit', () => {
+  it('lets the add-relation fields shrink and wrap inside the panel at narrow widths', () => {
+    expect(readRule('.rt__form > *')).toMatch(/min-width:\s*0/)
+    expect(readRule('.rt__form-kind')).toMatch(/max-width:\s*100%/)
+    expect(readRule('.rt__combo')).toMatch(/min-width:\s*min\(200px,\s*100%\)/)
+  })
+})
+
+function readRule(selector: string): string {
+  const css = readFileSync(resolve(process.cwd(), 'src/components/db/entry/RelationsTable.vue'), 'utf8')
+  const start = css.indexOf(`${selector} {`)
+  return start < 0 ? '' : css.slice(start, css.indexOf('}', start))
+}

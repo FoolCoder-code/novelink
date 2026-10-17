@@ -238,9 +238,9 @@ onMounted(load)
           <ul class="list">
             <li v-for="group in attentionGroups" :key="group.key" class="attention">
               <details v-if="group.list.length">
-                <summary>
+                <summary class="attention-row">
                   <span class="num">{{ group.list.length }}</span>
-                  {{ group.title }}
+                  <span>{{ group.title }}</span>
                 </summary>
                 <ul class="list nested">
                   <li v-for="entry in group.list" :key="entry.id" class="list-row">
@@ -249,7 +249,7 @@ onMounted(load)
                   </li>
                 </ul>
               </details>
-              <p v-else class="list-row">
+              <p v-else class="attention-row">
                 <span class="num">0</span>
                 <span>{{ group.title }}</span>
               </p>
@@ -277,8 +277,12 @@ onMounted(load)
 .bar-fill { display: block; height: 100%; border-radius: 4px; }
 .list-row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); margin: 0; font-size: 13px; color: var(--ink); }
 .nested { margin-top: var(--space-2); padding-left: var(--space-4); }
-.attention summary { cursor: pointer; display: flex; gap: var(--space-2); align-items: baseline; font-size: 13px; color: var(--ink); }
-.num { font-family: var(--font-mono); font-size: 22px; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--ink); }
+/* Count | text | chevron. Every row shares the grid, so text lines up whether or not it expands. */
+.attention-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) 16px; align-items: baseline; gap: var(--space-2); margin: 0; font-size: 13px; color: var(--ink); text-align: start; }
+.attention summary { cursor: pointer; }
+.attention summary::after { content: '▸'; color: var(--ink-muted); }
+.attention details[open] > summary::after { content: '▾'; }
+.num { justify-self: start; font-family: var(--font-mono); font-size: 22px; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--ink); }
 .caption { margin: 0; font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); }
 @media (prefers-reduced-motion: no-preference) { .bar-fill { transition: width 200ms ease-out; } }
 </style>

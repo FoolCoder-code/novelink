@@ -163,4 +163,12 @@ function trapTab(e: KeyboardEvent) {
 .nl-confirm__danger {
   color: var(--danger);
 }
+
+.nl-confirm__actions .nl-btn {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--control-md);
+  white-space: normal;
+  text-align: center;
+}
 </style>

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -156,4 +158,16 @@ describe('ConfirmDialog request mode', () => {
     await expect(result).resolves.toBe(false)
     wrapper.unmount()
   })
+
+  it('lets dialog action buttons wrap inside the dialog instead of overflowing it', () => {
+    expect(readRule('.nl-confirm__actions .nl-btn')).toMatch(/max-width:\s*100%/)
+    expect(readRule('.nl-confirm__actions .nl-btn')).toMatch(/white-space:\s*normal/)
+    expect(readRule('.nl-confirm__actions .nl-btn')).toMatch(/height:\s*auto/)
+  })
 })
+
+function readRule(selector: string): string {
+  const css = readFileSync(resolve(process.cwd(), 'src/components/ConfirmDialog.vue'), 'utf8')
+  const start = css.indexOf(`${selector} {`)
+  return start < 0 ? '' : css.slice(start, css.indexOf('}', start))
+}

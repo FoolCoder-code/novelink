@@ -252,6 +252,8 @@ function numberOf(event: Event): number {
   min-width: 0;
 }
 
+.graph-card__count { flex: none; white-space: nowrap; }
+
 .graph-card__count,
 .graph-card__value {
   font-family: var(--font-mono);
@@ -276,7 +278,15 @@ function numberOf(event: Event): number {
 
 .graph-card__actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin-top: 8px;
+}
+
+.graph-card__actions .nl-btn {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  text-align: center;
 }
 </style>

@@ -1080,14 +1080,19 @@ onBeforeUnmount(() => clearTimeout(timer))
   align-items: flex-end;
   gap: var(--space-2);
 }
+.rt__form > * {
+  min-width: 0;
+  max-width: 100%;
+}
 .rt__form-kind {
   width: 120px;
+  max-width: 100%;
 }
 .rt__combo {
   position: relative;
   display: grid;
   gap: 4px;
-  min-width: 200px;
+  min-width: min(200px, 100%);
 }
 .rt__combo .nl-input {
   width: 100%;

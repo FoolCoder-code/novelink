@@ -53,6 +53,7 @@ const statusText = computed(() => {
 <style scoped>
 .gh {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   min-height: var(--control-md);
@@ -63,13 +64,22 @@ const statusText = computed(() => {
 .gh__icon--open { color: var(--success); }
 .gh__icon--missing { color: var(--danger); }
 
-.gh__name { margin: 0; font-size: 15px; line-height: 22px; font-weight: 600; }
+.gh__name {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+}
 
 .gh__tag { border-color: var(--accent-text); color: var(--accent-text); }
 
-.gh__count { color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
+.gh__count { flex: none; white-space: nowrap; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
 
-.gh__actions { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-left: auto; }
+.gh__actions { display: flex; flex-wrap: wrap; gap: var(--space-1); min-width: 0; margin-left: auto; }
 
-.gh__actions .nl-btn { color: var(--accent-text); }
+.gh__actions .nl-btn { max-width: 100%; height: auto; min-height: var(--control-xs); white-space: normal; text-align: center; color: var(--accent-text); }
 </style>

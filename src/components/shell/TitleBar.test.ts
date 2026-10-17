@@ -143,4 +143,29 @@ describe('TitleBar', () => {
     await wrapper.find('.nl-titlebar__search').trigger('click')
     expect(wrapper.emitted('search')).toHaveLength(1)
   })
+
+  it('keeps the search text and Ctrl K hint on one line and lets the search box shrink', () => {
+    expect(readRule('.nl-titlebar__search')).toMatch(/min-width:\s*0/)
+    expect(readRule('.nl-titlebar__search')).toMatch(/flex:\s*0 1 320px/)
+    expect(readRule('.nl-titlebar__search')).toMatch(/white-space:\s*nowrap/)
+    expect(readRule('.nl-titlebar__search span')).toMatch(/white-space:\s*nowrap/)
+    expect(readRule('.nl-titlebar__search span')).toMatch(/overflow:\s*hidden/)
+    expect(readRule('.nl-titlebar__search span')).toMatch(/text-overflow:\s*ellipsis/)
+    expect(readRule('.nl-titlebar__search .nl-kbd')).toMatch(/flex:\s*none/)
+    expect(readRule('.nl-titlebar__search .nl-kbd')).toMatch(/white-space:\s*nowrap/)
+  })
+
+  it('keeps the brand, scope tag and window buttons from shrinking, and the project name ellipsizes', () => {
+    expect(readRule('.nl-titlebar__brand')).toMatch(/flex:\s*none/)
+    expect(readRule('.nl-titlebar__scope')).toMatch(/flex:\s*none/)
+    expect(readRule('.nl-wc')).toMatch(/flex:\s*none/)
+    expect(readRule('.nl-titlebar__project')).toMatch(/min-width:\s*0/)
+    expect(readRule('.nl-titlebar__project')).toMatch(/text-overflow:\s*ellipsis/)
+  })
 })
+
+function readRule(selector: string): string {
+  const css = readFileSync(resolve(process.cwd(), 'src/components/shell/TitleBar.vue'), 'utf8')
+  const start = css.indexOf(`${selector} {`)
+  return start < 0 ? '' : css.slice(start, css.indexOf('}', start))
+}

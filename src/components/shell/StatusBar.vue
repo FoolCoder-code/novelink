@@ -40,6 +40,7 @@ const savedClock = computed(() => (lastSavedAt.value === null ? null : formatClo
 <style scoped>
 .nl-status__warn { display: inline-flex; align-items: center; gap: 6px; color: var(--warning); }
 .nl-status__tri { width: 6px; height: 6px; background: var(--warning); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
-.nl-status__item { white-space: nowrap; }
+.nl-status { min-width: 0; overflow: hidden; }
+.nl-status__item { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nl-status__num { color: var(--ink); }
 </style>

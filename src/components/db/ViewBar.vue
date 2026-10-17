@@ -177,7 +177,7 @@ function onViewKey(event: KeyboardEvent, index: number) {
         @click="toggle(m.key)"
         @keydown="onButtonKey($event, m.key)"
       >
-        {{ m.prefix }}：{{ currentLabel(m) }}
+        <span class="vb-trigger__text">{{ m.prefix }}：{{ currentLabel(m) }}</span>
         <ChevronDown :size="12" aria-hidden="true" />
       </button>
       <div
@@ -223,10 +223,13 @@ function onViewKey(event: KeyboardEvent, index: number) {
 </template>
 
 <style scoped>
+.nl-vb__menu { max-width: 100%; min-width: 0; }
 .nl-vb--compact { gap: 4px; }
 .nl-vb--compact .nl-vb__menu { height: var(--control-xs); padding: 0 6px; font-size: 11px; }
 .nl-vb--compact .nl-seg__item { width: 22px; height: 20px; }
-.vb-anchor { position: relative; }
+.nl-vb { flex-wrap: wrap; min-width: 0; }
+.vb-anchor { position: relative; min-width: 0; max-width: 100%; }
+.vb-trigger__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vb-menu {
   position: absolute;
   top: calc(100% + 4px);

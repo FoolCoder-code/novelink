@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -440,4 +442,16 @@ describe('NewProjectDialog default location by kind', () => {
     await flushPromises()
     expect(byId('np-location')?.value).toBe('/g')
   })
+
+  it('lets dialog action buttons wrap and the kind cards shrink inside the dialog', () => {
+    expect(readRule('.nl-newproj__actions .nl-btn')).toMatch(/max-width:\s*100%/)
+    expect(readRule('.nl-newproj__actions .nl-btn')).toMatch(/white-space:\s*normal/)
+    expect(readRule('.nl-newproj__card')).toMatch(/min-width:\s*0/)
+  })
 })
+
+function readRule(selector: string): string {
+  const css = readFileSync(resolve(process.cwd(), 'src/components/projects/NewProjectDialog.vue'), 'utf8')
+  const start = css.indexOf(`${selector} {`)
+  return start < 0 ? '' : css.slice(start, css.indexOf('}', start))
+}

@@ -194,6 +194,15 @@ describe('ProjectCard', () => {
     expect(readRule('.pc__top')).toMatch(/align-items:\s*center/)
     expect(readRule('.pc__tags .nl-tag')).toMatch(/line-height:\s*20px/)
   })
+
+  it('stacks missing-card actions full width and lets long bilingual labels wrap inside the card', () => {
+    expect(readRule('.pc__actions')).toMatch(/flex-direction:\s*column/)
+    expect(readRule('.pc__actions')).toMatch(/min-width:\s*0/)
+    expect(readRule('.pc__actions .nl-btn')).toMatch(/width:\s*100%/)
+    expect(readRule('.pc__actions .nl-btn')).toMatch(/max-width:\s*100%/)
+    expect(readRule('.pc__actions .nl-btn')).toMatch(/white-space:\s*normal/)
+    expect(readRule('.pc__actions .nl-btn')).toMatch(/text-align:\s*start/)
+  })
 })
 
 function readRule(selector: string): string {
