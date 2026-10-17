@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import InfoTip from '@/components/InfoTip.vue'
 import DefaultPaths from '@/components/settings/DefaultPaths.vue'
+import LanguageSwitch from '@/components/settings/LanguageSwitch.vue'
 import ThemeSwitch from '@/components/settings/ThemeSwitch.vue'
 import { useSettingsStore } from '@/stores/settings'
 
@@ -32,6 +33,7 @@ function toggleInspector() {
       </div>
     </section>
     <ThemeSwitch />
+    <LanguageSwitch />
     <DefaultPaths />
   </section>
 </template>
