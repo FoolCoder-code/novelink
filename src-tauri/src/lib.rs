@@ -110,6 +110,7 @@ pub fn run() {
             }
         })
         .setup(move |app| {
+            logging::log_start(&app.package_info().version.to_string());
             #[cfg(target_os = "linux")]
             log::debug!("WebKit workaround: {:?}", webkit_workaround);
             Ok(())

@@ -4,6 +4,8 @@ use tauri::Runtime;
 use tauri::plugin::TauriPlugin;
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind};
 
+use crate::db::{GROUP_MIGRATIONS, PROJECT_MIGRATIONS};
+
 /// Bytes per file before the plugin rotates it.
 const MAX_FILE_BYTES: u128 = 1_000_000;
 /// Archived files kept beside the active one (`KeepSome(n)` keeps `n` in total).
@@ -26,6 +28,17 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
         .rotation_strategy(RotationStrategy::KeepSome(KEEP_FILES))
         .targets(targets)
         .build()
+}
+
+/// Logs the start line: app version, schema versions and platform.
+pub fn log_start(version: &str) {
+    log::info!(
+        "app start version={version} schema_project={} schema_group={} platform={} arch={}",
+        PROJECT_MIGRATIONS.len(),
+        GROUP_MIGRATIONS.len(),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+    );
 }
 
 /// One line for a failed IPC command. `invalid` messages can echo names or entry text, so only their code is logged.
