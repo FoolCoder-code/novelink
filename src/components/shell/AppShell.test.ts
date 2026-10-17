@@ -1,5 +1,6 @@
+import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Comment, defineComponent, h } from 'vue'
 
 vi.mock('@tauri-apps/api/window', () => ({
@@ -35,6 +36,10 @@ function mountShell(props: Record<string, unknown> = {}) {
     slots,
   })
 }
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
 
 describe('AppShell', () => {
   it('has the nl root class', () => {

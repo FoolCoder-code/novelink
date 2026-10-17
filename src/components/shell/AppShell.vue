@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Comment, Fragment, Text, ref, useSlots } from 'vue'
 import type { VNode } from 'vue'
+import { useLabel } from '@/i18n/label'
 import NavRail from './NavRail.vue'
 import type { NavItem } from './NavRail.vue'
 import ResizablePane from './ResizablePane.vue'
@@ -32,6 +33,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ navigate: [id: string]; search: [] }>()
 
 const slots = useSlots()
+const label = useLabel()
 const sidebarWidth = ref(240)
 
 function hasRealContent(nodes: VNode[]): boolean {
@@ -71,9 +73,9 @@ function inspectorHasContent(): boolean {
           :min="220"
           :max="264"
           side="right"
-          label="側欄寬度 Sidebar width"
+          :label="label('側欄寬度', 'Sidebar width')"
         >
-          <aside id="shell-sidebar" class="nl-shell__sidebar" aria-label="側欄 Sidebar">
+          <aside id="shell-sidebar" class="nl-shell__sidebar" :aria-label="label('側欄', 'Sidebar')">
             <slot name="sidebar" />
           </aside>
         </ResizablePane>
@@ -84,7 +86,7 @@ function inspectorHasContent(): boolean {
           v-if="props.showInspector && (props.inspectorPersistent || inspectorHasContent())"
           id="shell-inspector"
           class="nl-shell__inspector"
-          aria-label="檢視面板 Inspector"
+          :aria-label="label('檢視面板', 'Inspector')"
         >
           <slot name="inspector" />
         </aside>
