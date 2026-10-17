@@ -103,7 +103,7 @@ describe('DbSlotsView', () => {
     const { wrapper } = await mountAt('/db/t-char/slots')
     expect(listSlots).toHaveBeenCalledWith('t-char')
     expect(wrapper.find('h1').text()).toBe('欄位設計 Slots')
-    expect(wrapper.text()).toContain('設定庫 / 角色')
+    expect(wrapper.text()).toContain('設定庫 DB / 角色')
     expect(wrapper.find('.dsv__chip').text()).toContain('角色')
     expect(wrapper.findAll('tbody tr')).toHaveLength(2)
   })
@@ -117,7 +117,7 @@ describe('DbSlotsView', () => {
 
   it('shows a not-found message with a link back to the DB', async () => {
     const { wrapper } = await mountAt('/db/nope/slots')
-    expect(wrapper.text()).toContain('找不到此類型')
+    expect(wrapper.text()).toContain('找不到此類型 Type not found')
     expect(wrapper.find('a').attributes('href')).toBe('/db')
     expect(wrapper.find('table').exists()).toBe(false)
   })
@@ -206,7 +206,7 @@ describe('DbSlotsView', () => {
     await selectRow(wrapper, 0)
     await wrapper.find('input[type="text"]').setValue('   ')
     expect(button(wrapper, '儲存 Save').attributes('disabled')).toBeDefined()
-    expect(wrapper.find('.nl-help--error').text()).toBe('請輸入欄位名稱')
+    expect(wrapper.find('.nl-help--error').text()).toBe('請輸入欄位名稱 Enter a field name')
     expect(saveSlots).not.toHaveBeenCalled()
   })
 
@@ -222,7 +222,7 @@ describe('DbSlotsView', () => {
     expect(router.currentRoute.value.path).toBe('/db/t-char/slots')
     expect(saveSlots).not.toHaveBeenCalled()
     expect(dirty.isDirty).toBe(true)
-    expect(useToastStore().current).toMatchObject({ text: '請先修正標示的欄位', kind: 'error' })
+    expect(useToastStore().current).toMatchObject({ text: '請先修正標示的欄位 Fix the marked fields first', kind: 'error' })
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 

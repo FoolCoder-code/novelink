@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import InfoTip from './InfoTip.vue'
 
 function mountTip(text = '關閉時，右側面板只在有內容時顯示') {
@@ -20,6 +21,10 @@ function isShown(w: ReturnType<typeof mountTip>): boolean {
 function tooltipOf(w: ReturnType<typeof mountTip>) {
   return w.get('[role="tooltip"]')
 }
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
 
 afterEach(() => {
   vi.restoreAllMocks()

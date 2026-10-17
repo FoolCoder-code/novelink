@@ -52,8 +52,8 @@ describe('SlotTable', () => {
     expect(trs).toHaveLength(3)
     expect(trs[0].find('.st__name').text()).toBe('全名')
     expect(trs[0].find('.nl-tag').text()).toBe('TEXT')
-    expect(trs[0].find('.st__options').text()).toBe('單行')
-    expect(trs[1].find('.st__options').text()).toBe('→ 勢力（單選）')
+    expect(trs[0].find('.st__options').text()).toBe('單行 Single line')
+    expect(trs[1].find('.st__options').text()).toBe('→ 勢力（單選） (single)')
     expect(trs[2].find('.st__options').text()).toBe('日期 + 文字')
   })
 

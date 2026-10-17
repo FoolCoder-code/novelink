@@ -1,4 +1,5 @@
 import type { SlotKind } from '@/api/world'
+import { labelNow } from '@/i18n/label'
 
 export type SimpleKind = 'TEXT' | 'NUMBER' | 'DATE' | 'SELECT' | 'RELATION'
 
@@ -378,11 +379,13 @@ export function summarizeValue(kind: SlotKind, options: Options, value: Value, c
       return ids.map((id) => ctx.entryNames?.[id] ?? '?').join('、')
     }
     case 'LIST':
-      return `${(value as unknown[]).length} 項`
+      return labelNow(`${(value as unknown[]).length} 項`, `${(value as unknown[]).length} items`)
     case 'TABLE':
-      return `${(value as unknown[]).length} 列`
+      return labelNow(`${(value as unknown[]).length} 列`, `${(value as unknown[]).length} rows`)
     case 'IMAGE':
-      return Array.isArray(value) ? `${value.length} 張` : '圖片'
+      return Array.isArray(value)
+        ? labelNow(`${value.length} 張`, `${value.length} images`)
+        : labelNow('圖片', 'Image')
     default:
       return ''
   }
@@ -394,7 +397,7 @@ function choiceLabel(options: Options, id: string): string | undefined {
 
 export function validateSlotName(name: string, others: string[]): string | null {
   const trimmed = name.trim()
-  if (trimmed === '') return '請輸入欄位名稱'
-  if (others.some((other) => other.trim() === trimmed)) return '欄位名稱重複'
+  if (trimmed === '') return labelNow('請輸入欄位名稱', 'Enter a field name')
+  if (others.some((other) => other.trim() === trimmed)) return labelNow('欄位名稱重複', 'Field name already in use')
   return null
 }

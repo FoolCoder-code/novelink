@@ -23,7 +23,7 @@ describe('RelationEditor', () => {
     const wrapper = make({ targetTypeId: 't2', multiple: false })
     const select = wrapper.find('select')
     expect(wrapper.find('label').attributes('for')).toBe(select.attributes('id'))
-    expect(select.findAll('option').map((o) => o.text())).toEqual(['—（請選擇）', '角色 Character', '地點 Location'])
+    expect(select.findAll('option').map((o) => o.text())).toEqual(['—（請選擇） — (select)', '角色 Character', '地點 Location'])
     expect((select.element as HTMLSelectElement).value).toBe('t2')
   })
 
@@ -43,7 +43,7 @@ describe('RelationEditor', () => {
 
   it('shows a disabled option for a target type that is missing', () => {
     const wrapper = make({ targetTypeId: 'gone', multiple: false })
-    const missing = wrapper.findAll('option').find((o) => o.text() === '（找不到的類型）')
+    const missing = wrapper.findAll('option').find((o) => o.text() === '（找不到的類型） (type not found)')
     expect(missing?.attributes('disabled')).toBeDefined()
     expect(missing?.attributes('value')).toBe('gone')
     expect((wrapper.find('select').element as HTMLSelectElement).value).toBe('gone')

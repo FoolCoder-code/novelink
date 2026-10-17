@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { Info } from 'lucide-vue-next'
+import { useLabel } from '@/i18n/label'
 
 defineProps<{ text: string }>()
+
+const label = useLabel()
 
 const GAP = 6
 const hovered = ref(false)
@@ -40,7 +43,7 @@ function onEscape(event: KeyboardEvent) {
       ref="trigger"
       type="button"
       class="info-tip__trigger"
-      aria-label="說明 Info"
+      :aria-label="label('說明', 'Info')"
       :aria-describedby="tipId"
       @mouseenter="hovered = true; dismissed = false"
       @mouseleave="hovered = false"

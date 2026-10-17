@@ -69,7 +69,7 @@ defineExpose({ focusRow })
               <span v-if="errors[row.key]" class="nl-help nl-help--error st__error">{{ errors[row.key] }}</span>
             </td>
             <td><span class="nl-tag">{{ SLOT_KIND_LABELS[row.kind] }}</span></td>
-            <td class="st__options">{{ describeOptions(row.kind, row.options, typeNames) }}</td>
+            <td class="st__options">{{ describeOptions(row.kind, row.options, label, typeNames) }}</td>
             <td>
               <template v-if="row.required">
                 <span class="st__check" aria-hidden="true">✓</span><span class="st__sr">{{ label('是', 'Yes') }}</span>
