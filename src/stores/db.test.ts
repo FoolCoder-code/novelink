@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getEntryNames, getTypeCounts, listEntrySummaries, type EntrySummary } from '@/api/summary'
-import { listSlots, listTypes, type EffectiveType, type Slot } from '@/api/world'
+import { deleteEntry, listSlots, listTypes, type EffectiveType, type Slot } from '@/api/world'
 import { useToastStore } from '@/stores/toast'
 import { useDbStore } from './db'
 
@@ -546,5 +546,28 @@ describe('reloadScope', () => {
     expect(db.types).toEqual([factions])
     expect(db.counts).toEqual({ 't-fac': 2 })
     expect(db.inheritedCounts).toEqual({ 't-fac': 0 })
+  })
+})
+
+describe('removeEntry', () => {
+  it('deletes the entry, drops its name and reloads the list', async () => {
+    vi.mocked(deleteEntry).mockResolvedValue(undefined)
+    vi.mocked(listTypes).mockResolvedValue([characters])
+    vi.mocked(getTypeCounts).mockResolvedValue([])
+    const db = useDbStore()
+    db.names.e1 = '林默'
+    await expect(db.removeEntry('e1')).resolves.toBe(true)
+    expect(deleteEntry).toHaveBeenCalledWith('e1')
+    expect(db.names.e1).toBeUndefined()
+    expect(listTypes).toHaveBeenCalled()
+  })
+
+  it('returns false and pushes one error when the delete fails', async () => {
+    vi.mocked(deleteEntry).mockRejectedValue(new Error('boom'))
+    const db = useDbStore()
+    const toast = useToastStore()
+    await expect(db.removeEntry('e1')).resolves.toBe(false)
+    expect(toast.current?.kind).toBe('error')
+    expect(listTypes).not.toHaveBeenCalled()
   })
 })
