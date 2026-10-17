@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { X } from 'lucide-vue-next'
+import { useLabel } from '@/i18n/label'
 import type { Value } from '@/db/slots'
 import type { FieldProps } from '../types'
 
 const props = defineProps<FieldProps>()
 const emit = defineEmits<{ 'update:modelValue': [value: Value] }>()
+const bilingual = useLabel()
 
 const draft = ref('')
 
@@ -67,7 +69,7 @@ function onKeydown(event: KeyboardEvent) {
         v-if="!disabled"
         type="button"
         class="nl-pill__x"
-        :aria-label="`移除 #${tag}`"
+        :aria-label="`${bilingual('移除', 'Remove')} #${tag}`"
         @click="removeTag(tag)"
       >
         <X aria-hidden="true" />
@@ -78,7 +80,7 @@ function onKeydown(event: KeyboardEvent) {
       class="nl-tags__input"
       :aria-label="ariaLabel"
       type="text"
-      placeholder="+ 標籤"
+      :placeholder="bilingual('+ 標籤', '+ Tag')"
       :value="draft"
       :readonly="disabled"
       :aria-invalid="invalid ? 'true' : undefined"
