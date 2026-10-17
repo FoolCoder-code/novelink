@@ -1,6 +1,12 @@
 //! Text mentions: `@handle` (the entry's name) and `@handle:head:other[:idx]` (a derived alias value).
 
+use rusqlite::Connection;
 use serde::Serialize;
+
+use super::effective_entries::list_effective_entries;
+use super::handle::normalize_key;
+use super::open::Result as DbResult;
+use super::relations::list_derived_aliases;
 
 /// Full-width colon counts as a separator, like the ASCII colon.
 const SEPARATORS: [char; 2] = [':', '：'];
@@ -70,9 +76,272 @@ fn parse_idx(s: &str) -> Result<usize, MentionError> {
     Ok(n)
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(
+    tag = "status",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Resolution {
+    Resolved {
+        entry_id: String,
+        display: String,
+        kind: MentionKind,
+    },
+    Unresolved {
+        reason: UnresolvedReason,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum MentionKind {
+    Name,
+    AliasValue { key: String, idx: usize },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(
+    tag = "code",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum UnresolvedReason {
+    Malformed { error: MentionError },
+    UnknownHandle,
+    UnknownKey,
+    IndexOutOfRange,
+}
+
+fn unresolved(reason: UnresolvedReason) -> Resolution {
+    Resolution::Unresolved { reason }
+}
+
+/// Reads the project and its attached group. Malformed text, unknown handles, keys and
+/// out-of-range indexes are `Unresolved`, not errors. Only database failures return `Err`.
+pub fn resolve_mention(conn: &Connection, text: &str) -> DbResult<Resolution> {
+    let mention = match parse_mention(text) {
+        Ok(m) => m,
+        Err(error) => return Ok(unresolved(UnresolvedReason::Malformed { error })),
+    };
+    let wanted = normalize_key(&mention.handle);
+    let entries = list_effective_entries(conn, None)?;
+    let Some(entry) = entries
+        .into_iter()
+        .find(|e| normalize_key(&e.handle) == wanted)
+    else {
+        return Ok(unresolved(UnresolvedReason::UnknownHandle));
+    };
+    let Some(alias) = mention.alias else {
+        return Ok(Resolution::Resolved {
+            entry_id: entry.id,
+            display: entry.name,
+            kind: MentionKind::Name,
+        });
+    };
+    let other = normalize_key(&alias.other);
+    let derived = list_derived_aliases(conn, &entry.id)?;
+    let Some(found) = derived
+        .into_iter()
+        .find(|a| a.head == alias.head && normalize_key(&a.other_handle) == other)
+    else {
+        return Ok(unresolved(UnresolvedReason::UnknownKey));
+    };
+    let Some(value) = found.values.get(alias.idx - 1) else {
+        return Ok(unresolved(UnresolvedReason::IndexOutOfRange));
+    };
+    Ok(Resolution::Resolved {
+        entry_id: entry.id,
+        display: value.text.clone(),
+        kind: MentionKind::AliasValue {
+            key: found.key,
+            idx: alias.idx,
+        },
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::entries::{create_entry, set_handle};
+    use crate::db::open::{create_group, create_project, meta_get, open_project};
+    use crate::db::relations::{add_relation_alias_side, create_relation};
+    use std::path::Path;
+
+    /// Group: Ann (`ann`) 師徒 Bob (`bob`), target-side values 徒弟甲, 徒弟乙.
+    /// Project: Hero (`hero`) 弟子 Ann (target-side value 弟子甲). Ann gets `弟子:hero`.
+    fn fixture(dir: &Path) -> (Connection, String, String) {
+        let gpath = dir.join("group.db");
+        let g = create_group(&gpath, "G").unwrap();
+        let gid = meta_get(&g, "id").unwrap().unwrap();
+        let ann = create_entry(&g, "t1", Some("Ann")).unwrap().id;
+        set_handle(&g, &ann, "ann").unwrap();
+        let bob = create_entry(&g, "t1", Some("Bob")).unwrap().id;
+        set_handle(&g, &bob, "bob").unwrap();
+        let rel = create_relation(&g, &ann, &bob, "師徒").unwrap();
+        add_relation_alias_side(&g, &rel.id, "target", "徒弟甲").unwrap();
+        add_relation_alias_side(&g, &rel.id, "target", "徒弟乙").unwrap();
+        drop(g);
+
+        let ppath = dir.join("project.db");
+        drop(create_project(&ppath, "P", Some((&gid, gpath.to_str().unwrap()))).unwrap());
+        let (conn, _) = open_project(&ppath).unwrap();
+        let hero = create_entry(&conn, "t1", Some("Hero")).unwrap().id;
+        set_handle(&conn, &hero, "hero").unwrap();
+        let own = create_relation(&conn, &hero, &ann, "弟子").unwrap();
+        add_relation_alias_side(&conn, &own.id, "target", "弟子甲").unwrap();
+        (conn, hero, ann)
+    }
+
+    fn resolve(conn: &Connection, text: &str) -> Resolution {
+        resolve_mention(conn, text).unwrap()
+    }
+
+    fn display(conn: &Connection, text: &str) -> String {
+        match resolve(conn, text) {
+            Resolution::Resolved { display, .. } => display,
+            other => panic!("{text}: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn name_mention_resolves_to_the_entry_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, hero, _ann) = fixture(dir.path());
+        assert_eq!(
+            resolve(&conn, "@hero"),
+            Resolution::Resolved {
+                entry_id: hero,
+                display: "Hero".into(),
+                kind: MentionKind::Name,
+            }
+        );
+    }
+
+    #[test]
+    fn alias_value_resolves_with_index_one_and_two() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _hero, ann) = fixture(dir.path());
+        assert_eq!(
+            resolve(&conn, "@ann:弟子:hero:1"),
+            Resolution::Resolved {
+                entry_id: ann,
+                display: "弟子甲".into(),
+                kind: MentionKind::AliasValue {
+                    key: "弟子:hero".into(),
+                    idx: 1
+                },
+            }
+        );
+        assert_eq!(display(&conn, "@bob:師徒:ann:1"), "徒弟甲");
+        assert_eq!(display(&conn, "@bob:師徒:ann:2"), "徒弟乙");
+    }
+
+    #[test]
+    fn idx_omitted_means_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _hero, _ann) = fixture(dir.path());
+        assert_eq!(display(&conn, "@bob:師徒:ann"), "徒弟甲");
+    }
+
+    #[test]
+    fn idx_zero_and_too_big_are_unresolved() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _hero, _ann) = fixture(dir.path());
+        assert_eq!(
+            resolve(&conn, "@bob:師徒:ann:0"),
+            unresolved(UnresolvedReason::Malformed {
+                error: MentionError::BadIndex
+            })
+        );
+        assert_eq!(
+            resolve(&conn, "@bob:師徒:ann:3"),
+            unresolved(UnresolvedReason::IndexOutOfRange)
+        );
+        assert_eq!(
+            resolve(&conn, "@bob:師徒:ann:99999999999999999999999"),
+            unresolved(UnresolvedReason::IndexOutOfRange)
+        );
+    }
+
+    #[test]
+    fn unknown_handle_and_key_are_unresolved() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _hero, _ann) = fixture(dir.path());
+        assert_eq!(
+            resolve(&conn, "@nobody"),
+            unresolved(UnresolvedReason::UnknownHandle)
+        );
+        assert_eq!(
+            resolve(&conn, "@bob:師徒:nobody"),
+            unresolved(UnresolvedReason::UnknownKey)
+        );
+        assert_eq!(
+            resolve(&conn, "@bob:敵:ann"),
+            unresolved(UnresolvedReason::UnknownKey)
+        );
+    }
+
+    #[test]
+    fn handle_compare_is_nfc_and_case_insensitive() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _hero, _ann) = fixture(dir.path());
+        assert_eq!(display(&conn, "@HERO"), "Hero");
+        assert_eq!(display(&conn, "@Ann:弟子:HERO"), "弟子甲");
+    }
+
+    #[test]
+    fn decomposed_handle_matches_composed_handle() {
+        let dir = tempfile::tempdir().unwrap();
+        let gpath = dir.path().join("group.db");
+        let g = create_group(&gpath, "G").unwrap();
+        let cafe = create_entry(&g, "t1", Some("Cafe")).unwrap().id;
+        set_handle(&g, &cafe, "caf\u{e9}").unwrap();
+        let gid = meta_get(&g, "id").unwrap().unwrap();
+        drop(g);
+        let ppath = dir.path().join("project.db");
+        drop(create_project(&ppath, "P", Some((&gid, gpath.to_str().unwrap()))).unwrap());
+        let (conn, _) = open_project(&ppath).unwrap();
+        assert_eq!(display(&conn, "@cafe\u{301}"), "Cafe");
+    }
+
+    #[test]
+    fn full_width_colon_resolves_like_ascii() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _hero, _ann) = fixture(dir.path());
+        assert_eq!(
+            resolve(&conn, "@bob：師徒：ann：2"),
+            resolve(&conn, "@bob:師徒:ann:2")
+        );
+    }
+
+    #[test]
+    fn group_entry_resolves_from_a_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _hero, _ann) = fixture(dir.path());
+        assert_eq!(display(&conn, "@bob"), "Bob");
+    }
+
+    #[test]
+    fn malformed_text_is_unresolved_not_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _hero, _ann) = fixture(dir.path());
+        for (text, error) in [
+            ("hero", MentionError::NoAt),
+            ("@", MentionError::EmptySegment),
+            ("@bob:師徒:ann:1:2", MentionError::TooManySegments),
+        ] {
+            assert_eq!(
+                resolve(&conn, text),
+                unresolved(UnresolvedReason::Malformed { error }),
+                "{text}"
+            );
+        }
+    }
 
     fn name(handle: &str) -> Mention {
         Mention {
@@ -92,14 +361,30 @@ mod tests {
 
     #[test]
     fn alias_value_with_and_without_index() {
-        assert_eq!(parse_mention("@hero:弟子:ann:2"), Ok(alias("hero", "弟子", "ann", 2)));
-        assert_eq!(parse_mention("@hero:弟子:ann:1"), Ok(alias("hero", "弟子", "ann", 1)));
-        assert_eq!(parse_mention("@hero:弟子:ann"), Ok(alias("hero", "弟子", "ann", 1)));
+        assert_eq!(
+            parse_mention("@hero:弟子:ann:2"),
+            Ok(alias("hero", "弟子", "ann", 2))
+        );
+        assert_eq!(
+            parse_mention("@hero:弟子:ann:1"),
+            Ok(alias("hero", "弟子", "ann", 1))
+        );
+        assert_eq!(
+            parse_mention("@hero:弟子:ann"),
+            Ok(alias("hero", "弟子", "ann", 1))
+        );
     }
 
     #[test]
     fn zero_and_non_digit_index_are_bad() {
-        for s in ["@a:b:c:0", "@a:b:c:00", "@a:b:c:x", "@a:b:c:-1", "@a:b:c:1a", "@a:b:c:１"] {
+        for s in [
+            "@a:b:c:0",
+            "@a:b:c:00",
+            "@a:b:c:x",
+            "@a:b:c:-1",
+            "@a:b:c:1a",
+            "@a:b:c:１",
+        ] {
             assert_eq!(parse_mention(s), Err(MentionError::BadIndex), "{s}");
         }
     }
@@ -112,19 +397,33 @@ mod tests {
 
     #[test]
     fn full_width_colon_is_a_separator() {
-        assert_eq!(parse_mention("@hero：弟子：ann：2"), Ok(alias("hero", "弟子", "ann", 2)));
-        assert_eq!(parse_mention("@hero:弟子：ann"), Ok(alias("hero", "弟子", "ann", 1)));
+        assert_eq!(
+            parse_mention("@hero：弟子：ann：2"),
+            Ok(alias("hero", "弟子", "ann", 2))
+        );
+        assert_eq!(
+            parse_mention("@hero:弟子：ann"),
+            Ok(alias("hero", "弟子", "ann", 1))
+        );
     }
 
     #[test]
     fn extra_segments_are_too_many() {
-        assert_eq!(parse_mention("@a:b:c:1:2"), Err(MentionError::TooManySegments));
-        assert_eq!(parse_mention("@a:b:c:d:e:f"), Err(MentionError::TooManySegments));
+        assert_eq!(
+            parse_mention("@a:b:c:1:2"),
+            Err(MentionError::TooManySegments)
+        );
+        assert_eq!(
+            parse_mention("@a:b:c:d:e:f"),
+            Err(MentionError::TooManySegments)
+        );
     }
 
     #[test]
     fn empty_segments_are_rejected() {
-        for s in ["@", "@:b:c", "@a::c", "@a:b:", "@a:b:c:", "@a:b::1", "@a::", "@:", "@a:"] {
+        for s in [
+            "@", "@:b:c", "@a::c", "@a:b:", "@a:b:c:", "@a:b::1", "@a::", "@:", "@a:",
+        ] {
             assert_eq!(parse_mention(s), Err(MentionError::EmptySegment), "{s}");
         }
     }
