@@ -117,6 +117,12 @@ describe('SlotField', () => {
     expect(wrapper.find('input').attributes('disabled')).toBeUndefined()
   })
 
+  it('tags an overridden definition 已覆寫 Overridden next to a project tag and not for others', () => {
+    expect(mountSlot({ state: 'inherited', groupName: '群組', slotOverridden: true }).find('.nl-tag').text()).toBe('已覆寫 Overridden')
+    expect(mountSlot({ project: true, slotOverridden: true }).findAll('.nl-tag').map((t) => t.text())).toEqual(['專案 Project', '已覆寫 Overridden'])
+    expect(mountSlot({ state: 'inherited', groupName: '群組' }).find('.nl-tag').exists()).toBe(false)
+  })
+
   it('shows no project tag for a group or own field', () => {
     expect(mountSlot({ state: 'inherited', groupName: '群組' }).find('.nl-tag').exists()).toBe(false)
     expect(mountSlot({ state: 'own' }).find('.nl-tag').exists()).toBe(false)

@@ -19,6 +19,8 @@ const props = defineProps<{
   required?: boolean
   /** A project field on a group entry: shows the 專案 tag and never offers override. */
   project?: boolean
+  /** A group field whose definition this project overrides: shows the 已覆寫 tag. */
+  slotOverridden?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -42,6 +44,7 @@ const typeText = computed(() =>
     <div class="nl-slot__head">
       <label class="nl-slot__label" :for="controlId">{{ label }}<span v-if="required" class="nl-slot__req" aria-hidden="true"> *</span></label>
       <span v-if="project" class="nl-tag">{{ bilingual('專案', 'Project') }}</span>
+      <span v-if="slotOverridden" class="nl-tag">{{ bilingual('已覆寫', 'Overridden') }}</span>
       <span class="nl-slot__type">{{ typeText }}</span>
     </div>
     <div v-if="state === 'inherited'" class="nl-slot__state">

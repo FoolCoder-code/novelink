@@ -61,7 +61,7 @@ const slots: Slot[] = [
 ]
 
 const SlotStub = defineComponent({
-  props: ['label', 'kind', 'state', 'required', 'relationTargetName', 'modelValue', 'error'],
+  props: ['label', 'kind', 'state', 'required', 'relationTargetName', 'modelValue', 'error', 'options', 'slotOverridden'],
   setup(props) {
     return () =>
       h(
@@ -74,6 +74,8 @@ const SlotStub = defineComponent({
           'data-required': String(!!props.required),
           'data-target': props.relationTargetName ?? '',
           'data-error': props.error ?? '',
+          'data-options': JSON.stringify(props.options ?? {}),
+          'data-slot-overridden': String(!!props.slotOverridden),
         },
         [String(props.modelValue ?? ''), h('div', { class: 'nl-slot__field' }, [h('input')])],
       )
@@ -296,6 +298,27 @@ describe('DbEntryView loading and layout', () => {
     await flushPromises()
     expect(getEntry).toHaveBeenLastCalledWith('e2')
     expect(wrapper.find('h1').text()).toBe('沈舟')
+  })
+
+  it('renders an overridden group slot with its overridden name, required flag and options, and marks it', async () => {
+    const overridden = slot('age', '年齡', 'NUMBER', 0, {
+      origin: 'overridden',
+      required: true,
+      optionsJson: '{"integer":true,"min":null,"max":null,"unit":"歲"}',
+    })
+    const { wrapper } = await mountAt('/db/t-char/e1', {
+      slotList: [overridden, slots[0]],
+      prepare: () => {
+        vi.mocked(getEntry).mockResolvedValue(entryFixture('e1', 'group'))
+        vi.mocked(listEntryValues).mockResolvedValue([{ slotId: 'age', valueJson: '30', source: 'group' }])
+      },
+    })
+    const first = wrapper.findAll('.slot-stub')[0]
+    expect(first.attributes('data-label')).toBe('年齡')
+    expect(first.attributes('data-required')).toBe('true')
+    expect(first.attributes('data-slot-overridden')).toBe('true')
+    expect(JSON.parse(first.attributes('data-options') ?? '{}')).toMatchObject({ integer: true, unit: '歲' })
+    expect(wrapper.findAll('.slot-stub')[1].attributes('data-slot-overridden')).toBe('false')
   })
 
   it('shows the group note and inherited state for a group entry', async () => {
