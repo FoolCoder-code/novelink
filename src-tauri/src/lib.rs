@@ -114,6 +114,7 @@ pub fn run() {
             commands::manuscript::scene_appearances,
             commands::manuscript::scenes_mentioning,
             commands::mention::mention_resolve,
+            commands::mention::mention_resolve_many,
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::Destroyed = event {
