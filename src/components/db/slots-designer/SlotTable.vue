@@ -252,7 +252,7 @@ defineExpose({ focusRow })
 .st__pills {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1);
+  gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
