@@ -4,9 +4,11 @@ import { RouterLink, useRoute } from 'vue-router'
 import { useEntryDraft } from '@/components/db/entry/useEntryDraft'
 import { useEntryContext } from '@/components/db/entry/entryContext'
 import type { DraftField } from '@/components/db/entry/useEntryDraft'
+import HandleField from '@/components/db/entry/HandleField.vue'
+import NameField from '@/components/db/entry/NameField.vue'
 import SlotField from '@/components/slots/SlotField.vue'
 import { saveEntry } from '@/api/save'
-import { listEntryValues } from '@/api/world'
+import { listEntryValues, type EffectiveEntry } from '@/api/world'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
@@ -19,6 +21,8 @@ const toast = useToastStore()
 const ctx = useEntryContext()
 const typeId = computed(() => String(route.params.typeId))
 const entryId = computed(() => String(route.params.entryId))
+const entry = computed(() => ctx.entry.value)
+const identityReadonly = computed(() => entry.value.source !== 'own')
 const prefix = computed(() => (route.path.startsWith('/group') ? '/group/db' : '/db'))
 const noSlots = computed(() => db.slots[typeId.value]?.length === 0)
 const slotsReady = computed(() => db.slots[typeId.value] !== undefined)
@@ -68,6 +72,12 @@ onUnmounted(() => {
   profile.save = null
   profile.discard = null
 })
+
+// Name and handle save on their own; the layout keeps the header and @mention in step.
+function onIdentityChanged(next: EffectiveEntry) {
+  ctx.setEntry(next)
+  void db.refresh().catch(() => undefined)
+}
 
 let seq = 0
 
@@ -163,6 +173,24 @@ watch(() => [typeId.value, entryId.value], load, { immediate: true })
 
 <template>
   <div class="dbe-entry">
+    <div class="dbe-entry__identity">
+      <NameField
+        :key="entryId"
+        :entry-id="entryId"
+        :name="entry.name"
+        :readonly="identityReadonly"
+        @changed="onIdentityChanged"
+      />
+      <HandleField
+        :key="entryId"
+        :entry-id="entryId"
+        :handle="entry.handle"
+        :handle-sync="entry.handleSync"
+        :handle-conflict="ctx.handleConflict.value"
+        :readonly="identityReadonly"
+        @changed="onIdentityChanged"
+      />
+    </div>
     <p v-if="loading" class="dbe-entry__status">載入中… Loading</p>
     <template v-else-if="slotsReady">
       <p v-if="draft.isGroup.value" class="dbe-entry__hint">這是群組條目。覆寫的欄位只影響這個專案。</p>
@@ -212,6 +240,13 @@ watch(() => [typeId.value, entryId.value], load, { immediate: true })
   flex-direction: column;
   gap: 16px;
   container-type: inline-size;
+}
+.dbe-entry__identity {
+  display: grid;
+  gap: 16px;
+  max-width: 880px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
 }
 .dbe-entry__status {
   display: flex;
