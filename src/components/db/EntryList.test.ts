@@ -2,11 +2,13 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { PRIMARY_KEY, SECONDARY_KEY } from '@/i18n/language'
-import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { listRegistryProjects } from '@/api/registry'
 import { getEntryNames, getTypeCounts, listEntrySummaries, type EntryName, type EntrySummary } from '@/api/summary'
 import { createEntry, listSlots, listTypes, type EffectiveType, type Slot } from '@/api/world'
+import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
@@ -14,6 +16,7 @@ import EntryList from './EntryList.vue'
 
 vi.mock('@/api/world')
 vi.mock('@/api/summary')
+vi.mock('@/api/registry')
 
 const characters: EffectiveType = {
   entryType: { id: 't-char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0 },
@@ -77,11 +80,27 @@ function makeRouter() {
 
 async function setup(
   path = '/db/t-char',
-  options: { summaries?: EntrySummary[]; slots?: Slot[]; kind?: 'project' | 'group'; names?: EntryName[] } = {},
+  options: {
+    summaries?: EntrySummary[]
+    slots?: Slot[]
+    kind?: 'project' | 'group'
+    names?: EntryName[]
+    groupStatus?: 'attached' | null
+    attach?: boolean
+  } = {},
 ) {
   const pinia = createPinia()
   setActivePinia(pinia)
-  useSessionStore().info = { kind: options.kind ?? 'project', path: '/p', id: 'p1', name: 'N', groupStatus: null, groupId: null, groupFolder: null }
+  useSessionStore().info = {
+    kind: options.kind ?? 'project',
+    path: '/p',
+    id: 'p1',
+    name: 'N',
+    groupStatus: options.groupStatus ?? null,
+    groupId: null,
+    groupFolder: options.groupStatus ? '/g/world' : null,
+  }
+  vi.mocked(listRegistryProjects).mockResolvedValue([])
   vi.mocked(listTypes).mockResolvedValue([characters, factions])
   vi.mocked(getTypeCounts).mockResolvedValue([{ typeId: 't-char', count: 24, inherited: 6 }])
   vi.mocked(listSlots).mockResolvedValue(options.slots ?? [titleSlot, hiddenSlot])
@@ -94,7 +113,10 @@ async function setup(
   const router = makeRouter()
   await router.push(path)
   await router.isReady()
-  const wrapper = mount(EntryList, { global: { plugins: [pinia, router] } })
+  const wrapper = mount(EntryList, {
+    global: { plugins: [pinia, router] },
+    ...(options.attach ? { attachTo: document.body } : {}),
+  })
   await flushPromises()
   return { wrapper, router, db }
 }
@@ -372,5 +394,189 @@ describe('EntryList language', () => {
       localStorage.setItem(PRIMARY_KEY, 'zh-Hant')
       localStorage.setItem(SECONDARY_KEY, 'en')
     }
+  })
+})
+
+describe('EntryList context menu', () => {
+  function rowFor(wrapper: VueWrapper, name: string) {
+    const row = wrapper.findAll('.el__row').find((r) => r.text().includes(name))
+    if (!row) throw new Error(`no row ${name}`)
+    return row
+  }
+
+  function menuEl(): HTMLElement | null {
+    return document.body.querySelector<HTMLElement>('[role="menu"]')
+  }
+
+  function menuText(): string {
+    return menuEl()?.textContent ?? ''
+  }
+
+  function menuItem(text: string): HTMLButtonElement {
+    const item = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find((el) =>
+      el.textContent?.includes(text),
+    )
+    if (!item) throw new Error(`no menu item ${text}`)
+    return item
+  }
+
+  function contextAt(el: Element, x = 40, y = 50): boolean {
+    return el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y }))
+  }
+
+  function key(el: Element, k: string, init: KeyboardEventInit = {}): boolean {
+    return el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init }))
+  }
+
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  it('opens on right-click of a list row and prevents the native menu', async () => {
+    const { wrapper } = await setup('/db/t-char')
+    const row = rowFor(wrapper, '林默')
+    expect(contextAt(row.element)).toBe(false)
+    await flushPromises()
+    expect(menuEl()).not.toBeNull()
+    expect(menuText()).toContain('複製代號')
+  })
+
+  it('keeps the native menu outside entry rows', async () => {
+    const { wrapper } = await setup('/db/t-char')
+    expect(contextAt(wrapper.find('.el__search').element)).toBe(true)
+    expect(contextAt(wrapper.find('.el__title').element)).toBe(true)
+    await flushPromises()
+    expect(menuEl()).toBeNull()
+  })
+
+  it('opens on right-click of grid cards and table rows', async () => {
+    const { wrapper } = await setup('/db/t-char')
+    await wrapper.find('[role="radio"][aria-label="格狀 Grid"]').trigger('click')
+    contextAt(wrapper.findAll('.el__card')[0].element)
+    await flushPromises()
+    expect(menuEl()).not.toBeNull()
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    await wrapper.find('[role="radio"][aria-label="表格 Table"]').trigger('click')
+    contextAt(wrapper.find('tbody tr').element)
+    await flushPromises()
+    expect(menuEl()).not.toBeNull()
+  })
+
+  it('opens from the keyboard with the ContextMenu key and Shift+F10, and focuses the first item', async () => {
+    const { wrapper } = await setup('/db/t-char', { attach: true })
+    const link = rowFor(wrapper, '林默').element as HTMLElement
+    link.focus()
+    expect(key(link, 'F10')).toBe(true)
+    await flushPromises()
+    expect(menuEl()).toBeNull()
+    expect(key(link, 'F10', { shiftKey: true })).toBe(false)
+    await flushPromises()
+    expect(document.activeElement).toBe(menuItem('複製代號'))
+    wrapper.unmount()
+  })
+
+  it('moves focus through the items with arrows and Home/End', async () => {
+    const { wrapper } = await setup('/db/t-char', { attach: true })
+    const link = rowFor(wrapper, '林默').element as HTMLElement
+    link.focus()
+    key(link, 'ContextMenu')
+    await flushPromises()
+    key(menuEl()!, 'End')
+    expect(document.activeElement?.textContent).toContain('刪除')
+    key(menuEl()!, 'ArrowDown')
+    expect(document.activeElement?.textContent).toContain('複製代號')
+    wrapper.unmount()
+  })
+
+  it('closes on Escape and returns focus to the row link', async () => {
+    const { wrapper } = await setup('/db/t-char', { attach: true })
+    const link = rowFor(wrapper, '林默').element as HTMLElement
+    link.focus()
+    key(link, 'ContextMenu')
+    await flushPromises()
+    key(menuEl()!, 'Escape')
+    await flushPromises()
+    expect(menuEl()).toBeNull()
+    expect(document.activeElement).toBe(link)
+    wrapper.unmount()
+  })
+
+  it('closes on an outside press without taking focus', async () => {
+    const { wrapper } = await setup('/db/t-char', { attach: true })
+    const link = rowFor(wrapper, '林默').element as HTMLElement
+    link.focus()
+    contextAt(link)
+    await flushPromises()
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    await flushPromises()
+    expect(menuEl()).toBeNull()
+    expect(document.activeElement).not.toBe(link)
+    wrapper.unmount()
+  })
+
+  it('keeps one menu open at a time', async () => {
+    const { wrapper } = await setup('/db/t-char')
+    contextAt(rowFor(wrapper, '林默').element)
+    await flushPromises()
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    contextAt(rowFor(wrapper, '沈舟').element)
+    await flushPromises()
+    expect(document.body.querySelectorAll('[role="menu"]')).toHaveLength(1)
+  })
+
+  it('anchors to the row when the event has no pointer position', async () => {
+    const { wrapper } = await setup('/db/t-char')
+    contextAt(rowFor(wrapper, '林默').element, 0, 0)
+    await flushPromises()
+    expect(menuEl()?.style.left).toBe('16px')
+  })
+
+  it('copies the handle and confirms through the toast', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const { wrapper } = await setup('/db/t-char')
+    contextAt(rowFor(wrapper, '林默').element)
+    await flushPromises()
+    menuItem('複製代號').click()
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith('@e1')
+    expect(useToastStore().current?.kind).toBe('success')
+    expect(menuEl()).toBeNull()
+  })
+
+  it('shows delete for an own entry and deletes it after confirmation', async () => {
+    const { wrapper, db } = await setup('/db/t-char')
+    const remove = vi.spyOn(db, 'removeEntry').mockResolvedValue(true)
+    contextAt(rowFor(wrapper, '林默').element)
+    await flushPromises()
+    menuItem('刪除').click()
+    await flushPromises()
+    useConfirmStore().answer(true)
+    await flushPromises()
+    expect(remove).toHaveBeenCalledWith('e1')
+  })
+
+  it('hides delete for a group entry', async () => {
+    const { wrapper } = await setup('/db/t-char')
+    contextAt(rowFor(wrapper, '沈舟').element)
+    await flushPromises()
+    expect(menuText()).not.toContain('刪除')
+  })
+
+  it('goes to the group version for a group entry when the group is attached', async () => {
+    const { wrapper } = await setup('/db/t-char', { groupStatus: 'attached' })
+    const open = vi.spyOn(useSessionStore(), 'openGroup').mockResolvedValue(true)
+    contextAt(rowFor(wrapper, '沈舟').element)
+    await flushPromises()
+    menuItem('切換到群組版').click()
+    await flushPromises()
+    expect(open).toHaveBeenCalledWith('/g/world')
+  })
+
+  it('hides the group switch for an own entry', async () => {
+    const { wrapper } = await setup('/db/t-char', { groupStatus: 'attached' })
+    contextAt(rowFor(wrapper, '林默').element)
+    await flushPromises()
+    expect(menuText()).not.toContain('切換到群組版')
   })
 })

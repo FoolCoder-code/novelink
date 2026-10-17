@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ArrowDown, Plus } from 'lucide-vue-next'
 import EntityShape from '@/components/db/EntityShape.vue'
+import EntryContextMenu from '@/components/db/EntryContextMenu.vue'
 import ViewBar from '@/components/db/ViewBar.vue'
 import type { EntrySummary } from '@/api/summary'
 import { createEntry, type EntrySource, type Slot } from '@/api/world'
 import { parseOptions, parseValue, summarizeValue, type Options, type Value } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
+import { useEntryMenu, type EntryMenuItemId } from '@/composables/useEntryMenu'
 import { useEntryNavigation } from '@/composables/useEntryNavigation'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
@@ -22,6 +24,14 @@ interface Group {
   items: EntrySummary[]
 }
 
+interface OpenMenu {
+  entry: EntrySummary
+  x: number
+  y: number
+  /** The row's link, which gets focus back when the menu closes. */
+  returnTo: HTMLElement
+}
+
 const SOURCE_ORDER: string[] = ['own', 'group', 'overridden']
 
 const db = useDbStore()
@@ -31,12 +41,14 @@ const label = useLabel()
 const route = useRoute()
 const router = useRouter()
 const entryNav = useEntryNavigation()
+const entryMenu = useEntryMenu()
 
 const query = ref('')
 const groupKey = ref('none')
 const sortKey = ref<SortKey>('name')
 const viewKey = ref<ViewKey>('list')
 const creating = ref(false)
+const menu = ref<OpenMenu | null>(null)
 
 const prefix = computed(() => (session.kind === 'group' ? '/group/db' : '/db'))
 const typeId = computed(() => String(route.params.typeId ?? ''))
@@ -172,7 +184,51 @@ watch(relationIds, (ids) => void db.cacheNames(ids), { immediate: true })
 watch(typeId, () => {
   query.value = ''
   groupKey.value = 'none'
+  menu.value = null
 })
+
+const menuItems = computed(() => (menu.value ? entryMenu.itemsFor(menu.value.entry) : []))
+
+function rowLink(row: EventTarget | null): HTMLElement {
+  const el = row as HTMLElement
+  return el.querySelector<HTMLElement>('a') ?? el
+}
+
+function openMenu(entry: EntrySummary, returnTo: HTMLElement, pointer?: { x: number; y: number }) {
+  if (menu.value?.entry.id === entry.id) return
+  // A keyboard-invoked contextmenu event reports (0, 0); anchor to the row then.
+  const rect = returnTo.getBoundingClientRect()
+  const at = pointer && (pointer.x || pointer.y) ? pointer : { x: rect.left + 16, y: rect.bottom }
+  menu.value = { entry, x: at.x, y: at.y, returnTo }
+}
+
+function onRowContext(event: MouseEvent, entry: EntrySummary) {
+  event.preventDefault()
+  openMenu(entry, rowLink(event.currentTarget), { x: event.clientX, y: event.clientY })
+}
+
+function onRowKey(event: KeyboardEvent, entry: EntrySummary) {
+  if (event.key !== 'ContextMenu' && !(event.key === 'F10' && event.shiftKey)) return
+  event.preventDefault()
+  openMenu(entry, rowLink(event.currentTarget))
+}
+
+function onMenuDismiss(returnFocus: boolean) {
+  const open = menu.value
+  menu.value = null
+  if (!returnFocus || !open) return
+  void nextTick(() => {
+    if (open.returnTo.isConnected) open.returnTo.focus()
+  })
+}
+
+async function onMenuSelect(id: string) {
+  const open = menu.value
+  menu.value = null
+  if (!open) return
+  await entryMenu.run(id as EntryMenuItemId, open.entry)
+  if (open.returnTo.isConnected) open.returnTo.focus()
+}
 
 async function create() {
   creating.value = true
@@ -254,7 +310,7 @@ async function create() {
             </h2>
 
             <ul v-if="viewKey === 'list'" class="el__list">
-              <li v-for="s in g.items" :key="s.id">
+              <li v-for="s in g.items" :key="s.id" @contextmenu="onRowContext($event, s)" @keydown="onRowKey($event, s)">
                 <RouterLink v-slot="{ href, navigate }" :to="entryTo(s.id)" custom>
                   <a
                     :href="href"
@@ -278,7 +334,7 @@ async function create() {
             </ul>
 
             <ul v-else-if="viewKey === 'grid'" class="el__grid">
-              <li v-for="s in g.items" :key="s.id">
+              <li v-for="s in g.items" :key="s.id" @contextmenu="onRowContext($event, s)" @keydown="onRowKey($event, s)">
                 <RouterLink v-slot="{ href, navigate }" :to="entryTo(s.id)" custom>
                   <a
                     :href="href"
@@ -311,7 +367,7 @@ async function create() {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="s in g.items" :key="s.id">
+                <tr v-for="s in g.items" :key="s.id" @contextmenu="onRowContext($event, s)" @keydown="onRowKey($event, s)">
                   <td>
                     <RouterLink v-slot="{ href, navigate }" :to="entryTo(s.id)" custom>
                       <a
@@ -332,6 +388,15 @@ async function create() {
           </section>
         </template>
       </div>
+      <EntryContextMenu
+        v-if="menu && menuItems.length > 0"
+        :x="menu.x"
+        :y="menu.y"
+        :items="menuItems"
+        :label="label('條目選單', 'Entry menu')"
+        @select="onMenuSelect"
+        @dismiss="onMenuDismiss"
+      />
     </template>
 
     <div v-else class="el__state el__missing" role="status">
