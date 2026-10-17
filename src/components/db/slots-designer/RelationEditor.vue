@@ -52,9 +52,9 @@ function setMode(mode: string) {
         :disabled="disabled"
         @change="setTarget(($event.target as HTMLSelectElement).value)"
       >
-        <option value="">—（請選擇）</option>
+        <option value="">{{ label('—（請選擇）', '— (select)') }}</option>
         <option v-for="type in typeChoices" :key="type.id" :value="type.id">{{ type.name }}</option>
-        <option v-if="missing" :value="options.targetTypeId ?? ''" disabled>（找不到的類型）</option>
+        <option v-if="missing" :value="options.targetTypeId ?? ''" disabled>{{ label('（找不到的類型）', '(type not found)') }}</option>
       </select>
     </div>
     <SegControl

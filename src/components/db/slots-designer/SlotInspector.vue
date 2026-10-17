@@ -53,7 +53,7 @@ function onKind(event: Event) {
 
 <template>
   <aside class="si" :aria-label="label('欄位屬性', 'Inspector')">
-    <p v-if="!row" class="nl-help si__hint">選擇左側欄位以編輯</p>
+    <p v-if="!row" class="nl-help si__hint">{{ label('選擇左側欄位以編輯', 'Select a field on the left to edit') }}</p>
 
     <template v-else>
       <h2 class="si__title">
@@ -141,7 +141,7 @@ function onKind(event: Event) {
           {{ label('刪除欄位', 'Delete field') }}
         </button>
         <template v-else>
-          <p class="nl-help">確定刪除？會一併刪除所有條目在此欄位的值。</p>
+          <p class="nl-help">{{ label('確定刪除？會一併刪除所有條目在此欄位的值。', 'Delete? This also removes all entry values in this field.') }}</p>
           <div class="nl-row">
             <button type="button" class="nl-btn nl-btn--secondary si__danger" @click="emit('delete')">{{ label('確定', 'Confirm') }}</button>
             <button type="button" class="nl-btn nl-btn--ghost" @click="confirming = false">{{ label('取消', 'Cancel') }}</button>

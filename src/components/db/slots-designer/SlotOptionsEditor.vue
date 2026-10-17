@@ -197,7 +197,7 @@ const hasNoOptions = computed(() => ['TEXT', 'LONG_TEXT', 'TAGS', 'DATE'].includ
           :aria-describedby="minInvalid ? ids.minErr : rangeInvalid ? ids.rangeErr : undefined"
           @input="onMinInput(($event.target as HTMLInputElement).value)"
         />
-        <span v-if="minInvalid" :id="ids.minErr" class="slot-opts__error">請輸入有效數字</span>
+        <span v-if="minInvalid" :id="ids.minErr" class="slot-opts__error">{{ label('請輸入有效數字', 'Enter a valid number') }}</span>
       </div>
 
       <div class="nl-field">
@@ -213,8 +213,8 @@ const hasNoOptions = computed(() => ['TEXT', 'LONG_TEXT', 'TAGS', 'DATE'].includ
           :aria-describedby="maxInvalid ? ids.maxErr : rangeInvalid ? ids.rangeErr : undefined"
           @input="onMaxInput(($event.target as HTMLInputElement).value)"
         />
-        <span v-if="maxInvalid" :id="ids.maxErr" class="slot-opts__error">請輸入有效數字</span>
-        <span v-if="rangeInvalid" :id="ids.rangeErr" class="slot-opts__error">最小值不可大於最大值</span>
+        <span v-if="maxInvalid" :id="ids.maxErr" class="slot-opts__error">{{ label('請輸入有效數字', 'Enter a valid number') }}</span>
+        <span v-if="rangeInvalid" :id="ids.rangeErr" class="slot-opts__error">{{ label('最小值不可大於最大值', 'Min cannot be greater than max') }}</span>
       </div>
 
       <div class="nl-field">

@@ -14,8 +14,6 @@ import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 
-const BLOCKED_MESSAGE = '請先修正標示的欄位'
-
 const label = useLabel()
 
 const route = useRoute()
@@ -83,15 +81,19 @@ function rebase(saved: Slot[]) {
   guard.markClean()
 }
 
+function blockedMessage(): string {
+  return label('請先修正標示的欄位', 'Fix the marked fields first')
+}
+
 // Throws when nothing was saved, so the unsaved-changes flow keeps the draft.
 async function commit(): Promise<void> {
   const first = rows.value.find((row) => issues.value[row.key])
   if (first) {
     selectedKey.value = first.key
-    toast.push(BLOCKED_MESSAGE, 'error')
+    toast.push(blockedMessage(), 'error')
     await nextTick()
     table.value?.focusRow(first.key)
-    throw new Error(BLOCKED_MESSAGE)
+    throw new Error(blockedMessage())
   }
   saving.value = true
   try {
@@ -138,7 +140,7 @@ function deleteSelected() {
     <p v-if="!loaded" class="nl-help" role="status">{{ label('載入中…', 'Loading…') }}</p>
 
     <div v-else-if="!type" class="dsv__missing">
-      <p>找不到此類型</p>
+      <p>{{ label('找不到此類型', 'Type not found') }}</p>
       <RouterLink :to="prefix" class="nl-btn nl-btn--secondary">{{ label('返回設定庫', 'Back to DB') }}</RouterLink>
     </div>
 
@@ -146,7 +148,7 @@ function deleteSelected() {
       <header class="dsv__head">
         <div class="dsv__titles">
           <nav :aria-label="label('麵包屑', 'Breadcrumb')">
-            <p class="nl-help">設定庫 / {{ type.entryType.name }}</p>
+            <p class="nl-help">{{ label('設定庫', 'DB') }} / {{ type.entryType.name }}</p>
           </nav>
           <div class="dsv__title-row">
             <h1 class="dsv__h1">{{ label('欄位設計', 'Slots') }}</h1>
