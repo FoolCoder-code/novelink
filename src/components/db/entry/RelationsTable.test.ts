@@ -8,14 +8,12 @@ import {
   createRelation,
   deleteRelation,
   deleteRelationAlias,
-  listDerivedAliases,
   listRelationAliases,
   listRelationEnds,
   listRelationKinds,
   renameRelationAlias,
   setRelationBidirectional,
   updateRelationKind,
-  type DerivedAlias,
   type Relation,
   type RelationAlias,
   type RelationEnds,
@@ -52,32 +50,16 @@ const names = [
   { id: 'e3', handle: 'e3', name: '沈舟', typeId: 't-char', source: 'own' as const },
 ]
 
-const derivedAliases: DerivedAlias[] = [
-  {
-    key: '隸屬:e2',
-    relationId: 'r1',
-    side: 'source',
-    otherEntryId: 'e2',
-    otherHandle: 'e2',
-    head: '隸屬',
-    values: [
-      { id: 'd1', text: '商會信差', sort: 0 },
-      { id: 'd2', text: '港邊人', sort: 1 },
-    ],
-  },
-  { key: '同伴:e3', relationId: 'r2', side: 'target', otherEntryId: 'e3', otherHandle: 'e3', head: '同伴', values: [] },
-]
-
 const kindList = ['隸屬', '同伴', '上級', '僱用']
 
 const stub = { render: () => null }
 
-// Mirrors the backend: a two-way relation or the target end of a one-way one edits its own side.
+// Mirrors relation_ends / holding_side: the target always holds target values, the source only when two-way.
 function endOf(relation: Relation): RelationEnds {
-  const mine = relation.sourceEntryId === 'e1' ? 'source' : 'target'
-  const editable = relation.bidirectional || mine === 'target'
-  const ownSide = editable && relation.origin !== 'group' ? mine : null
-  return { relation, ownSide, otherSide: mine === 'source' ? 'target' : 'source' }
+  const iAmSource = relation.sourceEntryId === 'e1'
+  const ownSide = relation.origin === 'group' ? null : iAmSource ? (relation.bidirectional ? 'source' : null) : 'target'
+  const otherSide = iAmSource ? 'target' : relation.bidirectional ? 'source' : null
+  return { relation, ownSide, otherSide }
 }
 
 function relationAliases(id: string): RelationAlias[] {
@@ -141,7 +123,6 @@ beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(listRelationEnds).mockResolvedValue(relations.map(endOf))
   vi.mocked(listRelationAliases).mockImplementation((id) => Promise.resolve(relationAliases(id)))
-  vi.mocked(listDerivedAliases).mockResolvedValue(derivedAliases)
   vi.mocked(listRelationKinds).mockResolvedValue(kindList)
   vi.mocked(getEntryNames).mockResolvedValue(names)
   vi.mocked(createRelation).mockResolvedValue(relations[0])
@@ -184,6 +165,7 @@ describe('RelationsTable rows', () => {
     const row = rowFor(wrapper, '隸屬')!
     expect(row.find('.rt__sentence .rt__party').text()).toContain('此條目')
     expect(row.find('.rt__sentence').text()).toContain('灰港商會')
+    expect(row.find('.rt__sr').text()).toBe('指向 Points to')
     expect(row.find('.rt__sentence').text().indexOf('此條目')).toBeLessThan(row.find('.rt__sentence').text().indexOf('灰港商會'))
   })
 
@@ -517,6 +499,20 @@ describe('RelationsTable two-way', () => {
     expect(row.find('button[aria-label="移除關係別名 Remove 前雇主"]').exists()).toBe(true)
   })
 
+  it('shows the link to the other page only where the other end holds a side here', async () => {
+    const { wrapper } = await mountTable()
+    expect(rowFor(wrapper, '隸屬')!.find('a.rt__hint').exists()).toBe(true)
+    expect(rowFor(wrapper, '同伴')!.find('a.rt__hint').exists()).toBe(true)
+  })
+
+  it('hides the link on a one-way relation pointing here', async () => {
+    vi.mocked(listRelationEnds).mockResolvedValue([
+      endOf({ id: 'r3', sourceEntryId: 'e3', targetEntryId: 'e1', kind: '僱用', createdAt: 1, bidirectional: false }),
+    ])
+    const { wrapper } = await mountTable()
+    expect(rowFor(wrapper, '僱用')!.find('a.rt__hint').exists()).toBe(false)
+  })
+
   it('shows the other block read-only with a link to the other entry page', async () => {
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '同伴')!
@@ -709,6 +705,8 @@ describe('RelationsTable group relations', () => {
     const { wrapper } = await mountTable()
     const row = groupRowFor(wrapper, '盟約')!
     expect(row.findAll('ul.rt__pills')[1].text()).toContain('盟友')
+    expect(row.find('a.rt__hint').exists()).toBe(false)
+    expect(row.findAll('button').every((b) => (b.attributes('aria-label') ?? '').startsWith('複製引用'))).toBe(true)
     expect(row.find('.nl-pill__x').exists()).toBe(false)
     expect(row.find('input[aria-label^="重新命名"]').exists()).toBe(false)
   })
@@ -739,31 +737,50 @@ describe('RelationsTable group relations', () => {
 })
 
 describe('RelationsTable copy mention', () => {
-  it('copies the derived mention of a value this entry holds, with its index', async () => {
+  it('names the entry at the side as holder: own values on this entry, other values on the other', async () => {
     const { wrapper } = await mountTable()
-    expect(wrapper.find('button[aria-label="複製引用 Copy @mo:隸屬:e2"]').exists()).toBe(true)
-    expect(wrapper.find('button[aria-label="複製引用 Copy @mo:隸屬:e2:2"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="複製引用 Copy @mo:同伴:e3"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="複製引用 Copy @e3:同伴:mo"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="複製引用 Copy @e2:隸屬:mo"]').exists()).toBe(true)
   })
 
-  it('falls back to the other entry as holder when the value is not derived here', async () => {
+  it('uses the index among the side values', async () => {
     const { wrapper } = await mountTable()
-    expect(wrapper.find('button[aria-label="複製引用 Copy @e3:同伴:mo"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="複製引用 Copy @e2:隸屬:mo"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="複製引用 Copy @e2:隸屬:mo:2"]').exists()).toBe(true)
+  })
+
+  it('gives two different copy texts when both sides hold the same text', async () => {
+    vi.mocked(listRelationAliases).mockImplementation((id) =>
+      Promise.resolve(
+        id === 'r2'
+          ? [
+              { id: 'same-s', relationId: 'r2', text: '同名', sort: 0, side: 'source' },
+              { id: 'same-t', relationId: 'r2', text: '同名', sort: 0, side: 'target' },
+            ]
+          : relationAliases(id),
+      ),
+    )
+    const { wrapper } = await mountTable()
+    const row = rowFor(wrapper, '同伴')!
+    const copies = row.findAll('button').filter((b) => b.text() === '複製 Copy').map((b) => b.attributes('aria-label'))
+    expect(copies).toEqual(['複製引用 Copy @mo:同伴:e3', '複製引用 Copy @e3:同伴:mo'])
   })
 
   it('writes the mention to the clipboard', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     const { wrapper } = await mountTable()
-    await wrapper.find('button[aria-label="複製引用 Copy @mo:隸屬:e2:2"]').trigger('click')
+    await wrapper.find('button[aria-label="複製引用 Copy @e2:隸屬:mo:2"]').trigger('click')
     await flushPromises()
-    expect(writeText).toHaveBeenCalledWith('@mo:隸屬:e2:2')
+    expect(writeText).toHaveBeenCalledWith('@e2:隸屬:mo:2')
   })
 
   it('reports a clipboard failure through the toast', async () => {
     const writeText = vi.fn().mockRejectedValue(new Error('denied'))
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     const { wrapper, pushError } = await mountTable()
-    await wrapper.find('button[aria-label="複製引用 Copy @mo:隸屬:e2"]').trigger('click')
+    await wrapper.find('button[aria-label="複製引用 Copy @e2:隸屬:mo"]').trigger('click')
     await flushPromises()
     expect(pushError).toHaveBeenCalled()
   })

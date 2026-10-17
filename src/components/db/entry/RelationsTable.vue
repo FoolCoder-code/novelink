@@ -14,14 +14,12 @@ import {
   createRelation,
   deleteRelation,
   deleteRelationAlias,
-  listDerivedAliases,
   listRelationAliases,
   listRelationEnds,
   listRelationKinds,
   renameRelationAlias,
   setRelationBidirectional,
   updateRelationKind,
-  type DerivedAlias,
   type Relation,
   type RelationAlias,
 } from '@/api/timeline'
@@ -54,7 +52,6 @@ const { entryPath } = useEntryNavigation()
 const uid = useId()
 
 const rows = ref<RelRow[]>([])
-const derived = ref<DerivedAlias[]>([])
 const names = ref<Record<string, EntryName>>({})
 const invalid = ref<string | null>(null)
 const confirmingId = ref<string | null>(null)
@@ -83,6 +80,17 @@ function sentenceOrder(row: RelRow): SentencePart[] {
 function arrowText(row: RelRow, part: 'lead' | 'tail'): string {
   if (row.direction === 'both') return '↔'
   return part === 'lead' ? '—' : '→'
+}
+
+// Screen readers get the direction the arrows show.
+function directionWord(row: RelRow): string {
+  if (row.direction === 'both') return label('雙向', 'Two-way')
+  return row.direction === 'in' ? label('被指向', 'Pointed at') : label('指向', 'Points to')
+}
+
+// A value is edited on the other page only when that end holds a side here.
+function editedOnOtherPage(row: RelRow): boolean {
+  return !isGroup(row) && (row.relation.bidirectional || row.relation.sourceEntryId === props.entryId)
 }
 
 const NEW_KIND = 'new'
@@ -196,11 +204,6 @@ function otherOf(relation: Relation, id: string): string {
   return relation.sourceEntryId === id ? relation.targetEntryId : relation.sourceEntryId
 }
 
-function opposite(side: AliasSide | null): AliasSide | null {
-  if (side === null) return null
-  return side === 'source' ? 'target' : 'source'
-}
-
 // Legacy 'source' rows on one-way relations are hidden.
 function valuesOn(relation: Relation, aliases: RelationAlias[], side: AliasSide | null): RelationAlias[] {
   if (side === null) return []
@@ -210,25 +213,21 @@ function valuesOn(relation: Relation, aliases: RelationAlias[], side: AliasSide 
 async function load() {
   const id = props.entryId
   try {
-    const [ends, derivedList, kindList] = await Promise.all([
-      listRelationEnds(id),
-      listDerivedAliases(id),
-      listRelationKinds(),
-    ])
+    const [ends, kindList] = await Promise.all([listRelationEnds(id), listRelationKinds()])
     kinds.value = kindList
     const aliasLists = await Promise.all(ends.map((end) => listRelationAliases(end.relation.id)))
     const others = [...new Set(ends.map((end) => otherOf(end.relation, id)))]
     const found = await getEntryNames([...new Set([id, ...others])])
     if (props.entryId !== id) return
     names.value = Object.fromEntries(found.map((n) => [n.id, n]))
-    derived.value = derivedList
     rows.value = ends.map(({ relation, ownSide, otherSide }, i) => {
       const out = relation.sourceEntryId === id
       const aliases = aliasLists[i]
+      const mySide: AliasSide = out ? 'source' : 'target'
       return {
         relation,
         ownSide,
-        ownValues: valuesOn(relation, aliases, ownSide ?? opposite(otherSide)),
+        ownValues: valuesOn(relation, aliases, ownSide ?? mySide),
         otherValues: valuesOn(relation, aliases, otherSide),
         direction: relation.bidirectional ? 'both' : out ? 'out' : 'in',
         otherId: otherOf(relation, id),
@@ -333,16 +332,14 @@ function isOneWaySource(row: RelRow): boolean {
   return !row.relation.bidirectional && row.relation.sourceEntryId === props.entryId && !isGroup(row)
 }
 
-// The alias is held by the entry whose derived list contains it; otherwise the other end holds it.
+// A side's values are held by the entry at that side. Index follows the side's sort order.
 function mentionFor(row: RelRow, alias: RelationAlias, index: number): string | null {
-  const held = derived.value.find((d) => d.relationId === row.relation.id && d.values.some((v) => v.text === alias.text))
-  if (held) {
-    const i = held.values.findIndex((v) => v.text === alias.text)
-    return formatMention({ handle: props.handle, head: held.head, other: held.otherHandle, idx: i + 1 })
-  }
   const otherHandle = names.value[row.otherId]?.handle
   if (!otherHandle) return null
-  return formatMention({ handle: otherHandle, head: row.relation.kind, other: props.handle, idx: index + 1 })
+  const iAmSource = row.relation.sourceEntryId === props.entryId
+  const heldByMe = (alias.side === 'source') === iAmSource
+  const [holder, other] = heldByMe ? [props.handle, otherHandle] : [otherHandle, props.handle]
+  return formatMention({ handle: holder, head: row.relation.kind, other, idx: index + 1 })
 }
 
 async function copyMention(text: string) {
@@ -473,7 +470,6 @@ watch(
   () => props.entryId,
   () => {
     rows.value = []
-    derived.value = []
     invalid.value = null
     confirmingId.value = null
     void load()
@@ -575,6 +571,7 @@ onBeforeUnmount(() => clearTimeout(timer))
                 </span>
                 <span v-else class="rt__arrow" aria-hidden="true">{{ arrowText(row, part) }}</span>
               </template>
+              <span class="rt__sr">{{ directionWord(row) }}</span>
             </div>
             <div class="rt__switch-row">
               <span v-if="isGroup(row)" class="rt__origin" :title="label('這是群組的關係，請在群組中修改', 'This relation belongs to the group')">↓ {{ label('群組', 'Group') }}</span>
@@ -656,7 +653,7 @@ onBeforeUnmount(() => clearTimeout(timer))
               </li>
             </ul>
             <RouterLink
-              v-if="names[row.otherId]"
+              v-if="names[row.otherId] && editedOnOtherPage(row)"
               class="rt__hint"
               :to="entryPath(names[row.otherId].typeId, row.otherId)"
             >{{ label('到對方頁面設定', 'Set on their page') }}</RouterLink>
@@ -775,14 +772,16 @@ onBeforeUnmount(() => clearTimeout(timer))
 
       <div class="rt__field">
         <span :id="`${uid}-new-bi`" class="nl-label">{{ label('雙向', 'Two-way') }}</span>
-        <button
-          type="button"
-          role="switch"
-          class="nl-switch__track"
-          :aria-labelledby="`${uid}-new-bi`"
-          :aria-checked="bidirectional ? 'true' : 'false'"
-          @click="bidirectional = !bidirectional"
-        />
+        <div class="rt__switch-box">
+          <button
+            type="button"
+            role="switch"
+            class="nl-switch__track"
+            :aria-labelledby="`${uid}-new-bi`"
+            :aria-checked="bidirectional ? 'true' : 'false'"
+            @click="bidirectional = !bidirectional"
+          />
+        </div>
       </div>
 
       <button type="submit" class="nl-btn nl-btn--secondary nl-btn--sm">＋ {{ label('新增關係', 'Add relation') }}</button>
@@ -861,7 +860,15 @@ onBeforeUnmount(() => clearTimeout(timer))
   color: var(--accent-text);
 }
 .rt__arrow {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-md);
   color: var(--ink-muted);
+}
+.rt__switch-box {
+  display: flex;
+  align-items: center;
+  height: var(--control-md);
 }
 .rt__switch-row {
   display: flex;
@@ -896,6 +903,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 }
 .rt__swap {
   align-self: end;
+  height: var(--control-md);
 }
 .rt__preview {
   flex-basis: 100%;
