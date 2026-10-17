@@ -162,6 +162,6 @@ watch(() => [typeId.value, entryId.value], load, { immediate: true })
 /* Shared by every entry tab; the header keeps its own 24px inset. */
 .del__body {
   flex: 1 1 auto;
-  padding: 0 24px 24px;
+  padding: var(--space-4) var(--space-6) var(--space-6);
 }
 </style>
