@@ -6,6 +6,7 @@ import { listTypes, type EffectiveType } from '@/api/world'
 import { useLanguageStore } from '@/stores/language'
 import { navigationFor, type NavScope } from '@/shell/navigation'
 import GlobalSettingsView from '@/views/GlobalSettingsView.vue'
+import CalendarSettingsView from '@/views/settings/CalendarSettingsView.vue'
 import { createAppRouter } from './index'
 
 vi.mock('@/api/session')
@@ -190,6 +191,21 @@ describe('app router', () => {
     expect(router.currentRoute.value.path).toBe('/projects')
     await router.push('/settings/global')
     expect(router.currentRoute.value.path).toBe('/settings/global')
+  })
+
+  it('routes the project and group settings paths to the calendar view with their owner', async () => {
+    const router = createAppRouter(createMemoryHistory())
+    for (const [path, own, title] of [
+      ['/settings/project', 'project', '專案設定 Project settings'],
+      ['/group/settings', 'group', '群組設定 Group settings'],
+    ] as const) {
+      const matched = router.resolve(path).matched
+      expect(matched).toHaveLength(1)
+      expect(matched[0]?.meta.title).toBe(title)
+      const load = matched[0]?.components?.default as () => Promise<{ default: unknown }>
+      expect((await load()).default).toBe(CalendarSettingsView)
+      expect(matched[0]?.props.default).toEqual({ own })
+    }
   })
 
   it('routes /settings/global explicitly to the global settings view', async () => {
