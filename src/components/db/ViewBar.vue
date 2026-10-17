@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { Check, ChevronDown, Columns2, LayoutGrid, List, Table } from 'lucide-vue-next'
+import { useLabel } from '@/i18n/label'
 
 export interface ViewBarOption {
   value: string
@@ -29,8 +30,10 @@ const props = withDefaults(
     sortLabel?: string
     compact?: boolean
   }>(),
-  { groupLabel: '分組', sortLabel: '排序', compact: false },
+  { compact: false },
 )
+
+const label = useLabel()
 
 const emit = defineEmits<{
   'update:group': [value: string]
@@ -47,8 +50,8 @@ const viewEls: (HTMLButtonElement | undefined)[] = []
 
 const menus = computed<Menu[]>(() =>
   [
-    { key: 'group' as const, prefix: props.groupLabel, options: props.groupOptions ?? [], value: props.group },
-    { key: 'sort' as const, prefix: props.sortLabel, options: props.sortOptions ?? [], value: props.sort },
+    { key: 'group' as const, prefix: props.groupLabel ?? label('分組', 'Group'), options: props.groupOptions ?? [], value: props.group },
+    { key: 'sort' as const, prefix: props.sortLabel ?? label('排序', 'Sort'), options: props.sortOptions ?? [], value: props.sort },
   ].filter((m) => m.options.length > 0),
 )
 
@@ -156,7 +159,7 @@ function onViewKey(event: KeyboardEvent, index: number) {
     class="nl-vb"
     :class="{ 'nl-vb--compact': compact }"
     role="toolbar"
-    aria-label="檢視 View options"
+    :aria-label="label('檢視', 'View options')"
   >
     <div
       v-for="m in menus"
@@ -199,7 +202,7 @@ function onViewKey(event: KeyboardEvent, index: number) {
         </button>
       </div>
     </div>
-    <div v-if="viewOptions?.length" class="nl-seg" role="radiogroup" aria-label="檢視方式 View mode">
+    <div v-if="viewOptions?.length" class="nl-seg" role="radiogroup" :aria-label="label('檢視方式', 'View mode')">
       <button
         v-for="(opt, i) in viewOptions"
         :key="opt.value"
