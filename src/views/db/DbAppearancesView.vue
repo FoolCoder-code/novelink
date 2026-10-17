@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import ViewBar from '@/components/db/ViewBar.vue'
+import { useLabel } from '@/i18n/label'
 import {
   getManuscriptTree,
   getSceneAppearances,
@@ -15,21 +16,26 @@ import { useToastStore } from '@/stores/toast'
 
 interface Row {
   id: string
-  path: string
+  parts: { kind: NodeKind; n: number }[]
   order: number[]
   count: number
-}
-
-const LABEL: Record<NodeKind, (n: number) => string> = {
-  volume: (n) => `第 ${n} 卷`,
-  chapter: (n) => `第 ${n} 章`,
-  scene: (n) => `場景 ${n}`,
 }
 
 const route = useRoute()
 const db = useDbStore()
 const session = useSessionStore()
 const toast = useToastStore()
+const label = useLabel()
+
+function nodeLabel(kind: NodeKind, n: number): string {
+  if (kind === 'volume') return label(`第 ${n} 卷`, `Volume ${n}`)
+  if (kind === 'chapter') return label(`第 ${n} 章`, `Chapter ${n}`)
+  return label(`場景 ${n}`, `Scene ${n}`)
+}
+
+function pathOf(row: Row): string {
+  return row.parts.map((p) => nodeLabel(p.kind, p.n)).join(' › ')
+}
 
 const entryId = computed(() => String(route.params.entryId ?? ''))
 const isGroup = computed(() => session.kind === 'group')
@@ -39,10 +45,10 @@ const loaded = ref(false)
 const failed = ref(false)
 const sortKey = ref('order')
 
-const sortOptions = [
-  { value: 'order', label: '章節順序' },
-  { value: 'mentions', label: '提及次數' },
-]
+const sortOptions = computed(() => [
+  { value: 'order', label: label('章節順序', 'Chapter order') },
+  { value: 'mentions', label: label('提及次數', 'Mentions') },
+])
 
 const sorted = computed(() => {
   const list = [...rows.value]
@@ -113,7 +119,7 @@ async function loadRows(id: string): Promise<Row[]> {
     const chain = chainOf(byId.get(sid)!, byId)
     return {
       id: sid,
-      path: chain.map((n) => LABEL[n.kind](ord.get(n.id) ?? 0)).join(' › '),
+      parts: chain.map((n) => ({ kind: n.kind, n: ord.get(n.id) ?? 0 })),
       order: chain.map((n) => ord.get(n.id) ?? 0),
       count: appearances[i].find((a) => a.entryId === id)?.count ?? 0,
     }
@@ -129,20 +135,20 @@ onMounted(() => {
 
 <template>
   <div class="da">
-    <p v-if="!loaded" class="nl-help">載入中… Loading</p>
+    <p v-if="!loaded" class="nl-help">{{ label('載入中…', 'Loading…') }}</p>
     <template v-else>
-      <p v-if="isGroup" class="nl-help da__note">群組沒有稿件，出現章節只在專案中顯示</p>
+      <p v-if="isGroup" class="nl-help da__note">{{ label('群組沒有稿件，出現章節只在專案中顯示', 'Groups have no manuscript. Appearances show in projects only.') }}</p>
       <template v-else>
         <ViewBar
           :sort-options="sortOptions"
           :sort="sortKey"
           @update:sort="sortKey = $event"
         />
-        <p v-if="rows.length === 0 && !failed" class="nl-help">這個條目還沒有出現在任何場景</p>
+        <p v-if="rows.length === 0 && !failed" class="nl-help">{{ label('這個條目還沒有出現在任何場景', 'This entry does not appear in any scene yet.') }}</p>
         <ul v-else-if="rows.length > 0" class="da__list">
           <li v-for="row in sorted" :key="row.id" class="da__item">
-            <span class="da__path">{{ row.path }}</span>
-            <span class="nl-num">提及 {{ row.count }} 次</span>
+            <span class="da__path">{{ pathOf(row) }}</span>
+            <span class="nl-num">{{ label(`提及 ${row.count} 次`, `${row.count} mentions`) }}</span>
           </li>
         </ul>
       </template>
