@@ -2,6 +2,7 @@
 import { computed, onMounted } from 'vue'
 import { pickFolder } from '@/api/dialog'
 import InfoTip from '@/components/InfoTip.vue'
+import SettingsCard from '@/components/settings/SettingsCard.vue'
 import { useLabel } from '@/i18n/label'
 import { useSettingsStore } from '@/stores/settings'
 
@@ -27,9 +28,12 @@ function toggleFollows() {
 </script>
 
 <template>
-  <section class="nl-defaults" aria-labelledby="settings-paths">
-    <h2 id="settings-paths" class="nl-defaults__heading">{{ label('預設位置', 'Default locations') }}</h2>
-
+  <SettingsCard
+    class="nl-defaults"
+    heading-id="settings-paths"
+    :title="label('預設位置', 'Default locations')"
+    :subtitle="label('新專案與群組的預設資料夾', 'Default folders for new projects and groups')"
+  >
     <div class="nl-field">
       <label class="nl-label" for="default-project-folder">{{ label('專案資料夾', 'Project folder') }}</label>
       <div class="nl-defaults__row">
@@ -82,24 +86,10 @@ function toggleFollows() {
         @click="toggleFollows"
       />
     </div>
-  </section>
+  </SettingsCard>
 </template>
 
 <style scoped>
-.nl-defaults {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  margin-top: 32px;
-}
-
-.nl-defaults__heading {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
 .nl-defaults__row {
   display: flex;
   gap: 8px;
