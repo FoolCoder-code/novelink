@@ -1,11 +1,14 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { useLanguageStore } from '@/stores/language'
 import { useThemeStore } from '@/stores/theme'
 import ThemeSwitch from './ThemeSwitch.vue'
 
 beforeEach(() => {
   localStorage.clear()
+  localStorage.setItem('novelink.secondaryLanguage', 'en')
   delete document.documentElement.dataset.theme
   setActivePinia(createPinia())
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof matchMedia
@@ -49,5 +52,14 @@ describe('ThemeSwitch', () => {
     expect(theme.choice).toBe('system')
     expect(radios(w)[2]!.attributes('tabindex')).toBe('0')
     expect(radios(w)[0]!.attributes('tabindex')).toBe('-1')
+  })
+
+  it('switches its labels when the language store changes', async () => {
+    const w = mount(ThemeSwitch)
+    const language = useLanguageStore()
+    language.setPrimary('en')
+    language.setSecondary('off')
+    await nextTick()
+    expect(radios(w).map((r) => r.text())).toEqual(['Light', 'Dark', 'System'])
   })
 })

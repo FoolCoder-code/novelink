@@ -7,6 +7,7 @@ import NewProjectDialog from '@/components/projects/NewProjectDialog.vue'
 import ProjectCard from '@/components/projects/ProjectCard.vue'
 import { pickFolder } from '@/api/dialog'
 import { checkFolder, scanFolder, type GroupRecord, type ProjectRecord, type ScanReport } from '@/api/registry'
+import { useLabel } from '@/i18n/label'
 import { useRegistryStore } from '@/stores/registry'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
@@ -15,6 +16,7 @@ const registry = useRegistryStore()
 const session = useSessionStore()
 const toast = useToastStore()
 const router = useRouter()
+const label = useLabel()
 
 const query = ref('')
 const grouped = ref(true)
@@ -23,7 +25,9 @@ const viewMode = ref<'cards' | 'list'>('cards')
 const archivedOpen = ref(false)
 const dialogOpen = ref(false)
 const scanning = ref(false)
-const NOT_NOVELINK = '這個資料夾沒有 Novelink 專案或群組'
+function notNovelink(): string {
+  return label('這個資料夾沒有 Novelink 專案或群組', 'This folder has no Novelink project or group')
+}
 const groupRoutes = { db: '/group/db', timeline: '/group/timeline', settings: '/group/settings' } as const
 
 async function run(task: () => Promise<void>) {
@@ -45,16 +49,21 @@ function scanSummary(report: ScanReport): { text: string; kind: 'success' | 'inf
   const found = [...report.projects, ...report.groups]
   const newCount = found.filter((item) => item.isNew).length
   let text = found.length
-    ? `找到 ${report.projects.length} 個專案、${report.groups.length} 個群組（新加入 ${newCount} 個）`
-    : '沒有找到 Novelink 專案或群組'
-  if (report.skipped || report.errors) text += `；略過 ${report.skipped}、無法讀取 ${report.errors}`
-  if (report.truncated) text += '。已達搜尋上限，結果可能不完整'
+    ? label(
+        `找到 ${report.projects.length} 個專案、${report.groups.length} 個群組（新加入 ${newCount} 個）`,
+        `Found ${report.projects.length} projects, ${report.groups.length} groups (${newCount} new)`,
+      )
+    : label('沒有找到 Novelink 專案或群組', 'No Novelink projects or groups found')
+  if (report.skipped || report.errors) {
+    text += label(`；略過 ${report.skipped}、無法讀取 ${report.errors}`, `; skipped ${report.skipped}, unreadable ${report.errors}`)
+  }
+  if (report.truncated) text += label('。已達搜尋上限，結果可能不完整', '. Search limit reached; results may be incomplete')
   return { text, kind: found.length ? 'success' : 'info' }
 }
 
 async function searchSubfolders() {
   try {
-    const folder = await pickFolder('搜尋子目錄')
+    const folder = await pickFolder(label('搜尋子目錄', 'Search subdirectory'))
     if (!folder) return
     scanning.value = true
     const report = await scanFolder(folder)
@@ -78,11 +87,11 @@ async function openProjectCard(p: ProjectRecord) {
 
 async function openFolder() {
   await run(async () => {
-    const folder = await pickFolder('開啟資料夾')
+    const folder = await pickFolder(label('開啟資料夾', 'Open folder'))
     if (!folder) return
     const check = await checkFolder(folder)
     if (!check.hasDatabase) {
-      toast.push(NOT_NOVELINK)
+      toast.push(notNovelink())
       return
     }
     if (check.kind === 'group') {
@@ -95,15 +104,15 @@ async function openFolder() {
 
 async function locate(p: ProjectRecord) {
   await run(async () => {
-    const folder = await pickFolder('重新定位專案')
+    const folder = await pickFolder(label('重新定位專案', 'Locate project'))
     if (!folder) return
     const check = await checkFolder(folder)
     if (!check.hasDatabase) {
-      toast.push(NOT_NOVELINK)
+      toast.push(notNovelink())
       return
     }
     if (check.kind !== 'project' || check.id !== p.id) {
-      toast.push(`這個資料夾不是「${p.name}」`)
+      toast.push(label(`這個資料夾不是「${p.name}」`, `This folder is not "${p.name}"`))
       return
     }
     if (await session.openProject(folder)) await router.push('/overview')
@@ -170,13 +179,13 @@ function isCurrent(p: ProjectRecord): boolean {
 <template>
   <section class="pv">
     <div class="pv__head">
-      <h1 class="pv__title">專案 Projects</h1>
+      <h1 class="pv__title">{{ label('專案', 'Projects') }}</h1>
       <div class="pv__buttons">
-        <button type="button" class="nl-btn nl-btn--secondary" @click="openFolder">開啟資料夾 Open folder</button>
+        <button type="button" class="nl-btn nl-btn--secondary" @click="openFolder">{{ label('開啟資料夾', 'Open folder') }}</button>
         <button type="button" class="nl-btn nl-btn--secondary" :disabled="scanning" @click="searchSubfolders">
-          {{ scanning ? '搜尋中… Searching' : '搜尋子目錄 Search (sub)directory' }}
+          {{ scanning ? label('搜尋中…', 'Searching…') : label('搜尋子目錄', 'Search (sub)directory') }}
         </button>
-        <button type="button" class="nl-btn nl-btn--primary" @click="dialogOpen = true">新增專案 New</button>
+        <button type="button" class="nl-btn nl-btn--primary" @click="dialogOpen = true">{{ label('新增專案', 'New') }}</button>
       </div>
     </div>
 
@@ -188,19 +197,19 @@ function isCurrent(p: ProjectRecord): boolean {
         placeholder="搜尋專案"
         aria-label="搜尋專案"
       />
-      <div class="nl-vb" role="toolbar" aria-label="檢視 View options">
+      <div class="nl-vb" role="toolbar" :aria-label="label('檢視', 'View options')">
         <button type="button" class="nl-vb__menu" @click="grouped = !grouped">
           {{ grouped ? '分組：群組' : '分組：無' }}
         </button>
         <button type="button" class="nl-vb__menu" @click="sort = sort === 'recent' ? 'name' : 'recent'">
           {{ sort === 'recent' ? '排序：最近開啟' : '排序：名稱' }}
         </button>
-        <div class="nl-seg" role="radiogroup" aria-label="檢視方式 View mode">
+        <div class="nl-seg" role="radiogroup" :aria-label="label('檢視方式', 'View mode')">
           <button
             type="button"
             role="radio"
             class="nl-seg__item"
-            aria-label="卡片 Cards"
+            :aria-label="label('卡片', 'Cards')"
             :aria-checked="viewMode === 'cards'"
             @click="viewMode = 'cards'"
           >
@@ -210,7 +219,7 @@ function isCurrent(p: ProjectRecord): boolean {
             type="button"
             role="radio"
             class="nl-seg__item"
-            aria-label="清單 List"
+            :aria-label="label('清單', 'List')"
             :aria-checked="viewMode === 'list'"
             @click="viewMode = 'list'"
           >
@@ -221,7 +230,8 @@ function isCurrent(p: ProjectRecord): boolean {
     </div>
 
     <p v-if="!registry.loading && registry.projects.length === 0 && registry.groups.length === 0" class="pv__empty">
-      尚無專案。按 <strong>新增專案 New</strong> 或 <strong>開啟資料夾 Open folder</strong> 開始。
+      {{ label('尚無專案。按', 'No projects yet. Press') }} <strong>{{ label('新增專案', 'New') }}</strong>
+      {{ label('或', 'or') }} <strong>{{ label('開啟資料夾', 'Open folder') }}</strong> {{ label('開始。', 'to start.') }}
     </p>
 
     <template v-else>
@@ -254,7 +264,7 @@ function isCurrent(p: ProjectRecord): boolean {
 
         <section class="pv__box" aria-labelledby="pv-ungrouped">
           <header class="pv__sub">
-            <h2 id="pv-ungrouped" class="pv__h2">未分組 Ungrouped</h2>
+            <h2 id="pv-ungrouped" class="pv__h2">{{ label('未分組', 'Ungrouped') }}</h2>
             <span class="pv__count">{{ ungrouped.length }} 專案</span>
           </header>
           <ul class="pv__list" :class="viewMode">
@@ -273,7 +283,7 @@ function isCurrent(p: ProjectRecord): boolean {
         </section>
       </template>
 
-      <section v-else class="pv__box" aria-label="全部專案 All projects">
+      <section v-else class="pv__box" :aria-label="label('全部專案', 'All projects')">
         <ul class="pv__list" :class="viewMode">
           <li v-for="p in active" :key="p.id">
             <ProjectCard
@@ -289,7 +299,7 @@ function isCurrent(p: ProjectRecord): boolean {
         </ul>
       </section>
 
-      <section class="pv__archive" aria-label="封存 Archived">
+      <section class="pv__archive" :aria-label="label('封存', 'Archived')">
         <h2 class="pv__h2">
           <button
             type="button"
@@ -300,7 +310,7 @@ function isCurrent(p: ProjectRecord): boolean {
           >
             <ChevronDown v-if="archivedOpen" aria-hidden="true" />
             <ChevronRight v-else aria-hidden="true" />
-            封存 Archived
+            {{ label('封存', 'Archived') }}
             <span class="pv__num">{{ archived.length }}</span>
           </button>
         </h2>

@@ -212,7 +212,7 @@ describe('ProjectsView flows', () => {
     vi.mocked(checkFolder).mockResolvedValue({ ...folderOk, id: 'new' })
     await wrapper.findAll('button').find((b) => b.text().startsWith('開啟資料夾'))!.trigger('click')
     await flushPromises()
-    expect(pickFolder).toHaveBeenCalledWith('開啟資料夾')
+    expect(pickFolder).toHaveBeenCalledWith('開啟資料夾 Open folder')
     expect(openProject).toHaveBeenCalledWith('/new/folder')
     expect(router.currentRoute.value.path).toBe('/overview')
   })
@@ -233,7 +233,7 @@ describe('ProjectsView flows', () => {
     vi.mocked(checkFolder).mockResolvedValue({ hasDatabase: false, kind: null, id: null, name: null })
     await wrapper.findAll('button').find((b) => b.text().startsWith('開啟資料夾'))!.trigger('click')
     await flushPromises()
-    expect(useToastStore().current).toMatchObject({ text: '這個資料夾沒有 Novelink 專案或群組', kind: 'error' })
+    expect(useToastStore().current).toMatchObject({ text: '這個資料夾沒有 Novelink 專案或群組 This folder has no Novelink project or group', kind: 'error' })
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(openProject).not.toHaveBeenCalled()
   })
@@ -347,7 +347,7 @@ describe('ProjectsView flows', () => {
     vi.mocked(checkFolder).mockResolvedValue({ hasDatabase: true, kind: 'project', id: 'zzz', name: '別的' })
     await wrapper.findAll('button').find((b) => b.text() === '重新定位 Locate')!.trigger('click')
     await flushPromises()
-    expect(useToastStore().current?.text).toBe('這個資料夾不是「失蹤的稿」')
+    expect(useToastStore().current?.text).toBe('這個資料夾不是「失蹤的稿」 This folder is not "失蹤的稿"')
     expect(openProject).not.toHaveBeenCalled()
   })
 
@@ -411,7 +411,7 @@ describe('ProjectsView subfolder search', () => {
     vi.mocked(listRegistryProjects).mockClear()
     await scanButton(wrapper).trigger('click')
     await flushPromises()
-    expect(pickFolder).toHaveBeenCalledWith('搜尋子目錄')
+    expect(pickFolder).toHaveBeenCalledWith('搜尋子目錄 Search subdirectory')
     expect(scanFolder).not.toHaveBeenCalled()
     expect(listRegistryProjects).not.toHaveBeenCalled()
     expect(useToastStore().current).toBeNull()
@@ -429,7 +429,7 @@ describe('ProjectsView subfolder search', () => {
     expect(scanFolder).toHaveBeenCalledWith('/scan')
     expect(listRegistryProjects).toHaveBeenCalledTimes(1)
     expect(useToastStore().current).toMatchObject({
-      text: '找到 2 個專案、1 個群組（新加入 2 個）',
+      text: '找到 2 個專案、1 個群組（新加入 2 個） Found 2 projects, 1 groups (2 new)',
       kind: 'success',
     })
     expect(openProject).not.toHaveBeenCalled()
@@ -441,7 +441,7 @@ describe('ProjectsView subfolder search', () => {
     vi.mocked(scanFolder).mockResolvedValue(report({ projects: [item('a', false)], skipped: 3, errors: 1 }))
     await scanButton(wrapper).trigger('click')
     await flushPromises()
-    expect(useToastStore().current?.text).toBe('找到 1 個專案、0 個群組（新加入 0 個）；略過 3、無法讀取 1')
+    expect(useToastStore().current?.text).toBe('找到 1 個專案、0 個群組（新加入 0 個） Found 1 projects, 0 groups (0 new)；略過 3、無法讀取 1 ; skipped 3, unreadable 1')
   })
 
   it('appends the truncation note', async () => {
@@ -450,7 +450,7 @@ describe('ProjectsView subfolder search', () => {
     await scanButton(wrapper).trigger('click')
     await flushPromises()
     expect(useToastStore().current?.text).toBe(
-      '找到 0 個專案、1 個群組（新加入 1 個）。已達搜尋上限，結果可能不完整',
+      '找到 0 個專案、1 個群組（新加入 1 個） Found 0 projects, 1 groups (1 new)。已達搜尋上限，結果可能不完整 . Search limit reached; results may be incomplete',
     )
   })
 
@@ -459,7 +459,7 @@ describe('ProjectsView subfolder search', () => {
     vi.mocked(scanFolder).mockResolvedValue(report())
     await scanButton(wrapper).trigger('click')
     await flushPromises()
-    expect(useToastStore().current).toMatchObject({ text: '沒有找到 Novelink 專案或群組', kind: 'info' })
+    expect(useToastStore().current).toMatchObject({ text: '沒有找到 Novelink 專案或群組 No Novelink projects or groups found', kind: 'info' })
   })
 
   it('shows a pending label and disables the button while scanning', async () => {
@@ -468,7 +468,7 @@ describe('ProjectsView subfolder search', () => {
     await scanButton(wrapper).trigger('click')
     await flushPromises()
     const pending = wrapper.findAll('button').find((b) => b.text().startsWith('搜尋中'))!
-    expect(pending.text()).toBe('搜尋中… Searching')
+    expect(pending.text()).toBe('搜尋中… Searching…')
     expect(pending.attributes('disabled')).toBeDefined()
   })
 

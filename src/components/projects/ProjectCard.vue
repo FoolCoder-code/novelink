@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import ImagePlaceholder from '@/components/db/ImagePlaceholder.vue'
 import type { ProjectRecord } from '@/api/registry'
+import { useLabel } from '@/i18n/label'
 import { formatLastOpened } from '@/utils/formatLastOpened'
 
 const props = withDefaults(
@@ -16,6 +17,7 @@ const emit = defineEmits<{
   locate: [project: ProjectRecord]
 }>()
 
+const label = useLabel()
 const menuOpen = ref(false)
 
 function count(n: number | null): string {
@@ -31,16 +33,16 @@ function fromMenu(action: () => void) {
 <template>
   <article class="pc" :class="[`pc--${mode}`, { 'pc--missing': project.missing }]">
     <div class="pc__top">
-      <ImagePlaceholder v-if="mode === 'card'" class="pc__cover" label="封面 Cover" disabled />
+      <ImagePlaceholder v-if="mode === 'card'" class="pc__cover" :label="label('封面', 'Cover')" disabled />
       <span class="pc__tags">
         <span v-if="current" class="nl-tag pc__current">目前開啟</span>
-        <span v-if="project.missing" class="nl-tag pc__missing">找不到 Missing</span>
+        <span v-if="project.missing" class="nl-tag pc__missing">{{ label('找不到', 'Missing') }}</span>
       </span>
       <div class="pc__more">
         <button
           type="button"
           class="nl-btn nl-btn--ghost nl-btn--xs pc__more-btn"
-          aria-label="更多動作 More actions"
+          :aria-label="label('更多動作', 'More actions')"
           aria-haspopup="menu"
           :aria-expanded="menuOpen"
           @click="menuOpen = !menuOpen"
@@ -74,7 +76,7 @@ function fromMenu(action: () => void) {
 
     <div v-if="project.missing" class="pc__actions">
       <button type="button" class="nl-btn nl-btn--xs nl-btn--secondary" @click="emit('locate', project)">
-        重新定位 Locate
+        {{ label('重新定位', 'Locate') }}
       </button>
       <button type="button" class="nl-btn nl-btn--xs nl-btn--secondary" @click="emit('forget', project)">
         從清單移除（不刪除檔案）

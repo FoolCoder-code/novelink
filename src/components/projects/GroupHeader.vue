@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { FolderOpen } from 'lucide-vue-next'
 import type { GroupRecord } from '@/api/registry'
+import { useLabel } from '@/i18n/label'
 
 defineProps<{ group: GroupRecord; count: number }>()
 
 const emit = defineEmits<{ navigate: [target: 'db' | 'timeline' | 'settings'] }>()
+const label = useLabel()
 </script>
 
 <template>
@@ -13,7 +15,7 @@ const emit = defineEmits<{ navigate: [target: 'db' | 'timeline' | 'settings'] }>
     <h2 class="gh__name">{{ group.name }}</h2>
     <span class="nl-tag gh__tag">GROUP</span>
     <span class="gh__count">{{ count }} 專案</span>
-    <nav class="gh__actions" aria-label="群組動作 Group actions">
+    <nav class="gh__actions" :aria-label="label('群組動作', 'Group actions')">
       <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" @click="emit('navigate', 'db')">設定庫</button>
       <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" @click="emit('navigate', 'timeline')">時間軸</button>
       <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" @click="emit('navigate', 'settings')">設定</button>

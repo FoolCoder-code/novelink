@@ -157,7 +157,7 @@ describe('NewProjectDialog fields', () => {
     await flushPromises()
     await wrapper.find('.nl-newproj__row button').trigger('click')
     await flushPromises()
-    expect(pickFolder).toHaveBeenCalledWith('選擇位置')
+    expect(pickFolder).toHaveBeenCalledWith('選擇位置 Choose location')
     expect(byId('np-location')?.value).toBe('/picked')
   })
 
@@ -176,7 +176,7 @@ describe('NewProjectDialog fields', () => {
     await flushPromises()
     const field = byId('np-location')!
     expect(field.readOnly).toBe(true)
-    expect(field.getAttribute('aria-label')).toBe('位置 Location（最終路徑）')
+    expect(field.getAttribute('aria-label')).toBe('位置（最終路徑） Location (final path)')
     expect(field.value).toBe('/home/me/Novelink')
     await wrapper.find('#np-name').setValue('我的 小說/草稿')
     expect(field.value).toBe('/home/me/Novelink/我的 小說-草稿')
@@ -267,7 +267,7 @@ describe('NewProjectDialog submit', () => {
     await wrapper.find('form').trigger('submit')
     await flushPromises()
     expect(spy).toHaveBeenCalledWith('/home/me/Novelink/My Novel', 'My Novel', null, 'blank', false)
-    expect(toast.current).toMatchObject({ text: '已建立專案「My Novel」', kind: 'success' })
+    expect(toast.current).toMatchObject({ text: '已建立專案「My Novel」 Created project "My Novel"', kind: 'success' })
     expect(wrapper.emitted('created')).toEqual([['project']])
   })
 
@@ -302,7 +302,7 @@ describe('NewProjectDialog submit', () => {
     await flushPromises()
     expect(groupSpy).toHaveBeenCalledWith('/home/me/Novelink/World', 'World', false)
     expect(project).not.toHaveBeenCalled()
-    expect(toast.current).toMatchObject({ text: '已建立群組「World」', kind: 'success' })
+    expect(toast.current).toMatchObject({ text: '已建立群組「World」 Created group "World"', kind: 'success' })
     expect(wrapper.emitted('created')).toEqual([['group']])
     expect(primary().textContent).toContain('建立群組')
   })

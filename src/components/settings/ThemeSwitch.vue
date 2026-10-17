@@ -1,21 +1,23 @@
 <script setup lang="ts">
-import { nextTick, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
+import { useLabel } from '@/i18n/label'
 import { type ThemeChoice, useThemeStore } from '@/stores/theme'
 
 const theme = useThemeStore()
 const group = ref<HTMLElement>()
+const label = useLabel()
 
-const options: { value: ThemeChoice; label: string }[] = [
-  { value: 'light', label: '淺色 Light' },
-  { value: 'dark', label: '深色 Dark' },
-  { value: 'system', label: '跟隨系統 System' },
-]
+const options = computed<{ value: ThemeChoice; label: string }[]>(() => [
+  { value: 'light', label: label('淺色', 'Light') },
+  { value: 'dark', label: label('深色', 'Dark') },
+  { value: 'system', label: label('跟隨系統', 'System') },
+])
 
 const keys: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }
 
 async function move(from: number, step: number) {
-  const next = (from + step + options.length) % options.length
-  theme.choice = options[next]!.value
+  const next = (from + step + options.value.length) % options.value.length
+  theme.choice = options.value[next]!.value
   await nextTick()
   group.value?.querySelectorAll<HTMLElement>('[role="radio"]')[next]?.focus()
 }
@@ -30,7 +32,7 @@ function onKeydown(e: KeyboardEvent, index: number) {
 
 <template>
   <section class="nl-appearance" aria-labelledby="settings-appearance">
-    <h2 id="settings-appearance" class="nl-appearance__heading">外觀 Appearance</h2>
+    <h2 id="settings-appearance" class="nl-appearance__heading">{{ label('外觀', 'Appearance') }}</h2>
     <div ref="group" class="nl-seg" role="radiogroup" aria-labelledby="settings-appearance">
       <button
         v-for="(option, index) in options"

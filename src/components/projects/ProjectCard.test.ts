@@ -1,10 +1,16 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ImagePlaceholder from '@/components/db/ImagePlaceholder.vue'
 import type { ProjectRecord } from '@/api/registry'
 import ProjectCard from './ProjectCard.vue'
+
+beforeEach(() => {
+  localStorage.setItem('novelink.secondaryLanguage', 'en')
+  setActivePinia(createPinia())
+})
 
 const project: ProjectRecord = {
   id: 'p1',

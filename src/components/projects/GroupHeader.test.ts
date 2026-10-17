@@ -1,7 +1,13 @@
+import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import type { GroupRecord } from '@/api/registry'
 import GroupHeader from './GroupHeader.vue'
+
+beforeEach(() => {
+  localStorage.setItem('novelink.secondaryLanguage', 'en')
+  setActivePinia(createPinia())
+})
 
 const group: GroupRecord = {
   id: 'g1',
