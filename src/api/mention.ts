@@ -21,3 +21,31 @@ export function resolveMention(text: string): Promise<Resolution> {
 export function resolveMentions(texts: string[]): Promise<Resolution[]> {
   return call<Resolution[]>('mention_resolve_many', { texts })
 }
+
+/** A stored token's target. `idx` is one-based and needs `relationId`. */
+export interface IdRef {
+  entryId: string
+  relationId?: string
+  idx?: number
+}
+
+export type IdStatus = 'ok' | 'entryMissing' | 'aliasMissing'
+
+export interface IdResolution {
+  status: IdStatus
+  displayText: string | null
+  handle: string | null
+  name: string | null
+  typeId: string | null
+  entryId: string
+}
+
+/** One result per ref, in the same order. Visibility is the project plus its attached group. */
+export function resolveMentionIds(refs: IdRef[]): Promise<IdResolution[]> {
+  return call<IdResolution[]>('mention_resolve_ids', { refs })
+}
+
+/** Each text with its resolvable legacy `@handle` literals replaced by tokens, in order. */
+export function convertLiteralMentions(texts: string[]): Promise<string[]> {
+  return call<string[]>('mention_convert_literals', { texts })
+}

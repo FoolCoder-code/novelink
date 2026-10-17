@@ -11,6 +11,7 @@ use rusqlite::{Connection, params};
 use crate::db::entries::count_entries;
 use crate::db::manuscript::{NodeKind, book_word_count, create_node};
 use crate::db::entry_move::recover_entry_moves;
+use crate::db::mention_upgrade::upgrade_literal_mentions;
 use crate::db::orphans::prune_orphan_rows;
 use crate::db::registry::{list_groups, open_registry, set_stats, upsert_group, upsert_project};
 use crate::db::{
@@ -203,6 +204,19 @@ fn prune_orphans(conn: &Connection) {
     }
 }
 
+/// Best effort: a failed upgrade is retried on the next open.
+fn upgrade_mentions(conn: &Connection) {
+    match upgrade_literal_mentions(conn) {
+        Ok(None) => {}
+        Ok(Some(report)) => log::info!(
+            "mention upgrade scanned={} converted={}",
+            report.scanned,
+            report.converted
+        ),
+        Err(e) => log::error!("mention upgrade: {e}"),
+    }
+}
+
 /// Opens a project. If its group is missing or mismatched, a registry copy of that group
 /// at another folder heals `group_path` and the project re-attaches once.
 fn open_project_healed(
@@ -362,6 +376,7 @@ pub fn session_open_group_impl(
     let mut lap = PhaseTimer::new("open_group");
     let conn = open_group(&db_file(folder)?)?;
     lap.phase("open");
+    upgrade_mentions(&conn);
     record_group(registry, &conn, folder);
     lap.phase("registry");
     register(
@@ -408,6 +423,9 @@ pub fn session_open_project_impl(
             let _ = add_member(Path::new(&gp), &id, folder);
         }
         lap.phase("add_member");
+    }
+    if matches!(group_status, GroupStatus::None | GroupStatus::Attached) {
+        upgrade_mentions(&conn);
     }
     record_project(registry, &conn, folder);
     lap.phase("registry");

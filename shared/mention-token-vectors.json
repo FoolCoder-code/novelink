@@ -1,0 +1,248 @@
+{
+  "parseBody": [
+    {
+      "body": "e:0190a-1f",
+      "ok": {
+        "kind": "entry",
+        "entryId": "0190a-1f"
+      }
+    },
+    {
+      "body": "a:h1:r-1:2",
+      "ok": {
+        "kind": "alias",
+        "holderId": "h1",
+        "relationId": "r-1",
+        "idx": 2
+      }
+    },
+    {
+      "body": "a:h1:r-1",
+      "ok": null
+    },
+    {
+      "body": "a:h1:r-1:1",
+      "ok": {
+        "kind": "alias",
+        "holderId": "h1",
+        "relationId": "r-1",
+        "idx": 1
+      }
+    },
+    {
+      "body": "e:",
+      "ok": null
+    },
+    {
+      "body": "e:a:b",
+      "ok": null
+    },
+    {
+      "body": "e:with space",
+      "ok": null
+    },
+    {
+      "body": "e:é",
+      "ok": null
+    },
+    {
+      "body": "e:a\ue000",
+      "ok": null
+    },
+    {
+      "body": "e:a%3Ab",
+      "ok": null
+    },
+    {
+      "body": "x:1",
+      "ok": null
+    },
+    {
+      "body": "",
+      "ok": null
+    },
+    {
+      "body": "a:h:r:1:2",
+      "ok": null
+    },
+    {
+      "body": "a:h:r:01",
+      "ok": null
+    },
+    {
+      "body": "a:h:r:0",
+      "ok": null
+    },
+    {
+      "body": "a:h:r:-1",
+      "ok": null
+    },
+    {
+      "body": "a:h:r:1a",
+      "ok": null
+    },
+    {
+      "body": "a::r:1",
+      "ok": null
+    },
+    {
+      "body": "a:h::1",
+      "ok": null
+    },
+    {
+      "body": "a:h:r:99999999999999999999999999",
+      "ok": null
+    },
+    {
+      "body": "a:h1:r-1:4294967295",
+      "ok": {
+        "kind": "alias",
+        "holderId": "h1",
+        "relationId": "r-1",
+        "idx": 4294967295
+      }
+    },
+    {
+      "body": "a:h1:r-1:4294967296",
+      "ok": null
+    }
+  ],
+  "segments": [
+    {
+      "text": "",
+      "segments": []
+    },
+    {
+      "text": "plain",
+      "segments": [
+        "plain"
+      ]
+    },
+    {
+      "text": "@hero",
+      "segments": [
+        "@hero"
+      ]
+    },
+    {
+      "text": "a\ue000e:1\ue001b",
+      "segments": [
+        "a",
+        {
+          "body": "e:1"
+        },
+        "b"
+      ]
+    },
+    {
+      "text": "\ue000e:1\ue001\ue000e:2\ue001",
+      "segments": [
+        {
+          "body": "e:1"
+        },
+        {
+          "body": "e:2"
+        }
+      ]
+    },
+    {
+      "text": "弟\ue000a:h:r:2\ue001子",
+      "segments": [
+        "弟",
+        {
+          "body": "a:h:r:2"
+        },
+        "子"
+      ]
+    },
+    {
+      "text": "x\ue000y",
+      "segments": [
+        "x\ue000y"
+      ]
+    },
+    {
+      "text": "x\ue001y",
+      "segments": [
+        "x\ue001y"
+      ]
+    },
+    {
+      "text": "\ue000foo\ue001",
+      "segments": [
+        "\ue000foo\ue001"
+      ]
+    },
+    {
+      "text": "\ue000e：1\ue001",
+      "segments": [
+        "\ue000e：1\ue001"
+      ]
+    },
+    {
+      "text": "\ue000e:a\ue000e:b\ue001\ue001",
+      "segments": [
+        "\ue000e:a",
+        {
+          "body": "e:b"
+        },
+        "\ue001"
+      ]
+    },
+    {
+      "text": "\ue000 abc \ue000e:1\ue001",
+      "segments": [
+        "\ue000 abc ",
+        {
+          "body": "e:1"
+        }
+      ]
+    },
+    {
+      "text": "\ue000e:1",
+      "segments": [
+        "\ue000e:1"
+      ]
+    },
+    {
+      "text": "@hero\ue000e:1\ue001 and more",
+      "segments": [
+        "@hero",
+        {
+          "body": "e:1"
+        },
+        " and more"
+      ]
+    }
+  ],
+  "strip": [
+    {
+      "input": "",
+      "output": ""
+    },
+    {
+      "input": "plain",
+      "output": "plain"
+    },
+    {
+      "input": "a\ue000e:1\ue001b",
+      "output": "a\ue000e:1\ue001b"
+    },
+    {
+      "input": "x\ue001y\ue000",
+      "output": "xy"
+    },
+    {
+      "input": "\ue000foo\ue001",
+      "output": "foo"
+    },
+    {
+      "input": "\ue000e:a\ue000e:b\ue001\ue001",
+      "output": "e:a\ue000e:b\ue001"
+    },
+    {
+      "input": "\ue000a:h:r:2\ue001\ue000e:x\ue001",
+      "output": "\ue000a:h:r:2\ue001\ue000e:x\ue001"
+    }
+  ]
+}

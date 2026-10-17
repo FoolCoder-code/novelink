@@ -7,6 +7,7 @@ use rusqlite::{Connection, params_from_iter, types::Value};
 use serde::{Deserialize, Serialize};
 
 use super::effective_entries::{EntrySource, group_available, name_sql};
+use super::mention_ids::render_value_json;
 use super::open::Result;
 
 /// Ids per `IN (...)` list, to stay under SQLite's bound-variable limit.
@@ -226,6 +227,18 @@ fn list_value_rows(
     Ok(out)
 }
 
+/// Tokens in stored values show as display text, so no marker reaches the list.
+fn render_values(
+    conn: &Connection,
+    values: HashMap<(bool, String, String), String>,
+) -> Result<HashMap<(bool, String, String), String>> {
+    let mut resolver = None;
+    values
+        .into_iter()
+        .map(|(key, value)| Ok((key, render_value_json(conn, &mut resolver, &value)?)))
+        .collect()
+}
+
 /// 1 statement: group entry ids (of `where_sql`) that have a value override.
 /// Only call when the group is available: this table exists in project files.
 fn overridden_ids(conn: &Connection, where_sql: &str, params: &[Value]) -> Result<HashSet<String>> {
@@ -273,7 +286,7 @@ pub fn entries_summary(conn: &Connection, type_id: Option<&str>) -> Result<Vec<E
         &[type_arg(type_id)],
     )?;
     let slots = list_slots(conn, &files)?;
-    let values = list_value_rows(conn, &files, type_id)?;
+    let values = render_values(conn, list_value_rows(conn, &files, type_id)?)?;
     let touched = if grp {
         overridden_ids(conn, "1 = 1", &[])?
     } else {

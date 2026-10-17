@@ -131,6 +131,8 @@ pub fn run() {
             commands::graph::graph_settings_get,
             commands::graph::graph_settings_set,
             commands::mention::mention_resolve_many,
+            commands::mention::mention_resolve_ids,
+            commands::mention::mention_convert_literals,
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::Destroyed = event {

@@ -1,0 +1,567 @@
+//! Resolves stored mention tokens by id and converts legacy `@handle` literals into tokens.
+//! Reads only. Visibility is the project plus its attached group, as in `db::mention`.
+
+use std::collections::HashMap;
+
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::effective_entries::{EffectiveEntry, list_effective_entries};
+use super::handle::normalize_key;
+use super::mention::parse_mention;
+use super::mention_token::{CLOSE, OPEN, Segment, TokenRef, segments, strip_stray};
+use super::open::Result as DbResult;
+use super::relations::list_alias_sources;
+
+/// Characters that end a handle. Mirrors `PUNCT` in `src/db/mention.ts`.
+const PUNCT: &str = "@、，,。！!？?；;（）()[]{}\"“”'‘’<>「」";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IdStatus {
+    Ok,
+    EntryMissing,
+    AliasMissing,
+}
+
+/// A stored reference: an entry, or one alias value of the entry on a relation.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IdRef {
+    pub entry_id: String,
+    pub relation_id: Option<String>,
+    /// One-based. Omitted means 1.
+    pub idx: Option<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IdResolution {
+    pub status: IdStatus,
+    pub display_text: Option<String>,
+    pub handle: Option<String>,
+    pub name: Option<String>,
+    pub type_id: Option<String>,
+    pub entry_id: String,
+}
+
+/// Visible entries indexed by id and by normalized handle, read once per call.
+pub struct Resolver {
+    by_id: HashMap<String, EffectiveEntry>,
+    by_handle: HashMap<String, String>,
+}
+
+impl Resolver {
+    pub fn new(conn: &Connection) -> DbResult<Self> {
+        let entries = list_effective_entries(conn, None)?;
+        let by_handle = entries
+            .iter()
+            .map(|e| (normalize_key(&e.handle), e.id.clone()))
+            .collect();
+        let by_id = entries.into_iter().map(|e| (e.id.clone(), e)).collect();
+        Ok(Self { by_id, by_handle })
+    }
+
+    pub fn resolve_ref(&self, conn: &Connection, reference: &IdRef) -> DbResult<IdResolution> {
+        let Some(entry) = self.by_id.get(&reference.entry_id) else {
+            return Ok(missing(IdStatus::EntryMissing, &reference.entry_id));
+        };
+        let Some(relation_id) = &reference.relation_id else {
+            return Ok(found(entry, Some(entry.name.clone())));
+        };
+        let idx = reference.idx.unwrap_or(1);
+        let text = alias_text(conn, &entry.id, relation_id, idx)?;
+        Ok(match text {
+            Some(_) => IdResolution {
+                status: IdStatus::Ok,
+                ..found(entry, text)
+            },
+            None => IdResolution {
+                status: IdStatus::AliasMissing,
+                ..found(entry, None)
+            },
+        })
+    }
+
+    /// Display text of a stored token, or `None` when the target is missing.
+    pub fn token_text(&self, conn: &Connection, token: &TokenRef) -> DbResult<Option<String>> {
+        match token {
+            TokenRef::Entry { entry_id } => Ok(self.by_id.get(entry_id).map(|e| e.name.clone())),
+            TokenRef::Alias {
+                holder_id,
+                relation_id,
+                idx,
+            } => {
+                if !self.by_id.contains_key(holder_id) {
+                    return Ok(None);
+                }
+                alias_text(conn, holder_id, relation_id, *idx)
+            }
+        }
+    }
+
+    /// Plain text for display: tokens become their display text, markers are removed.
+    pub fn render(&self, conn: &Connection, text: &str) -> DbResult<String> {
+        let mut out = String::new();
+        for segment in segments(text) {
+            match segment {
+                Segment::Text(t) => out.extend(t.chars().filter(|c| *c != OPEN && *c != CLOSE)),
+                Segment::Token(token) => {
+                    out.push_str(&self.token_text(conn, &token)?.unwrap_or_default())
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// The token a legacy literal (`@handle[:head:other[:idx]]`) resolves to, if any.
+    fn literal_token(&self, conn: &Connection, literal: &str) -> DbResult<Option<TokenRef>> {
+        let Ok(mention) = parse_mention(literal) else {
+            return Ok(None);
+        };
+        let Some(holder_id) = self.by_handle.get(&normalize_key(&mention.handle)) else {
+            return Ok(None);
+        };
+        let Some(alias) = mention.alias else {
+            return Ok(Some(TokenRef::Entry {
+                entry_id: holder_id.clone(),
+            }));
+        };
+        let other = normalize_key(&alias.other);
+        let mut remaining = alias.idx;
+        for source in list_alias_sources(conn, holder_id)? {
+            if source.head != alias.head || normalize_key(&source.other_handle) != other {
+                continue;
+            }
+            if remaining <= source.values.len() {
+                return Ok(Some(TokenRef::Alias {
+                    holder_id: holder_id.clone(),
+                    relation_id: source.relation_id,
+                    idx: remaining,
+                }));
+            }
+            remaining -= source.values.len();
+        }
+        Ok(None)
+    }
+
+    /// Stored form of a text: resolvable literals become tokens, the rest stays as written.
+    pub fn convert_text(&self, conn: &Connection, text: &str) -> DbResult<String> {
+        let mut out = String::new();
+        let mut last = 0;
+        for (start, end) in literal_spans(text) {
+            out.push_str(&text[last..start]);
+            let literal = &text[start..end];
+            match self.literal_token(conn, literal)? {
+                Some(token) => out.push_str(&token.format()),
+                None => out.push_str(literal),
+            }
+            last = end;
+        }
+        out.push_str(&text[last..]);
+        Ok(strip_stray(&out))
+    }
+}
+
+fn found(entry: &EffectiveEntry, display_text: Option<String>) -> IdResolution {
+    IdResolution {
+        status: IdStatus::Ok,
+        display_text,
+        handle: Some(entry.handle.clone()),
+        name: Some(entry.name.clone()),
+        type_id: Some(entry.type_id.clone()),
+        entry_id: entry.id.clone(),
+    }
+}
+
+fn missing(status: IdStatus, entry_id: &str) -> IdResolution {
+    IdResolution {
+        status,
+        display_text: None,
+        handle: None,
+        name: None,
+        type_id: None,
+        entry_id: entry_id.to_string(),
+    }
+}
+
+fn alias_text(
+    conn: &Connection,
+    holder_id: &str,
+    relation_id: &str,
+    idx: usize,
+) -> DbResult<Option<String>> {
+    let Some(position) = idx.checked_sub(1) else {
+        return Ok(None);
+    };
+    Ok(list_alias_sources(conn, holder_id)?
+        .into_iter()
+        .find(|s| s.relation_id == relation_id)
+        .and_then(|s| s.values.get(position).map(|v| v.text.clone())))
+}
+
+/// Resolves stored references in order. Each gets its own result.
+pub fn resolve_ids(conn: &Connection, refs: &[IdRef]) -> DbResult<Vec<IdResolution>> {
+    let resolver = Resolver::new(conn)?;
+    refs.iter().map(|r| resolver.resolve_ref(conn, r)).collect()
+}
+
+/// Converts each text's resolvable legacy literals to tokens, in order.
+pub fn convert_literal_texts(conn: &Connection, texts: &[String]) -> DbResult<Vec<String>> {
+    let resolver = Resolver::new(conn)?;
+    texts
+        .iter()
+        .map(|t| resolver.convert_text(conn, t))
+        .collect()
+}
+
+/// Renders a stored JSON string for display. Other JSON, and strings without markers, pass through.
+/// The resolver is built on first use, so callers can share one across many values.
+pub fn render_value_json(
+    conn: &Connection,
+    resolver: &mut Option<Resolver>,
+    value_json: &str,
+) -> DbResult<String> {
+    if !value_json.contains([OPEN, CLOSE]) {
+        return Ok(value_json.to_string());
+    }
+    let Ok(Value::String(text)) = serde_json::from_str::<Value>(value_json) else {
+        return Ok(value_json.to_string());
+    };
+    if resolver.is_none() {
+        *resolver = Some(Resolver::new(conn)?);
+    }
+    let text = match resolver.as_ref() {
+        Some(r) => r.render(conn, &text)?,
+        None => text,
+    };
+    Ok(Value::String(text).to_string())
+}
+
+fn is_segment_char(c: char) -> bool {
+    !c.is_whitespace() && !PUNCT.contains(c) && !matches!(c, ':' | '：' | OPEN | CLOSE)
+}
+
+fn is_separator(c: char) -> bool {
+    matches!(c, ':' | '：')
+}
+
+/// Byte ranges of `@...` literals, with the same boundaries as `findMentions` in the frontend.
+fn literal_spans(text: &str) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
+    let mut search = 0;
+    while let Some(rel) = text[search..].find('@') {
+        let at = search + rel;
+        let after_word = text[..at]
+            .chars()
+            .next_back()
+            .is_some_and(|c| c.is_alphanumeric() || c == '_');
+        match (!after_word).then(|| literal_end(text, at)).flatten() {
+            Some(end) => {
+                spans.push((at, end));
+                search = end;
+            }
+            None => search = at + 1,
+        }
+    }
+    spans
+}
+
+/// End of the literal that starts at `at`. Separators count only between non-empty segments.
+fn literal_end(text: &str, at: usize) -> Option<usize> {
+    let mut end = None;
+    let mut pos = at + 1;
+    loop {
+        let seg_len: usize = text[pos..]
+            .chars()
+            .take_while(|&c| is_segment_char(c))
+            .map(char::len_utf8)
+            .sum();
+        if seg_len == 0 {
+            break;
+        }
+        pos += seg_len;
+        end = Some(pos);
+        match text[pos..].chars().next() {
+            Some(c) if is_separator(c) => pos += c.len_utf8(),
+            _ => break,
+        }
+    }
+    end
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn literal_spans_follow_the_frontend_boundaries() {
+        assert_eq!(literal_spans("@hero!"), vec![(0, 5)]);
+        assert_eq!(literal_spans("a@hero"), vec![]);
+        assert_eq!(literal_spans("x @bob:師徒:ann:2 y"), vec![(2, 19)]);
+        assert_eq!(literal_spans("@hero: next"), vec![(0, 5)]);
+        assert_eq!(literal_spans("@"), vec![]);
+        assert_eq!(literal_spans("@@hero"), vec![(1, 6)]);
+    }
+
+    #[test]
+    fn literal_spans_stop_at_private_use_markers() {
+        let text = format!("@hero{OPEN}e:1{CLOSE}");
+        assert_eq!(literal_spans(&text), vec![(0, 5)]);
+    }
+
+    #[test]
+    fn literal_spans_accept_full_width_colons() {
+        assert_eq!(
+            literal_spans("@bob：師徒：ann：2"),
+            vec![(0, "@bob：師徒：ann：2".len())]
+        );
+    }
+
+    use crate::db::entries::{create_entry, set_entry_name, set_handle, set_handle_sync};
+    use crate::db::mention_token::{format_alias, format_entry};
+    use crate::db::open::{create_group, create_project, meta_get, open_project};
+    use crate::db::relations::{add_relation_alias_side, create_relation, rename_relation_alias};
+    use std::path::Path;
+
+    /// Group: Ann (`ann`) 師徒 Bob (`bob`), Bob's values 徒弟甲, 徒弟乙 on the target side.
+    /// Project attached to it: Hero (`hero`) with a 弟子 relation to Ann, value 弟子甲.
+    struct Fx {
+        conn: Connection,
+        hero: String,
+        ann: String,
+        bob: String,
+        group_rel: String,
+        own_rel: String,
+    }
+
+    fn fixture(dir: &Path, with_group: bool) -> Fx {
+        let gpath = dir.join("group.db");
+        let g = create_group(&gpath, "G").unwrap();
+        let gid = meta_get(&g, "id").unwrap().unwrap();
+        let ann = create_entry(&g, "t1", Some("Ann")).unwrap().id;
+        set_handle(&g, &ann, "ann").unwrap();
+        let bob = create_entry(&g, "t1", Some("Bob")).unwrap().id;
+        set_handle(&g, &bob, "bob").unwrap();
+        let group_rel = create_relation(&g, &ann, &bob, "師徒").unwrap().id;
+        add_relation_alias_side(&g, &group_rel, "target", "徒弟甲").unwrap();
+        add_relation_alias_side(&g, &group_rel, "target", "徒弟乙").unwrap();
+        drop(g);
+
+        let ppath = dir.join("project.db");
+        let group = with_group.then(|| (gid.as_str(), gpath.to_str().unwrap()));
+        drop(create_project(&ppath, "P", group).unwrap());
+        let (conn, _) = open_project(&ppath).unwrap();
+        let hero = create_entry(&conn, "t1", Some("Hero")).unwrap().id;
+        set_handle(&conn, &hero, "hero").unwrap();
+        let own_rel = if with_group {
+            let rel = create_relation(&conn, &hero, &ann, "弟子").unwrap().id;
+            add_relation_alias_side(&conn, &rel, "target", "弟子甲").unwrap();
+            rel
+        } else {
+            String::new()
+        };
+        Fx {
+            conn,
+            hero,
+            ann,
+            bob,
+            group_rel,
+            own_rel,
+        }
+    }
+
+    fn one(conn: &Connection, r: IdRef) -> IdResolution {
+        resolve_ids(conn, &[r]).unwrap().remove(0)
+    }
+
+    fn id_ref(entry: &str, relation: Option<&str>, idx: Option<usize>) -> IdRef {
+        IdRef {
+            entry_id: entry.into(),
+            relation_id: relation.map(String::from),
+            idx,
+        }
+    }
+
+    fn convert(conn: &Connection, text: &str) -> String {
+        convert_literal_texts(conn, &[text.to_string()])
+            .unwrap()
+            .remove(0)
+    }
+
+    #[test]
+    fn entry_ref_resolves_to_name_and_visible_group_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = fixture(dir.path(), true);
+        let got = one(&f.conn, id_ref(&f.ann, None, None));
+        assert_eq!(got.status, IdStatus::Ok);
+        assert_eq!(got.display_text.as_deref(), Some("Ann"));
+        assert_eq!(got.handle.as_deref(), Some("ann"));
+        assert_eq!(got.entry_id, f.ann);
+    }
+
+    #[test]
+    fn missing_entry_and_missing_alias_are_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = fixture(dir.path(), true);
+        let gone = one(&f.conn, id_ref("nope", None, None));
+        assert_eq!(gone.status, IdStatus::EntryMissing);
+        assert_eq!(gone.display_text, None);
+        assert_eq!(
+            one(&f.conn, id_ref(&f.ann, Some("nope"), Some(1))).status,
+            IdStatus::AliasMissing
+        );
+        assert_eq!(
+            one(&f.conn, id_ref(&f.bob, Some(&f.group_rel), Some(3))).status,
+            IdStatus::AliasMissing
+        );
+        assert_eq!(
+            one(&f.conn, id_ref(&f.bob, Some(&f.group_rel), Some(0))).status,
+            IdStatus::AliasMissing
+        );
+    }
+
+    #[test]
+    fn two_way_alias_resolves_from_each_holding_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = fixture(dir.path(), true);
+        let got = one(&f.conn, id_ref(&f.bob, Some(&f.group_rel), Some(2)));
+        assert_eq!(got.status, IdStatus::Ok);
+        assert_eq!(got.display_text.as_deref(), Some("徒弟乙"));
+        assert_eq!(got.entry_id, f.bob);
+        // Ann does not hold the group relation's target-side values.
+        assert_eq!(
+            one(&f.conn, id_ref(&f.ann, Some(&f.group_rel), Some(1))).status,
+            IdStatus::AliasMissing
+        );
+    }
+
+    #[test]
+    fn project_relation_alias_resolves_from_the_holder() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = fixture(dir.path(), true);
+        let got = one(&f.conn, id_ref(&f.ann, Some(&f.own_rel), None));
+        assert_eq!(got.display_text.as_deref(), Some("弟子甲"));
+    }
+
+    #[test]
+    fn legacy_literals_convert_to_tokens_with_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = fixture(dir.path(), true);
+        assert_eq!(
+            convert(&f.conn, "見 @ann 與 @bob:師徒:ann:2 與 @hero"),
+            format!(
+                "見 {} 與 {} 與 {}",
+                format_entry(&f.ann),
+                format_alias(&f.bob, &f.group_rel, 2),
+                format_entry(&f.hero)
+            )
+        );
+    }
+
+    #[test]
+    fn unresolvable_literals_stay_as_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = fixture(dir.path(), true);
+        for text in [
+            "@nobody",
+            "@bob:師徒:ann:3",
+            "@bob:敵:ann",
+            "@bob:師徒",
+            "@ann:弟子:hero:9",
+        ] {
+            assert_eq!(convert(&f.conn, text), text, "{text}");
+        }
+    }
+
+    #[test]
+    fn group_literals_stay_literal_without_the_group_attached() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = fixture(dir.path(), false);
+        assert_eq!(
+            convert(&f.conn, "@ann and @hero"),
+            format!("@ann and {}", format_entry(&f.hero))
+        );
+    }
+
+    #[test]
+    fn stray_markers_are_removed_on_convert() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = fixture(dir.path(), true);
+        assert_eq!(
+            convert(&f.conn, "a\u{E001}@hero"),
+            format!("a{}", format_entry(&f.hero))
+        );
+    }
+
+    #[test]
+    fn rename_of_handle_and_name_keeps_tokens_resolving() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = fixture(dir.path(), true);
+        let token = format_entry(&f.hero);
+        set_handle_sync(&f.conn, &f.hero, false).unwrap();
+        set_handle(&f.conn, &f.hero, "hero2").unwrap();
+        set_entry_name(&f.conn, &f.hero, "Hero Renamed").unwrap();
+        let resolver = Resolver::new(&f.conn).unwrap();
+        let text = format!("見 {token}");
+        assert_eq!(resolver.render(&f.conn, &text).unwrap(), "見 Hero Renamed");
+        assert_eq!(
+            one(&f.conn, id_ref(&f.hero, None, None)).handle.as_deref(),
+            Some("hero2")
+        );
+        let alias = format_alias(&f.ann, &f.own_rel, 1);
+        assert_eq!(resolver.render(&f.conn, &alias).unwrap(), "弟子甲");
+        rename_relation_alias(&f.conn, &alias_id(&f.conn, &f.own_rel), "弟子甲改").unwrap();
+        let resolver = Resolver::new(&f.conn).unwrap();
+        assert_eq!(resolver.render(&f.conn, &alias).unwrap(), "弟子甲改");
+    }
+
+    fn alias_id(conn: &Connection, relation: &str) -> String {
+        crate::db::relations::list_relation_aliases(conn, relation).unwrap()[0]
+            .id
+            .clone()
+    }
+
+    #[test]
+    fn render_strips_markers_and_blanks_missing_targets() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = fixture(dir.path(), true);
+        let resolver = Resolver::new(&f.conn).unwrap();
+        let text = format!(
+            "A{}B{}C\u{E001}",
+            format_entry(&f.ann),
+            format_entry("gone")
+        );
+        assert_eq!(resolver.render(&f.conn, &text).unwrap(), "AAnnBC");
+    }
+
+    #[test]
+    fn render_value_json_passes_plain_values_through() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = fixture(dir.path(), true);
+        let mut cache = None;
+        assert_eq!(
+            render_value_json(&f.conn, &mut cache, "\"x\"").unwrap(),
+            "\"x\""
+        );
+        assert!(cache.is_none());
+        let token = format!("\"見{}\"", format_entry(&f.ann));
+        assert_eq!(
+            render_value_json(&f.conn, &mut cache, &token).unwrap(),
+            "\"見Ann\""
+        );
+        assert!(cache.is_some());
+        assert_eq!(render_value_json(&f.conn, &mut cache, "5").unwrap(), "5");
+    }
+
+    #[test]
+    fn id_ref_deserializes_from_camel_case_json() {
+        let r: IdRef =
+            serde_json::from_str(r#"{"entryId":"e1","relationId":"r1","idx":2}"#).unwrap();
+        assert_eq!(r.relation_id.as_deref(), Some("r1"));
+        assert_eq!(r.idx, Some(2));
+        let plain: IdRef = serde_json::from_str(r#"{"entryId":"e1"}"#).unwrap();
+        assert_eq!(plain.relation_id, None);
+    }
+}

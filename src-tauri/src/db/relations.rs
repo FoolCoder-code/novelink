@@ -391,6 +391,43 @@ pub fn holding_side(relation: &Relation, entry_id: &str) -> Option<&'static str>
 /// gives one; both ends of a two-way relation give one. Keys stay unique per entry.
 pub fn list_derived_aliases(conn: &Connection, entry_id: &str) -> Result<Vec<DerivedAlias>> {
     let mut by_key: BTreeMap<String, DerivedAlias> = BTreeMap::new();
+    for source in list_alias_sources(conn, entry_id)? {
+        match by_key.get_mut(&source.key) {
+            Some(alias) => alias.values.extend(source.values),
+            None => {
+                by_key.insert(
+                    source.key.clone(),
+                    DerivedAlias {
+                        key: source.key,
+                        relation_id: source.relation_id,
+                        side: source.side,
+                        other_entry_id: source.other_entry_id,
+                        other_handle: source.other_handle,
+                        head: source.head,
+                        values: source.values,
+                    },
+                );
+            }
+        }
+    }
+    Ok(by_key.into_values().collect())
+}
+
+/// One relation's contribution to an entry's derived aliases, before values are merged by key.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AliasSource {
+    pub relation_id: String,
+    pub key: String,
+    pub head: String,
+    pub side: String,
+    pub other_entry_id: String,
+    pub other_handle: String,
+    pub values: Vec<AliasValue>,
+}
+
+/// Per-relation alias sources of an entry, in the order `list_derived_aliases` merges them.
+pub fn list_alias_sources(conn: &Connection, entry_id: &str) -> Result<Vec<AliasSource>> {
+    let mut sources = Vec::new();
     for relation in list_effective_relations(conn, entry_id)? {
         let Some(side) = holding_side(&relation, entry_id) else {
             continue;
@@ -405,26 +442,21 @@ pub fn list_derived_aliases(conn: &Connection, entry_id: &str) -> Result<Vec<Der
             Err(DbError::NotFound(_)) => continue,
             Err(e) => return Err(e),
         };
-        let key = format!("{}:{}", relation.kind, other.handle);
         let schema = match relation.origin {
             RelationOrigin::Own => "main",
             RelationOrigin::Group => "grp",
         };
-        let values = alias_values(conn, schema, &relation.id, side)?;
-        by_key
-            .entry(key.clone())
-            .and_modify(|a| a.values.extend(values.clone()))
-            .or_insert(DerivedAlias {
-                key,
-                relation_id: relation.id.clone(),
-                side: side.to_string(),
-                other_entry_id: other_id,
-                other_handle: other.handle.clone(),
-                head: relation.kind.clone(),
-                values,
-            });
+        sources.push(AliasSource {
+            key: format!("{}:{}", relation.kind, other.handle),
+            relation_id: relation.id.clone(),
+            head: relation.kind.clone(),
+            side: side.to_string(),
+            other_entry_id: other_id,
+            other_handle: other.handle.clone(),
+            values: alias_values(conn, schema, &relation.id, side)?,
+        });
     }
-    Ok(by_key.into_values().collect())
+    Ok(sources)
 }
 
 /// Counts relation kinds that are empty or hold a reserved character. Kinds are not rewritten.
