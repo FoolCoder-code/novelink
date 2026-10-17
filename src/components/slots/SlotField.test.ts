@@ -1,8 +1,13 @@
+import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SlotKind } from '@/api/world'
 import { SLOT_KIND_LABELS } from '@/db/slots'
 import SlotField from './SlotField.vue'
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
 
 vi.mock('./index', async () => {
   const { defineComponent, h } = await import('vue')
@@ -73,12 +78,12 @@ describe('SlotField', () => {
 
   it('falls back to 群組 when inherited without a group name', () => {
     const wrapper = mountSlot({ state: 'inherited' })
-    expect(wrapper.find('.nl-slot__mark').text()).toBe('↓ 群組')
+    expect(wrapper.find('.nl-slot__mark').text()).toBe('↓ 群組 Group')
   })
 
   it('makes the field editable and offers Revert when overridden', async () => {
     const wrapper = mountSlot({ state: 'overridden' })
-    expect(wrapper.find('.nl-slot__mark').text()).toBe('● 已覆寫')
+    expect(wrapper.find('.nl-slot__mark').text()).toBe('● 已覆寫 Overridden')
     expect(wrapper.find('input').element.disabled).toBe(false)
     await wrapper.find('button').trigger('click')
     expect(wrapper.find('button').text()).toBe('還原 Revert')

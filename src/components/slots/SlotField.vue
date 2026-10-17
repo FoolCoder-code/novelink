@@ -3,6 +3,7 @@ import { computed, useId } from 'vue'
 import type { SlotKind } from '@/api/world'
 import { SLOT_KIND_LABELS, type Options, type Value } from '@/db/slots'
 import { FIELD_COMPONENTS } from './index'
+import { useLabel } from '@/i18n/label'
 import type { FieldState, RelationLookup } from './types'
 
 const props = defineProps<{
@@ -24,6 +25,7 @@ const emit = defineEmits<{
   revert: []
 }>()
 
+const bilingual = useLabel()
 const controlId = useId()
 const inherited = computed(() => props.state === 'inherited')
 const typeText = computed(() =>
@@ -40,12 +42,12 @@ const typeText = computed(() =>
       <span class="nl-slot__type">{{ typeText }}</span>
     </div>
     <div v-if="state === 'inherited'" class="nl-slot__state">
-      <span class="nl-slot__mark">↓ {{ groupName || '群組' }}</span>
-      <button type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="emit('override')">覆寫 Override</button>
+      <span class="nl-slot__mark">↓ {{ groupName || bilingual('群組', 'Group') }}</span>
+      <button type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="emit('override')">{{ bilingual('覆寫', 'Override') }}</button>
     </div>
     <div v-else-if="state === 'overridden'" class="nl-slot__state">
-      <span class="nl-slot__mark">● 已覆寫</span>
-      <button type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="emit('revert')">還原 Revert</button>
+      <span class="nl-slot__mark">● {{ bilingual('已覆寫', 'Overridden') }}</span>
+      <button type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="emit('revert')">{{ bilingual('還原', 'Revert') }}</button>
     </div>
     <div class="nl-slot__field" :class="{ 'nl-slot__field--invalid': !!error }">
       <component
