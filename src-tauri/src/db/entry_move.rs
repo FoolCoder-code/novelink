@@ -4,18 +4,19 @@
 
 use std::path::Path;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
 use super::effective_entries::{effective_values, group_available};
-use super::handle::{HANDLE_IN_USE, normalize_key};
+use super::handle::{normalize_key, HANDLE_IN_USE};
 use super::ids::now_ms;
-use super::open::{DbError, Result, open_group};
+use super::open::{open_group, DbError, Result};
 use super::tx::begin_write;
 
 pub const NO_GROUP: &str = "此專案沒有可用的群組 No group is available for this project";
 pub const NOT_OWN: &str = "只能移到群組的條目是專案自有 Only project entries can move to the group";
-pub const NOT_GROUP: &str = "只能移到專案的條目是群組條目 Only group entries can move to the project";
+pub const NOT_GROUP: &str =
+    "只能移到專案的條目是群組條目 Only group entries can move to the project";
 pub const TYPE_ONLY_IN_PROJECT: &str = "類型只存在於此專案 The type exists only in this project";
 pub const ALREADY_IN_GROUP: &str = "條目已在群組中 The entry is already in the group";
 pub const SLOT_UNKNOWN: &str = "有值的欄位不在群組類型中，也不是專案欄位 A value's slot is neither in the group type nor a project slot";
@@ -142,11 +143,19 @@ fn count(conn: &Connection, sql: &str, id: &str) -> Result<i64> {
 }
 
 fn is_own(conn: &Connection, id: &str) -> Result<bool> {
-    exists(conn, "SELECT EXISTS(SELECT 1 FROM main.entries WHERE id = ?1)", id)
+    exists(
+        conn,
+        "SELECT EXISTS(SELECT 1 FROM main.entries WHERE id = ?1)",
+        id,
+    )
 }
 
 fn in_group(conn: &Connection, id: &str) -> Result<bool> {
-    exists(conn, "SELECT EXISTS(SELECT 1 FROM grp.entries WHERE id = ?1)", id)
+    exists(
+        conn,
+        "SELECT EXISTS(SELECT 1 FROM grp.entries WHERE id = ?1)",
+        id,
+    )
 }
 
 fn require_group(conn: &Connection) -> Result<()> {
@@ -167,11 +176,19 @@ fn refusal<T>(result: Result<T>) -> Result<Option<String>> {
 }
 
 fn type_in_group(conn: &Connection, type_id: &str) -> Result<bool> {
-    exists(conn, "SELECT EXISTS(SELECT 1 FROM grp.entry_types WHERE id = ?1)", type_id)
+    exists(
+        conn,
+        "SELECT EXISTS(SELECT 1 FROM grp.entry_types WHERE id = ?1)",
+        type_id,
+    )
 }
 
 /// Values of an own entry whose slot is in the group type, and those of its project slots.
-fn split_values(conn: &Connection, id: &str, type_id: &str) -> Result<(Vec<(String, String)>, Vec<(String, String)>)> {
+fn split_values(
+    conn: &Connection,
+    id: &str,
+    type_id: &str,
+) -> Result<(Vec<(String, String)>, Vec<(String, String)>)> {
     let mut group_stmt = conn.prepare(
         "SELECT v.slot_id, v.value_json FROM main.entry_values v
          JOIN grp.slots s ON s.id = v.slot_id AND s.type_id = ?2
@@ -191,11 +208,16 @@ fn split_values(conn: &Connection, id: &str, type_id: &str) -> Result<(Vec<(Stri
     Ok((group_values, project_values))
 }
 
-fn own_aliases(conn: &Connection, id: &str) -> Result<Vec<(String, String, i64, i64, Option<String>)>> {
+fn own_aliases(
+    conn: &Connection,
+    id: &str,
+) -> Result<Vec<(String, String, i64, i64, Option<String>)>> {
     let mut stmt = conn.prepare(
         "SELECT id, text, is_primary, sort, key FROM main.entry_aliases WHERE entry_id = ?1 ORDER BY id",
     )?;
-    let rows = stmt.query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
+    let rows = stmt.query_map([id], |r| {
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+    })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -235,7 +257,11 @@ fn check_to_group(conn: &Connection, id: &str) -> Result<()> {
         return Err(DbError::Invalid(TYPE_ONLY_IN_PROJECT.into()));
     }
     if let Some(key) = &row.handle_key {
-        if exists(conn, "SELECT EXISTS(SELECT 1 FROM grp.entries WHERE handle_key = ?1)", key)? {
+        if exists(
+            conn,
+            "SELECT EXISTS(SELECT 1 FROM grp.entries WHERE handle_key = ?1)",
+            key,
+        )? {
             return Err(DbError::Invalid(HANDLE_IN_USE.into()));
         }
     }
@@ -258,30 +284,47 @@ fn check_to_project(conn: &Connection, id: &str) -> Result<()> {
     if is_own(conn, id)? {
         return Err(DbError::Invalid(NOT_GROUP.into()));
     }
-    let row = entry_row(conn, "grp", id)?.ok_or_else(|| DbError::NotFound(format!("entry {id}")))?;
+    let row =
+        entry_row(conn, "grp", id)?.ok_or_else(|| DbError::NotFound(format!("entry {id}")))?;
     if !type_in_group(conn, &row.type_id)? {
         return Err(DbError::NotFound(format!("type {}", row.type_id)));
     }
     if let Some(key) = &row.handle_key {
-        if exists(conn, "SELECT EXISTS(SELECT 1 FROM main.entries WHERE handle_key = ?1)", key)? {
+        if exists(
+            conn,
+            "SELECT EXISTS(SELECT 1 FROM main.entries WHERE handle_key = ?1)",
+            key,
+        )? {
             return Err(DbError::Invalid(HANDLE_IN_USE.into()));
         }
     }
     let group_aliases: Vec<AliasText> = {
-        let mut stmt = conn.prepare("SELECT text, key FROM grp.entry_aliases WHERE entry_id = ?1")?;
-        let rows = stmt.query_map([id], |r| Ok(AliasText { text: r.get(0)?, key: r.get(1)? }))?;
+        let mut stmt =
+            conn.prepare("SELECT text, key FROM grp.entry_aliases WHERE entry_id = ?1")?;
+        let rows = stmt.query_map([id], |r| {
+            Ok(AliasText {
+                text: r.get(0)?,
+                key: r.get(1)?,
+            })
+        })?;
         rows.collect::<rusqlite::Result<_>>()?
     };
     let additions: Vec<AliasText> = {
-        let mut stmt =
-            conn.prepare("SELECT text, key FROM main.entry_alias_additions WHERE group_entry_id = ?1")?;
-        let rows = stmt.query_map([id], |r| Ok(AliasText { text: r.get(0)?, key: r.get(1)? }))?;
+        let mut stmt = conn.prepare(
+            "SELECT text, key FROM main.entry_alias_additions WHERE group_entry_id = ?1",
+        )?;
+        let rows = stmt.query_map([id], |r| {
+            Ok(AliasText {
+                text: r.get(0)?,
+                key: r.get(1)?,
+            })
+        })?;
         rows.collect::<rusqlite::Result<_>>()?
     };
     for addition in &additions {
-        let taken = group_aliases
-            .iter()
-            .any(|g| g.text == addition.text || same_key(g.key.as_deref(), addition.key.as_deref()));
+        let taken = group_aliases.iter().any(|g| {
+            g.text == addition.text || same_key(g.key.as_deref(), addition.key.as_deref())
+        });
         if taken {
             return Err(DbError::Invalid(ALIAS_COLLIDES.into()));
         }
@@ -328,19 +371,32 @@ fn mark(conn: &Connection, id: &str, direction: Direction) -> Result<()> {
 
 /// Step 2a (group file): writes the entry, its group-slot values and its aliases, in one transaction.
 fn copy_to_group(conn: &Connection, group: &Connection, id: &str) -> Result<()> {
-    let row = entry_row(conn, "main", id)?.ok_or_else(|| DbError::NotFound(format!("entry {id}")))?;
+    let row =
+        entry_row(conn, "main", id)?.ok_or_else(|| DbError::NotFound(format!("entry {id}")))?;
     let (group_values, _) = split_values(conn, id, &row.type_id)?;
     let aliases = own_aliases(conn, id)?;
     let tx = begin_write(group)?;
-    if exists(&tx, "SELECT EXISTS(SELECT 1 FROM entries WHERE id = ?1)", id)? {
+    if exists(
+        &tx,
+        "SELECT EXISTS(SELECT 1 FROM entries WHERE id = ?1)",
+        id,
+    )? {
         return Err(DbError::Invalid(ALREADY_IN_GROUP.into()));
     }
     if let Some(key) = &row.handle_key {
-        if exists(&tx, "SELECT EXISTS(SELECT 1 FROM entries WHERE handle_key = ?1)", key)? {
+        if exists(
+            &tx,
+            "SELECT EXISTS(SELECT 1 FROM entries WHERE handle_key = ?1)",
+            key,
+        )? {
             return Err(DbError::Invalid(HANDLE_IN_USE.into()));
         }
     }
-    if !exists(&tx, "SELECT EXISTS(SELECT 1 FROM entry_types WHERE id = ?1)", &row.type_id)? {
+    if !exists(
+        &tx,
+        "SELECT EXISTS(SELECT 1 FROM entry_types WHERE id = ?1)",
+        &row.type_id,
+    )? {
         return Err(DbError::Invalid(TYPE_ONLY_IN_PROJECT.into()));
     }
     insert_entry_row(&tx, "entries", &row)?;
@@ -425,9 +481,18 @@ fn copy_to_project(conn: &Connection, id: &str) -> Result<()> {
          WHERE r.source_entry_id = ?1 OR r.target_entry_id = ?1 ON CONFLICT(id) DO NOTHING",
         [id],
     )?;
-    tx.execute("DELETE FROM main.entry_value_overrides WHERE group_entry_id = ?1", [id])?;
-    tx.execute("DELETE FROM main.entry_alias_additions WHERE group_entry_id = ?1", [id])?;
-    tx.execute("DELETE FROM main.project_slot_values WHERE group_entry_id = ?1", [id])?;
+    tx.execute(
+        "DELETE FROM main.entry_value_overrides WHERE group_entry_id = ?1",
+        [id],
+    )?;
+    tx.execute(
+        "DELETE FROM main.entry_alias_additions WHERE group_entry_id = ?1",
+        [id],
+    )?;
+    tx.execute(
+        "DELETE FROM main.project_slot_values WHERE group_entry_id = ?1",
+        [id],
+    )?;
     tx.commit()?;
     Ok(())
 }
@@ -446,7 +511,10 @@ fn drop_group_source(group: &Connection, id: &str) -> Result<()> {
         [id],
     )?;
     tx.execute("DELETE FROM event_participants WHERE entry_id = ?1", [id])?;
-    tx.execute("UPDATE events SET location_entry_id = NULL WHERE location_entry_id = ?1", [id])?;
+    tx.execute(
+        "UPDATE events SET location_entry_id = NULL WHERE location_entry_id = ?1",
+        [id],
+    )?;
     tx.execute("DELETE FROM entry_values WHERE entry_id = ?1", [id])?;
     tx.execute("DELETE FROM entry_aliases WHERE entry_id = ?1", [id])?;
     tx.execute("DELETE FROM entries WHERE id = ?1", [id])?;
@@ -499,8 +567,16 @@ pub fn move_to_project(conn: &Connection, group: &Connection, id: &str) -> Resul
 pub fn preview(conn: &Connection, id: &str) -> Result<MovePreview> {
     require_group(conn)?;
     if is_own(conn, id)? {
-        let values = count(conn, "SELECT count(*) FROM main.entry_values WHERE entry_id = ?1", id)?;
-        let aliases = count(conn, "SELECT count(*) FROM main.entry_aliases WHERE entry_id = ?1", id)?;
+        let values = count(
+            conn,
+            "SELECT count(*) FROM main.entry_values WHERE entry_id = ?1",
+            id,
+        )?;
+        let aliases = count(
+            conn,
+            "SELECT count(*) FROM main.entry_aliases WHERE entry_id = ?1",
+            id,
+        )?;
         let kept = relation_ends(conn, id)?;
         return Ok(MovePreview {
             entry_id: id.into(),
@@ -518,15 +594,33 @@ pub fn preview(conn: &Connection, id: &str) -> Result<MovePreview> {
     let relations = group_relations(conn, id)?;
     let mut to_group_entries = 0;
     for relation in &relations {
-        let other = if relation.source == id { &relation.target } else { &relation.source };
+        let other = if relation.source == id {
+            &relation.target
+        } else {
+            &relation.source
+        };
         if in_group(conn, other)? {
             to_group_entries += 1;
         }
     }
-    let aliases = count(conn, "SELECT count(*) FROM grp.entry_aliases WHERE entry_id = ?1", id)?
-        + count(conn, "SELECT count(*) FROM main.entry_alias_additions WHERE group_entry_id = ?1", id)?;
-    let events = count(conn, "SELECT count(*) FROM grp.event_participants WHERE entry_id = ?1", id)?
-        + count(conn, "SELECT count(*) FROM grp.events WHERE location_entry_id = ?1", id)?;
+    let aliases = count(
+        conn,
+        "SELECT count(*) FROM grp.entry_aliases WHERE entry_id = ?1",
+        id,
+    )? + count(
+        conn,
+        "SELECT count(*) FROM main.entry_alias_additions WHERE group_entry_id = ?1",
+        id,
+    )?;
+    let events = count(
+        conn,
+        "SELECT count(*) FROM grp.event_participants WHERE entry_id = ?1",
+        id,
+    )? + count(
+        conn,
+        "SELECT count(*) FROM grp.events WHERE location_entry_id = ?1",
+        id,
+    )?;
     Ok(MovePreview {
         entry_id: id.into(),
         direction: Direction::ToProject,

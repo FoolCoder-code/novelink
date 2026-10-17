@@ -1,7 +1,9 @@
 use super::*;
-use crate::db::effective_entries::{effective_aliases, effective_values, get_effective_entry, set_override, EntrySource};
-use crate::db::entries::{add_alias, create_entry, set_value};
 use crate::db::effective_entries::add_alias_addition;
+use crate::db::effective_entries::{
+    effective_aliases, effective_values, get_effective_entry, set_override, EntrySource,
+};
+use crate::db::entries::{add_alias, create_entry, set_value};
 use crate::db::{create_group, create_project, meta_get, open_project};
 use std::path::PathBuf;
 use tempfile::TempDir;
@@ -37,7 +39,13 @@ fn fixture() -> Fx {
              INSERT INTO entry_types (id, name, color, shape, sort) VALUES ('ot', 'Own', '#000', 'square', 0);",
         )
         .unwrap();
-    Fx { _dir: dir, project, group, ppath, gpath }
+    Fx {
+        _dir: dir,
+        project,
+        group,
+        ppath,
+        gpath,
+    }
 }
 
 fn sorted<T: Ord>(mut items: Vec<T>) -> Vec<T> {
@@ -50,7 +58,8 @@ fn count(conn: &Connection, sql: &str, id: &str) -> i64 {
 }
 
 fn markers(conn: &Connection) -> i64 {
-    conn.query_row("SELECT count(*) FROM main.entry_moves", [], |r| r.get(0)).unwrap()
+    conn.query_row("SELECT count(*) FROM main.entry_moves", [], |r| r.get(0))
+        .unwrap()
 }
 
 fn in_main(conn: &Connection, id: &str) -> bool {
@@ -163,11 +172,20 @@ fn seed_ann(fx: &Fx) -> Ann {
                VALUES ('m1', 'sc1', '{ann}', '{addition}', 0);"
         ))
         .unwrap();
-    Ann { ann, bob, cy, addition }
+    Ann {
+        ann,
+        bob,
+        cy,
+        addition,
+    }
 }
 
 fn mention_count(conn: &Connection, id: &str) -> i64 {
-    count(conn, "SELECT count(*) FROM main.mentions WHERE entry_id = ?1", id)
+    count(
+        conn,
+        "SELECT count(*) FROM main.mentions WHERE entry_id = ?1",
+        id,
+    )
 }
 
 // --- group -> project ---
@@ -189,25 +207,51 @@ fn group_entry_moves_into_project_keeping_ids_values_aliases_and_relations() {
     assert!(before_values.contains(&("s2".into(), "\"override bio\"".into())));
     assert!(before_values.contains(&("ps1".into(), "\"pv\"".into())));
     assert_eq!(alias_texts(&fx.project, &a.ann), before_aliases);
-    let addition_kept: i64 = count(&fx.project, "SELECT count(*) FROM main.entry_aliases WHERE id = ?1", &a.addition);
+    let addition_kept: i64 = count(
+        &fx.project,
+        "SELECT count(*) FROM main.entry_aliases WHERE id = ?1",
+        &a.addition,
+    );
     assert_eq!(addition_kept, 1, "alias addition keeps its id");
     assert_eq!(relation_ids(&fx.project, &a.ann), before_relations);
-    assert_eq!(relation_alias_ids(&fx.project, &a.ann), before_relation_aliases);
+    assert_eq!(
+        relation_alias_ids(&fx.project, &a.ann),
+        before_relation_aliases
+    );
     let bidirectional: i64 = fx
         .project
-        .query_row("SELECT bidirectional FROM main.relations WHERE id = 'r1'", [], |r| r.get(0))
+        .query_row(
+            "SELECT bidirectional FROM main.relations WHERE id = 'r1'",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!(bidirectional, 1);
     let side: String = fx
         .project
-        .query_row("SELECT side FROM main.relation_aliases WHERE id = 'ra2'", [], |r| r.get(0))
+        .query_row(
+            "SELECT side FROM main.relation_aliases WHERE id = 'ra2'",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!(side, "target");
-    assert_eq!(count(&fx.project, "SELECT count(*) FROM main.relations WHERE id = ?1", "pr1"), 1);
+    assert_eq!(
+        count(
+            &fx.project,
+            "SELECT count(*) FROM main.relations WHERE id = ?1",
+            "pr1"
+        ),
+        1
+    );
     assert_eq!(mention_count(&fx.project, &a.ann), 1);
     let mention_alias: String = fx
         .project
-        .query_row("SELECT alias_id FROM main.mentions WHERE id = 'm1'", [], |r| r.get(0))
+        .query_row(
+            "SELECT alias_id FROM main.mentions WHERE id = 'm1'",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!(mention_alias, a.addition);
 }
@@ -219,18 +263,71 @@ fn group_side_is_cleared_and_overrides_are_folded_away() {
     move_to_project(&fx.project, &fx.group, &a.ann).unwrap();
 
     assert!(!in_file(&fx.group, &a.ann));
-    assert_eq!(count(&fx.group, "SELECT count(*) FROM relations WHERE source_entry_id = ?1 OR target_entry_id = ?1", &a.ann), 0);
-    assert_eq!(count(&fx.group, "SELECT count(*) FROM relation_aliases WHERE relation_id = ?1", "r1"), 0);
-    assert_eq!(count(&fx.group, "SELECT count(*) FROM entry_values WHERE entry_id = ?1", &a.ann), 0);
-    assert_eq!(count(&fx.group, "SELECT count(*) FROM event_participants WHERE entry_id = ?1", &a.ann), 0);
+    assert_eq!(
+        count(
+            &fx.group,
+            "SELECT count(*) FROM relations WHERE source_entry_id = ?1 OR target_entry_id = ?1",
+            &a.ann
+        ),
+        0
+    );
+    assert_eq!(
+        count(
+            &fx.group,
+            "SELECT count(*) FROM relation_aliases WHERE relation_id = ?1",
+            "r1"
+        ),
+        0
+    );
+    assert_eq!(
+        count(
+            &fx.group,
+            "SELECT count(*) FROM entry_values WHERE entry_id = ?1",
+            &a.ann
+        ),
+        0
+    );
+    assert_eq!(
+        count(
+            &fx.group,
+            "SELECT count(*) FROM event_participants WHERE entry_id = ?1",
+            &a.ann
+        ),
+        0
+    );
     let location: Option<String> = fx
         .group
-        .query_row("SELECT location_entry_id FROM events WHERE id = 'ev1'", [], |r| r.get(0))
+        .query_row(
+            "SELECT location_entry_id FROM events WHERE id = 'ev1'",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!(location, None);
-    assert_eq!(count(&fx.project, "SELECT count(*) FROM main.entry_value_overrides WHERE group_entry_id = ?1", &a.ann), 0);
-    assert_eq!(count(&fx.project, "SELECT count(*) FROM main.entry_alias_additions WHERE group_entry_id = ?1", &a.ann), 0);
-    assert_eq!(count(&fx.project, "SELECT count(*) FROM main.project_slot_values WHERE group_entry_id = ?1", &a.ann), 0);
+    assert_eq!(
+        count(
+            &fx.project,
+            "SELECT count(*) FROM main.entry_value_overrides WHERE group_entry_id = ?1",
+            &a.ann
+        ),
+        0
+    );
+    assert_eq!(
+        count(
+            &fx.project,
+            "SELECT count(*) FROM main.entry_alias_additions WHERE group_entry_id = ?1",
+            &a.ann
+        ),
+        0
+    );
+    assert_eq!(
+        count(
+            &fx.project,
+            "SELECT count(*) FROM main.project_slot_values WHERE group_entry_id = ?1",
+            &a.ann
+        ),
+        0
+    );
     assert_eq!(markers(&fx.project), 0);
     assert!(in_file(&fx.group, &a.bob), "the other group entry stays");
 }
@@ -280,8 +377,14 @@ fn group_to_project_refuses_a_handle_taken_in_the_project() {
         )
         .unwrap();
     let err = move_to_project(&fx.project, &fx.group, &a.ann).unwrap_err();
-    assert!(matches!(err, DbError::Invalid(ref m) if m == HANDLE_IN_USE), "{err:?}");
-    assert!(in_file(&fx.group, &a.ann), "refused move leaves the group entry");
+    assert!(
+        matches!(err, DbError::Invalid(ref m) if m == HANDLE_IN_USE),
+        "{err:?}"
+    );
+    assert!(
+        in_file(&fx.group, &a.ann),
+        "refused move leaves the group entry"
+    );
     assert_eq!(markers(&fx.project), 0);
 }
 
@@ -291,7 +394,10 @@ fn group_to_project_refuses_an_alias_the_group_has_since_taken() {
     let a = seed_ann(&fx);
     add_alias(&fx.group, &a.ann, "Annie").unwrap();
     let err = move_to_project(&fx.project, &fx.group, &a.ann).unwrap_err();
-    assert!(matches!(err, DbError::Invalid(ref m) if m == ALIAS_COLLIDES), "{err:?}");
+    assert!(
+        matches!(err, DbError::Invalid(ref m) if m == ALIAS_COLLIDES),
+        "{err:?}"
+    );
     assert!(in_file(&fx.group, &a.ann));
     assert_eq!(markers(&fx.project), 0);
 }
@@ -308,7 +414,10 @@ fn group_to_project_refuses_a_relation_the_project_already_has() {
         )
         .unwrap();
     let err = move_to_project(&fx.project, &fx.group, &a.ann).unwrap_err();
-    assert!(matches!(err, DbError::Invalid(ref m) if m == RELATION_COLLIDES), "{err:?}");
+    assert!(
+        matches!(err, DbError::Invalid(ref m) if m == RELATION_COLLIDES),
+        "{err:?}"
+    );
     let p = preview(&fx.project, &a.ann).unwrap();
     assert_eq!(p.blocked_reason.as_deref(), Some(RELATION_COLLIDES));
     assert!(in_file(&fx.group, &a.ann));
@@ -353,11 +462,28 @@ fn project_entry_moves_into_group_and_project_slot_values_stay_in_project() {
 
     assert!(in_file(&fx.group, &d.dee));
     assert!(!in_main(&fx.project, &d.dee));
-    assert_eq!(get_effective_entry(&fx.project, &d.dee).unwrap().source, EntrySource::Group);
+    assert_eq!(
+        get_effective_entry(&fx.project, &d.dee).unwrap().source,
+        EntrySource::Group
+    );
     assert_eq!(values(&fx.project, &d.dee), before_values);
     assert_eq!(alias_texts(&fx.project, &d.dee), before_aliases);
-    assert_eq!(count(&fx.group, "SELECT count(*) FROM entry_values WHERE entry_id = ?1 AND slot_id = 's1'", &d.dee), 1);
-    assert_eq!(count(&fx.group, "SELECT count(*) FROM entry_values WHERE entry_id = ?1", &d.dee), 1);
+    assert_eq!(
+        count(
+            &fx.group,
+            "SELECT count(*) FROM entry_values WHERE entry_id = ?1 AND slot_id = 's1'",
+            &d.dee
+        ),
+        1
+    );
+    assert_eq!(
+        count(
+            &fx.group,
+            "SELECT count(*) FROM entry_values WHERE entry_id = ?1",
+            &d.dee
+        ),
+        1
+    );
     assert_eq!(count(&fx.project, "SELECT count(*) FROM main.project_slot_values WHERE group_entry_id = ?1 AND slot_id = 'ps1'", &d.dee), 1);
     assert_eq!(markers(&fx.project), 0);
 }
@@ -369,7 +495,14 @@ fn project_entry_keeps_its_relations_and_mentions_after_moving_to_group() {
     let before_relations = relation_ids(&fx.project, &d.dee);
     move_to_group(&fx.project, &fx.group, &d.dee).unwrap();
     assert_eq!(relation_ids(&fx.project, &d.dee), before_relations);
-    assert_eq!(count(&fx.project, "SELECT count(*) FROM main.relations WHERE id = ?1", "pr2"), 1);
+    assert_eq!(
+        count(
+            &fx.project,
+            "SELECT count(*) FROM main.relations WHERE id = ?1",
+            "pr2"
+        ),
+        1
+    );
     assert_eq!(mention_count(&fx.project, &d.dee), 1);
 }
 
@@ -379,10 +512,21 @@ fn project_entry_moves_into_group_with_its_aliases_under_the_same_ids() {
     let d = seed_dee(&fx);
     let alias_id: String = fx
         .project
-        .query_row("SELECT id FROM main.entry_aliases WHERE entry_id = ?1", [&d.dee], |r| r.get(0))
+        .query_row(
+            "SELECT id FROM main.entry_aliases WHERE entry_id = ?1",
+            [&d.dee],
+            |r| r.get(0),
+        )
         .unwrap();
     move_to_group(&fx.project, &fx.group, &d.dee).unwrap();
-    assert_eq!(count(&fx.group, "SELECT count(*) FROM entry_aliases WHERE id = ?1", &alias_id), 1);
+    assert_eq!(
+        count(
+            &fx.group,
+            "SELECT count(*) FROM entry_aliases WHERE id = ?1",
+            &alias_id
+        ),
+        1
+    );
 }
 
 #[test]
@@ -529,8 +673,16 @@ fn view(conn: &Connection, id: &str) -> View {
 
 /// After a finished or recovered move: exactly one file holds the entry, no marker remains.
 fn assert_settled(fx: &Fx, id: &str, in_project: bool) {
-    assert_eq!(in_main(&fx.project, id), in_project, "project placement of {id}");
-    assert_eq!(in_grp(&fx.project, id), !in_project, "group placement of {id}");
+    assert_eq!(
+        in_main(&fx.project, id),
+        in_project,
+        "project placement of {id}"
+    );
+    assert_eq!(
+        in_grp(&fx.project, id),
+        !in_project,
+        "group placement of {id}"
+    );
     assert_eq!(markers(&fx.project), 0);
     let rel = relation_ids(&fx.project, id);
     let mut dedup = rel.clone();
@@ -559,7 +711,11 @@ fn to_group_interrupted_after_copy_is_finished_by_recovery() {
     assert_eq!(recover_entry_moves(&fx.project, &fx.gpath).unwrap(), 1);
     assert_settled(&fx, &d.dee, false);
     assert_eq!(view(&fx.project, &d.dee), before);
-    assert_eq!(recover_entry_moves(&fx.project, &fx.gpath).unwrap(), 0, "recovery is idempotent");
+    assert_eq!(
+        recover_entry_moves(&fx.project, &fx.gpath).unwrap(),
+        0,
+        "recovery is idempotent"
+    );
     assert_settled(&fx, &d.dee, false);
 }
 
@@ -592,8 +748,19 @@ fn to_project_interrupted_after_copy_is_finished_by_recovery() {
     copy_to_project(&fx.project, &a.ann).unwrap();
     assert_eq!(recover_entry_moves(&fx.project, &fx.gpath).unwrap(), 1);
     assert_settled(&fx, &a.ann, true);
-    assert_eq!(view(&fx.project, &a.ann), before, "no lost data, no duplicates");
-    assert_eq!(count(&fx.project, "SELECT count(*) FROM main.relations WHERE id = ?1", "r1"), 1);
+    assert_eq!(
+        view(&fx.project, &a.ann),
+        before,
+        "no lost data, no duplicates"
+    );
+    assert_eq!(
+        count(
+            &fx.project,
+            "SELECT count(*) FROM main.relations WHERE id = ?1",
+            "r1"
+        ),
+        1
+    );
     assert_eq!(recover_entry_moves(&fx.project, &fx.gpath).unwrap(), 0);
 }
 

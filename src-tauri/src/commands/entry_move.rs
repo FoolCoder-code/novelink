@@ -4,15 +4,16 @@ use std::path::PathBuf;
 
 use rusqlite::Connection;
 
-use crate::db::effective_entries::{EffectiveEntry, get_effective_entry};
+use crate::db::effective_entries::{get_effective_entry, EffectiveEntry};
 use crate::db::entry_move::{self, Direction, MovePreview};
-use crate::db::{DbError, GroupStatus, meta_get, open_group};
+use crate::db::{meta_get, open_group, DbError, GroupStatus};
 use crate::ipc_error::IpcError;
 use crate::session::{Session, Sessions};
 
 const GROUP_WINDOW: &str = "移動條目只能在專案視窗進行 Entries move only from a project window";
 const CONFIRM_CODE: &str = "confirmRequired";
-const CONFIRM_MESSAGE: &str = "此移動會改動群組關係或事件 The move changes group relations or events";
+const CONFIRM_MESSAGE: &str =
+    "此移動會改動群組關係或事件 The move changes group relations or events";
 
 /// The project's connection and its group file. Refuses group windows and projects without an available group.
 fn project_context(session: &Session) -> Result<(&Connection, PathBuf), IpcError> {
@@ -124,8 +125,8 @@ pub fn entry_move_to_project(
 mod tests {
     use super::*;
     use crate::commands::session::{session_create_group_impl, session_create_project_impl};
-    use crate::db::entries::create_entry;
     use crate::db::effective_entries::EntrySource;
+    use crate::db::entries::create_entry;
     use tempfile::TempDir;
 
     /// Group `g` with type `tm1` and two entries joined by a group relation, and project `p` attached to it.
@@ -133,8 +134,17 @@ mod tests {
         let gpath = dir.path().join("g").to_string_lossy().into_owned();
         let ppath = dir.path().join("p").to_string_lossy().into_owned();
         session_create_group_impl(sessions, "g", &gpath, "G", true, None).unwrap();
-        session_create_project_impl(sessions, "p", &ppath, "P", Some(&gpath), "blank", true, None)
-            .unwrap();
+        session_create_project_impl(
+            sessions,
+            "p",
+            &ppath,
+            "P",
+            Some(&gpath),
+            "blank",
+            true,
+            None,
+        )
+        .unwrap();
         sessions
             .with("g", |s| {
                 s.conn().execute_batch(
@@ -171,7 +181,11 @@ mod tests {
         session_create_project_impl(&sessions, "solo", &ppath, "P", None, "blank", true, None)
             .unwrap();
         let err = entry_move_preview_impl(&sessions, "solo", "x").unwrap_err();
-        assert!(err.message.ends_with(entry_move::NO_GROUP), "{}", err.message);
+        assert!(
+            err.message.ends_with(entry_move::NO_GROUP),
+            "{}",
+            err.message
+        );
     }
 
     #[test]
@@ -217,9 +231,17 @@ mod tests {
             })
             .unwrap();
         let err = entry_move_to_group_impl(&sessions, "p", &own).unwrap_err();
-        assert!(err.message.ends_with(entry_move::TYPE_ONLY_IN_PROJECT), "{}", err.message);
+        assert!(
+            err.message.ends_with(entry_move::TYPE_ONLY_IN_PROJECT),
+            "{}",
+            err.message
+        );
         let err = entry_move_to_project_impl(&sessions, "p", &own, true).unwrap_err();
-        assert!(err.message.ends_with(entry_move::NOT_GROUP), "{}", err.message);
+        assert!(
+            err.message.ends_with(entry_move::NOT_GROUP),
+            "{}",
+            err.message
+        );
     }
 
     #[test]
@@ -255,7 +277,9 @@ mod tests {
         let left = sessions
             .with("p", |s| {
                 Ok(s.conn()
-                    .query_row("SELECT count(*) FROM main.entry_moves", [], |r| r.get::<_, i64>(0))
+                    .query_row("SELECT count(*) FROM main.entry_moves", [], |r| {
+                        r.get::<_, i64>(0)
+                    })
                     .map_err(DbError::from)?)
             })
             .unwrap();
