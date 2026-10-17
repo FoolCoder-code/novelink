@@ -6,8 +6,6 @@ import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { getEntryNames, getTypeCounts } from '@/api/summary'
 import { getEntry, listEntryAliases, listTypes, type EffectiveAlias, type EffectiveEntry, type EffectiveType } from '@/api/world'
 import { listDerivedAliases, listRelationsForEntry } from '@/api/timeline'
-import AliasEditor from '@/components/db/entry/AliasEditor.vue'
-import AliasPreview from '@/components/db/entry/AliasPreview.vue'
 import HandleField from '@/components/db/entry/HandleField.vue'
 import RelationsTable from '@/components/db/entry/RelationsTable.vue'
 import { useDbStore } from '@/stores/db'
@@ -129,26 +127,15 @@ describe('DbRelationsView header', () => {
     expect(wrapper.find('.nl-btn--primary').exists()).toBe(false)
   })
 
-  it('stacks the alias editor, relations table and preview in that order', async () => {
-    const { wrapper } = await mountView()
-    const order = [AliasEditor, RelationsTable, AliasPreview].map((c) => wrapper.findComponent(c).element)
-    for (let i = 0; i < order.length - 1; i++) {
-      expect(order[i].compareDocumentPosition(order[i + 1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    }
-  })
 })
 
 describe('DbRelationsView changes', () => {
-  it('refreshes the db store and reloads the preview after an alias change', async () => {
-    vi.mocked(getEntry).mockImplementation((id) => Promise.resolve(entryOf(id, { name: '' })))
+  it('refreshes the db store after a relation change', async () => {
     const { wrapper, db } = await mountView()
     const refresh = vi.spyOn(db, 'refresh').mockResolvedValue()
-    const before = vi.mocked(listEntryAliases).mock.calls.length
-    wrapper.findComponent(AliasEditor).vm.$emit('changed', [{ ...aliases[0], text: '林默默' }, aliases[1]])
+    wrapper.findComponent(RelationsTable).vm.$emit('changed')
     await flushPromises()
     expect(refresh).toHaveBeenCalledTimes(1)
-    expect(header(wrapper).attributes('data-name')).toBe('林默默')
-    expect(vi.mocked(listEntryAliases).mock.calls.length).toBeGreaterThan(before)
   })
 
   it('swallows a failed refresh', async () => {
@@ -166,7 +153,6 @@ describe('DbRelationsView states', () => {
     const { wrapper } = await mountView()
     expect(wrapper.text()).toContain('找不到此條目')
     expect(wrapper.find('a').attributes('href')).toBe('/db/t-char')
-    expect(wrapper.findComponent(AliasEditor).exists()).toBe(false)
   })
 
   it('pushes a toast when loading fails for another reason', async () => {

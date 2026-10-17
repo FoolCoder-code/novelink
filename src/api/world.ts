@@ -168,22 +168,6 @@ export function listEntryAliases(entryId: string): Promise<EffectiveAlias[]> {
   return call<EffectiveAlias[]>('entry_aliases', { entryId })
 }
 
-export function addEntryAlias(entryId: string, text: string): Promise<EffectiveAlias> {
-  return call<EffectiveAlias>('entry_alias_add', { entryId, text })
-}
-
-export function renameEntryAlias(aliasId: string, text: string): Promise<void> {
-  return call<void>('entry_alias_rename', { aliasId, text })
-}
-
-export function setPrimaryEntryAlias(aliasId: string): Promise<void> {
-  return call<void>('entry_alias_set_primary', { aliasId })
-}
-
-export function removeEntryAlias(aliasId: string): Promise<void> {
-  return call<void>('entry_alias_remove', { aliasId })
-}
-
 export function setEntryHandle(entryId: string, handle: string): Promise<EffectiveEntry> {
   return call<EffectiveEntry>('entry_handle_set', { entryId, handle })
 }
