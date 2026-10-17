@@ -29,6 +29,8 @@ const cases: [string, () => Promise<unknown>, unknown[]][] = [
   ['updateProjectSlot', () => world.updateProjectSlot('s1', 'Age', false, true, null), ['project_slot_update', { id: 's1', name: 'Age', required: false, showInList: true, optionsJson: null }]],
   ['deleteProjectSlot', () => world.deleteProjectSlot('s1'), ['project_slot_delete', { id: 's1' }]],
   ['reorderProjectSlots', () => world.reorderProjectSlots('t1', ['s1', 's2']), ['project_slots_reorder', { groupTypeId: 't1', ids: ['s1', 's2'] }]],
+  ['setProjectSlotOverride', () => world.setProjectSlotOverride('s1', 'Age', true, true, null), ['project_slot_override_set', { groupSlotId: 's1', name: 'Age', required: true, showInList: true, optionsJson: null }]],
+  ['clearProjectSlotOverride', () => world.clearProjectSlotOverride('s1'), ['project_slot_override_clear', { groupSlotId: 's1' }]],
   ['listEntries (all)', () => world.listEntries(null), ['entries_list', { typeId: null }]],
   ['listEntries (by type)', () => world.listEntries('t1'), ['entries_list', { typeId: 't1' }]],
   ['getEntry', () => world.getEntry('e1'), ['entry_get', { id: 'e1' }]],
@@ -118,7 +120,7 @@ const worldSource = read('src/api/world.ts')
 const wrapperCommands = [...worldSource.matchAll(/call<[^>]*>\('(\w+)'/g)].map((m) => m[1])
 
 it('finds the Rust commands', () => {
-  expect(rustCommands).toHaveLength(30)
+  expect(rustCommands).toHaveLength(32)
 })
 
 it.each(rustCommands)('wraps Rust command %s', (name) => {
