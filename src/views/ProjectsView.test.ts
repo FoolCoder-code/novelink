@@ -146,9 +146,26 @@ describe('ProjectsView layout', () => {
     expect(names(wrapper)).toContain('潮間帶')
   })
 
-  it('shows the empty state when there are no projects', async () => {
+  it('shows the empty state when there are no projects and no groups', async () => {
     const { wrapper } = await mountView([], [])
     expect(wrapper.text()).toContain('尚無專案')
+  })
+
+  it('renders a group header even when the group holds no projects', async () => {
+    const empty: GroupRecord = { id: 'g2', path: '/g/empty', name: '空群組', lastOpened: now, projectCount: 0, missing: false }
+    const { wrapper } = await mountView([], [empty])
+    expect(wrapper.get('section[aria-label="空群組"] h2').text()).toBe('空群組')
+    expect(wrapper.get('section[aria-label="空群組"]').text()).toContain('0 專案')
+    expect(wrapper.text()).not.toContain('尚無專案')
+  })
+
+  it('hides groups without matches while a search query is active', async () => {
+    const empty: GroupRecord = { id: 'g2', path: '/g/empty', name: '空群組', lastOpened: now, projectCount: 0, missing: false }
+    const { wrapper } = await mountView(projects, [...groups, empty])
+    expect(wrapper.find('section[aria-label="空群組"]').exists()).toBe(true)
+    await wrapper.get('input[aria-label="搜尋專案"]').setValue('鐘樓')
+    expect(wrapper.find('section[aria-label="空群組"]').exists()).toBe(false)
+    expect(wrapper.find('section[aria-label="灰港宇宙"]').exists()).toBe(false)
   })
 
   it('renders exactly one primary button', async () => {
