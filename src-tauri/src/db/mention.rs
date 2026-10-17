@@ -30,6 +30,8 @@ pub struct AliasRef {
 pub enum MentionError {
     NoAt,
     EmptySegment,
+    /// `@handle:head` without the other handle. A head never comes alone.
+    IncompleteAlias,
     TooManySegments,
     BadIndex,
 }
@@ -47,6 +49,7 @@ pub fn parse_mention(text: &str) -> Result<Mention, MentionError> {
         }),
         [handle, head, other] => Ok(alias_mention(handle, head, other, 1)),
         [handle, head, other, idx] => Ok(alias_mention(handle, head, other, parse_idx(idx)?)),
+        [_, _] => Err(MentionError::IncompleteAlias),
         _ => Err(MentionError::TooManySegments),
     }
 }
@@ -357,6 +360,12 @@ mod tests {
     #[test]
     fn name_mention() {
         assert_eq!(parse_mention("@hero"), Ok(name("hero")));
+        assert_eq!(parse_mention("@HERO"), Ok(name("HERO")));
+    }
+
+    #[test]
+    fn large_valid_index_is_kept() {
+        assert_eq!(parse_mention("@a:b:c:99"), Ok(alias("a", "b", "c", 99)));
     }
 
     #[test]
@@ -405,6 +414,11 @@ mod tests {
             parse_mention("@hero:弟子：ann"),
             Ok(alias("hero", "弟子", "ann", 1))
         );
+    }
+
+    #[test]
+    fn head_without_other_is_incomplete() {
+        assert_eq!(parse_mention("@a:b"), Err(MentionError::IncompleteAlias));
     }
 
     #[test]
