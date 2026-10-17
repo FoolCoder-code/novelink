@@ -199,3 +199,88 @@ describe('useSlotsDraft', () => {
     ])
   })
 })
+
+describe('useSlotsDraft on a group type seen from a project', () => {
+  const groupSlots = [slot('g1', '身分', { origin: 'group', sort: 0 }), slot('g2', '出生地', { origin: 'group', sort: 1 })]
+  const projectSlots = [slot('p1', '外號', { origin: 'project', sort: 0 }), slot('p2', '座右銘', { origin: 'project', sort: 1 })]
+  const mixed = [...groupSlots, ...projectSlots]
+
+  it('tags rows with their origin and treats a missing origin as own', () => {
+    const draft = useSlotsDraft(mixed)
+    expect(draft.rows.value.map((r) => r.origin)).toEqual(['group', 'group', 'project', 'project'])
+    expect(useSlotsDraft(base).rows.value[0].origin).toBe('own')
+  })
+
+  it('ignores edits, moves and removes of group rows', () => {
+    const draft = useSlotsDraft(mixed)
+    draft.update('g1', { name: '改名' })
+    draft.move('g1', 1)
+    draft.remove('g2')
+    expect(draft.rows.value.map((r) => r.key)).toEqual(['g1', 'g2', 'p1', 'p2'])
+    expect(draft.rows.value[0].name).toBe('身分')
+    expect(draft.dirty.value).toBe(false)
+  })
+
+  it('moves project rows only among themselves and keeps group rows in place', () => {
+    const draft = useSlotsDraft(mixed)
+    draft.move('p2', -1)
+    expect(draft.rows.value.map((r) => r.key)).toEqual(['g1', 'g2', 'p2', 'p1'])
+    draft.move('p2', -9)
+    expect(draft.rows.value.map((r) => r.key)).toEqual(['g1', 'g2', 'p2', 'p1'])
+    draft.move('p1', 9)
+    expect(draft.rows.value.map((r) => r.key)).toEqual(['g1', 'g2', 'p2', 'p1'])
+  })
+
+  it('adds a project row after the project rows when asked for one', () => {
+    const draft = useSlotsDraft(mixed)
+    const key = draft.add('TEXT', 'project')
+    expect(draft.rows.value.at(-1)).toMatchObject({ key, id: null, origin: 'project' })
+    expect(draft.rows.value.map((r) => r.origin)).toEqual(['group', 'group', 'project', 'project', 'project'])
+  })
+
+  it('adds an own row by default', () => {
+    const draft = useSlotsDraft(base)
+    draft.add()
+    expect(draft.rows.value.at(-1)?.origin).toBe('own')
+  })
+
+  it('plans nothing when only group rows are present and nothing changed', () => {
+    const draft = useSlotsDraft(mixed)
+    expect(draft.projectPlan()).toEqual({ creates: [], updates: [], deletes: [], order: ['p1', 'p2'], savedOrder: ['p1', 'p2'] })
+  })
+
+  it('plans a create, an update and a delete of project rows', () => {
+    const draft = useSlotsDraft(mixed)
+    draft.update('p1', { name: ' 綽號 ', required: true })
+    draft.remove('p2')
+    const key = draft.add('NUMBER', 'project')
+    draft.update(key, { name: '幸運數' })
+    const plan = draft.projectPlan()
+    expect(plan.creates).toEqual([
+      { key, name: '幸運數', kind: 'NUMBER', required: false, showInList: false, optionsJson: serializeOptions('NUMBER', defaultOptions('NUMBER')) },
+    ])
+    expect(plan.updates).toEqual([{ id: 'p1', name: '綽號', required: true, showInList: false, optionsJson: null }])
+    expect(plan.deletes).toEqual(['p2'])
+    expect(plan.order).toEqual(['p1', key])
+    expect(plan.savedOrder).toEqual(['p1', 'p2'])
+  })
+
+  it('plans no update for a group row or for an unchanged project row', () => {
+    const draft = useSlotsDraft(mixed)
+    draft.update('p1', { name: '外號' })
+    expect(draft.projectPlan().updates).toEqual([])
+  })
+
+  it('puts a moved new row into the planned order', () => {
+    const draft = useSlotsDraft(mixed)
+    const key = draft.add('TEXT', 'project')
+    draft.move(key, -2)
+    expect(draft.projectPlan().order).toEqual([key, 'p1', 'p2'])
+  })
+
+  it('reports duplicate names across group and project rows', () => {
+    const draft = useSlotsDraft(mixed)
+    draft.update('p1', { name: '身分' })
+    expect(draft.errors()).toMatchObject({ g1: expect.any(String), p1: expect.any(String) })
+  })
+})

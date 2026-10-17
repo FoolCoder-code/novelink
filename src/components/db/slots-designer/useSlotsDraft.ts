@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue'
 import type { SlotDraft } from '@/api/save'
-import type { Slot, SlotKind } from '@/api/world'
+import type { Slot, SlotKind, SlotOrigin } from '@/api/world'
 import { defaultOptions, parseOptions, serializeOptions, validateSlotName, type Options } from '@/db/slots'
 
 export interface DraftRow {
@@ -11,9 +11,22 @@ export interface DraftRow {
   required: boolean
   showInList: boolean
   options: Options
+  /** `group` rows are read-only and stay above the project rows. */
+  origin: SlotOrigin
 }
 
 export type DraftPatch = Partial<Pick<DraftRow, 'name' | 'kind' | 'required' | 'showInList' | 'options'>>
+
+/** Project-slot changes for a group type, applied in the order the fields are listed. */
+export interface ProjectSlotPlan {
+  creates: { key: string; name: string; kind: SlotKind; required: boolean; showInList: boolean; optionsJson: string | null }[]
+  updates: { id: string; name: string; required: boolean; showInList: boolean; optionsJson: string | null }[]
+  deletes: string[]
+  /** Keys of the project rows in their final order. A saved row's key is its id. */
+  order: string[]
+  /** Ids of the project slots as saved before this edit. */
+  savedOrder: string[]
+}
 
 let seq = 0
 
@@ -31,6 +44,7 @@ function toRows(slots: Slot[]): DraftRow[] {
     required: slot.required,
     showInList: slot.showInList,
     options: parseOptions(slot.kind, slot.optionsJson),
+    origin: slot.origin ?? 'own',
   }))
 }
 
@@ -38,17 +52,20 @@ function cloneRows(rows: DraftRow[]): DraftRow[] {
   return rows.map((row) => ({ ...row }))
 }
 
+function fields(row: DraftRow): unknown[] {
+  return [row.id, row.name, row.kind, row.required, row.showInList, serializeOptions(row.kind, row.options)]
+}
+
 function snapshot(rows: DraftRow[]): string {
-  return JSON.stringify(
-    rows.map((row) => [
-      row.id,
-      row.name,
-      row.kind,
-      row.required,
-      row.showInList,
-      serializeOptions(row.kind, row.options),
-    ]),
-  )
+  return JSON.stringify(rows.map(fields))
+}
+
+function isMovable(row: DraftRow): boolean {
+  return row.origin !== 'group'
+}
+
+function isSavedProject(row: DraftRow): row is DraftRow & { id: string } {
+  return row.origin === 'project' && row.id !== null
 }
 
 export function useSlotsDraft(slots: Slot[] = []) {
@@ -60,7 +77,12 @@ export function useSlotsDraft(slots: Slot[] = []) {
     return rows.value.findIndex((row) => row.key === key)
   }
 
-  function add(kind: SlotKind = 'TEXT'): string {
+  function editable(key: string): DraftRow | undefined {
+    const row = rows.value[indexOf(key)]
+    return row && row.origin !== 'group' ? row : undefined
+  }
+
+  function add(kind: SlotKind = 'TEXT', origin: SlotOrigin = 'own'): string {
     const key = newKey()
     rows.value.push({
       key,
@@ -70,12 +92,13 @@ export function useSlotsDraft(slots: Slot[] = []) {
       required: false,
       showInList: false,
       options: defaultOptions(kind),
+      origin,
     })
     return key
   }
 
   function update(key: string, patch: DraftPatch) {
-    const row = rows.value[indexOf(key)]
+    const row = editable(key)
     if (!row) return
     const { kind, options, ...rest } = patch
     Object.assign(row, rest)
@@ -90,18 +113,22 @@ export function useSlotsDraft(slots: Slot[] = []) {
     if (options !== undefined) row.options = options
   }
 
+  // Moves only among the editable rows; group rows keep their places.
   function move(key: string, delta: number) {
-    const from = indexOf(key)
-    if (from === -1) return
-    const to = Math.min(Math.max(from + delta, 0), rows.value.length - 1)
+    const row = editable(key)
+    if (!row) return
+    const order = rows.value.filter(isMovable)
+    const from = order.indexOf(row)
+    const to = Math.min(Math.max(from + delta, 0), order.length - 1)
     if (to === from) return
-    const [row] = rows.value.splice(from, 1)
-    rows.value.splice(to, 0, row)
+    const [moved] = order.splice(from, 1)
+    order.splice(to, 0, moved)
+    let next = 0
+    rows.value = rows.value.map((current) => (isMovable(current) ? order[next++] : current))
   }
 
   function remove(key: string) {
-    const index = indexOf(key)
-    if (index !== -1) rows.value.splice(index, 1)
+    if (editable(key)) rows.value.splice(indexOf(key), 1)
   }
 
   function reset(next: Slot[]) {
@@ -134,5 +161,38 @@ export function useSlotsDraft(slots: Slot[] = []) {
     }))
   }
 
-  return { rows, dirty, add, update, move, remove, reset, discard, errors, toDrafts }
+  function projectPlan(): ProjectSlotPlan {
+    const savedRows = baseline.filter(isSavedProject)
+    const savedById = new Map(savedRows.map((row) => [row.id, row]))
+    const projectRows = rows.value.filter((row) => row.origin === 'project')
+    const keptIds = new Set(projectRows.map((row) => row.id))
+    return {
+      creates: projectRows
+        .filter((row) => row.id === null)
+        .map((row) => ({
+          key: row.key,
+          name: row.name.trim(),
+          kind: row.kind,
+          required: row.required,
+          showInList: row.showInList,
+          optionsJson: serializeOptions(row.kind, row.options),
+        })),
+      updates: projectRows.flatMap((row) => {
+        const saved = row.id === null ? undefined : savedById.get(row.id)
+        if (!saved || JSON.stringify(fields(row)) === JSON.stringify(fields(saved))) return []
+        return [{
+          id: saved.id,
+          name: row.name.trim(),
+          required: row.required,
+          showInList: row.showInList,
+          optionsJson: serializeOptions(row.kind, row.options),
+        }]
+      }),
+      deletes: savedRows.filter((row) => !keptIds.has(row.id)).map((row) => row.id),
+      order: projectRows.map((row) => row.key),
+      savedOrder: savedRows.map((row) => row.id),
+    }
+  }
+
+  return { rows, dirty, add, update, move, remove, reset, discard, errors, toDrafts, projectPlan }
 }

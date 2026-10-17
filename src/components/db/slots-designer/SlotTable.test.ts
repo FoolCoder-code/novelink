@@ -19,6 +19,7 @@ function row(key: string, overrides: Partial<DraftRow> = {}): DraftRow {
     required: false,
     showInList: false,
     options: {},
+    origin: 'own',
     ...overrides,
   }
 }

@@ -29,6 +29,7 @@ const saved: DraftRow = {
   required: true,
   showInList: false,
   options: {},
+  origin: 'own',
 }
 
 const fresh: DraftRow = {
@@ -39,6 +40,7 @@ const fresh: DraftRow = {
   required: false,
   showInList: true,
   options: defaultOptions('SELECT'),
+  origin: 'own',
 }
 
 beforeEach(() => {
