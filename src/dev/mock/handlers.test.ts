@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest'
+import { buildSampleWorld } from './fixtures'
+import { HANDLERS, UNSUPPORTED, type MockIpcError } from './handlers'
+import { createInvoke } from './tauri'
+
+const world = buildSampleWorld('project')
+const invoke = createInvoke(HANDLERS, world, UNSUPPORTED)
+
+async function rejectionOf(promise: Promise<unknown>): Promise<MockIpcError> {
+  try {
+    await promise
+  } catch (error) {
+    return error as MockIpcError
+  }
+  throw new Error('expected a rejection')
+}
+
+describe('mock invoke', () => {
+  it('answers session_info with the sample project', async () => {
+    expect(await invoke('session_info')).toMatchObject({ kind: 'project', name: '灰港之夜' })
+  })
+
+  it('rejects unknown commands with the command name', async () => {
+    const error = await rejectionOf(invoke('no_such_command'))
+    expect(error.code).toBe('invalid')
+    expect(error.message).toContain('no_such_command')
+  })
+
+  it('refuses unsupported commands with the reason', async () => {
+    const error = await rejectionOf(invoke('session_create_project'))
+    expect(error.message).toContain(UNSUPPORTED.session_create_project!)
+  })
+
+  it('resolves plugin commands without a fixture', async () => {
+    expect(await invoke('plugin:log|log', { level: 1, message: 'x' })).toBeUndefined()
+    expect(await invoke('plugin:event|listen')).toBe(1)
+  })
+
+  it('answers the entry by id and reports missing ids as notFound', async () => {
+    expect(await invoke('entry_get', { id: 'e-linmo' })).toMatchObject({ name: '林默' })
+    const error = await rejectionOf(invoke('entry_get', { id: 'e-missing' }))
+    expect(error.code).toBe('notFound')
+  })
+
+  it('rolls up manuscript word counts from scenes to volumes', async () => {
+    const scenes = world.manuscript.filter((node) => node.kind === 'scene')
+    const total = scenes.reduce((sum, node) => sum + node.wordCount, 0)
+    expect(await invoke('manuscript_book_word_count')).toEqual({
+      words: total,
+      all: scenes.reduce((sum, node) => sum + node.wordCountAll, 0),
+    })
+    const volume = await invoke('manuscript_word_count', { id: 'vol-1' })
+    expect((volume as { words: number }).words).toBeGreaterThan(0)
+  })
+
+  it('resolves @handle mentions and reports unknown ones', async () => {
+    expect(await invoke('mention_resolve', { text: '@linmo' })).toEqual({
+      status: 'resolved',
+      entryId: 'e-linmo',
+      display: '林默',
+      kind: { type: 'name' },
+    })
+    expect(await invoke('mention_resolve', { text: '@nobody' })).toEqual({
+      status: 'unresolved',
+      reason: { code: 'unknownHandle' },
+    })
+  })
+
+  it('validates calendar parts through the real rules', async () => {
+    const violations = await invoke('calendar_validate', { rulesetId: 'rs-harbor', parts: { month: 9 } })
+    expect(violations).toEqual([{ part: 'month', code: 'out_of_range' }])
+  })
+
+  it('lists the scenes that mention an entry in reading order', async () => {
+    const scenes = (await invoke('scenes_mentioning', { entryId: 'e-linmo' })) as string[]
+    expect(scenes).toEqual(['sc-1-1', 'sc-3-2'])
+  })
+
+  it('merges graph settings patches over the defaults', async () => {
+    const merged = (await invoke('graph_settings_set', { patch: { display: { arrows: false } } })) as {
+      display: { arrows: boolean; edgeLabels: boolean }
+    }
+    expect(merged.display.arrows).toBe(false)
+    expect(merged.display.edgeLabels).toBe(true)
+  })
+
+  it('answers the settings the stores read', async () => {
+    expect(await invoke('setting_get', { key: 'handleSyncByDefault' })).toBe('true')
+    expect(await invoke('setting_get', { key: 'missing' })).toBeNull()
+  })
+})
