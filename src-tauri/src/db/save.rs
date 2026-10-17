@@ -1132,7 +1132,7 @@ mod tests {
 
     /// A group with type `T` and slots `a` (TEXT) and `b` (SELECT). Returns `(type_id, a, b)`.
     fn fixture(conn: &Connection) -> (String, String, String) {
-        let t = create_type(conn, "T", "c", "s").unwrap();
+        let t = create_type(conn, "T", "entity-character", "s").unwrap();
         let a = create_slot(conn, &t.id, "a", SlotKind::Text, false, false, None).unwrap();
         let b = create_slot(conn, &t.id, "b", SlotKind::Select, false, false, Some("[]")).unwrap();
         (t.id, a.id, b.id)
