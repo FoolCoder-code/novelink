@@ -170,6 +170,15 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
 <style scoped>
 .nl-multi {
   position: relative;
+  min-width: 0;
+  max-width: 100%;
+}
+.nl-multi .nl-pill {
+  max-width: 100%;
+  height: auto;
+  min-height: 24px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .nl-multi--disabled {
   background: var(--surface-0);

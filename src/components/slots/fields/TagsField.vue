@@ -89,6 +89,17 @@ function onKeydown(event: KeyboardEvent) {
 </template>
 
 <style scoped>
+.nl-tags {
+  min-width: 0;
+  max-width: 100%;
+}
+.nl-tags .nl-pill {
+  max-width: 100%;
+  height: auto;
+  min-height: 24px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .nl-tags--disabled {
   background: var(--surface-0);
   box-shadow: none;
@@ -98,7 +109,8 @@ function onKeydown(event: KeyboardEvent) {
 }
 .nl-tags__input {
   flex: 1 1 96px;
-  min-width: 96px;
+  min-width: 0;
+  max-width: 100%;
   height: 24px;
   padding: 0 4px;
   border: 0;
