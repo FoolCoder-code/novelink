@@ -34,7 +34,7 @@ it('passes handle and alias key through to entry_save', async () => {
   const withHandle = {
     values: [],
     handle: 'lin-mo',
-    aliases: [{ id: null, text: '船夫', key: 'boat', isPrimary: false }],
+    aliases: [{ id: 'a1', text: '船夫', key: 'boat', isPrimary: true }],
   }
   call.mockResolvedValue('result')
   await save.saveEntry('e1', withHandle)

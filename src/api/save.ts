@@ -20,7 +20,7 @@ export interface EntryChanges {
   values: ValueChange[]
   /** `null` or absent leaves the handle unchanged. */
   handle?: string | null
-  /** `null` leaves the aliases unchanged. */
+  /** `null` leaves the aliases unchanged. Only the primary alias (with its id) is written. */
   aliases: AliasDraft[] | null
 }
 
