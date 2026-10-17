@@ -1,4 +1,6 @@
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #app { margin: 0; height: 100%; }
+:root, [data-theme="light"] { color-scheme: light; }
+[data-theme="dark"] { color-scheme: dark; }
 body { background: var(--surface-1); color: var(--ink); font-family: var(--font-sans); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; } }
