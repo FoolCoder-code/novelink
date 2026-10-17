@@ -1,7 +1,12 @@
+import { createPinia, setActivePinia } from 'pinia'
 import { mount, type VueWrapper } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { defineComponent, h } from 'vue'
 import ImageField from './ImageField.vue'
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
 
 const placeholderStub = defineComponent({
   name: 'ImagePlaceholder',
@@ -71,7 +76,7 @@ describe('ImageField', () => {
   it('labels a single image with its file name and removes it to null', async () => {
     const wrapper = mountField('assets/hero.png')
     expect(placeholders(wrapper)[0].props('label')).toBe('hero.png')
-    await wrapper.get('button[aria-label="移除圖片 hero.png"]').trigger('click')
+    await wrapper.get('button[aria-label="移除圖片 Remove image hero.png"]').trigger('click')
     expect(emitted(wrapper)).toEqual([[null]])
   })
 
@@ -83,14 +88,14 @@ describe('ImageField', () => {
   it('shows every image in multiple mode and removes one from the list', async () => {
     const wrapper = mountField(['a/one.png', 'b\\two.jpg'], { multiple: true })
     expect(placeholders(wrapper).map((item) => item.props('label'))).toEqual(['one.png', 'two.jpg'])
-    await wrapper.get('button[aria-label="移除圖片 two.jpg"]').trigger('click')
+    await wrapper.get('button[aria-label="移除圖片 Remove image two.jpg"]').trigger('click')
     expect(emitted(wrapper)).toEqual([[['a/one.png']]])
   })
 
   it('does not render an add button', () => {
     const wrapper = mountField(['a/one.png'], { multiple: true })
     expect(wrapper.findAll('button').map((button) => button.attributes('aria-label'))).toEqual([
-      '移除圖片 one.png',
+      '移除圖片 Remove image one.png',
     ])
   })
 
@@ -102,7 +107,7 @@ describe('ImageField', () => {
   it('puts the input id on the first remove button and marks it invalid', () => {
     const wrapper = mountField(['a/one.png', 'a/two.png'], { multiple: true, invalid: true })
     const first = wrapper.get('#portrait')
-    expect(first.attributes('aria-label')).toBe('移除圖片 one.png')
+    expect(first.attributes('aria-label')).toBe('移除圖片 Remove image one.png')
     expect(first.attributes('aria-invalid')).toBe('true')
     expect(wrapper.findAll('#portrait')).toHaveLength(1)
   })
