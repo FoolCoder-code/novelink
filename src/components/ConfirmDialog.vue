@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
 
 const TITLE_ID = 'cd-title'
@@ -7,12 +8,13 @@ const TEXT_ID = 'cd-text'
 const FOCUSABLE = 'button, input, select, [tabindex]'
 
 const dirty = useDirtyStore()
+const confirm = useConfirmStore()
 const dialogEl = ref<HTMLElement | null>(null)
 const cancelBtn = ref<HTMLButtonElement | null>(null)
 let returnFocus: HTMLElement | null = null
 
 watch(
-  () => dirty.confirmOpen,
+  () => dirty.confirmOpen || confirm.request !== null,
   (isOpen) => {
     if (isOpen) {
       returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -69,6 +71,35 @@ function trapTab(e: KeyboardEvent) {
           捨棄 Discard
         </button>
         <button type="button" class="nl-btn nl-btn--primary" @click="dirty.answer('save')">儲存 Save</button>
+      </footer>
+    </section>
+  </div>
+  <div v-else-if="confirm.request" class="nl-confirm-scrim">
+    <section
+      ref="dialogEl"
+      class="nl-confirm"
+      role="alertdialog"
+      aria-modal="true"
+      :aria-labelledby="TITLE_ID"
+      :aria-describedby="TEXT_ID"
+      @keydown.esc.stop="confirm.answer(false)"
+      @keydown.tab="trapTab"
+    >
+      <h2 :id="TITLE_ID" class="nl-confirm__title">{{ confirm.request.title }}</h2>
+      <p :id="TEXT_ID" class="nl-confirm__text">{{ confirm.request.text }}</p>
+
+      <footer class="nl-confirm__actions">
+        <button ref="cancelBtn" type="button" class="nl-btn nl-btn--secondary" @click="confirm.answer(false)">
+          取消 Cancel
+        </button>
+        <button
+          type="button"
+          class="nl-btn nl-btn--secondary"
+          :class="{ 'nl-confirm__danger': confirm.request.danger }"
+          @click="confirm.answer(true)"
+        >
+          {{ confirm.request.confirmLabel }}
+        </button>
       </footer>
     </section>
   </div>

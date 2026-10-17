@@ -1,6 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
 import ConfirmDialog from './ConfirmDialog.vue'
 
@@ -109,5 +110,31 @@ describe('ConfirmDialog', () => {
     expect(document.activeElement).toBe(outside)
     wrapper.unmount()
     outside.remove()
+  })
+})
+
+describe('ConfirmDialog request mode', () => {
+  const request = { title: '刪除條目 Delete entry', text: '不可復原。', confirmLabel: '刪除 Delete', danger: true }
+
+  it('starts focus on Cancel and resolves true on the confirm button', async () => {
+    const wrapper = mount(ConfirmDialog, { attachTo: document.body })
+    const confirm = useConfirmStore()
+    const result = confirm.ask(request)
+    await flushPromises()
+    expect(wrapper.find('h2').text()).toBe('刪除條目 Delete entry')
+    expect(document.activeElement?.textContent?.trim()).toBe('取消 Cancel')
+    await wrapper.findAll('button')[1].trigger('click')
+    await expect(result).resolves.toBe(true)
+    expect(confirm.request).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('treats Escape as cancel', async () => {
+    const wrapper = mount(ConfirmDialog, { attachTo: document.body })
+    const result = useConfirmStore().ask(request)
+    await flushPromises()
+    await wrapper.find('[role="alertdialog"]').trigger('keydown', { key: 'Escape' })
+    await expect(result).resolves.toBe(false)
+    wrapper.unmount()
   })
 })
