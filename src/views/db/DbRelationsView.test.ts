@@ -14,6 +14,7 @@ import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import DbRelationsView from './DbRelationsView.vue'
+import DbEntryLayout from './DbEntryLayout.vue'
 
 vi.mock('@/api/save')
 vi.mock('@/api/summary')
@@ -64,9 +65,12 @@ async function mountView(path = '/db/t-char/e1/relations') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/db/:typeId/:entryId/relations', component: DbRelationsView },
       { path: '/db/:typeId', component: stub },
-      { path: '/db/:typeId/:entryId', component: stub },
+      {
+        path: '/db/:typeId/:entryId',
+        component: DbEntryLayout,
+        children: [{ path: 'relations', component: DbRelationsView, meta: { entryTab: 'relations' } }],
+      },
     ],
   })
   await router.push(path)
@@ -174,7 +178,7 @@ describe('DbRelationsView states', () => {
   it('shows a not-found state with a link back to the type', async () => {
     vi.mocked(getEntry).mockRejectedValue({ code: 'notFound', message: 'x' })
     const { wrapper } = await mountView()
-    expect(wrapper.text()).toContain('找不到這個條目')
+    expect(wrapper.text()).toContain('找不到此條目')
     expect(wrapper.find('a').attributes('href')).toBe('/db/t-char')
     expect(wrapper.findComponent(AliasEditor).exists()).toBe(false)
   })

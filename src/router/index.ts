@@ -66,9 +66,15 @@ function dbRoutes(prefix: string): RouteRecordRaw[] {
           component: () => import('@/views/db/DbTypeView.vue'),
           children: [
             { path: '', component: () => import('@/views/db/DbEmptyDetail.vue') },
-            { path: ':entryId', component: () => import('@/views/db/DbEntryView.vue') },
-            { path: ':entryId/relations', component: () => import('@/views/db/DbRelationsView.vue') },
-            { path: ':entryId/appearances', component: () => import('@/views/db/DbAppearancesView.vue') },
+            {
+              path: ':entryId',
+              component: () => import('@/views/db/DbEntryLayout.vue'),
+              children: [
+                { path: '', component: () => import('@/views/db/DbEntryView.vue'), meta: { entryTab: 'profile' } },
+                { path: 'relations', component: () => import('@/views/db/DbRelationsView.vue'), meta: { entryTab: 'relations' } },
+                { path: 'appearances', component: () => import('@/views/db/DbAppearancesView.vue'), meta: { entryTab: 'appearances' } },
+              ],
+            },
           ],
         },
       ],

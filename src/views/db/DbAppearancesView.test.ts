@@ -15,6 +15,9 @@ import ViewBar from '@/components/db/ViewBar.vue'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import DbAppearancesView from './DbAppearancesView.vue'
+import DbEntryLayout from './DbEntryLayout.vue'
+
+const appearancesRoute = { path: 'appearances', component: DbAppearancesView, meta: { entryTab: 'appearances' } }
 
 vi.mock('@/api/manuscript')
 vi.mock('@/api/summary')
@@ -69,9 +72,10 @@ async function mountView(kind: 'project' | 'group' = 'project') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/db/:typeId/:entryId/appearances', component: DbAppearancesView },
-      { path: '/group/db/:typeId/:entryId/appearances', component: DbAppearancesView },
       { path: '/db/:typeId', component: stub },
+      { path: '/db/:typeId/:entryId', component: DbEntryLayout, children: [appearancesRoute] },
+      { path: '/group/db/:typeId', component: stub },
+      { path: '/group/db/:typeId/:entryId', component: DbEntryLayout, children: [appearancesRoute] },
     ],
   })
   await router.push(`${prefix}/t-char/e1/appearances`)

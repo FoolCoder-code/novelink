@@ -1,34 +1,28 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { onBeforeRouteUpdate, RouterLink, useRoute, useRouter } from 'vue-router'
-import EntryHeader from '@/components/db/entry/EntryHeader.vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
 import { useEntryDraft } from '@/components/db/entry/useEntryDraft'
+import { useEntryContext } from '@/components/db/entry/entryContext'
+import type { DraftField } from '@/components/db/entry/useEntryDraft'
 import SlotField from '@/components/slots/SlotField.vue'
-import { isIpcError } from '@/api/ipc'
 import { saveEntry } from '@/api/save'
-import { getEntry, listEntryAliases, listEntryValues, type EffectiveEntry } from '@/api/world'
-import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
-import { useConfirmStore } from '@/stores/confirm'
+import { listEntryValues } from '@/api/world'
 import { useDbStore } from '@/stores/db'
-import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import type { ListOptions, RelationOptions, TableOptions, Value } from '@/db/slots'
-import type { DraftField } from '@/components/db/entry/useEntryDraft'
 
 const route = useRoute()
-const router = useRouter()
 const db = useDbStore()
-const confirm = useConfirmStore()
 const session = useSessionStore()
 const toast = useToastStore()
+const ctx = useEntryContext()
 const typeId = computed(() => String(route.params.typeId))
 const entryId = computed(() => String(route.params.entryId))
 const prefix = computed(() => (route.path.startsWith('/group') ? '/group/db' : '/db'))
-const type = computed(() => db.typeById(typeId.value)?.entryType)
 const noSlots = computed(() => db.slots[typeId.value]?.length === 0)
+const slotsReady = computed(() => db.slots[typeId.value] !== undefined)
 const slotsInGroup = computed(() => db.isGroupType(typeId.value) && session.kind === 'project')
-const summary = computed(() => db.summaries.find((s) => s.id === entryId.value))
 const emptyText = computed(() =>
   slotsInGroup.value
     ? '這個類型的欄位在群組中設計，專案內無法修改 Fields are designed in the group'
@@ -57,29 +51,22 @@ function edit(slotId: string, value: Value) {
 }
 
 const loading = ref(true)
-const notFound = ref(false)
-const entry = ref<EffectiveEntry | null>(null)
-const entryName = ref('')
 const saving = ref(false)
 const gridEl = ref<HTMLElement | null>(null)
 
-const dirtyStore = useDirtyStore()
-const guard = useUnsavedGuard(`entry:${entryId.value}`, {
-  save: async () => {
-    if (!(await persist())) throw new Error('save blocked')
-  },
-  discard: () => draft.discard(),
-})
-
+// Report the draft to the layout, which owns the header Save button and the guard.
+const profile = ctx.profile
 watch(
   () => draft.dirty.value,
-  (dirty) => (dirty ? guard.markDirty() : guard.markClean()),
+  (dirty) => (profile.dirty = dirty),
 )
-
-// Leaving for another entry or type asks first; the reload runs after the switch.
-onBeforeRouteUpdate(async (to, from) => {
-  if (to.params.typeId === from.params.typeId && to.params.entryId === from.params.entryId) return true
-  return dirtyStore.confirmDiscard()
+watch(saving, (value) => (profile.saving = value))
+profile.save = () => persist()
+profile.discard = () => draft.discard()
+onUnmounted(() => {
+  profile.dirty = false
+  profile.save = null
+  profile.discard = null
 })
 
 let seq = 0
@@ -107,31 +94,19 @@ async function load() {
   const tid = typeId.value
   const id = entryId.value
   loading.value = true
-  notFound.value = false
   attempted.value = false
   touched.value = {}
   try {
     if (!db.slots[tid]) await db.loadSlots(tid)
-    if (!db.slots[tid]) {
-      if (token === seq) entry.value = null
-      return
-    }
-    const [found, values, aliases] = await Promise.all([
-      getEntry(id),
-      listEntryValues(id),
-      listEntryAliases(id),
-    ])
+    if (!db.slots[tid]) return
+    const values = await listEntryValues(id)
     if (token !== seq) return
-    entry.value = found
-    entryName.value = aliases.find((a) => a.isPrimary)?.text ?? ''
-    draft.reset({ source: found.source, values })
+    draft.reset({ source: ctx.entry.value.source, values })
     const ids = relationIds()
     if (ids.length > 0) await db.cacheNames(ids)
   } catch (e) {
     if (token !== seq) return
-    entry.value = null
-    if (isIpcError(e) && e.code === 'notFound') notFound.value = true
-    else toast.pushError(e)
+    toast.pushError(e)
   } finally {
     if (token === seq) loading.value = false
   }
@@ -161,13 +136,13 @@ async function persist(): Promise<boolean> {
   }
   const changes = draft.toChanges()
   if (changes.values.length === 0) {
-    guard.markClean()
+    profile.dirty = false
     return true
   }
   saving.value = true
   try {
     const saved = await saveEntry(entryId.value, changes)
-    entry.value = saved.entry
+    ctx.setEntry(saved.entry)
     draft.reset({ source: saved.entry.source, values: saved.values })
     try {
       await db.refresh()
@@ -183,52 +158,13 @@ async function persist(): Promise<boolean> {
   }
 }
 
-// Only entries this file owns; the backend refuses group entries.
-async function remove() {
-  const name = entryName.value || entry.value?.handle || '條目'
-  const ok = await confirm.ask({
-    title: '刪除條目 Delete entry',
-    text: `刪除「${name}」後無法復原，關係、事件與出現紀錄也會一併移除，未儲存的變更會遺失。Deleting cannot be undone.`,
-    confirmLabel: '刪除 Delete',
-    danger: true,
-  })
-  if (!ok) return
-  if (!(await db.removeEntry(entryId.value))) return
-  draft.discard()
-  guard.markClean()
-  await router.push(`${prefix.value}/${typeId.value}`)
-  toast.push(`已刪除條目：${name} Deleted`, 'success')
-}
-
 watch(() => [typeId.value, entryId.value], load, { immediate: true })
 </script>
 
 <template>
-  <section class="dbe-entry">
+  <div class="dbe-entry">
     <p v-if="loading" class="dbe-entry__status">載入中… Loading</p>
-    <div v-else-if="notFound" class="dbe-entry__status">
-      <p>找不到此條目。Entry not found.</p>
-      <RouterLink :to="`${prefix}/${typeId}`">返回類型 Back to type</RouterLink>
-    </div>
-    <template v-else-if="entry">
-      <EntryHeader
-        :type-id="typeId"
-        :entry-id="entryId"
-        :entry-name="entryName"
-        :type-name="type?.name ?? ''"
-        :type-shape="type?.shape ?? ''"
-        :type-color="type?.color ?? ''"
-        :source="entry.source"
-        tab="profile"
-        :handle="entry.handle"
-        :handle-conflict="summary?.handleConflict ?? false"
-        show-save
-        :can-save="draft.dirty.value"
-        :saving="saving"
-        :deletable="entry.source === 'own'"
-        @save="persist"
-        @delete="remove"
-      />
+    <template v-else-if="slotsReady">
       <p v-if="draft.isGroup.value" class="dbe-entry__hint">這是群組條目。覆寫的欄位只影響這個專案。</p>
       <div v-if="noSlots" class="dbe-entry__empty">
         <h2 class="dbe-entry__empty-title">這個類型還沒有欄位 This type has no fields yet</h2>
@@ -267,7 +203,7 @@ watch(() => [typeId.value, entryId.value], load, { immediate: true })
         </div>
       </div>
     </template>
-  </section>
+  </div>
 </template>
 
 <style scoped>
@@ -275,7 +211,6 @@ watch(() => [typeId.value, entryId.value], load, { immediate: true })
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding-bottom: 24px;
   container-type: inline-size;
 }
 .dbe-entry__status {
@@ -289,7 +224,6 @@ watch(() => [typeId.value, entryId.value], load, { immediate: true })
 }
 .dbe-entry__hint {
   margin: 0;
-  padding: 0 24px;
   font-size: 12px;
   line-height: 16px;
   color: var(--ink-muted);
@@ -298,13 +232,11 @@ watch(() => [typeId.value, entryId.value], load, { immediate: true })
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px 20px;
-  padding: 0 24px;
 }
 .dbe-entry__empty {
   display: grid;
   justify-items: start;
   gap: 8px;
-  margin: 0 24px;
   padding: 24px;
   border: 1px dashed var(--border);
   border-radius: var(--radius-lg);
