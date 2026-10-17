@@ -156,3 +156,37 @@ describe('App sidebar and DB store', () => {
     expect(db.currentTypeId).toBeNull()
   })
 })
+
+describe('App command palette', () => {
+  function pressCtrlK(target: EventTarget = window) {
+    target.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }))
+  }
+
+  it('opens with Ctrl K and closes with a second press', async () => {
+    const { wrapper } = await mountAt('/overview', projectSession)
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    pressCtrlK()
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    pressCtrlK()
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+  })
+
+  it('opens with Ctrl K while focus is in a text input', async () => {
+    const { wrapper } = await mountAt('/overview', projectSession)
+    const field = document.createElement('input')
+    document.body.append(field)
+    field.focus()
+    pressCtrlK(field)
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    field.remove()
+  })
+
+  it('opens from the title bar search button', async () => {
+    const { wrapper } = await mountAt('/overview', projectSession)
+    await wrapper.find('button.nl-titlebar__search').trigger('click')
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+  })
+})
