@@ -1,6 +1,7 @@
-import { createRouter, createWebHashHistory, type RouteRecordRaw, type RouterHistory } from 'vue-router'
+import { createRouter, createWebHashHistory, type RouteMeta, type RouteRecordRaw, type RouterHistory } from 'vue-router'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
+import { useLabel } from '@/i18n/label'
 import { navigationFor, type NavScope } from '@/shell/navigation'
 
 declare module 'vue-router' {
@@ -17,6 +18,16 @@ const scopes: NavScope[] = ['project', 'group']
 const publicPaths = new Set(['/projects'])
 const dbPrefixes = ['/db', '/group/db']
 
+/** The title is read at navigation time, so a route opened after a language switch shows the new text. */
+function titledMeta(title: () => string, rest: Omit<RouteMeta, 'title'> = {}): RouteMeta {
+  return {
+    ...rest,
+    get title() {
+      return title()
+    },
+  }
+}
+
 function stubRoutes(): RouteRecordRaw[] {
   const seen = new Set<string>(['/overview', '/projects', '/settings/global', ...dbPrefixes])
   const routes: RouteRecordRaw[] = []
@@ -28,7 +39,7 @@ function stubRoutes(): RouteRecordRaw[] {
       routes.push({
         path: item.to,
         component: () => import('@/views/StubView.vue'),
-        meta: { title: item.label, public: publicPaths.has(item.to) },
+        meta: titledMeta(() => item.label, { public: publicPaths.has(item.to) }),
       })
     }
   }
@@ -49,12 +60,17 @@ function dbRoutes(prefix: string): RouteRecordRaw[] {
     {
       path: prefix,
       component: () => import('@/views/db/DbLayout.vue'),
-      meta: { title: '設定庫 DB', sidebar: true },
+      meta: titledMeta(() => useLabel()('設定庫', 'DB'), { sidebar: true }),
       children: [
         {
           path: '',
           component: () => import('@/views/db/DbEmptyDetail.vue'),
-          props: { message: '尚無類型。請先新增類型。', showNewType: true },
+          props: {
+            get message() {
+              return useLabel()('尚無類型。請先新增類型。', 'No types yet. Add a type first.')
+            },
+            showNewType: true,
+          },
           beforeEnter: () => firstTypeRedirect(prefix),
         },
         {
@@ -91,12 +107,12 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
       {
         path: '/projects',
         component: () => import('@/views/ProjectsView.vue'),
-        meta: { title: '專案 Projects', public: true },
+        meta: titledMeta(() => useLabel()('專案', 'Projects'), { public: true }),
       },
       {
         path: '/settings/global',
         component: () => import('@/views/GlobalSettingsView.vue'),
-        meta: { title: '全域設定 Global settings', public: true },
+        meta: titledMeta(() => useLabel()('全域設定', 'Global settings'), { public: true }),
       },
       ...dbRoutes('/db'),
       ...dbRoutes('/group/db'),
