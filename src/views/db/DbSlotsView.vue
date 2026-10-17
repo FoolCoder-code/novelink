@@ -118,7 +118,7 @@ async function commit(): Promise<void> {
     if (projectSlotMode.value) rebase(db.slots[typeId.value] ?? [])
     await db.refresh()
   } catch {
-    /* the draft is already rebased on the saved slots */
+    /* a failed reload keeps the draft as it is */
   }
 }
 
