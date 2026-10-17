@@ -22,6 +22,10 @@ const cases: [string, () => Promise<unknown>, unknown[]][] = [
   ['updateSlot', () => world.updateSlot('s1', 'Age', false, true, '["a"]'), ['slot_update', { id: 's1', name: 'Age', required: false, showInList: true, optionsJson: '["a"]' }]],
   ['deleteSlot', () => world.deleteSlot('s1'), ['slot_delete', { id: 's1' }]],
   ['reorderSlots', () => world.reorderSlots('t1', ['s1', 's2']), ['slots_reorder', { typeId: 't1', ids: ['s1', 's2'] }]],
+  ['createProjectSlot', () => world.createProjectSlot('t1', 'Age', 'NUMBER', true, false, null), ['project_slot_create', { groupTypeId: 't1', name: 'Age', kind: 'NUMBER', required: true, showInList: false, optionsJson: null }]],
+  ['updateProjectSlot', () => world.updateProjectSlot('s1', 'Age', false, true, null), ['project_slot_update', { id: 's1', name: 'Age', required: false, showInList: true, optionsJson: null }]],
+  ['deleteProjectSlot', () => world.deleteProjectSlot('s1'), ['project_slot_delete', { id: 's1' }]],
+  ['reorderProjectSlots', () => world.reorderProjectSlots('t1', ['s1', 's2']), ['project_slots_reorder', { groupTypeId: 't1', ids: ['s1', 's2'] }]],
   ['listEntries (all)', () => world.listEntries(null), ['entries_list', { typeId: null }]],
   ['listEntries (by type)', () => world.listEntries('t1'), ['entries_list', { typeId: 't1' }]],
   ['getEntry', () => world.getEntry('e1'), ['entry_get', { id: 'e1' }]],
@@ -81,7 +85,7 @@ const worldSource = read('src/api/world.ts')
 const wrapperCommands = [...worldSource.matchAll(/call<[^>]*>\('(\w+)'/g)].map((m) => m[1])
 
 it('finds the Rust commands', () => {
-  expect(rustCommands).toHaveLength(23)
+  expect(rustCommands).toHaveLength(27)
 })
 
 it.each(rustCommands)('wraps Rust command %s', (name) => {

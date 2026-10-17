@@ -30,6 +30,9 @@ export interface EffectiveType {
   source: TypeSource
 }
 
+/** `group` slots are read-only in a project. `project` slots are the project's own on a group type. */
+export type SlotOrigin = 'own' | 'group' | 'project'
+
 export interface Slot {
   id: string
   typeId: string
@@ -39,6 +42,8 @@ export interface Slot {
   showInList: boolean
   optionsJson: string | null
   sort: number
+  /** Set on `listSlots` results only. */
+  origin?: SlotOrigin
 }
 
 export function listTypes(): Promise<EffectiveType[]> {
@@ -98,9 +103,38 @@ export function reorderSlots(typeId: string, ids: string[]): Promise<void> {
   return recordSaved(call<void>('slots_reorder', { typeId, ids }))
 }
 
+export function createProjectSlot(
+  groupTypeId: string,
+  name: string,
+  kind: SlotKind,
+  required: boolean,
+  showInList: boolean,
+  optionsJson: string | null,
+): Promise<Slot> {
+  return recordSaved(call<Slot>('project_slot_create', { groupTypeId, name, kind, required, showInList, optionsJson }))
+}
+
+export function updateProjectSlot(
+  id: string,
+  name: string,
+  required: boolean,
+  showInList: boolean,
+  optionsJson: string | null,
+): Promise<Slot> {
+  return recordSaved(call<Slot>('project_slot_update', { id, name, required, showInList, optionsJson }))
+}
+
+export function deleteProjectSlot(id: string): Promise<void> {
+  return recordSaved(call<void>('project_slot_delete', { id }))
+}
+
+export function reorderProjectSlots(groupTypeId: string, ids: string[]): Promise<void> {
+  return recordSaved(call<void>('project_slots_reorder', { groupTypeId, ids }))
+}
+
 export type EntrySource = 'own' | 'group' | 'overridden'
 
-export type ValueSource = 'own' | 'group' | 'override'
+export type ValueSource = 'own' | 'group' | 'override' | 'project'
 
 export interface EffectiveEntry {
   id: string
