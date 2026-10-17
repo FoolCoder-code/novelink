@@ -26,6 +26,16 @@ interface Snapshot {
   serialized: string
 }
 
+// Group fields first, then project fields; each set keeps its own sort order.
+function listOrder(a: Slot, b: Slot): number {
+  return Number(a.origin === 'project') - Number(b.origin === 'project') || a.sort - b.sort
+}
+
+// Project fields are the project's own values, so they are never inherited or overridden.
+function isProjectField(slot: Slot): boolean {
+  return slot.origin === 'project'
+}
+
 export function useEntryDraft(slots: MaybeRefOrGetter<Slot[]>) {
   const base = shallowRef<EntryBaseline>({ source: 'own', values: [] })
   const group = ref(false)
@@ -34,7 +44,7 @@ export function useEntryDraft(slots: MaybeRefOrGetter<Slot[]>) {
   const snapshots = shallowRef<Record<string, Snapshot>>({})
 
   function build(input: EntryBaseline) {
-    const sorted = [...toValue(slots)].sort((a, b) => a.sort - b.sort)
+    const sorted = [...toValue(slots)].sort(listOrder)
     const stored = new Map(input.values.map((v) => [v.slotId, v]))
     const nextFields: Record<string, DraftField> = {}
     const nextSnapshots: Record<string, Snapshot> = {}
@@ -43,7 +53,8 @@ export function useEntryDraft(slots: MaybeRefOrGetter<Slot[]>) {
       const options = parseOptions(slot.kind, slot.optionsJson)
       const row = stored.get(slot.id)
       const value = parseValue(slot.kind, options, row?.valueJson)
-      const mode: FieldState = !group.value ? 'own' : row?.source === 'override' ? 'overridden' : 'inherited'
+      const mode: FieldState =
+        !group.value || isProjectField(slot) ? 'own' : row?.source === 'override' ? 'overridden' : 'inherited'
       nextFields[slot.id] = { slot, options, value, mode }
       nextSnapshots[slot.id] = { mode, serialized: serializeValue(slot.kind, options, value) }
     }
@@ -90,7 +101,7 @@ export function useEntryDraft(slots: MaybeRefOrGetter<Slot[]>) {
       const field = fields.value[id]
       const snap = snapshots.value[id]
       if (!field || !snap) continue
-      if (!group.value) {
+      if (!group.value || isProjectField(field.slot)) {
         if (!isSlotDirty(id)) continue
         const empty = isEmptyValue(field.slot.kind, field.value)
         const valueJson = empty ? null : serializeValue(field.slot.kind, field.options, field.value)
