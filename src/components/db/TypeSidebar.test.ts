@@ -151,6 +151,28 @@ describe('TypeSidebar', () => {
     return wrapper.findAll('button').find((b) => b.text().includes('欄位設計'))!
   }
 
+  describe('pressed slots button style', () => {
+    const sfc = readFileSync(resolve(process.cwd(), 'src/components/db/TypeSidebar.vue'), 'utf8')
+    const tokens = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8')
+    const pressed = sfc.match(/\.dbs__foot \.nl-btn\[aria-pressed='true'\] \{([^}]*)\}/)?.[1] ?? ''
+
+    it('uses the selected-item tint and accent text, not a solid accent fill', () => {
+      expect(pressed).toMatch(/background\s*:\s*var\(--accent-tint\)/)
+      expect(pressed).toMatch(/color\s*:\s*var\(--accent-text\)/)
+      expect(pressed).toMatch(/border-color\s*:\s*var\(--accent-text\)/)
+      expect(pressed).not.toMatch(/var\(--accent\)|var\(--on-accent\)|#|rgb/)
+    })
+
+    it('has no solid hover override for the pressed state', () => {
+      expect(sfc).not.toMatch(/aria-pressed='true'\]:hover/)
+    })
+
+    it('uses tint and text tokens defined for both themes', () => {
+      expect(tokens.match(/--accent-tint:/g)).toHaveLength(2)
+      expect(tokens.match(/--accent-text:/g)).toHaveLength(2)
+    })
+  })
+
   it('marks the slots button pressed on the slots route only', async () => {
     const onSlots = await setup('/db/t-char/slots')
     expect(slotsButton(onSlots.wrapper).attributes('aria-pressed')).toBe('true')
