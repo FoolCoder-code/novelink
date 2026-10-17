@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ArrowDown, Plus, SlidersHorizontal } from 'lucide-vue-next'
 import EntityShape from '@/components/db/EntityShape.vue'
@@ -8,10 +8,12 @@ import VersionSwitch from '@/components/db/VersionSwitch.vue'
 import type { EffectiveType } from '@/api/world'
 import { useLabel } from '@/i18n/label'
 import { useDbStore } from '@/stores/db'
+import { useLastEntryStore } from '@/stores/lastEntry'
 import { useSessionStore } from '@/stores/session'
 
 const db = useDbStore()
 const session = useSessionStore()
+const lastEntries = useLastEntryStore()
 const route = useRoute()
 const router = useRouter()
 const label = useLabel()
@@ -29,6 +31,25 @@ function typeBase(id: string): string {
 
 function typeTo(id: string): string {
   return onSlots.value ? `${typeBase(id)}/slots` : typeBase(id)
+}
+
+// Remembers the entry page shown for the active type, so the Slots toggle can return to it.
+watch(
+  () => route.path,
+  () => {
+    if (activeTypeId.value && typeof route.params.entryId === 'string') {
+      lastEntries.remember(typeBase(activeTypeId.value), route.path)
+    }
+  },
+  { immediate: true },
+)
+
+// Off goes to the designer; on returns to the last entry, or the type's entry list.
+async function toggleSlots() {
+  const id = activeTypeId.value
+  if (!id) return
+  const base = typeBase(id)
+  await router.push(onSlots.value ? (lastEntries.recall(base) ?? base) : `${base}/slots`)
 }
 
 const isProject = computed(() => session.kind !== 'group')
@@ -106,15 +127,13 @@ async function onCreated(typeId: string) {
         <Plus aria-hidden="true" />
         {{ label('新增類型', 'New type') }}
       </button>
-      <RouterLink
-        v-if="activeTypeId"
-        :to="`${prefix}/${activeTypeId}/slots`"
+      <button
+        type="button"
         class="nl-btn nl-btn--secondary"
+        :aria-pressed="onSlots"
+        :disabled="!activeTypeId"
+        @click="toggleSlots"
       >
-        <SlidersHorizontal aria-hidden="true" />
-        {{ label('欄位設計', 'Slots') }}
-      </RouterLink>
-      <button v-else type="button" class="nl-btn nl-btn--secondary" disabled>
         <SlidersHorizontal aria-hidden="true" />
         {{ label('欄位設計', 'Slots') }}
       </button>
@@ -214,6 +233,8 @@ async function onCreated(typeId: string) {
   text-decoration: none;
 }
 .dbs__foot .nl-btn svg { margin-right: 4px; }
+.dbs__foot .nl-btn[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.dbs__foot .nl-btn[aria-pressed='true']:hover { background: var(--accent-hover); }
 @media (prefers-reduced-motion: reduce) {
   .dbs__row { transition: none; }
 }

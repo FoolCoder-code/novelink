@@ -34,9 +34,12 @@ function makeRouter() {
       { path: '/db', component: stub },
       { path: '/db/:typeId', component: stub },
       { path: '/db/:typeId/slots', component: stub },
+      { path: '/db/:typeId/:entryId', component: stub },
+      { path: '/db/:typeId/:entryId/relations', component: stub },
       { path: '/group/db', component: stub },
       { path: '/group/db/:typeId', component: stub },
       { path: '/group/db/:typeId/slots', component: stub },
+      { path: '/group/db/:typeId/:entryId', component: stub },
     ],
   })
 }
@@ -144,17 +147,64 @@ describe('TypeSidebar', () => {
     expect(row(wrapper, 0).attributes('href')).toBe('/group/db/t-char')
   })
 
-  it('links the slots page for the selected type', async () => {
-    const { wrapper } = await setup('/db/t-char')
-    const slots = wrapper.findAll('a').find((a) => a.text().includes('欄位設計'))
-    expect(slots?.attributes('href')).toBe('/db/t-char/slots')
+  function slotsButton(wrapper: Awaited<ReturnType<typeof setup>>['wrapper']) {
+    return wrapper.findAll('button').find((b) => b.text().includes('欄位設計'))!
+  }
+
+  it('marks the slots button pressed on the slots route only', async () => {
+    const onSlots = await setup('/db/t-char/slots')
+    expect(slotsButton(onSlots.wrapper).attributes('aria-pressed')).toBe('true')
+    const offSlots = await setup('/db/t-char/e1')
+    expect(slotsButton(offSlots.wrapper).attributes('aria-pressed')).toBe('false')
+  })
+
+  it('opens the slots designer of the selected type when pressed off', async () => {
+    const { wrapper, router } = await setup('/db/t-char')
+    await slotsButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/db/t-char/slots')
+  })
+
+  it('returns to the last entry when pressed on', async () => {
+    const { wrapper, router } = await setup('/db/t-char/e1')
+    await slotsButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/db/t-char/slots')
+    await slotsButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/db/t-char/e1')
+  })
+
+  it('returns to the entry tab that was open', async () => {
+    const { wrapper, router } = await setup('/db/t-char/e1/relations')
+    await slotsButton(wrapper).trigger('click')
+    await flushPromises()
+    await slotsButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/db/t-char/e1/relations')
+  })
+
+  it('keeps the last entry of each scope apart', async () => {
+    const { wrapper, router } = await setup('/group/db/t-char/g1', 'group')
+    await slotsButton(wrapper).trigger('click')
+    await flushPromises()
+    await slotsButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/group/db/t-char/g1')
+  })
+
+  it('falls back to the type entry list when no entry was open', async () => {
+    const { wrapper, router } = await setup('/db/t-char/slots')
+    await slotsButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/db/t-char')
   })
 
   it('disables the slots action when no type is selected', async () => {
     const { wrapper } = await setup('/db')
-    const slots = wrapper.findAll('button').find((b) => b.text().includes('欄位設計'))
-    expect(slots?.attributes('disabled')).toBeDefined()
-    expect(wrapper.findAll('a').some((a) => a.text().includes('欄位設計'))).toBe(false)
+    const slots = slotsButton(wrapper)
+    expect(slots.attributes('disabled')).toBeDefined()
+    expect(slots.attributes('aria-pressed')).toBe('false')
   })
 
   it('opens the new-type dialog and closes it on close', async () => {
