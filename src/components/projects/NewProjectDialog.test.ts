@@ -69,6 +69,7 @@ describe('NewProjectDialog shell', () => {
   it('emits close on Esc, backdrop click and Cancel', async () => {
     const { wrapper } = setup()
     await wrapper.find('section').trigger('keydown', { key: 'Escape' })
+    await wrapper.find('.nl-newproj-scrim').trigger('mousedown')
     await wrapper.find('.nl-newproj-scrim').trigger('click')
     buttonWith('取消').click()
     expect(wrapper.emitted('close')).toHaveLength(3)
@@ -78,6 +79,20 @@ describe('NewProjectDialog shell', () => {
     const { wrapper } = setup()
     await wrapper.find('.nl-newproj__title').trigger('click')
     expect(wrapper.emitted('close')).toBeUndefined()
+  })
+
+  it('does not emit close when a press inside the dialog releases over the scrim', async () => {
+    const { wrapper } = setup()
+    await wrapper.find('#np-name').trigger('mousedown')
+    await wrapper.find('.nl-newproj-scrim').trigger('click')
+    expect(wrapper.emitted('close')).toBeUndefined()
+  })
+
+  it('emits close when a press and release both happen on the scrim', async () => {
+    const { wrapper } = setup()
+    await wrapper.find('.nl-newproj-scrim').trigger('mousedown')
+    await wrapper.find('.nl-newproj-scrim').trigger('click')
+    expect(wrapper.emitted('close')).toHaveLength(1)
   })
 
   it('keeps Tab inside the dialog', async () => {
