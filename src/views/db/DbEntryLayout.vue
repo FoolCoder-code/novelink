@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { onBeforeRouteUpdate, RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import EntryHeader from '@/components/db/entry/EntryHeader.vue'
 import type { EntryTab } from '@/components/db/entry/EntryHeader.vue'
-import { provideEntryContext, type ProfileBridge } from '@/components/db/entry/entryContext'
+import { provideEntryContext } from '@/components/db/entry/entryContext'
+import { useEntryDraft } from '@/components/db/entry/useEntryDraft'
 import { isIpcError } from '@/api/ipc'
-import { getEntry, listEntryAliases, type EffectiveAlias, type EffectiveEntry } from '@/api/world'
+import { saveEntry } from '@/api/save'
+import { getEntry, listEntryAliases, listEntryValues, type EffectiveAlias, type EffectiveEntry } from '@/api/world'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useLabel } from '@/i18n/label'
+import type { ListOptions, TableOptions, Value } from '@/db/slots'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
@@ -25,6 +28,7 @@ const label = useLabel()
 const prefix = computed(() => (route.path.startsWith('/group') ? '/group/db' : '/db'))
 const typeId = computed(() => String(route.params.typeId))
 const entryId = computed(() => String(route.params.entryId))
+const profilePath = computed(() => `${prefix.value}/${typeId.value}/${entryId.value}`)
 const tab = computed<EntryTab>(() => (route.meta.entryTab as EntryTab | undefined) ?? 'profile')
 const entryTabs = useEntryTabStore()
 watch(tab, (next) => entryTabs.remember(next), { immediate: true })
@@ -32,7 +36,10 @@ const entryType = computed(() => db.typeById(typeId.value)?.entryType)
 const summary = computed(() => db.summaries.find((s) => s.id === entryId.value))
 
 const loading = ref(true)
+const draftLoading = ref(true)
+const saving = ref(false)
 const notFound = ref(false)
+const rootEl = ref<HTMLElement | null>(null)
 const entry = ref<EffectiveEntry | null>(null)
 const aliases = ref<EffectiveAlias[]>([])
 // The entry name leads; the primary alias is only the fallback while the name is empty.
@@ -42,17 +49,53 @@ const primaryName = computed(
 const handleConflict = computed(() => summary.value?.handleConflict ?? false)
 const current = computed(() => entry.value as EffectiveEntry)
 
-const profile = reactive<ProfileBridge>({ dirty: false, saving: false, save: null, discard: null })
+const draft = useEntryDraft(() => db.slots[typeId.value] ?? [])
+const attempted = ref(false)
+const touched = ref<Record<string, boolean>>({})
+const shownErrors = computed(() => {
+  const out: Record<string, string> = {}
+  for (const [id, message] of Object.entries(draft.errors())) {
+    if (attempted.value || touched.value[id]) out[id] = message
+  }
+  return out
+})
+
+function markTouched(slotId: string) {
+  touched.value = { ...touched.value, [slotId]: true }
+}
+
+function edit(slotId: string, value: Value) {
+  markTouched(slotId)
+  draft.setValue(slotId, value)
+}
+
+function idsOf(value: unknown): string[] {
+  if (typeof value === 'string') return [value]
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []
+}
+
+// Covers top-level RELATION slots and RELATION columns or items inside LIST and TABLE.
+function relationIds(): string[] {
+  return draft.fieldList.value.flatMap((f) => {
+    if (f.slot.kind === 'RELATION') return idsOf(f.value)
+    if (f.slot.kind !== 'LIST' && f.slot.kind !== 'TABLE') return []
+    const subs = f.slot.kind === 'LIST' ? (f.options as ListOptions).itemFields : (f.options as TableOptions).columns
+    const rows = Array.isArray(f.value) ? (f.value as Record<string, unknown>[]) : []
+    return subs
+      .filter((sub) => sub.kind === 'RELATION')
+      .flatMap((sub) => rows.flatMap((row) => idsOf(row[sub.id])))
+  })
+}
 
 const guard = useUnsavedGuard(`entry:${entryId.value}`, {
   save: async () => {
-    if (!(await profile.save?.())) throw new Error('save blocked')
+    if (!(await persist())) throw new Error('save blocked')
   },
-  discard: () => profile.discard?.(),
+  discard: () => draft.discard(),
 })
 
 watch(
-  () => profile.dirty,
+  () => draft.dirty.value,
   (isDirty) => (isDirty ? guard.markDirty() : guard.markClean()),
 )
 
@@ -63,23 +106,33 @@ provideEntryContext({
   setEntry: (next) => {
     entry.value = next
   },
-  profile,
+  draft,
+  draftLoading,
+  saving,
+  shownErrors,
+  edit,
+  markTouched,
 })
 
-// Any tab switch or entry change asks first when the Profile draft is dirty.
-onBeforeRouteUpdate(() => dirty.confirmDiscard())
+// Tab switches keep the draft here, so only a change of entry or type asks first.
+onBeforeRouteUpdate((to, from) => {
+  if (to.params.typeId === from.params.typeId && to.params.entryId === from.params.entryId) return true
+  return dirty.confirmDiscard()
+})
 
 let seq = 0
 
 async function load() {
   const token = ++seq
-  const id = entryId.value
   loading.value = true
+  draftLoading.value = true
   notFound.value = false
   entry.value = null
   aliases.value = []
+  attempted.value = false
+  touched.value = {}
   try {
-    const [found, list] = await Promise.all([getEntry(id), listEntryAliases(id)])
+    const [found, list] = await Promise.all([getEntry(entryId.value), listEntryAliases(entryId.value)])
     if (token !== seq) return
     entry.value = found
     aliases.value = list
@@ -87,8 +140,74 @@ async function load() {
     if (token !== seq) return
     if (isIpcError(e) && e.code === 'notFound') notFound.value = true
     else toast.pushError(e)
+    return
   } finally {
     if (token === seq) loading.value = false
+  }
+  await loadDraft(token)
+}
+
+async function loadDraft(token: number) {
+  const tid = typeId.value
+  const id = entryId.value
+  try {
+    if (!db.slots[tid]) await db.loadSlots(tid)
+    if (token !== seq || !db.slots[tid]) return
+    const values = await listEntryValues(id)
+    if (token !== seq) return
+    draft.reset({ source: current.value.source, values })
+    const ids = relationIds()
+    if (ids.length > 0) await db.cacheNames(ids)
+  } catch (e) {
+    if (token !== seq) return
+    toast.pushError(e)
+  } finally {
+    if (token === seq) draftLoading.value = false
+  }
+}
+
+function focusField(slotId: string) {
+  const selector = ['input', 'textarea', 'select', 'button']
+    .map((tag) => `[data-slot="${slotId}"] .nl-slot__field ${tag}`)
+    .join(', ')
+  rootEl.value?.querySelector<HTMLElement>(selector)?.focus()
+}
+
+// Save from another tab sends the user back to Profile to show the invalid field.
+async function revealField(slotId: string) {
+  if (tab.value !== 'profile') await router.push(profilePath.value)
+  await nextTick()
+  focusField(slotId)
+}
+
+// Returns false when the save was blocked or failed; the page keeps the draft.
+async function persist(): Promise<boolean> {
+  attempted.value = true
+  const errs = draft.errors()
+  const invalid = draft.fieldList.value.find((f) => errs[f.slot.id])
+  if (invalid) {
+    toast.push(label(`此欄位為必填：${invalid.slot.name}`, `Required: ${invalid.slot.name}`))
+    void revealField(invalid.slot.id)
+    return false
+  }
+  const changes = draft.toChanges()
+  if (changes.values.length === 0) return true
+  saving.value = true
+  try {
+    const saved = await saveEntry(entryId.value, changes)
+    entry.value = saved.entry
+    draft.reset({ source: saved.entry.source, values: saved.values })
+    try {
+      await db.refresh()
+    } catch {
+      /* the list refreshes on the next visit */
+    }
+    return true
+  } catch (e) {
+    toast.pushError(e)
+    return false
+  } finally {
+    saving.value = false
   }
 }
 
@@ -103,7 +222,7 @@ async function remove() {
   })
   if (!ok) return
   if (!(await db.removeEntry(entryId.value))) return
-  profile.discard?.()
+  draft.discard()
   guard.markClean()
   await router.push(`${prefix.value}/${typeId.value}`)
   toast.push(label(`已刪除條目：${name}`, `Deleted entry: ${name}`), 'success')
@@ -113,7 +232,7 @@ watch(() => [typeId.value, entryId.value], load, { immediate: true })
 </script>
 
 <template>
-  <section class="del">
+  <section ref="rootEl" class="del">
     <p v-if="loading" class="del__status">{{ label('載入中…', 'Loading…') }}</p>
     <div v-else-if="notFound" class="del__status">
       <p>{{ label('找不到此條目。', 'Entry not found.') }}</p>
@@ -131,11 +250,10 @@ watch(() => [typeId.value, entryId.value], load, { immediate: true })
         :tab="tab"
         :handle="entry.handle"
         :handle-conflict="handleConflict"
-        :show-save="tab === 'profile'"
-        :can-save="profile.dirty"
-        :saving="profile.saving"
-        :deletable="tab === 'profile' && entry.source === 'own'"
-        @save="profile.save?.()"
+        :can-save="draft.dirty.value"
+        :saving="saving"
+        :deletable="entry.source === 'own'"
+        @save="persist"
         @delete="remove"
       />
       <div class="del__body">

@@ -100,7 +100,6 @@ describe('DbRelationsView header', () => {
     expect(header(wrapper).attributes('data-type')).toBe('角色')
     expect(header(wrapper).attributes('data-tab')).toBe('relations')
     expect(header(wrapper).attributes('data-handle')).toBe('Test')
-    expect(header(wrapper).attributes('data-show-save')).toBe('false')
   })
 
   it('falls back to the primary alias in the header when the name is empty', async () => {
