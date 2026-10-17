@@ -8,12 +8,15 @@ import SlotInspector from '@/components/db/slots-designer/SlotInspector.vue'
 import SlotTable from '@/components/db/slots-designer/SlotTable.vue'
 import { useSlotsDraft, type DraftPatch } from '@/components/db/slots-designer/useSlotsDraft'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
+import { useLabel } from '@/i18n/label'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 
 const BLOCKED_MESSAGE = '請先修正標示的欄位'
+
+const label = useLabel()
 
 const route = useRoute()
 const db = useDbStore()
@@ -136,17 +139,17 @@ function deleteSelected() {
 
     <div v-else-if="!type" class="dsv__missing">
       <p>找不到此類型</p>
-      <RouterLink :to="prefix" class="nl-btn nl-btn--secondary">返回設定庫 Back to DB</RouterLink>
+      <RouterLink :to="prefix" class="nl-btn nl-btn--secondary">{{ label('返回設定庫', 'Back to DB') }}</RouterLink>
     </div>
 
     <template v-else>
       <header class="dsv__head">
         <div class="dsv__titles">
-          <nav aria-label="麵包屑 Breadcrumb">
+          <nav :aria-label="label('麵包屑', 'Breadcrumb')">
             <p class="nl-help">設定庫 / {{ type.entryType.name }}</p>
           </nav>
           <div class="dsv__title-row">
-            <h1 class="dsv__h1">欄位設計 Slots</h1>
+            <h1 class="dsv__h1">{{ label('欄位設計', 'Slots') }}</h1>
             <span class="dsv__chip">
               <EntityShape :shape="type.entryType.shape" :color="type.entryType.color" />
               {{ type.entryType.name }}
@@ -156,12 +159,12 @@ function deleteSelected() {
         <div class="dsv__actions">
           <button type="button" class="nl-btn nl-btn--secondary" :disabled="readOnly" @click="addSlot">新增欄位</button>
           <button type="button" class="nl-btn nl-btn--primary" :disabled="!canSave" @click="onSave">
-            {{ saving ? '儲存中…' : '儲存 Save' }}
+            {{ saving ? '儲存中…' : label('儲存', 'Save') }}
           </button>
         </div>
       </header>
 
-      <p v-if="readOnly" role="note" class="dsv__note">這是群組的類型，請在群組中修改 This type belongs to the group</p>
+      <p v-if="readOnly" role="note" class="dsv__note">{{ label('這是群組的類型，請在群組中修改', 'This type belongs to the group') }}</p>
 
       <div class="dsv__body">
         <SlotTable

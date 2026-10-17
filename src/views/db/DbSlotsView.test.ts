@@ -309,3 +309,18 @@ describe('DbSlotsView', () => {
     expect(button(wrapper, '新增欄位').attributes('disabled')).toBeUndefined()
   })
 })
+
+describe('DbSlotsView language', () => {
+  afterEach(() => {
+    localStorage.setItem('novelink.primaryLanguage', 'zh-Hant')
+    localStorage.setItem('novelink.secondaryLanguage', 'en')
+  })
+
+  it('shows English only when primary is English and secondary is off', async () => {
+    localStorage.setItem('novelink.primaryLanguage', 'en')
+    localStorage.setItem('novelink.secondaryLanguage', 'off')
+    const { wrapper } = await mountAt('/db/t-char/slots')
+    expect(wrapper.find('h1').text()).toBe('Slots')
+    expect(wrapper.find('nav').attributes('aria-label')).toBe('Breadcrumb')
+  })
+})
