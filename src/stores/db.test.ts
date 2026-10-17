@@ -197,7 +197,7 @@ describe('db store lookup', () => {
     vi.mocked(listEntrySummaries).mockResolvedValue([summary('e1', 'Alpha'), summary('e2', 'beta')])
     const db = useDbStore()
     const refs = await db.lookup.search('ALP', 't-char')
-    expect(refs).toEqual([{ id: 'e1', name: 'Alpha', typeId: 't-char' }])
+    expect(refs).toEqual([{ id: 'e1', name: 'Alpha', typeId: 't-char', handle: 'e1' }])
     expect(db.lookup.names.e1).toBe('Alpha')
   })
 
@@ -439,7 +439,7 @@ describe('db store generation names and search', () => {
     vi.mocked(listEntrySummaries).mockResolvedValueOnce([summary('e2', '沈舟')])
     const refs = await db.lookup.search('沈', 't-char')
     expect(listEntrySummaries).toHaveBeenCalledTimes(2)
-    expect(refs).toEqual([{ id: 'e2', name: '沈舟', typeId: 't-char' }])
+    expect(refs).toEqual([{ id: 'e2', name: '沈舟', typeId: 't-char', handle: 'e2' }])
   })
 
   it('does not set error from a stale search that fails', async () => {
