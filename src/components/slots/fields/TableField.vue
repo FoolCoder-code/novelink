@@ -318,6 +318,11 @@ function moveRow(index: number, delta: number): void {
   width: 100%;
   border-collapse: collapse;
 }
+.table-field__table :deep(.nl-input),
+.table-field__table :deep(.nl-num__input) {
+  width: 0;
+  min-width: 100%;
+}
 .table-field__table th,
 .table-field__table td {
   padding: 6px 8px;
