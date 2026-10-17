@@ -10,12 +10,14 @@ import {
   deleteRelationAlias,
   listDerivedAliases,
   listRelationAliases,
-  listRelationsForEntry,
+  listRelationEnds,
+  renameRelationAlias,
   setRelationBidirectional,
   updateRelationKind,
   type DerivedAlias,
   type Relation,
   type RelationAlias,
+  type RelationEnds,
 } from '@/api/timeline'
 import type { EffectiveType } from '@/api/world'
 import type { EntryRef } from '@/components/slots/types'
@@ -44,6 +46,7 @@ const relations: Relation[] = [
 ]
 
 const names = [
+  { id: 'e1', handle: 'mo', name: '林默', typeId: 't-char', source: 'own' as const },
   { id: 'e2', handle: 'e2', name: '灰港商會', typeId: 't-fac', source: 'own' as const },
   { id: 'e3', handle: 'e3', name: '沈舟', typeId: 't-char', source: 'own' as const },
 ]
@@ -66,8 +69,21 @@ const derivedAliases: DerivedAlias[] = [
 
 const stub = { render: () => null }
 
+// Mirrors the backend: a two-way relation or the target end of a one-way one edits its own side.
+function endOf(relation: Relation): RelationEnds {
+  const mine = relation.sourceEntryId === 'e1' ? 'source' : 'target'
+  const editable = relation.bidirectional || mine === 'target'
+  const ownSide = editable && relation.origin !== 'group' ? mine : null
+  return { relation, ownSide, otherSide: mine === 'source' ? 'target' : 'source' }
+}
+
 function relationAliases(id: string): RelationAlias[] {
-  if (id === 'r1') return [{ id: 'ra1', relationId: 'r1', text: '商會信差', sort: 0, side: 'source' }]
+  if (id === 'r1') {
+    return [
+      { id: 'ra1', relationId: 'r1', text: '商會信差', sort: 0, side: 'target' },
+      { id: 'ra1b', relationId: 'r1', text: '港邊人', sort: 1, side: 'target' },
+    ]
+  }
   if (id === 'r2') {
     return [
       { id: 'ra2s', relationId: 'r2', text: '舊友', sort: 0, side: 'source' },
@@ -120,7 +136,7 @@ function waitForDebounce() {
 
 beforeEach(() => {
   vi.resetAllMocks()
-  vi.mocked(listRelationsForEntry).mockResolvedValue(relations)
+  vi.mocked(listRelationEnds).mockResolvedValue(relations.map(endOf))
   vi.mocked(listRelationAliases).mockImplementation((id) => Promise.resolve(relationAliases(id)))
   vi.mocked(listDerivedAliases).mockResolvedValue(derivedAliases)
   vi.mocked(getEntryNames).mockResolvedValue(names)
@@ -128,12 +144,13 @@ beforeEach(() => {
   vi.mocked(updateRelationKind).mockResolvedValue(relations[0])
   vi.mocked(deleteRelation).mockResolvedValue()
   vi.mocked(setRelationBidirectional).mockResolvedValue(relations[0])
-  vi.mocked(addRelationAlias).mockResolvedValue({ id: 'ra2', relationId: 'r1', text: '港邊人', sort: 1, side: 'source' })
+  vi.mocked(addRelationAlias).mockResolvedValue({ id: 'ra9', relationId: 'r2', text: '新友', sort: 1, side: 'target' })
+  vi.mocked(renameRelationAlias).mockResolvedValue({ id: 'ra2t', relationId: 'r2', text: '新稱', sort: 0, side: 'target' })
   vi.mocked(deleteRelationAlias).mockResolvedValue()
 })
 
 describe('RelationsTable rows', () => {
-  it('shows direction, kind, target name and context aliases for each relation', async () => {
+  it('shows direction, kind, target name and both alias blocks for each relation', async () => {
     const { wrapper } = await mountTable()
     expect(kindInput(wrapper, '隸屬')).toBeDefined()
     const out = rowFor(wrapper, '隸屬')!
@@ -143,12 +160,14 @@ describe('RelationsTable rows', () => {
     const twoWay = rowFor(wrapper, '同伴')!
     expect(twoWay.text()).toContain('↔ 雙向')
     expect(twoWay.text()).toContain('沈舟')
+    expect(twoWay.text()).toContain('舊友')
+    expect(twoWay.find('input[aria-label="重新命名 Rename 老夥伴"]').exists()).toBe(true)
   })
 
   it('shows 被指向 for a one-way relation pointing at this entry', async () => {
-    vi.mocked(listRelationsForEntry).mockResolvedValue([
-      { id: 'r3', sourceEntryId: 'e3', targetEntryId: 'e1', kind: '僱用', createdAt: 1, bidirectional: false },
-      { id: 'r4', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '合夥', createdAt: 2, bidirectional: true },
+    vi.mocked(listRelationEnds).mockResolvedValue([
+      endOf({ id: 'r3', sourceEntryId: 'e3', targetEntryId: 'e1', kind: '僱用', createdAt: 1, bidirectional: false }),
+      endOf({ id: 'r4', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '合夥', createdAt: 2, bidirectional: true }),
     ])
     const { wrapper } = await mountTable()
     expect(rowFor(wrapper, '僱用')!.text()).toContain('← 被指向')
@@ -183,7 +202,7 @@ describe('RelationsTable rows', () => {
   })
 
   it('shows the empty state with no relations', async () => {
-    vi.mocked(listRelationsForEntry).mockResolvedValue([])
+    vi.mocked(listRelationEnds).mockResolvedValue([])
     const { wrapper } = await mountTable()
     expect(wrapper.text()).toContain('尚無關係')
     expect(getEntryNames).not.toHaveBeenCalled()
@@ -223,7 +242,6 @@ describe('RelationsTable rows', () => {
     const kinds = wrapper.findAll('input[aria-label="種類 Kind"]').map((i) => (i.element as HTMLInputElement).value)
     expect(kinds).toEqual(['同伴', '隸屬'])
   })
-
 })
 
 describe('RelationsTable add relation', () => {
@@ -241,7 +259,7 @@ describe('RelationsTable add relation', () => {
     await wrapper.find('form.rt__form').trigger('submit')
     await flushPromises()
     expect(createRelation).toHaveBeenCalledWith('e1', 'e3', '同伴', false)
-    expect(listRelationsForEntry).toHaveBeenCalledTimes(2)
+    expect(listRelationEnds).toHaveBeenCalledTimes(2)
   })
 
   it('creates a two-way relation when the direction is 雙向', async () => {
@@ -323,8 +341,8 @@ describe('RelationsTable two-way', () => {
     return row!.find('button[role="switch"]')
   }
 
-  function aliasForms(row: ReturnType<typeof rowFor>) {
-    return row!.findAll('form.rt__alias-form')
+  function aliasForm(row: ReturnType<typeof rowFor>) {
+    return row!.find('form.rt__alias-form')
   }
 
   it('shows the two-way switch state for each row', async () => {
@@ -338,7 +356,7 @@ describe('RelationsTable two-way', () => {
     await switchIn(rowFor(wrapper, '隸屬')).trigger('click')
     await flushPromises()
     expect(setRelationBidirectional).toHaveBeenCalledWith('r1', true)
-    expect(listRelationsForEntry).toHaveBeenCalledTimes(2)
+    expect(listRelationEnds).toHaveBeenCalledTimes(2)
   })
 
   it('keeps the server state when the switch update fails', async () => {
@@ -347,71 +365,53 @@ describe('RelationsTable two-way', () => {
     await switchIn(rowFor(wrapper, '隸屬')).trigger('click')
     await flushPromises()
     expect(switchIn(rowFor(wrapper, '隸屬')).attributes('aria-checked')).toBe('false')
-    expect(listRelationsForEntry).toHaveBeenCalledTimes(1)
+    expect(listRelationEnds).toHaveBeenCalledTimes(1)
     expect(pushError).toHaveBeenCalledWith({ code: 'invalid', message: '不能改為雙向' })
   })
 
-  it('shows only the source group for a one-way relation from this entry', async () => {
+  it('leaves the own block without a form on a one-way relation from this entry', async () => {
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '隸屬')!
-    expect(row.text()).toContain('此條目的稱呼 Aliases here')
-    expect(row.text()).not.toContain('對方的稱呼 Aliases there')
-    expect(aliasForms(row)).toHaveLength(1)
+    expect(aliasForm(row).exists()).toBe(false)
+    expect(row.find('input[aria-label^="重新命名"]').exists()).toBe(false)
+    expect(row.text()).toContain('稱呼請在被指向的條目頁面設定')
+    expect(row.text()).toContain('商會信差')
   })
 
-  it('shows the source aliases read-only for a one-way relation pointing here', async () => {
-    vi.mocked(listRelationsForEntry).mockResolvedValue([
-      { id: 'r3', sourceEntryId: 'e3', targetEntryId: 'e1', kind: '僱用', createdAt: 1, bidirectional: false },
+  it('edits the own block on a one-way relation pointing here and hides legacy source rows', async () => {
+    vi.mocked(listRelationEnds).mockResolvedValue([
+      endOf({ id: 'r3', sourceEntryId: 'e3', targetEntryId: 'e1', kind: '僱用', createdAt: 1, bidirectional: false }),
     ])
     vi.mocked(listRelationAliases).mockResolvedValue([
-      { id: 'ra3', relationId: 'r3', text: '前雇主', sort: 0, side: 'source' },
+      { id: 'ra3', relationId: 'r3', text: '前雇主', sort: 0, side: 'target' },
+      { id: 'ra3s', relationId: 'r3', text: '舊稱', sort: 0, side: 'source' },
     ])
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '僱用')!
-    expect(row.text()).toContain('對方的稱呼 Aliases there')
-    expect(row.text()).not.toContain('此條目的稱呼 Aliases here')
-    expect(row.text()).toContain('前雇主')
-    expect(row.find('button[aria-label^="移除關係別名"]').exists()).toBe(false)
-    expect(aliasForms(row)).toHaveLength(0)
+    expect(row.find('input[aria-label="重新命名 Rename 前雇主"]').exists()).toBe(true)
+    expect(row.text()).not.toContain('舊稱')
+    expect(aliasForm(row).exists()).toBe(true)
+    expect(row.find('button[aria-label="移除關係別名 Remove 前雇主"]').exists()).toBe(true)
   })
 
-  it('adds to the matching side from the source end of a two-way relation', async () => {
-    vi.mocked(listRelationsForEntry).mockResolvedValue([
-      { id: 'r4', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '合夥', createdAt: 1, bidirectional: true },
-    ])
-    vi.mocked(listRelationAliases).mockResolvedValue([
-      { id: 'ra4s', relationId: 'r4', text: '甲稱', sort: 0, side: 'source' },
-      { id: 'ra4t', relationId: 'r4', text: '乙稱', sort: 0, side: 'target' },
-    ])
-    const { wrapper } = await mountTable()
-    const row = rowFor(wrapper, '合夥')!
-    expect(row.findAll('.rt__alias-label').map((l) => l.text())).toEqual(['此條目的稱呼 Aliases here', '對方的稱呼 Aliases there'])
-    const forms = aliasForms(row)
-    await forms[0].find('input.rt__alias-input').setValue('新甲')
-    await forms[0].trigger('submit')
-    await flushPromises()
-    expect(addRelationAlias).toHaveBeenLastCalledWith('r4', '新甲', 'source')
-    await aliasForms(rowFor(wrapper, '合夥')!)[1].find('input.rt__alias-input').setValue('新乙')
-    await aliasForms(rowFor(wrapper, '合夥')!)[1].trigger('submit')
-    await flushPromises()
-    expect(addRelationAlias).toHaveBeenLastCalledWith('r4', '新乙', 'target')
-  })
-
-  it('swaps the sides from the target end of a two-way relation', async () => {
+  it('shows the other block read-only with a link to the other entry page', async () => {
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '同伴')!
-    expect(row.findAll('.rt__alias-label').map((l) => l.text())).toEqual(['此條目的稱呼 Aliases here', '對方的稱呼 Aliases there'])
-    const pillsOwn = row.findAll('ul.rt__pills')[0]
-    expect(pillsOwn.text()).toContain('老夥伴')
-    expect(row.findAll('ul.rt__pills')[1].text()).toContain('舊友')
-    await aliasForms(row)[0].find('input.rt__alias-input').setValue('新友')
-    await aliasForms(row)[0].trigger('submit')
+    const otherPills = row.findAll('ul.rt__pills')[1]
+    expect(otherPills.text()).toContain('舊友')
+    expect(otherPills.find('input').exists()).toBe(false)
+    expect(otherPills.find('.nl-pill__x').exists()).toBe(false)
+    expect(row.find('a.rt__hint').attributes('href')).toBe('/db/t-char/e3')
+  })
+
+  it('adds to the own side of a two-way relation', async () => {
+    const { wrapper } = await mountTable()
+    const row = rowFor(wrapper, '同伴')!
+    await aliasForm(row).find('input').setValue('新友')
+    await aliasForm(row).trigger('submit')
     await flushPromises()
     expect(addRelationAlias).toHaveBeenLastCalledWith('r2', '新友', 'target')
-    await aliasForms(rowFor(wrapper, '同伴')!)[1].find('input.rt__alias-input').setValue('舊識')
-    await aliasForms(rowFor(wrapper, '同伴')!)[1].trigger('submit')
-    await flushPromises()
-    expect(addRelationAlias).toHaveBeenLastCalledWith('r2', '舊識', 'source')
+    expect(listRelationEnds).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -445,32 +445,42 @@ describe('RelationsTable edits', () => {
     expect((input.element as HTMLInputElement).value).toBe('隸屬')
   })
 
-  it('adds a relation alias and reloads', async () => {
+  it('rejects a duplicate alias in the own block', async () => {
     const { wrapper } = await mountTable()
-    const row = rowFor(wrapper, '隸屬')!
-    await row.find('input.rt__alias-input').setValue('港邊人')
-    await row.find('form.rt__alias-form').trigger('submit')
-    await flushPromises()
-    expect(addRelationAlias).toHaveBeenCalledWith('r1', '港邊人', 'source')
-    expect(listRelationsForEntry).toHaveBeenCalledTimes(2)
-  })
-
-  it('rejects a duplicate relation alias', async () => {
-    const { wrapper } = await mountTable()
-    const row = rowFor(wrapper, '隸屬')!
-    await row.find('input.rt__alias-input').setValue('商會信差')
+    const row = rowFor(wrapper, '同伴')!
+    await row.find('form.rt__alias-form input').setValue('老夥伴')
     await row.find('form.rt__alias-form').trigger('submit')
     expect(addRelationAlias).not.toHaveBeenCalled()
     expect(useToastStore().current?.text).toBe('別名重複 Duplicate alias')
-    expect(row.find('input.rt__alias-input').attributes('aria-invalid')).toBe('true')
+    expect(row.find('form.rt__alias-form input').attributes('aria-invalid')).toBe('true')
   })
 
-  it('removes a relation alias by its pill button', async () => {
+  it('renames an own alias on change', async () => {
     const { wrapper } = await mountTable()
-    const row = rowFor(wrapper, '隸屬')!
-    await row.find('button[aria-label="移除關係別名 Remove 商會信差"]').trigger('click')
+    const input = rowFor(wrapper, '同伴')!.find('input[aria-label="重新命名 Rename 老夥伴"]')
+    ;(input.element as HTMLInputElement).value = '新稱'
+    await input.trigger('change')
     await flushPromises()
-    expect(deleteRelationAlias).toHaveBeenCalledWith('ra1')
+    expect(renameRelationAlias).toHaveBeenCalledWith('ra2t', '新稱')
+    expect(listRelationEnds).toHaveBeenCalledTimes(2)
+  })
+
+  it('reverts an empty rename with a toast', async () => {
+    const { wrapper } = await mountTable()
+    const input = rowFor(wrapper, '同伴')!.find('input[aria-label="重新命名 Rename 老夥伴"]')
+    ;(input.element as HTMLInputElement).value = '  '
+    await input.trigger('change')
+    expect(renameRelationAlias).not.toHaveBeenCalled()
+    expect((input.element as HTMLInputElement).value).toBe('老夥伴')
+    expect(useToastStore().current?.text).toBe('別名不可為空 Alias is required')
+  })
+
+  it('removes an own alias by its pill button', async () => {
+    const { wrapper } = await mountTable()
+    const row = rowFor(wrapper, '同伴')!
+    await row.find('button[aria-label="移除關係別名 Remove 老夥伴"]').trigger('click')
+    await flushPromises()
+    expect(deleteRelationAlias).toHaveBeenCalledWith('ra2t')
   })
 
   it('removes a relation only after the second confirmation', async () => {
@@ -541,13 +551,13 @@ describe('RelationsTable group relations', () => {
   beforeEach(() => {
     vi.mocked(listRelationAliases).mockImplementation((id) =>
       Promise.resolve(
-        id === 'g1' ? [{ id: 'ga1', relationId: 'g1', text: '盟友', sort: 0, side: 'source' }] : relationAliases(id),
+        id === 'g1' ? [{ id: 'ga1', relationId: 'g1', text: '盟友', sort: 0, side: 'target' }] : relationAliases(id),
       ),
     )
   })
 
   it('shows the group marker and read-only kind without edit controls', async () => {
-    vi.mocked(listRelationsForEntry).mockResolvedValue([groupOneWay])
+    vi.mocked(listRelationEnds).mockResolvedValue([endOf(groupOneWay)])
     const { wrapper } = await mountTable()
     const row = groupRowFor(wrapper, '盟約')!
     expect(row.find('.rt__origin').text()).toBe('↓ 群組 Group')
@@ -557,45 +567,45 @@ describe('RelationsTable group relations', () => {
     expect(row.find('button[role="switch"]').exists()).toBe(false)
     expect(row.text()).toContain('→ 指向')
     expect(row.find('form.rt__alias-form').exists()).toBe(false)
-    expect(row.find('input.rt__alias-input').exists()).toBe(false)
     expect(row.find('button[aria-label^="移除關係別名"]').exists()).toBe(false)
     expect(row.findAll('button').find((b) => b.text() === '移除 Remove')).toBeUndefined()
   })
 
   it('shows the two-way state as text for a group relation', async () => {
-    vi.mocked(listRelationsForEntry).mockResolvedValue([groupTwoWay])
+    vi.mocked(listRelationEnds).mockResolvedValue([endOf(groupTwoWay)])
     const { wrapper } = await mountTable()
     const row = groupRowFor(wrapper, '舊識')!
     expect(row.text()).toContain('↔ 雙向')
     expect(row.find('button[role="switch"]').exists()).toBe(false)
-    expect(row.find('button').exists()).toBe(false)
+    expect(row.find('input').exists()).toBe(false)
   })
 
-  it('keeps group aliases as read-only pills', async () => {
-    vi.mocked(listRelationsForEntry).mockResolvedValue([groupOneWay])
+  it('keeps group aliases read-only in both blocks', async () => {
+    vi.mocked(listRelationEnds).mockResolvedValue([endOf(groupOneWay)])
     const { wrapper } = await mountTable()
     const row = groupRowFor(wrapper, '盟約')!
-    expect(row.find('ul.rt__pills').text()).toContain('盟友')
-    expect(row.find('ul.rt__pills button').exists()).toBe(false)
+    expect(row.findAll('ul.rt__pills')[1].text()).toContain('盟友')
+    expect(row.find('.nl-pill__x').exists()).toBe(false)
+    expect(row.find('input[aria-label^="重新命名"]').exists()).toBe(false)
   })
 
   it('keeps every edit control on own rows in a mixed table', async () => {
-    vi.mocked(listRelationsForEntry).mockResolvedValue([relations[0], groupOneWay, { ...relations[1], origin: 'own' }])
+    vi.mocked(listRelationEnds).mockResolvedValue([endOf(relations[0]), endOf(groupOneWay), endOf({ ...relations[1], origin: 'own' })])
     const { wrapper } = await mountTable()
     const own = rowFor(wrapper, '隸屬')!
     expect(own.find('button[role="switch"]').exists()).toBe(true)
     expect(own.find('input[aria-label="種類 Kind"]').exists()).toBe(true)
-    expect(own.find('form.rt__alias-form').exists()).toBe(true)
     expect(own.findAll('button').find((b) => b.text() === '移除 Remove')).toBeDefined()
     const twoWay = rowFor(wrapper, '同伴')!
     expect(twoWay.find('button[role="switch"]').exists()).toBe(true)
+    expect(twoWay.find('form.rt__alias-form').exists()).toBe(true)
     expect(twoWay.find('.rt__origin').exists()).toBe(false)
     expect(groupRowFor(wrapper, '盟約')!.find('button[role="switch"]').exists()).toBe(false)
     expect(wrapper.findAll('.rt__origin')).toHaveLength(1)
   })
 
   it('treats a relation without origin as own', async () => {
-    vi.mocked(listRelationsForEntry).mockResolvedValue([{ ...relations[0], origin: undefined }])
+    vi.mocked(listRelationEnds).mockResolvedValue([endOf({ ...relations[0], origin: undefined })])
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '隸屬')!
     expect(row.find('.rt__origin').exists()).toBe(false)
@@ -604,24 +614,23 @@ describe('RelationsTable group relations', () => {
   })
 })
 
-describe('RelationsTable derived aliases', () => {
-  it('lists each derived alias key with its ordered values', async () => {
+describe('RelationsTable copy mention', () => {
+  it('copies the derived mention of a value this entry holds, with its index', async () => {
     const { wrapper } = await mountTable()
-    const section = wrapper.find('.rt__derived')
-    expect(section.find('h3').text()).toBe('派生別名 Derived aliases')
-    const rows = section.findAll('li.rt__derived-row')
-    expect(rows).toHaveLength(2)
-    expect(rows[0].find('.rt__mono').text()).toBe('隸屬:e2')
-    expect(rows[0].findAll('.nl-pill').map((p) => p.text())).toEqual(['商會信差 @mo:隸屬:e2複製 Copy', '港邊人 @mo:隸屬:e2:2複製 Copy'])
-    expect(rows[1].text()).toContain('尚無別名值')
+    expect(wrapper.find('button[aria-label="複製引用 Copy @mo:隸屬:e2"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="複製引用 Copy @mo:隸屬:e2:2"]').exists()).toBe(true)
   })
 
-  it('writes the indexed mention to the clipboard', async () => {
+  it('falls back to the other entry as holder when the value is not derived here', async () => {
+    const { wrapper } = await mountTable()
+    expect(wrapper.find('button[aria-label="複製引用 Copy @e3:同伴:mo"]').exists()).toBe(true)
+  })
+
+  it('writes the mention to the clipboard', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     const { wrapper } = await mountTable()
-    const copy = wrapper.find('button[aria-label="複製引用 Copy @mo:隸屬:e2:2"]')
-    await copy.trigger('click')
+    await wrapper.find('button[aria-label="複製引用 Copy @mo:隸屬:e2:2"]').trigger('click')
     await flushPromises()
     expect(writeText).toHaveBeenCalledWith('@mo:隸屬:e2:2')
   })
@@ -635,9 +644,8 @@ describe('RelationsTable derived aliases', () => {
     expect(pushError).toHaveBeenCalled()
   })
 
-  it('hides the section when the entry has no derived aliases', async () => {
-    vi.mocked(listDerivedAliases).mockResolvedValue([])
+  it('shows no derived section any more', async () => {
     const { wrapper } = await mountTable()
-    expect(wrapper.find('.rt__derived').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('派生別名')
   })
 })
