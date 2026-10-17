@@ -2,6 +2,7 @@
 import { computed, ref, useId, watch } from 'vue'
 import type { SlotKind } from '@/api/world'
 import { defaultOptions, SLOT_KIND_LABELS } from '@/db/slots'
+import InfoTip from '@/components/InfoTip.vue'
 import SlotOptionsEditor from '@/components/db/slots-designer/SlotOptionsEditor.vue'
 import type { DraftPatch, DraftRow } from './useSlotsDraft'
 
@@ -21,7 +22,6 @@ const uid = useId()
 const nameId = `${uid}-name`
 const errorId = `${uid}-error`
 const kindId = `${uid}-kind`
-const kindHelpId = `${uid}-kind-help`
 const requiredId = `${uid}-required`
 const listId = `${uid}-list`
 
@@ -75,18 +75,19 @@ function onKind(event: Event) {
       </div>
 
       <div class="nl-field si__field">
-        <label class="nl-label" :for="kindId">類型 Type</label>
+        <div class="si__label">
+          <InfoTip v-if="kindLocked" text="類型建立後無法更改 Kind cannot change" />
+          <label class="nl-label" :for="kindId">類型 Type</label>
+        </div>
         <select
           :id="kindId"
           class="nl-input"
           :value="row.kind"
           :disabled="disabled || kindLocked"
-          :aria-describedby="kindLocked ? kindHelpId : undefined"
           @change="onKind"
         >
           <option v-for="kind in kinds" :key="kind" :value="kind">{{ SLOT_KIND_LABELS[kind] }}</option>
         </select>
-        <span v-if="kindLocked" :id="kindHelpId" class="nl-help">類型建立後無法更改 Kind cannot change</span>
       </div>
 
       <SlotOptionsEditor
@@ -169,6 +170,11 @@ function onKind(event: Event) {
 }
 .si__field {
   width: 100%;
+}
+.si__label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 .si__switches {
   display: grid;

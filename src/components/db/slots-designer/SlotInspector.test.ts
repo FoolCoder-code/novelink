@@ -83,11 +83,12 @@ describe('SlotInspector', () => {
     expect(options).toContain('LONG TEXT')
   })
 
-  it('locks the kind select for a saved row and shows the help text', () => {
+  it('locks the kind select for a saved row and explains it in an info tip', () => {
     const wrapper = mountInspector()
     const select = wrapper.find('select')
     expect(select.attributes('disabled')).toBeDefined()
-    expect(wrapper.text()).toContain('類型建立後無法更改 Kind cannot change')
+    expect(wrapper.get('.info-tip button').attributes('aria-label')).toBe('說明 Info')
+    expect(wrapper.get('[role="tooltip"]').text()).toBe('類型建立後無法更改 Kind cannot change')
   })
 
   it('enables the kind select for a new row', async () => {

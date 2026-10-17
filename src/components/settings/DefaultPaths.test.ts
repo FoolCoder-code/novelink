@@ -42,10 +42,11 @@ describe('DefaultPaths', () => {
     expect(groupInput(w).value).toBe('/g')
   })
 
-  it('renders a labelled switch that starts off', async () => {
+  it('renders a labelled switch that starts off, with its description in an info tip', async () => {
     const w = await mountSection()
     expect(switchEl(w).attributes('aria-checked')).toBe('false')
-    expect(switchEl(w).attributes('aria-describedby')).toBe('group-follows-project-help')
+    expect(w.get('.info-tip button').attributes('aria-describedby')).toBe(w.get('[role="tooltip"]').attributes('id'))
+    expect(w.get('[role="tooltip"]').text()).toContain('開啟時，群組預設位置與專案相同')
   })
 
   it('has no primary button', async () => {
