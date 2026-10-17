@@ -16,3 +16,8 @@ export type Resolution =
 export function resolveMention(text: string): Promise<Resolution> {
   return call<Resolution>('mention_resolve', { text })
 }
+
+/** One result per text, in the same order. */
+export function resolveMentions(texts: string[]): Promise<Resolution[]> {
+  return call<Resolution[]>('mention_resolve_many', { texts })
+}

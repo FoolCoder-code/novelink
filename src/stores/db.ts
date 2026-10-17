@@ -159,7 +159,7 @@ export const useDbStore = defineStore('db', () => {
       const picked = q
         ? list.filter((s) => s.name.toLowerCase().includes(q))
         : list.slice(0, EMPTY_QUERY_LIMIT)
-      const refs = picked.map((s) => ({ id: s.id, name: s.name, typeId: s.typeId }))
+      const refs = picked.map((s) => ({ id: s.id, name: s.name, typeId: s.typeId, handle: s.handle }))
       for (const r of refs) names.value[r.id] = r.name
       return refs
     } catch (e) {

@@ -120,6 +120,7 @@ pub fn run() {
             commands::calendar::calendar_ruleset_delete,
             commands::calendar::calendar_rulesets_reorder,
             commands::calendar::calendar_validate,
+            commands::mention::mention_resolve_many,
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::Destroyed = event {

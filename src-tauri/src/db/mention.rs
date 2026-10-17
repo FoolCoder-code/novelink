@@ -3,7 +3,7 @@
 use rusqlite::Connection;
 use serde::Serialize;
 
-use super::effective_entries::list_effective_entries;
+use super::effective_entries::{EffectiveEntry, list_effective_entries};
 use super::handle::normalize_key;
 use super::open::Result as DbResult;
 use super::relations::list_derived_aliases;
@@ -127,22 +127,35 @@ fn unresolved(reason: UnresolvedReason) -> Resolution {
 /// Reads the project and its attached group. Malformed text, unknown handles, keys and
 /// out-of-range indexes are `Unresolved`, not errors. Only database failures return `Err`.
 pub fn resolve_mention(conn: &Connection, text: &str) -> DbResult<Resolution> {
+    let entries = list_effective_entries(conn, None)?;
+    resolve_in(conn, &entries, text)
+}
+
+/// Resolves many texts in order, reading the entries once. Each text gets its own result.
+pub fn resolve_mentions(conn: &Connection, texts: &[String]) -> DbResult<Vec<Resolution>> {
+    let entries = list_effective_entries(conn, None)?;
+    texts
+        .iter()
+        .map(|text| resolve_in(conn, &entries, text))
+        .collect()
+}
+
+fn resolve_in(conn: &Connection, entries: &[EffectiveEntry], text: &str) -> DbResult<Resolution> {
     let mention = match parse_mention(text) {
         Ok(m) => m,
         Err(error) => return Ok(unresolved(UnresolvedReason::Malformed { error })),
     };
     let wanted = normalize_key(&mention.handle);
-    let entries = list_effective_entries(conn, None)?;
     let Some(entry) = entries
-        .into_iter()
+        .iter()
         .find(|e| normalize_key(&e.handle) == wanted)
     else {
         return Ok(unresolved(UnresolvedReason::UnknownHandle));
     };
     let Some(alias) = mention.alias else {
         return Ok(Resolution::Resolved {
-            entry_id: entry.id,
-            display: entry.name,
+            entry_id: entry.id.clone(),
+            display: entry.name.clone(),
             kind: MentionKind::Name,
         });
     };
@@ -158,7 +171,7 @@ pub fn resolve_mention(conn: &Connection, text: &str) -> DbResult<Resolution> {
         return Ok(unresolved(UnresolvedReason::IndexOutOfRange));
     };
     Ok(Resolution::Resolved {
-        entry_id: entry.id,
+        entry_id: entry.id.clone(),
         display: value.text.clone(),
         kind: MentionKind::AliasValue {
             key: found.key,
@@ -320,6 +333,35 @@ mod tests {
             resolve(&conn, "@bob：師徒：ann：2"),
             resolve(&conn, "@bob:師徒:ann:2")
         );
+    }
+
+    #[test]
+    fn batch_resolves_each_text_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, hero, _ann) = fixture(dir.path());
+        let texts = vec!["@hero".to_string(), "@nobody".to_string(), "@hero:x".to_string()];
+        let got = resolve_mentions(&conn, &texts).unwrap();
+        assert_eq!(
+            got,
+            vec![
+                Resolution::Resolved {
+                    entry_id: hero,
+                    display: "Hero".into(),
+                    kind: MentionKind::Name,
+                },
+                unresolved(UnresolvedReason::UnknownHandle),
+                unresolved(UnresolvedReason::Malformed {
+                    error: MentionError::IncompleteAlias,
+                }),
+            ]
+        );
+    }
+
+    #[test]
+    fn batch_of_nothing_is_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _hero, _ann) = fixture(dir.path());
+        assert!(resolve_mentions(&conn, &[]).unwrap().is_empty());
     }
 
     #[test]

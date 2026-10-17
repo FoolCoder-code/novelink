@@ -4,6 +4,8 @@ export interface EntryRef {
   id: string
   name: string
   typeId: string
+  /** Set by the store. Mentions insert it, so the picker needs it. */
+  handle?: string
 }
 
 /** Supplied by the page: names of known entries and a search for the relation picker. */
