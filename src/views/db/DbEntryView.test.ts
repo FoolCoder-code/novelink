@@ -537,6 +537,20 @@ describe('DbEntryView name and handle', () => {
     expect(saveEntry).not.toHaveBeenCalled()
   })
 
+  it('flags the handle field and shows one toast when a name commit falls back on the handle', async () => {
+    const { wrapper } = await mountAt('/db/t-char/e1', {
+      prepare: () => vi.mocked(getEntry).mockImplementation(async (id) => ({ ...entryFixture(id), handleSync: true })),
+    })
+    const toast = useToastStore()
+    vi.mocked(setEntryName).mockResolvedValue({ entry: named('新名', { handleSync: true }), warning: '代號已被使用，已改用備用代號' })
+    await wrapper.find('.nf__input').setValue('新名')
+    await wrapper.find('.nf__input').trigger('blur')
+    await flushPromises()
+    expect(toast.current).toMatchObject({ text: '代號已被使用，已改用備用代號', kind: 'error' })
+    expect(wrapper.find('.hf__input').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.find('.hf__input').element).toHaveProperty('value', 'e1')
+  })
+
   it('toggles sync, disables the handle input and shows the synced handle', async () => {
     const { wrapper } = await mountAt('/db/t-char/e1')
     vi.mocked(setEntryHandleSync).mockResolvedValue({ entry: named('新名', { handle: '新名', handleSync: true }), warning: null })

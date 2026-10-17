@@ -11,8 +11,10 @@ const props = withDefaults(
     handleSync?: boolean
     handleConflict?: boolean
     readonly?: boolean
+    /** Bumped by the parent when a name commit fell back on the handle. */
+    warnTick?: number
   }>(),
-  { handleSync: false, handleConflict: false, readonly: false },
+  { handleSync: false, handleConflict: false, readonly: false, warnTick: 0 },
 )
 const emit = defineEmits<{ changed: [entry: EffectiveEntry] }>()
 
@@ -33,6 +35,17 @@ watch(
   },
 )
 
+// Runs after the parent has pushed the new handle, so the restore reads the stored value.
+watch(
+  () => props.warnTick,
+  (tick, previous) => {
+    if (tick === previous) return
+    invalid.value = true
+    restore()
+  },
+  { flush: 'post' },
+)
+
 function restore() {
   text.value = props.handle
 }
@@ -40,7 +53,7 @@ function restore() {
 // Reverts the field to the stored handle and flags it when the backend fell back or refused.
 function applyResult(result: NameResult) {
   text.value = result.entry.handle
-  invalid.value = result.warning !== null
+  invalid.value = Boolean(result.warning)
   emit('changed', result.entry)
   if (result.warning) toast.push(result.warning, 'error')
 }

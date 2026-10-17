@@ -79,6 +79,13 @@ function onIdentityChanged(next: EffectiveEntry) {
   void db.refresh().catch(() => undefined)
 }
 
+const handleWarnTick = ref(0)
+
+function onNameChanged(next: EffectiveEntry, warning: string | null) {
+  onIdentityChanged(next)
+  if (warning) handleWarnTick.value += 1
+}
+
 let seq = 0
 
 function idsOf(value: unknown): string[] {
@@ -175,19 +182,20 @@ watch(() => [typeId.value, entryId.value], load, { immediate: true })
   <div class="dbe-entry">
     <div class="dbe-entry__identity">
       <NameField
-        :key="entryId"
+        :key="`name-${entryId}`"
         :entry-id="entryId"
         :name="entry.name"
         :readonly="identityReadonly"
-        @changed="onIdentityChanged"
+        @changed="onNameChanged"
       />
       <HandleField
-        :key="entryId"
+        :key="`handle-${entryId}`"
         :entry-id="entryId"
         :handle="entry.handle"
         :handle-sync="entry.handleSync"
         :handle-conflict="ctx.handleConflict.value"
         :readonly="identityReadonly"
+        :warn-tick="handleWarnTick"
         @changed="onIdentityChanged"
       />
     </div>

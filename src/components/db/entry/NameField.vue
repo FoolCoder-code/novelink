@@ -6,7 +6,8 @@ import { useToastStore } from '@/stores/toast'
 const props = withDefaults(defineProps<{ entryId: string; name: string; readonly?: boolean }>(), {
   readonly: false,
 })
-const emit = defineEmits<{ changed: [entry: EffectiveEntry] }>()
+// The warning concerns the derived handle; the parent flags the handle field with it.
+const emit = defineEmits<{ changed: [entry: EffectiveEntry, warning: string | null] }>()
 
 const GENERIC_ERROR = '操作失敗，請再試一次'
 
@@ -40,7 +41,7 @@ async function commit() {
     const result = await setEntryName(props.entryId, value)
     invalid.value = false
     text.value = result.entry.name
-    emit('changed', result.entry)
+    emit('changed', result.entry, result.warning ?? null)
     if (result.warning) toast.push(result.warning, 'error')
   } catch (e) {
     invalid.value = true

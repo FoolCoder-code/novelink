@@ -43,7 +43,7 @@ describe('NameField', () => {
     await flushPromises()
     expect(setEntryName).toHaveBeenCalledTimes(1)
     expect(setEntryName).toHaveBeenCalledWith('e1', '林默之')
-    expect(wrapper.emitted('changed')?.[0]).toEqual([entryWith('林默之')])
+    expect(wrapper.emitted('changed')?.[0]).toEqual([entryWith('林默之'), null])
   })
 
   it('commits on Enter and skips the API when unchanged', async () => {
