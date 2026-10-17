@@ -19,6 +19,14 @@ describe('TagsField', () => {
     expect(wrapper.findAll('.nl-pill').map((pill) => pill.text())).toEqual(['#主角', '#信差'])
   })
 
+  it('keeps a long tag inside its own pill in the box', () => {
+    const long = 'x'.repeat(120)
+    const wrapper = mountTags([long])
+    const pill = wrapper.get('.nl-slot__box .nl-pill')
+    expect(pill.text()).toBe(`#${long}`)
+    expect(wrapper.get('input').classes()).toContain('nl-tags__input')
+  })
+
   it('wires the input id', () => {
     const wrapper = mountTags()
     expect(wrapper.get('input').attributes('id')).toBe('tags-1')

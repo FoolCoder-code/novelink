@@ -1,12 +1,17 @@
 import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { describe, expect, it } from 'vitest'
 import type { SlotKind } from '@/api/world'
 import type { Options, SubField } from '@/db/slots'
+import { useToastStore } from '@/stores/toast'
 import SlotOptionsEditor from './SlotOptionsEditor.vue'
 
 function make(kind: string, options: Options, extra: Record<string, unknown> = {}) {
+  const pinia = createPinia()
+  setActivePinia(pinia)
   return mount(SlotOptionsEditor, {
     props: { kind: kind as SlotKind, options, ...extra },
+    global: { plugins: [pinia] },
   })
 }
 
@@ -138,8 +143,10 @@ describe('SlotOptionsEditor SELECT, MULTI_SELECT and RELATION', () => {
     const wrapper = make(kind, options)
     expect(wrapper.findAll('input').map((i) => i.element.value)).toEqual(['存活', '死亡'])
     await wrapper.find('.nl-pill__add').trigger('click')
+    expect(wrapper.emitted('update:options')).toBeUndefined()
+    await wrapper.findAll('input')[2].setValue('丙')
     const [[next]] = wrapper.emitted('update:options') as [Options][]
-    expect(next).toEqual({ choices: [...choices, { id: expect.any(String), label: '' }] })
+    expect(next).toEqual({ choices: [...choices, { id: expect.any(String), label: '丙' }] })
     expect(options.choices).toHaveLength(2)
   })
 
@@ -155,6 +162,28 @@ describe('SlotOptionsEditor SELECT, MULTI_SELECT and RELATION', () => {
     const wrapper = make('SELECT', { choices }, { disabled: true })
     await wrapper.find('.nl-pill__add').trigger('click')
     expect(wrapper.emitted('update:options')).toBeUndefined()
+  })
+
+  it.each(['SELECT', 'MULTI_SELECT'])('does not save a blank or duplicate %s name', async (kind) => {
+    const wrapper = make(kind, { choices })
+    const toast = useToastStore()
+    await wrapper.findAll('input')[0].setValue('  ')
+    expect(wrapper.emitted('update:options')).toBeUndefined()
+    expect(wrapper.findAll('input')[0].attributes('aria-invalid')).toBe('true')
+    expect(toast.current?.kind).toBe('error')
+
+    await wrapper.findAll('input')[0].setValue('死亡')
+    expect(wrapper.emitted('update:options')).toBeUndefined()
+    expect(wrapper.findAll('input')[1].attributes('aria-invalid')).toBe('true')
+    expect(toast.current?.text).toBe('選項名稱不可重複 Option names must be unique')
+  })
+
+  it('saves a valid rename through the options update', async () => {
+    const wrapper = make('SELECT', { choices })
+    await wrapper.findAll('input')[1].setValue('亡故')
+    expect(wrapper.emitted('update:options')).toEqual([
+      [{ choices: [choices[0], { id: 'b', label: '亡故' }] }],
+    ])
   })
 })
 

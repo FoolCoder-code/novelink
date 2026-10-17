@@ -243,6 +243,15 @@ onBeforeUnmount(() => {
 <style scoped>
 .nl-relation {
   position: relative;
+  min-width: 0;
+  max-width: 100%;
+}
+.nl-relation .nl-pill {
+  max-width: 100%;
+  height: auto;
+  min-height: 24px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .nl-relation--readonly {
   background: var(--surface-0);
@@ -257,7 +266,8 @@ onBeforeUnmount(() => {
 }
 .nl-relation__input {
   flex: 1 1 120px;
-  min-width: 120px;
+  min-width: 0;
+  max-width: 100%;
   height: 24px;
   padding: 0 4px;
   border: 0;

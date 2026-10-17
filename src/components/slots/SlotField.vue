@@ -63,6 +63,7 @@ const typeText = computed(() =>
 </template>
 
 <style scoped>
+.nl-slot { min-width: 0; max-width: 100%; }
 .nl-slot__req { color: var(--danger); }
 .nl-slot__state {
   display: flex;

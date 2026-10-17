@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, useId } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ChevronDown, ChevronUp, X } from 'lucide-vue-next'
 import { newChoiceId, type Choice } from '@/db/slots'
+import { useToastStore } from '@/stores/toast'
 
 const props = withDefaults(
   defineProps<{
@@ -14,65 +15,84 @@ const props = withDefaults(
 
 const emit = defineEmits<{ 'update:choices': [choices: Choice[]] }>()
 
-const uid = useId()
+type Problem = 'empty' | 'duplicate'
 
-// Duplicate and empty labels are flagged, never blocked.
-const messages = computed(() => {
+const PROBLEM_MESSAGES: Record<Problem, string> = {
+  empty: '選項名稱不可空白 Option names cannot be empty',
+  duplicate: '選項名稱不可重複 Option names must be unique',
+}
+
+const toast = useToastStore()
+
+// Edits stay here until the list is valid, so the parent never saves a blank or duplicate name.
+const draft = ref<Choice[]>([...props.choices])
+watch(
+  () => props.choices,
+  (next) => {
+    draft.value = [...next]
+  },
+)
+
+function problemsOf(list: Choice[]): (Problem | null)[] {
   const counts = new Map<string, number>()
-  for (const choice of props.choices) {
+  for (const choice of list) {
     const text = choice.label.trim()
     if (text !== '') counts.set(text, (counts.get(text) ?? 0) + 1)
   }
-  return props.choices.map((choice) => {
+  return list.map((choice) => {
     const text = choice.label.trim()
-    if (text === '') return '請輸入選項名稱'
-    return (counts.get(text) ?? 0) > 1 ? '選項名稱重複' : ''
+    if (text === '') return 'empty'
+    return (counts.get(text) ?? 0) > 1 ? 'duplicate' : null
   })
-})
+}
 
-const errorId = (index: number) => `${uid}-err-${index}`
+const problems = computed(() => problemsOf(draft.value))
 
-function emitChoices(next: Choice[]) {
+function commit(next: Choice[]) {
+  draft.value = next
   if (props.disabled) return
+  const first = problemsOf(next).find((problem) => problem !== null)
+  if (first) {
+    toast.push(PROBLEM_MESSAGES[first])
+    return
+  }
   emit('update:choices', next)
 }
 
 function rename(index: number, label: string) {
-  emitChoices(props.choices.map((choice, i) => (i === index ? { ...choice, label } : choice)))
+  commit(draft.value.map((choice, i) => (i === index ? { ...choice, label } : choice)))
 }
 
 function move(index: number, delta: number) {
   const target = index + delta
-  if (target < 0 || target >= props.choices.length) return
-  const next = [...props.choices]
+  if (target < 0 || target >= draft.value.length) return
+  const next = [...draft.value]
   ;[next[index], next[target]] = [next[target], next[index]]
-  emitChoices(next)
+  commit(next)
 }
 
 function remove(index: number) {
-  emitChoices(props.choices.filter((_, i) => i !== index))
+  commit(draft.value.filter((_, i) => i !== index))
 }
 
 function add() {
-  emitChoices([...props.choices, { id: newChoiceId(), label: '' }])
+  commit([...draft.value, { id: newChoiceId(), label: '' }])
 }
 </script>
 
 <template>
   <div class="choices" role="group" :aria-label="label">
-    <div v-for="(choice, i) in choices" :key="choice.id" class="choices__row">
+    <div v-for="(choice, i) in draft" :key="choice.id" class="choices__row">
       <div class="choices__cell">
         <input
           class="nl-input"
           type="text"
           :value="choice.label"
           :aria-label="`選項 ${i + 1} 名稱 Choice ${i + 1}`"
-          :aria-invalid="messages[i] ? true : undefined"
-          :aria-describedby="messages[i] ? errorId(i) : undefined"
+          :aria-invalid="problems[i] ? 'true' : undefined"
           :disabled="disabled"
           @input="rename(i, ($event.target as HTMLInputElement).value)"
         />
-        <span v-if="messages[i]" :id="errorId(i)" class="choices__error">{{ messages[i] }}</span>
       </div>
       <button
         type="button"
@@ -87,7 +107,7 @@ function add() {
         type="button"
         class="nl-btn nl-btn--ghost nl-btn--xs"
         aria-label="下移"
-        :disabled="disabled || i === choices.length - 1"
+        :disabled="disabled || i === draft.length - 1"
         @click="move(i, 1)"
       >
         <ChevronDown :size="14" aria-hidden="true" />
@@ -131,9 +151,8 @@ function add() {
   width: 100%;
 }
 
-.choices__error {
-  font-size: 12px;
-  color: var(--danger);
+.choices__cell .nl-input[aria-invalid='true'] {
+  border-color: var(--danger);
 }
 
 .choices .nl-btn {

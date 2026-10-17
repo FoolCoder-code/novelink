@@ -1,4 +1,5 @@
 import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { describe, expect, it } from 'vitest'
 import type { SubField } from '@/db/slots'
 import SubFieldsEditor from './SubFieldsEditor.vue'
@@ -12,8 +13,11 @@ const fields: SubField[] = [
 const typeChoices = [{ id: 't1', name: '物品 Items' }]
 
 function make(list: SubField[] = fields, disabled = false) {
+  const pinia = createPinia()
+  setActivePinia(pinia)
   return mount(SubFieldsEditor, {
     props: { fields: list, label: '欄位 Columns', typeChoices, disabled },
+    global: { plugins: [pinia] },
   })
 }
 

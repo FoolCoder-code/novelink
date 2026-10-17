@@ -1,6 +1,8 @@
 import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { describe, expect, it } from 'vitest'
 import type { Choice } from '@/db/slots'
+import { useToastStore } from '@/stores/toast'
 import ChoicesEditor from './ChoicesEditor.vue'
 
 const choices: Choice[] = [
@@ -10,7 +12,9 @@ const choices: Choice[] = [
 ]
 
 function make(list: Choice[] = choices, disabled = false) {
-  return mount(ChoicesEditor, { props: { choices: list, disabled } })
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  return mount(ChoicesEditor, { props: { choices: list, disabled }, global: { plugins: [pinia] } })
 }
 
 function rows(wrapper: ReturnType<typeof make>) {
@@ -31,14 +35,15 @@ describe('ChoicesEditor', () => {
     expect(wrapper.find('[aria-label="移除選項 死亡"]').exists()).toBe(true)
   })
 
-  it('appends a new choice with a fresh id and an empty label', async () => {
+  it('appends a new choice with a fresh id, then emits once it has a name', async () => {
     const wrapper = make()
     await wrapper.find('.nl-pill__add').trigger('click')
+    expect(wrapper.emitted('update:choices')).toBeUndefined()
+    await labelInput(wrapper, 3).setValue('丁')
     const [[next]] = wrapper.emitted('update:choices') as [Choice[]][]
     expect(next).toHaveLength(4)
     expect(next.slice(0, 3)).toEqual(choices)
-    expect(next[3].label).toBe('')
-    expect(next[3].id).toBeTruthy()
+    expect(next[3].label).toBe('丁')
     expect(['a', 'b', 'c']).not.toContain(next[3].id)
     expect(choices).toHaveLength(3)
   })
@@ -56,10 +61,11 @@ describe('ChoicesEditor', () => {
     const wrapper = make()
     expect(wrapper.find('[aria-label="上移"]').attributes('disabled')).toBeDefined()
     await rows(wrapper)[1].find('[aria-label="上移"]').trigger('click')
+    await wrapper.setProps({ choices: (wrapper.emitted('update:choices') as Choice[][][])[0][0] })
     await rows(wrapper)[0].find('[aria-label="下移"]').trigger('click')
     expect(wrapper.emitted('update:choices')).toEqual([
       [[choices[1], choices[0], choices[2]]],
-      [[choices[1], choices[0], choices[2]]],
+      [choices],
     ])
     expect(wrapper.findAll('[aria-label="下移"]')[2].attributes('disabled')).toBeDefined()
   })
@@ -70,28 +76,65 @@ describe('ChoicesEditor', () => {
     expect(wrapper.emitted('update:choices')).toEqual([[[choices[0], choices[2]]]])
   })
 
-  it('flags empty labels inline and still emits', async () => {
+  it('blocks a blank name, marks the row, and shows one toast', async () => {
     const wrapper = make()
-    const input = labelInput(wrapper, 0)
-    await input.setValue('   ')
-    expect(wrapper.emitted('update:choices')).toHaveLength(1)
-    await wrapper.setProps({ choices: (wrapper.emitted('update:choices') as Choice[][][])[0][0] })
+    const toast = useToastStore()
+    await labelInput(wrapper, 0).setValue('   ')
+    expect(wrapper.emitted('update:choices')).toBeUndefined()
     expect(labelInput(wrapper, 0).attributes('aria-invalid')).toBe('true')
-    const id = input.attributes('aria-describedby') as string
-    expect(wrapper.find(`#${id}`).text()).toBe('請輸入選項名稱')
+    expect(labelInput(wrapper, 1).attributes('aria-invalid')).toBeUndefined()
+    expect(toast.current).toMatchObject({ text: '選項名稱不可空白 Option names cannot be empty', kind: 'error' })
   })
 
-  it('flags duplicate labels on every duplicate row', () => {
+  it('blocks a duplicate name after trimming and marks every duplicate row', async () => {
+    const wrapper = make()
+    const toast = useToastStore()
+    await labelInput(wrapper, 1).setValue(' 存活 ')
+    expect(wrapper.emitted('update:choices')).toBeUndefined()
+    expect(labelInput(wrapper, 0).attributes('aria-invalid')).toBe('true')
+    expect(labelInput(wrapper, 1).attributes('aria-invalid')).toBe('true')
+    expect(labelInput(wrapper, 2).attributes('aria-invalid')).toBeUndefined()
+    expect(toast.current).toMatchObject({ text: '選項名稱不可重複 Option names must be unique', kind: 'error' })
+  })
+
+  it('blocks a blank row added with the add button', async () => {
+    const wrapper = make()
+    await wrapper.find('.nl-pill__add').trigger('click')
+    expect(wrapper.emitted('update:choices')).toBeUndefined()
+    expect(rows(wrapper)).toHaveLength(4)
+    expect(labelInput(wrapper, 3).attributes('aria-invalid')).toBe('true')
+  })
+
+  it('treats names as case-sensitive', async () => {
     const wrapper = make([
-      { id: 'a', label: '甲' },
-      { id: 'b', label: ' 甲 ' },
-      { id: 'c', label: '乙' },
+      { id: 'a', label: 'Alpha' },
+      { id: 'b', label: 'beta' },
     ])
-    const inputs = wrapper.findAll('input')
-    expect(inputs[0].attributes('aria-invalid')).toBe('true')
-    expect(inputs[1].attributes('aria-invalid')).toBe('true')
-    expect(inputs[2].attributes('aria-invalid')).toBeUndefined()
-    expect(wrapper.text()).toContain('選項名稱重複')
+    await labelInput(wrapper, 1).setValue('alpha')
+    expect(wrapper.emitted('update:choices')).toEqual([
+      [
+        [
+          { id: 'a', label: 'Alpha' },
+          { id: 'b', label: 'alpha' },
+        ],
+      ],
+    ])
+  })
+
+  it('emits once the blocked row is fixed or removed', async () => {
+    const wrapper = make()
+    await labelInput(wrapper, 0).setValue('')
+    await labelInput(wrapper, 0).setValue('甲')
+    expect(wrapper.emitted('update:choices')).toEqual([[[{ id: 'a', label: '甲' }, choices[1], choices[2]]]])
+    expect(labelInput(wrapper, 0).attributes('aria-invalid')).toBeUndefined()
+  })
+
+  it('keeps a blocked draft when a move or remove leaves it invalid', async () => {
+    const wrapper = make()
+    await labelInput(wrapper, 2).setValue('')
+    await wrapper.find('[aria-label="移除選項 存活"]').trigger('click')
+    expect(wrapper.emitted('update:choices')).toBeUndefined()
+    expect(labelInput(wrapper, 1).attributes('aria-invalid')).toBe('true')
   })
 
   it('emits nothing when disabled', async () => {
