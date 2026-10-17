@@ -1,0 +1,70 @@
+<script setup lang="ts">
+import { nextTick, ref } from 'vue'
+import { type ThemeChoice, useThemeStore } from '@/stores/theme'
+
+const theme = useThemeStore()
+const group = ref<HTMLElement>()
+
+const options: { value: ThemeChoice; label: string }[] = [
+  { value: 'light', label: '淺色 Light' },
+  { value: 'dark', label: '深色 Dark' },
+  { value: 'system', label: '跟隨系統 System' },
+]
+
+const keys: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }
+
+async function move(from: number, step: number) {
+  const next = (from + step + options.length) % options.length
+  theme.choice = options[next]!.value
+  await nextTick()
+  group.value?.querySelectorAll<HTMLElement>('[role="radio"]')[next]?.focus()
+}
+
+function onKeydown(e: KeyboardEvent, index: number) {
+  const step = keys[e.key]
+  if (step === undefined) return
+  e.preventDefault()
+  void move(index, step)
+}
+</script>
+
+<template>
+  <section class="nl-appearance" aria-labelledby="settings-appearance">
+    <h2 id="settings-appearance" class="nl-appearance__heading">外觀 Appearance</h2>
+    <div ref="group" class="nl-seg" role="radiogroup" aria-labelledby="settings-appearance">
+      <button
+        v-for="(option, index) in options"
+        :key="option.value"
+        type="button"
+        role="radio"
+        class="nl-seg__item"
+        :aria-checked="theme.choice === option.value"
+        :tabindex="theme.choice === option.value ? 0 : -1"
+        @click="theme.choice = option.value"
+        @keydown="onKeydown($event, index)"
+      >
+        {{ option.label }}
+      </button>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.nl-appearance {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 32px;
+}
+
+.nl-appearance__heading {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.nl-appearance .nl-seg {
+  align-self: flex-start;
+}
+</style>

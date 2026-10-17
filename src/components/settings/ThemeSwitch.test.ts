@@ -1,0 +1,53 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { useThemeStore } from '@/stores/theme'
+import ThemeSwitch from './ThemeSwitch.vue'
+
+beforeEach(() => {
+  localStorage.clear()
+  delete document.documentElement.dataset.theme
+  setActivePinia(createPinia())
+  window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof matchMedia
+})
+
+const radios = (w: ReturnType<typeof mount>) => w.findAll('[role="radio"]')
+
+describe('ThemeSwitch', () => {
+  it('renders three bilingual options with the current one checked', () => {
+    const w = mount(ThemeSwitch)
+    const labels = radios(w).map((r) => r.text())
+    expect(labels).toEqual(['淺色 Light', '深色 Dark', '跟隨系統 System'])
+    expect(w.get('[role="radiogroup"]').attributes('aria-labelledby')).toBe('settings-appearance')
+    expect(radios(w)[0]!.attributes('aria-checked')).toBe('true')
+    expect(radios(w)[1]!.attributes('aria-checked')).toBe('false')
+    expect(w.find('.nl-btn--primary').exists()).toBe(false)
+  })
+
+  it('selecting an option changes the store and <html> immediately', async () => {
+    const w = mount(ThemeSwitch)
+    const theme = useThemeStore()
+    await radios(w)[1]!.trigger('click')
+    expect(theme.choice).toBe('dark')
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(radios(w)[1]!.attributes('aria-checked')).toBe('true')
+    await radios(w)[2]!.trigger('click')
+    expect(theme.choice).toBe('system')
+    expect(document.documentElement.dataset.theme).toBe('light')
+  })
+
+  it('arrow keys move the selection and wrap around', async () => {
+    const w = mount(ThemeSwitch)
+    const theme = useThemeStore()
+    await radios(w)[0]!.trigger('keydown', { key: 'ArrowRight' })
+    expect(theme.choice).toBe('dark')
+    await radios(w)[1]!.trigger('keydown', { key: 'ArrowDown' })
+    expect(theme.choice).toBe('system')
+    await radios(w)[2]!.trigger('keydown', { key: 'ArrowRight' })
+    expect(theme.choice).toBe('light')
+    await radios(w)[0]!.trigger('keydown', { key: 'ArrowLeft' })
+    expect(theme.choice).toBe('system')
+    expect(radios(w)[2]!.attributes('tabindex')).toBe('0')
+    expect(radios(w)[0]!.attributes('tabindex')).toBe('-1')
+  })
+})

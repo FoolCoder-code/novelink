@@ -4,10 +4,16 @@ import { ref, watch } from 'vue'
 export type ThemeChoice = 'light' | 'dark' | 'system'
 
 const KEY = 'novelink.theme'
+const DARK_QUERY = '(prefers-color-scheme: dark)'
+
+// Absent in some test environments (jsdom).
+function darkQuery(): MediaQueryList | null {
+  return typeof matchMedia === 'function' ? matchMedia(DARK_QUERY) : null
+}
 
 function resolve(choice: ThemeChoice): 'light' | 'dark' {
   if (choice !== 'system') return choice
-  return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  return darkQuery()?.matches ? 'dark' : 'light'
 }
 
 export const useThemeStore = defineStore('theme', () => {
@@ -17,7 +23,7 @@ export const useThemeStore = defineStore('theme', () => {
     document.documentElement.dataset.theme = resolve(choice.value)
   }
   watch(choice, (v) => { localStorage.setItem(KEY, v); apply() }, { immediate: true })
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+  darkQuery()?.addEventListener('change', () => {
     if (choice.value === 'system') apply()
   })
 
