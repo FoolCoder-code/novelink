@@ -226,7 +226,10 @@ function pad(n: number): string {
 <style scoped>
 .list-field {
   flex-direction: column;
+  flex-wrap: nowrap;
   align-items: stretch;
+  width: 100%;
+  min-width: 0;
   gap: 8px;
   padding: 8px;
 }
@@ -245,6 +248,8 @@ function pad(n: number): string {
   display: flex;
   align-items: flex-start;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 .list-field__index {
   flex: none;
@@ -263,9 +268,15 @@ function pad(n: number): string {
 }
 .list-field__cell {
   display: flex;
+  flex: 1 1 140px;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  max-width: 100%;
+}
+.list-field__cell > * {
+  min-width: 0;
+  max-width: 100%;
 }
 .list-field__cells:not(.list-field__cells--fields) .list-field__name {
   position: absolute;

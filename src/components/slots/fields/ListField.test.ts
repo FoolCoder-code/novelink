@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import type { ListOptions, SubField } from '@/db/slots'
@@ -280,5 +282,34 @@ describe('ListField cell labels', () => {
       '文字（第 2 項）',
       '文字（第 1 項）',
     ])
+  })
+})
+
+describe('ListField width', () => {
+  const sfc = readFileSync(resolve(process.cwd(), 'src/components/slots/fields/ListField.vue'), 'utf8')
+  const rule = (selector: string) => {
+    const start = sfc.indexOf(`\n${selector} {`)
+    return start < 0 ? '' : sfc.slice(start, sfc.indexOf('}', start))
+  }
+
+  it('spans the full width of its section and keeps children from forcing it wider', () => {
+    const root = rule('.list-field')
+    expect(root).toMatch(/width:\s*100%/)
+    expect(root).toMatch(/min-width:\s*0/)
+    expect(root).toMatch(/flex-wrap:\s*nowrap/)
+  })
+
+  it('lets flex children shrink instead of overflowing the row', () => {
+    expect(rule('.list-field__item')).toMatch(/min-width:\s*0/)
+    expect(rule('.list-field__cells')).toMatch(/min-width:\s*0/)
+    expect(rule('.list-field__cell')).toMatch(/min-width:\s*0/)
+    expect(rule('.list-field__cell')).toMatch(/max-width:\s*100%/)
+  })
+
+  it('sets no fixed width or min-width on cells, so long content wraps', () => {
+    for (const selector of ['.list-field__item', '.list-field__cells', '.list-field__cell']) {
+      expect(rule(selector)).not.toMatch(/(^|[\s;])(min-)?width:\s*\d+px/)
+    }
+    expect(sfc).not.toMatch(/text-wrap/)
   })
 })
