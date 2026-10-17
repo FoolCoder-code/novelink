@@ -293,8 +293,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let g = create_group(&dir.path().join("g.db"), "G").unwrap();
         let p = create_project(&dir.path().join("p.db"), "P", None).unwrap();
-        assert_eq!(version(&g), 6);
-        assert_eq!(version(&p), 8);
+        assert_eq!(version(&g), 7);
+        assert_eq!(version(&p), 9);
     }
 
     #[test]
