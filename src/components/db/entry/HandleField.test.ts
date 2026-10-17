@@ -63,7 +63,7 @@ describe('HandleField commit', () => {
     await flushPromises()
     expect(setEntryHandle).toHaveBeenCalledWith('e1', 'Test2')
     expect(wrapper.emitted('changed')?.[0]).toEqual([entryWith('Test2')])
-    expect(toast.current).toMatchObject({ text: '代號已更新', kind: 'info' })
+    expect(toast.current).toMatchObject({ text: '代號已更新 Handle updated', kind: 'info' })
   })
 
   it('saves on Enter', async () => {
@@ -126,7 +126,7 @@ describe('HandleField commit', () => {
     await input(wrapper).setValue('Taken')
     await input(wrapper).trigger('blur')
     await flushPromises()
-    expect(toast.current).toMatchObject({ text: '操作失敗，請再試一次', kind: 'error' })
+    expect(toast.current).toMatchObject({ text: '操作失敗，請再試一次 Operation failed, please try again', kind: 'error' })
   })
 
   it('restores the stored text on Esc without calling the API', async () => {
