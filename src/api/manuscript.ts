@@ -1,4 +1,5 @@
 import { call } from './ipc'
+import { recordSaved } from '@/stores/saveStamp'
 
 export type NodeKind = 'volume' | 'chapter' | 'scene'
 
@@ -36,15 +37,15 @@ export function createManuscriptNode(
   kind: NodeKind,
   title: string,
 ): Promise<ManuscriptNode> {
-  return call<ManuscriptNode>('manuscript_node_create', { parentId, kind, title })
+  return recordSaved(call<ManuscriptNode>('manuscript_node_create', { parentId, kind, title }))
 }
 
 export function renameManuscriptNode(id: string, title: string): Promise<void> {
-  return call<void>('manuscript_node_rename', { id, title })
+  return recordSaved(call<void>('manuscript_node_rename', { id, title }))
 }
 
 export function deleteManuscriptNode(id: string): Promise<void> {
-  return call<void>('manuscript_node_delete', { id })
+  return recordSaved(call<void>('manuscript_node_delete', { id }))
 }
 
 export function moveManuscriptNode(
@@ -52,7 +53,7 @@ export function moveManuscriptNode(
   newParent: string | null,
   index: number,
 ): Promise<void> {
-  return call<void>('manuscript_node_move', { id, newParent, index })
+  return recordSaved(call<void>('manuscript_node_move', { id, newParent, index }))
 }
 
 export function setManuscriptBody(
@@ -60,7 +61,7 @@ export function setManuscriptBody(
   bodyJson: string | null,
   wordCount: number,
 ): Promise<void> {
-  return call<void>('manuscript_set_body', { sceneId, bodyJson, wordCount })
+  return recordSaved(call<void>('manuscript_set_body', { sceneId, bodyJson, wordCount }))
 }
 
 export function getManuscriptWordCount(id: string): Promise<number> {
@@ -76,7 +77,7 @@ export function getManuscriptWordCounts(): Promise<Record<string, number>> {
 }
 
 export function replaceMentions(sceneId: string, mentions: MentionInput[]): Promise<void> {
-  return call<void>('mentions_replace', { sceneId, mentions })
+  return recordSaved(call<void>('mentions_replace', { sceneId, mentions }))
 }
 
 export function getSceneAppearances(sceneId: string): Promise<Appearance[]> {

@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useLabel } from '@/i18n/label'
+import { lastSavedAt } from '@/stores/saveStamp'
+import { formatClock } from '@/utils/formatClock'
 
 export interface StatusItem {
   id: string
@@ -12,13 +15,14 @@ withDefaults(defineProps<{ saved: boolean; items?: StatusItem[] }>(), {
 })
 
 const label = useLabel()
+const savedClock = computed(() => (lastSavedAt.value === null ? null : formatClock(lastSavedAt.value)))
 </script>
 
 <template>
   <footer class="nl-status">
     <span v-if="saved" class="nl-status__ok" role="status">
       <span class="nl-status__dot" aria-hidden="true" />
-      {{ label('已儲存', 'Saved') }}
+      {{ label('已儲存', 'Saved') }}<span v-if="savedClock"> · <time>{{ savedClock }}</time></span>
     </span>
     <span v-else class="nl-status__warn" role="status">
       <span class="nl-status__tri" aria-hidden="true" />

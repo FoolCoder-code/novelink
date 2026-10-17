@@ -1,4 +1,5 @@
 import { call } from './ipc'
+import { recordSaved } from '@/stores/saveStamp'
 
 export interface Relation {
   id: string
@@ -116,19 +117,19 @@ export async function createRelation(
   kind: string,
   bidirectional = false,
 ): Promise<Relation> {
-  return call<Relation>('relation_create', { sourceEntryId, targetEntryId, kind, bidirectional })
+  return recordSaved(call<Relation>('relation_create', { sourceEntryId, targetEntryId, kind, bidirectional }))
 }
 
 export async function setRelationBidirectional(id: string, bidirectional: boolean): Promise<Relation> {
-  return call<Relation>('relation_set_bidirectional', { id, bidirectional })
+  return recordSaved(call<Relation>('relation_set_bidirectional', { id, bidirectional }))
 }
 
 export async function updateRelationKind(id: string, kind: string): Promise<Relation> {
-  return call<Relation>('relation_update_kind', { id, kind })
+  return recordSaved(call<Relation>('relation_update_kind', { id, kind }))
 }
 
 export async function deleteRelation(id: string): Promise<void> {
-  return call<void>('relation_delete', { id })
+  return recordSaved(call<void>('relation_delete', { id }))
 }
 
 export async function addRelationAlias(
@@ -136,15 +137,15 @@ export async function addRelationAlias(
   text: string,
   side: 'source' | 'target' = 'source',
 ): Promise<RelationAlias> {
-  return call<RelationAlias>('relation_alias_add', { relationId, text, side })
+  return recordSaved(call<RelationAlias>('relation_alias_add', { relationId, text, side }))
 }
 
 export async function renameRelationAlias(id: string, text: string): Promise<RelationAlias> {
-  return call<RelationAlias>('relation_alias_rename', { id, text })
+  return recordSaved(call<RelationAlias>('relation_alias_rename', { id, text }))
 }
 
 export async function deleteRelationAlias(id: string): Promise<void> {
-  return call<void>('relation_alias_delete', { id })
+  return recordSaved(call<void>('relation_alias_delete', { id }))
 }
 
 export async function listRelationAliases(relationId: string): Promise<RelationAlias[]> {
@@ -168,15 +169,15 @@ export async function listRelationEnds(entryId: string): Promise<RelationEnds[]>
 }
 
 export async function createEvent(input: EventInput): Promise<Event> {
-  return call<Event>('event_create', { input })
+  return recordSaved(call<Event>('event_create', { input }))
 }
 
 export async function updateEvent(id: string, input: EventInput): Promise<Event> {
-  return call<Event>('event_update', { id, input })
+  return recordSaved(call<Event>('event_update', { id, input }))
 }
 
 export async function deleteEvent(id: string): Promise<void> {
-  return call<void>('event_delete', { id })
+  return recordSaved(call<void>('event_delete', { id }))
 }
 
 export async function getEvent(id: string): Promise<EffectiveEvent> {
@@ -196,19 +197,19 @@ export async function listLanes(): Promise<Lane[]> {
 }
 
 export async function createLane(name: string): Promise<Lane> {
-  return call<Lane>('lane_create', { name })
+  return recordSaved(call<Lane>('lane_create', { name }))
 }
 
 export async function renameLane(id: string, name: string): Promise<Lane> {
-  return call<Lane>('lane_rename', { id, name })
+  return recordSaved(call<Lane>('lane_rename', { id, name }))
 }
 
 export async function deleteLane(id: string): Promise<void> {
-  return call<void>('lane_delete', { id })
+  return recordSaved(call<void>('lane_delete', { id }))
 }
 
 export async function reorderLanes(ids: string[]): Promise<void> {
-  return call<void>('lanes_reorder', { ids })
+  return recordSaved(call<void>('lanes_reorder', { ids }))
 }
 
 export async function setEventOverride(
@@ -216,11 +217,11 @@ export async function setEventOverride(
   field: string,
   valueJson: string,
 ): Promise<void> {
-  return call<void>('event_override_set', { groupEventId, field, valueJson })
+  return recordSaved(call<void>('event_override_set', { groupEventId, field, valueJson }))
 }
 
 export async function revertEventOverride(groupEventId: string, field: string): Promise<void> {
-  return call<void>('event_override_revert', { groupEventId, field })
+  return recordSaved(call<void>('event_override_revert', { groupEventId, field }))
 }
 
 export async function listEventOverrides(groupEventId: string): Promise<string[]> {
