@@ -43,9 +43,32 @@ describe('ProjectCard', () => {
     expect(wrapper.text()).toContain('今天 09:12')
   })
 
-  it('shows the current tag only when current is set', () => {
-    expect(mount(ProjectCard, { props: { project } }).text()).not.toContain('目前開啟')
-    expect(mount(ProjectCard, { props: { project, current: true } }).text()).toContain('目前開啟')
+  it('marks the card as a project with a boxed PROJECT tag', () => {
+    const tag = mount(ProjectCard, { props: { project } }).get('.pc__kind')
+    expect(tag.text()).toBe('PROJECT')
+    expect(tag.classes()).toContain('nl-tag')
+    expect(readRule('.pc__kind')).toMatch(/color:\s*var\(--accent-text\)/)
+  })
+
+  it('shows a green dot with an Open label only when current is set', () => {
+    const closed = mount(ProjectCard, { props: { project } }).get('.pc__dot')
+    expect(closed.classes()).not.toContain('pc__dot--open')
+    expect(closed.attributes('aria-label')).toBe('未開啟 Not open')
+    expect(closed.attributes('title')).toBe('未開啟 Not open')
+
+    const open = mount(ProjectCard, { props: { project, current: true } }).get('.pc__dot')
+    expect(open.classes()).toContain('pc__dot--open')
+    expect(open.attributes('aria-label')).toBe('目前開啟 Open')
+    expect(open.attributes('title')).toBe('目前開啟 Open')
+  })
+
+  it('paints the dot grey by default and success-green when open', () => {
+    expect(readRule('.pc__dot')).toMatch(/background:\s*var\(--ink-muted\)/)
+    expect(readRule('.pc__dot--open')).toMatch(/background:\s*var\(--success\)/)
+  })
+
+  it('does not show the open state as a text pill', () => {
+    expect(mount(ProjectCard, { props: { project, current: true } }).text()).not.toContain('目前開啟')
   })
 
   it('emits open when the name button is clicked', async () => {
@@ -78,10 +101,14 @@ describe('ProjectCard', () => {
     expect(wrapper.emitted('forget')?.[0]).toEqual([project])
   })
 
-  it('renders a missing card as a text badge with locate and forget, and no open button', async () => {
+  it('renders a missing card as unboxed danger text, and no open button', async () => {
     const missing = { ...project, missing: true }
     const wrapper = mount(ProjectCard, { props: { project: missing } })
-    expect(wrapper.text()).toContain('找不到 Missing')
+    const badge = wrapper.get('.pc__missing')
+    expect(badge.text()).toBe('找不到 Missing')
+    expect(badge.classes()).not.toContain('nl-tag')
+    expect(readRule('.pc__missing')).toMatch(/color:\s*var\(--danger\)/)
+    expect(readRule('.pc__missing')).not.toMatch(/border/)
     expect(wrapper.find('button.pc__open').exists()).toBe(false)
     await wrapper.findAll('.pc__actions button')[0].trigger('click')
     expect(wrapper.text()).toContain('重新定位 Locate')
@@ -118,7 +145,7 @@ describe('ProjectCard', () => {
     expect(readRule('.pc__tags .nl-tag')).toMatch(/max-width:\s*100%/)
     const wrapper = mount(ProjectCard, { props: { project, current: true } })
     expect(wrapper.find('.pc__tags').exists()).toBe(true)
-    expect(wrapper.find('.pc__current').exists()).toBe(true)
+    expect(wrapper.find('.pc__dot').exists()).toBe(true)
   })
 })
 

@@ -35,8 +35,15 @@ function fromMenu(action: () => void) {
     <div class="pc__top">
       <ImagePlaceholder v-if="mode === 'card'" class="pc__cover" :label="label('封面', 'Cover')" disabled />
       <span class="pc__tags">
-        <span v-if="current" class="nl-tag pc__current">{{ label('目前開啟', 'Current') }}</span>
-        <span v-if="project.missing" class="nl-tag pc__missing">{{ label('找不到', 'Missing') }}</span>
+        <span class="nl-tag pc__kind">PROJECT</span>
+        <span
+          class="pc__dot"
+          :class="{ 'pc__dot--open': current }"
+          role="img"
+          :aria-label="current ? label('目前開啟', 'Open') : label('未開啟', 'Not open')"
+          :title="current ? label('目前開啟', 'Open') : label('未開啟', 'Not open')"
+        />
+        <span v-if="project.missing" class="pc__missing">{{ label('找不到', 'Missing') }}</span>
       </span>
       <div class="pc__more">
         <button
@@ -132,13 +139,24 @@ function fromMenu(action: () => void) {
   white-space: nowrap;
 }
 
-.pc__current {
-  border-color: var(--accent-text);
-  background: var(--accent-tint);
-  color: var(--accent-text);
+.pc__kind { border-color: var(--accent-text); color: var(--accent-text); }
+
+.pc__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink-muted);
 }
 
-.pc__missing { color: var(--danger); border-color: var(--danger); }
+.pc__dot--open { background: var(--success); }
+
+.pc__missing {
+  color: var(--danger);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+}
 
 .pc__more { position: relative; z-index: 1; margin-left: auto; }
 
