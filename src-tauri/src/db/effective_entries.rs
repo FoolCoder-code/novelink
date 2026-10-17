@@ -380,67 +380,28 @@ pub fn effective_aliases(conn: &Connection, entry_id: &str) -> Result<Vec<Effect
     Ok(out)
 }
 
-/// Adds a project alias to a group entry. The trimmed text must not repeat an effective alias.
-pub fn add_alias_addition(
+/// Test seed: adds a project addition to a group entry without validation.
+#[cfg(test)]
+pub(crate) fn add_alias_addition(
     conn: &Connection,
     group_entry_id: &str,
     text: &str,
 ) -> Result<EffectiveAlias> {
-    add_alias_addition_with_key(conn, group_entry_id, text, None)
-}
-
-/// Like `add_alias_addition`, with an optional key. A key must not repeat a key of the group's
-/// aliases or of the other additions, ignoring case.
-pub fn add_alias_addition_with_key(
-    conn: &Connection,
-    group_entry_id: &str,
-    text: &str,
-    key: Option<&str>,
-) -> Result<EffectiveAlias> {
-    let text = text.trim();
-    if text.is_empty() {
-        return Err(DbError::Invalid("alias text is empty".into()));
-    }
-    let key = key.map(clean_key).transpose()?;
-    let tx = begin_write(conn)?;
-    ensure_group_entry(&tx, group_entry_id)?;
-    let current = effective_aliases(&tx, group_entry_id)?;
-    if current.iter().any(|a| a.text == text) {
-        return Err(DbError::Invalid(format!("duplicate alias: {text}")));
-    }
-    if let Some(key) = &key {
-        let norm = normalize_key(key);
-        if current
-            .iter()
-            .filter_map(|a| a.key.as_deref())
-            .any(|k| normalize_key(k) == norm)
-        {
-            return Err(DbError::Invalid(KEY_IN_USE.into()));
-        }
-    }
-    let alias = EffectiveAlias {
-        id: new_id(),
-        text: text.to_string(),
-        is_primary: false,
-        origin: AliasOrigin::Project,
-        key,
-    };
-    tx.execute(
+    let id = new_id();
+    conn.execute(
         "INSERT INTO main.entry_alias_additions (id, group_entry_id, text, sort, key)
          VALUES (?1, ?2, ?3,
            (SELECT COALESCE(MAX(sort), -1) + 1 FROM main.entry_alias_additions
-            WHERE group_entry_id = ?2), ?4)",
-        params![alias.id, group_entry_id, alias.text, alias.key],
+            WHERE group_entry_id = ?2), NULL)",
+        params![id, group_entry_id, text],
     )?;
-    tx.commit()?;
-    Ok(alias)
-}
-
-pub fn remove_alias_addition(conn: &Connection, id: &str) -> Result<()> {
-    if conn.execute("DELETE FROM main.entry_alias_additions WHERE id = ?1", [id])? == 0 {
-        return Err(DbError::NotFound(format!("alias addition {id}")));
-    }
-    Ok(())
+    Ok(EffectiveAlias {
+        id,
+        text: text.to_string(),
+        is_primary: false,
+        origin: AliasOrigin::Project,
+        key: None,
+    })
 }
 
 fn touching_relations(
@@ -765,13 +726,13 @@ mod tests {
     }
 
     #[test]
-    fn alias_additions_follow_group_aliases_and_are_removable() {
+    fn alias_additions_follow_group_aliases() {
         let dir = tempfile::tempdir().unwrap();
         let (gpath, gid, ann) = seeded_group(dir.path());
         let conn = attached_project(dir.path(), &gid, &gpath);
         let before = effective_aliases(&conn, &ann).unwrap();
 
-        let added = add_alias_addition(&conn, &ann, "  Ann Lee ").unwrap();
+        let added = add_alias_addition(&conn, &ann, "Ann Lee").unwrap();
         assert_eq!(added.text, "Ann Lee");
         assert_eq!(added.origin, AliasOrigin::Project);
         assert!(!added.is_primary);
@@ -782,28 +743,6 @@ mod tests {
         assert_eq!(
             get_effective_entry(&conn, &ann).unwrap().source,
             EntrySource::Overridden
-        );
-
-        for dup in ["Ann", "Annie", "Ann Lee", "  ", ""] {
-            assert!(matches!(
-                add_alias_addition(&conn, &ann, dup),
-                Err(DbError::Invalid(_))
-            ));
-        }
-        assert!(matches!(
-            add_alias_addition(&conn, "missing", "Zed"),
-            Err(DbError::NotFound(_))
-        ));
-
-        remove_alias_addition(&conn, &added.id).unwrap();
-        assert!(matches!(
-            remove_alias_addition(&conn, &added.id),
-            Err(DbError::NotFound(_))
-        ));
-        assert_eq!(effective_aliases(&conn, &ann).unwrap(), before);
-        assert_eq!(
-            get_effective_entry(&conn, &ann).unwrap().source,
-            EntrySource::Group
         );
     }
 
