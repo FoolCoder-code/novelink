@@ -1,7 +1,13 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FieldProps } from '../types'
 import LongTextField from './LongTextField.vue'
+
+vi.mock('@/api/mention', () => ({ resolveMention: vi.fn(), resolveMentions: vi.fn().mockResolvedValue([]) }))
+vi.mock('@/api/timeline', () => ({ listDerivedAliases: vi.fn().mockResolvedValue([]) }))
+
+beforeEach(() => setActivePinia(createPinia()))
 
 function mountField(props: Partial<FieldProps> = {}) {
   return mount(LongTextField, { props: { modelValue: '', options: {}, inputId: 'l-1', ...props } })
@@ -41,5 +47,14 @@ describe('LongTextField', () => {
   it('applies ariaLabel as aria-label only when provided', () => {
     expect(mountField({ ariaLabel: '摘要 Summary' }).find('textarea').attributes('aria-label')).toBe('摘要 Summary')
     expect(mountField().find('textarea').attributes('aria-label')).toBeUndefined()
+  })
+
+  it('shows mention chips below the text when disabled', async () => {
+    const { resolveMentions } = await import('@/api/mention')
+    vi.mocked(resolveMentions).mockResolvedValueOnce([
+      { status: 'resolved', entryId: 'e1', display: '林默', kind: { type: 'name' } },
+    ])
+    const wrapper = mountField({ modelValue: '見 @hero', disabled: true })
+    await vi.waitFor(() => expect(wrapper.find('.mt-chip__name').text()).toBe('林默'))
   })
 })
