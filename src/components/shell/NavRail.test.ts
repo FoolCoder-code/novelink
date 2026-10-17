@@ -1,5 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { Clock, Database, FolderOpen, LayoutGrid, PenLine, Settings, Share2, SlidersHorizontal } from 'lucide-vue-next'
 import NavRail, { type NavItem } from './NavRail.vue'
@@ -46,5 +48,27 @@ describe('NavRail', () => {
     const buttons = mountRail().findAll('button')
     expect(buttons.length).toBeGreaterThan(0)
     for (const b of buttons) expect(b.attributes('aria-label')).toBeTruthy()
+  })
+})
+
+describe('NavRail tint', () => {
+  const mountTinted = (tinted: boolean) => mount(NavRail, { props: { top, bottom, current: 'write', tinted } })
+
+  it('adds the tint class only when tinted', () => {
+    expect(mountTinted(true).classes()).toContain('nl-rail--tinted')
+    expect(mountTinted(false).classes()).not.toContain('nl-rail--tinted')
+    expect(mountRail().classes()).not.toContain('nl-rail--tinted')
+  })
+
+  it('keeps every aria-label unchanged when tinted', () => {
+    const labels = mountTinted(true).findAll('button').map((b) => b.attributes('aria-label'))
+    expect(labels).toEqual([...top, ...bottom].map((i) => i.label))
+  })
+
+  it('tints the accent on the first top item through the accent token', () => {
+    const source = readFileSync(resolve(process.cwd(), 'src/components/shell/NavRail.vue'), 'utf8')
+    const rule = source.match(/\.nl-rail--tinted > \.nl-rail__item:first-child \{([^}]*)\}/)?.[1] ?? ''
+    expect(rule).toContain('var(--accent)')
+    expect(rule).not.toMatch(/#|rgb|hsl/)
   })
 })

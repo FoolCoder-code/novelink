@@ -65,6 +65,7 @@ function inspectorHasContent(): boolean {
           :top="props.navTop"
           :bottom="props.navBottom"
           :current="props.current"
+          :tinted="props.windowKind === 'group'"
           @select="emit('navigate', $event)"
         />
         <ResizablePane

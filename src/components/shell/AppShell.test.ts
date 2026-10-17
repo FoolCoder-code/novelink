@@ -141,3 +141,23 @@ describe('AppShell sidebar target', () => {
     expect(mountShell().find('aside#shell-sidebar').exists()).toBe(true)
   })
 })
+
+describe('AppShell window kind', () => {
+  const base = { sidebar: '<div>SIDEBAR_SLOT</div>', default: '<div>MAIN_SLOT</div>' }
+  const shellFor = (windowKind?: 'project' | 'group') =>
+    mount(AppShell, { props: { navTop, navBottom, current: 'overview', saved: true, windowKind }, slots: base })
+
+  it('passes a group window through to the title tag and the rail tint', () => {
+    const w = shellFor('group')
+    expect(w.get('.nl-titlebar__scope').text()).toBe('GROUP')
+    expect(w.find('.nl-titlebar--group').exists()).toBe(true)
+    expect(w.find('.nl-rail').classes()).toContain('nl-rail--tinted')
+  })
+
+  it('leaves the rail untinted in a project window', () => {
+    const w = shellFor('project')
+    expect(w.get('.nl-titlebar__scope').text()).toBe('PROJECT')
+    expect(w.find('.nl-titlebar--group').exists()).toBe(false)
+    expect(w.find('.nl-rail').classes()).not.toContain('nl-rail--tinted')
+  })
+})
