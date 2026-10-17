@@ -45,22 +45,8 @@ Tauri 2 + Vue 3 (TypeScript, Pinia, Vue Router) desktop app for novelists. Targe
 
 ## Git
 
-- Run every git operation as the repo's configured identity (`FoolCoder <flywing951226@gmail.com>`). Never override author or committer.
 - Keep `docs/` internal. Never commit or push it.
-- Never push. Never force-push. Sub-agents never merge: the lead merges audited `agent/*` branches into `main` locally, with the author's approval.
-
-## Workflow
-
-- The lead agent splits each goal into small tasks. Each task touches its own files.
-- The lead agent gives every task to a Haiku sub-agent. The lead writes **no** feature code. The lead audits and fixes sub-agent output.
-- Ask the advisor (Opus) before a plan and before you declare done. Ask it again when stuck.
-
-## Sub-agents
-
-- Give each sub-agent **one** task.
-- Each sub-agent works in its own worktree on its own branch `agent/<task-slug>` and commits there only.
-- Commit often: after each small component or step, not once per feature. Each commit builds and passes tests.
-- A sub-agent reports the branch name and the verification result.
+- Merging is the manager's job. See the global `manager-workflow` skill.
 
 ## Open decisions
 
