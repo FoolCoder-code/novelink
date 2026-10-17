@@ -22,8 +22,15 @@ function typeTo(id: string): string {
   return `${prefix.value}/${id}`
 }
 
+const INHERITED_NAME = '從群組繼承 Inherited from group'
+const isProject = computed(() => session.kind !== 'group')
+
 function inheritedLabel(n: number): string {
   return `繼承自群組 ${n} 個 Inherited from the group`
+}
+
+function inherited(t: EffectiveType): number {
+  return db.inheritedCounts[t.entryType.id] ?? 0
 }
 
 function isActive(t: EffectiveType): boolean {
@@ -55,18 +62,32 @@ async function onCreated(typeId: string) {
             >
               <EntityShape :shape="t.entryType.shape" :color="t.entryType.color" />
               <span class="dbs__name">{{ t.entryType.name }}</span>
-              <span v-if="t.source === 'group'" class="dbs__group" title="群組類型 Group type">群組 Group</span>
-              <span class="dbs__count">{{ db.counts[t.entryType.id] ?? 0 }}</span>
-              <span
-                v-if="(db.inheritedCounts[t.entryType.id] ?? 0) > 0"
-                class="dbs__inherited"
-                role="img"
-                :aria-label="inheritedLabel(db.inheritedCounts[t.entryType.id] ?? 0)"
-                :title="inheritedLabel(db.inheritedCounts[t.entryType.id] ?? 0)"
-              >
-                <ArrowDown aria-hidden="true" :size="11" />
-                {{ db.inheritedCounts[t.entryType.id] }}
-              </span>
+              <template v-if="isProject">
+                <span class="dbs__tally">
+                  <template v-if="inherited(t) > 0">
+                    <span class="dbs__inherited" :title="inheritedLabel(inherited(t))">
+                      <ArrowDown role="img" :aria-label="INHERITED_NAME" :size="11" />
+                      {{ inherited(t) }}
+                    </span>
+                    <span class="dbs__sep" aria-hidden="true">|</span>
+                  </template>
+                  <span class="dbs__count">{{ db.counts[t.entryType.id] ?? 0 }}</span>
+                </span>
+              </template>
+              <template v-else>
+                <span v-if="t.source === 'group'" class="dbs__group" title="群組類型 Group type">群組 Group</span>
+                <span class="dbs__count">{{ db.counts[t.entryType.id] ?? 0 }}</span>
+                <span
+                  v-if="inherited(t) > 0"
+                  class="dbs__inherited"
+                  role="img"
+                  :aria-label="inheritedLabel(inherited(t))"
+                  :title="inheritedLabel(inherited(t))"
+                >
+                  <ArrowDown aria-hidden="true" :size="11" />
+                  {{ inherited(t) }}
+                </span>
+              </template>
             </a>
           </RouterLink>
         </li>
@@ -155,6 +176,17 @@ async function onCreated(typeId: string) {
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
+.dbs__tally {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.dbs__sep { color: var(--ink-muted); }
 .dbs__count {
   color: var(--ink-muted);
   font-family: var(--font-mono);
