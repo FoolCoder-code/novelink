@@ -473,6 +473,8 @@ pub fn list_effective_relations(conn: &Connection, entry_id: &str) -> Result<Vec
     Ok(out)
 }
 
+/// Same visibility rule as `relations::list_alias_options_for_entry`: source-side rows only on two-way
+/// relations, target-side rows on any relation. Legacy source rows of one-way relations stay hidden.
 fn relation_alias_options(
     conn: &Connection,
     schema: &str,
@@ -481,7 +483,7 @@ fn relation_alias_options(
     let mut stmt = conn.prepare(&format!(
         "SELECT a.id, a.text FROM {schema}.relation_aliases a
          JOIN {schema}.relations r ON r.id = a.relation_id
-         WHERE (r.source_entry_id = ?1 AND a.side = 'source')
+         WHERE (r.source_entry_id = ?1 AND r.bidirectional = 1 AND a.side = 'source')
             OR (r.target_entry_id = ?1 AND a.side = 'target')
          ORDER BY r.created_at, r.id, a.sort, a.id"
     ))?;
@@ -559,7 +561,7 @@ mod tests {
     use crate::db::entries::{add_alias, create_entry, list_aliases, set_primary_alias, set_value};
     use crate::db::relations::{
         add_relation_alias, add_relation_alias_side, create_relation, create_relation_with,
-        list_derived_aliases,
+        list_alias_options_for_entry, list_derived_aliases,
     };
     use crate::db::{
         GroupStatus, create_group, create_project, meta_get, open_group, open_project,
@@ -930,10 +932,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (gpath, gid, ann) = seeded_group(dir.path());
         let conn = attached_project(dir.path(), &gid, &gpath);
-        let own_rel = create_relation(&conn, &ann, "p-entry", "弟子").unwrap();
+        let own_rel = create_relation_with(&conn, &ann, "p-entry", "弟子", true).unwrap();
         add_relation_alias(&conn, &own_rel.id, "徒弟").unwrap();
         let inbound = create_relation(&conn, "p-entry", &ann, "y").unwrap();
-        add_relation_alias(&conn, &inbound.id, "不該出現").unwrap();
+        add_relation_alias_side(&conn, &inbound.id, "target", "門人").unwrap();
 
         let pairs: Vec<(String, AliasKind)> = alias_options(&conn, &ann)
             .unwrap()
@@ -945,11 +947,80 @@ mod tests {
             ("Ann", AliasKind::Entry),
             ("Annie", AliasKind::Entry),
             ("徒弟", AliasKind::Relation),
-            ("師父", AliasKind::Relation),
+            ("門人", AliasKind::Relation),
         ] {
             assert!(pairs.contains(&(text.to_string(), kind)));
         }
+        assert!(!pairs.iter().any(|(text, _)| text == "師父"));
         assert_eq!(list_effective_relations(&conn, &ann).unwrap().len(), 3);
+    }
+
+    /// Relation alias texts at `entry`, as options from the attached-group path and the plain path.
+    fn relation_option_texts(conn: &Connection, entry: &str) -> Vec<String> {
+        alias_options(conn, entry)
+            .unwrap()
+            .into_iter()
+            .filter(|o| o.kind == AliasKind::Relation)
+            .map(|o| o.text)
+            .collect()
+    }
+
+    /// Seeds `a -> b` (one-way, legacy source "舊稱", target "師父") and `a <-> c` (two-way, "老友" / "舊友").
+    fn seed_relation_scenario(conn: &Connection) -> [String; 3] {
+        let a = create_entry(conn, "t1", Some("甲")).unwrap().id;
+        let b = create_entry(conn, "t1", Some("乙")).unwrap().id;
+        let c = create_entry(conn, "t1", Some("丙")).unwrap().id;
+        let one_way = create_relation(conn, &a, &b, "師徒").unwrap();
+        add_relation_alias(conn, &one_way.id, "舊稱").unwrap();
+        add_relation_alias_side(conn, &one_way.id, "target", "師父").unwrap();
+        let two_way = create_relation_with(conn, &a, &c, "友人", true).unwrap();
+        add_relation_alias(conn, &two_way.id, "老友").unwrap();
+        add_relation_alias_side(conn, &two_way.id, "target", "舊友").unwrap();
+        [a, b, c]
+    }
+
+    #[test]
+    fn attached_and_plain_projects_give_identical_relation_options() {
+        let plain_dir = tempfile::tempdir().unwrap();
+        let plain = plain_project(plain_dir.path());
+        let [a, b, c] = seed_relation_scenario(&plain);
+        let gdir = tempfile::tempdir().unwrap();
+        let (gpath, gid, _) = seeded_group(gdir.path());
+        let attached = attached_project(gdir.path(), &gid, &gpath);
+        let [a2, b2, c2] = seed_relation_scenario(&attached);
+
+        for (entry, entry2, text) in [(&a, &a2, "老友"), (&b, &b2, "師父"), (&c, &c2, "舊友")]
+        {
+            assert_eq!(relation_option_texts(&plain, entry), [text], "plain");
+            assert_eq!(relation_option_texts(&attached, entry2), [text], "attached");
+            let picker: Vec<String> = list_alias_options_for_entry(&plain, entry)
+                .unwrap()
+                .into_iter()
+                .map(|a| a.text)
+                .collect();
+            assert_eq!(picker, [text], "picker");
+        }
+    }
+
+    #[test]
+    fn group_relations_follow_the_same_rule_through_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid, ann) = seeded_group(dir.path());
+        let g = open_group(&gpath).unwrap();
+        let bob: String = g
+            .query_row("SELECT target_entry_id FROM relations", [], |r| r.get(0))
+            .unwrap();
+        let carol = create_entry(&g, "t1", Some("Carol")).unwrap().id;
+        let two_way = create_relation_with(&g, &ann, &carol, "友", true).unwrap();
+        add_relation_alias(&g, &two_way.id, "老友").unwrap();
+        add_relation_alias_side(&g, &two_way.id, "target", "舊友").unwrap();
+        add_relation_alias_side(&g, &group_relation_id(&gpath), "target", "徒弟甲").unwrap();
+        drop(g);
+        let conn = attached_project(dir.path(), &gid, &gpath);
+
+        assert_eq!(relation_option_texts(&conn, &ann), ["老友"]);
+        assert_eq!(relation_option_texts(&conn, &carol), ["舊友"]);
+        assert_eq!(relation_option_texts(&conn, &bob), ["徒弟甲"]);
     }
 
     #[test]
