@@ -175,6 +175,11 @@ describe('TypeSidebar', () => {
     )
   })
 
+  it('lets the header wrap so the VersionSwitch button never overflows the sidebar', () => {
+    const sfc = readFileSync(resolve(process.cwd(), 'src/components/db/TypeSidebar.vue'), 'utf8')
+    expect(sfc).toMatch(/\.dbs__head\s*\{[^}]*flex-wrap:\s*wrap/)
+  })
+
   it('refreshes and opens the new type when the dialog creates one', async () => {
     vi.mocked(listTypes).mockResolvedValue([characters, factions])
     vi.mocked(getTypeCounts).mockResolvedValue([])

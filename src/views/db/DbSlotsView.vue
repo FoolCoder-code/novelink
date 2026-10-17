@@ -244,6 +244,7 @@ function deleteSelected() {
 }
 .dsv__actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 .dsv__note {

@@ -28,11 +28,11 @@
 .nl-glyph { width: 12px; height: 12px; flex: none; fill: var(--nl-e, var(--accent-text)); }
 
 /* Button */
-.nl-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: var(--control-md); padding: 0 var(--space-3); border: 1px solid transparent; border-radius: var(--radius-md); font-family: var(--font-sans); font-size: 14px; font-weight: 500; line-height: 1; cursor: pointer; transition: background var(--dur-snap) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
+.nl-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--control-md); padding: 0 var(--space-3); border: 1px solid transparent; border-radius: var(--radius-md); font-family: var(--font-sans); font-size: 14px; font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer; transition: background var(--dur-snap) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
 .nl-btn:active { transform: scale(.98); }
-.nl-btn--xs { height: var(--control-xs); padding: 0 8px; font-size: 12px; border-radius: var(--radius-sm); }
-.nl-btn--sm { height: var(--control-sm); padding: 0 10px; font-size: 13px; }
-.nl-btn--lg { height: var(--control-lg); padding: 0 16px; font-size: 15px; border-radius: var(--radius-lg); }
+.nl-btn--xs { min-height: var(--control-xs); padding: 0 8px; font-size: 12px; border-radius: var(--radius-sm); }
+.nl-btn--sm { min-height: var(--control-sm); padding: 0 10px; font-size: 13px; }
+.nl-btn--lg { min-height: var(--control-lg); padding: 0 16px; font-size: 15px; border-radius: var(--radius-lg); }
 .nl-btn--primary { background: var(--accent); color: var(--on-accent); }
 .nl-btn--primary:hover { background: var(--accent-hover); }
 .nl-btn--secondary { background: var(--surface-2); color: var(--ink); border-color: var(--border); }

@@ -333,6 +333,7 @@ function trapTab(e: KeyboardEvent) {
 
 .nl-newtype__actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   margin-top: 4px;

@@ -150,7 +150,7 @@ watch(isMenu, (value) => {
 </template>
 
 <style scoped>
-.vs { position: relative; display: inline-block; }
+.vs { position: relative; display: inline-block; flex: none; }
 .vs-btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
 .vs-btn:focus-visible,
 .vs-menu__item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }

@@ -352,7 +352,7 @@ async function create() {
   padding: 16px 12px 0;
   border-right: 1px solid var(--border);
 }
-.el__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.el__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .el__heading { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .el__title { margin: 0; color: var(--ink); font-size: 18px; font-weight: 600; }
 .el__count {
