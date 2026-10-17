@@ -217,6 +217,28 @@ describe('app router', () => {
     expect(router.currentRoute.value.path).toBe('/group/overview')
   })
 
+  it('keeps a group session on the group graph path', async () => {
+    withSession(groupSession)
+    const router = createAppRouter(createMemoryHistory())
+    await router.push('/group/graph')
+    expect(router.currentRoute.value.path).toBe('/group/graph')
+    expect(router.currentRoute.value.meta.title).toBe('關係圖 Graph')
+  })
+
+  it('sends a project session on the group graph path to /overview', async () => {
+    withSession(projectSession)
+    const router = createAppRouter(createMemoryHistory())
+    await router.push('/group/graph')
+    expect(router.currentRoute.value.path).toBe('/overview')
+  })
+
+  it('keeps the project graph path reachable for a project session only', async () => {
+    withSession(projectSession)
+    const router = createAppRouter(createMemoryHistory())
+    await router.push('/graph')
+    expect(router.currentRoute.value.path).toBe('/graph')
+  })
+
   it('keeps a group session on a group path', async () => {
     withSession(groupSession)
     const router = createAppRouter(createMemoryHistory())
