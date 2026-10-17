@@ -7,7 +7,7 @@ use rusqlite::{Connection, Row, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::events::{self, Event, EventDate, EventInput, Lane, Precision};
+use super::events::{self, Event, EventDate, EventInput, Lane, LaneOrigin, Precision};
 use super::open::{DbError, Result};
 use super::schema;
 
@@ -359,6 +359,7 @@ pub fn list_effective_lanes(conn: &Connection) -> Result<Vec<Lane>> {
                     id: r.get(0)?,
                     name: r.get(1)?,
                     sort: r.get(2)?,
+                    origin: LaneOrigin::Group,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;

@@ -9,12 +9,20 @@ use super::ids::{new_id, now_ms};
 use super::open::{DbError, Result};
 use super::tx::begin_write;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LaneOrigin {
+    Own,
+    Group,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Lane {
     pub id: String,
     pub name: String,
     pub sort: i64,
+    pub origin: LaneOrigin,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -128,6 +136,7 @@ fn get_lane(conn: &Connection, id: &str) -> Result<Lane> {
             id: r.get(0)?,
             name: r.get(1)?,
             sort: r.get(2)?,
+            origin: LaneOrigin::Own,
         })
     })
     .optional()?
@@ -152,6 +161,7 @@ pub fn list_lanes(conn: &Connection) -> Result<Vec<Lane>> {
                 id: r.get(0)?,
                 name: r.get(1)?,
                 sort: r.get(2)?,
+                origin: LaneOrigin::Own,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -498,6 +508,7 @@ mod tests {
         assert_eq!(renamed.name, "Plot");
         delete_lane(&conn, &b.id).unwrap();
         assert_eq!(list_lanes(&conn).unwrap(), vec![renamed]);
+        assert_eq!(serde_json::to_value(LaneOrigin::Group).unwrap(), "group");
 
         assert!(matches!(
             delete_lane(&conn, "missing"),

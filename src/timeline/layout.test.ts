@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { EffectiveEvent, Event, EventDate, Lane } from '@/api/timeline'
-import { buildLayout, PX_PER_YEAR } from './layout'
+import { buildLayout } from './layout'
+import { pxPerYear } from './scale'
+
+const PX_PER_YEAR = pxPerYear('year')
 
 const d = (year: number, month: number | null = null, day: number | null = null): EventDate => ({
   year,
@@ -29,9 +32,9 @@ function ev(id: string, title: string, start: EventDate | null, laneId: string |
 }
 
 const lanes: Lane[] = [
-  { id: 'l1', name: '主線', sort: 0 },
-  { id: 'l2', name: '林默', sort: 1 },
-  { id: 'l3', name: '空軌道', sort: 2 },
+  { id: 'l1', name: '主線', sort: 0, origin: 'own' },
+  { id: 'l2', name: '林默', sort: 1, origin: 'own' },
+  { id: 'l3', name: '空軌道', sort: 2, origin: 'own' },
 ]
 
 describe('buildLayout lanes', () => {
@@ -72,8 +75,9 @@ describe('buildLayout placement', () => {
     const layout = buildLayout([ev('a', 'A', d(415), 'l1'), ev('b', 'B', d(417), 'l1')], lanes)
     const [first, second] = layout.lanes[0].items
     expect(second.x - first.x).toBeCloseTo(2 * PX_PER_YEAR)
-    expect(layout.ticks[0]).toBe(layout.from)
-    expect(layout.ticks.at(-1)).toBe(layout.to)
+    expect(layout.ticks[0].position).toBe(layout.from)
+    expect(layout.ticks.at(-1)?.position).toBe(layout.to)
+    expect(layout.ticks.at(-1)?.label).toBe(`Y${layout.to}`)
     expect(layout.width).toBe((layout.to - layout.from) * PX_PER_YEAR)
   })
 
@@ -99,5 +103,39 @@ describe('buildLayout placement', () => {
     const rows = Object.fromEntries(layout.lanes[0].items.map((p) => [p.event.event.id, p.row]))
     expect(rows).toEqual({ a: 0, b: 1, c: 0 })
     expect(layout.lanes[0].rows).toBe(2)
+  })
+})
+
+describe('buildLayout scales', () => {
+  it('zooms the axis with the scale and keeps ticks the same distance apart', () => {
+    const events = [ev('a', 'A', d(415, 1), 'l1'), ev('b', 'B', d(416, 1), 'l1')]
+    const year = buildLayout(events, lanes, 'year')
+    const quarter = buildLayout(events, lanes, 'quarter')
+    const month = buildLayout(events, lanes, 'month')
+    expect(quarter.pxPerYear).toBe(4 * year.pxPerYear)
+    expect(month.pxPerYear).toBe(12 * year.pxPerYear)
+    expect(quarter.ticks[1].position - quarter.ticks[0].position).toBeCloseTo(0.25)
+    expect(quarter.ticks[1].label).toBe('Y414 Q2')
+    expect(month.ticks[1].label).toBe('Y414-02')
+    expect(year.ticks.map((t) => t.label)).toEqual(['Y414', 'Y415', 'Y416', 'Y417'])
+  })
+
+  it('places a month-precision event at its month on a month axis', () => {
+    const layout = buildLayout([ev('a', 'A', d(415, 3), 'l1'), ev('b', 'B', d(415, 5), 'l1')], lanes, 'month')
+    const [first, second] = layout.lanes[0].items
+    expect(second.x - first.x).toBeCloseTo(2 * layout.pxPerYear / 12)
+  })
+
+  it('multiplies the axis width by the zoom factor', () => {
+    const events = [ev('a', 'A', d(415), 'l1'), ev('b', 'B', d(417), 'l1')]
+    const base = buildLayout(events, lanes, 'year', 1)
+    const zoomed = buildLayout(events, lanes, 'year', 1.5)
+    expect(zoomed.pxPerYear).toBeCloseTo(1.5 * base.pxPerYear)
+    expect(zoomed.lanes[0].items[1].x - zoomed.lanes[0].items[0].x).toBeCloseTo(2 * 1.5 * PX_PER_YEAR)
+  })
+
+  it('defaults to the year scale', () => {
+    const events = [ev('a', 'A', d(415), 'l1')]
+    expect(buildLayout(events, lanes).pxPerYear).toBe(buildLayout(events, lanes, 'year').pxPerYear)
   })
 })

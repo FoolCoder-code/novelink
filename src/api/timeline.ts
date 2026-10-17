@@ -59,6 +59,8 @@ export interface Lane {
   id: string
   name: string
   sort: number
+  /** `group` lanes come from the project's group and are read-only here. */
+  origin: 'own' | 'group'
 }
 
 export type Precision = 'year' | 'month' | 'day' | 'hour'
