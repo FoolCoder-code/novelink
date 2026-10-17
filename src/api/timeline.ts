@@ -27,6 +27,16 @@ export interface AliasValue {
   sort: number
 }
 
+/**
+ * A relation as one entry sees it. `ownSide` is the side this entry may edit (null when read-only).
+ * `otherSide` holds what this entry calls the other end (read-only here).
+ */
+export interface RelationEnds {
+  relation: Relation
+  ownSide: 'source' | 'target' | null
+  otherSide: 'source' | 'target' | null
+}
+
 /** Alias an entry derives from a relation. Its key is `<head>:<otherHandle>`. */
 export interface DerivedAlias {
   key: string
@@ -147,6 +157,14 @@ export async function listAliasOptions(entryId: string): Promise<AliasOption[]> 
 
 export async function listDerivedAliases(entryId: string): Promise<DerivedAlias[]> {
   return call<DerivedAlias[]>('entry_derived_aliases', { entryId })
+}
+
+export async function listRelationKinds(): Promise<string[]> {
+  return call<string[]>('relation_kinds_list')
+}
+
+export async function listRelationEnds(entryId: string): Promise<RelationEnds[]> {
+  return call<RelationEnds[]>('relation_ends_for_entry', { entryId })
 }
 
 export async function createEvent(input: EventInput): Promise<Event> {

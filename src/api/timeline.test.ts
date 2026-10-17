@@ -32,6 +32,8 @@ const cases: Array<[string, () => Promise<unknown>, unknown[]]> = [
   ['relation_alias_rename', () => timeline.renameRelationAlias('a1', '恩師'), ['relation_alias_rename', { id: 'a1', text: '恩師' }]],
   ['relation_alias_delete', () => timeline.deleteRelationAlias('a1'), ['relation_alias_delete', { id: 'a1' }]],
   ['relation_aliases_list', () => timeline.listRelationAliases('r1'), ['relation_aliases_list', { relationId: 'r1' }]],
+  ['relation_kinds_list', () => timeline.listRelationKinds(), ['relation_kinds_list']],
+  ['relation_ends_for_entry', () => timeline.listRelationEnds('e1'), ['relation_ends_for_entry', { entryId: 'e1' }]],
   ['alias_options', () => timeline.listAliasOptions('e1'), ['alias_options', { entryId: 'e1' }]],
   ['event_create', () => timeline.createEvent(input), ['event_create', { input }]],
   ['event_update', () => timeline.updateEvent('ev1', input), ['event_update', { id: 'ev1', input }]],
