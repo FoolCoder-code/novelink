@@ -558,7 +558,7 @@ pub fn list_effective_relation_aliases(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::entries::{add_alias, create_entry, list_aliases, set_primary_alias, set_value};
+    use crate::db::entries::{add_alias, create_entry, list_aliases, set_value};
     use crate::db::relations::{
         add_relation_alias, add_relation_alias_side, create_relation, create_relation_with,
         list_alias_options_for_entry, list_derived_aliases,
@@ -666,22 +666,6 @@ mod tests {
         assert!(listed.iter().any(|e| e.id == ann && e.name == "Renamed"));
         g.execute("UPDATE entries SET name = '' WHERE id = ?1", [&ann])
             .unwrap();
-        assert_eq!(get_effective_entry(&conn, &ann).unwrap().name, "Ann");
-    }
-
-    #[test]
-    fn group_session_primary_change_leaves_the_project_name_alone() {
-        let dir = tempfile::tempdir().unwrap();
-        let (gpath, gid, ann) = seeded_group(dir.path());
-        let conn = attached_project(dir.path(), &gid, &gpath);
-        let g = open_group(&gpath).unwrap();
-        let annie = list_aliases(&g, &ann)
-            .unwrap()
-            .into_iter()
-            .find(|a| a.text == "Annie")
-            .unwrap();
-        set_primary_alias(&g, &annie.id).unwrap();
-        drop(g);
         assert_eq!(get_effective_entry(&conn, &ann).unwrap().name, "Ann");
     }
 

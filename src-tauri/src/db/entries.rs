@@ -99,34 +99,6 @@ fn ensure_entry(conn: &Connection, id: &str) -> Result<()> {
     found.map(|_| ()).ok_or_else(|| missing_entry(id))
 }
 
-/// Returns `(entry_id, is_primary)` of an alias.
-fn alias_owner(conn: &Connection, alias_id: &str) -> Result<(String, bool)> {
-    conn.query_row(
-        "SELECT entry_id, is_primary FROM entry_aliases WHERE id = ?1",
-        [alias_id],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )
-    .optional()?
-    .ok_or_else(|| DbError::NotFound(format!("alias {alias_id}")))
-}
-
-fn ensure_unique_text(
-    conn: &Connection,
-    entry_id: &str,
-    text: &str,
-    except_id: Option<&str>,
-) -> Result<()> {
-    let dup: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM entry_aliases WHERE entry_id = ?1 AND text = ?2 AND id IS NOT ?3)",
-        params![entry_id, text, except_id],
-        |r| r.get(0),
-    )?;
-    if dup {
-        return Err(DbError::Invalid(format!("duplicate alias: {text}")));
-    }
-    Ok(())
-}
-
 /// Every handle key in use: own entries (except `except_id`) plus the group's when available.
 fn handle_keys_in_use(conn: &Connection, except_id: Option<&str>) -> Result<HashSet<String>> {
     let mut keys: HashSet<String> = {
@@ -425,68 +397,22 @@ pub fn clear_value(conn: &Connection, entry_id: &str, slot_id: &str) -> Result<(
     Ok(())
 }
 
-/// The first alias of an entry becomes primary. New aliases are appended by `sort`.
-pub fn add_alias(conn: &Connection, entry_id: &str, text: &str) -> Result<EntryAlias> {
-    add_alias_with_key(conn, entry_id, text, None)
-}
-
-/// Like `add_alias`, with an optional key. A key is unique within the entry, ignoring case.
-pub fn add_alias_with_key(
-    conn: &Connection,
-    entry_id: &str,
-    text: &str,
-    key: Option<&str>,
-) -> Result<EntryAlias> {
-    let text = clean_alias(text)?;
-    let key = key.map(clean_key).transpose()?;
-    let tx = begin_write(conn)?;
-    ensure_entry(&tx, entry_id)?;
-    ensure_unique_text(&tx, entry_id, text, None)?;
-    if let Some(key) = &key {
-        let taken = entry_keys(&tx, entry_id)?;
-        if taken.iter().any(|k| normalize_key(k) == normalize_key(key)) {
-            return Err(DbError::Invalid(KEY_IN_USE.into()));
-        }
-    }
-    let has_primary: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM entry_aliases WHERE entry_id = ?1 AND is_primary = 1)",
-        [entry_id],
-        |r| r.get(0),
+/// Test seed: appends an own alias without validation. The first alias becomes primary.
+#[cfg(test)]
+pub(crate) fn add_alias(conn: &Connection, entry_id: &str, text: &str) -> Result<EntryAlias> {
+    let id = new_id();
+    conn.execute(
+        "INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort, key)
+         SELECT ?1, ?2, ?3, NOT EXISTS(SELECT 1 FROM entry_aliases WHERE entry_id = ?2 AND is_primary = 1),
+                COALESCE(MAX(sort), -1) + 1, NULL
+         FROM entry_aliases WHERE entry_id = ?2",
+        params![id, entry_id, text],
     )?;
-    let sort: i64 = tx.query_row(
-        "SELECT COALESCE(MAX(sort), -1) + 1 FROM entry_aliases WHERE entry_id = ?1",
-        [entry_id],
-        |r| r.get(0),
-    )?;
-    let alias = EntryAlias {
-        id: new_id(),
-        entry_id: entry_id.to_string(),
-        text: text.to_string(),
-        is_primary: !has_primary,
-        sort,
-        key,
-    };
-    tx.execute(
-        "INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort, key) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![
-            alias.id,
-            alias.entry_id,
-            alias.text,
-            alias.is_primary,
-            alias.sort,
-            alias.key
-        ],
-    )?;
-    tx.commit()?;
-    Ok(alias)
-}
-
-/// The non-null keys of an entry's own aliases.
-fn entry_keys(conn: &Connection, entry_id: &str) -> Result<Vec<String>> {
-    let mut stmt =
-        conn.prepare("SELECT key FROM entry_aliases WHERE entry_id = ?1 AND key IS NOT NULL")?;
-    let rows = stmt.query_map([entry_id], |r| r.get(0))?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    Ok(conn.query_row(
+        "SELECT id, entry_id, text, is_primary, sort, key FROM entry_aliases WHERE id = ?1",
+        [&id],
+        alias_from_row,
+    )?)
 }
 
 /// Primary alias first, then by `sort`.
@@ -498,52 +424,6 @@ pub fn list_aliases(conn: &Connection, entry_id: &str) -> Result<Vec<EntryAlias>
     )?;
     let rows = stmt.query_map([entry_id], alias_from_row)?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
-}
-
-pub fn rename_alias(conn: &Connection, id: &str, text: &str) -> Result<()> {
-    let text = clean_alias(text)?;
-    let tx = begin_write(conn)?;
-    let (entry_id, _) = alias_owner(&tx, id)?;
-    ensure_unique_text(&tx, &entry_id, text, Some(id))?;
-    tx.execute(
-        "UPDATE entry_aliases SET text = ?2 WHERE id = ?1",
-        params![id, text],
-    )?;
-    tx.commit()?;
-    Ok(())
-}
-
-/// Moves the primary flag to `alias_id` within one transaction.
-pub fn set_primary_alias(conn: &Connection, alias_id: &str) -> Result<()> {
-    let tx = begin_write(conn)?;
-    let (entry_id, _) = alias_owner(&tx, alias_id)?;
-    tx.execute(
-        "UPDATE entry_aliases SET is_primary = 0
-         WHERE entry_id = ?1 AND is_primary = 1 AND id <> ?2",
-        params![entry_id, alias_id],
-    )?;
-    tx.execute(
-        "UPDATE entry_aliases SET is_primary = 1 WHERE id = ?1",
-        [alias_id],
-    )?;
-    tx.commit()?;
-    Ok(())
-}
-
-/// Deleting the primary promotes the first remaining alias by `sort`, if any.
-pub fn delete_alias(conn: &Connection, id: &str) -> Result<()> {
-    let tx = begin_write(conn)?;
-    let (entry_id, was_primary) = alias_owner(&tx, id)?;
-    tx.execute("DELETE FROM entry_aliases WHERE id = ?1", [id])?;
-    if was_primary {
-        tx.execute(
-            "UPDATE entry_aliases SET is_primary = 1
-             WHERE id = (SELECT id FROM entry_aliases WHERE entry_id = ?1 ORDER BY sort, id LIMIT 1)",
-            [&entry_id],
-        )?;
-    }
-    tx.commit()?;
-    Ok(())
 }
 
 #[cfg(test)]
@@ -687,31 +567,6 @@ mod tests {
         assert_eq!(name(&f.id), "");
     }
 
-    #[test]
-    fn alias_writes_leave_the_name_column_alone() {
-        let (_dir, conn) = group();
-        let e = create_entry(&conn, "t1", None).unwrap();
-        let name = |conn: &Connection| -> String {
-            conn.query_row("SELECT name FROM entries WHERE id = ?1", [&e.id], |r| {
-                r.get(0)
-            })
-            .unwrap()
-        };
-        let first = add_alias(&conn, &e.id, "Ann").unwrap();
-        let second = add_alias(&conn, &e.id, "Bea").unwrap();
-        rename_alias(&conn, &second.id, "Bo").unwrap();
-        rename_alias(&conn, &first.id, "Anne").unwrap();
-        set_primary_alias(&conn, &second.id).unwrap();
-        delete_alias(&conn, &second.id).unwrap();
-        delete_alias(&conn, &first.id).unwrap();
-        assert_eq!(name(&conn), "");
-        set_entry_name(&conn, &e.id, "Cy").unwrap();
-        let third = add_alias(&conn, &e.id, "Dee").unwrap();
-        set_primary_alias(&conn, &third.id).unwrap();
-        delete_alias(&conn, &third.id).unwrap();
-        assert_eq!(name(&conn), "Cy");
-    }
-
     fn handle_of(conn: &Connection, id: &str) -> String {
         get_entry(conn, id).unwrap().handle
     }
@@ -824,67 +679,6 @@ mod tests {
         assert!(is_invalid(set_entry_name(&p, &gray, "Other")));
         assert!(is_invalid(set_handle_sync(&p, &gray, true)));
         assert_eq!(get_effective_entry(&p, &gray).unwrap().name, "Gray");
-    }
-
-    #[test]
-    fn set_primary_alias_swaps_to_exactly_one() {
-        let (_dir, conn) = group();
-        let e = create_entry(&conn, "t1", None).unwrap();
-        let a = add_alias(&conn, &e.id, "A").unwrap();
-        let b = add_alias(&conn, &e.id, "B").unwrap();
-        set_primary_alias(&conn, &b.id).unwrap();
-        assert_eq!(
-            texts(&conn, &e.id),
-            vec![("B".to_string(), true), ("A".to_string(), false)]
-        );
-        set_primary_alias(&conn, &a.id).unwrap();
-        assert_eq!(
-            texts(&conn, &e.id),
-            vec![("A".to_string(), true), ("B".to_string(), false)]
-        );
-        assert!(is_not_found(set_primary_alias(&conn, "missing")));
-    }
-
-    #[test]
-    fn delete_primary_promotes_next() {
-        let (_dir, conn) = group();
-        let e = create_entry(&conn, "t1", None).unwrap();
-        let a = add_alias(&conn, &e.id, "A").unwrap();
-        add_alias(&conn, &e.id, "B").unwrap();
-        add_alias(&conn, &e.id, "C").unwrap();
-        delete_alias(&conn, &a.id).unwrap();
-        assert_eq!(
-            texts(&conn, &e.id),
-            vec![("B".to_string(), true), ("C".to_string(), false)]
-        );
-    }
-
-    #[test]
-    fn delete_last_alias_leaves_no_primary() {
-        let (_dir, conn) = group();
-        let e = create_entry(&conn, "t1", None).unwrap();
-        let a = add_alias(&conn, &e.id, "A").unwrap();
-        delete_alias(&conn, &a.id).unwrap();
-        assert!(list_aliases(&conn, &e.id).unwrap().is_empty());
-        assert!(is_not_found(delete_alias(&conn, &a.id)));
-    }
-
-    #[test]
-    fn duplicate_and_empty_alias_text_is_invalid() {
-        let (_dir, conn) = group();
-        let e = create_entry(&conn, "t1", None).unwrap();
-        let a = add_alias(&conn, &e.id, "Name").unwrap();
-        let b = add_alias(&conn, &e.id, "Other").unwrap();
-        assert!(is_invalid(add_alias(&conn, &e.id, "  Name ")));
-        assert!(is_invalid(add_alias(&conn, &e.id, "   ")));
-        assert!(is_invalid(rename_alias(&conn, &b.id, "Name")));
-        assert!(is_invalid(rename_alias(&conn, &b.id, "")));
-        rename_alias(&conn, &a.id, "Name").unwrap();
-        rename_alias(&conn, &b.id, "Renamed").unwrap();
-        assert_eq!(
-            texts(&conn, &e.id),
-            vec![("Name".to_string(), true), ("Renamed".to_string(), false)]
-        );
     }
 
     #[test]
@@ -1047,16 +841,6 @@ mod tests {
     }
 
     #[test]
-    fn renaming_the_primary_and_adding_aliases_keep_the_handle() {
-        let (_dir, conn) = group();
-        let e = create_entry(&conn, "t1", Some("Test")).unwrap();
-        let primary = list_aliases(&conn, &e.id).unwrap()[0].id.clone();
-        rename_alias(&conn, &primary, "Other").unwrap();
-        add_alias(&conn, &e.id, "Extra").unwrap();
-        assert_eq!(get_entry(&conn, &e.id).unwrap().handle, "Test");
-    }
-
-    #[test]
     fn set_handle_rejects_taken_keys_and_accepts_own_case_change() {
         let (_dir, conn) = group();
         let a = create_entry(&conn, "t1", Some("Test")).unwrap();
@@ -1167,36 +951,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn concurrent_adds_of_one_alias_text_keep_exactly_one() {
-        for round in 0..10 {
-            let dir = tempfile::tempdir().unwrap();
-            let path = dir.path().join(format!("g{round}.db"));
-            let entry = {
-                let conn = create_group(&path, "G").unwrap();
-                create_entry(&conn, "t1", Some("Ann")).unwrap().id
-            };
-            let barrier = Barrier::new(2);
-            let run = || {
-                let conn = open_group(&path).unwrap();
-                barrier.wait();
-                add_alias(&conn, &entry, "Dup")
-            };
-            let (a, b) = thread::scope(|s| {
-                let a = s.spawn(run);
-                let b = s.spawn(run);
-                (a.join().unwrap(), b.join().unwrap())
-            });
-            let (ok, err): (Vec<_>, Vec<_>) = [a, b].into_iter().partition(|r| r.is_ok());
-            assert_eq!(ok.len(), 1);
-            assert!(matches!(err[0], Err(DbError::Invalid(_))));
-            let conn = open_group(&path).unwrap();
-            let dups = list_aliases(&conn, &entry)
-                .unwrap()
-                .iter()
-                .filter(|a| a.text == "Dup")
-                .count();
-            assert_eq!(dups, 1);
-        }
-    }
 }
