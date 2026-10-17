@@ -246,7 +246,7 @@ describe('useSlotsDraft on a group type seen from a project', () => {
 
   it('plans nothing when only group rows are present and nothing changed', () => {
     const draft = useSlotsDraft(mixed)
-    expect(draft.projectPlan()).toEqual({ creates: [], updates: [], deletes: [], order: ['p1', 'p2'], savedOrder: ['p1', 'p2'] })
+    expect(draft.projectPlan()).toEqual({ creates: [], updates: [], deletes: [], overrides: [], order: ['p1', 'p2'], savedOrder: ['p1', 'p2'] })
   })
 
   it('plans a create, an update and a delete of project rows', () => {
@@ -282,5 +282,49 @@ describe('useSlotsDraft on a group type seen from a project', () => {
     const draft = useSlotsDraft(mixed)
     draft.update('p1', { name: '身分' })
     expect(draft.errors()).toMatchObject({ g1: expect.any(String), p1: expect.any(String) })
+  })
+
+  it('overrides a group row in place and keeps its values for editing', () => {
+    const draft = useSlotsDraft(mixed)
+    draft.override('g1')
+    expect(draft.rows.value[0]).toMatchObject({ key: 'g1', id: 'g1', name: '身分', origin: 'overridden' })
+    expect(draft.dirty.value).toBe(true)
+    draft.update('g1', { name: '出身', required: true })
+    expect(draft.rows.value[0]).toMatchObject({ name: '出身', required: true, origin: 'overridden' })
+  })
+
+  it('ignores an override of a row that is not a group row', () => {
+    const draft = useSlotsDraft(mixed)
+    draft.override('p1')
+    draft.override('missing')
+    expect(draft.rows.value.map((r) => r.origin)).toEqual(['group', 'group', 'project', 'project'])
+    expect(draft.dirty.value).toBe(false)
+  })
+
+  it('keeps an overridden row in the group order and never removes it', () => {
+    const draft = useSlotsDraft(mixed)
+    draft.override('g1')
+    draft.move('p2', -1)
+    expect(draft.rows.value.map((r) => r.key)).toEqual(['g1', 'g2', 'p2', 'p1'])
+    draft.remove('g1')
+    expect(draft.rows.value[0].key).toBe('g1')
+  })
+
+  it('plans an override with the edited values of a newly overridden row', () => {
+    const draft = useSlotsDraft(mixed)
+    draft.override('g1')
+    draft.update('g1', { name: ' 出身 ', required: true })
+    expect(draft.projectPlan().overrides).toEqual([
+      expect.objectContaining({ groupSlotId: 'g1', name: '出身', required: true }),
+    ])
+    expect(draft.projectPlan().updates).toEqual([])
+  })
+
+  it('plans no override for a saved override that is unchanged, and plans it once edited', () => {
+    const overridden = [slot('g1', '身分', { origin: 'overridden', required: true }), ...projectSlots]
+    const draft = useSlotsDraft(overridden)
+    expect(draft.projectPlan().overrides).toEqual([])
+    draft.update('g1', { name: '出身' })
+    expect(draft.projectPlan().overrides).toEqual([expect.objectContaining({ groupSlotId: 'g1', name: '出身' })])
   })
 })
