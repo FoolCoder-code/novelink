@@ -28,11 +28,26 @@ const KINDS = computed<{ value: Kind; label: string }[]>(() => [
   { value: 'group', label: label('群組', 'Group') },
 ])
 
-const TEMPLATES: { value: ProjectTemplate; zh: string; en: string }[] = [
-  { value: 'blank', zh: '空白 — 只有一個場景', en: 'Blank — one scene' },
-  { value: 'novel', zh: '長篇小說 — 卷／章／場景', en: 'Novel — volumes / chapters / scenes' },
-  { value: 'short', zh: '短篇 — 單一文件', en: 'Short story — one document' },
+type Bilingual = { zh: string; en: string }
+type TemplateCard = { value: ProjectTemplate; name: Bilingual; desc: Bilingual }
+
+const TEMPLATES: TemplateCard[] = [
+  { value: 'blank', name: { zh: '空白', en: 'Blank' }, desc: { zh: '只有一個場景', en: 'One scene' } },
+  {
+    value: 'novel',
+    name: { zh: '長篇小說', en: 'Novel' },
+    desc: { zh: '卷／章／場景', en: 'Volumes / chapters / scenes' },
+  },
+  { value: 'short', name: { zh: '短篇', en: 'Short story' }, desc: { zh: '單一文件', en: 'One document' } },
 ]
+
+function templateName(t: TemplateCard): string {
+  return label(t.name.zh, t.name.en)
+}
+
+function templateDesc(t: TemplateCard): string {
+  return label(t.desc.zh, t.desc.en)
+}
 
 const TITLE_ID = 'np-title'
 function pathExistsMessage(): string {
@@ -293,11 +308,13 @@ function onTemplateKey(e: KeyboardEvent) {
                 role="radio"
                 class="nl-newproj__card"
                 :aria-checked="template === t.value ? 'true' : 'false'"
+                :aria-label="`${templateName(t)} ${templateDesc(t)}`"
                 :tabindex="template === t.value ? 0 : -1"
                 @click="template = t.value"
                 @keydown="onTemplateKey"
               >
-                {{ label(t.zh, t.en) }}
+                <span class="nl-newproj__card-name">{{ templateName(t) }}</span>
+                <span class="nl-newproj__card-desc">{{ templateDesc(t) }}</span>
               </button>
             </div>
           </div>
@@ -383,6 +400,9 @@ function onTemplateKey(e: KeyboardEvent) {
 
 .nl-newproj__card {
   flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -392,6 +412,15 @@ function onTemplateKey(e: KeyboardEvent) {
   font-size: 13px;
   text-align: center;
   cursor: pointer;
+}
+
+.nl-newproj__card-name,
+.nl-newproj__card-desc {
+  display: block;
+}
+
+.nl-newproj__card-desc {
+  font-size: 12px;
 }
 
 .nl-newproj__card:hover {
