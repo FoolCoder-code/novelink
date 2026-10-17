@@ -1,0 +1,99 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Tauri: debug (dev server + Rust)",
+      "type": "lldb",
+      "request": "launch",
+      "cargo": {
+        "args": ["build", "--manifest-path=./src-tauri/Cargo.toml", "--no-default-features"],
+        "filter": { "name": "novelink", "kind": "bin" }
+      },
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "ui:dev"
+    },
+    {
+      "name": "Tauri: second instance (start the first one first)",
+      "type": "lldb",
+      "request": "launch",
+      "program": "${workspaceFolder}/src-tauri/target/debug/novelink",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "XDG_DATA_HOME": "/tmp/novelink-instance-2/data",
+        "XDG_CONFIG_HOME": "/tmp/novelink-instance-2/config"
+      }
+    },
+    {
+      "name": "Tauri: second instance, shared settings (start the first one first)",
+      "type": "lldb",
+      "request": "launch",
+      "program": "${workspaceFolder}/src-tauri/target/debug/novelink",
+      "args": [],
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Tauri: release build with debug symbols",
+      "type": "lldb",
+      "request": "launch",
+      "cargo": {
+        "args": ["build", "--release", "--manifest-path=./src-tauri/Cargo.toml", "--features", "tauri/custom-protocol"],
+        "filter": { "name": "novelink", "kind": "bin" }
+      },
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "ui:build"
+    },
+    {
+      "name": "Rust: all tests",
+      "type": "lldb",
+      "request": "launch",
+      "cargo": {
+        "args": ["test", "--no-run", "--lib", "--manifest-path=./src-tauri/Cargo.toml"],
+        "filter": { "name": "novelink_lib", "kind": "lib" }
+      },
+      "args": [],
+      "cwd": "${workspaceFolder}/src-tauri"
+    },
+    {
+      "name": "Rust: one test (asks for a name filter)",
+      "type": "lldb",
+      "request": "launch",
+      "cargo": {
+        "args": ["test", "--no-run", "--lib", "--manifest-path=./src-tauri/Cargo.toml"],
+        "filter": { "name": "novelink_lib", "kind": "lib" }
+      },
+      "args": ["${input:rustTestFilter}", "--nocapture", "--test-threads=1"],
+      "cwd": "${workspaceFolder}/src-tauri"
+    },
+    {
+      "name": "Vitest: current file",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/node_modules/vitest/vitest.mjs",
+      "args": ["run", "${relativeFile}"],
+      "autoAttachChildProcesses": true,
+      "smartStep": true,
+      "skipFiles": ["<node_internals>/**", "**/node_modules/**"],
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Vitest: all tests",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/node_modules/vitest/vitest.mjs",
+      "args": ["run"],
+      "autoAttachChildProcesses": true,
+      "smartStep": true,
+      "skipFiles": ["<node_internals>/**", "**/node_modules/**"],
+      "console": "integratedTerminal"
+    }
+  ],
+  "inputs": [
+    {
+      "id": "rustTestFilter",
+      "type": "promptString",
+      "description": "Test name filter, for example db::handle or concurrent_opens",
+      "default": "db::"
+    }
+  ]
+}

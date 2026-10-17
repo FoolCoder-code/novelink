@@ -17,6 +17,8 @@ Tauri 2 + Vue 3 (TypeScript, Pinia, Vue Router) desktop app for novelists. Targe
 | Test | `pnpm test` |
 | Build frontend | `pnpm build` |
 | Check Rust | `cargo check --manifest-path src-tauri/Cargo.toml` |
+| Test Rust | `cargo test --manifest-path src-tauri/Cargo.toml` |
+| Debug in VS Code | F5 with "Tauri: debug (dev server + Rust)" (`.vscode/launch.json`) |
 
 ## Rules
 
@@ -35,6 +37,11 @@ Tauri 2 + Vue 3 (TypeScript, Pinia, Vue Router) desktop app for novelists. Targe
 - Word count only counts. Add no goals or progress bars.
 - Local storage is **SQLite**. Each project and each group is a folder: `novelink.db` plus `assets/`. App-level state (known projects, groups, global settings) lives in `app.db` in the app config dir. It is a cache, keyed by the file's `meta.id`. Never treat it as the source of truth. Run it from the Rust side. Keep schema migrations in `src-tauri/`.
 - Reads use the project's override first. If none exists, fall back to the group's value.
+- Show every error and notice as ONE message at the right end of the status bar (`useToastStore`). Add no inline error elements and no popups. Fields keep `aria-invalid` and a border.
+- An entry has a unique **handle** (`@handle`), unique across a project and its group. Aliases are names with an optional key. Use `db/handle.rs` and `src/db/handle.ts` for the rules.
+- Open every write transaction with `db::tx::begin_write` and do validation reads inside it.
+- Declare every Tauri command `#[tauri::command(async)]`. A test enforces it.
+- Add a migration as a new `Step` in `schema.rs`. Never edit an earlier step.
 
 ## Git
 
