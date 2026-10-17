@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
 import { pickFolder } from '@/api/dialog'
+import InfoTip from '@/components/InfoTip.vue'
 import { useSettingsStore } from '@/stores/settings'
 
 const settings = useSettingsStore()
@@ -64,6 +65,7 @@ function toggleFollows() {
     </div>
 
     <div class="nl-switch">
+      <InfoTip text="開啟時，群組預設位置與專案相同；關閉時使用群組自己的位置 On: the group default is the project folder. Off: the group's own folder is used" />
       <label for="group-follows-project" class="nl-defaults__label">
         群組沿用專案資料夾 Group follows project folder
       </label>
@@ -73,13 +75,9 @@ function toggleFollows() {
         role="switch"
         class="nl-switch__track"
         :aria-checked="followsProject"
-        aria-describedby="group-follows-project-help"
         @click="toggleFollows"
       />
     </div>
-    <p id="group-follows-project-help" class="nl-help nl-defaults__help">
-      開啟時，群組預設位置與專案相同；關閉時使用群組自己的位置 On: the group default is the project folder. Off: the group's own folder is used
-    </p>
   </section>
 </template>
 
@@ -111,9 +109,5 @@ function toggleFollows() {
 .nl-defaults__label {
   color: var(--ink);
   cursor: pointer;
-}
-
-.nl-defaults__help {
-  margin: 8px 0 0;
 }
 </style>
