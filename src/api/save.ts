@@ -1,4 +1,5 @@
 import { call } from './ipc'
+import { recordSaved } from '@/stores/saveStamp'
 import type { EffectiveAlias, EffectiveEntry, EffectiveValue, Slot, SlotKind } from './world'
 
 export interface ValueChange {
@@ -39,9 +40,9 @@ export interface SlotDraft {
 }
 
 export function saveEntry(entryId: string, changes: EntryChanges): Promise<EntrySaved> {
-  return call<EntrySaved>('entry_save', { entryId, changes })
+  return recordSaved(call<EntrySaved>('entry_save', { entryId, changes }))
 }
 
 export function saveSlots(typeId: string, slots: SlotDraft[]): Promise<Slot[]> {
-  return call<Slot[]>('slots_save', { typeId, slots })
+  return recordSaved(call<Slot[]>('slots_save', { typeId, slots }))
 }

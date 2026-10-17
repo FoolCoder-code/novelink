@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { call } = vi.hoisted(() => ({ call: vi.fn() }))
 vi.mock('./ipc', () => ({ call }))
 
 import * as save from './save'
+import { lastSavedAt, resetSaveStamp } from '@/stores/saveStamp'
 
 beforeEach(() => call.mockReset())
 
@@ -38,6 +39,29 @@ it('passes handle and alias key through to entry_save', async () => {
   call.mockResolvedValue('result')
   await save.saveEntry('e1', withHandle)
   expect(call).toHaveBeenCalledWith('entry_save', { entryId: 'e1', changes: withHandle })
+})
+
+describe('save stamp', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 9, 17, 14, 32))
+    resetSaveStamp()
+  })
+
+  afterEach(() => vi.useRealTimers())
+
+  it('stamps the time when a save succeeds', async () => {
+    call.mockResolvedValue('result')
+    await save.saveSlots('t1', slots)
+    expect(lastSavedAt.value).toBe(new Date(2026, 9, 17, 14, 32).getTime())
+  })
+
+  it('keeps the time when a save fails', async () => {
+    call.mockRejectedValueOnce(new Error('locked'))
+    const failed = save.saveEntry('e1', changes)
+    await expect(failed).rejects.toThrow('locked')
+    expect(lastSavedAt.value).toBeNull()
+  })
 })
 
 const read = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
