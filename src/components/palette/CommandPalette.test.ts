@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -209,5 +211,15 @@ describe('CommandPalette actions', () => {
     await input.trigger('keydown', { key: 'Enter' })
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/timeline')
+  })
+})
+
+describe('CommandPalette footer', () => {
+  it('keeps each key hint on one line and lets only the entry hint ellipsize', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/components/palette/CommandPalette.vue'), 'utf8')
+    const rule = (selector: string) => css.slice(css.indexOf(`${selector} {`), css.indexOf('}', css.indexOf(`${selector} {`)))
+    expect(rule('.nl-palette__key')).toMatch(/white-space:\s*nowrap/)
+    expect(rule('.nl-palette__key')).toMatch(/flex:\s*none/)
+    expect(rule('.nl-palette__hint')).toMatch(/text-overflow:\s*ellipsis/)
   })
 })
