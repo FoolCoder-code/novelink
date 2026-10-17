@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import type { SubField, TableOptions } from '@/db/slots'
@@ -323,5 +325,21 @@ describe('TableField cell labels', () => {
     expect(names()).toEqual(['名稱（第 2 列）', '名稱（第 1 列）'])
     await wrapper.get('[data-testid="view-list"]').trigger('click')
     expect(names()).toEqual(['名稱（第 2 列）', '名稱（第 1 列）'])
+  })
+})
+
+describe('TableField width', () => {
+  const sfc = readFileSync(resolve(process.cwd(), 'src/components/slots/fields/TableField.vue'), 'utf8')
+  const rule = (selector: string) => {
+    const start = sfc.indexOf(`\n${selector} {`)
+    return start < 0 ? '' : sfc.slice(start, sfc.indexOf('}', start))
+  }
+
+  it('spans the full width of its section and lets the ViewBar wrap', () => {
+    const root = rule('.table-field')
+    expect(root).toMatch(/width:\s*100%/)
+    expect(root).toMatch(/min-width:\s*0/)
+    expect(root).toMatch(/flex-wrap:\s*nowrap/)
+    expect(sfc).toMatch(/\.table-field :deep\(\.nl-vb\)\s*\{[^}]*flex-wrap:\s*wrap[^}]*max-width:\s*100%/)
   })
 })
