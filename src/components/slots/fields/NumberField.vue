@@ -69,7 +69,7 @@ watch(
 </template>
 
 <style scoped>
-.nl-num { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.nl-num { display: flex; align-items: center; gap: 6px; min-width: 0; width: 100%; }
 .nl-num__input {
   flex: 1;
   min-width: 0;

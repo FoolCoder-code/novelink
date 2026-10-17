@@ -28,6 +28,7 @@ function onInput(event: Event) {
 </template>
 
 <style scoped>
+.nl-input { width: 100%; }
 .nl-input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .nl-input[aria-invalid='true'] { border-color: var(--danger); }
 .nl-input[readonly] { background: var(--surface-0); color: var(--ink-disabled); box-shadow: none; }

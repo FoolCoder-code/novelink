@@ -85,7 +85,7 @@ async function commit() {
   outline-offset: 2px;
 }
 .nf__input {
-  max-width: 360px;
+  width: 100%;
   min-width: 0;
 }
 .nf__input[readonly] {
