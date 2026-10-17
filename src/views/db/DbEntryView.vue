@@ -117,8 +117,8 @@ function onNameChanged(next: EffectiveEntry, warning: string | null) {
 }
 .dbe-entry__identity {
   display: grid;
-  gap: 16px;
-  max-width: 880px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 20px;
   padding-bottom: 16px;
   border-bottom: 1px solid var(--border);
 }
@@ -158,6 +158,6 @@ function onNameChanged(next: EffectiveEntry, warning: string | null) {
 .dbe-entry__cell--wide { grid-column: 1 / -1; }
 /* Two columns hold at the design's ~850px detail width, so collapse only below 640px. */
 @container (max-width: 640px) {
-  .dbe-entry__grid { grid-template-columns: minmax(0, 1fr); }
+  .dbe-entry__grid, .dbe-entry__identity { grid-template-columns: minmax(0, 1fr); }
 }
 </style>
