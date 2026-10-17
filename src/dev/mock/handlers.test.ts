@@ -88,4 +88,22 @@ describe('mock invoke', () => {
     expect(await invoke('setting_get', { key: 'handleSyncByDefault' })).toBe('true')
     expect(await invoke('setting_get', { key: 'missing' })).toBeNull()
   })
+
+  it('resolves mention ids against the sample world', async () => {
+    const holder = world.derivedAliases['e-linmo']![0]!.valueIds[0]!
+    const refs = [
+      { entryId: 'e-linmo' },
+      { entryId: 'e-linmo', aliasValueId: holder },
+      { entryId: 'e-linmo', aliasValueId: 'ra-missing' },
+      { entryId: 'e-nobody' },
+    ]
+    const rows = (await invoke('mention_resolve_ids', { refs })) as { status: string; displayText: string | null }[]
+    expect(rows.map((row) => row.status)).toEqual(['ok', 'ok', 'aliasMissing', 'entryMissing'])
+    expect(rows[0]!.displayText).toBe('林默')
+    expect(rows[1]!.displayText).toBe('商會信差')
+  })
+
+  it('returns mention literals unchanged', async () => {
+    expect(await invoke('mention_convert_literals', { texts: ['@linmo', 'plain'] })).toEqual(['@linmo', 'plain'])
+  })
 })

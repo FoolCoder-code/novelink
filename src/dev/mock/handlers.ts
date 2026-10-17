@@ -5,7 +5,7 @@ import type { EffectiveRuleset, RulesetInput } from '@/api/calendar'
 import type { GraphData, GraphSettingsPatch, GraphSettings } from '@/api/graph'
 import type { EntryName, EntrySummary, OverviewAttention, TypeCount } from '@/api/summary'
 import type { ScanReport, SettingEntry } from '@/api/registry'
-import type { Resolution } from '@/api/mention'
+import type { IdRef, IdResolution, Resolution } from '@/api/mention'
 import type { EffectiveEntry, EntryType, Slot } from '@/api/world'
 import { validateDatetime, type DateTimeParts, type Ruleset } from '@/db/calendar'
 import { sceneOrder, type SampleWorld } from './fixtures'
@@ -131,6 +131,19 @@ function resolveMention(world: SampleWorld, text: string): Resolution {
   const entry = world.entries.find((candidate) => candidate.handle === token || candidate.name === token)
   if (!entry) return { status: 'unresolved', reason: { code: 'unknownHandle' } }
   return { status: 'resolved', entryId: entry.id, display: entry.name, kind: { type: 'name' } }
+}
+
+/** `entryId` is the holder for an alias ref, as in the `a:<holder>:<value>` token. */
+function resolveId(world: SampleWorld, ref: IdRef): IdResolution {
+  const entry = world.entries.find((candidate) => candidate.id === ref.entryId)
+  const base = { entryId: ref.entryId, handle: entry?.handle ?? null, name: entry?.name ?? null, typeId: entry?.typeId ?? null }
+  if (!entry) return { ...base, status: 'entryMissing', displayText: null }
+  if (ref.aliasValueId === undefined) return { ...base, status: 'ok', displayText: entry.name }
+  const value = (world.derivedAliases[entry.id] ?? [])
+    .flatMap((alias) => alias.values.map((item, index) => ({ item, id: alias.valueIds[index] })))
+    .find((candidate) => candidate.id === ref.aliasValueId)
+  if (!value) return { ...base, status: 'aliasMissing', displayText: null }
+  return { ...base, status: 'ok', displayText: value.item.text }
 }
 
 function newEntry(typeId: string, primaryAlias: string | null): EffectiveEntry {
@@ -484,6 +497,8 @@ export const HANDLERS: Record<string, Handler> = {
 
   mention_resolve: (args, world) => resolveMention(world, arg<string>(args, 'text')),
   mention_resolve_many: (args, world) => arg<string[]>(args, 'texts').map((text) => resolveMention(world, text)),
+  mention_resolve_ids: (args, world) => arg<IdRef[]>(args, 'refs').map((ref) => resolveId(world, ref)),
+  mention_convert_literals: (args) => arg<string[]>(args, 'texts'),
 
   calendar_rulesets_list: (_args, world) => world.rulesets,
   calendar_ruleset_create: (args) => rulesetFrom('rs-new', arg<RulesetInput>(args, 'input')),
