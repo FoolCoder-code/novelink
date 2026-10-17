@@ -80,7 +80,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <header class="nl-titlebar" data-tauri-drag-region>
+  <header
+    class="nl-titlebar"
+    :class="{ 'nl-titlebar--group': windowKind === 'group' }"
+    data-tauri-drag-region
+  >
     <div class="nl-titlebar__brand" data-tauri-drag-region>
       <span data-tauri-drag-region>NOVELINK</span>
       <span
@@ -126,6 +130,10 @@ onBeforeUnmount(() => {
 .nl-titlebar__scope {
   border-color: var(--accent-text);
   color: var(--accent-text);
+}
+
+.nl-titlebar--group {
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 .nl-titlebar__project {
