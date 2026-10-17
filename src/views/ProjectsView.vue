@@ -48,17 +48,19 @@ function reportRegistryError(): boolean {
 function scanSummary(report: ScanReport): { text: string; kind: 'success' | 'info' } {
   const found = [...report.projects, ...report.groups]
   const newCount = found.filter((item) => item.isNew).length
-  let text = found.length
-    ? label(
-        `找到 ${report.projects.length} 個專案、${report.groups.length} 個群組（新加入 ${newCount} 個）`,
-        `Found ${report.projects.length} projects, ${report.groups.length} groups (${newCount} new)`,
-      )
-    : label('沒有找到 Novelink 專案或群組', 'No Novelink projects or groups found')
+  const sentences = [
+    found.length
+      ? label(
+          `找到 ${report.projects.length} 個專案、${report.groups.length} 個群組（新加入 ${newCount} 個）。`,
+          `Found ${report.projects.length} projects and ${report.groups.length} groups (${newCount} new).`,
+        )
+      : label('沒有找到 Novelink 專案或群組。', 'No Novelink projects or groups found.'),
+  ]
   if (report.skipped || report.errors) {
-    text += label(`；略過 ${report.skipped}、無法讀取 ${report.errors}`, `; skipped ${report.skipped}, unreadable ${report.errors}`)
+    sentences.push(label(`略過 ${report.skipped} 個，無法讀取 ${report.errors} 個。`, `Skipped ${report.skipped}, unreadable ${report.errors}.`))
   }
-  if (report.truncated) text += label('。已達搜尋上限，結果可能不完整', '. Search limit reached; results may be incomplete')
-  return { text, kind: found.length ? 'success' : 'info' }
+  if (report.truncated) sentences.push(label('已達搜尋上限，結果可能不完整。', 'Search limit reached; results may be incomplete.'))
+  return { text: sentences.join(' '), kind: found.length ? 'success' : 'info' }
 }
 
 async function searchSubfolders() {
@@ -194,15 +196,15 @@ function isCurrent(p: ProjectRecord): boolean {
         v-model="query"
         type="search"
         class="nl-input pv__search"
-        placeholder="搜尋專案"
-        aria-label="搜尋專案"
+        :placeholder="label('搜尋專案', 'Search projects')"
+        :aria-label="label('搜尋專案', 'Search projects')"
       />
       <div class="nl-vb" role="toolbar" :aria-label="label('檢視', 'View options')">
         <button type="button" class="nl-vb__menu" @click="grouped = !grouped">
-          {{ grouped ? '分組：群組' : '分組：無' }}
+          {{ grouped ? label('分組：群組', 'Group: by group') : label('分組：無', 'Group: none') }}
         </button>
         <button type="button" class="nl-vb__menu" @click="sort = sort === 'recent' ? 'name' : 'recent'">
-          {{ sort === 'recent' ? '排序：最近開啟' : '排序：名稱' }}
+          {{ sort === 'recent' ? label('排序：最近開啟', 'Sort: last opened') : label('排序：名稱', 'Sort: name') }}
         </button>
         <div class="nl-seg" role="radiogroup" :aria-label="label('檢視方式', 'View mode')">
           <button
@@ -230,8 +232,7 @@ function isCurrent(p: ProjectRecord): boolean {
     </div>
 
     <p v-if="!registry.loading && registry.projects.length === 0 && registry.groups.length === 0" class="pv__empty">
-      {{ label('尚無專案。按', 'No projects yet. Press') }} <strong>{{ label('新增專案', 'New') }}</strong>
-      {{ label('或', 'or') }} <strong>{{ label('開啟資料夾', 'Open folder') }}</strong> {{ label('開始。', 'to start.') }}
+      {{ label('尚無專案。請按「新增專案」或「開啟資料夾」開始。', 'No projects yet. Use "New" or "Open folder" to start.') }}
     </p>
 
     <template v-else>
@@ -265,7 +266,7 @@ function isCurrent(p: ProjectRecord): boolean {
         <section class="pv__box" aria-labelledby="pv-ungrouped">
           <header class="pv__sub">
             <h2 id="pv-ungrouped" class="pv__h2">{{ label('未分組', 'Ungrouped') }}</h2>
-            <span class="pv__count">{{ ungrouped.length }} 專案</span>
+            <span class="pv__count">{{ label(`${ungrouped.length} 專案`, `${ungrouped.length} projects`) }}</span>
           </header>
           <ul class="pv__list" :class="viewMode">
             <li v-for="p in ungrouped" :key="p.id">
@@ -410,5 +411,4 @@ function isCurrent(p: ProjectRecord): boolean {
 .pv__num { color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
 
 .pv__empty { color: var(--ink-muted); font-size: 14px; }
-.pv__empty strong { color: var(--accent-text); font-weight: 600; }
 </style>

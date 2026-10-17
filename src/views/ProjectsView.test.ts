@@ -122,7 +122,7 @@ describe('ProjectsView layout', () => {
 
   it('filters by name case-insensitively', async () => {
     const { wrapper } = await mountView([project({ id: 'a', name: 'Alpha Night' }), project({ id: 'b', name: 'Beta' })])
-    await wrapper.get('input[aria-label="搜尋專案"]').setValue('ALPHA')
+    await wrapper.get('input[aria-label="搜尋專案 Search projects"]').setValue('ALPHA')
     expect(names(wrapper)).toEqual(['Alpha Night'])
   })
 
@@ -133,14 +133,14 @@ describe('ProjectsView layout', () => {
     ])
     expect(names(wrapper)).toEqual(['鐘樓遺事', '潮間帶'])
     await wrapper.findAll('.nl-vb__menu')[1].trigger('click')
-    expect(wrapper.findAll('.nl-vb__menu')[1].text()).toBe('排序：名稱')
+    expect(wrapper.findAll('.nl-vb__menu')[1].text()).toBe('排序：名稱 Sort: name')
     expect(names(wrapper)).toEqual(['潮間帶', '鐘樓遺事'])
   })
 
   it('shows a flat list when grouping is off', async () => {
     const { wrapper } = await mountView()
     await wrapper.findAll('.nl-vb__menu')[0].trigger('click')
-    expect(wrapper.findAll('.nl-vb__menu')[0].text()).toBe('分組：無')
+    expect(wrapper.findAll('.nl-vb__menu')[0].text()).toBe('分組：無 Group: none')
     expect(wrapper.find('[aria-label="灰港宇宙"]').exists()).toBe(false)
     expect(wrapper.find('[aria-labelledby="pv-ungrouped"]').exists()).toBe(false)
     expect(names(wrapper)).toContain('潮間帶')
@@ -163,7 +163,7 @@ describe('ProjectsView layout', () => {
     const empty: GroupRecord = { id: 'g2', path: '/g/empty', name: '空群組', lastOpened: now, projectCount: 0, missing: false }
     const { wrapper } = await mountView(projects, [...groups, empty])
     expect(wrapper.find('section[aria-label="空群組"]').exists()).toBe(true)
-    await wrapper.get('input[aria-label="搜尋專案"]').setValue('鐘樓')
+    await wrapper.get('input[aria-label="搜尋專案 Search projects"]').setValue('鐘樓')
     expect(wrapper.find('section[aria-label="空群組"]').exists()).toBe(false)
     expect(wrapper.find('section[aria-label="灰港宇宙"]').exists()).toBe(false)
   })
@@ -429,7 +429,7 @@ describe('ProjectsView subfolder search', () => {
     expect(scanFolder).toHaveBeenCalledWith('/scan')
     expect(listRegistryProjects).toHaveBeenCalledTimes(1)
     expect(useToastStore().current).toMatchObject({
-      text: '找到 2 個專案、1 個群組（新加入 2 個） Found 2 projects, 1 groups (2 new)',
+      text: '找到 2 個專案、1 個群組（新加入 2 個）。 Found 2 projects and 1 groups (2 new).',
       kind: 'success',
     })
     expect(openProject).not.toHaveBeenCalled()
@@ -441,7 +441,7 @@ describe('ProjectsView subfolder search', () => {
     vi.mocked(scanFolder).mockResolvedValue(report({ projects: [item('a', false)], skipped: 3, errors: 1 }))
     await scanButton(wrapper).trigger('click')
     await flushPromises()
-    expect(useToastStore().current?.text).toBe('找到 1 個專案、0 個群組（新加入 0 個） Found 1 projects, 0 groups (0 new)；略過 3、無法讀取 1 ; skipped 3, unreadable 1')
+    expect(useToastStore().current?.text).toBe('找到 1 個專案、0 個群組（新加入 0 個）。 Found 1 projects and 0 groups (0 new). 略過 3 個，無法讀取 1 個。 Skipped 3, unreadable 1.')
   })
 
   it('appends the truncation note', async () => {
@@ -450,7 +450,7 @@ describe('ProjectsView subfolder search', () => {
     await scanButton(wrapper).trigger('click')
     await flushPromises()
     expect(useToastStore().current?.text).toBe(
-      '找到 0 個專案、1 個群組（新加入 1 個） Found 0 projects, 1 groups (1 new)。已達搜尋上限，結果可能不完整 . Search limit reached; results may be incomplete',
+      '找到 0 個專案、1 個群組（新加入 1 個）。 Found 0 projects and 1 groups (1 new). 已達搜尋上限，結果可能不完整。 Search limit reached; results may be incomplete.',
     )
   })
 
@@ -459,7 +459,7 @@ describe('ProjectsView subfolder search', () => {
     vi.mocked(scanFolder).mockResolvedValue(report())
     await scanButton(wrapper).trigger('click')
     await flushPromises()
-    expect(useToastStore().current).toMatchObject({ text: '沒有找到 Novelink 專案或群組 No Novelink projects or groups found', kind: 'info' })
+    expect(useToastStore().current).toMatchObject({ text: '沒有找到 Novelink 專案或群組。 No Novelink projects or groups found.', kind: 'info' })
   })
 
   it('shows a pending label and disables the button while scanning', async () => {
