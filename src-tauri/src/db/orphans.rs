@@ -45,6 +45,10 @@ pub fn prune_orphan_rows(conn: &Connection) -> Result<usize> {
             gone("target_entry_id")
         ),
         format!("DELETE FROM event_participants WHERE {}", gone("entry_id")),
+        format!(
+            "DELETE FROM main.graph_positions WHERE {}",
+            gone("entry_id")
+        ),
         format!("DELETE FROM mentions WHERE {}", gone("entry_id")),
         format!(
             "DELETE FROM entry_value_overrides WHERE {}",
@@ -330,5 +334,24 @@ mod tests {
             ),
             1
         );
+    }
+
+    #[test]
+    fn positions_of_entries_gone_from_both_files_are_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _) = project_with_group(dir.path());
+        conn.execute_batch(
+            "INSERT INTO graph_positions (entry_id, x, y, pinned) VALUES ('gone', 0, 0, 0), ('g1', 1, 1, 0), ('p1', 2, 2, 1);",
+        )
+        .unwrap();
+        prune_orphan_rows(&conn).unwrap();
+        let kept: Vec<String> = conn
+            .prepare("SELECT entry_id FROM graph_positions ORDER BY entry_id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(kept, ["g1", "p1"]);
     }
 }

@@ -882,3 +882,34 @@ fn group_file_with_another_id_is_refused_when_opened_for_a_move() {
     assert!(matches!(err, DbError::Invalid(ref m) if m == NO_GROUP));
     assert!(open_group_for(&fx.project, &fx.gpath).is_ok());
 }
+
+#[test]
+fn graph_positions_survive_a_move_to_group() {
+    let fx = fixture();
+    let own = create_entry(&fx.project, "t1", Some("Own")).unwrap().id;
+    let pos = crate::db::graph::GraphPosition {
+        entry_id: own.clone(),
+        x: 3.0,
+        y: -4.0,
+        pinned: true,
+    };
+    crate::db::graph::positions_set(&fx.project, std::slice::from_ref(&pos)).unwrap();
+    move_to_group(&fx.project, &fx.group, &own).unwrap();
+    assert_eq!(get_effective_entry(&fx.project, &own).unwrap().source, EntrySource::Group);
+    assert_eq!(crate::db::graph::positions_all(&fx.project).unwrap(), [pos]);
+}
+
+#[test]
+fn graph_positions_survive_a_move_to_project_and_group_copy_is_dropped() {
+    let fx = fixture();
+    let a = seed_ann(&fx);
+    let pos = crate::db::graph::GraphPosition {
+        entry_id: a.ann.clone(),
+        x: 3.0,
+        y: -4.0,
+        pinned: false,
+    };
+    crate::db::graph::positions_set(&fx.group, std::slice::from_ref(&pos)).unwrap();
+    move_to_project(&fx.project, &fx.group, &a.ann).unwrap();
+    assert!(crate::db::graph::positions_all(&fx.group).unwrap().is_empty());
+}
