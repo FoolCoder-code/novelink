@@ -6,7 +6,16 @@ import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { saveSlots } from '@/api/save'
 import { getTypeCounts } from '@/api/summary'
-import { listSlots, listTypes, type EffectiveType, type Slot } from '@/api/world'
+import {
+  createProjectSlot,
+  deleteProjectSlot,
+  listSlots,
+  listTypes,
+  reorderProjectSlots,
+  updateProjectSlot,
+  type EffectiveType,
+  type Slot,
+} from '@/api/world'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
@@ -33,6 +42,16 @@ const ageOptions = '{"integer":true,"min":null,"max":null,"unit":"歲"}'
 const savedSlots: Slot[] = [
   { id: 's1', typeId: 't-char', name: '全名', kind: 'TEXT', required: true, showInList: true, optionsJson: null, sort: 0 },
   { id: 's2', typeId: 't-char', name: '年齡', kind: 'NUMBER', required: false, showInList: false, optionsJson: ageOptions, sort: 1 },
+]
+
+const groupSlots: Slot[] = [
+  { id: 'g1', typeId: 't-fac', name: '身分', kind: 'TEXT', required: false, showInList: false, optionsJson: null, sort: 0, origin: 'group' },
+  { id: 'g2', typeId: 't-fac', name: '出生地', kind: 'TEXT', required: false, showInList: false, optionsJson: null, sort: 1, origin: 'group' },
+]
+
+const projectSlots: Slot[] = [
+  { id: 'p1', typeId: 't-fac', name: '外號', kind: 'TEXT', required: false, showInList: false, optionsJson: null, sort: 0, origin: 'project' },
+  { id: 'p2', typeId: 't-fac', name: '座右銘', kind: 'TEXT', required: false, showInList: false, optionsJson: null, sort: 1, origin: 'project' },
 ]
 
 const EditorStub = defineComponent({
@@ -289,24 +308,107 @@ describe('DbSlotsView', () => {
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
-  it('shows a read-only banner and disables editing for a group type in a project session', async () => {
+  it('shows group rows read-only with a group tag and project rows with a project tag', async () => {
+    vi.mocked(listSlots).mockResolvedValue([...groupSlots, ...projectSlots])
     const { wrapper } = await mountAt('/db/t-fac/slots', 'project')
-    const note = wrapper.find('[role="note"]')
-    expect(note.text()).toBe('這是群組的類型，請在群組中修改 This type belongs to the group')
-    expect(button(wrapper, '新增欄位 Add field').attributes('disabled')).toBeDefined()
-    expect(button(wrapper, '儲存 Save').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[role="note"]').exists()).toBe(false)
+    const tags = wrapper.findAll('.st__origin').map((tag) => tag.text())
+    expect(tags).toEqual(['群組 Group', '群組 Group', '專案 Project', '專案 Project'])
+    const [groupRow, , projectRow] = wrapper.findAll('tbody tr')
+    expect(groupRow.findAll('[aria-label^="上移"], [aria-label^="下移"]')).toHaveLength(0)
+    expect(projectRow.findAll('[aria-label^="上移"], [aria-label^="下移"]')).toHaveLength(2)
+    expect(button(wrapper, '新增欄位 Add field').attributes('disabled')).toBeUndefined()
     await selectRow(wrapper, 0)
     expect(wrapper.find('input[type="text"]').attributes('disabled')).toBeDefined()
     expect(wrapper.find('select').attributes('disabled')).toBeDefined()
-    for (const move of wrapper.findAll('[aria-label^="上移"], [aria-label^="下移"]')) {
-      expect(move.attributes('disabled')).toBeDefined()
-    }
+    expect(button(wrapper, '刪除欄位 Delete field').attributes('disabled')).toBeDefined()
+    await selectRow(wrapper, 2)
+    expect(wrapper.find('input[type="text"]').attributes('disabled')).toBeUndefined()
   })
 
-  it('stays editable for a group type inside a group session', async () => {
+  it('adds a project field to a group type and saves only project slots', async () => {
+    vi.mocked(listSlots).mockResolvedValue(groupSlots)
+    vi.mocked(createProjectSlot).mockResolvedValue({ ...projectSlots[0], id: 'p3', name: '幸運數' })
+    const { wrapper } = await mountAt('/db/t-fac/slots', 'project')
+    await button(wrapper, '新增欄位 Add field').trigger('click')
+    await wrapper.find('input[type="text"]').setValue('幸運數')
+    await button(wrapper, '儲存 Save').trigger('click')
+    await flushPromises()
+    expect(createProjectSlot).toHaveBeenCalledWith('t-fac', '幸運數', 'TEXT', false, false, null)
+    expect(updateProjectSlot).not.toHaveBeenCalled()
+    expect(deleteProjectSlot).not.toHaveBeenCalled()
+    expect(reorderProjectSlots).not.toHaveBeenCalled()
+    expect(saveSlots).not.toHaveBeenCalled()
+    expect(listSlots).toHaveBeenCalledTimes(2)
+  })
+
+  it('edits, deletes and reorders project slots in one save, creates first and reorder last', async () => {
+    vi.mocked(listSlots).mockResolvedValue([...groupSlots, ...projectSlots, { ...projectSlots[1], id: 'p3', name: '第三' }])
+    vi.mocked(updateProjectSlot).mockResolvedValue(projectSlots[0])
+    vi.mocked(deleteProjectSlot).mockResolvedValue(undefined)
+    vi.mocked(reorderProjectSlots).mockResolvedValue(undefined)
+    const { wrapper } = await mountAt('/db/t-fac/slots', 'project')
+    await selectRow(wrapper, 2)
+    await wrapper.find('input[type="text"]').setValue('綽號')
+    await selectRow(wrapper, 4)
+    await button(wrapper, '刪除欄位 Delete field').trigger('click')
+    await button(wrapper, '確定 Confirm').trigger('click')
+    await wrapper.findAll('[aria-label="上移 Move up"]')[1].trigger('click')
+    await button(wrapper, '儲存 Save').trigger('click')
+    await flushPromises()
+    expect(updateProjectSlot).toHaveBeenCalledWith('p1', '綽號', false, false, null)
+    expect(deleteProjectSlot).toHaveBeenCalledWith('p3')
+    expect(reorderProjectSlots).toHaveBeenCalledWith('t-fac', ['p2', 'p1'])
+    const calls = [
+      vi.mocked(updateProjectSlot).mock.invocationCallOrder[0],
+      vi.mocked(deleteProjectSlot).mock.invocationCallOrder[0],
+      vi.mocked(reorderProjectSlots).mock.invocationCallOrder[0],
+    ]
+    expect(calls).toEqual([...calls].sort((a, b) => a - b))
+    expect(saveSlots).not.toHaveBeenCalled()
+  })
+
+  it('pushes one toast and reloads the backend state when a project save fails', async () => {
+    vi.mocked(listSlots).mockResolvedValue(groupSlots.concat(projectSlots))
+    vi.mocked(updateProjectSlot).mockRejectedValue({ code: 'invalid', message: 'duplicate slot name: 綽號' })
+    const { wrapper } = await mountAt('/db/t-fac/slots', 'project')
+    await selectRow(wrapper, 2)
+    await wrapper.find('input[type="text"]').setValue('綽號')
+    await button(wrapper, '儲存 Save').trigger('click')
+    await flushPromises()
+    expect(useToastStore().current).toMatchObject({ text: 'duplicate slot name: 綽號', kind: 'error' })
+    expect(wrapper.findAll('.st__name').map((n) => n.text())).toEqual(['身分', '出生地', '外號', '座右銘'])
+    expect(button(wrapper, '儲存 Save').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(listSlots).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops at a failed create, reloads, and makes no later calls', async () => {
+    vi.mocked(listSlots).mockResolvedValue(groupSlots.concat(projectSlots))
+    vi.mocked(createProjectSlot).mockRejectedValue({ code: 'sqlite', message: '寫入失敗' })
+    const { wrapper } = await mountAt('/db/t-fac/slots', 'project')
+    await button(wrapper, '新增欄位 Add field').trigger('click')
+    await selectRow(wrapper, 1)
+    await wrapper.find('input[type="text"]').setValue('幸運數')
+    await button(wrapper, '儲存 Save').trigger('click')
+    await flushPromises()
+    expect(useToastStore().current?.text).toBe('寫入失敗')
+    expect(reorderProjectSlots).not.toHaveBeenCalled()
+    expect(wrapper.findAll('tbody tr')).toHaveLength(4)
+  })
+
+  it('keeps the batch save for a group type inside a group session', async () => {
+    vi.mocked(listSlots).mockResolvedValue(groupSlots.map((slot) => ({ ...slot, origin: 'own' as const })))
+    vi.mocked(saveSlots).mockResolvedValue(groupSlots)
     const { wrapper } = await mountAt('/group/db/t-fac/slots', 'group')
     expect(wrapper.find('[role="note"]').exists()).toBe(false)
-    expect(button(wrapper, '新增欄位 Add field').attributes('disabled')).toBeUndefined()
+    expect(wrapper.findAll('.st__origin')).toHaveLength(0)
+    await wrapper.findAll('[aria-label="下移 Move down"]')[0].trigger('click')
+    await button(wrapper, '儲存 Save').trigger('click')
+    await flushPromises()
+    expect(saveSlots).toHaveBeenCalledWith('t-fac', expect.arrayContaining([expect.objectContaining({ id: 'g1' })]))
+    expect(createProjectSlot).not.toHaveBeenCalled()
+    expect(reorderProjectSlots).not.toHaveBeenCalled()
   })
 })
 

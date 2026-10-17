@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { ChevronDown, ChevronUp } from 'lucide-vue-next'
 import type { SlotKind } from '@/api/world'
 import { SLOT_KIND_LABELS } from '@/db/slots'
@@ -24,6 +24,15 @@ const label = useLabel()
 
 const kinds = Object.keys(SLOT_KIND_LABELS) as SlotKind[]
 const body = ref<HTMLElement | null>(null)
+const movable = computed(() => props.rows.filter((row) => row.origin !== 'group'))
+
+function canMoveUp(row: DraftRow): boolean {
+  return movable.value[0]?.key !== row.key
+}
+
+function canMoveDown(row: DraftRow): boolean {
+  return movable.value.at(-1)?.key !== row.key
+}
 
 // Row click selects the slot, except when the press lands on another control (move, etc.).
 function onRowClick(event: MouseEvent, key: string) {
@@ -56,7 +65,7 @@ defineExpose({ focusRow })
         </thead>
         <tbody ref="body">
           <tr
-            v-for="(row, index) in rows"
+            v-for="row in rows"
             :key="row.key"
             :aria-current="row.key === selectedKey ? 'true' : undefined"
             :class="{ 'st__row--selected': row.key === selectedKey }"
@@ -66,6 +75,7 @@ defineExpose({ focusRow })
               <button type="button" class="st__name">
                 {{ row.name }}
               </button>
+              <span v-if="row.origin !== 'own'" class="nl-tag st__origin">{{ row.origin === 'group' ? label('群組', 'Group') : label('專案', 'Project') }}</span>
               <span v-if="errors[row.key]" class="nl-help nl-help--error st__error">{{ errors[row.key] }}</span>
             </td>
             <td><span class="nl-tag">{{ SLOT_KIND_LABELS[row.kind] }}</span></td>
@@ -87,12 +97,12 @@ defineExpose({ focusRow })
               </template>
             </td>
             <td>
-              <div class="st__move">
+              <div v-if="row.origin !== 'group'" class="st__move">
                 <button
                   type="button"
                   class="nl-btn nl-btn--ghost nl-btn--xs st__icon"
                   :aria-label="label('上移', 'Move up')"
-                  :disabled="disabled || index === 0"
+                  :disabled="disabled || !canMoveUp(row)"
                   @click="emit('move', row.key, -1)"
                 >
                   <ChevronUp aria-hidden="true" />
@@ -101,7 +111,7 @@ defineExpose({ focusRow })
                   type="button"
                   class="nl-btn nl-btn--ghost nl-btn--xs st__icon"
                   :aria-label="label('下移', 'Move down')"
-                  :disabled="disabled || index === rows.length - 1"
+                  :disabled="disabled || !canMoveDown(row)"
                   @click="emit('move', row.key, 1)"
                 >
                   <ChevronDown aria-hidden="true" />
@@ -174,6 +184,9 @@ defineExpose({ focusRow })
   font-weight: 500;
   text-align: left;
   cursor: pointer;
+}
+.st__origin {
+  margin-left: var(--space-2);
 }
 .st__error {
   display: block;

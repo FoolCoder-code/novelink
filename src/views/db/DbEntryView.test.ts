@@ -93,11 +93,18 @@ const ownValues = [
   { slotId: 'faction', valueJson: '"f1"', source: 'own' as const },
 ]
 
-type MountOptions = { preloadSlots?: boolean; prepare?: () => void; kind?: 'project' | 'group'; slotList?: Slot[] }
+type MountOptions = {
+  preloadSlots?: boolean
+  prepare?: () => void
+  kind?: 'project' | 'group'
+  slotList?: Slot[]
+  /** Mounts the real SlotField instead of the stub. */
+  realFields?: boolean
+}
 
 async function mountAt(
   path: string,
-  { preloadSlots = true, prepare, kind = 'project', slotList = slots }: MountOptions = {},
+  { preloadSlots = true, prepare, kind = 'project', slotList = slots, realFields = false }: MountOptions = {},
 ) {
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -127,7 +134,7 @@ async function mountAt(
   await router.isReady()
   const wrapper = mount(
     { render: () => h(RouterView) },
-    { global: { plugins: [pinia, router], stubs: { SlotField: SlotStub } } },
+    { global: { plugins: [pinia, router], stubs: realFields ? {} : { SlotField: SlotStub } } },
   )
   await flushPromises()
   return { wrapper, router }
@@ -239,16 +246,16 @@ describe('DbEntryView loading and layout', () => {
     expect(wrapper.find('h1').text()).toBe('林默')
   })
 
-  it('replaces the slot link with a group note for a group type seen from a project', async () => {
+  it('offers the slot designer for a group type seen from a project, since project fields can be added there', async () => {
     const { wrapper } = await mountAt('/db/t-char/e1', {
       prepare: () => {
         useDbStore().types = [{ ...characters, source: 'group' }, factions]
         useDbStore().slots = { 't-char': [] }
       },
     })
-    expect(wrapper.text()).toContain('這個類型的欄位在群組中設計')
-    expect(wrapper.text()).toContain('請在群組中設計欄位 Design the fields in the group')
-    expect(wrapper.findAll('a').some((a) => a.text().includes('前往欄位設計'))).toBe(false)
+    expect(wrapper.text()).toContain('欄位定義條目的資料')
+    const link = wrapper.findAll('a').find((a) => a.text().includes('前往欄位設計'))
+    expect(link?.attributes('href')).toBe('/db/t-char/slots')
   })
 
   it('keeps the slot link for a group type seen from a group session', async () => {
@@ -597,3 +604,81 @@ describe('DbEntryView name and handle', () => {
     expect(setEntryName).not.toHaveBeenCalled()
   })
 })
+
+describe('DbEntryView project fields on a group entry', () => {
+  const groupEntrySlots: Slot[] = [
+    slot('name', '全名', 'TEXT', 0, { origin: 'group' }),
+    slot('age', '年齡', 'NUMBER', 1, { origin: 'group' }),
+    slot('nick', '外號', 'TEXT', 0, { origin: 'project' }),
+    slot('motto', '座右銘', 'TEXT', 1, { origin: 'project', required: true }),
+  ]
+
+  const groupValues = [
+    { slotId: 'name', valueJson: '"林默"', source: 'group' as const },
+    { slotId: 'nick', valueJson: '"小林"', source: 'project' as const },
+  ]
+
+  function mountGroupEntry() {
+    return mountAt('/db/t-char/e1', {
+      realFields: true,
+      slotList: groupEntrySlots,
+      prepare: () => {
+        useDbStore().types = [{ ...characters, source: 'group' }, factions]
+        vi.mocked(getEntry).mockResolvedValue(entryFixture('e1', 'group'))
+        vi.mocked(listEntryValues).mockResolvedValue(groupValues)
+      },
+    })
+  }
+
+  function cell(wrapper: Awaited<ReturnType<typeof mountGroupEntry>>['wrapper'], slotId: string) {
+    const found = wrapper.find(`[data-slot="${slotId}"]`)
+    if (!found.exists()) throw new Error(`no cell ${slotId}`)
+    return found
+  }
+
+  it('renders project fields after group fields with the project tag', async () => {
+    const { wrapper } = await mountGroupEntry()
+    expect(wrapper.findAll('[data-slot]').map((c) => c.attributes('data-slot'))).toEqual(['name', 'age', 'nick', 'motto'])
+    expect(cell(wrapper, 'nick').find('.nl-tag').text()).toBe('專案 Project')
+    expect(cell(wrapper, 'motto').find('.nl-tag').text()).toBe('專案 Project')
+    expect(cell(wrapper, 'name').find('.nl-tag').exists()).toBe(false)
+  })
+
+  it('shows project fields editable with no override control and no group marker', async () => {
+    const { wrapper } = await mountGroupEntry()
+    expect(cell(wrapper, 'nick').find('.nl-slot__state').exists()).toBe(false)
+    expect(cell(wrapper, 'nick').findAll('button').map((b) => b.text())).toEqual([])
+    expect(cell(wrapper, 'nick').find('input').attributes('disabled')).toBeUndefined()
+    expect(cell(wrapper, 'nick').text()).not.toContain('↓')
+    expect(cell(wrapper, 'name').find('button').text()).toBe('覆寫 Override')
+  })
+
+  it('saves edited project fields as plain values without an override', async () => {
+    vi.mocked(saveEntry).mockResolvedValue({ entry: entryFixture('e1', 'group'), values: [], aliases: [] })
+    const { wrapper } = await mountGroupEntry()
+    await cell(wrapper, 'nick').find('input').setValue('小林子')
+    await cell(wrapper, 'motto').find('input').setValue('凡事向前')
+    await flushPromises()
+    await wrapper.find('.nl-btn--primary').trigger('click')
+    await flushPromises()
+    expect(saveEntry).toHaveBeenCalledWith('e1', {
+      values: [
+        { slotId: 'nick', valueJson: '"小林子"' },
+        { slotId: 'motto', valueJson: '"凡事向前"' },
+      ],
+      aliases: null,
+    })
+  })
+
+  it('blocks save on an empty required project field and marks it invalid', async () => {
+    const { wrapper } = await mountGroupEntry()
+    await cell(wrapper, 'nick').find('input').setValue('小林子')
+    await flushPromises()
+    await wrapper.find('.nl-btn--primary').trigger('click')
+    await flushPromises()
+    expect(saveEntry).not.toHaveBeenCalled()
+    expect(cell(wrapper, 'motto').find('.nl-slot__field--invalid').exists()).toBe(true)
+    expect(useToastStore().current).not.toBeNull()
+  })
+})
+

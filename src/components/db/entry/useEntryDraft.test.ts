@@ -235,3 +235,63 @@ describe('useEntryDraft reset and discard', () => {
     expect(draft.dirty.value).toBe(false)
   })
 })
+
+describe('useEntryDraft project fields on a group entry', () => {
+  const groupSlots = [slot('name', '全名', 'TEXT', { origin: 'group' }, 0), slot('age', '年齡', 'NUMBER', { origin: 'group' }, 1)]
+  const projectSlots = [
+    slot('nick', '外號', 'TEXT', { origin: 'project' }, 0),
+    slot('motto', '座右銘', 'TEXT', { origin: 'project', required: true }, 1),
+  ]
+
+  function groupWithProject(values: EffectiveValue[]) {
+    const draft = useEntryDraft([...projectSlots, ...groupSlots])
+    draft.reset({ source: 'group', values })
+    return draft
+  }
+
+  it('lists group fields first, then project fields, each in its own sort order', () => {
+    const draft = groupWithProject([])
+    expect(draft.fieldList.value.map((f) => f.slot.id)).toEqual(['name', 'age', 'nick', 'motto'])
+  })
+
+  it('shows project fields as own, even when the value came from the project', () => {
+    const draft = groupWithProject([val('name', '"群組名"', 'group'), val('nick', '"小林"', 'project')])
+    expect(valueOf(draft, 'nick')?.mode).toBe('own')
+    expect(valueOf(draft, 'nick')?.value).toBe('小林')
+    expect(valueOf(draft, 'name')?.mode).toBe('inherited')
+  })
+
+  it('edits project fields without override and sends them as values', () => {
+    const draft = groupWithProject([val('name', '"群組名"', 'group')])
+    draft.setValue('nick', '小林')
+    expect(draft.isSlotDirty('nick')).toBe(true)
+    expect(draft.toChanges()).toEqual({ values: [{ slotId: 'nick', valueJson: '"小林"' }], aliases: null })
+  })
+
+  it('sends null when a project field is cleared', () => {
+    const draft = groupWithProject([val('nick', '"小林"', 'project')])
+    draft.setValue('nick', '')
+    expect(draft.toChanges().values).toEqual([{ slotId: 'nick', valueJson: null }])
+  })
+
+  it('does not send an unchanged project field and ignores override and revert on it', () => {
+    const draft = groupWithProject([val('nick', '"小林"', 'project')])
+    draft.override('nick')
+    draft.revert('nick')
+    expect(valueOf(draft, 'nick')?.mode).toBe('own')
+    expect(draft.toChanges().values).toEqual([])
+    expect(draft.dirty.value).toBe(false)
+  })
+
+  it('reports an empty required project field', () => {
+    const draft = groupWithProject([])
+    expect(draft.errors()).toEqual({ motto: requiredMessage() })
+  })
+
+  it('keeps group fields inherited while saving a project field alongside them', () => {
+    const draft = groupWithProject([val('name', '"群組名"', 'group')])
+    draft.setValue('name', '不會寫入')
+    draft.setValue('motto', '凡事向前')
+    expect(draft.toChanges().values).toEqual([{ slotId: 'motto', valueJson: '"凡事向前"' }])
+  })
+})
