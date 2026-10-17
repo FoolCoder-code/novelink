@@ -88,11 +88,11 @@ defineExpose({ focusRow })
               <span v-if="row.origin !== 'own'" class="nl-tag st__origin" :class="{ 'st__origin--overridden': row.origin === 'overridden' }">{{ originText(row) }}</span>
               <span v-if="errors[row.key]" class="nl-help nl-help--error st__error">{{ errors[row.key] }}</span>
             </td>
-            <td><span class="nl-tag">{{ SLOT_KIND_LABELS[row.kind] }}</span></td>
+            <td><span class="st__kind">{{ SLOT_KIND_LABELS[row.kind] }}</span></td>
             <td class="st__options">{{ describeOptions(row.kind, row.options, label, typeNames) }}</td>
             <td>
               <template v-if="row.required">
-                <span class="st__check" aria-hidden="true">✓</span><span class="st__sr">{{ label('是', 'Yes') }}</span>
+                <span class="st__check" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3 3 7-7" /></svg></span><span class="st__sr">{{ label('是', 'Yes') }}</span>
               </template>
               <template v-else>
                 <span class="st__dash" aria-hidden="true">—</span><span class="st__sr">{{ label('否', 'No') }}</span>
@@ -100,7 +100,7 @@ defineExpose({ focusRow })
             </td>
             <td>
               <template v-if="row.showInList">
-                <span class="st__check" aria-hidden="true">✓</span><span class="st__sr">{{ label('是', 'Yes') }}</span>
+                <span class="st__check" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3 3 7-7" /></svg></span><span class="st__sr">{{ label('是', 'Yes') }}</span>
               </template>
               <template v-else>
                 <span class="st__dash" aria-hidden="true">—</span><span class="st__sr">{{ label('否', 'No') }}</span>
@@ -158,27 +158,31 @@ defineExpose({ focusRow })
 }
 .st__wrap {
   overflow-x: auto;
-  border: 1px solid var(--border);
+  padding: 4px 12px 12px;
   border-radius: var(--radius-lg);
   background: var(--surface-2);
+  box-shadow: var(--shadow-md);
 }
 .st__table {
   width: 100%;
   min-width: 640px;
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: 13px;
 }
 .st__table th {
-  padding: var(--space-2) var(--space-3);
+  padding: 4px 8px;
   border-bottom: 1px solid var(--border);
   color: var(--ink-muted);
-  font-size: 12px;
-  font-weight: 500;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 16px;
   text-align: left;
   white-space: nowrap;
 }
 .st__table td {
-  padding: var(--space-2) var(--space-3);
+  height: 36px;
+  padding: 0 8px;
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
 }
@@ -217,10 +221,17 @@ defineExpose({ focusRow })
   color: var(--ink-muted);
 }
 .st__check {
+  display: flex;
   color: var(--accent-text);
 }
 .st__dash {
-  color: var(--ink-muted);
+  color: var(--ink-disabled);
+}
+.st__kind {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  letter-spacing: 0.04em;
 }
 .st__move {
   display: flex;
