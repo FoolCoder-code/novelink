@@ -77,6 +77,27 @@ describe('SlotTable', () => {
     expect(wrapper.emitted('select')).toEqual([['c']])
   })
 
+  it('selects the row when a non-control cell is clicked', async () => {
+    const wrapper = mountTable()
+    await wrapper.findAll('tbody tr')[1].findAll('td')[2].trigger('click')
+    expect(wrapper.emitted('select')).toEqual([['b']])
+  })
+
+  it('does not change selection when move up or move down is clicked', async () => {
+    const wrapper = mountTable()
+    const tr = wrapper.findAll('tbody tr')[1]
+    await tr.find('[aria-label="上移 Move up"]').trigger('click')
+    await tr.find('[aria-label="下移 Move down"]').trigger('click')
+    expect(wrapper.emitted('move')).toHaveLength(2)
+    expect(wrapper.emitted('select')).toBeUndefined()
+  })
+
+  it('selects the row once when the name button is clicked', async () => {
+    const wrapper = mountTable()
+    await wrapper.findAll('.st__name')[0].trigger('click')
+    expect(wrapper.emitted('select')).toEqual([['a']])
+  })
+
   it('emits move with the delta from the move buttons', async () => {
     const wrapper = mountTable()
     await wrapper.findAll('tbody tr')[1].find('[aria-label="上移 Move up"]').trigger('click')
