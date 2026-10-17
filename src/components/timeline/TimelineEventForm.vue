@@ -124,6 +124,7 @@ function fieldClass(field: EventField) {
     <header class="tef__head">
       <span v-if="inherited" class="nl-tag">{{ label('↓ 群組', '↓ Group') }}</span>
       <span class="tef__mode">{{ mode === 'create' ? label('新增事件', 'New event') : label('事件', 'Event') }}</span>
+      <span v-if="mode === 'create'" class="nl-tag">{{ label('草稿', 'DRAFT') }}</span>
       <button v-if="isView" type="button" class="nl-btn nl-btn--sm nl-btn--secondary" @click="emit('edit')">
         {{ label('編輯', 'Edit') }}
       </button>
@@ -295,6 +296,7 @@ function fieldClass(field: EventField) {
       />
     </div>
 
+    <p v-if="mode === 'create'" class="tef__hint">{{ label('Enter 建立 · Esc 取消', 'Enter create · Esc cancel') }}</p>
     <footer v-if="!isView" class="tef__foot">
       <button type="button" class="nl-btn nl-btn--sm nl-btn--secondary" @click="emit('cancel')">
         {{ label('取消', 'Cancel') }}
@@ -316,6 +318,7 @@ function fieldClass(field: EventField) {
 .tef__override { display: flex; justify-content: flex-end; }
 .tef__chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .tef__text { height: auto; padding: 8px 10px; resize: vertical; }
+.tef__hint { margin: 0; color: var(--ink-muted); font-size: 12px; line-height: 16px; }
 .tef__foot { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .tef > .nl-field, .tef__dates .nl-field { width: 100%; }
 .tef .nl-input { width: 100%; }
