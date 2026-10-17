@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -49,3 +51,18 @@ describe('GraphFilterCard', () => {
     expect(wrapper.emitted('relayout')).toHaveLength(1)
   })
 })
+
+describe('GraphFilterCard fit', () => {
+  it('wraps its action buttons and keeps mono counts on one line inside the 240px card', () => {
+    expect(readRule('.graph-card__actions')).toMatch(/flex-wrap:\s*wrap/)
+    expect(readRule('.graph-card__actions .nl-btn')).toMatch(/max-width:\s*100%/)
+    expect(readRule('.graph-card__actions .nl-btn')).toMatch(/white-space:\s*normal/)
+    expect(readRule('.graph-card__count')).toMatch(/white-space:\s*nowrap/)
+  })
+})
+
+function readRule(selector: string): string {
+  const css = readFileSync(resolve(process.cwd(), 'src/components/graph/GraphFilterCard.vue'), 'utf8')
+  const start = css.indexOf(`${selector} {`)
+  return start < 0 ? '' : css.slice(start, css.indexOf('}', start))
+}
