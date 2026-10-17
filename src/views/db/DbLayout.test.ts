@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { h } from 'vue'
 import { getTypeCounts } from '@/api/summary'
-import { listTypes } from '@/api/world'
+import { listTypes, type EffectiveType } from '@/api/world'
+import { useDbStore } from '@/stores/db'
 import DbLayout from './DbLayout.vue'
 
 vi.mock('@/api/world')
@@ -13,8 +14,7 @@ vi.mock('@/api/summary')
 const child = { render: () => h('p', { class: 'child' }, 'CHILD_VIEW') }
 const Root = { render: () => h(RouterView) }
 
-async function mountAt(path: string) {
-  const pinia = createPinia()
+async function mountAt(path: string, pinia = createPinia()) {
   setActivePinia(pinia)
   const router = createRouter({
     history: createMemoryHistory(),
@@ -39,6 +39,39 @@ describe('DbLayout', () => {
     await mountAt('/db/t-char')
     expect(listTypes).toHaveBeenCalledTimes(1)
     expect(getTypeCounts).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not reload a scope that the version switch already loaded', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const type: EffectiveType = {
+      entryType: { id: 't-char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0 },
+      source: 'own',
+    }
+    vi.mocked(listTypes).mockResolvedValue([type])
+    await useDbStore().reloadScope()
+    await mountAt('/db/t-char', pinia)
+    expect(listTypes).toHaveBeenCalledTimes(1)
+    expect(getTypeCounts).toHaveBeenCalledTimes(1)
+  })
+
+  it('loads counts after a plain type load, as the first-type redirect does', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    vi.mocked(listTypes).mockResolvedValue([])
+    await useDbStore().loadTypes()
+    await mountAt('/db/t-char', pinia)
+    expect(getTypeCounts).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes a fresh scope once, so a later mount reloads it', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    await useDbStore().reloadScope()
+    await mountAt('/db/t-char', pinia)
+    await mountAt('/db/t-char', pinia)
+    expect(listTypes).toHaveBeenCalledTimes(2)
+    expect(getTypeCounts).toHaveBeenCalledTimes(2)
   })
 
   it('teleports the type sidebar into the shell sidebar', async () => {
