@@ -1,0 +1,103 @@
+import { describe, expect, it } from 'vitest'
+import type { EffectiveEvent, Event, EventDate, Lane } from '@/api/timeline'
+import { buildLayout, PX_PER_YEAR } from './layout'
+
+const d = (year: number, month: number | null = null, day: number | null = null): EventDate => ({
+  year,
+  month,
+  day,
+  hour: null,
+})
+
+function ev(id: string, title: string, start: EventDate | null, laneId: string | null, end: EventDate | null = null): EffectiveEvent {
+  const event: Event = {
+    id,
+    title,
+    laneId,
+    start,
+    end,
+    precision: start ? 'day' : null,
+    locationEntryId: null,
+    sceneId: null,
+    description: null,
+    image: null,
+    participants: [],
+    createdAt: 0,
+    updatedAt: 0,
+  }
+  return { event, source: 'own', overriddenFields: [] }
+}
+
+const lanes: Lane[] = [
+  { id: 'l1', name: '主線', sort: 0 },
+  { id: 'l2', name: '林默', sort: 1 },
+  { id: 'l3', name: '空軌道', sort: 2 },
+]
+
+describe('buildLayout lanes', () => {
+  it('renders every lane in its given order, including empty ones', () => {
+    const layout = buildLayout([ev('a', 'A', d(417), 'l2')], lanes)
+    expect(layout.lanes.map((l) => l.laneId)).toEqual(['l1', 'l2', 'l3'])
+    expect(layout.lanes[2].items).toEqual([])
+    expect(layout.lanes[2].rows).toBe(1)
+  })
+
+  it('collects events with no lane or an unknown lane into one trailing bucket', () => {
+    const layout = buildLayout([ev('a', 'A', d(417), null), ev('b', 'B', d(418), 'gone')], lanes)
+    expect(layout.lanes.at(-1)?.laneId).toBeNull()
+    expect(layout.lanes.at(-1)?.items.map((p) => p.event.event.id)).toEqual(['a', 'b'])
+  })
+
+  it('omits the trailing bucket when every event has a lane', () => {
+    const layout = buildLayout([ev('a', 'A', d(417), 'l1')], lanes)
+    expect(layout.lanes.map((l) => l.laneId)).toEqual(['l1', 'l2', 'l3'])
+  })
+
+  it('leaves unscheduled events out of the layout', () => {
+    const layout = buildLayout([ev('a', 'A', null, 'l1')], lanes)
+    expect(layout.lanes.every((l) => l.items.length === 0)).toBe(true)
+  })
+})
+
+describe('buildLayout placement', () => {
+  it('places items in date order within a lane, whatever the input order', () => {
+    const layout = buildLayout(
+      [ev('late', 'Late', d(419), 'l1'), ev('early', 'Early', d(416, 2), 'l1'), ev('mid', 'Mid', d(417, 3, 14), 'l1')],
+      lanes,
+    )
+    expect(layout.lanes[0].items.map((p) => p.event.event.id)).toEqual(['early', 'mid', 'late'])
+  })
+
+  it('positions x by year from the axis start', () => {
+    const layout = buildLayout([ev('a', 'A', d(415), 'l1'), ev('b', 'B', d(417), 'l1')], lanes)
+    const [first, second] = layout.lanes[0].items
+    expect(second.x - first.x).toBeCloseTo(2 * PX_PER_YEAR)
+    expect(layout.ticks[0]).toBe(layout.from)
+    expect(layout.ticks.at(-1)).toBe(layout.to)
+    expect(layout.width).toBe((layout.to - layout.from) * PX_PER_YEAR)
+  })
+
+  it('makes a range as wide as its span and keeps a point at marker width', () => {
+    const layout = buildLayout([ev('point', 'P', d(415), 'l1'), ev('range', 'R', d(416), 'l1', d(418))], lanes)
+    const [point, range] = layout.lanes[0].items
+    expect(point.width).toBe(28)
+    expect(range.width).toBeCloseTo(2 * PX_PER_YEAR)
+  })
+
+  it('reports the horizontal extent used for stacking', () => {
+    const layout = buildLayout([ev('a', 'ABCD', d(417), 'l1'), ev('b', 'B', d(418), 'l1', d(419))], lanes)
+    const [point, range] = layout.lanes[0].items
+    expect(point.extent).toBe(4 * 12 + 8)
+    expect(range.extent).toBe(range.width)
+  })
+
+  it('stacks overlapping events onto the next row', () => {
+    const layout = buildLayout(
+      [ev('a', 'A very long event title here', d(417), 'l1'), ev('b', 'B', d(417, 1, 2), 'l1'), ev('c', 'C', d(430), 'l1')],
+      lanes,
+    )
+    const rows = Object.fromEntries(layout.lanes[0].items.map((p) => [p.event.event.id, p.row]))
+    expect(rows).toEqual({ a: 0, b: 1, c: 0 })
+    expect(layout.lanes[0].rows).toBe(2)
+  })
+})

@@ -17,6 +17,7 @@ declare module 'vue-router' {
 const scopes: NavScope[] = ['project', 'group']
 const publicPaths = new Set(['/projects'])
 const dbPrefixes = ['/db', '/group/db']
+const timelinePaths = ['/timeline', '/group/timeline']
 
 /** The title is read at navigation time, so a route opened after a language switch shows the new text. */
 function titledMeta(title: () => string, rest: Omit<RouteMeta, 'title'> = {}): RouteMeta {
@@ -29,7 +30,7 @@ function titledMeta(title: () => string, rest: Omit<RouteMeta, 'title'> = {}): R
 }
 
 function stubRoutes(): RouteRecordRaw[] {
-  const seen = new Set<string>(['/overview', '/group/overview', '/projects', '/settings/global', ...dbPrefixes])
+  const seen = new Set<string>(['/overview', '/group/overview', '/projects', '/settings/global', ...dbPrefixes, ...timelinePaths])
   const routes: RouteRecordRaw[] = []
   for (const scope of scopes) {
     const { top, bottom } = navigationFor(scope)
@@ -44,6 +45,14 @@ function stubRoutes(): RouteRecordRaw[] {
     }
   }
   return routes
+}
+
+function timelineRoutes(): RouteRecordRaw[] {
+  return timelinePaths.map((path) => ({
+    path,
+    component: () => import('@/views/TimelineView.vue'),
+    meta: titledMeta(() => useLabel()('時間軸', 'Timeline')),
+  }))
 }
 
 // Opens the first type when the bare prefix is entered and types exist.
@@ -121,6 +130,7 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
       },
       ...dbRoutes('/db'),
       ...dbRoutes('/group/db'),
+      ...timelineRoutes(),
       ...stubRoutes(),
     ],
   })
