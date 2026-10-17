@@ -30,7 +30,8 @@ Tauri 2 + Vue 3 (TypeScript, Pinia, Vue Router) desktop app for novelists. Targe
 - Keep the 2px focus ring. Honor `prefers-reduced-motion`.
 - Use only 11px and 22px for mono text.
 - Never rely on `text-wrap`.
-- Interface labels show two languages, for example "專案 Projects". Do not add an i18n framework or string-resource format until the author decides.
+- Labels go through `label(zh, en)` (`useLabel()` in components, `labelNow()` in stores) with inline pairs, for example `label('專案', 'Projects')`.
+- Primary language defaults to 繁中; secondary defaults to off. No i18n library and no central dictionary.
 - Settings never inherit. Only Group → Project inheritance exists, for DB entries and timeline events. Override per field.
 - Entity types: shape and color are user-configurable.
 - Write minimal comments. Limit each comment to 2-3 lines. Skip comments for trivial code.
