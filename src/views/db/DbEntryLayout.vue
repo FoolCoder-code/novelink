@@ -53,14 +53,10 @@ watch(
 
 provideEntryContext({
   entry: current,
-  aliases,
   primaryName,
   handleConflict,
   setEntry: (next) => {
     entry.value = next
-  },
-  setAliases: (next) => {
-    aliases.value = next
   },
   profile,
 })

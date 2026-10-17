@@ -1,5 +1,5 @@
-import { inject, provide, type ComputedRef, type Ref } from 'vue'
-import type { EffectiveAlias, EffectiveEntry } from '@/api/world'
+import { inject, provide, type ComputedRef } from 'vue'
+import type { EffectiveEntry } from '@/api/world'
 
 /** The Profile tab reports its draft here; the layout owns the header and guard. */
 export interface ProfileBridge {
@@ -12,11 +12,9 @@ export interface ProfileBridge {
 export interface EntryContext {
   /** Read only after the layout has loaded the entry. */
   entry: ComputedRef<EffectiveEntry>
-  aliases: Ref<EffectiveAlias[]>
   primaryName: ComputedRef<string>
   handleConflict: ComputedRef<boolean>
   setEntry: (next: EffectiveEntry) => void
-  setAliases: (next: EffectiveAlias[]) => void
   profile: ProfileBridge
 }
 
