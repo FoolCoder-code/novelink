@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import InfoTip from '@/components/InfoTip.vue'
 import DefaultPaths from '@/components/settings/DefaultPaths.vue'
+import SettingsCard from '@/components/settings/SettingsCard.vue'
 import { useLabel } from '@/i18n/label'
 import { useSettingsStore } from '@/stores/settings'
 
@@ -18,8 +19,11 @@ function toggleHandleSync() {
 
 <template>
   <div class="nl-general">
-    <section class="nl-general__section" aria-labelledby="settings-layout">
-      <h2 id="settings-layout" class="nl-general__heading">{{ label('版面', 'Layout') }}</h2>
+    <SettingsCard
+      heading-id="settings-layout"
+      :title="label('版面', 'Layout')"
+      :subtitle="label('右側面板的顯示方式', 'How the right panel behaves')"
+    >
       <div class="nl-switch">
         <InfoTip :text="label('關閉時，右側面板只在有內容時顯示', 'Shown only when it has content')" />
         <label for="inspector-persistent" class="nl-general__label">
@@ -34,10 +38,13 @@ function toggleHandleSync() {
           @click="toggleInspector"
         />
       </div>
-    </section>
+    </SettingsCard>
 
-    <section class="nl-general__section" aria-labelledby="settings-entries">
-      <h2 id="settings-entries" class="nl-general__heading">{{ label('條目', 'Entries') }}</h2>
+    <SettingsCard
+      heading-id="settings-entries"
+      :title="label('條目', 'Entries')"
+      :subtitle="label('新條目的預設值', 'Defaults for new entries')"
+    >
       <div class="nl-switch">
         <InfoTip
           :text="label('開啟時，新建條目的 @handle 跟隨名稱；之後仍可在條目內個別關閉', 'On: new entries get an @handle that follows the name. You can still turn it off per entry')"
@@ -54,7 +61,7 @@ function toggleHandleSync() {
           @click="toggleHandleSync"
         />
       </div>
-    </section>
+    </SettingsCard>
 
     <DefaultPaths />
   </div>
@@ -64,14 +71,8 @@ function toggleHandleSync() {
 .nl-general {
   display: flex;
   flex-direction: column;
-  gap: 32px;
-}
-
-.nl-general__heading {
-  margin: 0 0 12px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
+  gap: 16px;
+  max-width: 640px;
 }
 
 .nl-general__label {
