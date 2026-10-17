@@ -1,9 +1,14 @@
+import { createPinia, setActivePinia } from 'pinia'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { mount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SubField, TableOptions } from '@/db/slots'
 import TableField from './TableField.vue'
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
 
 vi.mock('../index', async () => {
   const { defineComponent, h } = await import('vue')
@@ -132,7 +137,7 @@ describe('TableField table view', () => {
 
   it('removes a row by its aria-label', async () => {
     const wrapper = mountField(sample())
-    await wrapper.get('button[aria-label="移除第 1 列"]').trigger('click')
+    await wrapper.get('button[aria-label="移除第 1 列 Remove row 1"]').trigger('click')
     expect(wrapper.emitted('update:modelValue')![0][0]).toEqual([{ name: 'lamp', qty: 2 }])
   })
 
@@ -168,7 +173,7 @@ describe('TableField table view', () => {
   it('honors disabled on add, remove and cells', () => {
     const wrapper = mountField(sample(), { disabled: true })
     expect(wrapper.get('.table-field__add').attributes('disabled')).toBeDefined()
-    expect(wrapper.get('button[aria-label="移除第 1 列"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('button[aria-label="移除第 1 列 Remove row 1"]').attributes('disabled')).toBeDefined()
     for (const input of wrapper.findAll('tbody input')) expect(input.attributes('disabled')).toBeDefined()
   })
 
@@ -213,7 +218,7 @@ describe('TableField list, card, sort, group and reorder', () => {
   it('removes a row from the list view', async () => {
     const wrapper = mountField(sample())
     await wrapper.get('[data-testid="view-list"]').trigger('click')
-    await wrapper.get('button[aria-label="移除第 2 列"]').trigger('click')
+    await wrapper.get('button[aria-label="移除第 2 列 Remove row 2"]').trigger('click')
     expect(wrapper.emitted('update:modelValue')![0][0]).toEqual([{ name: 'rope', qty: 1 }])
   })
 
@@ -278,7 +283,7 @@ describe('TableField list, card, sort, group and reorder', () => {
     ])
     await wrapper.get('[data-testid="group-f:name"]').trigger('click')
     const heads = wrapper.findAll('.table-field__group-row th').map((th) => th.text())
-    expect(heads).toEqual(['x', '（空）'])
+    expect(heads).toEqual(['x', '（空） (Empty)'])
   })
 
   it('renders group headings in the list view', async () => {
@@ -308,10 +313,10 @@ describe('TableField cell labels', () => {
   it('names each cell by its column and stored row position', () => {
     const wrapper = mountField(sample())
     expect(wrapper.findAll('tbody input').map((input) => input.attributes('aria-label'))).toEqual([
-      '名稱（第 1 列）',
-      '數量（第 1 列）',
-      '名稱（第 2 列）',
-      '數量（第 2 列）',
+      '名稱（第 1 列） (Row 1)',
+      '數量（第 1 列） (Row 1)',
+      '名稱（第 2 列） (Row 2)',
+      '數量（第 2 列） (Row 2)',
     ])
   })
 
@@ -322,9 +327,9 @@ describe('TableField cell labels', () => {
     ])
     await wrapper.get('[data-testid="sort-f:qty"]').trigger('click')
     const names = () => wrapper.findAll('input[id$="-name"]').map((input) => input.attributes('aria-label'))
-    expect(names()).toEqual(['名稱（第 2 列）', '名稱（第 1 列）'])
+    expect(names()).toEqual(['名稱（第 2 列） (Row 2)', '名稱（第 1 列） (Row 1)'])
     await wrapper.get('[data-testid="view-list"]').trigger('click')
-    expect(names()).toEqual(['名稱（第 2 列）', '名稱（第 1 列）'])
+    expect(names()).toEqual(['名稱（第 2 列） (Row 2)', '名稱（第 1 列） (Row 1)'])
   })
 })
 

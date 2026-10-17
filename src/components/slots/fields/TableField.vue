@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { ArrowDown, ArrowUp, X } from 'lucide-vue-next'
 import ViewBar from '@/components/db/ViewBar.vue'
+import { useLabel } from '@/i18n/label'
 import {
   defaultValue,
   isEmptyValue,
@@ -27,26 +28,27 @@ const KIND_SHORT: Record<SimpleKind, string> = {
 
 const props = defineProps<FieldProps>()
 const emit = defineEmits<{ 'update:modelValue': [value: Value] }>()
+const bilingual = useLabel()
 
 const columns = computed<SubField[]>(() => (props.options as TableOptions).columns)
 const rows = computed<Row[]>(() => (Array.isArray(props.modelValue) ? (props.modelValue as Row[]) : []))
 
 const view = ref<'table' | 'list' | 'cards'>((props.options as TableOptions).defaultView)
-const viewOptions = [
-  { value: 'table', label: '表格 Table' },
-  { value: 'list', label: '清單 List' },
-  { value: 'cards', label: '卡片 Cards' },
-]
+const viewOptions = computed(() => [
+  { value: 'table', label: bilingual('表格', 'Table') },
+  { value: 'list', label: bilingual('清單', 'List') },
+  { value: 'cards', label: bilingual('卡片', 'Cards') },
+])
 
 const sort = ref('manual')
 const group = ref('none')
 
 const sortOptions = computed(() => [
-  { value: 'manual', label: '手動 Manual' },
+  { value: 'manual', label: bilingual('手動', 'Manual') },
   ...columns.value.map((column) => ({ value: `f:${column.id}`, label: column.name || column.id })),
 ])
 const groupOptions = computed(() => [
-  { value: 'none', label: '無 None' },
+  { value: 'none', label: bilingual('無', 'None') },
   ...columns.value.map((column) => ({ value: `f:${column.id}`, label: column.name || column.id })),
 ])
 
@@ -103,12 +105,12 @@ function compareCells(column: SubField, a: unknown, b: unknown): number {
 }
 
 function groupLabel(column: SubField, value: unknown): string {
-  if (isEmptyValue(column.kind, value as Value)) return '（空）'
+  if (isEmptyValue(column.kind, value as Value)) return bilingual('（空）', '(Empty)')
   return summarizeValue(column.kind, column.options, value as Value, {})
 }
 
 function cellName(index: number, column: SubField): string {
-  return `${column.name || column.id}（第 ${index + 1} 列）`
+  return `${column.name || column.id}${bilingual(`（第 ${index + 1} 列）`, `(Row ${index + 1})`)}`
 }
 
 function commit(next: Row[]): void {
@@ -160,7 +162,7 @@ function moveRow(index: number, delta: number): void {
                 {{ column.name || column.id }}
                 <span class="table-field__kind">{{ KIND_SHORT[column.kind] }}</span>
               </th>
-              <th scope="col"><span class="sr-only">操作 Actions</span></th>
+              <th scope="col"><span class="sr-only">{{ bilingual('操作', 'Actions') }}</span></th>
             </tr>
           </thead>
           <tbody v-for="section in groups" :key="section.key">
@@ -185,7 +187,7 @@ function moveRow(index: number, delta: number): void {
                   v-if="isManual"
                   type="button"
                   class="nl-btn nl-btn--ghost nl-btn--xs table-field__icon"
-                  aria-label="上移 Move up"
+                  :aria-label="bilingual('上移', 'Move up')"
                   :disabled="disabled || item.index === 0"
                   @click="moveRow(item.index, -1)"
                 >
@@ -195,7 +197,7 @@ function moveRow(index: number, delta: number): void {
                   v-if="isManual"
                   type="button"
                   class="nl-btn nl-btn--ghost nl-btn--xs table-field__icon"
-                  aria-label="下移 Move down"
+                  :aria-label="bilingual('下移', 'Move down')"
                   :disabled="disabled || item.index === rows.length - 1"
                   @click="moveRow(item.index, 1)"
                 >
@@ -204,7 +206,7 @@ function moveRow(index: number, delta: number): void {
                 <button
                   type="button"
                   class="nl-btn nl-btn--ghost nl-btn--xs table-field__icon"
-                  :aria-label="`移除第 ${item.index + 1} 列`"
+                  :aria-label="bilingual(`移除第 ${item.index + 1} 列`, `Remove row ${item.index + 1}`)"
                   :disabled="disabled"
                   @click="removeRow(item.index)"
                 >
@@ -243,7 +245,7 @@ function moveRow(index: number, delta: number): void {
                   v-if="isManual"
                   type="button"
                   class="nl-btn nl-btn--ghost nl-btn--xs table-field__icon"
-                  aria-label="上移 Move up"
+                  :aria-label="bilingual('上移', 'Move up')"
                   :disabled="disabled || item.index === 0"
                   @click="moveRow(item.index, -1)"
                 >
@@ -253,7 +255,7 @@ function moveRow(index: number, delta: number): void {
                   v-if="isManual"
                   type="button"
                   class="nl-btn nl-btn--ghost nl-btn--xs table-field__icon"
-                  aria-label="下移 Move down"
+                  :aria-label="bilingual('下移', 'Move down')"
                   :disabled="disabled || item.index === rows.length - 1"
                   @click="moveRow(item.index, 1)"
                 >
@@ -262,7 +264,7 @@ function moveRow(index: number, delta: number): void {
                 <button
                   type="button"
                   class="nl-btn nl-btn--ghost nl-btn--xs table-field__icon"
-                  :aria-label="`移除第 ${item.index + 1} 列`"
+                  :aria-label="bilingual(`移除第 ${item.index + 1} 列`, `Remove row ${item.index + 1}`)"
                   :disabled="disabled"
                   @click="removeRow(item.index)"
                 >
@@ -283,10 +285,10 @@ function moveRow(index: number, delta: number): void {
       :disabled="disabled"
       @click="addRow"
     >
-      + 新增列 Add row
+      + {{ bilingual('新增列', 'Add row') }}
     </button>
     <button v-else :id="inputId" type="button" class="nl-pill__add table-field__add" disabled>
-      尚未設定欄位 Fields not set
+      {{ bilingual('尚未設定欄位', 'Fields not set') }}
     </button>
   </div>
 </template>
