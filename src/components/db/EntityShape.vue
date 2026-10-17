@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { colorVar, isShape, type Shape } from '@/db/entityVisual'
+import { colorVar, isHexColor, isShape, type Shape } from '@/db/entityVisual'
 
 const props = withDefaults(defineProps<{ shape: string; color: string; size?: number; label?: string }>(), {
   size: 12,
@@ -8,8 +8,11 @@ const props = withDefaults(defineProps<{ shape: string; color: string; size?: nu
 
 const resolvedShape = computed<Shape>(() => (isShape(props.shape) ? props.shape : 'circle'))
 
+// A custom fill gets an --ink outline so it stays visible on any surface.
 const rootStyle = computed(() => ({
   fill: colorVar(props.color),
+  stroke: isHexColor(props.color) ? 'var(--ink)' : undefined,
+  strokeWidth: isHexColor(props.color) ? '1' : undefined,
   width: `${props.size}px`,
   height: `${props.size}px`,
   flex: 'none',

@@ -139,16 +139,20 @@ describe('NewTypeDialog pickers', () => {
     expect(checked(colorOptions())?.textContent).toContain('事件色')
     colorOptions()[4].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
     await flushPromises()
+    expect(checked(colorOptions())?.textContent).toContain('自訂 Custom')
+    expect(document.activeElement).toBe(colorOptions()[5])
+    colorOptions()[5].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    await flushPromises()
     expect(checked(colorOptions())?.textContent).toContain('角色色')
     expect(document.activeElement).toBe(colorOptions()[0])
-    expect(colorOptions().map((b) => b.tabIndex)).toEqual([0, -1, -1, -1, -1])
+    expect(colorOptions().map((b) => b.tabIndex)).toEqual([0, -1, -1, -1, -1, -1])
   })
 
-  it('renders one labelled swatch per palette token, in palette order', () => {
+  it('renders one labelled swatch per palette token, then the custom radio, in order', () => {
     setup()
     const labels = colorOptions().map((b) => b.textContent?.trim())
-    expect(labels).toEqual(['角色色', '地點色', '物品色', '勢力色', '事件色'])
-    expect(labels).toHaveLength(ENTITY_COLOR_TOKENS.length)
+    expect(labels).toEqual(['角色色', '地點色', '物品色', '勢力色', '事件色', '自訂 Custom'])
+    expect(labels).toHaveLength(ENTITY_COLOR_TOKENS.length + 1)
   })
 
   it('updates the preview text as the name is typed', async () => {
@@ -168,6 +172,63 @@ describe('NewTypeDialog pickers', () => {
     await wrapper.setProps({ open: true })
     await flushPromises()
     expect(checked(shapeOptions())?.textContent).toContain('Circle')
+    expect(checked(colorOptions())?.textContent).toContain('角色色')
+  })
+})
+
+describe('NewTypeDialog custom color', () => {
+  const picker = () => document.querySelector<HTMLInputElement>('.nl-newtype__picker')!
+  const previewStyle = () => preview().querySelector('svg')!.getAttribute('style') ?? ''
+
+  it('places a labelled color input right after the custom radio', () => {
+    setup()
+    expect(picker().type).toBe('color')
+    expect(picker().getAttribute('aria-label')).toBe('自訂顏色 Custom color')
+    expect(picker().previousElementSibling).toBe(colorOptions()[5])
+  })
+
+  it('selects custom and previews the picked hex as the fill', async () => {
+    setup()
+    colorOptions()[5].click()
+    picker().value = '#3a6ea5'
+    picker().dispatchEvent(new Event('input'))
+    await flushPromises()
+    expect(checked(colorOptions())?.textContent).toContain('自訂 Custom')
+    expect(previewStyle()).toContain('rgb(58, 110, 165)')
+    expect(previewStyle()).toContain('stroke: var(--ink)')
+  })
+
+  it('creates the type with the custom hex', async () => {
+    vi.mocked(createType).mockResolvedValue(createdType)
+    const wrapper = setup()
+    vi.spyOn(useDbStore(), 'refresh').mockResolvedValue()
+    await typeName('勇者')
+    colorOptions()[5].click()
+    picker().value = '#3a6ea5'
+    picker().dispatchEvent(new Event('input'))
+    await flushPromises()
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(createType).toHaveBeenCalledWith('勇者', '#3a6ea5', 'circle')
+  })
+
+  it('moves back to a palette token without losing the picked hex', async () => {
+    setup()
+    picker().value = '#3a6ea5'
+    picker().dispatchEvent(new Event('input'))
+    colorOptions()[1].click()
+    await flushPromises()
+    expect(checked(colorOptions())?.textContent).toContain('地點色')
+    expect(previewStyle()).toContain('var(--entity-location)')
+  })
+
+  it('resets to the first palette token on reopen', async () => {
+    const wrapper = setup()
+    colorOptions()[5].click()
+    await flushPromises()
+    await wrapper.setProps({ open: false })
+    await wrapper.setProps({ open: true })
+    await flushPromises()
     expect(checked(colorOptions())?.textContent).toContain('角色色')
   })
 })

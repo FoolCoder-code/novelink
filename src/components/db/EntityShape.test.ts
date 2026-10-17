@@ -86,6 +86,23 @@ describe('EntityShape fill', () => {
     expect(style).toContain('fill: var(--ink-muted)')
   })
 
+  it('fills a custom hex color directly and adds an --ink outline', () => {
+    const style = render({ shape: 'circle', color: '#3a6ea5' }).attributes('style')
+    expect(style).toContain('fill: rgb(58, 110, 165)')
+    expect(style).toContain('stroke: var(--ink)')
+  })
+
+  it('adds no outline for a palette token', () => {
+    const style = render({ shape: 'circle', color: 'entity-item' }).attributes('style')
+    expect(style).not.toContain('stroke')
+  })
+
+  it('falls back to --ink-muted for an uppercase hex color', () => {
+    const style = render({ shape: 'circle', color: '#3A6EA5' }).attributes('style')
+    expect(style).toContain('fill: var(--ink-muted)')
+    expect(style).not.toContain('stroke')
+  })
+
   it('contains no hard-coded hex colors', () => {
     const html = render({ shape: 'hexagon', color: 'entity-faction', label: '勢力' }).html()
     expect(html).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)

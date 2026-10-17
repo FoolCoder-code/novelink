@@ -2,7 +2,14 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { createType } from '@/api/world'
 import EntityShape from '@/components/db/EntityShape.vue'
-import { ENTITY_COLOR_TOKENS, SHAPES, type EntityColorToken, type Shape } from '@/db/entityVisual'
+import {
+  ENTITY_COLOR_TOKENS,
+  isHexColor,
+  SHAPES,
+  type EntityColorToken,
+  type HexColor,
+  type Shape,
+} from '@/db/entityVisual'
 import { useDbStore } from '@/stores/db'
 import { useToastStore } from '@/stores/toast'
 
@@ -19,6 +26,10 @@ const CREATE_FAILED = '建立失敗 Create failed'
 const SHAPE_LABEL_ID = 'nt-shape-label'
 const COLOR_LABEL_ID = 'nt-color-label'
 const FOCUSABLE = 'button, input, [tabindex]'
+const CUSTOM = 'custom'
+const DEFAULT_CUSTOM: HexColor = '#808080'
+type ColorChoice = EntityColorToken | typeof CUSTOM
+const COLOR_CHOICES: ColorChoice[] = [...ENTITY_COLOR_TOKENS, CUSTOM]
 
 const SHAPE_OPTIONS: { value: Shape; label: string }[] = [
   { value: 'circle', label: '圓 Circle' },
@@ -42,7 +53,12 @@ const dialogEl = ref<HTMLElement | null>(null)
 const nameInput = ref<HTMLInputElement | null>(null)
 const name = ref('')
 const shape = ref<Shape>('circle')
-const color = ref<EntityColorToken>(ENTITY_COLOR_TOKENS[0])
+const colorChoice = ref<ColorChoice>(ENTITY_COLOR_TOKENS[0])
+const customColor = ref<HexColor>(DEFAULT_CUSTOM)
+const customInput = ref<HTMLInputElement | null>(null)
+const chosenColor = computed<string>(() =>
+  colorChoice.value === CUSTOM ? customColor.value : colorChoice.value,
+)
 const attempted = ref(false)
 const submitting = ref(false)
 
@@ -64,7 +80,8 @@ function activate() {
   returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
   name.value = ''
   shape.value = 'circle'
-  color.value = ENTITY_COLOR_TOKENS[0]
+  colorChoice.value = ENTITY_COLOR_TOKENS[0]
+  customColor.value = DEFAULT_CUSTOM
   attempted.value = false
   submitting.value = false
   nameInput.value?.focus()
@@ -80,7 +97,7 @@ async function submit() {
   }
   submitting.value = true
   try {
-    const created = await createType(trimmed.value, color.value, shape.value)
+    const created = await createType(trimmed.value, chosenColor.value, shape.value)
     try {
       await db.refresh()
     } catch {
@@ -128,7 +145,20 @@ function onShapeKey(e: KeyboardEvent) {
 }
 
 function onColorKey(e: KeyboardEvent) {
-  onRadioKey(e, ENTITY_COLOR_TOKENS, color.value, (v) => (color.value = v as EntityColorToken))
+  onRadioKey(e, COLOR_CHOICES, colorChoice.value, (v) => (colorChoice.value = v as ColorChoice))
+}
+
+// Opens the native picker from the custom radio; the input sits right after it.
+function pickCustom() {
+  colorChoice.value = CUSTOM
+  customInput.value?.click()
+}
+
+function onCustomInput(e: Event) {
+  const value = (e.target as HTMLInputElement).value
+  if (!isHexColor(value)) return
+  customColor.value = value
+  colorChoice.value = CUSTOM
 }
 
 function trapTab(e: KeyboardEvent) {
@@ -195,7 +225,7 @@ function trapTab(e: KeyboardEvent) {
               @click="shape = s.value"
               @keydown="onShapeKey"
             >
-              <EntityShape :shape="s.value" :color="color" />
+              <EntityShape :shape="s.value" :color="chosenColor" />
               {{ s.label }}
             </button>
           </div>
@@ -210,21 +240,41 @@ function trapTab(e: KeyboardEvent) {
               type="button"
               role="radio"
               class="nl-newtype__option"
-              :aria-checked="color === c.value ? 'true' : 'false'"
-              :tabindex="color === c.value ? 0 : -1"
-              @click="color = c.value"
+              :aria-checked="colorChoice === c.value ? 'true' : 'false'"
+              :tabindex="colorChoice === c.value ? 0 : -1"
+              @click="colorChoice = c.value"
               @keydown="onColorKey"
             >
               <EntityShape :shape="shape" :color="c.value" />
               {{ c.label }}
             </button>
+            <button
+              type="button"
+              role="radio"
+              class="nl-newtype__option"
+              :aria-checked="colorChoice === CUSTOM ? 'true' : 'false'"
+              :tabindex="colorChoice === CUSTOM ? 0 : -1"
+              @click="pickCustom"
+              @keydown="onColorKey"
+            >
+              <EntityShape :shape="shape" :color="customColor" />
+              自訂 Custom
+            </button>
+            <input
+              ref="customInput"
+              class="nl-newtype__picker"
+              type="color"
+              aria-label="自訂顏色 Custom color"
+              :value="customColor"
+              @input="onCustomInput"
+            />
           </div>
         </div>
 
         <div class="nl-newtype__preview">
           <span class="nl-label">預覽 Preview</span>
           <p class="nl-newtype__preview-row">
-            <EntityShape :shape="shape" :color="color" :size="16" />
+            <EntityShape :shape="shape" :color="chosenColor" :size="16" />
             <span class="nl-newtype__preview-name">{{ trimmed }}</span>
           </p>
         </div>
@@ -316,6 +366,16 @@ function trapTab(e: KeyboardEvent) {
   border-color: var(--accent);
   background: var(--surface-3);
   color: var(--ink);
+}
+
+.nl-newtype__picker {
+  width: 28px;
+  height: 28px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-0);
+  cursor: pointer;
 }
 
 .nl-newtype__preview {
