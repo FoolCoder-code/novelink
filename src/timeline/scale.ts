@@ -46,17 +46,15 @@ export function precisionOf(scale: Scale): Precision {
   return scale === 'year' ? 'year' : 'month'
 }
 
-/** Number of scale units from the one holding `from` through the one holding `to`, both included. */
-export function unitCount(from: number, to: number, scale: Scale): number {
-  return unitIndex(to, scale) - unitIndex(from, scale) + 1
-}
-
-/** Snapped range between two axis positions. A span inside one unit becomes a point (`end` null). */
+/**
+ * Snapped range between two axis positions. `units` counts the boundaries it crosses, which is the width the
+ * layout draws for the stored start and end. A span inside one unit has no width and becomes a point (`end` null).
+ */
 export function rangeOf(a: number, b: number, scale: Scale): { start: EventDate; end: EventDate | null; units: number } {
   const lo = Math.min(a, b)
   const hi = Math.max(a, b)
-  const units = unitCount(lo, hi, scale)
-  return { start: snapToUnit(lo, scale), end: units > 1 ? snapToUnit(hi, scale) : null, units }
+  const units = unitIndex(hi, scale) - unitIndex(lo, scale)
+  return { start: snapToUnit(lo, scale), end: units > 0 ? snapToUnit(hi, scale) : null, units }
 }
 
 export function unitName(scale: Scale): [string, string] {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { precisionOf, pxPerYear, rangeOf, snapToUnit, tickLabel, TICK_PX, unitCount } from './scale'
+import { precisionOf, pxPerYear, rangeOf, snapToUnit, tickLabel, TICK_PX } from './scale'
 
 describe('scale zoom', () => {
   it('spaces every scale tick TICK_PX apart', () => {
@@ -40,14 +40,6 @@ describe('snapToUnit', () => {
   })
 })
 
-describe('unitCount', () => {
-  it('counts the units from the start unit through the end unit', () => {
-    expect(unitCount(417.1, 417.1, 'month')).toBe(1)
-    expect(unitCount(417 + 1 / 12, 417 + 4 / 12, 'month')).toBe(4)
-    expect(unitCount(415.5, 417.5, 'year')).toBe(3)
-  })
-})
-
 describe('rangeOf', () => {
   it('snaps a drag to whole units, start first whatever the drag direction', () => {
     const forward = rangeOf(417.1, 417 + 4 / 12 + 0.02, 'month')
@@ -55,14 +47,19 @@ describe('rangeOf', () => {
     expect(forward).toEqual(backward)
     expect(forward.start).toEqual({ year: 417, month: 2, day: null, hour: null })
     expect(forward.end).toEqual({ year: 417, month: 5, day: null, hour: null })
-    expect(forward.units).toBe(4)
+    expect(forward.units).toBe(3)
   })
 
   it('turns a span inside one unit into a point', () => {
     expect(rangeOf(416.2, 416.6, 'year')).toEqual({
       start: { year: 416, month: null, day: null, hour: null },
       end: null,
-      units: 1,
+      units: 0,
     })
+  })
+
+  it('counts the boundaries a range crosses, matching the width the layout draws', () => {
+    expect(rangeOf(416.1, 419.9, 'year').units).toBe(3)
+    expect(rangeOf(417, 418, 'quarter').units).toBe(4)
   })
 })

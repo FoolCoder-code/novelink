@@ -159,6 +159,7 @@ const ghost = computed(() => {
   const g = gesture.value
   if (!g?.moved) return null
   const range = rangeOf(positionAt(g.x0), positionAt(g.x1), scale.value)
+  if (range.units === 0) return null
   return {
     laneId: g.laneId,
     left: (ordinal(range.start) - layout.value.from) * layout.value.pxPerYear,

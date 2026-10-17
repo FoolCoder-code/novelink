@@ -377,12 +377,17 @@ describe('TimelineView scales, views and lanes', () => {
     await fire(track, 'pointerdown', 240)
     await fire(track, 'pointermove', 600)
     expect(wrapper.find('.tlv__ghost').exists()).toBe(true)
-    expect(wrapper.find('.tlv__hint').text()).toContain('4')
+    expect(wrapper.find('.tlv__hint').text()).toContain('3')
+    const ghostWidth = (wrapper.find('.tlv__ghost').element as HTMLElement).style.width
     await fire(track, 'pointerup', 600)
     await flushPromises()
+    const created = ev('new', '長期戰', day(416, null), 'l1', 'own', [], day(419, null)).event
+    vi.mocked(createEvent).mockResolvedValueOnce(created)
+    events = [...events, ev('new', '長期戰', day(416, null), 'l1', 'own', [], day(419, null))]
     await wrapper.find('.tef input[type="text"]').setValue('長期戰')
     await wrapper.find('.tef').trigger('submit')
     await flushPromises()
+    expect((wrapper.find('[data-lane-key="l1"] .tlv__ev[aria-pressed="true"]').element as HTMLElement).style.width).toBe(ghostWidth)
     expect(createEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         title: '長期戰',
