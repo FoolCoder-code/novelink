@@ -6,12 +6,14 @@ import { defineComponent, h, type Component } from 'vue'
 import { listEntrySummaries, getTypeCounts, getEntryNames } from '@/api/summary'
 import { getManuscriptTree, getScenesMentioning } from '@/api/manuscript'
 import { getEntry, listEntryAliases, listEntryValues, listSlots, listTypes, type EffectiveAlias, type EffectiveType, type Slot } from '@/api/world'
+import { saveEntry } from '@/api/save'
 import EntryHeader from '@/components/db/entry/EntryHeader.vue'
 import { useDbStore } from '@/stores/db'
 import { useEntryNavigation } from '@/composables/useEntryNavigation'
 import { useDirtyStore } from '@/stores/dirty'
 import { useEntryTabStore } from '@/stores/entryTab'
 import { useSessionStore } from '@/stores/session'
+import { useToastStore } from '@/stores/toast'
 import DbEntryLayout from './DbEntryLayout.vue'
 import DbEntryView from './DbEntryView.vue'
 import DbRelationsView from './DbRelationsView.vue'
@@ -38,21 +40,26 @@ const slots: Slot[] = [
 const SlotStub = defineComponent({
   props: ['label', 'kind', 'state', 'required', 'relationTargetName', 'modelValue', 'error'],
   setup(props) {
-    return () => h('div', { class: 'slot-stub' }, String(props.modelValue ?? ''))
+    return () =>
+      h('div', { class: 'slot-stub' }, [String(props.modelValue ?? ''), h('div', { class: 'nl-slot__field' }, [h('input')])])
   },
 })
 
 const aliases: EffectiveAlias[] = [{ id: 'a1', text: '林默', isPrimary: true, key: null, origin: 'own' }]
 const stub: Component = { render: () => h('div', { class: 'stub' }) }
 
-async function mountAt(path: string) {
+interface MountOptions {
+  slotList?: Slot[]
+}
+
+async function mountAt(path: string, { slotList = slots }: MountOptions = {}) {
   const pinia = createPinia()
   setActivePinia(pinia)
   useSessionStore().info = { kind: 'project', path: '/p', id: 'p1', name: 'N', groupStatus: null, groupId: null, groupFolder: null }
   const db = useDbStore()
   db.types = [characters]
-  db.slots = { 't-char': slots }
-  vi.mocked(listSlots).mockResolvedValue(slots)
+  db.slots = { 't-char': slotList }
+  vi.mocked(listSlots).mockResolvedValue(slotList)
   vi.mocked(listTypes).mockResolvedValue([characters])
   vi.mocked(getTypeCounts).mockResolvedValue([])
   vi.mocked(listEntrySummaries).mockResolvedValue([])
@@ -135,20 +142,13 @@ describe('DbEntryLayout header', () => {
     expect(getEntry).not.toHaveBeenCalled()
   })
 
-  it('shows Save only on the profile tab', async () => {
+  it('shows Copy, Delete and Save on every tab', async () => {
     const { wrapper, router } = await mountAt('/db/t-char/e1')
-    expect(header(wrapper).props('showSave')).toBe(true)
-    expect(wrapper.findAll('.nl-btn--primary')).toHaveLength(1)
-
-    await router.push('/db/t-char/e1/relations')
-    await flushPromises()
-    expect(header(wrapper).props('showSave')).toBe(false)
-    expect(wrapper.findAll('.nl-btn--primary')).toHaveLength(0)
-
-    await router.push('/db/t-char/e1/appearances')
-    await flushPromises()
-    expect(header(wrapper).props('showSave')).toBe(false)
-    expect(wrapper.findAll('.nl-btn--primary')).toHaveLength(0)
+    for (const path of ['/db/t-char/e1', '/db/t-char/e1/relations', '/db/t-char/e1/appearances']) {
+      await router.push(path)
+      await flushPromises()
+      expect(header(wrapper).findAll('button').map((b) => b.text())).toEqual(['複製引用 Copy @', '刪除 Delete', '儲存 Save'])
+    }
   })
 
   it('wraps every tab body in the one shared body element', async () => {
@@ -170,29 +170,27 @@ describe('DbEntryLayout header', () => {
 })
 
 describe('DbEntryLayout unsaved guard', () => {
-  it('asks when leaving a dirty profile for another tab and stays when cancelled', async () => {
+  it('keeps the draft across tab switches without a prompt', async () => {
     const { wrapper, router } = await mountAt('/db/t-char/e1')
     wrapper.findComponent(SlotStub).vm.$emit('update:modelValue', '改過')
     await flushPromises()
-    expect(useDirtyStore().dirtyIds).toEqual(['entry:e1'])
-
-    const confirm = vi.spyOn(useDirtyStore(), 'confirmDiscard').mockResolvedValue(false)
+    const confirm = vi.spyOn(useDirtyStore(), 'confirmDiscard')
     await router.push('/db/t-char/e1/relations')
     await flushPromises()
-    expect(confirm).toHaveBeenCalled()
-    expect(router.currentRoute.value.path).toBe('/db/t-char/e1')
+    expect(confirm).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.path).toBe('/db/t-char/e1/relations')
+    expect(useDirtyStore().dirtyIds).toEqual(['entry:e1'])
   })
 
-  it('leaves for another tab when the user discards', async () => {
+  it('asks before leaving for another entry and stays when cancelled', async () => {
     const { wrapper, router } = await mountAt('/db/t-char/e1')
     wrapper.findComponent(SlotStub).vm.$emit('update:modelValue', '改過')
     await flushPromises()
-
-    vi.spyOn(useDirtyStore(), 'confirmDiscard').mockResolvedValue(true)
-    await router.push('/db/t-char/e1/relations')
+    const confirm = vi.spyOn(useDirtyStore(), 'confirmDiscard').mockResolvedValue(false)
+    await router.push('/db/t-char/e2')
     await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/db/t-char/e1/relations')
-    expect(header(wrapper).props('showSave')).toBe(false)
+    expect(confirm).toHaveBeenCalled()
+    expect(router.currentRoute.value.params.entryId).toBe('e1')
   })
 
   it('switches tabs without a prompt when the profile is clean', async () => {
@@ -200,9 +198,68 @@ describe('DbEntryLayout unsaved guard', () => {
     const confirm = vi.spyOn(useDirtyStore(), 'confirmDiscard')
     await router.push('/db/t-char/e1/relations')
     await flushPromises()
-    expect(confirm).toHaveBeenCalled()
+    expect(confirm).not.toHaveBeenCalled()
     expect(useDirtyStore().confirmOpen).toBe(false)
     expect(useDirtyStore().dirtyIds).toEqual([])
     expect(router.currentRoute.value.path).toBe('/db/t-char/e1/relations')
+  })
+})
+
+describe('DbEntryLayout save from any tab', () => {
+  const requiredSlots: Slot[] = [{ ...slots[0], required: true }]
+
+  it('saves the profile draft from the relations tab', async () => {
+    vi.mocked(saveEntry).mockResolvedValue({
+      entry: { id: 'e1', typeId: 't-char', handle: 'e1', name: '改過', source: 'own', handleSync: false, createdAt: 0, updatedAt: 0 },
+      values: [{ slotId: 'name', valueJson: '"改過"', source: 'own' }],
+      aliases: [],
+    })
+    const { wrapper, router } = await mountAt('/db/t-char/e1')
+    wrapper.findComponent(SlotStub).vm.$emit('update:modelValue', '改過')
+    await flushPromises()
+    await router.push('/db/t-char/e1/relations')
+    await flushPromises()
+    expect(header(wrapper).props('canSave')).toBe(true)
+    await wrapper.find('.nl-btn--primary').trigger('click')
+    await flushPromises()
+    expect(saveEntry).toHaveBeenCalledWith('e1', { values: [{ slotId: 'name', valueJson: '"改過"' }], aliases: null })
+    expect(useDirtyStore().dirtyIds).toEqual([])
+  })
+
+  it('keeps Save disabled on a tab when nothing is dirty', async () => {
+    const { wrapper, router } = await mountAt('/db/t-char/e1')
+    await router.push('/db/t-char/e1/appearances')
+    await flushPromises()
+    expect(wrapper.find('.nl-btn--primary').attributes('disabled')).toBeDefined()
+    expect(saveEntry).not.toHaveBeenCalled()
+  })
+
+  it('keeps the edit when switching tabs and back to Profile', async () => {
+    const { wrapper, router } = await mountAt('/db/t-char/e1')
+    wrapper.findComponent(SlotStub).vm.$emit('update:modelValue', '改過')
+    await flushPromises()
+    await router.push('/db/t-char/e1/appearances')
+    await flushPromises()
+    await router.push('/db/t-char/e1')
+    await flushPromises()
+    expect(wrapper.findComponent(SlotStub).props('modelValue')).toBe('改過')
+    expect(header(wrapper).props('canSave')).toBe(true)
+  })
+
+  it('sends an invalid save from the relations tab back to Profile and focuses the field', async () => {
+    const { wrapper, router } = await mountAt('/db/t-char/e1', { slotList: requiredSlots })
+    wrapper.findComponent(SlotStub).vm.$emit('update:modelValue', '')
+    await flushPromises()
+    await router.push('/db/t-char/e1/relations')
+    await flushPromises()
+    const push = vi.spyOn(useToastStore(), 'push')
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    await wrapper.find('.nl-btn--primary').trigger('click')
+    await flushPromises()
+    expect(saveEntry).not.toHaveBeenCalled()
+    expect(push).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.path).toBe('/db/t-char/e1')
+    expect(focus.mock.contexts[0]).toBe(wrapper.find('[data-slot="name"] input').element)
+    focus.mockRestore()
   })
 })

@@ -1,13 +1,9 @@
-import { inject, provide, type ComputedRef } from 'vue'
+import { inject, provide, type ComputedRef, type Ref } from 'vue'
 import type { EffectiveEntry } from '@/api/world'
+import type { useEntryDraft } from '@/components/db/entry/useEntryDraft'
+import type { Value } from '@/db/slots'
 
-/** The Profile tab reports its draft here; the layout owns the header and guard. */
-export interface ProfileBridge {
-  dirty: boolean
-  saving: boolean
-  save: (() => Promise<boolean>) | null
-  discard: (() => void) | null
-}
+export type EntryDraft = ReturnType<typeof useEntryDraft>
 
 export interface EntryContext {
   /** Read only after the layout has loaded the entry. */
@@ -15,7 +11,14 @@ export interface EntryContext {
   primaryName: ComputedRef<string>
   handleConflict: ComputedRef<boolean>
   setEntry: (next: EffectiveEntry) => void
-  profile: ProfileBridge
+  /** The Profile draft lives in the layout so every tab can save it. */
+  draft: EntryDraft
+  draftLoading: Ref<boolean>
+  saving: Ref<boolean>
+  /** Required errors shown now: after a Save attempt or once the field is touched. */
+  shownErrors: ComputedRef<Record<string, string>>
+  edit: (slotId: string, value: Value) => void
+  markTouched: (slotId: string) => void
 }
 
 const KEY = Symbol('entryContext')
