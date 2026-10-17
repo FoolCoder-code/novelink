@@ -4,7 +4,7 @@ import { ChevronDown, ChevronUp } from 'lucide-vue-next'
 import type { SlotKind } from '@/api/world'
 import { SLOT_KIND_LABELS } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
-import type { DraftRow } from './useSlotsDraft'
+import { isFixedRow, type DraftRow } from './useSlotsDraft'
 import { describeOptions } from './describeOptions'
 
 const props = defineProps<{
@@ -13,18 +13,22 @@ const props = defineProps<{
   errors: Record<string, string>
   typeNames: Record<string, string>
   disabled?: boolean
+  /** Project window on a group type: group rows can be overridden and overrides reverted. */
+  canOverride?: boolean
 }>()
 
 const emit = defineEmits<{
   select: [key: string]
   move: [key: string, delta: number]
+  override: [key: string]
+  revert: [key: string]
 }>()
 
 const label = useLabel()
 
 const kinds = Object.keys(SLOT_KIND_LABELS) as SlotKind[]
 const body = ref<HTMLElement | null>(null)
-const movable = computed(() => props.rows.filter((row) => row.origin !== 'group'))
+const movable = computed(() => props.rows.filter((row) => !isFixedRow(row)))
 
 function canMoveUp(row: DraftRow): boolean {
   return movable.value[0]?.key !== row.key
@@ -39,6 +43,12 @@ function onRowClick(event: MouseEvent, key: string) {
   const control = (event.target as Element | null)?.closest('button, input, select, textarea, a')
   if (control && !control.classList.contains('st__name')) return
   emit('select', key)
+}
+
+function originText(row: DraftRow): string {
+  if (row.origin === 'group') return label('群組', 'Group')
+  if (row.origin === 'overridden') return label('已覆寫', 'Overridden')
+  return label('專案', 'Project')
 }
 
 function focusRow(key: string) {
@@ -75,7 +85,7 @@ defineExpose({ focusRow })
               <button type="button" class="st__name">
                 {{ row.name }}
               </button>
-              <span v-if="row.origin !== 'own'" class="nl-tag st__origin">{{ row.origin === 'group' ? label('群組', 'Group') : label('專案', 'Project') }}</span>
+              <span v-if="row.origin !== 'own'" class="nl-tag st__origin" :class="{ 'st__origin--overridden': row.origin === 'overridden' }">{{ originText(row) }}</span>
               <span v-if="errors[row.key]" class="nl-help nl-help--error st__error">{{ errors[row.key] }}</span>
             </td>
             <td><span class="nl-tag">{{ SLOT_KIND_LABELS[row.kind] }}</span></td>
@@ -97,7 +107,13 @@ defineExpose({ focusRow })
               </template>
             </td>
             <td>
-              <div v-if="row.origin !== 'group'" class="st__move">
+              <div v-if="canOverride && row.origin === 'group'">
+                <button type="button" class="nl-btn nl-btn--secondary nl-btn--xs" :disabled="disabled" @click="emit('override', row.key)">{{ label('覆寫', 'Override') }}</button>
+              </div>
+              <div v-else-if="canOverride && row.origin === 'overridden'">
+                <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" :disabled="disabled" @click="emit('revert', row.key)">{{ label('還原為群組', 'Revert to group') }}</button>
+              </div>
+              <div v-else-if="!isFixedRow(row)" class="st__move">
                 <button
                   type="button"
                   class="nl-btn nl-btn--ghost nl-btn--xs st__icon"
@@ -187,6 +203,11 @@ defineExpose({ focusRow })
 }
 .st__origin {
   margin-left: var(--space-2);
+}
+/* Dashed outline so the overridden tag differs in shape, not only in text. */
+.st__origin--overridden {
+  border-style: dashed;
+  border-color: var(--border-strong);
 }
 .st__error {
   display: block;

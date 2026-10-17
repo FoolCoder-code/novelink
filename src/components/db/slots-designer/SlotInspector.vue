@@ -12,11 +12,15 @@ const props = defineProps<{
   error?: string
   typeChoices: { id: string; name: string }[]
   disabled?: boolean
+  /** Project window on a group type: shows the override and revert actions. */
+  canOverride?: boolean
 }>()
 
 const emit = defineEmits<{
   update: [patch: DraftPatch]
   delete: []
+  override: []
+  revert: []
 }>()
 
 const label = useLabel()
@@ -60,6 +64,16 @@ function onKind(event: Event) {
         <span>{{ row.name }}</span>
         <span class="nl-tag">{{ SLOT_KIND_LABELS[row.kind] }}</span>
       </h2>
+
+      <div v-if="canOverride && row.origin === 'group'">
+        <button type="button" class="nl-btn nl-btn--secondary" @click="emit('override')">{{ label('覆寫', 'Override') }}</button>
+      </div>
+      <div v-else-if="canOverride && row.origin === 'overridden'" class="si__revert">
+        <p class="nl-help">{{ label('覆寫會取代整個欄位定義(種類除外)', 'Overriding replaces the whole slot definition (except its type)') }}</p>
+        <div>
+          <button type="button" class="nl-btn nl-btn--ghost" @click="emit('revert')">{{ label('還原為群組', 'Revert to group') }}</button>
+        </div>
+      </div>
 
       <div class="nl-field si__field" :class="{ 'nl-field--error': error }">
         <label class="nl-label" :for="nameId">{{ label('名稱', 'Name') }}</label>
@@ -130,7 +144,7 @@ function onKind(event: Event) {
         </div>
       </div>
 
-      <div class="si__delete">
+      <div v-if="row.origin !== 'overridden'" class="si__delete">
         <button
           v-if="!confirming"
           type="button"
@@ -160,6 +174,14 @@ function onKind(event: Event) {
   min-height: 0;
 }
 .si__hint {
+  margin: 0;
+}
+.si__revert {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+.si__revert p {
   margin: 0;
 }
 .si__title {
