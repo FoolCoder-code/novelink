@@ -186,4 +186,45 @@ describe('TypeSidebar', () => {
     expect(refresh).toHaveBeenCalledTimes(1)
     expect(router.currentRoute.value.path).toBe('/db/t-new')
   })
+
+  it('keeps the slots page when another type is clicked in the project scope', async () => {
+    const { wrapper } = await setup('/db/t-char/slots')
+    expect(row(wrapper, 1).attributes('href')).toBe('/db/t-fac/slots')
+    expect(row(wrapper, 0).attributes('href')).toBe('/db/t-char/slots')
+  })
+
+  it('keeps the slots page when another type is clicked in the group scope', async () => {
+    const { wrapper } = await setup('/group/db/t-char/slots', 'group')
+    expect(row(wrapper, 1).attributes('href')).toBe('/group/db/t-fac/slots')
+  })
+
+  it('navigates to the other type slots page and keeps aria-current on the new route', async () => {
+    const { wrapper, router } = await setup('/db/t-char/slots')
+    await row(wrapper, 1).trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/db/t-fac/slots')
+    expect(row(wrapper, 0).attributes('aria-current')).toBeUndefined()
+    expect(row(wrapper, 1).attributes('aria-current')).toBe('page')
+  })
+
+  it('leaves other type links on the plain type page', async () => {
+    const { wrapper } = await setup('/db/t-char')
+    expect(row(wrapper, 1).attributes('href')).toBe('/db/t-fac')
+    const { wrapper: group } = await setup('/group/db/t-fac', 'group')
+    expect(row(group, 0).attributes('href')).toBe('/group/db/t-char')
+  })
+
+  it('leaves type links unchanged on the bare DB page', async () => {
+    const { wrapper } = await setup('/db')
+    expect(row(wrapper, 0).attributes('href')).toBe('/db/t-char')
+  })
+
+  it('sends a newly created type to its overview even from the slots page', async () => {
+    vi.mocked(listTypes).mockResolvedValue([characters, factions])
+    vi.mocked(getTypeCounts).mockResolvedValue([])
+    const { wrapper, router } = await setup('/db/t-char/slots')
+    wrapper.findComponent(NewTypeDialog).vm.$emit('created', 't-new')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/db/t-new')
+  })
 })

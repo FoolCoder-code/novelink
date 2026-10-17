@@ -240,6 +240,35 @@ describe('DbSlotsView', () => {
     expect(router.currentRoute.value.path).toBe('/other')
   })
 
+  it('asks before switching type from the sidebar with a dirty draft and stays on cancel', async () => {
+    const { wrapper, router, dirty } = await mountAt('/db/t-char/slots')
+    await selectRow(wrapper, 0)
+    await wrapper.find('input[type="text"]').setValue('姓名')
+    const nav = router.push('/db/t-fac/slots')
+    await flushPromises()
+    expect(dirty.confirmOpen).toBe(true)
+    dirty.answer('cancel')
+    await nav
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/db/t-char/slots')
+    expect(dirty.isDirty).toBe(true)
+  })
+
+  it('resets the selected slot and loads the new type when a switch is discarded', async () => {
+    const { wrapper, router, dirty } = await mountAt('/db/t-char/slots')
+    await selectRow(wrapper, 0)
+    await wrapper.find('input[type="text"]').setValue('姓名')
+    const nav = router.push('/db/t-fac/slots')
+    await flushPromises()
+    dirty.answer('discard')
+    await nav
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/db/t-fac/slots')
+    expect(listSlots).toHaveBeenLastCalledWith('t-fac')
+    expect(wrapper.text()).toContain('選擇左側欄位以編輯')
+    expect(dirty.isDirty).toBe(false)
+  })
+
   it('pushes the API error as a toast and keeps the draft dirty', async () => {
     vi.mocked(saveSlots).mockRejectedValue({ code: 'invalid', message: '欄位名稱不可用' })
     const { wrapper, dirty } = await mountAt('/db/t-char/slots')
