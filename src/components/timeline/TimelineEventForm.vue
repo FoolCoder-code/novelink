@@ -257,17 +257,17 @@ function fieldClass(field: EventField) {
             @click="removeParticipant(id)"
           >×</button>
         </span>
+        <select
+          v-if="!locked('participants')"
+          :id="`${uid}-participant`"
+          class="nl-input tef__add"
+          :aria-label="label('加入參與者', 'Add participant')"
+          @change="addParticipant($event)"
+        >
+          <option value="">{{ label('+ 加入', '+ Add') }}</option>
+          <option v-for="entry in entries" :key="entry.id" :value="entry.id">{{ entry.name }}</option>
+        </select>
       </div>
-      <select
-        v-if="!locked('participants')"
-        :id="`${uid}-participant`"
-        class="nl-input"
-        :aria-label="label('加入參與者', 'Add participant')"
-        @change="addParticipant($event)"
-      >
-        <option value="">{{ label('+ 加入', '+ Add') }}</option>
-        <option v-for="entry in entries" :key="entry.id" :value="entry.id">{{ entry.name }}</option>
-      </select>
     </div>
 
     <div v-if="showScene" class="nl-field">
@@ -316,7 +316,8 @@ function fieldClass(field: EventField) {
 .tef__row .nl-field { width: auto; }
 .tef__num { width: 100%; font-family: var(--font-mono); font-size: 11px; }
 .tef__override { display: flex; justify-content: flex-end; }
-.tef__chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.tef__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tef__add { width: auto; height: 24px; padding: 0 8px; border: 1px dashed var(--border-strong); border-radius: var(--radius-full); background: transparent; font-size: 12px; }
 .tef__text { height: auto; padding: 8px 10px; resize: vertical; }
 .tef__hint { margin: 0; color: var(--ink-muted); font-size: 12px; line-height: 16px; }
 .tef__foot { display: flex; justify-content: flex-end; gap: var(--space-2); }

@@ -42,4 +42,11 @@ describe('TimelineEventForm', () => {
     expect(wrapper.find('.tef__head .nl-tag').exists()).toBe(false)
     expect(wrapper.find('.tef__hint').exists()).toBe(false)
   })
+
+  it('puts the participant picker inline with the chips as a dashed add pill', () => {
+    const wrapper = mountForm('create')
+    const picker = wrapper.find('.tef__chips .tef__add')
+    expect(picker.exists()).toBe(true)
+    expect(picker.attributes('aria-label')).toContain('加入參與者')
+  })
 })
