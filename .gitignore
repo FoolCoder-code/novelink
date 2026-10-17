@@ -34,3 +34,6 @@ docs/
 
 # Internal design handoff, kept local
 /novelink-design/
+
+# Visual harness screenshots and reports
+scripts/visual/out/
