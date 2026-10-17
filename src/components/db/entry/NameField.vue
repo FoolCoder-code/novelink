@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, useId, watch } from 'vue'
 import { setEntryName, type EffectiveEntry } from '@/api/world'
+import { useLabel } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
 
 const props = withDefaults(defineProps<{ entryId: string; name: string; readonly?: boolean }>(), {
@@ -9,7 +10,8 @@ const props = withDefaults(defineProps<{ entryId: string; name: string; readonly
 // The warning concerns the derived handle; the parent flags the handle field with it.
 const emit = defineEmits<{ changed: [entry: EffectiveEntry, warning: string | null] }>()
 
-const GENERIC_ERROR = '操作失敗，請再試一次'
+const bilingual = useLabel()
+const genericError = () => bilingual('操作失敗，請再試一次', 'Operation failed, please try again')
 
 const toast = useToastStore()
 const inputId = `${useId()}-name`
@@ -45,7 +47,7 @@ async function commit() {
     if (result.warning) toast.push(result.warning, 'error')
   } catch (e) {
     invalid.value = true
-    toast.pushError(e, GENERIC_ERROR)
+    toast.pushError(e, genericError())
     restore()
   } finally {
     busy.value = false
@@ -55,7 +57,7 @@ async function commit() {
 
 <template>
   <div class="nf">
-    <label class="nl-label" :for="inputId">名稱 Name</label>
+    <label class="nl-label" :for="inputId">{{ bilingual('名稱', 'Name') }}</label>
     <input
       :id="inputId"
       v-model="text"
