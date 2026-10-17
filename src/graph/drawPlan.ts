@@ -6,6 +6,10 @@ import type { Point } from './layout'
 
 export const GRID_SPACING = 16
 const BASE_RADIUS = 22
+
+export function nodeRadius(display: Pick<GraphDisplay, 'nodeSize'>): number {
+  return BASE_RADIUS * display.nodeSize
+}
 const LABEL_OFFSET = 14
 
 export interface PlanNode extends Point {
@@ -42,6 +46,8 @@ export type DrawCommand =
       op: 'edge'
       from: Point
       to: Point
+      /** Quadratic control point. Absent for a straight line. */
+      control?: Point
       width: number
       alpha: number
       color: string
@@ -78,24 +84,29 @@ export function buildDrawPlan(input: PlanInput, view: Viewport, size: PlanSize):
     },
   ]
   const byId = new Map(input.nodes.map((node) => [node.id, node]))
-  const radius = BASE_RADIUS * input.display.nodeSize
+  const radius = nodeRadius(input.display)
   const lit = litNodeIds(input.selectedId, input.edges.filter((edge) => byId.has(edge.sourceId) && byId.has(edge.targetId)))
   const fade = labelFade(view.zoom, input.display.labelFadeThreshold)
 
   const edgeCommands: DrawCommand[] = []
   const labelCommands: DrawCommand[] = []
+  const slots = parallelSlots(input.edges.filter((edge) => byId.has(edge.sourceId) && byId.has(edge.targetId)))
   for (const edge of input.edges) {
     const source = byId.get(edge.sourceId)
     const target = byId.get(edge.targetId)
-    if (!source || !target) continue
+    if (!source || !target || source.id === target.id) continue
     const alpha = edgeAlpha(edge, input.selectedId)
     const from = toScreen(source, view)
     const to = toScreen(target, view)
-    const [start, end] = trimToRim(from, to, radius)
+    const slot = slots.get(edge.id) ?? { index: 0, count: 1 }
+    const [lowId, highId] = [edge.sourceId, edge.targetId].sort()
+    const control = arcControl(toScreen(byId.get(lowId)!, view), toScreen(byId.get(highId)!, view), slot)
+    const [start, end] = control ? curvedEnds(from, to, control, radius) : trimToRim(from, to, radius)
     edgeCommands.push({
       op: 'edge',
       from: start,
       to: end,
+      control,
       width: 1.5 * input.display.linkWidth,
       alpha,
       color: '--border-strong',
@@ -104,7 +115,7 @@ export function buildDrawPlan(input: PlanInput, view: Viewport, size: PlanSize):
     if (input.display.edgeLabels && fade > 0 && alpha > 0) {
       labelCommands.push({
         op: 'edgeLabel',
-        at: { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 },
+        at: control ? quadraticMidpoint(from, control, to) : { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 },
         text: edge.kind,
         alpha: alpha * fade,
       })
@@ -139,6 +150,63 @@ export function buildDrawPlan(input: PlanInput, view: Viewport, size: PlanSize):
   return [...commands, ...edgeCommands, ...nodeCommands, ...labelCommands, ...nameCommands].filter((command) =>
     isOnScreen(command, size),
   )
+}
+
+/** Distance between neighboring parallel arcs, in screen pixels. */
+export const ARC_STEP = 32
+
+export interface ParallelSlot {
+  index: number
+  count: number
+}
+
+/** Edges between the same two entries, in either direction, share one slot list ordered by id. */
+export function parallelSlots(edges: PlanEdge[]): Map<string, ParallelSlot> {
+  const groups = new Map<string, PlanEdge[]>()
+  for (const edge of edges) {
+    if (edge.sourceId === edge.targetId) continue
+    const key = [edge.sourceId, edge.targetId].sort().join('|')
+    const group = groups.get(key)
+    if (group) group.push(edge)
+    else groups.set(key, [edge])
+  }
+  const slots = new Map<string, ParallelSlot>()
+  for (const group of groups.values()) {
+    group.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    group.forEach((edge, index) => slots.set(edge.id, { index, count: group.length }))
+  }
+  return slots
+}
+
+/**
+ * Control point of the arc for one slot. The offset is symmetric around the straight line,
+ * so a lone edge (or the middle of three) stays straight. `low` and `high` are the endpoints
+ * ordered by id, which keeps opposite-direction pairs bending to the same side.
+ */
+export function arcControl(low: Point, high: Point, slot: ParallelSlot, step = ARC_STEP): Point | undefined {
+  if (slot.count <= 1) return undefined
+  const apex = (slot.index - (slot.count - 1) / 2) * step
+  if (apex === 0) return undefined
+  const length = Math.hypot(high.x - low.x, high.y - low.y) || 1
+  const nx = -(high.y - low.y) / length
+  const ny = (high.x - low.x) / length
+  const mid = { x: (low.x + high.x) / 2, y: (low.y + high.y) / 2 }
+  // A quadratic curve bulges halfway to its control point, so double the apex.
+  return { x: mid.x + nx * apex * 2, y: mid.y + ny * apex * 2 }
+}
+
+export function quadraticMidpoint(from: Point, control: Point, to: Point): Point {
+  return {
+    x: 0.25 * from.x + 0.5 * control.x + 0.25 * to.x,
+    y: 0.25 * from.y + 0.5 * control.y + 0.25 * to.y,
+  }
+}
+
+/** Rim points for a curve: each end is trimmed along the tangent toward the control point. */
+export function curvedEnds(from: Point, to: Point, control: Point, radius: number): [Point, Point] {
+  const [start] = trimToRim(from, control, radius)
+  const [end] = trimToRim(to, control, radius)
+  return [start, end]
 }
 
 export function arrowsFor(edge: PlanEdge, arrows: boolean): 'none' | 'end' | 'both' {
@@ -220,17 +288,20 @@ function paintGrid(
 }
 
 function paintEdge(ctx: CanvasRenderingContext2D, command: Extract<DrawCommand, { op: 'edge' }>, resolve: (c: string) => string) {
+  const { from, to, control } = command
   ctx.save()
   ctx.globalAlpha = command.alpha
   ctx.strokeStyle = resolve(command.color)
   ctx.lineWidth = command.width
   ctx.beginPath()
-  ctx.moveTo(command.from.x, command.from.y)
-  ctx.lineTo(command.to.x, command.to.y)
+  ctx.moveTo(from.x, from.y)
+  if (control) ctx.quadraticCurveTo(control.x, control.y, to.x, to.y)
+  else ctx.lineTo(to.x, to.y)
   ctx.stroke()
-  const angle = Math.atan2(command.to.y - command.from.y, command.to.x - command.from.x)
-  if (command.arrows === 'end' || command.arrows === 'both') arrowHead(ctx, command.to, angle, command.width, ctx.strokeStyle)
-  if (command.arrows === 'both') arrowHead(ctx, command.from, angle + Math.PI, command.width, ctx.strokeStyle)
+  const headAngle = Math.atan2(to.y - (control ?? from).y, to.x - (control ?? from).x)
+  const tailAngle = Math.atan2(from.y - (control ?? to).y, from.x - (control ?? to).x)
+  if (command.arrows === 'end' || command.arrows === 'both') arrowHead(ctx, to, headAngle, command.width, ctx.strokeStyle)
+  if (command.arrows === 'both') arrowHead(ctx, from, tailAngle, command.width, ctx.strokeStyle)
   ctx.restore()
 }
 
