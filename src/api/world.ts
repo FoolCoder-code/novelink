@@ -105,9 +105,15 @@ export interface EffectiveEntry {
   typeId: string
   handle: string
   name: string
+  handleSync: boolean
   source: EntrySource
   createdAt: number
   updatedAt: number
+}
+
+export interface NameResult {
+  entry: EffectiveEntry
+  warning: string | null
 }
 
 export interface EffectiveValue {
@@ -180,4 +186,12 @@ export function removeEntryAlias(aliasId: string): Promise<void> {
 
 export function setEntryHandle(entryId: string, handle: string): Promise<EffectiveEntry> {
   return call<EffectiveEntry>('entry_handle_set', { entryId, handle })
+}
+
+export function setEntryName(entryId: string, name: string): Promise<NameResult> {
+  return call<NameResult>('entry_name_set', { entryId, name })
+}
+
+export function setEntryHandleSync(entryId: string, sync: boolean): Promise<NameResult> {
+  return call<NameResult>('entry_handle_sync_set', { entryId, sync })
 }

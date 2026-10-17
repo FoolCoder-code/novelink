@@ -55,7 +55,7 @@ async function mountAt(path: string) {
   vi.mocked(getTypeCounts).mockResolvedValue([])
   vi.mocked(listEntrySummaries).mockResolvedValue([])
   vi.mocked(getEntryNames).mockResolvedValue([])
-  vi.mocked(getEntry).mockImplementation(async (id) => ({ id, typeId: 't-char', handle: id, name: id, source: 'own', createdAt: 0, updatedAt: 0 }))
+  vi.mocked(getEntry).mockImplementation(async (id) => ({ id, typeId: 't-char', handle: id, name: id, source: 'own', handleSync: false, createdAt: 0, updatedAt: 0 }))
   vi.mocked(listEntryValues).mockResolvedValue([{ slotId: 'name', valueJson: '"林默"', source: 'own' }])
   vi.mocked(listEntryAliases).mockResolvedValue(aliases)
   const children = [

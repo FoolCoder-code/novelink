@@ -196,6 +196,30 @@ pub fn entry_handle_set_impl(
     })
 }
 
+/// Sets the entry name. Group entries are read-only from a project (checked in the db layer).
+pub fn entry_name_set_impl(
+    sessions: &Sessions,
+    label: &str,
+    entry_id: &str,
+    name: &str,
+) -> Result<entries::NameResult, IpcError> {
+    sessions.with(label, |s| {
+        Ok(entries::set_entry_name(s.conn(), entry_id, name)?)
+    })
+}
+
+/// Turns the handle-follows-name flag on or off. Group entries are read-only from a project.
+pub fn entry_handle_sync_set_impl(
+    sessions: &Sessions,
+    label: &str,
+    entry_id: &str,
+    sync: bool,
+) -> Result<entries::NameResult, IpcError> {
+    sessions.with(label, |s| {
+        Ok(entries::set_handle_sync(s.conn(), entry_id, sync)?)
+    })
+}
+
 pub fn entry_delete_impl(sessions: &Sessions, label: &str, id: &str) -> Result<(), IpcError> {
     sessions.with(label, |s| match entries::delete_entry(s.conn(), id) {
         Err(DbError::Invalid(msg)) if msg == GROUP_ONLY => Err(group_only()),
@@ -542,6 +566,26 @@ pub fn entry_handle_set(
     handle: String,
 ) -> Result<EffectiveEntry, IpcError> {
     entry_handle_set_impl(&state, window.label(), &entry_id, &handle)
+}
+
+#[tauri::command(async)]
+pub fn entry_name_set(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    entry_id: String,
+    name: String,
+) -> Result<entries::NameResult, IpcError> {
+    entry_name_set_impl(&state, window.label(), &entry_id, &name)
+}
+
+#[tauri::command(async)]
+pub fn entry_handle_sync_set(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    entry_id: String,
+    sync: bool,
+) -> Result<entries::NameResult, IpcError> {
+    entry_handle_sync_set_impl(&state, window.label(), &entry_id, sync)
 }
 
 #[tauri::command(async)]
@@ -1103,6 +1147,51 @@ mod tests {
         assert_eq!(e.message, GROUP_ONLY);
         let e = entry_alias_remove_impl(&sessions, "p", &group_alias).unwrap_err();
         assert_eq!(e.message, GROUP_ONLY);
+    }
+
+    #[test]
+    fn entry_name_and_sync_route_by_entry_owner() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = dir.path().join("g.db");
+        let gid = put_group(&sessions, "g", &gpath);
+        put_project(
+            &sessions,
+            "p",
+            &dir.path().join("p.db"),
+            Some((gid.as_str(), gpath.as_path())),
+        );
+        let tid = types_list_impl(&sessions, "g").unwrap()[0]
+            .entry_type
+            .id
+            .clone();
+        let ge = entry_create_impl(&sessions, "g", &tid, Some("Hero")).unwrap();
+        let pe = entry_create_impl(&sessions, "p", &tid, Some("Mine")).unwrap();
+        assert_eq!(
+            entry_name_set_impl(&sessions, "p", &ge.id, "X")
+                .unwrap_err()
+                .code,
+            "invalid"
+        );
+        assert_eq!(
+            entry_handle_sync_set_impl(&sessions, "p", &ge.id, true)
+                .unwrap_err()
+                .code,
+            "invalid"
+        );
+        let r = entry_handle_sync_set_impl(&sessions, "p", &pe.id, true).unwrap();
+        assert!(r.entry.handle_sync);
+        let r = entry_name_set_impl(&sessions, "p", &pe.id, "Bob").unwrap();
+        assert_eq!(
+            (r.entry.name.as_str(), r.entry.handle.as_str()),
+            ("Bob", "Bob")
+        );
+        assert_eq!(
+            entry_name_set_impl(&sessions, "nobody", &pe.id, "X")
+                .unwrap_err()
+                .code,
+            "noSession"
+        );
     }
 
     #[test]

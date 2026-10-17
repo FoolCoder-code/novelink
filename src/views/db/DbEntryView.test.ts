@@ -72,7 +72,7 @@ const SlotStub = defineComponent({
 const stub = { render: () => null }
 
 function entryFixture(id: string, source: 'own' | 'group' | 'overridden' = 'own') {
-  return { id, typeId: 't-char', handle: id, name: id === 'e2' ? '沈舟' : '林默', source, createdAt: 0, updatedAt: 0 }
+  return { id, typeId: 't-char', handle: id, name: id === 'e2' ? '沈舟' : '林默', handleSync: false, source, createdAt: 0, updatedAt: 0 }
 }
 
 const ownValues = [
