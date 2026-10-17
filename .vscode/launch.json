@@ -38,6 +38,7 @@
       "request": "launch",
       "cargo": {
         "args": ["build", "--release", "--manifest-path=./src-tauri/Cargo.toml", "--features", "tauri/custom-protocol"],
+        "env": { "CARGO_PROFILE_RELEASE_DEBUG": "true" },
         "filter": { "name": "novelink", "kind": "bin" }
       },
       "cwd": "${workspaceFolder}",
