@@ -76,3 +76,84 @@ describe('settings store set', () => {
     useToastStore().clear()
   })
 })
+
+describe('settings store default paths', () => {
+  function stored(values: Record<string, string | null>) {
+    vi.mocked(getSetting).mockImplementation(async (key: string) => values[key] ?? null)
+  }
+
+  it('reads the project folder from the existing defaultProjectsFolder key', async () => {
+    stored({ defaultProjectsFolder: JSON.stringify('/home/me/Novelink') })
+    const settings = useSettingsStore()
+    await settings.loadDefaultPaths()
+    expect(getSetting).toHaveBeenCalledWith('defaultProjectsFolder')
+    expect(settings.projectFolder).toBe('/home/me/Novelink')
+  })
+
+  it('ignores malformed path values', async () => {
+    stored({ defaultProjectsFolder: '{bad', defaultGroupFolder: '42' })
+    const settings = useSettingsStore()
+    await settings.loadDefaultPaths()
+    expect(settings.projectFolder).toBe('')
+    expect(settings.groupFolder).toBe('')
+  })
+
+  it('uses the group own path when sync is off', async () => {
+    stored({
+      defaultProjectsFolder: JSON.stringify('/p'),
+      defaultGroupFolder: JSON.stringify('/g'),
+      groupFolderFollowsProject: 'false',
+    })
+    const settings = useSettingsStore()
+    await settings.loadDefaultPaths()
+    expect(settings.effectiveFolder('group')).toBe('/g')
+    expect(settings.effectiveFolder('project')).toBe('/p')
+  })
+
+  it('makes the effective group default equal the project path when sync is on', async () => {
+    stored({
+      defaultProjectsFolder: JSON.stringify('/p'),
+      defaultGroupFolder: JSON.stringify('/g'),
+      groupFolderFollowsProject: 'true',
+    })
+    const settings = useSettingsStore()
+    await settings.loadDefaultPaths()
+    expect(settings.effectiveFolder('group')).toBe('/p')
+    expect(settings.effectiveGroupFolder).toBe('/p')
+  })
+
+  it('keeps the stored group path unchanged when sync is toggled on then off', async () => {
+    vi.mocked(setSetting).mockResolvedValue(undefined)
+    stored({ defaultGroupFolder: JSON.stringify('/g') })
+    const settings = useSettingsStore()
+    await settings.loadDefaultPaths()
+    vi.mocked(setSetting).mockClear()
+
+    await settings.setGroupFollowsProject(true)
+    await settings.setGroupFollowsProject(false)
+
+    expect(settings.groupFolder).toBe('/g')
+    expect(settings.effectiveFolder('group')).toBe('/g')
+    const writtenKeys = vi.mocked(setSetting).mock.calls.map(([key]) => key)
+    expect(writtenKeys).toEqual(['groupFolderFollowsProject', 'groupFolderFollowsProject'])
+    expect(writtenKeys).not.toContain('defaultGroupFolder')
+  })
+
+  it('persists the group path and sync flag under their own keys', async () => {
+    vi.mocked(setSetting).mockResolvedValue(undefined)
+    const settings = useSettingsStore()
+    await settings.setGroupFolder('/g2')
+    await settings.setGroupFollowsProject(true)
+    expect(setSetting).toHaveBeenNthCalledWith(1, 'defaultGroupFolder', '"/g2"')
+    expect(setSetting).toHaveBeenNthCalledWith(2, 'groupFolderFollowsProject', 'true')
+  })
+
+  it('rolls back the sync flag and toasts when the write fails', async () => {
+    vi.mocked(setSetting).mockRejectedValue({ code: 'sqlite', message: '寫入失敗' })
+    const settings = useSettingsStore()
+    await settings.setGroupFollowsProject(true)
+    expect(settings.groupFollowsProject).toBe(false)
+    expect(useToastStore().current).toMatchObject({ text: '寫入失敗', kind: 'error' })
+    useToastStore().clear()
+  })
+})
