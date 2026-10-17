@@ -519,6 +519,7 @@ fn drop_group_source(group: &Connection, id: &str) -> Result<()> {
     )?;
     tx.execute("DELETE FROM entry_values WHERE entry_id = ?1", [id])?;
     tx.execute("DELETE FROM entry_aliases WHERE entry_id = ?1", [id])?;
+    tx.execute("DELETE FROM graph_positions WHERE entry_id = ?1", [id])?;
     tx.execute("DELETE FROM entries WHERE id = ?1", [id])?;
     tx.commit()?;
     Ok(())

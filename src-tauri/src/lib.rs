@@ -120,6 +120,12 @@ pub fn run() {
             commands::calendar::calendar_ruleset_delete,
             commands::calendar::calendar_rulesets_reorder,
             commands::calendar::calendar_validate,
+            commands::graph::graph_data,
+            commands::graph::graph_positions_get,
+            commands::graph::graph_positions_set,
+            commands::graph::graph_positions_clear,
+            commands::graph::graph_settings_get,
+            commands::graph::graph_settings_set,
             commands::mention::mention_resolve_many,
         ])
         .on_window_event(|window, event| {

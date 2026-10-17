@@ -362,6 +362,7 @@ pub fn delete_entry(conn: &Connection, id: &str) -> Result<()> {
         )?;
         tx.execute("DELETE FROM mentions WHERE entry_id = ?1", [id])?;
     }
+    tx.execute("DELETE FROM graph_positions WHERE entry_id = ?1", [id])?;
     tx.execute("DELETE FROM entries WHERE id = ?1", [id])?;
     tx.commit()?;
     Ok(())
