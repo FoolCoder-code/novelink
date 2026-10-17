@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { listRegistryProjects, type ProjectRecord } from '@/api/registry'
 import type { EntrySummary } from '@/api/summary'
@@ -48,6 +48,14 @@ function toProjectPath(path: string): string {
   if (rest.length === 1 && rest[0] === 'timeline') return '/timeline'
   if (rest[0] === 'db') return `/${rest.join('/')}`
   return '/db'
+}
+
+// Falls back to the scope's DB root when the path's type is not in the loaded list.
+function fallbackIfMissing(path: string, hasType: (id: string) => boolean): string {
+  const segs = segments(path)
+  const base = segs[0] === 'group' ? 1 : 0
+  if (segs[base] !== 'db' || segs[base + 1] === undefined) return path
+  return hasType(segs[base + 1]) ? path : `/${segs.slice(0, base + 1).join('/')}`
 }
 
 /** Maps the current route path to the same place in the other version (group or project). */
@@ -123,7 +131,12 @@ export function useVersionSwitch() {
         if (!folder) return
         opened = await session.openProject(folder)
       }
-      if (opened) await router.push(target)
+      if (opened) {
+        // The App's session watcher resets the DB on the open; wait for it before reloading.
+        await nextTick()
+        await db.reloadScope()
+        await router.push(fallbackIfMissing(target, (id) => db.typeById(id) !== undefined))
+      }
     } catch (e) {
       toast.pushError(e)
     }

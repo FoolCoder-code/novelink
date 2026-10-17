@@ -2,16 +2,21 @@ import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, watch } from 'vue'
 import { listRegistryProjects, type ProjectRecord } from '@/api/registry'
 import type { SessionInfo } from '@/api/session'
+import { getTypeCounts } from '@/api/summary'
+import { listTypes, type EffectiveType } from '@/api/world'
 import { useDbStore } from '@/stores/db'
+import { openGroupSession } from '@/api/session'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import { targetPath, useVersionSwitch, type TargetContext } from './useVersionSwitch'
 
 vi.mock('@/api/registry')
 vi.mock('@/api/session')
+vi.mock('@/api/summary')
+vi.mock('@/api/world')
 
 const summaries: TargetContext['summaries'] = [
   { id: 'e-group', typeId: 'char', source: 'group' },
@@ -19,6 +24,10 @@ const summaries: TargetContext['summaries'] = [
   { id: 'e-own', typeId: 'char', source: 'own' },
   { id: 'e-place', typeId: 'place', source: 'group' },
 ]
+
+function typeOf(id: string, source: EffectiveType['source']): EffectiveType {
+  return { entryType: { id, name: id, color: 'entity-character', shape: 'circle', sort: 0 }, source }
+}
 
 const groupTypes = new Set(['char', 'place'])
 
@@ -280,6 +289,8 @@ describe('useVersionSwitch states', () => {
 describe('useVersionSwitch switching', () => {
   beforeEach(() => {
     vi.mocked(listRegistryProjects).mockReset()
+    vi.mocked(listTypes).mockResolvedValue([typeOf('char', 'group'), typeOf('own', 'own')])
+    vi.mocked(getTypeCounts).mockResolvedValue([])
   })
 
   it('opens the group and navigates to the mapped path when the open succeeds', async () => {
@@ -346,5 +357,51 @@ describe('useVersionSwitch switching', () => {
     await v.switchTo()
     expect(spy).toHaveBeenCalled()
     expect(router.currentRoute.value.path).toBe('/db/char')
+  })
+})
+
+describe('useVersionSwitch reloads the DB for the new scope', () => {
+  const projectTypes = [typeOf('char', 'group'), typeOf('own', 'own')]
+  const groupTypes = [typeOf('char', 'own'), typeOf('place', 'own')]
+
+  // Mirrors App.vue: a session change resets the DB store.
+  async function setupDb(path: string, groupList: EffectiveType[] = groupTypes) {
+    setActivePinia(createPinia())
+    const session = useSessionStore()
+    const db = useDbStore()
+    session.info = projectInfo
+    vi.mocked(listTypes).mockImplementation(async () => (session.info?.kind === 'group' ? groupList : projectTypes))
+    vi.mocked(getTypeCounts).mockImplementation(async () =>
+      session.info?.kind === 'group'
+        ? [{ typeId: 'char', count: 3, inherited: 0 }, { typeId: 'place', count: 5, inherited: 0 }]
+        : [{ typeId: 'char', count: 1, inherited: 1 }, { typeId: 'own', count: 2, inherited: 0 }],
+    )
+    watch(() => session.info?.id, () => db.reset())
+    await db.loadTypes()
+    await db.loadCounts()
+    vi.mocked(openGroupSession).mockResolvedValue(groupInfo)
+    await router.push(path)
+    const Host = defineComponent({ setup: () => ({ v: useVersionSwitch() }), render: () => h('div') })
+    const wrapper = mount(Host, { global: { plugins: [router] } })
+    const v = (wrapper.vm as unknown as { v: ReturnType<typeof useVersionSwitch> }).v
+    return { v, db }
+  }
+
+  it('reloads the type list and counts after switching to the group', async () => {
+    const { v, db } = await setupDb('/db/char')
+    await v.switchTo()
+    await flushPromises()
+    expect(db.types.map((t) => t.entryType.id)).toEqual(['char', 'place'])
+    expect(db.counts).toEqual({ char: 3, place: 5 })
+    expect(db.inheritedCounts).toEqual({ char: 0, place: 0 })
+    expect(router.currentRoute.value.path).toBe('/group/db/char')
+  })
+
+  it('falls back to the whole group DB when the selected type is missing in the group', async () => {
+    const { v, db } = await setupDb('/db/char', [typeOf('place', 'own')])
+    await v.switchTo()
+    await flushPromises()
+    expect(db.types.map((t) => t.entryType.id)).toEqual(['place'])
+    expect(router.currentRoute.value.path).toBe('/group/db')
   })
 })
