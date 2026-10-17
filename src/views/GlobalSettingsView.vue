@@ -113,6 +113,7 @@ function onKeydown(event: KeyboardEvent, index: number) {
 
 .nl-settings__tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 20px;
   margin-bottom: 24px;
 }
