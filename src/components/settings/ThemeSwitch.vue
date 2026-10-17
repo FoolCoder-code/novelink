@@ -32,7 +32,7 @@ function onKeydown(e: KeyboardEvent, index: number) {
 
 <template>
   <section class="nl-appearance" aria-labelledby="settings-appearance">
-    <h2 id="settings-appearance" class="nl-appearance__heading">{{ label('外觀', 'Appearance') }}</h2>
+    <h2 id="settings-appearance" class="nl-appearance__sr">{{ label('外觀', 'Appearance') }}</h2>
     <div ref="group" class="nl-seg" role="radiogroup" aria-labelledby="settings-appearance">
       <button
         v-for="(option, index) in options"
@@ -56,14 +56,16 @@ function onKeydown(e: KeyboardEvent, index: number) {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin-top: 32px;
 }
 
-.nl-appearance__heading {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
+/* The tab already shows the title; this heading only names the group for screen readers. */
+.nl-appearance__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .nl-appearance .nl-seg {

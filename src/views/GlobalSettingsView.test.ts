@@ -133,6 +133,15 @@ describe('GlobalSettingsView tab contents', () => {
     expect(appearance.find('#inspector-persistent').exists()).toBe(false)
   })
 
+  it('shows the Appearance title once, in the tab', async () => {
+    const { wrapper } = await mountView('?tab=appearance')
+    const appearance = wrapper.get('#settings-panel-appearance')
+    const titles = appearance.findAll('*').filter((el) => el.text() === '外觀 Appearance')
+    expect(titles.map((el) => el.classes())).toEqual([['nl-appearance__sr']])
+    const named = wrapper.get('#settings-panel-appearance [role="radiogroup"]').attributes('aria-labelledby')
+    expect(wrapper.get(`[id="${named}"]`).text()).toBe('外觀 Appearance')
+  })
+
   it('Developer shows the log path with a copy button', async () => {
     const { wrapper } = await mountView('?tab=developer')
     expect(wrapper.get('#settings-panel-developer').text()).toContain('novelink.log')
