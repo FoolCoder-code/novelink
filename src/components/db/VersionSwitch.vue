@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { ArrowLeftRight } from 'lucide-vue-next'
+import { useLabel } from '@/i18n/label'
 import { useVersionSwitch } from '@/composables/useVersionSwitch'
 
 const { mode, canSwitch, reason, candidates, loadCandidates, switchTo } = useVersionSwitch()
 
+const label = useLabel()
 const uid = useId()
 const rootEl = ref<HTMLElement>()
 const buttonEl = ref<HTMLButtonElement>()
@@ -12,7 +14,9 @@ const menuEl = ref<HTMLElement>()
 const open = ref(false)
 
 const isMenu = computed(() => mode.value === 'toProject' && candidates.value.length > 1)
-const label = computed(() => (mode.value === 'toGroup' ? '切換到群組版 Group' : '切換到專案版 Project'))
+const switchLabel = computed(() =>
+  mode.value === 'toGroup' ? label('切換到群組版', 'Switch to Group') : label('切換到專案版', 'Switch to Project'),
+)
 
 function menuItems(): HTMLButtonElement[] {
   return Array.from(menuEl.value?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])
@@ -123,7 +127,7 @@ watch(isMenu, (value) => {
       @keydown="onButtonKey"
     >
       <ArrowLeftRight :size="12" aria-hidden="true" />
-      {{ label }}
+      {{ switchLabel }}
     </button>
     <div
       v-if="isMenu && open"
@@ -131,7 +135,7 @@ watch(isMenu, (value) => {
       ref="menuEl"
       class="vs-menu"
       role="menu"
-      aria-label="選擇專案 Projects"
+      :aria-label="label('選擇專案', 'Projects')"
     >
       <button
         v-for="p in candidates"
