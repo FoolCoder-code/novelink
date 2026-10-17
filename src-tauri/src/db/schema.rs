@@ -347,6 +347,19 @@ CREATE TABLE graph_settings (
 ) STRICT;
 ";
 
+/// Project version 10: whole-slot overrides of group slots. `group_slot_id` has no FK (group file).
+/// Kind is never overridden. Name, required, show-in-list and options are the project's.
+const V10_PROJECT: &str = "
+CREATE TABLE project_slot_overrides (
+  group_slot_id TEXT PRIMARY KEY NOT NULL,
+  group_type_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  required INTEGER NOT NULL DEFAULT 0,
+  show_in_list INTEGER NOT NULL DEFAULT 0,
+  options_json TEXT
+) STRICT;
+";
+
 pub const PROJECT_MIGRATIONS: &[Step] = &[
     Step::Sql(concat!(common_ddl!(), project_ddl!())),
     Step::Sql(concat!(shared_v2_ddl!(), project_v2_ddl!())),
@@ -357,6 +370,7 @@ pub const PROJECT_MIGRATIONS: &[Step] = &[
     Step::Sql(V7_PROJECT),
     Step::Sql(CALENDAR),
     Step::Sql(GRAPH),
+    Step::Sql(V10_PROJECT),
 ];
 
 /// Version 1 = shared DDL plus the group-only tables. Version 2 = unique indexes.
@@ -467,6 +481,7 @@ mod tests {
         "project_slots",
         "project_slot_values",
         "entry_moves",
+        "project_slot_overrides",
     ];
     const GROUP_ONLY: &[&str] = &["members"];
 
@@ -516,9 +531,9 @@ mod tests {
         migrate(&mut g, Kind::Group).unwrap();
         assert_eq!(version(&g), 7);
         let mut p = create_project(&dir.path().join("p.db"), "P", None).unwrap();
-        assert_eq!(version(&p), 9);
+        assert_eq!(version(&p), 10);
         migrate(&mut p, Kind::Project).unwrap();
-        assert_eq!(version(&p), 9);
+        assert_eq!(version(&p), 10);
     }
 
     #[test]
@@ -747,8 +762,8 @@ mod tests {
                 (a.join().unwrap(), b.join().unwrap())
             });
             let (a, b) = (a.unwrap(), b.unwrap());
-            assert_eq!(version(&a), 9);
-            assert_eq!(version(&b), 9);
+            assert_eq!(version(&a), 10);
+            assert_eq!(version(&b), 10);
             assert_eq!(handles(&a), handles(&b));
         }
     }
@@ -854,8 +869,8 @@ mod tests {
                 });
                 (a.join().unwrap(), b.join().unwrap())
             });
-            assert_eq!(version(&a.unwrap()), 9);
-            assert_eq!(version(&b.unwrap()), 9);
+            assert_eq!(version(&a.unwrap()), 10);
+            assert_eq!(version(&b.unwrap()), 10);
         }
     }
 
@@ -997,14 +1012,14 @@ mod tests {
         drop(create_project(&path, "P", None).unwrap());
         let conn = open_project(&path).unwrap().0;
         conn.execute_batch(
-            "DROP TABLE calendar_months; DROP TABLE calendar_rulesets; DROP TABLE entry_moves; DROP TABLE project_slot_values; DROP TABLE project_slots; DROP TABLE graph_positions; DROP TABLE graph_settings; PRAGMA user_version = 5",
+            "DROP TABLE calendar_months; DROP TABLE calendar_rulesets; DROP TABLE entry_moves; DROP TABLE project_slot_values; DROP TABLE project_slots; DROP TABLE project_slot_overrides; DROP TABLE graph_positions; DROP TABLE graph_settings; PRAGMA user_version = 5",
         )
         .unwrap();
         insert_entry(&conn, "e1");
         drop(conn);
 
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 9);
+        assert_eq!(version(&conn), 10);
         let tables = table_names(&conn);
         assert!(tables.contains("project_slots") && tables.contains("project_slot_values"));
         let kept: i64 = conn
@@ -1014,21 +1029,41 @@ mod tests {
     }
 
     #[test]
-    fn version_ten_file_is_rejected() {
+    fn version_nine_project_gains_slot_overrides_and_keeps_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("p.db");
+        drop(create_project(&path, "P", None).unwrap());
+        let conn = open_project(&path).unwrap().0;
+        conn.execute_batch("DROP TABLE project_slot_overrides; PRAGMA user_version = 9")
+            .unwrap();
+        insert_entry(&conn, "e1");
+        drop(conn);
+
+        let (conn, _) = open_project(&path).unwrap();
+        assert_eq!(version(&conn), 10);
+        assert!(table_names(&conn).contains("project_slot_overrides"));
+        let kept: i64 = conn
+            .query_row("SELECT count(*) FROM entries", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(kept, 1);
+    }
+
+    #[test]
+    fn version_eleven_file_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("p.db");
         drop(create_project(&path, "P", None).unwrap());
         let mut conn = open_project(&path).unwrap().0;
-        conn.execute_batch("PRAGMA user_version = 10").unwrap();
+        conn.execute_batch("PRAGMA user_version = 11").unwrap();
         let err = migrate(&mut conn, Kind::Project).unwrap_err();
         assert!(matches!(
             err,
             DbError::NewerSchema {
-                found: 10,
-                supported: 9
+                found: 11,
+                supported: 10
             }
         ));
-        assert_eq!(version(&conn), 10);
+        assert_eq!(version(&conn), 11);
     }
 
     /// A version-4 file: steps 1-4 run by hand, `user_version` = 4.

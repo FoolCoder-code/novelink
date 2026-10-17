@@ -608,7 +608,7 @@ mod tests {
     fn tables_arrive_on_both_files_and_keep_data() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(GROUP_MIGRATIONS.len(), 7);
-        assert_eq!(PROJECT_MIGRATIONS.len(), 9);
+        assert_eq!(PROJECT_MIGRATIONS.len(), 10);
         let group_path = dir.path().join("g.db");
         let g = create_group(&group_path, "G").unwrap();
         drop(create_ruleset(&g, &input("Old", vec![month("a", 1)])).unwrap());
@@ -620,13 +620,13 @@ mod tests {
         let version: i64 = g.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
         assert_eq!(version, 7);
         let p = create_project(&dir.path().join("p.db"), "P", None).unwrap();
-        p.execute_batch("DROP TABLE calendar_months; DROP TABLE calendar_rulesets; DROP TABLE graph_positions; DROP TABLE graph_settings; PRAGMA user_version = 7")
+        p.execute_batch("DROP TABLE calendar_months; DROP TABLE calendar_rulesets; DROP TABLE graph_positions; DROP TABLE graph_settings; DROP TABLE project_slot_overrides; PRAGMA user_version = 7")
             .unwrap();
         drop(p);
         let (p, _) = open_project(&dir.path().join("p.db")).unwrap();
         assert_eq!(list_rulesets(&p, Origin::Project).unwrap().len(), 1);
         let version: i64 = p.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 9);
+        assert_eq!(version, 10);
     }
 
     #[test]
