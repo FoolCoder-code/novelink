@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { CLOSE, OPEN, formatToken, parseBody, splitSegments, stripStray, type Segment, type TokenRef } from './mentionToken'
 
 interface Vectors {
-  parseBody: Array<{ body: string; ok: null | { kind: 'entry'; entryId: string } | { kind: 'alias'; holderId: string; relationId: string; idx: number } }>
+  parseBody: Array<{ body: string; ok: null | { kind: 'entry'; entryId: string } | { kind: 'alias'; holderId: string; aliasValueId: string } }>
   segments: Array<{ text: string; segments: Array<string | { body: string }> }>
   strip: Array<{ input: string; output: string }>
 }
@@ -15,7 +15,7 @@ const vectors: Vectors = JSON.parse(readFileSync(join(process.cwd(), 'shared/men
 function expectedToken(ok: NonNullable<Vectors['parseBody'][number]['ok']>): TokenRef {
   return ok.kind === 'entry'
     ? { kind: 'entry', entryId: ok.entryId }
-    : { kind: 'alias', holderId: ok.holderId, relationId: ok.relationId, idx: ok.idx }
+    : { kind: 'alias', holderId: ok.holderId, aliasValueId: ok.aliasValueId }
 }
 
 describe('shared vectors', () => {
@@ -45,7 +45,7 @@ describe('shared vectors', () => {
 describe('mention tokens', () => {
   it('formats entry and alias tokens with the canonical body', () => {
     expect(formatToken({ kind: 'entry', entryId: 'e1' })).toBe(`${OPEN}e:e1${CLOSE}`)
-    expect(formatToken({ kind: 'alias', holderId: 'h', relationId: 'r', idx: 3 })).toBe(`${OPEN}a:h:r:3${CLOSE}`)
+    expect(formatToken({ kind: 'alias', holderId: 'h', aliasValueId: 'v-3' })).toBe(`${OPEN}a:h:v-3${CLOSE}`)
   })
 
   it('keeps unicode text around adjacent tokens', () => {

@@ -25,14 +25,12 @@ pub enum IdStatus {
     AliasMissing,
 }
 
-/// A stored reference: an entry, or one alias value of the entry on a relation.
+/// A stored reference: an entry, or one alias value the entry holds.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IdRef {
     pub entry_id: String,
-    pub relation_id: Option<String>,
-    /// One-based. Omitted means 1.
-    pub idx: Option<usize>,
+    pub alias_value_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -67,16 +65,11 @@ impl Resolver {
         let Some(entry) = self.by_id.get(&reference.entry_id) else {
             return Ok(missing(IdStatus::EntryMissing, &reference.entry_id));
         };
-        let Some(relation_id) = &reference.relation_id else {
+        let Some(value_id) = &reference.alias_value_id else {
             return Ok(found(entry, Some(entry.name.clone())));
         };
-        let idx = reference.idx.unwrap_or(1);
-        let text = alias_text(conn, &entry.id, relation_id, idx)?;
-        Ok(match text {
-            Some(_) => IdResolution {
-                status: IdStatus::Ok,
-                ..found(entry, text)
-            },
+        Ok(match held_value(conn, &entry.id, value_id)? {
+            Some(text) => found(entry, Some(text)),
             None => IdResolution {
                 status: IdStatus::AliasMissing,
                 ..found(entry, None)
@@ -90,13 +83,12 @@ impl Resolver {
             TokenRef::Entry { entry_id } => Ok(self.by_id.get(entry_id).map(|e| e.name.clone())),
             TokenRef::Alias {
                 holder_id,
-                relation_id,
-                idx,
+                alias_value_id,
             } => {
                 if !self.by_id.contains_key(holder_id) {
                     return Ok(None);
                 }
-                alias_text(conn, holder_id, relation_id, *idx)
+                held_value(conn, holder_id, alias_value_id)
             }
         }
     }
@@ -116,6 +108,7 @@ impl Resolver {
     }
 
     /// The token a legacy literal (`@handle[:head:other[:idx]]`) resolves to, if any.
+    /// The one-based legacy index counts the holder's values for `head:other` in derived order.
     fn literal_token(&self, conn: &Connection, literal: &str) -> DbResult<Option<TokenRef>> {
         let Ok(mention) = parse_mention(literal) else {
             return Ok(None);
@@ -134,14 +127,13 @@ impl Resolver {
             if source.head != alias.head || normalize_key(&source.other_handle) != other {
                 continue;
             }
-            if remaining <= source.values.len() {
+            if let Some(value) = remaining.checked_sub(1).and_then(|i| source.values.get(i)) {
                 return Ok(Some(TokenRef::Alias {
                     holder_id: holder_id.clone(),
-                    relation_id: source.relation_id,
-                    idx: remaining,
+                    alias_value_id: value.id.clone(),
                 }));
             }
-            remaining -= source.values.len();
+            remaining = remaining.saturating_sub(source.values.len());
         }
         Ok(None)
     }
@@ -186,19 +178,14 @@ fn missing(status: IdStatus, entry_id: &str) -> IdResolution {
     }
 }
 
-fn alias_text(
-    conn: &Connection,
-    holder_id: &str,
-    relation_id: &str,
-    idx: usize,
-) -> DbResult<Option<String>> {
-    let Some(position) = idx.checked_sub(1) else {
-        return Ok(None);
-    };
+/// Current text of an alias value the holder still holds. Hidden values (deleted, relation removed,
+/// or direction changed so the holder lost the side) give `None`.
+fn held_value(conn: &Connection, holder_id: &str, value_id: &str) -> DbResult<Option<String>> {
     Ok(list_alias_sources(conn, holder_id)?
         .into_iter()
-        .find(|s| s.relation_id == relation_id)
-        .and_then(|s| s.values.get(position).map(|v| v.text.clone())))
+        .flat_map(|s| s.values)
+        .find(|v| v.id == value_id)
+        .map(|v| v.text))
 }
 
 /// Resolves stored references in order. Each gets its own result.
@@ -321,18 +308,21 @@ mod tests {
 
     use crate::db::entries::{create_entry, set_entry_name, set_handle, set_handle_sync};
     use crate::db::mention_token::{format_alias, format_entry};
-    use crate::db::open::{create_group, create_project, meta_get, open_project};
-    use crate::db::relations::{add_relation_alias_side, create_relation, rename_relation_alias};
-    use std::path::Path;
+    use crate::db::open::{create_group, create_project, meta_get, open_group, open_project};
+    use crate::db::relations::{
+        add_relation_alias, add_relation_alias_side, create_relation, create_relation_with,
+        delete_relation, list_alias_sources, rename_relation_alias, set_relation_bidirectional,
+    };
+    use std::path::{Path, PathBuf};
 
-    /// Group: Ann (`ann`) 師徒 Bob (`bob`), Bob's values 徒弟甲, 徒弟乙 on the target side.
-    /// Project attached to it: Hero (`hero`) with a 弟子 relation to Ann, value 弟子甲.
+    /// Group: Ann (`ann`) 師徒 Bob (`bob`), Bob's target-side values 徒弟甲, 徒弟乙.
+    /// Project attached to it: Hero (`hero`) with a 弟子 relation to Ann, value 弟子甲 on Ann.
     struct Fx {
         conn: Connection,
+        group_path: PathBuf,
         hero: String,
         ann: String,
         bob: String,
-        group_rel: String,
         own_rel: String,
     }
 
@@ -364,23 +354,33 @@ mod tests {
         };
         Fx {
             conn,
+            group_path: gpath,
             hero,
             ann,
             bob,
-            group_rel,
             own_rel,
         }
+    }
+
+    /// Id of the value with this text that `holder` currently derives.
+    fn value(conn: &Connection, holder: &str, text: &str) -> String {
+        list_alias_sources(conn, holder)
+            .unwrap()
+            .into_iter()
+            .flat_map(|s| s.values)
+            .find(|v| v.text == text)
+            .unwrap()
+            .id
     }
 
     fn one(conn: &Connection, r: IdRef) -> IdResolution {
         resolve_ids(conn, &[r]).unwrap().remove(0)
     }
 
-    fn id_ref(entry: &str, relation: Option<&str>, idx: Option<usize>) -> IdRef {
+    fn id_ref(entry: &str, value: Option<&str>) -> IdRef {
         IdRef {
             entry_id: entry.into(),
-            relation_id: relation.map(String::from),
-            idx,
+            alias_value_id: value.map(String::from),
         }
     }
 
@@ -390,11 +390,15 @@ mod tests {
             .remove(0)
     }
 
+    fn render(conn: &Connection, text: &str) -> String {
+        Resolver::new(conn).unwrap().render(conn, text).unwrap()
+    }
+
     #[test]
     fn entry_ref_resolves_to_name_and_visible_group_entries() {
         let dir = tempfile::tempdir().unwrap();
         let f = fixture(dir.path(), true);
-        let got = one(&f.conn, id_ref(&f.ann, None, None));
+        let got = one(&f.conn, id_ref(&f.ann, None));
         assert_eq!(got.status, IdStatus::Ok);
         assert_eq!(got.display_text.as_deref(), Some("Ann"));
         assert_eq!(got.handle.as_deref(), Some("ann"));
@@ -402,62 +406,87 @@ mod tests {
     }
 
     #[test]
-    fn missing_entry_and_missing_alias_are_reported() {
+    fn missing_entry_and_missing_value_are_reported() {
         let dir = tempfile::tempdir().unwrap();
         let f = fixture(dir.path(), true);
-        let gone = one(&f.conn, id_ref("nope", None, None));
+        let gone = one(&f.conn, id_ref("nope", None));
         assert_eq!(gone.status, IdStatus::EntryMissing);
         assert_eq!(gone.display_text, None);
         assert_eq!(
-            one(&f.conn, id_ref(&f.ann, Some("nope"), Some(1))).status,
+            one(&f.conn, id_ref(&f.ann, Some("nope"))).status,
             IdStatus::AliasMissing
         );
         assert_eq!(
-            one(&f.conn, id_ref(&f.bob, Some(&f.group_rel), Some(3))).status,
-            IdStatus::AliasMissing
-        );
-        assert_eq!(
-            one(&f.conn, id_ref(&f.bob, Some(&f.group_rel), Some(0))).status,
+            one(&f.conn, id_ref(&f.bob, Some("nope"))).status,
             IdStatus::AliasMissing
         );
     }
 
     #[test]
-    fn two_way_alias_resolves_from_each_holding_end() {
+    fn group_value_resolves_only_from_the_holding_end() {
         let dir = tempfile::tempdir().unwrap();
         let f = fixture(dir.path(), true);
-        let got = one(&f.conn, id_ref(&f.bob, Some(&f.group_rel), Some(2)));
+        let second = value(&f.conn, &f.bob, "徒弟乙");
+        let got = one(&f.conn, id_ref(&f.bob, Some(&second)));
         assert_eq!(got.status, IdStatus::Ok);
         assert_eq!(got.display_text.as_deref(), Some("徒弟乙"));
         assert_eq!(got.entry_id, f.bob);
-        // Ann does not hold the group relation's target-side values.
         assert_eq!(
-            one(&f.conn, id_ref(&f.ann, Some(&f.group_rel), Some(1))).status,
+            one(&f.conn, id_ref(&f.ann, Some(&second))).status,
             IdStatus::AliasMissing
         );
     }
 
     #[test]
-    fn project_relation_alias_resolves_from_the_holder() {
+    fn project_relation_value_resolves_from_the_holder() {
         let dir = tempfile::tempdir().unwrap();
         let f = fixture(dir.path(), true);
-        let got = one(&f.conn, id_ref(&f.ann, Some(&f.own_rel), None));
+        let own = value(&f.conn, &f.ann, "弟子甲");
+        let got = one(&f.conn, id_ref(&f.ann, Some(&own)));
         assert_eq!(got.display_text.as_deref(), Some("弟子甲"));
+        assert_eq!(
+            one(&f.conn, id_ref(&f.hero, Some(&own))).status,
+            IdStatus::AliasMissing
+        );
     }
 
     #[test]
-    fn legacy_literals_convert_to_tokens_with_group() {
+    fn legacy_literals_convert_to_value_id_tokens_with_group() {
         let dir = tempfile::tempdir().unwrap();
         let f = fixture(dir.path(), true);
+        let second = value(&f.conn, &f.bob, "徒弟乙");
         assert_eq!(
             convert(&f.conn, "見 @ann 與 @bob:師徒:ann:2 與 @hero"),
             format!(
                 "見 {} 與 {} 與 {}",
                 format_entry(&f.ann),
-                format_alias(&f.bob, &f.group_rel, 2),
+                format_alias(&f.bob, &second),
                 format_entry(&f.hero)
             )
         );
+    }
+
+    #[test]
+    fn legacy_index_counts_values_in_derived_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = fixture(dir.path(), true);
+        let first = value(&f.conn, &f.bob, "徒弟甲");
+        assert_eq!(
+            convert(&f.conn, "@bob:師徒:ann"),
+            format_alias(&f.bob, &first)
+        );
+        assert_eq!(
+            convert(&f.conn, "@bob:師徒:ann:1"),
+            format_alias(&f.bob, &first)
+        );
+    }
+
+    #[test]
+    fn convert_is_idempotent() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = fixture(dir.path(), true);
+        let once = convert(&f.conn, "@ann @bob:師徒:ann:2 @nobody");
+        assert_eq!(convert(&f.conn, &once), once);
     }
 
     #[test]
@@ -483,6 +512,7 @@ mod tests {
             convert(&f.conn, "@ann and @hero"),
             format!("@ann and {}", format_entry(&f.hero))
         );
+        assert_eq!(convert(&f.conn, "@bob:師徒:ann:2"), "@bob:師徒:ann:2");
     }
 
     #[test]
@@ -503,37 +533,140 @@ mod tests {
         set_handle_sync(&f.conn, &f.hero, false).unwrap();
         set_handle(&f.conn, &f.hero, "hero2").unwrap();
         set_entry_name(&f.conn, &f.hero, "Hero Renamed").unwrap();
-        let resolver = Resolver::new(&f.conn).unwrap();
-        let text = format!("見 {token}");
-        assert_eq!(resolver.render(&f.conn, &text).unwrap(), "見 Hero Renamed");
+        assert_eq!(render(&f.conn, &format!("見 {token}")), "見 Hero Renamed");
         assert_eq!(
-            one(&f.conn, id_ref(&f.hero, None, None)).handle.as_deref(),
+            one(&f.conn, id_ref(&f.hero, None)).handle.as_deref(),
             Some("hero2")
         );
-        let alias = format_alias(&f.ann, &f.own_rel, 1);
-        assert_eq!(resolver.render(&f.conn, &alias).unwrap(), "弟子甲");
-        rename_relation_alias(&f.conn, &alias_id(&f.conn, &f.own_rel), "弟子甲改").unwrap();
-        let resolver = Resolver::new(&f.conn).unwrap();
-        assert_eq!(resolver.render(&f.conn, &alias).unwrap(), "弟子甲改");
     }
 
-    fn alias_id(conn: &Connection, relation: &str) -> String {
-        crate::db::relations::list_relation_aliases(conn, relation).unwrap()[0]
-            .id
-            .clone()
+    #[test]
+    fn editing_a_value_text_changes_the_display() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = fixture(dir.path(), true);
+        let own = value(&f.conn, &f.ann, "弟子甲");
+        let token = format_alias(&f.ann, &own);
+        assert_eq!(render(&f.conn, &token), "弟子甲");
+        rename_relation_alias(&f.conn, &own, "弟子甲改").unwrap();
+        assert_eq!(render(&f.conn, &token), "弟子甲改");
+        assert_eq!(
+            one(&f.conn, id_ref(&f.ann, Some(&own)))
+                .display_text
+                .as_deref(),
+            Some("弟子甲改")
+        );
+    }
+
+    #[test]
+    fn reordering_values_keeps_each_token_on_its_own_value() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = fixture(dir.path(), true);
+        let first = value(&f.conn, &f.bob, "徒弟甲");
+        let second = value(&f.conn, &f.bob, "徒弟乙");
+        let (t1, t2) = (format_alias(&f.bob, &first), format_alias(&f.bob, &second));
+        let g = open_group(&f.group_path).unwrap();
+        g.execute(
+            "UPDATE relation_aliases SET sort = -1 WHERE id = ?1",
+            [&second],
+        )
+        .unwrap();
+        drop(g);
+        assert_eq!(
+            list_alias_sources(&f.conn, &f.bob).unwrap()[0].values[0].text,
+            "徒弟乙"
+        );
+        assert_eq!(render(&f.conn, &t1), "徒弟甲");
+        assert_eq!(render(&f.conn, &t2), "徒弟乙");
+    }
+
+    #[test]
+    fn deleting_an_earlier_value_keeps_later_tokens_on_their_value() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = fixture(dir.path(), true);
+        let first = value(&f.conn, &f.bob, "徒弟甲");
+        let second = value(&f.conn, &f.bob, "徒弟乙");
+        let t2 = format_alias(&f.bob, &second);
+        let g = open_group(&f.group_path).unwrap();
+        g.execute("DELETE FROM relation_aliases WHERE id = ?1", [&first])
+            .unwrap();
+        drop(g);
+        assert_eq!(render(&f.conn, &t2), "徒弟乙");
+        assert_eq!(
+            one(&f.conn, id_ref(&f.bob, Some(&first))).status,
+            IdStatus::AliasMissing
+        );
+        assert_eq!(
+            one(&f.conn, id_ref(&f.bob, Some(&second))).status,
+            IdStatus::Ok
+        );
+    }
+
+    #[test]
+    fn deleted_value_gives_alias_missing_and_placeholder_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = fixture(dir.path(), true);
+        let own = value(&f.conn, &f.ann, "弟子甲");
+        let token = format_alias(&f.ann, &own);
+        crate::db::relations::delete_relation_alias(&f.conn, &own).unwrap();
+        let got = one(&f.conn, id_ref(&f.ann, Some(&own)));
+        assert_eq!(got.status, IdStatus::AliasMissing);
+        assert_eq!(got.display_text, None);
+        assert_eq!(render(&f.conn, &token), "");
+    }
+
+    #[test]
+    fn removed_relation_hides_its_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = fixture(dir.path(), true);
+        let own = value(&f.conn, &f.ann, "弟子甲");
+        delete_relation(&f.conn, &f.own_rel).unwrap();
+        assert_eq!(
+            one(&f.conn, id_ref(&f.ann, Some(&own))).status,
+            IdStatus::AliasMissing
+        );
+    }
+
+    #[test]
+    fn direction_change_hides_the_source_side_value() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = fixture(dir.path(), true);
+        let rel = create_relation_with(&f.conn, &f.hero, &f.bob, "友人", true)
+            .unwrap()
+            .id;
+        add_relation_alias(&f.conn, &rel, "老友").unwrap();
+        let mine = value(&f.conn, &f.hero, "老友");
+        assert_eq!(
+            one(&f.conn, id_ref(&f.hero, Some(&mine))).status,
+            IdStatus::Ok
+        );
+        set_relation_bidirectional(&f.conn, &rel, false).unwrap();
+        assert_eq!(
+            one(&f.conn, id_ref(&f.hero, Some(&mine))).status,
+            IdStatus::AliasMissing
+        );
+    }
+
+    #[test]
+    fn resolves_each_ref_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = fixture(dir.path(), true);
+        let own = value(&f.conn, &f.ann, "弟子甲");
+        let got =
+            resolve_ids(&f.conn, &[id_ref(&f.ann, Some(&own)), id_ref("nope", None)]).unwrap();
+        assert_eq!(got[0].display_text.as_deref(), Some("弟子甲"));
+        assert_eq!(got[1].status, IdStatus::EntryMissing);
     }
 
     #[test]
     fn render_strips_markers_and_blanks_missing_targets() {
         let dir = tempfile::tempdir().unwrap();
         let f = fixture(dir.path(), true);
-        let resolver = Resolver::new(&f.conn).unwrap();
         let text = format!(
             "A{}B{}C\u{E001}",
             format_entry(&f.ann),
             format_entry("gone")
         );
-        assert_eq!(resolver.render(&f.conn, &text).unwrap(), "AAnnBC");
+        assert_eq!(render(&f.conn, &text), "AAnnBC");
     }
 
     #[test]
@@ -557,11 +690,9 @@ mod tests {
 
     #[test]
     fn id_ref_deserializes_from_camel_case_json() {
-        let r: IdRef =
-            serde_json::from_str(r#"{"entryId":"e1","relationId":"r1","idx":2}"#).unwrap();
-        assert_eq!(r.relation_id.as_deref(), Some("r1"));
-        assert_eq!(r.idx, Some(2));
+        let r: IdRef = serde_json::from_str(r#"{"entryId":"e1","aliasValueId":"v1"}"#).unwrap();
+        assert_eq!(r.alias_value_id.as_deref(), Some("v1"));
         let plain: IdRef = serde_json::from_str(r#"{"entryId":"e1"}"#).unwrap();
-        assert_eq!(plain.relation_id, None);
+        assert_eq!(plain.alias_value_id, None);
     }
 }

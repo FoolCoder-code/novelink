@@ -8,9 +8,8 @@
 
 export interface MentionRef {
   entryId: string
-  relationId?: string
-  /** One-based, among the holder's values on the relation. Defaults to 1. */
-  idx?: number
+  /** An alias value the entry holds, by its id. Omitted means the entry itself. */
+  aliasValueId?: string
 }
 
 export interface ResolvedMention {
@@ -61,29 +60,26 @@ const CLOSE = ''
 const STRAY = /[]/g
 const TOKEN = /([^]*)|[]/g
 const ENTRY_BODY = /^e:([^:]+)$/
-const ALIAS_BODY = /^a:([^:]+):([^:]+):([1-9][0-9]*)$/
+const ALIAS_BODY = /^a:([^:]+):([^:]+)$/
 
 function isId(s: string): boolean {
   return s.length > 0 && !/[:]/.test(s)
 }
 
-/** Canonical token body: `e:<entryId>`, or `a:<entryId>:<relationId>:<idx>` when a relation is given. */
+/** Canonical token body: `e:<entryId>`, or `a:<entryId>:<aliasValueId>`. */
 export function refKey(ref: MentionRef): string {
-  const { entryId, relationId } = ref
-  if (!isId(entryId) || (relationId !== undefined && !isId(relationId))) {
+  const { entryId, aliasValueId } = ref
+  if (!isId(entryId) || (aliasValueId !== undefined && !isId(aliasValueId))) {
     throw new RangeError('mention ids must be non-empty and free of colons and private-use characters')
   }
-  if (relationId === undefined) return `e:${entryId}`
-  const idx = ref.idx ?? 1
-  if (!Number.isInteger(idx) || idx < 1) throw new RangeError('mention idx must be an integer of at least 1')
-  return `a:${entryId}:${relationId}:${idx}`
+  return aliasValueId === undefined ? `e:${entryId}` : `a:${entryId}:${aliasValueId}`
 }
 
 function parseBody(body: string): MentionRef | null {
   const entry = ENTRY_BODY.exec(body)
   if (entry) return { entryId: entry[1] }
   const alias = ALIAS_BODY.exec(body)
-  if (alias) return { entryId: alias[1], relationId: alias[2], idx: Number(alias[3]) }
+  if (alias) return { entryId: alias[1], aliasValueId: alias[2] }
   return null
 }
 

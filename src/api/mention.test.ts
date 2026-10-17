@@ -24,10 +24,10 @@ describe('resolveMentions', () => {
 describe('resolveMentionIds', () => {
   it('sends refs as camelCase JSON in one call', async () => {
     call.mockResolvedValue([])
-    await resolveMentionIds([{ entryId: 'e1' }, { entryId: 'h1', relationId: 'r1', idx: 2 }])
+    await resolveMentionIds([{ entryId: 'e1' }, { entryId: 'h1', aliasValueId: 'v2' }])
     expect(call).toHaveBeenCalledTimes(1)
     expect(call).toHaveBeenCalledWith('mention_resolve_ids', {
-      refs: [{ entryId: 'e1' }, { entryId: 'h1', relationId: 'r1', idx: 2 }],
+      refs: [{ entryId: 'e1' }, { entryId: 'h1', aliasValueId: 'v2' }],
     })
   })
 

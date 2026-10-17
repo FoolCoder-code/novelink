@@ -47,6 +47,8 @@ export interface DerivedAlias {
   otherHandle: string
   head: string
   values: AliasValue[]
+  /** Ids of `values`, in the same order. A stored alias token refers to one of these. */
+  valueIds: string[]
 }
 
 export interface AliasOption {

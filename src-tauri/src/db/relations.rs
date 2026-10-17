@@ -65,6 +65,8 @@ pub struct DerivedAlias {
     pub other_handle: String,
     pub head: String,
     pub values: Vec<AliasValue>,
+    /// Ids of `values`, in the same order.
+    pub value_ids: Vec<String>,
 }
 
 pub(super) const RELATION_COLUMNS: &str =
@@ -392,8 +394,12 @@ pub fn holding_side(relation: &Relation, entry_id: &str) -> Option<&'static str>
 pub fn list_derived_aliases(conn: &Connection, entry_id: &str) -> Result<Vec<DerivedAlias>> {
     let mut by_key: BTreeMap<String, DerivedAlias> = BTreeMap::new();
     for source in list_alias_sources(conn, entry_id)? {
+        let value_ids: Vec<String> = source.values.iter().map(|v| v.id.clone()).collect();
         match by_key.get_mut(&source.key) {
-            Some(alias) => alias.values.extend(source.values),
+            Some(alias) => {
+                alias.values.extend(source.values);
+                alias.value_ids.extend(value_ids);
+            }
             None => {
                 by_key.insert(
                     source.key.clone(),
@@ -405,6 +411,7 @@ pub fn list_derived_aliases(conn: &Connection, entry_id: &str) -> Result<Vec<Der
                         other_handle: source.other_handle,
                         head: source.head,
                         values: source.values,
+                        value_ids,
                     },
                 );
             }
@@ -981,6 +988,7 @@ mod tests {
         assert_eq!(derived[0].other_entry_id, alice);
         assert_eq!(derived[0].values.len(), 1);
         assert_eq!(derived[0].values[0].text, "師父");
+        assert_eq!(derived[0].value_ids, vec![derived[0].values[0].id.clone()]);
         assert!(list_derived_aliases(&conn, &alice).unwrap().is_empty());
     }
 
