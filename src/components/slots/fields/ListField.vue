@@ -236,6 +236,11 @@ function pad(n: number): string {
 .list-field[aria-invalid='true'] {
   border-color: var(--danger);
 }
+.list-field :deep(.nl-vb) {
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
 .list-field__items {
   display: flex;
   flex-direction: column;

@@ -306,6 +306,10 @@ describe('ListField width', () => {
     expect(rule('.list-field__cell')).toMatch(/max-width:\s*100%/)
   })
 
+  it('lets the ViewBar row wrap inside the section', () => {
+    expect(sfc).toMatch(/\.list-field :deep\(\.nl-vb\)\s*\{[^}]*flex-wrap:\s*wrap[^}]*max-width:\s*100%/)
+  })
+
   it('sets no fixed width or min-width on cells, so long content wraps', () => {
     for (const selector of ['.list-field__item', '.list-field__cells', '.list-field__cell']) {
       expect(rule(selector)).not.toMatch(/(^|[\s;])(min-)?width:\s*\d+px/)
