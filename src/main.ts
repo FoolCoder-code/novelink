@@ -8,10 +8,19 @@ import './styles/tokens.css'
 import './styles/bundle.css'
 import './styles/base.css'
 
-const pinia = createPinia()
-const app = createApp(App).use(pinia).use(router)
-// Apply the saved theme before the first render.
-useThemeStore(pinia)
-// Apply the saved language before the first render.
-useLanguageStore(pinia)
-app.mount('#app')
+async function start() {
+  // Dev-only visual harness: `?mock` in a browser with no Tauri runtime. Stripped from production builds.
+  if (import.meta.env.DEV) {
+    const { installDevMock } = await import('./dev/mock/install')
+    installDevMock(location.search)
+  }
+  const pinia = createPinia()
+  const app = createApp(App).use(pinia).use(router)
+  // Apply the saved theme before the first render.
+  useThemeStore(pinia)
+  // Apply the saved language before the first render.
+  useLanguageStore(pinia)
+  app.mount('#app')
+}
+
+void start()
