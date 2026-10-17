@@ -6,8 +6,9 @@ use crate::db::effective_entries::{
     set_override,
 };
 use crate::db::effective_types::{
-    EffectiveType, get_effective_type, list_effective_slots, list_effective_types,
+    EffectiveSlot, EffectiveType, get_effective_type, list_effective_slots, list_effective_types,
 };
+use crate::db::project_slots;
 use crate::db::types::{self, EntryType, Slot, SlotKind};
 use crate::db::{DbError, GroupStatus, entries, seed_builtin_types};
 use crate::ipc_error::IpcError;
@@ -19,6 +20,8 @@ fn invalid(message: &str) -> IpcError {
         message: message.into(),
     }
 }
+
+const PROJECT_SLOTS_ONLY: &str = "project slots can only be changed from a project";
 
 fn group_only() -> IpcError {
     invalid(GROUP_ONLY)
@@ -84,7 +87,7 @@ pub fn slots_list_impl(
     sessions: &Sessions,
     label: &str,
     type_id: &str,
-) -> Result<Vec<Slot>, IpcError> {
+) -> Result<Vec<EffectiveSlot>, IpcError> {
     sessions.with(label, |s| Ok(list_effective_slots(s.conn(), type_id)?))
 }
 
@@ -143,6 +146,83 @@ pub fn slots_reorder_impl(
     ids: &[String],
 ) -> Result<(), IpcError> {
     sessions.with(label, |s| Ok(types::reorder_slots(s.conn(), type_id, ids)?))
+}
+
+/// Project slots exist only in a project, so a group window refuses them.
+fn project_only(s: &Session) -> Result<(), IpcError> {
+    if matches!(s, Session::Group { .. }) {
+        return Err(invalid(PROJECT_SLOTS_ONLY));
+    }
+    Ok(())
+}
+
+pub fn project_slot_create_impl(
+    sessions: &Sessions,
+    label: &str,
+    group_type_id: &str,
+    name: &str,
+    kind: SlotKind,
+    required: bool,
+    show_in_list: bool,
+    options_json: Option<&str>,
+) -> Result<Slot, IpcError> {
+    sessions.with(label, |s| {
+        project_only(s)?;
+        Ok(project_slots::create_project_slot(
+            s.conn(),
+            group_type_id,
+            name,
+            kind,
+            required,
+            show_in_list,
+            options_json,
+        )?)
+    })
+}
+
+pub fn project_slot_update_impl(
+    sessions: &Sessions,
+    label: &str,
+    id: &str,
+    name: &str,
+    required: bool,
+    show_in_list: bool,
+    options_json: Option<&str>,
+) -> Result<Slot, IpcError> {
+    sessions.with(label, |s| {
+        project_only(s)?;
+        Ok(project_slots::update_project_slot(
+            s.conn(),
+            id,
+            name,
+            required,
+            show_in_list,
+            options_json,
+        )?)
+    })
+}
+
+pub fn project_slot_delete_impl(sessions: &Sessions, label: &str, id: &str) -> Result<(), IpcError> {
+    sessions.with(label, |s| {
+        project_only(s)?;
+        Ok(project_slots::delete_project_slot(s.conn(), id)?)
+    })
+}
+
+pub fn project_slots_reorder_impl(
+    sessions: &Sessions,
+    label: &str,
+    group_type_id: &str,
+    ids: &[String],
+) -> Result<(), IpcError> {
+    sessions.with(label, |s| {
+        project_only(s)?;
+        Ok(project_slots::reorder_project_slots(
+            s.conn(),
+            group_type_id,
+            ids,
+        )?)
+    })
 }
 
 pub fn entries_list_impl(
@@ -464,7 +544,7 @@ pub fn slots_list(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
     type_id: String,
-) -> Result<Vec<Slot>, IpcError> {
+) -> Result<Vec<EffectiveSlot>, IpcError> {
     slots_list_impl(&state, window.label(), &type_id)
 }
 
@@ -531,6 +611,69 @@ pub fn slots_reorder(
     slots_reorder_impl(&state, window.label(), &type_id, &ids)
 }
 
+#[tauri::command(async)]
+pub fn project_slot_create(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    group_type_id: String,
+    name: String,
+    kind: SlotKind,
+    required: bool,
+    show_in_list: bool,
+    options_json: Option<String>,
+) -> Result<Slot, IpcError> {
+    project_slot_create_impl(
+        &state,
+        window.label(),
+        &group_type_id,
+        &name,
+        kind,
+        required,
+        show_in_list,
+        options_json.as_deref(),
+    )
+}
+
+#[tauri::command(async)]
+pub fn project_slot_update(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    id: String,
+    name: String,
+    required: bool,
+    show_in_list: bool,
+    options_json: Option<String>,
+) -> Result<Slot, IpcError> {
+    project_slot_update_impl(
+        &state,
+        window.label(),
+        &id,
+        &name,
+        required,
+        show_in_list,
+        options_json.as_deref(),
+    )
+}
+
+#[tauri::command(async)]
+pub fn project_slot_delete(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    id: String,
+) -> Result<(), IpcError> {
+    project_slot_delete_impl(&state, window.label(), &id)
+}
+
+#[tauri::command(async)]
+pub fn project_slots_reorder(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    group_type_id: String,
+    ids: Vec<String>,
+) -> Result<(), IpcError> {
+    project_slots_reorder_impl(&state, window.label(), &group_type_id, &ids)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -539,6 +682,8 @@ mod tests {
     use crate::db::{create_group, create_project, meta_get, open_project};
     use std::path::Path;
     use tempfile::TempDir;
+
+    use crate::db::effective_types::SlotOrigin;
 
     /// Creates a group with the built-in types, as the session command does.
     fn put_group(sessions: &Sessions, label: &str, path: &Path) -> String {
@@ -651,7 +796,10 @@ mod tests {
         .unwrap();
         assert_eq!(
             slots_list_impl(&sessions, "g", &type_id).unwrap(),
-            vec![s.clone()]
+            vec![EffectiveSlot {
+                slot: s.clone(),
+                origin: SlotOrigin::Own,
+            }]
         );
         let v = serde_json::to_value(&s).unwrap();
         assert_eq!(v["kind"], "NUMBER");
@@ -676,7 +824,7 @@ mod tests {
         let order: Vec<String> = slots_list_impl(&sessions, "g", &type_id)
             .unwrap()
             .into_iter()
-            .map(|x| x.name)
+            .map(|x| x.slot.name)
             .collect();
         assert_eq!(order, ["b", "歲數"]);
 
@@ -1054,7 +1202,10 @@ mod tests {
         );
 
         let listed = slots_list_impl(&sessions, "p", &gtid).unwrap();
-        assert_eq!((listed.len(), &listed[3]), (4, &gslot));
+        assert_eq!(
+            (listed.len(), &listed[3].slot, listed[3].origin),
+            (4, &gslot, SlotOrigin::Group)
+        );
         let seed = types_seed_builtin_impl(&sessions, "p").unwrap_err();
         assert_eq!(
             (seed.code.as_str(), seed.message.as_str()),
@@ -1171,7 +1322,10 @@ mod tests {
                 .is_empty()
         );
         let listed = slots_list_impl(&sessions, "p", &gtid).unwrap();
-        assert_eq!((listed.len(), &listed[3]), (4, &gslot));
+        assert_eq!(
+            (listed.len(), &listed[3].slot, listed[3].origin),
+            (4, &gslot, SlotOrigin::Group)
+        );
 
         let err = entry_create_impl(&sessions, "p", "no-such-type", None).unwrap_err();
         assert_eq!(err.code, "notFound");
@@ -1195,5 +1349,46 @@ mod tests {
         assert_eq!(status, GroupStatus::None);
         types_seed_builtin_impl(&sessions, "p").unwrap();
         assert_eq!(types_list_impl(&sessions, "p").unwrap().len(), 5);
+    }
+
+    #[test]
+    fn project_slot_commands_round_trip_and_refuse_group_windows() {
+        let sessions = Sessions::default();
+        let dir = TempDir::new().unwrap();
+        let gpath = dir.path().join("g.db");
+        let gid = put_group(&sessions, "g", &gpath);
+        put_project(&sessions, "p", &dir.path().join("p.db"), Some((&gid, &gpath)));
+        let type_id = types_list_impl(&sessions, "p").unwrap()[0].entry_type.id.clone();
+        let group_slots = slots_list_impl(&sessions, "p", &type_id).unwrap().len();
+
+        let slot = project_slot_create_impl(
+            &sessions, "p", &type_id, "身高", SlotKind::Text, false, true, None,
+        )
+        .unwrap();
+        let listed = slots_list_impl(&sessions, "p", &type_id).unwrap();
+        assert_eq!(listed.len(), group_slots + 1);
+        assert_eq!(listed.last().unwrap().origin, SlotOrigin::Project);
+        let updated =
+            project_slot_update_impl(&sessions, "p", &slot.id, "身長", true, false, None).unwrap();
+        assert_eq!(updated.name, "身長");
+        project_slots_reorder_impl(&sessions, "p", &type_id, std::slice::from_ref(&slot.id))
+            .unwrap();
+        project_slot_delete_impl(&sessions, "p", &slot.id).unwrap();
+        assert_eq!(slots_list_impl(&sessions, "p", &type_id).unwrap().len(), group_slots);
+
+        let group_slot = slots_list_impl(&sessions, "p", &type_id).unwrap()[0].slot.clone();
+        let refused = project_slot_update_impl(
+            &sessions, "p", &group_slot.id, "x", false, false, None,
+        )
+        .unwrap_err();
+        assert_eq!(refused.code, "invalid");
+        assert!(refused.message.ends_with(crate::db::project_slots::GROUP_SLOT_READ_ONLY));
+
+        let in_group = project_slot_create_impl(
+            &sessions, "g", &type_id, "身高", SlotKind::Text, false, false, None,
+        )
+        .unwrap_err();
+        assert_eq!(in_group.code, "invalid");
+        assert_eq!(in_group.message, PROJECT_SLOTS_ONLY);
     }
 }

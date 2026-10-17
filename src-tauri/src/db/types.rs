@@ -174,7 +174,7 @@ pub fn check_color(color: &str) -> Result<()> {
     )))
 }
 
-fn clean_name(name: &str) -> Result<&str> {
+pub(crate) fn clean_name(name: &str) -> Result<&str> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
         return Err(DbError::Invalid("name is empty".into()));
@@ -182,7 +182,7 @@ fn clean_name(name: &str) -> Result<&str> {
     Ok(trimmed)
 }
 
-fn check_options_json(options_json: Option<&str>) -> Result<()> {
+pub(crate) fn check_options_json(options_json: Option<&str>) -> Result<()> {
     if let Some(json) = options_json {
         serde_json::from_str::<serde_json::Value>(json)
             .map_err(|e| DbError::Invalid(format!("options_json: {e}")))?;
@@ -200,7 +200,7 @@ fn type_from_row(r: &Row) -> rusqlite::Result<EntryType> {
     })
 }
 
-fn slot_from_row(r: &Row) -> rusqlite::Result<Slot> {
+pub(crate) fn slot_from_row(r: &Row) -> rusqlite::Result<Slot> {
     let kind: String = r.get(3)?;
     let kind = SlotKind::parse(&kind)
         .map_err(|_| rusqlite::Error::InvalidColumnType(3, kind, Type::Text))?;

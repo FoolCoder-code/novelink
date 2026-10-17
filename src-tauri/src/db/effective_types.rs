@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::effective_entries::group_available;
 use super::open::{DbError, Result};
+use super::project_slots::list_project_slots;
 use super::types::{EntryType, Slot, SlotKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,6 +20,32 @@ pub enum TypeSource {
 pub struct EffectiveType {
     pub entry_type: EntryType,
     pub source: TypeSource,
+}
+
+/// `Own` is a slot of an own type or of the group's own window. `Group` is read-only in a project.
+/// `Project` is a project slot on a group type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SlotOrigin {
+    Own,
+    Group,
+    Project,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EffectiveSlot {
+    #[serde(flatten)]
+    pub slot: Slot,
+    pub origin: SlotOrigin,
+}
+
+impl std::ops::Deref for EffectiveSlot {
+    type Target = Slot;
+
+    fn deref(&self) -> &Slot {
+        &self.slot
+    }
 }
 
 fn type_row(r: &Row) -> rusqlite::Result<EntryType> {
@@ -107,12 +134,26 @@ fn raw_slots(conn: &Connection, schema: &str, type_id: &str) -> Result<Vec<Slot>
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
-pub fn list_effective_slots(conn: &Connection, type_id: &str) -> Result<Vec<Slot>> {
-    let schema = match get_effective_type(conn, type_id)?.source {
-        TypeSource::Own => "main",
-        TypeSource::Group => "grp",
-    };
-    raw_slots(conn, schema, type_id)
+fn tag_slots(slots: Vec<Slot>, origin: SlotOrigin) -> Vec<EffectiveSlot> {
+    slots
+        .into_iter()
+        .map(|slot| EffectiveSlot { slot, origin })
+        .collect()
+}
+
+/// A group type's group slots first, then the project's own slots on it.
+pub fn list_effective_slots(conn: &Connection, type_id: &str) -> Result<Vec<EffectiveSlot>> {
+    match get_effective_type(conn, type_id)?.source {
+        TypeSource::Own => Ok(tag_slots(raw_slots(conn, "main", type_id)?, SlotOrigin::Own)),
+        TypeSource::Group => {
+            let mut out = tag_slots(raw_slots(conn, "grp", type_id)?, SlotOrigin::Group);
+            out.extend(tag_slots(
+                list_project_slots(conn, type_id)?,
+                SlotOrigin::Project,
+            ));
+            Ok(out)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -162,7 +203,7 @@ mod tests {
         types.iter().map(|t| t.entry_type.name.clone()).collect()
     }
 
-    fn slot_names(slots: &[Slot]) -> Vec<String> {
+    fn slot_names(slots: &[EffectiveSlot]) -> Vec<String> {
         slots.iter().map(|s| s.name.clone()).collect()
     }
 

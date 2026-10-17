@@ -13,6 +13,7 @@ pub mod mention;
 mod open;
 pub mod orphans;
 pub mod registry;
+pub mod project_slots;
 pub mod relations;
 pub mod save;
 mod schema;

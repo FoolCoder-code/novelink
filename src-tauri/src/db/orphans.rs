@@ -1,5 +1,5 @@
-//! Removes project rows that point at a group entry the group no longer has.
-//! A project cannot write to its group, so deleting a group entry leaves these behind.
+//! Removes project rows that point at a group entry or group type the group no longer has.
+//! A project cannot write to its group, so deleting a group entry or type leaves these behind.
 
 use rusqlite::Connection;
 
@@ -14,8 +14,9 @@ fn gone(col: &str) -> String {
     )
 }
 
-/// Clears project rows that reference an entry id absent from both the project and its group.
-/// Does nothing without an attached group. Returns the number of rows changed.
+/// Clears project rows that reference an entry id absent from both the project and its group,
+/// and project slots whose group type is gone (with their values). Does nothing without an attached group.
+/// Returns the number of rows changed.
 pub fn prune_orphan_rows(conn: &Connection) -> Result<usize> {
     let tx = begin_write(conn)?;
     let attached: bool = tx.query_row(
@@ -26,7 +27,18 @@ pub fn prune_orphan_rows(conn: &Connection) -> Result<usize> {
     if !attached {
         return Ok(0);
     }
+    let stale_slot = "SELECT id FROM main.project_slots p
+        WHERE NOT EXISTS (SELECT 1 FROM grp.entry_types t WHERE t.id = p.group_type_id)";
     let statements = [
+        format!("DELETE FROM main.entry_values WHERE slot_id IN ({stale_slot})"),
+        format!("DELETE FROM main.project_slot_values WHERE slot_id IN ({stale_slot})"),
+        format!(
+            "DELETE FROM main.project_slots WHERE id IN ({stale_slot})"
+        ),
+        format!(
+            "DELETE FROM main.project_slot_values WHERE {}",
+            gone("group_entry_id")
+        ),
         format!(
             "DELETE FROM relations WHERE {} OR {}",
             gone("source_entry_id"),
@@ -59,7 +71,13 @@ pub fn prune_orphan_rows(conn: &Connection) -> Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::{GroupStatus, create_group, create_project, meta_get, open_project};
+    use crate::db::effective_entries::set_override;
+    use crate::db::entries::{create_entry, set_value};
+    use crate::db::project_slots::create_project_slot;
+    use crate::db::types::{SlotKind, create_type, delete_type};
+    use crate::db::{
+        GroupStatus, create_group, create_project, meta_get, open_group, open_project,
+    };
     use std::path::{Path, PathBuf};
 
     fn count(conn: &Connection, sql: &str) -> i64 {
@@ -231,6 +249,63 @@ mod tests {
         assert_eq!(prune_orphan_rows(&conn).unwrap(), 0);
         assert_eq!(count(&conn, "SELECT count(*) FROM relations"), 2);
         assert_eq!(count(&conn, "SELECT count(*) FROM mentions"), 3);
+    }
+
+    /// Group `g` with type `人物` (entry `Ann`) and a project with project slot `身高` on it,
+    /// `Ann` valued and an own entry `Bo` valued. Returns the project, the group path, type, slot and `Ann`.
+    fn project_with_slot(dir: &Path) -> (Connection, PathBuf, String, String, String) {
+        let gpath = dir.join("group.db");
+        let g = create_group(&gpath, "G").unwrap();
+        let gid = meta_get(&g, "id").unwrap().unwrap();
+        let t = create_type(&g, "人物", "entity-character", "circle").unwrap();
+        let ann = create_entry(&g, &t.id, Some("Ann")).unwrap();
+        drop(g);
+        let ppath = dir.join("p.db");
+        drop(create_project(&ppath, "P", Some((&gid, gpath.to_str().unwrap()))).unwrap());
+        let (conn, status) = open_project(&ppath).unwrap();
+        assert_eq!(status, GroupStatus::Attached);
+        let slot =
+            create_project_slot(&conn, &t.id, "身高", SlotKind::Text, false, false, None).unwrap();
+        set_override(&conn, &ann.id, &slot.id, "\"170\"").unwrap();
+        let bo = create_entry(&conn, &t.id, Some("Bo")).unwrap();
+        set_value(&conn, &bo.id, &slot.id, "\"180\"").unwrap();
+        (conn, gpath, t.id, slot.id, ann.id)
+    }
+
+    #[test]
+    fn project_slots_of_a_removed_group_type_go_with_their_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, gpath, type_id, slot_id, _) = project_with_slot(dir.path());
+        let g = open_group(&gpath).unwrap();
+        delete_type(&g, &type_id).unwrap();
+        drop(g);
+
+        assert_eq!(prune_orphan_rows(&conn).unwrap(), 3);
+        assert_eq!(count(&conn, "SELECT count(*) FROM project_slots"), 0);
+        assert_eq!(count(&conn, "SELECT count(*) FROM project_slot_values"), 0);
+        assert_eq!(
+            count(
+                &conn,
+                &format!("SELECT count(*) FROM entry_values WHERE slot_id = '{slot_id}'")
+            ),
+            0
+        );
+        assert_eq!(prune_orphan_rows(&conn).unwrap(), 0);
+    }
+
+    #[test]
+    fn project_slot_values_of_a_removed_group_entry_are_pruned() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _, _, slot_id, _) = project_with_slot(dir.path());
+        conn.execute(
+            "INSERT INTO project_slot_values (group_entry_id, slot_id, value_json) VALUES ('gone', ?1, '1')",
+            [&slot_id],
+        )
+        .unwrap();
+
+        assert_eq!(prune_orphan_rows(&conn).unwrap(), 1);
+        assert_eq!(count(&conn, "SELECT count(*) FROM project_slots"), 1);
+        assert_eq!(count(&conn, "SELECT count(*) FROM project_slot_values"), 1);
     }
 
     #[test]

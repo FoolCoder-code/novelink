@@ -936,6 +936,29 @@ mod tests {
     }
 
     #[test]
+    fn version_five_project_gains_slot_tables_and_keeps_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("p.db");
+        drop(create_project(&path, "P", None).unwrap());
+        let conn = open_project(&path).unwrap().0;
+        conn.execute_batch(
+            "DROP TABLE project_slot_values; DROP TABLE project_slots; PRAGMA user_version = 5",
+        )
+        .unwrap();
+        insert_entry(&conn, "e1");
+        drop(conn);
+
+        let (conn, _) = open_project(&path).unwrap();
+        assert_eq!(version(&conn), 6);
+        let tables = table_names(&conn);
+        assert!(tables.contains("project_slots") && tables.contains("project_slot_values"));
+        let kept: i64 = conn
+            .query_row("SELECT count(*) FROM entries", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(kept, 1);
+    }
+
+    #[test]
     fn version_seven_file_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("p.db");
