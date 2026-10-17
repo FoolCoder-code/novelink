@@ -82,8 +82,8 @@ async function mountView(kind: 'project' | 'group' = 'project') {
 
 beforeEach(() => {
   vi.mocked(listLanes).mockResolvedValue([
-    { id: 'l1', name: '主線', sort: 0 },
-    { id: 'l2', name: '林默', sort: 1 },
+    { id: 'l1', name: '主線', sort: 0, origin: 'own' },
+    { id: 'l2', name: '林默', sort: 1, origin: 'own' },
   ])
   events = []
   vi.mocked(listEvents).mockImplementation(async () => events)

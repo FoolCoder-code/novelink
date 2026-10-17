@@ -29,9 +29,9 @@ function ev(id: string, title: string, start: EventDate | null, laneId: string |
 }
 
 const lanes: Lane[] = [
-  { id: 'l1', name: '主線', sort: 0 },
-  { id: 'l2', name: '林默', sort: 1 },
-  { id: 'l3', name: '空軌道', sort: 2 },
+  { id: 'l1', name: '主線', sort: 0, origin: 'own' },
+  { id: 'l2', name: '林默', sort: 1, origin: 'own' },
+  { id: 'l3', name: '空軌道', sort: 2, origin: 'own' },
 ]
 
 describe('buildLayout lanes', () => {
