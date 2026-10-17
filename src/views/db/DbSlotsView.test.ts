@@ -165,7 +165,7 @@ describe('DbSlotsView', () => {
   it('adds a new row and saves it with a null id', async () => {
     vi.mocked(saveSlots).mockResolvedValue(savedSlots)
     const { wrapper } = await mountAt('/db/t-char/slots')
-    await button(wrapper, '新增欄位').trigger('click')
+    await button(wrapper, '新增欄位 Add field').trigger('click')
     expect(wrapper.findAll('tbody tr')).toHaveLength(3)
     await button(wrapper, '儲存 Save').trigger('click')
     await flushPromises()
@@ -188,8 +188,8 @@ describe('DbSlotsView', () => {
     vi.mocked(saveSlots).mockResolvedValue([savedSlots[0]])
     const { wrapper } = await mountAt('/db/t-char/slots')
     await selectRow(wrapper, 1)
-    await button(wrapper, '刪除欄位').trigger('click')
-    await button(wrapper, '確定').trigger('click')
+    await button(wrapper, '刪除欄位 Delete field').trigger('click')
+    await button(wrapper, '確定 Confirm').trigger('click')
     expect(wrapper.findAll('tbody tr')).toHaveLength(1)
     await button(wrapper, '儲存 Save').trigger('click')
     await flushPromises()
@@ -293,7 +293,7 @@ describe('DbSlotsView', () => {
     const { wrapper } = await mountAt('/db/t-fac/slots', 'project')
     const note = wrapper.find('[role="note"]')
     expect(note.text()).toBe('這是群組的類型，請在群組中修改 This type belongs to the group')
-    expect(button(wrapper, '新增欄位').attributes('disabled')).toBeDefined()
+    expect(button(wrapper, '新增欄位 Add field').attributes('disabled')).toBeDefined()
     expect(button(wrapper, '儲存 Save').attributes('disabled')).toBeDefined()
     await selectRow(wrapper, 0)
     expect(wrapper.find('input[type="text"]').attributes('disabled')).toBeDefined()
@@ -306,6 +306,21 @@ describe('DbSlotsView', () => {
   it('stays editable for a group type inside a group session', async () => {
     const { wrapper } = await mountAt('/group/db/t-fac/slots', 'group')
     expect(wrapper.find('[role="note"]').exists()).toBe(false)
-    expect(button(wrapper, '新增欄位').attributes('disabled')).toBeUndefined()
+    expect(button(wrapper, '新增欄位 Add field').attributes('disabled')).toBeUndefined()
+  })
+})
+
+describe('DbSlotsView language', () => {
+  afterEach(() => {
+    localStorage.setItem('novelink.primaryLanguage', 'zh-Hant')
+    localStorage.setItem('novelink.secondaryLanguage', 'en')
+  })
+
+  it('shows English only when primary is English and secondary is off', async () => {
+    localStorage.setItem('novelink.primaryLanguage', 'en')
+    localStorage.setItem('novelink.secondaryLanguage', 'off')
+    const { wrapper } = await mountAt('/db/t-char/slots')
+    expect(wrapper.find('h1').text()).toBe('Slots')
+    expect(wrapper.find('nav').attributes('aria-label')).toBe('Breadcrumb')
   })
 })

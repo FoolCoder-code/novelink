@@ -1,7 +1,9 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { defaultOptions, type Options } from '@/db/slots'
+import { useLanguageStore } from '@/stores/language'
 import SlotInspector from './SlotInspector.vue'
 import type { DraftRow } from './useSlotsDraft'
 
@@ -38,6 +40,10 @@ const fresh: DraftRow = {
   showInList: true,
   options: defaultOptions('SELECT'),
 }
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
 
 function mountInspector(props: Partial<{ row: DraftRow | null; error: string; disabled: boolean }> = {}) {
   return mount(SlotInspector, {
@@ -143,25 +149,25 @@ describe('SlotInspector', () => {
 
   it('requires a second confirmation before deleting', async () => {
     const wrapper = mountInspector()
-    const remove = wrapper.findAll('button').find((b) => b.text() === '刪除欄位')!
+    const remove = wrapper.findAll('button').find((b) => b.text() === '刪除欄位 Delete field')!
     await remove.trigger('click')
     expect(wrapper.emitted('delete')).toBeUndefined()
     expect(wrapper.text()).toContain('確定刪除？會一併刪除所有條目在此欄位的值。')
-    await wrapper.findAll('button').find((b) => b.text() === '確定')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text() === '確定 Confirm')!.trigger('click')
     expect(wrapper.emitted('delete')).toHaveLength(1)
   })
 
   it('cancels the delete confirmation', async () => {
     const wrapper = mountInspector()
-    await wrapper.findAll('button').find((b) => b.text() === '刪除欄位')!.trigger('click')
-    await wrapper.findAll('button').find((b) => b.text() === '取消')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text() === '刪除欄位 Delete field')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text() === '取消 Cancel')!.trigger('click')
     expect(wrapper.emitted('delete')).toBeUndefined()
-    expect(wrapper.findAll('button').some((b) => b.text() === '刪除欄位')).toBe(true)
+    expect(wrapper.findAll('button').some((b) => b.text() === '刪除欄位 Delete field')).toBe(true)
   })
 
   it('drops the delete confirmation when the selected row changes', async () => {
     const wrapper = mountInspector()
-    await wrapper.findAll('button').find((b) => b.text() === '刪除欄位')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text() === '刪除欄位 Delete field')!.trigger('click')
     await wrapper.setProps({ row: fresh })
     expect(wrapper.text()).not.toContain('確定刪除？')
   })
@@ -172,5 +178,19 @@ describe('SlotInspector', () => {
     expect(wrapper.find('select').attributes('disabled')).toBeDefined()
     for (const sw of wrapper.findAll('[role="switch"]')) expect(sw.attributes('disabled')).toBeDefined()
     expect(wrapper.find('.si__danger').attributes('disabled')).toBeDefined()
+  })
+})
+
+describe('SlotInspector language', () => {
+  it('shows English only when primary is English and secondary is off', () => {
+    const language = useLanguageStore()
+    language.setPrimary('en')
+    language.setSecondary('off')
+    const wrapper = mountInspector()
+    expect(wrapper.find('aside').attributes('aria-label')).toBe('Inspector')
+    expect(wrapper.find('label').text()).toBe('Name')
+    expect(wrapper.text()).toContain('Required')
+    language.setPrimary('zh-Hant')
+    language.setSecondary('en')
   })
 })

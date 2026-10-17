@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { ChevronDown, ChevronUp, X } from 'lucide-vue-next'
 import { newChoiceId, type Choice } from '@/db/slots'
+import { useLabel } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
 
 const props = withDefaults(
@@ -10,16 +11,19 @@ const props = withDefaults(
     label?: string
     disabled?: boolean
   }>(),
-  { label: '選項 Choices', disabled: false },
+  { disabled: false },
 )
 
 const emit = defineEmits<{ 'update:choices': [choices: Choice[]] }>()
 
 type Problem = 'empty' | 'duplicate'
 
-const PROBLEM_MESSAGES: Record<Problem, string> = {
-  empty: '選項名稱不可空白 Option names cannot be empty',
-  duplicate: '選項名稱不可重複 Option names must be unique',
+// Named translate, not label, because the `label` prop already uses that name.
+const translate = useLabel()
+
+function problemMessage(problem: Problem): string {
+  if (problem === 'empty') return translate('選項名稱不可空白', 'Option names cannot be empty')
+  return translate('選項名稱不可重複', 'Option names must be unique')
 }
 
 const toast = useToastStore()
@@ -53,7 +57,7 @@ function commit(next: Choice[]) {
   if (props.disabled) return
   const first = problemsOf(next).find((problem) => problem !== null)
   if (first) {
-    toast.push(PROBLEM_MESSAGES[first])
+    toast.push(problemMessage(first))
     return
   }
   emit('update:choices', next)
@@ -81,14 +85,14 @@ function add() {
 </script>
 
 <template>
-  <div class="choices" role="group" :aria-label="label">
+  <div class="choices" role="group" :aria-label="label ?? translate('選項', 'Choices')">
     <div v-for="(choice, i) in draft" :key="choice.id" class="choices__row">
       <div class="choices__cell">
         <input
           class="nl-input"
           type="text"
           :value="choice.label"
-          :aria-label="`選項 ${i + 1} 名稱 Choice ${i + 1}`"
+          :aria-label="translate(`選項 ${i + 1} 名稱`, `Choice ${i + 1}`)"
           :aria-invalid="problems[i] ? 'true' : undefined"
           :disabled="disabled"
           @input="rename(i, ($event.target as HTMLInputElement).value)"
@@ -97,7 +101,7 @@ function add() {
       <button
         type="button"
         class="nl-btn nl-btn--ghost nl-btn--xs"
-        aria-label="上移"
+        :aria-label="translate('上移', 'Move up')"
         :disabled="disabled || i === 0"
         @click="move(i, -1)"
       >
@@ -106,7 +110,7 @@ function add() {
       <button
         type="button"
         class="nl-btn nl-btn--ghost nl-btn--xs"
-        aria-label="下移"
+        :aria-label="translate('下移', 'Move down')"
         :disabled="disabled || i === draft.length - 1"
         @click="move(i, 1)"
       >
@@ -115,14 +119,14 @@ function add() {
       <button
         type="button"
         class="nl-btn nl-btn--ghost nl-btn--xs"
-        :aria-label="`移除選項 ${choice.label}`"
+        :aria-label="translate(`移除選項 ${choice.label}`, `Remove choice ${choice.label}`)"
         :disabled="disabled"
         @click="remove(i)"
       >
         <X :size="14" aria-hidden="true" />
       </button>
     </div>
-    <button type="button" class="nl-pill__add" :disabled="disabled" @click="add">＋ 新增選項</button>
+    <button type="button" class="nl-pill__add" :disabled="disabled" @click="add">＋ {{ translate('新增選項', 'Add choice') }}</button>
   </div>
 </template>
 

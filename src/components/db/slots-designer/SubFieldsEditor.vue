@@ -14,6 +14,7 @@ import {
   type SimpleKind,
   type SubField,
 } from '@/db/slots'
+import { useLabel } from '@/i18n/label'
 import ChoicesEditor from './ChoicesEditor.vue'
 import RelationEditor from './RelationEditor.vue'
 
@@ -28,6 +29,9 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{ 'update:fields': [fields: SubField[]] }>()
+
+// Named translate, not label, because the `label` prop already uses that name.
+const translate = useLabel()
 
 const uid = useId()
 
@@ -99,7 +103,7 @@ function relationOf(field: SubField): RelationOptions {
             class="nl-input"
             type="text"
             :value="field.name"
-            :aria-label="`欄位 ${i + 1} 名稱 Field ${i + 1} name`"
+            :aria-label="translate(`欄位 ${i + 1} 名稱`, `Field ${i + 1} name`)"
             :aria-invalid="nameErrors[i] ? true : undefined"
             :aria-describedby="nameErrors[i] ? errorId(i) : undefined"
             :disabled="disabled"
@@ -109,7 +113,7 @@ function relationOf(field: SubField): RelationOptions {
         </div>
         <select
           class="nl-input subfields__kind"
-          :aria-label="`欄位 ${i + 1} 類型 Field ${i + 1} kind`"
+          :aria-label="translate(`欄位 ${i + 1} 類型`, `Field ${i + 1} kind`)"
           :value="field.kind"
           :disabled="disabled"
           @change="setKind(i, ($event.target as HTMLSelectElement).value as SimpleKind)"
@@ -119,7 +123,7 @@ function relationOf(field: SubField): RelationOptions {
         <button
           type="button"
           class="nl-btn nl-btn--ghost nl-btn--xs"
-          aria-label="上移"
+          :aria-label="translate('上移', 'Move up')"
           :disabled="disabled || i === 0"
           @click="move(i, -1)"
         >
@@ -128,7 +132,7 @@ function relationOf(field: SubField): RelationOptions {
         <button
           type="button"
           class="nl-btn nl-btn--ghost nl-btn--xs"
-          aria-label="下移"
+          :aria-label="translate('下移', 'Move down')"
           :disabled="disabled || i === fields.length - 1"
           @click="move(i, 1)"
         >
@@ -137,7 +141,7 @@ function relationOf(field: SubField): RelationOptions {
         <button
           type="button"
           class="nl-btn nl-btn--ghost nl-btn--xs"
-          :aria-label="`移除欄位 ${field.name}`"
+          :aria-label="translate(`移除欄位 ${field.name}`, `Remove field ${field.name}`)"
           :disabled="disabled"
           @click="remove(i)"
         >
@@ -159,7 +163,7 @@ function relationOf(field: SubField): RelationOptions {
         @update:options="(options) => setOptions(i, options)"
       />
     </div>
-    <button type="button" class="nl-pill__add" :disabled="disabled" @click="add">＋ 新增欄位</button>
+    <button type="button" class="nl-pill__add" :disabled="disabled" @click="add">＋ {{ translate('新增欄位', 'Add field') }}</button>
   </div>
 </template>
 

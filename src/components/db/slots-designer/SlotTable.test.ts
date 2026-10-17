@@ -1,8 +1,14 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { defaultOptions, SLOT_KIND_LABELS } from '@/db/slots'
+import { useLanguageStore } from '@/stores/language'
 import SlotTable from './SlotTable.vue'
 import type { DraftRow } from './useSlotsDraft'
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
 
 function row(key: string, overrides: Partial<DraftRow> = {}): DraftRow {
   return {
@@ -36,7 +42,7 @@ describe('SlotTable', () => {
     const wrapper = mountTable()
     expect(wrapper.find('table').exists()).toBe(true)
     const headers = wrapper.findAll('th')
-    expect(headers.map((th) => th.text())).toEqual(['名稱 NAME', '類型 TYPE', '設定 OPTIONS', '必填', '列表顯示', '排序 Order'])
+    expect(headers.map((th) => th.text())).toEqual(['名稱 NAME', '類型 TYPE', '設定 OPTIONS', '必填 Required', '列表顯示 Show in list', '排序 Order'])
     for (const th of headers) expect(th.attributes('scope')).toBe('col')
   })
 
@@ -55,11 +61,11 @@ describe('SlotTable', () => {
     const wrapper = mountTable()
     const cells = wrapper.findAll('tbody tr')[0].findAll('td')
     expect(cells[3].find('.st__check').text()).toBe('✓')
-    expect(cells[3].find('.st__sr').text()).toBe('是')
+    expect(cells[3].find('.st__sr').text()).toBe('是 Yes')
     expect(cells[4].find('.st__check').exists()).toBe(true)
     const other = wrapper.findAll('tbody tr')[1].findAll('td')
     expect(other[3].find('.st__dash').text()).toBe('—')
-    expect(other[3].find('.st__sr').text()).toBe('否')
+    expect(other[3].find('.st__sr').text()).toBe('否 No')
   })
 
   it('marks only the selected row with aria-current and the tint class', () => {
@@ -145,5 +151,24 @@ describe('SlotTable', () => {
     wrapper.vm.focusRow('b')
     expect(document.activeElement).toBe(wrapper.findAll('.st__name')[1].element)
     wrapper.unmount()
+  })
+})
+
+describe('SlotTable language', () => {
+  it('shows English only when primary is English and secondary is off', () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const language = useLanguageStore()
+    language.setPrimary('en')
+    language.setSecondary('off')
+    const wrapper = mount(SlotTable, {
+      props: { rows, selectedKey: null, errors: {}, typeNames },
+      global: { plugins: [pinia] },
+    })
+    expect(wrapper.find('thead').text()).toContain('NAME')
+    expect(wrapper.find('[aria-label="Move up"]').exists()).toBe(true)
+    expect(wrapper.find('h2').text()).toBe('Slot types')
+    language.setPrimary('zh-Hant')
+    language.setSecondary('en')
   })
 })

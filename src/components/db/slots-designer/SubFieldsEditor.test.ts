@@ -1,7 +1,8 @@
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import type { SubField } from '@/db/slots'
+import { useLanguageStore } from '@/stores/language'
 import SubFieldsEditor from './SubFieldsEditor.vue'
 
 const fields: SubField[] = [
@@ -82,14 +83,14 @@ describe('SubFieldsEditor', () => {
 
   it('moves fields up and down, disabling the ends', async () => {
     const wrapper = make()
-    expect(wrapper.find('[aria-label="上移"]').attributes('disabled')).toBeDefined()
-    await wrapper.findAll('[aria-label="下移"]')[0].trigger('click')
+    expect(wrapper.find('[aria-label="上移 Move up"]').attributes('disabled')).toBeDefined()
+    await wrapper.findAll('[aria-label="下移 Move down"]')[0].trigger('click')
     expect(emitted(wrapper)[0].map((f) => f.id)).toEqual(['f2', 'f1', 'f3'])
   })
 
   it('removes a field by its name', async () => {
     const wrapper = make()
-    await wrapper.find('[aria-label="移除欄位 狀態"]').trigger('click')
+    await wrapper.find('[aria-label="移除欄位 狀態 Remove field 狀態"]').trigger('click')
     expect(emitted(wrapper)[0].map((f) => f.id)).toEqual(['f1', 'f3'])
   })
 
@@ -135,5 +136,27 @@ describe('SubFieldsEditor', () => {
     await nameInput(wrapper, 0).setValue('x')
     await wrapper.findAll('select.subfields__kind')[1].setValue('NUMBER')
     expect(wrapper.emitted('update:fields')).toBeUndefined()
+  })
+})
+
+describe('SubFieldsEditor language', () => {
+  afterEach(() => {
+    localStorage.setItem('novelink.primaryLanguage', 'zh-Hant')
+    localStorage.setItem('novelink.secondaryLanguage', 'en')
+  })
+
+  it('shows English only when primary is English and secondary is off', () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const language = useLanguageStore()
+    language.setPrimary('en')
+    language.setSecondary('off')
+    const wrapper = mount(SubFieldsEditor, {
+      props: { fields, label: 'Columns', typeChoices },
+      global: { plugins: [pinia] },
+    })
+    expect(wrapper.find('[role="group"]').attributes('aria-label')).toBe('Columns')
+    expect(wrapper.find('[aria-label="Move up"]').exists()).toBe(true)
+    expect(wrapper.find('.subfields > .nl-pill__add').text()).toBe('＋ Add field')
   })
 })

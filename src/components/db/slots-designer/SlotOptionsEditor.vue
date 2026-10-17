@@ -12,6 +12,7 @@ import type {
   SubField,
   TableOptions,
 } from '@/db/slots'
+import { useLabel } from '@/i18n/label'
 import ChoicesEditor from './ChoicesEditor.vue'
 import RelationEditor from './RelationEditor.vue'
 import SegControl from './SegControl.vue'
@@ -31,6 +32,8 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ 'update:options': [options: Options] }>()
+
+const label = useLabel()
 
 const uid = useId()
 
@@ -59,11 +62,11 @@ function setColumns(columns: SubField[]) {
   emitOptions({ ...tableOptions.value, columns })
 }
 
-const viewItems = [
-  { value: 'table', label: '表格 Table' },
-  { value: 'list', label: '清單 List' },
-  { value: 'cards', label: '卡片 Cards' },
-]
+const viewItems = computed(() => [
+  { value: 'table', label: label('表格', 'Table') },
+  { value: 'list', label: label('清單', 'List') },
+  { value: 'cards', label: label('卡片', 'Cards') },
+])
 
 function setDefaultView(view: string) {
   emitOptions({ ...tableOptions.value, defaultView: view as TableOptions['defaultView'] })
@@ -152,10 +155,10 @@ function onUnitInput(text: string) {
   emitOptions({ ...numberOptions.value, unit: text.trim() || null })
 }
 
-const imageItems = [
-  { value: 'single', label: '單張 Single' },
-  { value: 'multiple', label: '多張 Multiple' },
-]
+const imageItems = computed(() => [
+  { value: 'single', label: label('單張', 'Single') },
+  { value: 'multiple', label: label('多張', 'Multiple') },
+])
 
 function setImageMode(mode: string) {
   emitOptions({ ...imageOptions.value, multiple: mode === 'multiple' })
@@ -178,11 +181,11 @@ const hasNoOptions = computed(() => ['TEXT', 'LONG_TEXT', 'TAGS', 'DATE'].includ
           :disabled="disabled"
           @click="setInteger"
         />
-        <span :id="ids.integerLabel">整數 Integer</span>
+        <span :id="ids.integerLabel">{{ label('整數', 'Integer') }}</span>
       </div>
 
       <div class="nl-field">
-        <label class="nl-label" :for="ids.min">最小值 Min</label>
+        <label class="nl-label" :for="ids.min">{{ label('最小值', 'Min') }}</label>
         <input
           :id="ids.min"
           class="nl-input"
@@ -198,7 +201,7 @@ const hasNoOptions = computed(() => ['TEXT', 'LONG_TEXT', 'TAGS', 'DATE'].includ
       </div>
 
       <div class="nl-field">
-        <label class="nl-label" :for="ids.max">最大值 Max</label>
+        <label class="nl-label" :for="ids.max">{{ label('最大值', 'Max') }}</label>
         <input
           :id="ids.max"
           class="nl-input"
@@ -215,7 +218,7 @@ const hasNoOptions = computed(() => ['TEXT', 'LONG_TEXT', 'TAGS', 'DATE'].includ
       </div>
 
       <div class="nl-field">
-        <label class="nl-label" :for="ids.unit">單位 Unit</label>
+        <label class="nl-label" :for="ids.unit">{{ label('單位', 'Unit') }}</label>
         <input
           :id="ids.unit"
           class="nl-input"
@@ -229,7 +232,7 @@ const hasNoOptions = computed(() => ['TEXT', 'LONG_TEXT', 'TAGS', 'DATE'].includ
 
     <template v-else-if="props.kind === 'IMAGE'">
       <SegControl
-        label="數量 Count"
+        :label="label('數量', 'Count')"
         :items="imageItems"
         :model-value="imageOptions.multiple ? 'multiple' : 'single'"
         :disabled="disabled"
@@ -253,9 +256,9 @@ const hasNoOptions = computed(() => ['TEXT', 'LONG_TEXT', 'TAGS', 'DATE'].includ
     />
 
     <template v-else-if="props.kind === 'LIST'">
-      <span class="nl-label">項目欄位 Item fields</span>
+      <span class="nl-label">{{ label('項目欄位', 'Item fields') }}</span>
       <SubFieldsEditor
-        label="項目欄位 Item fields"
+        :label="label('項目欄位', 'Item fields')"
         :fields="listFields"
         :type-choices="typeChoices"
         :disabled="disabled"
@@ -264,17 +267,17 @@ const hasNoOptions = computed(() => ['TEXT', 'LONG_TEXT', 'TAGS', 'DATE'].includ
     </template>
 
     <template v-else-if="props.kind === 'TABLE'">
-      <span class="nl-label">欄位 Columns</span>
+      <span class="nl-label">{{ label('欄位', 'Columns') }}</span>
       <SubFieldsEditor
-        label="欄位 Columns"
+        :label="label('欄位', 'Columns')"
         :fields="tableOptions.columns"
         :type-choices="typeChoices"
         :disabled="disabled"
         @update:fields="setColumns"
       />
-      <span class="nl-label">預設檢視 Default view</span>
+      <span class="nl-label">{{ label('預設檢視', 'Default view') }}</span>
       <SegControl
-        label="預設檢視 Default view"
+        :label="label('預設檢視', 'Default view')"
         :items="viewItems"
         :model-value="tableOptions.defaultView"
         :disabled="disabled"
@@ -282,7 +285,7 @@ const hasNoOptions = computed(() => ['TEXT', 'LONG_TEXT', 'TAGS', 'DATE'].includ
       />
     </template>
 
-    <p v-else-if="hasNoOptions" class="slot-opts__muted">此類型沒有額外設定 No extra options</p>
+    <p v-else-if="hasNoOptions" class="slot-opts__muted">{{ label('此類型沒有額外設定', 'No extra options') }}</p>
   </div>
 </template>
 
