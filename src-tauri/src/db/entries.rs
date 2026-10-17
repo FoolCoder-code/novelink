@@ -175,15 +175,16 @@ pub fn create_entry(
     };
     entry.handle = unique_handle(&|k| taken.contains(k), &base);
     tx.execute(
-        "INSERT INTO entries (id, type_id, created_at, updated_at, handle, handle_key)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO entries (id, type_id, created_at, updated_at, handle, handle_key, name)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
             entry.id,
             entry.type_id,
             entry.created_at,
             entry.updated_at,
             entry.handle,
-            normalize_key(&entry.handle)
+            normalize_key(&entry.handle),
+            primary.unwrap_or("")
         ],
     )?;
     if let Some(text) = primary {
@@ -572,6 +573,19 @@ mod tests {
             texts(&conn, &f.id),
             vec![("Bob".to_string(), true), ("Bobby".to_string(), false)]
         );
+    }
+
+    #[test]
+    fn create_writes_name_column_from_primary_alias() {
+        let (_dir, conn) = group();
+        let e = create_entry(&conn, "t1", Some("  Ann  ")).unwrap();
+        let f = create_entry(&conn, "t1", None).unwrap();
+        let name = |id: &str| -> String {
+            conn.query_row("SELECT name FROM entries WHERE id = ?1", [id], |r| r.get(0))
+                .unwrap()
+        };
+        assert_eq!(name(&e.id), "Ann");
+        assert_eq!(name(&f.id), "");
     }
 
     #[test]
