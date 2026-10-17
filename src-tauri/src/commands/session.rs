@@ -7,6 +7,7 @@ use rusqlite::{Connection, params};
 
 use crate::db::entries::list_entries;
 use crate::db::manuscript::{NodeKind, book_word_count, create_node};
+use crate::db::entry_move::recover_entry_moves;
 use crate::db::orphans::prune_orphan_rows;
 use crate::db::registry::{list_groups, open_registry, set_stats, upsert_group, upsert_project};
 use crate::db::{
@@ -108,6 +109,13 @@ fn record_project(registry: Option<&Path>, conn: &Connection, folder: &Path) {
         let entries = list_entries(conn, None)?.len() as i64;
         set_stats(reg, &id, book_word_count(conn)?, entries)
     });
+}
+
+/// Best effort: a failed recovery keeps its markers for the next open.
+fn recover_moves(conn: &Connection, group_path: &Path) {
+    if let Err(e) = recover_entry_moves(conn, group_path) {
+        log::error!("entry move recovery: {e}");
+    }
 }
 
 /// Best effort: a failed cleanup must not block opening the project.
@@ -304,6 +312,9 @@ pub fn session_open_project_impl(
     }
     let (conn, group_status) = open_project_healed(&file, registry)?;
     if group_status == GroupStatus::Attached {
+        if let Some(gp) = meta_get(&conn, "group_path")? {
+            recover_moves(&conn, Path::new(&gp));
+        }
         prune_orphans(&conn);
         if let Some(gp) = meta_get(&conn, "group_path")? {
             let id = meta_get(&conn, "id")?.unwrap_or_default();
