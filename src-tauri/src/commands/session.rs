@@ -7,6 +7,7 @@ use rusqlite::{Connection, params};
 
 use crate::db::entries::list_entries;
 use crate::db::manuscript::{NodeKind, book_word_count, create_node};
+use crate::db::orphans::prune_orphan_rows;
 use crate::db::registry::{list_groups, open_registry, set_stats, upsert_group, upsert_project};
 use crate::db::{
     DbError, GroupStatus, create_group, create_project, meta_get, meta_set, open_group,
@@ -288,6 +289,8 @@ pub fn session_open_project_impl(
     }
     let (conn, group_status) = open_project_healed(&file, registry)?;
     if group_status == GroupStatus::Attached {
+        // Best effort: a failed cleanup must not block opening the project.
+        let _ = prune_orphan_rows(&conn);
         if let Some(gp) = meta_get(&conn, "group_path")? {
             let id = meta_get(&conn, "id")?.unwrap_or_default();
             let _ = add_member(Path::new(&gp), &id, folder);
