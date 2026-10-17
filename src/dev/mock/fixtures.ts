@@ -202,6 +202,11 @@ const CHARACTER_VALUES: Record<string, [string, string, ValueSource][]> = {
     ['s-age', '33', 'own'],
     ['s-status', '"alive"', 'own'],
     ['s-faction', '"e-customs"', 'own'],
+    [
+      's-summary',
+      `"海關的登記簿上，一行墨跡最深的紀錄是 e:e-linmo 的入港時間。她查到他替 e:e-hgs 跑夜班，持有的信物是 a:e-linmo:ra-1，卻始終沒有寫進報告。"`,
+      'own',
+    ],
   ],
   'e-laozhong': [
     ['s-full', '"老鐘"', 'own'],
@@ -681,6 +686,7 @@ export function buildSampleWorld(scope: WorldScope, variant: 'full' | 'empty' = 
           otherHandle: 'hgs',
           head: '隸屬',
           values: [{ id: 'ra-1', text: '商會信差', sort: 0 }],
+          valueIds: ['ra-1'],
         },
       ],
     },
