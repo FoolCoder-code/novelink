@@ -2,6 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useConfirmStore } from '@/stores/confirm'
+import { useLanguageStore } from '@/stores/language'
 import { useDirtyStore } from '@/stores/dirty'
 import ConfirmDialog from './ConfirmDialog.vue'
 
@@ -22,6 +23,24 @@ describe('ConfirmDialog', () => {
   it('renders nothing while no change is pending', () => {
     const wrapper = mount(ConfirmDialog)
     expect(wrapper.find('[role="alertdialog"]').exists()).toBe(false)
+  })
+
+  it('shows only the primary text when the secondary language is off', async () => {
+    const language = useLanguageStore()
+    language.setPrimary('en')
+    language.setSecondary('off')
+    try {
+      const wrapper = mount(ConfirmDialog, { attachTo: document.body })
+      const { result, store } = openDialog()
+      await flushPromises()
+      expect(wrapper.find('h2').text()).toBe('Unsaved changes')
+      store.answer('cancel')
+      await result
+      wrapper.unmount()
+    } finally {
+      language.setPrimary('zh-Hant')
+      language.setSecondary('en')
+    }
   })
 
   it('shows an accessible alert dialog with three buttons', async () => {
