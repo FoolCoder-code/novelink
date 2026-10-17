@@ -9,6 +9,7 @@ import {
   mentionTriggerAt,
   spliceMention,
   type MentionTrigger,
+  type TextSegment,
   type TokenState,
 } from '@/db/mention'
 import { useLabel } from '@/i18n/label'
@@ -37,6 +38,8 @@ const mirror = ref<HTMLDivElement | null>(null)
 const wrap = ref<HTMLDivElement | null>(null)
 const byRaw = useMentionResolution(computed(() => props.modelValue))
 
+const focused = ref(false)
+
 const segments = computed(() =>
   highlightSegments(props.modelValue, (raw): TokenState => {
     const found = byRaw.value[raw]
@@ -44,6 +47,26 @@ const segments = computed(() =>
     return found.status === 'resolved' ? 'resolved' : 'broken'
   }),
 )
+
+interface ShownSegment {
+  text: string
+  token?: NonNullable<TextSegment['token']>
+  start: number
+  end: number
+}
+
+/** Raw offsets let a click on the rendered text place the caret. Unfocused, resolved tokens show their display value. */
+const shown = computed<ShownSegment[]>(() => {
+  let start = 0
+  return segments.value.map((seg) => {
+    const end = start + seg.text.length
+    const at = start
+    start = end
+    const resolved = seg.token && byRaw.value[seg.token.raw]
+    const display = !focused.value && resolved?.status === 'resolved' ? resolved.display : seg.text
+    return { text: display, token: seg.token, start: at, end }
+  })
+})
 /** A trailing newline needs a glyph, or the mirror is one line short. */
 const mirrorText = computed(() => (props.modelValue.endsWith('\n') ? ' ' : ''))
 
@@ -60,16 +83,44 @@ let trigger: MentionTrigger | null = null
 let composing = false
 let requestSeq = 0
 
-/** Fits the height to the content. CSS max-height caps it, then the textarea scrolls. */
+/** Fits the height to the longer of the raw text and the rendered text. CSS max-height caps it. */
 function grow() {
   const el = area.value
   if (!el) return
   el.style.height = 'auto'
-  el.style.height = `${el.scrollHeight}px`
+  const rendered = mirror.value?.scrollHeight ?? 0
+  el.style.height = `${Math.max(el.scrollHeight, rendered)}px`
 }
 
 function syncScroll() {
   if (area.value && mirror.value) mirror.value.scrollTop = area.value.scrollTop
+}
+
+/** Caret index in the raw text for a click on the rendered text. Tokens go to their end. */
+function rawCaretAt(event: MouseEvent): number {
+  const target = (event.target as HTMLElement).closest<HTMLElement>('[data-start]')
+  if (!target) return props.modelValue.length
+  const start = Number(target.dataset.start)
+  if (target.classList.contains('mt-token')) return Number(target.dataset.end)
+  const range = document.caretRangeFromPoint?.(event.clientX, event.clientY)
+  if (range && target.contains(range.startContainer)) return start + range.startOffset
+  return Number(target.dataset.end)
+}
+
+/** Unfocused, a click edits the raw text at the clicked spot. */
+function onMirrorDown(event: MouseEvent) {
+  const el = area.value
+  if (!el || focused.value) return
+  event.preventDefault()
+  const at = rawCaretAt(event)
+  focused.value = true
+  el.focus()
+  el.setSelectionRange(at, at)
+}
+
+function onBlur() {
+  close()
+  focused.value = false
 }
 
 function close() {
@@ -158,6 +209,7 @@ function onKeydown(event: KeyboardEvent) {
 
 function onInput(event: Event) {
   const el = event.target as HTMLTextAreaElement
+  focused.value = true
   emit('update:modelValue', el.value)
   grow()
   if (composing || (event as InputEvent).isComposing) return close()
@@ -166,6 +218,7 @@ function onInput(event: Event) {
 
 function onCompositionStart() {
   composing = true
+  focused.value = true
   close()
 }
 
@@ -177,14 +230,24 @@ watch(
   () => props.modelValue,
   () => nextTick(grow),
 )
+watch([focused, byRaw], () => nextTick(grow), { deep: true })
 </script>
 
 <template>
-  <div ref="wrap" class="mt-field" :class="{ 'is-readonly': disabled }">
-    <div ref="mirror" class="mt-mirror" aria-hidden="true">
-      <template v-for="(seg, i) in segments" :key="i">
-        <span v-if="seg.token" class="mt-token" :class="`is-${seg.token.state}`">{{ seg.text }}</span>
-        <template v-else>{{ seg.text }}</template>
+  <div ref="wrap" class="mt-field" :class="{ 'is-readonly': disabled, 'is-rendered': !focused }">
+    <div ref="mirror" class="mt-mirror" aria-hidden="true" @mousedown="onMirrorDown">
+      <template v-for="(seg, i) in shown" :key="i">
+        <span
+          v-if="seg.token"
+          class="mt-token"
+          :class="`is-${seg.token.state}`"
+          :data-start="seg.start"
+          :data-end="seg.end"
+          :title="focused ? undefined : seg.token.raw"
+          :aria-label="focused ? undefined : seg.token.raw"
+          >{{ seg.text }}</span
+        >
+        <span v-else :data-start="seg.start" :data-end="seg.end">{{ seg.text }}</span>
       </template>{{ mirrorText }}
     </div>
     <textarea
@@ -205,7 +268,8 @@ watch(
       @input="onInput"
       @keydown="onKeydown"
       @scroll="syncScroll"
-      @blur="close"
+      @focus="focused = true"
+      @blur="onBlur"
       @compositionstart="onCompositionStart"
       @compositionend="onCompositionEnd"
     />
@@ -236,6 +300,8 @@ watch(
 
 <style scoped>
 .mt-field { position: relative; }
+.mt-field.is-rendered .nl-input.nl-textarea { pointer-events: none; }
+.mt-field.is-rendered .mt-mirror { pointer-events: auto; overflow-y: auto; cursor: text; }
 .nl-input.nl-textarea {
   position: relative;
   z-index: 1;

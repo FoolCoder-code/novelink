@@ -57,4 +57,15 @@ describe('LongTextField', () => {
     const wrapper = mountField({ modelValue: '見 @hero', disabled: true })
     await vi.waitFor(() => expect(wrapper.find('.mt-chip__name').text()).toBe('林默'))
   })
+
+  it('shows no mention chips for an editable field', async () => {
+    const { resolveMentions } = await import('@/api/mention')
+    vi.mocked(resolveMentions).mockImplementation(async (texts) =>
+      texts.map(() => ({ status: 'resolved', entryId: 'e1', display: '林默', kind: { type: 'name' } })),
+    )
+    const wrapper = mountField({ modelValue: '見 @hero' })
+    await vi.waitFor(() => expect(wrapper.find('.mt-token.is-resolved').text()).toBe('林默'), { timeout: 3000 })
+    expect(wrapper.find('.mt-chips').exists()).toBe(false)
+    vi.mocked(resolveMentions).mockResolvedValue([])
+  })
 })
