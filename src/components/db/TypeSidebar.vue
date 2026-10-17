@@ -18,8 +18,15 @@ const dialogOpen = ref(false)
 const prefix = computed(() => (session.kind === 'group' ? '/group/db' : '/db'))
 const activeTypeId = computed(() => (typeof route.params.typeId === 'string' ? route.params.typeId : null))
 
-function typeTo(id: string): string {
+// Keeps the Slots sub-page when switching types; other sub-pages are per-entry.
+const onSlots = computed(() => route.matched.at(-1)?.path.endsWith('/:typeId/slots') ?? false)
+
+function typeBase(id: string): string {
   return `${prefix.value}/${id}`
+}
+
+function typeTo(id: string): string {
+  return onSlots.value ? `${typeBase(id)}/slots` : typeBase(id)
 }
 
 const INHERITED_NAME = '從群組繼承 Inherited from group'
@@ -40,7 +47,7 @@ function isActive(t: EffectiveType): boolean {
 async function onCreated(typeId: string) {
   dialogOpen.value = false
   await db.refresh()
-  await router.push(typeTo(typeId))
+  await router.push(typeBase(typeId))
 }
 </script>
 
