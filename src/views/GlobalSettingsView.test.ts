@@ -25,15 +25,16 @@ describe('GlobalSettingsView', () => {
     expect(w.get('h2').text()).toBe('版面 Layout')
   })
 
-  it('renders the inspector switch labelled and described for accessibility', () => {
+  it('renders the inspector switch labelled with an info tip before its title', () => {
     const w = mountView()
     const switches = w.findAll('[role="switch"]')
     expect(switches).toHaveLength(2)
     const sw = switches[0]!
     expect(sw.attributes('aria-checked')).toBe('false')
     expect(w.get('label[for="inspector-persistent"]').text()).toContain('右側面板常駐 Keep the right panel visible')
-    expect(sw.attributes('aria-describedby')).toBe('inspector-persistent-help')
-    expect(w.get('#inspector-persistent-help').classes()).toContain('nl-help')
+    expect(w.get('.nl-switch').element.firstElementChild?.classList).toContain('info-tip')
+    expect(w.get('.info-tip button').attributes('aria-label')).toBe('說明 Info')
+    expect(w.get('[role="tooltip"]').text()).toBe('關閉時，右側面板只在有內容時顯示 Shown only when it has content')
     expect(w.get('.nl-switch__track').attributes('type')).toBe('button')
   })
 
