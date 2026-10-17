@@ -38,7 +38,7 @@ const emit = defineEmits<{ navigate: [target: 'db' | 'timeline' | 'settings'] }>
 
 .gh__count { color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
 
-.gh__actions { display: flex; gap: 4px; margin-left: auto; }
+.gh__actions { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
 
 .gh__actions .nl-btn { color: var(--accent-text); }
 </style>
