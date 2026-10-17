@@ -12,13 +12,16 @@ import {
   createRelation,
   deleteRelation,
   deleteRelationAlias,
+  listDerivedAliases,
   listRelationAliases,
   listRelationsForEntry,
   setRelationBidirectional,
   updateRelationKind,
+  type DerivedAlias,
   type Relation,
   type RelationAlias,
 } from '@/api/timeline'
+import { formatMention } from '@/db/mention'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
@@ -51,7 +54,7 @@ const DIRECTION_TEXT: Record<Direction, string> = {
   both: '↔ 雙向',
 }
 
-const props = defineProps<{ entryId: string }>()
+const props = defineProps<{ entryId: string; handle: string }>()
 const emit = defineEmits<{ changed: [] }>()
 
 const GROUP_ERROR = '這是群組的關係，請在群組中修改 This relation belongs to the group'
@@ -65,6 +68,7 @@ const uid = useId()
 const prefix = computed(() => (session.kind === 'group' ? '/group/db' : '/db'))
 
 const rows = ref<RelRow[]>([])
+const derived = ref<DerivedAlias[]>([])
 const names = ref<Record<string, EntryName>>({})
 const invalid = ref<string | null>(null)
 const confirmingId = ref<string | null>(null)
@@ -139,7 +143,7 @@ const groups = computed(() => {
 async function load() {
   const id = props.entryId
   try {
-    const list = await listRelationsForEntry(id)
+    const [list, derivedList] = await Promise.all([listRelationsForEntry(id), listDerivedAliases(id)])
     const aliasLists = await Promise.all(list.map((r) => listRelationAliases(r.id)))
     const others = [
       ...new Set(list.map((r) => (r.sourceEntryId === id ? r.targetEntryId : r.sourceEntryId))),
@@ -147,6 +151,7 @@ async function load() {
     const found = others.length > 0 ? await getEntryNames(others) : []
     if (props.entryId !== id) return
     names.value = Object.fromEntries(found.map((n) => [n.id, n]))
+    derived.value = derivedList
     rows.value = list.map((relation, i) => {
       const out = relation.sourceEntryId === id
       return {
@@ -196,6 +201,18 @@ function revertKind(row: RelRow, event: Event) {
 async function removeRelation(row: RelRow) {
   confirmingId.value = null
   await mutate(() => deleteRelation(row.relation.id))
+}
+
+function mentionOf(alias: DerivedAlias, index: number): string {
+  return formatMention({ handle: props.handle, head: alias.head, other: alias.otherHandle, idx: index + 1 })
+}
+
+async function copyMention(text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+  } catch (e) {
+    toast.pushError(e)
+  }
 }
 
 function draftKey(relationId: string, side: AliasSide): string {
@@ -335,6 +352,7 @@ watch(
   () => props.entryId,
   () => {
     rows.value = []
+    derived.value = []
     invalid.value = null
     confirmingId.value = null
     void load()
@@ -484,6 +502,30 @@ onBeforeUnmount(() => clearTimeout(timer))
       </template>
     </table>
 
+    <div v-if="derived.length > 0" class="rt__derived">
+      <h3 class="rt__sub">派生別名 Derived aliases</h3>
+      <ul class="rt__derived-list">
+        <li v-for="alias in derived" :key="alias.key" class="rt__derived-row">
+          <span class="rt__mono">{{ alias.key }}</span>
+          <ul class="rt__pills" :aria-label="`${alias.key} 別名值 Values`">
+            <li v-for="(value, i) in alias.values" :key="value.id" class="nl-pill">
+              {{ value.text }}
+              <span class="rt__mono">{{ mentionOf(alias, i) }}</span>
+              <button
+                type="button"
+                class="nl-btn nl-btn--ghost nl-btn--xs"
+                :aria-label="`複製引用 Copy ${mentionOf(alias, i)}`"
+                @click="copyMention(mentionOf(alias, i))"
+              >
+                複製 Copy
+              </button>
+            </li>
+          </ul>
+          <span v-if="alias.values.length === 0" class="nl-help">尚無別名值</span>
+        </li>
+      </ul>
+    </div>
+
     <form class="rt__form" aria-label="新增關係 Add relation" @submit.prevent="addRelation">
       <label class="nl-label" :for="kindId">種類 Kind</label>
       <input
@@ -601,6 +643,35 @@ onBeforeUnmount(() => clearTimeout(timer))
 }
 .rt__kind {
   width: 96px;
+}
+.rt__sub {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.rt__derived {
+  display: grid;
+  gap: var(--space-2);
+}
+.rt__derived-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rt__derived-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.rt__mono {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
 }
 .rt__kind-group {
   display: inline-flex;

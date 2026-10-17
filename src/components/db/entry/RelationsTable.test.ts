@@ -8,10 +8,12 @@ import {
   createRelation,
   deleteRelation,
   deleteRelationAlias,
+  listDerivedAliases,
   listRelationAliases,
   listRelationsForEntry,
   setRelationBidirectional,
   updateRelationKind,
+  type DerivedAlias,
   type Relation,
   type RelationAlias,
 } from '@/api/timeline'
@@ -44,6 +46,22 @@ const relations: Relation[] = [
 const names = [
   { id: 'e2', handle: 'e2', name: '灰港商會', typeId: 't-fac', source: 'own' as const },
   { id: 'e3', handle: 'e3', name: '沈舟', typeId: 't-char', source: 'own' as const },
+]
+
+const derivedAliases: DerivedAlias[] = [
+  {
+    key: '隸屬:e2',
+    relationId: 'r1',
+    side: 'source',
+    otherEntryId: 'e2',
+    otherHandle: 'e2',
+    head: '隸屬',
+    values: [
+      { id: 'd1', text: '商會信差', sort: 0 },
+      { id: 'd2', text: '港邊人', sort: 1 },
+    ],
+  },
+  { key: '同伴:e3', relationId: 'r2', side: 'target', otherEntryId: 'e3', otherHandle: 'e3', head: '同伴', values: [] },
 ]
 
 const stub = { render: () => null }
@@ -80,7 +98,7 @@ async function mountTable({ kind = 'project', search = [] }: MountOptions = {}) 
     ],
   })
   const wrapper = mount(RelationsTable, {
-    props: { entryId: 'e1' },
+    props: { entryId: 'e1', handle: 'mo' },
     global: { plugins: [pinia, router] },
     attachTo: document.body,
   })
@@ -104,6 +122,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(listRelationsForEntry).mockResolvedValue(relations)
   vi.mocked(listRelationAliases).mockImplementation((id) => Promise.resolve(relationAliases(id)))
+  vi.mocked(listDerivedAliases).mockResolvedValue(derivedAliases)
   vi.mocked(getEntryNames).mockResolvedValue(names)
   vi.mocked(createRelation).mockResolvedValue(relations[0])
   vi.mocked(updateRelationKind).mockResolvedValue(relations[0])
@@ -582,5 +601,43 @@ describe('RelationsTable group relations', () => {
     expect(row.find('.rt__origin').exists()).toBe(false)
     expect(row.find('button[role="switch"]').exists()).toBe(true)
     expect(row.find('input[aria-label="種類 Kind"]').exists()).toBe(true)
+  })
+})
+
+describe('RelationsTable derived aliases', () => {
+  it('lists each derived alias key with its ordered values', async () => {
+    const { wrapper } = await mountTable()
+    const section = wrapper.find('.rt__derived')
+    expect(section.find('h3').text()).toBe('派生別名 Derived aliases')
+    const rows = section.findAll('li.rt__derived-row')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].find('.rt__mono').text()).toBe('隸屬:e2')
+    expect(rows[0].findAll('.nl-pill').map((p) => p.text())).toEqual(['商會信差 @mo:隸屬:e2 複製 Copy', '港邊人 @mo:隸屬:e2:2 複製 Copy'])
+    expect(rows[1].text()).toContain('尚無別名值')
+  })
+
+  it('writes the indexed mention to the clipboard', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const { wrapper } = await mountTable()
+    const copy = wrapper.find('button[aria-label="複製引用 Copy @mo:隸屬:e2:2"]')
+    await copy.trigger('click')
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith('@mo:隸屬:e2:2')
+  })
+
+  it('reports a clipboard failure through the toast', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'))
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const { wrapper, pushError } = await mountTable()
+    await wrapper.find('button[aria-label="複製引用 Copy @mo:隸屬:e2"]').trigger('click')
+    await flushPromises()
+    expect(pushError).toHaveBeenCalled()
+  })
+
+  it('hides the section when the entry has no derived aliases', async () => {
+    vi.mocked(listDerivedAliases).mockResolvedValue([])
+    const { wrapper } = await mountTable()
+    expect(wrapper.find('.rt__derived').exists()).toBe(false)
   })
 })

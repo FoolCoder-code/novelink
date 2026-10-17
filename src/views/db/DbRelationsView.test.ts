@@ -5,7 +5,7 @@ import { h, type Component } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { getEntryNames, getTypeCounts } from '@/api/summary'
 import { getEntry, listEntryAliases, listTypes, type EffectiveAlias, type EffectiveEntry, type EffectiveType } from '@/api/world'
-import { listRelationsForEntry } from '@/api/timeline'
+import { listDerivedAliases, listRelationsForEntry } from '@/api/timeline'
 import AliasEditor from '@/components/db/entry/AliasEditor.vue'
 import AliasPreview from '@/components/db/entry/AliasPreview.vue'
 import HandleField from '@/components/db/entry/HandleField.vue'
@@ -91,6 +91,7 @@ beforeEach(() => {
   vi.mocked(getEntry).mockImplementation((id) => Promise.resolve(entryOf(id)))
   vi.mocked(listEntryAliases).mockResolvedValue(aliases)
   vi.mocked(listRelationsForEntry).mockResolvedValue([])
+  vi.mocked(listDerivedAliases).mockResolvedValue([])
   vi.mocked(getEntryNames).mockResolvedValue([])
 })
 
