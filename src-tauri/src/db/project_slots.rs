@@ -43,15 +43,19 @@ fn missing_project_slot(conn: &Connection, id: &str) -> Result<DbError> {
     })
 }
 
-/// Group and project slots of one group type share one name space.
-fn ensure_unique_name(
+/// Effective slots of one group type share one name space: group slots (under their override's
+/// name when overridden) and project slots. `except_id` is the slot being renamed, group or project.
+pub(super) fn ensure_unique_name(
     conn: &Connection,
     group_type_id: &str,
     name: &str,
     except_id: Option<&str>,
 ) -> Result<()> {
     let taken: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM grp.slots WHERE type_id = ?1 AND name = ?2)
+        "SELECT EXISTS(SELECT 1 FROM grp.slots g
+                       LEFT JOIN main.project_slot_overrides o ON o.group_slot_id = g.id
+                       WHERE g.type_id = ?1 AND g.id IS NOT ?3
+                         AND (CASE WHEN o.group_slot_id IS NULL THEN g.name ELSE o.name END) = ?2)
          OR EXISTS(SELECT 1 FROM main.project_slots
                    WHERE group_type_id = ?1 AND name = ?2 AND id IS NOT ?3)",
         params![group_type_id, name, except_id],

@@ -21,6 +21,7 @@ pub mod project_slots;
 pub mod relations;
 pub mod save;
 mod schema;
+pub mod slot_overrides;
 pub use schema::{GROUP_MIGRATIONS, PROJECT_MIGRATIONS};
 pub mod summary;
 mod tx;

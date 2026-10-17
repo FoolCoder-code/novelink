@@ -33,7 +33,7 @@ export interface EffectiveType {
 }
 
 /** `group` slots are read-only in a project. `project` slots are the project's own on a group type. */
-export type SlotOrigin = 'own' | 'group' | 'project'
+export type SlotOrigin = 'own' | 'group' | 'overridden' | 'project'
 
 export interface Slot {
   id: string
@@ -132,6 +132,22 @@ export function deleteProjectSlot(id: string): Promise<void> {
 
 export function reorderProjectSlots(groupTypeId: string, ids: string[]): Promise<void> {
   return recordSaved(call<void>('project_slots_reorder', { groupTypeId, ids }))
+}
+
+/** Replaces a group slot's properties in this project. The kind is the group's and cannot change. */
+export function setProjectSlotOverride(
+  groupSlotId: string,
+  name: string,
+  required: boolean,
+  showInList: boolean,
+  optionsJson: string | null,
+): Promise<Slot> {
+  return recordSaved(call<Slot>('project_slot_override_set', { groupSlotId, name, required, showInList, optionsJson }))
+}
+
+/** Reverts a group slot to the group's definition. Values are kept. */
+export function clearProjectSlotOverride(groupSlotId: string): Promise<Slot> {
+  return recordSaved(call<Slot>('project_slot_override_clear', { groupSlotId }))
 }
 
 export type EntrySource = 'own' | 'group' | 'overridden'

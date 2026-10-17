@@ -23,12 +23,14 @@ pub struct EffectiveType {
 }
 
 /// `Own` is a slot of an own type or of the group's own window. `Group` is read-only in a project.
+/// `Overridden` is a group slot whose properties the project replaced (kind and id stay the group's).
 /// `Project` is a project slot on a group type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SlotOrigin {
     Own,
     Group,
+    Overridden,
     Project,
 }
 
@@ -141,12 +143,50 @@ fn tag_slots(slots: Vec<Slot>, origin: SlotOrigin) -> Vec<EffectiveSlot> {
         .collect()
 }
 
+/// Group slot columns with the project's override applied. Column 8 says whether an override exists.
+/// Options use `CASE`, not `COALESCE`, because an override may clear them to NULL.
+const GROUP_SLOT_SQL: &str = "SELECT g.id, g.type_id,
+       CASE WHEN o.group_slot_id IS NULL THEN g.name ELSE o.name END,
+       g.kind,
+       CASE WHEN o.group_slot_id IS NULL THEN g.required ELSE o.required END,
+       CASE WHEN o.group_slot_id IS NULL THEN g.show_in_list ELSE o.show_in_list END,
+       CASE WHEN o.group_slot_id IS NULL THEN g.options_json ELSE o.options_json END,
+       g.sort, o.group_slot_id IS NOT NULL
+FROM grp.slots g LEFT JOIN main.project_slot_overrides o ON o.group_slot_id = g.id";
+
+fn group_slot_row(r: &Row) -> rusqlite::Result<EffectiveSlot> {
+    let overridden: bool = r.get(8)?;
+    let origin = if overridden {
+        SlotOrigin::Overridden
+    } else {
+        SlotOrigin::Group
+    };
+    Ok(EffectiveSlot {
+        slot: slot_row(r)?,
+        origin,
+    })
+}
+
+/// A group type's group slots with the project's overrides applied, in group order.
+fn group_slots_effective(conn: &Connection, type_id: &str) -> Result<Vec<EffectiveSlot>> {
+    let sql = format!("{GROUP_SLOT_SQL} WHERE g.type_id = ?1 ORDER BY g.sort, g.id");
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([type_id], group_slot_row)?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// One group slot as the project sees it. `None` if the group has no such slot. Needs an attached group.
+pub fn effective_group_slot(conn: &Connection, id: &str) -> Result<Option<EffectiveSlot>> {
+    let sql = format!("{GROUP_SLOT_SQL} WHERE g.id = ?1");
+    Ok(conn.query_row(&sql, [id], group_slot_row).optional()?)
+}
+
 /// A group type's group slots first, then the project's own slots on it.
 pub fn list_effective_slots(conn: &Connection, type_id: &str) -> Result<Vec<EffectiveSlot>> {
     match get_effective_type(conn, type_id)?.source {
         TypeSource::Own => Ok(tag_slots(raw_slots(conn, "main", type_id)?, SlotOrigin::Own)),
         TypeSource::Group => {
-            let mut out = tag_slots(raw_slots(conn, "grp", type_id)?, SlotOrigin::Group);
+            let mut out = group_slots_effective(conn, type_id)?;
             out.extend(tag_slots(
                 list_project_slots(conn, type_id)?,
                 SlotOrigin::Project,
