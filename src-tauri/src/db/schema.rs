@@ -281,17 +281,41 @@ fn backfill_handles(tx: &Transaction) -> Result<()> {
 /// Version 1 = shared DDL plus the project-only tables. Version 2 = unique indexes.
 /// Version 3 = handles and alias keys. Version 4 = two-way relations and alias sides.
 /// Version 5 = entry name and handle-sync flag.
+/// Version 6: project-owned slots on group types, and their values on group entries.
+/// Group slot ids are not in this file, so `group_type_id` has no FK.
+const V6_PROJECT: &str = "
+CREATE TABLE project_slots (
+  id TEXT PRIMARY KEY NOT NULL,
+  group_type_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('TEXT','LONG_TEXT','NUMBER','DATE','SELECT','MULTI_SELECT','TAGS','RELATION','LIST','TABLE','IMAGE')),
+  required INTEGER NOT NULL DEFAULT 0,
+  show_in_list INTEGER NOT NULL DEFAULT 0,
+  options_json TEXT,
+  sort INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE INDEX project_slots_type ON project_slots(group_type_id);
+
+CREATE TABLE project_slot_values (
+  group_entry_id TEXT NOT NULL,
+  slot_id TEXT NOT NULL REFERENCES project_slots(id) ON DELETE CASCADE,
+  value_json TEXT NOT NULL,
+  PRIMARY KEY (group_entry_id, slot_id)
+) STRICT;
+";
+
 pub const PROJECT_MIGRATIONS: &[Step] = &[
     Step::Sql(concat!(common_ddl!(), project_ddl!())),
     Step::Sql(concat!(shared_v2_ddl!(), project_v2_ddl!())),
     Step::Rust(upgrade_v3_project),
     Step::Sql(V4),
     Step::Sql(V5),
+    Step::Sql(V6_PROJECT),
 ];
 
 /// Version 1 = shared DDL plus the group-only tables. Version 2 = unique indexes.
 /// Version 3 = handles and alias keys. Version 4 = two-way relations and alias sides.
-/// Version 5 = entry name and handle-sync flag.
+/// Version 5 = entry name and handle-sync flag. Version 6 (project only) = project slots.
 pub const GROUP_MIGRATIONS: &[Step] = &[
     Step::Sql(concat!(common_ddl!(), group_ddl!())),
     Step::Sql(shared_v2_ddl!()),
@@ -386,8 +410,18 @@ mod tests {
         "entry_value_overrides",
         "entry_alias_additions",
         "event_overrides",
+        "project_slots",
+        "project_slot_values",
     ];
     const GROUP_ONLY: &[&str] = &["members"];
+
+    /// The version a fresh file of `kind` reaches.
+    fn current(kind: Kind) -> i64 {
+        match kind {
+            Kind::Project => PROJECT_MIGRATIONS.len() as i64,
+            Kind::Group => GROUP_MIGRATIONS.len() as i64,
+        }
+    }
 
     fn version(conn: &Connection) -> i64 {
         conn.query_row("PRAGMA user_version", [], |r| r.get(0))
@@ -427,9 +461,9 @@ mod tests {
         migrate(&mut g, Kind::Group).unwrap();
         assert_eq!(version(&g), 5);
         let mut p = create_project(&dir.path().join("p.db"), "P", None).unwrap();
-        assert_eq!(version(&p), 5);
+        assert_eq!(version(&p), 6);
         migrate(&mut p, Kind::Project).unwrap();
-        assert_eq!(version(&p), 5);
+        assert_eq!(version(&p), 6);
     }
 
     #[test]
@@ -542,7 +576,7 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let mut conn = v2_file(&dir.path().join("v2.db"), kind, &fixture());
             migrate(&mut conn, kind).unwrap();
-            assert_eq!(version(&conn), 5);
+            assert_eq!(version(&conn), current(kind));
 
             let rows = handles(&conn);
             assert_eq!(rows.len(), fixture().len());
@@ -658,8 +692,8 @@ mod tests {
                 (a.join().unwrap(), b.join().unwrap())
             });
             let (a, b) = (a.unwrap(), b.unwrap());
-            assert_eq!(version(&a), 5);
-            assert_eq!(version(&b), 5);
+            assert_eq!(version(&a), 6);
+            assert_eq!(version(&b), 6);
             assert_eq!(handles(&a), handles(&b));
         }
     }
@@ -701,7 +735,7 @@ mod tests {
             let mut conn = v3_file(&dir.path().join("v3.db"), kind);
             seed_v3_relation(&conn);
             migrate(&mut conn, kind).unwrap();
-            assert_eq!(version(&conn), 5);
+            assert_eq!(version(&conn), current(kind));
 
             let (bidi, side): (i64, String) = conn
                 .query_row(
@@ -765,8 +799,8 @@ mod tests {
                 });
                 (a.join().unwrap(), b.join().unwrap())
             });
-            assert_eq!(version(&a.unwrap()), 5);
-            assert_eq!(version(&b.unwrap()), 5);
+            assert_eq!(version(&a.unwrap()), 6);
+            assert_eq!(version(&b.unwrap()), 6);
         }
     }
 
@@ -902,21 +936,21 @@ mod tests {
     }
 
     #[test]
-    fn version_six_file_is_rejected() {
+    fn version_seven_file_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("p.db");
         drop(create_project(&path, "P", None).unwrap());
         let mut conn = open_project(&path).unwrap().0;
-        conn.execute_batch("PRAGMA user_version = 6").unwrap();
+        conn.execute_batch("PRAGMA user_version = 7").unwrap();
         let err = migrate(&mut conn, Kind::Project).unwrap_err();
         assert!(matches!(
             err,
             DbError::NewerSchema {
-                found: 6,
-                supported: 5
+                found: 7,
+                supported: 6
             }
         ));
-        assert_eq!(version(&conn), 6);
+        assert_eq!(version(&conn), 7);
     }
 
     /// A version-4 file: steps 1-4 run by hand, `user_version` = 4.
@@ -962,7 +996,7 @@ mod tests {
             .unwrap();
 
             migrate(&mut conn, kind).unwrap();
-            assert_eq!(version(&conn), 5);
+            assert_eq!(version(&conn), current(kind));
             let expected = vec![
                 ("e1".to_string(), "Ann".to_string(), 0),
                 ("e2".to_string(), "Primary".to_string(), 0),
@@ -975,7 +1009,7 @@ mod tests {
             assert_eq!(kept, 4);
 
             migrate(&mut conn, kind).unwrap();
-            assert_eq!(version(&conn), 5);
+            assert_eq!(version(&conn), current(kind));
             assert_eq!(names(&conn), expected);
         }
     }
