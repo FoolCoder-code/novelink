@@ -91,6 +91,6 @@ describe('toast store', () => {
     expect(toast.current?.text).toBe('讀取失敗')
     toast.clear()
     toast.pushError(null)
-    expect(toast.current?.text).toBe('操作失敗，請再試一次。')
+    expect(toast.current?.text).toBe('操作失敗，請再試一次。 Action failed. Try again.')
   })
 })
