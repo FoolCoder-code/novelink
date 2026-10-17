@@ -42,7 +42,7 @@ describe('SlotTable', () => {
     const wrapper = mountTable()
     expect(wrapper.find('table').exists()).toBe(true)
     const headers = wrapper.findAll('th')
-    expect(headers.map((th) => th.text())).toEqual(['名稱 NAME', '類型 TYPE', '設定 OPTIONS', '必填', '列表顯示', '排序 Order'])
+    expect(headers.map((th) => th.text())).toEqual(['名稱 NAME', '類型 TYPE', '設定 OPTIONS', '必填 Required', '列表顯示 Show in list', '排序 Order'])
     for (const th of headers) expect(th.attributes('scope')).toBe('col')
   })
 
@@ -61,11 +61,11 @@ describe('SlotTable', () => {
     const wrapper = mountTable()
     const cells = wrapper.findAll('tbody tr')[0].findAll('td')
     expect(cells[3].find('.st__check').text()).toBe('✓')
-    expect(cells[3].find('.st__sr').text()).toBe('是')
+    expect(cells[3].find('.st__sr').text()).toBe('是 Yes')
     expect(cells[4].find('.st__check').exists()).toBe(true)
     const other = wrapper.findAll('tbody tr')[1].findAll('td')
     expect(other[3].find('.st__dash').text()).toBe('—')
-    expect(other[3].find('.st__sr').text()).toBe('否')
+    expect(other[3].find('.st__sr').text()).toBe('否 No')
   })
 
   it('marks only the selected row with aria-current and the tint class', () => {

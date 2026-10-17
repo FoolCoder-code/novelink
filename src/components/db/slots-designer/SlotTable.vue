@@ -49,8 +49,8 @@ defineExpose({ focusRow })
             <th scope="col">{{ label('名稱', 'NAME') }}</th>
             <th scope="col">{{ label('類型', 'TYPE') }}</th>
             <th scope="col">{{ label('設定', 'OPTIONS') }}</th>
-            <th scope="col">必填</th>
-            <th scope="col">列表顯示</th>
+            <th scope="col">{{ label('必填', 'Required') }}</th>
+            <th scope="col">{{ label('列表顯示', 'Show in list') }}</th>
             <th scope="col"><span class="st__sr">{{ label('排序', 'Order') }}</span></th>
           </tr>
         </thead>
@@ -72,18 +72,18 @@ defineExpose({ focusRow })
             <td class="st__options">{{ describeOptions(row.kind, row.options, typeNames) }}</td>
             <td>
               <template v-if="row.required">
-                <span class="st__check" aria-hidden="true">✓</span><span class="st__sr">是</span>
+                <span class="st__check" aria-hidden="true">✓</span><span class="st__sr">{{ label('是', 'Yes') }}</span>
               </template>
               <template v-else>
-                <span class="st__dash" aria-hidden="true">—</span><span class="st__sr">否</span>
+                <span class="st__dash" aria-hidden="true">—</span><span class="st__sr">{{ label('否', 'No') }}</span>
               </template>
             </td>
             <td>
               <template v-if="row.showInList">
-                <span class="st__check" aria-hidden="true">✓</span><span class="st__sr">是</span>
+                <span class="st__check" aria-hidden="true">✓</span><span class="st__sr">{{ label('是', 'Yes') }}</span>
               </template>
               <template v-else>
-                <span class="st__dash" aria-hidden="true">—</span><span class="st__sr">否</span>
+                <span class="st__dash" aria-hidden="true">—</span><span class="st__sr">{{ label('否', 'No') }}</span>
               </template>
             </td>
             <td>
