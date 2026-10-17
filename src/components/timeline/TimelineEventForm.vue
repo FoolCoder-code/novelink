@@ -19,12 +19,15 @@ const props = defineProps<{
   overridden: EventField[]
   /** The field the last validation flagged. It gets `aria-invalid` and an error border. */
   invalidField: string | null
+  /** Only events this project owns can be deleted. */
+  deletable: boolean
 }>()
 
 const emit = defineEmits<{
   submit: []
   cancel: []
   edit: []
+  delete: []
   override: [field: EventField]
   revert: [field: EventField]
 }>()
@@ -123,6 +126,9 @@ function fieldClass(field: EventField) {
       <span class="tef__mode">{{ mode === 'create' ? label('新增事件', 'New event') : label('事件', 'Event') }}</span>
       <button v-if="isView" type="button" class="nl-btn nl-btn--sm nl-btn--secondary" @click="emit('edit')">
         {{ label('編輯', 'Edit') }}
+      </button>
+      <button v-if="isView && deletable" type="button" class="nl-btn nl-btn--sm nl-btn--ghost" @click="emit('delete')">
+        {{ label('刪除', 'Delete') }}
       </button>
     </header>
 

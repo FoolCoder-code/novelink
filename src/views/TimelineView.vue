@@ -3,30 +3,60 @@ import { computed, onMounted, ref, watch } from 'vue'
 import {
   createEvent,
   createLane,
+  deleteEvent,
+  deleteLane,
   listEvents,
   listLanes,
+  renameLane,
+  reorderLanes,
   revertEventOverride,
   setEventOverride,
   updateEvent,
   type EffectiveEvent,
+  type EventDate,
   type Lane,
 } from '@/api/timeline'
 import { getManuscriptTree } from '@/api/manuscript'
 import { listEntries } from '@/api/world'
-import ViewBar from '@/components/db/ViewBar.vue'
+import ViewBar, { type ViewBarOption } from '@/components/db/ViewBar.vue'
+import LaneMenu, { type LaneOption } from '@/components/timeline/LaneMenu.vue'
 import TimelineEventForm, { type EventFormMode } from '@/components/timeline/TimelineEventForm.vue'
+import TimelineEventList from '@/components/timeline/TimelineEventList.vue'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { labelNow, useLabel } from '@/i18n/label'
-import { formatDate } from '@/timeline/date'
+import { formatDate, ordinal } from '@/timeline/date'
 import { draftFromEvent, draftIssue, emptyDraft, planSave, toInput, type EventDraft, type EventField } from '@/timeline/draft'
-import { buildLayout, PX_PER_YEAR } from '@/timeline/layout'
+import { buildLayout } from '@/timeline/layout'
+import { sortEvents, type SortKey } from '@/timeline/list'
+import { precisionOf, rangeOf, SCALES, snapToUnit, TICK_PX, unitName, type Scale } from '@/timeline/scale'
+import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 
 type PanelMode = 'idle' | 'create' | 'view' | 'edit'
+type ViewMode = 'timeline' | 'list' | 'table'
+
+interface TrackGesture {
+  laneId: string | null
+  left: number
+  x0: number
+  x1: number
+  moved: boolean
+}
+
+interface ChipDrag {
+  item: EffectiveEvent
+  x: number
+  y: number
+  moved: boolean
+}
 
 const ROW_PX = 36
+/** Pointer travel below this many pixels is a click, not a drag. */
+const DRAG_PX = 4
+/** Stands for scheduled events whose lane is unknown. */
+const NONE_LANE = '__none'
 /** Date fields are overridden together, so the start always carries its end and precision. */
 const DATE_FIELDS: EventField[] = ['start', 'end', 'precision']
 
@@ -34,6 +64,7 @@ const label = useLabel()
 const session = useSessionStore()
 const toast = useToastStore()
 const dirtyStore = useDirtyStore()
+const confirm = useConfirmStore()
 
 const isGroup = computed(() => session.kind === 'group')
 const pageTitle = computed(() => (isGroup.value ? label('群組時間軸', 'Group timeline') : label('時間軸', 'Timeline')))
@@ -50,27 +81,91 @@ const draft = ref<EventDraft>(emptyDraft())
 const snapshot = ref('')
 const invalidField = ref<string | null>(null)
 const newLaneName = ref('')
-const sortKey = ref<'created' | 'title'>('created')
+const scale = ref<Scale>('year')
+const view = ref<ViewMode>('timeline')
+const sort = ref<SortKey>('date')
+const hiddenLanes = ref<string[]>([])
+const gesture = ref<TrackGesture | null>(null)
+const chipDrag = ref<ChipDrag | null>(null)
+const chipDragged = ref(false)
+const mainEl = ref<HTMLElement | null>(null)
 
-const sortOptions = computed(() => [
-  { value: 'created', label: label('建立順序', 'Created') },
+const viewOptions = computed<ViewBarOption[]>(() => [
+  { value: 'timeline', label: label('時間軸', 'Timeline'), icon: 'columns' },
+  { value: 'list', label: label('清單', 'List'), icon: 'list' },
+  { value: 'table', label: label('表格', 'Table'), icon: 'table' },
+])
+
+const sortOptions = computed<ViewBarOption[]>(() => [
+  { value: 'date', label: label('日期', 'Date') },
   { value: 'title', label: label('標題', 'Title') },
+  { value: 'created', label: label('建立順序', 'Created') },
 ])
 
 const selected = computed(() => events.value.find((e) => e.event.id === selectedId.value) ?? null)
-const layout = computed(() => buildLayout(events.value, lanes.value))
-const unscheduled = computed(() => {
-  const list = events.value.filter((e) => e.event.start === null)
-  if (sortKey.value === 'title') list.sort((a, b) => a.event.title.localeCompare(b.event.title))
-  return list
-})
+const layout = computed(() => buildLayout(events.value, lanes.value, scale.value))
+const unscheduledAll = computed(() => events.value.filter((e) => e.event.start === null))
+const unscheduled = computed(() => sortEvents(unscheduledAll.value, sort.value))
 const panelOpen = computed(() => mode.value !== 'idle')
 const formMode = computed<EventFormMode>(() => (mode.value === 'idle' ? 'view' : mode.value))
 const inherited = computed(() => mode.value !== 'create' && selected.value !== null && selected.value.source !== 'own')
+const canDelete = computed(() => mode.value === 'view' && selected.value?.source === 'own')
 const overridden = computed<EventField[]>(() => (selected.value?.overriddenFields ?? []) as EventField[])
 const isDirty = computed(
   () => (mode.value === 'create' || mode.value === 'edit') && JSON.stringify(draft.value) !== snapshot.value,
 )
+
+const knownLaneIds = computed(() => new Set(lanes.value.map((lane) => lane.id)))
+/** The lane key a scheduled event lands on. Unknown lanes fall into the none lane, as the layout does. */
+function laneKeyOf(laneId: string | null): string {
+  return laneId !== null && knownLaneIds.value.has(laneId) ? laneId : NONE_LANE
+}
+const visibleLanes = computed(() => layout.value.lanes.filter((lane) => !hiddenLanes.value.includes(laneKeyOf(lane.laneId))))
+const laneOptions = computed<LaneOption[]>(() => {
+  const options: LaneOption[] = lanes.value.map((lane) => ({ key: lane.id, name: lane.name, origin: lane.origin }))
+  if (layout.value.lanes.some((lane) => lane.laneId === null)) {
+    options.push({ key: NONE_LANE, name: label('未分軌', 'No lane'), origin: 'none' })
+  }
+  return options
+})
+const listItems = computed(() =>
+  sortEvents(
+    events.value.filter((e) => !hiddenLanes.value.includes(laneKeyOf(e.event.laneId))),
+    sort.value,
+  ),
+)
+const caption = computed(() => {
+  const parts = [
+    label(
+      `${events.value.length} 事件 · ${unscheduledAll.value.length} 未排程`,
+      `${events.value.length} events · ${unscheduledAll.value.length} unscheduled`,
+    ),
+  ]
+  if (!isGroup.value && events.value.some((e) => e.source !== 'own')) {
+    parts.push(label('↓ 群組事件 · ● 本專案覆寫', '↓ Group event · ● Overridden here'))
+  }
+  if (selected.value) {
+    parts.push(
+      label(
+        `已選 ${selected.value.event.title} · ${unitName(scale.value)[0]}刻度`,
+        `Selected ${selected.value.event.title} · ${unitName(scale.value)[1]} scale`,
+      ),
+    )
+  }
+  return parts.join(' · ')
+})
+
+const ghost = computed(() => {
+  const g = gesture.value
+  if (!g?.moved) return null
+  const range = rangeOf(positionAt(g.x0), positionAt(g.x1), scale.value)
+  return {
+    laneId: g.laneId,
+    left: (ordinal(range.start) - layout.value.from) * layout.value.pxPerYear,
+    width: range.units * TICK_PX,
+    units: range.units,
+  }
+})
 
 const guard = useUnsavedGuard('timeline', {
   save: async () => {
@@ -83,6 +178,30 @@ watch(isDirty, (dirty) => (dirty ? guard.markDirty() : guard.markClean()))
 function laneName(laneId: string | null): string {
   if (laneId === null) return label('未分軌', 'No lane')
   return lanes.value.find((lane) => lane.id === laneId)?.name ?? ''
+}
+
+function laneIsGroup(laneId: string | null): boolean {
+  return laneId !== null && lanes.value.find((lane) => lane.id === laneId)?.origin === 'group'
+}
+
+function positionAt(x: number): number {
+  return layout.value.from + x / layout.value.pxPerYear
+}
+
+function scaleLabel(next: Scale): string {
+  return label(...unitName(next))
+}
+
+function hintFor(units: number): string {
+  const [zh, en] = unitName(scale.value)
+  return label(`${units} ${zh}`, `${units} ${en}`)
+}
+
+function onScaleKey(event: KeyboardEvent) {
+  const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+  if (!step) return
+  event.preventDefault()
+  scale.value = SCALES[(SCALES.indexOf(scale.value) + step + SCALES.length) % SCALES.length]
 }
 
 function setDraft(next: EventDraft) {
@@ -144,13 +263,17 @@ async function afterWrite(reseed: boolean) {
   if (reseed || mode.value === 'view') showView(item)
 }
 
-function openCreate() {
+function startCreate(next: EventDraft) {
   void (async () => {
     if (!(await leavePanel())) return
     selectedId.value = null
     mode.value = 'create'
-    setDraft(emptyDraft())
+    setDraft(next)
   })()
+}
+
+function openCreate() {
+  startCreate(emptyDraft())
 }
 
 function openEvent(item: EffectiveEvent) {
@@ -205,6 +328,26 @@ async function submit(): Promise<boolean> {
   }
 }
 
+async function removeSelected() {
+  const item = selected.value
+  if (!item || item.source !== 'own') return
+  const ok = await confirm.ask({
+    title: labelNow('刪除事件', 'Delete event'),
+    text: labelNow(`刪除「${item.event.title}」？此操作無法復原。`, `Delete "${item.event.title}"? This cannot be undone.`),
+    confirmLabel: labelNow('刪除', 'Delete'),
+    danger: true,
+  })
+  if (!ok) return
+  try {
+    await deleteEvent(item.event.id)
+    closePanel()
+    await loadEvents()
+  } catch (e) {
+    toast.pushError(e)
+    await loadEvents()
+  }
+}
+
 function fieldsOf(field: EventField): EventField[] {
   return field === 'start' ? DATE_FIELDS : [field]
 }
@@ -248,6 +391,153 @@ async function addLane() {
   }
 }
 
+function toggleLane(key: string) {
+  hiddenLanes.value = hiddenLanes.value.includes(key)
+    ? hiddenLanes.value.filter((k) => k !== key)
+    : [...hiddenLanes.value, key]
+}
+
+async function renameLaneTo(id: string, name: string) {
+  const next = name.trim()
+  if (!next) {
+    toast.push(labelNow('軌道名稱不可為空', 'Lane name is required'), 'error')
+    await loadEvents()
+    return
+  }
+  try {
+    await renameLane(id, next)
+    await loadEvents()
+  } catch (e) {
+    toast.pushError(e)
+    await loadEvents()
+  }
+}
+
+async function removeLane(id: string) {
+  const name = laneName(id)
+  const ok = await confirm.ask({
+    title: labelNow('刪除軌道', 'Delete lane'),
+    text: labelNow(`刪除「${name}」？軌道上的事件會變成未分軌。`, `Delete "${name}"? Its events become unlaned.`),
+    confirmLabel: labelNow('刪除', 'Delete'),
+    danger: true,
+  })
+  if (!ok) return
+  try {
+    await deleteLane(id)
+    hiddenLanes.value = hiddenLanes.value.filter((k) => k !== id)
+  } catch (e) {
+    toast.pushError(e)
+  }
+  await loadEvents()
+}
+
+/** Reorders the project's own lanes. Group lanes keep their place after them. */
+async function moveLane(id: string, delta: -1 | 1) {
+  const ids = lanes.value.filter((lane) => lane.origin === 'own').map((lane) => lane.id)
+  const from = ids.indexOf(id)
+  const to = from + delta
+  if (from < 0 || to < 0 || to >= ids.length) return
+  ;[ids[from], ids[to]] = [ids[to], ids[from]]
+  try {
+    await reorderLanes(ids)
+  } catch (e) {
+    toast.pushError(e)
+  }
+  await loadEvents()
+}
+
+/** Opens the form with a start (and optional end) from the axis. Range and point creation both come through here. */
+function createAt(start: EventDate, end: EventDate | null, laneId: string | null) {
+  const next = emptyDraft(laneId)
+  next.start = { ...start }
+  next.end = end ? { ...end } : emptyDraft().start
+  next.precision = precisionOf(scale.value)
+  startCreate(next)
+}
+
+function onTrackDown(event: PointerEvent, laneId: string | null) {
+  if (event.button !== 0 || laneIsGroup(laneId) || (event.target as HTMLElement).closest('.tlv__ev')) return
+  const track = event.currentTarget as HTMLElement
+  const left = track.getBoundingClientRect().left
+  gesture.value = { laneId, left, x0: event.clientX - left, x1: event.clientX - left, moved: false }
+  track.setPointerCapture(event.pointerId)
+}
+
+function onTrackMove(event: PointerEvent) {
+  const g = gesture.value
+  if (!g) return
+  g.x1 = event.clientX - g.left
+  if (Math.abs(g.x1 - g.x0) > DRAG_PX) g.moved = true
+}
+
+function onTrackUp() {
+  const g = gesture.value
+  gesture.value = null
+  if (!g) return
+  const range = rangeOf(positionAt(g.x0), positionAt(g.moved ? g.x1 : g.x0), scale.value)
+  createAt(range.start, range.end, g.laneId)
+}
+
+function onChipDown(event: PointerEvent, item: EffectiveEvent) {
+  chipDragged.value = false
+  if (event.button !== 0 || item.source !== 'own') return
+  chipDrag.value = { item, x: event.clientX, y: event.clientY, moved: false }
+  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+}
+
+function onChipMove(event: PointerEvent) {
+  const d = chipDrag.value
+  if (!d) return
+  if (Math.hypot(event.clientX - d.x, event.clientY - d.y) > DRAG_PX) {
+    d.moved = true
+    chipDragged.value = true
+  }
+}
+
+function onChipUp(event: PointerEvent) {
+  const d = chipDrag.value
+  chipDrag.value = null
+  if (d?.moved) void dropOnTrack(d.item, event.clientX, event.clientY)
+}
+
+function onChipClick(item: EffectiveEvent) {
+  if (chipDragged.value) {
+    chipDragged.value = false
+    return
+  }
+  openEvent(item)
+}
+
+/** Schedules an unscheduled event on the lane and position under the pointer. Group lanes refuse. */
+async function dropOnTrack(item: EffectiveEvent, clientX: number, clientY: number) {
+  const hit = Array.from(mainEl.value?.querySelectorAll<HTMLElement>('[data-lane-key]') ?? []).find((track) => {
+    const r = track.getBoundingClientRect()
+    return clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom
+  })
+  if (!hit) return
+  const laneId = hit.dataset.laneKey === NONE_LANE ? null : (hit.dataset.laneKey ?? null)
+  if (laneIsGroup(laneId)) {
+    toast.push(labelNow('群組軌道唯讀', 'Group lanes are read-only'), 'error')
+    return
+  }
+  const start = snapToUnit(positionAt(clientX - hit.getBoundingClientRect().left), scale.value)
+  await schedule(item, start, laneId)
+}
+
+async function schedule(item: EffectiveEvent, start: EventDate, laneId: string | null) {
+  const next = draftFromEvent(item.event)
+  next.start = { ...start }
+  next.end = emptyDraft().start
+  next.precision = precisionOf(scale.value)
+  next.laneId = laneId
+  try {
+    await updateEvent(item.event.id, toInput(next))
+  } catch (e) {
+    toast.pushError(e)
+  }
+  await loadEvents()
+}
+
 onMounted(async () => {
   await Promise.all([loadEvents(), loadPeople()])
 })
@@ -257,7 +547,37 @@ onMounted(async () => {
   <section class="tlv" :aria-label="pageTitle">
     <header class="tlv__bar">
       <h1 class="tlv__title">{{ pageTitle }}</h1>
+      <div class="tlv__scale" role="radiogroup" :aria-label="label('刻度', 'Scale')">
+        <button
+          v-for="s in SCALES"
+          :key="s"
+          type="button"
+          role="radio"
+          class="tlv__scale-btn"
+          :aria-checked="scale === s"
+          :tabindex="scale === s ? 0 : -1"
+          @click="scale = s"
+          @keydown="onScaleKey"
+        >{{ scaleLabel(s) }}</button>
+      </div>
       <span class="tlv__spacer" />
+      <ViewBar
+        :sort-options="sortOptions"
+        :sort="sort"
+        :view-options="viewOptions"
+        :view="view"
+        @update:sort="sort = $event as SortKey"
+        @update:view="view = $event as ViewMode"
+      />
+      <LaneMenu
+        v-if="laneOptions.length"
+        :lanes="laneOptions"
+        :hidden="hiddenLanes"
+        @toggle="toggleLane"
+        @rename="renameLaneTo"
+        @remove="removeLane"
+        @move="moveLane"
+      />
       <button
         type="button"
         class="nl-btn nl-btn--sm"
@@ -267,27 +587,43 @@ onMounted(async () => {
     </header>
 
     <div class="tlv__body" :class="{ 'tlv__body--panel': panelOpen }">
-      <div class="tlv__main">
+      <div ref="mainEl" class="tlv__main">
         <p v-if="loaded && events.length === 0" class="tlv__empty">
           {{ label('尚無事件。按「新增事件」建立第一個事件。', 'No events yet. Use "New event" to add the first one.') }}
         </p>
 
-        <div v-else-if="events.length" class="tlv__scroll">
+        <div v-else-if="events.length && view === 'timeline'" class="tlv__scroll">
           <div class="tlv__row tlv__row--axis">
             <div class="tlv__name" />
             <div class="tlv__track tlv__track--axis" :style="{ width: `${layout.width}px` }">
               <span
                 v-for="t in layout.ticks"
-                :key="t"
+                :key="t.label"
                 class="tlv__tick"
-                :style="{ left: `${(t - layout.from) * PX_PER_YEAR}px` }"
-              >Y{{ t }}</span>
+                :style="{ left: `${(t.position - layout.from) * layout.pxPerYear}px` }"
+              >{{ t.label }}</span>
             </div>
           </div>
 
-          <div v-for="lane in layout.lanes" :key="lane.laneId ?? 'none'" class="tlv__row">
-            <div class="tlv__name">{{ laneName(lane.laneId) }}</div>
-            <div class="tlv__track" :style="{ width: `${layout.width}px`, height: `${lane.rows * ROW_PX + 8}px` }">
+          <div v-for="lane in visibleLanes" :key="lane.laneId ?? 'none'" class="tlv__row">
+            <div class="tlv__name">
+              {{ laneName(lane.laneId) }}
+              <span v-if="laneIsGroup(lane.laneId)" class="tlv__origin">{{ label('↓ 群組', '↓ Group') }}</span>
+            </div>
+            <div
+              class="tlv__track"
+              :data-lane-key="laneKeyOf(lane.laneId)"
+              :style="{ width: `${layout.width}px`, height: `${lane.rows * ROW_PX + 8}px` }"
+              @pointerdown="onTrackDown($event, lane.laneId)"
+              @pointermove="onTrackMove"
+              @pointerup="onTrackUp"
+              @pointercancel="gesture = null"
+            >
+              <div
+                v-if="ghost && ghost.laneId === lane.laneId"
+                class="tlv__ghost"
+                :style="{ left: `${ghost.left}px`, width: `${ghost.width}px` }"
+              ><span class="tlv__hint">{{ hintFor(ghost.units) }}</span></div>
               <button
                 v-for="item in lane.items"
                 :key="item.event.event.id"
@@ -313,8 +649,16 @@ onMounted(async () => {
               </button>
             </div>
           </div>
-
         </div>
+
+        <TimelineEventList
+          v-else-if="events.length"
+          :items="listItems"
+          :mode="view === 'table' ? 'table' : 'list'"
+          :lanes="lanes"
+          :selected-id="selectedId"
+          @select="openEvent"
+        />
 
         <form v-if="loaded" class="tlv__lane-add" @submit.prevent="addLane">
           <input
@@ -327,13 +671,13 @@ onMounted(async () => {
           <button type="submit" class="nl-btn nl-btn--sm nl-btn--secondary">{{ label('新增軌道', 'Add lane') }}</button>
         </form>
 
-        <section v-if="unscheduled.length" class="tlv__tray" :aria-label="label('未排程事件', 'Unscheduled events')">
+        <section v-if="unscheduledAll.length" class="tlv__tray" :aria-label="label('未排程事件', 'Unscheduled events')">
           <div class="tlv__tray-head">
             <h2 class="tlv__tray-title">
               {{ label('未排程事件', 'Unscheduled') }}
-              <span class="tlv__count">{{ unscheduled.length }}</span>
+              <span class="tlv__count">{{ unscheduledAll.length }}</span>
             </h2>
-            <ViewBar :sort-options="sortOptions" :sort="sortKey" @update:sort="sortKey = $event as 'created' | 'title'" />
+            <span class="tlv__tray-hint">{{ label('拖到軌道上即可排程', 'Drag onto a lane to schedule') }}</span>
           </div>
           <ul class="tlv__tray-list">
             <li v-for="item in unscheduled" :key="item.event.id">
@@ -341,11 +685,17 @@ onMounted(async () => {
                 type="button"
                 class="nl-tag"
                 :aria-pressed="item.event.id === selectedId"
-                @click="openEvent(item)"
+                @pointerdown="onChipDown($event, item)"
+                @pointermove="onChipMove"
+                @pointerup="onChipUp"
+                @pointercancel="chipDrag = null"
+                @click="onChipClick(item)"
               >{{ item.event.title }}</button>
             </li>
           </ul>
         </section>
+
+        <p class="tlv__caption">{{ caption }}</p>
       </div>
 
       <aside v-if="panelOpen" class="tlv__panel" :aria-label="label('事件面板', 'Event panel')">
@@ -359,9 +709,11 @@ onMounted(async () => {
           :inherited="inherited"
           :overridden="overridden"
           :invalid-field="invalidField"
+          :deletable="canDelete"
           @submit="submit"
           @cancel="cancel"
           @edit="startEdit"
+          @delete="removeSelected"
           @override="overrideField"
           @revert="revertField"
         />
@@ -375,6 +727,9 @@ onMounted(async () => {
 .tlv__bar { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); }
 .tlv__title { margin: 0; font-size: 16px; font-weight: 600; color: var(--ink); }
 .tlv__spacer { flex: 1; }
+.tlv__scale { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface-0); }
+.tlv__scale-btn { height: 28px; padding: 0 10px; border: 0; border-radius: var(--radius-full); background: transparent; color: var(--ink-muted); font: inherit; font-size: 13px; font-weight: 500; }
+.tlv__scale-btn[aria-checked="true"] { background: var(--surface-2); color: var(--ink); box-shadow: var(--shadow-sm); }
 .tlv__body { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }
 .tlv__body--panel { grid-template-columns: minmax(0, 1fr) 320px; }
 .tlv__main { min-width: 0; min-height: 0; overflow: auto; padding: var(--space-3) var(--space-4); }
@@ -386,22 +741,27 @@ onMounted(async () => {
 .tlv__name { padding: 8px 8px 0 0; color: var(--ink-muted); font-size: 12px; line-height: 16px; }
 .tlv__track { position: relative; background-image: linear-gradient(to right, var(--border) 1px, transparent 1px); background-size: 120px 100%; }
 .tlv__track--axis { height: 28px; background-image: none; }
-.tlv__tick { position: absolute; top: 6px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; }
+.tlv__tick { position: absolute; top: 6px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tlv__ev { position: absolute; max-width: 100%; overflow: hidden; }
 .tlv__ev[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.tlv__ghost { position: absolute; top: 2px; bottom: 2px; display: flex; align-items: center; justify-content: center; border: 1.5px dashed var(--accent-text); border-radius: var(--radius-md); background: var(--accent-tint); pointer-events: none; }
+.tlv__hint { color: var(--accent-text); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
 .tlv__mark { display: inline-block; width: 8px; height: 8px; background: var(--entity-event); }
 .tlv__text { overflow: hidden; text-overflow: ellipsis; }
-.tlv__origin { color: var(--ink-muted); }
+.tlv__origin { color: var(--accent-text); }
 .tlv__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .tlv__lane-add { display: flex; gap: var(--space-2); margin-top: var(--space-3); max-width: 360px; }
 .tlv__lane-add .nl-input { flex: 1; min-width: 0; }
-.tlv__tray { margin-top: var(--space-4); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-2); }
+.tlv__tray { margin-top: var(--space-4); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-2); box-shadow: var(--shadow-md); }
 .tlv__tray-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .tlv__tray-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
+.tlv__tray-hint { color: var(--ink-muted); font-size: 12px; }
 .tlv__count { margin-left: 4px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; }
 .tlv__tray-list { display: flex; flex-wrap: wrap; gap: 6px; margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+.tlv__tray-list .nl-tag { touch-action: none; }
 .tlv__tray-list .nl-tag[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.nl-btn:focus-visible, .nl-tag:focus-visible, .tlv__ev:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.tlv__caption { margin: var(--space-3) 0 0; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
+.nl-btn:focus-visible, .nl-tag:focus-visible, .tlv__ev:focus-visible, .tlv__scale-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   .tlv__ev, .nl-btn { transition: none; }
 }

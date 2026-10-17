@@ -1,12 +1,16 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type DOMWrapper } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import {
   createEvent,
+  deleteEvent,
+  deleteLane,
   listEvents,
   listLanes,
+  renameLane,
+  reorderLanes,
   revertEventOverride,
   setEventOverride,
   updateEvent,
@@ -15,9 +19,13 @@ import {
 } from '@/api/timeline'
 import { getManuscriptTree } from '@/api/manuscript'
 import { listEntries } from '@/api/world'
+import { useConfirmStore } from '@/stores/confirm'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import TimelineView from './TimelineView.vue'
+
+// jsdom has no pointer capture, so the track and chip gestures need a stub.
+HTMLElement.prototype.setPointerCapture = vi.fn()
 
 vi.mock('@/api/timeline')
 vi.mock('@/api/manuscript')
@@ -262,5 +270,179 @@ describe('TimelineView group rules', () => {
     await wrapper.find('.nl-btn--primary').trigger('click')
     expect(wrapper.text()).not.toContain('對應稿件')
     expect(getManuscriptTree).not.toHaveBeenCalled()
+  })
+})
+
+describe('TimelineView scales, views and lanes', () => {
+  /** Every track spans x 0..2000 and y 0..200, so pixel x maps straight onto the axis. */
+  function stubTracks() {
+    return vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      left: 0, top: 0, right: 2000, bottom: 200, width: 2000, height: 200, x: 0, y: 0, toJSON: () => ({}),
+    } as DOMRect)
+  }
+
+  /** Dispatches a pointer step as a MouseEvent, since jsdom has no PointerEvent to carry `button`. */
+  async function fire(target: DOMWrapper<Element>, type: string, clientX: number, clientY = 10) {
+    target.element.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX, clientY }))
+    await flushPromises()
+  }
+
+  afterEach(() => vi.restoreAllMocks())
+
+  it('switches the scale and zooms the axis with the ticks', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(416, 1), 'l1')]
+    const { wrapper } = await mountView()
+    expect(wrapper.findAll('.tlv__tick').map((t) => t.text().replace(/\s+/g, ' ').trim())[0]).toContain('Y414')
+    const quarter = wrapper.findAll('.tlv__scale-btn').find((b) => b.text().includes('季'))!
+    await quarter.trigger('click')
+    expect(quarter.attributes('aria-checked')).toBe('true')
+    expect(wrapper.findAll('.tlv__tick')[1].text()).toContain('Y414 Q2')
+  })
+
+  it('shows the same events as a table and as a list, then returns to the timeline', async () => {
+    events = [ev('a', '舊塔', day(415, 1), 'l1'), ev('b', '沈舟', null, 'l2')]
+    const { wrapper } = await mountView()
+    const modeButton = (text: string) => wrapper.findAll('button').find((b) => b.attributes('aria-label')?.startsWith(text))!
+    await modeButton('表格').trigger('click')
+    expect(wrapper.find('.tel__table').exists()).toBe(true)
+    expect(wrapper.find('.tlv__scroll').exists()).toBe(false)
+    await modeButton('清單').trigger('click')
+    expect(wrapper.findAll('.tel__row')).toHaveLength(2)
+    await modeButton('時間軸').trigger('click')
+    expect(wrapper.find('.tlv__scroll').exists()).toBe(true)
+  })
+
+  it('hides a lane from the timeline through the lane menu', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(416, 1), 'l2')]
+    const { wrapper } = await mountView()
+    expect(wrapper.find('[data-lane-key="l2"]').exists()).toBe(true)
+    await wrapper.find('.lm__toggle').trigger('click')
+    await wrapper.find('input[aria-label^="顯示 林默"]').setValue(false)
+    expect(wrapper.find('[data-lane-key="l2"]').exists()).toBe(false)
+    expect(wrapper.find('.lm__toggle').text()).toContain('1/2')
+  })
+
+  it('renames, reorders and deletes own lanes through the lane menu', async () => {
+    events = []
+    const { wrapper } = await mountView()
+    const confirm = useConfirmStore()
+    await wrapper.find('.lm__toggle').trigger('click')
+    await wrapper.find('input.lm__name').setValue('卷一')
+    expect(renameLane).toHaveBeenCalledWith('l1', '卷一')
+    await wrapper.find('button[aria-label^="下移 主線"]').trigger('click')
+    expect(reorderLanes).toHaveBeenCalledWith(['l2', 'l1'])
+    await wrapper.find('button[aria-label^="刪除 林默"]').trigger('click')
+    await flushPromises()
+    expect(confirm.request?.danger).toBe(true)
+    confirm.answer(true)
+    await flushPromises()
+    expect(deleteLane).toHaveBeenCalledWith('l2')
+  })
+
+  it('marks group lanes read-only, with no edit controls and no creation on them', async () => {
+    vi.mocked(listLanes).mockResolvedValue([
+      { id: 'l1', name: '主線', sort: 0, origin: 'own' },
+      { id: 'g1', name: '群組線', sort: 0, origin: 'group' },
+    ])
+    events = [ev('a', 'A', day(415, 1), 'l1')]
+    const { wrapper } = await mountView()
+    expect(wrapper.find('[data-lane-key="g1"]').exists()).toBe(true)
+    expect(wrapper.findAll('.tlv__origin').some((o) => o.text().includes('群組'))).toBe(true)
+    stubTracks()
+    const track = wrapper.find('[data-lane-key="g1"]')
+    await fire(track, 'pointerdown', 240)
+    await fire(track, 'pointerup', 240)
+    await flushPromises()
+    expect(wrapper.find('.tlv__panel').exists()).toBe(false)
+    expect(createEvent).not.toHaveBeenCalled()
+  })
+
+  it('opens a point at the clicked unit on a lane', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1')]
+    const { wrapper } = await mountView()
+    stubTracks()
+    const track = wrapper.find('[data-lane-key="l1"]')
+    await fire(track, 'pointerdown', 240)
+    await fire(track, 'pointerup', 240)
+    await flushPromises()
+    expect(wrapper.find('.tlv__panel .tef__mode').text()).toContain('新增事件')
+    expect(wrapper.find('.tef input[type="number"]').element).toHaveProperty('value', '416')
+  })
+
+  it('shows a ghost while dragging and creates a range from the snapped span', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1')]
+    const { wrapper } = await mountView()
+    stubTracks()
+    const track = wrapper.find('[data-lane-key="l1"]')
+    await fire(track, 'pointerdown', 240)
+    await fire(track, 'pointermove', 600)
+    expect(wrapper.find('.tlv__ghost').exists()).toBe(true)
+    expect(wrapper.find('.tlv__hint').text()).toContain('4')
+    await fire(track, 'pointerup', 600)
+    await flushPromises()
+    await wrapper.find('.tef input[type="text"]').setValue('長期戰')
+    await wrapper.find('.tef').trigger('submit')
+    await flushPromises()
+    expect(createEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: '長期戰',
+        laneId: 'l1',
+        start: { year: 416, month: null, day: null, hour: null },
+        end: { year: 419, month: null, day: null, hour: null },
+        precision: 'year',
+      }),
+    )
+  })
+
+  it('schedules an unscheduled event by dropping its chip on a lane', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1'), ev('u', '舊塔的火', null, null)]
+    const { wrapper } = await mountView()
+    stubTracks()
+    const chip = wrapper.findAll('.tlv__tray .nl-tag').find((b) => b.text() === '舊塔的火')!
+    await fire(chip, 'pointerdown', 10)
+    await fire(chip, 'pointermove', 300)
+    await fire(chip, 'pointerup', 300)
+    await flushPromises()
+    expect(updateEvent).toHaveBeenCalledWith(
+      'u',
+      expect.objectContaining({
+        laneId: 'l1',
+        start: { year: 416, month: null, day: null, hour: null },
+        end: null,
+        precision: 'year',
+      }),
+    )
+    expect(wrapper.find('.tlv__panel').exists()).toBe(false)
+  })
+
+  it('deletes an own event after confirmation', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1')]
+    const { wrapper } = await mountView()
+    const confirm = useConfirmStore()
+    await wrapper.find('.tlv__ev').trigger('click')
+    const remove = wrapper.findAll('.tef button').find((b) => b.text().includes('刪除'))!
+    await remove.trigger('click')
+    await flushPromises()
+    expect(deleteEvent).not.toHaveBeenCalled()
+    confirm.answer(true)
+    await flushPromises()
+    expect(deleteEvent).toHaveBeenCalledWith('a')
+  })
+
+  it('offers no delete for an inherited event in a project', async () => {
+    events = [ev('g', '群組事件', day(415, 1), 'l1', 'group')]
+    const { wrapper } = await mountView()
+    await wrapper.find('.tlv__ev').trigger('click')
+    expect(wrapper.find('.tlv__panel').exists()).toBe(true)
+    expect(wrapper.findAll('.tef button').some((b) => b.text().includes('刪除'))).toBe(false)
+  })
+
+  it('reports the counts and the legend in the page caption', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(416, 1), 'l1', 'group'), ev('u', 'U', null, null)]
+    const { wrapper } = await mountView()
+    const caption = wrapper.find('.tlv__caption').text()
+    expect(caption).toContain('3 事件')
+    expect(caption).toContain('1 未排程')
+    expect(caption).toContain('↓ 群組事件')
   })
 })
