@@ -530,7 +530,7 @@ onBeforeUnmount(() => clearTimeout(timer))
           <th scope="col">{{ label('雙向', 'Two-way') }}</th>
           <th scope="col" class="rt__names-col">{{ label('對方對此條目的稱呼', 'Their names for this') }}</th>
           <th scope="col" class="rt__names-col">{{ label('此條目對對方的稱呼', 'Names here for them') }}</th>
-          <th scope="col"><span class="rt__sr">{{ label('操作', 'Actions') }}</span></th>
+          <th scope="col" class="rt__actions-col"><span class="rt__sr">{{ label('操作', 'Actions') }}</span></th>
         </tr>
       </thead>
       <tbody v-if="rows.length === 0">
@@ -716,7 +716,7 @@ onBeforeUnmount(() => clearTimeout(timer))
               :to="entryPath(names[row.otherId].typeId, row.otherId)"
             >{{ label('到對方頁面設定', 'Set on their page') }}</RouterLink>
           </td>
-          <td>
+          <td class="rt__actions-cell">
             <button
               v-if="!isGroup(row) && confirmingId !== row.relation.id"
               type="button"
@@ -853,6 +853,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 .rt {
   display: grid;
   gap: var(--space-3);
+  width: 100%;
   min-width: 0;
 }
 .rt :focus-visible {
@@ -901,6 +902,18 @@ onBeforeUnmount(() => clearTimeout(timer))
   min-width: 12em;
   vertical-align: top;
 }
+.rt__two-way {
+  width: 1%;
+  white-space: nowrap;
+}
+.rt__actions-col {
+  width: 1%;
+  white-space: nowrap;
+}
+.rt__actions-cell {
+  width: 1%;
+  white-space: nowrap;
+}
 .rt__group {
   padding-top: 12px;
   color: var(--ink);
@@ -945,10 +958,6 @@ onBeforeUnmount(() => clearTimeout(timer))
   margin-top: 4px;
   color: var(--ink-muted);
   font-size: 12px;
-}
-.rt__two-way {
-  width: 1%;
-  white-space: nowrap;
 }
 .rt__field {
   display: grid;
@@ -1020,6 +1029,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 .rt__form {
   display: flex;
   flex-wrap: wrap;
+  width: 100%;
   align-items: flex-end;
   gap: var(--space-2);
 }

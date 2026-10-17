@@ -906,9 +906,16 @@ describe('RelationsTable layout', () => {
     return new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`).exec(tableSource)?.[1] ?? ''
   }
 
-  it('keeps the name headers on one line with a minimum width', () => {
+  it('spans the section, the table and the add row across the tab width', () => {
+    expect(ruleOf('.rt')).toMatch(/width:\s*100%/)
+    expect(ruleOf('.rt__table')).toMatch(/width:\s*100%/)
+    expect(ruleOf('.rt__form')).toMatch(/width:\s*100%/)
+  })
+
+  it('keeps the name headers on one line and the actions column compact', () => {
     expect(ruleOf('.rt__table th.rt__names-col')).toMatch(/white-space:\s*nowrap/)
     expect(ruleOf('.rt__table th.rt__names-col')).toMatch(/min-width:\s*12em/)
+    expect(ruleOf('.rt__actions-cell')).toMatch(/width:\s*1%/)
   })
 
   it('stacks the name pills in a column with a fixed maximum width', () => {

@@ -13,6 +13,7 @@ import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import DbRelationsView from './DbRelationsView.vue'
 import DbEntryLayout from './DbEntryLayout.vue'
+import viewSource from './DbRelationsView.vue?raw'
 
 vi.mock('@/api/save')
 vi.mock('@/api/summary')
@@ -175,5 +176,12 @@ describe('DbRelationsView entry switch', () => {
     await flushPromises()
     expect(getEntry).toHaveBeenLastCalledWith('e2')
     expect(header(wrapper).attributes('data-tab')).toBe('relations')
+  })
+})
+
+describe('DbRelationsView layout', () => {
+  it('lets the relations tab fill the page width without a max-width cap', () => {
+    expect(viewSource).toMatch(/\.dr\s*\{[^}]*width:\s*100%/)
+    expect(viewSource).not.toMatch(/max-width/)
   })
 })
