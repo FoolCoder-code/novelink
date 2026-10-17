@@ -1,8 +1,20 @@
+import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { SelectOptions } from '@/db/slots'
+import { useLanguageStore } from '@/stores/language'
 import type { FieldProps } from '../types'
 import SelectField from './SelectField.vue'
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
+
+afterEach(() => {
+  const language = useLanguageStore()
+  language.setPrimary('zh-Hant')
+  language.setSecondary('en')
+})
 
 const options: SelectOptions = {
   choices: [
@@ -16,6 +28,14 @@ function mountField(props: Partial<FieldProps> = {}) {
 }
 
 describe('SelectField', () => {
+  it('shows only the English label when primary is English and secondary is off', () => {
+    const language = useLanguageStore()
+    language.setPrimary('en')
+    language.setSecondary('off')
+    const texts = mountField({ modelValue: 'gone' }).findAll('option').map((option) => option.text())
+    expect(texts).toContain('(Deleted option)')
+  })
+
   it('renders an empty option followed by the choices', () => {
     const select = mountField().find('select')
     const texts = select.findAll('option').map((option) => option.text())
@@ -41,7 +61,7 @@ describe('SelectField', () => {
 
   it('shows a disabled option for a deleted choice instead of dropping it', () => {
     const select = mountField({ modelValue: 'gone' }).find('select')
-    const deleted = select.findAll('option').find((option) => option.text() === '（已刪除的選項）')
+    const deleted = select.findAll('option').find((option) => option.text() === '（已刪除的選項） (Deleted option)')
     expect(deleted).toBeDefined()
     expect(deleted?.attributes('disabled')).toBeDefined()
     expect(select.element.value).toBe('gone')
