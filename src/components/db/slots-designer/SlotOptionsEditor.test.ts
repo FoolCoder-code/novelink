@@ -205,7 +205,7 @@ describe('SlotOptionsEditor LIST and TABLE', () => {
 
   it('TABLE edits columns and keeps defaultView', async () => {
     const wrapper = make('TABLE', { columns: itemFields, defaultView: 'list' })
-    await wrapper.find('[aria-label="移除欄位 文字"]').trigger('click')
+    await wrapper.find('[aria-label="移除欄位 文字 Remove field 文字"]').trigger('click')
     expect(wrapper.emitted('update:options')).toEqual([[{ columns: [itemFields[0]], defaultView: 'list' }]])
   })
 
