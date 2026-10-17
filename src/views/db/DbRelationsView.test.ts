@@ -119,7 +119,8 @@ describe('DbRelationsView header', () => {
   it('does not render the handle field on the relations tab', async () => {
     const { wrapper } = await mountView()
     expect(wrapper.findComponent(HandleField).exists()).toBe(false)
-    expect(wrapper.find('[role="switch"]').exists()).toBe(false)
+    const switches = wrapper.findAll('[role="switch"]')
+    expect(switches.every((s) => s.element.closest('form.rt__form') !== null)).toBe(true)
   })
 
   it('has no save button on the page', async () => {

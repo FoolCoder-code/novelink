@@ -17,6 +17,7 @@ import {
   listDerivedAliases,
   listRelationAliases,
   listRelationEnds,
+  listRelationKinds,
   renameRelationAlias,
   setRelationBidirectional,
   updateRelationKind,
@@ -84,6 +85,12 @@ function arrowText(row: RelRow, part: 'lead' | 'tail'): string {
   return part === 'lead' ? '—' : '→'
 }
 
+const NEW_KIND = 'new'
+const kinds = ref<string[]>([])
+const kindText = reactive<Record<string, string>>({})
+const kindFocus = ref<string | null>(null)
+const kindActive = ref(-1)
+
 const newKind = ref('')
 const selfIsSource = ref(true)
 const bidirectional = ref(false)
@@ -110,6 +117,39 @@ const listId = `${uid}-list`
 const comboId = `${uid}-target`
 const kindId = `${uid}-kind`
 let timer: ReturnType<typeof setTimeout> | undefined
+
+function kindQuery(key: string): string {
+  return key === NEW_KIND ? newKind.value : (kindText[key] ?? '')
+}
+
+// Suggestions come from the project and its group. The exact typed text is not repeated.
+function kindOptions(key: string): string[] {
+  if (kindFocus.value !== key) return []
+  const q = kindQuery(key).trim()
+  return kinds.value.filter((k) => k !== q && k.includes(q)).slice(0, 8)
+}
+
+function kindListId(key: string): string {
+  return `${uid}-kinds-${key}`
+}
+
+function kindOptionId(key: string, i: number): string {
+  return `${uid}-kind-${key}-${i}`
+}
+
+function kindActiveId(key: string): string | undefined {
+  return kindActive.value >= 0 && kindOptions(key)[kindActive.value] ? kindOptionId(key, kindActive.value) : undefined
+}
+
+function openKinds(key: string) {
+  kindFocus.value = key
+  kindActive.value = -1
+}
+
+function closeKinds() {
+  kindFocus.value = null
+  kindActive.value = -1
+}
 
 function reportError(e: unknown) {
   if (isIpcError(e) && e.code === 'notFound') toast.push(label('這是群組的關係，請在群組中修改', 'This relation belongs to the group'))
@@ -170,7 +210,12 @@ function valuesOn(relation: Relation, aliases: RelationAlias[], side: AliasSide 
 async function load() {
   const id = props.entryId
   try {
-    const [ends, derivedList] = await Promise.all([listRelationEnds(id), listDerivedAliases(id)])
+    const [ends, derivedList, kindList] = await Promise.all([
+      listRelationEnds(id),
+      listDerivedAliases(id),
+      listRelationKinds(),
+    ])
+    kinds.value = kindList
     const aliasLists = await Promise.all(ends.map((end) => listRelationAliases(end.relation.id)))
     const others = [...new Set(ends.map((end) => otherOf(end.relation, id)))]
     const found = await getEntryNames([...new Set([id, ...others])])
@@ -206,24 +251,72 @@ async function mutate(task: () => Promise<unknown>): Promise<boolean> {
   return true
 }
 
-async function commitKind(row: RelRow, event: Event) {
-  const input = event.target as HTMLInputElement
-  const kind = input.value.trim()
+function valueOf(event: Event): string {
+  return (event.target as HTMLInputElement).value
+}
+
+// Typed text lives in kindText until the commit settles; a failed commit shows the stored kind again.
+async function commitKind(row: RelRow, text: string) {
+  const id = row.relation.id
+  const kind = text.trim()
   if (!kind) {
     invalid.value = kindField(row)
     toast.push(label('種類不可為空', 'Kind is required'))
     return
   }
   invalid.value = null
-  if (kind === row.relation.kind) return
-  const ok = await mutate(() => updateRelationKind(row.relation.id, kind))
-  if (!ok) input.value = row.relation.kind
+  closeKinds()
+  kindText[id] = kind
+  if (kind !== row.relation.kind) await mutate(() => updateRelationKind(id, kind))
+  delete kindText[id]
 }
 
 function revertKind(row: RelRow, event: Event) {
-  const input = event.target as HTMLInputElement
-  input.value = row.relation.kind
+  delete kindText[row.relation.id]
+  closeKinds()
   invalid.value = null
+  ;(event.target as HTMLInputElement).value = row.relation.kind
+}
+
+function typeKind(key: string, event: Event) {
+  if (key === NEW_KIND) newKind.value = valueOf(event)
+  else kindText[key] = valueOf(event)
+  invalid.value = null
+  openKinds(key)
+}
+
+function pickKind(key: string, kind: string, row: RelRow | null) {
+  closeKinds()
+  if (key === NEW_KIND) newKind.value = kind
+  else if (row) void commitKind(row, kind)
+}
+
+function onKindKey(event: KeyboardEvent, key: string, row: RelRow | null) {
+  const options = kindOptions(key)
+  if (event.key === 'Escape') {
+    if (options.length > 0) {
+      event.preventDefault()
+      closeKinds()
+    } else if (row) {
+      revertKind(row, event)
+    }
+    return
+  }
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    if (options.length === 0) return
+    event.preventDefault()
+    const step = event.key === 'ArrowDown' ? 1 : -1
+    kindActive.value = (kindActive.value + step + options.length) % options.length
+  } else if (event.key === 'Enter') {
+    const choice = options[kindActive.value]
+    if (choice !== undefined) {
+      event.preventDefault()
+      pickKind(key, choice, row)
+    } else if (row) {
+      event.preventDefault()
+      void commitKind(row, valueOf(event))
+    }
+  }
 }
 
 async function removeRelation(row: RelRow) {
@@ -442,17 +535,44 @@ onBeforeUnmount(() => clearTimeout(timer))
                   <span v-else>{{ nameOf(row.otherId) }}</span>
                 </span>
                 <span v-else-if="part === 'kind' && isGroup(row)" class="rt__party">{{ row.relation.kind }}</span>
-                <input
-                  v-else-if="part === 'kind'"
-                  class="nl-input rt__kind"
-                  type="text"
-                  :aria-label="label('種類', 'Kind')"
-                  :value="row.relation.kind"
-                  :aria-invalid="invalid === kindField(row) ? 'true' : undefined"
-                  @input="invalid = null"
-                  @change="commitKind(row, $event)"
-                  @keydown.esc="revertKind(row, $event)"
-                />
+                <span v-else-if="part === 'kind'" class="rt__kind-wrap">
+                  <input
+                    class="nl-input rt__kind"
+                    type="text"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    :aria-label="label('種類', 'Kind')"
+                    :value="kindText[row.relation.id] ?? row.relation.kind"
+                    :aria-invalid="invalid === kindField(row) ? 'true' : undefined"
+                    :aria-expanded="kindOptions(row.relation.id).length > 0 ? 'true' : 'false'"
+                    :aria-controls="kindListId(row.relation.id)"
+                    :aria-activedescendant="kindActiveId(row.relation.id)"
+                    @input="typeKind(row.relation.id, $event)"
+                    @focus="openKinds(row.relation.id)"
+                    @blur="closeKinds"
+                    @change="commitKind(row, valueOf($event))"
+                    @keydown="onKindKey($event, row.relation.id, row)"
+                  />
+                  <ul
+                    v-if="kindOptions(row.relation.id).length > 0"
+                    :id="kindListId(row.relation.id)"
+                    role="listbox"
+                    :aria-label="label('種類', 'Kind')"
+                    class="rt__list rt__list--kind"
+                  >
+                    <li
+                      v-for="(kind, i) in kindOptions(row.relation.id)"
+                      :id="kindOptionId(row.relation.id, i)"
+                      :key="kind"
+                      role="option"
+                      :aria-selected="i === kindActive ? 'true' : 'false'"
+                      class="rt__option"
+                      @mousedown.prevent="pickKind(row.relation.id, kind, row)"
+                    >
+                      {{ kind }}
+                    </li>
+                  </ul>
+                </span>
                 <span v-else class="rt__arrow" aria-hidden="true">{{ arrowText(row, part) }}</span>
               </template>
             </div>
@@ -580,16 +700,43 @@ onBeforeUnmount(() => clearTimeout(timer))
         <ArrowLeftRight :size="14" aria-hidden="true" />
       </button>
       <span class="rt__arrow" aria-hidden="true">{{ addArrows.lead }}</span>
-      <div class="rt__field">
+      <div class="rt__field rt__kind-wrap">
         <label class="nl-label" :for="kindId">{{ label('種類', 'Kind') }}</label>
         <input
           :id="kindId"
-          v-model="newKind"
           type="text"
+          role="combobox"
+          aria-autocomplete="list"
           class="nl-input rt__form-kind"
+          :value="newKind"
           :aria-invalid="invalid === 'newKind' ? 'true' : undefined"
-          @input="invalid = null"
+          :aria-expanded="kindOptions(NEW_KIND).length > 0 ? 'true' : 'false'"
+          :aria-controls="kindListId(NEW_KIND)"
+          :aria-activedescendant="kindActiveId(NEW_KIND)"
+          @input="typeKind(NEW_KIND, $event)"
+          @focus="openKinds(NEW_KIND)"
+          @blur="closeKinds"
+          @keydown="onKindKey($event, NEW_KIND, null)"
         />
+        <ul
+          v-if="kindOptions(NEW_KIND).length > 0"
+          :id="kindListId(NEW_KIND)"
+          role="listbox"
+          :aria-label="label('種類', 'Kind')"
+          class="rt__list rt__list--kind"
+        >
+          <li
+            v-for="(kind, i) in kindOptions(NEW_KIND)"
+            :id="kindOptionId(NEW_KIND, i)"
+            :key="kind"
+            role="option"
+            :aria-selected="i === kindActive ? 'true' : 'false'"
+            class="rt__option"
+            @mousedown.prevent="pickKind(NEW_KIND, kind, null)"
+          >
+            {{ kind }}
+          </li>
+        </ul>
       </div>
       <span class="rt__arrow" aria-hidden="true">{{ addArrows.tail }}</span>
 
@@ -823,6 +970,16 @@ onBeforeUnmount(() => clearTimeout(timer))
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-md);
+}
+.rt__kind-wrap {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+.rt__list--kind {
+  right: auto;
+  min-width: 160px;
 }
 .rt__option {
   min-height: var(--control-sm);

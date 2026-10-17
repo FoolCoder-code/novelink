@@ -11,6 +11,7 @@ import {
   listDerivedAliases,
   listRelationAliases,
   listRelationEnds,
+  listRelationKinds,
   renameRelationAlias,
   setRelationBidirectional,
   updateRelationKind,
@@ -66,6 +67,8 @@ const derivedAliases: DerivedAlias[] = [
   },
   { key: '同伴:e3', relationId: 'r2', side: 'target', otherEntryId: 'e3', otherHandle: 'e3', head: '同伴', values: [] },
 ]
+
+const kindList = ['隸屬', '同伴', '上級', '僱用']
 
 const stub = { render: () => null }
 
@@ -139,6 +142,7 @@ beforeEach(() => {
   vi.mocked(listRelationEnds).mockResolvedValue(relations.map(endOf))
   vi.mocked(listRelationAliases).mockImplementation((id) => Promise.resolve(relationAliases(id)))
   vi.mocked(listDerivedAliases).mockResolvedValue(derivedAliases)
+  vi.mocked(listRelationKinds).mockResolvedValue(kindList)
   vi.mocked(getEntryNames).mockResolvedValue(names)
   vi.mocked(createRelation).mockResolvedValue(relations[0])
   vi.mocked(updateRelationKind).mockResolvedValue(relations[0])
@@ -241,7 +245,7 @@ describe('RelationsTable rows', () => {
 
 describe('RelationsTable add relation', () => {
   async function pickFirst(wrapper: VueWrapper, query: string) {
-    await wrapper.find('input[role="combobox"]').setValue(query)
+    await wrapper.find('.rt__combo input').setValue(query)
     await waitForDebounce()
     await flushPromises()
   }
@@ -284,7 +288,7 @@ describe('RelationsTable add relation', () => {
       { id: 'e2', name: '灰港商會', typeId: 't-fac' },
       { id: 'e3', name: '沈舟', typeId: 't-char' },
     ] })
-    const combo = wrapper.find('input[role="combobox"]')
+    const combo = wrapper.find('.rt__combo input')
     await wrapper.find('.rt__form-kind').setValue('同伴')
     await pickFirst(wrapper, '')
     expect(combo.attributes('aria-expanded')).toBe('true')
@@ -298,7 +302,7 @@ describe('RelationsTable add relation', () => {
 
   it('closes the options with Escape', async () => {
     const { wrapper } = await mountTable({ search: [{ id: 'e3', name: '沈舟', typeId: 't-char' }] })
-    const combo = wrapper.find('input[role="combobox"]')
+    const combo = wrapper.find('.rt__combo input')
     await pickFirst(wrapper, '沈')
     await combo.trigger('keydown', { key: 'Escape' })
     expect(combo.attributes('aria-expanded')).toBe('false')
@@ -313,7 +317,7 @@ describe('RelationsTable add relation', () => {
     await wrapper.find('form.rt__form').trigger('submit')
     await flushPromises()
     expect(useToastStore().current?.text).toBe('不能與自己建立關係 Cannot relate an entry to itself')
-    expect(wrapper.find('input[role="combobox"]').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.find('.rt__combo input').attributes('aria-invalid')).toBe('true')
     expect(createRelation).not.toHaveBeenCalled()
   })
 
@@ -326,7 +330,7 @@ describe('RelationsTable add relation', () => {
     expect(wrapper.find('.rt__form-kind').attributes('aria-invalid')).toBeUndefined()
     await wrapper.find('form.rt__form').trigger('submit')
     expect(useToastStore().current?.text).toBe('請選擇對象 Choose a target')
-    expect(wrapper.find('input[role="combobox"]').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.find('.rt__combo input').attributes('aria-invalid')).toBe('true')
     expect(createRelation).not.toHaveBeenCalled()
   })
 })
@@ -334,7 +338,7 @@ describe('RelationsTable add relation', () => {
 describe('RelationsTable add row sentence', () => {
   async function fillTarget(wrapper: VueWrapper) {
     await wrapper.find('.rt__form-kind').setValue('上級')
-    await wrapper.find('input[role="combobox"]').setValue('沈')
+    await wrapper.find('.rt__combo input').setValue('沈')
     await waitForDebounce()
     await flushPromises()
     await wrapper.findAll('[role="option"]')[0].trigger('mousedown')
@@ -379,6 +383,79 @@ describe('RelationsTable add row sentence', () => {
   it('shows the note that names are set on the pointed-at entry page', async () => {
     const { wrapper } = await mountTable({ search })
     expect(wrapper.find('.rt__note').text()).toContain('稱呼請在被指向的條目頁面設定')
+  })
+})
+
+describe('RelationsTable kind suggestions', () => {
+  const search = [{ id: 'e3', name: '沈舟', typeId: 't-char' }]
+
+  it('suggests project and group kinds that contain the typed text in the add row', async () => {
+    const { wrapper } = await mountTable({ search })
+    const kind = wrapper.find('.rt__form-kind')
+    await kind.setValue('級')
+    expect(kind.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.findAll('form.rt__form [role="option"]').map((o) => o.text())).toEqual(['上級'])
+  })
+
+  it('does not repeat the exact typed kind', async () => {
+    const { wrapper } = await mountTable({ search })
+    await wrapper.find('.rt__form-kind').setValue('同伴')
+    expect(wrapper.find('.rt__form-kind').attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('form.rt__form [role="listbox"]').exists()).toBe(false)
+  })
+
+  it('moves with arrow keys, picks with Enter and keeps the form from submitting', async () => {
+    const { wrapper } = await mountTable({ search })
+    const kind = wrapper.find('.rt__form-kind')
+    await kind.setValue('僱')
+    await kind.trigger('keydown', { key: 'ArrowDown' })
+    expect(kind.attributes('aria-activedescendant')).toBeDefined()
+    await kind.trigger('keydown', { key: 'Enter' })
+    expect((kind.element as HTMLInputElement).value).toBe('僱用')
+    expect(wrapper.find('form.rt__form [role="listbox"]').exists()).toBe(false)
+    expect(createRelation).not.toHaveBeenCalled()
+  })
+
+  it('closes the suggestions with Escape without clearing the text', async () => {
+    const { wrapper } = await mountTable({ search })
+    const kind = wrapper.find('.rt__form-kind')
+    await kind.setValue('級')
+    await kind.trigger('keydown', { key: 'Escape' })
+    expect(kind.attributes('aria-expanded')).toBe('false')
+    expect((kind.element as HTMLInputElement).value).toBe('級')
+  })
+
+  it('picks a suggestion with a mouse press', async () => {
+    const { wrapper } = await mountTable({ search })
+    await wrapper.find('.rt__form-kind').setValue('僱')
+    await wrapper.find('form.rt__form [role="option"]').trigger('mousedown')
+    expect((wrapper.find('.rt__form-kind').element as HTMLInputElement).value).toBe('僱用')
+  })
+
+  it('suggests kinds in the rename input and commits the picked one', async () => {
+    const { wrapper } = await mountTable()
+    const row = rowFor(wrapper, "隸屬")!
+    const input = row.find('input[aria-label="種類 Kind"]')
+    ;(input.element as HTMLInputElement).value = '同'
+    await input.trigger('input')
+    expect(wrapper.find('[role="listbox"] [role="option"]').text()).toBe('同伴')
+    await input.trigger('keydown', { key: 'ArrowDown' })
+    await input.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(updateRelationKind).toHaveBeenCalledWith('r1', '同伴')
+  })
+
+  it('reloads the kinds after a relation is added', async () => {
+    const { wrapper } = await mountTable({ search })
+    expect(listRelationKinds).toHaveBeenCalledTimes(1)
+    await wrapper.find('.rt__form-kind').setValue('上級')
+    await wrapper.find('.rt__combo input').setValue('沈')
+    await waitForDebounce()
+    await flushPromises()
+    await wrapper.findAll('[role="option"]')[0].trigger('mousedown')
+    await wrapper.find('form.rt__form').trigger('submit')
+    await flushPromises()
+    expect(listRelationKinds).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -575,7 +652,7 @@ describe('RelationsTable errors', () => {
     vi.mocked(createRelation).mockRejectedValue(new Error('locked'))
     const { wrapper, pushError } = await mountTable({ search: [{ id: 'e3', name: '沈舟', typeId: 't-char' }] })
     await wrapper.find('.rt__form-kind').setValue('同伴')
-    await wrapper.find('input[role="combobox"]').setValue('沈')
+    await wrapper.find('.rt__combo input').setValue('沈')
     await waitForDebounce()
     await flushPromises()
     await wrapper.findAll('[role="option"]')[0].trigger('mousedown')
