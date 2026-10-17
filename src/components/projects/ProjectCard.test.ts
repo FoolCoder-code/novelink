@@ -58,7 +58,7 @@ describe('ProjectCard', () => {
     const wrapper = mount(ProjectCard, { props: { project } })
     await openMenu(wrapper)
     const items = wrapper.findAll('[role="menuitem"]')
-    expect(items[0].text()).toBe('封存')
+    expect(items[0].text()).toBe('封存 Archive')
     await items[0].trigger('click')
     expect(wrapper.emitted('toggleArchive')?.[0]).toEqual([project])
   })
@@ -66,14 +66,14 @@ describe('ProjectCard', () => {
   it('labels restore for archived projects', async () => {
     const wrapper = mount(ProjectCard, { props: { project: { ...project, archived: true } } })
     await openMenu(wrapper)
-    expect(wrapper.findAll('[role="menuitem"]')[0].text()).toBe('還原')
+    expect(wrapper.findAll('[role="menuitem"]')[0].text()).toBe('還原 Restore')
   })
 
   it('states that forgetting does not delete files', async () => {
     const wrapper = mount(ProjectCard, { props: { project } })
     await openMenu(wrapper)
     const forget = wrapper.findAll('[role="menuitem"]')[1]
-    expect(forget.text()).toBe('從清單移除（不刪除檔案）')
+    expect(forget.text()).toBe('從清單移除（不刪除檔案） Remove from list (files kept)')
     await forget.trigger('click')
     expect(wrapper.emitted('forget')?.[0]).toEqual([project])
   })

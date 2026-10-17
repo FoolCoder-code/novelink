@@ -35,7 +35,7 @@ function fromMenu(action: () => void) {
     <div class="pc__top">
       <ImagePlaceholder v-if="mode === 'card'" class="pc__cover" :label="label('封面', 'Cover')" disabled />
       <span class="pc__tags">
-        <span v-if="current" class="nl-tag pc__current">目前開啟</span>
+        <span v-if="current" class="nl-tag pc__current">{{ label('目前開啟', 'Current') }}</span>
         <span v-if="project.missing" class="nl-tag pc__missing">{{ label('找不到', 'Missing') }}</span>
       </span>
       <div class="pc__more">
@@ -51,10 +51,10 @@ function fromMenu(action: () => void) {
         </button>
         <div v-if="menuOpen" class="pc__menu" role="menu" @keydown.esc="menuOpen = false">
           <button type="button" role="menuitem" @click="fromMenu(() => emit('toggleArchive', project))">
-            {{ project.archived ? '還原' : '封存' }}
+            {{ project.archived ? label('還原', 'Restore') : label('封存', 'Archive') }}
           </button>
           <button type="button" role="menuitem" @click="fromMenu(() => emit('forget', project))">
-            從清單移除（不刪除檔案）
+            {{ label('從清單移除（不刪除檔案）', 'Remove from list (files kept)') }}
           </button>
         </div>
       </div>
@@ -71,7 +71,9 @@ function fromMenu(action: () => void) {
       </button>
       <span v-else class="pc__name">{{ project.name }}</span>
     </h3>
-    <p class="pc__meta">{{ count(project.wordCount) }} 字 · {{ count(project.entryCount) }} 條目</p>
+    <p class="pc__meta">
+      {{ label(`${count(project.wordCount)} 字 · ${count(project.entryCount)} 條目`, `${count(project.wordCount)} words · ${count(project.entryCount)} entries`) }}
+    </p>
     <p class="pc__time">{{ formatLastOpened(project.lastOpened) }}</p>
 
     <div v-if="project.missing" class="pc__actions">
@@ -79,7 +81,7 @@ function fromMenu(action: () => void) {
         {{ label('重新定位', 'Locate') }}
       </button>
       <button type="button" class="nl-btn nl-btn--xs nl-btn--secondary" @click="emit('forget', project)">
-        從清單移除（不刪除檔案）
+        {{ label('從清單移除（不刪除檔案）', 'Remove from list (files kept)') }}
       </button>
     </div>
   </article>
