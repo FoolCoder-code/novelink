@@ -3,6 +3,7 @@ import { createApp } from 'vue'
 import App from './App.vue'
 import { router } from './router'
 import { useLanguageStore } from './stores/language'
+import { useMentionStyleStore } from './stores/mentionStyle'
 import { useThemeStore } from './stores/theme'
 import './styles/tokens.css'
 import './styles/bundle.css'
@@ -20,6 +21,8 @@ async function start() {
   useThemeStore(pinia)
   // Apply the saved language before the first render.
   useLanguageStore(pinia)
+  // Apply the saved mention style before the first render.
+  useMentionStyleStore(pinia)
   app.mount('#app')
 }
 

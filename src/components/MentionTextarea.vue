@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { listDerivedAliases } from '@/api/timeline'
 import { resolveMention } from '@/api/mention'
+import './mentionStyle.css'
 import type { RelationLookup } from '@/components/slots/types'
 import { mentionTriggerAt, type MentionTrigger } from '@/db/mention'
 import { labelNow, useLabel } from '@/i18n/label'
@@ -545,19 +546,6 @@ onMounted(() => {
   pointer-events: none;
 }
 .mt-field.is-readonly .mt-mirror { background: var(--surface-0); color: var(--ink-disabled); }
-.mt-token {
-  background: var(--accent-tint);
-  color: var(--accent-text);
-  text-decoration: underline dotted var(--accent-text);
-  text-underline-offset: 3px;
-  border-radius: 3px;
-}
-.mt-token.is-missing {
-  background: transparent;
-  color: var(--danger);
-  text-decoration: underline dashed var(--danger);
-}
-
 .mt-picker,
 .mt-menu {
   position: absolute;

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import DeveloperSettings from '@/components/settings/DeveloperSettings.vue'
 import GeneralSettings from '@/components/settings/GeneralSettings.vue'
 import LanguageSwitch from '@/components/settings/LanguageSwitch.vue'
+import MentionStyleSwitch from '@/components/settings/MentionStyleSwitch.vue'
 import ThemeSwitch from '@/components/settings/ThemeSwitch.vue'
 import { useLabel } from '@/i18n/label'
 
@@ -84,6 +85,7 @@ function onKeydown(event: KeyboardEvent, index: number) {
     >
       <ThemeSwitch />
       <LanguageSwitch />
+      <MentionStyleSwitch />
     </div>
     <div
       id="settings-panel-developer"
