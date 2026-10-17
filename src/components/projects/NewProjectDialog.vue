@@ -2,9 +2,10 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { pickFolder } from '@/api/dialog'
 import { isIpcError } from '@/api/ipc'
-import { getSetting, type GroupRecord } from '@/api/registry'
+import type { GroupRecord } from '@/api/registry'
 import type { ProjectTemplate } from '@/api/session'
 import { useSessionStore } from '@/stores/session'
+import { useSettingsStore } from '@/stores/settings'
 import { useToastStore } from '@/stores/toast'
 import { folderName } from '@/utils/folderName'
 
@@ -32,11 +33,11 @@ const TEMPLATES: { value: ProjectTemplate; label: string }[] = [
 ]
 
 const TITLE_ID = 'np-title'
-const DEFAULT_FOLDER_KEY = 'defaultProjectsFolder'
 const PATH_EXISTS_MESSAGE = '這個位置已有 Novelink 資料庫，請換一個名稱或位置'
 const FOCUSABLE = 'button, input, select, [tabindex]'
 
 const session = useSessionStore()
+const settings = useSettingsStore()
 const toast = useToastStore()
 const dialogEl = ref<HTMLElement | null>(null)
 const nameInput = ref<HTMLInputElement | null>(null)
@@ -44,6 +45,8 @@ const locationInput = ref<HTMLInputElement | null>(null)
 const kind = ref<Kind>('project')
 const name = ref('')
 const location = ref('')
+// Once the user edits or browses the location, switching kind keeps their value.
+const locationTouched = ref(false)
 const groupId = ref('')
 const template = ref<ProjectTemplate>('blank')
 const attempted = ref(false)
@@ -69,6 +72,7 @@ async function activate() {
   groupId.value = ''
   template.value = 'blank'
   location.value = ''
+  locationTouched.value = false
   attempted.value = false
   submitting.value = false
   nameInput.value?.focus()
@@ -76,19 +80,19 @@ async function activate() {
 }
 
 async function loadDefaultLocation() {
-  let saved = ''
-  try {
-    const parsed: unknown = JSON.parse((await getSetting(DEFAULT_FOLDER_KEY)) ?? 'null')
-    if (typeof parsed === 'string') saved = parsed
-  } catch {
-    /* absent or malformed: leave the location empty */
-  }
-  if (location.value === '') location.value = saved
+  await settings.loadDefaultPaths()
+  if (!locationTouched.value) location.value = settings.effectiveFolder(kind.value)
 }
+
+watch(kind, (next) => {
+  if (!locationTouched.value) location.value = settings.effectiveFolder(next)
+})
 
 async function browse() {
   const picked = await pickFolder('選擇位置')
-  if (picked) location.value = picked
+  if (!picked) return
+  location.value = picked
+  locationTouched.value = true
 }
 
 function firstProblem(): { message: string; focus: () => void } | null {
