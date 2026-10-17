@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import EntityShape from '@/components/db/EntityShape.vue'
 import { colorVar } from '@/db/entityVisual'
 import { getManuscriptBookWordCount, getManuscriptTree, getManuscriptWordCounts } from '@/api/manuscript'
@@ -35,6 +36,8 @@ interface Chapter {
 interface Manuscript {
   words: number
   chapters: Chapter[]
+  /** Last scene with words in tree order, or the last scene when none has words. */
+  continueScene: { id: string; title: string } | null
 }
 
 interface Overview {
@@ -50,6 +53,7 @@ interface Overview {
 const RECENT_LIMIT = 5
 
 const label = useLabel()
+const router = useRouter()
 const session = useSessionStore()
 const toast = useToastStore()
 
@@ -60,7 +64,9 @@ const now = ref(Date.now())
 
 const entryTotal = computed(() => overview.value?.types.reduce((sum, type) => sum + type.count, 0) ?? 0)
 const typesInUse = computed(() => overview.value?.types.filter((type) => type.count > 0).length ?? 0)
+const isolatedCount = computed(() => overview.value?.attention.isolatedEntries.length ?? 0)
 const typeById = computed(() => new Map(overview.value?.types.map((type) => [type.id, type]) ?? []))
+const continueScene = computed(() => overview.value?.manuscript?.continueScene ?? null)
 const recent = computed(() =>
   [...(overview.value?.entries ?? [])]
     .sort((a, b) => b.updatedAt - a.updatedAt)
@@ -96,6 +102,14 @@ function subtitle(): string {
   return isGroup.value ? label('群組', 'Group') : label('專案', 'Project')
 }
 
+function openSettings() {
+  void router.push(isGroup.value ? '/group/settings' : '/settings/project')
+}
+
+function continueWriting() {
+  if (continueScene.value) void router.push(`/write/${continueScene.value.id}`)
+}
+
 async function loadManuscript(): Promise<Manuscript> {
   const [book, tree, wordCounts] = await Promise.all([
     getManuscriptBookWordCount(),
@@ -105,7 +119,13 @@ async function loadManuscript(): Promise<Manuscript> {
   const chapters = tree
     .filter((node) => node.kind === 'chapter')
     .map((node) => ({ id: node.id, title: node.title, wordCount: wordCounts[node.id]?.words ?? node.wordCount }))
-  return { words: book.words, chapters }
+  const scenes = tree.filter((node) => node.kind === 'scene')
+  const scene = scenes.filter((node) => wordCounts[node.id]?.words || node.wordCount > 0).at(-1) ?? scenes.at(-1)
+  return {
+    words: book.words,
+    chapters,
+    continueScene: scene ? { id: scene.id, title: scene.title } : null,
+  }
 }
 
 async function load() {
@@ -155,6 +175,19 @@ onMounted(load)
         <h1>{{ session.info?.name ?? label('概覽', 'Overview') }}</h1>
         <p class="caption">{{ subtitle() }}</p>
       </div>
+      <div class="actions">
+        <button type="button" class="nl-btn nl-btn--secondary" @click="openSettings">
+          {{ isGroup ? label('群組設定', 'Group settings') : label('專案設定', 'Project settings') }}
+        </button>
+        <button
+          v-if="continueScene"
+          type="button"
+          class="nl-btn nl-btn--primary"
+          @click="continueWriting"
+        >
+          {{ label('繼續寫作', 'Continue writing') }} {{ continueScene.title }}
+        </button>
+      </div>
     </header>
 
     <p v-if="loading" class="caption">{{ label('載入中…', 'Loading…') }}</p>
@@ -168,12 +201,12 @@ onMounted(load)
         <li class="tile">
           <span class="caption">{{ label('條目', 'Entries') }}</span>
           <strong class="num">{{ formatCount(entryTotal) }}</strong>
-          <span class="caption">{{ label(`${typesInUse} 類型`, `${typesInUse} types`) }}</span>
+          <span class="caption">{{ label(`${typesInUse} 類型 · 孤立 ${isolatedCount}`, `${typesInUse} types · ${isolatedCount} isolated`) }}</span>
         </li>
         <li class="tile">
           <span class="caption">{{ label('關係', 'Relations') }}</span>
           <strong class="num">{{ formatCount(overview.relations) }}</strong>
-          <span class="caption">{{ label(`平均每條目 ${averageRelations}`, `${averageRelations} per entry`) }}</span>
+          <span class="caption">{{ label('平均每條目', 'Per entry') }} {{ averageRelations }}</span>
         </li>
         <li class="tile">
           <span class="caption">{{ label('事件', 'Events') }}</span>
@@ -223,7 +256,12 @@ onMounted(load)
           <p v-if="recent.length === 0" class="caption">{{ label('尚無條目', 'No entries yet') }}</p>
           <ol v-else class="list">
             <li v-for="entry in recent" :key="entry.id" class="list-row">
-              <span>
+              <span class="entry-name">
+                <EntityShape
+                  v-if="typeById.get(entry.typeId)"
+                  :shape="typeById.get(entry.typeId)?.shape ?? 'circle'"
+                  :color="typeById.get(entry.typeId)?.color ?? ''"
+                />
                 {{ entry.name }}
                 <span class="caption">{{ typeById.get(entry.typeId)?.name }}</span>
                 <span v-if="entry.source !== 'own'" class="caption">{{ label('群組', 'Group') }}</span>
@@ -239,7 +277,7 @@ onMounted(load)
             <li v-for="group in attentionGroups" :key="group.key" class="attention">
               <details v-if="group.list.length">
                 <summary class="attention-row">
-                  <span class="num">{{ group.list.length }}</span>
+                  <span class="num attention-count">{{ group.list.length }}</span>
                   <span>{{ group.title }}</span>
                 </summary>
                 <ul class="list nested">
@@ -250,7 +288,7 @@ onMounted(load)
                 </ul>
               </details>
               <p v-else class="attention-row">
-                <span class="num">0</span>
+                <span class="num attention-count">0</span>
                 <span>{{ group.title }}</span>
               </p>
             </li>
@@ -266,6 +304,8 @@ onMounted(load)
 .overview h1 { margin: 0; font-size: 22px; font-weight: 600; color: var(--ink); }
 .overview h2 { margin: 0 0 var(--space-3); font-size: 13px; font-weight: 600; color: var(--ink-muted); }
 .head { display: flex; align-items: center; gap: var(--space-3); }
+.head .actions { display: flex; gap: var(--space-2); margin-inline-start: auto; }
+.entry-name { display: inline-flex; align-items: center; gap: var(--space-2); }
 .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--ink-muted); flex: none; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
 .tile, .card { display: grid; gap: var(--space-2); align-content: start; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-1); }
@@ -279,6 +319,7 @@ onMounted(load)
 .nested { margin-top: var(--space-2); padding-left: var(--space-4); }
 /* Count | text | chevron. Every row shares the grid, so text lines up whether or not it expands. */
 .attention-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) 16px; align-items: baseline; gap: var(--space-2); margin: 0; font-size: 13px; color: var(--ink); text-align: start; }
+.attention-count { color: var(--accent-text); }
 .attention summary { cursor: pointer; }
 .attention summary::after { content: '▸'; color: var(--ink-muted); }
 .attention details[open] > summary::after { content: '▾'; }
