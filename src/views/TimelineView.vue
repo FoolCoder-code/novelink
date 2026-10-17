@@ -54,7 +54,7 @@ interface ChipDrag {
   moved: boolean
 }
 
-const ROW_PX = 36
+const ROW_PX = 56
 /** Pointer travel below this many pixels is a click, not a drag. */
 const DRAG_PX = 4
 /** Stands for scheduled events whose lane is unknown. */
@@ -674,7 +674,7 @@ onMounted(async () => {
                 :key="item.event.event.id"
                 type="button"
                 class="nl-ev tlv__ev"
-                :class="{ 'nl-ev--range': item.event.event.end }"
+                :class="{ 'nl-ev--range': item.event.event.end, 'tlv__ev--point': !item.event.event.end }"
                 :style="{
                   left: `${item.x}px`,
                   top: `${item.row * ROW_PX + 4}px`,
@@ -797,6 +797,11 @@ onMounted(async () => {
 .tlv__ghost { position: absolute; top: 2px; bottom: 2px; display: flex; align-items: center; justify-content: center; border: 1.5px dashed var(--accent-text); border-radius: var(--radius-md); background: var(--accent-tint); pointer-events: none; }
 .tlv__hint { color: var(--accent-text); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
 .tlv__mark { display: inline-block; width: 8px; height: 8px; background: var(--entity-event); }
+.tlv__ev.tlv__ev--point { width: 28px; height: 28px; padding: 0; border: 0; background: transparent; box-shadow: none; overflow: visible; justify-content: center; }
+.tlv__ev--point .tlv__mark { box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 1.5px solid var(--entity-event); border-radius: var(--radius-md); background: var(--surface-3); }
+.tlv__ev--point .tlv__mark::after { content: ''; width: 8px; height: 8px; background: var(--entity-event); }
+.tlv__ev--point .tlv__text { position: absolute; top: 32px; left: 50%; transform: translateX(-50%); max-width: none; color: var(--ink); font-size: 12px; line-height: 16px; white-space: nowrap; overflow: visible; }
+.tlv__ev--point .tlv__origin { position: absolute; top: -4px; right: -6px; }
 .tlv__text { overflow: hidden; text-overflow: ellipsis; }
 .tlv__origin { color: var(--accent-text); }
 .tlv__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
