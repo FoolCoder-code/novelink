@@ -35,9 +35,9 @@ const nameInput = () => document.getElementById('nt-name') as HTMLInputElement
 const buttonWith = (text: string) =>
   [...document.querySelectorAll('button')].find((b) => b.textContent?.includes(text)) as HTMLButtonElement
 const shapeOptions = () => [...document.querySelectorAll<HTMLButtonElement>('[aria-labelledby="nt-shape-label"] [role="radio"]')]
-const colorOptions = () => [...document.querySelectorAll<HTMLButtonElement>('[aria-labelledby="nt-color-label"] [role="radio"]')]
+const colorOptions = () => [...document.querySelectorAll<HTMLElement>('[aria-labelledby="nt-color-label"] [role="radio"]')]
 const preview = () => document.querySelector('.nl-newtype__preview-row')!
-const checked = (buttons: HTMLButtonElement[]) => buttons.find((b) => b.getAttribute('aria-checked') === 'true')
+const checked = (buttons: HTMLElement[]) => buttons.find((b) => b.getAttribute('aria-checked') === 'true')
 
 afterEach(() => {
   mounted.splice(0).forEach((w) => w.unmount())
@@ -187,11 +187,49 @@ describe('NewTypeDialog custom color', () => {
   const picker = () => document.querySelector<HTMLInputElement>('.nl-newtype__picker')!
   const previewStyle = () => preview().querySelector('svg')!.getAttribute('style') ?? ''
 
-  it('places a labelled color input right after the custom radio', () => {
+  it('renders one color control, inside the custom chip', () => {
+    setup()
+    const controls = document.querySelectorAll('[aria-labelledby="nt-color-label"] input')
+    expect(controls).toHaveLength(1)
+    expect(colorOptions()[5].contains(picker())).toBe(true)
+    expect(document.querySelector('[aria-labelledby="nt-color-label"]')!.children).toHaveLength(ENTITY_COLOR_TOKENS.length + 1)
+  })
+
+  it('labels the color input bilingually and keeps it in the tab order', () => {
     setup()
     expect(picker().type).toBe('color')
     expect(picker().getAttribute('aria-label')).toBe('自訂顏色 Custom color')
-    expect(picker().previousElementSibling).toBe(colorOptions()[5])
+    expect(picker().tabIndex).toBe(0)
+    expect(colorOptions()[5].getAttribute('role')).toBe('radio')
+  })
+
+  it('shows the default grey dot until a color is picked', async () => {
+    setup()
+    const dotFill = () => colorOptions()[5].querySelector('svg')!.getAttribute('style') ?? ''
+    expect(dotFill()).toContain('rgb(128, 128, 128)')
+    picker().value = '#3a6ea5'
+    picker().dispatchEvent(new Event('input'))
+    await flushPromises()
+    expect(dotFill()).toContain('rgb(58, 110, 165)')
+  })
+
+  it('selects custom with Enter or Space without opening the picker', async () => {
+    setup()
+    const chip = colorOptions()[5]
+    chip.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+    expect(checked(colorOptions())).toBe(chip)
+    colorOptions()[0].click()
+    chip.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }))
+    await flushPromises()
+    expect(checked(colorOptions())).toBe(chip)
+  })
+
+  it('does not hijack Space pressed on the color input itself', async () => {
+    setup()
+    const event = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })
+    picker().dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(false)
   })
 
   it('selects custom and previews the picked hex as the fill', async () => {
