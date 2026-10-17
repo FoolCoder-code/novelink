@@ -293,10 +293,10 @@ watch(cursor, (index) => {
       <p v-if="showEmpty" class="nl-palette__empty" role="status">{{ label('沒有符合的項目', 'No matching items') }}</p>
 
       <footer class="nl-palette__footer">
-        <span>{{ label('↑↓ 選擇', '↑↓ Select') }}</span>
-        <span>{{ label('Enter 開啟', 'Enter Open') }}</span>
-        <span>{{ label('Esc 關閉', 'Esc Close') }}</span>
-        <span class="nl-palette__hint">{{ label('條目名稱與別名皆可搜尋', 'Entry names and aliases are searchable') }}</span>
+        <span class="nl-palette__key">{{ label('↑↓ 選擇', '↑↓ Select') }}</span>
+        <span class="nl-palette__key">{{ label('Enter 開啟', 'Enter Open') }}</span>
+        <span class="nl-palette__key">{{ label('Esc 關閉', 'Esc Close') }}</span>
+        <span class="nl-palette__hint" :title="label('條目名稱與別名皆可搜尋', 'Entry names and aliases are searchable')">{{ label('條目名稱與別名皆可搜尋', 'Entry names and aliases are searchable') }}</span>
       </footer>
     </section>
   </div>
@@ -457,8 +457,17 @@ watch(cursor, (index) => {
   background: var(--surface-0);
 }
 
+.nl-palette__key {
+  flex: none;
+  white-space: nowrap;
+}
+
 .nl-palette__hint {
+  min-width: 0;
   margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 

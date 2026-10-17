@@ -146,7 +146,7 @@ describe('TitleBar', () => {
 
   it('keeps the search text and Ctrl K hint on one line and lets the search box shrink', () => {
     expect(readRule('.nl-titlebar__search')).toMatch(/min-width:\s*0/)
-    expect(readRule('.nl-titlebar__search')).toMatch(/flex:\s*0 1 320px/)
+    expect(readRule('.nl-titlebar__search')).toMatch(/flex:\s*0 1 380px/)
     expect(readRule('.nl-titlebar__search')).toMatch(/white-space:\s*nowrap/)
     expect(readRule('.nl-titlebar__search span')).toMatch(/white-space:\s*nowrap/)
     expect(readRule('.nl-titlebar__search span')).toMatch(/overflow:\s*hidden/)
@@ -159,6 +159,7 @@ describe('TitleBar', () => {
     expect(readRule('.nl-titlebar__brand')).toMatch(/flex:\s*none/)
     expect(readRule('.nl-titlebar__scope')).toMatch(/flex:\s*none/)
     expect(readRule('.nl-wc')).toMatch(/flex:\s*none/)
+    expect(readRule('.nl-wc svg')).toMatch(/width:\s*18px/)
     expect(readRule('.nl-titlebar__project')).toMatch(/min-width:\s*0/)
     expect(readRule('.nl-titlebar__project')).toMatch(/text-overflow:\s*ellipsis/)
   })

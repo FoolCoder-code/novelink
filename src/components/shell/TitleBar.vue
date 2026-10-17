@@ -160,7 +160,7 @@ onBeforeUnmount(() => {
 }
 
 .nl-titlebar__search {
-  flex: 0 1 320px;
+  flex: 0 1 380px;
   min-width: 0;
   white-space: nowrap;
   font-family: inherit;
@@ -184,6 +184,12 @@ onBeforeUnmount(() => {
   flex: none;
   margin-left: auto;
   white-space: nowrap;
+}
+
+.nl-wc svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.33;
 }
 
 .nl-titlebar__search:focus-visible {
