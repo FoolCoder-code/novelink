@@ -50,25 +50,40 @@ describe('ProjectCard', () => {
     expect(readRule('.pc__kind')).toMatch(/color:\s*var\(--accent-text\)/)
   })
 
-  it('shows a green dot with an Open label only when current is set', () => {
-    const closed = mount(ProjectCard, { props: { project } }).get('.pc__dot')
-    expect(closed.classes()).not.toContain('pc__dot--open')
-    expect(closed.attributes('aria-label')).toBe('未開啟 Not open')
-    expect(closed.attributes('title')).toBe('未開啟 Not open')
-
-    const open = mount(ProjectCard, { props: { project, current: true } }).get('.pc__dot')
-    expect(open.classes()).toContain('pc__dot--open')
-    expect(open.attributes('aria-label')).toBe('目前開啟 Open')
-    expect(open.attributes('title')).toBe('目前開啟 Open')
+  it('uses the cover placeholder dot as the status dot, with no extra dot next to the tag', () => {
+    const wrapper = mount(ProjectCard, { props: { project, current: true } })
+    expect(wrapper.find('.pc__dot').exists()).toBe(false)
+    expect(wrapper.find('.pc__dot--open').exists()).toBe(false)
+    expect(wrapper.find('.pc__tags').text()).toBe('PROJECT')
+    expect(wrapper.findComponent(ImagePlaceholder).classes()).toContain('pc__cover--open')
   })
 
-  it('paints the dot grey by default and success-green when open', () => {
-    expect(readRule('.pc__dot')).toMatch(/background:\s*var\(--ink-muted\)/)
-    expect(readRule('.pc__dot--open')).toMatch(/background:\s*var\(--success\)/)
+  it('keeps the cover button named as the cover, and puts the state in the dot title', () => {
+    const button = mount(ProjectCard, { props: { project, current: true } }).get('.pc__cover button')
+    expect(button.attributes('aria-label')).toBe('封面 Cover')
+  })
+
+  it('puts the state text in the dot title for each status', () => {
+    expect(mount(ProjectCard, { props: { project } }).get('.pc__cover').attributes('title')).toBe('未開啟 Not open')
+    expect(mount(ProjectCard, { props: { project, current: true } }).get('.pc__cover').attributes('title')).toBe('使用中 In use')
+    expect(mount(ProjectCard, { props: { project: { ...project, missing: true } } }).get('.pc__cover').attributes('title')).toBe('找不到 Missing')
+  })
+
+  it('treats a missing project as missing even when it is marked current', () => {
+    const wrapper = mount(ProjectCard, { props: { project: { ...project, missing: true }, current: true } })
+    expect(wrapper.findComponent(ImagePlaceholder).classes()).toContain('pc__cover--missing')
+    expect(wrapper.findComponent(ImagePlaceholder).classes()).not.toContain('pc__cover--open')
+  })
+
+  it('paints the dot grey by default, success-green when open and danger-red when missing', () => {
+    expect(readRule('.pc__cover')).toMatch(/--cover-dot:\s*var\(--ink-muted\)/)
+    expect(readRule('.pc__cover--open')).toMatch(/--cover-dot:\s*var\(--success\)/)
+    expect(readRule('.pc__cover--missing')).toMatch(/--cover-dot:\s*var\(--danger\)/)
+    expect(readRule('.pc__cover :deep(.nl-img-b)')).toMatch(/background:\s*var\(--cover-dot\)/)
   })
 
   it('does not show the open state as a text pill', () => {
-    expect(mount(ProjectCard, { props: { project, current: true } }).text()).not.toContain('目前開啟')
+    expect(mount(ProjectCard, { props: { project, current: true } }).text()).not.toContain('使用中')
   })
 
   it('emits open when the name button is clicked', async () => {
@@ -101,24 +116,30 @@ describe('ProjectCard', () => {
     expect(wrapper.emitted('forget')?.[0]).toEqual([project])
   })
 
-  it('renders a missing card as unboxed danger text, and no open button', async () => {
+  it('renders a missing card without visible Missing text, and no open button', async () => {
     const missing = { ...project, missing: true }
     const wrapper = mount(ProjectCard, { props: { project: missing } })
-    const badge = wrapper.get('.pc__missing')
-    expect(badge.text()).toBe('找不到 Missing')
-    expect(badge.classes()).not.toContain('nl-tag')
-    expect(readRule('.pc__missing')).toMatch(/color:\s*var\(--danger\)/)
-    expect(readRule('.pc__missing')).not.toMatch(/border/)
+    expect(wrapper.text()).not.toContain('找不到')
+    expect(wrapper.find('.pc__missing').exists()).toBe(false)
     expect(wrapper.find('button.pc__open').exists()).toBe(false)
     await wrapper.findAll('.pc__actions button')[0].trigger('click')
     expect(wrapper.text()).toContain('重新定位 Locate')
     expect(wrapper.emitted('locate')?.[0]).toEqual([missing])
   })
 
-  it('uses a compact row in list mode', () => {
-    const wrapper = mount(ProjectCard, { props: { project, mode: 'list' } })
+  it('keeps both recovery actions on a missing card', () => {
+    const wrapper = mount(ProjectCard, { props: { project: { ...project, missing: true } } })
+    expect(wrapper.findAll('.pc__actions button').map((b) => b.text())).toEqual([
+      '重新定位 Locate',
+      '從清單移除（不刪除檔案） Remove from list (files kept)',
+    ])
+  })
+
+  it('uses a compact row in list mode and keeps the status dot there', () => {
+    const wrapper = mount(ProjectCard, { props: { project, current: true, mode: 'list' } })
     expect(wrapper.classes()).toContain('pc--list')
-    expect(wrapper.find('.pc__cover').exists()).toBe(false)
+    expect(wrapper.find('.pc__cover').exists()).toBe(true)
+    expect(wrapper.findComponent(ImagePlaceholder).classes()).toContain('pc__cover--open')
   })
 
   it('renders the cover through a disabled ImagePlaceholder', () => {
@@ -143,9 +164,22 @@ describe('ProjectCard', () => {
     expect(readRule('.pc__tags .nl-tag')).toMatch(/white-space:\s*nowrap/)
     expect(readRule('.pc__tags .nl-tag')).toMatch(/text-overflow:\s*ellipsis/)
     expect(readRule('.pc__tags .nl-tag')).toMatch(/max-width:\s*100%/)
-    const wrapper = mount(ProjectCard, { props: { project, current: true } })
-    expect(wrapper.find('.pc__tags').exists()).toBe(true)
-    expect(wrapper.find('.pc__dot').exists()).toBe(true)
+  })
+
+  it('takes card and list gaps and padding from spacing tokens', () => {
+    expect(readRule('.pc')).toMatch(/gap:\s*var\(--space-2\)/)
+    expect(readRule('.pc')).toMatch(/padding:\s*var\(--space-3\) var\(--space-4\)/)
+    expect(readRule('.pc__top')).toMatch(/gap:\s*var\(--space-2\)/)
+    expect(readRule('.pc__actions')).toMatch(/gap:\s*var\(--space-2\)/)
+    expect(readRule('.pc--list')).toMatch(/gap:\s*0 var\(--space-4\)/)
+    expect(readRule('.pc--list')).toMatch(/padding:\s*var\(--space-2\) var\(--space-3\)/)
+  })
+
+  it('grows the expanded cover in normal flow, so it cannot overlap the tags or actions', () => {
+    expect(readRule('.pc__cover :deep(.nl-img-b)')).toMatch(/position:\s*relative/)
+    expect(readRule('.pc__cover:focus-within')).toMatch(/width:\s*100%/)
+    expect(readRule('.pc__cover:focus-within :deep(.nl-img-b)')).toMatch(/width:\s*100%/)
+    expect(readRule('.pc__cover:focus-within :deep(.nl-img-b)')).not.toMatch(/position:\s*absolute/)
   })
 })
 

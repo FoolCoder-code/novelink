@@ -198,9 +198,36 @@ describe('ProjectsView layout', () => {
     const { wrapper } = await mountView()
     useSessionStore().info = { kind: 'project', path: '/p/p2', id: 'p2', name: '潮間帶', groupStatus: 'none', groupId: null, groupFolder: null }
     await flushPromises()
-    const dots = wrapper.findAll('.pc__dot--open')
+    const dots = wrapper.findAll('.pc__cover--open')
     expect(dots).toHaveLength(1)
     expect(dots[0].element.closest('article')?.textContent).toContain('潮間帶')
+  })
+
+  it('shows the legend beside the search with a real dot for each state', async () => {
+    const { wrapper } = await mountView()
+    const items = wrapper.findAll('.pv__legend-item')
+    expect(items.map((item) => item.text())).toEqual(['使用中 In use', '未開啟 Not open', '找不到 Missing'])
+    expect(items[0].get('.pv__dot').classes()).toEqual(['pv__dot', 'pv__dot--open'])
+    expect(items[1].get('.pv__dot').classes()).toEqual(['pv__dot'])
+    expect(items[2].get('.pv__dot').classes()).toEqual(['pv__dot', 'pv__dot--missing'])
+    expect(wrapper.get('.pv__find').find('.pv__search').exists()).toBe(true)
+    expect(wrapper.get('.pv__find').find('.pv__legend').exists()).toBe(true)
+  })
+
+  it('colors a group icon green when the open project belongs to that group', async () => {
+    const { wrapper } = await mountView()
+    const group = () => wrapper.get('section[aria-label="灰港宇宙"] .gh__icon')
+    expect(group().classes()).toContain('gh__icon--closed')
+    useSessionStore().info = { kind: 'project', path: '/p/p1', id: 'p1', name: '灰港之夜', groupStatus: 'attached', groupId: 'g1', groupFolder: '/g/world' }
+    await flushPromises()
+    expect(group().classes()).toContain('gh__icon--open')
+  })
+
+  it('colors a group icon green when the open session is that group', async () => {
+    const { wrapper } = await mountView()
+    useSessionStore().info = { kind: 'group', path: '/g/world', id: 'g1', name: '灰港宇宙', groupStatus: null, groupId: null, groupFolder: null }
+    await flushPromises()
+    expect(wrapper.get('section[aria-label="灰港宇宙"] .gh__icon').classes()).toContain('gh__icon--open')
   })
 })
 
@@ -343,7 +370,8 @@ describe('ProjectsView flows', () => {
   it('missing card cannot open and can be relocated to the same project', async () => {
     const missing = project({ id: 'm1', name: '失蹤的稿', missing: true })
     const { wrapper, openProject, router } = await mountView([missing], [])
-    expect(wrapper.text()).toContain('找不到 Missing')
+    expect(wrapper.get('article').text()).not.toContain('找不到')
+    expect(wrapper.get('.pc__cover').attributes('title')).toBe('找不到 Missing')
     expect(wrapper.find('button.pc__open').exists()).toBe(false)
 
     vi.mocked(pickFolder).mockResolvedValue('/moved')

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -41,9 +43,8 @@ describe('GroupHeader', () => {
     expect(wrapper.emitted('navigate')).toEqual([['db'], ['timeline'], ['settings']])
   })
 
-  it('shows the Missing badge and recovery actions instead of navigation when the folder is gone', async () => {
+  it('shows recovery actions instead of navigation when the folder is gone', async () => {
     const wrapper = mount(GroupHeader, { props: { group: { ...group, missing: true }, count: 2 } })
-    expect(wrapper.text()).toContain('找不到 Missing')
     expect(wrapper.findAll('button').map((b) => b.text())).toEqual([
       '重新定位 Locate',
       '從清單移除（不刪除檔案） Remove from list (files kept)',
@@ -55,8 +56,39 @@ describe('GroupHeader', () => {
     expect(wrapper.emitted('navigate')).toBeUndefined()
   })
 
-  it('omits the Missing badge for a group that is present', () => {
-    const wrapper = mount(GroupHeader, { props: { group, count: 2 } })
+  it('shows no Missing text for a group that is missing, only the red folder icon', () => {
+    const wrapper = mount(GroupHeader, { props: { group: { ...group, missing: true }, count: 2 } })
     expect(wrapper.text()).not.toContain('找不到')
+    const icon = wrapper.get('.gh__icon')
+    expect(icon.attributes('aria-label')).toBe('找不到 Missing')
+    expect(icon.attributes('title')).toBe('找不到 Missing')
+    expect(icon.classes()).toContain('gh__icon--missing')
+    expect(readRule('.gh__icon--missing')).toMatch(/color:\s*var\(--danger\)/)
+  })
+
+  it('leaves the folder icon neutral when the group is not attached to the open session', () => {
+    const icon = mount(GroupHeader, { props: { group, count: 2 } }).get('.gh__icon')
+    expect(icon.attributes('aria-label')).toBe('未開啟 Not open')
+    expect(icon.classes()).toContain('gh__icon--closed')
+    expect(readRule('.gh__icon')).toMatch(/color:\s*var\(--ink-muted\)/)
+  })
+
+  it('colors the folder icon green when the group is attached to the open session', () => {
+    const icon = mount(GroupHeader, { props: { group, count: 2, open: true } }).get('.gh__icon')
+    expect(icon.attributes('aria-label')).toBe('使用中 In use')
+    expect(icon.classes()).toContain('gh__icon--open')
+    expect(readRule('.gh__icon--open')).toMatch(/color:\s*var\(--success\)/)
+  })
+
+  it('does not show the open state for a missing group', () => {
+    const icon = mount(GroupHeader, { props: { group: { ...group, missing: true }, count: 2, open: true } }).get('.gh__icon')
+    expect(icon.classes()).toContain('gh__icon--missing')
+    expect(icon.classes()).not.toContain('gh__icon--open')
   })
 })
+
+function readRule(selector: string): string {
+  const css = readFileSync(resolve(process.cwd(), 'src/components/projects/GroupHeader.vue'), 'utf8')
+  const start = css.indexOf(`${selector} {`)
+  return start < 0 ? '' : css.slice(start, css.indexOf('}', start))
+}

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import ImagePlaceholder from '@/components/db/ImagePlaceholder.vue'
 import type { ProjectRecord } from '@/api/registry'
 import { useLabel } from '@/i18n/label'
@@ -20,6 +20,14 @@ const emit = defineEmits<{
 const label = useLabel()
 const menuOpen = ref(false)
 
+// The cover placeholder dot doubles as the status dot: missing wins over open.
+const status = computed(() => (props.project.missing ? 'missing' : props.current ? 'open' : 'closed'))
+
+function statusText(): string {
+  if (status.value === 'missing') return label('找不到', 'Missing')
+  return status.value === 'open' ? label('使用中', 'In use') : label('未開啟', 'Not open')
+}
+
 function count(n: number | null): string {
   return n === null ? '—' : n.toLocaleString('en-US')
 }
@@ -33,17 +41,15 @@ function fromMenu(action: () => void) {
 <template>
   <article class="pc" :class="[`pc--${mode}`, { 'pc--missing': project.missing }]">
     <div class="pc__top">
-      <ImagePlaceholder v-if="mode === 'card'" class="pc__cover" :label="label('封面', 'Cover')" disabled />
+      <ImagePlaceholder
+        class="pc__cover"
+        :class="`pc__cover--${status}`"
+        :label="label('封面', 'Cover')"
+        :title="statusText()"
+        disabled
+      />
       <span class="pc__tags">
         <span class="nl-tag pc__kind">PROJECT</span>
-        <span
-          class="pc__dot"
-          :class="{ 'pc__dot--open': current }"
-          role="img"
-          :aria-label="current ? label('目前開啟', 'Open') : label('未開啟', 'Not open')"
-          :title="current ? label('目前開啟', 'Open') : label('未開啟', 'Not open')"
-        />
-        <span v-if="project.missing" class="pc__missing">{{ label('找不到', 'Missing') }}</span>
       </span>
       <div class="pc__more">
         <button
@@ -99,10 +105,10 @@ function fromMenu(action: () => void) {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-2);
   min-width: 0;
   min-height: 128px;
-  padding: 0 16px 12px;
+  padding: var(--space-3) var(--space-4);
   background: var(--surface-2);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-md);
@@ -112,18 +118,27 @@ function fromMenu(action: () => void) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
-  height: auto;
-  min-height: 40px;
+  min-height: var(--control-xs);
 }
 
-.pc__cover { position: relative; z-index: 1; }
+/* Collapsed it is a 12px dot. Hover or focus grows it into its own line, so nothing overlaps. */
+.pc__cover { position: relative; z-index: 1; width: 12px; height: 12px; --cover-dot: var(--ink-muted); }
+.pc__cover :deep(.nl-img-b) { position: relative; width: 12px; height: 12px; background: var(--cover-dot); }
+.pc__cover :deep(.nl-img-in) { width: 100%; height: 100%; }
+.pc__cover:hover,
+.pc__cover:focus-within { width: 100%; height: 96px; }
+.pc__cover:hover :deep(.nl-img-b),
+.pc__cover:focus-within :deep(.nl-img-b) { width: 100%; height: 100%; background: var(--surface-0); }
+
+.pc__cover--open { --cover-dot: var(--success); }
+.pc__cover--missing { --cover-dot: var(--danger); }
 
 .pc__tags {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-1);
   min-width: 0;
   max-width: 100%;
 }
@@ -141,23 +156,6 @@ function fromMenu(action: () => void) {
 
 .pc__kind { border-color: var(--accent-text); color: var(--accent-text); }
 
-.pc__dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--ink-muted);
-}
-
-.pc__dot--open { background: var(--success); }
-
-.pc__missing {
-  color: var(--danger);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 16px;
-}
-
 .pc__more { position: relative; z-index: 1; margin-left: auto; }
 
 .pc__more-btn { width: 24px; padding: 0; font-size: 14px; }
@@ -169,7 +167,7 @@ function fromMenu(action: () => void) {
   z-index: 20;
   display: grid;
   min-width: 200px;
-  padding: 4px;
+  padding: var(--space-1);
   background: var(--surface-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -178,7 +176,7 @@ function fromMenu(action: () => void) {
 
 .pc__menu button {
   height: 28px;
-  padding: 0 8px;
+  padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
@@ -224,29 +222,34 @@ function fromMenu(action: () => void) {
   z-index: 1;
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 4px;
+  gap: var(--space-2);
 }
 
 .pc--list {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
   align-items: center;
-  gap: 0 16px;
+  gap: 0 var(--space-4);
   min-height: 40px;
-  padding: 0 12px;
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
   box-shadow: none;
 }
 
 .pc--list .pc__top { display: contents; }
+.pc--list .pc__cover,
+.pc--list .pc__cover:hover,
+.pc--list .pc__cover:focus-within { width: 12px; height: 12px; }
+.pc--list .pc__cover :deep(.nl-img-b),
+.pc--list .pc__cover:hover :deep(.nl-img-b),
+.pc--list .pc__cover:focus-within :deep(.nl-img-b) { width: 12px; height: 12px; background: var(--cover-dot); }
+.pc--list .pc__cover :deep(.nl-img-in) { opacity: 0; }
 .pc--list .pc__title { order: 1; min-width: 0; font-size: 14px; }
 .pc--list .pc__meta { order: 2; }
 .pc--list .pc__time { order: 3; }
 .pc--list .pc__tags { order: 4; }
 .pc--list .pc__more { order: 5; margin-left: 0; }
-.pc--list .pc__actions { order: 6; grid-column: 1 / -1; margin: 0 0 8px; }
-.pc--list .pc__cover { display: none; }
+.pc--list .pc__actions { order: 6; grid-column: 1 / -1; margin: var(--space-2) 0 0; }
 
 .pc--missing .pc__title { color: var(--ink-muted); }
 </style>
