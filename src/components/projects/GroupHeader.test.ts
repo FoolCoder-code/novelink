@@ -85,6 +85,13 @@ describe('GroupHeader', () => {
     expect(icon.classes()).toContain('gh__icon--missing')
     expect(icon.classes()).not.toContain('gh__icon--open')
   })
+
+  it('centers the folder icon on the GROUP tag as a flex box, not an inline box', () => {
+    expect(readRule('.gh')).toMatch(/align-items:\s*center/)
+    expect(readRule('.gh__icon')).toMatch(/display:\s*flex/)
+    expect(readRule('.gh__icon')).not.toMatch(/inline-flex/)
+    expect(readRule('.gh__tag')).not.toMatch(/margin/)
+  })
 })
 
 function readRule(selector: string): string {
