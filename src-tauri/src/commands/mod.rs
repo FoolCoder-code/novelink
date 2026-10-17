@@ -1,5 +1,6 @@
 pub mod calendar;
 pub mod entry_move;
+pub mod graph;
 pub mod manuscript;
 pub mod mention;
 pub mod registry;
