@@ -46,7 +46,6 @@ Tauri 2 + Vue 3 (TypeScript, Pinia, Vue Router) desktop app for novelists. Targe
 ## Git
 
 - Keep `docs/` internal. Never commit or push it.
-- Merging is the manager's job. See the global `manager-workflow` skill.
 
 ## Open decisions
 
