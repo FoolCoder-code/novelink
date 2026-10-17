@@ -10,8 +10,8 @@ export interface PlacedEvent {
   event: EffectiveEvent
   x: number
   width: number
-  /** Horizontal space for the block and its label. Stacking uses it. */
-  extent: number
+  /** Horizontal footprint of the block and its label, on the same axis as `x`. Stacking uses it. */
+  span: { left: number; right: number }
   /** Stacking row inside its lane. Overlapping events move down, never shrink. */
   row: number
 }
@@ -78,27 +78,30 @@ function layoutLane(laneId: string | null, events: EffectiveEvent[], from: numbe
   const sorted = [...events].sort((a, b) => compareDates(a.event.start!, b.event.start!))
   const rowEnds: number[] = []
   const items = sorted.map((event) => {
-    const { x, width, extent } = measure(event, from, px)
-    let row = rowEnds.findIndex((end) => end <= x)
+    const { x, width, span } = measure(event, from, px)
+    let row = rowEnds.findIndex((end) => end <= span.left)
     if (row < 0) {
       row = rowEnds.length
       rowEnds.push(0)
     }
-    rowEnds[row] = x + extent + GAP_PX
-    return { event, x, width, extent, row }
+    rowEnds[row] = span.right + GAP_PX
+    return { event, x, width, span, row }
   })
   return { laneId, items, rows: Math.max(rowEnds.length, 1) }
 }
 
-/** `extent` is the horizontal space the block and its label need, used for stacking. */
+/** Point labels sit centred under their marker, so they can reach left of `x`. Range labels sit inside the bar. */
 function measure(event: EffectiveEvent, from: number, px: number) {
   const start = event.event.start!
   const end = event.event.end
   const x = (ordinal(start) - from) * px
   if (!end) {
-    const labelPx = [...event.event.title].length * CHAR_PX + GAP_PX
-    return { x, width: MARKER_PX, extent: Math.max(MARKER_PX, labelPx) }
+    const labelPx = [...event.event.title].length * CHAR_PX
+    const centre = x + MARKER_PX / 2
+    const left = Math.min(x, centre - labelPx / 2)
+    const right = Math.max(x + MARKER_PX, centre + labelPx / 2)
+    return { x, width: MARKER_PX, span: { left, right } }
   }
   const width = Math.max(MARKER_PX, (ordinal(end) - ordinal(start)) * px)
-  return { x, width, extent: width }
+  return { x, width, span: { left: x, right: x + width } }
 }
