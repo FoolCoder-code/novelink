@@ -489,7 +489,7 @@ function onTrackUp() {
 
 function onChipDown(event: PointerEvent, item: EffectiveEvent) {
   chipDragged.value = false
-  if (event.button !== 0 || item.source !== 'own') return
+  if (event.button !== 0) return
   chipDrag.value = { item, x: event.clientX, y: event.clientY, moved: false }
   ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
 }
@@ -533,14 +533,25 @@ async function dropOnTrack(item: EffectiveEvent, clientX: number, clientY: numbe
   await schedule(item, start, laneId)
 }
 
+/** Own events are updated in place. Inherited events are scheduled by overriding the same fields the form would. */
 async function schedule(item: EffectiveEvent, start: EventDate, laneId: string | null) {
-  const next = draftFromEvent(item.event)
-  next.start = { ...start }
-  next.end = emptyDraft().start
-  next.precision = precisionOf(scale.value)
-  next.laneId = laneId
   try {
-    await updateEvent(item.event.id, toInput(next))
+    if (item.source === 'own') {
+      const next = draftFromEvent(item.event)
+      next.start = { ...start }
+      next.end = emptyDraft().start
+      next.precision = precisionOf(scale.value)
+      next.laneId = laneId
+      await updateEvent(item.event.id, toInput(next))
+    } else {
+      const overrides: [EventField, unknown][] = [
+        ['start', start],
+        ['end', null],
+        ['precision', precisionOf(scale.value)],
+        ['laneId', laneId],
+      ]
+      for (const [field, value] of overrides) await setEventOverride(item.event.id, field, JSON.stringify(value))
+    }
   } catch (e) {
     toast.pushError(e)
   }

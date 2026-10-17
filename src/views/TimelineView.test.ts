@@ -447,6 +447,21 @@ describe('TimelineView scales, views and lanes', () => {
     expect(wrapper.find('.tlv__panel').exists()).toBe(false)
   })
 
+  it('schedules an inherited unscheduled event by overriding its date and lane', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1'), ev('g', '群組的誓言', null, null, 'group')]
+    const { wrapper } = await mountView()
+    stubTracks()
+    const chip = wrapper.findAll('.tlv__tray .nl-tag').find((b) => b.text() === '群組的誓言')!
+    await fire(chip, 'pointerdown', 10)
+    await fire(chip, 'pointermove', 300)
+    await fire(chip, 'pointerup', 300)
+    expect(updateEvent).not.toHaveBeenCalled()
+    expect(setEventOverride).toHaveBeenCalledWith('g', 'start', JSON.stringify({ year: 416, month: null, day: null, hour: null }))
+    expect(setEventOverride).toHaveBeenCalledWith('g', 'end', 'null')
+    expect(setEventOverride).toHaveBeenCalledWith('g', 'precision', '"year"')
+    expect(setEventOverride).toHaveBeenCalledWith('g', 'laneId', '"l1"')
+  })
+
   it('deletes an own event after confirmation', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1')]
     const { wrapper } = await mountView()
