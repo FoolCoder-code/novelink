@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useLabel } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
 import type { ToastKind } from '@/stores/toast'
 
 const toast = useToastStore()
+const label = useLabel()
 const message = computed(() => toast.current)
-const labels: Record<ToastKind, string> = { error: '錯誤：', success: '完成：', info: '' }
 
 function labelOf(kind: ToastKind) {
-  return labels[kind]
+  if (kind === 'error') return label('錯誤：', 'Error:')
+  if (kind === 'success') return label('完成：', 'Done:')
+  return ''
 }
 </script>
 
@@ -20,7 +23,7 @@ function labelOf(kind: ToastKind) {
         v-if="message?.kind === 'error'"
         type="button"
         class="nl-status-message__button nl-status-message__button--error"
-        aria-label="清除訊息 Dismiss message"
+        :aria-label="label('清除訊息', 'Dismiss message')"
         :title="message.text"
         @click="toast.clear()"
       >
@@ -35,7 +38,7 @@ function labelOf(kind: ToastKind) {
         type="button"
         class="nl-status-message__button"
         :class="`nl-status-message__button--${message.kind}`"
-        aria-label="清除訊息 Dismiss message"
+        :aria-label="label('清除訊息', 'Dismiss message')"
         :title="message.text"
         @click="toast.clear()"
       >

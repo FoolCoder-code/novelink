@@ -1,6 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { useLanguageStore } from '@/stores/language'
 import { useToastStore } from '@/stores/toast'
 import StatusMessage from './StatusMessage.vue'
 
@@ -20,11 +21,24 @@ describe('StatusMessage', () => {
     expect(w.find('button').exists()).toBe(false)
   })
 
+  it('shows only the primary label when the secondary language is off', () => {
+    const language = useLanguageStore()
+    language.setPrimary('en')
+    language.setSecondary('off')
+    try {
+      useToastStore().push('Write failed', 'error')
+      expect(mountMessage().get('[role="alert"] button').text()).toBe('Error:Write failed')
+    } finally {
+      language.setPrimary('zh-Hant')
+      language.setSecondary('en')
+    }
+  })
+
   it('shows an error with a text label inside the alert region', () => {
     useToastStore().push('寫入失敗', 'error')
     const w = mountMessage()
     const button = w.get('[role="alert"] button')
-    expect(button.text()).toBe('錯誤：寫入失敗')
+    expect(button.text()).toBe('錯誤： Error:寫入失敗')
     expect(button.classes()).toContain('nl-status-message__button--error')
     expect(w.find('[role="status"] button').exists()).toBe(false)
   })
@@ -41,8 +55,8 @@ describe('StatusMessage', () => {
   it('shows success with the 完成 label in the status region', () => {
     useToastStore().push('已儲存', 'success')
     const w = mountMessage()
-    expect(w.get('[role="status"] button').text()).toBe('完成：已儲存')
-    expect(w.get('.nl-status-message__label').text()).toBe('完成：')
+    expect(w.get('[role="status"] button').text()).toBe('完成： Done:已儲存')
+    expect(w.get('.nl-status-message__label').text()).toBe('完成： Done:')
   })
 
   it('puts the full text in title and a dismiss aria-label', () => {
