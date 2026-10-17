@@ -30,7 +30,9 @@ const loading = ref(true)
 const notFound = ref(false)
 const entry = ref<EffectiveEntry | null>(null)
 const aliases = ref<EffectiveAlias[]>([])
-const primaryName = computed(() => aliases.value.find((a) => a.isPrimary)?.text ?? '')
+const primaryName = computed(
+  () => (aliases.value.find((a) => a.isPrimary)?.text ?? '') || (entry.value?.name ?? ''),
+)
 const handleConflict = computed(() => summary.value?.handleConflict ?? false)
 const current = computed(() => entry.value as EffectiveEntry)
 

@@ -104,6 +104,7 @@ export interface EffectiveEntry {
   id: string
   typeId: string
   handle: string
+  name: string
   source: EntrySource
   createdAt: number
   updatedAt: number

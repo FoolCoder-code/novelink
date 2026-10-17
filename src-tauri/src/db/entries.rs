@@ -289,6 +289,17 @@ pub fn touch_entry(conn: &Connection, id: &str) -> Result<()> {
     Ok(())
 }
 
+/// Copies the primary alias text into `entries.name`, or '' when there is none.
+pub(crate) fn sync_name(conn: &Connection, entry_id: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE entries SET name = COALESCE(
+           (SELECT text FROM entry_aliases WHERE entry_id = ?1 AND is_primary = 1), '')
+         WHERE id = ?1",
+        [entry_id],
+    )?;
+    Ok(())
+}
+
 /// Upserts a value and touches the entry. `value_json` must be valid JSON.
 pub fn set_value(conn: &Connection, entry_id: &str, slot_id: &str, value_json: &str) -> Result<()> {
     serde_json::from_str::<serde_json::Value>(value_json)
@@ -378,6 +389,7 @@ pub fn add_alias_with_key(
             alias.key
         ],
     )?;
+    sync_name(&tx, entry_id)?;
     tx.commit()?;
     Ok(alias)
 }
@@ -410,6 +422,7 @@ pub fn rename_alias(conn: &Connection, id: &str, text: &str) -> Result<()> {
         "UPDATE entry_aliases SET text = ?2 WHERE id = ?1",
         params![id, text],
     )?;
+    sync_name(&tx, &entry_id)?;
     tx.commit()?;
     Ok(())
 }
@@ -427,6 +440,7 @@ pub fn set_primary_alias(conn: &Connection, alias_id: &str) -> Result<()> {
         "UPDATE entry_aliases SET is_primary = 1 WHERE id = ?1",
         [alias_id],
     )?;
+    sync_name(&tx, &entry_id)?;
     tx.commit()?;
     Ok(())
 }
@@ -440,9 +454,10 @@ pub fn delete_alias(conn: &Connection, id: &str) -> Result<()> {
         tx.execute(
             "UPDATE entry_aliases SET is_primary = 1
              WHERE id = (SELECT id FROM entry_aliases WHERE entry_id = ?1 ORDER BY sort, id LIMIT 1)",
-            [entry_id],
+            [&entry_id],
         )?;
     }
+    sync_name(&tx, &entry_id)?;
     tx.commit()?;
     Ok(())
 }
@@ -586,6 +601,32 @@ mod tests {
         };
         assert_eq!(name(&e.id), "Ann");
         assert_eq!(name(&f.id), "");
+    }
+
+    #[test]
+    fn alias_writes_keep_name_column_on_the_primary() {
+        let (_dir, conn) = group();
+        let e = create_entry(&conn, "t1", None).unwrap();
+        let name = |conn: &Connection| -> String {
+            conn.query_row("SELECT name FROM entries WHERE id = ?1", [&e.id], |r| {
+                r.get(0)
+            })
+            .unwrap()
+        };
+        let first = add_alias(&conn, &e.id, "Ann").unwrap();
+        assert_eq!(name(&conn), "Ann");
+        let second = add_alias(&conn, &e.id, "Bea").unwrap();
+        assert_eq!(name(&conn), "Ann");
+        rename_alias(&conn, &second.id, "Bo").unwrap();
+        assert_eq!(name(&conn), "Ann");
+        rename_alias(&conn, &first.id, "Anne").unwrap();
+        assert_eq!(name(&conn), "Anne");
+        set_primary_alias(&conn, &second.id).unwrap();
+        assert_eq!(name(&conn), "Bo");
+        delete_alias(&conn, &second.id).unwrap();
+        assert_eq!(name(&conn), "Anne");
+        delete_alias(&conn, &first.id).unwrap();
+        assert_eq!(name(&conn), "");
     }
 
     #[test]

@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{Connection, params_from_iter, types::Value};
 use serde::{Deserialize, Serialize};
 
-use super::effective_entries::{EntrySource, group_available};
+use super::effective_entries::{EntrySource, group_available, name_sql};
 use super::open::Result;
 
 /// Ids per `IN (...)` list, to stay under SQLite's bound-variable limit.
@@ -92,6 +92,7 @@ struct Base {
     created_at: i64,
     updated_at: i64,
     handle: String,
+    name: String,
     /// A project entry whose handle key a group entry also has.
     conflict: bool,
 }
@@ -113,8 +114,9 @@ fn raw_entries(
         };
         format!(
             "SELECT '{f}' AS src, e.id, e.type_id, e.created_at, e.updated_at,
-                    COALESCE(e.handle, '') AS handle, {conflict} AS conflict
-             FROM {f}.entries AS e WHERE {where_sql}"
+                    COALESCE(e.handle, '') AS handle, {conflict} AS conflict, {name} AS name
+             FROM {f}.entries AS e WHERE {where_sql}",
+            name = name_sql(f)
         )
     });
     let mut stmt = conn.prepare(&format!("{sql} ORDER BY created_at, id"))?;
@@ -127,39 +129,10 @@ fn raw_entries(
             updated_at: r.get(4)?,
             handle: r.get(5)?,
             conflict: r.get::<_, i64>(6)? != 0,
+            name: r.get(7)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
-}
-
-/// 1 statement: primary alias text per (is group, entry id). Without a primary, the lowest sort wins.
-fn alias_names(
-    conn: &Connection,
-    files: &[&str],
-    where_sql: &str,
-    params: &[Value],
-) -> Result<HashMap<(bool, String), String>> {
-    let sql = per_file(files, |f| {
-        format!(
-            "SELECT '{f}' AS src, a.entry_id AS eid, a.text AS text,
-                    a.is_primary AS prim, a.sort AS srt, a.id AS aid
-             FROM {f}.entry_aliases a WHERE {where_sql}"
-        )
-    });
-    let mut stmt = conn.prepare(&format!("{sql} ORDER BY prim DESC, srt, aid"))?;
-    let rows = stmt.query_map(params_from_iter(params.iter()), |r| {
-        Ok((
-            r.get::<_, String>(0)? == "grp",
-            r.get::<_, String>(1)?,
-            r.get::<_, String>(2)?,
-        ))
-    })?;
-    let mut out = HashMap::new();
-    for row in rows {
-        let (grp, eid, text) = row?;
-        out.entry((grp, eid)).or_insert(text);
-    }
-    Ok(out)
 }
 
 /// `SELECT id` of every show-in-list slot in the given files.
@@ -280,7 +253,7 @@ fn mention_counts(conn: &Connection) -> Result<HashMap<String, i64>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Statements: 2 group check, 1 entries, 1 names, 1 slots, 1-2 values, 1 overrides (group only),
+/// Statements: 2 group check, 1 entries (names included), 1 slots, 1-2 values, 1 overrides (group only),
 /// 1-2 mentions. The count never grows with entries.
 pub fn entries_summary(conn: &Connection, type_id: Option<&str>) -> Result<Vec<EntrySummary>> {
     let files = file_set(conn)?;
@@ -291,7 +264,6 @@ pub fn entries_summary(conn: &Connection, type_id: Option<&str>) -> Result<Vec<E
         "?1 IS NULL OR type_id = ?1",
         &[type_arg(type_id)],
     )?;
-    let names = alias_names(conn, &files, "1 = 1", &[])?;
     let slots = list_slots(conn, &files)?;
     let values = list_value_rows(conn, &files, type_id)?;
     let touched = if grp {
@@ -318,10 +290,7 @@ pub fn entries_summary(conn: &Connection, type_id: Option<&str>) -> Result<Vec<E
             let source = source_of(b.grp, touched.contains(&b.id));
             EntrySummary {
                 source,
-                name: names
-                    .get(&(b.grp, b.id.clone()))
-                    .cloned()
-                    .unwrap_or_default(),
+                name: b.name,
                 handle: b.handle,
                 handle_conflict: b.conflict,
                 list_values,
@@ -357,7 +326,7 @@ pub fn type_counts(conn: &Connection) -> Result<Vec<TypeCount>> {
 }
 
 /// Names for the given ids, in input order. Unknown ids are omitted; `main` wins over `grp`.
-/// Per chunk of CHUNK ids: 3 statements (entries, names, overrides). Group check: 2, once.
+/// Per chunk of CHUNK ids: 2 statements (entries, overrides). Group check: 2, once.
 pub fn entry_names(conn: &Connection, ids: &[String]) -> Result<Vec<EntryName>> {
     if ids.is_empty() {
         return Ok(Vec::new());
@@ -368,7 +337,6 @@ pub fn entry_names(conn: &Connection, ids: &[String]) -> Result<Vec<EntryName>> 
     for chunk in ids.chunks(CHUNK) {
         let (list, params) = in_list(chunk);
         let mut bases = raw_entries(conn, &files, &format!("id IN ({list})"), &params)?;
-        let names = alias_names(conn, &files, &format!("a.entry_id IN ({list})"), &params)?;
         let touched = if grp {
             overridden_ids(conn, &format!("group_entry_id IN ({list})"), &params)?
         } else {
@@ -382,10 +350,7 @@ pub fn entry_names(conn: &Connection, ids: &[String]) -> Result<Vec<EntryName>> 
             found.insert(
                 b.id.clone(),
                 EntryName {
-                    name: names
-                        .get(&(b.grp, b.id.clone()))
-                        .cloned()
-                        .unwrap_or_default(),
+                    name: b.name,
                     source: source_of(b.grp, touched.contains(&b.id)),
                     handle: b.handle,
                     id: b.id,
@@ -486,7 +451,7 @@ mod tests {
         assert_eq!(find(&all, &bob).name, "Bob");
         assert_eq!(find(&all, &cy).name, "Cy");
         let n = find(&all, &nameless);
-        assert_eq!(n.name, "");
+        assert_eq!(n.name, n.handle);
         assert!(n.list_values.is_empty());
         assert_eq!(n.mention_count, 0);
 
@@ -561,6 +526,28 @@ mod tests {
 
         let group_list = entries_summary(&g, None).unwrap();
         assert!(group_list.iter().all(|e| !e.handle_conflict));
+    }
+
+    #[test]
+    fn name_column_wins_then_first_alias_then_handle() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = project(&dir);
+        let named = entries::create_entry(&p, "t1", Some("Ann")).unwrap().id;
+        let aliased = entries::create_entry(&p, "t1", None).unwrap().id;
+        entries::add_alias(&p, &aliased, "Cy").unwrap();
+        p.execute("UPDATE entries SET name = '' WHERE id = ?1", [&aliased])
+            .unwrap();
+        let bare = entries::create_entry(&p, "t1", None).unwrap().id;
+        p.execute("UPDATE entries SET name = 'Stored' WHERE id = ?1", [&named])
+            .unwrap();
+        let list = entries_summary(&p, None).unwrap();
+        assert_eq!(find(&list, &named).name, "Stored");
+        assert_eq!(find(&list, &aliased).name, "Cy");
+        let handle = find(&list, &bare).handle.clone();
+        assert!(!handle.is_empty());
+        assert_eq!(find(&list, &bare).name, handle);
+        let names = entry_names(&p, std::slice::from_ref(&bare)).unwrap();
+        assert_eq!(names[0].name, handle);
     }
 
     #[test]

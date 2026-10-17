@@ -93,7 +93,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(listTypes).mockResolvedValue([characterType])
   vi.mocked(getTypeCounts).mockResolvedValue([])
-  vi.mocked(getEntry).mockResolvedValue({ id: 'e1', handle: 'e1', typeId: 't-char', source: 'own', createdAt: 1, updatedAt: 1 })
+  vi.mocked(getEntry).mockResolvedValue({ id: 'e1', handle: 'e1', name: '林默', typeId: 't-char', source: 'own', createdAt: 1, updatedAt: 1 })
   vi.mocked(listEntryAliases).mockResolvedValue([{ id: 'a1', text: '林默', isPrimary: true, key: null, origin: 'own' }])
   vi.mocked(getManuscriptTree).mockResolvedValue(tree)
   vi.mocked(getScenesMentioning).mockResolvedValue(['s4', 's3', 's1'])
