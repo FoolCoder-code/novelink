@@ -1,0 +1,502 @@
+import type { EntryMovePreview } from '@/api/world'
+import type { Event, EventInput, Lane, Relation, RelationAlias, RelationEnds } from '@/api/timeline'
+import type { Appearance, FirstAppearance, ManuscriptNode, WordCounts } from '@/api/manuscript'
+import type { EffectiveRuleset, RulesetInput } from '@/api/calendar'
+import type { GraphData, GraphSettingsPatch, GraphSettings } from '@/api/graph'
+import type { EntryName, EntrySummary, OverviewAttention, TypeCount } from '@/api/summary'
+import type { ScanReport, SettingEntry } from '@/api/registry'
+import type { Resolution } from '@/api/mention'
+import type { EffectiveEntry, EntryType, Slot } from '@/api/world'
+import { validateDatetime, type DateTimeParts, type Ruleset } from '@/db/calendar'
+import { sceneOrder, type SampleWorld } from './fixtures'
+
+export type Args = Record<string, unknown>
+export type Handler = (args: Args, world: SampleWorld) => unknown
+
+/** Thrown as a rejection, shaped like the `IpcError` the Rust side sends. */
+export interface MockIpcError {
+  code: 'notFound' | 'invalid'
+  message: string
+}
+
+/** Commands the harness refuses on purpose. Each reason is shown in the error. */
+export const UNSUPPORTED: Record<string, string> = {
+  session_create_group: 'creating folders is not simulated in the visual harness',
+  session_create_project: 'creating folders is not simulated in the visual harness',
+}
+
+function arg<T>(args: Args, key: string): T {
+  return args[key] as T
+}
+
+function notFound(what: string): MockIpcError {
+  return { code: 'notFound', message: `mock: ${what} not found in the sample world` }
+}
+
+function requireEntry(world: SampleWorld, id: string): EffectiveEntry {
+  const entry = world.entries.find((candidate) => candidate.id === id)
+  if (!entry) throw notFound(`entry ${id}`)
+  return entry
+}
+
+function allSlots(world: SampleWorld): Slot[] {
+  return Object.values(world.slotsByType).flat()
+}
+
+function requireSlot(world: SampleWorld, id: string): Slot {
+  const slot = allSlots(world).find((candidate) => candidate.id === id)
+  if (!slot) throw notFound(`slot ${id}`)
+  return slot
+}
+
+function requireRelation(world: SampleWorld, id: string): Relation {
+  const relation = world.relations.find((candidate) => candidate.id === id)
+  if (!relation) throw notFound(`relation ${id}`)
+  return relation
+}
+
+function requireEvent(world: SampleWorld, id: string) {
+  const found = world.events.find((candidate) => candidate.event.id === id)
+  if (!found) throw notFound(`event ${id}`)
+  return found
+}
+
+function requireRuleset(world: SampleWorld, id: string): EffectiveRuleset {
+  const ruleset = world.rulesets.find((candidate) => candidate.id === id)
+  if (!ruleset) throw notFound(`ruleset ${id}`)
+  return ruleset
+}
+
+function requireNode(world: SampleWorld, id: string): ManuscriptNode {
+  const node = world.manuscript.find((candidate) => candidate.id === id)
+  if (!node) throw notFound(`manuscript node ${id}`)
+  return node
+}
+
+function rollup(world: SampleWorld, nodeId: string | null): WordCounts {
+  const descendants = (parentId: string | null): ManuscriptNode[] =>
+    world.manuscript.filter((node) => node.parentId === parentId)
+  const sum = (parentId: string | null): WordCounts =>
+    descendants(parentId).reduce<WordCounts>(
+      (total, node) => {
+        if (node.kind === 'scene') return { words: total.words + node.wordCount, all: total.all + node.wordCountAll }
+        const inner = sum(node.id)
+        return { words: total.words + inner.words, all: total.all + inner.all }
+      },
+      { words: 0, all: 0 },
+    )
+  if (nodeId === null) return sum(null)
+  const node = requireNode(world, nodeId)
+  if (node.kind === 'scene') return { words: node.wordCount, all: node.wordCountAll }
+  return sum(node.id)
+}
+
+function titlePath(world: SampleWorld, sceneId: string): string[] {
+  const titles: string[] = []
+  let current: ManuscriptNode | undefined = world.manuscript.find((node) => node.id === sceneId)
+  while (current) {
+    titles.unshift(current.title)
+    const parentId: string | null = current.parentId
+    current = parentId === null ? undefined : world.manuscript.find((node) => node.id === parentId)
+  }
+  return titles
+}
+
+function firstAppearance(world: SampleWorld, entryId: string): FirstAppearance | null {
+  for (const sceneId of sceneOrder(world.manuscript)) {
+    const hit = world.mentionsByScene[sceneId]?.find((row) => row.entryId === entryId)
+    if (hit) return { sceneId, path: titlePath(world, sceneId), index: hit.index }
+  }
+  return null
+}
+
+function relationEnds(world: SampleWorld, entryId: string): RelationEnds[] {
+  return world.relations
+    .filter((relation) => relation.sourceEntryId === entryId || relation.targetEntryId === entryId)
+    .map((relation) => {
+      const isSource = relation.sourceEntryId === entryId
+      const editable = relation.origin !== 'group'
+      return {
+        relation,
+        ownSide: editable ? (isSource ? 'source' : 'target') : null,
+        otherSide: isSource ? 'target' : 'source',
+      }
+    })
+}
+
+function resolveMention(world: SampleWorld, text: string): Resolution {
+  const match = /^@([^:]+)/.exec(text.trim())
+  if (!match) return { status: 'unresolved', reason: { code: 'unknownHandle' } }
+  const token = match[1]!
+  const entry = world.entries.find((candidate) => candidate.handle === token || candidate.name === token)
+  if (!entry) return { status: 'unresolved', reason: { code: 'unknownHandle' } }
+  return { status: 'resolved', entryId: entry.id, display: entry.name, kind: { type: 'name' } }
+}
+
+function newEntry(typeId: string, primaryAlias: string | null): EffectiveEntry {
+  const now = Date.now()
+  return {
+    id: 'e-new',
+    typeId,
+    handle: 'new-entry',
+    name: primaryAlias ?? '新條目',
+    handleSync: false,
+    source: 'own',
+    createdAt: now,
+    updatedAt: now,
+  }
+}
+
+function countsByType(world: SampleWorld): TypeCount[] {
+  return world.types.map(({ entryType }) => {
+    const own = world.entries.filter((entry) => entry.typeId === entryType.id)
+    return {
+      typeId: entryType.id,
+      count: own.length,
+      inherited: own.filter((entry) => entry.source === 'group').length,
+    }
+  })
+}
+
+function attention(world: SampleWorld): OverviewAttention {
+  const linked = new Set(world.relations.flatMap((relation) => [relation.sourceEntryId, relation.targetEntryId]))
+  const participants = new Set(world.events.flatMap((event) => event.event.participants))
+  const toName = (entry: EffectiveEntry): EntryName => ({
+    id: entry.id,
+    name: entry.name,
+    handle: entry.handle,
+    typeId: entry.typeId,
+    source: entry.source,
+  })
+  const characterType = world.types.find((type) => type.entryType.name === '角色')?.entryType.id
+  return {
+    isolatedEntries: world.entries.filter((entry) => entry.source === 'own' && !linked.has(entry.id)).map(toName),
+    charactersOutsideEvents: world.entries
+      .filter((entry) => entry.typeId === characterType && entry.source === 'own' && !participants.has(entry.id))
+      .map(toName),
+  }
+}
+
+function summaryRows(world: SampleWorld, typeId: string | null): EntrySummary[] {
+  return world.summaries.filter((summary) => typeId === null || summary.typeId === typeId)
+}
+
+function eventFromInput(id: string, input: EventInput): Event {
+  const now = Date.now()
+  return { id, ...input, createdAt: now, updatedAt: now }
+}
+
+function laneFrom(id: string, name: string, sort: number): Lane {
+  return { id, name, sort, origin: 'own' }
+}
+
+function emptyMovePreview(entryId: string): EntryMovePreview {
+  return {
+    entryId,
+    direction: 'toGroup',
+    values: 0,
+    aliases: 0,
+    relationsMoved: 0,
+    relationsToGroupEntries: 0,
+    relationsKept: 0,
+    groupEventLinks: 0,
+    affectsGroupRelations: false,
+    blockedReason: null,
+  }
+}
+
+function slotFrom(args: Args, id: string, typeId: string, sort: number): Slot {
+  return {
+    id,
+    typeId,
+    name: arg<string>(args, 'name'),
+    kind: arg<Slot['kind']>(args, 'kind') ?? 'TEXT',
+    required: arg<boolean>(args, 'required') ?? false,
+    showInList: arg<boolean>(args, 'showInList') ?? false,
+    optionsJson: arg<string | null>(args, 'optionsJson') ?? null,
+    sort,
+    origin: 'own',
+  }
+}
+
+function rulesetFrom(id: string, input: RulesetInput): Ruleset {
+  return {
+    id,
+    name: input.name,
+    hoursPerDay: input.hoursPerDay,
+    minutesPerHour: input.minutesPerHour,
+    months: input.months,
+    leap: 'none',
+  }
+}
+
+function settingsList(world: SampleWorld): SettingEntry[] {
+  return Object.entries(world.settings).map(([key, valueJson]) => ({ key, valueJson }))
+}
+
+function scanReport(world: SampleWorld): ScanReport {
+  return {
+    projects: world.projects.slice(0, 1).map((project) => ({ ...project, isNew: false })),
+    groups: [],
+    skipped: 0,
+    errors: 0,
+    truncated: false,
+  }
+}
+
+function graphData(world: SampleWorld): GraphData {
+  return {
+    version: '1',
+    nodes: world.entries.map((entry) => ({
+      id: entry.id,
+      name: entry.name,
+      handle: entry.handle,
+      typeId: entry.typeId,
+      source: entry.source,
+      hasImage: entry.id === 'e-linmo',
+    })),
+    edges: world.relations.map((relation) => ({
+      id: relation.id,
+      sourceId: relation.sourceEntryId,
+      targetId: relation.targetEntryId,
+      kind: relation.kind,
+      bidirectional: relation.bidirectional,
+    })),
+  }
+}
+
+function mergeGraphSettings(current: GraphSettings, patch: GraphSettingsPatch): GraphSettings {
+  return {
+    filters: { ...current.filters, ...patch.filters },
+    display: { ...current.display, ...patch.display },
+    forces: { ...current.forces, ...patch.forces },
+  }
+}
+
+/** Read answers come from the sample world. Writes succeed and return the value they would, without changing the sample. */
+export const HANDLERS: Record<string, Handler> = {
+  session_info: (_args, world) => world.session,
+  session_open_group: (_args, world) => world.session,
+  session_open_project: (_args, world) => world.session,
+  session_close: () => undefined,
+  registry_projects: (_args, world) => world.projects,
+  registry_groups: (_args, world) => world.groups,
+  registry_archive: () => undefined,
+  registry_forget_project: () => undefined,
+  registry_forget_group: () => undefined,
+  settings_list: (_args, world) => settingsList(world),
+  setting_get: (args, world) => world.settings[arg<string>(args, 'key')] ?? null,
+  setting_set: () => undefined,
+  setting_delete: () => undefined,
+  registry_check_folder: (args, world) => {
+    const folder = arg<string>(args, 'folder')
+    const match = world.projects.find((project) => project.path === folder)
+    if (!match) return { hasDatabase: false, kind: null, id: null, name: null }
+    return { hasDatabase: true, kind: 'project', id: match.id, name: match.name }
+  },
+  registry_scan_folder: (_args, world) => scanReport(world),
+
+  entry_save: (args, world) => {
+    const entry = requireEntry(world, arg<string>(args, 'entryId'))
+    return {
+      entry,
+      values: world.valuesByEntry[entry.id] ?? [],
+      aliases: world.aliasesByEntry[entry.id] ?? [],
+    }
+  },
+  slots_save: (args, world) => world.slotsByType[arg<string>(args, 'typeId')] ?? [],
+
+  entries_summary: (args, world) => summaryRows(world, arg<string | null>(args, 'typeId') ?? null),
+  type_counts: (_args, world) => countsByType(world),
+  entry_names: (args, world) => {
+    const ids = arg<string[]>(args, 'ids')
+    return world.entries
+      .filter((entry) => ids.includes(entry.id))
+      .map((entry) => ({ id: entry.id, name: entry.name, handle: entry.handle, typeId: entry.typeId, source: entry.source }))
+  },
+  relation_count: (_args, world) => world.relations.length,
+  overview_attention: (_args, world) => attention(world),
+
+  entry_handle_set: (args, world) => ({ ...requireEntry(world, arg<string>(args, 'entryId')), handle: arg<string>(args, 'handle') }),
+  entry_name_set: (args, world) => ({
+    entry: { ...requireEntry(world, arg<string>(args, 'entryId')), name: arg<string>(args, 'name') },
+    warning: null,
+  }),
+  entry_handle_sync_set: (args, world) => ({
+    entry: { ...requireEntry(world, arg<string>(args, 'entryId')), handleSync: arg<boolean>(args, 'sync') },
+    warning: null,
+  }),
+  entry_aliases: (args, world) => world.aliasesByEntry[arg<string>(args, 'entryId')] ?? [],
+  entry_values: (args, world) => world.valuesByEntry[arg<string>(args, 'entryId')] ?? [],
+  entry_value_set: () => undefined,
+  entry_value_clear: () => undefined,
+  entry_overrides: (args, world) => world.overridesByEntry[arg<string>(args, 'entryId')] ?? [],
+  entries_list: (args, world) => {
+    const typeId = arg<string | null>(args, 'typeId') ?? null
+    return world.entries.filter((entry) => typeId === null || entry.typeId === typeId)
+  },
+  entry_get: (args, world) => requireEntry(world, arg<string>(args, 'id')),
+  entry_create: (args) => newEntry(arg<string>(args, 'typeId'), arg<string | null>(args, 'primaryAlias') ?? null),
+  entry_delete: () => undefined,
+  entry_move_preview: (args) => emptyMovePreview(arg<string>(args, 'id')),
+  entry_move_to_group: (args, world) => requireEntry(world, arg<string>(args, 'id')),
+  entry_move_to_project: (args, world) => requireEntry(world, arg<string>(args, 'id')),
+
+  types_list: (_args, world) => world.types,
+  type_create: (args): EntryType => ({
+    id: 't-new',
+    name: arg<string>(args, 'name'),
+    color: arg<string>(args, 'color'),
+    shape: arg<string>(args, 'shape'),
+    sort: 99,
+  }),
+  type_update: (args): EntryType => ({
+    id: arg<string>(args, 'id'),
+    name: arg<string>(args, 'name'),
+    color: arg<string>(args, 'color'),
+    shape: arg<string>(args, 'shape'),
+    sort: 0,
+  }),
+  type_delete: () => undefined,
+  types_reorder: () => undefined,
+  types_seed_builtin: () => undefined,
+  slots_list: (args, world) => world.slotsByType[arg<string>(args, 'typeId')] ?? [],
+  slot_create: (args) => slotFrom(args, 's-new', arg<string>(args, 'typeId'), 99),
+  slot_update: (args, world) => ({ ...requireSlot(world, arg<string>(args, 'id')), name: arg<string>(args, 'name') }),
+  slot_delete: () => undefined,
+  slots_reorder: () => undefined,
+  project_slot_create: (args) => slotFrom(args, 's-new-project', arg<string>(args, 'groupTypeId'), 99),
+  project_slot_update: (args, world) => ({ ...requireSlot(world, arg<string>(args, 'id')), name: arg<string>(args, 'name') }),
+  project_slot_delete: () => undefined,
+  project_slots_reorder: () => undefined,
+  project_slot_override_set: (args, world) => ({
+    ...requireSlot(world, arg<string>(args, 'groupSlotId')),
+    name: arg<string>(args, 'name'),
+    origin: 'overridden',
+  }),
+  project_slot_override_clear: (args, world) => ({ ...requireSlot(world, arg<string>(args, 'groupSlotId')), origin: 'group' }),
+
+  relations_for_entry: (args, world) => {
+    const entryId = arg<string>(args, 'entryId')
+    return world.relations.filter((relation) => relation.sourceEntryId === entryId || relation.targetEntryId === entryId)
+  },
+  relation_create: (args): Relation => ({
+    id: 'r-new',
+    sourceEntryId: arg<string>(args, 'sourceEntryId'),
+    targetEntryId: arg<string>(args, 'targetEntryId'),
+    kind: arg<string>(args, 'kind'),
+    createdAt: Date.now(),
+    bidirectional: arg<boolean>(args, 'bidirectional'),
+    origin: 'own',
+  }),
+  relation_update_kind: (args, world) => ({ ...requireRelation(world, arg<string>(args, 'id')), kind: arg<string>(args, 'kind') }),
+  relation_set_bidirectional: (args, world) => ({
+    ...requireRelation(world, arg<string>(args, 'id')),
+    bidirectional: arg<boolean>(args, 'bidirectional'),
+  }),
+  relation_delete: () => undefined,
+  relation_alias_add: (args): RelationAlias => ({
+    id: 'ra-new',
+    relationId: arg<string>(args, 'relationId'),
+    text: arg<string>(args, 'text'),
+    sort: 99,
+    side: arg<'source' | 'target'>(args, 'side'),
+  }),
+  relation_alias_rename: (args, world) => {
+    const alias = world.relationAliases.find((candidate) => candidate.id === arg<string>(args, 'id'))
+    if (!alias) throw notFound('relation alias')
+    return { ...alias, text: arg<string>(args, 'text') }
+  },
+  relation_alias_delete: () => undefined,
+  relation_aliases_list: (args, world) =>
+    world.relationAliases.filter((alias) => alias.relationId === arg<string>(args, 'relationId')),
+  relation_kinds_list: (_args, world) => world.relationKinds,
+  relation_ends_for_entry: (args, world) => relationEnds(world, arg<string>(args, 'entryId')),
+  alias_options: (args, world) => world.aliasOptions[arg<string>(args, 'entryId')] ?? [],
+  entry_derived_aliases: (args, world) => world.derivedAliases[arg<string>(args, 'entryId')] ?? [],
+
+  event_create: (args) => eventFromInput('ev-new', arg<EventInput>(args, 'input')),
+  event_update: (args) => eventFromInput(arg<string>(args, 'id'), arg<EventInput>(args, 'input')),
+  event_delete: () => undefined,
+  event_get: (args, world) => requireEvent(world, arg<string>(args, 'id')),
+  event_override_set: () => undefined,
+  event_override_revert: () => undefined,
+  event_overrides_list: (args, world) => requireEvent(world, arg<string>(args, 'groupEventId')).overriddenFields,
+  events_list: (args, world) => {
+    const laneId = arg<string | null>(args, 'laneId') ?? null
+    return world.events.filter((event) => laneId === null || event.event.laneId === laneId)
+  },
+  events_unscheduled: (_args, world) => world.events.filter((event) => event.event.start === null),
+  lanes_list: (_args, world) => world.lanes,
+  lane_create: (args) => laneFrom('ln-new', arg<string>(args, 'name'), 99),
+  lane_rename: (args, world) => {
+    const lane = world.lanes.find((candidate) => candidate.id === arg<string>(args, 'id'))
+    if (!lane) throw notFound('lane')
+    return { ...lane, name: arg<string>(args, 'name') }
+  },
+  lane_delete: () => undefined,
+  lanes_reorder: () => undefined,
+
+  manuscript_set_body: () => undefined,
+  manuscript_word_count: (args, world) => rollup(world, arg<string>(args, 'id')),
+  manuscript_book_word_count: (_args, world) => rollup(world, null),
+  manuscript_word_counts: (_args, world) =>
+    Object.fromEntries(world.manuscript.map((node) => [node.id, rollup(world, node.id)])),
+  manuscript_tree: (_args, world) => world.manuscript,
+  manuscript_children: (args, world) => {
+    const parentId = arg<string | null>(args, 'parentId') ?? null
+    return world.manuscript.filter((node) => node.parentId === parentId)
+  },
+  manuscript_node_create: (args): ManuscriptNode => ({
+    id: 'n-new',
+    parentId: arg<string | null>(args, 'parentId') ?? null,
+    kind: arg<ManuscriptNode['kind']>(args, 'kind'),
+    title: arg<string>(args, 'title'),
+    bodyJson: null,
+    wordCount: 0,
+    wordCountAll: 0,
+    sort: 99,
+  }),
+  manuscript_node_rename: () => undefined,
+  manuscript_node_delete: () => undefined,
+  manuscript_node_move: () => undefined,
+  mentions_replace: () => undefined,
+  scene_appearances: (args, world): Appearance[] =>
+    (world.mentionsByScene[arg<string>(args, 'sceneId')] ?? []).map((row) => {
+      const entry = world.entries.find((candidate) => candidate.id === row.entryId)
+      return { entryId: row.entryId, count: row.count, name: entry?.name ?? null, typeId: entry?.typeId ?? null }
+    }),
+  scenes_mentioning: (args, world) => {
+    const entryId = arg<string>(args, 'entryId')
+    return sceneOrder(world.manuscript).filter((sceneId) =>
+      (world.mentionsByScene[sceneId] ?? []).some((row) => row.entryId === entryId),
+    )
+  },
+  entry_first_appearance: (args, world) => firstAppearance(world, arg<string>(args, 'entryId')),
+  entries_first_appearance: (_args, world) => {
+    const out: Record<string, FirstAppearance> = {}
+    for (const entry of world.entries) {
+      const first = firstAppearance(world, entry.id)
+      if (first) out[entry.id] = first
+    }
+    return out
+  },
+
+  mention_resolve: (args, world) => resolveMention(world, arg<string>(args, 'text')),
+  mention_resolve_many: (args, world) => arg<string[]>(args, 'texts').map((text) => resolveMention(world, text)),
+
+  calendar_rulesets_list: (_args, world) => world.rulesets,
+  calendar_ruleset_create: (args) => rulesetFrom('rs-new', arg<RulesetInput>(args, 'input')),
+  calendar_ruleset_update: (args) => rulesetFrom(arg<string>(args, 'id'), arg<RulesetInput>(args, 'input')),
+  calendar_ruleset_delete: () => undefined,
+  calendar_rulesets_reorder: () => undefined,
+  calendar_validate: (args, world) =>
+    validateDatetime(requireRuleset(world, arg<string>(args, 'rulesetId')), arg<DateTimeParts>(args, 'parts')),
+
+  graph_data: (_args, world) => graphData(world),
+  graph_positions_get: (_args, world) => world.graphPositions,
+  graph_positions_set: () => undefined,
+  graph_positions_clear: () => undefined,
+  graph_settings_get: (_args, world) => world.graphSettings,
+  graph_settings_set: (args, world) => mergeGraphSettings(world.graphSettings, arg<GraphSettingsPatch>(args, 'patch')),
+}
