@@ -1,4 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia'
+import { PRIMARY_KEY, SECONDARY_KEY } from '@/i18n/language'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -172,8 +173,8 @@ describe('EntryList conflict marker', () => {
   it('marks a row whose handle conflicts with a group entry', async () => {
     const summaries = [entry('e1', '林默', { handleConflict: true }), entry('e2', '沈舟')]
     const { wrapper } = await setup('/db/t-char', { summaries })
-    const marker = wrapper.find('[title="群組有另一個條目使用相同代號"]')
-    expect(marker.text()).toBe('代號衝突')
+    const marker = wrapper.find('[title="群組有另一個條目使用相同代號 Another entry in the group uses this handle"]')
+    expect(marker.text()).toBe('代號衝突 Handle conflict')
     const rowText = (name: string) => wrapper.findAll('.el__row').find((r) => r.text().includes(name))!.text()
     expect(rowText('林默')).toContain('代號衝突')
     expect(rowText('沈舟')).not.toContain('代號衝突')
@@ -342,5 +343,20 @@ describe('EntryList states', () => {
   it('links group session entries under the group prefix', async () => {
     const { wrapper } = await setup('/group/db/t-char', { kind: 'group' })
     expect(wrapper.findAll('.el__row')[0].attributes('href')).toBe('/group/db/t-char/e2')
+  })
+})
+
+describe('EntryList language', () => {
+  it('shows English-only labels when the primary is English and the secondary is off', async () => {
+    localStorage.setItem(PRIMARY_KEY, 'en')
+    localStorage.setItem(SECONDARY_KEY, 'off')
+    try {
+      const { wrapper } = await setup('/db/t-char', { summaries: [entry('e1', '林默')] })
+      expect(wrapper.text()).toContain('New entry')
+      expect(wrapper.text()).not.toContain('新增條目')
+    } finally {
+      localStorage.setItem(PRIMARY_KEY, 'zh-Hant')
+      localStorage.setItem(SECONDARY_KEY, 'en')
+    }
   })
 })

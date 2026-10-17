@@ -7,6 +7,7 @@ import ViewBar from '@/components/db/ViewBar.vue'
 import type { EntrySummary } from '@/api/summary'
 import { createEntry, type EntrySource, type Slot } from '@/api/world'
 import { parseOptions, parseValue, summarizeValue, type Options, type Value } from '@/db/slots'
+import { useLabel } from '@/i18n/label'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
@@ -20,15 +21,12 @@ interface Group {
   items: EntrySummary[]
 }
 
-const SOURCE_LABELS: Record<EntrySource, string> = {
-  own: '自有 Own',
-  group: '群組 Group',
-  overridden: '覆寫 Overridden',
-}
+const SOURCE_ORDER: string[] = ['own', 'group', 'overridden']
 
 const db = useDbStore()
 const session = useSessionStore()
 const toast = useToastStore()
+const label = useLabel()
 const route = useRoute()
 const router = useRouter()
 
@@ -50,21 +48,21 @@ const typeInherited = computed(() => db.inheritedCounts[typeId.value] ?? 0)
 const firstTypeTo = computed(() => (db.types[0] ? `${prefix.value}/${db.types[0].entryType.id}` : prefix.value))
 
 const groupOptions = computed(() => [
-  { value: 'none', label: '無' },
-  { value: 'source', label: '來源' },
+  { value: 'none', label: label('無', 'None') },
+  { value: 'source', label: label('來源', 'Source') },
   ...listSlots.value.map((s) => ({ value: s.id, label: s.name })),
 ])
-const sortOptions = [
-  { value: 'name', label: '名稱' },
-  { value: 'mentions', label: '提及次數' },
-  { value: 'updated', label: '最近更新' },
-  { value: 'created', label: '建立時間' },
-]
-const viewOptions = [
-  { value: 'list', label: '列表 List', icon: 'list' as const },
-  { value: 'grid', label: '格狀 Grid', icon: 'grid' as const },
-  { value: 'table', label: '表格 Table', icon: 'table' as const },
-]
+const sortOptions = computed(() => [
+  { value: 'name', label: label('名稱', 'Name') },
+  { value: 'mentions', label: label('提及次數', 'Mentions') },
+  { value: 'updated', label: label('最近更新', 'Updated') },
+  { value: 'created', label: label('建立時間', 'Created') },
+])
+const viewOptions = computed(() => [
+  { value: 'list', label: label('列表', 'List'), icon: 'list' as const },
+  { value: 'grid', label: label('格狀', 'Grid'), icon: 'grid' as const },
+  { value: 'table', label: label('表格', 'Table'), icon: 'table' as const },
+])
 
 function entryTo(id: string): string {
   return `${prefix.value}/${typeId.value}/${id}`
@@ -86,7 +84,13 @@ function subtitle(s: EntrySummary): string {
 }
 
 function inheritedLabel(n: number): string {
-  return `繼承自群組 ${n} 個 Inherited from the group`
+  return label(`繼承自群組 ${n} 個`, 'Inherited from the group')
+}
+
+function sourceLabel(source: EntrySource): string {
+  if (source === 'group') return label('群組', 'Group')
+  if (source === 'overridden') return label('覆寫', 'Overridden')
+  return label('自有', 'Own')
 }
 
 function inheritedIn(g: Group): number {
@@ -94,8 +98,8 @@ function inheritedIn(g: Group): number {
 }
 
 function marker(s: EntrySummary): string {
-  if (s.source === 'group') return '↓ 群組'
-  if (s.source === 'overridden') return '● 覆寫'
+  if (s.source === 'group') return `↓ ${label('群組', 'Group')}`
+  if (s.source === 'overridden') return `● ${label('覆寫', 'Overridden')}`
   return ''
 }
 
@@ -125,13 +129,12 @@ const groups = computed<Group[]>(() => {
   const byKey = new Map<string, Group>()
   for (const s of visible.value) {
     const key = slot ? cellText(s, slot) : s.source
-    const label = slot ? key || '未填 Empty' : SOURCE_LABELS[s.source]
-    const group = byKey.get(key) ?? { key, label, items: [] }
+    const groupName = slot ? key || label('未填', 'Empty') : sourceLabel(s.source)
+    const group = byKey.get(key) ?? { key, label: groupName, items: [] }
     group.items.push(s)
     byKey.set(key, group)
   }
-  const order = Object.keys(SOURCE_LABELS)
-  const rank = (g: Group) => (slot ? (g.key === '' ? 1 : 0) : order.indexOf(g.key))
+  const rank = (g: Group) => (slot ? (g.key === '' ? 1 : 0) : SOURCE_ORDER.indexOf(g.key))
   return [...byKey.values()].sort((a, b) => rank(a) - rank(b))
 })
 
@@ -203,7 +206,7 @@ async function create() {
         </div>
         <button type="button" class="nl-btn nl-btn--secondary" :disabled="creating" @click="create">
           <Plus aria-hidden="true" />
-          新增條目
+          {{ label('新增條目', 'New entry') }}
         </button>
       </header>
       <div class="el__tools">
@@ -211,8 +214,8 @@ async function create() {
           v-model="query"
           type="search"
           class="nl-input el__search"
-          aria-label="搜尋條目或別名 Search"
-          placeholder="搜尋條目或別名 Search"
+          :aria-label="label('搜尋條目或別名', 'Search')"
+          :placeholder="label('搜尋條目或別名', 'Search')"
         />
         <ViewBar
           v-model:group="groupKey"
@@ -226,9 +229,9 @@ async function create() {
       </div>
 
       <div class="el__body">
-        <p v-if="db.loading && all.length === 0" class="el__state">載入中 Loading</p>
-        <p v-else-if="all.length === 0" class="el__state">尚無條目。按「新增條目」開始。</p>
-        <p v-else-if="visible.length === 0" class="el__state">沒有符合的條目。</p>
+        <p v-if="db.loading && all.length === 0" class="el__state">{{ label('載入中', 'Loading') }}</p>
+        <p v-else-if="all.length === 0" class="el__state">{{ label('尚無條目。按「新增條目」開始。', 'No entries yet. Press "New entry" to start.') }}</p>
+        <p v-else-if="visible.length === 0" class="el__state">{{ label('沒有符合的條目。', 'No matching entries.') }}</p>
 
         <template v-else>
           <section v-for="g in groups" :key="g.key" class="el__group">
@@ -263,7 +266,7 @@ async function create() {
                       <span class="el__name">
                         {{ s.name }}
                         <span v-if="marker(s)" class="el__marker">{{ marker(s) }}</span>
-                        <span v-if="s.handleConflict" class="el__marker" title="群組有另一個條目使用相同代號">代號衝突</span>
+                        <span v-if="s.handleConflict" class="el__marker" :title="label('群組有另一個條目使用相同代號', 'Another entry in the group uses this handle')">{{ label('代號衝突', 'Handle conflict') }}</span>
                       </span>
                       <span class="el__sub">{{ subtitle(s) }}</span>
                     </span>
@@ -285,7 +288,7 @@ async function create() {
                     <span class="el__card-head">
                       <EntityShape :shape="type.entryType.shape" :color="type.entryType.color" />
                       <span class="el__name">{{ s.name }}</span>
-                      <span v-if="s.handleConflict" class="el__marker" title="群組有另一個條目使用相同代號">代號衝突</span>
+                      <span v-if="s.handleConflict" class="el__marker" :title="label('群組有另一個條目使用相同代號', 'Another entry in the group uses this handle')">{{ label('代號衝突', 'Handle conflict') }}</span>
                     </span>
                     <span class="el__sub">{{ subtitle(s) }}</span>
                     <span class="el__card-foot">
@@ -300,9 +303,9 @@ async function create() {
             <table v-else class="el__table">
               <thead>
                 <tr>
-                  <th scope="col">名稱 Name</th>
-                  <th scope="col">來源 Source</th>
-                  <th scope="col">提及 Mentions</th>
+                  <th scope="col">{{ label('名稱', 'Name') }}</th>
+                  <th scope="col">{{ label('來源', 'Source') }}</th>
+                  <th scope="col">{{ label('提及', 'Mentions') }}</th>
                   <th v-for="slot in listSlots" :key="slot.id" scope="col">{{ slot.name }}</th>
                 </tr>
               </thead>
@@ -317,9 +320,9 @@ async function create() {
                         @click="navigate"
                       >{{ s.name }}</a>
                     </RouterLink>
-                    <span v-if="s.handleConflict" class="el__marker" title="群組有另一個條目使用相同代號">代號衝突</span>
+                    <span v-if="s.handleConflict" class="el__marker" :title="label('群組有另一個條目使用相同代號', 'Another entry in the group uses this handle')">{{ label('代號衝突', 'Handle conflict') }}</span>
                   </td>
-                  <td>{{ SOURCE_LABELS[s.source] }}</td>
+                  <td>{{ sourceLabel(s.source) }}</td>
                   <td class="el__mentions">{{ s.mentionCount }}</td>
                   <td v-for="slot in listSlots" :key="slot.id">{{ cellText(s, slot) }}</td>
                 </tr>
@@ -331,10 +334,10 @@ async function create() {
     </template>
 
     <div v-else class="el__state el__missing" role="status">
-      <p v-if="db.loading">載入中 Loading</p>
+      <p v-if="db.loading">{{ label('載入中', 'Loading') }}</p>
       <template v-else>
-        <p>找不到這個類型 Type not found</p>
-        <RouterLink :to="firstTypeTo" class="nl-btn nl-btn--secondary">回到第一個類型</RouterLink>
+        <p>{{ label('找不到這個類型', 'Type not found') }}</p>
+        <RouterLink :to="firstTypeTo" class="nl-btn nl-btn--secondary">{{ label('回到第一個類型', 'Back to first type') }}</RouterLink>
       </template>
     </div>
   </section>
