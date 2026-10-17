@@ -7,10 +7,16 @@ export interface ContextMenuItem {
   danger?: boolean
 }
 
+/** A divider. Not a menuitem, so arrow keys skip it. */
+export interface ContextMenuSeparator {
+  id: string
+  separator: true
+}
+
 const props = defineProps<{
   x: number
   y: number
-  items: ContextMenuItem[]
+  items: (ContextMenuItem | ContextMenuSeparator)[]
   /** Accessible name of the menu. */
   label: string
 }>()
@@ -88,21 +94,23 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDo
       :style="{ left: `${left}px`, top: `${top}px` }"
       @keydown="onKeydown"
     >
-      <button
-        v-for="item in props.items"
-        :key="item.id"
-        type="button"
-        role="menuitem"
-        tabindex="-1"
-        class="ecm__item"
-        :class="{ 'ecm__item--danger': item.danger }"
-        :data-id="item.id"
-        @click="emit('select', item.id)"
-        @keydown.enter.prevent="emit('select', item.id)"
-        @keydown.space.prevent="emit('select', item.id)"
-      >
-        {{ item.label }}
-      </button>
+      <template v-for="item in props.items" :key="item.id">
+        <div v-if="'separator' in item" role="separator" class="ecm__sep" />
+        <button
+          v-else
+          type="button"
+          role="menuitem"
+          tabindex="-1"
+          class="ecm__item"
+          :class="{ 'ecm__item--danger': item.danger }"
+          :data-id="item.id"
+          @click="emit('select', item.id)"
+          @keydown.enter.prevent="emit('select', item.id)"
+          @keydown.space.prevent="emit('select', item.id)"
+        >
+          {{ item.label }}
+        </button>
+      </template>
     </div>
   </Teleport>
 </template>
@@ -140,4 +148,9 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDo
 .ecm__item:focus-visible { background: var(--surface-0); }
 .ecm__item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .ecm__item--danger { color: var(--danger); }
+.ecm__sep {
+  height: 1px;
+  margin: 2px 4px;
+  background: var(--border);
+}
 </style>

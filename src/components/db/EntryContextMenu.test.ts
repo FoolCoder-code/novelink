@@ -1,6 +1,6 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import EntryContextMenu, { type ContextMenuItem } from './EntryContextMenu.vue'
+import EntryContextMenu, { type ContextMenuItem, type ContextMenuSeparator } from './EntryContextMenu.vue'
 
 const items: ContextMenuItem[] = [
   { id: 'copy', label: '複製代號' },
@@ -10,7 +10,7 @@ const items: ContextMenuItem[] = [
 
 let wrapper: VueWrapper | null = null
 
-function open(props: Partial<{ x: number; y: number; items: ContextMenuItem[] }> = {}) {
+function open(props: Partial<{ x: number; y: number; items: (ContextMenuItem | ContextMenuSeparator)[] }> = {}) {
   wrapper = mount(EntryContextMenu, {
     props: { x: 100, y: 120, items, label: '條目選單', ...props },
     attachTo: document.body,
@@ -156,5 +156,45 @@ describe('EntryContextMenu focus and keys', () => {
     wrapper = null
     document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
     expect(w.emitted('dismiss')).toBeUndefined()
+  })
+})
+
+describe('EntryContextMenu dividers', () => {
+  const grouped: (ContextMenuItem | ContextMenuSeparator)[] = [
+    { id: 'copy', label: '複製代號' },
+    { id: 'sep:navigate', separator: true },
+    { id: 'switch', label: '切換到群組版' },
+    { id: 'sep:danger', separator: true },
+    { id: 'delete', label: '刪除', danger: true },
+  ]
+
+  it('renders a separator element between groups and not as a menuitem', async () => {
+    open({ items: grouped })
+    await flushPromises()
+    expect(document.body.querySelectorAll('[role="separator"]')).toHaveLength(2)
+    expect(menuItems().map((el) => el.dataset.id)).toEqual(['copy', 'switch', 'delete'])
+  })
+
+  it('skips separators with arrow keys and wraps across them', async () => {
+    open({ items: grouped })
+    await flushPromises()
+    key(menu(), 'ArrowDown')
+    expect(document.activeElement).toBe(menuItems()[1])
+    key(menu(), 'ArrowDown')
+    expect(document.activeElement).toBe(menuItems()[2])
+    key(menu(), 'ArrowDown')
+    expect(document.activeElement).toBe(menuItems()[0])
+    key(menu(), 'ArrowUp')
+    expect(document.activeElement).toBe(menuItems()[2])
+  })
+
+  it('keeps the danger item focusable and last', async () => {
+    const w = open({ items: grouped })
+    await flushPromises()
+    key(menu(), 'End')
+    expect(document.activeElement).toBe(menuItems()[2])
+    expect(menuItems()[2].classList).toContain('ecm__item--danger')
+    menuItems()[2].click()
+    expect(w.emitted('select')).toEqual([['delete']])
   })
 })
