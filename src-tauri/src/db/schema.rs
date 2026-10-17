@@ -313,6 +313,25 @@ CREATE TABLE entry_moves (
 ) STRICT;
 ";
 
+/// Project version 8, group version 6: calendar rulesets and their months, ordered by `ordinal`.
+const CALENDAR: &str = "
+CREATE TABLE calendar_rulesets (
+  id TEXT PRIMARY KEY NOT NULL,
+  name TEXT NOT NULL,
+  hours_per_day INTEGER NOT NULL CHECK (hours_per_day BETWEEN 1 AND 999),
+  minutes_per_hour INTEGER NOT NULL CHECK (minutes_per_hour BETWEEN 1 AND 999),
+  sort INTEGER NOT NULL DEFAULT 0
+) STRICT;
+
+CREATE TABLE calendar_months (
+  ruleset_id TEXT NOT NULL REFERENCES calendar_rulesets(id) ON DELETE CASCADE,
+  ordinal INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  days INTEGER NOT NULL CHECK (days BETWEEN 1 AND 999),
+  PRIMARY KEY (ruleset_id, ordinal)
+) STRICT;
+";
+
 pub const PROJECT_MIGRATIONS: &[Step] = &[
     Step::Sql(concat!(common_ddl!(), project_ddl!())),
     Step::Sql(concat!(shared_v2_ddl!(), project_v2_ddl!())),
@@ -321,17 +340,20 @@ pub const PROJECT_MIGRATIONS: &[Step] = &[
     Step::Sql(V5),
     Step::Sql(V6_PROJECT),
     Step::Sql(V7_PROJECT),
+    Step::Sql(CALENDAR),
 ];
 
 /// Version 1 = shared DDL plus the group-only tables. Version 2 = unique indexes.
 /// Version 3 = handles and alias keys. Version 4 = two-way relations and alias sides.
 /// Version 5 = entry name and handle-sync flag. Version 6 (project only) = project slots.
+/// Version 7 (project only) = entry moves. Version 6 (group) and 8 (project) = calendar rulesets.
 pub const GROUP_MIGRATIONS: &[Step] = &[
     Step::Sql(concat!(common_ddl!(), group_ddl!())),
     Step::Sql(shared_v2_ddl!()),
     Step::Rust(upgrade_v3_group),
     Step::Sql(V4),
     Step::Sql(V5),
+    Step::Sql(CALENDAR),
 ];
 
 /// Applies pending steps, one transaction each, bumping `user_version`.
@@ -413,6 +435,8 @@ mod tests {
         "lanes",
         "events",
         "event_participants",
+        "calendar_rulesets",
+        "calendar_months",
     ];
     const PROJECT_ONLY: &[&str] = &[
         "manuscript_nodes",
@@ -468,13 +492,13 @@ mod tests {
     fn fresh_files_reach_current_version_and_migrate_is_noop() {
         let dir = tempfile::tempdir().unwrap();
         let mut g = create_group(&dir.path().join("g.db"), "G").unwrap();
-        assert_eq!(version(&g), 5);
+        assert_eq!(version(&g), 6);
         migrate(&mut g, Kind::Group).unwrap();
-        assert_eq!(version(&g), 5);
+        assert_eq!(version(&g), 6);
         let mut p = create_project(&dir.path().join("p.db"), "P", None).unwrap();
-        assert_eq!(version(&p), 7);
+        assert_eq!(version(&p), 8);
         migrate(&mut p, Kind::Project).unwrap();
-        assert_eq!(version(&p), 7);
+        assert_eq!(version(&p), 8);
     }
 
     #[test]
@@ -703,8 +727,8 @@ mod tests {
                 (a.join().unwrap(), b.join().unwrap())
             });
             let (a, b) = (a.unwrap(), b.unwrap());
-            assert_eq!(version(&a), 7);
-            assert_eq!(version(&b), 7);
+            assert_eq!(version(&a), 8);
+            assert_eq!(version(&b), 8);
             assert_eq!(handles(&a), handles(&b));
         }
     }
@@ -810,8 +834,8 @@ mod tests {
                 });
                 (a.join().unwrap(), b.join().unwrap())
             });
-            assert_eq!(version(&a.unwrap()), 7);
-            assert_eq!(version(&b.unwrap()), 7);
+            assert_eq!(version(&a.unwrap()), 8);
+            assert_eq!(version(&b.unwrap()), 8);
         }
     }
 
@@ -940,7 +964,7 @@ mod tests {
             err,
             DbError::NewerSchema {
                 found: 99,
-                supported: 5
+                supported: 6
             }
         ));
         assert_eq!(version(&conn), 99);
@@ -953,14 +977,14 @@ mod tests {
         drop(create_project(&path, "P", None).unwrap());
         let conn = open_project(&path).unwrap().0;
         conn.execute_batch(
-            "DROP TABLE entry_moves; DROP TABLE project_slot_values; DROP TABLE project_slots; PRAGMA user_version = 5",
+            "DROP TABLE calendar_months; DROP TABLE calendar_rulesets; DROP TABLE entry_moves; DROP TABLE project_slot_values; DROP TABLE project_slots; PRAGMA user_version = 5",
         )
         .unwrap();
         insert_entry(&conn, "e1");
         drop(conn);
 
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 7);
+        assert_eq!(version(&conn), 8);
         let tables = table_names(&conn);
         assert!(tables.contains("project_slots") && tables.contains("project_slot_values"));
         let kept: i64 = conn
@@ -970,21 +994,21 @@ mod tests {
     }
 
     #[test]
-    fn version_eight_file_is_rejected() {
+    fn version_nine_file_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("p.db");
         drop(create_project(&path, "P", None).unwrap());
         let mut conn = open_project(&path).unwrap().0;
-        conn.execute_batch("PRAGMA user_version = 8").unwrap();
+        conn.execute_batch("PRAGMA user_version = 9").unwrap();
         let err = migrate(&mut conn, Kind::Project).unwrap_err();
         assert!(matches!(
             err,
             DbError::NewerSchema {
-                found: 8,
-                supported: 7
+                found: 9,
+                supported: 8
             }
         ));
-        assert_eq!(version(&conn), 8);
+        assert_eq!(version(&conn), 9);
     }
 
     /// A version-4 file: steps 1-4 run by hand, `user_version` = 4.
