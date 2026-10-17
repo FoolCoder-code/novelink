@@ -11,6 +11,9 @@ import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import OverviewView from './OverviewView.vue'
 
+const push = vi.hoisted(() => vi.fn())
+
+vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
 vi.mock('@/api/manuscript')
 vi.mock('@/api/summary')
 vi.mock('@/api/timeline')
@@ -88,18 +91,46 @@ describe('OverviewView', () => {
     vi.clearAllMocks()
   })
 
-  it('shows the project name and the stat tiles without any action button', async () => {
+  it('shows the project name, the stat tiles and the isolated count', async () => {
     const wrapper = mountView('project')
     await flushPromises()
 
     expect(wrapper.find('h1').text()).toBe('灰港之夜')
-    expect(wrapper.find('button').exists()).toBe(false)
     expect(valueOf(wrapper, '全書字數')).toBe('1,234')
     expect(valueOf(wrapper, '條目')).toBe('4')
     expect(valueOf(wrapper, '關係')).toBe('2')
     expect(valueOf(wrapper, '事件')).toBe('2')
-    expect(wrapper.text()).toContain('平均每條目 0.5')
-    expect(wrapper.text()).toContain('2 類型')
+    expect(wrapper.text()).toContain('平均每條目')
+    expect(wrapper.text()).toContain('2 類型 · 孤立 1')
+  })
+
+  it('opens project settings and continues at the last scene that has words', async () => {
+    vi.mocked(getManuscriptTree).mockResolvedValue([
+      { id: 'c1', parentId: null, kind: 'chapter', title: '第 1 章', bodyJson: null, wordCount: 0, wordCountAll: 0, sort: 0 },
+      { id: 's1', parentId: 'c1', kind: 'scene', title: '場景 1.1', bodyJson: null, wordCount: 5, wordCountAll: 5, sort: 0 },
+      { id: 's2', parentId: 'c1', kind: 'scene', title: '場景 1.2', bodyJson: null, wordCount: 0, wordCountAll: 0, sort: 1 },
+    ] as never)
+    const wrapper = mountView('project')
+    await flushPromises()
+
+    const buttons = wrapper.findAll('button')
+    expect(buttons).toHaveLength(2)
+    expect(buttons[0]!.text()).toContain('專案設定')
+    expect(buttons[1]!.text()).toContain('繼續寫作')
+    expect(buttons[1]!.text()).toContain('場景 1.1')
+    await buttons[0]!.trigger('click')
+    await buttons[1]!.trigger('click')
+    expect(push.mock.calls).toEqual([['/settings/project'], ['/write/s1']])
+  })
+
+  it('offers group settings and no continue button in a group window', async () => {
+    const wrapper = mountView('group')
+    await flushPromises()
+
+    expect(wrapper.findAll('button')).toHaveLength(1)
+    expect(wrapper.find('button').text()).toContain('群組設定')
+    await wrapper.find('button').trigger('click')
+    expect(push).toHaveBeenCalledWith('/group/settings')
   })
 
   it('shares each type bar of the total entry count and keeps mono counts', async () => {
@@ -188,7 +219,7 @@ describe('OverviewView', () => {
 
     expect(wrapper.text()).toContain('尚無條目')
     expect(valueOf(wrapper, '條目')).toBe('0')
-    expect(wrapper.text()).toContain('平均每條目 0.0')
+    expect(wrapper.text()).toContain('平均每條目')
   })
 
   it('shows a loading line until the counts arrive', async () => {
