@@ -1,0 +1,171 @@
+import type { EffectiveEvent, Event, EventDate, EventInput, Precision } from '@/api/timeline'
+import { compareDates, finestPrecision, precisionFits } from './date'
+
+/** Fields a group event can carry an override for. Same names as the backend's override list. */
+export const OVERRIDABLE_FIELDS = [
+  'title',
+  'laneId',
+  'start',
+  'end',
+  'precision',
+  'locationEntryId',
+  'sceneId',
+  'description',
+  'image',
+  'participants',
+] as const
+export type EventField = (typeof OVERRIDABLE_FIELDS)[number]
+
+/** A date as typed into the form. A null year means the event is unscheduled. */
+export interface DateDraft {
+  year: number | null
+  month: number | null
+  day: number | null
+  hour: number | null
+}
+
+export interface EventDraft {
+  title: string
+  start: DateDraft
+  end: DateDraft
+  precision: Precision | null
+  laneId: string | null
+  locationEntryId: string | null
+  sceneId: string | null
+  description: string | null
+  image: string | null
+  participants: string[]
+}
+
+export interface DraftIssue {
+  field: 'title' | 'start' | 'end' | 'precision'
+  zh: string
+  en: string
+}
+
+const EMPTY_DATE: DateDraft = { year: null, month: null, day: null, hour: null }
+
+export function emptyDraft(laneId: string | null = null): EventDraft {
+  return {
+    title: '',
+    start: { ...EMPTY_DATE },
+    end: { ...EMPTY_DATE },
+    precision: null,
+    laneId,
+    locationEntryId: null,
+    sceneId: null,
+    description: null,
+    image: null,
+    participants: [],
+  }
+}
+
+export function draftFromEvent(event: Event): EventDraft {
+  return {
+    title: event.title,
+    start: dateDraft(event.start),
+    end: dateDraft(event.end),
+    precision: event.precision,
+    laneId: event.laneId,
+    locationEntryId: event.locationEntryId,
+    sceneId: event.sceneId,
+    description: event.description,
+    image: event.image,
+    participants: [...event.participants],
+  }
+}
+
+function dateDraft(date: EventDate | null): DateDraft {
+  return date ? { ...date } : { ...EMPTY_DATE }
+}
+
+function toDate(draft: DateDraft): EventDate | null {
+  if (draft.year === null) return null
+  return { year: draft.year, month: draft.month, day: draft.day, hour: draft.hour }
+}
+
+const RANGES: [keyof Omit<DateDraft, 'year'>, number, number, string, string][] = [
+  ['month', 1, 12, '月份須介於 1 到 12', 'Month must be 1 to 12'],
+  ['day', 1, 31, '日須介於 1 到 31', 'Day must be 1 to 31'],
+  ['hour', 0, 23, '時須介於 0 到 23', 'Hour must be 0 to 23'],
+]
+
+/** First problem in a typed date, or null. `field` tags which form field to mark. */
+function dateIssue(date: DateDraft, field: 'start' | 'end'): DraftIssue | null {
+  if (date.year === null) {
+    if (date.month !== null || date.day !== null || date.hour !== null) {
+      return { field, zh: '未填年份時不能填月、日或時', en: 'Fill in a year before the month, day or hour' }
+    }
+    return null
+  }
+  if (!Number.isInteger(date.year)) return { field, zh: '年份必須為整數', en: 'Year must be a whole number' }
+  for (const [key, min, max, zh, en] of RANGES) {
+    const value = date[key]
+    if (value !== null && (!Number.isInteger(value) || value < min || value > max)) return { field, zh, en }
+  }
+  if (date.day !== null && date.month === null) {
+    return { field, zh: '填日之前須先填月', en: 'Fill in the month before the day' }
+  }
+  if (date.hour !== null && date.day === null) {
+    return { field, zh: '填時之前須先填日', en: 'Fill in the day before the hour' }
+  }
+  return null
+}
+
+/** The first problem in a draft, in form order. Mirrors the backend rules in `events::validate`. */
+export function draftIssue(draft: EventDraft): DraftIssue | null {
+  if (draft.title.trim() === '') return { field: 'title', zh: '標題不可為空', en: 'Title is required' }
+  const unscheduled = draft.start.year === null
+  if (unscheduled && draft.end.year !== null) {
+    return { field: 'end', zh: '未排程事件不能有結束日期', en: 'An unscheduled event has no end date' }
+  }
+  const startIssue = dateIssue(draft.start, 'start')
+  if (startIssue) return startIssue
+  if (unscheduled) return null
+  const start = toDate(draft.start)!
+  if (draft.precision !== null && !precisionFits(draft.precision, start)) {
+    return { field: 'precision', zh: '精度不能細於已填的日期欄位', en: 'Precision cannot be finer than the date fields' }
+  }
+  if (draft.end.year === null) return null
+  const endIssue = dateIssue(draft.end, 'end')
+  if (endIssue) return endIssue
+  if (compareDates(toDate(draft.end)!, start) < 0) {
+    return { field: 'end', zh: '結束不能早於開始', en: 'End cannot be before start' }
+  }
+  return null
+}
+
+/** The payload for a valid draft. Call `draftIssue` first. */
+export function toInput(draft: EventDraft): EventInput {
+  const start = toDate(draft.start)
+  return {
+    title: draft.title.trim(),
+    laneId: draft.laneId,
+    start,
+    end: start ? toDate(draft.end) : null,
+    precision: start ? (draft.precision ?? finestPrecision(start)) : null,
+    locationEntryId: draft.locationEntryId,
+    sceneId: draft.sceneId,
+    description: draft.description || null,
+    image: draft.image,
+    participants: [...draft.participants],
+  }
+}
+
+/** Whether a field can be edited. Inherited events open read-only, and each field opts in by override. */
+export function isEditable(event: EffectiveEvent, field: EventField): boolean {
+  return event.source === 'own' || event.overriddenFields.includes(field)
+}
+
+export type SavePlan =
+  | { kind: 'update'; id: string; input: EventInput }
+  | { kind: 'override'; groupEventId: string; overrides: { field: EventField; valueJson: string }[] }
+
+/** Own events update in place. Inherited events write one override per changed, editable field. */
+export function planSave(event: EffectiveEvent, input: EventInput): SavePlan {
+  if (event.source === 'own') return { kind: 'update', id: event.event.id, input }
+  const overrides = OVERRIDABLE_FIELDS.filter(
+    (field) => isEditable(event, field) && JSON.stringify(input[field]) !== JSON.stringify(event.event[field]),
+  ).map((field) => ({ field, valueJson: JSON.stringify(input[field]) }))
+  return { kind: 'override', groupEventId: event.event.id, overrides }
+}
