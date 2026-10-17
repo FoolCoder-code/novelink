@@ -1,0 +1,529 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, watch } from 'vue'
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileText, Pencil, Plus, Trash2 } from 'lucide-vue-next'
+import type { ManuscriptNode, NodeKind } from '@/api/manuscript'
+import { useLabel } from '@/i18n/label'
+import { formatCount } from '@/utils/manuscriptText'
+
+interface Row {
+  node: ManuscriptNode
+  depth: number
+  branch: boolean
+  expanded: boolean
+  setSize: number
+  position: number
+}
+
+const props = defineProps<{
+  nodes: ManuscriptNode[]
+  counts: Record<string, number>
+  total: number
+  selectedId: string | null
+  renamingId: string | null
+}>()
+
+const emit = defineEmits<{
+  select: [id: string]
+  create: [parentId: string | null, kind: NodeKind]
+  startRename: [id: string]
+  rename: [id: string, title: string]
+  cancelRename: []
+  remove: [id: string]
+  move: [id: string, delta: number]
+}>()
+
+const label = useLabel()
+const collapsed = ref(new Set<string>())
+const focusId = ref<string | null>(null)
+const draft = ref('')
+const rowEls = new Map<string, HTMLElement>()
+let renameEl: HTMLInputElement | null = null
+let settled = false
+
+const byId = computed(() => new Map(props.nodes.map((node) => [node.id, node])))
+
+const childrenOf = computed(() => {
+  const map = new Map<string | null, ManuscriptNode[]>()
+  for (const node of [...props.nodes].sort((a, b) => a.sort - b.sort)) {
+    const siblings = map.get(node.parentId) ?? []
+    siblings.push(node)
+    map.set(node.parentId, siblings)
+  }
+  return map
+})
+
+/** Visible rows in document order. Collapsed branches hide their descendants. */
+const rows = computed<Row[]>(() => {
+  const out: Row[] = []
+  const walk = (parentId: string | null, depth: number) => {
+    const siblings = childrenOf.value.get(parentId) ?? []
+    siblings.forEach((node, index) => {
+      const branch = childrenOf.value.has(node.id)
+      const expanded = branch && !collapsed.value.has(node.id)
+      out.push({ node, depth, branch, expanded, setSize: siblings.length, position: index + 1 })
+      if (expanded) walk(node.id, depth + 1)
+    })
+  }
+  walk(null, 0)
+  return out
+})
+
+const tabStop = computed(() => {
+  const ids = rows.value.map((row) => row.node.id)
+  if (focusId.value && ids.includes(focusId.value)) return focusId.value
+  if (props.selectedId && ids.includes(props.selectedId)) return props.selectedId
+  return ids[0] ?? null
+})
+
+const activeNode = computed(() => {
+  const id = focusId.value ?? props.selectedId
+  return id ? (byId.value.get(id) ?? null) : null
+})
+
+const addKind = computed<NodeKind | null>(() => {
+  if (activeNode.value?.kind === 'volume') return 'chapter'
+  if (activeNode.value?.kind === 'chapter') return 'scene'
+  return null
+})
+
+const siblingsOfActive = computed(() => {
+  const node = activeNode.value
+  return node ? (childrenOf.value.get(node.parentId) ?? []) : []
+})
+
+const activeIndex = computed(() => siblingsOfActive.value.findIndex((node) => node.id === activeNode.value?.id))
+
+const addParentId = computed(() => (activeNode.value?.kind === 'volume' ? activeNode.value.id : null))
+
+function countOf(node: ManuscriptNode): number {
+  return props.counts[node.id] ?? 0
+}
+
+function titleOf(id: string): string {
+  return byId.value.get(id)?.title ?? ''
+}
+
+function setRowEl(id: string, el: unknown) {
+  if (el instanceof HTMLElement) rowEls.set(id, el)
+  else rowEls.delete(id)
+}
+
+function setRenameEl(el: unknown) {
+  renameEl = el instanceof HTMLInputElement ? el : null
+}
+
+function focusRow(id: string) {
+  focusId.value = id
+  rowEls.get(id)?.focus()
+}
+
+function toggle(id: string) {
+  const next = new Set(collapsed.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  collapsed.value = next
+}
+
+function activate(row: Row) {
+  if (row.branch) toggle(row.node.id)
+  else emit('select', row.node.id)
+}
+
+function onRowClick(row: Row) {
+  if (props.renamingId === row.node.id) return
+  focusRow(row.node.id)
+  activate(row)
+}
+
+function parentRowIndex(rowsList: Row[], index: number): number {
+  const depth = rowsList[index]?.depth ?? 0
+  for (let i = index - 1; i >= 0; i--) {
+    if ((rowsList[i]?.depth ?? 0) < depth) return i
+  }
+  return -1
+}
+
+function onKeydown(event: KeyboardEvent, row: Row, index: number) {
+  if (event.target !== event.currentTarget) return
+  const list = rows.value
+  const go = (target: number) => {
+    const next = list[target]
+    if (next) focusRow(next.node.id)
+  }
+  const id = row.node.id
+  let handled = true
+  if (event.altKey && event.key === 'ArrowUp') emit('move', id, -1)
+  else if (event.altKey && event.key === 'ArrowDown') emit('move', id, 1)
+  else if (event.key === 'ArrowDown') go(index + 1)
+  else if (event.key === 'ArrowUp') go(index - 1)
+  else if (event.key === 'Home') go(0)
+  else if (event.key === 'End') go(list.length - 1)
+  else if (event.key === 'ArrowRight') {
+    if (row.branch && !row.expanded) toggle(id)
+    else if (row.expanded) go(index + 1)
+  } else if (event.key === 'ArrowLeft') {
+    if (row.expanded) toggle(id)
+    else go(parentRowIndex(list, index))
+  } else if (event.key === 'Enter' || event.key === ' ') activate(row)
+  else if (event.key === 'F2') emit('startRename', id)
+  else if (event.key === 'Delete') emit('remove', id)
+  else handled = false
+  if (handled) event.preventDefault()
+}
+
+function finishRename(commit: boolean) {
+  const id = props.renamingId
+  if (id === null || settled) return
+  settled = true
+  const title = draft.value.trim()
+  if (commit && title !== '' && title !== titleOf(id)) emit('rename', id, title)
+  else emit('cancelRename')
+  focusRow(id)
+}
+
+function onRenameKeydown(event: KeyboardEvent) {
+  event.stopPropagation()
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    finishRename(true)
+  } else if (event.key === 'Escape') {
+    event.preventDefault()
+    finishRename(false)
+  }
+}
+
+watch(
+  () => props.renamingId,
+  async (id) => {
+    if (id === null) return
+    settled = false
+    draft.value = titleOf(id)
+    await nextTick()
+    renameEl?.focus()
+    renameEl?.select()
+  },
+)
+
+// Reveals the open scene by expanding its ancestors.
+watch(
+  () => props.selectedId,
+  (id) => {
+    let parentId = id ? (byId.value.get(id)?.parentId ?? null) : null
+    const next = new Set(collapsed.value)
+    while (parentId !== null) {
+      next.delete(parentId)
+      parentId = byId.value.get(parentId)?.parentId ?? null
+    }
+    collapsed.value = next
+  },
+)
+
+</script>
+
+<template>
+  <section class="nl-chapters" :aria-label="label('章節', 'Chapters')">
+    <header class="nl-chapters__head">
+      <h2 class="nl-chapters__title">{{ label('章節', 'Chapters') }}</h2>
+      <button
+        type="button"
+        class="nl-chapters__icon-btn"
+        :aria-label="label('新增章節', 'New chapter')"
+        @click="emit('create', addParentId, 'chapter')"
+      >
+        <Plus aria-hidden="true" />
+      </button>
+    </header>
+
+    <div v-if="nodes.length === 0" class="nl-chapters__empty">
+      <span class="nl-chapters__empty-icon" aria-hidden="true"><Pencil /></span>
+      <p>{{ label('還沒有章節', 'No chapters yet') }}</p>
+      <button type="button" class="nl-btn nl-btn--secondary nl-btn--sm" @click="emit('create', null, 'chapter')">
+        {{ label('新增第一章', 'Add first chapter') }}
+      </button>
+    </div>
+
+    <template v-else>
+      <div role="tree" class="nl-chapters__tree" :aria-label="label('章節樹', 'Chapter tree')">
+        <div
+          v-for="(row, index) in rows"
+          :key="row.node.id"
+          :ref="(el) => setRowEl(row.node.id, el)"
+          role="treeitem"
+          class="nl-chapters__row"
+          :class="{ 'is-selected': row.node.id === selectedId }"
+          :style="{ '--depth': row.depth }"
+          :aria-level="row.depth + 1"
+          :aria-setsize="row.setSize"
+          :aria-posinset="row.position"
+          :aria-expanded="row.branch ? row.expanded : undefined"
+          :aria-selected="row.node.id === selectedId"
+          :tabindex="row.node.id === tabStop ? 0 : -1"
+          @click="onRowClick(row)"
+          @keydown="onKeydown($event, row, index)"
+          @focus="focusId = row.node.id"
+        >
+          <component
+            :is="row.branch ? (row.expanded ? ChevronDown : ChevronRight) : FileText"
+            class="nl-chapters__glyph"
+            aria-hidden="true"
+          />
+          <input
+            v-if="renamingId === row.node.id"
+            :ref="setRenameEl"
+            v-model="draft"
+            type="text"
+            class="nl-chapters__rename"
+            :aria-label="label('標題', 'Title')"
+            @keydown="onRenameKeydown"
+            @blur="finishRename(true)"
+            @click.stop
+          />
+          <span v-else class="nl-chapters__name">{{ row.node.title }}</span>
+          <span class="nl-chapters__count">{{ formatCount(countOf(row.node)) }}</span>
+        </div>
+      </div>
+
+      <div
+        v-if="activeNode"
+        role="toolbar"
+        class="nl-chapters__actions"
+        :aria-label="label('章節操作', 'Chapter actions')"
+      >
+        <button
+          v-if="addKind"
+          type="button"
+          class="nl-chapters__icon-btn"
+          :aria-label="label('新增子項', 'New child')"
+          @click="emit('create', activeNode.id, addKind)"
+        >
+          <Plus aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          class="nl-chapters__icon-btn"
+          :aria-label="label('重新命名', 'Rename')"
+          @click="emit('startRename', activeNode.id)"
+        >
+          <Pencil aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          class="nl-chapters__icon-btn"
+          :aria-label="label('上移', 'Move up')"
+          :disabled="activeIndex <= 0"
+          @click="emit('move', activeNode.id, -1)"
+        >
+          <ArrowUp aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          class="nl-chapters__icon-btn"
+          :aria-label="label('下移', 'Move down')"
+          :disabled="activeIndex < 0 || activeIndex >= siblingsOfActive.length - 1"
+          @click="emit('move', activeNode.id, 1)"
+        >
+          <ArrowDown aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          class="nl-chapters__icon-btn nl-chapters__icon-btn--danger"
+          :aria-label="label('刪除', 'Delete')"
+          @click="emit('remove', activeNode.id)"
+        >
+          <Trash2 aria-hidden="true" />
+        </button>
+      </div>
+
+      <footer class="nl-chapters__total">
+        <span>{{ label('全書', 'TOTAL') }}</span>
+        <span class="nl-chapters__count">{{ formatCount(total) }}</span>
+      </footer>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.nl-chapters {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  font-family: var(--font-sans);
+  color: var(--ink);
+}
+
+.nl-chapters__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 48px;
+  padding: 0 12px 0 16px;
+}
+
+.nl-chapters__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nl-chapters__icon-btn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.nl-chapters__icon-btn:hover:not(:disabled) {
+  background: var(--surface-0);
+}
+
+.nl-chapters__icon-btn:disabled {
+  color: var(--ink-disabled);
+  cursor: not-allowed;
+}
+
+.nl-chapters__icon-btn--danger:hover:not(:disabled) {
+  color: var(--danger);
+}
+
+.nl-chapters__icon-btn:focus-visible,
+.nl-chapters__row:focus-visible,
+.nl-chapters__rename:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.nl-chapters__icon-btn svg,
+.nl-chapters__glyph,
+.nl-chapters__empty-icon svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.nl-chapters__tree {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 8px;
+}
+
+.nl-chapters__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px 0 calc(8px + var(--depth) * 16px);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.nl-chapters__row:hover {
+  background: var(--surface-1);
+}
+
+.nl-chapters__row.is-selected {
+  background: var(--accent-tint);
+  color: var(--accent-text);
+}
+
+.nl-chapters__glyph {
+  flex: none;
+  color: var(--ink-muted);
+}
+
+.nl-chapters__row.is-selected .nl-chapters__glyph {
+  color: var(--accent-text);
+}
+
+.nl-chapters__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nl-chapters__rename {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+}
+
+.nl-chapters__count {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.nl-chapters__row.is-selected .nl-chapters__count {
+  color: var(--accent-text);
+}
+
+.nl-chapters__actions {
+  display: flex;
+  gap: 2px;
+  padding: 4px 8px;
+  border-top: 1px solid var(--border);
+}
+
+.nl-chapters__total {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 40px;
+  padding: 0 16px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.nl-chapters__total .nl-chapters__count {
+  color: var(--ink);
+}
+
+.nl-chapters__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 32px 16px;
+  text-align: center;
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+
+.nl-chapters__empty p {
+  margin: 0;
+}
+
+.nl-chapters__empty-icon {
+  display: grid;
+  place-items: center;
+  color: var(--ink-muted);
+}
+</style>

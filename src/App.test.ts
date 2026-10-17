@@ -130,7 +130,7 @@ describe('App', () => {
 
 describe('App sidebar and DB store', () => {
   it('hides the sidebar on routes without sidebar meta', async () => {
-    const { wrapper } = await mountAt('/write', projectSession)
+    const { wrapper } = await mountAt('/overview', projectSession)
     expect(wrapper.find('#shell-sidebar').exists()).toBe(false)
   })
 
