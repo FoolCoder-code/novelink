@@ -545,19 +545,6 @@ onMounted(() => {
   pointer-events: none;
 }
 .mt-field.is-readonly .mt-mirror { background: var(--surface-0); color: var(--ink-disabled); }
-.mt-token {
-  background: var(--accent-tint);
-  color: var(--accent-text);
-  text-decoration: underline dotted var(--accent-text);
-  text-underline-offset: 3px;
-  border-radius: 3px;
-}
-.mt-token.is-missing {
-  background: transparent;
-  color: var(--danger);
-  text-decoration: underline dashed var(--danger);
-}
-
 .mt-picker,
 .mt-menu {
   position: absolute;

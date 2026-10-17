@@ -1,0 +1,31 @@
+/* Text @mentions. The nearest data-mention-style sets the variables, so previews can carry their own style. */
+[data-mention-style='underline'] {
+  --mention-bg: transparent;
+  --mention-fg: currentColor;
+  --mention-deco: underline dotted currentColor;
+}
+[data-mention-style='tint'] {
+  --mention-bg: var(--accent-tint);
+  --mention-fg: var(--accent-text);
+  --mention-deco: underline dotted var(--accent-text);
+}
+[data-mention-style='accent'] {
+  --mention-bg: transparent;
+  --mention-fg: var(--accent-text);
+  --mention-deco: none;
+}
+
+.mt-token {
+  background: var(--mention-bg, transparent);
+  color: var(--mention-fg, inherit);
+  text-decoration: var(--mention-deco, underline dotted currentColor);
+  text-underline-offset: 3px;
+  border-radius: 3px;
+}
+
+/* Unresolved mentions keep the dashed danger signal in every style. */
+.mt-token.is-missing {
+  background: transparent;
+  color: var(--danger);
+  text-decoration: underline dashed var(--danger);
+}
