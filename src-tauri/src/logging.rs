@@ -56,7 +56,10 @@ mod tests {
     #[test]
     fn ipc_line_keeps_code_and_message() {
         let line = ipc_error_line("sqlite", "sqlite: database is locked");
-        assert_eq!(line, "ipc error code=sqlite message=sqlite: database is locked");
+        assert_eq!(
+            line,
+            "ipc error code=sqlite message=sqlite: database is locked"
+        );
     }
 
     #[test]
