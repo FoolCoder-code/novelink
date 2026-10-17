@@ -154,11 +154,11 @@ describe('RelationsTable rows', () => {
     const { wrapper } = await mountTable()
     expect(kindInput(wrapper, '隸屬')).toBeDefined()
     const out = rowFor(wrapper, '隸屬')!
-    expect(out.text()).toContain('→ 指向')
+    expect(out.find('.rt__sentence').text()).toContain('此條目')
     expect(out.text()).toContain('灰港商會')
     expect(out.text()).toContain('商會信差')
     const twoWay = rowFor(wrapper, '同伴')!
-    expect(twoWay.text()).toContain('↔ 雙向')
+    expect(twoWay.find('.rt__sentence').text()).toContain('↔')
     expect(twoWay.text()).toContain('沈舟')
     expect(twoWay.text()).toContain('舊友')
     expect(twoWay.find('input[aria-label="重新命名 Rename 老夥伴"]').exists()).toBe(true)
@@ -170,42 +170,37 @@ describe('RelationsTable rows', () => {
       endOf({ id: 'r4', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '合夥', createdAt: 2, bidirectional: true }),
     ])
     const { wrapper } = await mountTable()
-    expect(rowFor(wrapper, '僱用')!.text()).toContain('← 被指向')
-    expect(rowFor(wrapper, '合夥')!.text()).toContain('↔ 雙向')
+    const incoming = rowFor(wrapper, '僱用')!.find('.rt__sentence').text()
+    expect(incoming.indexOf('沈舟')).toBeLessThan(incoming.indexOf('此條目'))
+    expect(rowFor(wrapper, '合夥')!.find('.rt__sentence').text()).toContain('↔')
   })
 
-  it('renders the three direction options with 指向 selected by default', async () => {
+  it('reads the sentence with this entry on the left for outgoing rows', async () => {
     const { wrapper } = await mountTable()
-    const radios = wrapper.findAll('form.rt__form button[role="radio"]')
-    expect(radios.map((r) => r.text())).toEqual(['指向 Points to', '被指向 Pointed at', '雙向 Both'])
-    expect(radios.map((r) => r.attributes('aria-checked'))).toEqual(['true', 'false', 'false'])
-    expect(radios.map((r) => r.attributes('tabindex'))).toEqual(['0', '-1', '-1'])
+    const row = rowFor(wrapper, '隸屬')!
+    expect(row.find('.rt__sentence .rt__party').text()).toContain('此條目')
+    expect(row.find('.rt__sentence').text()).toContain('灰港商會')
+    expect(row.find('.rt__sentence').text().indexOf('此條目')).toBeLessThan(row.find('.rt__sentence').text().indexOf('灰港商會'))
   })
 
-  it('moves the direction with arrow keys and wraps around', async () => {
+  it('labels the two-way switch in the row', async () => {
     const { wrapper } = await mountTable()
-    const radios = wrapper.findAll('form.rt__form button[role="radio"]')
-    await radios[0].trigger('keydown', { key: 'ArrowRight' })
-    expect(radios.map((r) => r.attributes('aria-checked'))).toEqual(['false', 'true', 'false'])
-    await radios[1].trigger('keydown', { key: 'ArrowDown' })
-    expect(radios.map((r) => r.attributes('aria-checked'))).toEqual(['false', 'false', 'true'])
-    await radios[2].trigger('keydown', { key: 'ArrowRight' })
-    expect(radios.map((r) => r.attributes('aria-checked'))).toEqual(['true', 'false', 'false'])
-    await radios[0].trigger('keydown', { key: 'ArrowLeft' })
-    expect(radios.map((r) => r.attributes('aria-checked'))).toEqual(['false', 'false', 'true'])
+    const sw = rowFor(wrapper, '隸屬')!.find('button[role="switch"]')
+    const labelId = sw.attributes('aria-labelledby')!
+    expect(wrapper.find(`#${labelId}`).text()).toContain('雙向')
   })
 
   it('looks up every other entry name in one call', async () => {
     await mountTable()
     expect(getEntryNames).toHaveBeenCalledTimes(1)
-    expect(vi.mocked(getEntryNames).mock.calls[0][0]).toEqual(['e2', 'e3'])
+    expect(vi.mocked(getEntryNames).mock.calls[0][0]).toEqual(['e1', 'e2', 'e3'])
   })
 
   it('shows the empty state with no relations', async () => {
     vi.mocked(listRelationEnds).mockResolvedValue([])
     const { wrapper } = await mountTable()
     expect(wrapper.text()).toContain('尚無關係')
-    expect(getEntryNames).not.toHaveBeenCalled()
+    expect(getEntryNames).toHaveBeenCalledWith(['e1'])
   })
 
   it('links each target to its profile route under the project prefix', async () => {
@@ -264,7 +259,7 @@ describe('RelationsTable add relation', () => {
 
   it('creates a two-way relation when the direction is 雙向', async () => {
     const { wrapper } = await mountTable({ search: [{ id: 'e3', name: '沈舟', typeId: 't-char' }] })
-    await wrapper.findAll('form.rt__form button[role="radio"]')[2].trigger('click')
+    await wrapper.find('form.rt__form button[role="switch"]').trigger('click')
     await wrapper.find('.rt__form-kind').setValue('同伴')
     await pickFirst(wrapper, '沈')
     await wrapper.findAll('[role="option"]')[0].trigger('mousedown')
@@ -275,7 +270,7 @@ describe('RelationsTable add relation', () => {
 
   it('creates an incoming relation when the direction is 被指向', async () => {
     const { wrapper } = await mountTable({ search: [{ id: 'e3', name: '沈舟', typeId: 't-char' }] })
-    await wrapper.findAll('form.rt__form button[role="radio"]')[1].trigger('click')
+    await wrapper.find('button[aria-label="交換方向 Swap direction"]').trigger('click')
     await wrapper.find('.rt__form-kind').setValue('僱用')
     await pickFirst(wrapper, '沈')
     await wrapper.findAll('[role="option"]')[0].trigger('mousedown')
@@ -333,6 +328,57 @@ describe('RelationsTable add relation', () => {
     expect(useToastStore().current?.text).toBe('請選擇對象 Choose a target')
     expect(wrapper.find('input[role="combobox"]').attributes('aria-invalid')).toBe('true')
     expect(createRelation).not.toHaveBeenCalled()
+  })
+})
+
+describe('RelationsTable add row sentence', () => {
+  async function fillTarget(wrapper: VueWrapper) {
+    await wrapper.find('.rt__form-kind').setValue('上級')
+    await wrapper.find('input[role="combobox"]').setValue('沈')
+    await waitForDebounce()
+    await flushPromises()
+    await wrapper.findAll('[role="option"]')[0].trigger('mousedown')
+  }
+
+  const search = [{ id: 'e3', name: '沈舟', typeId: 't-char' }]
+
+  it('previews the sentence with real names', async () => {
+    const { wrapper } = await mountTable({ search })
+    await fillTarget(wrapper)
+    expect(wrapper.find('.rt__preview').text()).toBe('林默 —上級→ 沈舟')
+  })
+
+  it('swaps the source and the target and flips the preview and arrows', async () => {
+    const { wrapper } = await mountTable({ search })
+    await fillTarget(wrapper)
+    await wrapper.find('button[aria-label="交換方向 Swap direction"]').trigger('click')
+    expect(wrapper.find('.rt__preview').text()).toBe('沈舟 —上級→ 林默')
+    const arrows = wrapper.findAll('form.rt__form .rt__arrow').map((a) => a.text())
+    expect(arrows).toEqual(['←', '—'])
+  })
+
+  it('disables the swap button and shows ↔ while two-way is on', async () => {
+    const { wrapper } = await mountTable({ search })
+    await fillTarget(wrapper)
+    await wrapper.find('form.rt__form button[role="switch"]').trigger('click')
+    const swap = wrapper.find('button[aria-label="交換方向 Swap direction"]')
+    expect(swap.attributes('disabled')).toBeDefined()
+    expect(wrapper.findAll('form.rt__form .rt__arrow').map((a) => a.text())).toEqual(['↔', '↔'])
+    expect(wrapper.find('.rt__preview').text()).toBe('林默 ↔上級↔ 沈舟')
+  })
+
+  it('labels the two-way switch and puts each field label above its input', async () => {
+    const { wrapper } = await mountTable({ search })
+    const sw = wrapper.find('form.rt__form button[role="switch"]')
+    expect(wrapper.find(`#${sw.attributes('aria-labelledby')}`).text()).toContain('雙向')
+    const kind = wrapper.find('.rt__form-kind').element
+    expect(kind.parentElement?.classList.contains('rt__field')).toBe(true)
+    expect(kind.parentElement?.querySelector('label')?.getAttribute('for')).toBe(kind.id)
+  })
+
+  it('shows the note that names are set on the pointed-at entry page', async () => {
+    const { wrapper } = await mountTable({ search })
+    expect(wrapper.find('.rt__note').text()).toContain('稱呼請在被指向的條目頁面設定')
   })
 })
 
@@ -562,10 +608,10 @@ describe('RelationsTable group relations', () => {
     const row = groupRowFor(wrapper, '盟約')!
     expect(row.find('.rt__origin').text()).toBe('↓ 群組 Group')
     expect(row.find('.rt__origin').attributes('title')).toBe('這是群組的關係，請在群組中修改 This relation belongs to the group')
-    expect(row.find('.rt__kind-group').text()).toContain('盟約')
+    expect(row.find('.rt__sentence').text()).toContain('盟約')
     expect(row.find('input').exists()).toBe(false)
     expect(row.find('button[role="switch"]').exists()).toBe(false)
-    expect(row.text()).toContain('→ 指向')
+    expect(row.find('.rt__sentence').text()).toContain('→')
     expect(row.find('form.rt__alias-form').exists()).toBe(false)
     expect(row.find('button[aria-label^="移除關係別名"]').exists()).toBe(false)
     expect(row.findAll('button').find((b) => b.text() === '移除 Remove')).toBeUndefined()
@@ -575,7 +621,8 @@ describe('RelationsTable group relations', () => {
     vi.mocked(listRelationEnds).mockResolvedValue([endOf(groupTwoWay)])
     const { wrapper } = await mountTable()
     const row = groupRowFor(wrapper, '舊識')!
-    expect(row.text()).toContain('↔ 雙向')
+    expect(row.text()).toContain('雙向')
+    expect(row.find('.rt__sentence').text()).toContain('↔')
     expect(row.find('button[role="switch"]').exists()).toBe(false)
     expect(row.find('input').exists()).toBe(false)
   })
