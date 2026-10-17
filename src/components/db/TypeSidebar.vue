@@ -233,8 +233,7 @@ async function onCreated(typeId: string) {
   text-decoration: none;
 }
 .dbs__foot .nl-btn svg { margin-right: 4px; }
-.dbs__foot .nl-btn[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
-.dbs__foot .nl-btn[aria-pressed='true']:hover { background: var(--accent-hover); }
+.dbs__foot .nl-btn[aria-pressed='true'] { background: var(--accent-tint); color: var(--accent-text); border-color: var(--accent-text); }
 @media (prefers-reduced-motion: reduce) {
   .dbs__row { transition: none; }
 }
