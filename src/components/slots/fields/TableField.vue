@@ -318,6 +318,11 @@ function moveRow(index: number, delta: number): void {
   width: 100%;
   border-collapse: collapse;
 }
+.table-field :deep(.nl-input) {
+  height: var(--control-sm);
+  padding: 0 8px;
+  font-size: 12px;
+}
 .table-field__table :deep(.nl-input),
 .table-field__table :deep(.nl-num__input) {
   width: 0;
@@ -325,10 +330,10 @@ function moveRow(index: number, delta: number): void {
 }
 .table-field__table th,
 .table-field__table td {
-  padding: 6px 8px;
+  padding: 4px 8px;
   border-bottom: 1px solid var(--border);
   text-align: left;
-  vertical-align: top;
+  vertical-align: middle;
 }
 .table-field__table th {
   font-family: var(--font-mono);
