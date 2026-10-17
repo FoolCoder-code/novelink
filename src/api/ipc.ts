@@ -8,6 +8,7 @@ export type IpcErrorCode =
   | 'wrongKind'
   | 'sqlite'
   | 'noSession'
+  | 'confirmRequired'
 
 export interface IpcError {
   code: IpcErrorCode
