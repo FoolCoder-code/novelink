@@ -2,10 +2,13 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::sync::mpsc::{self, SendError, Sender};
+use std::time::Instant;
 
 use rusqlite::{Connection, params};
 
-use crate::db::entries::list_entries;
+use crate::db::entries::count_entries;
 use crate::db::manuscript::{NodeKind, book_word_count, create_node};
 use crate::db::entry_move::recover_entry_moves;
 use crate::db::orphans::prune_orphan_rows;
@@ -69,46 +72,119 @@ fn add_member(group_file: &Path, project_id: &str, folder: &Path) -> Result<(), 
     let conn = open_group(group_file)?;
     conn.execute(
         "INSERT INTO members (project_id, path) VALUES (?1, ?2)
-         ON CONFLICT(project_id) DO UPDATE SET path = excluded.path",
+         ON CONFLICT(project_id) DO UPDATE SET path = excluded.path WHERE members.path IS NOT excluded.path",
         params![project_id, folder.to_string_lossy()],
     )?;
     Ok(())
 }
 
-/// Best effort: a registry failure is logged and never fails the command.
-fn record_registry(
-    registry: Option<&Path>,
-    record: impl FnOnce(&Connection) -> Result<(), DbError>,
-) {
-    let Some(path) = registry else { return };
-    if let Err(e) = open_registry(path).and_then(|reg| record(&reg)) {
-        log::warn!("registry: {e}");
+type RegistryJob = Box<dyn FnOnce() + Send>;
+
+/// Registry writes run in order on one thread, off the open path. The registry caches the file's
+/// state, so a write that lands a moment later is fine. Reads in this process flush the queue first.
+fn registry_queue() -> &'static Sender<RegistryJob> {
+    static QUEUE: OnceLock<Sender<RegistryJob>> = OnceLock::new();
+    QUEUE.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<RegistryJob>();
+        let _ = std::thread::Builder::new()
+            .name("registry-writes".into())
+            .spawn(move || rx.into_iter().for_each(|job| job()));
+        tx
+    })
+}
+
+fn run_registry_job(job: impl FnOnce() + Send + 'static) {
+    if let Err(SendError(job)) = registry_queue().send(Box::new(job)) {
+        job();
     }
 }
 
-fn record_group(registry: Option<&Path>, conn: &Connection, folder: &Path) {
-    record_registry(registry, |reg| {
-        let id = meta_get(conn, "id")?.unwrap_or_default();
-        let name = meta_get(conn, "name")?.unwrap_or_default();
-        upsert_group(reg, &id, &folder.to_string_lossy(), &name)
+/// Waits until the registry writes queued so far have run.
+pub(crate) fn flush_registry_writes() {
+    let (done, wait) = mpsc::channel::<()>();
+    if registry_queue()
+        .send(Box::new(move || {
+            let _ = done.send(());
+        }))
+        .is_ok()
+    {
+        let _ = wait.recv();
+    }
+}
+
+/// Best effort: a registry failure is logged and never fails the command.
+fn record_registry(
+    registry: Option<&Path>,
+    record: impl FnOnce(&Connection) -> Result<(), DbError> + Send + 'static,
+) {
+    let Some(path) = registry.map(Path::to_path_buf) else {
+        return;
+    };
+    run_registry_job(move || {
+        if let Err(e) = open_registry(&path).and_then(|reg| record(&reg)) {
+            log::warn!("registry: {e}");
+        }
     });
 }
 
+/// Reads the group row on the open path. Only the registry write is deferred.
+fn record_group(registry: Option<&Path>, conn: &Connection, folder: &Path) {
+    if registry.is_none() {
+        return;
+    }
+    let row = (|| -> Result<(String, String), DbError> {
+        let id = meta_get(conn, "id")?.unwrap_or_default();
+        let name = meta_get(conn, "name")?.unwrap_or_default();
+        Ok((id, name))
+    })();
+    match row {
+        Ok((id, name)) => {
+            let folder = folder.to_string_lossy().into_owned();
+            record_registry(registry, move |reg| upsert_group(reg, &id, &folder, &name));
+        }
+        Err(e) => log::warn!("registry: {e}"),
+    }
+}
+
+/// Reads the project row and its stats on the open path. Only the registry write is deferred.
 fn record_project(registry: Option<&Path>, conn: &Connection, folder: &Path) {
-    record_registry(registry, |reg| {
+    if registry.is_none() {
+        return;
+    }
+    let row = (|| -> Result<_, DbError> {
         let id = meta_get(conn, "id")?.unwrap_or_default();
         let name = meta_get(conn, "name")?.unwrap_or_default();
         let group_id = meta_get(conn, "group_id")?;
-        upsert_project(
-            reg,
-            &id,
-            &folder.to_string_lossy(),
-            &name,
-            group_id.as_deref(),
-        )?;
-        let entries = list_entries(conn, None)?.len() as i64;
-        set_stats(reg, &id, book_word_count(conn)?, entries)
-    });
+        Ok((id, name, group_id, book_word_count(conn)?, count_entries(conn)?))
+    })();
+    match row {
+        Ok((id, name, group_id, words, entries)) => {
+            let folder = folder.to_string_lossy().into_owned();
+            record_registry(registry, move |reg| {
+                upsert_project(reg, &id, &folder, &name, group_id.as_deref())?;
+                set_stats(reg, &id, words, entries)
+            });
+        }
+        Err(e) => log::warn!("registry: {e}"),
+    }
+}
+
+/// Logs the time of each phase, as `session_<kind> phase=... ms=...`.
+struct PhaseTimer {
+    kind: &'static str,
+    at: Instant,
+}
+
+impl PhaseTimer {
+    fn new(kind: &'static str) -> Self {
+        Self { kind, at: Instant::now() }
+    }
+
+    fn phase(&mut self, name: &str) {
+        let ms = self.at.elapsed().as_secs_f64() * 1000.0;
+        log::info!("session_{} phase={name} ms={ms:.2}", self.kind);
+        self.at = Instant::now();
+    }
 }
 
 /// Best effort: a failed recovery keeps its markers for the next open.
@@ -150,7 +226,9 @@ fn open_project_healed(
 
 /// The registry's group at a folder whose database still has this `meta.id`.
 fn find_group_file(registry: Option<&Path>, group_id: &str) -> Option<PathBuf> {
-    let reg = open_registry(registry?).ok()?;
+    let path = registry?;
+    flush_registry_writes();
+    let reg = open_registry(path).ok()?;
     list_groups(&reg)
         .ok()?
         .into_iter()
@@ -281,8 +359,11 @@ pub fn session_open_group_impl(
     registry: Option<&Path>,
 ) -> Result<SessionInfo, IpcError> {
     let folder = Path::new(folder);
+    let mut lap = PhaseTimer::new("open_group");
     let conn = open_group(&db_file(folder)?)?;
+    lap.phase("open");
     record_group(registry, &conn, folder);
+    lap.phase("registry");
     register(
         sessions,
         label,
@@ -301,27 +382,35 @@ pub fn session_open_project_impl(
     registry: Option<&Path>,
 ) -> Result<SessionInfo, IpcError> {
     let folder = Path::new(folder);
+    let mut lap = PhaseTimer::new("open_project");
     let file = db_file(folder)?;
     let group_path = {
         let (conn, _) = open_project(&file)?;
         meta_get(&conn, "group_path")?
     };
+    lap.phase("read_group_path");
     if let Some(gp) = group_path {
         // A missing or broken group is reported as `unavailable` by open_project.
         let _ = open_group(Path::new(&gp));
     }
+    lap.phase("migrate_group");
     let (conn, group_status) = open_project_healed(&file, registry)?;
+    lap.phase("open");
     if group_status == GroupStatus::Attached {
         if let Some(gp) = meta_get(&conn, "group_path")? {
             recover_moves(&conn, Path::new(&gp));
         }
+        lap.phase("recover_moves");
         prune_orphans(&conn);
+        lap.phase("prune_orphans");
         if let Some(gp) = meta_get(&conn, "group_path")? {
             let id = meta_get(&conn, "id")?.unwrap_or_default();
             let _ = add_member(Path::new(&gp), &id, folder);
         }
+        lap.phase("add_member");
     }
     record_project(registry, &conn, folder);
+    lap.phase("registry");
     register(
         sessions,
         label,
@@ -339,11 +428,14 @@ pub fn session_info_impl(
     label: &str,
     registry: Option<&Path>,
 ) -> Result<SessionInfo, IpcError> {
+    flush_registry_writes();
     sessions.with(label, |s| s.info(registry))
 }
 
 pub fn session_close_impl(sessions: &Sessions, label: &str) {
+    let mut lap = PhaseTimer::new("close");
     sessions.remove(label);
+    lap.phase("drop");
 }
 
 #[tauri::command(async)]
@@ -884,6 +976,31 @@ mod tests {
     }
 
     #[test]
+    fn member_row_is_kept_when_the_folder_is_unchanged() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g"));
+        let ppath = path_str(&dir.path().join("p"));
+        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
+        let p = session_create_project_impl(
+            &sessions,
+            "p",
+            &ppath,
+            "P",
+            Some(&gpath),
+            "blank",
+            true,
+            None,
+        )
+        .unwrap();
+        for _ in 0..2 {
+            sessions.remove("p");
+            session_open_project_impl(&sessions, "p", &ppath, None).unwrap();
+        }
+        assert_eq!(members(&gpath), vec![(p.id, ppath)]);
+    }
+
+    #[test]
     fn member_path_follows_moved_project_folder() {
         let dir = TempDir::new().unwrap();
         let sessions = Sessions::default();
@@ -971,6 +1088,7 @@ mod tests {
         )
         .unwrap();
 
+        flush_registry_writes();
         let conn = open_registry(&reg).unwrap();
         let groups = list_groups(&conn).unwrap();
         assert_eq!(groups.len(), 1);
@@ -1009,6 +1127,7 @@ mod tests {
         sessions.remove("p");
 
         session_open_project_impl(&sessions, "p", &ppath, Some(&reg)).unwrap();
+        flush_registry_writes();
         let rows = list_projects(&open_registry(&reg).unwrap()).unwrap();
         assert_eq!(rows[0].entry_count, Some(1));
         assert_eq!(rows[0].word_count, Some(0));
@@ -1079,6 +1198,7 @@ mod tests {
         assert!(Path::new(&ppath).join("assets").is_dir());
         assert!(members(&gpath).contains(&(info.id.clone(), ppath.clone())));
         assert_eq!(info.group_folder.as_deref(), Some(gpath.as_str()));
+        flush_registry_writes();
         let projects = list_projects(&open_registry(&reg).unwrap()).unwrap();
         assert!(projects.iter().any(|p| p.id == info.id));
         assert_eq!(session_info_impl(&sessions, "w", None).unwrap(), first_info);
@@ -1110,6 +1230,7 @@ mod tests {
         );
         assert!(db_of(&gpath).is_file());
         assert!(Path::new(&gpath).join("assets").is_dir());
+        flush_registry_writes();
         let groups = list_groups(&open_registry(&reg).unwrap()).unwrap();
         assert!(groups.iter().any(|g| g.id == info.id));
         assert_eq!(session_info_impl(&sessions, "w", None).unwrap(), first);
@@ -1259,5 +1380,131 @@ mod tests {
         let json = serde_json::to_value(&info).unwrap();
         assert_eq!(json["groupId"], gid);
         assert_eq!(json["groupFolder"], gpath);
+    }
+
+    /// A grouped project and its group in folders, with the given entry and relation counts.
+    /// Returns the group folder and the project folder.
+    fn seed_switch_fixture(dir: &Path, group_n: usize, project_n: usize, relations: usize) -> (PathBuf, PathBuf) {
+        let gdir = dir.join("g");
+        let pdir = dir.join("p");
+        fs::create_dir_all(&gdir).unwrap();
+        fs::create_dir_all(&pdir).unwrap();
+        let gfile = gdir.join(DB_FILE);
+        let g = create_group(&gfile, "G").unwrap();
+        let gid = meta_get(&g, "id").unwrap().unwrap();
+        let t = crate::db::types::create_type(&g, "人物", "entity-character", "circle").unwrap();
+        let group_ids: Vec<String> = (0..group_n)
+            .map(|i| create_entry(&g, &t.id, Some(&format!("G{i}"))).unwrap().id)
+            .collect();
+        drop(g);
+        let pfile = pdir.join(DB_FILE);
+        drop(create_project(&pfile, "P", Some((&gid, gfile.to_str().unwrap()))).unwrap());
+        let (conn, _) = open_project(&pfile).unwrap();
+        let project_ids: Vec<String> = (0..project_n)
+            .map(|i| create_entry(&conn, &t.id, Some(&format!("P{i}"))).unwrap().id)
+            .collect();
+        let mut batch = String::from("BEGIN;");
+        for i in 0..relations {
+            batch += &format!(
+                "INSERT INTO relations (id, source_entry_id, target_entry_id, kind, created_at) \
+                 VALUES ('r{i}', '{}', '{}', 'k', 0);",
+                project_ids[i % project_n],
+                group_ids[i % group_n]
+            );
+        }
+        batch += "COMMIT;";
+        conn.execute_batch(&batch).unwrap();
+        (gdir, pdir)
+    }
+
+    /// Median of `runs` timings of `f`, printed as one `bench` line.
+    fn bench_ms(label: &str, runs: usize, mut f: impl FnMut()) -> f64 {
+        let mut ms: Vec<f64> = (0..runs)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                f();
+                start.elapsed().as_secs_f64() * 1000.0
+            })
+            .collect();
+        ms.sort_by(|a, b| a.total_cmp(b));
+        let median = ms[runs / 2];
+        eprintln!("bench {label:<28} median_ms={median:.2} min_ms={:.2} max_ms={:.2}", ms[0], ms[runs - 1]);
+        median
+    }
+
+    /// Dev benchmark, not part of the suite: 300 group entries, 500 project entries, 800 relations.
+    /// `cargo test bench_version_switch -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn bench_version_switch() {
+        bench_switch_at(300, 500, 800);
+    }
+
+    /// Dev benchmark, not part of the suite: ten times the scale of `bench_version_switch`.
+    #[test]
+    #[ignore]
+    fn bench_version_switch_large() {
+        bench_switch_at(3000, 5000, 8000);
+    }
+
+    fn bench_switch_at(group_n: usize, project_n: usize, relations: usize) {
+        use crate::db::effective_types::list_effective_types;
+        use crate::db::summary::{entries_summary, type_counts};
+        let dir = TempDir::new().unwrap();
+        let (gdir, pdir) = seed_switch_fixture(dir.path(), group_n, project_n, relations);
+        let gfile = gdir.join(DB_FILE);
+        let pfile = pdir.join(DB_FILE);
+        let (gp, pp) = (path_str(&gdir), path_str(&pdir));
+        let sessions = Sessions::default();
+        const RUNS: usize = 5;
+
+        bench_ms("open_group (file)", RUNS, || {
+            drop(open_group(&gfile).unwrap());
+        });
+        bench_ms("raw open + wal (file)", RUNS, || {
+            let c = rusqlite::Connection::open(&pfile).unwrap();
+            c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;").unwrap();
+        });
+        bench_ms("open_project (file)", RUNS, || {
+            drop(open_project(&pfile).unwrap());
+        });
+        let (conn, _) = open_project(&pfile).unwrap();
+        bench_ms("prune_orphan_rows (clean)", RUNS, || {
+            prune_orphan_rows(&conn).unwrap();
+        });
+        bench_ms("recover_entry_moves (none)", RUNS, || {
+            recover_entry_moves(&conn, &gfile).unwrap();
+        });
+        bench_ms("list_effective_types", RUNS, || {
+            list_effective_types(&conn).unwrap();
+        });
+        bench_ms("type_counts", RUNS, || {
+            type_counts(&conn).unwrap();
+        });
+        bench_ms("entries_summary (all)", RUNS, || {
+            entries_summary(&conn, None).unwrap();
+        });
+        drop(conn);
+        bench_ms("session_open_group", RUNS, || {
+            session_open_group_impl(&sessions, "w1", &gp, None).unwrap();
+        });
+        bench_ms("session_open_project", RUNS, || {
+            session_open_project_impl(&sessions, "w2", &pp, None).unwrap();
+        });
+        let reg = dir.path().join("app.db");
+        drop(open_registry(&reg).unwrap());
+        bench_ms("session_open_project +reg", RUNS, || {
+            session_open_project_impl(&sessions, "w2", &pp, Some(&reg)).unwrap();
+        });
+    }
+    #[test]
+    fn registry_writes_run_in_order_before_a_flush() {
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        for i in 0..3 {
+            let seen = seen.clone();
+            run_registry_job(move || seen.lock().unwrap().push(i));
+        }
+        flush_registry_writes();
+        assert_eq!(*seen.lock().unwrap(), vec![0, 1, 2]);
     }
 }

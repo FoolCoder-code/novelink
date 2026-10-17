@@ -27,6 +27,8 @@ export const useDbStore = defineStore('db', () => {
   let busy = 0
   // Bumped by reset(). Work started in an older generation is dropped.
   let generation = 0
+  // Set when a reloadScope finishes cleanly; the next DbLayout mount takes it instead of reloading.
+  let scopeFresh = false
 
   const currentType = computed(() => types.value.find((t) => t.entryType.id === currentTypeId.value))
   const currentSlots = computed(() => (currentTypeId.value ? slots.value[currentTypeId.value] ?? [] : []))
@@ -109,7 +111,17 @@ export const useDbStore = defineStore('db', () => {
     })
 
   // Reloads the type list and counts for the open file after a switch.
-  const reloadScope = () => Promise.all([loadTypes(), loadCounts()]).then(() => undefined)
+  async function reloadScope() {
+    const gen = generation
+    await Promise.all([loadTypes(), loadCounts()])
+    if (gen === generation && error.value === null) scopeFresh = true
+  }
+
+  function takeFreshScope(): boolean {
+    const fresh = scopeFresh
+    scopeFresh = false
+    return fresh
+  }
 
   const loadSlots = (typeId: string) => run((gen) => fetchSlots(typeId, gen))
 
@@ -189,6 +201,7 @@ export const useDbStore = defineStore('db', () => {
 
   function reset() {
     generation += 1
+    scopeFresh = false
     types.value = []
     counts.value = {}
     inheritedCounts.value = {}
@@ -220,6 +233,7 @@ export const useDbStore = defineStore('db', () => {
     loadTypes,
     loadCounts,
     reloadScope,
+    takeFreshScope,
     loadSlots,
     loadSummaries,
     selectType,

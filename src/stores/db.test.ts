@@ -266,6 +266,61 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
+describe('db store scope reload', () => {
+  it('issues the type and count reads together', async () => {
+    const types = deferred<EffectiveType[]>()
+    const counts = deferred<CountRows>()
+    vi.mocked(listTypes).mockReturnValue(types.promise)
+    vi.mocked(getTypeCounts).mockReturnValue(counts.promise)
+    const db = useDbStore()
+    const reload = db.reloadScope()
+    expect(listTypes).toHaveBeenCalledTimes(1)
+    expect(getTypeCounts).toHaveBeenCalledTimes(1)
+    types.resolve([characters])
+    counts.resolve([{ typeId: 't-char', count: 2, inherited: 0 }])
+    await reload
+    expect(db.types).toEqual([characters])
+    expect(db.counts).toEqual({ 't-char': 2 })
+  })
+
+  it('drops a reload that resolves after reset', async () => {
+    const types = deferred<EffectiveType[]>()
+    const counts = deferred<CountRows>()
+    vi.mocked(listTypes).mockReturnValue(types.promise)
+    vi.mocked(getTypeCounts).mockReturnValue(counts.promise)
+    const db = useDbStore()
+    const reload = db.reloadScope()
+    db.reset()
+    types.resolve([characters])
+    counts.resolve([{ typeId: 't-char', count: 2, inherited: 0 }])
+    await reload
+    expect(db.types).toEqual([])
+    expect(db.counts).toEqual({})
+  })
+})
+
+describe('db store fresh scope', () => {
+  it('hands the fresh scope to one taker and clears it on reset', async () => {
+    vi.mocked(listTypes).mockResolvedValue([characters])
+    vi.mocked(getTypeCounts).mockResolvedValue([])
+    const db = useDbStore()
+    await db.reloadScope()
+    expect(db.takeFreshScope()).toBe(true)
+    expect(db.takeFreshScope()).toBe(false)
+    await db.reloadScope()
+    db.reset()
+    expect(db.takeFreshScope()).toBe(false)
+  })
+
+  it('leaves no fresh scope after a reload that failed', async () => {
+    vi.mocked(listTypes).mockRejectedValue(new Error('down'))
+    vi.mocked(getTypeCounts).mockResolvedValue([])
+    const db = useDbStore()
+    await db.reloadScope()
+    expect(db.takeFreshScope()).toBe(false)
+  })
+})
+
 describe('db store generation', () => {
   it('drops a loadTypes result that resolves after reset', async () => {
     const d = deferred<EffectiveType[]>()
