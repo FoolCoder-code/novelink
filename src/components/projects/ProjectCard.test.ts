@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ImagePlaceholder from '@/components/db/ImagePlaceholder.vue'
 import type { ProjectRecord } from '@/api/registry'
 import ProjectCard from './ProjectCard.vue'
@@ -23,6 +23,13 @@ function openMenu(wrapper: ReturnType<typeof mount>) {
 }
 
 describe('ProjectCard', () => {
+  // The fixture timestamp is relative to "today": pin the clock so the test never rots.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 9, 16, 12, 0))
+  })
+  afterEach(() => vi.useRealTimers())
+
   it('shows name, counts with a dash for null, and the last-opened text', () => {
     const wrapper = mount(ProjectCard, { props: { project } })
     expect(wrapper.text()).toContain('灰港之夜')
