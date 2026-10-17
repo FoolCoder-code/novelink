@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { setEntryHandle, type EffectiveEntry } from '@/api/world'
+import { setEntryHandle, setEntryHandleSync, type EffectiveEntry } from '@/api/world'
 import { useToastStore } from '@/stores/toast'
 import HandleField from './HandleField.vue'
 
@@ -138,5 +138,74 @@ describe('HandleField commit', () => {
     await input(wrapper).trigger('blur')
     await flushPromises()
     expect(setEntryHandle).not.toHaveBeenCalled()
+  })
+})
+
+const syncSwitch = (w: ReturnType<typeof mountField>['wrapper']) => w.find('[role="switch"]')
+
+describe('HandleField sync', () => {
+  it('renders a switch with the bilingual label reflecting handleSync', () => {
+    const { wrapper } = mountField({ handleSync: true })
+    expect(syncSwitch(wrapper).attributes('aria-checked')).toBe('true')
+    expect(wrapper.text()).toContain('代號跟隨名稱 Handle follows name')
+    expect(mountField().wrapper.find('[role="switch"]').attributes('aria-checked')).toBe('false')
+  })
+
+  it('disables the handle input while sync is on and shows the synced handle', () => {
+    const { wrapper } = mountField({ handleSync: true, handle: 'Synced' })
+    expect(input(wrapper).attributes('disabled')).toBeDefined()
+    expect(input(wrapper).element).toHaveProperty('value', 'Synced')
+  })
+
+  it('toggles sync through setEntryHandleSync and updates the field', async () => {
+    vi.mocked(setEntryHandleSync).mockResolvedValue({ entry: entryWith('Synced'), warning: null })
+    const { wrapper } = mountField()
+    await syncSwitch(wrapper).trigger('click')
+    await flushPromises()
+    expect(setEntryHandleSync).toHaveBeenCalledWith('e1', true)
+    expect(wrapper.emitted('changed')?.[0]).toEqual([entryWith('Synced')])
+    expect(input(wrapper).element).toHaveProperty('value', 'Synced')
+  })
+
+  it('shows the warning as one toast and reverts to the stored handle', async () => {
+    vi.mocked(setEntryHandleSync).mockResolvedValue({ entry: entryWith('Test'), warning: '代號已被使用，已改用備用代號' })
+    const { wrapper, toast } = mountField({ handle: 'Test' })
+    await input(wrapper).setValue('Typed')
+    await syncSwitch(wrapper).trigger('click')
+    await flushPromises()
+    expect(toast.current).toMatchObject({ text: '代號已被使用，已改用備用代號', kind: 'error' })
+    expect(input(wrapper).element).toHaveProperty('value', 'Test')
+    expect(input(wrapper).attributes('aria-invalid')).toBe('true')
+  })
+
+  it('is read-only for group entries: switch is disabled and nothing is sent', async () => {
+    const { wrapper } = mountField({ readonly: true })
+    expect(syncSwitch(wrapper).attributes('disabled')).toBeDefined()
+    await syncSwitch(wrapper).trigger('click')
+    await flushPromises()
+    expect(setEntryHandleSync).not.toHaveBeenCalled()
+  })
+})
+
+describe('HandleField failures', () => {
+  it('flags the field and reverts when the handle is in use', async () => {
+    vi.mocked(setEntryHandle).mockRejectedValue({ code: 'invalid', message: '代號已被使用 Handle already in use' })
+    const { wrapper, toast } = mountField()
+    await input(wrapper).setValue('Taken')
+    await input(wrapper).trigger('blur')
+    await flushPromises()
+    expect(toast.current).toMatchObject({ text: '代號已被使用 Handle already in use', kind: 'error' })
+    expect(input(wrapper).element).toHaveProperty('value', 'Test')
+    expect(input(wrapper).attributes('aria-invalid')).toBe('true')
+  })
+
+  it('clears the invalid flag when the user edits again', async () => {
+    vi.mocked(setEntryHandle).mockRejectedValue({ code: 'invalid', message: '代號已被使用 Handle already in use' })
+    const { wrapper } = mountField()
+    await input(wrapper).setValue('Taken')
+    await input(wrapper).trigger('blur')
+    await flushPromises()
+    await input(wrapper).setValue('Free')
+    expect(input(wrapper).attributes('aria-invalid')).toBeUndefined()
   })
 })
