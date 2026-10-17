@@ -81,6 +81,9 @@ fn migrate(conn: &mut Connection) -> Result<()> {
         tx.execute_batch(&format!("PRAGMA user_version = {}", index + 1))?;
         tx.commit()?;
     }
+    if current < supported {
+        log::info!("schema migrated kind=registry from={current} to={supported}");
+    }
     Ok(())
 }
 

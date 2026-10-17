@@ -334,6 +334,9 @@ pub fn migrate(conn: &mut Connection, kind: Kind) -> Result<()> {
         tx.execute_batch(&format!("PRAGMA user_version = {}", index + 1))?;
         tx.commit()?;
     }
+    if current < supported {
+        log::info!("schema migrated kind={kind:?} from={current} to={supported}");
+    }
     Ok(())
 }
 
