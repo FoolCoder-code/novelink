@@ -34,7 +34,7 @@ describe('navigationFor', () => {
 
   it('lists group scope ids in order', () => {
     expect(ids('group')).toEqual({
-      top: ['overview', 'db', 'timeline'],
+      top: ['overview', 'db', 'timeline', 'graph'],
       bottom: ['projects', 'group-settings', 'global-settings'],
     })
   })
@@ -68,6 +68,15 @@ describe('navigationFor', () => {
     expect(project.bottom[1].icon).toBe(SlidersHorizontal)
     expect(project.bottom[2].icon).toBe(Settings)
     expect(navigationFor('group').bottom[1].icon).toBe(Users)
+    expect(navigationFor('group').top[3].icon).toBe(Share2)
+  })
+
+  it('gives the group graph the same label and path as the project graph', () => {
+    setActivePinia(createPinia())
+    const group = navigationFor('group').top[3]
+    expect(group.label).toBe('關係圖 Graph')
+    expect(group.to).toBe('/group/graph')
+    expect(navigationFor('project').top[4].to).toBe('/graph')
   })
 })
 
@@ -88,6 +97,11 @@ describe('currentNavId', () => {
   it('prefers the longest matching path', () => {
     expect(currentNavId('group', '/group/db/x')).toBe('db')
     expect(currentNavId('group', '/group/settings')).toBe('group-settings')
+  })
+
+  it('matches the group graph path', () => {
+    expect(currentNavId('group', '/group/graph')).toBe('graph')
+    expect(currentNavId('project', '/group/graph')).toBe('')
   })
 
   it('does not match a path that only shares a text prefix', () => {

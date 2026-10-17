@@ -47,6 +47,7 @@ const lists: Record<NavScope, { top: NavSpec[]; bottom: NavSpec[] }> = {
       { id: 'overview', zh: '概覽', en: 'Overview', icon: LayoutGrid, to: '/group/overview' },
       { id: 'db', zh: '設定庫', en: 'DB', icon: Database, to: '/group/db' },
       { id: 'timeline', zh: '時間軸', en: 'Timeline', icon: Clock, to: '/group/timeline' },
+      { id: 'graph', zh: '關係圖', en: 'Graph', icon: Share2, to: '/group/graph' },
     ],
     bottom: [
       { id: 'projects', zh: '專案', en: 'Projects', icon: FolderOpen, to: '/projects' },
