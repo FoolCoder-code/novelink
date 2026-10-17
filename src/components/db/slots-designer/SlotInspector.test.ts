@@ -149,25 +149,25 @@ describe('SlotInspector', () => {
 
   it('requires a second confirmation before deleting', async () => {
     const wrapper = mountInspector()
-    const remove = wrapper.findAll('button').find((b) => b.text() === '刪除欄位')!
+    const remove = wrapper.findAll('button').find((b) => b.text() === '刪除欄位 Delete field')!
     await remove.trigger('click')
     expect(wrapper.emitted('delete')).toBeUndefined()
     expect(wrapper.text()).toContain('確定刪除？會一併刪除所有條目在此欄位的值。')
-    await wrapper.findAll('button').find((b) => b.text() === '確定')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text() === '確定 Confirm')!.trigger('click')
     expect(wrapper.emitted('delete')).toHaveLength(1)
   })
 
   it('cancels the delete confirmation', async () => {
     const wrapper = mountInspector()
-    await wrapper.findAll('button').find((b) => b.text() === '刪除欄位')!.trigger('click')
-    await wrapper.findAll('button').find((b) => b.text() === '取消')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text() === '刪除欄位 Delete field')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text() === '取消 Cancel')!.trigger('click')
     expect(wrapper.emitted('delete')).toBeUndefined()
-    expect(wrapper.findAll('button').some((b) => b.text() === '刪除欄位')).toBe(true)
+    expect(wrapper.findAll('button').some((b) => b.text() === '刪除欄位 Delete field')).toBe(true)
   })
 
   it('drops the delete confirmation when the selected row changes', async () => {
     const wrapper = mountInspector()
-    await wrapper.findAll('button').find((b) => b.text() === '刪除欄位')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text() === '刪除欄位 Delete field')!.trigger('click')
     await wrapper.setProps({ row: fresh })
     expect(wrapper.text()).not.toContain('確定刪除？')
   })

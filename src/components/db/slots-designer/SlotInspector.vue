@@ -138,13 +138,13 @@ function onKind(event: Event) {
           :disabled="disabled"
           @click="confirming = true"
         >
-          刪除欄位
+          {{ label('刪除欄位', 'Delete field') }}
         </button>
         <template v-else>
           <p class="nl-help">確定刪除？會一併刪除所有條目在此欄位的值。</p>
           <div class="nl-row">
-            <button type="button" class="nl-btn nl-btn--secondary si__danger" @click="emit('delete')">確定</button>
-            <button type="button" class="nl-btn nl-btn--ghost" @click="confirming = false">取消</button>
+            <button type="button" class="nl-btn nl-btn--secondary si__danger" @click="emit('delete')">{{ label('確定', 'Confirm') }}</button>
+            <button type="button" class="nl-btn nl-btn--ghost" @click="confirming = false">{{ label('取消', 'Cancel') }}</button>
           </div>
         </template>
       </div>
