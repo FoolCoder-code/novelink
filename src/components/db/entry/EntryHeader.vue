@@ -3,6 +3,7 @@ import { computed, onUnmounted, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import type { EntrySource } from '@/api/world'
 import EntityShape from '@/components/db/EntityShape.vue'
+import { useLabel } from '@/i18n/label'
 
 export type EntryTab = 'profile' | 'relations' | 'appearances'
 
@@ -28,6 +29,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{ save: []; delete: [] }>()
 
+const bilingual = useLabel()
 const COPIED_MS = 2000
 const route = useRoute()
 const copied = ref(false)
@@ -36,14 +38,14 @@ let copyTimer: ReturnType<typeof setTimeout> | null = null
 const prefix = computed(() => (route.path.startsWith('/group') ? '/group/db' : '/db'))
 const base = computed(() => `${prefix.value}/${props.typeId}/${props.entryId}`)
 const tabs = computed(() => [
-  { key: 'profile' as const, label: '資料 Profile', to: base.value },
-  { key: 'relations' as const, label: '關係與別名 Relations & aliases', to: `${base.value}/relations` },
-  { key: 'appearances' as const, label: '出現章節 Appearances', to: `${base.value}/appearances` },
+  { key: 'profile' as const, label: bilingual('資料', 'Profile'), to: base.value },
+  { key: 'relations' as const, label: bilingual('關係與別名', 'Relations & aliases'), to: `${base.value}/relations` },
+  { key: 'appearances' as const, label: bilingual('出現章節', 'Appearances'), to: `${base.value}/appearances` },
 ])
 const mention = computed(() => `@${props.handle || props.entryName}`)
 const sourceMark = computed(() => {
-  if (props.source === 'group') return '↓ 群組'
-  if (props.source === 'overridden') return '● 覆寫'
+  if (props.source === 'group') return `↓ ${bilingual('群組', 'Group')}`
+  if (props.source === 'overridden') return `● ${bilingual('覆寫', 'Overridden')}`
   return ''
 })
 
@@ -81,15 +83,15 @@ onUnmounted(() => {
             {{ typeName }}
           </span>
           <span class="eh__mention">{{ mention }}</span>
-          <span v-if="handleConflict" class="eh__conflict">代號衝突</span>
+          <span v-if="handleConflict" class="eh__conflict">{{ bilingual('代號衝突', 'Handle conflict') }}</span>
           <span v-if="sourceMark" class="eh__mark">{{ sourceMark }}</span>
         </div>
       </div>
       <div class="eh__actions">
-        <span class="eh__copied" role="status" aria-live="polite">{{ copied ? '已複製 Copied' : '' }}</span>
-        <button type="button" class="nl-btn nl-btn--secondary" @click="copyMention">複製引用 Copy @</button>
+        <span class="eh__copied" role="status" aria-live="polite">{{ copied ? bilingual('已複製', 'Copied') : '' }}</span>
+        <button type="button" class="nl-btn nl-btn--secondary" @click="copyMention">{{ bilingual('複製引用', 'Copy @') }}</button>
         <button v-if="deletable" type="button" class="nl-btn nl-btn--secondary eh__danger" @click="emit('delete')">
-          刪除 Delete
+          {{ bilingual('刪除', 'Delete') }}
         </button>
         <button
           v-if="showSave"
@@ -98,11 +100,11 @@ onUnmounted(() => {
           :disabled="!canSave || saving"
           @click="emit('save')"
         >
-          {{ saving ? '儲存中… Saving' : '儲存 Save' }}
+          {{ saving ? bilingual('儲存中…', 'Saving') : bilingual('儲存', 'Save') }}
         </button>
       </div>
     </div>
-    <nav class="eh__tabs" aria-label="條目分頁 Entry tabs">
+    <nav class="eh__tabs" :aria-label="bilingual('條目分頁', 'Entry tabs')">
       <RouterLink
         v-for="item in tabs"
         :key="item.key"
