@@ -14,13 +14,71 @@ fn gone(col: &str) -> String {
     )
 }
 
+/// One orphan rule: the rows of `table` that match `cond`. `set` is an UPDATE assignment, or `None` to delete.
+struct Rule {
+    table: &'static str,
+    cond: String,
+    set: Option<&'static str>,
+}
+
+impl Rule {
+    fn exists_sql(&self) -> String {
+        format!("EXISTS (SELECT 1 FROM {} WHERE {})", self.table, self.cond)
+    }
+
+    fn cleanup_sql(&self) -> String {
+        match self.set {
+            Some(set) => format!("UPDATE {} SET {set} WHERE {}", self.table, self.cond),
+            None => format!("DELETE FROM {} WHERE {}", self.table, self.cond),
+        }
+    }
+}
+
+fn rules() -> Vec<Rule> {
+    let stale_slot = "SELECT id FROM main.project_slots p
+        WHERE NOT EXISTS (SELECT 1 FROM grp.entry_types t WHERE t.id = p.group_type_id)";
+    let delete = |table, cond: String| Rule {
+        table,
+        cond,
+        set: None,
+    };
+    vec![
+        delete("main.entry_values", format!("slot_id IN ({stale_slot})")),
+        delete("main.project_slot_values", format!("slot_id IN ({stale_slot})")),
+        delete("main.project_slots", format!("id IN ({stale_slot})")),
+        delete(
+            "main.project_slot_overrides",
+            "group_slot_id NOT IN (SELECT id FROM grp.slots)
+             OR group_type_id NOT IN (SELECT id FROM grp.entry_types)"
+                .to_string(),
+        ),
+        delete("main.project_slot_values", gone("group_entry_id")),
+        delete(
+            "relations",
+            format!("{} OR {}", gone("source_entry_id"), gone("target_entry_id")),
+        ),
+        delete("event_participants", gone("entry_id")),
+        delete("main.graph_positions", gone("entry_id")),
+        delete("mentions", gone("entry_id")),
+        delete("entry_value_overrides", gone("group_entry_id")),
+        Rule {
+            table: "events",
+            cond: format!(
+                "location_entry_id IS NOT NULL AND {}",
+                gone("location_entry_id")
+            ),
+            set: Some("location_entry_id = NULL"),
+        },
+    ]
+}
+
 /// Clears project rows that reference an entry id absent from both the project and its group,
 /// project slots whose group type is gone (with their values), and slot overrides whose group slot
 /// or type is gone. Does nothing without an attached group.
+/// A read-only check runs first, so a file with nothing to clean takes no write lock.
 /// Returns the number of rows changed.
 pub fn prune_orphan_rows(conn: &Connection) -> Result<usize> {
-    let tx = begin_write(conn)?;
-    let attached: bool = tx.query_row(
+    let attached: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_database_list WHERE name = 'grp')",
         [],
         |r| r.get(0),
@@ -28,46 +86,16 @@ pub fn prune_orphan_rows(conn: &Connection) -> Result<usize> {
     if !attached {
         return Ok(0);
     }
-    let stale_slot = "SELECT id FROM main.project_slots p
-        WHERE NOT EXISTS (SELECT 1 FROM grp.entry_types t WHERE t.id = p.group_type_id)";
-    let statements = [
-        format!("DELETE FROM main.entry_values WHERE slot_id IN ({stale_slot})"),
-        format!("DELETE FROM main.project_slot_values WHERE slot_id IN ({stale_slot})"),
-        format!(
-            "DELETE FROM main.project_slots WHERE id IN ({stale_slot})"
-        ),
-        "DELETE FROM main.project_slot_overrides
-         WHERE group_slot_id NOT IN (SELECT id FROM grp.slots)
-            OR group_type_id NOT IN (SELECT id FROM grp.entry_types)"
-            .to_string(),
-        format!(
-            "DELETE FROM main.project_slot_values WHERE {}",
-            gone("group_entry_id")
-        ),
-        format!(
-            "DELETE FROM relations WHERE {} OR {}",
-            gone("source_entry_id"),
-            gone("target_entry_id")
-        ),
-        format!("DELETE FROM event_participants WHERE {}", gone("entry_id")),
-        format!(
-            "DELETE FROM main.graph_positions WHERE {}",
-            gone("entry_id")
-        ),
-        format!("DELETE FROM mentions WHERE {}", gone("entry_id")),
-        format!(
-            "DELETE FROM entry_value_overrides WHERE {}",
-            gone("group_entry_id")
-        ),
-        format!(
-            "UPDATE events SET location_entry_id = NULL
-             WHERE location_entry_id IS NOT NULL AND {}",
-            gone("location_entry_id")
-        ),
-    ];
+    let rules = rules();
+    let probe = rules.iter().map(Rule::exists_sql).collect::<Vec<_>>().join(" OR ");
+    let any: bool = conn.query_row(&format!("SELECT {probe}"), [], |r| r.get(0))?;
+    if !any {
+        return Ok(0);
+    }
+    let tx = begin_write(conn)?;
     let mut changed = 0;
-    for sql in &statements {
-        changed += tx.execute(sql, [])?;
+    for rule in &rules {
+        changed += tx.execute(&rule.cleanup_sql(), [])?;
     }
     tx.commit()?;
     Ok(changed)
@@ -338,5 +366,39 @@ mod tests {
             .collect::<rusqlite::Result<_>>()
             .unwrap();
         assert_eq!(kept, ["g1", "p1"]);
+    }
+
+    /// Holds the project file's write lock from a second connection. Returns that connection.
+    fn hold_write_lock(dir: &Path) -> Connection {
+        let (writer, _) = open_project(&dir.join("p.db")).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        writer
+    }
+
+    #[test]
+    fn clean_file_is_checked_without_a_write_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _) = project_with_group(dir.path());
+        assert!(prune_orphan_rows(&conn).unwrap() > 0);
+
+        let writer = hold_write_lock(dir.path());
+        conn.busy_timeout(std::time::Duration::ZERO).unwrap();
+        let before = conn.total_changes();
+        assert_eq!(prune_orphan_rows(&conn).unwrap(), 0);
+        assert_eq!(conn.total_changes(), before);
+        writer.execute_batch("ROLLBACK").unwrap();
+    }
+
+    #[test]
+    fn orphans_need_the_write_lock_and_are_cleaned_once_it_is_free() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _) = project_with_group(dir.path());
+        let writer = hold_write_lock(dir.path());
+        conn.busy_timeout(std::time::Duration::ZERO).unwrap();
+        assert!(prune_orphan_rows(&conn).is_err());
+
+        writer.execute_batch("ROLLBACK").unwrap();
+        assert!(prune_orphan_rows(&conn).unwrap() > 0);
+        assert_eq!(prune_orphan_rows(&conn).unwrap(), 0);
     }
 }
