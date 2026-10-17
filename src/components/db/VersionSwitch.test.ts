@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -76,6 +78,11 @@ afterEach(() => {
 })
 
 describe('VersionSwitch rendering', () => {
+  it('leaves the button size to the shared .nl-btn content sizing', () => {
+    const sfc = readFileSync(resolve(process.cwd(), 'src/components/db/VersionSwitch.vue'), 'utf8')
+    expect(sfc).not.toMatch(/\.vs-btn[^{]*\{[^}]*\b(width|height)\s*:/)
+  })
+
   it('renders nothing when the window has no group', async () => {
     await mountWith('/db', { ...projectInfo, groupStatus: 'none', groupId: null, groupFolder: null })
     expect(button().exists()).toBe(false)
