@@ -5,6 +5,7 @@ import EntityShape from '@/components/db/EntityShape.vue'
 import {
   ENTITY_COLOR_TOKENS,
   isHexColor,
+  normalizeHexColor,
   SHAPES,
   type EntityColorToken,
   type HexColor,
@@ -57,7 +58,7 @@ const shape = ref<Shape>('circle')
 const colorChoice = ref<ColorChoice>(ENTITY_COLOR_TOKENS[0])
 const customColor = ref<HexColor>(DEFAULT_CUSTOM)
 const chosenColor = computed<string>(() =>
-  colorChoice.value === CUSTOM ? customColor.value : colorChoice.value,
+  colorChoice.value === CUSTOM ? normalizeHexColor(customColor.value) : colorChoice.value,
 )
 const attempted = ref(false)
 const submitting = ref(false)

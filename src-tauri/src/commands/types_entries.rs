@@ -775,6 +775,20 @@ mod tests {
     }
 
     #[test]
+    fn type_color_hex_is_stored_lowercase() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        put_group(&sessions, "g", &dir.path().join("g.db"));
+
+        let t = type_create_impl(&sessions, "g", "道具", "#FFFFFF", "circle").unwrap();
+        assert_eq!(t.color, "#ffffff");
+        let u = type_update_impl(&sessions, "g", &t.id, "道具", "#A1b2C3", "circle").unwrap();
+        assert_eq!(u.color, "#a1b2c3");
+        let listed = types_list_impl(&sessions, "g").unwrap();
+        assert_eq!(listed.last().unwrap().entry_type.color, "#a1b2c3");
+    }
+
+    #[test]
     fn group_slot_crud_round_trip() {
         let dir = TempDir::new().unwrap();
         let sessions = Sessions::default();

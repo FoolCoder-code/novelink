@@ -257,6 +257,20 @@ describe('NewTypeDialog custom color', () => {
     expect(createType).toHaveBeenCalledWith('勇者', '#3a6ea5', 'circle')
   })
 
+  it('stores an uppercase custom hex in lowercase', async () => {
+    vi.mocked(createType).mockResolvedValue(createdType)
+    const wrapper = setup()
+    vi.spyOn(useDbStore(), 'refresh').mockResolvedValue()
+    await typeName('勇者')
+    colorOptions()[5].click()
+    picker().value = '#3A6EA5'
+    picker().dispatchEvent(new Event('input'))
+    await flushPromises()
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(createType).toHaveBeenCalledWith('勇者', '#3a6ea5', 'circle')
+  })
+
   it('moves back to a palette token without losing the picked hex', async () => {
     setup()
     picker().value = '#3a6ea5'

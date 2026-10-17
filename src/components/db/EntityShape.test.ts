@@ -96,9 +96,9 @@ describe('EntityShape fill', () => {
     expect(style).not.toContain('stroke')
   })
 
-  it('falls back to --ink-muted for an uppercase hex color', () => {
+  it('fills an uppercase hex color in lowercase', () => {
     const style = render({ shape: 'circle', color: '#3A6EA5' }).attributes('style')
-    expect(style).toContain('fill: var(--ink-muted)')
+    expect(style).toContain('fill: rgb(58, 110, 165)')
     expect(style).not.toContain('stroke')
   })
 

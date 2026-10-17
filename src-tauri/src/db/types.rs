@@ -158,16 +158,15 @@ const PALETTE_TOKENS: [&str; 5] = [
     "entity-event",
 ];
 
-/// A color is a palette token or a lowercase `#rrggbb` value.
-pub fn check_color(color: &str) -> Result<()> {
+/// Accepts a palette token or `#rrggbb` in either case; hex is returned lowercased for storage.
+pub fn normalize_color(color: &str) -> Result<String> {
+    if PALETTE_TOKENS.contains(&color) {
+        return Ok(color.to_owned());
+    }
     let b = color.as_bytes();
-    let hex = b.len() == 7
-        && b[0] == b'#'
-        && b[1..]
-            .iter()
-            .all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'));
-    if PALETTE_TOKENS.contains(&color) || hex {
-        return Ok(());
+    let hex = b.len() == 7 && b[0] == b'#' && b[1..].iter().all(u8::is_ascii_hexdigit);
+    if hex {
+        return Ok(color.to_ascii_lowercase());
     }
     Err(DbError::Invalid(format!(
         "color {color} is not a palette token or #rrggbb"
@@ -219,7 +218,7 @@ pub(crate) fn slot_from_row(r: &Row) -> rusqlite::Result<Slot> {
 pub fn create_type(conn: &Connection, name: &str, color: &str, shape: &str) -> Result<EntryType> {
     let tx = begin_write(conn)?;
     let name = clean_name(name)?;
-    check_color(color)?;
+    let color = normalize_color(color)?;
     let id = new_id();
     tx.execute(
         "INSERT INTO entry_types (id, name, color, shape, sort)
@@ -257,7 +256,7 @@ pub fn update_type(
 ) -> Result<EntryType> {
     let tx = begin_write(conn)?;
     let name = clean_name(name)?;
-    check_color(color)?;
+    let color = normalize_color(color)?;
     let changed = tx.execute(
         "UPDATE entry_types SET name = ?2, color = ?3, shape = ?4 WHERE id = ?1",
         params![id, name, color, shape],
@@ -462,23 +461,25 @@ mod tests {
     }
 
     #[test]
-    fn check_color_accepts_palette_tokens_and_lowercase_hex() {
+    fn normalize_color_accepts_palette_tokens_and_hex_in_any_case() {
         for token in PALETTE_TOKENS {
-            assert!(check_color(token).is_ok());
+            assert_eq!(normalize_color(token).unwrap(), token);
         }
         for hex in ["#000000", "#ffffff", "#a1b2c3", "#0f0f0f"] {
-            assert!(check_color(hex).is_ok(), "{hex}");
+            assert_eq!(normalize_color(hex).unwrap(), hex);
         }
+        assert_eq!(normalize_color("#FFFFFF").unwrap(), "#ffffff");
+        assert_eq!(normalize_color("#A1b2C3").unwrap(), "#a1b2c3");
     }
 
     #[test]
-    fn check_color_rejects_anything_else() {
+    fn normalize_color_rejects_anything_else() {
         let bad = [
             "",
             "red",
             "ink",
             "entity-unknown",
-            "#FFFFFF",
+            "#GGGGGG",
             "#fff",
             "#ffffffff",
             "ffffff",
@@ -488,14 +489,14 @@ mod tests {
             "red); background: url(x",
         ];
         for color in bad {
-            assert!(is_invalid(check_color(color)), "{color:?}");
+            assert!(is_invalid(normalize_color(color)), "{color:?}");
         }
     }
 
     #[test]
     fn create_and_update_reject_invalid_color_text() {
         let (_dir, conn) = fresh_group();
-        let bad = ["", "red", "#12345", "#gggggg", "#FFFFFF"];
+        let bad = ["", "red", "#12345", "#gggggg", "#FFFFFG"];
         for color in bad {
             assert!(is_invalid(create_type(&conn, "T", color, "circle")), "{color:?}");
         }
@@ -507,6 +508,17 @@ mod tests {
             assert!(is_invalid(r), "{color:?}");
         }
         assert_eq!(get_type(&conn, &t.id).unwrap().color, "entity-item");
+    }
+
+    #[test]
+    fn create_and_update_store_hex_lowercased() {
+        let (_dir, conn) = fresh_group();
+        let t = create_type(&conn, "T", "#A1B2C3", "circle").unwrap();
+        assert_eq!(t.color, "#a1b2c3");
+        assert_eq!(get_type(&conn, &t.id).unwrap().color, "#a1b2c3");
+        let u = update_type(&conn, &t.id, "T", "#FFFFFF", "circle").unwrap();
+        assert_eq!(u.color, "#ffffff");
+        assert_eq!(get_type(&conn, &t.id).unwrap().color, "#ffffff");
     }
 
     #[test]
