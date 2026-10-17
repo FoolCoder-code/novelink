@@ -167,9 +167,9 @@ describe('EntryHeader handle', () => {
     expect(wrapper.find('.eh__conflict').text()).toBe('代號衝突 Handle conflict')
   })
 
-  it('hides the save button when showSave is false and keeps the live region', async () => {
-    const wrapper = await mountAt('/db/t1/e1', { canSave: true, showSave: false })
-    expect(wrapper.find('.nl-btn--primary').exists()).toBe(false)
+  it('shows the save button on every tab and keeps the live region', async () => {
+    const wrapper = await mountAt('/db/t1/e1', { canSave: true, tab: 'appearances' })
+    expect(wrapper.find('.nl-btn--primary').exists()).toBe(true)
     expect(wrapper.find('[role="status"]').exists()).toBe(true)
   })
 })

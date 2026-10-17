@@ -21,11 +21,9 @@ const props = withDefaults(defineProps<{
   /** The entry's handle, shown as @handle. */
   handle?: string
   handleConflict?: boolean
-  /** The Save button belongs to the profile tab only. */
-  showSave?: boolean
   /** Only entries this file owns can be deleted. */
   deletable?: boolean
-}>(), { showSave: true, deletable: false })
+}>(), { deletable: false })
 
 const emit = defineEmits<{ save: []; delete: [] }>()
 
@@ -94,7 +92,6 @@ onUnmounted(() => {
           {{ bilingual('刪除', 'Delete') }}
         </button>
         <button
-          v-if="showSave"
           type="button"
           class="nl-btn nl-btn--primary"
           :disabled="!canSave || saving"
