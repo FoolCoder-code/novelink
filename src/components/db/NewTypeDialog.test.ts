@@ -202,7 +202,7 @@ describe('NewTypeDialog custom color', () => {
     await flushPromises()
     expect(checked(colorOptions())?.textContent).toContain('自訂 Custom')
     expect(previewStyle()).toContain('rgb(58, 110, 165)')
-    expect(previewStyle()).toContain('stroke: var(--ink)')
+    expect(previewStyle()).not.toContain('stroke')
   })
 
   it('creates the type with the custom hex', async () => {
