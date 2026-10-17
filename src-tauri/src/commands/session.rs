@@ -8,6 +8,7 @@ use rusqlite::{Connection, params};
 use crate::db::entries::list_entries;
 use crate::db::manuscript::{NodeKind, book_word_count, create_node};
 use crate::db::entry_move::recover_entry_moves;
+use crate::db::mention_upgrade::upgrade_literal_mentions;
 use crate::db::orphans::prune_orphan_rows;
 use crate::db::registry::{list_groups, open_registry, set_stats, upsert_group, upsert_project};
 use crate::db::{
@@ -124,6 +125,19 @@ fn prune_orphans(conn: &Connection) {
         Ok(0) => {}
         Ok(count) => log::info!("orphan rows pruned count={count}"),
         Err(e) => log::error!("orphan cleanup: {e}"),
+    }
+}
+
+/// Best effort: a failed upgrade is retried on the next open.
+fn upgrade_mentions(conn: &Connection) {
+    match upgrade_literal_mentions(conn) {
+        Ok(None) => {}
+        Ok(Some(report)) => log::info!(
+            "mention upgrade scanned={} converted={}",
+            report.scanned,
+            report.converted
+        ),
+        Err(e) => log::error!("mention upgrade: {e}"),
     }
 }
 
@@ -282,6 +296,7 @@ pub fn session_open_group_impl(
 ) -> Result<SessionInfo, IpcError> {
     let folder = Path::new(folder);
     let conn = open_group(&db_file(folder)?)?;
+    upgrade_mentions(&conn);
     record_group(registry, &conn, folder);
     register(
         sessions,
@@ -320,6 +335,9 @@ pub fn session_open_project_impl(
             let id = meta_get(&conn, "id")?.unwrap_or_default();
             let _ = add_member(Path::new(&gp), &id, folder);
         }
+    }
+    if matches!(group_status, GroupStatus::None | GroupStatus::Attached) {
+        upgrade_mentions(&conn);
     }
     record_project(registry, &conn, folder);
     register(
