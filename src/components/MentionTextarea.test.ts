@@ -33,6 +33,7 @@ function mountArea(props: Record<string, unknown> = {}) {
 /** Types into the textarea the way the browser reports it, with the caret at the end. */
 async function type(wrapper: ReturnType<typeof mountArea>, value: string, isComposing = false) {
   const area = wrapper.find('textarea')
+  await area.trigger('focus')
   area.element.value = value
   area.element.setSelectionRange(value.length, value.length)
   await area.trigger('input', { isComposing })
@@ -46,19 +47,99 @@ beforeEach(() => {
   vi.mocked(listDerivedAliases).mockReset().mockResolvedValue([])
 })
 
-describe('MentionTextarea highlight', () => {
-  it('styles resolved and broken mentions and leaves the rest plain', async () => {
-    vi.useFakeTimers()
-    vi.mocked(resolveMentions).mockResolvedValue([
-      { status: 'resolved', entryId: 'e1', display: 'Hero', kind: { type: 'name' } },
+const heroResolved = { status: 'resolved', entryId: 'e1', display: 'Hero', kind: { type: 'name' } } as const
+
+/** Mounts with the raw text, waits out the resolve debounce and returns the wrapper. */
+async function mountResolved(modelValue: string, results: unknown[]) {
+  vi.mocked(resolveMentions).mockResolvedValue(results as never)
+  const wrapper = mountArea({ modelValue })
+  await vi.waitFor(() => expect(wrapper.find('.mt-token').classes()).not.toContain('is-pending'), { timeout: 3000 })
+  return wrapper
+}
+
+describe('MentionTextarea rendered view', () => {
+  it('shows the resolved display value while unfocused and keeps the raw text in title', async () => {
+    const wrapper = await mountResolved('見 @hero', [heroResolved])
+    const token = wrapper.find('.mt-token.is-resolved')
+    expect(token.text()).toBe('Hero')
+    expect(token.attributes('title')).toBe('@hero')
+    expect(wrapper.find('.mt-mirror').text()).toBe('見 Hero')
+    expect(wrapper.find('.mt-field').classes()).toContain('is-rendered')
+  })
+
+  it('shows the raw mention text while focused and returns to the rendered view on blur', async () => {
+    const wrapper = await mountResolved('見 @hero', [heroResolved])
+    const area = wrapper.find('textarea')
+    await area.trigger('focus')
+    expect(wrapper.find('.mt-token.is-resolved').text()).toBe('@hero')
+    expect(wrapper.find('.mt-field').classes()).not.toContain('is-rendered')
+    await area.trigger('blur')
+    expect(wrapper.find('.mt-token.is-resolved').text()).toBe('Hero')
+    expect(wrapper.find('.mt-field').classes()).toContain('is-rendered')
+  })
+
+  it('keeps unresolved mentions raw with the broken style', async () => {
+    const wrapper = await mountResolved('見 @hero 與 @nobody', [
+      heroResolved,
       { status: 'unresolved', reason: { code: 'unknownHandle' } },
     ])
-    const wrapper = mountArea({ modelValue: '見 @hero 與 @nobody' })
-    await vi.advanceTimersByTimeAsync(250)
-    expect(resolveMentions).toHaveBeenCalledWith(['@hero', '@nobody'])
+    expect(wrapper.find('.mt-token.is-broken').text()).toBe('@nobody')
+    expect(wrapper.find('.mt-token.is-broken').attributes('title')).toBe('@nobody')
+    expect(wrapper.find('.mt-mirror').text()).toBe('見 Hero 與 @nobody')
+  })
+
+  it('keeps the stored value raw and emits nothing on focus or blur', async () => {
+    const wrapper = await mountResolved('見 @hero', [heroResolved])
+    const area = wrapper.find('textarea')
+    await area.trigger('focus')
+    await area.trigger('blur')
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    expect(area.element.value).toBe('見 @hero')
+  })
+
+  it('switches to the raw text and places the caret at the end of a clicked token', async () => {
+    const wrapper = await mountResolved('見 @hero 後', [heroResolved])
+    const token = wrapper.find('.mt-token.is-resolved')
+    await token.trigger('mousedown')
+    const area = wrapper.find('textarea').element
+    expect(wrapper.find('.mt-field').classes()).not.toContain('is-rendered')
+    expect(area.selectionStart).toBe('見 @hero'.length)
+    expect(area.selectionEnd).toBe('見 @hero'.length)
+  })
+
+  it('places the caret at the end when the click lands outside the text', async () => {
+    const wrapper = await mountResolved('見 @hero', [heroResolved])
+    await wrapper.find('.mt-mirror').trigger('mousedown')
+    expect(wrapper.find('textarea').element.selectionStart).toBe('見 @hero'.length)
+  })
+
+  it('closes the picker on blur', async () => {
+    const wrapper = mountArea()
+    await type(wrapper, '@h')
+    expect(wrapper.find('[role="listbox"]').exists()).toBe(true)
+    await wrapper.find('textarea').trigger('blur')
+    expect(wrapper.find('[role="listbox"]').exists()).toBe(false)
+  })
+})
+
+describe('MentionTextarea highlight', () => {
+  it('styles resolved and broken mentions in the raw text and leaves the rest plain', async () => {
+    const wrapper = await mountResolved('見 @hero 與 @nobody', [
+      heroResolved,
+      { status: 'unresolved', reason: { code: 'unknownHandle' } },
+    ])
+    await wrapper.find('textarea').trigger('focus')
     expect(wrapper.find('.mt-token.is-resolved').text()).toBe('@hero')
     expect(wrapper.find('.mt-token.is-broken').text()).toBe('@nobody')
     expect(wrapper.find('.mt-mirror').text()).toBe('見 @hero 與 @nobody')
+  })
+
+  it('requests resolution for the distinct raw mentions after the debounce', async () => {
+    vi.useFakeTimers()
+    vi.mocked(resolveMentions).mockResolvedValue([heroResolved, { status: 'unresolved', reason: { code: 'unknownHandle' } }])
+    mountArea({ modelValue: '見 @hero 與 @nobody' })
+    await vi.advanceTimersByTimeAsync(250)
+    expect(resolveMentions).toHaveBeenCalledWith(['@hero', '@nobody'])
     vi.useRealTimers()
   })
 
