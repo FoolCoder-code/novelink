@@ -135,7 +135,7 @@ function deleteSelected() {
 
 <template>
   <section class="dsv">
-    <p v-if="!loaded" class="nl-help" role="status">載入中…</p>
+    <p v-if="!loaded" class="nl-help" role="status">{{ label('載入中…', 'Loading…') }}</p>
 
     <div v-else-if="!type" class="dsv__missing">
       <p>找不到此類型</p>
@@ -157,9 +157,9 @@ function deleteSelected() {
           </div>
         </div>
         <div class="dsv__actions">
-          <button type="button" class="nl-btn nl-btn--secondary" :disabled="readOnly" @click="addSlot">新增欄位</button>
+          <button type="button" class="nl-btn nl-btn--secondary" :disabled="readOnly" @click="addSlot">{{ label('新增欄位', 'Add field') }}</button>
           <button type="button" class="nl-btn nl-btn--primary" :disabled="!canSave" @click="onSave">
-            {{ saving ? '儲存中…' : label('儲存', 'Save') }}
+            {{ saving ? label('儲存中…', 'Saving…') : label('儲存', 'Save') }}
           </button>
         </div>
       </header>
