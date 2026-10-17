@@ -30,7 +30,16 @@ function titledMeta(title: () => string, rest: Omit<RouteMeta, 'title'> = {}): R
 }
 
 function stubRoutes(): RouteRecordRaw[] {
-  const seen = new Set<string>(['/overview', '/group/overview', '/projects', '/settings/global', ...dbPrefixes, ...timelinePaths])
+  const seen = new Set<string>([
+    '/overview',
+    '/group/overview',
+    '/projects',
+    '/settings/global',
+    '/settings/project',
+    '/group/settings',
+    ...dbPrefixes,
+    ...timelinePaths,
+  ])
   const routes: RouteRecordRaw[] = []
   for (const scope of scopes) {
     const { top, bottom } = navigationFor(scope)
@@ -127,6 +136,18 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
         path: '/settings/global',
         component: () => import('@/views/GlobalSettingsView.vue'),
         meta: titledMeta(() => useLabel()('全域設定', 'Global settings'), { public: true }),
+      },
+      {
+        path: '/settings/project',
+        component: () => import('@/views/settings/CalendarSettingsView.vue'),
+        props: { own: 'project' },
+        meta: titledMeta(() => useLabel()('專案設定', 'Project settings')),
+      },
+      {
+        path: '/group/settings',
+        component: () => import('@/views/settings/CalendarSettingsView.vue'),
+        props: { own: 'group' },
+        meta: titledMeta(() => useLabel()('群組設定', 'Group settings')),
       },
       ...dbRoutes('/db'),
       ...dbRoutes('/group/db'),
