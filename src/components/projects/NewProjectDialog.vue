@@ -4,6 +4,7 @@ import { pickFolder } from '@/api/dialog'
 import { isIpcError } from '@/api/ipc'
 import type { GroupRecord } from '@/api/registry'
 import type { ProjectTemplate } from '@/api/session'
+import { useLabel } from '@/i18n/label'
 import { useSessionStore } from '@/stores/session'
 import { useSettingsStore } from '@/stores/settings'
 import { useToastStore } from '@/stores/toast'
@@ -21,10 +22,11 @@ const emit = defineEmits<{
 
 type Kind = 'project' | 'group'
 
-const KINDS: { value: Kind; label: string }[] = [
-  { value: 'project', label: '專案 Project' },
-  { value: 'group', label: '群組 Group' },
-]
+const label = useLabel()
+const KINDS = computed<{ value: Kind; label: string }[]>(() => [
+  { value: 'project', label: label('專案', 'Project') },
+  { value: 'group', label: label('群組', 'Group') },
+])
 
 const TEMPLATES: { value: ProjectTemplate; label: string }[] = [
   { value: 'blank', label: '空白 — 只有一個場景' },
@@ -53,8 +55,8 @@ const attempted = ref(false)
 const submitting = ref(false)
 
 const isGroup = computed(() => kind.value === 'group')
-const title = computed(() => (isGroup.value ? '新增群組 New group' : '新增專案 New project'))
-const primaryLabel = computed(() => (isGroup.value ? '建立群組 Create' : '建立專案 Create'))
+const title = computed(() => (isGroup.value ? label('新增群組', 'New group') : label('新增專案', 'New project')))
+const primaryLabel = computed(() => (isGroup.value ? label('建立群組', 'Create') : label('建立專案', 'Create')))
 const groupOptions = computed(() => props.groups.filter((g) => !g.missing))
 const folder = computed(() => folderName(name.value))
 const nameInvalid = computed(() => attempted.value && folder.value === '')
@@ -89,7 +91,7 @@ watch(kind, (next) => {
 })
 
 async function browse() {
-  const picked = await pickFolder('選擇位置')
+  const picked = await pickFolder(label('選擇位置', 'Choose location'))
   if (!picked) return
   location.value = picked
   locationTouched.value = true
@@ -111,23 +113,28 @@ async function submit() {
     return
   }
   submitting.value = true
-  const label = name.value.trim()
+  const projectName = name.value.trim()
   try {
     const done = isGroup.value
-      ? await session.createGroup(finalPath.value, label, false)
+      ? await session.createGroup(finalPath.value, projectName, false)
       : await session.createProject(
           finalPath.value,
-          label,
+          projectName,
           groupOptions.value.find((g) => g.id === groupId.value)?.path ?? null,
           template.value,
           false,
         )
     if (!done) return
-    toast.push(`已建立${isGroup.value ? '群組' : '專案'}「${label}」`, 'success')
+    toast.push(
+      isGroup.value
+        ? label(`已建立群組「${projectName}」`, `Created group "${projectName}"`)
+        : label(`已建立專案「${projectName}」`, `Created project "${projectName}"`),
+      'success',
+    )
     emit('created', kind.value)
   } catch (e) {
     if (isIpcError(e) && e.code === 'pathExists') toast.push(PATH_EXISTS_MESSAGE)
-    else toast.pushError(e, '建立失敗 Create failed')
+    else toast.pushError(e, label('建立失敗', 'Create failed'))
   } finally {
     submitting.value = false
   }
@@ -197,7 +204,7 @@ function onRadioKey(e: KeyboardEvent, values: string[], current: string, pick: (
 }
 
 function onKindKey(e: KeyboardEvent) {
-  onRadioKey(e, KINDS.map((k) => k.value), kind.value, (v) => (kind.value = v as Kind))
+  onRadioKey(e, KINDS.value.map((k) => k.value), kind.value, (v) => (kind.value = v as Kind))
 }
 
 function onTemplateKey(e: KeyboardEvent) {
@@ -219,7 +226,7 @@ function onTemplateKey(e: KeyboardEvent) {
       <h2 :id="TITLE_ID" class="nl-newproj__title">{{ title }}</h2>
 
       <form class="nl-newproj__form" novalidate @submit.prevent="submit">
-        <div role="radiogroup" aria-label="類型 Kind" class="nl-seg nl-newproj__kind">
+        <div role="radiogroup" :aria-label="label('類型', 'Kind')" class="nl-seg nl-newproj__kind">
           <button
             v-for="k in KINDS"
             :key="k.value"
@@ -236,7 +243,7 @@ function onTemplateKey(e: KeyboardEvent) {
         </div>
 
         <div class="nl-field" :class="{ 'nl-field--error': nameInvalid }">
-          <label class="nl-label" for="np-name">{{ isGroup ? '群組名稱 Name' : '專案名稱 Name' }}</label>
+          <label class="nl-label" for="np-name">{{ isGroup ? label('群組名稱', 'Name') : label('專案名稱', 'Name') }}</label>
           <input
             id="np-name"
             ref="nameInput"
@@ -249,7 +256,7 @@ function onTemplateKey(e: KeyboardEvent) {
         </div>
 
         <div class="nl-field" :class="{ 'nl-field--error': locationInvalid }">
-          <label class="nl-label" for="np-location">位置 Location</label>
+          <label class="nl-label" for="np-location">{{ label('位置', 'Location') }}</label>
           <div class="nl-newproj__row">
             <input
               id="np-location"
@@ -257,17 +264,17 @@ function onTemplateKey(e: KeyboardEvent) {
               class="nl-input"
               type="text"
               readonly
-              aria-label="位置 Location（最終路徑）"
+              :aria-label="label('位置（最終路徑）', 'Location (final path)')"
               :value="finalPath"
               :aria-invalid="locationInvalid ? 'true' : undefined"
             />
-            <button type="button" class="nl-btn nl-btn--secondary" @click="browse">瀏覽 Browse</button>
+            <button type="button" class="nl-btn nl-btn--secondary" @click="browse">{{ label('瀏覽', 'Browse') }}</button>
           </div>
         </div>
 
         <template v-if="!isGroup">
           <div class="nl-field">
-            <label class="nl-label" for="np-group">所屬群組 Group</label>
+            <label class="nl-label" for="np-group">{{ label('所屬群組', 'Group') }}</label>
             <select id="np-group" v-model="groupId" class="nl-input">
               <option value="">無（獨立專案）</option>
               <option v-for="g in groupOptions" :key="g.id" :value="g.id">{{ g.name }}</option>
@@ -275,7 +282,7 @@ function onTemplateKey(e: KeyboardEvent) {
           </div>
 
           <div class="nl-field">
-            <span id="np-template" class="nl-label">範本 Template</span>
+            <span id="np-template" class="nl-label">{{ label('範本', 'Template') }}</span>
             <div role="radiogroup" aria-labelledby="np-template" class="nl-newproj__cards">
               <button
                 v-for="t in TEMPLATES"
@@ -295,7 +302,7 @@ function onTemplateKey(e: KeyboardEvent) {
         </template>
 
         <footer class="nl-newproj__actions">
-          <button type="button" class="nl-btn nl-btn--secondary" @click="emit('close')">取消 Cancel</button>
+          <button type="button" class="nl-btn nl-btn--secondary" @click="emit('close')">{{ label('取消', 'Cancel') }}</button>
           <button type="submit" class="nl-btn nl-btn--primary" :disabled="submitting">{{ primaryLabel }}</button>
         </footer>
       </form>
