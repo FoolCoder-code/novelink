@@ -129,6 +129,18 @@ async function submit() {
   }
 }
 
+// Close only when the press also started on the scrim, so a text-selection drag that ends outside the dialog does not close it.
+let pressedOnScrim = false
+
+function onScrimDown(e: MouseEvent) {
+  pressedOnScrim = e.target === e.currentTarget
+}
+
+function onScrimClick() {
+  if (pressedOnScrim) emit('close')
+  pressedOnScrim = false
+}
+
 function restoreFocus() {
   returnFocus?.focus()
   returnFocus = null
@@ -190,7 +202,7 @@ function onTemplateKey(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div v-if="open" class="nl-newproj-scrim" @click.self="emit('close')">
+  <div v-if="open" class="nl-newproj-scrim" @mousedown="onScrimDown" @click.self="onScrimClick">
     <section
       ref="dialogEl"
       class="nl-newproj"
