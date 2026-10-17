@@ -141,6 +141,7 @@ function pad(n: number): string {
 <template>
   <div class="nl-slot__box list-field" role="group" :aria-invalid="invalid ? 'true' : undefined">
     <ViewBar
+      compact
       :sort-options="sortOptions"
       :sort="sort"
       :group-options="groupOptions"

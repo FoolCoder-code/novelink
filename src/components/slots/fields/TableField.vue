@@ -142,6 +142,7 @@ function moveRow(index: number, delta: number): void {
 <template>
   <div class="nl-slot__box table-field" role="group" :aria-invalid="invalid ? 'true' : undefined">
     <ViewBar
+      compact
       :sort-options="sortOptions"
       :sort="sort"
       :group-options="groupOptions"
