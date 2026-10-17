@@ -263,7 +263,7 @@ async function suggestAliases(handle: string, query: string): Promise<PickItem[]
     const first = a.values[0]
     if (!first || !key.toLowerCase().startsWith(q)) return []
     const detail = a.values.map((v) => v.text).join('、')
-    const ref = { entryId: found.entryId, relationId: a.relationId, idx: 1 }
+    const ref = { entryId: found.entryId, aliasValueId: first.id }
     return [{ key, label: key, detail, ref, text: first.text }]
   })
 }
@@ -309,8 +309,8 @@ async function openMenu(index: number) {
   ]
   try {
     for (const alias of await listDerivedAliases(holder)) {
-      alias.values.forEach((v, i) => {
-        const ref = { entryId: holder, relationId: alias.relationId, idx: i + 1 }
+      alias.values.forEach((v) => {
+        const ref = { entryId: holder, aliasValueId: v.id }
         const detail = `${label('關係', 'Relation')}:${alias.otherHandle}`
         options.push({ key: refKey(ref), text: v.text, detail, ref })
       })

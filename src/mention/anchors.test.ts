@@ -35,22 +35,21 @@ function text(m: AnchoredText, i: number): string {
 }
 
 describe('refKey and mentionRefs', () => {
-  it('writes entry and alias bodies, with idx defaulting to 1', () => {
+  it('writes entry and alias value bodies', () => {
     expect(refKey({ entryId: 'e1' })).toBe('e:e1')
-    expect(refKey({ entryId: 'e1', relationId: 'r9' })).toBe('a:e1:r9:1')
-    expect(refKey({ entryId: 'e1', relationId: 'r9', idx: 3 })).toBe('a:e1:r9:3')
+    expect(refKey({ entryId: 'e1', aliasValueId: 'v7' })).toBe('a:e1:v7')
   })
 
-  it('rejects ids that would break the token grammar and idx below one', () => {
+  it('rejects ids that would break the token grammar', () => {
     expect(() => refKey({ entryId: 'a:b' })).toThrow(RangeError)
     expect(() => refKey({ entryId: '' })).toThrow(RangeError)
-    expect(() => refKey({ entryId: 'e1', relationId: `r${O}` })).toThrow(RangeError)
-    expect(() => refKey({ entryId: 'e1', relationId: 'r', idx: 0 })).toThrow(RangeError)
+    expect(() => refKey({ entryId: 'e1', aliasValueId: `v${O}` })).toThrow(RangeError)
+    expect(() => refKey({ entryId: 'e1', aliasValueId: 'v:1' })).toThrow(RangeError)
   })
 
-  it('lists distinct valid refs and skips malformed bodies', () => {
-    const stored = `見 ${token('e:e1')} 與 ${token('a:e1:r9:2')} 又 ${token('e:e1')} ${token('x')} ${token('a:e1:r9:0')}`
-    expect(mentionRefs(stored)).toEqual([{ entryId: 'e1' }, { entryId: 'e1', relationId: 'r9', idx: 2 }])
+  it('lists distinct valid refs and skips malformed bodies, including the retired four-part alias form', () => {
+    const stored = `見 ${token('e:e1')} 與 ${token('a:e1:v2')} 又 ${token('e:e1')} ${token('x')} ${token('a:e1:r9:2')}`
+    expect(mentionRefs(stored)).toEqual([{ entryId: 'e1' }, { entryId: 'e1', aliasValueId: 'v2' }])
   })
 })
 
@@ -84,7 +83,7 @@ describe('fromStored', () => {
 
   it('marks a removed alias as missing and shows its placeholder', () => {
     const gone = { status: 'aliasMissing', displayText: '', handle: 'hero', name: '林默', typeId: 't', entryId: 'e1' } as const
-    const m = fromStored(token('a:e1:r9:1'), { 'a:e1:r9:1': gone })
+    const m = fromStored(token('a:e1:v1'), { 'a:e1:v1': gone })
     expect(m.display).toBe('〔已刪除別名〕')
     expect(m.anchors[0].missing).toBe(true)
   })
@@ -108,8 +107,8 @@ describe('toStored', () => {
   })
 
   it('round-trips a stored string with alias and entry tokens', () => {
-    const stored = `${token('e:e1')}與${token('a:e1:r9:2')}`
-    const m = fromStored(stored, { ...resolved, 'a:e1:r9:2': { ...heroName, displayText: '甲' } })
+    const stored = `${token('e:e1')}與${token('a:e1:v2')}`
+    const m = fromStored(stored, { ...resolved, 'a:e1:v2': { ...heroName, displayText: '甲' } })
     expect(m.display).toBe('林默與甲')
     expect(toStored(m.display, m.anchors)).toBe(stored)
   })
@@ -275,7 +274,7 @@ describe('retargetAnchor and relabelAnchors', () => {
       [0, 2],
       [3, 2],
     ])
-    const alias = { entryId: 'e1', relationId: 'r9', idx: 1 }
+    const alias = { entryId: 'e1', aliasValueId: 'v1' }
     const next = retargetAnchor(m, 0, alias, '甲')
     expect(next.display).toBe('甲和林默')
     expect(next.anchors[0]).toEqual({ start: 0, length: 1, ref: alias, missing: false })

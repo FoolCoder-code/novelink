@@ -20,11 +20,11 @@ describe('MentionChips', () => {
       { status: 'ok', displayText: '林默', handle: 'hero', name: '林默', typeId: 't', entryId: 'e1' },
       { status: 'ok', displayText: '甲', handle: 'ann', name: '沈舟', typeId: 't', entryId: 'e2' },
     ])
-    const text = `見 ${O}e:e1${C} 與 ${O}a:e2:r9:1${C} 又 ${O}e:e1${C}`
+    const text = `見 ${O}e:e1${C} 與 ${O}a:e2:v1${C} 又 ${O}e:e1${C}`
     const wrapper = mount(MentionChips, { props: { text } })
     await vi.waitFor(() => expect(resolveMentionIds).toHaveBeenCalled())
     await flushPromises()
-    expect(resolveMentionIds).toHaveBeenCalledWith([{ entryId: 'e1' }, { entryId: 'e2', relationId: 'r9', idx: 1 }])
+    expect(resolveMentionIds).toHaveBeenCalledWith([{ entryId: 'e1' }, { entryId: 'e2', aliasValueId: 'v1' }])
     expect(wrapper.findAll('.mt-chip__name').map((n) => n.text())).toEqual(['林默', '甲'])
     expect(wrapper.findAll('.mt-chip__raw').map((n) => n.text())).toEqual(['@hero', '@ann'])
   })

@@ -281,7 +281,7 @@ describe('MentionTextarea entry picker', () => {
     expect(listDerivedAliases).toHaveBeenCalledWith('e1')
     expect(wrapper.find('[role="option"]').text()).toContain('徒弟:ann')
     await wrapper.find('textarea').trigger('keydown', { key: 'Enter' })
-    expect(emittedAt(wrapper)).toBe(T('a:e1:r9:1'))
+    expect(emittedAt(wrapper)).toBe(T('a:e1:v'))
     expect(wrapper.find('textarea').element.value).toBe('甲')
   })
 })
@@ -299,6 +299,7 @@ describe('MentionTextarea alias picker', () => {
         { id: 'v1', text: '甲', sort: 0 },
         { id: 'v2', text: '乙', sort: 1 },
       ],
+      valueIds: ['v1', 'v2'],
     },
   ]
 
@@ -312,8 +313,8 @@ describe('MentionTextarea alias picker', () => {
     const radios = wrapper.findAll('input[type="radio"]')
     expect(radios.map((r) => r.element.getAttribute('value'))).toEqual([
       'e:e1',
-      'a:e1:r9:1',
-      'a:e1:r9:2',
+      'a:e1:v1',
+      'a:e1:v2',
     ])
     expect(dialog.text()).toContain('只影響此處引用,匯出時顯示所選別名。')
     expect(dialog.text()).toContain('關係 Relation:ann')
@@ -336,14 +337,14 @@ describe('MentionTextarea alias picker', () => {
     await wrapper.find('.mt-token').trigger('mousedown')
     await flushPromises()
     await wrapper.findAll('input[type="radio"]')[2].trigger('change')
-    expect(emittedAt(wrapper)).toBe(`見 ${T('a:e1:r9:2')} 後`)
+    expect(emittedAt(wrapper)).toBe(`見 ${T('a:e1:v2')} 後`)
     expect(wrapper.find('textarea').element.value).toBe('見 乙 後')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
   })
 
   it('switches back to the entry name', async () => {
     vi.mocked(listDerivedAliases).mockResolvedValue(aliases as never)
-    const wrapper = await mountResolved(`${T('a:e1:r9:1')}`, [ok('e1', '林默')])
+    const wrapper = await mountResolved(`${T('a:e1:v1')}`, [ok('e1', '林默')])
     await wrapper.find('.mt-token').trigger('mousedown')
     await flushPromises()
     await wrapper.findAll('input[type="radio"]')[0].trigger('change')

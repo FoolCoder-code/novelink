@@ -22,11 +22,10 @@ export function resolveMentions(texts: string[]): Promise<Resolution[]> {
   return call<Resolution[]>('mention_resolve_many', { texts })
 }
 
-/** A stored token's target. `idx` is one-based and needs `relationId`. */
+/** A stored token's target: an entry, or one alias value the entry holds. */
 export interface IdRef {
   entryId: string
-  relationId?: string
-  idx?: number
+  aliasValueId?: string
 }
 
 export type IdStatus = 'ok' | 'entryMissing' | 'aliasMissing'
