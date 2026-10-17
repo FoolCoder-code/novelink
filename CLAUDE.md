@@ -50,7 +50,7 @@ Tauri 2 + Vue 3 (TypeScript, Pinia, Vue Router) desktop app for novelists. Targe
 
 ## Open decisions
 
-Ask the author before you implement: timeline calendar and eras, graph layout at scale.
+Ask the author before you implement: timeline eras, graph layout at scale. Calendar is decided: rulesets.
 
 ## Done when
 
