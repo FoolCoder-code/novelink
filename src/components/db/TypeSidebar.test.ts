@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -142,6 +144,13 @@ describe('TypeSidebar', () => {
     dialog().vm.$emit('close')
     await flushPromises()
     expect(dialog().props('open')).toBe(false)
+  })
+
+  it('draws the focus ring inset so it stays inside the list', () => {
+    const sfc = readFileSync(resolve(process.cwd(), 'src/components/db/TypeSidebar.vue'), 'utf8')
+    expect(sfc).toMatch(
+      /\.dbs__row:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--focus-ring\)[^}]*outline-offset:\s*-2px/,
+    )
   })
 
   it('refreshes and opens the new type when the dialog creates one', async () => {

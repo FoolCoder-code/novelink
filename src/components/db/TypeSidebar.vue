@@ -140,6 +140,8 @@ async function onCreated(typeId: string) {
   transition: background var(--dur-snap) var(--ease-out);
 }
 .dbs__row:hover { background: var(--surface-1); }
+/* Keep the 2px ring inside the list; the nav clips outside it. */
+.dbs__row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .dbs__row[aria-current='page'] { background: var(--accent-tint); color: var(--accent-text); }
 .dbs__name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .dbs__group { flex: none; color: var(--ink-muted); font-size: 11px; }
