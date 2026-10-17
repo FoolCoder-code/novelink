@@ -1,0 +1,51 @@
+import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { GRAPH_SETTINGS_DEFAULTS, type GraphSettings } from '@/api/graph'
+import GraphFilterCard from './GraphFilterCard.vue'
+
+const settings: GraphSettings = structuredClone(GRAPH_SETTINGS_DEFAULTS)
+const types = [
+  { id: 'char', name: '角色', color: 'entity-character', shape: 'circle', count: 2 },
+  { id: 'loc', name: '地點', color: 'entity-location', shape: 'diamond', count: 1 },
+]
+const kinds = [{ kind: '出身', count: 1 }]
+
+function mountCard(current: GraphSettings = settings) {
+  return mount(GraphFilterCard, { props: { settings: current, types, kinds } })
+}
+
+beforeEach(() => setActivePinia(createPinia()))
+
+describe('GraphFilterCard', () => {
+  it('hides a type by adding it to the hidden list', async () => {
+    const wrapper = mountCard()
+    const typeBoxes = wrapper.findAll('input[type="checkbox"]').slice(0, 2)
+    await typeBoxes[1].setValue(false)
+    expect(wrapper.emitted('change')?.[0]).toEqual([{ filters: { typeIds: ['loc'] } }])
+  })
+
+  it('shows a hidden type again by removing it from the list', async () => {
+    const wrapper = mountCard({ ...settings, filters: { ...settings.filters, typeIds: ['loc'] } })
+    const typeBoxes = wrapper.findAll('input[type="checkbox"]')
+    expect((typeBoxes[1].element as HTMLInputElement).checked).toBe(false)
+    await typeBoxes[1].setValue(true)
+    expect(wrapper.emitted('change')?.[0]).toEqual([{ filters: { typeIds: [] } }])
+  })
+
+  it('emits a force patch from a slider', async () => {
+    const wrapper = mountCard()
+    const sliders = wrapper.findAll('input[type="range"]')
+    await sliders[sliders.length - 1].setValue('300')
+    expect(wrapper.emitted('change')?.[0]).toEqual([{ forces: { linkDistance: 300 } }])
+  })
+
+  it('emits reset and relayout from the forces section', async () => {
+    const wrapper = mountCard()
+    const actions = wrapper.findAll('.graph-card__actions button')
+    await actions[0].trigger('click')
+    await actions[1].trigger('click')
+    expect(wrapper.emitted('reset')).toHaveLength(1)
+    expect(wrapper.emitted('relayout')).toHaveLength(1)
+  })
+})
