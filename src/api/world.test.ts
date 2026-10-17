@@ -33,6 +33,9 @@ const cases: [string, () => Promise<unknown>, unknown[]][] = [
   ['listEntries (by type)', () => world.listEntries('t1'), ['entries_list', { typeId: 't1' }]],
   ['getEntry', () => world.getEntry('e1'), ['entry_get', { id: 'e1' }]],
   ['deleteEntry', () => world.deleteEntry('e1'), ['entry_delete', { id: 'e1' }]],
+  ['previewEntryMove', () => world.previewEntryMove('e1'), ['entry_move_preview', { id: 'e1' }]],
+  ['moveEntryToGroup', () => world.moveEntryToGroup('e1'), ['entry_move_to_group', { id: 'e1' }]],
+  ['moveEntryToProject', () => world.moveEntryToProject('e1', true), ['entry_move_to_project', { id: 'e1', confirm: true }]],
   ['listEntryValues', () => world.listEntryValues('e1'), ['entry_values', { entryId: 'e1' }]],
   ['setEntryValue', () => world.setEntryValue('e1', 's1', '"x"'), ['entry_value_set', { entryId: 'e1', slotId: 's1', valueJson: '"x"' }]],
   ['clearEntryValue', () => world.clearEntryValue('e1', 's1'), ['entry_value_clear', { entryId: 'e1', slotId: 's1' }]],
@@ -108,12 +111,14 @@ describe('createEntry', () => {
 })
 
 const read = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
-const rustCommands = [...read('src-tauri/src/commands/types_entries.rs').matchAll(/#\[tauri::command(?:\([^)]*\))?\]\s*pub fn (\w+)/g)].map((m) => m[1])
+const rustCommands = ['types_entries', 'entry_move'].flatMap((file) =>
+  [...read(`src-tauri/src/commands/${file}.rs`).matchAll(/#\[tauri::command(?:\([^)]*\))?\]\s*pub fn (\w+)/g)].map((m) => m[1]),
+)
 const worldSource = read('src/api/world.ts')
 const wrapperCommands = [...worldSource.matchAll(/call<[^>]*>\('(\w+)'/g)].map((m) => m[1])
 
 it('finds the Rust commands', () => {
-  expect(rustCommands).toHaveLength(27)
+  expect(rustCommands).toHaveLength(30)
 })
 
 it.each(rustCommands)('wraps Rust command %s', (name) => {
@@ -125,5 +130,5 @@ it('wraps only Rust commands', () => {
 })
 
 it.each(wrapperCommands)('registers %s in the Tauri handler list', (name) => {
-  expect(read('src-tauri/src/lib.rs')).toMatch(new RegExp(`commands::types_entries::${name}\\b`))
+  expect(read('src-tauri/src/lib.rs')).toMatch(new RegExp(`commands::(types_entries|entry_move)::${name}\\b`))
 })
