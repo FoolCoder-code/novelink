@@ -25,10 +25,10 @@ describe('GlobalSettingsView', () => {
     expect(w.get('h2').text()).toBe('版面 Layout')
   })
 
-  it('renders one switch labelled and described for accessibility', () => {
+  it('renders the inspector switch labelled and described for accessibility', () => {
     const w = mountView()
     const switches = w.findAll('[role="switch"]')
-    expect(switches).toHaveLength(1)
+    expect(switches).toHaveLength(2)
     const sw = switches[0]!
     expect(sw.attributes('aria-checked')).toBe('false')
     expect(w.get('label[for="inspector-persistent"]').text()).toContain('右側面板常駐 Keep the right panel visible')

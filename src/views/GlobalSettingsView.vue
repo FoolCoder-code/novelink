@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DefaultPaths from '@/components/settings/DefaultPaths.vue'
 import { useSettingsStore } from '@/stores/settings'
 
 const settings = useSettingsStore()
@@ -31,6 +32,7 @@ function toggleInspector() {
         關閉時，右側面板只在有內容時顯示 Shown only when it has content
       </p>
     </section>
+    <DefaultPaths />
   </section>
 </template>
 
