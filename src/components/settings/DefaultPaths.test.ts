@@ -94,7 +94,7 @@ describe('DefaultPaths', () => {
     const w = await mountSection()
     await w.findAll('button')[0]!.trigger('click')
     await flushPromises()
-    expect(pickFolder).toHaveBeenCalledWith('選擇專案資料夾')
+    expect(pickFolder).toHaveBeenCalledWith('選擇專案資料夾 Choose project folder')
     expect(setSetting).toHaveBeenCalledWith('defaultProjectsFolder', '"/picked/p"')
     expect(w.get<HTMLInputElement>('#default-project-folder').element.value).toBe('/picked/p')
   })
@@ -104,7 +104,7 @@ describe('DefaultPaths', () => {
     const w = await mountSection()
     await w.findAll('button')[1]!.trigger('click')
     await flushPromises()
-    expect(pickFolder).toHaveBeenCalledWith('選擇群組資料夾')
+    expect(pickFolder).toHaveBeenCalledWith('選擇群組資料夾 Choose group folder')
     expect(setSetting).toHaveBeenCalledWith('defaultGroupFolder', '"/picked/g"')
   })
 
