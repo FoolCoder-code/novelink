@@ -159,7 +159,7 @@ describe('TitleBar', () => {
     expect(readRule('.nl-titlebar__brand')).toMatch(/flex:\s*none/)
     expect(readRule('.nl-titlebar__scope')).toMatch(/flex:\s*none/)
     expect(readRule('.nl-wc')).toMatch(/flex:\s*none/)
-    expect(readRule('.nl-wc svg')).toMatch(/width:\s*12px/)
+    expect(readRule('.nl-wc svg')).toMatch(/width:\s*18px/)
     expect(readRule('.nl-titlebar__project')).toMatch(/min-width:\s*0/)
     expect(readRule('.nl-titlebar__project')).toMatch(/text-overflow:\s*ellipsis/)
   })

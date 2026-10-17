@@ -187,9 +187,9 @@ onBeforeUnmount(() => {
 }
 
 .nl-wc svg {
-  width: 12px;
-  height: 12px;
-  stroke-width: 1.2;
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.33;
 }
 
 .nl-titlebar__search:focus-visible {
