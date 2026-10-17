@@ -4,11 +4,13 @@ import { describe, expect, it } from 'vitest'
 import {
   BUILTIN_VISUALS,
   colorVar,
+  contrastRatio,
   ENTITY_COLOR_TOKENS,
   isEntityColor,
   isEntityColorToken,
   isHexColor,
   isShape,
+  needsContrastOutline,
   SHAPES,
 } from './entityVisual'
 
@@ -33,20 +35,6 @@ const darkOverrides = parseHexTokens(themeBlock('[data-theme="dark"]'))
 const themes = {
   light: lightTokens,
   dark: new Map([...lightTokens, ...darkOverrides]),
-}
-
-function channel(hex: string, offset: number): number {
-  const value = parseInt(hex.slice(offset, offset + 2), 16) / 255
-  return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
-}
-
-function luminance(hex: string): number {
-  return 0.2126 * channel(hex, 1) + 0.7152 * channel(hex, 3) + 0.0722 * channel(hex, 5)
-}
-
-function contrastRatio(a: string, b: string): number {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
-  return (hi + 0.05) / (lo + 0.05)
 }
 
 const SURFACES = ['surface-0', 'surface-1', 'surface-2'] as const
@@ -151,5 +139,41 @@ describe('BUILTIN_VISUALS', () => {
       expect(isShape(visual.shape)).toBe(true)
       expect(isEntityColorToken(visual.color)).toBe(true)
     }
+  })
+})
+
+describe('contrastRatio', () => {
+  it('is 21 for black on white', () => {
+    expect(contrastRatio('#000000', '#ffffff')).toBeCloseTo(21, 5)
+  })
+
+  it('is symmetric', () => {
+    expect(contrastRatio('#3a6ea5', '#f5f5f3')).toBeCloseTo(contrastRatio('#f5f5f3', '#3a6ea5'), 10)
+  })
+})
+
+describe('needsContrastOutline', () => {
+  const lightSurfaces = ['#f5f5f3', '#fcfcfb', '#ffffff', '#ffffff']
+  const darkSurfaces = ['#151515', '#1b1b19', '#20201e', '#292826']
+
+  it('is false when the custom fill reaches 3:1 on every surface', () => {
+    expect(needsContrastOutline('#3a6ea5', lightSurfaces)).toBe(false)
+  })
+
+  it('is true when a pale custom fill fails 3:1 on a light surface', () => {
+    expect(needsContrastOutline('#d8f5e0', lightSurfaces)).toBe(true)
+  })
+
+  it('is true when a fill passes on light but fails on one dark surface', () => {
+    expect(needsContrastOutline('#3a6ea5', lightSurfaces)).toBe(false)
+    expect(needsContrastOutline('#3a6ea5', darkSurfaces)).toBe(true)
+  })
+
+  it('ignores surfaces that are not hex values', () => {
+    expect(needsContrastOutline('#3a6ea5', [''])).toBe(false)
+  })
+
+  it('is false for a palette token, which is not a custom fill', () => {
+    expect(needsContrastOutline('entity-item', darkSurfaces)).toBe(false)
   })
 })
