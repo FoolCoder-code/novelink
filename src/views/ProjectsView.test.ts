@@ -184,9 +184,9 @@ describe('ProjectsView layout', () => {
     const { wrapper } = await mountView()
     useSessionStore().info = { kind: 'project', path: '/p/p2', id: 'p2', name: '潮間帶', groupStatus: 'none', groupId: null, groupFolder: null }
     await flushPromises()
-    const tags = wrapper.findAll('.pc__current')
-    expect(tags).toHaveLength(1)
-    expect(tags[0].element.closest('article')?.textContent).toContain('潮間帶')
+    const dots = wrapper.findAll('.pc__dot--open')
+    expect(dots).toHaveLength(1)
+    expect(dots[0].element.closest('article')?.textContent).toContain('潮間帶')
   })
 })
 

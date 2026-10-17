@@ -26,6 +26,12 @@ describe('GroupHeader', () => {
     expect(wrapper.text()).toContain('2 專案')
   })
 
+  it('marks the header with a boxed GROUP tag', () => {
+    const tag = mount(GroupHeader, { props: { group, count: 2 } }).get('.gh__tag')
+    expect(tag.text()).toBe('GROUP')
+    expect(tag.classes()).toContain('nl-tag')
+  })
+
   it('emits the matching target for each action', async () => {
     const wrapper = mount(GroupHeader, { props: { group, count: 2 } })
     const byText = (label: string) => wrapper.findAll('button').find((b) => b.text() === label)!
