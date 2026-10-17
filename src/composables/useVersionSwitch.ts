@@ -3,6 +3,7 @@ import { useRouter } from 'vue-router'
 import { listRegistryProjects, type ProjectRecord } from '@/api/registry'
 import type { EntrySummary } from '@/api/summary'
 import { labelNow } from '@/i18n/label'
+import { logInfo } from '@/log'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
@@ -70,6 +71,21 @@ export function entryTargetPath(typeId: string, entryId: string, ctx: TargetCont
   if (ctx.mode === 'toProject') return toProjectPath(path)
   const mapped = toGroupPath(path, ctx)
   return mapped === '/group/db' ? null : mapped
+}
+
+interface SwitchTimes {
+  started: number
+  opened: number
+  reloaded: number
+  routed: number
+}
+
+// Phase timings only. No paths, names or ids.
+function logSwitch(m: VersionMode, t: SwitchTimes) {
+  const ms = (from: number, to: number) => Math.round(to - from)
+  logInfo(
+    `version_switch mode=${m} open_ms=${ms(t.started, t.opened)} reload_ms=${ms(t.opened, t.reloaded)} route_ms=${ms(t.reloaded, t.routed)}`,
+  )
 }
 
 const groupUnavailable = () => labelNow('群組目前無法使用', 'The group is unavailable')
@@ -147,6 +163,7 @@ export function useVersionSwitch() {
     const info = session.info
     if (!info || reason.value !== null) return
     try {
+      const started = performance.now()
       let opened: boolean
       if (m === 'toGroup') {
         const folder = info.groupFolder
@@ -158,10 +175,13 @@ export function useVersionSwitch() {
         opened = await session.openProject(folder)
       }
       if (opened) {
+        const openedAt = performance.now()
         // The App's session watcher resets the DB on the open; wait for it before reloading.
         await nextTick()
         await db.reloadScope()
+        const reloaded = performance.now()
         await router.push(fallbackIfMissing(target, (id) => db.typeById(id) !== undefined))
+        logSwitch(m, { started, opened: openedAt, reloaded, routed: performance.now() })
       }
     } catch (e) {
       toast.pushError(e)

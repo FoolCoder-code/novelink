@@ -11,12 +11,14 @@ import { useDbStore } from '@/stores/db'
 import { openGroupSession } from '@/api/session'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
+import { logInfo } from '@/log'
 import { entryTargetPath, targetPath, useVersionSwitch, type TargetContext } from './useVersionSwitch'
 
 vi.mock('@/api/registry')
 vi.mock('@/api/session')
 vi.mock('@/api/summary')
 vi.mock('@/api/world')
+vi.mock('@/log', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
 const summaries: TargetContext['summaries'] = [
   { id: 'e-group', typeId: 'char', source: 'group' },
@@ -395,6 +397,35 @@ describe('useVersionSwitch reloads the DB for the new scope', () => {
     expect(db.counts).toEqual({ char: 3, place: 5 })
     expect(db.inheritedCounts).toEqual({ char: 0, place: 0 })
     expect(router.currentRoute.value.path).toBe('/group/db/char')
+  })
+
+  it('routes only after the type list has loaded', async () => {
+    const { v } = await setupDb('/db/char')
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const loadTypes = vi.mocked(listTypes).getMockImplementation()!
+    vi.mocked(listTypes).mockImplementation(async (...args) => {
+      await gate
+      return loadTypes(...args)
+    })
+    const push = vi.spyOn(router, 'push')
+    const switching = v.switchTo()
+    await flushPromises()
+    expect(push).not.toHaveBeenCalled()
+    release()
+    await switching
+    await flushPromises()
+    expect(push).toHaveBeenCalledTimes(1)
+    push.mockRestore()
+  })
+
+  it('logs one phase timing line per switch that names no path', async () => {
+    const { v } = await setupDb('/db/char')
+    vi.mocked(logInfo).mockClear()
+    await v.switchTo()
+    await flushPromises()
+    expect(logInfo).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(logInfo).mock.calls[0][0]).toMatch(/^version_switch mode=toGroup open_ms=\d+ reload_ms=\d+ route_ms=\d+$/)
   })
 
   it('falls back to the whole group DB when the selected type is missing in the group', async () => {
