@@ -1,6 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { flushPromises, mount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory } from 'vue-router'
 import { sessionInfo, type SessionInfo } from '@/api/session'
 import { useDbStore } from '@/stores/db'
@@ -47,6 +47,14 @@ const groupSession: SessionInfo = {
   groupFolder: null,
 }
 
+const mounted: VueWrapper[] = []
+
+afterEach(async () => {
+  await flushPromises()
+  mounted.splice(0).forEach((wrapper) => wrapper.unmount())
+  await flushPromises()
+})
+
 async function mountAt(path: string, info: SessionInfo | null) {
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -55,7 +63,8 @@ async function mountAt(path: string, info: SessionInfo | null) {
   const router = createAppRouter(createMemoryHistory())
   await router.push(path)
   await router.isReady()
-  const wrapper = mount(App, { global: { plugins: [pinia, router] } })
+  const wrapper = mount(App, { attachTo: document.body, global: { plugins: [pinia, router] } })
+  mounted.push(wrapper)
   await flushPromises()
   return { wrapper, router }
 }
@@ -142,7 +151,8 @@ describe('App sidebar and DB store', () => {
     router.addRoute({ path: '/with-sidebar', component: { render: () => null }, meta: { sidebar: true } })
     await router.push('/with-sidebar')
     await router.isReady()
-    const wrapper = mount(App, { global: { plugins: [pinia, router] } })
+    const wrapper = mount(App, { attachTo: document.body, global: { plugins: [pinia, router] } })
+    mounted.push(wrapper)
     await flushPromises()
     expect(wrapper.find('#shell-sidebar').exists()).toBe(true)
   })
