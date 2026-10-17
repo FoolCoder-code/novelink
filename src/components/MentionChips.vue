@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { mentionRefs, refKey } from '@/mention/anchors'
 import { useLabel } from '@/i18n/label'
 import { useMentionResolution } from './useMentionResolution'
+import './mentionStyle.css'
 
 const props = defineProps<{ text: string }>()
 const label = useLabel()
@@ -48,8 +49,10 @@ const chips = computed<Chip[]>(() =>
   gap: 6px;
   padding: 2px 8px;
   border-radius: var(--radius-full);
-  background: var(--accent-tint);
-  color: var(--accent-text);
+  background: var(--mention-bg, transparent);
+  color: var(--mention-fg, inherit);
+  text-decoration: var(--mention-deco, underline dotted currentColor);
+  text-underline-offset: 3px;
   font-size: 12px;
   line-height: 18px;
 }
@@ -58,5 +61,6 @@ const chips = computed<Chip[]>(() =>
   background: transparent;
   color: var(--danger);
   border: 1px dashed var(--danger);
+  text-decoration: underline dashed var(--danger);
 }
 </style>
