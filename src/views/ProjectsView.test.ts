@@ -126,6 +126,13 @@ describe('ProjectsView layout', () => {
     expect(wrapper.get('[aria-labelledby="pv-ungrouped"]').text()).toContain('1 專案')
   })
 
+  it('leaves the ungrouped section unboxed and ends its card grid with a new-project tile', async () => {
+    const { wrapper } = await mountView()
+    expect(wrapper.get('.pv__ungrouped').classes()).not.toContain('pv__box')
+    await wrapper.get('.pv__add').trigger('click')
+    expect(wrapper.findComponent({ name: 'NewProjectDialogStub' }).props('open')).toBe(true)
+  })
+
   it('keeps the archived section collapsed until expanded', async () => {
     const { wrapper } = await mountView()
     expect(wrapper.find('#pv-archived').exists()).toBe(false)

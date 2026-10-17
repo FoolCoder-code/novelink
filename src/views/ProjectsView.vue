@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { ChevronDown, ChevronRight, LayoutGrid, List } from 'lucide-vue-next'
+import { ArrowUpDown, ChevronDown, ChevronRight, Columns2, FolderOpen, List, ListFilter, Plus } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
 import GroupHeader from '@/components/projects/GroupHeader.vue'
 import NewProjectDialog from '@/components/projects/NewProjectDialog.vue'
@@ -263,11 +263,15 @@ function isGroupCurrent(group: GroupRecord): boolean {
         </ul>
       </div>
       <div class="nl-vb" role="toolbar" :aria-label="label('檢視', 'View options')">
-        <button type="button" class="nl-vb__menu" @click="grouped = !grouped">
+        <button type="button" class="nl-vb__menu" aria-haspopup="menu" @click="grouped = !grouped">
+          <ListFilter class="pv__menu-icon" aria-hidden="true" />
           {{ grouped ? label('分組：群組', 'Group: by group') : label('分組：無', 'Group: none') }}
+          <ChevronDown class="pv__menu-icon" aria-hidden="true" />
         </button>
-        <button type="button" class="nl-vb__menu" @click="sort = sort === 'recent' ? 'name' : 'recent'">
+        <button type="button" class="nl-vb__menu" aria-haspopup="menu" @click="sort = sort === 'recent' ? 'name' : 'recent'">
+          <ArrowUpDown class="pv__menu-icon" aria-hidden="true" />
           {{ sort === 'recent' ? label('排序：最近開啟', 'Sort: last opened') : label('排序：名稱', 'Sort: name') }}
+          <ChevronDown class="pv__menu-icon" aria-hidden="true" />
         </button>
         <div class="nl-seg" role="radiogroup" :aria-label="label('檢視方式', 'View mode')">
           <button
@@ -278,7 +282,7 @@ function isGroupCurrent(group: GroupRecord): boolean {
             :aria-checked="viewMode === 'cards'"
             @click="viewMode = 'cards'"
           >
-            <LayoutGrid aria-hidden="true" />
+            <Columns2 aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -329,8 +333,9 @@ function isGroupCurrent(group: GroupRecord): boolean {
           </ul>
         </section>
 
-        <section class="pv__box" aria-labelledby="pv-ungrouped">
+        <section class="pv__ungrouped" aria-labelledby="pv-ungrouped">
           <header class="pv__sub">
+            <FolderOpen class="pv__folder" aria-hidden="true" />
             <h2 id="pv-ungrouped" class="pv__h2">{{ label('未分組', 'Ungrouped') }}</h2>
             <span class="pv__count">{{ label(`${ungrouped.length} 專案`, `${ungrouped.length} projects`) }}</span>
           </header>
@@ -345,6 +350,12 @@ function isGroupCurrent(group: GroupRecord): boolean {
               @forget="forget"
               @locate="locate"
             />
+            </li>
+            <li v-if="viewMode === 'cards'" class="pv__add-item">
+              <button type="button" class="pv__add" @click="dialogOpen = true">
+                <Plus aria-hidden="true" />
+                {{ label('新增專案', 'New project') }}
+              </button>
             </li>
           </ul>
         </section>
@@ -485,9 +496,34 @@ function isGroupCurrent(group: GroupRecord): boolean {
 
 .pv__list.cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
   gap: var(--space-4);
 }
+
+.pv__ungrouped { margin-top: var(--space-4); }
+.pv__folder { flex: none; width: 16px; height: 16px; color: var(--ink-muted); }
+
+.pv__menu-icon { flex: none; width: 12px; height: 12px; color: var(--ink-muted); }
+
+.pv__add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 128px;
+  height: 100%;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.pv__add svg { width: 20px; height: 20px; }
 
 .pv__list.list { display: grid; gap: 4px; }
 

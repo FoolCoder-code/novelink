@@ -79,7 +79,7 @@ const statusText = computed(() => {
 
 .gh__count { flex: none; white-space: nowrap; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
 
-.gh__actions { display: flex; flex-wrap: wrap; gap: var(--space-1); min-width: 0; margin-left: auto; }
+.gh__actions { display: flex; flex-wrap: wrap; gap: var(--space-4); min-width: 0; margin-left: auto; }
 
-.gh__actions .nl-btn { max-width: 100%; height: auto; min-height: var(--control-xs); white-space: normal; text-align: center; color: var(--accent-text); }
+.gh__actions .nl-btn { max-width: 100%; height: auto; min-height: var(--control-xs); white-space: normal; text-align: center; color: var(--accent-text); font-size: 13px; }
 </style>
