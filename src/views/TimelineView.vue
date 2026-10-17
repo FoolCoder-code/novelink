@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { RouterLink } from 'vue-router'
 import { ZoomIn, ZoomOut } from 'lucide-vue-next'
 import {
   createEvent,
@@ -72,7 +73,7 @@ const pageTitle = computed(() => (isGroup.value ? label('群組時間軸', 'Grou
 
 const events = ref<EffectiveEvent[]>([])
 const lanes = ref<Lane[]>([])
-const entries = ref<{ id: string; name: string }[]>([])
+const entries = ref<{ id: string; name: string; typeId: string }[]>([])
 const scenes = ref<{ id: string; title: string }[]>([])
 const loaded = ref(false)
 
@@ -113,6 +114,13 @@ const unscheduled = computed(() => sortEvents(unscheduledAll.value, sort.value))
 const panelOpen = computed(() => mode.value !== 'idle')
 const formMode = computed<EventFormMode>(() => (mode.value === 'idle' ? 'view' : mode.value))
 const inherited = computed(() => mode.value !== 'create' && selected.value !== null && selected.value.source !== 'own')
+/** The event's location is the only database entry it references, so it is what 「在設定庫開啟」 opens. */
+const openInDb = computed(() => {
+  const id = selected.value?.event.locationEntryId
+  const entry = id ? entries.value.find((e) => e.id === id) : undefined
+  if (!entry) return null
+  return `${isGroup.value ? '/group/db' : '/db'}/${entry.typeId}/${entry.id}`
+})
 const canDelete = computed(() => mode.value === 'view' && selected.value?.source === 'own')
 const overridden = computed<EventField[]>(() => (selected.value?.overriddenFields ?? []) as EventField[])
 const isDirty = computed(
@@ -250,7 +258,7 @@ async function loadEvents(): Promise<void> {
 
 async function loadPeople(): Promise<void> {
   try {
-    entries.value = (await listEntries(null)).map((e) => ({ id: e.id, name: e.name }))
+    entries.value = (await listEntries(null)).map((e) => ({ id: e.id, name: e.name, typeId: e.typeId }))
     if (!isGroup.value) {
       const nodes = await getManuscriptTree()
       scenes.value = nodes.filter((n) => n.kind === 'scene').map((n) => ({ id: n.id, title: n.title }))
@@ -754,6 +762,9 @@ onMounted(async () => {
           @override="overrideField"
           @revert="revertField"
         />
+        <RouterLink v-if="openInDb && formMode === 'view'" class="tlv__open" :to="openInDb">
+          {{ isGroup ? label('在群組設定庫開啟', 'Open in group database') : label('在設定庫開啟', 'Open in database') }}
+        </RouterLink>
       </aside>
     </div>
   </section>
@@ -799,6 +810,7 @@ onMounted(async () => {
 .tlv__tray-list { display: flex; flex-wrap: wrap; gap: 6px; margin: var(--space-2) 0 0; padding: 0; list-style: none; }
 .tlv__tray-list .nl-tag { touch-action: none; }
 .tlv__tray-list .nl-tag[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.tlv__open { display: flex; align-items: center; justify-content: center; height: 32px; margin-top: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); color: var(--ink); font-size: 14px; font-weight: 500; text-decoration: none; }
 .tlv__caption { margin: var(--space-3) 0 0; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
 .nl-btn:focus-visible, .nl-tag:focus-visible, .tlv__ev:focus-visible, .tlv__scale-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {

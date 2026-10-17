@@ -484,6 +484,24 @@ describe('TimelineView scales, views and lanes', () => {
     expect(wrapper.findAll('.tef button').some((b) => b.text().includes('刪除'))).toBe(false)
   })
 
+  it('opens the event location in the database for the project or the group', async () => {
+    events = [{ ...ev('a', 'A', day(415, 1), 'l1'), event: { ...ev('a', 'A', day(415, 1), 'l1').event, locationEntryId: 'e1' } }]
+    vi.mocked(listEntries).mockResolvedValue([{ id: 'e1', typeId: 't-place', name: '灰港' } as Awaited<ReturnType<typeof listEntries>>[number]])
+    const project = await mountView('project')
+    await project.wrapper.find('.tlv__ev').trigger('click')
+    expect(project.wrapper.find('a.tlv__open').attributes('href')).toBe('/db/t-place/e1')
+    const group = await mountView('group')
+    await group.wrapper.find('.tlv__ev').trigger('click')
+    expect(group.wrapper.find('a.tlv__open').attributes('href')).toBe('/group/db/t-place/e1')
+  })
+
+  it('hides the database link when the event has no location entry', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1')]
+    const { wrapper } = await mountView()
+    await wrapper.find('.tlv__ev').trigger('click')
+    expect(wrapper.find('a.tlv__open').exists()).toBe(false)
+  })
+
   it('reports the counts and the legend in the page caption', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(416, 1), 'l1', 'group'), ev('u', 'U', null, null)]
     const { wrapper } = await mountView()
