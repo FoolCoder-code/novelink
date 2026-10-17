@@ -316,7 +316,7 @@ function deleteSelected() {
   padding: var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--surface-2);
+  background: var(--surface-0);
 }
 @media (max-width: 899px) {
   .dsv__body {
