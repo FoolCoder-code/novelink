@@ -1,42 +1,99 @@
 <script setup lang="ts">
-import InfoTip from '@/components/InfoTip.vue'
-import DefaultPaths from '@/components/settings/DefaultPaths.vue'
+import { computed, nextTick, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import DeveloperSettings from '@/components/settings/DeveloperSettings.vue'
+import GeneralSettings from '@/components/settings/GeneralSettings.vue'
 import LanguageSwitch from '@/components/settings/LanguageSwitch.vue'
 import ThemeSwitch from '@/components/settings/ThemeSwitch.vue'
 import { useLabel } from '@/i18n/label'
-import { useSettingsStore } from '@/stores/settings'
 
-const settings = useSettingsStore()
+type TabKey = 'general' | 'appearance' | 'developer'
+
+const route = useRoute()
+const router = useRouter()
 const label = useLabel()
+const tablist = ref<HTMLElement>()
 
-function toggleInspector() {
-  return settings.setInspectorPersistent(!settings.inspectorPersistent)
+const tabs = computed<{ key: TabKey; text: string }[]>(() => [
+  { key: 'general', text: label('一般', 'General') },
+  { key: 'appearance', text: label('外觀', 'Appearance') },
+  { key: 'developer', text: label('開發', 'Developer') },
+])
+
+const active = computed<TabKey>(() => tabs.value.find((tab) => tab.key === route.query.tab)?.key ?? 'general')
+
+const moves: Record<string, (index: number, count: number) => number> = {
+  ArrowRight: (index, count) => (index + 1) % count,
+  ArrowDown: (index, count) => (index + 1) % count,
+  ArrowLeft: (index, count) => (index - 1 + count) % count,
+  ArrowUp: (index, count) => (index - 1 + count) % count,
+  Home: () => 0,
+  End: (_index, count) => count - 1,
+}
+
+function select(key: TabKey) {
+  return router.replace({ query: { ...route.query, tab: key } })
+}
+
+function onKeydown(event: KeyboardEvent, index: number) {
+  const move = moves[event.key]
+  if (!move) return
+  event.preventDefault()
+  const next = move(index, tabs.value.length)
+  void select(tabs.value[next]!.key)
+  void nextTick(() => tablist.value?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus())
 }
 </script>
 
 <template>
   <section class="nl-settings">
     <h1 class="nl-settings__title">{{ label('全域設定', 'Global settings') }}</h1>
-    <section class="nl-settings__section" aria-labelledby="settings-layout">
-      <h2 id="settings-layout" class="nl-settings__heading">{{ label('版面', 'Layout') }}</h2>
-      <div class="nl-switch">
-        <InfoTip :text="label('關閉時，右側面板只在有內容時顯示', 'Shown only when it has content')" />
-        <label for="inspector-persistent" class="nl-settings__label">
-          {{ label('右側面板常駐', 'Keep the right panel visible') }}
-        </label>
-        <button
-          id="inspector-persistent"
-          type="button"
-          role="switch"
-          class="nl-switch__track"
-          :aria-checked="settings.inspectorPersistent"
-          @click="toggleInspector"
-        />
-      </div>
-    </section>
-    <ThemeSwitch />
-    <LanguageSwitch />
-    <DefaultPaths />
+    <div ref="tablist" class="nl-settings__tabs" role="tablist" :aria-label="label('全域設定分頁', 'Global settings tabs')">
+      <button
+        v-for="(tab, index) in tabs"
+        :id="`settings-tab-${tab.key}`"
+        :key="tab.key"
+        type="button"
+        role="tab"
+        class="nl-settings__tab"
+        :aria-selected="active === tab.key"
+        :aria-controls="`settings-panel-${tab.key}`"
+        :tabindex="active === tab.key ? 0 : -1"
+        @click="select(tab.key)"
+        @keydown="onKeydown($event, index)"
+      >
+        {{ tab.text }}
+      </button>
+    </div>
+
+    <div
+      id="settings-panel-general"
+      v-show="active === 'general'"
+      role="tabpanel"
+      tabindex="0"
+      aria-labelledby="settings-tab-general"
+    >
+      <GeneralSettings />
+    </div>
+    <div
+      id="settings-panel-appearance"
+      v-show="active === 'appearance'"
+      role="tabpanel"
+      tabindex="0"
+      aria-labelledby="settings-tab-appearance"
+    >
+      <ThemeSwitch />
+      <LanguageSwitch />
+    </div>
+    <div
+      id="settings-panel-developer"
+      v-show="active === 'developer'"
+      role="tabpanel"
+      tabindex="0"
+      aria-labelledby="settings-tab-developer"
+    >
+      <DeveloperSettings />
+    </div>
   </section>
 </template>
 
@@ -54,15 +111,31 @@ function toggleInspector() {
   color: var(--ink);
 }
 
-.nl-settings__heading {
-  margin: 0 0 12px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
+.nl-settings__tabs {
+  display: flex;
+  gap: 20px;
+  margin-bottom: 24px;
 }
 
-.nl-settings__label {
-  color: var(--ink);
+.nl-settings__tab {
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink-muted);
   cursor: pointer;
+}
+
+.nl-settings__tab[aria-selected='true'] {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 8px;
+}
+
+.nl-settings__tab:hover {
+  color: var(--ink);
 }
 </style>
