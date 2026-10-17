@@ -154,7 +154,7 @@ describe('DbAppearancesView project list', () => {
     vi.mocked(getEntry).mockRejectedValue(new Error('boom'))
     const { wrapper, pushError } = await mountView()
     expect(pushError).toHaveBeenCalledWith(expect.any(Error))
-    expect(useToastStore().current).toMatchObject({ text: '操作失敗，請再試一次。', kind: 'error' })
+    expect(useToastStore().current).toMatchObject({ text: '操作失敗，請再試一次。 Action failed. Try again.', kind: 'error' })
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('這個條目還沒有出現在任何場景')
   })

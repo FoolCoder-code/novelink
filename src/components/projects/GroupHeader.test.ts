@@ -29,9 +29,9 @@ describe('GroupHeader', () => {
   it('emits the matching target for each action', async () => {
     const wrapper = mount(GroupHeader, { props: { group, count: 2 } })
     const byText = (label: string) => wrapper.findAll('button').find((b) => b.text() === label)!
-    await byText('設定庫').trigger('click')
-    await byText('時間軸').trigger('click')
-    await byText('設定').trigger('click')
+    await byText('設定庫 DB').trigger('click')
+    await byText('時間軸 Timeline').trigger('click')
+    await byText('設定 Settings').trigger('click')
     expect(wrapper.emitted('navigate')).toEqual([['db'], ['timeline'], ['settings']])
   })
 })

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { isIpcError } from '@/api/ipc'
+import { labelNow } from '@/i18n/label'
 
 export type ToastKind = 'error' | 'info' | 'success'
 
@@ -10,7 +11,10 @@ export interface ToastMessage {
   kind: ToastKind
 }
 
-const GENERIC_ERROR = '操作失敗，請再試一次。'
+/** Read at call time so the fallback follows the saved language. */
+function genericError(): string {
+  return labelNow('操作失敗，請再試一次。', 'Action failed. Try again.')
+}
 const DISMISS_MS: Record<ToastKind, number> = { error: 10_000, info: 6_000, success: 6_000 }
 
 /** The status-bar message. A new message replaces the current one and auto-dismisses. */
@@ -30,7 +34,7 @@ export const useToastStore = defineStore('toast', () => {
     timer = setTimeout(clear, DISMISS_MS[kind])
   }
 
-  function pushError(error: unknown, fallback = GENERIC_ERROR) {
+  function pushError(error: unknown, fallback = genericError()) {
     push(isIpcError(error) && error.message ? error.message : fallback, 'error')
   }
 

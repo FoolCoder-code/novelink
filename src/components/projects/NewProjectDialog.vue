@@ -28,14 +28,16 @@ const KINDS = computed<{ value: Kind; label: string }[]>(() => [
   { value: 'group', label: label('群組', 'Group') },
 ])
 
-const TEMPLATES: { value: ProjectTemplate; label: string }[] = [
-  { value: 'blank', label: '空白 — 只有一個場景' },
-  { value: 'novel', label: '長篇小說 — 卷／章／場景' },
-  { value: 'short', label: '短篇 — 單一文件' },
+const TEMPLATES: { value: ProjectTemplate; zh: string; en: string }[] = [
+  { value: 'blank', zh: '空白 — 只有一個場景', en: 'Blank — one scene' },
+  { value: 'novel', zh: '長篇小說 — 卷／章／場景', en: 'Novel — volumes / chapters / scenes' },
+  { value: 'short', zh: '短篇 — 單一文件', en: 'Short story — one document' },
 ]
 
 const TITLE_ID = 'np-title'
-const PATH_EXISTS_MESSAGE = '這個位置已有 Novelink 資料庫，請換一個名稱或位置'
+function pathExistsMessage(): string {
+  return label('這個位置已有 Novelink 資料庫，請換一個名稱或位置', 'A Novelink database already exists here. Choose another name or location.')
+}
 const FOCUSABLE = 'button, input, select, [tabindex]'
 
 const session = useSessionStore()
@@ -98,8 +100,8 @@ async function browse() {
 }
 
 function firstProblem(): { message: string; focus: () => void } | null {
-  if (folder.value === '') return { message: '請輸入名稱', focus: () => nameInput.value?.focus() }
-  if (location.value === '') return { message: '請選擇位置', focus: () => locationInput.value?.focus() }
+  if (folder.value === '') return { message: label('請輸入名稱', 'Enter a name'), focus: () => nameInput.value?.focus() }
+  if (location.value === '') return { message: label('請選擇位置', 'Choose a location'), focus: () => locationInput.value?.focus() }
   return null
 }
 
@@ -133,7 +135,7 @@ async function submit() {
     )
     emit('created', kind.value)
   } catch (e) {
-    if (isIpcError(e) && e.code === 'pathExists') toast.push(PATH_EXISTS_MESSAGE)
+    if (isIpcError(e) && e.code === 'pathExists') toast.push(pathExistsMessage())
     else toast.pushError(e, label('建立失敗', 'Create failed'))
   } finally {
     submitting.value = false
@@ -276,7 +278,7 @@ function onTemplateKey(e: KeyboardEvent) {
           <div class="nl-field">
             <label class="nl-label" for="np-group">{{ label('所屬群組', 'Group') }}</label>
             <select id="np-group" v-model="groupId" class="nl-input">
-              <option value="">無（獨立專案）</option>
+              <option value="">{{ label('無（獨立專案）', 'None (standalone)') }}</option>
               <option v-for="g in groupOptions" :key="g.id" :value="g.id">{{ g.name }}</option>
             </select>
           </div>
@@ -295,7 +297,7 @@ function onTemplateKey(e: KeyboardEvent) {
                 @click="template = t.value"
                 @keydown="onTemplateKey"
               >
-                {{ t.label }}
+                {{ label(t.zh, t.en) }}
               </button>
             </div>
           </div>

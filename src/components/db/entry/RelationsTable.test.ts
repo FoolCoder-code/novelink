@@ -526,7 +526,7 @@ describe('RelationsTable errors', () => {
     await wrapper.find('form.rt__form').trigger('submit')
     await flushPromises()
     expect(pushError).toHaveBeenCalledWith(expect.any(Error))
-    expect(useToastStore().current?.text).toBe('操作失敗，請再試一次。')
+    expect(useToastStore().current?.text).toBe('操作失敗，請再試一次。 Action failed. Try again.')
   })
 })
 
