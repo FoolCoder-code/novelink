@@ -34,6 +34,7 @@ pub struct EffectiveEntry {
     pub updated_at: i64,
     pub handle: String,
     pub name: String,
+    pub handle_sync: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,7 +116,7 @@ pub(crate) fn name_sql(schema: &str) -> String {
 }
 
 /// An entry row and its resolved name. The name is not part of `Entry`.
-fn entry_row(r: &Row) -> rusqlite::Result<(Entry, String)> {
+fn entry_row(r: &Row) -> rusqlite::Result<(Entry, String, bool)> {
     let entry = Entry {
         id: r.get(0)?,
         type_id: r.get(1)?,
@@ -123,14 +124,14 @@ fn entry_row(r: &Row) -> rusqlite::Result<(Entry, String)> {
         updated_at: r.get(3)?,
         handle: r.get(4)?,
     };
-    Ok((entry, r.get(5)?))
+    Ok((entry, r.get(5)?, r.get(6)?))
 }
 
-fn raw_entry(conn: &Connection, schema: &str, id: &str) -> Result<Option<(Entry, String)>> {
+fn raw_entry(conn: &Connection, schema: &str, id: &str) -> Result<Option<(Entry, String, bool)>> {
     Ok(conn
         .query_row(
             &format!(
-                "SELECT e.id, e.type_id, e.created_at, e.updated_at, COALESCE(e.handle, ''), {name}
+                "SELECT e.id, e.type_id, e.created_at, e.updated_at, COALESCE(e.handle, ''), {name}, e.handle_sync
                  FROM {schema}.entries e WHERE e.id = ?1",
                 name = name_sql(schema)
             ),
@@ -144,9 +145,9 @@ fn list_raw(
     conn: &Connection,
     schema: &str,
     type_id: Option<&str>,
-) -> Result<Vec<(Entry, String)>> {
+) -> Result<Vec<(Entry, String, bool)>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT e.id, e.type_id, e.created_at, e.updated_at, COALESCE(e.handle, ''), {name}
+        "SELECT e.id, e.type_id, e.created_at, e.updated_at, COALESCE(e.handle, ''), {name}, e.handle_sync
          FROM {schema}.entries e WHERE ?1 IS NULL OR e.type_id = ?1",
         name = name_sql(schema)
     ))?;
@@ -169,8 +170,8 @@ fn group_entry_source(conn: &Connection, group_entry_id: &str) -> Result<EntrySo
     })
 }
 
-fn to_effective(row: (Entry, String), source: EntrySource) -> EffectiveEntry {
-    let (entry, name) = row;
+fn to_effective(row: (Entry, String, bool), source: EntrySource) -> EffectiveEntry {
+    let (entry, name, handle_sync) = row;
     EffectiveEntry {
         id: entry.id,
         type_id: entry.type_id,
@@ -179,6 +180,7 @@ fn to_effective(row: (Entry, String), source: EntrySource) -> EffectiveEntry {
         updated_at: entry.updated_at,
         handle: entry.handle,
         name,
+        handle_sync,
     }
 }
 
@@ -650,7 +652,7 @@ mod tests {
     }
 
     #[test]
-    fn group_session_primary_change_reaches_the_project_name() {
+    fn group_session_primary_change_leaves_the_project_name_alone() {
         let dir = tempfile::tempdir().unwrap();
         let (gpath, gid, ann) = seeded_group(dir.path());
         let conn = attached_project(dir.path(), &gid, &gpath);
@@ -662,7 +664,7 @@ mod tests {
             .unwrap();
         set_primary_alias(&g, &annie.id).unwrap();
         drop(g);
-        assert_eq!(get_effective_entry(&conn, &ann).unwrap().name, "Annie");
+        assert_eq!(get_effective_entry(&conn, &ann).unwrap().name, "Ann");
     }
 
     #[test]

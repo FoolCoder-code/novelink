@@ -9,7 +9,7 @@ use crate::db::effective_entries::{
     AliasOrigin, EffectiveAlias, EffectiveEntry, EffectiveValue, EntrySource, GROUP_ONLY,
     effective_aliases, effective_values, get_effective_entry,
 };
-use crate::db::entries::{EntryAlias, list_aliases, sync_name, touch_entry, write_handle};
+use crate::db::entries::{EntryAlias, list_aliases, touch_entry, write_handle};
 use crate::db::handle::{KEY_IN_USE, clean_handle, clean_key, normalize_key, normalize_nfc};
 use crate::db::tx::begin_write;
 use crate::db::types::{Slot, SlotKind, list_slots};
@@ -475,7 +475,6 @@ pub fn save_entry(conn: &Connection, entry_id: &str, changes: &EntryChanges) -> 
         let mut changed = apply_own_values(&tx, entry_id, &changes.values)?;
         if let Some(desired) = &desired {
             changed |= apply_own_aliases(&tx, entry_id, &own_current, desired)?;
-            sync_name(&tx, entry_id)?;
         }
         if let Some(handle) = &handle {
             changed |= write_handle(&tx, entry_id, handle)?;
@@ -850,7 +849,7 @@ mod tests {
     }
 
     #[test]
-    fn save_entry_alias_list_moves_name_with_the_primary() {
+    fn save_entry_alias_list_leaves_the_name_alone() {
         let dir = tempfile::tempdir().unwrap();
         let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
         let id = create_entry(&conn, "t1", Some("Ann")).unwrap().id;
@@ -877,7 +876,7 @@ mod tests {
             ]),
         )
         .unwrap();
-        assert_eq!(name(&conn), "Annie");
+        assert_eq!(name(&conn), "Ann");
         save_entry(
             &conn,
             &id,
@@ -887,7 +886,7 @@ mod tests {
             ]),
         )
         .unwrap();
-        assert_eq!(name(&conn), "Anne");
+        assert_eq!(name(&conn), "Ann");
         save_entry(
             &conn,
             &id,
@@ -897,7 +896,7 @@ mod tests {
             ]),
         )
         .unwrap();
-        assert_eq!(name(&conn), "Bo");
+        assert_eq!(name(&conn), "Ann");
     }
 
     #[test]

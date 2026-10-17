@@ -6,10 +6,12 @@ use std::collections::HashSet;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
-use super::effective_entries::{EntrySource, GROUP_ONLY, get_effective_entry, group_available};
+use super::effective_entries::{
+    EffectiveEntry, EntrySource, GROUP_ONLY, get_effective_entry, group_available,
+};
 use super::handle::{
     HANDLE_IN_USE, KEY_IN_USE, MAX_HANDLE_GRAPHEMES, clean_handle, clean_key, fallback_handle,
-    normalize_key, sanitize, unique_handle,
+    normalize_key, normalize_nfc, sanitize, unique_handle,
 };
 use super::ids::{new_id, now_ms};
 use super::open::{DbError, Result};
@@ -41,6 +43,20 @@ pub struct EntryAlias {
 pub struct EntryValue {
     pub slot_id: String,
     pub value_json: String,
+}
+
+pub const HANDLE_SYNCED: &str =
+    "代號跟隨名稱，請先關閉同步 Handle follows the name; turn sync off first";
+const KEPT_TAKEN: &str = "代號已被使用，已保留原代號 Handle in use, kept the previous one";
+const KEPT_EMPTY: &str =
+    "名稱無法作為代號，已保留原代號 Name gives no handle, kept the previous one";
+
+/// The effective entry after a name or sync write, with a warning when the handle stayed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NameResult {
+    pub entry: EffectiveEntry,
+    pub warning: Option<String>,
 }
 
 fn entry_from_row(r: &rusqlite::Row) -> rusqlite::Result<Entry> {
@@ -198,6 +214,7 @@ pub fn create_entry(
 }
 
 /// Sets the handle of an own entry. A group entry is read-only from a project.
+/// Refused while the handle follows the name.
 pub fn set_handle(conn: &Connection, entry_id: &str, handle: &str) -> Result<Entry> {
     let handle = clean_handle(handle)?;
     let tx = begin_write(conn)?;
@@ -215,11 +232,92 @@ pub fn set_handle(conn: &Connection, entry_id: &str, handle: &str) -> Result<Ent
             DbError::NotFound(what)
         });
     }
+    let synced: bool = tx.query_row(
+        "SELECT handle_sync FROM entries WHERE id = ?1",
+        [entry_id],
+        |r| r.get(0),
+    )?;
+    if synced {
+        return Err(DbError::Invalid(HANDLE_SYNCED.into()));
+    }
     if write_handle(&tx, entry_id, &handle)? {
         touch_entry(&tx, entry_id)?;
     }
     tx.commit()?;
     get_entry(conn, entry_id)
+}
+
+/// Fails for entries this file does not own (group entries seen from a project).
+fn ensure_own(conn: &Connection, entry_id: &str) -> Result<()> {
+    if get_effective_entry(conn, entry_id)?.source != EntrySource::Own {
+        return Err(DbError::Invalid(GROUP_ONLY.into()));
+    }
+    Ok(())
+}
+
+/// Writes the sanitized name as the handle when it is free. Returns a warning when the handle stays.
+fn follow_name(conn: &Connection, entry_id: &str, name: &str) -> Result<Option<String>> {
+    let candidate = sanitize(name, MAX_HANDLE_GRAPHEMES);
+    if candidate.is_empty() {
+        return Ok(Some(KEPT_EMPTY.into()));
+    }
+    if handle_keys_in_use(conn, Some(entry_id))?.contains(&normalize_key(&candidate)) {
+        return Ok(Some(KEPT_TAKEN.into()));
+    }
+    write_handle(conn, entry_id, &candidate)?;
+    Ok(None)
+}
+
+/// Sets the entry name. While the handle follows the name, the handle is re-derived when free.
+pub fn set_entry_name(conn: &Connection, entry_id: &str, name: &str) -> Result<NameResult> {
+    let name = normalize_nfc(name.trim());
+    if name.is_empty() {
+        return Err(DbError::Invalid("名稱不可為空 Name is empty".into()));
+    }
+    let tx = begin_write(conn)?;
+    ensure_own(&tx, entry_id)?;
+    let synced: bool = tx.query_row(
+        "SELECT handle_sync FROM entries WHERE id = ?1",
+        [entry_id],
+        |r| r.get(0),
+    )?;
+    tx.execute(
+        "UPDATE entries SET name = ?2 WHERE id = ?1",
+        params![entry_id, name],
+    )?;
+    let warning = if synced {
+        follow_name(&tx, entry_id, &name)?
+    } else {
+        None
+    };
+    touch_entry(&tx, entry_id)?;
+    tx.commit()?;
+    Ok(NameResult {
+        entry: get_effective_entry(conn, entry_id)?,
+        warning,
+    })
+}
+
+/// Turning sync on derives the handle from the name now. Turning it off keeps the handle as is.
+pub fn set_handle_sync(conn: &Connection, entry_id: &str, sync: bool) -> Result<NameResult> {
+    let tx = begin_write(conn)?;
+    ensure_own(&tx, entry_id)?;
+    tx.execute(
+        "UPDATE entries SET handle_sync = ?2 WHERE id = ?1",
+        params![entry_id, sync],
+    )?;
+    let warning = if sync {
+        let name = get_effective_entry(&tx, entry_id)?.name;
+        follow_name(&tx, entry_id, &name)?
+    } else {
+        None
+    };
+    touch_entry(&tx, entry_id)?;
+    tx.commit()?;
+    Ok(NameResult {
+        entry: get_effective_entry(conn, entry_id)?,
+        warning,
+    })
 }
 
 pub fn get_entry(conn: &Connection, id: &str) -> Result<Entry> {
@@ -286,17 +384,6 @@ pub fn touch_entry(conn: &Connection, id: &str) -> Result<()> {
     {
         return Err(missing_entry(id));
     }
-    Ok(())
-}
-
-/// Copies the primary alias text into `entries.name`, or '' when there is none.
-pub(crate) fn sync_name(conn: &Connection, entry_id: &str) -> Result<()> {
-    conn.execute(
-        "UPDATE entries SET name = COALESCE(
-           (SELECT text FROM entry_aliases WHERE entry_id = ?1 AND is_primary = 1), '')
-         WHERE id = ?1",
-        [entry_id],
-    )?;
     Ok(())
 }
 
@@ -389,7 +476,6 @@ pub fn add_alias_with_key(
             alias.key
         ],
     )?;
-    sync_name(&tx, entry_id)?;
     tx.commit()?;
     Ok(alias)
 }
@@ -422,7 +508,6 @@ pub fn rename_alias(conn: &Connection, id: &str, text: &str) -> Result<()> {
         "UPDATE entry_aliases SET text = ?2 WHERE id = ?1",
         params![id, text],
     )?;
-    sync_name(&tx, &entry_id)?;
     tx.commit()?;
     Ok(())
 }
@@ -440,7 +525,6 @@ pub fn set_primary_alias(conn: &Connection, alias_id: &str) -> Result<()> {
         "UPDATE entry_aliases SET is_primary = 1 WHERE id = ?1",
         [alias_id],
     )?;
-    sync_name(&tx, &entry_id)?;
     tx.commit()?;
     Ok(())
 }
@@ -457,7 +541,6 @@ pub fn delete_alias(conn: &Connection, id: &str) -> Result<()> {
             [&entry_id],
         )?;
     }
-    sync_name(&tx, &entry_id)?;
     tx.commit()?;
     Ok(())
 }
@@ -604,7 +687,7 @@ mod tests {
     }
 
     #[test]
-    fn alias_writes_keep_name_column_on_the_primary() {
+    fn alias_writes_leave_the_name_column_alone() {
         let (_dir, conn) = group();
         let e = create_entry(&conn, "t1", None).unwrap();
         let name = |conn: &Connection| -> String {
@@ -614,19 +697,132 @@ mod tests {
             .unwrap()
         };
         let first = add_alias(&conn, &e.id, "Ann").unwrap();
-        assert_eq!(name(&conn), "Ann");
         let second = add_alias(&conn, &e.id, "Bea").unwrap();
-        assert_eq!(name(&conn), "Ann");
         rename_alias(&conn, &second.id, "Bo").unwrap();
-        assert_eq!(name(&conn), "Ann");
         rename_alias(&conn, &first.id, "Anne").unwrap();
-        assert_eq!(name(&conn), "Anne");
         set_primary_alias(&conn, &second.id).unwrap();
-        assert_eq!(name(&conn), "Bo");
         delete_alias(&conn, &second.id).unwrap();
-        assert_eq!(name(&conn), "Anne");
         delete_alias(&conn, &first.id).unwrap();
         assert_eq!(name(&conn), "");
+        set_entry_name(&conn, &e.id, "Cy").unwrap();
+        let third = add_alias(&conn, &e.id, "Dee").unwrap();
+        set_primary_alias(&conn, &third.id).unwrap();
+        delete_alias(&conn, &third.id).unwrap();
+        assert_eq!(name(&conn), "Cy");
+    }
+
+    fn handle_of(conn: &Connection, id: &str) -> String {
+        get_entry(conn, id).unwrap().handle
+    }
+
+    #[test]
+    fn name_write_re_derives_the_handle_only_when_synced() {
+        let (_dir, conn) = group();
+        let e = create_entry(&conn, "t1", Some("Ann")).unwrap();
+        let r = set_entry_name(&conn, &e.id, "  Bea  ").unwrap();
+        assert_eq!(r.entry.name, "Bea");
+        assert!(r.warning.is_none());
+        assert_eq!(handle_of(&conn, &e.id), "Ann");
+        assert!(
+            set_handle_sync(&conn, &e.id, true)
+                .unwrap()
+                .entry
+                .handle_sync
+        );
+        assert_eq!(handle_of(&conn, &e.id), "Bea");
+        assert!(
+            set_entry_name(&conn, &e.id, "Cy")
+                .unwrap()
+                .warning
+                .is_none()
+        );
+        assert_eq!(handle_of(&conn, &e.id), "Cy");
+        assert!(is_invalid(set_entry_name(&conn, &e.id, "   ")));
+    }
+
+    #[test]
+    fn synced_name_keeps_the_handle_when_the_candidate_is_taken() {
+        let (_dir, conn) = group();
+        let a = create_entry(&conn, "t1", Some("Ann")).unwrap();
+        let b = create_entry(&conn, "t1", Some("Bea")).unwrap();
+        set_handle_sync(&conn, &a.id, true).unwrap();
+        let r = set_entry_name(&conn, &a.id, "Bea").unwrap();
+        assert!(r.warning.is_some());
+        assert_eq!(r.entry.name, "Bea");
+        assert_eq!(handle_of(&conn, &a.id), "Ann");
+        assert_eq!(handle_of(&conn, &b.id), "Bea");
+        let r = set_entry_name(&conn, &a.id, " - ").unwrap();
+        assert!(r.warning.is_some());
+        assert_eq!(handle_of(&conn, &a.id), "Ann");
+    }
+
+    #[test]
+    fn duplicate_names_are_allowed() {
+        let (_dir, conn) = group();
+        let a = create_entry(&conn, "t1", Some("Ann")).unwrap();
+        let b = create_entry(&conn, "t1", None).unwrap();
+        assert!(
+            set_entry_name(&conn, &b.id, "Ann")
+                .unwrap()
+                .warning
+                .is_none()
+        );
+        assert_eq!(get_effective_entry(&conn, &a.id).unwrap().name, "Ann");
+        assert_eq!(get_effective_entry(&conn, &b.id).unwrap().name, "Ann");
+        assert!(
+            set_handle_sync(&conn, &b.id, true)
+                .unwrap()
+                .warning
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn turning_sync_on_with_a_clash_keeps_the_handle_and_warns() {
+        let (_dir, conn) = group();
+        let a = create_entry(&conn, "t1", Some("Ann")).unwrap();
+        create_entry(&conn, "t1", Some("Bea")).unwrap();
+        set_entry_name(&conn, &a.id, "Bea").unwrap();
+        let r = set_handle_sync(&conn, &a.id, true).unwrap();
+        assert!(r.entry.handle_sync);
+        assert!(r.warning.is_some());
+        assert_eq!(handle_of(&conn, &a.id), "Ann");
+        let r = set_handle_sync(&conn, &a.id, false).unwrap();
+        assert!(!r.entry.handle_sync);
+        assert!(r.warning.is_none());
+        assert_eq!(handle_of(&conn, &a.id), "Ann");
+    }
+
+    #[test]
+    fn set_handle_is_refused_while_synced() {
+        let (_dir, conn) = group();
+        let a = create_entry(&conn, "t1", Some("Ann")).unwrap();
+        set_handle_sync(&conn, &a.id, true).unwrap();
+        assert!(is_invalid(set_handle(&conn, &a.id, "Zed")));
+        assert_eq!(handle_of(&conn, &a.id), "Ann");
+        set_handle_sync(&conn, &a.id, false).unwrap();
+        assert_eq!(set_handle(&conn, &a.id, "Zed").unwrap().handle, "Zed");
+    }
+
+    #[test]
+    fn synced_name_checks_group_handles_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let (g, p, gray) = attached_pair(dir.path());
+        let own = create_entry(&p, "t1", Some("Ann")).unwrap();
+        set_handle_sync(&p, &own.id, true).unwrap();
+        let r = set_entry_name(&p, &own.id, "Gray").unwrap();
+        assert!(r.warning.is_some());
+        assert_eq!(handle_of(&p, &own.id), "Ann");
+        assert_eq!(handle_of(&g, &gray), "Gray");
+    }
+
+    #[test]
+    fn group_entries_are_read_only_from_a_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_g, p, gray) = attached_pair(dir.path());
+        assert!(is_invalid(set_entry_name(&p, &gray, "Other")));
+        assert!(is_invalid(set_handle_sync(&p, &gray, true)));
+        assert_eq!(get_effective_entry(&p, &gray).unwrap().name, "Gray");
     }
 
     #[test]
