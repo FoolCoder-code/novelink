@@ -92,6 +92,16 @@ describe('GroupHeader', () => {
     expect(readRule('.gh__icon')).not.toMatch(/inline-flex/)
     expect(readRule('.gh__tag')).not.toMatch(/margin/)
   })
+
+  it('lets long bilingual names ellipsize and the action row wrap below the header', () => {
+    expect(readRule('.gh')).toMatch(/flex-wrap:\s*wrap/)
+    expect(readRule('.gh__name')).toMatch(/min-width:\s*0/)
+    expect(readRule('.gh__name')).toMatch(/text-overflow:\s*ellipsis/)
+    expect(readRule('.gh__count')).toMatch(/white-space:\s*nowrap/)
+    expect(readRule('.gh__actions')).toMatch(/min-width:\s*0/)
+    expect(readRule('.gh__actions .nl-btn')).toMatch(/white-space:\s*normal/)
+    expect(readRule('.gh__actions .nl-btn')).toMatch(/max-width:\s*100%/)
+  })
 })
 
 function readRule(selector: string): string {
