@@ -1,18 +1,39 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { colorVar, isHexColor, isShape, type Shape } from '@/db/entityVisual'
+import { computed, ref } from 'vue'
+import { colorVar, isShape, needsContrastOutline, type Shape } from '@/db/entityVisual'
 
 const props = withDefaults(defineProps<{ shape: string; color: string; size?: number; label?: string }>(), {
   size: 12,
 })
 
+const SURFACE_VARS = ['--surface-0', '--surface-1', '--surface-2', '--surface-3']
+
+// One observer for all markers: bumps when the theme attribute flips.
+const themeVersion = ref(0)
+if (typeof MutationObserver === 'function') {
+  new MutationObserver(() => themeVersion.value++).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['data-theme'],
+  })
+}
+
+function surfaceColors(): string[] {
+  const style = getComputedStyle(document.documentElement)
+  return SURFACE_VARS.map((name) => style.getPropertyValue(name).trim())
+}
+
 const resolvedShape = computed<Shape>(() => (isShape(props.shape) ? props.shape : 'circle'))
 
-// A custom fill gets an --ink outline so it stays visible on any surface.
+// Outline only a custom fill that misses 3:1 on the current theme's surfaces.
+const outlined = computed(() => {
+  void themeVersion.value
+  return needsContrastOutline(props.color, surfaceColors())
+})
+
 const rootStyle = computed(() => ({
   fill: colorVar(props.color),
-  stroke: isHexColor(props.color) ? 'var(--ink)' : undefined,
-  strokeWidth: isHexColor(props.color) ? '1' : undefined,
+  stroke: outlined.value ? 'var(--ink)' : undefined,
+  strokeWidth: outlined.value ? '1' : undefined,
   width: `${props.size}px`,
   height: `${props.size}px`,
   flex: 'none',

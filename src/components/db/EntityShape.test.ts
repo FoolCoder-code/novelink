@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import EntityShape from './EntityShape.vue'
 
 function render(props: { shape: string; color: string; size?: number; label?: string }) {
@@ -86,10 +86,9 @@ describe('EntityShape fill', () => {
     expect(style).toContain('fill: var(--ink-muted)')
   })
 
-  it('fills a custom hex color directly and adds an --ink outline', () => {
+  it('fills a custom hex color directly', () => {
     const style = render({ shape: 'circle', color: '#3a6ea5' }).attributes('style')
     expect(style).toContain('fill: rgb(58, 110, 165)')
-    expect(style).toContain('stroke: var(--ink)')
   })
 
   it('adds no outline for a palette token', () => {
@@ -106,5 +105,48 @@ describe('EntityShape fill', () => {
   it('contains no hard-coded hex colors', () => {
     const html = render({ shape: 'hexagon', color: 'entity-faction', label: '勢力' }).html()
     expect(html).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
+  })
+})
+
+describe('EntityShape contrast outline', () => {
+  const SURFACE_VARS = ['--surface-0', '--surface-1', '--surface-2', '--surface-3']
+  const LIGHT = ['#f5f5f3', '#fcfcfb', '#ffffff', '#ffffff']
+  const DARK = ['#151515', '#1b1b19', '#20201e', '#292826']
+
+  function useSurfaces(surfaces: string[]) {
+    vi.spyOn(window, 'getComputedStyle').mockImplementation(
+      () =>
+        ({ getPropertyValue: (name: string) => surfaces[SURFACE_VARS.indexOf(name)] ?? '' }) as unknown as CSSStyleDeclaration,
+    )
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    delete document.documentElement.dataset.theme
+  })
+
+  it('adds no outline for a custom fill that reaches 3:1 on every surface', () => {
+    useSurfaces(LIGHT)
+    const style = render({ shape: 'circle', color: '#3a6ea5' }).attributes('style')
+    expect(style).not.toContain('stroke')
+  })
+
+  it('adds an --ink outline for a custom fill that misses 3:1 on a surface', () => {
+    useSurfaces(LIGHT)
+    const style = render({ shape: 'circle', color: '#d8f5e0' }).attributes('style')
+    expect(style).toContain('stroke: var(--ink)')
+    expect(style).toContain('stroke-width: 1')
+  })
+
+  it('adds the outline only once the dark theme makes the fill fail', async () => {
+    useSurfaces(LIGHT)
+    const wrapper = render({ shape: 'circle', color: '#3a6ea5' })
+    expect(wrapper.attributes('style')).not.toContain('stroke')
+
+    useSurfaces(DARK)
+    document.documentElement.dataset.theme = 'dark'
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.attributes('style')).toContain('stroke: var(--ink)')
   })
 })
