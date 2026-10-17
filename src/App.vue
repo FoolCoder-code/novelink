@@ -2,11 +2,13 @@
 import { computed, onMounted, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import AppShell from '@/components/shell/AppShell.vue'
+import CommandPalette from '@/components/palette/CommandPalette.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import StatusMessage from '@/components/StatusMessage.vue'
 import { useShortcut } from '@/composables/useShortcut'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
+import { usePaletteStore } from '@/stores/palette'
 import { useSessionStore } from '@/stores/session'
 import { useSettingsStore } from '@/stores/settings'
 import { currentNavId, navigationFor } from '@/shell/navigation'
@@ -17,6 +19,7 @@ const session = useSessionStore()
 const dirty = useDirtyStore()
 const db = useDbStore()
 const settings = useSettingsStore()
+const palette = usePaletteStore()
 
 onMounted(() => {
   void settings.load()
@@ -36,8 +39,9 @@ watch(
   () => db.reset(),
 )
 
-// Command palette lands in a later task.
-function openPalette() {}
+function openPalette() {
+  palette.toggle()
+}
 
 function navigate(id: string) {
   const item = [...nav.value.top, ...nav.value.bottom].find((i) => i.id === id)
@@ -66,4 +70,5 @@ useShortcut('mod+k', openPalette)
     </template>
   </AppShell>
   <ConfirmDialog />
+  <CommandPalette />
 </template>
