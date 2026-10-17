@@ -273,7 +273,7 @@ describe('MentionTextarea entry picker', () => {
   it('lists the derived alias keys after the handle and a colon, and inserts an alias anchor', async () => {
     vi.mocked(resolveMention).mockResolvedValue({ status: 'resolved', entryId: 'e1', display: '林默', kind: { type: 'name' } })
     vi.mocked(listDerivedAliases).mockResolvedValue([
-      { key: 'k', relationId: 'r9', side: 'target', otherEntryId: 'e2', otherHandle: 'ann', head: '徒弟', values: [{ id: 'v', text: '甲', sort: 0 }] },
+      { key: 'k', relationId: 'r9', side: 'target', otherEntryId: 'e2', otherHandle: 'ann', head: '徒弟', values: [{ id: 'v', text: '甲', sort: 0 }], valueIds: ['v'] },
     ])
     const wrapper = mountArea()
     await type(wrapper, '@hero:')
