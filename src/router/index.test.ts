@@ -176,6 +176,15 @@ describe('app router', () => {
     }
   })
 
+  it('registers each timeline path once, as the timeline page rather than a stub', () => {
+    const router = createAppRouter(createMemoryHistory())
+    for (const path of ['/timeline', '/group/timeline']) {
+      const records = router.getRoutes().filter((r) => r.path === path)
+      expect(records, path).toHaveLength(1)
+      expect(router.resolve(path).meta.title, path).toBe(allItems().find((i) => i.to === path)?.label)
+    }
+  })
+
   it('sends /overview to /projects when no session is open', async () => {
     withSession(null)
     const router = createAppRouter(createMemoryHistory())
