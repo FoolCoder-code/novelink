@@ -304,6 +304,15 @@ CREATE TABLE project_slot_values (
 ) STRICT;
 ";
 
+/// Version 7 (project only): markers for an entry move in progress, cleared when it finishes.
+const V7_PROJECT: &str = "
+CREATE TABLE entry_moves (
+  entry_id TEXT PRIMARY KEY NOT NULL,
+  direction TEXT NOT NULL CHECK (direction IN ('to_group', 'to_project')),
+  started_at INTEGER NOT NULL
+) STRICT;
+";
+
 pub const PROJECT_MIGRATIONS: &[Step] = &[
     Step::Sql(concat!(common_ddl!(), project_ddl!())),
     Step::Sql(concat!(shared_v2_ddl!(), project_v2_ddl!())),
@@ -311,6 +320,7 @@ pub const PROJECT_MIGRATIONS: &[Step] = &[
     Step::Sql(V4),
     Step::Sql(V5),
     Step::Sql(V6_PROJECT),
+    Step::Sql(V7_PROJECT),
 ];
 
 /// Version 1 = shared DDL plus the group-only tables. Version 2 = unique indexes.
@@ -412,6 +422,7 @@ mod tests {
         "event_overrides",
         "project_slots",
         "project_slot_values",
+        "entry_moves",
     ];
     const GROUP_ONLY: &[&str] = &["members"];
 
@@ -461,9 +472,9 @@ mod tests {
         migrate(&mut g, Kind::Group).unwrap();
         assert_eq!(version(&g), 5);
         let mut p = create_project(&dir.path().join("p.db"), "P", None).unwrap();
-        assert_eq!(version(&p), 6);
+        assert_eq!(version(&p), 7);
         migrate(&mut p, Kind::Project).unwrap();
-        assert_eq!(version(&p), 6);
+        assert_eq!(version(&p), 7);
     }
 
     #[test]
@@ -692,8 +703,8 @@ mod tests {
                 (a.join().unwrap(), b.join().unwrap())
             });
             let (a, b) = (a.unwrap(), b.unwrap());
-            assert_eq!(version(&a), 6);
-            assert_eq!(version(&b), 6);
+            assert_eq!(version(&a), 7);
+            assert_eq!(version(&b), 7);
             assert_eq!(handles(&a), handles(&b));
         }
     }
@@ -799,8 +810,8 @@ mod tests {
                 });
                 (a.join().unwrap(), b.join().unwrap())
             });
-            assert_eq!(version(&a.unwrap()), 6);
-            assert_eq!(version(&b.unwrap()), 6);
+            assert_eq!(version(&a.unwrap()), 7);
+            assert_eq!(version(&b.unwrap()), 7);
         }
     }
 
@@ -942,14 +953,14 @@ mod tests {
         drop(create_project(&path, "P", None).unwrap());
         let conn = open_project(&path).unwrap().0;
         conn.execute_batch(
-            "DROP TABLE project_slot_values; DROP TABLE project_slots; PRAGMA user_version = 5",
+            "DROP TABLE entry_moves; DROP TABLE project_slot_values; DROP TABLE project_slots; PRAGMA user_version = 5",
         )
         .unwrap();
         insert_entry(&conn, "e1");
         drop(conn);
 
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 6);
+        assert_eq!(version(&conn), 7);
         let tables = table_names(&conn);
         assert!(tables.contains("project_slots") && tables.contains("project_slot_values"));
         let kept: i64 = conn
@@ -959,21 +970,21 @@ mod tests {
     }
 
     #[test]
-    fn version_seven_file_is_rejected() {
+    fn version_eight_file_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("p.db");
         drop(create_project(&path, "P", None).unwrap());
         let mut conn = open_project(&path).unwrap().0;
-        conn.execute_batch("PRAGMA user_version = 7").unwrap();
+        conn.execute_batch("PRAGMA user_version = 8").unwrap();
         let err = migrate(&mut conn, Kind::Project).unwrap_err();
         assert!(matches!(
             err,
             DbError::NewerSchema {
-                found: 7,
-                supported: 6
+                found: 8,
+                supported: 7
             }
         ));
-        assert_eq!(version(&conn), 7);
+        assert_eq!(version(&conn), 8);
     }
 
     /// A version-4 file: steps 1-4 run by hand, `user_version` = 4.

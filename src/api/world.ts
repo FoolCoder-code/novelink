@@ -193,6 +193,34 @@ export function deleteEntry(id: string): Promise<void> {
   return recordSaved(call<void>('entry_delete', { id }))
 }
 
+export type MoveDirection = 'toGroup' | 'toProject'
+
+export interface EntryMovePreview {
+  entryId: string
+  direction: MoveDirection
+  values: number
+  aliases: number
+  relationsMoved: number
+  relationsToGroupEntries: number
+  relationsKept: number
+  groupEventLinks: number
+  affectsGroupRelations: boolean
+  blockedReason: string | null
+}
+
+export function previewEntryMove(id: string): Promise<EntryMovePreview> {
+  return call<EntryMovePreview>('entry_move_preview', { id })
+}
+
+export function moveEntryToGroup(id: string): Promise<EffectiveEntry> {
+  return recordSaved(call<EffectiveEntry>('entry_move_to_group', { id }))
+}
+
+/** Rejects with code `confirmRequired` when the preview changes group relations or events and `confirm` is false. */
+export function moveEntryToProject(id: string, confirm: boolean): Promise<EffectiveEntry> {
+  return recordSaved(call<EffectiveEntry>('entry_move_to_project', { id, confirm }))
+}
+
 export function listEntryValues(entryId: string): Promise<EffectiveValue[]> {
   return call<EffectiveValue[]>('entry_values', { entryId })
 }

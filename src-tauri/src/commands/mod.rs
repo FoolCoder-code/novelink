@@ -1,3 +1,4 @@
+pub mod entry_move;
 pub mod manuscript;
 pub mod mention;
 pub mod registry;
