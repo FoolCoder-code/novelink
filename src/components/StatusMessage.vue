@@ -13,6 +13,13 @@ function labelOf(kind: ToastKind) {
   if (kind === 'success') return label('完成：', 'Done:')
   return ''
 }
+
+/** Local 24-hour HH:MM of a message's push time. */
+function clockOf(at: number) {
+  const date = new Date(at)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
 </script>
 
 <template>
@@ -29,6 +36,7 @@ function labelOf(kind: ToastKind) {
       >
         <span class="nl-status-message__text">
           <span class="nl-status-message__label">{{ labelOf('error') }}</span>{{ message.text }}
+          <span class="nl-status-message__time" :title="label('時間', 'Time')">· {{ clockOf(message.at) }}</span>
         </span>
       </button>
     </span>
@@ -44,6 +52,7 @@ function labelOf(kind: ToastKind) {
       >
         <span class="nl-status-message__text">
           <span v-if="labelOf(message.kind)" class="nl-status-message__label">{{ labelOf(message.kind) }}</span>{{ message.text }}
+          <span class="nl-status-message__time" :title="label('時間', 'Time')">· {{ clockOf(message.at) }}</span>
         </span>
       </button>
     </span>
