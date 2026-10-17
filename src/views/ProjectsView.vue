@@ -220,7 +220,7 @@ function isCurrent(p: ProjectRecord): boolean {
       </div>
     </div>
 
-    <p v-if="!registry.loading && registry.projects.length === 0" class="pv__empty">
+    <p v-if="!registry.loading && registry.projects.length === 0 && registry.groups.length === 0" class="pv__empty">
       尚無專案。按 <strong>新增專案 New</strong> 或 <strong>開啟資料夾 Open folder</strong> 開始。
     </p>
 
