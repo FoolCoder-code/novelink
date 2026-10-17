@@ -361,3 +361,56 @@ describe('NewProjectDialog submit', () => {
     expect(spy).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('NewProjectDialog default location by kind', () => {
+  function stored(values: Record<string, string>) {
+    vi.mocked(getSetting).mockImplementation(async (key: string) => values[key] ?? null)
+  }
+  const kindRadio = (wrapper: VueWrapper, index: number) => wrapper.findAll('[role="radio"]')[index]!
+  const browseButton = (wrapper: VueWrapper) => wrapper.find('.nl-newproj__row button')
+
+  it('swaps the location to the group default on kind change and back', async () => {
+    stored({ defaultProjectsFolder: '"/p"', defaultGroupFolder: '"/g"' })
+    const { wrapper } = setup()
+    await flushPromises()
+    expect(byId('np-location')?.value).toBe('/p')
+    await kindRadio(wrapper, 1).trigger('click')
+    await flushPromises()
+    expect(byId('np-location')?.value).toBe('/g')
+    await kindRadio(wrapper, 0).trigger('click')
+    await flushPromises()
+    expect(byId('np-location')?.value).toBe('/p')
+  })
+
+  it('uses the project path as the group default when sync is on', async () => {
+    stored({ defaultProjectsFolder: '"/p"', defaultGroupFolder: '"/g"', groupFolderFollowsProject: 'true' })
+    const { wrapper } = setup()
+    await flushPromises()
+    await kindRadio(wrapper, 1).trigger('click')
+    await flushPromises()
+    expect(byId('np-location')?.value).toBe('/p')
+  })
+
+  it('keeps a browsed location when the kind changes', async () => {
+    stored({ defaultProjectsFolder: '"/p"', defaultGroupFolder: '"/g"' })
+    vi.mocked(pickFolder).mockResolvedValue('/picked')
+    const { wrapper } = setup()
+    await flushPromises()
+    await browseButton(wrapper).trigger('click')
+    await flushPromises()
+    await kindRadio(wrapper, 1).trigger('click')
+    await flushPromises()
+    expect(byId('np-location')?.value).toBe('/picked')
+  })
+
+  it('still swaps the location when Browse is cancelled', async () => {
+    stored({ defaultProjectsFolder: '"/p"', defaultGroupFolder: '"/g"' })
+    const { wrapper } = setup()
+    await flushPromises()
+    await browseButton(wrapper).trigger('click')
+    await flushPromises()
+    await kindRadio(wrapper, 1).trigger('click')
+    await flushPromises()
+    expect(byId('np-location')?.value).toBe('/g')
+  })
+})
