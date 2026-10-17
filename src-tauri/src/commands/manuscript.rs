@@ -4,7 +4,9 @@ use std::collections::HashMap;
 use rusqlite::Connection;
 
 use crate::db::DbError;
-use crate::db::manuscript::{self, Appearance, MentionInput, Node, NodeKind};
+use crate::db::manuscript::{
+    self, Appearance, FirstAppearance, MentionInput, Node, NodeKind, WordCounts,
+};
 use crate::ipc_error::IpcError;
 use crate::session::{Session, Sessions};
 
@@ -83,9 +85,10 @@ pub fn manuscript_set_body_impl(
     scene_id: &str,
     body_json: Option<&str>,
     word_count: i64,
+    word_count_all: i64,
 ) -> Result<(), IpcError> {
     with_project(sessions, label, |c| {
-        manuscript::set_body(c, scene_id, body_json, word_count)
+        manuscript::set_body(c, scene_id, body_json, word_count, word_count_all)
     })
 }
 
@@ -93,40 +96,39 @@ pub fn manuscript_word_count_impl(
     sessions: &Sessions,
     label: &str,
     id: &str,
-) -> Result<i64, IpcError> {
+) -> Result<WordCounts, IpcError> {
     with_project(sessions, label, |c| manuscript::node_word_count(c, id))
 }
 
-pub fn manuscript_book_word_count_impl(sessions: &Sessions, label: &str) -> Result<i64, IpcError> {
+pub fn manuscript_book_word_count_impl(
+    sessions: &Sessions,
+    label: &str,
+) -> Result<WordCounts, IpcError> {
     with_project(sessions, label, manuscript::book_word_count)
 }
-
-/// Each scene adds its count to itself and to every ancestor. Every node gets a row, even at zero.
-const WORD_COUNTS_SQL: &str = "
-    WITH RECURSIVE up(scene_id, anc_id) AS (
-        SELECT id, id FROM manuscript_nodes WHERE kind = 'scene'
-        UNION ALL
-        SELECT up.scene_id, n.parent_id FROM up
-        JOIN manuscript_nodes n ON n.id = up.anc_id
-        WHERE n.parent_id IS NOT NULL
-    )
-    SELECT n.id, COALESCE(SUM(m.word_count), 0)
-    FROM manuscript_nodes n
-    LEFT JOIN up ON up.anc_id = n.id
-    LEFT JOIN manuscript_nodes m ON m.id = up.scene_id
-    GROUP BY n.id";
 
 pub fn manuscript_word_counts_impl(
     sessions: &Sessions,
     label: &str,
-) -> Result<HashMap<String, i64>, IpcError> {
+) -> Result<HashMap<String, WordCounts>, IpcError> {
+    with_project(sessions, label, manuscript::word_counts_by_node)
+}
+
+pub fn entry_first_appearance_impl(
+    sessions: &Sessions,
+    label: &str,
+    entry_id: &str,
+) -> Result<Option<FirstAppearance>, IpcError> {
     with_project(sessions, label, |c| {
-        let mut stmt = c.prepare(WORD_COUNTS_SQL)?;
-        let counts = stmt
-            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
-            .collect::<rusqlite::Result<HashMap<String, i64>>>()?;
-        Ok(counts)
+        manuscript::entry_first_appearance(c, entry_id)
     })
+}
+
+pub fn entries_first_appearance_impl(
+    sessions: &Sessions,
+    label: &str,
+) -> Result<HashMap<String, FirstAppearance>, IpcError> {
+    with_project(sessions, label, manuscript::entries_first_appearance)
 }
 
 pub fn mentions_replace_impl(
@@ -167,6 +169,7 @@ pub fn manuscript_set_body(
     scene_id: String,
     body_json: Option<String>,
     word_count: i64,
+    word_count_all: i64,
 ) -> Result<(), IpcError> {
     manuscript_set_body_impl(
         &state,
@@ -174,6 +177,7 @@ pub fn manuscript_set_body(
         &scene_id,
         body_json.as_deref(),
         word_count,
+        word_count_all,
     )
 }
 
@@ -182,7 +186,7 @@ pub fn manuscript_word_count(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
     id: String,
-) -> Result<i64, IpcError> {
+) -> Result<WordCounts, IpcError> {
     manuscript_word_count_impl(&state, window.label(), &id)
 }
 
@@ -190,7 +194,7 @@ pub fn manuscript_word_count(
 pub fn manuscript_book_word_count(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
-) -> Result<i64, IpcError> {
+) -> Result<WordCounts, IpcError> {
     manuscript_book_word_count_impl(&state, window.label())
 }
 
@@ -198,8 +202,25 @@ pub fn manuscript_book_word_count(
 pub fn manuscript_word_counts(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
-) -> Result<HashMap<String, i64>, IpcError> {
+) -> Result<HashMap<String, WordCounts>, IpcError> {
     manuscript_word_counts_impl(&state, window.label())
+}
+
+#[tauri::command(async)]
+pub fn entry_first_appearance(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    entry_id: String,
+) -> Result<Option<FirstAppearance>, IpcError> {
+    entry_first_appearance_impl(&state, window.label(), &entry_id)
+}
+
+#[tauri::command(async)]
+pub fn entries_first_appearance(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+) -> Result<HashMap<String, FirstAppearance>, IpcError> {
+    entries_first_appearance_impl(&state, window.label())
 }
 
 #[tauri::command(async)]
@@ -394,13 +415,15 @@ mod tests {
             manuscript_node_rename_impl(s, label, "x", "t").err(),
             manuscript_node_delete_impl(s, label, "x").err(),
             manuscript_node_move_impl(s, label, "x", None, 0).err(),
-            manuscript_set_body_impl(s, label, "x", None, 0).err(),
+            manuscript_set_body_impl(s, label, "x", None, 0, 0).err(),
             manuscript_word_count_impl(s, label, "x").err(),
             manuscript_book_word_count_impl(s, label).err(),
             manuscript_word_counts_impl(s, label).err(),
             mentions_replace_impl(s, label, "x", &[]).err(),
             scene_appearances_impl(s, label, "x").err(),
             scenes_mentioning_impl(s, label, "x").err(),
+            entry_first_appearance_impl(s, label, "x").err(),
+            entries_first_appearance_impl(s, label).err(),
         ]
     }
 
@@ -444,18 +467,18 @@ mod tests {
         let s2 = create(&s, Some(&c1), NodeKind::Scene, "s2");
         let s3 = create(&s, Some(&c2), NodeKind::Scene, "s3");
         let s4 = create(&s, Some(&loose), NodeKind::Scene, "s4");
-        manuscript_set_body_impl(&s, "w", &s1.id, Some(r#"{"type":"doc"}"#), 10).unwrap();
-        manuscript_set_body_impl(&s, "w", &s2.id, None, 5).unwrap();
-        manuscript_set_body_impl(&s, "w", &s3.id, None, 7).unwrap();
-        manuscript_set_body_impl(&s, "w", &s4.id, None, 3).unwrap();
+        manuscript_set_body_impl(&s, "w", &s1.id, Some(r#"{"type":"doc"}"#), 10, 12).unwrap();
+        manuscript_set_body_impl(&s, "w", &s2.id, None, 5, 5).unwrap();
+        manuscript_set_body_impl(&s, "w", &s3.id, None, 7, 9).unwrap();
+        manuscript_set_body_impl(&s, "w", &s4.id, None, 3, 4).unwrap();
 
         let count = |id: &str| manuscript_word_count_impl(&s, "w", id).unwrap();
-        assert_eq!(count(&s1.id), 10);
-        assert_eq!(count(&c1.id), 15);
-        assert_eq!(count(&v1.id), 22);
-        assert_eq!(count(&c3.id), 0);
-        assert_eq!(count(&v2.id), 0);
-        assert_eq!(manuscript_book_word_count_impl(&s, "w").unwrap(), 25);
+        assert_eq!(count(&s1.id), wc(10, 12));
+        assert_eq!(count(&c1.id), wc(15, 17));
+        assert_eq!(count(&v1.id), wc(22, 26));
+        assert_eq!(count(&c3.id), wc(0, 0));
+        assert_eq!(count(&v2.id), wc(0, 0));
+        assert_eq!(manuscript_book_word_count_impl(&s, "w").unwrap(), wc(25, 30));
 
         let bulk = manuscript_word_counts_impl(&s, "w").unwrap();
         let tree = manuscript_tree_impl(&s, "w").unwrap();
@@ -463,8 +486,12 @@ mod tests {
         for n in &tree {
             assert_eq!(bulk[&n.id], count(&n.id), "node {}", n.title);
         }
-        assert_eq!(bulk[&c2.id], 7);
-        assert_eq!(bulk[&loose.id], 3);
+        assert_eq!(bulk[&c2.id], wc(7, 9));
+        assert_eq!(bulk[&loose.id], wc(3, 4));
+    }
+
+    fn wc(words: i64, all: i64) -> WordCounts {
+        WordCounts { words, all }
     }
 
     #[test]
@@ -474,22 +501,58 @@ mod tests {
         let c = create(&s, None, NodeKind::Chapter, "c");
         let sc = create(&s, Some(&c), NodeKind::Scene, "s");
 
-        let err = manuscript_set_body_impl(&s, "w", &c.id, Some("{}"), 0).unwrap_err();
+        let err = manuscript_set_body_impl(&s, "w", &c.id, Some("{}"), 0, 0).unwrap_err();
         assert_eq!(err.code, "invalid");
-        let err = manuscript_set_body_impl(&s, "w", &sc.id, Some("{not json"), 0).unwrap_err();
+        let err = manuscript_set_body_impl(&s, "w", &sc.id, Some("{not json"), 0, 0).unwrap_err();
         assert_eq!(err.code, "invalid");
-        let err = manuscript_set_body_impl(&s, "w", &sc.id, Some("{}"), -1).unwrap_err();
+        let err = manuscript_set_body_impl(&s, "w", &sc.id, Some("{}"), -1, 0).unwrap_err();
         assert_eq!(err.code, "invalid");
-        let err = manuscript_set_body_impl(&s, "w", "missing", None, 0).unwrap_err();
+        let err = manuscript_set_body_impl(&s, "w", &sc.id, Some("{}"), 5, 4).unwrap_err();
+        assert_eq!(err.code, "invalid");
+        let err = manuscript_set_body_impl(&s, "w", "missing", None, 0, 0).unwrap_err();
         assert_eq!(err.code, "notFound");
         let err = manuscript_word_count_impl(&s, "w", "missing").unwrap_err();
         assert_eq!(err.code, "notFound");
 
-        manuscript_set_body_impl(&s, "w", &sc.id, Some("{}"), 4).unwrap();
-        manuscript_set_body_impl(&s, "w", &sc.id, None, 0).unwrap();
+        manuscript_set_body_impl(&s, "w", &sc.id, Some("{}"), 4, 6).unwrap();
+        assert_eq!(manuscript_book_word_count_impl(&s, "w").unwrap(), wc(4, 6));
+        manuscript_set_body_impl(&s, "w", &sc.id, None, 0, 0).unwrap();
         let tree = manuscript_tree_impl(&s, "w").unwrap();
         assert_eq!(tree[1].body_json, None);
-        assert_eq!(manuscript_book_word_count_impl(&s, "w").unwrap(), 0);
+        assert_eq!(manuscript_book_word_count_impl(&s, "w").unwrap(), wc(0, 0));
+    }
+
+    #[test]
+    fn first_appearance_and_appearance_names_through_commands() {
+        let dir = TempDir::new().unwrap();
+        let s = project(&dir);
+        let c = create(&s, None, NodeKind::Chapter, "c");
+        let s1 = create(&s, Some(&c), NodeKind::Scene, "s1");
+        let s2 = create(&s, Some(&c), NodeKind::Scene, "s2");
+        s.with("w", |sess| {
+            sess.conn()
+                .execute_batch(
+                    "INSERT INTO entries (id, type_id, name, created_at, updated_at)
+                       VALUES ('e1', 'person', 'Alice', 0, 0);",
+                )
+                .unwrap();
+            Ok(())
+        })
+        .unwrap();
+        mentions_replace_impl(&s, "w", &s2.id, &[mention("e1", None, 3)]).unwrap();
+        mentions_replace_impl(&s, "w", &s1.id, &[mention("e1", None, 8)]).unwrap();
+
+        let first = entry_first_appearance_impl(&s, "w", "e1").unwrap().unwrap();
+        assert_eq!(first.scene_id, s1.id);
+        assert_eq!(first.path, ["c", "s1"]);
+        assert_eq!(first.index, 8);
+        assert_eq!(entry_first_appearance_impl(&s, "w", "none").unwrap(), None);
+        let all = entries_first_appearance_impl(&s, "w").unwrap();
+        assert_eq!(all["e1"], first);
+
+        let got = scene_appearances_impl(&s, "w", &s1.id).unwrap();
+        assert_eq!(got[0].name.as_deref(), Some("Alice"));
+        assert_eq!(got[0].type_id.as_deref(), Some("person"));
     }
 
     fn mention(entry: &str, alias: Option<&str>, position: i64) -> MentionInput {

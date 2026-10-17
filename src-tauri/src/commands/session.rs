@@ -107,7 +107,7 @@ fn record_project(registry: Option<&Path>, conn: &Connection, folder: &Path) {
             group_id.as_deref(),
         )?;
         let entries = list_entries(conn, None)?.len() as i64;
-        set_stats(reg, &id, book_word_count(conn)?, entries)
+        set_stats(reg, &id, book_word_count(conn)?.words, entries)
     });
 }
 
