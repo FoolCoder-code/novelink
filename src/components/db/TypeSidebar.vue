@@ -6,6 +6,7 @@ import EntityShape from '@/components/db/EntityShape.vue'
 import NewTypeDialog from '@/components/db/NewTypeDialog.vue'
 import VersionSwitch from '@/components/db/VersionSwitch.vue'
 import type { EffectiveType } from '@/api/world'
+import { useLabel } from '@/i18n/label'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 
@@ -13,6 +14,7 @@ const db = useDbStore()
 const session = useSessionStore()
 const route = useRoute()
 const router = useRouter()
+const label = useLabel()
 
 const dialogOpen = ref(false)
 const prefix = computed(() => (session.kind === 'group' ? '/group/db' : '/db'))
@@ -29,11 +31,10 @@ function typeTo(id: string): string {
   return onSlots.value ? `${typeBase(id)}/slots` : typeBase(id)
 }
 
-const INHERITED_NAME = '從群組繼承 Inherited from group'
 const isProject = computed(() => session.kind !== 'group')
 
 function inheritedLabel(n: number): string {
-  return `繼承自群組 ${n} 個 Inherited from the group`
+  return label(`繼承自群組 ${n} 個`, 'Inherited from the group')
 }
 
 function inherited(t: EffectiveType): number {
@@ -54,10 +55,10 @@ async function onCreated(typeId: string) {
 <template>
   <div class="dbs">
     <div class="dbs__head">
-      <h2 class="dbs__title">設定庫 DB</h2>
+      <h2 class="dbs__title">{{ label('設定庫', 'DB') }}</h2>
       <VersionSwitch />
     </div>
-    <nav class="dbs__nav" aria-label="類型 Types">
+    <nav class="dbs__nav" :aria-label="label('類型', 'Types')">
       <ul class="dbs__list">
         <li v-for="t in db.types" :key="t.entryType.id">
           <RouterLink v-slot="{ href, navigate }" :to="typeTo(t.entryType.id)" custom>
@@ -73,7 +74,7 @@ async function onCreated(typeId: string) {
                 <span class="dbs__tally">
                   <template v-if="inherited(t) > 0">
                     <span class="dbs__inherited" :title="inheritedLabel(inherited(t))">
-                      <ArrowDown role="img" :aria-label="INHERITED_NAME" :size="11" />
+                      <ArrowDown role="img" :aria-label="label('從群組繼承', 'Inherited from group')" :size="11" />
                       {{ inherited(t) }}
                     </span>
                     <span class="dbs__sep" aria-hidden="true">|</span>
@@ -82,7 +83,7 @@ async function onCreated(typeId: string) {
                 </span>
               </template>
               <template v-else>
-                <span v-if="t.source === 'group'" class="dbs__group" title="群組類型 Group type">群組 Group</span>
+                <span v-if="t.source === 'group'" class="dbs__group" :title="label('群組類型', 'Group type')">{{ label('群組', 'Group') }}</span>
                 <span class="dbs__count">{{ db.counts[t.entryType.id] ?? 0 }}</span>
                 <span
                   v-if="inherited(t) > 0"
@@ -103,7 +104,7 @@ async function onCreated(typeId: string) {
     <div class="dbs__foot">
       <button type="button" class="nl-btn nl-btn--secondary" @click="dialogOpen = true">
         <Plus aria-hidden="true" />
-        新增類型 New type
+        {{ label('新增類型', 'New type') }}
       </button>
       <RouterLink
         v-if="activeTypeId"
@@ -111,11 +112,11 @@ async function onCreated(typeId: string) {
         class="nl-btn nl-btn--secondary"
       >
         <SlidersHorizontal aria-hidden="true" />
-        欄位設計 Slots
+        {{ label('欄位設計', 'Slots') }}
       </RouterLink>
       <button v-else type="button" class="nl-btn nl-btn--secondary" disabled>
         <SlidersHorizontal aria-hidden="true" />
-        欄位設計 Slots
+        {{ label('欄位設計', 'Slots') }}
       </button>
     </div>
     <NewTypeDialog :open="dialogOpen" @close="dialogOpen = false" @created="onCreated" />
