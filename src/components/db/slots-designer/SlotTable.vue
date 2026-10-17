@@ -47,7 +47,7 @@ function onRowClick(event: MouseEvent, key: string) {
 
 function originText(row: DraftRow): string {
   if (row.origin === 'group') return label('群組', 'Group')
-  if (row.origin === 'overridden') return label('已覆寫', 'Overridden')
+  if (row.origin === 'overridden') return label('欄位已覆寫', 'Slot overridden')
   return label('專案', 'Project')
 }
 
