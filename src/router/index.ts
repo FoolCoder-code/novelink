@@ -38,6 +38,7 @@ function stubRoutes(): RouteRecordRaw[] {
     '/settings/global',
     '/settings/project',
     '/group/settings',
+    '/write',
     ...dbPrefixes,
     ...timelinePaths,
     ...graphPaths,
@@ -56,6 +57,16 @@ function stubRoutes(): RouteRecordRaw[] {
     }
   }
   return routes
+}
+
+function writeRoutes(): RouteRecordRaw[] {
+  return [
+    {
+      path: '/write/:sceneId?',
+      component: () => import('@/views/WriteView.vue'),
+      meta: titledMeta(() => useLabel()('寫作', 'Writing'), { sidebar: true }),
+    },
+  ]
 }
 
 function graphRoutes(): RouteRecordRaw[] {
@@ -161,6 +172,7 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
       },
       ...dbRoutes('/db'),
       ...dbRoutes('/group/db'),
+      ...writeRoutes(),
       ...timelineRoutes(),
       ...graphRoutes(),
       ...stubRoutes(),
