@@ -84,6 +84,13 @@ describe('buildLayout placement', () => {
     expect(range.width).toBeCloseTo(2 * PX_PER_YEAR)
   })
 
+  it('reports the horizontal extent used for stacking', () => {
+    const layout = buildLayout([ev('a', 'ABCD', d(417), 'l1'), ev('b', 'B', d(418), 'l1', d(419))], lanes)
+    const [point, range] = layout.lanes[0].items
+    expect(point.extent).toBe(4 * 12 + 8)
+    expect(range.extent).toBe(range.width)
+  })
+
   it('stacks overlapping events onto the next row', () => {
     const layout = buildLayout(
       [ev('a', 'A very long event title here', d(417), 'l1'), ev('b', 'B', d(417, 1, 2), 'l1'), ev('c', 'C', d(430), 'l1')],

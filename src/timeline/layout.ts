@@ -10,6 +10,8 @@ export interface PlacedEvent {
   event: EffectiveEvent
   x: number
   width: number
+  /** Horizontal space for the block and its label. Stacking uses it. */
+  extent: number
   /** Stacking row inside its lane. Overlapping events move down, never shrink. */
   row: number
 }
@@ -72,7 +74,7 @@ function layoutLane(laneId: string | null, events: EffectiveEvent[], from: numbe
       rowEnds.push(0)
     }
     rowEnds[row] = x + extent + GAP_PX
-    return { event, x, width, row }
+    return { event, x, width, extent, row }
   })
   return { laneId, items, rows: Math.max(rowEnds.length, 1) }
 }
