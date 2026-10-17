@@ -156,8 +156,10 @@ describe('GlobalSettingsView tab contents', () => {
 })
 
 describe('GlobalSettingsView fit', () => {
-  it('wraps the settings tabs instead of pushing them past the 960px window', () => {
-    expect(readRule('.nl-settings__tabs')).toMatch(/flex-wrap:\s*wrap/)
+  it('keeps the vertical nav at a fixed width and lets the main column scroll', () => {
+    expect(readRule('.nl-settings__aside')).toMatch(/width:\s*220px/)
+    expect(readRule('.nl-settings__main')).toMatch(/min-width:\s*0/)
+    expect(readRule('.nl-settings__main')).toMatch(/overflow:\s*auto/)
   })
 })
 

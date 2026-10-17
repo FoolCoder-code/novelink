@@ -48,8 +48,9 @@ function onKeydown(event: KeyboardEvent, index: number) {
 
 <template>
   <section class="nl-settings">
-    <h1 class="nl-settings__title">{{ label('全域設定', 'Global settings') }}</h1>
-    <div ref="tablist" class="nl-settings__tabs" role="tablist" :aria-label="label('全域設定分頁', 'Global settings tabs')">
+    <aside class="nl-settings__aside">
+      <h2 class="nl-settings__nav-title">{{ label('全域設定', 'Global') }}</h2>
+      <div ref="tablist" class="nl-settings__tabs" role="tablist" aria-orientation="vertical" :aria-label="label('全域設定分頁', 'Global settings tabs')">
       <button
         v-for="(tab, index) in tabs"
         :id="`settings-tab-${tab.key}`"
@@ -65,8 +66,11 @@ function onKeydown(event: KeyboardEvent, index: number) {
       >
         {{ tab.text }}
       </button>
-    </div>
+      </div>
+    </aside>
 
+    <main class="nl-settings__main">
+      <h1 class="nl-settings__title">{{ label('全域設定', 'Global settings') }}</h1>
     <div
       id="settings-panel-general"
       v-show="active === 'general'"
@@ -96,49 +100,84 @@ function onKeydown(event: KeyboardEvent, index: number) {
     >
       <DeveloperSettings />
     </div>
+    </main>
   </section>
 </template>
 
 <style scoped>
 .nl-settings {
-  box-sizing: border-box;
-  max-width: 640px;
-  padding: 24px;
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  background: var(--surface-1);
 }
 
-.nl-settings__title {
-  margin: 0 0 24px;
-  font-size: 22px;
+.nl-settings__aside {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 220px;
+  background: var(--surface-0);
+  border-right: 1px solid var(--border);
+}
+
+.nl-settings__nav-title {
+  margin: 0;
+  padding: 12px 16px;
+  font-size: 15px;
+  line-height: 22px;
   font-weight: 600;
   color: var(--ink);
 }
 
 .nl-settings__tabs {
   display: flex;
-  flex-wrap: wrap;
-  gap: 20px;
-  margin-bottom: 24px;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 8px;
 }
 
 .nl-settings__tab {
-  padding: 8px 0;
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 8px;
   border: 0;
+  border-radius: var(--radius-md);
   background: none;
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--ink-muted);
+  font-size: 13px;
+  color: var(--ink);
   cursor: pointer;
 }
 
 .nl-settings__tab[aria-selected='true'] {
-  color: var(--ink);
-  font-weight: 600;
-  text-decoration: underline;
-  text-decoration-thickness: 2px;
-  text-underline-offset: 8px;
+  background: var(--accent-tint);
+  color: var(--accent-text);
 }
 
 .nl-settings__tab:hover {
+  background: var(--surface-2);
+}
+
+.nl-settings__main {
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 24px 32px;
+}
+
+.nl-settings__title {
+  margin: 0 0 24px;
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 600;
   color: var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nl-settings__tab {
+    transition: none;
+  }
 }
 </style>
