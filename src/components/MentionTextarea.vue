@@ -1,18 +1,29 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { listDerivedAliases } from '@/api/timeline'
 import { resolveMention } from '@/api/mention'
 import type { RelationLookup } from '@/components/slots/types'
+import { mentionTriggerAt, type MentionTrigger } from '@/db/mention'
+import { labelNow, useLabel } from '@/i18n/label'
 import {
-  formatMention,
-  highlightSegments,
-  mentionTriggerAt,
-  spliceMention,
-  type MentionTrigger,
-  type TextSegment,
-  type TokenState,
-} from '@/db/mention'
-import { useLabel } from '@/i18n/label'
+  anchorAt,
+  applyEdit,
+  diffEdit,
+  fromStored,
+  insertMention,
+  mapOffset,
+  refKey,
+  relabelAnchors,
+  retargetAnchor,
+  stripStray,
+  toStored,
+  type AnchoredText,
+  type Edit,
+  type MentionRef,
+  type Placeholders,
+  type ResolvedMention,
+} from '@/mention/anchors'
+import { useToastStore } from '@/stores/toast'
 import { useMentionResolution } from './useMentionResolution'
 
 const props = defineProps<{
@@ -30,58 +41,135 @@ interface PickItem {
   key: string
   label: string
   detail: string
-  insert: string
+  ref: MentionRef
+  text: string
+}
+
+interface AnchorOption {
+  key: string
+  text: string
+  detail: string
+  ref: MentionRef
+}
+
+interface AnchorMenu {
+  index: number
+  title: string
+  current: string
+  options: AnchorOption[]
+}
+
+interface Span {
+  text: string
+  start: number
+  end: number
+  anchor: boolean
+  missing: boolean
 }
 
 const area = ref<HTMLTextAreaElement | null>(null)
 const mirror = ref<HTMLDivElement | null>(null)
 const wrap = ref<HTMLDivElement | null>(null)
-const byRaw = useMentionResolution(computed(() => props.modelValue))
+const placeholders = computed<Placeholders>(() => ({
+  pending: label('〔解析中〕', '〔Resolving〕'),
+  entryMissing: label('〔已刪除條目〕', '〔Entry removed〕'),
+  aliasMissing: label('〔已刪除別名〕', '〔Alias removed〕'),
+}))
+const byKey = useMentionResolution(computed(() => props.modelValue))
 
+/** The display text and its anchors. The textarea value is written from `model.display`, never bound with :value. */
+const model = ref<AnchoredText>({ display: '', anchors: [] })
+/** The last stored string this field emitted or loaded. A prop equal to it is our own echo. */
+let emitted: string | null = null
 const focused = ref(false)
 
-const segments = computed(() =>
-  highlightSegments(props.modelValue, (raw): TokenState => {
-    const found = byRaw.value[raw]
-    if (!found) return 'pending'
-    return found.status === 'resolved' ? 'resolved' : 'broken'
-  }),
-)
-
-interface ShownSegment {
-  text: string
-  token?: NonNullable<TextSegment['token']>
-  start: number
-  end: number
-}
-
-/** Raw offsets let a click on the rendered text place the caret. Unfocused, resolved tokens show their display value. */
-const shown = computed<ShownSegment[]>(() => {
-  let start = 0
-  return segments.value.map((seg) => {
-    const end = start + seg.text.length
-    const at = start
-    start = end
-    const resolved = seg.token && byRaw.value[seg.token.raw]
-    const display = !focused.value && resolved?.status === 'resolved' ? resolved.display : seg.text
-    return { text: display, token: seg.token, start: at, end }
+const spans = computed<Span[]>(() => {
+  const { display, anchors } = model.value
+  const out: Span[] = []
+  const plain = (start: number, end: number) => ({
+    text: display.slice(start, end),
+    start,
+    end,
+    anchor: false,
+    missing: false,
   })
+  let cursor = 0
+  for (const a of anchors) {
+    if (a.start > cursor) out.push(plain(cursor, a.start))
+    out.push({
+      text: display.slice(a.start, a.start + a.length),
+      start: a.start,
+      end: a.start + a.length,
+      anchor: true,
+      missing: a.missing,
+    })
+    cursor = a.start + a.length
+  }
+  if (cursor < display.length) out.push(plain(cursor, display.length))
+  return out
 })
 /** A trailing newline needs a glyph, or the mirror is one line short. */
-const mirrorText = computed(() => (props.modelValue.endsWith('\n') ? ' ' : ''))
+const mirrorText = computed(() => (model.value.display.endsWith('\n') ? ' ' : ''))
 
 const listId = computed(() => `${props.inputId}-mentions`)
 const optionId = (i: number) => `${props.inputId}-mention-${i}`
 const open = ref(false)
 const items = ref<PickItem[]>([])
 const active = ref(0)
+const menu = ref<AnchorMenu | null>(null)
 const pos = ref({ top: 0, left: 0 })
 const pickerStyle = computed(() => ({ top: `${pos.value.top}px`, left: `${pos.value.left}px` }))
 const activeId = computed(() => (open.value ? optionId(active.value) : undefined))
 
 let trigger: MentionTrigger | null = null
 let composing = false
+let relabelDeferred = false
 let requestSeq = 0
+let menuSeq = 0
+
+/** Loads a stored string. Called when the prop changes from outside this field. */
+function loadStored(stored: string) {
+  model.value = fromStored(stored, byKey.value, placeholders.value)
+  emitted = stored
+  writeArea(model.value.display)
+}
+
+/** Writes display text into the textarea as one minimal range change, so native undo and selection survive. */
+function writeArea(text: string, caret?: number) {
+  const el = area.value
+  if (!el) return
+  const selStart = el.selectionStart
+  const selEnd = el.selectionEnd
+  let edit: Edit | null = null
+  if (el.value !== text) {
+    edit = diffEdit(el.value, text)
+    el.setRangeText(text.slice(edit.start, edit.newEnd), edit.start, edit.oldEnd, 'preserve')
+  }
+  if (caret !== undefined) el.setSelectionRange(caret, caret)
+  else if (edit && document.activeElement === el) el.setSelectionRange(mapOffset(edit, selStart), mapOffset(edit, selEnd))
+}
+
+/** Folds the textarea value into the model and emits the stored string when it changed. Returns the caret in display text. */
+function applyTyped(raw: string, caret: number): number {
+  model.value = applyEdit(model.value, raw, caret)
+  const at = stripStray(raw.slice(0, caret)).length
+  if (raw !== model.value.display) writeArea(model.value.display, at)
+  emitStored()
+  return at
+}
+
+function emitStored() {
+  const stored = toStored(model.value.display, model.value.anchors)
+  if (stored === emitted) return
+  emitted = stored
+  emit('update:modelValue', stored)
+}
+
+function relabelNow() {
+  model.value = relabelAnchors(model.value, byKey.value, placeholders.value)
+  writeArea(model.value.display)
+  nextTick(grow)
+}
 
 /** Fits the height to the longer of the raw text and the rendered text. CSS max-height caps it. */
 function grow() {
@@ -96,30 +184,42 @@ function syncScroll() {
   if (area.value && mirror.value) mirror.value.scrollTop = area.value.scrollTop
 }
 
-/** Caret index in the raw text for a click on the rendered text. Tokens go to their end. */
-function rawCaretAt(event: MouseEvent): number {
+/** Caret index in the display text for a click on the mirror. Plain text maps to its end when the browser cannot say. */
+function caretAt(event: MouseEvent): number {
   const target = (event.target as HTMLElement).closest<HTMLElement>('[data-start]')
-  if (!target) return props.modelValue.length
+  if (!target) return model.value.display.length
   const start = Number(target.dataset.start)
-  if (target.classList.contains('mt-token')) return Number(target.dataset.end)
   const range = document.caretRangeFromPoint?.(event.clientX, event.clientY)
   if (range && target.contains(range.startContainer)) return start + range.startOffset
-  return Number(target.dataset.end)
+  return target.classList.contains('mt-token') ? start : Number(target.dataset.end)
 }
 
-/** Unfocused, a click edits the raw text at the clicked spot. */
+/** Unfocused, a click focuses the field at the clicked spot. A click on an anchor opens its alias menu. */
 function onMirrorDown(event: MouseEvent) {
   const el = area.value
   if (!el || focused.value) return
   event.preventDefault()
-  const at = rawCaretAt(event)
+  const at = caretAt(event)
   focused.value = true
   el.focus()
   el.setSelectionRange(at, at)
+  const index = anchorAt(model.value, at)
+  if (index >= 0) openMenu(index)
 }
 
-function onBlur() {
+function onAreaClick() {
+  const el = area.value
+  if (!el || el.selectionStart !== el.selectionEnd) return
+  const index = anchorAt(model.value, el.selectionStart)
+  if (index >= 0) openMenu(index)
+  else closeMenu()
+}
+
+function onBlur(event: FocusEvent) {
+  const next = event.relatedTarget as Node | null
+  if (menu.value && next && wrap.value?.contains(next)) return
   close()
+  closeMenu()
   focused.value = false
 }
 
@@ -127,6 +227,11 @@ function close() {
   open.value = false
   trigger = null
   requestSeq++
+}
+
+function closeMenu() {
+  menu.value = null
+  menuSeq++
 }
 
 /** Below the field, flipped above when that would leave the viewport, clamped to its width. */
@@ -144,9 +249,7 @@ async function suggestEntries(query: string): Promise<PickItem[]> {
   if (!props.lookup) return []
   const refs = await props.lookup.search(query, null)
   return refs.flatMap((r) =>
-    r.handle
-      ? [{ key: r.id, label: r.name, detail: `@${r.handle}`, insert: formatMention({ handle: r.handle }) }]
-      : [],
+    r.handle ? [{ key: r.id, label: r.name, detail: `@${r.handle}`, ref: { entryId: r.id }, text: r.name }] : [],
   )
 }
 
@@ -157,9 +260,11 @@ async function suggestAliases(handle: string, query: string): Promise<PickItem[]
   const aliases = await listDerivedAliases(found.entryId)
   return aliases.flatMap((a) => {
     const key = `${a.head}:${a.otherHandle}`
-    if (!key.toLowerCase().startsWith(q)) return []
+    const first = a.values[0]
+    if (!first || !key.toLowerCase().startsWith(q)) return []
     const detail = a.values.map((v) => v.text).join('、')
-    return [{ key, label: key, detail, insert: formatMention({ handle, head: a.head, other: a.otherHandle }) }]
+    const ref = { entryId: found.entryId, relationId: a.relationId, idx: 1 }
+    return [{ key, label: key, detail, ref, text: first.text }]
   })
 }
 
@@ -177,18 +282,56 @@ async function refreshPicker(value: string, caret: number) {
   if (open.value) placePicker()
 }
 
+/** Replaces the typed trigger with an anchor for the chosen item. */
 function pick(i: number) {
   const el = area.value
   const item = items.value[i]
-  if (!el || !item || !trigger) return
-  const spliced = spliceMention(el.value, trigger, el.selectionStart, item.insert)
+  const current = trigger
+  if (!el || !item || !current) return
+  const at = el.selectionStart
   close()
-  el.value = spliced.text
-  emit('update:modelValue', spliced.text)
-  nextTick(() => {
-    el.setSelectionRange(spliced.caret, spliced.caret)
-    grow()
-  })
+  model.value = insertMention(model.value, { start: current.start, end: at }, item.ref, item.text)
+  writeArea(model.value.display, current.start + item.text.length)
+  emitStored()
+  nextTick(grow)
+}
+
+/** Lists the entry's own name and its relation aliases, one option per value. */
+async function openMenu(index: number) {
+  const a = model.value.anchors[index]
+  if (!a) return
+  const seq = ++menuSeq
+  const holder = a.ref.entryId
+  const r: ResolvedMention | undefined = byKey.value[refKey(a.ref)]
+  const name = r?.name || model.value.display.slice(a.start, a.start + a.length)
+  const options: AnchorOption[] = [
+    { key: refKey({ entryId: holder }), text: name, detail: label('主要', 'Primary'), ref: { entryId: holder } },
+  ]
+  try {
+    for (const alias of await listDerivedAliases(holder)) {
+      alias.values.forEach((v, i) => {
+        const ref = { entryId: holder, relationId: alias.relationId, idx: i + 1 }
+        const detail = `${label('關係', 'Relation')}:${alias.otherHandle}`
+        options.push({ key: refKey(ref), text: v.text, detail, ref })
+      })
+    }
+  } catch (e) {
+    useToastStore().pushError(e, labelNow('無法讀取別名', 'Could not load aliases'))
+  }
+  if (seq !== menuSeq) return
+  menu.value = { index, title: label(`引用 ${name}`, `Mention ${name}`), current: refKey(a.ref), options }
+  placePicker(260, 240)
+}
+
+/** Points the anchor at the chosen reference and its text. */
+function choose(option: AnchorOption) {
+  const m = menu.value
+  if (!m) return
+  closeMenu()
+  model.value = retargetAnchor(model.value, m.index, option.ref, option.text)
+  writeArea(model.value.display)
+  emitStored()
+  nextTick(grow)
 }
 
 function move(step: number) {
@@ -198,7 +341,13 @@ function move(step: number) {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (!open.value || event.isComposing) return
+  if (event.isComposing) return
+  if (menu.value && event.key === 'Escape') {
+    closeMenu()
+    event.preventDefault()
+    return
+  }
+  if (!open.value) return
   if (event.key === 'ArrowDown') move(1)
   else if (event.key === 'ArrowUp') move(-1)
   else if (event.key === 'Enter' || event.key === 'Tab') pick(active.value)
@@ -207,13 +356,18 @@ function onKeydown(event: KeyboardEvent) {
   event.preventDefault()
 }
 
+/**
+ * Outside composition, each input is applied at once. Browser undo arrives the same way, and an undo that
+ * restores a dropped anchor's text leaves that text plain (known limit).
+ */
 function onInput(event: Event) {
   const el = event.target as HTMLTextAreaElement
   focused.value = true
-  emit('update:modelValue', el.value)
-  grow()
   if (composing || (event as InputEvent).isComposing) return close()
-  refreshPicker(el.value, el.selectionStart)
+  closeMenu()
+  const at = applyTyped(el.value, el.selectionStart)
+  grow()
+  refreshPicker(model.value.display, at)
 }
 
 function onCompositionStart() {
@@ -222,29 +376,47 @@ function onCompositionStart() {
   close()
 }
 
+/** IME text is applied once, here. The value is not rewritten during composition. */
 function onCompositionEnd() {
   composing = false
+  const el = area.value
+  if (el) refreshPicker(model.value.display, applyTyped(el.value, el.selectionStart))
+  if (relabelDeferred) {
+    relabelDeferred = false
+    relabelNow()
+  }
 }
 
 watch(
   () => props.modelValue,
-  () => nextTick(grow),
+  (value) => {
+    if (composing || value === emitted) return
+    loadStored(value)
+  },
+  { immediate: true },
 )
-watch([focused, byRaw], () => nextTick(grow), { deep: true })
+watch(byKey, () => {
+  if (composing) relabelDeferred = true
+  else relabelNow()
+})
+watch(model, () => nextTick(grow))
+watch(focused, () => nextTick(grow))
+onMounted(() => {
+  writeArea(model.value.display)
+  grow()
+})
 </script>
 
 <template>
   <div ref="wrap" class="mt-field" :class="{ 'is-readonly': disabled, 'is-rendered': !focused }">
     <div ref="mirror" class="mt-mirror" aria-hidden="true" @mousedown="onMirrorDown">
-      <template v-for="(seg, i) in shown" :key="i">
+      <template v-for="(seg, i) in spans" :key="i">
         <span
-          v-if="seg.token"
+          v-if="seg.anchor"
           class="mt-token"
-          :class="`is-${seg.token.state}`"
+          :class="{ 'is-missing': seg.missing }"
           :data-start="seg.start"
           :data-end="seg.end"
-          :title="focused ? undefined : seg.token.raw"
-          :aria-label="focused ? undefined : seg.token.raw"
           >{{ seg.text }}</span
         >
         <span v-else :data-start="seg.start" :data-end="seg.end">{{ seg.text }}</span>
@@ -261,12 +433,12 @@ watch([focused, byRaw], () => nextTick(grow), { deep: true })
       :aria-expanded="open ? 'true' : 'false'"
       :aria-controls="open ? listId : undefined"
       :aria-activedescendant="activeId"
-      :value="modelValue"
       :readonly="disabled"
       :aria-disabled="disabled ? 'true' : undefined"
       :aria-invalid="invalid ? 'true' : undefined"
       @input="onInput"
       @keydown="onKeydown"
+      @click="onAreaClick"
       @scroll="syncScroll"
       @focus="focused = true"
       @blur="onBlur"
@@ -295,6 +467,36 @@ watch([focused, byRaw], () => nextTick(grow), { deep: true })
         <small>{{ item.detail }}</small>
       </li>
     </ul>
+    <div
+      v-if="menu"
+      class="mt-menu"
+      role="dialog"
+      :aria-label="menu.title"
+      :style="pickerStyle"
+      @mousedown.prevent
+      @keydown.esc="closeMenu"
+    >
+      <p class="mt-menu__title">{{ menu.title }}</p>
+      <div role="radiogroup" :aria-label="menu.title">
+        <label
+          v-for="opt in menu.options"
+          :key="opt.key"
+          class="mt-radio"
+          :class="{ 'is-checked': opt.key === menu.current }"
+        >
+          <input
+            type="radio"
+            :name="`${inputId}-anchor`"
+            :value="opt.key"
+            :checked="opt.key === menu.current"
+            @change="choose(opt)"
+          />
+          <span>{{ opt.text }}</span>
+          <small>{{ opt.detail }}</small>
+        </label>
+      </div>
+      <p class="mt-menu__note">{{ label('只影響此處引用,匯出時顯示所選別名。', 'Only this mention changes. Export shows the chosen alias.') }}</p>
+    </div>
   </div>
 </template>
 
@@ -343,16 +545,21 @@ watch([focused, byRaw], () => nextTick(grow), { deep: true })
   pointer-events: none;
 }
 .mt-field.is-readonly .mt-mirror { background: var(--surface-0); color: var(--ink-disabled); }
-.mt-token { background: var(--accent-tint); color: var(--accent-text); border-radius: 3px; }
-.mt-token.is-pending { background: var(--accent-tint); }
-.mt-token.is-broken {
+.mt-token {
+  background: var(--accent-tint);
+  color: var(--accent-text);
+  text-decoration: underline dotted var(--accent-text);
+  text-underline-offset: 3px;
+  border-radius: 3px;
+}
+.mt-token.is-missing {
   background: transparent;
   color: var(--danger);
   text-decoration: underline dashed var(--danger);
-  text-underline-offset: 3px;
 }
 
-.mt-picker {
+.mt-picker,
+.mt-menu {
   position: absolute;
   z-index: 10;
   box-sizing: border-box;
@@ -367,6 +574,22 @@ watch([focused, byRaw], () => nextTick(grow), { deep: true })
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
 }
+.mt-menu { width: 260px; }
+.mt-menu__title { margin: 4px 8px; color: var(--ink); font-size: 13px; font-weight: 600; }
+.mt-menu__note { margin: 4px 8px; color: var(--ink-muted); font-size: 12px; }
+.mt-radio {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: var(--radius-xs);
+  color: var(--ink);
+  font-size: 13px;
+  cursor: pointer;
+}
+.mt-radio.is-checked { background: var(--accent-tint); color: var(--accent-text); }
+.mt-radio small { margin-left: auto; color: var(--ink-muted); font-size: 12px; }
+.mt-radio input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .mt-option {
   display: flex;
   flex-direction: column;

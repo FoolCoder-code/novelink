@@ -1,16 +1,24 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { listDerivedAliases } from '@/api/timeline'
-import { resolveMention, resolveMentions } from '@/api/mention'
+import { resolveMention, resolveMentionIds } from '@/api/mention'
 import type { RelationLookup } from './slots/types'
 import MentionTextarea from './MentionTextarea.vue'
 
-vi.mock('@/api/mention', () => ({ resolveMention: vi.fn(), resolveMentions: vi.fn() }))
+vi.mock('@/api/mention', () => ({ resolveMention: vi.fn(), resolveMentionIds: vi.fn() }))
 vi.mock('@/api/timeline', () => ({ listDerivedAliases: vi.fn() }))
 
-const hero = { id: 'e1', name: 'Hero', typeId: 't', handle: 'hero' }
-const ann = { id: 'e2', name: 'Ann', typeId: 't', handle: 'ann' }
+const O = ''
+const C = ''
+const T = (body: string) => `${O}${body}${C}`
+/** Test setup shows the secondary language, so placeholders and labels are bilingual. */
+const PENDING = '〔解析中〕 〔Resolving〕'
+const GONE_ENTRY = '〔已刪除條目〕 〔Entry removed〕'
+const mounted: { unmount: () => void }[] = []
+
+const hero = { id: 'e1', name: '林默', typeId: 't', handle: 'hero' }
+const ann = { id: 'e2', name: '沈舟', typeId: 't', handle: 'ann' }
 
 function lookup(): RelationLookup {
   return { names: {}, search: vi.fn().mockResolvedValue([hero, ann]) }
@@ -27,6 +35,7 @@ function mountArea(props: Record<string, unknown> = {}) {
       'onUpdate:modelValue': (value: string) => wrapper.setProps({ modelValue: value }),
     },
   })
+  mounted.push(wrapper)
   return wrapper
 }
 
@@ -40,106 +49,106 @@ async function type(wrapper: ReturnType<typeof mountArea>, value: string, isComp
   await flushPromises()
 }
 
+/** Replaces the textarea value with the caret at `caret`, as a browser edit would. */
+async function edit(wrapper: ReturnType<typeof mountArea>, value: string, caret: number) {
+  const area = wrapper.find('textarea')
+  area.element.value = value
+  area.element.setSelectionRange(caret, caret)
+  await area.trigger('input')
+  await flushPromises()
+}
+
+function emittedAt(wrapper: ReturnType<typeof mountArea>, i = -1) {
+  return wrapper.emitted('update:modelValue')?.at(i)?.[0]
+}
+
+const ok = (entryId: string, name: string, handle = 'hero') => ({
+  status: 'ok',
+  displayText: name,
+  handle,
+  name,
+  typeId: 't',
+  entryId,
+})
+
+afterEach(() => {
+  mounted.splice(0).forEach((w) => w.unmount())
+})
+
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.mocked(resolveMention).mockReset()
-  vi.mocked(resolveMentions).mockReset().mockResolvedValue([])
+  vi.mocked(resolveMentionIds).mockReset().mockResolvedValue([])
   vi.mocked(listDerivedAliases).mockReset().mockResolvedValue([])
 })
 
-const heroResolved = { status: 'resolved', entryId: 'e1', display: 'Hero', kind: { type: 'name' } } as const
-
-/** Mounts with the raw text, waits out the resolve debounce and returns the wrapper. */
+/** Mounts with a stored string, waits out the resolve debounce and returns the wrapper. */
 async function mountResolved(modelValue: string, results: unknown[]) {
-  vi.mocked(resolveMentions).mockResolvedValue(results as never)
+  vi.mocked(resolveMentionIds).mockResolvedValue(results as never)
   const wrapper = mountArea({ modelValue })
-  await vi.waitFor(() => expect(wrapper.find('.mt-token').classes()).not.toContain('is-pending'), { timeout: 3000 })
+  await vi.waitFor(() => expect(resolveMentionIds).toHaveBeenCalled(), { timeout: 3000 })
+  await flushPromises()
   return wrapper
 }
 
-describe('MentionTextarea rendered view', () => {
-  it('shows the resolved display value while unfocused and keeps the raw text in title', async () => {
-    const wrapper = await mountResolved('見 @hero', [heroResolved])
-    const token = wrapper.find('.mt-token.is-resolved')
-    expect(token.text()).toBe('Hero')
-    expect(token.attributes('title')).toBe('@hero')
-    expect(wrapper.find('.mt-mirror').text()).toBe('見 Hero')
-    expect(wrapper.find('.mt-field').classes()).toContain('is-rendered')
-  })
-
-  it('shows the raw mention text while focused and returns to the rendered view on blur', async () => {
-    const wrapper = await mountResolved('見 @hero', [heroResolved])
-    const area = wrapper.find('textarea')
-    await area.trigger('focus')
-    expect(wrapper.find('.mt-token.is-resolved').text()).toBe('@hero')
-    expect(wrapper.find('.mt-field').classes()).not.toContain('is-rendered')
-    await area.trigger('blur')
-    expect(wrapper.find('.mt-token.is-resolved').text()).toBe('Hero')
-    expect(wrapper.find('.mt-field').classes()).toContain('is-rendered')
-  })
-
-  it('keeps unresolved mentions raw with the broken style', async () => {
-    const wrapper = await mountResolved('見 @hero 與 @nobody', [
-      heroResolved,
-      { status: 'unresolved', reason: { code: 'unknownHandle' } },
-    ])
-    expect(wrapper.find('.mt-token.is-broken').text()).toBe('@nobody')
-    expect(wrapper.find('.mt-token.is-broken').attributes('title')).toBe('@nobody')
-    expect(wrapper.find('.mt-mirror').text()).toBe('見 Hero 與 @nobody')
-  })
-
-  it('keeps the stored value raw and emits nothing on focus or blur', async () => {
-    const wrapper = await mountResolved('見 @hero', [heroResolved])
-    const area = wrapper.find('textarea')
-    await area.trigger('focus')
-    await area.trigger('blur')
+describe('MentionTextarea display', () => {
+  it('shows the display text in the textarea and the mirror, and keeps the token in the stored value', async () => {
+    const wrapper = await mountResolved(`見 ${T('e:e1')} 後`, [ok('e1', '林默')])
+    expect(wrapper.find('textarea').element.value).toBe('見 林默 後')
+    expect(wrapper.find('.mt-mirror').text()).toBe('見 林默 後')
+    expect(wrapper.find('.mt-token').text()).toBe('林默')
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
-    expect(area.element.value).toBe('見 @hero')
   })
 
-  it('switches to the raw text and places the caret at the end of a clicked token', async () => {
-    const wrapper = await mountResolved('見 @hero 後', [heroResolved])
-    const token = wrapper.find('.mt-token.is-resolved')
-    await token.trigger('mousedown')
-    const area = wrapper.find('textarea').element
+  it('shows the same display text while focused and returns to the rendered view on blur', async () => {
+    const wrapper = await mountResolved(`見 ${T('e:e1')} 後`, [ok('e1', '林默')])
+    const area = wrapper.find('textarea')
+    await area.trigger('focus')
     expect(wrapper.find('.mt-field').classes()).not.toContain('is-rendered')
-    expect(area.selectionStart).toBe('見 @hero'.length)
-    expect(area.selectionEnd).toBe('見 @hero'.length)
+    expect(area.element.value).toBe('見 林默 後')
+    await area.trigger('blur')
+    expect(wrapper.find('.mt-field').classes()).toContain('is-rendered')
+    expect(area.element.value).toBe('見 林默 後')
   })
 
-  it('places the caret at the end when the click lands outside the text', async () => {
-    const wrapper = await mountResolved('見 @hero', [heroResolved])
-    await wrapper.find('.mt-mirror').trigger('mousedown')
-    expect(wrapper.find('textarea').element.selectionStart).toBe('見 @hero'.length)
+  it('shows a placeholder until the mention is resolved, without blocking editing', async () => {
+    const wrapper = mountArea({ modelValue: `見 ${T('e:e1')}` })
+    expect(wrapper.find('.mt-mirror').text()).toBe(`見 ${PENDING}`)
+    await edit(wrapper, `見 ${PENDING}字`, 6 + PENDING.length)
+    expect(emittedAt(wrapper)).toBe(`見 ${T('e:e1')}字`)
   })
 
-  it('closes the picker on blur', async () => {
-    const wrapper = mountArea()
-    await type(wrapper, '@h')
-    expect(wrapper.find('[role="listbox"]').exists()).toBe(true)
-    await wrapper.find('textarea').trigger('blur')
-    expect(wrapper.find('[role="listbox"]').exists()).toBe(false)
-  })
-})
-
-describe('MentionTextarea highlight', () => {
-  it('styles resolved and broken mentions in the raw text and leaves the rest plain', async () => {
-    const wrapper = await mountResolved('見 @hero 與 @nobody', [
-      heroResolved,
-      { status: 'unresolved', reason: { code: 'unknownHandle' } },
+  it('keeps a missing reference as a broken anchor with its placeholder', async () => {
+    const wrapper = await mountResolved(`甲${T('e:e9')}乙`, [
+      { status: 'entryMissing', displayText: '', handle: '', name: '', typeId: '', entryId: 'e9' },
     ])
-    await wrapper.find('textarea').trigger('focus')
-    expect(wrapper.find('.mt-token.is-resolved').text()).toBe('@hero')
-    expect(wrapper.find('.mt-token.is-broken').text()).toBe('@nobody')
-    expect(wrapper.find('.mt-mirror').text()).toBe('見 @hero 與 @nobody')
+    expect(wrapper.find('.mt-token.is-missing').text()).toBe(GONE_ENTRY)
+    expect(wrapper.find('textarea').element.value).toBe(`甲${GONE_ENTRY}乙`)
   })
 
-  it('requests resolution for the distinct raw mentions after the debounce', async () => {
+  it('shows a legacy literal @handle as typed and makes no resolution call for it', async () => {
+    const wrapper = mountArea({ modelValue: '見 @hero' })
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 250))
+    expect(wrapper.find('.mt-token').exists()).toBe(false)
+    expect(wrapper.find('textarea').element.value).toBe('見 @hero')
+    expect(resolveMentionIds).not.toHaveBeenCalled()
+  })
+
+  it('updates the shown names when the resolution arrives later, without emitting', async () => {
+    vi.mocked(resolveMentionIds).mockResolvedValue([ok('e1', '林默改名')] as never)
+    const wrapper = mountArea({ modelValue: `見 ${T('e:e1')}` })
+    await vi.waitFor(() => expect(wrapper.find('.mt-token').text()).toBe('林默改名'), { timeout: 3000 })
+    expect(wrapper.find('textarea').element.value).toBe('見 林默改名')
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+  })
+
+  it('requests resolution for the distinct stored refs after the debounce', async () => {
     vi.useFakeTimers()
-    vi.mocked(resolveMentions).mockResolvedValue([heroResolved, { status: 'unresolved', reason: { code: 'unknownHandle' } }])
-    mountArea({ modelValue: '見 @hero 與 @nobody' })
+    vi.mocked(resolveMentionIds).mockResolvedValue([ok('e1', '林默'), { status: 'entryMissing', displayText: '', handle: '', name: '', typeId: '', entryId: 'e9' }] as never)
+    mountArea({ modelValue: `${T('e:e1')}與${T('e:e9')}${T('e:e1')}` })
     await vi.advanceTimersByTimeAsync(250)
-    expect(resolveMentions).toHaveBeenCalledWith(['@hero', '@nobody'])
+    expect(resolveMentionIds).toHaveBeenCalledWith([{ entryId: 'e1' }, { entryId: 'e9' }])
     vi.useRealTimers()
   })
 
@@ -155,43 +164,64 @@ describe('MentionTextarea highlight', () => {
   })
 })
 
-describe('MentionTextarea autocomplete', () => {
-  it('opens the entry list after @ and inserts the chosen handle', async () => {
+describe('MentionTextarea edits around anchors', () => {
+  it('emits the stored token with the anchor kept when text is typed after it', async () => {
+    const wrapper = await mountResolved(`${T('e:e1')}`, [ok('e1', '林默')])
+    await edit(wrapper, '林默x', 3)
+    expect(emittedAt(wrapper)).toBe(`${T('e:e1')}x`)
+  })
+
+  it('shifts the anchor when text is typed before it', async () => {
+    const wrapper = await mountResolved(`${T('e:e1')}`, [ok('e1', '林默')])
+    await edit(wrapper, 'a林默', 1)
+    expect(emittedAt(wrapper)).toBe(`a${T('e:e1')}`)
+    expect(wrapper.find('.mt-token').text()).toBe('林默')
+  })
+
+  it('turns the anchor into plain text when typing inside it', async () => {
+    const wrapper = await mountResolved(`見 ${T('e:e1')} 後`, [ok('e1', '林默')])
+    await edit(wrapper, '見 林x默 後', 4)
+    expect(emittedAt(wrapper)).toBe('見 林x默 後')
+    expect(wrapper.find('.mt-token').exists()).toBe(false)
+  })
+
+  it('keeps an undo that restores the old text as plain text', async () => {
+    const wrapper = await mountResolved(`見 ${T('e:e1')} 後`, [ok('e1', '林默')])
+    await edit(wrapper, '見 林 後', 3)
+    await edit(wrapper, '見 林默 後', 4)
+    expect(emittedAt(wrapper)).toBe('見 林默 後')
+    expect(wrapper.find('.mt-token').exists()).toBe(false)
+  })
+
+  it('strips stray private-use characters from a paste and keeps the anchors', async () => {
+    const wrapper = await mountResolved(`${T('e:e1')}`, [ok('e1', '林默')])
+    await edit(wrapper, `林默${O}@x${C}`, 6)
+    expect(emittedAt(wrapper)).toBe(`${T('e:e1')}@x`)
+    expect(wrapper.find('textarea').element.value).toBe('林默@x')
+  })
+
+  it('keeps a pasted @ as plain text', async () => {
     const wrapper = mountArea()
-    await type(wrapper, '見 @')
-    const options = wrapper.findAll('[role="option"]')
-    expect(options.map((o) => o.text())).toEqual(['Hero@hero', 'Ann@ann'])
-    expect(wrapper.find('textarea').attributes('aria-expanded')).toBe('true')
+    await edit(wrapper, 'mail@hero.com', 13)
+    expect(emittedAt(wrapper)).toBe('mail@hero.com')
+  })
+})
+
+describe('MentionTextarea IME composition', () => {
+  it('does not emit or rewrite the value during composition and applies the result on compositionend', async () => {
+    const wrapper = await mountResolved(`見 ${T('e:e1')}`, [ok('e1', '林默')])
     const area = wrapper.find('textarea')
-    await area.trigger('keydown', { key: 'ArrowDown' })
-    expect(wrapper.find('[role="option"].is-active').text()).toContain('Ann')
-    await area.trigger('keydown', { key: 'Enter' })
-    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['見 @ann'])
-    expect(wrapper.find('[role="listbox"]').exists()).toBe(false)
-  })
-
-  it('inserts with Tab and closes on Escape', async () => {
-    const wrapper = mountArea()
-    await type(wrapper, '@')
-    await wrapper.find('textarea').trigger('keydown', { key: 'Escape' })
-    expect(wrapper.find('[role="listbox"]').exists()).toBe(false)
-    await type(wrapper, '@h')
-    await wrapper.find('textarea').trigger('keydown', { key: 'Tab' })
-    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['@hero'])
-  })
-
-  it('lists the derived alias keys after the handle and a colon', async () => {
-    vi.mocked(resolveMention).mockResolvedValue({ status: 'resolved', entryId: 'e1', display: 'Hero', kind: { type: 'name' } })
-    vi.mocked(listDerivedAliases).mockResolvedValue([
-      { key: 'k', relationId: 'r', side: 'target', otherEntryId: 'e2', otherHandle: 'ann', head: '徒弟', values: [{ id: 'v', text: '甲', sort: 0 }] },
-    ])
-    const wrapper = mountArea()
-    await type(wrapper, '@hero:')
-    expect(resolveMention).toHaveBeenCalledWith('@hero')
-    expect(listDerivedAliases).toHaveBeenCalledWith('e1')
-    expect(wrapper.find('[role="option"]').text()).toContain('徒弟:ann')
-    await wrapper.find('textarea').trigger('keydown', { key: 'Enter' })
-    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['@hero:徒弟:ann'])
+    await area.trigger('focus')
+    await area.trigger('compositionstart')
+    area.element.value = '見 林默ni'
+    area.element.setSelectionRange(6, 6)
+    await area.trigger('input', { isComposing: true })
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    expect(area.element.value).toBe('見 林默ni')
+    await area.trigger('compositionend')
+    await flushPromises()
+    expect(emittedAt(wrapper)).toBe(`見 ${T('e:e1')}ni`)
+    expect(wrapper.find('.mt-token').text()).toBe('林默')
   })
 
   it('does not open the list while IME composition is active', async () => {
@@ -199,7 +229,7 @@ describe('MentionTextarea autocomplete', () => {
     await wrapper.find('textarea').trigger('compositionstart')
     await type(wrapper, '@', true)
     expect(wrapper.find('[role="listbox"]').exists()).toBe(false)
-    expect(resolveMention).not.toHaveBeenCalled()
+    expect(resolveMentionIds).not.toHaveBeenCalled()
     await wrapper.find('textarea').trigger('compositionend')
     await type(wrapper, '@h')
     expect(wrapper.find('[role="listbox"]').exists()).toBe(true)
@@ -210,5 +240,123 @@ describe('MentionTextarea autocomplete', () => {
     await type(wrapper, '@')
     await wrapper.find('textarea').trigger('keydown', { key: 'Enter', isComposing: true })
     expect(wrapper.emitted('update:modelValue')?.some((e) => e[0] === '@hero')).toBe(false)
+  })
+})
+
+describe('MentionTextarea entry picker', () => {
+  it('opens the entry list after @ and inserts an anchor for the chosen entry', async () => {
+    const wrapper = mountArea()
+    await type(wrapper, '見 @')
+    const options = wrapper.findAll('[role="option"]')
+    expect(options.map((o) => o.text())).toEqual(['林默@hero', '沈舟@ann'])
+    expect(wrapper.find('textarea').attributes('aria-expanded')).toBe('true')
+    const area = wrapper.find('textarea')
+    await area.trigger('keydown', { key: 'ArrowDown' })
+    expect(wrapper.find('[role="option"].is-active').text()).toContain('沈舟')
+    await area.trigger('keydown', { key: 'Enter' })
+    expect(emittedAt(wrapper)).toBe(`見 ${T('e:e2')}`)
+    expect(area.element.value).toBe('見 沈舟')
+    expect(wrapper.find('[role="listbox"]').exists()).toBe(false)
+  })
+
+  it('inserts with Tab and closes on Escape', async () => {
+    const wrapper = mountArea()
+    await type(wrapper, '@')
+    await wrapper.find('textarea').trigger('keydown', { key: 'Escape' })
+    expect(wrapper.find('[role="listbox"]').exists()).toBe(false)
+    await type(wrapper, '@h')
+    await wrapper.find('textarea').trigger('keydown', { key: 'Tab' })
+    expect(emittedAt(wrapper)).toBe(T('e:e1'))
+    expect(wrapper.find('textarea').element.value).toBe('林默')
+  })
+
+  it('lists the derived alias keys after the handle and a colon, and inserts an alias anchor', async () => {
+    vi.mocked(resolveMention).mockResolvedValue({ status: 'resolved', entryId: 'e1', display: '林默', kind: { type: 'name' } })
+    vi.mocked(listDerivedAliases).mockResolvedValue([
+      { key: 'k', relationId: 'r9', side: 'target', otherEntryId: 'e2', otherHandle: 'ann', head: '徒弟', values: [{ id: 'v', text: '甲', sort: 0 }] },
+    ])
+    const wrapper = mountArea()
+    await type(wrapper, '@hero:')
+    expect(resolveMention).toHaveBeenCalledWith('@hero')
+    expect(listDerivedAliases).toHaveBeenCalledWith('e1')
+    expect(wrapper.find('[role="option"]').text()).toContain('徒弟:ann')
+    await wrapper.find('textarea').trigger('keydown', { key: 'Enter' })
+    expect(emittedAt(wrapper)).toBe(T('a:e1:r9:1'))
+    expect(wrapper.find('textarea').element.value).toBe('甲')
+  })
+})
+
+describe('MentionTextarea alias picker', () => {
+  const aliases = [
+    {
+      key: 'k',
+      relationId: 'r9',
+      side: 'target',
+      otherEntryId: 'e2',
+      otherHandle: 'ann',
+      head: '徒弟',
+      values: [
+        { id: 'v1', text: '甲', sort: 0 },
+        { id: 'v2', text: '乙', sort: 1 },
+      ],
+    },
+  ]
+
+  it('opens for an anchor clicked while unfocused, listing the entry name and its alias values', async () => {
+    vi.mocked(listDerivedAliases).mockResolvedValue(aliases as never)
+    const wrapper = await mountResolved(`見 ${T('e:e1')}`, [ok('e1', '林默')])
+    await wrapper.find('.mt-token').trigger('mousedown')
+    await flushPromises()
+    const dialog = wrapper.find('[role="dialog"]')
+    expect(dialog.attributes('aria-label')).toBe('引用 林默 Mention 林默')
+    const radios = wrapper.findAll('input[type="radio"]')
+    expect(radios.map((r) => r.element.getAttribute('value'))).toEqual([
+      'e:e1',
+      'a:e1:r9:1',
+      'a:e1:r9:2',
+    ])
+    expect(dialog.text()).toContain('只影響此處引用,匯出時顯示所選別名。')
+    expect(dialog.text()).toContain('關係 Relation:ann')
+  })
+
+  it('opens when the textarea caret lands inside an anchor', async () => {
+    vi.mocked(listDerivedAliases).mockResolvedValue([])
+    const wrapper = await mountResolved(`見 ${T('e:e1')}`, [ok('e1', '林默')])
+    const area = wrapper.find('textarea')
+    await area.trigger('focus')
+    area.element.setSelectionRange(3, 3)
+    await area.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+  })
+
+  it('swaps the anchor to the chosen alias value and its display text', async () => {
+    vi.mocked(listDerivedAliases).mockResolvedValue(aliases as never)
+    const wrapper = await mountResolved(`見 ${T('e:e1')} 後`, [ok('e1', '林默')])
+    await wrapper.find('.mt-token').trigger('mousedown')
+    await flushPromises()
+    await wrapper.findAll('input[type="radio"]')[2].trigger('change')
+    expect(emittedAt(wrapper)).toBe(`見 ${T('a:e1:r9:2')} 後`)
+    expect(wrapper.find('textarea').element.value).toBe('見 乙 後')
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+  })
+
+  it('switches back to the entry name', async () => {
+    vi.mocked(listDerivedAliases).mockResolvedValue(aliases as never)
+    const wrapper = await mountResolved(`${T('a:e1:r9:1')}`, [ok('e1', '林默')])
+    await wrapper.find('.mt-token').trigger('mousedown')
+    await flushPromises()
+    await wrapper.findAll('input[type="radio"]')[0].trigger('change')
+    expect(emittedAt(wrapper)).toBe(T('e:e1'))
+  })
+
+  it('closes on Escape without changing the anchor', async () => {
+    vi.mocked(listDerivedAliases).mockResolvedValue(aliases as never)
+    const wrapper = await mountResolved(`${T('e:e1')}`, [ok('e1', '林默')])
+    await wrapper.find('.mt-token').trigger('mousedown')
+    await flushPromises()
+    await wrapper.find('[role="dialog"]').trigger('keydown', { key: 'Escape' })
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 })
