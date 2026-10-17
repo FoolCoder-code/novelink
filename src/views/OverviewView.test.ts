@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -207,4 +209,21 @@ describe('OverviewView', () => {
     expect(wrapper.findAll('li.tile')).toHaveLength(0)
     expect(wrapper.text()).not.toContain('載入中')
   })
+
+  it('uses one count | text | chevron grid for expanded and empty rows', async () => {
+    const wrapper = mountView('project')
+    await flushPromises()
+
+    expect(wrapper.find('.attention summary').classes()).toContain('attention-row')
+    expect(wrapper.findAll('.attention')[1].find('p').classes()).toContain('attention-row')
+    expect(readRule('.attention-row')).toMatch(/grid-template-columns:\s*32px minmax\(0,\s*1fr\) 16px/)
+    expect(readRule('.attention-row')).toMatch(/text-align:\s*start/)
+    expect(readRule('.num')).toMatch(/justify-self:\s*start/)
+  })
 })
+
+function readRule(selector: string): string {
+  const css = readFileSync(resolve(process.cwd(), 'src/views/OverviewView.vue'), 'utf8')
+  const start = css.indexOf(`${selector} {`)
+  return start < 0 ? '' : css.slice(start, css.indexOf('}', start))
+}
