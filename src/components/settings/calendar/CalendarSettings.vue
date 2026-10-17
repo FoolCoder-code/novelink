@@ -13,8 +13,8 @@ import RulesetEditor from './RulesetEditor.vue'
 import RulesetTester from './RulesetTester.vue'
 import { blankDraft, draftFrom, toInput, validateDraft, type DraftErrors, type RulesetDraft } from './rulesetDraft'
 
-/** The origin this window owns: `project` in a project, `group` in a group. */
-export type OwnOrigin = 'project' | 'group'
+/** The origin this window owns. */
+type OwnOrigin = 'project' | 'group'
 
 const props = defineProps<{ own: OwnOrigin }>()
 
