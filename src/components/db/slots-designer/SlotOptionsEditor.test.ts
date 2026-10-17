@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import type { SlotKind } from '@/api/world'
 import type { Options, SubField } from '@/db/slots'
 import { useToastStore } from '@/stores/toast'
@@ -225,5 +225,21 @@ describe('SlotOptionsEditor LIST and TABLE', () => {
     const list = make('LIST', { itemFields }, { disabled: true })
     await list.find('.nl-pill__add').trigger('click')
     expect(list.emitted('update:options')).toBeUndefined()
+  })
+})
+
+describe('SlotOptionsEditor language', () => {
+  afterEach(() => {
+    localStorage.setItem('novelink.primaryLanguage', 'zh-Hant')
+    localStorage.setItem('novelink.secondaryLanguage', 'en')
+  })
+
+  it('shows English only when primary is English and secondary is off', () => {
+    localStorage.setItem('novelink.primaryLanguage', 'en')
+    localStorage.setItem('novelink.secondaryLanguage', 'off')
+    const wrapper = make('TABLE', { columns: [], defaultView: 'table' })
+    expect(wrapper.text()).toContain('Default view')
+    expect(wrapper.text()).not.toContain('預設檢視')
+    expect(wrapper.find('[role="radiogroup"]').attributes('aria-label')).toBe('Default view')
   })
 })
