@@ -253,7 +253,6 @@ function fieldClass(field: EventField) {
         v-if="!locked('participants')"
         :id="`${uid}-participant`"
         class="nl-input"
-        :value=""
         :aria-label="label('加入參與者', 'Add participant')"
         @change="addParticipant($event)"
       >
