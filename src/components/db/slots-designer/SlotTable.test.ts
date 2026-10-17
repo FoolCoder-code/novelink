@@ -173,3 +173,37 @@ describe('SlotTable language', () => {
     language.setSecondary('en')
   })
 })
+
+describe('SlotTable origin rows', () => {
+  const mixed: DraftRow[] = [
+    row('g1', { name: '身分', origin: 'group' }),
+    row('p1', { name: '外號', origin: 'project' }),
+    row('p2', { name: '座右銘', origin: 'project' }),
+  ]
+
+  it('tags group rows 群組 and project rows 專案 and leaves own rows untagged', () => {
+    const wrapper = mountTable({ rows: [...mixed, row('o1', { name: '自有', origin: 'own' })] })
+    expect(wrapper.findAll('.st__origin').map((tag) => tag.text())).toEqual(['群組 Group', '專案 Project', '專案 Project'])
+  })
+
+  it('renders no move controls for group rows', () => {
+    const wrapper = mountTable({ rows: mixed })
+    const groupRow = wrapper.findAll('tbody tr')[0]
+    expect(groupRow.findAll('button').filter((b) => b.attributes('aria-label')?.includes('移'))).toHaveLength(0)
+  })
+
+  it('moves only project rows and disables the first and last of them', () => {
+    const wrapper = mountTable({ rows: mixed })
+    const trs = wrapper.findAll('tbody tr')
+    expect(trs[1].find('[aria-label="上移 Move up"]').attributes('disabled')).toBeDefined()
+    expect(trs[1].find('[aria-label="下移 Move down"]').attributes('disabled')).toBeUndefined()
+    expect(trs[2].find('[aria-label="上移 Move up"]').attributes('disabled')).toBeUndefined()
+    expect(trs[2].find('[aria-label="下移 Move down"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('emits move for a project row', async () => {
+    const wrapper = mountTable({ rows: mixed })
+    await wrapper.findAll('tbody tr')[2].find('[aria-label="上移 Move up"]').trigger('click')
+    expect(wrapper.emitted('move')).toEqual([['p2', -1]])
+  })
+})

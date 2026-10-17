@@ -6,6 +6,7 @@ import type { Slot } from '@/api/world'
 import EntityShape from '@/components/db/EntityShape.vue'
 import SlotInspector from '@/components/db/slots-designer/SlotInspector.vue'
 import SlotTable from '@/components/db/slots-designer/SlotTable.vue'
+import { saveProjectSlots } from '@/components/db/slots-designer/saveProjectSlots'
 import { useSlotsDraft, type DraftPatch } from '@/components/db/slots-designer/useSlotsDraft'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useLabel } from '@/i18n/label'
@@ -28,12 +29,11 @@ const issues = computed(() => draft.errors())
 const typeId = computed(() => String(route.params.typeId))
 const prefix = computed(() => (route.path.startsWith('/group/db') ? '/group/db' : '/db'))
 const type = computed(() => db.typeById(typeId.value))
-const readOnly = computed(() => db.isGroupType(typeId.value) && session.kind === 'project')
+// A group type seen from a project: its group rows are read-only, project rows are editable.
+const projectSlotMode = computed(() => db.isGroupType(typeId.value) && session.kind === 'project')
 const typeNames = computed(() => Object.fromEntries(db.types.map((t) => [t.entryType.id, t.entryType.name])))
 const typeChoices = computed(() => db.types.map((t) => ({ id: t.entryType.id, name: t.entryType.name })))
-const canSave = computed(
-  () => !readOnly.value && draft.dirty.value && Object.keys(issues.value).length === 0 && !saving.value,
-)
+const canSave = computed(() => draft.dirty.value && Object.keys(issues.value).length === 0 && !saving.value)
 
 const loaded = ref(false)
 const saving = ref(false)
@@ -41,6 +41,7 @@ const selectedKey = ref<string | null>(null)
 const table = ref<InstanceType<typeof SlotTable> | null>(null)
 const selectedRow = computed(() => rows.value.find((row) => row.key === selectedKey.value) ?? null)
 const selectedError = computed(() => (selectedKey.value ? issues.value[selectedKey.value] : undefined))
+const selectedGroupRow = computed(() => selectedRow.value?.origin === 'group')
 
 const guard = useUnsavedGuard(`slots:${typeId.value}`, {
   save: commit,
@@ -68,6 +69,11 @@ onBeforeRouteUpdate((to, from) => {
   if (to.params.typeId === from.params.typeId) return true
   return dirtyStore.confirmDiscard()
 })
+
+async function reloadSaved(): Promise<Slot[]> {
+  await db.loadSlots(typeId.value)
+  return db.slots[typeId.value] ?? []
+}
 
 function rebase(saved: Slot[]) {
   const previousKey = selectedKey.value
@@ -97,18 +103,30 @@ async function commit(): Promise<void> {
   }
   saving.value = true
   try {
-    rebase(await saveSlots(typeId.value, draft.toDrafts()))
+    if (projectSlotMode.value) await saveProjectSlots(typeId.value, draft.projectPlan())
+    else rebase(await saveSlots(typeId.value, draft.toDrafts()))
   } catch (e) {
     toast.pushError(e)
+    // Project saves are not atomic, so the draft is replaced by what the backend holds.
+    if (projectSlotMode.value) await reloadAfterFailure()
     throw e
   } finally {
     saving.value = false
   }
   try {
     await db.loadSlots(typeId.value)
+    if (projectSlotMode.value) rebase(db.slots[typeId.value] ?? [])
     await db.refresh()
   } catch {
     /* the draft is already rebased on the saved slots */
+  }
+}
+
+async function reloadAfterFailure() {
+  try {
+    rebase(await reloadSaved())
+  } catch {
+    /* the toast already explains the failure */
   }
 }
 
@@ -121,7 +139,7 @@ async function onSave() {
 }
 
 function addSlot() {
-  selectedKey.value = draft.add()
+  selectedKey.value = draft.add('TEXT', projectSlotMode.value ? 'project' : 'own')
 }
 
 function updateSelected(patch: DraftPatch) {
@@ -159,14 +177,12 @@ function deleteSelected() {
           </div>
         </div>
         <div class="dsv__actions">
-          <button type="button" class="nl-btn nl-btn--secondary" :disabled="readOnly" @click="addSlot">{{ label('新增欄位', 'Add field') }}</button>
+          <button type="button" class="nl-btn nl-btn--secondary" @click="addSlot">{{ label('新增欄位', 'Add field') }}</button>
           <button type="button" class="nl-btn nl-btn--primary" :disabled="!canSave" @click="onSave">
             {{ saving ? label('儲存中…', 'Saving…') : label('儲存', 'Save') }}
           </button>
         </div>
       </header>
-
-      <p v-if="readOnly" role="note" class="dsv__note">{{ label('這是群組的類型，請在群組中修改', 'This type belongs to the group') }}</p>
 
       <div class="dsv__body">
         <SlotTable
@@ -175,7 +191,6 @@ function deleteSelected() {
           :selected-key="selectedKey"
           :errors="issues"
           :type-names="typeNames"
-          :disabled="readOnly"
           @select="(key) => (selectedKey = key)"
           @move="(key, delta) => draft.move(key, delta)"
         />
@@ -184,7 +199,7 @@ function deleteSelected() {
           :row="selectedRow"
           :error="selectedError"
           :type-choices="typeChoices"
-          :disabled="readOnly"
+          :disabled="selectedGroupRow"
           @update="updateSelected"
           @delete="deleteSelected"
         />
@@ -251,15 +266,6 @@ function deleteSelected() {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-}
-.dsv__note {
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface-0);
-  color: var(--ink-muted);
-  font-size: 13px;
 }
 .dsv__body {
   display: grid;
