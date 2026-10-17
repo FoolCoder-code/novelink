@@ -22,6 +22,13 @@ const emit = defineEmits<{
 const kinds = Object.keys(SLOT_KIND_LABELS) as SlotKind[]
 const body = ref<HTMLElement | null>(null)
 
+// Row click selects the slot, except when the press lands on another control (move, etc.).
+function onRowClick(event: MouseEvent, key: string) {
+  const control = (event.target as Element | null)?.closest('button, input, select, textarea, a')
+  if (control && !control.classList.contains('st__name')) return
+  emit('select', key)
+}
+
 function focusRow(key: string) {
   const index = props.rows.findIndex((row) => row.key === key)
   body.value?.querySelectorAll<HTMLButtonElement>('.st__name')[index]?.focus()
@@ -50,13 +57,10 @@ defineExpose({ focusRow })
             :key="row.key"
             :aria-current="row.key === selectedKey ? 'true' : undefined"
             :class="{ 'st__row--selected': row.key === selectedKey }"
+            @click="onRowClick($event, row.key)"
           >
             <td>
-              <button
-                type="button"
-                class="st__name"
-                @click="emit('select', row.key)"
-              >
+              <button type="button" class="st__name">
                 {{ row.name }}
               </button>
               <span v-if="errors[row.key]" class="nl-help nl-help--error st__error">{{ errors[row.key] }}</span>
@@ -151,6 +155,9 @@ defineExpose({ focusRow })
 }
 .st__table tbody tr:last-child td {
   border-bottom: 0;
+}
+.st__table tbody tr {
+  cursor: pointer;
 }
 .st__row--selected td {
   background: var(--accent-tint);
