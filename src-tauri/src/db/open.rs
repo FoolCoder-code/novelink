@@ -289,12 +289,12 @@ mod tests {
     }
 
     #[test]
-    fn fresh_project_and_group_reach_version_four() {
+    fn fresh_project_and_group_reach_version_five() {
         let dir = tempfile::tempdir().unwrap();
         let g = create_group(&dir.path().join("g.db"), "G").unwrap();
         let p = create_project(&dir.path().join("p.db"), "P", None).unwrap();
-        assert_eq!(version(&g), 4);
-        assert_eq!(version(&p), 4);
+        assert_eq!(version(&g), 5);
+        assert_eq!(version(&p), 5);
     }
 
     #[test]

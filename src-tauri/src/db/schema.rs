@@ -216,6 +216,15 @@ DROP INDEX relation_aliases_unique_text;
 CREATE UNIQUE INDEX relation_aliases_unique_side_text ON relation_aliases(relation_id, side, text);
 ";
 
+/// Version 5: the entry name column, backfilled from the primary alias, and the handle-sync flag.
+const V5: &str = "
+ALTER TABLE entries ADD COLUMN name TEXT NOT NULL DEFAULT '';
+ALTER TABLE entries ADD COLUMN handle_sync INTEGER NOT NULL DEFAULT 0 CHECK (handle_sync IN (0, 1));
+UPDATE entries SET name = COALESCE(
+  (SELECT a.text FROM entry_aliases a WHERE a.entry_id = entries.id AND a.is_primary = 1), ''
+);
+";
+
 /// Version 3: columns, then handles for existing entries, then unique indexes. One transaction.
 fn upgrade_v3(tx: &Transaction, columns: &str, indexes: &str) -> Result<()> {
     tx.execute_batch(V3_COLUMNS)?;
@@ -271,20 +280,24 @@ fn backfill_handles(tx: &Transaction) -> Result<()> {
 
 /// Version 1 = shared DDL plus the project-only tables. Version 2 = unique indexes.
 /// Version 3 = handles and alias keys. Version 4 = two-way relations and alias sides.
+/// Version 5 = entry name and handle-sync flag.
 pub const PROJECT_MIGRATIONS: &[Step] = &[
     Step::Sql(concat!(common_ddl!(), project_ddl!())),
     Step::Sql(concat!(shared_v2_ddl!(), project_v2_ddl!())),
     Step::Rust(upgrade_v3_project),
     Step::Sql(V4),
+    Step::Sql(V5),
 ];
 
 /// Version 1 = shared DDL plus the group-only tables. Version 2 = unique indexes.
 /// Version 3 = handles and alias keys. Version 4 = two-way relations and alias sides.
+/// Version 5 = entry name and handle-sync flag.
 pub const GROUP_MIGRATIONS: &[Step] = &[
     Step::Sql(concat!(common_ddl!(), group_ddl!())),
     Step::Sql(shared_v2_ddl!()),
     Step::Rust(upgrade_v3_group),
     Step::Sql(V4),
+    Step::Sql(V5),
 ];
 
 /// Applies pending steps, one transaction each, bumping `user_version`.
@@ -407,13 +420,13 @@ mod tests {
     fn fresh_files_reach_current_version_and_migrate_is_noop() {
         let dir = tempfile::tempdir().unwrap();
         let mut g = create_group(&dir.path().join("g.db"), "G").unwrap();
-        assert_eq!(version(&g), 4);
+        assert_eq!(version(&g), 5);
         migrate(&mut g, Kind::Group).unwrap();
-        assert_eq!(version(&g), 4);
+        assert_eq!(version(&g), 5);
         let mut p = create_project(&dir.path().join("p.db"), "P", None).unwrap();
-        assert_eq!(version(&p), 4);
+        assert_eq!(version(&p), 5);
         migrate(&mut p, Kind::Project).unwrap();
-        assert_eq!(version(&p), 4);
+        assert_eq!(version(&p), 5);
     }
 
     #[test]
@@ -526,7 +539,7 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let mut conn = v2_file(&dir.path().join("v2.db"), kind, &fixture());
             migrate(&mut conn, kind).unwrap();
-            assert_eq!(version(&conn), 4);
+            assert_eq!(version(&conn), 5);
 
             let rows = handles(&conn);
             assert_eq!(rows.len(), fixture().len());
@@ -642,8 +655,8 @@ mod tests {
                 (a.join().unwrap(), b.join().unwrap())
             });
             let (a, b) = (a.unwrap(), b.unwrap());
-            assert_eq!(version(&a), 4);
-            assert_eq!(version(&b), 4);
+            assert_eq!(version(&a), 5);
+            assert_eq!(version(&b), 5);
             assert_eq!(handles(&a), handles(&b));
         }
     }
@@ -685,7 +698,7 @@ mod tests {
             let mut conn = v3_file(&dir.path().join("v3.db"), kind);
             seed_v3_relation(&conn);
             migrate(&mut conn, kind).unwrap();
-            assert_eq!(version(&conn), 4);
+            assert_eq!(version(&conn), 5);
 
             let (bidi, side): (i64, String) = conn
                 .query_row(
@@ -749,8 +762,8 @@ mod tests {
                 });
                 (a.join().unwrap(), b.join().unwrap())
             });
-            assert_eq!(version(&a.unwrap()), 4);
-            assert_eq!(version(&b.unwrap()), 4);
+            assert_eq!(version(&a.unwrap()), 5);
+            assert_eq!(version(&b.unwrap()), 5);
         }
     }
 
@@ -879,28 +892,89 @@ mod tests {
             err,
             DbError::NewerSchema {
                 found: 99,
-                supported: 4
+                supported: 5
             }
         ));
         assert_eq!(version(&conn), 99);
     }
 
     #[test]
-    fn version_five_file_is_rejected() {
+    fn version_six_file_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("p.db");
         drop(create_project(&path, "P", None).unwrap());
         let mut conn = open_project(&path).unwrap().0;
-        conn.execute_batch("PRAGMA user_version = 5").unwrap();
+        conn.execute_batch("PRAGMA user_version = 6").unwrap();
         let err = migrate(&mut conn, Kind::Project).unwrap_err();
         assert!(matches!(
             err,
             DbError::NewerSchema {
-                found: 5,
-                supported: 4
+                found: 6,
+                supported: 5
             }
         ));
-        assert_eq!(version(&conn), 5);
+        assert_eq!(version(&conn), 6);
+    }
+
+    /// A version-4 file: steps 1-4 run by hand, `user_version` = 4.
+    fn v4_file(path: &Path, kind: Kind) -> Connection {
+        let steps = match kind {
+            Kind::Project => PROJECT_MIGRATIONS,
+            Kind::Group => GROUP_MIGRATIONS,
+        };
+        let mut conn = v3_file(path, kind);
+        let tx = conn.transaction().unwrap();
+        run_sql(&tx, &steps[3]);
+        tx.commit().unwrap();
+        conn.execute_batch("PRAGMA user_version = 4").unwrap();
+        conn
+    }
+
+    /// `(id, name, handle_sync)` of every entry, ordered by id.
+    fn names(conn: &Connection) -> Vec<(String, String, i64)> {
+        let mut stmt = conn
+            .prepare("SELECT id, name, handle_sync FROM entries ORDER BY id")
+            .unwrap();
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn version_five_backfills_names_from_primary_alias() {
+        for kind in [Kind::Project, Kind::Group] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut conn = v4_file(&dir.path().join("v4.db"), kind);
+            insert_entry(&conn, "e1");
+            insert_entry(&conn, "e2");
+            insert_entry(&conn, "e3");
+            conn.execute_batch(
+                "INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort) VALUES
+                   ('a1', 'e1', 'Ann', 1, 0),
+                   ('a2', 'e1', 'Annie', 0, 1),
+                   ('a3', 'e2', 'Second', 0, 0),
+                   ('a4', 'e2', 'Primary', 1, 1);",
+            )
+            .unwrap();
+
+            migrate(&mut conn, kind).unwrap();
+            assert_eq!(version(&conn), 5);
+            let expected = vec![
+                ("e1".to_string(), "Ann".to_string(), 0),
+                ("e2".to_string(), "Primary".to_string(), 0),
+                ("e3".to_string(), String::new(), 0),
+            ];
+            assert_eq!(names(&conn), expected);
+            let kept: i64 = conn
+                .query_row("SELECT count(*) FROM entry_aliases", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(kept, 4);
+
+            migrate(&mut conn, kind).unwrap();
+            assert_eq!(version(&conn), 5);
+            assert_eq!(names(&conn), expected);
+        }
     }
 
     #[test]
