@@ -115,6 +115,8 @@ pub fn run() {
             commands::manuscript::mentions_replace,
             commands::manuscript::scene_appearances,
             commands::manuscript::scenes_mentioning,
+            commands::manuscript::entry_first_appearance,
+            commands::manuscript::entries_first_appearance,
             commands::mention::mention_resolve,
             commands::calendar::calendar_rulesets_list,
             commands::calendar::calendar_ruleset_create,

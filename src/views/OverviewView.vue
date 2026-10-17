@@ -97,15 +97,15 @@ function subtitle(): string {
 }
 
 async function loadManuscript(): Promise<Manuscript> {
-  const [words, tree, wordCounts] = await Promise.all([
+  const [book, tree, wordCounts] = await Promise.all([
     getManuscriptBookWordCount(),
     getManuscriptTree(),
     getManuscriptWordCounts(),
   ])
   const chapters = tree
     .filter((node) => node.kind === 'chapter')
-    .map((node) => ({ id: node.id, title: node.title, wordCount: wordCounts[node.id] ?? node.wordCount }))
-  return { words, chapters }
+    .map((node) => ({ id: node.id, title: node.title, wordCount: wordCounts[node.id]?.words ?? node.wordCount }))
+  return { words: book.words, chapters }
 }
 
 async function load() {

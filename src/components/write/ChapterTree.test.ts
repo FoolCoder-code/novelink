@@ -6,11 +6,11 @@ import ChapterTree from './ChapterTree.vue'
 
 // v1 > c1 > s1, s2; c2 at the root
 const nodes: ManuscriptNode[] = [
-  { id: 'v1', parentId: null, kind: 'volume', title: '第一卷', bodyJson: null, wordCount: 0, sort: 0 },
-  { id: 'c1', parentId: 'v1', kind: 'chapter', title: '第 1 章', bodyJson: null, wordCount: 0, sort: 0 },
-  { id: 's1', parentId: 'c1', kind: 'scene', title: '場景 1.1', bodyJson: null, wordCount: 0, sort: 0 },
-  { id: 's2', parentId: 'c1', kind: 'scene', title: '場景 1.2', bodyJson: null, wordCount: 0, sort: 1 },
-  { id: 'c2', parentId: null, kind: 'chapter', title: '第 2 章', bodyJson: null, wordCount: 0, sort: 1 },
+  { id: 'v1', parentId: null, kind: 'volume', title: '第一卷', bodyJson: null, wordCount: 0, wordCountAll: 0, sort: 0 },
+  { id: 'c1', parentId: 'v1', kind: 'chapter', title: '第 1 章', bodyJson: null, wordCount: 0, wordCountAll: 0, sort: 0 },
+  { id: 's1', parentId: 'c1', kind: 'scene', title: '場景 1.1', bodyJson: null, wordCount: 0, wordCountAll: 0, sort: 0 },
+  { id: 's2', parentId: 'c1', kind: 'scene', title: '場景 1.2', bodyJson: null, wordCount: 0, wordCountAll: 0, sort: 1 },
+  { id: 'c2', parentId: null, kind: 'chapter', title: '第 2 章', bodyJson: null, wordCount: 0, wordCountAll: 0, sort: 1 },
 ]
 
 const counts = { v1: 38210, c1: 12480, s1: 4860, s2: 7620, c2: 0 }

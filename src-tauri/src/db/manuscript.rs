@@ -44,8 +44,19 @@ pub struct Node {
     pub kind: NodeKind,
     pub title: String,
     pub body_json: Option<String>,
+    /// Without punctuation. Only scenes carry a count.
     pub word_count: i64,
+    /// With punctuation.
+    pub word_count_all: i64,
     pub sort: i64,
+}
+
+/// Rollup counts: `words` without punctuation, `all` with it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WordCounts {
+    pub words: i64,
+    pub all: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -53,6 +64,8 @@ pub struct Node {
 pub struct MentionInput {
     pub entry_id: String,
     pub alias_id: Option<String>,
+    /// Character offset of the mention token start in the scene's stored plain text, 0-based.
+    /// The editor fills it. A first appearance uses the smallest position in its scene.
     pub position: i64,
 }
 
@@ -61,6 +74,19 @@ pub struct MentionInput {
 pub struct Appearance {
     pub entry_id: String,
     pub count: i64,
+    /// Null when the entry is missing from the project.
+    pub name: Option<String>,
+    pub type_id: Option<String>,
+}
+
+/// The first scene in manuscript order that mentions an entry. `path` runs from the top ancestor
+/// down to the scene, and `index` is the smallest mention position in that scene.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FirstAppearance {
+    pub scene_id: String,
+    pub path: Vec<String>,
+    pub index: i64,
 }
 
 fn node_from_row(r: &Row) -> rusqlite::Result<Node> {
@@ -79,7 +105,15 @@ fn node_from_row(r: &Row) -> rusqlite::Result<Node> {
         title: r.get(3)?,
         body_json: r.get(4)?,
         word_count: r.get(5)?,
-        sort: r.get(6)?,
+        word_count_all: r.get(6)?,
+        sort: r.get(7)?,
+    })
+}
+
+fn word_counts_from_row(r: &Row) -> rusqlite::Result<WordCounts> {
+    Ok(WordCounts {
+        words: r.get(0)?,
+        all: r.get(1)?,
     })
 }
 
@@ -190,7 +224,7 @@ pub fn create_node(
 pub fn get_node(conn: &Connection, id: &str) -> Result<Node> {
     let node = conn
         .query_row(
-            "SELECT id, parent_id, kind, title, body_json, word_count, sort
+            "SELECT id, parent_id, kind, title, body_json, word_count, word_count_all, sort
              FROM manuscript_nodes WHERE id = ?1",
             [id],
             node_from_row,
@@ -201,7 +235,7 @@ pub fn get_node(conn: &Connection, id: &str) -> Result<Node> {
 
 pub fn list_children(conn: &Connection, parent_id: Option<&str>) -> Result<Vec<Node>> {
     let mut stmt = conn.prepare(
-        "SELECT id, parent_id, kind, title, body_json, word_count, sort
+        "SELECT id, parent_id, kind, title, body_json, word_count, word_count_all, sort
          FROM manuscript_nodes WHERE parent_id IS ?1 ORDER BY sort, id",
     )?;
     let nodes = stmt
@@ -213,7 +247,7 @@ pub fn list_children(conn: &Connection, parent_id: Option<&str>) -> Result<Vec<N
 /// All nodes, depth first: each parent is followed by its children, siblings by sort.
 pub fn list_tree(conn: &Connection) -> Result<Vec<Node>> {
     let mut stmt = conn.prepare(
-        "SELECT id, parent_id, kind, title, body_json, word_count, sort
+        "SELECT id, parent_id, kind, title, body_json, word_count, word_count_all, sort
          FROM manuscript_nodes ORDER BY sort, id",
     )?;
     let all = stmt
@@ -248,16 +282,24 @@ fn push_subtree(
 
 pub fn rename_node(conn: &Connection, id: &str, title: &str) -> Result<()> {
     let title = clean_title(title)?;
-    let changed = conn.execute(
+    let tx = begin_write(conn)?;
+    get_node(&tx, id)?;
+    let changed = tx.execute(
         "UPDATE manuscript_nodes SET title = ?2 WHERE id = ?1",
         params![id, title],
     )?;
-    expect_one(changed, id)
+    expect_one(changed, id)?;
+    tx.commit()?;
+    Ok(())
 }
 
 pub fn delete_node(conn: &Connection, id: &str) -> Result<()> {
-    let changed = conn.execute("DELETE FROM manuscript_nodes WHERE id = ?1", [id])?;
-    expect_one(changed, id)
+    let tx = begin_write(conn)?;
+    get_node(&tx, id)?;
+    let changed = tx.execute("DELETE FROM manuscript_nodes WHERE id = ?1", [id])?;
+    expect_one(changed, id)?;
+    tx.commit()?;
+    Ok(())
 }
 
 /// Moves a node under `new_parent` at `index` among its siblings. An index past the end appends.
@@ -299,15 +341,22 @@ pub fn move_node(
     Ok(())
 }
 
-/// Sets a scene's body and word count. The caller computes the count.
+/// Sets a scene's body and both counts. The caller computes them, and `word_count` must not
+/// exceed `word_count_all`.
 pub fn set_body(
     conn: &Connection,
     scene_id: &str,
     body_json: Option<&str>,
     word_count: i64,
+    word_count_all: i64,
 ) -> Result<()> {
     if word_count < 0 {
         return Err(DbError::Invalid("word count is negative".into()));
+    }
+    if word_count_all < word_count {
+        return Err(DbError::Invalid(
+            "word count with punctuation is below the count without".into(),
+        ));
     }
     if let Some(body) = body_json {
         serde_json::from_str::<serde_json::Value>(body)
@@ -318,15 +367,16 @@ pub fn set_body(
         return Err(DbError::Invalid("only scenes have a body".into()));
     }
     let changed = tx.execute(
-        "UPDATE manuscript_nodes SET body_json = ?2, word_count = ?3 WHERE id = ?1",
-        params![scene_id, body_json, word_count],
+        "UPDATE manuscript_nodes SET body_json = ?2, word_count = ?3, word_count_all = ?4
+         WHERE id = ?1",
+        params![scene_id, body_json, word_count, word_count_all],
     )?;
     tx.commit()?;
     expect_one(changed, scene_id)
 }
 
-/// A scene's own count, or the sum over the scenes under a chapter or volume.
-pub fn node_word_count(conn: &Connection, id: &str) -> Result<i64> {
+/// A scene's own counts, or the sum over the scenes under a chapter or volume.
+pub fn node_word_count(conn: &Connection, id: &str) -> Result<WordCounts> {
     kind_of(conn, id)?;
     Ok(conn.query_row(
         "WITH RECURSIVE sub(id) AS (
@@ -334,25 +384,59 @@ pub fn node_word_count(conn: &Connection, id: &str) -> Result<i64> {
            UNION ALL
            SELECT n.id FROM manuscript_nodes n JOIN sub s ON n.parent_id = s.id
          )
-         SELECT COALESCE(SUM(m.word_count), 0) FROM manuscript_nodes m
+         SELECT COALESCE(SUM(m.word_count), 0), COALESCE(SUM(m.word_count_all), 0)
+         FROM manuscript_nodes m
          WHERE m.kind = 'scene' AND m.id IN (SELECT id FROM sub)",
         [id],
-        |r| r.get(0),
+        word_counts_from_row,
     )?)
 }
 
-pub fn book_word_count(conn: &Connection) -> Result<i64> {
+pub fn book_word_count(conn: &Connection) -> Result<WordCounts> {
     Ok(conn.query_row(
         "WITH RECURSIVE sub(id) AS (
            SELECT id FROM manuscript_nodes WHERE parent_id IS NULL
            UNION ALL
            SELECT n.id FROM manuscript_nodes n JOIN sub s ON n.parent_id = s.id
          )
-         SELECT COALESCE(SUM(m.word_count), 0) FROM manuscript_nodes m
+         SELECT COALESCE(SUM(m.word_count), 0), COALESCE(SUM(m.word_count_all), 0)
+         FROM manuscript_nodes m
          WHERE m.kind = 'scene' AND m.id IN (SELECT id FROM sub)",
         [],
-        |r| r.get(0),
+        word_counts_from_row,
     )?)
+}
+
+/// Each scene adds its counts to itself and to every ancestor. Every node gets a row, even at zero.
+const WORD_COUNTS_SQL: &str = "
+    WITH RECURSIVE up(scene_id, anc_id) AS (
+        SELECT id, id FROM manuscript_nodes WHERE kind = 'scene'
+        UNION ALL
+        SELECT up.scene_id, n.parent_id FROM up
+        JOIN manuscript_nodes n ON n.id = up.anc_id
+        WHERE n.parent_id IS NOT NULL
+    )
+    SELECT n.id, COALESCE(SUM(m.word_count), 0), COALESCE(SUM(m.word_count_all), 0)
+    FROM manuscript_nodes n
+    LEFT JOIN up ON up.anc_id = n.id
+    LEFT JOIN manuscript_nodes m ON m.id = up.scene_id
+    GROUP BY n.id";
+
+/// The counts of every node, keyed by node id.
+pub fn word_counts_by_node(conn: &Connection) -> Result<HashMap<String, WordCounts>> {
+    let mut stmt = conn.prepare(WORD_COUNTS_SQL)?;
+    let counts = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                WordCounts {
+                    words: r.get(1)?,
+                    all: r.get(2)?,
+                },
+            ))
+        })?
+        .collect::<rusqlite::Result<HashMap<String, WordCounts>>>()?;
+    Ok(counts)
 }
 
 /// Replaces every mention of the scene in one transaction.
@@ -379,27 +463,112 @@ pub fn replace_mentions(
 
 pub fn scene_appearances(conn: &Connection, scene_id: &str) -> Result<Vec<Appearance>> {
     let mut stmt = conn.prepare(
-        "SELECT entry_id, COUNT(*) AS c FROM mentions WHERE scene_id = ?1
-         GROUP BY entry_id ORDER BY c DESC, entry_id",
+        "SELECT m.entry_id, COUNT(*) AS c, e.name, e.type_id FROM mentions m
+         LEFT JOIN entries e ON e.id = m.entry_id
+         WHERE m.scene_id = ?1
+         GROUP BY m.entry_id, e.name, e.type_id ORDER BY c DESC, m.entry_id",
     )?;
     let rows = stmt
         .query_map([scene_id], |r| {
             Ok(Appearance {
                 entry_id: r.get(0)?,
                 count: r.get(1)?,
+                name: r.get(2)?,
+                type_id: r.get(3)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<Appearance>>>()?;
     Ok(rows)
 }
 
+/// Rank of each scene in manuscript order, the order `list_tree` returns them in.
+fn scene_ranks(tree: &[Node]) -> HashMap<&str, usize> {
+    tree.iter()
+        .filter(|n| n.kind == NodeKind::Scene)
+        .enumerate()
+        .map(|(rank, n)| (n.id.as_str(), rank))
+        .collect()
+}
+
+/// Scenes that mention the entry, in manuscript order.
 pub fn scenes_mentioning(conn: &Connection, entry_id: &str) -> Result<Vec<String>> {
-    let mut stmt = conn
-        .prepare("SELECT DISTINCT scene_id FROM mentions WHERE entry_id = ?1 ORDER BY scene_id")?;
-    let ids = stmt
-        .query_map([entry_id], |r| r.get(0))?
+    let mut stmt = conn.prepare("SELECT DISTINCT scene_id FROM mentions WHERE entry_id = ?1")?;
+    let mut ids = stmt
+        .query_map([entry_id], |r| r.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<String>>>()?;
+    let tree = list_tree(conn)?;
+    let ranks = scene_ranks(&tree);
+    ids.sort_by_key(|id| ranks.get(id.as_str()).copied().unwrap_or(usize::MAX));
     Ok(ids)
+}
+
+/// Titles from the top ancestor down to the node itself.
+fn title_path(by_id: &HashMap<&str, &Node>, id: &str) -> Vec<String> {
+    let mut path = Vec::new();
+    let mut cursor = by_id.get(id).copied();
+    while let Some(node) = cursor {
+        path.push(node.title.clone());
+        cursor = node
+            .parent_id
+            .as_deref()
+            .and_then(|p| by_id.get(p).copied());
+    }
+    path.reverse();
+    path
+}
+
+/// The first mention of each entry in manuscript order, or only `entry_id`'s when given.
+fn first_appearances(
+    conn: &Connection,
+    entry_id: Option<&str>,
+) -> Result<HashMap<String, FirstAppearance>> {
+    let tree = list_tree(conn)?;
+    let ranks = scene_ranks(&tree);
+    let by_id: HashMap<&str, &Node> = tree.iter().map(|n| (n.id.as_str(), n)).collect();
+    let mut stmt = conn.prepare(
+        "SELECT scene_id, entry_id, MIN(position) FROM mentions
+         WHERE ?1 IS NULL OR entry_id = ?1 GROUP BY scene_id, entry_id",
+    )?;
+    let mut rows = stmt
+        .query_map([entry_id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<(String, String, i64)>>>()?;
+    rows.sort_by_key(|(scene, _, position)| {
+        let rank = ranks.get(scene.as_str()).copied().unwrap_or(usize::MAX);
+        (rank, *position)
+    });
+
+    let mut first = HashMap::new();
+    for (scene_id, entry, index) in rows {
+        if first.contains_key(&entry) {
+            continue;
+        }
+        let path = title_path(&by_id, &scene_id);
+        first.insert(
+            entry,
+            FirstAppearance {
+                scene_id,
+                path,
+                index,
+            },
+        );
+    }
+    Ok(first)
+}
+
+/// Where the entry first appears, or None when no scene mentions it.
+pub fn entry_first_appearance(conn: &Connection, entry_id: &str) -> Result<Option<FirstAppearance>> {
+    Ok(first_appearances(conn, Some(entry_id))?.remove(entry_id))
+}
+
+/// The first appearance of every entry that a scene mentions.
+pub fn entries_first_appearance(conn: &Connection) -> Result<HashMap<String, FirstAppearance>> {
+    first_appearances(conn, None)
 }
 
 #[cfg(test)]
@@ -593,21 +762,26 @@ mod tests {
         let c = create_node(&conn, None, NodeKind::Chapter, "c").unwrap();
         let s = create_node(&conn, Some(&c.id), NodeKind::Scene, "s").unwrap();
 
-        invalid(set_body(&conn, &c.id, Some("{}"), 0));
-        invalid(set_body(&conn, &s.id, Some("{not json"), 0));
-        invalid(set_body(&conn, &s.id, Some("{}"), -1));
-        not_found(set_body(&conn, "missing", None, 0));
+        invalid(set_body(&conn, &c.id, Some("{}"), 0, 0));
+        invalid(set_body(&conn, &s.id, Some("{not json"), 0, 0));
+        invalid(set_body(&conn, &s.id, Some("{}"), -1, 0));
+        invalid(set_body(&conn, &s.id, Some("{}"), 5, 4));
+        not_found(set_body(&conn, "missing", None, 0, 0));
 
-        set_body(&conn, &s.id, Some(r#"{"type":"doc"}"#), 42).unwrap();
+        set_body(&conn, &s.id, Some(r#"{"type":"doc"}"#), 42, 50).unwrap();
         let got = get_node(&conn, &s.id).unwrap();
         assert_eq!(got.body_json.as_deref(), Some(r#"{"type":"doc"}"#));
-        assert_eq!(got.word_count, 42);
-        set_body(&conn, &s.id, None, 0).unwrap();
+        assert_eq!((got.word_count, got.word_count_all), (42, 50));
+        set_body(&conn, &s.id, None, 0, 0).unwrap();
         assert_eq!(get_node(&conn, &s.id).unwrap().body_json, None);
     }
 
+    fn wc(words: i64, all: i64) -> WordCounts {
+        WordCounts { words, all }
+    }
+
     #[test]
-    fn word_counts_roll_up() {
+    fn word_counts_roll_up_both_numbers() {
         let (_dir, conn) = project();
         let v1 = create_node(&conn, None, NodeKind::Volume, "v1").unwrap();
         let v2 = create_node(&conn, None, NodeKind::Volume, "v2").unwrap();
@@ -619,17 +793,35 @@ mod tests {
         let s2 = create_node(&conn, Some(&c1.id), NodeKind::Scene, "s2").unwrap();
         let s3 = create_node(&conn, Some(&c2.id), NodeKind::Scene, "s3").unwrap();
         let s4 = create_node(&conn, Some(&loose.id), NodeKind::Scene, "s4").unwrap();
-        set_body(&conn, &s1.id, None, 10).unwrap();
-        set_body(&conn, &s2.id, None, 5).unwrap();
-        set_body(&conn, &s3.id, None, 7).unwrap();
-        set_body(&conn, &s4.id, None, 3).unwrap();
+        set_body(&conn, &s1.id, None, 10, 12).unwrap();
+        set_body(&conn, &s2.id, None, 5, 5).unwrap();
+        set_body(&conn, &s3.id, None, 7, 9).unwrap();
+        set_body(&conn, &s4.id, None, 3, 4).unwrap();
 
-        assert_eq!(node_word_count(&conn, &s1.id).unwrap(), 10);
-        assert_eq!(node_word_count(&conn, &c1.id).unwrap(), 15);
-        assert_eq!(node_word_count(&conn, &v1.id).unwrap(), 22);
-        assert_eq!(node_word_count(&conn, &v2.id).unwrap(), 0);
-        assert_eq!(book_word_count(&conn).unwrap(), 25);
+        assert_eq!(node_word_count(&conn, &s1.id).unwrap(), wc(10, 12));
+        assert_eq!(node_word_count(&conn, &c1.id).unwrap(), wc(15, 17));
+        assert_eq!(node_word_count(&conn, &v1.id).unwrap(), wc(22, 26));
+        assert_eq!(node_word_count(&conn, &v2.id).unwrap(), wc(0, 0));
+        assert_eq!(book_word_count(&conn).unwrap(), wc(25, 30));
         not_found(node_word_count(&conn, "missing"));
+
+        let bulk = word_counts_by_node(&conn).unwrap();
+        assert_eq!(bulk[&v1.id], wc(22, 26));
+        assert_eq!(bulk[&c2.id], wc(7, 9));
+        assert_eq!(bulk[&loose.id], wc(3, 4));
+        assert_eq!(bulk.len(), 10);
+    }
+
+    #[test]
+    fn rename_and_delete_missing_leave_the_tree_unchanged() {
+        let (_dir, conn) = project();
+        let c = create_node(&conn, None, NodeKind::Chapter, "c").unwrap();
+        not_found(rename_node(&conn, "missing", "x"));
+        not_found(delete_node(&conn, "missing"));
+        assert_eq!(get_node(&conn, &c.id).unwrap().title, "c");
+        rename_node(&conn, &c.id, "renamed").unwrap();
+        delete_node(&conn, &c.id).unwrap();
+        assert!(list_tree(&conn).unwrap().is_empty());
     }
 
     #[test]
@@ -649,7 +841,9 @@ mod tests {
             got,
             vec![Appearance {
                 entry_id: "c".into(),
-                count: 1
+                count: 1,
+                name: None,
+                type_id: None,
             }]
         );
 
@@ -708,10 +902,107 @@ mod tests {
         replace_mentions(&conn, &s2.id, &[mention("e1", None, 0)]).unwrap();
         replace_mentions(&conn, &s3.id, &[mention("e2", None, 0)]).unwrap();
 
-        let mut expected = vec![s1.id.clone(), s2.id.clone()];
-        expected.sort();
-        assert_eq!(scenes_mentioning(&conn, "e1").unwrap(), expected);
+        assert_eq!(
+            scenes_mentioning(&conn, "e1").unwrap(),
+            vec![s1.id.clone(), s2.id.clone()]
+        );
         assert!(scenes_mentioning(&conn, "none").unwrap().is_empty());
+    }
+
+    /// Ids are chosen so that id order is the reverse of manuscript order.
+    #[test]
+    fn scenes_mentioning_follows_manuscript_order_not_ids() {
+        let (_dir, conn) = project();
+        conn.execute_batch(
+            "INSERT INTO manuscript_nodes (id, parent_id, kind, title, sort) VALUES
+               ('v', NULL, 'volume', 'V', 0),
+               ('c1', 'v', 'chapter', 'C1', 0),
+               ('c2', 'v', 'chapter', 'C2', 1),
+               ('z', 'c1', 'scene', 'First', 0),
+               ('a', 'c2', 'scene', 'Second', 0);",
+        )
+        .unwrap();
+        replace_mentions(&conn, "a", &[mention("e1", None, 0)]).unwrap();
+        replace_mentions(&conn, "z", &[mention("e1", None, 0)]).unwrap();
+        assert_eq!(scenes_mentioning(&conn, "e1").unwrap(), ["z", "a"]);
+    }
+
+    #[test]
+    fn first_appearance_is_first_scene_in_manuscript_order() {
+        let (_dir, conn) = project();
+        conn.execute_batch(
+            "INSERT INTO manuscript_nodes (id, parent_id, kind, title, sort) VALUES
+               ('v', NULL, 'volume', 'Vol', 0),
+               ('c1', 'v', 'chapter', 'Ch1', 0),
+               ('c2', 'v', 'chapter', 'Ch2', 1),
+               ('z', 'c1', 'scene', 'First', 0),
+               ('a', 'c2', 'scene', 'Second', 0);",
+        )
+        .unwrap();
+        assert_eq!(entry_first_appearance(&conn, "e1").unwrap(), None);
+        replace_mentions(
+            &conn,
+            "a",
+            &[mention("e1", None, 5), mention("e1", None, 2), mention("e2", None, 7)],
+        )
+        .unwrap();
+        let only_a = FirstAppearance {
+            scene_id: "a".into(),
+            path: vec!["Vol".into(), "Ch2".into(), "Second".into()],
+            index: 2,
+        };
+        assert_eq!(entry_first_appearance(&conn, "e1").unwrap(), Some(only_a.clone()));
+
+        replace_mentions(&conn, "z", &[mention("e1", None, 9), mention("e1", None, 4)]).unwrap();
+        let first = FirstAppearance {
+            scene_id: "z".into(),
+            path: vec!["Vol".into(), "Ch1".into(), "First".into()],
+            index: 4,
+        };
+        assert_eq!(entry_first_appearance(&conn, "e1").unwrap(), Some(first.clone()));
+
+        let all = entries_first_appearance(&conn).unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!(all["e1"], first);
+        assert_eq!(all["e2"].scene_id, "a");
+        assert_eq!(all["e2"].index, 7);
+
+        delete_node(&conn, "z").unwrap();
+        assert_eq!(entry_first_appearance(&conn, "e1").unwrap(), Some(only_a));
+        delete_node(&conn, "a").unwrap();
+        assert_eq!(entry_first_appearance(&conn, "e1").unwrap(), None);
+        assert!(entries_first_appearance(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn appearances_carry_entry_name_and_type() {
+        let (_dir, conn) = project();
+        let c = create_node(&conn, None, NodeKind::Chapter, "c").unwrap();
+        let s = create_node(&conn, Some(&c.id), NodeKind::Scene, "s").unwrap();
+        conn.execute_batch(
+            "INSERT INTO entries (id, type_id, name, created_at, updated_at)
+               VALUES ('e1', 'person', 'Alice', 0, 0);",
+        )
+        .unwrap();
+        replace_mentions(&conn, &s.id, &[mention("e1", None, 0), mention("ghost", None, 1)]).unwrap();
+        let got = scene_appearances(&conn, &s.id).unwrap();
+        assert_eq!(
+            got,
+            vec![
+                Appearance {
+                    entry_id: "e1".into(),
+                    count: 1,
+                    name: Some("Alice".into()),
+                    type_id: Some("person".into()),
+                },
+                Appearance {
+                    entry_id: "ghost".into(),
+                    count: 1,
+                    name: None,
+                    type_id: None,
+                },
+            ]
+        );
     }
 
     #[test]

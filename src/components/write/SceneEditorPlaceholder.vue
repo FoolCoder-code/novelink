@@ -5,7 +5,8 @@ import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useLabel } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
 import { debounce } from '@/utils/debounce'
-import { countWords, decodeBody, encodeBody } from '@/utils/manuscriptText'
+import { decodeBody, encodeBody } from '@/utils/manuscriptText'
+import { countText } from '@/write/wordCount'
 
 // Placeholder editor: a later task replaces it and keeps the sceneId prop and saved event.
 const AUTOSAVE_MS = 800
@@ -41,7 +42,8 @@ async function persist() {
     return
   }
   try {
-    await setManuscriptBody(id, encodeBody(body), countWords(body))
+    const counts = countText(body)
+    await setManuscriptBody(id, encodeBody(body), counts.withoutPunct, counts.withPunct)
   } catch (error) {
     toast.pushError(error)
     throw error

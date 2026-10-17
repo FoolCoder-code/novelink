@@ -90,8 +90,8 @@ async function refresh() {
       getManuscriptBookWordCount(),
     ])
     nodes.value = tree
-    counts.value = wordCounts
-    bookTotal.value = book
+    counts.value = Object.fromEntries(Object.entries(wordCounts).map(([id, c]) => [id, c.words]))
+    bookTotal.value = book.words
   } catch (error) {
     toast.pushError(error)
   } finally {

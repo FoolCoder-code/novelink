@@ -155,7 +155,7 @@ fn record_project(registry: Option<&Path>, conn: &Connection, folder: &Path) {
         let id = meta_get(conn, "id")?.unwrap_or_default();
         let name = meta_get(conn, "name")?.unwrap_or_default();
         let group_id = meta_get(conn, "group_id")?;
-        Ok((id, name, group_id, book_word_count(conn)?, count_entries(conn)?))
+        Ok((id, name, group_id, book_word_count(conn)?.words, count_entries(conn)?))
     })();
     match row {
         Ok((id, name, group_id, words, entries)) => {

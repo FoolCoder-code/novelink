@@ -28,11 +28,11 @@ vi.mock('@tauri-apps/api/window', () => ({
 
 // 第一卷 > 第 1 章 > 場景 1.1, 場景 1.2; 第 2 章 at the root
 const tree: ManuscriptNode[] = [
-  { id: 'v1', parentId: null, kind: 'volume', title: '第一卷', bodyJson: null, wordCount: 0, sort: 0 },
-  { id: 'c1', parentId: 'v1', kind: 'chapter', title: '第 1 章', bodyJson: null, wordCount: 0, sort: 0 },
-  { id: 's1', parentId: 'c1', kind: 'scene', title: '場景 1.1', bodyJson: encodeBody('雨從黃昏'), wordCount: 4860, sort: 0 },
-  { id: 's2', parentId: 'c1', kind: 'scene', title: '場景 1.2', bodyJson: null, wordCount: 7620, sort: 1 },
-  { id: 'c2', parentId: null, kind: 'chapter', title: '第 2 章', bodyJson: null, wordCount: 0, sort: 1 },
+  { id: 'v1', parentId: null, kind: 'volume', title: '第一卷', bodyJson: null, wordCount: 0, wordCountAll: 0, sort: 0 },
+  { id: 'c1', parentId: 'v1', kind: 'chapter', title: '第 1 章', bodyJson: null, wordCount: 0, wordCountAll: 0, sort: 0 },
+  { id: 's1', parentId: 'c1', kind: 'scene', title: '場景 1.1', bodyJson: encodeBody('雨從黃昏'), wordCount: 4860, wordCountAll: 4860, sort: 0 },
+  { id: 's2', parentId: 'c1', kind: 'scene', title: '場景 1.2', bodyJson: null, wordCount: 7620, wordCountAll: 7620, sort: 1 },
+  { id: 'c2', parentId: null, kind: 'chapter', title: '第 2 章', bodyJson: null, wordCount: 0, wordCountAll: 0, sort: 1 },
 ]
 const counts = { v1: 38210, c1: 12480, s1: 4860, s2: 7620, c2: 0 }
 
@@ -66,8 +66,10 @@ function bodyText(): string {
 beforeEach(() => {
   document.body.innerHTML = '<aside id="shell-sidebar"></aside>'
   vi.mocked(getManuscriptTree).mockResolvedValue(tree)
-  vi.mocked(getManuscriptWordCounts).mockResolvedValue(counts)
-  vi.mocked(getManuscriptBookWordCount).mockResolvedValue(38210)
+  vi.mocked(getManuscriptWordCounts).mockResolvedValue(
+    Object.fromEntries(Object.entries(counts).map(([id, n]) => [id, { words: n, all: n }])),
+  )
+  vi.mocked(getManuscriptBookWordCount).mockResolvedValue({ words: 38210, all: 38210 })
   vi.mocked(setManuscriptBody).mockResolvedValue(undefined)
   vi.mocked(createManuscriptNode).mockResolvedValue({
     id: 'new1',
@@ -75,7 +77,7 @@ beforeEach(() => {
     kind: 'chapter',
     title: '未命名章節',
     bodyJson: null,
-    wordCount: 0,
+    wordCount: 0, wordCountAll: 0,
     sort: 2,
   })
 })
@@ -91,7 +93,7 @@ describe('WriteView empty states', () => {
   beforeEach(() => {
     vi.mocked(getManuscriptTree).mockResolvedValue([])
     vi.mocked(getManuscriptWordCounts).mockResolvedValue({})
-    vi.mocked(getManuscriptBookWordCount).mockResolvedValue(0)
+    vi.mocked(getManuscriptBookWordCount).mockResolvedValue({ words: 0, all: 0 })
   })
 
   it('shows the first-scene empty state with one primary action and no import or right-panel action', async () => {
@@ -168,7 +170,7 @@ describe('WriteView tree actions', () => {
       kind: 'scene',
       title: '未命名場景',
       bodyJson: null,
-      wordCount: 0,
+      wordCount: 0, wordCountAll: 0,
       sort: 2,
     })
     await mountAt('/write/s1')

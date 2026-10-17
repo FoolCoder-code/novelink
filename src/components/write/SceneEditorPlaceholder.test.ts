@@ -13,8 +13,8 @@ vi.mock('@tauri-apps/api/window', () => ({
 }))
 
 const tree: ManuscriptNode[] = [
-  { id: 's1', parentId: 'c1', kind: 'scene', title: '場景 1.1', bodyJson: encodeBody('雨從黃昏'), wordCount: 4, sort: 0 },
-  { id: 's2', parentId: 'c1', kind: 'scene', title: '場景 1.2', bodyJson: null, wordCount: 0, sort: 1 },
+  { id: 's1', parentId: 'c1', kind: 'scene', title: '場景 1.1', bodyJson: encodeBody('雨從黃昏'), wordCount: 4, wordCountAll: 4, sort: 0 },
+  { id: 's2', parentId: 'c1', kind: 'scene', title: '場景 1.2', bodyJson: null, wordCount: 0, wordCountAll: 0, sort: 1 },
 ]
 
 let wrapper: VueWrapper | null = null
@@ -87,7 +87,7 @@ describe('SceneEditorPlaceholder autosave', () => {
     await flushPromises()
 
     expect(setManuscriptBody).toHaveBeenCalledTimes(1)
-    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('雨從黃昏，倉庫'), 6)
+    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('雨從黃昏，倉庫'), 6, 7)
     expect(useDirtyStore().isDirty).toBe(false)
     expect(wrapper!.emitted('saved')).toHaveLength(1)
   })
@@ -102,7 +102,7 @@ describe('SceneEditorPlaceholder autosave', () => {
     vi.advanceTimersByTime(300)
     await flushPromises()
     expect(setManuscriptBody).toHaveBeenCalledTimes(1)
-    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('雨從'), 2)
+    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('雨從'), 2, 2)
   })
 
   it('saves at once on blur and does not save again when the timer fires', async () => {
@@ -110,7 +110,7 @@ describe('SceneEditorPlaceholder autosave', () => {
     await type('雨從黃昏，')
     await textarea().trigger('blur')
     await flushPromises()
-    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('雨從黃昏，'), 4)
+    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('雨從黃昏，'), 4, 5)
     vi.advanceTimersByTime(2000)
     await flushPromises()
     expect(setManuscriptBody).toHaveBeenCalledTimes(1)
@@ -144,7 +144,7 @@ describe('SceneEditorPlaceholder unsaved guard', () => {
     const answered = dirty.confirmDiscard()
     dirty.answer('save')
     await expect(answered).resolves.toBe(true)
-    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('雨從黃昏，倉庫'), 6)
+    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('雨從黃昏，倉庫'), 6, 7)
   })
 
   it('restores the saved text when the guard is answered with discard', async () => {
@@ -177,7 +177,7 @@ describe('SceneEditorPlaceholder scene switch', () => {
     await wrapper!.setProps({ sceneId: 's2' })
     await flushPromises()
     expect(setManuscriptBody).toHaveBeenCalledTimes(1)
-    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('雨從黃昏，倉庫'), 6)
+    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('雨從黃昏，倉庫'), 6, 7)
     expect(textarea().element.value).toBe('')
   })
 })

@@ -41,26 +41,26 @@ const characterType: EffectiveType = {
 
 // v1 > c1 > s2; v1 > c2 > s1, s3; v2 > c3 > s4
 const tree: ManuscriptNode[] = [
-  { id: 'v1', parentId: null, kind: 'volume', title: '卷一', bodyJson: null, wordCount: 0, sort: 0 },
-  { id: 'v2', parentId: null, kind: 'volume', title: '卷二', bodyJson: null, wordCount: 0, sort: 1 },
-  { id: 'c1', parentId: 'v1', kind: 'chapter', title: '一', bodyJson: null, wordCount: 0, sort: 0 },
-  { id: 'c2', parentId: 'v1', kind: 'chapter', title: '二', bodyJson: null, wordCount: 0, sort: 1 },
-  { id: 'c3', parentId: 'v2', kind: 'chapter', title: '三', bodyJson: null, wordCount: 0, sort: 0 },
-  { id: 's1', parentId: 'c2', kind: 'scene', title: '甲', bodyJson: null, wordCount: 0, sort: 0 },
-  { id: 's2', parentId: 'c1', kind: 'scene', title: '乙', bodyJson: null, wordCount: 0, sort: 0 },
-  { id: 's3', parentId: 'c2', kind: 'scene', title: '丙', bodyJson: null, wordCount: 0, sort: 1 },
-  { id: 's4', parentId: 'c3', kind: 'scene', title: '丁', bodyJson: null, wordCount: 0, sort: 0 },
+  { id: 'v1', parentId: null, kind: 'volume', title: '卷一', bodyJson: null, wordCount: 0, wordCountAll: 0, sort: 0 },
+  { id: 'v2', parentId: null, kind: 'volume', title: '卷二', bodyJson: null, wordCount: 0, wordCountAll: 0, sort: 1 },
+  { id: 'c1', parentId: 'v1', kind: 'chapter', title: '一', bodyJson: null, wordCount: 0, wordCountAll: 0, sort: 0 },
+  { id: 'c2', parentId: 'v1', kind: 'chapter', title: '二', bodyJson: null, wordCount: 0, wordCountAll: 0, sort: 1 },
+  { id: 'c3', parentId: 'v2', kind: 'chapter', title: '三', bodyJson: null, wordCount: 0, wordCountAll: 0, sort: 0 },
+  { id: 's1', parentId: 'c2', kind: 'scene', title: '甲', bodyJson: null, wordCount: 0, wordCountAll: 0, sort: 0 },
+  { id: 's2', parentId: 'c1', kind: 'scene', title: '乙', bodyJson: null, wordCount: 0, wordCountAll: 0, sort: 0 },
+  { id: 's3', parentId: 'c2', kind: 'scene', title: '丙', bodyJson: null, wordCount: 0, wordCountAll: 0, sort: 1 },
+  { id: 's4', parentId: 'c3', kind: 'scene', title: '丁', bodyJson: null, wordCount: 0, wordCountAll: 0, sort: 0 },
 ]
 
 const stub: Component = { render: () => h('div') }
 
-const appearances: Record<string, { entryId: string; count: number }[]> = {
-  s1: [{ entryId: 'e1', count: 2 }],
+const appearances: Record<string, { entryId: string; count: number; name: string | null; typeId: string | null }[]> = {
+  s1: [{ entryId: 'e1', count: 2, name: null, typeId: null }],
   s3: [
-    { entryId: 'e1', count: 5 },
-    { entryId: 'e2', count: 1 },
+    { entryId: 'e1', count: 5, name: null, typeId: null },
+    { entryId: 'e2', count: 1, name: null, typeId: null },
   ],
-  s4: [{ entryId: 'e1', count: 1 }],
+  s4: [{ entryId: 'e1', count: 1, name: null, typeId: null }],
 }
 
 async function mountView(kind: 'project' | 'group' = 'project') {

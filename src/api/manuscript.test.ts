@@ -13,6 +13,8 @@ import {
   getManuscriptChildren,
   getManuscriptTree,
   getManuscriptWordCount,
+  getEntriesFirstAppearance,
+  getEntryFirstAppearance,
   getManuscriptWordCounts,
   getSceneAppearances,
   getScenesMentioning,
@@ -53,8 +55,8 @@ const cases: [string, () => Promise<unknown>, unknown[]][] = [
   ],
   [
     'setManuscriptBody',
-    () => setManuscriptBody('s', null, 0),
-    ['manuscript_set_body', { sceneId: 's', bodyJson: null, wordCount: 0 }],
+    () => setManuscriptBody('s', null, 0, 0),
+    ['manuscript_set_body', { sceneId: 's', bodyJson: null, wordCount: 0, wordCountAll: 0 }],
   ],
   [
     'getManuscriptWordCount',
@@ -74,6 +76,12 @@ const cases: [string, () => Promise<unknown>, unknown[]][] = [
     ['scene_appearances', { sceneId: 's' }],
   ],
   ['getScenesMentioning', () => getScenesMentioning('e'), ['scenes_mentioning', { entryId: 'e' }]],
+  [
+    'getEntryFirstAppearance',
+    () => getEntryFirstAppearance('e'),
+    ['entry_first_appearance', { entryId: 'e' }],
+  ],
+  ['getEntriesFirstAppearance', () => getEntriesFirstAppearance(), ['entries_first_appearance']],
 ]
 
 it.each(cases)('%s calls the matching command with exact arguments', async (_name, fn, expected) => {
@@ -84,7 +92,7 @@ it.each(cases)('%s calls the matching command with exact arguments', async (_nam
 })
 
 it('returns the value from call unchanged', async () => {
-  const counts = { s1: 120 }
+  const counts = { s1: { words: 120, all: 131 } }
   call.mockResolvedValue(counts)
   await expect(getManuscriptWordCounts()).resolves.toBe(counts)
 })
@@ -112,7 +120,7 @@ it('stamps the save time when a scene body autosaves', async () => {
   vi.setSystemTime(new Date(2026, 9, 17, 14, 32))
   resetSaveStamp()
   call.mockResolvedValue(undefined)
-  await setManuscriptBody('s1', '{}', 120)
+  await setManuscriptBody('s1', '{}', 120, 131)
   expect(lastSavedAt.value).toBe(new Date(2026, 9, 17, 14, 32).getTime())
   vi.useRealTimers()
   resetSaveStamp()
