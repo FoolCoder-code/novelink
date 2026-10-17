@@ -173,7 +173,7 @@ mod tests {
     use crate::db::mention_token::{format_alias, format_entry};
     use crate::db::open::{create_group, create_project, open_group, open_project};
     use crate::db::project_slots::{create_project_slot, write_group_value};
-    use crate::db::relations::{add_relation_alias_side, create_relation};
+    use crate::db::relations::{add_relation_alias_side, create_relation, list_alias_sources};
     use crate::db::types::{SlotKind, create_slot, create_type};
     use std::path::Path;
 
@@ -183,7 +183,6 @@ mod tests {
         hero: String,
         ann: String,
         bob: String,
-        rel: String,
         kind: String,
         /// Group slot ids of 簡介 (LONG TEXT) and 全名 (TEXT) on the character type.
         long_slot: String,
@@ -223,11 +222,21 @@ mod tests {
             hero,
             ann,
             bob,
-            rel,
             kind,
             long_slot,
             name_slot,
         }
+    }
+
+    /// Id of the value with this text that `holder` derives.
+    fn value_id(conn: &Connection, holder: &str, text: &str) -> String {
+        list_alias_sources(conn, holder)
+            .unwrap()
+            .into_iter()
+            .flat_map(|s| s.values)
+            .find(|v| v.text == text)
+            .unwrap()
+            .id
     }
 
     fn slot_of(conn: &Connection, type_id: &str, name: &str) -> String {
@@ -283,10 +292,11 @@ mod tests {
     }
 
     #[test]
-    fn legacy_alias_becomes_an_id_token_with_the_holder_relation_and_index() {
+    fn legacy_alias_becomes_a_value_id_token() {
         let dir = tempfile::tempdir().unwrap();
         let f = fixture(dir.path());
         set_value(&f.project, &f.hero, &f.long_slot, &json("@bob:師徒:ann:2")).unwrap();
+        let second = value_id(&f.project, &f.bob, "徒弟乙");
         upgrade_literal_mentions(&f.project).unwrap();
         let got = unjson(&stored(
             &f.project,
@@ -295,7 +305,24 @@ mod tests {
                 f.hero
             ),
         ));
-        assert_eq!(got, format_alias(&f.bob, &f.rel, 2));
+        assert_eq!(got, format_alias(&f.bob, &second));
+    }
+
+    #[test]
+    fn legacy_alias_without_group_stays_literal() {
+        let dir = tempfile::tempdir().unwrap();
+        let ppath = dir.path().join("solo.db");
+        drop(create_project(&ppath, "P", None).unwrap());
+        let (p, _) = open_project(&ppath).unwrap();
+        let kind = create_type(&p, "角色", "#336699", "circle").unwrap().id;
+        let slot = create_slot(&p, &kind, "簡介", SlotKind::LongText, false, false, None)
+            .unwrap()
+            .id;
+        let hero = create_entry(&p, &kind, Some("Hero")).unwrap().id;
+        set_handle(&p, &hero, "hero").unwrap();
+        set_value(&p, &hero, &slot, &json("@bob:師徒:ann:2")).unwrap();
+        upgrade_literal_mentions(&p).unwrap().unwrap();
+        assert_eq!(unjson(&value_of(&p, &hero, &slot)), "@bob:師徒:ann:2");
     }
 
     #[test]

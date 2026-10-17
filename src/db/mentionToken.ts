@@ -1,23 +1,22 @@
 // Mirrors src-tauri/src/db/mention_token.rs. A stored token is U+E000 + body + U+E001.
-// Ids are UUIDs, so bodies need no escaping. Shared vectors: shared/mention-token-vectors.json.
+// Body: `e:<entryId>` or `a:<holderId>:<aliasValueId>`. Ids are UUIDs, so bodies need no escaping.
+// Shared vectors: shared/mention-token-vectors.json.
 
 export const OPEN = ''
 export const CLOSE = ''
 
 export type TokenRef =
   | { kind: 'entry'; entryId: string }
-  | { kind: 'alias'; holderId: string; relationId: string; idx: number }
+  | { kind: 'alias'; holderId: string; aliasValueId: string }
 
 export type Segment = { text: string } | { token: TokenRef }
 
 const ID = /^[0-9A-Za-z-]+$/
-const IDX = /^[1-9][0-9]*$/
-const MAX_IDX = 4294967295
 
 export function tokenBody(token: TokenRef): string {
   return token.kind === 'entry'
     ? `e:${token.entryId}`
-    : `a:${token.holderId}:${token.relationId}:${token.idx}`
+    : `a:${token.holderId}:${token.aliasValueId}`
 }
 
 export function formatToken(token: TokenRef): string {
@@ -30,10 +29,8 @@ export function parseBody(body: string): TokenRef | null {
   if (parts.length === 2 && parts[0] === 'e' && ID.test(parts[1])) {
     return { kind: 'entry', entryId: parts[1] }
   }
-  if (parts.length === 4 && parts[0] === 'a' && ID.test(parts[1]) && ID.test(parts[2]) && IDX.test(parts[3])) {
-    const idx = Number(parts[3])
-    if (idx > MAX_IDX) return null
-    return { kind: 'alias', holderId: parts[1], relationId: parts[2], idx }
+  if (parts.length === 3 && parts[0] === 'a' && ID.test(parts[1]) && ID.test(parts[2])) {
+    return { kind: 'alias', holderId: parts[1], aliasValueId: parts[2] }
   }
   return null
 }

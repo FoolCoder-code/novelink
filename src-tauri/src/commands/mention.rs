@@ -88,8 +88,7 @@ mod tests {
         let sessions = Sessions::default();
         let refs = vec![IdRef {
             entry_id: "e".into(),
-            relation_id: None,
-            idx: None,
+            alias_value_id: None,
         }];
         assert!(mention_resolve_ids_impl(&sessions, "w", &refs).is_err());
         assert!(mention_convert_literals_impl(&sessions, "w", &["@x".to_string()]).is_err());

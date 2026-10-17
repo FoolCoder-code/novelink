@@ -1,5 +1,5 @@
 //! Stored mention tokens: `U+E000` + body + `U+E001`, where body is `e:<entryId>` or
-//! `a:<holderId>:<relationId>:<idx>`. Ids are UUIDs, so bodies need no escaping.
+//! `a:<holderId>:<aliasValueId>`. Ids are UUIDs, so bodies need no escaping.
 
 pub const OPEN: char = '\u{E000}';
 pub const CLOSE: char = '\u{E001}';
@@ -9,11 +9,10 @@ pub enum TokenRef {
     Entry {
         entry_id: String,
     },
+    /// A value row of a relation alias. The holder must still hold it to resolve.
     Alias {
         holder_id: String,
-        relation_id: String,
-        /// One-based index among the holder's values on the relation.
-        idx: usize,
+        alias_value_id: String,
     },
 }
 
@@ -29,9 +28,8 @@ impl TokenRef {
             TokenRef::Entry { entry_id } => format!("e:{entry_id}"),
             TokenRef::Alias {
                 holder_id,
-                relation_id,
-                idx,
-            } => format!("a:{holder_id}:{relation_id}:{idx}"),
+                alias_value_id,
+            } => format!("a:{holder_id}:{alias_value_id}"),
         }
     }
 
@@ -49,11 +47,10 @@ pub fn format_entry(entry_id: &str) -> String {
 }
 
 #[cfg(test)]
-pub fn format_alias(holder_id: &str, relation_id: &str, idx: usize) -> String {
+pub fn format_alias(holder_id: &str, alias_value_id: &str) -> String {
     TokenRef::Alias {
         holder_id: holder_id.to_string(),
-        relation_id: relation_id.to_string(),
-        idx,
+        alias_value_id: alias_value_id.to_string(),
     }
     .format()
 }
@@ -65,11 +62,10 @@ pub fn parse_body(body: &str) -> Option<TokenRef> {
         ["e", entry_id] if valid_id(entry_id) => Some(TokenRef::Entry {
             entry_id: entry_id.to_string(),
         }),
-        ["a", holder_id, relation_id, idx] if valid_id(holder_id) && valid_id(relation_id) => {
+        ["a", holder_id, alias_value_id] if valid_id(holder_id) && valid_id(alias_value_id) => {
             Some(TokenRef::Alias {
                 holder_id: holder_id.to_string(),
-                relation_id: relation_id.to_string(),
-                idx: parse_idx(idx)?,
+                alias_value_id: alias_value_id.to_string(),
             })
         }
         _ => None,
@@ -78,15 +74,6 @@ pub fn parse_body(body: &str) -> Option<TokenRef> {
 
 fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-}
-
-/// Canonical decimal: ASCII digits, no leading zero, at least 1, and at most `u32::MAX`
-/// so that the TypeScript twin reads the same values.
-fn parse_idx(s: &str) -> Option<usize> {
-    if s.is_empty() || s.starts_with('0') || !s.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    s.parse::<u32>().ok().map(|n| n as usize)
 }
 
 /// Splits text into runs and valid tokens. A marker that does not start a valid token stays
@@ -168,8 +155,7 @@ mod tests {
         } else {
             TokenRef::Alias {
                 holder_id: ok["holderId"].as_str().unwrap().into(),
-                relation_id: ok["relationId"].as_str().unwrap().into(),
-                idx: ok["idx"].as_u64().unwrap() as usize,
+                alias_value_id: ok["aliasValueId"].as_str().unwrap().into(),
             }
         }
     }
@@ -222,24 +208,15 @@ mod tests {
     #[test]
     fn format_helpers_match_the_canonical_body() {
         assert_eq!(format_entry("e1"), "\u{E000}e:e1\u{E001}");
-        assert_eq!(format_alias("h", "r", 3), "\u{E000}a:h:r:3\u{E001}");
-    }
-
-    #[test]
-    fn idx_must_be_canonical_and_positive() {
-        assert_eq!(parse_idx("1"), Some(1));
-        assert_eq!(parse_idx("10"), Some(10));
-        assert_eq!(parse_idx("4294967295"), Some(u32::MAX as usize));
-        assert_eq!(parse_idx("4294967296"), None);
-        for s in ["", "0", "00", "01", "-1", "+1", "1.0", "１"] {
-            assert_eq!(parse_idx(s), None, "{s:?}");
-        }
+        assert_eq!(format_alias("h", "v-3"), "\u{E000}a:h:v-3\u{E001}");
     }
 
     #[test]
     fn ids_with_colons_or_markers_are_not_tokens() {
         assert_eq!(parse_body("e:a:b"), None);
-        assert_eq!(parse_body("a:h:r\u{E001}:1"), None);
+        assert_eq!(parse_body("a:h:v\u{E001}"), None);
+        assert_eq!(parse_body("a:h:v:1"), None);
+        assert_eq!(parse_body("a:h:v:1:2"), None);
         assert!(!valid_id("a\u{E000}"));
     }
 
@@ -269,7 +246,7 @@ mod tests {
 
     #[test]
     fn stripping_removes_only_stray_markers() {
-        let token = format_alias("h", "r", 2);
+        let token = format_alias("h", "v-2");
         let text = format!("a{CLOSE}b{token}{OPEN}c");
         assert_eq!(strip_stray(&text), format!("ab{token}c"));
     }
