@@ -360,6 +360,19 @@ CREATE TABLE project_slot_overrides (
 ) STRICT;
 ";
 
+/// Project version 11: alias additions are dropped, and so are non-primary aliases. Mentions that
+/// pointed at a dropped alias lose the pointer. Group aliases are not visible here: see group v8.
+const V11_PROJECT: &str = "
+UPDATE mentions SET alias_id = NULL
+  WHERE alias_id IN (SELECT id FROM entry_aliases WHERE is_primary = 0)
+     OR alias_id IN (SELECT id FROM entry_alias_additions);
+DELETE FROM entry_aliases WHERE is_primary = 0;
+DROP TABLE entry_alias_additions;
+";
+
+/// Group version 8: non-primary aliases are dropped. The group has no additions table.
+const V8_GROUP: &str = "DELETE FROM entry_aliases WHERE is_primary = 0;";
+
 pub const PROJECT_MIGRATIONS: &[Step] = &[
     Step::Sql(concat!(common_ddl!(), project_ddl!())),
     Step::Sql(concat!(shared_v2_ddl!(), project_v2_ddl!())),
@@ -371,6 +384,7 @@ pub const PROJECT_MIGRATIONS: &[Step] = &[
     Step::Sql(CALENDAR),
     Step::Sql(GRAPH),
     Step::Sql(V10_PROJECT),
+    Step::Sql(V11_PROJECT),
 ];
 
 /// Version 1 = shared DDL plus the group-only tables. Version 2 = unique indexes.
@@ -378,6 +392,7 @@ pub const PROJECT_MIGRATIONS: &[Step] = &[
 /// Version 5 = entry name and handle-sync flag. Version 6 (project only) = project slots.
 /// Version 7 (project only) = entry moves. Version 6 (group) and 8 (project) = calendar rulesets.
 /// Version 7 (group) and 9 (project) = graph positions and settings.
+/// Version 10 (project) = slot overrides. Version 11 (project) and 8 (group) = no non-primary aliases.
 pub const GROUP_MIGRATIONS: &[Step] = &[
     Step::Sql(concat!(common_ddl!(), group_ddl!())),
     Step::Sql(shared_v2_ddl!()),
@@ -386,6 +401,7 @@ pub const GROUP_MIGRATIONS: &[Step] = &[
     Step::Sql(V5),
     Step::Sql(CALENDAR),
     Step::Sql(GRAPH),
+    Step::Sql(V8_GROUP),
 ];
 
 /// Applies pending steps, one transaction each, bumping `user_version`.
@@ -476,7 +492,6 @@ mod tests {
         "manuscript_nodes",
         "mentions",
         "entry_value_overrides",
-        "entry_alias_additions",
         "event_overrides",
         "project_slots",
         "project_slot_values",
@@ -527,13 +542,13 @@ mod tests {
     fn fresh_files_reach_current_version_and_migrate_is_noop() {
         let dir = tempfile::tempdir().unwrap();
         let mut g = create_group(&dir.path().join("g.db"), "G").unwrap();
-        assert_eq!(version(&g), 7);
+        assert_eq!(version(&g), 8);
         migrate(&mut g, Kind::Group).unwrap();
-        assert_eq!(version(&g), 7);
+        assert_eq!(version(&g), 8);
         let mut p = create_project(&dir.path().join("p.db"), "P", None).unwrap();
-        assert_eq!(version(&p), 10);
+        assert_eq!(version(&p), 11);
         migrate(&mut p, Kind::Project).unwrap();
-        assert_eq!(version(&p), 10);
+        assert_eq!(version(&p), 11);
     }
 
     #[test]
@@ -550,17 +565,26 @@ mod tests {
             conn.execute_batch("PRAGMA user_version = 1").unwrap();
             insert_entry(&conn, "e1");
             conn.execute(
-                "INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort) VALUES ('a1', 'e1', 'Name', 0, 0)",
+                "INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort) VALUES ('a1', 'e1', 'Name', 1, 0)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort) VALUES ('a0', 'e1', 'Old', 0, 1)",
                 [],
             )
             .unwrap();
 
             migrate(&mut conn, kind).unwrap();
             assert_eq!(version(&conn), steps.len() as i64);
-            let kept: i64 = conn
-                .query_row("SELECT count(*) FROM entry_aliases", [], |r| r.get(0))
-                .unwrap();
-            assert_eq!(kept, 1);
+            let kept: Vec<String> = conn
+                .prepare("SELECT text FROM entry_aliases")
+                .unwrap()
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect();
+            assert_eq!(kept, vec!["Name".to_string()]);
             let dup = conn.execute(
                 "INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort) VALUES ('a2', 'e1', 'Name', 0, 1)",
                 [],
@@ -733,11 +757,7 @@ mod tests {
             )
             .unwrap()
         };
-        for name in [
-            "entries_handle_key",
-            "entry_aliases_key",
-            "entry_alias_additions_key",
-        ] {
+        for name in ["entries_handle_key", "entry_aliases_key"] {
             assert_eq!(index_exists(name), 1, "{name}");
         }
     }
@@ -762,8 +782,8 @@ mod tests {
                 (a.join().unwrap(), b.join().unwrap())
             });
             let (a, b) = (a.unwrap(), b.unwrap());
-            assert_eq!(version(&a), 10);
-            assert_eq!(version(&b), 10);
+            assert_eq!(version(&a), 11);
+            assert_eq!(version(&b), 11);
             assert_eq!(handles(&a), handles(&b));
         }
     }
@@ -869,8 +889,8 @@ mod tests {
                 });
                 (a.join().unwrap(), b.join().unwrap())
             });
-            assert_eq!(version(&a.unwrap()), 10);
-            assert_eq!(version(&b.unwrap()), 10);
+            assert_eq!(version(&a.unwrap()), 11);
+            assert_eq!(version(&b.unwrap()), 11);
         }
     }
 
@@ -939,16 +959,133 @@ mod tests {
         }
     }
 
+    /// The version-10 additions table, for tests that rebuild an older project by hand.
+    const ADDITIONS_DDL: &str = "CREATE TABLE entry_alias_additions (
+       id TEXT PRIMARY KEY NOT NULL,
+       group_entry_id TEXT NOT NULL,
+       text TEXT NOT NULL,
+       sort INTEGER NOT NULL DEFAULT 0,
+       key TEXT
+     ) STRICT;
+     CREATE UNIQUE INDEX entry_alias_additions_unique_text ON entry_alias_additions(group_entry_id, text);
+     CREATE UNIQUE INDEX entry_alias_additions_key ON entry_alias_additions(group_entry_id, key) WHERE key IS NOT NULL;";
+
+    /// A version-10 project: the additions table rebuilt by hand, with the rows the step must handle.
+    fn v10_project_with_additions(path: &Path) -> Connection {
+        drop(create_project(path, "P", None).unwrap());
+        let conn = open_project(path).unwrap().0;
+        conn.execute_batch(&format!(
+            "INSERT INTO entries (id, type_id, created_at, updated_at) VALUES ('e1', 't', 0, 0);
+             {ADDITIONS_DDL}
+             INSERT INTO manuscript_nodes (id, kind, title) VALUES ('sc1', 'scene', 'S');
+             INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort) VALUES ('a0', 'e1', 'Name', 1, 0);
+             INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort) VALUES ('a1', 'e1', 'Old', 0, 1);
+             INSERT INTO entry_alias_additions (id, group_entry_id, text, sort) VALUES ('ad1', 'e1', 'Nick', 0);
+             INSERT INTO mentions (id, scene_id, entry_id, alias_id, position) VALUES ('m1', 'sc1', 'e1', 'ad1', 0);
+             INSERT INTO mentions (id, scene_id, entry_id, alias_id, position) VALUES ('m2', 'sc1', 'e1', 'a1', 1);
+             INSERT INTO mentions (id, scene_id, entry_id, alias_id, position) VALUES ('m3', 'sc1', 'e1', 'a0', 2);
+             INSERT INTO relations (id, source_entry_id, target_entry_id, kind, created_at) VALUES ('r1', 'e1', 'e1', 'k', 0);
+             INSERT INTO relation_aliases (id, relation_id, text, sort, side) VALUES ('ra1', 'r1', 'Rel', 0, 'source');
+             INSERT INTO project_slots (id, group_type_id, name, kind, sort) VALUES ('ps1', 'gt', 'Mood', 'TEXT', 0);
+             INSERT INTO project_slot_values (group_entry_id, slot_id, value_json) VALUES ('e1', 'ps1', '\"x\"');
+             INSERT INTO entry_values (entry_id, slot_id, value_json) VALUES ('e1', 's1', '\"v\"');
+             PRAGMA user_version = 10;",
+        ))
+        .unwrap();
+        conn
+    }
+
     #[test]
-    fn project_alias_additions_reject_duplicates_across_connections() {
+    fn version_eleven_drops_additions_and_non_primary_aliases_only() {
         let dir = tempfile::tempdir().unwrap();
-        let (writer, other) = two_connections(dir.path(), true);
-        assert_duplicate_rejected(
-            &writer,
-            &other,
-            "INSERT INTO entry_alias_additions (id, group_entry_id, text, sort) VALUES ('ad1', 'e1', 'Nick', 0)",
-            "INSERT INTO entry_alias_additions (id, group_entry_id, text, sort) VALUES ('ad2', 'e1', 'Nick', 1)",
+        let path = dir.path().join("p.db");
+        let mut conn = v10_project_with_additions(&path);
+        migrate(&mut conn, Kind::Project).unwrap();
+        assert_eq!(version(&conn), 11);
+        assert!(!table_names(&conn).contains("entry_alias_additions"));
+        let index_exists: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE name LIKE 'entry_alias_additions%'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(index_exists, 0);
+        let aliases: Vec<(String, i64)> = conn
+            .prepare("SELECT text, is_primary FROM entry_aliases ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert_eq!(aliases, vec![("Name".to_string(), 1)]);
+        let mentions: Vec<(String, Option<String>, i64)> = conn
+            .prepare("SELECT id, alias_id, position FROM mentions ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert_eq!(
+            mentions,
+            vec![
+                ("m1".to_string(), None, 0),
+                ("m2".to_string(), None, 1),
+                ("m3".to_string(), Some("a0".to_string()), 2),
+            ]
         );
+        let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+        assert_eq!(count("SELECT count(*) FROM relation_aliases WHERE id = 'ra1' AND text = 'Rel'"), 1);
+        assert_eq!(count("SELECT count(*) FROM project_slot_values WHERE value_json = '\"x\"'"), 1);
+        assert_eq!(count("SELECT count(*) FROM entry_values WHERE value_json = '\"v\"'"), 1);
+        conn.execute("DELETE FROM entries WHERE id = 'e1'", []).unwrap();
+        assert_eq!(
+            conn.query_row("SELECT count(*) FROM entry_aliases", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+    }
+
+    #[test]
+    fn version_eleven_is_idempotent_on_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("p.db");
+        let mut conn = v10_project_with_additions(&path);
+        migrate(&mut conn, Kind::Project).unwrap();
+        drop(conn);
+        let (conn, _) = open_project(&path).unwrap();
+        assert_eq!(version(&conn), 11);
+        assert_eq!(
+            conn.query_row("SELECT count(*) FROM entry_aliases", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+    }
+
+    #[test]
+    fn version_eight_group_drops_non_primary_aliases_and_keeps_primary() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("g.db");
+        let mut conn = create_group(&path, "G").unwrap();
+        insert_entry(&conn, "e1");
+        conn.execute_batch(
+            "INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort) VALUES ('a0', 'e1', 'Name', 1, 0);
+             INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort) VALUES ('a1', 'e1', 'Old', 0, 1);
+             PRAGMA user_version = 7;",
+        )
+        .unwrap();
+        migrate(&mut conn, Kind::Group).unwrap();
+        assert_eq!(version(&conn), 8);
+        let texts: Vec<String> = conn
+            .prepare("SELECT text FROM entry_aliases")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert_eq!(texts, vec!["Name".to_string()]);
+        migrate(&mut conn, Kind::Group).unwrap();
+        assert_eq!(version(&conn), 8);
     }
 
     #[test]
@@ -999,7 +1136,7 @@ mod tests {
             err,
             DbError::NewerSchema {
                 found: 99,
-                supported: 7
+                supported: 8
             }
         ));
         assert_eq!(version(&conn), 99);
@@ -1011,6 +1148,7 @@ mod tests {
         let path = dir.path().join("p.db");
         drop(create_project(&path, "P", None).unwrap());
         let conn = open_project(&path).unwrap().0;
+        conn.execute_batch(ADDITIONS_DDL).unwrap();
         conn.execute_batch(
             "DROP TABLE calendar_months; DROP TABLE calendar_rulesets; DROP TABLE entry_moves; DROP TABLE project_slot_values; DROP TABLE project_slots; DROP TABLE project_slot_overrides; DROP TABLE graph_positions; DROP TABLE graph_settings; PRAGMA user_version = 5",
         )
@@ -1019,7 +1157,7 @@ mod tests {
         drop(conn);
 
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 10);
+        assert_eq!(version(&conn), 11);
         let tables = table_names(&conn);
         assert!(tables.contains("project_slots") && tables.contains("project_slot_values"));
         let kept: i64 = conn
@@ -1034,13 +1172,14 @@ mod tests {
         let path = dir.path().join("p.db");
         drop(create_project(&path, "P", None).unwrap());
         let conn = open_project(&path).unwrap().0;
+        conn.execute_batch(ADDITIONS_DDL).unwrap();
         conn.execute_batch("DROP TABLE project_slot_overrides; PRAGMA user_version = 9")
             .unwrap();
         insert_entry(&conn, "e1");
         drop(conn);
 
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 10);
+        assert_eq!(version(&conn), 11);
         assert!(table_names(&conn).contains("project_slot_overrides"));
         let kept: i64 = conn
             .query_row("SELECT count(*) FROM entries", [], |r| r.get(0))
@@ -1049,21 +1188,21 @@ mod tests {
     }
 
     #[test]
-    fn version_eleven_file_is_rejected() {
+    fn version_twelve_file_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("p.db");
         drop(create_project(&path, "P", None).unwrap());
         let mut conn = open_project(&path).unwrap().0;
-        conn.execute_batch("PRAGMA user_version = 11").unwrap();
+        conn.execute_batch("PRAGMA user_version = 12").unwrap();
         let err = migrate(&mut conn, Kind::Project).unwrap_err();
         assert!(matches!(
             err,
             DbError::NewerSchema {
-                found: 11,
-                supported: 10
+                found: 12,
+                supported: 11
             }
         ));
-        assert_eq!(version(&conn), 11);
+        assert_eq!(version(&conn), 12);
     }
 
     /// A version-4 file: steps 1-4 run by hand, `user_version` = 4.
@@ -1119,7 +1258,7 @@ mod tests {
             let kept: i64 = conn
                 .query_row("SELECT count(*) FROM entry_aliases", [], |r| r.get(0))
                 .unwrap();
-            assert_eq!(kept, 4);
+            assert_eq!(kept, 2);
 
             migrate(&mut conn, kind).unwrap();
             assert_eq!(version(&conn), current(kind));
