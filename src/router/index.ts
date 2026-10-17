@@ -29,7 +29,7 @@ function titledMeta(title: () => string, rest: Omit<RouteMeta, 'title'> = {}): R
 }
 
 function stubRoutes(): RouteRecordRaw[] {
-  const seen = new Set<string>(['/overview', '/projects', '/settings/global', ...dbPrefixes])
+  const seen = new Set<string>(['/overview', '/group/overview', '/projects', '/settings/global', ...dbPrefixes])
   const routes: RouteRecordRaw[] = []
   for (const scope of scopes) {
     const { top, bottom } = navigationFor(scope)
@@ -104,6 +104,11 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
     routes: [
       { path: '/', redirect: '/overview' },
       { path: '/overview', component: () => import('@/views/OverviewView.vue') },
+      {
+        path: '/group/overview',
+        component: () => import('@/views/OverviewView.vue'),
+        meta: titledMeta(() => useLabel()('概覽', 'Overview')),
+      },
       {
         path: '/projects',
         component: () => import('@/views/ProjectsView.vue'),
