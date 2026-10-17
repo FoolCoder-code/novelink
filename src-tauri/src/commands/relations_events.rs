@@ -652,7 +652,7 @@ mod tests {
     use super::*;
     use crate::commands::session::{session_create_group_impl, session_create_project_impl};
     use crate::db::entries::create_entry;
-    use crate::db::events::{EventDate, EventInput, Precision, create_event};
+    use crate::db::events::{EventDate, EventInput, LaneOrigin, Precision, create_event};
     use crate::db::list_types;
     use crate::db::relations::RelationOrigin;
     use tempfile::TempDir;
@@ -1336,6 +1336,16 @@ mod tests {
             .collect();
         assert!(names.contains(&"群組線".to_string()));
         assert!(names.contains(&"自己線".to_string()));
+        let origin_of = |name: &str| {
+            lanes_list_impl(&sessions, "p")
+                .unwrap()
+                .into_iter()
+                .find(|l| l.name == name)
+                .unwrap()
+                .origin
+        };
+        assert_eq!(origin_of("群組線"), LaneOrigin::Group);
+        assert_eq!(origin_of("自己線"), LaneOrigin::Own);
 
         let err = lane_rename_impl(&sessions, "p", &group_lane.id, "改").unwrap_err();
         assert_eq!(err.code, "notFound");
