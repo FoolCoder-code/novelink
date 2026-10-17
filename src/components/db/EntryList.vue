@@ -195,13 +195,12 @@ async function create() {
           <span class="el__count">{{ count }} ENTRIES</span>
           <span
             v-if="typeInherited > 0"
-            class="el__inherited"
+            class="el__inherited el__inherited--head"
             role="img"
             :aria-label="inheritedLabel(typeInherited)"
             :title="inheritedLabel(typeInherited)"
           >
-            <ArrowDown aria-hidden="true" :size="11" />
-            {{ typeInherited }}
+            {{ typeInherited }} INHERITED
           </span>
         </div>
         <button type="button" class="nl-btn nl-btn--secondary" :disabled="creating" @click="create">
@@ -391,6 +390,9 @@ async function create() {
   font-variant-numeric: tabular-nums;
 }
 .el__inherited { display: inline-flex; align-items: center; gap: 2px; }
+.el__inherited--head { display: inline; }
+.el__row:focus-visible,
+.el__card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .el__list, .el__grid { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .el__row {
   display: flex;

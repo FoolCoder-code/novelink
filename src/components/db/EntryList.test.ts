@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { PRIMARY_KEY, SECONDARY_KEY } from '@/i18n/language'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -143,10 +145,22 @@ describe('EntryList header', () => {
 describe('EntryList inherited counts', () => {
   it('shows the inherited count next to the total in the header', async () => {
     const { wrapper } = await setup()
-    const inherited = wrapper.find('.el__inherited')
-    expect(inherited.text()).toBe('6')
+    const inherited = wrapper.find('.el__inherited--head')
+    expect(inherited.text()).toBe('6 INHERITED')
     expect(inherited.attributes('aria-label')).toBe('繼承自群組 6 個 Inherited from the group')
     expect(wrapper.find('.el__count').text()).toBe('24 ENTRIES')
+  })
+
+  it('draws no arrow icon in the header count', async () => {
+    const { wrapper } = await setup()
+    expect(wrapper.find('.el__heading svg').exists()).toBe(false)
+  })
+
+  it('draws the entry focus ring inset so it stays inside the list', () => {
+    const sfc = readFileSync(resolve(process.cwd(), 'src/components/db/EntryList.vue'), 'utf8')
+    expect(sfc).toMatch(
+      /\.el__row:focus-visible,\s*\.el__card:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--focus-ring\)[^}]*outline-offset:\s*-2px/,
+    )
   })
 
   it('hides the header inherited count when it is zero', async () => {
