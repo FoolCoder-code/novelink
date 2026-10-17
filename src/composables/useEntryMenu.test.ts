@@ -7,7 +7,14 @@ import { listRegistryProjects, type ProjectRecord } from '@/api/registry'
 import type { SessionInfo } from '@/api/session'
 import type { EntrySummary } from '@/api/summary'
 import { getTypeCounts } from '@/api/summary'
-import { listTypes, type EffectiveType } from '@/api/world'
+import {
+  listTypes,
+  moveEntryToGroup,
+  moveEntryToProject,
+  previewEntryMove,
+  type EffectiveType,
+  type EntryMovePreview,
+} from '@/api/world'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
@@ -115,12 +122,12 @@ beforeEach(() => {
 describe('useEntryMenu visibility in a project', () => {
   it('offers copy and delete for an own entry without a group copy', async () => {
     const { api } = await setup('/db/char', projectInfo)
-    expect(ids(own, api)).toEqual(['copyHandle', 'delete'])
+    expect(ids(own, api)).toEqual(['copyHandle', 'delete', 'move'])
   })
 
   it('offers copy and go-to-group for a group entry, without delete', async () => {
     const { api } = await setup('/db/char', projectInfo)
-    expect(ids(group, api)).toEqual(['copyHandle', 'switchVersion'])
+    expect(ids(group, api)).toEqual(['copyHandle', 'switchVersion', 'move'])
     expect(api.itemsFor(group).find((i) => i.id === 'switchVersion')?.label).toBe('切換到群組版 Go to group version')
   })
 
@@ -247,5 +254,151 @@ describe('useEntryMenu switch version', () => {
     const open = vi.spyOn(session, 'openGroup').mockResolvedValue(true)
     await api.run('switchVersion', own)
     expect(open).not.toHaveBeenCalled()
+  })
+})
+
+function preview(over: Partial<EntryMovePreview> = {}): EntryMovePreview {
+  return {
+    entryId: 'e-own',
+    direction: 'toGroup',
+    values: 1,
+    aliases: 0,
+    relationsMoved: 0,
+    relationsToGroupEntries: 0,
+    relationsKept: 0,
+    groupEventLinks: 0,
+    affectsGroupRelations: false,
+    blockedReason: null,
+    ...over,
+  }
+}
+
+describe('useEntryMenu move visibility', () => {
+  it('offers move to group for an own entry in a project with a group', async () => {
+    const { api } = await setup('/db/char', projectInfo)
+    expect(api.itemsFor(own).find((i) => i.id === 'move')?.label).toBe('移到群組 Move to group')
+  })
+
+  it('offers move to project for a group entry in a project', async () => {
+    const { api } = await setup('/db/char', projectInfo)
+    expect(api.itemsFor(group).find((i) => i.id === 'move')?.label).toBe('移到專案 Move to project')
+  })
+
+  it('does not offer move for an overridden entry', async () => {
+    const { api } = await setup('/db/char', projectInfo)
+    expect(ids(overridden, api)).not.toContain('move')
+  })
+
+  it('hides move in a group window', async () => {
+    vi.mocked(listRegistryProjects).mockResolvedValue([record('a')])
+    const { api } = await setup('/group/db/char', groupInfo)
+    await flushPromises()
+    expect(ids(own, api)).not.toContain('move')
+    expect(ids(group, api)).not.toContain('move')
+  })
+
+  it('hides move when no group is attached', async () => {
+    const { api } = await setup('/db/char', { ...projectInfo, groupStatus: 'none', groupId: null, groupFolder: null })
+    expect(ids(own, api)).not.toContain('move')
+    expect(ids(group, api)).not.toContain('move')
+  })
+
+  it('hides move when the group is unavailable', async () => {
+    const { api } = await setup('/db/char', { ...projectInfo, groupStatus: 'unavailable' })
+    expect(ids(own, api)).not.toContain('move')
+  })
+})
+
+describe('useEntryMenu move', () => {
+  beforeEach(() => {
+    vi.mocked(previewEntryMove).mockReset().mockResolvedValue(preview())
+    vi.mocked(moveEntryToGroup).mockReset().mockResolvedValue({} as never)
+    vi.mocked(moveEntryToProject).mockReset().mockResolvedValue({} as never)
+  })
+
+  it('shows the blocked reason in the status bar and does not move', async () => {
+    const reason = '條目正在移動中 The entry is already being moved'
+    vi.mocked(previewEntryMove).mockResolvedValue(preview({ blockedReason: reason }))
+    const { api, confirm, toast } = await setup('/db/char', projectInfo)
+    const ask = vi.spyOn(confirm, 'ask')
+    await api.run('move', own)
+    expect(toast.current).toMatchObject({ kind: 'error', text: reason })
+    expect(moveEntryToGroup).not.toHaveBeenCalled()
+    expect(ask).not.toHaveBeenCalled()
+  })
+
+  it('moves an own entry to the group without a dialog and refreshes', async () => {
+    const { api, db, confirm, toast } = await setup('/db/char', projectInfo)
+    const ask = vi.spyOn(confirm, 'ask')
+    const refresh = vi.spyOn(db, 'refresh').mockResolvedValue()
+    await api.run('move', own)
+    expect(ask).not.toHaveBeenCalled()
+    expect(moveEntryToGroup).toHaveBeenCalledWith('e-own')
+    expect(refresh).toHaveBeenCalled()
+    expect(toast.current).toMatchObject({ kind: 'success', text: '已移到群組 Moved to group' })
+  })
+
+  it('returns to the entry page after moving the open entry', async () => {
+    const { api, db } = await setup('/db/char/e-own', projectInfo)
+    vi.spyOn(db, 'refresh').mockResolvedValue()
+    await api.run('move', own)
+    expect(moveEntryToGroup).toHaveBeenCalledWith('e-own')
+    expect(router.currentRoute.value.path).toBe('/db/char/e-own')
+  })
+
+  it('does not move the open entry when the unsaved-changes guard blocks leaving', async () => {
+    const { api } = await setup('/db/char/e-own', projectInfo)
+    const unguard = router.beforeEach((to) => (to.path === '/db/char' ? false : true))
+    await api.run('move', own)
+    unguard()
+    expect(moveEntryToGroup).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.path).toBe('/db/char/e-own')
+  })
+
+  it('asks for confirmation with the counts before moving to the project', async () => {
+    vi.mocked(previewEntryMove).mockResolvedValue(
+      preview({ direction: 'toProject', affectsGroupRelations: true, relationsMoved: 2, groupEventLinks: 1 }),
+    )
+    const { api, confirm } = await setup('/db/char', projectInfo)
+    const ask = vi.spyOn(confirm, 'ask').mockResolvedValue(true)
+    await api.run('move', group)
+    expect(ask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        confirmLabel: '移到專案 Move',
+        text: expect.stringContaining('2 條關係'),
+      }),
+    )
+    expect(ask).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('1 個群組事件') }))
+    expect(moveEntryToProject).toHaveBeenCalledWith('e-group', true)
+  })
+
+  it('moves to the project without a dialog when nothing is affected', async () => {
+    vi.mocked(previewEntryMove).mockResolvedValue(preview({ direction: 'toProject' }))
+    const { api, db, confirm, toast } = await setup('/db/char', projectInfo)
+    const ask = vi.spyOn(confirm, 'ask')
+    vi.spyOn(db, 'refresh').mockResolvedValue()
+    await api.run('move', group)
+    expect(ask).not.toHaveBeenCalled()
+    expect(moveEntryToProject).toHaveBeenCalledWith('e-group', true)
+    expect(toast.current).toMatchObject({ kind: 'success', text: '已移到專案 Moved to project' })
+  })
+
+  it('does not move to the project when the dialog is declined', async () => {
+    vi.mocked(previewEntryMove).mockResolvedValue(preview({ direction: 'toProject', groupEventLinks: 1 }))
+    const { api, confirm } = await setup('/db/char', projectInfo)
+    vi.spyOn(confirm, 'ask').mockResolvedValue(false)
+    await api.run('move', group)
+    expect(moveEntryToProject).not.toHaveBeenCalled()
+  })
+
+  it('reports a failed move in one message and reloads the lists', async () => {
+    const message = '條目正在移動中 The entry is already being moved'
+    vi.mocked(moveEntryToGroup).mockRejectedValue({ code: 'invalid', message })
+    const { api, db, toast } = await setup('/db/char/e-own', projectInfo)
+    const refresh = vi.spyOn(db, 'refresh').mockResolvedValue()
+    await api.run('move', own)
+    expect(refresh).toHaveBeenCalled()
+    expect(toast.current).toMatchObject({ kind: 'error', text: message })
+    expect(router.currentRoute.value.path).toBe('/db/char/e-own')
   })
 })
