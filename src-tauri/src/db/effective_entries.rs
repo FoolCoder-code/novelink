@@ -33,6 +33,7 @@ pub struct EffectiveEntry {
     pub created_at: i64,
     pub updated_at: i64,
     pub handle: String,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,22 +103,36 @@ pub fn group_available(conn: &Connection) -> Result<bool> {
     }
 }
 
-fn entry_row(r: &Row) -> rusqlite::Result<Entry> {
-    Ok(Entry {
+/// The name as read: the `name` column, else the lowest-sort alias, else the handle.
+/// Expects the entries table as `e`. `schema` is `main` or `grp`.
+pub(crate) fn name_sql(schema: &str) -> String {
+    format!(
+        "CASE WHEN e.name <> '' THEN e.name ELSE COALESCE(
+           (SELECT a.text FROM {schema}.entry_aliases a WHERE a.entry_id = e.id
+            ORDER BY a.is_primary DESC, a.sort, a.id LIMIT 1),
+           COALESCE(e.handle, '')) END"
+    )
+}
+
+/// An entry row and its resolved name. The name is not part of `Entry`.
+fn entry_row(r: &Row) -> rusqlite::Result<(Entry, String)> {
+    let entry = Entry {
         id: r.get(0)?,
         type_id: r.get(1)?,
         created_at: r.get(2)?,
         updated_at: r.get(3)?,
         handle: r.get(4)?,
-    })
+    };
+    Ok((entry, r.get(5)?))
 }
 
-fn raw_entry(conn: &Connection, schema: &str, id: &str) -> Result<Option<Entry>> {
+fn raw_entry(conn: &Connection, schema: &str, id: &str) -> Result<Option<(Entry, String)>> {
     Ok(conn
         .query_row(
             &format!(
-                "SELECT id, type_id, created_at, updated_at, COALESCE(handle, '')
-                 FROM {schema}.entries WHERE id = ?1"
+                "SELECT e.id, e.type_id, e.created_at, e.updated_at, COALESCE(e.handle, ''), {name}
+                 FROM {schema}.entries e WHERE e.id = ?1",
+                name = name_sql(schema)
             ),
             [id],
             entry_row,
@@ -125,10 +140,15 @@ fn raw_entry(conn: &Connection, schema: &str, id: &str) -> Result<Option<Entry>>
         .optional()?)
 }
 
-fn list_raw(conn: &Connection, schema: &str, type_id: Option<&str>) -> Result<Vec<Entry>> {
+fn list_raw(
+    conn: &Connection,
+    schema: &str,
+    type_id: Option<&str>,
+) -> Result<Vec<(Entry, String)>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT id, type_id, created_at, updated_at, COALESCE(handle, '') FROM {schema}.entries
-         WHERE ?1 IS NULL OR type_id = ?1"
+        "SELECT e.id, e.type_id, e.created_at, e.updated_at, COALESCE(e.handle, ''), {name}
+         FROM {schema}.entries e WHERE ?1 IS NULL OR e.type_id = ?1",
+        name = name_sql(schema)
     ))?;
     let rows = stmt.query_map([type_id], entry_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -149,7 +169,8 @@ fn group_entry_source(conn: &Connection, group_entry_id: &str) -> Result<EntrySo
     })
 }
 
-fn to_effective(entry: Entry, source: EntrySource) -> EffectiveEntry {
+fn to_effective(row: (Entry, String), source: EntrySource) -> EffectiveEntry {
+    let (entry, name) = row;
     EffectiveEntry {
         id: entry.id,
         type_id: entry.type_id,
@@ -157,6 +178,7 @@ fn to_effective(entry: Entry, source: EntrySource) -> EffectiveEntry {
         created_at: entry.created_at,
         updated_at: entry.updated_at,
         handle: entry.handle,
+        name,
     }
 }
 
@@ -170,9 +192,9 @@ pub fn list_effective_entries(
         .map(|e| to_effective(e, EntrySource::Own))
         .collect();
     if group_available(conn)? {
-        for entry in list_raw(conn, "grp", type_id)? {
-            let source = group_entry_source(conn, &entry.id)?;
-            out.push(to_effective(entry, source));
+        for row in list_raw(conn, "grp", type_id)? {
+            let source = group_entry_source(conn, &row.0.id)?;
+            out.push(to_effective(row, source));
         }
     }
     out.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
@@ -517,7 +539,7 @@ pub fn list_effective_relation_aliases(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::entries::{add_alias, create_entry, set_value};
+    use crate::db::entries::{add_alias, create_entry, list_aliases, set_primary_alias, set_value};
     use crate::db::relations::{
         add_relation_alias, add_relation_alias_side, create_relation, create_relation_with,
     };
@@ -608,6 +630,39 @@ mod tests {
             get_effective_entry(&conn, "missing"),
             Err(DbError::NotFound(_))
         ));
+    }
+
+    #[test]
+    fn effective_name_reads_the_group_column_and_falls_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid, ann) = seeded_group(dir.path());
+        let conn = attached_project(dir.path(), &gid, &gpath);
+        assert_eq!(get_effective_entry(&conn, &ann).unwrap().name, "Ann");
+        let g = open_group(&gpath).unwrap();
+        g.execute("UPDATE entries SET name = 'Renamed' WHERE id = ?1", [&ann])
+            .unwrap();
+        assert_eq!(get_effective_entry(&conn, &ann).unwrap().name, "Renamed");
+        let listed = list_effective_entries(&conn, None).unwrap();
+        assert!(listed.iter().any(|e| e.id == ann && e.name == "Renamed"));
+        g.execute("UPDATE entries SET name = '' WHERE id = ?1", [&ann])
+            .unwrap();
+        assert_eq!(get_effective_entry(&conn, &ann).unwrap().name, "Ann");
+    }
+
+    #[test]
+    fn group_session_primary_change_reaches_the_project_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid, ann) = seeded_group(dir.path());
+        let conn = attached_project(dir.path(), &gid, &gpath);
+        let g = open_group(&gpath).unwrap();
+        let annie = list_aliases(&g, &ann)
+            .unwrap()
+            .into_iter()
+            .find(|a| a.text == "Annie")
+            .unwrap();
+        set_primary_alias(&g, &annie.id).unwrap();
+        drop(g);
+        assert_eq!(get_effective_entry(&conn, &ann).unwrap().name, "Annie");
     }
 
     #[test]
