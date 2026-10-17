@@ -5,7 +5,18 @@ import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { defineComponent, h } from 'vue'
 import { saveEntry } from '@/api/save'
 import { getEntryNames, getTypeCounts, listEntrySummaries } from '@/api/summary'
-import { getEntry, listEntryAliases, listEntryValues, listSlots, listTypes, type EffectiveType, type Slot } from '@/api/world'
+import {
+  getEntry,
+  listEntryAliases,
+  listEntryValues,
+  listSlots,
+  listTypes,
+  setEntryHandle,
+  setEntryHandleSync,
+  setEntryName,
+  type EffectiveType,
+  type Slot,
+} from '@/api/world'
 import { REQUIRED_MESSAGE } from '@/components/db/entry/useEntryDraft'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
@@ -504,5 +515,85 @@ describe('DbEntryView required error visibility', () => {
     await flushPromises()
     expect(getEntry).toHaveBeenLastCalledWith('e2')
     expect(wrapper.findAll('.slot-stub')[0].attributes('data-error')).toBe('')
+  })
+})
+
+describe('DbEntryView name and handle', () => {
+  const named = (name: string, extra: Record<string, unknown> = {}) => ({
+    ...entryFixture('e1'),
+    name,
+    ...extra,
+  })
+
+  it('commits the name once on blur, refreshes the header and keeps it out of the slot save', async () => {
+    const { wrapper } = await mountAt('/db/t-char/e1')
+    vi.mocked(setEntryName).mockResolvedValue({ entry: named('新名'), warning: null })
+    await wrapper.find('.nf__input').setValue('新名')
+    await wrapper.find('.nf__input').trigger('blur')
+    await flushPromises()
+    expect(setEntryName).toHaveBeenCalledTimes(1)
+    expect(setEntryName).toHaveBeenCalledWith('e1', '新名')
+    expect(wrapper.find('.eh__h1').text()).toBe('新名')
+    expect(saveEntry).not.toHaveBeenCalled()
+  })
+
+  it('flags the handle field and shows one toast when a name commit falls back on the handle', async () => {
+    const { wrapper } = await mountAt('/db/t-char/e1', {
+      prepare: () => vi.mocked(getEntry).mockImplementation(async (id) => ({ ...entryFixture(id), handleSync: true })),
+    })
+    const toast = useToastStore()
+    vi.mocked(setEntryName).mockResolvedValue({ entry: named('新名', { handleSync: true }), warning: '代號已被使用，已改用備用代號' })
+    await wrapper.find('.nf__input').setValue('新名')
+    await wrapper.find('.nf__input').trigger('blur')
+    await flushPromises()
+    expect(toast.current).toMatchObject({ text: '代號已被使用，已改用備用代號', kind: 'error' })
+    expect(wrapper.find('.hf__input').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.find('.hf__input').element).toHaveProperty('value', 'e1')
+  })
+
+  it('toggles sync, disables the handle input and shows the synced handle', async () => {
+    const { wrapper } = await mountAt('/db/t-char/e1')
+    vi.mocked(setEntryHandleSync).mockResolvedValue({ entry: named('新名', { handle: '新名', handleSync: true }), warning: null })
+    await wrapper.find('[role="switch"]').trigger('click')
+    await flushPromises()
+    expect(setEntryHandleSync).toHaveBeenCalledWith('e1', true)
+    expect(wrapper.find('.hf__input').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('.hf__input').element).toHaveProperty('value', '新名')
+  })
+
+  it('shows a sync warning as one toast and reverts the handle to the stored value', async () => {
+    const { wrapper } = await mountAt('/db/t-char/e1')
+    const toast = useToastStore()
+    vi.mocked(setEntryHandleSync).mockResolvedValue({ entry: named('林默'), warning: '代號已被使用，已改用備用代號' })
+    await wrapper.find('[role="switch"]').trigger('click')
+    await flushPromises()
+    expect(toast.current).toMatchObject({ text: '代號已被使用，已改用備用代號', kind: 'error' })
+    expect(wrapper.find('.hf__input').element).toHaveProperty('value', 'e1')
+    expect(wrapper.find('.hf__input').attributes('aria-invalid')).toBe('true')
+  })
+
+  it('reverts a refused manual handle edit to the stored value with one toast', async () => {
+    const { wrapper } = await mountAt('/db/t-char/e1')
+    const toast = useToastStore()
+    vi.mocked(setEntryHandle).mockRejectedValue({ code: 'invalid', message: '代號已被使用 Handle already in use' })
+    await wrapper.find('.hf__input').setValue('Taken')
+    await wrapper.find('.hf__input').trigger('blur')
+    await flushPromises()
+    expect(toast.current).toMatchObject({ text: '代號已被使用 Handle already in use', kind: 'error' })
+    expect(wrapper.find('.hf__input').element).toHaveProperty('value', 'e1')
+    expect(wrapper.find('.hf__input').attributes('aria-invalid')).toBe('true')
+  })
+
+  it('is read-only for a group entry seen from a project', async () => {
+    const { wrapper } = await mountAt('/db/t-char/e1', {
+      prepare: () => vi.mocked(getEntry).mockImplementation(async (id) => entryFixture(id, 'group')),
+    })
+    expect(wrapper.find('.nf__input').attributes('readonly')).toBeDefined()
+    expect(wrapper.find('.hf__input').attributes('readonly')).toBeDefined()
+    expect(wrapper.find('[role="switch"]').attributes('disabled')).toBeDefined()
+    await wrapper.find('.nf__input').setValue('Other')
+    await wrapper.find('.nf__input').trigger('blur')
+    await flushPromises()
+    expect(setEntryName).not.toHaveBeenCalled()
   })
 })

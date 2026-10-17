@@ -95,13 +95,19 @@ beforeEach(() => {
 })
 
 describe('DbRelationsView header', () => {
-  it('mounts the header on the relations tab with the primary alias and handle', async () => {
+  it('mounts the header on the relations tab with the entry name and handle', async () => {
     const { wrapper } = await mountView()
-    expect(header(wrapper).attributes('data-name')).toBe('林默')
+    expect(header(wrapper).attributes('data-name')).toBe('Test')
     expect(header(wrapper).attributes('data-type')).toBe('角色')
     expect(header(wrapper).attributes('data-tab')).toBe('relations')
     expect(header(wrapper).attributes('data-handle')).toBe('Test')
     expect(header(wrapper).attributes('data-show-save')).toBe('false')
+  })
+
+  it('falls back to the primary alias in the header when the name is empty', async () => {
+    vi.mocked(getEntry).mockImplementation((id) => Promise.resolve(entryOf(id, { name: '' })))
+    const { wrapper } = await mountView()
+    expect(header(wrapper).attributes('data-name')).toBe('林默')
   })
 
   it('passes the handle conflict from the db summaries', async () => {
@@ -109,7 +115,12 @@ describe('DbRelationsView header', () => {
     db.summaries = [{ id: 'e1', typeId: 't-char', handle: 'Test', handleConflict: true, source: 'own', name: '林默', listValues: [], mentionCount: 0, createdAt: 1, updatedAt: 1 }]
     await flushPromises()
     expect(header(wrapper).attributes('data-conflict')).toBe('true')
-    expect(wrapper.findComponent(HandleField).props('handleConflict')).toBe(true)
+  })
+
+  it('does not render the handle field on the relations tab', async () => {
+    const { wrapper } = await mountView()
+    expect(wrapper.findComponent(HandleField).exists()).toBe(false)
+    expect(wrapper.find('[role="switch"]').exists()).toBe(false)
   })
 
   it('has no save button on the page', async () => {
@@ -117,35 +128,18 @@ describe('DbRelationsView header', () => {
     expect(wrapper.find('.nl-btn--primary').exists()).toBe(false)
   })
 
-  it('stacks the handle field, alias editor, relations table and preview in that order', async () => {
+  it('stacks the alias editor, relations table and preview in that order', async () => {
     const { wrapper } = await mountView()
-    const order = [HandleField, AliasEditor, RelationsTable, AliasPreview].map((c) => wrapper.findComponent(c).element)
+    const order = [AliasEditor, RelationsTable, AliasPreview].map((c) => wrapper.findComponent(c).element)
     for (let i = 0; i < order.length - 1; i++) {
       expect(order[i].compareDocumentPosition(order[i + 1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     }
-  })
-
-  it('makes the handle read-only for group entries', async () => {
-    vi.mocked(getEntry).mockResolvedValue(entryOf('e1', { source: 'group' }))
-    const { wrapper } = await mountView()
-    expect(wrapper.findComponent(HandleField).props('readonly')).toBe(true)
-  })
-
-  it('keeps the handle read-only for a group entry the project has overridden', async () => {
-    vi.mocked(getEntry).mockResolvedValue(entryOf('e1', { source: 'overridden' }))
-    const { wrapper } = await mountView()
-    expect(wrapper.findComponent(HandleField).props('readonly')).toBe(true)
-  })
-
-  it('lets the handle be edited on an own entry', async () => {
-    vi.mocked(getEntry).mockResolvedValue(entryOf('e1', { source: 'own' }))
-    const { wrapper } = await mountView()
-    expect(wrapper.findComponent(HandleField).props('readonly')).toBe(false)
   })
 })
 
 describe('DbRelationsView changes', () => {
   it('refreshes the db store and reloads the preview after an alias change', async () => {
+    vi.mocked(getEntry).mockImplementation((id) => Promise.resolve(entryOf(id, { name: '' })))
     const { wrapper, db } = await mountView()
     const refresh = vi.spyOn(db, 'refresh').mockResolvedValue()
     const before = vi.mocked(listEntryAliases).mock.calls.length
@@ -154,15 +148,6 @@ describe('DbRelationsView changes', () => {
     expect(refresh).toHaveBeenCalledTimes(1)
     expect(header(wrapper).attributes('data-name')).toBe('林默默')
     expect(vi.mocked(listEntryAliases).mock.calls.length).toBeGreaterThan(before)
-  })
-
-  it('updates the header and refreshes after a handle change', async () => {
-    const { wrapper, db } = await mountView()
-    const refresh = vi.spyOn(db, 'refresh').mockResolvedValue()
-    wrapper.findComponent(HandleField).vm.$emit('changed', entryOf('e1', { handle: 'Next' }))
-    await flushPromises()
-    expect(header(wrapper).attributes('data-handle')).toBe('Next')
-    expect(refresh).toHaveBeenCalledTimes(1)
   })
 
   it('swallows a failed refresh', async () => {

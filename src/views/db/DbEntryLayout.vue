@@ -30,8 +30,9 @@ const loading = ref(true)
 const notFound = ref(false)
 const entry = ref<EffectiveEntry | null>(null)
 const aliases = ref<EffectiveAlias[]>([])
+// The entry name leads; the primary alias is only the fallback while the name is empty.
 const primaryName = computed(
-  () => (aliases.value.find((a) => a.isPrimary)?.text ?? '') || (entry.value?.name ?? ''),
+  () => entry.value?.name || (aliases.value.find((a) => a.isPrimary)?.text ?? ''),
 )
 const handleConflict = computed(() => summary.value?.handleConflict ?? false)
 const current = computed(() => entry.value as EffectiveEntry)

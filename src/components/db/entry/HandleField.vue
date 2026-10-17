@@ -1,12 +1,20 @@
 <script setup lang="ts">
 import { ref, useId, watch } from 'vue'
-import { setEntryHandle, type EffectiveEntry } from '@/api/world'
+import { setEntryHandle, setEntryHandleSync, type EffectiveEntry, type NameResult } from '@/api/world'
 import { validateHandle } from '@/db/handle'
 import { useToastStore } from '@/stores/toast'
 
 const props = withDefaults(
-  defineProps<{ entryId: string; handle: string; handleConflict?: boolean; readonly?: boolean }>(),
-  { handleConflict: false, readonly: false },
+  defineProps<{
+    entryId: string
+    handle: string
+    handleSync?: boolean
+    handleConflict?: boolean
+    readonly?: boolean
+    /** Bumped by the parent when a name commit fell back on the handle. */
+    warnTick?: number
+  }>(),
+  { handleSync: false, handleConflict: false, readonly: false, warnTick: 0 },
 )
 const emit = defineEmits<{ changed: [entry: EffectiveEntry] }>()
 
@@ -14,8 +22,11 @@ const GENERIC_ERROR = '操作失敗，請再試一次'
 
 const toast = useToastStore()
 const inputId = `${useId()}-handle`
+const syncId = `${useId()}-sync`
+const syncLabelId = `${useId()}-sync-label`
 const text = ref(props.handle)
 const busy = ref(false)
+const invalid = ref(false)
 
 watch(
   () => props.handle,
@@ -24,12 +35,31 @@ watch(
   },
 )
 
+// Runs after the parent has pushed the new handle, so the restore reads the stored value.
+watch(
+  () => props.warnTick,
+  (tick, previous) => {
+    if (tick === previous) return
+    invalid.value = true
+    restore()
+  },
+  { flush: 'post' },
+)
+
 function restore() {
   text.value = props.handle
 }
 
+// Reverts the field to the stored handle and flags it when the backend fell back or refused.
+function applyResult(result: NameResult) {
+  text.value = result.entry.handle
+  invalid.value = Boolean(result.warning)
+  emit('changed', result.entry)
+  if (result.warning) toast.push(result.warning, 'error')
+}
+
 async function commit() {
-  if (busy.value || props.readonly) return
+  if (busy.value || props.readonly || props.handleSync) return
   const value = text.value.trim().normalize('NFC')
   if (value === props.handle) {
     restore()
@@ -37,6 +67,7 @@ async function commit() {
   }
   const problem = validateHandle(value)
   if (problem) {
+    invalid.value = true
     toast.push(problem, 'error')
     restore()
     return
@@ -44,12 +75,26 @@ async function commit() {
   busy.value = true
   try {
     const entry = await setEntryHandle(props.entryId, value)
+    invalid.value = false
     text.value = entry.handle
     emit('changed', entry)
     toast.push('代號已更新', 'info')
   } catch (e) {
+    invalid.value = true
     toast.pushError(e, GENERIC_ERROR)
     restore()
+  } finally {
+    busy.value = false
+  }
+}
+
+async function toggleSync() {
+  if (busy.value || props.readonly) return
+  busy.value = true
+  try {
+    applyResult(await setEntryHandleSync(props.entryId, !props.handleSync))
+  } catch (e) {
+    toast.pushError(e, GENERIC_ERROR)
   } finally {
     busy.value = false
   }
@@ -67,11 +112,26 @@ async function commit() {
         type="text"
         class="nl-input hf__input"
         :readonly="readonly"
-        :disabled="busy"
+        :disabled="busy || handleSync"
+        :aria-invalid="invalid ? 'true' : undefined"
+        @input="invalid = false"
         @blur="commit"
         @keydown.enter="commit"
         @keydown.esc="restore"
       />
+    </div>
+    <div class="nl-switch">
+      <button
+        :id="syncId"
+        type="button"
+        role="switch"
+        class="nl-switch__track"
+        :aria-checked="handleSync ? 'true' : 'false'"
+        :aria-labelledby="syncLabelId"
+        :disabled="readonly || busy"
+        @click="toggleSync"
+      />
+      <span :id="syncLabelId" class="hf__sync-label">代號跟隨名稱 Handle follows name</span>
     </div>
     <p v-if="readonly" class="nl-help">這是群組條目的代號，請在群組中修改</p>
     <div v-if="handleConflict" class="hf__conflict">
@@ -110,6 +170,13 @@ async function commit() {
 .hf__input[readonly] {
   background: var(--surface-0);
   color: var(--ink-muted);
+}
+.hf__input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.hf__sync-label {
+  font-size: 13px;
+  color: var(--ink);
 }
 .hf__conflict {
   display: grid;
