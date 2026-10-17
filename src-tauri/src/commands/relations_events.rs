@@ -15,9 +15,10 @@ use crate::db::events::{
 };
 use crate::db::relations::{
     DerivedAlias, Relation, RelationAlias, RelationEnds, add_editable_relation_alias,
-    create_relation_with, delete_editable_relation_alias, delete_relation, list_alias_options_for_entry,
-    list_derived_aliases, list_relation_aliases, list_relation_kinds, list_relations_for_entry,
-    relation_ends, rename_editable_relation_alias, set_relation_bidirectional, update_relation_kind,
+    create_relation_with, delete_editable_relation_alias, delete_relation,
+    list_alias_options_for_entry, list_derived_aliases, list_relation_aliases, list_relation_kinds,
+    list_relations_for_entry, relation_ends, rename_editable_relation_alias,
+    set_relation_bidirectional, update_relation_kind,
 };
 use crate::ipc_error::IpcError;
 use crate::session::{Session, Sessions};
@@ -123,7 +124,12 @@ pub fn relation_alias_add_impl(
     side: &str,
 ) -> Result<RelationAlias, IpcError> {
     sessions.with(label, |s| {
-        Ok(add_editable_relation_alias(s.conn(), relation_id, side, text)?)
+        Ok(add_editable_relation_alias(
+            s.conn(),
+            relation_id,
+            side,
+            text,
+        )?)
     })
 }
 
@@ -133,7 +139,9 @@ pub fn relation_alias_rename_impl(
     id: &str,
     text: &str,
 ) -> Result<RelationAlias, IpcError> {
-    sessions.with(label, |s| Ok(rename_editable_relation_alias(s.conn(), id, text)?))
+    sessions.with(label, |s| {
+        Ok(rename_editable_relation_alias(s.conn(), id, text)?)
+    })
 }
 
 pub fn relation_alias_delete_impl(
@@ -208,7 +216,9 @@ pub fn relation_ends_for_entry_impl(
 }
 
 pub fn relation_kinds_list_impl(sessions: &Sessions, label: &str) -> Result<Vec<String>, IpcError> {
-    sessions.with(label, |s| Ok(list_relation_kinds(s.conn())?))
+    sessions.with(label, |s| {
+        Ok(list_relation_kinds(s.conn(), reads_group(s))?)
+    })
 }
 
 #[tauri::command(async)]
@@ -955,15 +965,27 @@ mod tests {
         let a = new_entry(&sessions, "g", "甲");
         let b = new_entry(&sessions, "g", "乙");
         relation_create_impl(&sessions, "g", &a, &b, "友人", false).unwrap();
-        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath), "blank", true, None)
-            .unwrap();
+        session_create_project_impl(
+            &sessions,
+            "p",
+            &ppath,
+            "P",
+            Some(&gpath),
+            "blank",
+            true,
+            None,
+        )
+        .unwrap();
         relation_create_impl(&sessions, "p", &a, &b, "師徒", false).unwrap();
 
         assert_eq!(
             relation_kinds_list_impl(&sessions, "p").unwrap(),
             vec!["友人", "師徒"]
         );
-        assert_eq!(relation_kinds_list_impl(&sessions, "g").unwrap(), vec!["友人"]);
+        assert_eq!(
+            relation_kinds_list_impl(&sessions, "g").unwrap(),
+            vec!["友人"]
+        );
     }
 
     #[test]
@@ -971,10 +993,14 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let sessions = Sessions::default();
         let ppath = path_str(&dir.path().join("p.db"));
-        session_create_project_impl(&sessions, "p", &ppath, "P", None, "blank", true, None).unwrap();
+        session_create_project_impl(&sessions, "p", &ppath, "P", None, "blank", true, None)
+            .unwrap();
         assert!(relation_kinds_list_impl(&sessions, "p").unwrap().is_empty());
         relation_create_impl(&sessions, "p", "a", "b", "師徒", false).unwrap();
-        assert_eq!(relation_kinds_list_impl(&sessions, "p").unwrap(), vec!["師徒"]);
+        assert_eq!(
+            relation_kinds_list_impl(&sessions, "p").unwrap(),
+            vec!["師徒"]
+        );
     }
 
     #[test]
@@ -982,7 +1008,8 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let sessions = Sessions::default();
         let ppath = path_str(&dir.path().join("p.db"));
-        session_create_project_impl(&sessions, "p", &ppath, "P", None, "blank", true, None).unwrap();
+        session_create_project_impl(&sessions, "p", &ppath, "P", None, "blank", true, None)
+            .unwrap();
         let rel = relation_create_impl(&sessions, "p", "a", "b", "師徒", false).unwrap();
 
         let from_a = relation_ends_for_entry_impl(&sessions, "p", "a").unwrap();
@@ -1002,7 +1029,8 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let sessions = Sessions::default();
         let ppath = path_str(&dir.path().join("p.db"));
-        session_create_project_impl(&sessions, "p", &ppath, "P", None, "blank", true, None).unwrap();
+        session_create_project_impl(&sessions, "p", &ppath, "P", None, "blank", true, None)
+            .unwrap();
         let rel = relation_create_impl(&sessions, "p", "a", "b", "師徒", false).unwrap();
         let err = relation_alias_add_impl(&sessions, "p", &rel.id, "老師", "source").unwrap_err();
         assert_eq!(err.code, "invalid");

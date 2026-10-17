@@ -450,7 +450,11 @@ pub fn rename_relation_alias(conn: &Connection, id: &str, text: &str) -> Result<
 }
 
 /// Like `rename_relation_alias`, but refuses a side the relation does not edit.
-pub fn rename_editable_relation_alias(conn: &Connection, id: &str, text: &str) -> Result<RelationAlias> {
+pub fn rename_editable_relation_alias(
+    conn: &Connection,
+    id: &str,
+    text: &str,
+) -> Result<RelationAlias> {
     let text = clean(text, "alias")?;
     let tx = begin_write(conn)?;
     let current = get_relation_alias(&tx, id)?;
@@ -529,9 +533,10 @@ fn ensure_side_writable(relation: &Relation, side: &str) -> Result<()> {
     ))
 }
 
-/// Distinct kinds in the file and, when the group is available, in the group. Blank kinds are skipped.
-pub fn list_relation_kinds(conn: &Connection) -> Result<Vec<String>> {
-    let with_group = group_available(conn).unwrap_or(false);
+/// Distinct kinds in the file and, when `include_group` and the group is usable, in the group.
+/// Blank kinds are skipped.
+pub fn list_relation_kinds(conn: &Connection, include_group: bool) -> Result<Vec<String>> {
+    let with_group = include_group && group_available(conn).unwrap_or(false);
     let mut parts = vec!["SELECT trim(kind) AS k FROM main.relations"];
     if with_group {
         parts.push("SELECT trim(kind) AS k FROM grp.relations");
@@ -863,9 +868,15 @@ mod tests {
         let (_dir, conn) = group();
         let r = create_relation(&conn, "a", "b", "x").unwrap();
         add_editable_relation_alias(&conn, &r.id, "target", "甲").unwrap();
-        assert!(is_invalid(add_relation_alias_side(&conn, &r.id, "both", "甲")));
-        assert!(is_invalid(add_editable_relation_alias(&conn, &r.id, "source", "乙")));
-        assert!(is_invalid(add_relation_alias_side(&conn, &r.id, "target", "  ")));
+        assert!(is_invalid(add_relation_alias_side(
+            &conn, &r.id, "both", "甲"
+        )));
+        assert!(is_invalid(add_editable_relation_alias(
+            &conn, &r.id, "source", "乙"
+        )));
+        assert!(is_invalid(add_relation_alias_side(
+            &conn, &r.id, "target", "  "
+        )));
         assert!(matches!(
             add_editable_relation_alias(&conn, "missing", "target", "甲"),
             Err(DbError::NotFound(_))
@@ -1039,11 +1050,23 @@ mod tests {
         .unwrap();
 
         assert!(list_derived_aliases(&conn, &alice).unwrap().is_empty());
-        assert!(list_derived_aliases(&conn, &bob).unwrap()[0].values.is_empty());
+        assert!(
+            list_derived_aliases(&conn, &bob).unwrap()[0]
+                .values
+                .is_empty()
+        );
         assert_eq!(list_relation_aliases(&conn, &r.id).unwrap().len(), 1);
-        assert!(list_alias_options_for_entry(&conn, &alice).unwrap().is_empty());
-        assert!(is_invalid(add_editable_relation_alias(&conn, &r.id, "source", "新")));
-        assert!(is_invalid(rename_editable_relation_alias(&conn, "legacy", "新")));
+        assert!(
+            list_alias_options_for_entry(&conn, &alice)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(is_invalid(add_editable_relation_alias(
+            &conn, &r.id, "source", "新"
+        )));
+        assert!(is_invalid(rename_editable_relation_alias(
+            &conn, "legacy", "新"
+        )));
         assert!(is_invalid(delete_editable_relation_alias(&conn, "legacy")));
         assert_eq!(list_relation_aliases(&conn, &r.id).unwrap().len(), 1);
         let target = add_editable_relation_alias(&conn, &r.id, "target", "師父").unwrap();
@@ -1062,7 +1085,9 @@ mod tests {
         let (_dir, conn, alice, bob, _) = project_with_people();
         let r = create_relation(&conn, &alice, &bob, "師徒").unwrap();
         let key = format!("師徒:{}", handle_of(&conn, &alice));
-        add_relation_alias_side(&conn, &r.id, "target", "師父").unwrap();
+        // The side the frontend edits on B's page must feed B's `kind:aHandle` alias.
+        let side = relation_ends(&r, &bob).own_side.unwrap();
+        add_relation_alias_side(&conn, &r.id, &side, "師父").unwrap();
 
         let b = list_derived_aliases(&conn, &bob).unwrap();
         assert_eq!(b.len(), 1);
@@ -1078,15 +1103,25 @@ mod tests {
         let alice_key = format!("友人:{}", handle_of(&conn, &bob));
         let bob_key = format!("友人:{}", handle_of(&conn, &alice));
 
-        add_relation_alias(&conn, &r.id, "老友").unwrap();
+        let alice_side = relation_ends(&r, &alice).own_side.unwrap();
+        add_relation_alias_side(&conn, &r.id, &alice_side, "老友").unwrap();
         let a = list_derived_aliases(&conn, &alice).unwrap();
         assert_eq!(a[0].key, alice_key);
-        assert!(list_derived_aliases(&conn, &bob).unwrap()[0].values.is_empty());
+        assert_eq!(a[0].values[0].text, "老友");
+        assert!(
+            list_derived_aliases(&conn, &bob).unwrap()[0]
+                .values
+                .is_empty()
+        );
 
-        add_relation_alias_side(&conn, &r.id, "target", "舊友").unwrap();
+        let bob_side = relation_ends(&r, &bob).own_side.unwrap();
+        add_relation_alias_side(&conn, &r.id, &bob_side, "舊友").unwrap();
         let b = list_derived_aliases(&conn, &bob).unwrap();
         assert_eq!(b[0].key, bob_key);
         assert_eq!(b[0].values[0].text, "舊友");
+        let a = list_derived_aliases(&conn, &alice).unwrap();
+        assert_eq!(a[0].values.len(), 1);
+        assert_eq!(a[0].values[0].text, "老友");
     }
 
     #[test]
@@ -1132,7 +1167,10 @@ mod tests {
             )
             .unwrap();
         }
-        assert_eq!(list_relation_kinds(&conn).unwrap(), vec!["友人", "師徒"]);
+        assert_eq!(
+            list_relation_kinds(&conn, true).unwrap(),
+            vec!["友人", "師徒"]
+        );
     }
 
     #[test]
