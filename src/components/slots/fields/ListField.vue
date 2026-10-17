@@ -253,15 +253,19 @@ function pad(n: number): string {
 }
 .list-field__item {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 8px;
   min-width: 0;
   max-width: 100%;
 }
+.list-field :deep(.nl-input) {
+  height: var(--control-sm);
+  padding: 0 8px;
+  font-size: 12px;
+}
 .list-field__index {
   flex: none;
   min-width: 22px;
-  padding-top: 6px;
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--ink-muted);
@@ -269,13 +273,17 @@ function pad(n: number): string {
 .list-field__cells {
   display: flex;
   flex: 1;
+  flex-wrap: nowrap;
+  gap: 6px;
+  min-width: 0;
+}
+.list-field__cells--fields {
   flex-wrap: wrap;
   gap: 8px;
-  min-width: 0;
 }
 .list-field__cell {
   display: flex;
-  flex: 1 1 140px;
+  flex: 1 1 0;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
