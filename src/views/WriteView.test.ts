@@ -1,0 +1,268 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { h } from 'vue'
+import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
+import {
+  createManuscriptNode,
+  deleteManuscriptNode,
+  getManuscriptBookWordCount,
+  getManuscriptTree,
+  getManuscriptWordCounts,
+  moveManuscriptNode,
+  renameManuscriptNode,
+  setManuscriptBody,
+  type ManuscriptNode,
+} from '@/api/manuscript'
+import ChapterTree from '@/components/write/ChapterTree.vue'
+import { useConfirmStore } from '@/stores/confirm'
+import { useDirtyStore } from '@/stores/dirty'
+import { useToastStore } from '@/stores/toast'
+import { encodeBody } from '@/utils/manuscriptText'
+import WriteView from './WriteView.vue'
+
+vi.mock('@/api/manuscript')
+vi.mock('@tauri-apps/api/window', () => ({
+  getCurrentWindow: () => ({ onCloseRequested: async () => () => {} }),
+}))
+
+// 第一卷 > 第 1 章 > 場景 1.1, 場景 1.2; 第 2 章 at the root
+const tree: ManuscriptNode[] = [
+  { id: 'v1', parentId: null, kind: 'volume', title: '第一卷', bodyJson: null, wordCount: 0, sort: 0 },
+  { id: 'c1', parentId: 'v1', kind: 'chapter', title: '第 1 章', bodyJson: null, wordCount: 0, sort: 0 },
+  { id: 's1', parentId: 'c1', kind: 'scene', title: '場景 1.1', bodyJson: encodeBody('雨從黃昏'), wordCount: 4860, sort: 0 },
+  { id: 's2', parentId: 'c1', kind: 'scene', title: '場景 1.2', bodyJson: null, wordCount: 7620, sort: 1 },
+  { id: 'c2', parentId: null, kind: 'chapter', title: '第 2 章', bodyJson: null, wordCount: 0, sort: 1 },
+]
+const counts = { v1: 38210, c1: 12480, s1: 4860, s2: 7620, c2: 0 }
+
+let wrapper: VueWrapper | null = null
+let router: Router
+
+async function mountAt(path: string) {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/write/:sceneId?', component: WriteView },
+      { path: '/elsewhere', component: { render: () => h('p') } },
+    ],
+  })
+  await router.push(path)
+  await router.isReady()
+  wrapper = mount({ render: () => h(RouterView) }, {
+    global: { plugins: [pinia, router] },
+    attachTo: document.body,
+  })
+  await flushPromises()
+  return wrapper
+}
+
+function bodyText(): string {
+  return document.body.textContent ?? ''
+}
+
+beforeEach(() => {
+  document.body.innerHTML = '<aside id="shell-sidebar"></aside>'
+  vi.mocked(getManuscriptTree).mockResolvedValue(tree)
+  vi.mocked(getManuscriptWordCounts).mockResolvedValue(counts)
+  vi.mocked(getManuscriptBookWordCount).mockResolvedValue(38210)
+  vi.mocked(setManuscriptBody).mockResolvedValue(undefined)
+  vi.mocked(createManuscriptNode).mockResolvedValue({
+    id: 'new1',
+    parentId: null,
+    kind: 'chapter',
+    title: '未命名章節',
+    bodyJson: null,
+    wordCount: 0,
+    sort: 2,
+  })
+})
+
+afterEach(() => {
+  wrapper?.unmount()
+  wrapper = null
+  vi.clearAllMocks()
+  document.body.innerHTML = ''
+})
+
+describe('WriteView empty states', () => {
+  beforeEach(() => {
+    vi.mocked(getManuscriptTree).mockResolvedValue([])
+    vi.mocked(getManuscriptWordCounts).mockResolvedValue({})
+    vi.mocked(getManuscriptBookWordCount).mockResolvedValue(0)
+  })
+
+  it('shows the first-scene empty state with one primary action and no import or right-panel action', async () => {
+    await mountAt('/write')
+    expect(bodyText()).toContain('從第一個場景開始')
+    expect(bodyText()).toContain('還沒有章節')
+    expect(bodyText()).toContain('新增第一章')
+    expect(document.querySelectorAll('.nl-btn--primary')).toHaveLength(1)
+    const buttonTexts = Array.from(document.querySelectorAll('button')).map((b) => b.textContent ?? '')
+    expect(buttonTexts.some((t) => t.includes('匯入') || t.includes('Import'))).toBe(false)
+    expect(bodyText()).not.toContain('新增第一個條目')
+  })
+
+  it('creates a root chapter from the primary action', async () => {
+    await mountAt('/write')
+    await document.querySelector<HTMLButtonElement>('.nl-write .nl-btn--primary')!.click()
+    await flushPromises()
+    expect(createManuscriptNode).toHaveBeenCalledWith(null, 'chapter', expect.stringContaining('未命名章節'))
+  })
+
+  it('creates a root chapter from the left panel action', async () => {
+    await mountAt('/write')
+    const addFirst = Array.from(document.querySelectorAll<HTMLButtonElement>('.nl-chapters__empty button'))[0]!
+    addFirst.click()
+    await flushPromises()
+    expect(createManuscriptNode).toHaveBeenCalledWith(null, 'chapter', expect.stringContaining('未命名章節'))
+  })
+})
+
+describe('WriteView page shell', () => {
+  it('opens a scene with its breadcrumb, the edit segment and the word counts', async () => {
+    await mountAt('/write/s1')
+    const crumbs = document.querySelector('.nl-write__crumbs')!.textContent ?? ''
+    expect(crumbs.indexOf('第一卷')).toBeLessThan(crumbs.indexOf('第 1 章'))
+    expect(crumbs.indexOf('第 1 章')).toBeLessThan(crumbs.indexOf('場景 1.1'))
+    expect(document.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('雨從黃昏')
+    const bar = document.querySelector('.nl-wordbar')!.textContent ?? ''
+    expect(bar).toContain('4,860')
+    expect(bar).toContain('12,480')
+    expect(bar).toContain('38,210')
+    expect(bar).not.toContain('今日')
+  })
+
+  it('renders all three segments but enables only edit', async () => {
+    await mountAt('/write/s1')
+    const segments = Array.from(document.querySelectorAll<HTMLButtonElement>('.nl-seg__item'))
+    expect(segments).toHaveLength(3)
+    expect(segments[0]!.getAttribute('aria-checked')).toBe('true')
+    expect(segments[0]!.disabled).toBe(false)
+    for (const segment of segments.slice(1)) {
+      expect(segment.disabled).toBe(true)
+      expect(segment.getAttribute('aria-label')).toContain('Coming soon')
+    }
+  })
+
+  it('asks the user to pick a scene when the route names none', async () => {
+    await mountAt('/write')
+    expect(bodyText()).toContain('從左側選擇一個場景')
+    expect(document.querySelector('textarea')).toBeNull()
+  })
+
+  it('shows a toast when the tree cannot be loaded', async () => {
+    vi.mocked(getManuscriptTree).mockRejectedValue({ code: 'sqlite', message: '讀取失敗' })
+    await mountAt('/write/s1')
+    expect(useToastStore().current?.text).toBe('讀取失敗')
+  })
+})
+
+describe('WriteView tree actions', () => {
+  it('creates a scene under a chapter and opens it', async () => {
+    vi.mocked(createManuscriptNode).mockResolvedValue({
+      id: 's3',
+      parentId: 'c1',
+      kind: 'scene',
+      title: '未命名場景',
+      bodyJson: null,
+      wordCount: 0,
+      sort: 2,
+    })
+    await mountAt('/write/s1')
+    wrapper!.findComponent(ChapterTree).vm.$emit('create', 'c1', 'scene')
+    await flushPromises()
+    expect(createManuscriptNode).toHaveBeenCalledWith('c1', 'scene', expect.stringContaining('未命名場景'))
+    expect(router.currentRoute.value.path).toBe('/write/s3')
+  })
+
+  it('renames a node through the tree', async () => {
+    await mountAt('/write/s1')
+    const loadsBefore = vi.mocked(getManuscriptTree).mock.calls.length
+    wrapper!.findComponent(ChapterTree).vm.$emit('rename', 'c1', '新章')
+    await flushPromises()
+    expect(renameManuscriptNode).toHaveBeenCalledWith('c1', '新章')
+    expect(getManuscriptTree).toHaveBeenCalledTimes(loadsBefore + 1)
+  })
+
+  it('deletes only after the confirm store resolves true', async () => {
+    await mountAt('/write/s1')
+    const confirm = useConfirmStore()
+    const ask = vi.spyOn(confirm, 'ask').mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    const tree = wrapper!.findComponent(ChapterTree)
+    const loadsBefore = vi.mocked(getManuscriptTree).mock.calls.length
+
+    tree.vm.$emit('remove', 'c2')
+    await flushPromises()
+    expect(ask).toHaveBeenCalledWith(expect.objectContaining({ danger: true }))
+    expect(deleteManuscriptNode).not.toHaveBeenCalled()
+
+    tree.vm.$emit('remove', 'c2')
+    await flushPromises()
+    expect(deleteManuscriptNode).toHaveBeenCalledWith('c2')
+    expect(getManuscriptTree).toHaveBeenCalledTimes(loadsBefore + 1)
+  })
+
+  it('discards the open scene edits and leaves the scene when the open scene is deleted', async () => {
+    await mountAt('/write/s1')
+    vi.spyOn(useConfirmStore(), 'ask').mockResolvedValue(true)
+    const discard = vi.spyOn(useDirtyStore(), 'confirmDiscard').mockResolvedValue(true)
+    wrapper!.findComponent(ChapterTree).vm.$emit('remove', 'c1')
+    await flushPromises()
+    expect(discard).toHaveBeenCalled()
+    expect(deleteManuscriptNode).toHaveBeenCalledWith('c1')
+    expect(router.currentRoute.value.path).toBe('/write')
+  })
+
+  it('keeps the open scene when the user cancels the unsaved check before deleting it', async () => {
+    await mountAt('/write/s1')
+    vi.spyOn(useConfirmStore(), 'ask').mockResolvedValue(true)
+    vi.spyOn(useDirtyStore(), 'confirmDiscard').mockResolvedValue(false)
+    wrapper!.findComponent(ChapterTree).vm.$emit('remove', 'c1')
+    await flushPromises()
+    expect(deleteManuscriptNode).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.path).toBe('/write/s1')
+  })
+
+  it('moves a node one place among its siblings and ignores moves past the ends', async () => {
+    await mountAt('/write/s1')
+    const tree = wrapper!.findComponent(ChapterTree)
+    tree.vm.$emit('move', 'c2', -1)
+    await flushPromises()
+    expect(moveManuscriptNode).toHaveBeenCalledWith('c2', null, 0)
+
+    tree.vm.$emit('move', 'v1', -1)
+    tree.vm.$emit('move', 'c1', 1)
+    await flushPromises()
+    expect(moveManuscriptNode).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows a toast when a create fails and creates nothing else', async () => {
+    vi.mocked(createManuscriptNode).mockRejectedValue({ code: 'invalid', message: '標題不可為空' })
+    await mountAt('/write/s1')
+    wrapper!.findComponent(ChapterTree).vm.$emit('create', null, 'chapter')
+    await flushPromises()
+    expect(useToastStore().current?.text).toBe('標題不可為空')
+  })
+})
+
+describe('WriteView unsaved guard', () => {
+  it('stays on the open scene when the unsaved check is cancelled', async () => {
+    await mountAt('/write/s1')
+    vi.spyOn(useDirtyStore(), 'confirmDiscard').mockResolvedValue(false)
+    await router.push('/write/s2')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/write/s1')
+  })
+
+  it('moves to the next scene when the unsaved check passes', async () => {
+    await mountAt('/write/s1')
+    vi.spyOn(useDirtyStore(), 'confirmDiscard').mockResolvedValue(true)
+    await router.push('/write/s2')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/write/s2')
+    expect(document.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('')
+  })
+})

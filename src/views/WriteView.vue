@@ -1,0 +1,360 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
+import { Pencil } from 'lucide-vue-next'
+import {
+  createManuscriptNode,
+  deleteManuscriptNode,
+  getManuscriptBookWordCount,
+  getManuscriptTree,
+  getManuscriptWordCounts,
+  moveManuscriptNode,
+  renameManuscriptNode,
+  type ManuscriptNode,
+  type NodeKind,
+} from '@/api/manuscript'
+import ChapterTree from '@/components/write/ChapterTree.vue'
+import SceneEditorPlaceholder from '@/components/write/SceneEditorPlaceholder.vue'
+import WordBar from '@/components/write/WordBar.vue'
+import { useLabel } from '@/i18n/label'
+import { useConfirmStore } from '@/stores/confirm'
+import { useDirtyStore } from '@/stores/dirty'
+import { useToastStore } from '@/stores/toast'
+
+const label = useLabel()
+const route = useRoute()
+const router = useRouter()
+const confirm = useConfirmStore()
+const dirty = useDirtyStore()
+const toast = useToastStore()
+
+const nodes = ref<ManuscriptNode[]>([])
+const counts = ref<Record<string, number>>({})
+const bookTotal = ref(0)
+const loaded = ref(false)
+const renamingId = ref<string | null>(null)
+
+const sceneId = computed(() => {
+  const value = route.params.sceneId
+  return typeof value === 'string' ? value : null
+})
+const byId = computed(() => new Map(nodes.value.map((node) => [node.id, node])))
+const scene = computed(() => {
+  const node = sceneId.value ? byId.value.get(sceneId.value) : undefined
+  return node?.kind === 'scene' ? node : null
+})
+
+/** Volume, chapter and scene titles from the root down to the open scene. */
+const crumbs = computed(() => {
+  const path: ManuscriptNode[] = []
+  let current = scene.value
+  while (current) {
+    path.unshift(current)
+    current = current.parentId ? (byId.value.get(current.parentId) ?? null) : null
+  }
+  return path
+})
+const chapter = computed(() => crumbs.value.find((node) => node.kind === 'chapter') ?? null)
+const sceneCount = computed(() => (scene.value ? (counts.value[scene.value.id] ?? 0) : 0))
+const chapterCount = computed(() => (chapter.value ? (counts.value[chapter.value.id] ?? 0) : 0))
+const isEmpty = computed(() => loaded.value && nodes.value.length === 0)
+
+const comingSoon = computed(() => label('即將推出', 'Coming soon'))
+const modes = computed(() => [
+  { id: 'edit', name: label('編輯', 'Edit'), enabled: true },
+  { id: 'focus', name: label('專注', 'Focus'), enabled: false },
+  { id: 'preview', name: label('預覽', 'Preview'), enabled: false },
+])
+
+function defaultTitle(kind: NodeKind): string {
+  if (kind === 'volume') return label('未命名卷', 'Untitled volume')
+  if (kind === 'chapter') return label('未命名章節', 'Untitled chapter')
+  return label('未命名場景', 'Untitled scene')
+}
+
+function isWithin(id: string, ancestorId: string): boolean {
+  let current: string | null = id
+  while (current !== null) {
+    if (current === ancestorId) return true
+    current = byId.value.get(current)?.parentId ?? null
+  }
+  return false
+}
+
+/** Reloads the tree, the word counts and the book total. */
+async function refresh() {
+  try {
+    const [tree, wordCounts, book] = await Promise.all([
+      getManuscriptTree(),
+      getManuscriptWordCounts(),
+      getManuscriptBookWordCount(),
+    ])
+    nodes.value = tree
+    counts.value = wordCounts
+    bookTotal.value = book
+  } catch (error) {
+    toast.pushError(error)
+  } finally {
+    loaded.value = true
+  }
+}
+
+// Leaving the open scene for another one asks about unsaved changes first.
+onBeforeRouteUpdate(() => dirty.confirmDiscard())
+
+onMounted(() => {
+  void refresh()
+})
+
+function openScene(id: string) {
+  void router.push(`/write/${id}`)
+}
+
+async function create(parentId: string | null, kind: NodeKind) {
+  try {
+    const node = await createManuscriptNode(parentId, kind, defaultTitle(kind))
+    await refresh()
+    renamingId.value = node.id
+    if (kind === 'scene') openScene(node.id)
+  } catch (error) {
+    toast.pushError(error)
+  }
+}
+
+async function rename(id: string, title: string) {
+  renamingId.value = null
+  try {
+    await renameManuscriptNode(id, title)
+    await refresh()
+  } catch (error) {
+    toast.pushError(error)
+  }
+}
+
+async function remove(id: string) {
+  const node = byId.value.get(id)
+  if (!node) return
+  const ok = await confirm.ask({
+    title: label('刪除', 'Delete'),
+    text: label(
+      `刪除「${node.title}」及其下所有內容？此操作無法復原。`,
+      `Delete "${node.title}" and everything under it? This cannot be undone.`,
+    ),
+    confirmLabel: label('刪除', 'Delete'),
+    danger: true,
+  })
+  if (!ok) return
+  const affectsOpen = sceneId.value !== null && isWithin(sceneId.value, id)
+  if (affectsOpen && !(await dirty.confirmDiscard())) return
+  try {
+    await deleteManuscriptNode(id)
+    await refresh()
+    if (affectsOpen) await router.replace('/write')
+  } catch (error) {
+    toast.pushError(error)
+  }
+}
+
+async function move(id: string, delta: number) {
+  const node = byId.value.get(id)
+  if (!node) return
+  const siblings = nodes.value
+    .filter((candidate) => candidate.parentId === node.parentId)
+    .sort((a, b) => a.sort - b.sort)
+  const index = siblings.findIndex((candidate) => candidate.id === id)
+  const target = index + delta
+  if (index < 0 || target < 0 || target >= siblings.length) return
+  try {
+    await moveManuscriptNode(id, node.parentId, target)
+    await refresh()
+  } catch (error) {
+    toast.pushError(error)
+  }
+}
+</script>
+
+<template>
+  <Teleport defer to="#shell-sidebar">
+    <ChapterTree
+      :nodes="nodes"
+      :counts="counts"
+      :total="bookTotal"
+      :selected-id="sceneId"
+      :renaming-id="renamingId"
+      @select="openScene"
+      @create="create"
+      @start-rename="renamingId = $event"
+      @rename="rename"
+      @cancel-rename="renamingId = null"
+      @remove="remove"
+      @move="move"
+    />
+  </Teleport>
+
+  <section class="nl-write" :aria-label="label('寫作', 'Writing')">
+    <div v-if="isEmpty" class="nl-write__empty">
+      <span class="nl-write__tile" aria-hidden="true"><Pencil /></span>
+      <h2 class="nl-write__empty-title">{{ label('從第一個場景開始', 'Start with the first scene') }}</h2>
+      <p class="nl-write__empty-text">
+        {{
+          label(
+            '在左側新增章節，或匯入既有的 Markdown／DOCX 稿件。輸入 @ 可以引用設定庫的條目。',
+            'Add a chapter on the left, or import an existing Markdown or DOCX manuscript. Type @ to reference a DB entry.',
+          )
+        }}
+      </p>
+      <button type="button" class="nl-btn nl-btn--primary" @click="create(null, 'chapter')">
+        {{ label('新增章節', 'New chapter') }}
+      </button>
+    </div>
+
+    <template v-else-if="scene">
+      <header class="nl-write__head">
+        <ol class="nl-write__crumbs" :aria-label="label('目前位置', 'Current location')">
+          <li v-for="(crumb, index) in crumbs" :key="crumb.id">
+            <span v-if="index > 0" class="nl-write__sep" aria-hidden="true">/</span>
+            {{ crumb.title }}
+          </li>
+        </ol>
+        <div class="nl-seg" role="radiogroup" :aria-label="label('檢視模式', 'View mode')">
+          <button
+            v-for="mode in modes"
+            :key="mode.id"
+            type="button"
+            role="radio"
+            class="nl-seg__item"
+            :aria-checked="mode.id === 'edit'"
+            :disabled="!mode.enabled"
+            :aria-label="mode.enabled ? undefined : `${mode.name} (${comingSoon})`"
+          >
+            {{ mode.name }}
+          </button>
+        </div>
+      </header>
+
+      <div class="nl-write__body">
+        <SceneEditorPlaceholder :scene-id="scene.id" @saved="refresh" />
+      </div>
+
+      <WordBar :scene="sceneCount" :chapter="chapterCount" :book="bookTotal" />
+    </template>
+
+    <p v-else-if="loaded" class="nl-write__hint">
+      {{ label('從左側選擇一個場景', 'Pick a scene on the left') }}
+    </p>
+  </section>
+</template>
+
+<style scoped>
+.nl-write {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  font-family: var(--font-sans);
+  color: var(--ink);
+}
+
+.nl-write__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 48px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--border);
+}
+
+.nl-write__crumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.nl-write__crumbs li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nl-write__crumbs li:last-child {
+  color: var(--ink);
+}
+
+.nl-write__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 48px 24px;
+}
+
+.nl-write__hint {
+  margin: auto;
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+
+.nl-write__empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+}
+
+.nl-write__tile {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-0);
+  color: var(--ink-muted);
+}
+
+.nl-write__tile svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.nl-write__empty-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.nl-write__empty-text {
+  max-width: 360px;
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 22px;
+  color: var(--ink-muted);
+}
+
+.nl-write__sep {
+  margin-right: 6px;
+  color: var(--ink-disabled);
+}
+
+.nl-write .nl-seg__item:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+</style>
