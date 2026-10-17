@@ -362,6 +362,31 @@ describe('RelationsTable add row sentence', () => {
     expect(kind.parentElement?.querySelector('label')?.getAttribute('for')).toBe(kind.id)
   })
 
+  it('puts the swap button left of the 此條目 chip in DOM order', async () => {
+    const { wrapper } = await mountTable({ search })
+    const form = wrapper.find('form.rt__form').element
+    const swap = form.querySelector('button.rt__swap')!
+    const chip = form.querySelector('.rt__chip')!
+    expect(swap.compareDocumentPosition(chip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const arrow = form.querySelector('.rt__arrow')!
+    expect(chip.compareDocumentPosition(arrow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('tabs through the add row in visual order: swap, kind, target, two-way, submit', async () => {
+    const { wrapper } = await mountTable({ search })
+    const form = wrapper.find('form.rt__form').element
+    const focusable = Array.from(form.querySelectorAll<HTMLElement>('button:not([disabled]), input'))
+    const expected = [
+      form.querySelector('button.rt__swap'),
+      form.querySelector('.rt__form-kind'),
+      form.querySelector('.rt__combo input'),
+      form.querySelector('button[role="switch"]'),
+      form.querySelector('button[type="submit"]'),
+    ]
+    expect(focusable).toHaveLength(expected.length)
+    expected.forEach((el, i) => expect(focusable[i]).toBe(el))
+  })
+
   it('shows the note that names are set on the pointed-at entry page', async () => {
     const { wrapper } = await mountTable({ search })
     expect(wrapper.find('.rt__note').text()).toContain('稱呼請在被指向的條目頁面設定')

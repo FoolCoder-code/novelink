@@ -683,10 +683,6 @@ onBeforeUnmount(() => clearTimeout(timer))
     </table>
 
     <form class="rt__form" :aria-label="label('新增關係', 'Add relation')" @submit.prevent="addRelation">
-      <div class="rt__field">
-        <span class="nl-label">{{ label('此條目', 'This entry') }}</span>
-        <span class="rt__chip">{{ selfName }}</span>
-      </div>
       <button
         type="button"
         class="nl-btn nl-btn--ghost nl-btn--xs rt__swap"
@@ -696,6 +692,10 @@ onBeforeUnmount(() => clearTimeout(timer))
       >
         <ArrowLeftRight :size="14" aria-hidden="true" />
       </button>
+      <div class="rt__field">
+        <span class="nl-label">{{ label('此條目', 'This entry') }}</span>
+        <span class="rt__chip">{{ selfName }}</span>
+      </div>
       <span class="rt__arrow" aria-hidden="true">{{ addArrows.lead }}</span>
       <div class="rt__field rt__kind-wrap">
         <label class="nl-label" :for="kindId">{{ label('種類', 'Kind') }}</label>
