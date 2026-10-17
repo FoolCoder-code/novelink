@@ -48,3 +48,18 @@ export function getTypeCounts(): Promise<TypeCount[]> {
 export function getEntryNames(ids: string[]): Promise<EntryName[]> {
   return call<EntryName[]>('entry_names', { ids })
 }
+
+export interface OverviewAttention {
+  /** Own entries with no relation at either end. */
+  isolatedEntries: EntryName[]
+  /** Own character entries that no event lists as a participant. */
+  charactersOutsideEvents: EntryName[]
+}
+
+export function countRelations(): Promise<number> {
+  return call<number>('relation_count')
+}
+
+export function getOverviewAttention(): Promise<OverviewAttention> {
+  return call<OverviewAttention>('overview_attention')
+}

@@ -15,6 +15,8 @@ const cases: [string, () => Promise<unknown>, unknown[]][] = [
   ['listEntrySummaries (by type)', () => summary.listEntrySummaries('t1'), ['entries_summary', { typeId: 't1' }]],
   ['getTypeCounts', () => summary.getTypeCounts(), ['type_counts']],
   ['getEntryNames', () => summary.getEntryNames(['e1', 'e2']), ['entry_names', { ids: ['e1', 'e2'] }]],
+  ['countRelations', () => summary.countRelations(), ['relation_count']],
+  ['getOverviewAttention', () => summary.getOverviewAttention(), ['overview_attention']],
 ]
 
 it('returns TypeCount rows with the inherited count', async () => {
@@ -36,7 +38,7 @@ const summarySource = read('src/api/summary.ts')
 const wrapperCommands = [...summarySource.matchAll(/call<[^>]*>\('(\w+)'/g)].map((m) => m[1])
 
 it('finds the Rust commands', () => {
-  expect(rustCommands).toHaveLength(3)
+  expect(rustCommands).toHaveLength(5)
 })
 
 it.each(rustCommands)('wraps Rust command %s', (name) => {

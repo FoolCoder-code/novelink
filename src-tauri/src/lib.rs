@@ -41,6 +41,8 @@ pub fn run() {
             commands::summary::entries_summary,
             commands::summary::type_counts,
             commands::summary::entry_names,
+            commands::summary::relation_count,
+            commands::summary::overview_attention,
             commands::types_entries::entry_handle_set,
             commands::types_entries::entry_name_set,
             commands::types_entries::entry_handle_sync_set,
