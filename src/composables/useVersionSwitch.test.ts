@@ -442,6 +442,12 @@ describe('useVersionSwitch switching by entry', () => {
     expect(router.currentRoute.value.path).toBe('/group/db/char/e-group')
   })
 
+  it('reports the counterpart page of an entry for each version', async () => {
+    const { v } = await setup('/db/char', projectInfo)
+    expect(v.counterpartOf('char', 'e-group')).toBe('/group/db/char/e-group')
+    expect(v.counterpartOf('char', 'e-own')).toBeNull()
+  })
+
   it('does nothing for an entry without a group copy', async () => {
     const { v, session } = await setup('/db/char', projectInfo)
     const open = vi.spyOn(session, 'openGroup').mockResolvedValue(true)

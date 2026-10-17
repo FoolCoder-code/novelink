@@ -130,12 +130,17 @@ export function useVersionSwitch() {
     await go(m, targetPath(router.currentRoute.value.path, context(m)), projectFolder)
   }
 
+  /** The entry's page in the other version, or null when there is none to go to. */
+  function counterpartOf(typeId: string, entryId: string): string | null {
+    const m = mode.value
+    return m ? entryTargetPath(typeId, entryId, context(m)) : null
+  }
+
   // Does nothing when the other version has no copy of the entry.
   async function switchToEntry(typeId: string, entryId: string, projectFolder?: string) {
     const m = mode.value
-    if (!m) return
-    const target = entryTargetPath(typeId, entryId, context(m))
-    if (target !== null) await go(m, target, projectFolder)
+    const target = counterpartOf(typeId, entryId)
+    if (m && target !== null) await go(m, target, projectFolder)
   }
 
   async function go(m: VersionMode, target: string, projectFolder?: string) {
@@ -163,5 +168,5 @@ export function useVersionSwitch() {
     }
   }
 
-  return { mode, canSwitch, reason, candidates, loadCandidates, switchTo, switchToEntry }
+  return { mode, canSwitch, reason, candidates, loadCandidates, switchTo, switchToEntry, counterpartOf }
 }
