@@ -125,7 +125,7 @@ function fromMenu(action: () => void) {
 
 /* Collapsed it is a 12px dot. Hover or focus grows it into its own line, so nothing overlaps. */
 .pc__cover { position: relative; z-index: 1; width: 12px; height: 12px; --cover-dot: var(--ink-muted); }
-.pc__cover :deep(.nl-img-b) { position: relative; width: 12px; height: 12px; background: var(--cover-dot); }
+.pc__cover :deep(.nl-img-b) { position: relative; display: block; width: 12px; height: 12px; background: var(--cover-dot); }
 .pc__cover :deep(.nl-img-in) { width: 100%; height: 100%; }
 .pc__cover:hover,
 .pc__cover:focus-within { width: 100%; height: 96px; }

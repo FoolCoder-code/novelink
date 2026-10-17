@@ -187,6 +187,13 @@ describe('ProjectCard', () => {
     expect(readRule('.pc__cover:focus-within :deep(.nl-img-b)')).toMatch(/width:\s*100%/)
     expect(readRule('.pc__cover:focus-within :deep(.nl-img-b)')).not.toMatch(/position:\s*absolute/)
   })
+
+  it('keeps the 12px dot out of a text line box so its center matches the PROJECT tag', () => {
+    expect(readRule('.pc__cover :deep(.nl-img-b)')).toMatch(/display:\s*block/)
+    expect(readRule('.pc__cover :deep(.nl-img-b)')).toMatch(/width:\s*12px;\s*height:\s*12px/)
+    expect(readRule('.pc__top')).toMatch(/align-items:\s*center/)
+    expect(readRule('.pc__tags .nl-tag')).toMatch(/line-height:\s*20px/)
+  })
 })
 
 function readRule(selector: string): string {
