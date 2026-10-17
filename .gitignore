@@ -31,3 +31,6 @@ dist-ssr
 
 # Internal notes, never committed
 docs/
+
+# Internal design handoff, kept local
+/novelink-design/
