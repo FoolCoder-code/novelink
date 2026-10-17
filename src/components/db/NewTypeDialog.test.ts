@@ -2,6 +2,7 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createType, type EntryType, type EffectiveType } from '@/api/world'
+import { ENTITY_COLOR_TOKENS } from '@/db/entityVisual'
 import { useDbStore } from '@/stores/db'
 import { useToastStore } from '@/stores/toast'
 import NewTypeDialog from './NewTypeDialog.vue'
@@ -143,6 +144,13 @@ describe('NewTypeDialog pickers', () => {
     expect(colorOptions().map((b) => b.tabIndex)).toEqual([0, -1, -1, -1, -1])
   })
 
+  it('renders one labelled swatch per palette token, in palette order', () => {
+    setup()
+    const labels = colorOptions().map((b) => b.textContent?.trim())
+    expect(labels).toEqual(['角色色', '地點色', '物品色', '勢力色', '事件色'])
+    expect(labels).toHaveLength(ENTITY_COLOR_TOKENS.length)
+  })
+
   it('updates the preview text as the name is typed', async () => {
     setup()
     nameInput().value = '  魔王  '
@@ -230,6 +238,21 @@ describe('NewTypeDialog submit', () => {
     expect(refresh).toHaveBeenCalledOnce()
     expect(wrapper.emitted('created')).toEqual([['t9']])
   })
+
+  it.each(ENTITY_COLOR_TOKENS.map((token, i) => [token, i] as const))(
+    'passes the selected palette token %s to createType',
+    async (token, index) => {
+      vi.mocked(createType).mockResolvedValue(createdType)
+      const wrapper = setup()
+      vi.spyOn(useDbStore(), 'refresh').mockResolvedValue()
+      await typeName('勇者')
+      colorOptions()[index].click()
+      await flushPromises()
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      expect(createType).toHaveBeenCalledWith('勇者', token, 'circle')
+    },
+  )
 
   it('still emits created when the list refresh fails', async () => {
     vi.mocked(createType).mockResolvedValue(createdType)
