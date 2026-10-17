@@ -1,12 +1,18 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it } from 'vitest'
 import type { RelationOptions } from '@/db/slots'
+import { useLanguageStore } from '@/stores/language'
 import RelationEditor from './RelationEditor.vue'
 
 const typeChoices = [
   { id: 't1', name: '角色 Character' },
   { id: 't2', name: '地點 Location' },
 ]
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
 
 function make(options: RelationOptions, disabled = false) {
   return mount(RelationEditor, { props: { options, typeChoices, disabled } })
@@ -57,5 +63,19 @@ describe('RelationEditor', () => {
     await wrapper.findAll('[role="radio"]')[1].trigger('click')
     expect(wrapper.emitted('update:options')).toBeUndefined()
     expect(wrapper.find('select').attributes('disabled')).toBeDefined()
+  })
+})
+
+describe('RelationEditor language', () => {
+  it('shows English only when primary is English and secondary is off', () => {
+    const language = useLanguageStore()
+    language.setPrimary('en')
+    language.setSecondary('off')
+    const wrapper = make({ targetTypeId: null, multiple: false })
+    expect(wrapper.find('label').text()).toBe('Target type')
+    expect(wrapper.find('[role="radiogroup"]').attributes('aria-label')).toBe('Count')
+    expect(wrapper.text()).toContain('Single')
+    language.setPrimary('zh-Hant')
+    language.setSecondary('en')
   })
 })

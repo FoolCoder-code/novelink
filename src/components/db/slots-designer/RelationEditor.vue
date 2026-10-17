@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
 import type { RelationOptions } from '@/db/slots'
+import { useLabel } from '@/i18n/label'
 import SegControl from './SegControl.vue'
 
 const props = withDefaults(
@@ -22,10 +23,12 @@ const missing = computed(
     !props.typeChoices.some((type) => type.id === props.options.targetTypeId),
 )
 
-const modeItems = [
-  { value: 'single', label: '單選 Single' },
-  { value: 'multiple', label: '多選 Multiple' },
-]
+const label = useLabel()
+
+const modeItems = computed(() => [
+  { value: 'single', label: label('單選', 'Single') },
+  { value: 'multiple', label: label('多選', 'Multiple') },
+])
 
 function setTarget(value: string) {
   if (props.disabled) return
@@ -41,7 +44,7 @@ function setMode(mode: string) {
 <template>
   <div class="relation">
     <div class="nl-field">
-      <label class="nl-label" :for="selectId">目標類型 Target type</label>
+      <label class="nl-label" :for="selectId">{{ label('目標類型', 'Target type') }}</label>
       <select
         :id="selectId"
         class="nl-input"
@@ -55,7 +58,7 @@ function setMode(mode: string) {
       </select>
     </div>
     <SegControl
-      label="數量 Count"
+      :label="label('數量', 'Count')"
       :items="modeItems"
       :model-value="options.multiple ? 'multiple' : 'single'"
       :disabled="disabled"
