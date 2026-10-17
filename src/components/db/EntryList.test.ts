@@ -297,7 +297,7 @@ describe('EntryList ViewBar', () => {
 
 describe('EntryList create', () => {
   it('creates a primary alias entry, refreshes, and opens it', async () => {
-    vi.mocked(createEntry).mockResolvedValue({ id: 'e-new', typeId: 't-char', handle: 'e-new', name: '', source: 'own', createdAt: 0, updatedAt: 0 })
+    vi.mocked(createEntry).mockResolvedValue({ id: 'e-new', typeId: 't-char', handle: 'e-new', name: '', source: 'own', handleSync: false, createdAt: 0, updatedAt: 0 })
     const { wrapper, router, db } = await setup()
     const refresh = vi.spyOn(db, 'refresh')
     await button(wrapper, '新增條目').trigger('click')

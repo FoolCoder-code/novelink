@@ -55,7 +55,7 @@ const aliases: EffectiveAlias[] = [
 const stub: Component = { render: () => h('div') }
 
 function entryOf(id: string, extra: Partial<EffectiveEntry> = {}): EffectiveEntry {
-  return { id, typeId: 't-char', handle: 'Test', name: 'Test', source: 'own', createdAt: 1, updatedAt: 1, ...extra }
+  return { id, typeId: 't-char', handle: 'Test', name: 'Test', handleSync: false, source: 'own', createdAt: 1, updatedAt: 1, ...extra }
 }
 
 async function mountView(path = '/db/t-char/e1/relations') {

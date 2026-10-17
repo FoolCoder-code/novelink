@@ -8,7 +8,7 @@ import HandleField from './HandleField.vue'
 vi.mock('@/api/world')
 
 function entryWith(handle: string): EffectiveEntry {
-  return { id: 'e1', typeId: 't1', handle, name: '', source: 'own', createdAt: 1, updatedAt: 2 }
+  return { id: 'e1', typeId: 't1', handle, name: '', handleSync: false, source: 'own', createdAt: 1, updatedAt: 2 }
 }
 
 function mountField(props: Record<string, unknown> = {}) {

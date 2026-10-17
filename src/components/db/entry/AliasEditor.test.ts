@@ -17,7 +17,7 @@ const aliases: EffectiveAlias[] = [
 
 function savedFrom(list: EffectiveAlias[]): EntrySaved {
   return {
-    entry: { id: 'e1', typeId: 't1', handle: 'Test', name: 'Test', source: 'own', createdAt: 1, updatedAt: 1 },
+    entry: { id: 'e1', typeId: 't1', handle: 'Test', name: 'Test', source: 'own', handleSync: false, createdAt: 1, updatedAt: 1 },
     values: [],
     aliases: list,
   }
