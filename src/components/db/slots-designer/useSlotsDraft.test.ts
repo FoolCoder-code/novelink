@@ -168,13 +168,13 @@ describe('useSlotsDraft', () => {
   it('reports an empty name', () => {
     const draft = useSlotsDraft(base)
     draft.update('s1', { name: '   ' })
-    expect(draft.errors()).toEqual({ s1: '請輸入欄位名稱' })
+    expect(draft.errors()).toEqual({ s1: '請輸入欄位名稱 Enter a field name' })
   })
 
   it('reports duplicate names on both rows', () => {
     const draft = useSlotsDraft(base)
     draft.update('s2', { name: '全名 ' })
-    expect(draft.errors()).toEqual({ s1: '欄位名稱重複', s2: '欄位名稱重複' })
+    expect(draft.errors()).toEqual({ s1: '欄位名稱重複 Field name already in use', s2: '欄位名稱重複 Field name already in use' })
   })
 
   it('reports nothing for a valid draft', () => {

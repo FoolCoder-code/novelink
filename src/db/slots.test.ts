@@ -430,12 +430,12 @@ describe('summarizeValue', () => {
     ['RELATION', singleRel, 'zzz', '?'],
     ['RELATION', singleRel, null, ''],
     ['RELATION', multiRel, ['e1', 'e2'], '林默、沈舟'],
-    ['LIST', listOpts, [{ date: null, text: 'a' }, { date: null, text: 'b' }], '2 項'],
+    ['LIST', listOpts, [{ date: null, text: 'a' }, { date: null, text: 'b' }], '2 項 2 items'],
     ['LIST', listOpts, [], ''],
-    ['TABLE', { columns: [], defaultView: 'table' }, [{}, {}, {}], '3 列'],
+    ['TABLE', { columns: [], defaultView: 'table' }, [{}, {}, {}], '3 列 3 rows'],
     ['TABLE', { columns: [], defaultView: 'table' }, [], ''],
-    ['IMAGE', { multiple: false }, 'assets/a.png', '圖片'],
-    ['IMAGE', { multiple: true }, ['a.png', 'b.png'], '2 張'],
+    ['IMAGE', { multiple: false }, 'assets/a.png', '圖片 Image'],
+    ['IMAGE', { multiple: true }, ['a.png', 'b.png'], '2 張 2 images'],
     ['IMAGE', { multiple: true }, [], ''],
   ]
 
@@ -450,13 +450,13 @@ describe('summarizeValue', () => {
 
 describe('validateSlotName', () => {
   it('asks for a name when empty after trim', () => {
-    expect(validateSlotName('', [])).toBe('請輸入欄位名稱')
-    expect(validateSlotName('   ', ['年齡'])).toBe('請輸入欄位名稱')
+    expect(validateSlotName('', [])).toBe('請輸入欄位名稱 Enter a field name')
+    expect(validateSlotName('   ', ['年齡'])).toBe('請輸入欄位名稱 Enter a field name')
   })
 
   it('rejects a duplicate of another slot name', () => {
-    expect(validateSlotName('年齡', ['全名', '年齡'])).toBe('欄位名稱重複')
-    expect(validateSlotName(' 年齡 ', ['年齡'])).toBe('欄位名稱重複')
+    expect(validateSlotName('年齡', ['全名', '年齡'])).toBe('欄位名稱重複 Field name already in use')
+    expect(validateSlotName(' 年齡 ', ['年齡'])).toBe('欄位名稱重複 Field name already in use')
   })
 
   it('is case-sensitive', () => {
