@@ -9,6 +9,7 @@ use crate::db::effective_types::{
     EffectiveSlot, EffectiveType, get_effective_type, list_effective_slots, list_effective_types,
 };
 use crate::db::project_slots;
+use crate::db::slot_overrides;
 use crate::db::types::{self, EntryType, Slot, SlotKind};
 use crate::db::{DbError, GroupStatus, entries, seed_builtin_types};
 use crate::ipc_error::IpcError;
@@ -222,6 +223,39 @@ pub fn project_slots_reorder_impl(
             group_type_id,
             ids,
         )?)
+    })
+}
+
+pub fn project_slot_override_set_impl(
+    sessions: &Sessions,
+    label: &str,
+    group_slot_id: &str,
+    name: &str,
+    required: bool,
+    show_in_list: bool,
+    options_json: Option<&str>,
+) -> Result<EffectiveSlot, IpcError> {
+    sessions.with(label, |s| {
+        project_only(s)?;
+        Ok(slot_overrides::set_slot_override(
+            s.conn(),
+            group_slot_id,
+            name,
+            required,
+            show_in_list,
+            options_json,
+        )?)
+    })
+}
+
+pub fn project_slot_override_clear_impl(
+    sessions: &Sessions,
+    label: &str,
+    group_slot_id: &str,
+) -> Result<EffectiveSlot, IpcError> {
+    sessions.with(label, |s| {
+        project_only(s)?;
+        Ok(slot_overrides::clear_slot_override(s.conn(), group_slot_id)?)
     })
 }
 
@@ -672,6 +706,36 @@ pub fn project_slots_reorder(
     ids: Vec<String>,
 ) -> Result<(), IpcError> {
     project_slots_reorder_impl(&state, window.label(), &group_type_id, &ids)
+}
+
+#[tauri::command(async)]
+pub fn project_slot_override_set(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    group_slot_id: String,
+    name: String,
+    required: bool,
+    show_in_list: bool,
+    options_json: Option<String>,
+) -> Result<EffectiveSlot, IpcError> {
+    project_slot_override_set_impl(
+        &state,
+        window.label(),
+        &group_slot_id,
+        &name,
+        required,
+        show_in_list,
+        options_json.as_deref(),
+    )
+}
+
+#[tauri::command(async)]
+pub fn project_slot_override_clear(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    group_slot_id: String,
+) -> Result<EffectiveSlot, IpcError> {
+    project_slot_override_clear_impl(&state, window.label(), &group_slot_id)
 }
 
 #[cfg(test)]
@@ -1404,5 +1468,38 @@ mod tests {
         .unwrap_err();
         assert_eq!(in_group.code, "invalid");
         assert_eq!(in_group.message, PROJECT_SLOTS_ONLY);
+    }
+
+    #[test]
+    fn project_slot_override_commands_keep_kind_and_refuse_group_windows() {
+        let sessions = Sessions::default();
+        let dir = TempDir::new().unwrap();
+        let gpath = dir.path().join("g.db");
+        let gid = put_group(&sessions, "g", &gpath);
+        put_project(&sessions, "p", &dir.path().join("p.db"), Some((&gid, &gpath)));
+        let type_id = types_list_impl(&sessions, "p").unwrap()[0].entry_type.id.clone();
+        let group_slot = slots_list_impl(&sessions, "p", &type_id).unwrap()[0].slot.clone();
+
+        let set = project_slot_override_set_impl(
+            &sessions, "p", &group_slot.id, "歲數", true, true, None,
+        )
+        .unwrap();
+        assert_eq!(set.origin, SlotOrigin::Overridden);
+        assert_eq!((set.id.as_str(), set.kind), (group_slot.id.as_str(), group_slot.kind));
+        let listed = slots_list_impl(&sessions, "p", &type_id).unwrap();
+        assert_eq!(listed[0].origin, SlotOrigin::Overridden);
+        assert_eq!(listed[0].name, "歲數");
+
+        let cleared = project_slot_override_clear_impl(&sessions, "p", &group_slot.id).unwrap();
+        assert_eq!(cleared.origin, SlotOrigin::Group);
+        assert_eq!(cleared.name, group_slot.name);
+
+        let refused = project_slot_override_set_impl(
+            &sessions, "g", &group_slot.id, "歲數", true, true, None,
+        )
+        .unwrap_err();
+        assert_eq!(refused.code, "invalid");
+        assert_eq!(refused.message, PROJECT_SLOTS_ONLY);
+        assert!(project_slot_override_clear_impl(&sessions, "p", "nope").is_err());
     }
 }

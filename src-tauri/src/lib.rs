@@ -73,6 +73,8 @@ pub fn run() {
             commands::types_entries::project_slot_update,
             commands::types_entries::project_slot_delete,
             commands::types_entries::project_slots_reorder,
+            commands::types_entries::project_slot_override_set,
+            commands::types_entries::project_slot_override_clear,
             commands::relations_events::relations_for_entry,
             commands::relations_events::relation_create,
             commands::relations_events::relation_update_kind,
