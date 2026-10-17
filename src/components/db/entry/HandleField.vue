@@ -2,6 +2,7 @@
 import { ref, useId, watch } from 'vue'
 import { setEntryHandle, setEntryHandleSync, type EffectiveEntry, type NameResult } from '@/api/world'
 import { validateHandle } from '@/db/handle'
+import { useLabel } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
 
 const props = withDefaults(
@@ -18,7 +19,8 @@ const props = withDefaults(
 )
 const emit = defineEmits<{ changed: [entry: EffectiveEntry] }>()
 
-const GENERIC_ERROR = '操作失敗，請再試一次'
+const bilingual = useLabel()
+const genericError = () => bilingual('操作失敗，請再試一次', 'Operation failed, please try again')
 
 const toast = useToastStore()
 const inputId = `${useId()}-handle`
@@ -78,10 +80,10 @@ async function commit() {
     invalid.value = false
     text.value = entry.handle
     emit('changed', entry)
-    toast.push('代號已更新', 'info')
+    toast.push(bilingual('代號已更新', 'Handle updated'), 'info')
   } catch (e) {
     invalid.value = true
-    toast.pushError(e, GENERIC_ERROR)
+    toast.pushError(e, genericError())
     restore()
   } finally {
     busy.value = false
@@ -94,7 +96,7 @@ async function toggleSync() {
   try {
     applyResult(await setEntryHandleSync(props.entryId, !props.handleSync))
   } catch (e) {
-    toast.pushError(e, GENERIC_ERROR)
+    toast.pushError(e, genericError())
   } finally {
     busy.value = false
   }
@@ -103,7 +105,7 @@ async function toggleSync() {
 
 <template>
   <div class="hf">
-    <label class="nl-label" :for="inputId">代號 Handle</label>
+    <label class="nl-label" :for="inputId">{{ bilingual('代號', 'Handle') }}</label>
     <div class="hf__field">
       <span class="hf__at" aria-hidden="true">@</span>
       <input
@@ -131,12 +133,12 @@ async function toggleSync() {
         :disabled="readonly || busy"
         @click="toggleSync"
       />
-      <span :id="syncLabelId" class="hf__sync-label">代號跟隨名稱 Handle follows name</span>
+      <span :id="syncLabelId" class="hf__sync-label">{{ bilingual('代號跟隨名稱', 'Handle follows name') }}</span>
     </div>
-    <p v-if="readonly" class="nl-help">這是群組條目的代號，請在群組中修改</p>
+    <p v-if="readonly" class="nl-help">{{ bilingual('這是群組條目的代號，請在群組中修改', 'This handle belongs to a group entry. Change it in the group.') }}</p>
     <div v-if="handleConflict" class="hf__conflict">
-      <span class="nl-tag">代號衝突 Handle conflict</span>
-      <p class="nl-help">群組有另一個條目使用相同代號，請改名</p>
+      <span class="nl-tag">{{ bilingual('代號衝突', 'Handle conflict') }}</span>
+      <p class="nl-help">{{ bilingual('群組有另一個條目使用相同代號，請改名', 'Another entry in the group uses this handle. Rename it.') }}</p>
     </div>
   </div>
 </template>

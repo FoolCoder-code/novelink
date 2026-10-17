@@ -1,6 +1,11 @@
+import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import TagsField from './TagsField.vue'
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
 
 function mountTags(
   modelValue: string[] = [],
@@ -30,7 +35,7 @@ describe('TagsField', () => {
   it('wires the input id', () => {
     const wrapper = mountTags()
     expect(wrapper.get('input').attributes('id')).toBe('tags-1')
-    expect(wrapper.get('input').attributes('placeholder')).toBe('+ 標籤')
+    expect(wrapper.get('input').attributes('placeholder')).toBe('+ 標籤 + Tag')
   })
 
   it('adds a stripped and trimmed tag on Enter', async () => {
@@ -81,7 +86,7 @@ describe('TagsField', () => {
 
   it('removes a tag from its pill button', async () => {
     const wrapper = mountTags(['主角', '信差'])
-    await wrapper.get('button[aria-label="移除 #信差"]').trigger('click')
+    await wrapper.get('button[aria-label="移除 Remove #信差"]').trigger('click')
     expect(emitted(wrapper)).toEqual([[['主角']]])
   })
 

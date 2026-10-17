@@ -1,9 +1,14 @@
+import { createPinia, setActivePinia } from 'pinia'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { mount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ListOptions, SubField } from '@/db/slots'
 import ListField from './ListField.vue'
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
 
 vi.mock('../index', async () => {
   const { defineComponent, h } = await import('vue')
@@ -124,7 +129,7 @@ describe('ListField basics', () => {
 
   it('removes an item by its aria-label', async () => {
     const wrapper = mountField(sample())
-    await wrapper.get('button[aria-label="移除第 1 項"]').trigger('click')
+    await wrapper.get('button[aria-label="移除第 1 項 Remove item 1"]').trigger('click')
     expect(wrapper.emitted('update:modelValue')![0][0]).toEqual([{ text: 'beta', n: 2 }])
   })
 
@@ -160,7 +165,7 @@ describe('ListField basics', () => {
   it('honors disabled on add, remove and cells', () => {
     const wrapper = mountField(sample(), { disabled: true })
     expect(wrapper.get('.nl-pill__add').attributes('disabled')).toBeDefined()
-    expect(wrapper.get('button[aria-label="移除第 1 項"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('button[aria-label="移除第 1 項 Remove item 1"]').attributes('disabled')).toBeDefined()
     for (const input of wrapper.findAll('input')) expect(input.attributes('disabled')).toBeDefined()
   })
 
@@ -243,7 +248,7 @@ describe('ListField sort, group and reorder', () => {
     ])
     await wrapper.get('[data-testid="group-f:text"]').trigger('click')
     const heads = wrapper.findAll('.list-field__group-head').map((head) => head.text())
-    expect(heads).toEqual(['x', '（空）'])
+    expect(heads).toEqual(['x', '（空） (Empty)'])
     expect(wrapper.findAll('.list-field__group')[0].findAll('.list-field__item')).toHaveLength(2)
   })
 
@@ -265,10 +270,10 @@ describe('ListField cell labels', () => {
   it('names each cell by its field and stored item position', () => {
     const wrapper = mountField(sample())
     expect(wrapper.findAll('input').map((input) => input.attributes('aria-label'))).toEqual([
-      '文字（第 1 項）',
-      '數量（第 1 項）',
-      '文字（第 2 項）',
-      '數量（第 2 項）',
+      '文字（第 1 項） (Item 1)',
+      '數量（第 1 項） (Item 1)',
+      '文字（第 2 項） (Item 2)',
+      '數量（第 2 項） (Item 2)',
     ])
   })
 
@@ -279,8 +284,8 @@ describe('ListField cell labels', () => {
     ])
     await wrapper.get('[data-testid="sort-f:text"]').trigger('click')
     expect(wrapper.findAll('input[id$="-text"]').map((input) => input.attributes('aria-label'))).toEqual([
-      '文字（第 2 項）',
-      '文字（第 1 項）',
+      '文字（第 2 項） (Item 2)',
+      '文字（第 1 項） (Item 1)',
     ])
   })
 })

@@ -1,7 +1,13 @@
+import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { useLanguageStore } from '@/stores/language'
 import EntryHeader from './EntryHeader.vue'
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
 
 const stub = { render: () => null }
 
@@ -50,6 +56,17 @@ afterEach(() => {
 })
 
 describe('EntryHeader', () => {
+  it('shows only English tab labels when primary is English and secondary is off', async () => {
+    const language = useLanguageStore()
+    language.setPrimary('en')
+    language.setSecondary('off')
+    const tabs = (await mountAt('/db/t1/e1')).find('.eh__tabs').text()
+    expect(tabs).toContain('Profile')
+    expect(tabs).not.toContain('資料')
+    language.setPrimary('zh-Hant')
+    language.setSecondary('en')
+  })
+
   it('shows the breadcrumb, title and mention', async () => {
     const wrapper = await mountAt('/db/t1/e1')
     expect(wrapper.find('.eh__crumb').text()).toBe('角色 / 林默')
@@ -59,8 +76,8 @@ describe('EntryHeader', () => {
   })
 
   it('marks group and overridden sources with text and leaves own entries unmarked', async () => {
-    expect((await mountAt('/db/t1/e1', { source: 'group' })).find('.eh__mark').text()).toBe('↓ 群組')
-    expect((await mountAt('/db/t1/e1', { source: 'overridden' })).find('.eh__mark').text()).toBe('● 覆寫')
+    expect((await mountAt('/db/t1/e1', { source: 'group' })).find('.eh__mark').text()).toBe('↓ 群組 Group')
+    expect((await mountAt('/db/t1/e1', { source: 'overridden' })).find('.eh__mark').text()).toBe('● 覆寫 Overridden')
     expect((await mountAt('/db/t1/e1', { source: 'own' })).find('.eh__mark').exists()).toBe(false)
   })
 
@@ -147,7 +164,7 @@ describe('EntryHeader handle', () => {
   it('shows the conflict marker only when the handle conflicts', async () => {
     expect((await mountAt('/db/t1/e1', { handle: 'Test' })).find('.eh__conflict').exists()).toBe(false)
     const wrapper = await mountAt('/db/t1/e1', { handle: 'Test', handleConflict: true })
-    expect(wrapper.find('.eh__conflict').text()).toBe('代號衝突')
+    expect(wrapper.find('.eh__conflict').text()).toBe('代號衝突 Handle conflict')
   })
 
   it('hides the save button when showSave is false and keeps the live region', async () => {

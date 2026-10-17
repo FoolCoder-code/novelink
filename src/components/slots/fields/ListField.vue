@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { ArrowDown, ArrowUp, X } from 'lucide-vue-next'
 import ViewBar from '@/components/db/ViewBar.vue'
+import { useLabel } from '@/i18n/label'
 import {
   defaultValue,
   isEmptyValue,
@@ -18,25 +19,26 @@ type Row = Record<string, unknown>
 
 const props = defineProps<FieldProps>()
 const emit = defineEmits<{ 'update:modelValue': [value: Value] }>()
+const bilingual = useLabel()
 
 const fields = computed<SubField[]>(() => (props.options as ListOptions).itemFields)
 const rows = computed<Row[]>(() => (Array.isArray(props.modelValue) ? (props.modelValue as Row[]) : []))
 
 const view = ref<'list' | 'fields'>('list')
-const viewOptions = [
-  { value: 'list', label: '清單 List' },
-  { value: 'fields', label: '欄位 Fields' },
-]
+const viewOptions = computed(() => [
+  { value: 'list', label: bilingual('清單', 'List') },
+  { value: 'fields', label: bilingual('欄位', 'Fields') },
+])
 
 const sort = ref('manual')
 const group = ref('none')
 
 const sortOptions = computed(() => [
-  { value: 'manual', label: '手動 Manual' },
+  { value: 'manual', label: bilingual('手動', 'Manual') },
   ...fields.value.map((field) => ({ value: `f:${field.id}`, label: field.name || field.id })),
 ])
 const groupOptions = computed(() => [
-  { value: 'none', label: '無 None' },
+  { value: 'none', label: bilingual('無', 'None') },
   ...fields.value
     .filter((field) => field.kind === 'TEXT' || field.kind === 'SELECT')
     .map((field) => ({ value: `f:${field.id}`, label: field.name || field.id })),
@@ -90,7 +92,7 @@ function compareCells(field: SubField, a: unknown, b: unknown): number {
 }
 
 function groupLabel(field: SubField, value: unknown): string {
-  if (isEmptyValue(field.kind, value as Value)) return '（空）'
+  if (isEmptyValue(field.kind, value as Value)) return bilingual('（空）', '(Empty)')
   return summarizeValue(field.kind, field.options, value as Value, {})
 }
 
@@ -103,7 +105,7 @@ function cellId(index: number, field: SubField): string {
 }
 
 function cellName(index: number, field: SubField): string {
-  return `${field.name || field.id}（第 ${index + 1} 項）`
+  return `${field.name || field.id}${bilingual(`（第 ${index + 1} 項）`, `(Item ${index + 1})`)}`
 }
 
 function commit(next: Row[]): void {
@@ -176,7 +178,7 @@ function pad(n: number): string {
             <button
               type="button"
               class="nl-btn nl-btn--ghost nl-btn--xs list-field__icon"
-              aria-label="上移 Move up"
+              :aria-label="bilingual('上移', 'Move up')"
               :disabled="disabled || item.index === 0"
               @click="moveItem(item.index, -1)"
             >
@@ -185,7 +187,7 @@ function pad(n: number): string {
             <button
               type="button"
               class="nl-btn nl-btn--ghost nl-btn--xs list-field__icon"
-              aria-label="下移 Move down"
+              :aria-label="bilingual('下移', 'Move down')"
               :disabled="disabled || item.index === rows.length - 1"
               @click="moveItem(item.index, 1)"
             >
@@ -195,7 +197,7 @@ function pad(n: number): string {
           <button
             type="button"
             class="nl-btn nl-btn--ghost nl-btn--xs list-field__icon"
-            :aria-label="`移除第 ${item.index + 1} 項`"
+            :aria-label="bilingual(`移除第 ${item.index + 1} 項`, `Remove item ${item.index + 1}`)"
             :disabled="disabled"
             @click="removeItem(item.index)"
           >
@@ -215,10 +217,10 @@ function pad(n: number): string {
       :disabled="disabled"
       @click="addItem"
     >
-      + 新增項目 Add item
+      + {{ bilingual('新增項目', 'Add item') }}
     </button>
     <button v-else :id="inputId" type="button" class="nl-pill__add list-field__add" disabled>
-      尚未設定欄位 Fields not set
+      {{ bilingual('尚未設定欄位', 'Fields not set') }}
     </button>
   </div>
 </template>

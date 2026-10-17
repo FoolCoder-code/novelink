@@ -1,5 +1,7 @@
 // Mirrors src-tauri/src/db/handle.rs for friendlier client checks. The backend stays the authority.
 
+import { labelNow } from '@/i18n/label'
+
 export const MAX_HANDLE_GRAPHEMES = 40
 export const MAX_KEY_GRAPHEMES = 20
 
@@ -58,12 +60,12 @@ export function sanitize(input: string, max: number): string {
 }
 
 function validate(s: string, max: number, zh: string, en: string): string | null {
-  if (s.trim() === '') return `${zh}不可為空 ${en} is empty`
+  if (s.trim() === '') return labelNow(`${zh}不可為空`, `${en} is empty`)
   const chars = [...s]
-  if (chars.some(isForbidden)) return `${zh}含有不允許的字元 ${en} has a forbidden character`
-  if (chars.some(isInvisible)) return `${zh}含有看不見的字元 ${en} has an invisible character`
-  if (graphemeCount(s) > max) return `${zh}過長 ${en} is too long`
-  if (normalizeNfc(s) !== s) return `${zh}必須是 NFC 格式 ${en} must be NFC-normalized`
+  if (chars.some(isForbidden)) return labelNow(`${zh}含有不允許的字元`, `${en} has a forbidden character`)
+  if (chars.some(isInvisible)) return labelNow(`${zh}含有看不見的字元`, `${en} has an invisible character`)
+  if (graphemeCount(s) > max) return labelNow(`${zh}過長`, `${en} is too long`)
+  if (normalizeNfc(s) !== s) return labelNow(`${zh}必須是 NFC 格式`, `${en} must be NFC-normalized`)
   return null
 }
 

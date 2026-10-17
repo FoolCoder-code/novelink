@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { X } from 'lucide-vue-next'
+import { useLabel } from '@/i18n/label'
 import type { Choice, SelectOptions, Value } from '@/db/slots'
 import type { FieldProps } from '../types'
 
 const props = defineProps<FieldProps>()
 const emit = defineEmits<{ 'update:modelValue': [value: Value] }>()
+const bilingual = useLabel()
 
 const rootRef = ref<HTMLElement | null>(null)
 const triggerRef = ref<HTMLButtonElement | null>(null)
@@ -35,7 +37,7 @@ function optionId(index: number): string {
 }
 
 function pillName(label: string | undefined): string {
-  return label ?? '（已刪除）'
+  return label ?? bilingual('（已刪除）', '(Deleted)')
 }
 
 function remove(id: string) {
@@ -115,7 +117,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
           v-if="!disabled"
           type="button"
           class="nl-pill__x"
-          :aria-label="`移除 ${pillName(pill.label)}`"
+          :aria-label="`${bilingual('移除', 'Remove')} ${pillName(pill.label)}`"
           @click="remove(pill.id)"
         >
           <X aria-hidden="true" />
@@ -124,7 +126,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
       <button
         :id="inputId"
         ref="triggerRef"
-        :aria-label="ariaLabel ? `${ariaLabel} 新增` : undefined"
+        :aria-label="ariaLabel ? `${ariaLabel} ${bilingual('新增', 'Add')}` : undefined"
         type="button"
         class="nl-pill__add"
         aria-haspopup="listbox"
@@ -135,9 +137,9 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
         @click="toggle"
         @keydown.down.prevent="open"
       >
-        + 選擇
+        + {{ bilingual('選擇', 'Select') }}
       </button>
-      <span v-if="choices.length === 0" class="nl-multi__hint">尚無選項</span>
+      <span v-if="choices.length === 0" class="nl-multi__hint">{{ bilingual('尚無選項', 'No options') }}</span>
     </div>
     <div
       v-if="isOpen"

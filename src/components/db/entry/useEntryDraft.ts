@@ -3,8 +3,14 @@ import type { EntryChanges, ValueChange } from '@/api/save'
 import type { EffectiveValue, EntrySource, Slot } from '@/api/world'
 import { isEmptyValue, parseOptions, parseValue, serializeValue, type Options, type Value } from '@/db/slots'
 import type { FieldState } from '@/components/slots/types'
+import { labelNow } from '@/i18n/label'
 
+// Fixed text for existing imports. Use requiredMessage() so the text follows the language.
 export const REQUIRED_MESSAGE = '此欄位為必填 Required'
+
+export function requiredMessage(): string {
+  return labelNow('此欄位為必填', 'Required')
+}
 
 export interface EntryBaseline {
   source: EntrySource
@@ -107,7 +113,7 @@ export function useEntryDraft(slots: MaybeRefOrGetter<Slot[]>) {
     for (const id of order.value) {
       const field = fields.value[id]
       if (!field || field.mode === 'inherited' || !field.slot.required) continue
-      if (isEmptyValue(field.slot.kind, field.value)) out[id] = REQUIRED_MESSAGE
+      if (isEmptyValue(field.slot.kind, field.value)) out[id] = requiredMessage()
     }
     return out
   }

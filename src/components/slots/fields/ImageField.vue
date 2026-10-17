@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import ImagePlaceholder from '@/components/db/ImagePlaceholder.vue'
+import { useLabel } from '@/i18n/label'
 import type { ImageOptions, Value } from '@/db/slots'
 import type { FieldProps } from '../types'
 
 const props = defineProps<FieldProps>()
 const emit = defineEmits<{ 'update:modelValue': [value: Value] }>()
+const bilingual = useLabel()
 
 const paths = computed(() => {
   const raw = props.modelValue
@@ -38,11 +40,11 @@ function remove(path: string) {
         :id="index === 0 ? inputId : undefined"
         type="button"
         class="nl-btn nl-btn--xs nl-btn--ghost"
-        :aria-label="`移除圖片 ${fileName(path)}`"
+        :aria-label="`${bilingual('移除圖片', 'Remove image')} ${fileName(path)}`"
         :aria-invalid="index === 0 && invalid ? 'true' : undefined"
         @click="remove(path)"
       >
-        移除
+        {{ bilingual('移除', 'Remove') }}
       </button>
     </div>
   </div>
@@ -57,9 +59,9 @@ function remove(path: string) {
     :aria-describedby="helpId"
   >
     <div class="nl-image__item">
-      <ImagePlaceholder label="尚無圖片 No image" :width="96" :height="72" radius="var(--radius-md)" disabled />
+      <ImagePlaceholder :label="bilingual('尚無圖片', 'No image')" :width="96" :height="72" radius="var(--radius-md)" disabled />
     </div>
-    <p :id="helpId" class="nl-image__help">圖片匯入尚未支援</p>
+    <p :id="helpId" class="nl-image__help">{{ bilingual('圖片匯入尚未支援', 'Image import is not supported yet') }}</p>
   </div>
 </template>
 
