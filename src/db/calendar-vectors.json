@@ -1,0 +1,622 @@
+{
+  "rulesets": {
+    "gregorian": {
+      "id": "gregorian",
+      "name": "公曆 Gregorian",
+      "hoursPerDay": 24,
+      "minutesPerHour": 60,
+      "months": [
+        {
+          "name": "一月",
+          "days": 31
+        },
+        {
+          "name": "二月",
+          "days": 28
+        },
+        {
+          "name": "三月",
+          "days": 31
+        },
+        {
+          "name": "四月",
+          "days": 30
+        },
+        {
+          "name": "五月",
+          "days": 31
+        },
+        {
+          "name": "六月",
+          "days": 30
+        },
+        {
+          "name": "七月",
+          "days": 31
+        },
+        {
+          "name": "八月",
+          "days": 31
+        },
+        {
+          "name": "九月",
+          "days": 30
+        },
+        {
+          "name": "十月",
+          "days": 31
+        },
+        {
+          "name": "十一月",
+          "days": 30
+        },
+        {
+          "name": "十二月",
+          "days": 31
+        }
+      ],
+      "leap": "gregorian"
+    },
+    "fantasy": {
+      "id": "fantasy",
+      "name": "Fantasy",
+      "hoursPerDay": 20,
+      "minutesPerHour": 50,
+      "months": [
+        {
+          "name": "M1",
+          "days": 28
+        },
+        {
+          "name": "M2",
+          "days": 28
+        },
+        {
+          "name": "M3",
+          "days": 28
+        },
+        {
+          "name": "M4",
+          "days": 28
+        },
+        {
+          "name": "M5",
+          "days": 28
+        },
+        {
+          "name": "M6",
+          "days": 28
+        },
+        {
+          "name": "M7",
+          "days": 28
+        },
+        {
+          "name": "M8",
+          "days": 28
+        },
+        {
+          "name": "M9",
+          "days": 28
+        },
+        {
+          "name": "M10",
+          "days": 28
+        },
+        {
+          "name": "M11",
+          "days": 28
+        },
+        {
+          "name": "M12",
+          "days": 28
+        },
+        {
+          "name": "M13",
+          "days": 30
+        }
+      ],
+      "leap": "none"
+    }
+  },
+  "cases": [
+    {
+      "name": "leap day in 2024",
+      "ruleset": "gregorian",
+      "parts": {
+        "year": 2024,
+        "month": 2,
+        "day": 29
+      },
+      "violations": []
+    },
+    {
+      "name": "no leap day in 2023",
+      "ruleset": "gregorian",
+      "parts": {
+        "year": 2023,
+        "month": 2,
+        "day": 29
+      },
+      "violations": [
+        {
+          "part": "day",
+          "code": "out_of_range"
+        }
+      ]
+    },
+    {
+      "name": "1900 is not leap",
+      "ruleset": "gregorian",
+      "parts": {
+        "year": 1900,
+        "month": 2,
+        "day": 29
+      },
+      "violations": [
+        {
+          "part": "day",
+          "code": "out_of_range"
+        }
+      ]
+    },
+    {
+      "name": "2000 is leap",
+      "ruleset": "gregorian",
+      "parts": {
+        "year": 2000,
+        "month": 2,
+        "day": 29
+      },
+      "violations": []
+    },
+    {
+      "name": "2100 is not leap",
+      "ruleset": "gregorian",
+      "parts": {
+        "year": 2100,
+        "month": 2,
+        "day": 29
+      },
+      "violations": [
+        {
+          "part": "day",
+          "code": "out_of_range"
+        }
+      ]
+    },
+    {
+      "name": "1600 is leap",
+      "ruleset": "gregorian",
+      "parts": {
+        "year": 1600,
+        "month": 2,
+        "day": 29
+      },
+      "violations": []
+    },
+    {
+      "name": "negative leap year -4",
+      "ruleset": "gregorian",
+      "parts": {
+        "year": -4,
+        "month": 2,
+        "day": 29
+      },
+      "violations": []
+    },
+    {
+      "name": "negative century -100 is not leap",
+      "ruleset": "gregorian",
+      "parts": {
+        "year": -100,
+        "month": 2,
+        "day": 29
+      },
+      "violations": [
+        {
+          "part": "day",
+          "code": "out_of_range"
+        }
+      ]
+    },
+    {
+      "name": "negative year -3 has 28 days",
+      "ruleset": "gregorian",
+      "parts": {
+        "year": -3,
+        "month": 2,
+        "day": 28
+      },
+      "violations": []
+    },
+    {
+      "name": "year 0 is leap",
+      "ruleset": "gregorian",
+      "parts": {
+        "year": 0,
+        "month": 2,
+        "day": 29
+      },
+      "violations": []
+    },
+    {
+      "name": "missing year allows the leap day",
+      "ruleset": "gregorian",
+      "parts": {
+        "month": 2,
+        "day": 29
+      },
+      "violations": []
+    },
+    {
+      "name": "missing year allows 28 days",
+      "ruleset": "gregorian",
+      "parts": {
+        "month": 2,
+        "day": 28
+      },
+      "violations": []
+    },
+    {
+      "name": "huge negative leap year",
+      "ruleset": "gregorian",
+      "parts": {
+        "year": -1000000000000,
+        "month": 2,
+        "day": 29
+      },
+      "violations": []
+    },
+    {
+      "name": "year only",
+      "ruleset": "gregorian",
+      "parts": {
+        "year": 1999
+      },
+      "violations": []
+    },
+    {
+      "name": "negative year only",
+      "ruleset": "gregorian",
+      "parts": {
+        "year": -5000
+      },
+      "violations": []
+    },
+    {
+      "name": "year and month",
+      "ruleset": "gregorian",
+      "parts": {
+        "year": 2023,
+        "month": 12
+      },
+      "violations": []
+    },
+    {
+      "name": "day 31 in April",
+      "ruleset": "gregorian",
+      "parts": {
+        "year": 2023,
+        "month": 4,
+        "day": 31
+      },
+      "violations": [
+        {
+          "part": "day",
+          "code": "out_of_range"
+        }
+      ]
+    },
+    {
+      "name": "day 30 in April",
+      "ruleset": "gregorian",
+      "parts": {
+        "year": 2023,
+        "month": 4,
+        "day": 30
+      },
+      "violations": []
+    },
+    {
+      "name": "day 0",
+      "ruleset": "gregorian",
+      "parts": {
+        "year": 2023,
+        "month": 1,
+        "day": 0
+      },
+      "violations": [
+        {
+          "part": "day",
+          "code": "out_of_range"
+        }
+      ]
+    },
+    {
+      "name": "day without month",
+      "ruleset": "gregorian",
+      "parts": {
+        "day": 1
+      },
+      "violations": [
+        {
+          "part": "day",
+          "code": "needs_month"
+        }
+      ]
+    },
+    {
+      "name": "day without month, year present",
+      "ruleset": "gregorian",
+      "parts": {
+        "year": 2024,
+        "day": 3
+      },
+      "violations": [
+        {
+          "part": "day",
+          "code": "needs_month"
+        }
+      ]
+    },
+    {
+      "name": "month 13 in gregorian",
+      "ruleset": "gregorian",
+      "parts": {
+        "month": 13
+      },
+      "violations": [
+        {
+          "part": "month",
+          "code": "out_of_range"
+        }
+      ]
+    },
+    {
+      "name": "month 0",
+      "ruleset": "gregorian",
+      "parts": {
+        "month": 0
+      },
+      "violations": [
+        {
+          "part": "month",
+          "code": "out_of_range"
+        }
+      ]
+    },
+    {
+      "name": "invalid month hides the day check",
+      "ruleset": "gregorian",
+      "parts": {
+        "month": 13,
+        "day": 40
+      },
+      "violations": [
+        {
+          "part": "month",
+          "code": "out_of_range"
+        }
+      ]
+    },
+    {
+      "name": "hour 23 minute 59",
+      "ruleset": "gregorian",
+      "parts": {
+        "hour": 23,
+        "minute": 59
+      },
+      "violations": []
+    },
+    {
+      "name": "hour 24",
+      "ruleset": "gregorian",
+      "parts": {
+        "hour": 24
+      },
+      "violations": [
+        {
+          "part": "hour",
+          "code": "out_of_range"
+        }
+      ]
+    },
+    {
+      "name": "negative hour",
+      "ruleset": "gregorian",
+      "parts": {
+        "hour": -1
+      },
+      "violations": [
+        {
+          "part": "hour",
+          "code": "out_of_range"
+        }
+      ]
+    },
+    {
+      "name": "minute without hour",
+      "ruleset": "gregorian",
+      "parts": {
+        "minute": 30
+      },
+      "violations": [
+        {
+          "part": "minute",
+          "code": "needs_hour"
+        }
+      ]
+    },
+    {
+      "name": "minute 60",
+      "ruleset": "gregorian",
+      "parts": {
+        "hour": 0,
+        "minute": 60
+      },
+      "violations": [
+        {
+          "part": "minute",
+          "code": "out_of_range"
+        }
+      ]
+    },
+    {
+      "name": "minute without hour and out of range",
+      "ruleset": "gregorian",
+      "parts": {
+        "minute": 60
+      },
+      "violations": [
+        {
+          "part": "minute",
+          "code": "needs_hour"
+        },
+        {
+          "part": "minute",
+          "code": "out_of_range"
+        }
+      ]
+    },
+    {
+      "name": "full bad date",
+      "ruleset": "gregorian",
+      "parts": {
+        "year": 2024,
+        "month": 2,
+        "day": 29,
+        "hour": 24,
+        "minute": 60
+      },
+      "violations": [
+        {
+          "part": "hour",
+          "code": "out_of_range"
+        },
+        {
+          "part": "minute",
+          "code": "out_of_range"
+        }
+      ]
+    },
+    {
+      "name": "negative year with full time",
+      "ruleset": "gregorian",
+      "parts": {
+        "year": -100,
+        "month": 2,
+        "day": 29,
+        "hour": 23,
+        "minute": 59
+      },
+      "violations": [
+        {
+          "part": "day",
+          "code": "out_of_range"
+        }
+      ]
+    },
+    {
+      "name": "fantasy month 13 day 30",
+      "ruleset": "fantasy",
+      "parts": {
+        "month": 13,
+        "day": 30
+      },
+      "violations": []
+    },
+    {
+      "name": "fantasy month 13 day 31",
+      "ruleset": "fantasy",
+      "parts": {
+        "month": 13,
+        "day": 31
+      },
+      "violations": [
+        {
+          "part": "day",
+          "code": "out_of_range"
+        }
+      ]
+    },
+    {
+      "name": "fantasy has no leap day",
+      "ruleset": "fantasy",
+      "parts": {
+        "year": 2024,
+        "month": 2,
+        "day": 29
+      },
+      "violations": [
+        {
+          "part": "day",
+          "code": "out_of_range"
+        }
+      ]
+    },
+    {
+      "name": "fantasy hour 19 minute 49",
+      "ruleset": "fantasy",
+      "parts": {
+        "hour": 19,
+        "minute": 49
+      },
+      "violations": []
+    },
+    {
+      "name": "fantasy minute 50",
+      "ruleset": "fantasy",
+      "parts": {
+        "hour": 0,
+        "minute": 50
+      },
+      "violations": [
+        {
+          "part": "minute",
+          "code": "out_of_range"
+        }
+      ]
+    },
+    {
+      "name": "fantasy hour 20",
+      "ruleset": "fantasy",
+      "parts": {
+        "hour": 20
+      },
+      "violations": [
+        {
+          "part": "hour",
+          "code": "out_of_range"
+        }
+      ]
+    },
+    {
+      "name": "fantasy month 14",
+      "ruleset": "fantasy",
+      "parts": {
+        "month": 14
+      },
+      "violations": [
+        {
+          "part": "month",
+          "code": "out_of_range"
+        }
+      ]
+    },
+    {
+      "name": "fantasy day 0",
+      "ruleset": "fantasy",
+      "parts": {
+        "month": 1,
+        "day": 0
+      },
+      "violations": [
+        {
+          "part": "day",
+          "code": "out_of_range"
+        }
+      ]
+    }
+  ]
+}
