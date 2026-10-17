@@ -1,7 +1,8 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useLanguageStore } from '@/stores/language'
+import { recordSaved, resetSaveStamp } from '@/stores/saveStamp'
 import StatusBar from './StatusBar.vue'
 
 const items = [
@@ -11,6 +12,11 @@ const items = [
 
 beforeEach(() => {
   setActivePinia(createPinia())
+  resetSaveStamp()
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 describe('StatusBar', () => {
@@ -35,6 +41,31 @@ describe('StatusBar', () => {
   it('shows the unsaved text when not saved', () => {
     const w = mount(StatusBar, { props: { saved: false } })
     expect(w.get('[role="status"]').text()).toBe('未儲存 Unsaved')
+  })
+
+  it('shows no time before the first save of the session', () => {
+    const w = mount(StatusBar, { props: { saved: true } })
+    expect(w.get('[role="status"]').text()).toBe('已儲存 Saved')
+  })
+
+  it('shows the time of the last successful save', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 9, 17, 9, 5))
+    await recordSaved(Promise.resolve())
+    vi.setSystemTime(new Date(2026, 9, 17, 14, 32))
+    await recordSaved(Promise.resolve())
+    const w = mount(StatusBar, { props: { saved: true } })
+    expect(w.get('[role="status"]').text()).toBe('已儲存 Saved · 14:32')
+    expect(w.get('time').text()).toBe('14:32')
+  })
+
+  it('keeps the unsaved text with the time while dirty', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 9, 17, 9, 5))
+    await recordSaved(Promise.resolve())
+    const w = mount(StatusBar, { props: { saved: false } })
+    expect(w.get('[role="status"]').text()).toBe('未儲存 Unsaved')
+    expect(w.find('time').exists()).toBe(false)
   })
 
   it('renders each item label and value', () => {
