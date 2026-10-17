@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { describe, expect, it } from 'vitest'
 import type { Choice } from '@/db/slots'
+import { useLanguageStore } from '@/stores/language'
 import { useToastStore } from '@/stores/toast'
 import ChoicesEditor from './ChoicesEditor.vue'
 
@@ -32,7 +33,7 @@ describe('ChoicesEditor', () => {
     expect(rows(wrapper)).toHaveLength(3)
     expect(labelInput(wrapper, 0).element).toHaveProperty('value', '存活')
     expect(labelInput(wrapper, 1).attributes('aria-label')).toBe('選項 2 名稱 Choice 2')
-    expect(wrapper.find('[aria-label="移除選項 死亡"]').exists()).toBe(true)
+    expect(wrapper.find('[aria-label="移除選項 死亡 Remove choice 死亡"]').exists()).toBe(true)
   })
 
   it('appends a new choice with a fresh id, then emits once it has a name', async () => {
@@ -59,20 +60,20 @@ describe('ChoicesEditor', () => {
 
   it('moves a choice up and down, disabling the ends', async () => {
     const wrapper = make()
-    expect(wrapper.find('[aria-label="上移"]').attributes('disabled')).toBeDefined()
-    await rows(wrapper)[1].find('[aria-label="上移"]').trigger('click')
+    expect(wrapper.find('[aria-label="上移 Move up"]').attributes('disabled')).toBeDefined()
+    await rows(wrapper)[1].find('[aria-label="上移 Move up"]').trigger('click')
     await wrapper.setProps({ choices: (wrapper.emitted('update:choices') as Choice[][][])[0][0] })
-    await rows(wrapper)[0].find('[aria-label="下移"]').trigger('click')
+    await rows(wrapper)[0].find('[aria-label="下移 Move down"]').trigger('click')
     expect(wrapper.emitted('update:choices')).toEqual([
       [[choices[1], choices[0], choices[2]]],
       [choices],
     ])
-    expect(wrapper.findAll('[aria-label="下移"]')[2].attributes('disabled')).toBeDefined()
+    expect(wrapper.findAll('[aria-label="下移 Move down"]')[2].attributes('disabled')).toBeDefined()
   })
 
   it('removes a choice by its label aria-label', async () => {
     const wrapper = make()
-    await wrapper.find('[aria-label="移除選項 死亡"]').trigger('click')
+    await wrapper.find('[aria-label="移除選項 死亡 Remove choice 死亡"]').trigger('click')
     expect(wrapper.emitted('update:choices')).toEqual([[[choices[0], choices[2]]]])
   })
 
@@ -132,7 +133,7 @@ describe('ChoicesEditor', () => {
   it('keeps a blocked draft when a move or remove leaves it invalid', async () => {
     const wrapper = make()
     await labelInput(wrapper, 2).setValue('')
-    await wrapper.find('[aria-label="移除選項 存活"]').trigger('click')
+    await wrapper.find('[aria-label="移除選項 存活 Remove choice 存活"]').trigger('click')
     expect(wrapper.emitted('update:choices')).toBeUndefined()
     expect(labelInput(wrapper, 1).attributes('aria-invalid')).toBe('true')
   })
@@ -141,8 +142,21 @@ describe('ChoicesEditor', () => {
     const wrapper = make(choices, true)
     await wrapper.find('.nl-pill__add').trigger('click')
     await labelInput(wrapper, 0).setValue('x')
-    await wrapper.find('[aria-label="移除選項 存活"]').trigger('click')
+    await wrapper.find('[aria-label="移除選項 存活 Remove choice 存活"]').trigger('click')
     expect(wrapper.emitted('update:choices')).toBeUndefined()
     expect(wrapper.find('.nl-pill__add').attributes('disabled')).toBeDefined()
+  })
+
+  it('shows English only when primary is English and secondary is off', () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const language = useLanguageStore()
+    language.setPrimary('en')
+    language.setSecondary('off')
+    const wrapper = mount(ChoicesEditor, { props: { choices }, global: { plugins: [pinia] } })
+    expect(wrapper.find('[role="group"]').attributes('aria-label')).toBe('Choices')
+    expect(wrapper.find('.nl-pill__add').text()).toBe('＋ Add choice')
+    language.setPrimary('zh-Hant')
+    language.setSecondary('en')
   })
 })
