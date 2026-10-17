@@ -64,7 +64,7 @@ describe('SlotInspector', () => {
   it('shows the slot name and kind badge in the heading', () => {
     const wrapper = mountInspector()
     expect(wrapper.find('h2').text()).toContain('全名')
-    expect(wrapper.find('h2 .nl-tag').text()).toBe('TEXT')
+    expect(wrapper.find('h2 .si__kind').text()).toBe('TEXT')
   })
 
   it('shows the name in a required input and emits name updates', async () => {

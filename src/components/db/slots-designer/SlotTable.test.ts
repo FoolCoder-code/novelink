@@ -52,7 +52,7 @@ describe('SlotTable', () => {
     const trs = wrapper.findAll('tbody tr')
     expect(trs).toHaveLength(3)
     expect(trs[0].find('.st__name').text()).toBe('全名')
-    expect(trs[0].find('.nl-tag').text()).toBe('TEXT')
+    expect(trs[0].find('.st__kind').text()).toBe('TEXT')
     expect(trs[0].find('.st__options').text()).toBe('單行 Single line')
     expect(trs[1].find('.st__options').text()).toBe('→ 勢力（單選） (single)')
     expect(trs[2].find('.st__options').text()).toBe('日期 + 文字')
@@ -61,7 +61,7 @@ describe('SlotTable', () => {
   it('shows required and show-in-list as a check or dash with hidden yes and no text', () => {
     const wrapper = mountTable()
     const cells = wrapper.findAll('tbody tr')[0].findAll('td')
-    expect(cells[3].find('.st__check').text()).toBe('✓')
+    expect(cells[3].find('.st__check svg').exists()).toBe(true)
     expect(cells[3].find('.st__sr').text()).toBe('是 Yes')
     expect(cells[4].find('.st__check').exists()).toBe(true)
     const other = wrapper.findAll('tbody tr')[1].findAll('td')

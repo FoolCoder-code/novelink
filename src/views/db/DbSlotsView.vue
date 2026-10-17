@@ -215,7 +215,7 @@ function deleteSelected() {
           </nav>
           <div class="dsv__title-row">
             <h1 class="dsv__h1">{{ label('欄位設計', 'Slots') }}</h1>
-            <span class="dsv__chip">
+            <span class="nl-tag dsv__chip">
               <EntityShape :shape="type.entryType.shape" :color="type.entryType.color" />
               {{ type.entryType.name }}
             </span>
@@ -265,7 +265,7 @@ function deleteSelected() {
   align-content: start;
   gap: var(--space-4);
   min-height: 100%;
-  padding: var(--space-6);
+  padding: var(--space-5) var(--space-6);
 }
 .dsv__missing {
   display: grid;
@@ -297,21 +297,9 @@ function deleteSelected() {
 }
 .dsv__h1 {
   margin: 0;
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 600;
-  line-height: 30px;
-}
-.dsv__chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 24px;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  background: var(--surface-0);
-  color: var(--ink);
-  font-size: 13px;
+  line-height: 32px;
 }
 .dsv__actions {
   display: flex;
@@ -328,7 +316,7 @@ function deleteSelected() {
   padding: var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--surface-2);
+  background: var(--surface-0);
 }
 @media (max-width: 899px) {
   .dsv__body {

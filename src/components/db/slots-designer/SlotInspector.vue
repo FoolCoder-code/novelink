@@ -62,7 +62,7 @@ function onKind(event: Event) {
     <template v-else>
       <h2 class="si__title">
         <span>{{ row.name }}</span>
-        <span class="nl-tag">{{ SLOT_KIND_LABELS[row.kind] }}</span>
+        <span class="si__kind">{{ SLOT_KIND_LABELS[row.kind] }}</span>
       </h2>
 
       <div v-if="canOverride && row.origin === 'group'">
@@ -170,7 +170,7 @@ function onKind(event: Event) {
 .si {
   display: grid;
   align-content: start;
-  gap: var(--space-4);
+  gap: 14px;
   min-height: 0;
 }
 .si__hint {
@@ -189,9 +189,17 @@ function onKind(event: Event) {
   align-items: center;
   gap: var(--space-2);
   margin: 0;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
-  line-height: 24px;
+  line-height: 22px;
+}
+.si__kind {
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 16px;
+  letter-spacing: 0.04em;
 }
 .si__field {
   width: 100%;
