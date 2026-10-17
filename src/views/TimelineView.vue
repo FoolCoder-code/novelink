@@ -30,6 +30,7 @@ import { formatDate, ordinal } from '@/timeline/date'
 import { draftFromEvent, draftIssue, emptyDraft, planSave, toInput, type EventDraft, type EventField } from '@/timeline/draft'
 import { buildLayout } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
+import { laneMark, type LaneMark } from '@/timeline/lane'
 import { precisionOf, rangeOf, SCALES, snapToUnit, TICK_PX, unitName, ZOOM_LEVELS, type Scale } from '@/timeline/scale'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
@@ -191,6 +192,11 @@ watch(isDirty, (dirty) => (dirty ? guard.markDirty() : guard.markClean()))
 function laneName(laneId: string | null): string {
   if (laneId === null) return label('未分軌', 'No lane')
   return lanes.value.find((lane) => lane.id === laneId)?.name ?? ''
+}
+
+function laneMarkOf(laneId: string | null): LaneMark {
+  const index = lanes.value.findIndex((lane) => lane.id === laneId)
+  return laneMark(Math.max(index, 0), laneIsGroup(laneId) ? 'group' : 'own')
 }
 
 function laneIsGroup(laneId: string | null): boolean {
@@ -652,6 +658,12 @@ onMounted(async () => {
 
           <div v-for="lane in visibleLanes" :key="lane.laneId ?? 'none'" class="tlv__row">
             <div class="tlv__name">
+              <span
+                class="tlv__lane-mark"
+                :class="`tlv__lane-mark--${laneMarkOf(lane.laneId).shape}`"
+                :style="{ '--lane-token': laneMarkOf(lane.laneId).token }"
+                aria-hidden="true"
+              />
               {{ laneName(lane.laneId) }}
               <span v-if="laneIsGroup(lane.laneId)" class="tlv__origin">{{ label('↓ 群組', '↓ Group') }}</span>
             </div>
@@ -786,9 +798,14 @@ onMounted(async () => {
 .tlv__panel { min-width: 0; padding: var(--space-4); overflow: auto; border-left: 1px solid var(--border); background: var(--surface-2); }
 .tlv__empty { margin: var(--space-4) 0; color: var(--ink-muted); font-size: 13px; }
 .tlv__scroll { overflow-x: auto; }
-.tlv__row { display: grid; grid-template-columns: 120px auto; align-items: stretch; border-bottom: 1px solid var(--border); }
+.tlv__row { display: grid; grid-template-columns: 160px auto; align-items: stretch; border-bottom: 1px solid var(--border); }
 .tlv__row--axis { border-bottom-color: var(--border-strong); }
-.tlv__name { padding: 8px 8px 0 0; color: var(--ink-muted); font-size: 12px; line-height: 16px; }
+.tlv__name { display: flex; align-items: center; gap: 8px; padding: 8px 12px 0 0; color: var(--ink); font-size: 13px; line-height: 18px; }
+.tlv__lane-mark { flex: none; width: 12px; height: 12px; background: var(--lane-token); }
+.tlv__lane-mark--circle { border-radius: 50%; }
+.tlv__lane-mark--hexagon { clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); }
+.tlv__lane-mark--diamond { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.tlv__lane-mark--folder { background: transparent; border: 1.5px solid var(--lane-token); border-radius: 2px; }
 .tlv__track { position: relative; background-image: linear-gradient(to right, var(--border) 1px, transparent 1px); background-size: 120px 100%; }
 .tlv__track--axis { height: 28px; background-image: none; }
 .tlv__tick { position: absolute; top: 6px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
