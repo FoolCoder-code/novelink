@@ -1,7 +1,12 @@
+import { createPinia, setActivePinia } from 'pinia'
 import { mount, type VueWrapper } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Choice } from '@/db/slots'
 import MultiSelectField from './MultiSelectField.vue'
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
 
 const choices: Choice[] = [
   { id: 'c1', label: '沉默' },
@@ -56,14 +61,14 @@ describe('MultiSelectField', () => {
   it('shows deleted choices as a removable pill', async () => {
     const wrapper = mountField(['c1', 'gone'])
     const pills = wrapper.findAll('.nl-pill')
-    expect(pills[1].text()).toBe('（已刪除）')
-    await wrapper.get('button[aria-label="移除 （已刪除）"]').trigger('click')
+    expect(pills[1].text()).toBe('（已刪除） (Deleted)')
+    await wrapper.get('button[aria-label="移除 Remove （已刪除） (Deleted)"]').trigger('click')
     expect(emitted(wrapper)).toEqual([[['c1']]])
   })
 
   it('removes a choice from its pill button', async () => {
     const wrapper = mountField(['c1', 'c2'])
-    await wrapper.get('button[aria-label="移除 沉默"]').trigger('click')
+    await wrapper.get('button[aria-label="移除 Remove 沉默"]').trigger('click')
     expect(emitted(wrapper)).toEqual([[['c2']]])
   })
 
@@ -78,7 +83,7 @@ describe('MultiSelectField', () => {
     expect(button.element.tagName).toBe('BUTTON')
     expect(button.attributes('aria-haspopup')).toBe('listbox')
     expect(button.attributes('aria-expanded')).toBe('false')
-    expect(button.text()).toBe('+ 選擇')
+    expect(button.text()).toBe('+ 選擇 Select')
   })
 
   it('opens a listbox of unselected choices and selects with Enter', async () => {
@@ -167,7 +172,7 @@ describe('MultiSelectField', () => {
 
   it('applies ariaLabel to the trigger and the listbox only when provided', async () => {
     const named = mountField([], { ariaLabel: '陣營 Camp' })
-    expect(trigger(named).attributes('aria-label')).toBe('陣營 Camp 新增')
+    expect(trigger(named).attributes('aria-label')).toBe('陣營 Camp 新增 Add')
     await trigger(named).trigger('click')
     expect(named.get('[role="listbox"]').attributes('aria-label')).toBe('陣營 Camp')
 
