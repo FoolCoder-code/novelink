@@ -1,78 +1,145 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { setSetting } from '@/api/registry'
-import { useSettingsStore } from '@/stores/settings'
-import { useToastStore } from '@/stores/toast'
+import { getSetting, setSetting } from '@/api/registry'
 import GlobalSettingsView from './GlobalSettingsView.vue'
 
 vi.mock('@/api/registry')
 
 beforeEach(() => {
+  localStorage.clear()
+  localStorage.setItem('novelink.secondaryLanguage', 'en')
   setActivePinia(createPinia())
   vi.clearAllMocks()
+  vi.mocked(getSetting).mockResolvedValue(null)
   vi.mocked(setSetting).mockResolvedValue(undefined)
+  window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof matchMedia
 })
 
-function mountView() {
-  return mount(GlobalSettingsView)
+async function mountView(query = '') {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/settings/global', component: GlobalSettingsView }],
+  })
+  await router.push(`/settings/global${query}`)
+  const wrapper = mount(GlobalSettingsView, { global: { plugins: [router] }, attachTo: document.body })
+  await flushPromises()
+  return { wrapper, router }
 }
 
-describe('GlobalSettingsView', () => {
-  it('shows the heading and the layout section', () => {
-    const w = mountView()
-    expect(w.get('h1').text()).toBe('全域設定 Global settings')
-    expect(w.get('h2').text()).toBe('版面 Layout')
+const tabs = (w: Awaited<ReturnType<typeof mountView>>['wrapper']) => w.findAll('[role="tab"]')
+const selectedText = (w: Awaited<ReturnType<typeof mountView>>['wrapper']) =>
+  w.get('[role="tab"][aria-selected="true"]').text()
+
+describe('GlobalSettingsView tabs', () => {
+  it('renders the heading and three bilingual tabs', async () => {
+    const { wrapper } = await mountView()
+    expect(wrapper.get('h1').text()).toBe('全域設定 Global settings')
+    expect(tabs(wrapper).map((t) => t.text())).toEqual(['一般 General', '外觀 Appearance', '開發 Developer'])
+    expect(wrapper.get('[role="tablist"]').attributes('aria-label')).toBe('全域設定分頁 Global settings tabs')
   })
 
-  it('renders the inspector switch labelled with an info tip before its title', () => {
-    const w = mountView()
-    const switches = w.findAll('[role="switch"]')
-    expect(switches).toHaveLength(2)
-    const sw = switches[0]!
-    expect(sw.attributes('aria-checked')).toBe('false')
-    expect(w.get('label[for="inspector-persistent"]').text()).toContain('右側面板常駐 Keep the right panel visible')
-    expect(w.get('.nl-switch').element.firstElementChild?.classList).toContain('info-tip')
-    expect(w.get('.info-tip button').attributes('aria-label')).toBe('說明 Info')
-    expect(w.get('[role="tooltip"]').text()).toBe('關閉時，右側面板只在有內容時顯示 Shown only when it has content')
-    expect(w.get('.nl-switch__track').attributes('type')).toBe('button')
+  it('selects General by default and shows only its panel', async () => {
+    const { wrapper } = await mountView()
+    expect(selectedText(wrapper)).toBe('一般 General')
+    expect(tabs(wrapper)[0]!.attributes('tabindex')).toBe('0')
+    expect(tabs(wrapper)[1]!.attributes('tabindex')).toBe('-1')
+    const panels = wrapper.findAll('[role="tabpanel"]')
+    expect(panels).toHaveLength(3)
+    expect(panels[0]!.isVisible()).toBe(true)
+    expect(panels[1]!.isVisible()).toBe(false)
+    expect(panels[2]!.isVisible()).toBe(false)
   })
 
-  it('reflects the stored value in aria-checked', () => {
-    useSettingsStore().inspectorPersistent = true
-    const w = mountView()
-    expect(w.get('[role="switch"]').attributes('aria-checked')).toBe('true')
+  it('links every tab to its panel and every panel back to its tab', async () => {
+    const { wrapper } = await mountView()
+    for (const key of ['general', 'appearance', 'developer']) {
+      expect(wrapper.get(`#settings-tab-${key}`).attributes('aria-controls')).toBe(`settings-panel-${key}`)
+      expect(wrapper.get(`#settings-panel-${key}`).attributes('aria-labelledby')).toBe(`settings-tab-${key}`)
+    }
   })
 
-  it('toggles the setting when the switch is clicked', async () => {
-    const w = mountView()
-    await w.get('[role="switch"]').trigger('click')
+  it('switches panel and route query when a tab is clicked', async () => {
+    const { wrapper, router } = await mountView()
+    await tabs(wrapper)[1]!.trigger('click')
     await flushPromises()
-    expect(setSetting).toHaveBeenCalledWith('inspectorPersistent', 'true')
-    expect(w.get('[role="switch"]').attributes('aria-checked')).toBe('true')
-    await w.get('[role="switch"]').trigger('click')
-    await flushPromises()
-    expect(setSetting).toHaveBeenLastCalledWith('inspectorPersistent', 'false')
+    expect(selectedText(wrapper)).toBe('外觀 Appearance')
+    expect(router.currentRoute.value.query.tab).toBe('appearance')
+    expect(wrapper.get('#settings-panel-appearance').isVisible()).toBe(true)
+    expect(wrapper.get('#settings-panel-general').isVisible()).toBe(false)
   })
 
-  it('toggles the setting when the label is clicked', async () => {
-    const w = mountView()
-    await w.get('label').trigger('click')
-    await flushPromises()
-    expect(setSetting).toHaveBeenCalledWith('inspectorPersistent', 'true')
+  it('restores the tab named in the route query and falls back to General for unknown names', async () => {
+    expect(selectedText((await mountView('?tab=developer')).wrapper)).toBe('開發 Developer')
+    expect(selectedText((await mountView('?tab=nope')).wrapper)).toBe('一般 General')
   })
 
-  it('shows a toast and keeps the old value when saving fails', async () => {
-    vi.mocked(setSetting).mockRejectedValue({ code: 'sqlite', message: '寫入失敗' })
-    const w = mountView()
-    await w.get('[role="switch"]').trigger('click')
+  it('moves with arrow keys, wrapping at the ends, and moves focus with the selection', async () => {
+    const { wrapper } = await mountView()
+    await tabs(wrapper)[0]!.trigger('keydown', { key: 'ArrowRight' })
     await flushPromises()
-    expect(w.get('[role="switch"]').attributes('aria-checked')).toBe('false')
-    expect(useToastStore().current?.text).toBe('寫入失敗')
-    useToastStore().clear()
+    expect(selectedText(wrapper)).toBe('外觀 Appearance')
+    expect(document.activeElement).toBe(tabs(wrapper)[1]!.element)
+    await tabs(wrapper)[1]!.trigger('keydown', { key: 'ArrowLeft' })
+    await flushPromises()
+    expect(selectedText(wrapper)).toBe('一般 General')
+    await tabs(wrapper)[0]!.trigger('keydown', { key: 'ArrowLeft' })
+    await flushPromises()
+    expect(selectedText(wrapper)).toBe('開發 Developer')
+    expect(document.activeElement).toBe(tabs(wrapper)[2]!.element)
+    await tabs(wrapper)[2]!.trigger('keydown', { key: 'ArrowRight' })
+    await flushPromises()
+    expect(selectedText(wrapper)).toBe('一般 General')
   })
 
-  it('renders no primary button', () => {
-    expect(mountView().find('.nl-btn--primary').exists()).toBe(false)
+  it('jumps to the first and last tab with Home and End', async () => {
+    const { wrapper } = await mountView()
+    await tabs(wrapper)[0]!.trigger('keydown', { key: 'End' })
+    await flushPromises()
+    expect(selectedText(wrapper)).toBe('開發 Developer')
+    await tabs(wrapper)[2]!.trigger('keydown', { key: 'Home' })
+    await flushPromises()
+    expect(selectedText(wrapper)).toBe('一般 General')
+  })
+
+  it('ignores other keys', async () => {
+    const { wrapper } = await mountView()
+    await tabs(wrapper)[0]!.trigger('keydown', { key: 'a' })
+    await flushPromises()
+    expect(selectedText(wrapper)).toBe('一般 General')
+  })
+
+  it('renders no primary button', async () => {
+    const { wrapper } = await mountView()
+    expect(wrapper.find('.nl-btn--primary').exists()).toBe(false)
+  })
+})
+
+describe('GlobalSettingsView tab contents', () => {
+  it('General holds the layout, entry default and default locations', async () => {
+    const { wrapper } = await mountView()
+    const general = wrapper.get('#settings-panel-general')
+    expect(general.find('#inspector-persistent').exists()).toBe(true)
+    expect(general.find('#handle-sync-default').exists()).toBe(true)
+    expect(general.find('#default-project-folder').exists()).toBe(true)
+    expect(general.find('[role="radiogroup"]').exists()).toBe(false)
+  })
+
+  it('Appearance holds the theme and language switches', async () => {
+    const { wrapper } = await mountView('?tab=appearance')
+    const appearance = wrapper.get('#settings-panel-appearance')
+    expect(appearance.findAll('[role="radiogroup"]').length).toBeGreaterThanOrEqual(1)
+    expect(appearance.find('#inspector-persistent').exists()).toBe(false)
+  })
+
+  it('Developer shows the log path with a copy button', async () => {
+    const { wrapper } = await mountView('?tab=developer')
+    expect(wrapper.get('#settings-panel-developer').text()).toContain('novelink.log')
+  })
+
+  it('has no Editor tab', async () => {
+    const { wrapper } = await mountView()
+    expect(wrapper.findAll('[role="tab"]').map((t) => t.text())).not.toContain('編輯器 Editor')
   })
 })

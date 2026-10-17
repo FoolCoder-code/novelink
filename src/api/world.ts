@@ -1,5 +1,6 @@
 import { call } from './ipc'
 import { recordSaved } from '@/stores/saveStamp'
+import { getSetting } from './registry'
 
 export type SlotKind =
   | 'TEXT'
@@ -131,8 +132,20 @@ export function getEntry(id: string): Promise<EffectiveEntry> {
   return call<EffectiveEntry>('entry_get', { id })
 }
 
-export function createEntry(typeId: string, primaryAlias: string | null): Promise<EffectiveEntry> {
-  return recordSaved(call<EffectiveEntry>('entry_create', { typeId, primaryAlias }))
+/** Reads the saved default. Missing or unreadable means off, as Rust creates entries unsynced. */
+async function handleSyncByDefault(): Promise<boolean> {
+  try {
+    return JSON.parse((await getSetting('handleSyncByDefault')) ?? 'false') === true
+  } catch {
+    return false
+  }
+}
+
+export async function createEntry(typeId: string, primaryAlias: string | null): Promise<EffectiveEntry> {
+  const syncByDefault = await handleSyncByDefault()
+  const entry = await recordSaved(call<EffectiveEntry>('entry_create', { typeId, primaryAlias }))
+  if (!syncByDefault) return entry
+  return (await setEntryHandleSync(entry.id, true)).entry
 }
 
 export function deleteEntry(id: string): Promise<void> {
