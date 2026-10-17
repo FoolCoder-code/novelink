@@ -255,6 +255,12 @@ pub fn delete_entry(conn: &Connection, id: &str) -> Result<()> {
     )?;
     tx.execute("DELETE FROM event_participants WHERE entry_id = ?1", [id])?;
     if table_exists(&tx, "mentions")? {
+        // Another entry's mention may use one of this entry's aliases; keep that mention, drop the alias.
+        tx.execute(
+            "UPDATE mentions SET alias_id = NULL
+             WHERE alias_id IN (SELECT id FROM entry_aliases WHERE entry_id = ?1)",
+            [id],
+        )?;
         tx.execute("DELETE FROM mentions WHERE entry_id = ?1", [id])?;
     }
     tx.execute("DELETE FROM entries WHERE id = ?1", [id])?;
@@ -682,6 +688,37 @@ mod tests {
         assert_eq!(count(&conn, "SELECT count(*) FROM mentions"), 0);
         assert_eq!(count(&conn, "SELECT count(*) FROM entries"), 1);
         assert!(is_not_found(delete_entry(&conn, &a)));
+    }
+
+    #[test]
+    fn delete_keeps_other_mention_and_clears_its_dead_alias() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_project(&dir.path().join("p.db"), "P", None).unwrap();
+        let a = create_entry(&conn, "t1", Some("A")).unwrap().id;
+        let b = create_entry(&conn, "t1", Some("B")).unwrap().id;
+        let a_alias = add_alias(&conn, &a, "Ay").unwrap().id;
+        conn.execute(
+            "INSERT INTO manuscript_nodes (id, parent_id, kind, title, word_count, sort)
+             VALUES ('sc', NULL, 'scene', 'S', 0, 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO mentions (id, scene_id, entry_id, alias_id, position)
+             VALUES ('m', 'sc', ?1, ?2, 0)",
+            params![b, a_alias],
+        )
+        .unwrap();
+
+        delete_entry(&conn, &a).unwrap();
+        assert_eq!(count(&conn, "SELECT count(*) FROM mentions"), 1);
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT count(*) FROM mentions WHERE alias_id IS NULL"
+            ),
+            1
+        );
     }
 
     #[test]
