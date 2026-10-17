@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { X } from 'lucide-vue-next'
+import { useLabel } from '@/i18n/label'
 import type { RelationOptions, Value } from '@/db/slots'
 import type { EntryRef, FieldProps } from '../types'
 
 const props = defineProps<FieldProps>()
 const emit = defineEmits<{ 'update:modelValue': [value: Value] }>()
+const bilingual = useLabel()
 
 const SEARCH_DELAY = 200
 
@@ -36,8 +38,8 @@ const showList = computed(() => editable.value && isOpen.value && visible.value.
 const activeIndex = computed(() => Math.min(active.value, Math.max(visible.value.length - 1, 0)))
 const listboxId = computed(() => `${props.inputId}-listbox`)
 const placeholder = computed(() => {
-  if (targetTypeId.value === null) return '尚未設定目標類型'
-  return editable.value ? '搜尋條目 Search' : ''
+  if (targetTypeId.value === null) return bilingual('尚未設定目標類型', 'Target type not set')
+  return editable.value ? bilingual('搜尋條目', 'Search') : ''
 })
 
 function optionId(index: number): string {
@@ -50,7 +52,7 @@ function nameOf(id: string): string | undefined {
 
 function pillText(id: string): string {
   if (!props.lookup) return id
-  return nameOf(id) ?? '（找不到條目）'
+  return nameOf(id) ?? bilingual('（找不到條目）', '(Entry not found)')
 }
 
 function isMissing(id: string): boolean {
@@ -182,7 +184,7 @@ onBeforeUnmount(() => {
           v-if="editable && multiple"
           type="button"
           class="nl-pill__x"
-          :aria-label="`移除 ${pillText(id)}`"
+          :aria-label="`${bilingual('移除', 'Remove')} ${pillText(id)}`"
           @click="removeId(id)"
         >
           <X aria-hidden="true" />
@@ -194,7 +196,7 @@ onBeforeUnmount(() => {
         class="nl-btn nl-btn--xs nl-btn--ghost"
         @click="clearSingle"
       >
-        清除
+        {{ bilingual('清除', 'Clear') }}
       </button>
       <input
         :id="inputId"

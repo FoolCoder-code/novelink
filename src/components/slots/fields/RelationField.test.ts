@@ -1,7 +1,12 @@
+import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EntryRef, RelationLookup } from '../types'
 import RelationField from './RelationField.vue'
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
 
 type Wrapper = VueWrapper<InstanceType<typeof RelationField>>
 const mounted: Wrapper[] = []
@@ -76,14 +81,14 @@ describe('RelationField', () => {
       { lookup: makeLookup({ e1: '灰港商會', e2: '船工公會' }) },
     )
     expect(wrapper.findAll('.nl-pill').map((pill) => pill.text())).toEqual(['船工公會', '灰港商會'])
-    await wrapper.get('button[aria-label="移除 灰港商會"]').trigger('click')
+    await wrapper.get('button[aria-label="移除 Remove 灰港商會"]').trigger('click')
     expect(emitted(wrapper)).toEqual([[['e2']]])
   })
 
   it('falls back to a missing label with the id in a title', () => {
     const wrapper = mountField(['ghost'], { multiple: true }, { lookup: makeLookup() })
     const pill = wrapper.get('.nl-pill')
-    expect(pill.text()).toBe('（找不到條目）')
+    expect(pill.text()).toBe('（找不到條目） (Entry not found)')
     expect(pill.attributes('title')).toBe('ghost')
   })
 
@@ -110,7 +115,7 @@ describe('RelationField', () => {
   it('shows a hint and does not search without a target type', async () => {
     const lookup = makeLookup()
     const wrapper = mountField(null, { targetTypeId: null }, { lookup })
-    expect(input(wrapper).attributes('placeholder')).toBe('尚未設定目標類型')
+    expect(input(wrapper).attributes('placeholder')).toBe('尚未設定目標類型 Target type not set')
     expect(input(wrapper).attributes('readonly')).toBeDefined()
     await input(wrapper).trigger('click')
     expect(lookup.search).not.toHaveBeenCalled()
