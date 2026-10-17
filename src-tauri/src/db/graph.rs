@@ -69,7 +69,6 @@ fn node_rows(conn: &Connection, schemas: &[&str]) -> Result<Vec<GraphNode>> {
         .map(|&s| {
             let source = if s == "grp" {
                 "CASE WHEN EXISTS (SELECT 1 FROM main.entry_value_overrides o WHERE o.group_entry_id = e.id)
-                   OR EXISTS (SELECT 1 FROM main.entry_alias_additions a WHERE a.group_entry_id = e.id)
                  THEN 'overridden' ELSE 'group' END"
             } else {
                 "'own'"
@@ -132,14 +131,13 @@ fn edge_rows(conn: &Connection, schemas: &[&str]) -> Result<Vec<GraphEdge>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Counts and max stamps per file, in one statement. The project file also counts overrides and additions.
+/// Counts and max stamps per file, in one statement. The project file also counts overrides.
 fn version(conn: &Connection, schemas: &[&str]) -> Result<String> {
     let parts: Vec<String> = schemas
         .iter()
         .map(|s| {
             let extra = if *s == "main" && schemas.len() > 1 {
-                " || ',' || (SELECT COUNT(*) FROM main.entry_value_overrides)
-                  || ',' || (SELECT COUNT(*) FROM main.entry_alias_additions)"
+                " || ',' || (SELECT COUNT(*) FROM main.entry_value_overrides)"
             } else {
                 ""
             };

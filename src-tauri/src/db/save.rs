@@ -426,7 +426,7 @@ mod tests {
     use crate::db::effective_entries::{
         effective_aliases, list_overrides, AliasOrigin, ValueSource,
     };
-    use crate::db::entries::{add_alias, create_entry, get_entry, set_handle_sync, set_value};
+    use crate::db::entries::{create_entry, get_entry, set_handle_sync, set_value};
     use crate::db::types::{create_slot, create_type};
     use crate::db::{
         create_group, create_project, meta_get, open_group, open_project, GroupStatus,
@@ -468,19 +468,16 @@ mod tests {
             .collect()
     }
 
-    /// Own entry `ann` with alias "Ann" (primary) and "Annie", and values s1 = "1", s2 = "2".
+    /// Own entry `ann` with primary alias "Ann", and values s1 = "1", s2 = "2".
     fn own_entry(conn: &Connection) -> String {
         let e = create_entry(conn, "t1", Some("Ann")).unwrap();
-        add_alias(conn, &e.id, "Annie").unwrap();
         set_value(conn, &e.id, "s1", "1").unwrap();
         set_value(conn, &e.id, "s2", "2").unwrap();
         e.id
     }
 
-    fn ids_of(conn: &Connection, entry_id: &str) -> (String, String) {
-        let list = list_aliases(conn, entry_id).unwrap();
-        let find = |t: &str| list.iter().find(|a| a.text == t).unwrap().id.clone();
-        (find("Ann"), find("Annie"))
+    fn primary_id(conn: &Connection, entry_id: &str) -> String {
+        list_aliases(conn, entry_id).unwrap()[0].id.clone()
     }
 
     #[test]
@@ -488,7 +485,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
         let id = own_entry(&conn);
-        let (ann, annie) = ids_of(&conn, &id);
+        let ann = primary_id(&conn, &id);
         let before_values = effective_values(&conn, &id).unwrap();
         let before_aliases = list_aliases(&conn, &id).unwrap();
         let ok_value = value("s1", Some("\"new\""));
@@ -509,14 +506,14 @@ mod tests {
                 vec![ok_value.clone()],
                 Some(vec![
                     alias_draft(Some(&ann), "Ann", true),
-                    alias_draft(Some(&annie), "Annie", true),
+                    alias_draft(Some("gone"), "Annie", true),
                 ]),
             ),
             changes(
                 vec![ok_value.clone()],
                 Some(vec![
                     alias_draft(Some(&ann), "Ann", false),
-                    alias_draft(Some(&annie), "Annie", false),
+                    alias_draft(Some("gone"), "Annie", false),
                 ]),
             ),
             changes(
@@ -540,7 +537,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
         let id = own_entry(&conn);
-        let (ann, _) = ids_of(&conn, &id);
+        let ann = primary_id(&conn, &id);
         let before_values = effective_values(&conn, &id).unwrap();
         let before_aliases = list_aliases(&conn, &id).unwrap();
         let before = get_entry(&conn, &id).unwrap();
@@ -568,21 +565,16 @@ mod tests {
     }
 
     #[test]
-    fn own_save_writes_only_the_primary_and_keeps_legacy_rows() {
+    fn own_save_writes_only_the_primary() {
         let dir = tempfile::tempdir().unwrap();
         let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
         let id = own_entry(&conn);
-        let before = list_aliases(&conn, &id).unwrap();
-        let legacy = before[1].clone();
-        let primary = before[0].id.clone();
+        let primary = primary_id(&conn, &id);
 
         let r = save_entry(
             &conn,
             &id,
-            &changes(
-                vec![],
-                Some(vec![keyed(Some(&legacy.id), "Bo", false, None)]),
-            ),
+            &changes(vec![], Some(vec![keyed(Some("gone"), "Bo", false, None)])),
         );
         assert!(r.is_err());
         save_entry(
@@ -596,10 +588,9 @@ mod tests {
         .unwrap();
 
         let after = list_aliases(&conn, &id).unwrap();
-        assert_eq!(after.len(), 2);
+        assert_eq!(after.len(), 1);
         assert_eq!(after[0].text, "Anne");
         assert_eq!(after[0].key.as_deref(), Some("k"));
-        assert_eq!(after[1], before[1]);
     }
 
     fn keyed(id: Option<&str>, text: &str, primary: bool, key: Option<&str>) -> AliasDraft {
@@ -638,15 +629,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
         let id = own_entry(&conn);
-        let (ann, annie) = ids_of(&conn, &id);
+        let ann = primary_id(&conn, &id);
         let long = "k".repeat(21);
         for bad in ["a@b", "   ", long.as_str()] {
             let c = changes(
                 vec![],
-                Some(vec![
-                    keyed(Some(&ann), "Ann", true, Some(bad)),
-                    keyed(Some(&annie), "Annie", false, None),
-                ]),
+                Some(vec![keyed(Some(&ann), "Ann", true, Some(bad))]),
             );
             assert!(is_invalid(save_entry(&conn, &id, &c)), "accepted {bad:?}");
         }
@@ -678,7 +666,7 @@ mod tests {
         let id = own_entry(&conn);
         create_entry(&conn, "t1", Some("Other")).unwrap();
         set_handle_sync(&conn, &id, true).unwrap();
-        let (ann, _) = ids_of(&conn, &id);
+        let ann = primary_id(&conn, &id);
         let before_values = effective_values(&conn, &id).unwrap();
         let before_aliases = list_aliases(&conn, &id).unwrap();
         let before = get_entry(&conn, &id).unwrap();
@@ -741,7 +729,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
         let id = own_entry(&conn);
-        let (ann, _) = ids_of(&conn, &id);
+        let ann = primary_id(&conn, &id);
         let before_values = effective_values(&conn, &id).unwrap();
         let before_aliases = list_aliases(&conn, &id).unwrap();
         let before = get_entry(&conn, &id).unwrap();
@@ -773,7 +761,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (gpath, gid, ann) = seeded_group(dir.path());
         let g = open_group(&gpath).unwrap();
-        let (ga, _) = ids_of(&g, &ann);
+        let ga = primary_id(&g, &ann);
         save_entry(
             &g,
             &ann,
@@ -1016,14 +1004,13 @@ mod tests {
         assert_eq!(list_slots(&conn, &t).unwrap(), before);
     }
 
-    /// Group with entry `ann` (aliases "Ann" primary, "Annie") and value s1 = "group".
+    /// Group with entry `ann` (primary alias "Ann") and value s1 = "group".
     /// Returns `(group path, group id, ann id)`.
     fn seeded_group(dir: &Path) -> (PathBuf, String, String) {
         let path = dir.join("group.db");
         let g = create_group(&path, "G").unwrap();
         let gid = meta_get(&g, "id").unwrap().unwrap();
         let ann = create_entry(&g, "t1", Some("Ann")).unwrap().id;
-        add_alias(&g, &ann, "Annie").unwrap();
         set_value(&g, &ann, "s1", "\"group\"").unwrap();
         (path, gid, ann)
     }
@@ -1095,33 +1082,16 @@ mod tests {
         let conn = attached(dir.path(), &gid, &gpath);
         let effective = effective_aliases(&conn, &ann).unwrap();
         let id_of = |t: &str| effective.iter().find(|a| a.text == t).unwrap().id.clone();
-        let (ann_g, annie_g) = (id_of("Ann"), id_of("Annie"));
-        let (ann_id, annie_id) = (ann_g.as_str(), annie_g.as_str());
+        let ann_id = id_of("Ann");
         let cases: Vec<Vec<AliasDraft>> = vec![
+            vec![alias_draft(Some(&ann_id), "Anny", true)],
+            vec![alias_draft(Some(&ann_id), "Ann", false)],
+            vec![],
             vec![
-                alias_draft(Some(ann_id), "Ann", true),
-                alias_draft(Some(annie_id), "Anny", false),
+                alias_draft(Some(&ann_id), "Ann", true),
+                alias_draft(None, "Zed", false),
             ],
-            vec![alias_draft(Some(ann_id), "Ann", true)],
-            vec![
-                alias_draft(Some(ann_id), "Ann", false),
-                alias_draft(Some(annie_id), "Annie", true),
-            ],
-            vec![
-                alias_draft(Some(ann_id), "Ann", true),
-                alias_draft(Some(annie_id), "Annie", false),
-                alias_draft(None, "Zed", true),
-            ],
-            vec![
-                alias_draft(Some(ann_id), "Ann", true),
-                alias_draft(Some(annie_id), "Annie", false),
-                alias_draft(None, "Annie", false),
-            ],
-            vec![
-                alias_draft(Some(ann_id), "Ann", true),
-                alias_draft(Some(annie_id), "Annie", false),
-                alias_draft(Some("nope"), "X", false),
-            ],
+            vec![alias_draft(Some("nope"), "X", true)],
         ];
         for case in cases {
             let r = save_entry(

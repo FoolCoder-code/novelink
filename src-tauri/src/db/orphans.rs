@@ -60,10 +60,6 @@ pub fn prune_orphan_rows(conn: &Connection) -> Result<usize> {
             gone("group_entry_id")
         ),
         format!(
-            "DELETE FROM entry_alias_additions WHERE {}",
-            gone("group_entry_id")
-        ),
-        format!(
             "UPDATE events SET location_entry_id = NULL
              WHERE location_entry_id IS NOT NULL AND {}",
             gone("location_entry_id")
@@ -123,8 +119,6 @@ mod tests {
         conn.execute_batch(
             "INSERT INTO entry_value_overrides VALUES ('gone', 's1', '\"x\"');
              INSERT INTO entry_value_overrides VALUES ('g1', 's1', '\"x\"');
-             INSERT INTO entry_alias_additions (id, group_entry_id, text, sort) VALUES ('a1', 'gone', 'N', 0);
-             INSERT INTO entry_alias_additions (id, group_entry_id, text, sort) VALUES ('a2', 'g1', 'N', 0);
              INSERT INTO relations (id, source_entry_id, target_entry_id, kind, created_at) VALUES ('r1', 'p1', 'gone', 'k', 0);
              INSERT INTO relations (id, source_entry_id, target_entry_id, kind, created_at) VALUES ('r2', 'p1', 'g1', 'k', 0);
              INSERT INTO relation_aliases (id, relation_id, text, sort) VALUES ('ra1', 'r1', 'N', 0);
@@ -148,7 +142,7 @@ mod tests {
 
         let changed = prune_orphan_rows(&conn).unwrap();
 
-        assert_eq!(changed, 6);
+        assert_eq!(changed, 5);
         assert_eq!(
             count(
                 &conn,
@@ -160,20 +154,6 @@ mod tests {
             count(
                 &conn,
                 "SELECT count(*) FROM entry_value_overrides WHERE group_entry_id = 'g1'"
-            ),
-            1
-        );
-        assert_eq!(
-            count(
-                &conn,
-                "SELECT count(*) FROM entry_alias_additions WHERE group_entry_id = 'gone'"
-            ),
-            0
-        );
-        assert_eq!(
-            count(
-                &conn,
-                "SELECT count(*) FROM entry_alias_additions WHERE group_entry_id = 'g1'"
             ),
             1
         );
