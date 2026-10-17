@@ -4,9 +4,9 @@ use std::path::PathBuf;
 
 use rusqlite::Connection;
 
-use crate::db::effective_entries::{get_effective_entry, EffectiveEntry};
+use crate::db::effective_entries::{EffectiveEntry, get_effective_entry};
 use crate::db::entry_move::{self, Direction, MovePreview};
-use crate::db::{meta_get, open_group, DbError, GroupStatus};
+use crate::db::{DbError, GroupStatus, meta_get};
 use crate::ipc_error::IpcError;
 use crate::session::{Session, Sessions};
 
@@ -56,7 +56,7 @@ pub fn entry_move_to_group_impl(
     sessions.with(label, |s| {
         let (conn, group_path) = project_context(s)?;
         log::info!("entry move started direction=toGroup");
-        let group = open_group(&group_path)?;
+        let group = entry_move::open_group_for(conn, &group_path)?;
         entry_move::move_to_group(conn, &group, id)?;
         log::info!("entry move finished direction=toGroup");
         Ok(get_effective_entry(conn, id)?)
@@ -86,7 +86,7 @@ pub fn entry_move_to_project_impl(
             });
         }
         log::info!("entry move started direction=toProject");
-        let group = open_group(&group_path)?;
+        let group = entry_move::open_group_for(conn, &group_path)?;
         entry_move::move_to_project(conn, &group, id)?;
         log::info!("entry move finished direction=toProject");
         Ok(get_effective_entry(conn, id)?)

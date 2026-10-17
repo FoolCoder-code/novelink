@@ -1,7 +1,7 @@
 use super::*;
 use crate::db::effective_entries::add_alias_addition;
 use crate::db::effective_entries::{
-    effective_aliases, effective_values, get_effective_entry, set_override, EntrySource,
+    EntrySource, effective_aliases, effective_values, get_effective_entry, set_override,
 };
 use crate::db::entries::{add_alias, create_entry, set_value};
 use crate::db::{create_group, create_project, meta_get, open_project};
@@ -484,7 +484,14 @@ fn project_entry_moves_into_group_and_project_slot_values_stay_in_project() {
         ),
         1
     );
-    assert_eq!(count(&fx.project, "SELECT count(*) FROM main.project_slot_values WHERE group_entry_id = ?1 AND slot_id = 'ps1'", &d.dee), 1);
+    assert_eq!(
+        count(
+            &fx.project,
+            "SELECT count(*) FROM main.project_slot_values WHERE group_entry_id = ?1 AND slot_id = 'ps1'",
+            &d.dee
+        ),
+        1
+    );
     assert_eq!(markers(&fx.project), 0);
 }
 
@@ -817,4 +824,61 @@ fn move_from_one_direction_does_not_disturb_a_pending_move_of_another_entry() {
     assert_eq!(recover_entry_moves(&fx.project, &fx.gpath).unwrap(), 1);
     assert_settled(&fx, &a.ann, false);
     assert!(in_file(&fx.group, &d.dee));
+}
+
+#[test]
+fn group_entries_aliases_keep_their_order_after_additions_join_the_entry() {
+    let fx = fixture();
+    let a = seed_ann(&fx);
+    add_alias(&fx.group, &a.ann, "Annabelle").unwrap();
+    let texts = |conn: &Connection| -> Vec<String> {
+        effective_aliases(conn, &a.ann)
+            .unwrap()
+            .into_iter()
+            .map(|x| x.text)
+            .collect()
+    };
+    let before = texts(&fx.project);
+    assert_eq!(before, vec!["Ann", "Annabelle", "Annie"]);
+    move_to_project(&fx.project, &fx.group, &a.ann).unwrap();
+    assert_eq!(texts(&fx.project), before);
+}
+
+#[test]
+fn group_already_holding_the_id_refuses_the_move_and_leaves_both_sides() {
+    let fx = fixture();
+    let d = seed_dee(&fx);
+    let before = view(&fx.project, &d.dee);
+    fx.group
+        .execute(
+            "INSERT INTO entries (id, type_id, created_at, updated_at, handle, handle_key, name, handle_sync)
+             VALUES (?1, 't1', 0, 0, 'Other', 'other', 'Other', 0)",
+            [&d.dee],
+        )
+        .unwrap();
+    let err = move_to_group(&fx.project, &fx.group, &d.dee).unwrap_err();
+    assert!(
+        matches!(err, DbError::Invalid(ref m) if m == ALREADY_IN_GROUP),
+        "{err:?}"
+    );
+    assert_eq!(markers(&fx.project), 0);
+    assert!(in_main(&fx.project, &d.dee));
+    assert_eq!(view(&fx.project, &d.dee), before);
+    let handle: String = fx
+        .group
+        .query_row("SELECT handle FROM entries WHERE id = ?1", [&d.dee], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(handle, "Other");
+}
+
+#[test]
+fn group_file_with_another_id_is_refused_when_opened_for_a_move() {
+    let fx = fixture();
+    let other_path = fx._dir.path().join("other.db");
+    drop(create_group(&other_path, "Other").unwrap());
+    let err = open_group_for(&fx.project, &other_path).unwrap_err();
+    assert!(matches!(err, DbError::Invalid(ref m) if m == NO_GROUP));
+    assert!(open_group_for(&fx.project, &fx.gpath).is_ok());
 }

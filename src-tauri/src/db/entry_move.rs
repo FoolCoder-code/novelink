@@ -4,13 +4,13 @@
 
 use std::path::Path;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
 use super::effective_entries::{effective_values, group_available};
-use super::handle::{normalize_key, HANDLE_IN_USE};
+use super::handle::{HANDLE_IN_USE, normalize_key};
 use super::ids::now_ms;
-use super::open::{open_group, DbError, Result};
+use super::open::{DbError, Result, meta_get, open_group};
 use super::tx::begin_write;
 
 pub const NO_GROUP: &str = "此專案沒有可用的群組 No group is available for this project";
@@ -464,7 +464,9 @@ fn copy_to_project(conn: &Connection, id: &str) -> Result<()> {
     )?;
     tx.execute(
         "INSERT INTO main.entry_aliases (id, entry_id, text, is_primary, sort, key)
-         SELECT id, group_entry_id, text, 0, sort, key FROM main.entry_alias_additions
+         SELECT id, group_entry_id, text, 0,
+           sort + (SELECT COALESCE(MAX(sort), -1) + 1 FROM grp.entry_aliases WHERE entry_id = ?1), key
+         FROM main.entry_alias_additions
          WHERE group_entry_id = ?1 ON CONFLICT(id) DO NOTHING",
         [id],
     )?;
@@ -644,6 +646,15 @@ fn relation_ends(conn: &Connection, id: &str) -> Result<i64> {
     )
 }
 
+/// Opens the group file for writing. Refuses a file whose `meta.id` is not the project's `group_id`.
+pub fn open_group_for(conn: &Connection, path: &Path) -> Result<Connection> {
+    let group = open_group(path)?;
+    if meta_get(&group, "id")? != meta_get(conn, "group_id")? {
+        return Err(DbError::Invalid(NO_GROUP.into()));
+    }
+    Ok(group)
+}
+
 /// Finishes or undoes the moves left by an interruption. Called when a project opens with its group attached.
 /// Does nothing, and leaves the markers, when the group is not available. Returns the number of markers found.
 pub fn recover_entry_moves(conn: &Connection, group_path: &Path) -> Result<usize> {
@@ -660,7 +671,7 @@ pub fn recover_entry_moves(conn: &Connection, group_path: &Path) -> Result<usize
     if pending.is_empty() {
         return Ok(0);
     }
-    let group = open_group(group_path)?;
+    let group = open_group_for(conn, group_path)?;
     for (id, direction) in &pending {
         match Direction::parse(direction) {
             Some(Direction::ToGroup) if in_group(conn, id)? => finish_to_group(conn, id)?,
