@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { call } = vi.hoisted(() => ({ call: vi.fn() }))
 vi.mock('./ipc', () => ({ call }))
@@ -25,7 +25,6 @@ const cases: [string, () => Promise<unknown>, unknown[]][] = [
   ['listEntries (all)', () => world.listEntries(null), ['entries_list', { typeId: null }]],
   ['listEntries (by type)', () => world.listEntries('t1'), ['entries_list', { typeId: 't1' }]],
   ['getEntry', () => world.getEntry('e1'), ['entry_get', { id: 'e1' }]],
-  ['createEntry', () => world.createEntry('t1', null), ['entry_create', { typeId: 't1', primaryAlias: null }]],
   ['deleteEntry', () => world.deleteEntry('e1'), ['entry_delete', { id: 'e1' }]],
   ['listEntryValues', () => world.listEntryValues('e1'), ['entry_values', { entryId: 'e1' }]],
   ['setEntryValue', () => world.setEntryValue('e1', 's1', '"x"'), ['entry_value_set', { entryId: 'e1', slotId: 's1', valueJson: '"x"' }]],
@@ -42,6 +41,38 @@ it.each(cases)('%s calls the matching command with exact arguments', async (_nam
   await expect(run()).resolves.toBe('result')
   expect(call).toHaveBeenCalledTimes(1)
   expect(call).toHaveBeenCalledWith(...expected)
+})
+
+describe('createEntry', () => {
+  const entry = { id: 'e1', handleSync: false }
+
+  function answerWith(setting: string | null) {
+    call.mockImplementation(async (command?: string) => {
+      if (command === 'setting_get') return setting
+      if (command === 'entry_create') return entry
+      if (command === 'entry_handle_sync_set') return { entry: { ...entry, handleSync: true }, warning: null }
+      return undefined
+    })
+  }
+
+  it.each([
+    ['absent', null],
+    ['false', 'false'],
+    ['unreadable', '{not json'],
+  ])('creates unsynced when the default is %s, as before', async (_name, setting) => {
+    answerWith(setting)
+    await expect(world.createEntry('t1', 'Ann')).resolves.toEqual(entry)
+    expect(call.mock.calls.map(([command]) => command)).toEqual(['setting_get', 'entry_create'])
+    expect(call).toHaveBeenLastCalledWith('entry_create', { typeId: 't1', primaryAlias: 'Ann' })
+  })
+
+  it('turns handle sync on right after creating when the default is true', async () => {
+    answerWith('true')
+    const created = await world.createEntry('t1', 'Ann')
+    expect(call.mock.calls.map(([command]) => command)).toEqual(['setting_get', 'entry_create', 'entry_handle_sync_set'])
+    expect(call).toHaveBeenLastCalledWith('entry_handle_sync_set', { entryId: 'e1', sync: true })
+    expect(created.handleSync).toBe(true)
+  })
 })
 
 const read = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
