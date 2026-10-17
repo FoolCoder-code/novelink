@@ -227,6 +227,7 @@ describe('SlotInspector overrides', () => {
     expect(wrapper.find('input[type="text"]').attributes('disabled')).toBeUndefined()
     expect(wrapper.find('select').attributes('disabled')).toBeDefined()
     expect(wrapper.text()).toContain('覆寫會取代整個欄位定義(種類除外)')
+    expect(wrapper.text()).toContain('Overriding replaces the whole slot definition (except its kind)')
   })
 
   it('offers Revert on an overridden row and hides the delete action', async () => {
