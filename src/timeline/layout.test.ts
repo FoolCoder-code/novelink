@@ -88,11 +88,30 @@ describe('buildLayout placement', () => {
     expect(range.width).toBeCloseTo(2 * PX_PER_YEAR)
   })
 
-  it('reports the horizontal extent used for stacking', () => {
+  it('reports the horizontal footprint used for stacking', () => {
     const layout = buildLayout([ev('a', 'ABCD', d(417), 'l1'), ev('b', 'B', d(418), 'l1', d(419))], lanes)
     const [point, range] = layout.lanes[0].items
-    expect(point.extent).toBe(4 * 12 + 8)
-    expect(range.extent).toBe(range.width)
+    const centre = point.x + 28 / 2
+    expect(point.span.left).toBeCloseTo(centre - (4 * 12) / 2)
+    expect(point.span.right).toBeCloseTo(centre + (4 * 12) / 2)
+    expect(range.span).toEqual({ left: range.x, right: range.x + range.width })
+  })
+
+  it('keeps a point with a short label beside a long label that reaches back over it', () => {
+    const layout = buildLayout(
+      [ev('short', 'S', d(416), 'l1'), ev('long', 'A very long title', d(417), 'l1')],
+      lanes,
+      'year',
+      0.5,
+    )
+    const rows = Object.fromEntries(layout.lanes[0].items.map((p) => [p.event.event.id, p.row]))
+    expect(rows).toEqual({ short: 0, long: 1 })
+  })
+
+  it('lets nearby points share a row when their labels fit beside each other', () => {
+    const layout = buildLayout([ev('a', 'A', d(417), 'l1'), ev('b', 'B', d(418), 'l1')], lanes)
+    const rows = Object.fromEntries(layout.lanes[0].items.map((p) => [p.event.event.id, p.row]))
+    expect(rows).toEqual({ a: 0, b: 0 })
   })
 
   it('stacks overlapping events onto the next row', () => {

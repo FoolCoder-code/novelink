@@ -124,6 +124,7 @@ function fieldClass(field: EventField) {
     <header class="tef__head">
       <span v-if="inherited" class="nl-tag">{{ label('↓ 群組', '↓ Group') }}</span>
       <span class="tef__mode">{{ mode === 'create' ? label('新增事件', 'New event') : label('事件', 'Event') }}</span>
+      <span v-if="mode === 'create'" class="nl-tag">{{ label('草稿', 'DRAFT') }}</span>
       <button v-if="isView" type="button" class="nl-btn nl-btn--sm nl-btn--secondary" @click="emit('edit')">
         {{ label('編輯', 'Edit') }}
       </button>
@@ -164,35 +165,37 @@ function fieldClass(field: EventField) {
 
     <fieldset class="tef__dates" :class="{ 'nl-field--error': invalid('start') || invalid('end') }">
       <legend class="nl-label">{{ fieldName('start') }} / {{ fieldName('end') }}</legend>
-      <div class="tef__row">
-        <label v-for="part in dateParts" :key="`start-${part.key}`" class="nl-field">
-          <span class="nl-label">{{ label(part.zh, part.en) }}</span>
-          <input
-            class="nl-input tef__num"
-            type="number"
-            inputmode="numeric"
-            :aria-label="`${fieldName('start')} ${label(part.zh, part.en)}`"
-            :value="draft.start[part.key] ?? ''"
-            :disabled="locked('start')"
-            :aria-invalid="invalid('start')"
-            @input="setNumber(draft.start, part.key, $event)"
-          />
-        </label>
-      </div>
-      <div class="tef__row">
-        <label v-for="part in dateParts" :key="`end-${part.key}`" class="nl-field">
-          <span class="nl-label">{{ label(part.zh, part.en) }}</span>
-          <input
-            class="nl-input tef__num"
-            type="number"
-            inputmode="numeric"
-            :aria-label="`${fieldName('end')} ${label(part.zh, part.en)}`"
-            :value="draft.end[part.key] ?? ''"
-            :disabled="locked('end')"
-            :aria-invalid="invalid('end')"
-            @input="setNumber(draft.end, part.key, $event)"
-          />
-        </label>
+      <div class="tef__range">
+        <div class="tef__row">
+          <label v-for="part in dateParts" :key="`start-${part.key}`" class="nl-field">
+            <span class="nl-label">{{ label(part.zh, part.en) }}</span>
+            <input
+              class="nl-input tef__num"
+              type="number"
+              inputmode="numeric"
+              :aria-label="`${fieldName('start')} ${label(part.zh, part.en)}`"
+              :value="draft.start[part.key] ?? ''"
+              :disabled="locked('start')"
+              :aria-invalid="invalid('start')"
+              @input="setNumber(draft.start, part.key, $event)"
+            />
+          </label>
+        </div>
+        <div class="tef__row">
+          <label v-for="part in dateParts" :key="`end-${part.key}`" class="nl-field">
+            <span class="nl-label">{{ label(part.zh, part.en) }}</span>
+            <input
+              class="nl-input tef__num"
+              type="number"
+              inputmode="numeric"
+              :aria-label="`${fieldName('end')} ${label(part.zh, part.en)}`"
+              :value="draft.end[part.key] ?? ''"
+              :disabled="locked('end')"
+              :aria-invalid="invalid('end')"
+              @input="setNumber(draft.end, part.key, $event)"
+            />
+          </label>
+        </div>
       </div>
       <div class="tef__override">
         <button
@@ -254,17 +257,17 @@ function fieldClass(field: EventField) {
             @click="removeParticipant(id)"
           >×</button>
         </span>
+        <select
+          v-if="!locked('participants')"
+          :id="`${uid}-participant`"
+          class="nl-input tef__add"
+          :aria-label="label('加入參與者', 'Add participant')"
+          @change="addParticipant($event)"
+        >
+          <option value="">{{ label('+ 加入', '+ Add') }}</option>
+          <option v-for="entry in entries" :key="entry.id" :value="entry.id">{{ entry.name }}</option>
+        </select>
       </div>
-      <select
-        v-if="!locked('participants')"
-        :id="`${uid}-participant`"
-        class="nl-input"
-        :aria-label="label('加入參與者', 'Add participant')"
-        @change="addParticipant($event)"
-      >
-        <option value="">{{ label('+ 加入', '+ Add') }}</option>
-        <option v-for="entry in entries" :key="entry.id" :value="entry.id">{{ entry.name }}</option>
-      </select>
     </div>
 
     <div v-if="showScene" class="nl-field">
@@ -293,6 +296,7 @@ function fieldClass(field: EventField) {
       />
     </div>
 
+    <p v-if="mode === 'create'" class="tef__hint">{{ label('Enter 建立 · Esc 取消', 'Enter create · Esc cancel') }}</p>
     <footer v-if="!isView" class="tef__foot">
       <button type="button" class="nl-btn nl-btn--sm nl-btn--secondary" @click="emit('cancel')">
         {{ label('取消', 'Cancel') }}
@@ -307,12 +311,15 @@ function fieldClass(field: EventField) {
 .tef__head { display: flex; align-items: center; gap: var(--space-2); }
 .tef__mode { flex: 1; font-size: 13px; font-weight: 600; color: var(--ink); }
 .tef__dates { display: grid; gap: var(--space-2); margin: 0; padding: 0; border: 0; }
-.tef__row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); }
+.tef__range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.tef__row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-1); }
 .tef__row .nl-field { width: auto; }
 .tef__num { width: 100%; font-family: var(--font-mono); font-size: 11px; }
 .tef__override { display: flex; justify-content: flex-end; }
-.tef__chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.tef__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tef__add { width: auto; height: 24px; padding: 0 8px; border: 1px dashed var(--border-strong); border-radius: var(--radius-full); background: transparent; font-size: 12px; }
 .tef__text { height: auto; padding: 8px 10px; resize: vertical; }
+.tef__hint { margin: 0; color: var(--ink-muted); font-size: 12px; line-height: 16px; }
 .tef__foot { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .tef > .nl-field, .tef__dates .nl-field { width: 100%; }
 .tef .nl-input { width: 100%; }

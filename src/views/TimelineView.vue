@@ -30,6 +30,7 @@ import { formatDate, ordinal } from '@/timeline/date'
 import { draftFromEvent, draftIssue, emptyDraft, planSave, toInput, type EventDraft, type EventField } from '@/timeline/draft'
 import { buildLayout } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
+import { laneMark, type LaneMark } from '@/timeline/lane'
 import { precisionOf, rangeOf, SCALES, snapToUnit, TICK_PX, unitName, ZOOM_LEVELS, type Scale } from '@/timeline/scale'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
@@ -54,7 +55,7 @@ interface ChipDrag {
   moved: boolean
 }
 
-const ROW_PX = 36
+const ROW_PX = 56
 /** Pointer travel below this many pixels is a click, not a drag. */
 const DRAG_PX = 4
 /** Stands for scheduled events whose lane is unknown. */
@@ -191,6 +192,10 @@ watch(isDirty, (dirty) => (dirty ? guard.markDirty() : guard.markClean()))
 function laneName(laneId: string | null): string {
   if (laneId === null) return label('未分軌', 'No lane')
   return lanes.value.find((lane) => lane.id === laneId)?.name ?? ''
+}
+
+function laneMarkOf(laneId: string | null): LaneMark {
+  return laneMark(laneIsGroup(laneId) ? 'group' : 'own')
 }
 
 function laneIsGroup(laneId: string | null): boolean {
@@ -652,6 +657,12 @@ onMounted(async () => {
 
           <div v-for="lane in visibleLanes" :key="lane.laneId ?? 'none'" class="tlv__row">
             <div class="tlv__name">
+              <span
+                class="tlv__lane-mark"
+                :class="`tlv__lane-mark--${laneMarkOf(lane.laneId).shape}`"
+                :style="{ '--lane-token': laneMarkOf(lane.laneId).token }"
+                aria-hidden="true"
+              />
               {{ laneName(lane.laneId) }}
               <span v-if="laneIsGroup(lane.laneId)" class="tlv__origin">{{ label('↓ 群組', '↓ Group') }}</span>
             </div>
@@ -674,7 +685,7 @@ onMounted(async () => {
                 :key="item.event.event.id"
                 type="button"
                 class="nl-ev tlv__ev"
-                :class="{ 'nl-ev--range': item.event.event.end }"
+                :class="{ 'nl-ev--range': item.event.event.end, 'tlv__ev--point': !item.event.event.end }"
                 :style="{
                   left: `${item.x}px`,
                   top: `${item.row * ROW_PX + 4}px`,
@@ -786,9 +797,12 @@ onMounted(async () => {
 .tlv__panel { min-width: 0; padding: var(--space-4); overflow: auto; border-left: 1px solid var(--border); background: var(--surface-2); }
 .tlv__empty { margin: var(--space-4) 0; color: var(--ink-muted); font-size: 13px; }
 .tlv__scroll { overflow-x: auto; }
-.tlv__row { display: grid; grid-template-columns: 120px auto; align-items: stretch; border-bottom: 1px solid var(--border); }
+.tlv__row { display: grid; grid-template-columns: 160px auto; align-items: stretch; border-bottom: 1px solid var(--border); }
 .tlv__row--axis { border-bottom-color: var(--border-strong); }
-.tlv__name { padding: 8px 8px 0 0; color: var(--ink-muted); font-size: 12px; line-height: 16px; }
+.tlv__name { display: flex; align-items: center; gap: 8px; padding: 8px 12px 0 0; color: var(--ink); font-size: 13px; line-height: 18px; }
+.tlv__lane-mark { flex: none; width: 12px; height: 12px; background: var(--lane-token); }
+.tlv__lane-mark--dot { border-radius: 50%; }
+.tlv__lane-mark--folder { background: transparent; border: 1.5px solid var(--lane-token); border-radius: 2px; }
 .tlv__track { position: relative; background-image: linear-gradient(to right, var(--border) 1px, transparent 1px); background-size: 120px 100%; }
 .tlv__track--axis { height: 28px; background-image: none; }
 .tlv__tick { position: absolute; top: 6px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -797,6 +811,11 @@ onMounted(async () => {
 .tlv__ghost { position: absolute; top: 2px; bottom: 2px; display: flex; align-items: center; justify-content: center; border: 1.5px dashed var(--accent-text); border-radius: var(--radius-md); background: var(--accent-tint); pointer-events: none; }
 .tlv__hint { color: var(--accent-text); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
 .tlv__mark { display: inline-block; width: 8px; height: 8px; background: var(--entity-event); }
+.tlv__ev.tlv__ev--point { width: 28px; height: 28px; padding: 0; border: 0; background: transparent; box-shadow: none; overflow: visible; justify-content: center; }
+.tlv__ev--point .tlv__mark { box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 1.5px solid var(--entity-event); border-radius: var(--radius-md); background: var(--surface-3); }
+.tlv__ev--point .tlv__mark::after { content: ''; width: 8px; height: 8px; background: var(--entity-event); }
+.tlv__ev--point .tlv__text { position: absolute; top: 32px; left: 50%; transform: translateX(-50%); max-width: none; color: var(--ink); font-size: 12px; line-height: 16px; white-space: nowrap; overflow: visible; }
+.tlv__ev--point .tlv__origin { position: absolute; top: -4px; right: -6px; }
 .tlv__text { overflow: hidden; text-overflow: ellipsis; }
 .tlv__origin { color: var(--accent-text); }
 .tlv__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
