@@ -22,9 +22,11 @@ const props = withDefaults(defineProps<{
   handleConflict?: boolean
   /** The Save button belongs to the profile tab only. */
   showSave?: boolean
-}>(), { showSave: true })
+  /** Only entries this file owns can be deleted. */
+  deletable?: boolean
+}>(), { showSave: true, deletable: false })
 
-const emit = defineEmits<{ save: [] }>()
+const emit = defineEmits<{ save: []; delete: [] }>()
 
 const COPIED_MS = 2000
 const route = useRoute()
@@ -86,6 +88,9 @@ onUnmounted(() => {
       <div class="eh__actions">
         <span class="eh__copied" role="status" aria-live="polite">{{ copied ? '已複製 Copied' : '' }}</span>
         <button type="button" class="nl-btn nl-btn--secondary" @click="copyMention">複製引用 Copy @</button>
+        <button v-if="deletable" type="button" class="nl-btn nl-btn--secondary eh__danger" @click="emit('delete')">
+          刪除 Delete
+        </button>
         <button
           v-if="showSave"
           type="button"
@@ -135,6 +140,7 @@ onUnmounted(() => {
 .eh__conflict { font-size: 12px; line-height: 16px; color: var(--danger); }
 .eh__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; }
 .eh__copied { font-size: 12px; line-height: 16px; color: var(--ink-muted); }
+.eh__danger { color: var(--danger); }
 .eh__tabs { display: flex; gap: 20px; }
 .eh__tab {
   padding: 8px 0;

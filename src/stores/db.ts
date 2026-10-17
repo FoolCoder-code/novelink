@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { isIpcError } from '@/api/ipc'
 import { getEntryNames, getTypeCounts, listEntrySummaries, type EntrySummary, type TypeCount } from '@/api/summary'
-import { listSlots, listTypes, type EffectiveType, type Slot } from '@/api/world'
+import { deleteEntry, listSlots, listTypes, type EffectiveType, type Slot } from '@/api/world'
 import type { EntryRef, RelationLookup } from '@/components/slots/types'
 import { useToastStore } from '@/stores/toast'
 
@@ -172,6 +172,20 @@ export const useDbStore = defineStore('db', () => {
     search: searchEntries,
   }))
 
+  // Resolves false when the delete failed; the failure is already in the status bar.
+  async function removeEntry(id: string): Promise<boolean> {
+    try {
+      await deleteEntry(id)
+    } catch (e) {
+      fail(e)
+      return false
+    }
+    delete names.value[id]
+    searchCache = new Map()
+    await refresh()
+    return true
+  }
+
   function reset() {
     generation += 1
     types.value = []
@@ -210,6 +224,7 @@ export const useDbStore = defineStore('db', () => {
     selectType,
     refresh,
     cacheNames,
+    removeEntry,
     reset,
   }
 })

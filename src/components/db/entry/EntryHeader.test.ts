@@ -156,3 +156,18 @@ describe('EntryHeader handle', () => {
     expect(wrapper.find('[role="status"]').exists()).toBe(true)
   })
 })
+
+describe('EntryHeader delete control', () => {
+  it('shows delete only for entries this file owns and emits delete', async () => {
+    const hidden = await mountAt('/db/t1/e1', { deletable: false })
+    expect(hidden.findAll('button').map((b) => b.text())).not.toContain('刪除 Delete')
+    hidden.unmount()
+
+    const wrapper = await mountAt('/db/t1/e1', { deletable: true })
+    const del = wrapper.findAll('button').find((b) => b.text() === '刪除 Delete')
+    expect(del).toBeDefined()
+    await del!.trigger('click')
+    expect(wrapper.emitted('delete')).toHaveLength(1)
+    expect(wrapper.findAll('.nl-btn--primary')).toHaveLength(1)
+  })
+})

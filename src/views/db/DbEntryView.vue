@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { onBeforeRouteUpdate, RouterLink, useRoute } from 'vue-router'
+import { onBeforeRouteUpdate, RouterLink, useRoute, useRouter } from 'vue-router'
 import EntryHeader from '@/components/db/entry/EntryHeader.vue'
 import { useEntryDraft } from '@/components/db/entry/useEntryDraft'
 import SlotField from '@/components/slots/SlotField.vue'
@@ -8,6 +8,7 @@ import { isIpcError } from '@/api/ipc'
 import { saveEntry } from '@/api/save'
 import { getEntry, listEntryAliases, listEntryValues, type EffectiveEntry } from '@/api/world'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
+import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
@@ -16,7 +17,9 @@ import type { ListOptions, RelationOptions, TableOptions, Value } from '@/db/slo
 import type { DraftField } from '@/components/db/entry/useEntryDraft'
 
 const route = useRoute()
+const router = useRouter()
 const db = useDbStore()
+const confirm = useConfirmStore()
 const session = useSessionStore()
 const toast = useToastStore()
 const typeId = computed(() => String(route.params.typeId))
@@ -180,6 +183,23 @@ async function persist(): Promise<boolean> {
   }
 }
 
+// Only entries this file owns; the backend refuses group entries.
+async function remove() {
+  const name = entryName.value || entry.value?.handle || '條目'
+  const ok = await confirm.ask({
+    title: '刪除條目 Delete entry',
+    text: `刪除「${name}」後無法復原，關係、事件與出現紀錄也會一併移除，未儲存的變更會遺失。Deleting cannot be undone.`,
+    confirmLabel: '刪除 Delete',
+    danger: true,
+  })
+  if (!ok) return
+  if (!(await db.removeEntry(entryId.value))) return
+  draft.discard()
+  guard.markClean()
+  await router.push(`${prefix.value}/${typeId.value}`)
+  toast.push(`已刪除條目：${name} Deleted`, 'success')
+}
+
 watch(() => [typeId.value, entryId.value], load, { immediate: true })
 </script>
 
@@ -205,7 +225,9 @@ watch(() => [typeId.value, entryId.value], load, { immediate: true })
         show-save
         :can-save="draft.dirty.value"
         :saving="saving"
+        :deletable="entry.source === 'own'"
         @save="persist"
+        @delete="remove"
       />
       <p v-if="draft.isGroup.value" class="dbe-entry__hint">這是群組條目。覆寫的欄位只影響這個專案。</p>
       <div v-if="noSlots" class="dbe-entry__empty">

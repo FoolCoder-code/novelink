@@ -197,12 +197,9 @@ pub fn entry_handle_set_impl(
 }
 
 pub fn entry_delete_impl(sessions: &Sessions, label: &str, id: &str) -> Result<(), IpcError> {
-    sessions.with(label, |s| {
-        let conn = s.conn();
-        if get_effective_entry(conn, id)?.source != EntrySource::Own {
-            return Err(group_only());
-        }
-        Ok(entries::delete_entry(conn, id)?)
+    sessions.with(label, |s| match entries::delete_entry(s.conn(), id) {
+        Err(DbError::Invalid(msg)) if msg == GROUP_ONLY => Err(group_only()),
+        other => Ok(other?),
     })
 }
 
