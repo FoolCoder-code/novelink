@@ -9,7 +9,7 @@ use crate::db::effective_entries::{
     AliasOrigin, EffectiveAlias, EffectiveEntry, EffectiveValue, EntrySource, GROUP_ONLY,
     effective_aliases, effective_values, get_effective_entry,
 };
-use crate::db::entries::{EntryAlias, list_aliases, touch_entry, write_handle};
+use crate::db::entries::{EntryAlias, list_aliases, sync_name, touch_entry, write_handle};
 use crate::db::handle::{KEY_IN_USE, clean_handle, clean_key, normalize_key, normalize_nfc};
 use crate::db::tx::begin_write;
 use crate::db::types::{Slot, SlotKind, list_slots};
@@ -475,6 +475,7 @@ pub fn save_entry(conn: &Connection, entry_id: &str, changes: &EntryChanges) -> 
         let mut changed = apply_own_values(&tx, entry_id, &changes.values)?;
         if let Some(desired) = &desired {
             changed |= apply_own_aliases(&tx, entry_id, &own_current, desired)?;
+            sync_name(&tx, entry_id)?;
         }
         if let Some(handle) = &handle {
             changed |= write_handle(&tx, entry_id, handle)?;
@@ -846,6 +847,57 @@ mod tests {
                 .iter()
                 .all(|a| a.key.is_none())
         );
+    }
+
+    #[test]
+    fn save_entry_alias_list_moves_name_with_the_primary() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
+        let id = create_entry(&conn, "t1", Some("Ann")).unwrap().id;
+        add_alias(&conn, &id, "Annie").unwrap();
+        let name = |conn: &Connection| -> String {
+            conn.query_row("SELECT name FROM entries WHERE id = ?1", [&id], |r| {
+                r.get(0)
+            })
+            .unwrap()
+        };
+        let ids: Vec<String> = list_aliases(&conn, &id)
+            .unwrap()
+            .into_iter()
+            .map(|a| a.id)
+            .collect();
+        let (ann, annie) = (ids[0].as_str(), ids[1].as_str());
+        let aliases = |drafts: Vec<AliasDraft>| changes(vec![], Some(drafts));
+        save_entry(
+            &conn,
+            &id,
+            &aliases(vec![
+                alias_draft(Some(annie), "Annie", true),
+                alias_draft(Some(ann), "Ann", false),
+            ]),
+        )
+        .unwrap();
+        assert_eq!(name(&conn), "Annie");
+        save_entry(
+            &conn,
+            &id,
+            &aliases(vec![
+                alias_draft(Some(annie), "Anne", true),
+                alias_draft(Some(ann), "Ann", false),
+            ]),
+        )
+        .unwrap();
+        assert_eq!(name(&conn), "Anne");
+        save_entry(
+            &conn,
+            &id,
+            &aliases(vec![
+                alias_draft(None, "Bo", true),
+                alias_draft(Some(annie), "Anne", false),
+            ]),
+        )
+        .unwrap();
+        assert_eq!(name(&conn), "Bo");
     }
 
     #[test]
