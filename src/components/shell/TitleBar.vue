@@ -128,6 +128,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .nl-titlebar__scope {
+  flex: none;
   border-color: var(--accent-text);
   color: var(--accent-text);
 }
@@ -136,8 +137,22 @@ onBeforeUnmount(() => {
   box-shadow: inset 0 -2px 0 var(--accent);
 }
 
+.nl-titlebar__brand {
+  flex: none;
+  white-space: nowrap;
+}
+
+.nl-wc {
+  flex: none;
+}
+
 .nl-titlebar__project {
+  flex: 0 1 auto;
+  min-width: 0;
   margin-left: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-family: var(--font-mono);
   font-size: 11px;
   letter-spacing: .02em;
@@ -145,8 +160,18 @@ onBeforeUnmount(() => {
 }
 
 .nl-titlebar__search {
+  flex: 0 1 320px;
+  min-width: 0;
+  white-space: nowrap;
   font-family: inherit;
   cursor: pointer;
+}
+
+.nl-titlebar__search span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .nl-titlebar__search svg {
@@ -156,7 +181,9 @@ onBeforeUnmount(() => {
 }
 
 .nl-titlebar__search .nl-kbd {
+  flex: none;
   margin-left: auto;
+  white-space: nowrap;
 }
 
 .nl-titlebar__search:focus-visible {
