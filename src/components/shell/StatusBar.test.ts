@@ -1,5 +1,7 @@
+import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { useLanguageStore } from '@/stores/language'
 import StatusBar from './StatusBar.vue'
 
 const items = [
@@ -7,10 +9,27 @@ const items = [
   { id: 'chapter', label: '本章', value: '12,480' },
 ]
 
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
+
 describe('StatusBar', () => {
   it('shows the saved text when saved', () => {
     const w = mount(StatusBar, { props: { saved: true } })
     expect(w.get('[role="status"]').text()).toBe('已儲存 Saved')
+  })
+
+  it('shows only the primary text when the secondary language is off', () => {
+    const language = useLanguageStore()
+    language.setPrimary('en')
+    language.setSecondary('off')
+    try {
+      const w = mount(StatusBar, { props: { saved: true } })
+      expect(w.get('[role="status"]').text()).toBe('Saved')
+    } finally {
+      language.setPrimary('zh-Hant')
+      language.setSecondary('en')
+    }
   })
 
   it('shows the unsaved text when not saved', () => {
