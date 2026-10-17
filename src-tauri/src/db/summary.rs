@@ -226,12 +226,11 @@ fn list_value_rows(
     Ok(out)
 }
 
-/// 1 statement: group entry ids (of `where_sql`) that have a value override or an alias addition.
-/// Only call when the group is available: these tables exist in project files.
+/// 1 statement: group entry ids (of `where_sql`) that have a value override.
+/// Only call when the group is available: this table exists in project files.
 fn overridden_ids(conn: &Connection, where_sql: &str, params: &[Value]) -> Result<HashSet<String>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT group_entry_id FROM main.entry_value_overrides WHERE {where_sql}
-         UNION SELECT group_entry_id FROM main.entry_alias_additions WHERE {where_sql}"
+        "SELECT group_entry_id FROM main.entry_value_overrides WHERE {where_sql}"
     ))?;
     let rows = stmt.query_map(params_from_iter(params.iter()), |r| r.get::<_, String>(0))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -440,7 +439,7 @@ fn own_entry_names(conn: &Connection, sql: &str) -> Result<Vec<EntryName>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::effective_entries::{add_alias_addition, set_override};
+    use crate::db::effective_entries::set_override;
     use crate::db::manuscript::{MentionInput, NodeKind, create_node, replace_mentions};
     use crate::db::relations::create_relation;
     use crate::db::types::{SlotKind, create_slot, create_type};
@@ -533,22 +532,12 @@ mod tests {
             .id;
 
         let ann = entries::create_entry(&p, &t, Some("Ann")).unwrap().id;
-        entries::add_alias(&p, &ann, "Annie").unwrap();
         entries::set_value(&p, &ann, &show, "\"主角\"").unwrap();
         entries::set_value(&p, &ann, &hidden, "\"20\"").unwrap();
         entries::set_value(&p, &ann, &faction, "\"灰港商會\"").unwrap();
 
-        let bob = entries::create_entry(&p, &t, None).unwrap().id;
-        entries::add_alias(&p, &bob, "Bob").unwrap();
-
-        let cy = entries::create_entry(&p, &t, None).unwrap().id;
-        entries::add_alias(&p, &cy, "Cy").unwrap();
-        entries::add_alias(&p, &cy, "Dee").unwrap();
-        p.execute(
-            "UPDATE entry_aliases SET is_primary = 0 WHERE entry_id = ?1",
-            [&cy],
-        )
-        .unwrap();
+        let bob = entries::create_entry(&p, &t, Some("Bob")).unwrap().id;
+        let cy = entries::create_entry(&p, &t, Some("Cy")).unwrap().id;
 
         let nameless = entries::create_entry(&p, &t, None).unwrap().id;
 
@@ -667,12 +656,11 @@ mod tests {
     }
 
     #[test]
-    fn name_column_wins_then_first_alias_then_handle() {
+    fn name_column_wins_then_primary_alias_then_handle() {
         let dir = tempfile::tempdir().unwrap();
         let p = project(&dir);
         let named = entries::create_entry(&p, "t1", Some("Ann")).unwrap().id;
-        let aliased = entries::create_entry(&p, "t1", None).unwrap().id;
-        entries::add_alias(&p, &aliased, "Cy").unwrap();
+        let aliased = entries::create_entry(&p, "t1", Some("Cy")).unwrap().id;
         p.execute("UPDATE entries SET name = '' WHERE id = ?1", [&aliased])
             .unwrap();
         let bare = entries::create_entry(&p, "t1", None).unwrap().id;
@@ -738,7 +726,7 @@ mod tests {
 
         set_override(&p, &gray, &show, "\"反派\"").unwrap();
         set_override(&p, &hal, &faction, "null").unwrap();
-        add_alias_addition(&p, &ivy, "Ivy alt").unwrap();
+        set_override(&p, &ivy, &hidden, "\"y\"").unwrap();
         let v = create_node(&p, None, NodeKind::Volume, "V").unwrap().id;
         let c = create_node(&p, Some(&v), NodeKind::Chapter, "C")
             .unwrap()

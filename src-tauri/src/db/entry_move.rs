@@ -20,7 +20,6 @@ pub const NOT_GROUP: &str =
 pub const TYPE_ONLY_IN_PROJECT: &str = "類型只存在於此專案 The type exists only in this project";
 pub const ALREADY_IN_GROUP: &str = "條目已在群組中 The entry is already in the group";
 pub const SLOT_UNKNOWN: &str = "有值的欄位不在群組類型中，也不是專案欄位 A value's slot is neither in the group type nor a project slot";
-pub const ALIAS_COLLIDES: &str = "別名已被群組條目使用 An alias is already used by the group entry";
 pub const RELATION_COLLIDES: &str = "專案已有同樣的關係 The project already has the same relation";
 pub const IN_PROGRESS: &str = "條目正在移動中 The entry is already being moved";
 
@@ -83,11 +82,6 @@ struct RelationRow {
     kind: String,
     created_at: i64,
     bidirectional: i64,
-}
-
-struct AliasText {
-    text: String,
-    key: Option<String>,
 }
 
 /// `schema` is `main` or `grp`, always a literal.
@@ -213,7 +207,7 @@ fn own_aliases(
     id: &str,
 ) -> Result<Vec<(String, String, i64, i64, Option<String>)>> {
     let mut stmt = conn.prepare(
-        "SELECT id, text, is_primary, sort, key FROM main.entry_aliases WHERE entry_id = ?1 ORDER BY id",
+        "SELECT id, text, is_primary, sort, key FROM main.entry_aliases WHERE entry_id = ?1 AND is_primary = 1",
     )?;
     let rows = stmt.query_map([id], |r| {
         Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
@@ -238,10 +232,6 @@ fn group_relations(conn: &Connection, id: &str) -> Result<Vec<RelationRow>> {
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
-}
-
-fn same_key(a: Option<&str>, b: Option<&str>) -> bool {
-    matches!((a, b), (Some(a), Some(b)) if normalize_key(a) == normalize_key(b))
 }
 
 /// Checks that an own entry can move into the group. Runs inside the transaction that writes the marker.
@@ -296,37 +286,6 @@ fn check_to_project(conn: &Connection, id: &str) -> Result<()> {
             key,
         )? {
             return Err(DbError::Invalid(HANDLE_IN_USE.into()));
-        }
-    }
-    let group_aliases: Vec<AliasText> = {
-        let mut stmt =
-            conn.prepare("SELECT text, key FROM grp.entry_aliases WHERE entry_id = ?1")?;
-        let rows = stmt.query_map([id], |r| {
-            Ok(AliasText {
-                text: r.get(0)?,
-                key: r.get(1)?,
-            })
-        })?;
-        rows.collect::<rusqlite::Result<_>>()?
-    };
-    let additions: Vec<AliasText> = {
-        let mut stmt = conn.prepare(
-            "SELECT text, key FROM main.entry_alias_additions WHERE group_entry_id = ?1",
-        )?;
-        let rows = stmt.query_map([id], |r| {
-            Ok(AliasText {
-                text: r.get(0)?,
-                key: r.get(1)?,
-            })
-        })?;
-        rows.collect::<rusqlite::Result<_>>()?
-    };
-    for addition in &additions {
-        let taken = group_aliases.iter().any(|g| {
-            g.text == addition.text || same_key(g.key.as_deref(), addition.key.as_deref())
-        });
-        if taken {
-            return Err(DbError::Invalid(ALIAS_COLLIDES.into()));
         }
     }
     for relation in group_relations(conn, id)? {
@@ -459,15 +418,7 @@ fn copy_to_project(conn: &Connection, id: &str) -> Result<()> {
     tx.execute(
         "INSERT INTO main.entry_aliases (id, entry_id, text, is_primary, sort, key)
          SELECT id, entry_id, text, is_primary, sort, key FROM grp.entry_aliases
-         WHERE entry_id = ?1 ON CONFLICT(id) DO NOTHING",
-        [id],
-    )?;
-    tx.execute(
-        "INSERT INTO main.entry_aliases (id, entry_id, text, is_primary, sort, key)
-         SELECT id, group_entry_id, text, 0,
-           sort + (SELECT COALESCE(MAX(sort), -1) + 1 FROM grp.entry_aliases WHERE entry_id = ?1), key
-         FROM main.entry_alias_additions
-         WHERE group_entry_id = ?1 ON CONFLICT(id) DO NOTHING",
+         WHERE entry_id = ?1 AND is_primary = 1 ON CONFLICT(id) DO NOTHING",
         [id],
     )?;
     tx.execute(
@@ -485,10 +436,6 @@ fn copy_to_project(conn: &Connection, id: &str) -> Result<()> {
     )?;
     tx.execute(
         "DELETE FROM main.entry_value_overrides WHERE group_entry_id = ?1",
-        [id],
-    )?;
-    tx.execute(
-        "DELETE FROM main.entry_alias_additions WHERE group_entry_id = ?1",
         [id],
     )?;
     tx.execute(
@@ -577,7 +524,7 @@ pub fn preview(conn: &Connection, id: &str) -> Result<MovePreview> {
         )?;
         let aliases = count(
             conn,
-            "SELECT count(*) FROM main.entry_aliases WHERE entry_id = ?1",
+            "SELECT count(*) FROM main.entry_aliases WHERE entry_id = ?1 AND is_primary = 1",
             id,
         )?;
         let kept = relation_ends(conn, id)?;
@@ -608,11 +555,7 @@ pub fn preview(conn: &Connection, id: &str) -> Result<MovePreview> {
     }
     let aliases = count(
         conn,
-        "SELECT count(*) FROM grp.entry_aliases WHERE entry_id = ?1",
-        id,
-    )? + count(
-        conn,
-        "SELECT count(*) FROM main.entry_alias_additions WHERE group_entry_id = ?1",
+        "SELECT count(*) FROM grp.entry_aliases WHERE entry_id = ?1 AND is_primary = 1",
         id,
     )?;
     let events = count(

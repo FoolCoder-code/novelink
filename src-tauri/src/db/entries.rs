@@ -397,30 +397,11 @@ pub fn clear_value(conn: &Connection, entry_id: &str, slot_id: &str) -> Result<(
     Ok(())
 }
 
-/// Test seed: appends an own alias without validation. The first alias becomes primary.
-#[cfg(test)]
-pub(crate) fn add_alias(conn: &Connection, entry_id: &str, text: &str) -> Result<EntryAlias> {
-    let id = new_id();
-    conn.execute(
-        "INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort, key)
-         SELECT ?1, ?2, ?3, NOT EXISTS(SELECT 1 FROM entry_aliases WHERE entry_id = ?2 AND is_primary = 1),
-                COALESCE(MAX(sort), -1) + 1, NULL
-         FROM entry_aliases WHERE entry_id = ?2",
-        params![id, entry_id, text],
-    )?;
-    Ok(conn.query_row(
-        "SELECT id, entry_id, text, is_primary, sort, key FROM entry_aliases WHERE id = ?1",
-        [&id],
-        alias_from_row,
-    )?)
-}
-
-/// Primary alias first, then by `sort`.
+/// The primary alias, if the entry has one. Non-primary aliases are no longer kept.
 pub fn list_aliases(conn: &Connection, entry_id: &str) -> Result<Vec<EntryAlias>> {
     let mut stmt = conn.prepare(
         "SELECT id, entry_id, text, is_primary, sort, key FROM entry_aliases
-         WHERE entry_id = ?1
-         ORDER BY is_primary DESC, sort, id",
+         WHERE entry_id = ?1 AND is_primary = 1",
     )?;
     let rows = stmt.query_map([entry_id], alias_from_row)?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -545,13 +526,8 @@ mod tests {
         let (_dir, conn) = group();
         let e = create_entry(&conn, "t1", Some("  Ann  ")).unwrap();
         assert_eq!(texts(&conn, &e.id), vec![("Ann".to_string(), true)]);
-        let f = create_entry(&conn, "t1", None).unwrap();
-        add_alias(&conn, &f.id, "Bob").unwrap();
-        add_alias(&conn, &f.id, "Bobby").unwrap();
-        assert_eq!(
-            texts(&conn, &f.id),
-            vec![("Bob".to_string(), true), ("Bobby".to_string(), false)]
-        );
+        let f = create_entry(&conn, "t1", Some("Bob")).unwrap();
+        assert_eq!(texts(&conn, &f.id), vec![("Bob".to_string(), true)]);
     }
 
     #[test]
@@ -742,7 +718,7 @@ mod tests {
         let conn = create_project(&dir.path().join("p.db"), "P", None).unwrap();
         let a = create_entry(&conn, "t1", Some("A")).unwrap().id;
         let b = create_entry(&conn, "t1", Some("B")).unwrap().id;
-        let a_alias = add_alias(&conn, &a, "Ay").unwrap().id;
+        let a_alias = list_aliases(&conn, &a).unwrap()[0].id.clone();
         conn.execute(
             "INSERT INTO manuscript_nodes (id, parent_id, kind, title, word_count, sort)
              VALUES ('sc', NULL, 'scene', 'S', 0, 0)",
@@ -795,10 +771,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let conn = create_project(&dir.path().join("p.db"), "P", None).unwrap();
         let e = create_entry(&conn, "t1", Some("Hero")).unwrap();
-        add_alias(&conn, &e.id, "Protagonist").unwrap();
         set_value(&conn, &e.id, "s1", "\"x\"").unwrap();
         assert_eq!(get_values(&conn, &e.id).unwrap().len(), 1);
-        assert_eq!(list_aliases(&conn, &e.id).unwrap().len(), 2);
+        assert_eq!(list_aliases(&conn, &e.id).unwrap().len(), 1);
         delete_entry(&conn, &e.id).unwrap();
         assert!(list_entries(&conn, None).unwrap().is_empty());
     }

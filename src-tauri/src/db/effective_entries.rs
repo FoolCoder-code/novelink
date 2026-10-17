@@ -106,13 +106,12 @@ pub fn group_available(conn: &Connection) -> Result<bool> {
     }
 }
 
-/// The name as read: the `name` column, else the lowest-sort alias, else the handle.
+/// The name as read: the `name` column, else the primary alias, else the handle.
 /// Expects the entries table as `e`. `schema` is `main` or `grp`.
 pub(crate) fn name_sql(schema: &str) -> String {
     format!(
         "CASE WHEN e.name <> '' THEN e.name ELSE COALESCE(
-           (SELECT a.text FROM {schema}.entry_aliases a WHERE a.entry_id = e.id
-            ORDER BY a.is_primary DESC, a.sort, a.id LIMIT 1),
+           (SELECT a.text FROM {schema}.entry_aliases a WHERE a.entry_id = e.id AND a.is_primary = 1),
            COALESCE(e.handle, '')) END"
     )
 }
@@ -157,11 +156,10 @@ fn list_raw(
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// A group entry is `Overridden` when it has a value override or an alias addition.
+/// A group entry is `Overridden` when it has a value override.
 fn group_entry_source(conn: &Connection, group_entry_id: &str) -> Result<EntrySource> {
     let touched: bool = conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM main.entry_value_overrides WHERE group_entry_id = ?1)
-            OR EXISTS (SELECT 1 FROM main.entry_alias_additions WHERE group_entry_id = ?1)",
+        "SELECT EXISTS (SELECT 1 FROM main.entry_value_overrides WHERE group_entry_id = ?1)",
         [group_entry_id],
         |r| r.get(0),
     )?;
@@ -352,56 +350,24 @@ fn alias_list(
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Group entries list the group's aliases, then the project's additions (never primary).
+/// The primary alias only: the group's for group entries, the project's for own entries.
 pub fn effective_aliases(conn: &Connection, entry_id: &str) -> Result<Vec<EffectiveAlias>> {
     if get_effective_entry(conn, entry_id)?.source == EntrySource::Own {
         return alias_list(
             conn,
             "SELECT id, text, is_primary, key FROM main.entry_aliases
-             WHERE entry_id = ?1 ORDER BY is_primary DESC, sort, id",
+             WHERE entry_id = ?1 AND is_primary = 1",
             entry_id,
             AliasOrigin::Own,
         );
     }
-    let mut out = alias_list(
+    alias_list(
         conn,
         "SELECT id, text, is_primary, key FROM grp.entry_aliases
-         WHERE entry_id = ?1 ORDER BY sort, id",
+         WHERE entry_id = ?1 AND is_primary = 1",
         entry_id,
         AliasOrigin::Group,
-    )?;
-    out.extend(alias_list(
-        conn,
-        "SELECT id, text, 0, key FROM main.entry_alias_additions
-         WHERE group_entry_id = ?1 ORDER BY sort, id",
-        entry_id,
-        AliasOrigin::Project,
-    )?);
-    Ok(out)
-}
-
-/// Test seed: adds a project addition to a group entry without validation.
-#[cfg(test)]
-pub(crate) fn add_alias_addition(
-    conn: &Connection,
-    group_entry_id: &str,
-    text: &str,
-) -> Result<EffectiveAlias> {
-    let id = new_id();
-    conn.execute(
-        "INSERT INTO main.entry_alias_additions (id, group_entry_id, text, sort, key)
-         VALUES (?1, ?2, ?3,
-           (SELECT COALESCE(MAX(sort), -1) + 1 FROM main.entry_alias_additions
-            WHERE group_entry_id = ?2), NULL)",
-        params![id, group_entry_id, text],
-    )?;
-    Ok(EffectiveAlias {
-        id,
-        text: text.to_string(),
-        is_primary: false,
-        origin: AliasOrigin::Project,
-        key: None,
-    })
+    )
 }
 
 fn touching_relations(
@@ -519,7 +485,7 @@ pub fn list_effective_relation_aliases(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::entries::{add_alias, create_entry, list_aliases, set_value};
+    use crate::db::entries::{create_entry, list_aliases, set_value};
     use crate::db::relations::{
         add_relation_alias, add_relation_alias_side, create_relation, create_relation_with,
         list_alias_options_for_entry, list_derived_aliases,
@@ -530,7 +496,7 @@ mod tests {
     use rusqlite::types::Value;
     use std::path::{Path, PathBuf};
 
-    /// Group with entry `ann` (aliases "Ann" primary and "Annie"), slots s1 = "group" and s2 = 2,
+    /// Group with entry `ann` (primary alias "Ann"), slots s1 = "group" and s2 = 2,
     /// and relation ann -> bob with alias "師父". Returns `(path, group_id, ann_id)`.
     fn seeded_group(dir: &Path) -> (PathBuf, String, String) {
         let path = dir.join("group.db");
@@ -538,7 +504,6 @@ mod tests {
         let gid = meta_get(&g, "id").unwrap().unwrap();
         let ann = create_entry(&g, "t1", Some("Ann")).unwrap().id;
         let bob = create_entry(&g, "t1", Some("Bob")).unwrap().id;
-        add_alias(&g, &ann, "Annie").unwrap();
         set_value(&g, &ann, "s1", "\"group\"").unwrap();
         set_value(&g, &ann, "s2", "2").unwrap();
         let rel = create_relation(&g, &ann, &bob, "師徒").unwrap();
@@ -698,7 +663,6 @@ mod tests {
         let before = snapshot(&gpath);
         let conn = attached_project(dir.path(), &gid, &gpath);
         set_override(&conn, &ann, "s1", "1").unwrap();
-        add_alias_addition(&conn, &ann, "Ann Lee").unwrap();
         let own = create_entry(&conn, "t1", None).unwrap();
         create_relation(&conn, &ann, &own.id, "x").unwrap();
         revert_override(&conn, &ann, "s1").unwrap();
@@ -723,27 +687,6 @@ mod tests {
             Err(DbError::Invalid(_))
         ));
         assert!(list_overrides(&conn, &ann).unwrap().is_empty());
-    }
-
-    #[test]
-    fn alias_additions_follow_group_aliases() {
-        let dir = tempfile::tempdir().unwrap();
-        let (gpath, gid, ann) = seeded_group(dir.path());
-        let conn = attached_project(dir.path(), &gid, &gpath);
-        let before = effective_aliases(&conn, &ann).unwrap();
-
-        let added = add_alias_addition(&conn, &ann, "Ann Lee").unwrap();
-        assert_eq!(added.text, "Ann Lee");
-        assert_eq!(added.origin, AliasOrigin::Project);
-        assert!(!added.is_primary);
-        let all = effective_aliases(&conn, &ann).unwrap();
-        assert_eq!(all.len(), before.len() + 1);
-        assert_eq!(&all[..before.len()], &before[..]);
-        assert_eq!(all.last().unwrap(), &added);
-        assert_eq!(
-            get_effective_entry(&conn, &ann).unwrap().source,
-            EntrySource::Overridden
-        );
     }
 
     #[test]
@@ -865,10 +808,9 @@ mod tests {
             .into_iter()
             .map(|o| (o.text, o.kind))
             .collect();
-        assert_eq!(pairs.len(), 4);
+        assert_eq!(pairs.len(), 3);
         for (text, kind) in [
             ("Ann", AliasKind::Entry),
-            ("Annie", AliasKind::Entry),
             ("徒弟", AliasKind::Relation),
             ("門人", AliasKind::Relation),
         ] {

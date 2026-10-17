@@ -1,9 +1,8 @@
 use super::*;
-use crate::db::effective_entries::add_alias_addition;
 use crate::db::effective_entries::{
     EntrySource, effective_aliases, effective_values, get_effective_entry, set_override,
 };
-use crate::db::entries::{add_alias, create_entry, set_value};
+use crate::db::entries::{create_entry, set_value};
 use crate::db::{create_group, create_project, meta_get, open_project};
 use std::path::PathBuf;
 use tempfile::TempDir;
@@ -121,13 +120,13 @@ fn alias_texts(conn: &Connection, id: &str) -> Vec<(String, Option<String>)> {
     )
 }
 
-/// Group entry `Ann` with values, a project override, a project-slot value, an alias addition,
+/// Group entry `Ann` with values, a project override, a project-slot value,
 /// a group relation to `Bob` (with aliases), a project relation to own `Cy`, a mention and a group event.
 struct Ann {
     ann: String,
     bob: String,
     cy: String,
-    addition: String,
+    alias: String,
 }
 
 fn seed_ann(fx: &Fx) -> Ann {
@@ -142,11 +141,10 @@ fn seed_ann(fx: &Fx) -> Ann {
             [&ann],
         )
         .unwrap();
-    add_alias_addition(&fx.project, &ann, "Annie").unwrap();
-    let addition: String = fx
-        .project
+    let alias: String = fx
+        .group
         .query_row(
-            "SELECT id FROM main.entry_alias_additions WHERE group_entry_id = ?1",
+            "SELECT id FROM entry_aliases WHERE entry_id = ?1 AND is_primary = 1",
             [&ann],
             |r| r.get(0),
         )
@@ -169,14 +167,14 @@ fn seed_ann(fx: &Fx) -> Ann {
                VALUES ('pr1', '{cy}', '{ann}', 'rival', 2, 0);
              INSERT INTO manuscript_nodes (id, kind, title, sort) VALUES ('sc1', 'scene', 'S1', 0);
              INSERT INTO mentions (id, scene_id, entry_id, alias_id, position)
-               VALUES ('m1', 'sc1', '{ann}', '{addition}', 0);"
+               VALUES ('m1', 'sc1', '{ann}', '{alias}', 0);"
         ))
         .unwrap();
     Ann {
         ann,
         bob,
         cy,
-        addition,
+        alias,
     }
 }
 
@@ -207,12 +205,6 @@ fn group_entry_moves_into_project_keeping_ids_values_aliases_and_relations() {
     assert!(before_values.contains(&("s2".into(), "\"override bio\"".into())));
     assert!(before_values.contains(&("ps1".into(), "\"pv\"".into())));
     assert_eq!(alias_texts(&fx.project, &a.ann), before_aliases);
-    let addition_kept: i64 = count(
-        &fx.project,
-        "SELECT count(*) FROM main.entry_aliases WHERE id = ?1",
-        &a.addition,
-    );
-    assert_eq!(addition_kept, 1, "alias addition keeps its id");
     assert_eq!(relation_ids(&fx.project, &a.ann), before_relations);
     assert_eq!(
         relation_alias_ids(&fx.project, &a.ann),
@@ -253,7 +245,7 @@ fn group_entry_moves_into_project_keeping_ids_values_aliases_and_relations() {
             |r| r.get(0),
         )
         .unwrap();
-    assert_eq!(mention_alias, a.addition);
+    assert_eq!(mention_alias, a.alias);
 }
 
 #[test]
@@ -315,14 +307,6 @@ fn group_side_is_cleared_and_overrides_are_folded_away() {
     assert_eq!(
         count(
             &fx.project,
-            "SELECT count(*) FROM main.entry_alias_additions WHERE group_entry_id = ?1",
-            &a.ann
-        ),
-        0
-    );
-    assert_eq!(
-        count(
-            &fx.project,
             "SELECT count(*) FROM main.project_slot_values WHERE group_entry_id = ?1",
             &a.ann
         ),
@@ -350,7 +334,7 @@ fn preview_counts_what_a_group_to_project_move_changes() {
     assert_eq!(p.relations_moved, 1);
     assert_eq!(p.relations_to_group_entries, 1);
     assert_eq!(p.values, 3);
-    assert_eq!(p.aliases, 2);
+    assert_eq!(p.aliases, 1);
     assert_eq!(p.group_event_links, 2);
     assert!(p.affects_group_relations);
     assert_eq!(p.blocked_reason, None);
@@ -385,20 +369,6 @@ fn group_to_project_refuses_a_handle_taken_in_the_project() {
         in_file(&fx.group, &a.ann),
         "refused move leaves the group entry"
     );
-    assert_eq!(markers(&fx.project), 0);
-}
-
-#[test]
-fn group_to_project_refuses_an_alias_the_group_has_since_taken() {
-    let fx = fixture();
-    let a = seed_ann(&fx);
-    add_alias(&fx.group, &a.ann, "Annie").unwrap();
-    let err = move_to_project(&fx.project, &fx.group, &a.ann).unwrap_err();
-    assert!(
-        matches!(err, DbError::Invalid(ref m) if m == ALIAS_COLLIDES),
-        "{err:?}"
-    );
-    assert!(in_file(&fx.group, &a.ann));
     assert_eq!(markers(&fx.project), 0);
 }
 
@@ -824,24 +794,6 @@ fn move_from_one_direction_does_not_disturb_a_pending_move_of_another_entry() {
     assert_eq!(recover_entry_moves(&fx.project, &fx.gpath).unwrap(), 1);
     assert_settled(&fx, &a.ann, false);
     assert!(in_file(&fx.group, &d.dee));
-}
-
-#[test]
-fn group_entries_aliases_keep_their_order_after_additions_join_the_entry() {
-    let fx = fixture();
-    let a = seed_ann(&fx);
-    add_alias(&fx.group, &a.ann, "Annabelle").unwrap();
-    let texts = |conn: &Connection| -> Vec<String> {
-        effective_aliases(conn, &a.ann)
-            .unwrap()
-            .into_iter()
-            .map(|x| x.text)
-            .collect()
-    };
-    let before = texts(&fx.project);
-    assert_eq!(before, vec!["Ann", "Annabelle", "Annie"]);
-    move_to_project(&fx.project, &fx.group, &a.ann).unwrap();
-    assert_eq!(texts(&fx.project), before);
 }
 
 #[test]
