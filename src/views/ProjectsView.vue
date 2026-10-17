@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ChevronDown, ChevronRight, LayoutGrid, List } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
 import GroupHeader from '@/components/projects/GroupHeader.vue'
@@ -137,14 +137,63 @@ async function openGroup(group: GroupRecord, target: keyof typeof groupRoutes) {
   })
 }
 
+async function locateGroup(group: GroupRecord) {
+  await run(async () => {
+    const folder = await pickFolder(label('重新定位群組', 'Locate group'))
+    if (!folder) return
+    const check = await checkFolder(folder)
+    if (!check.hasDatabase) {
+      toast.push(notNovelink())
+      return
+    }
+    if (check.kind !== 'group' || check.id !== group.id) {
+      toast.push(label(`這個資料夾不是「${group.name}」`, `This folder is not "${group.name}"`))
+      return
+    }
+    if (await session.openGroup(folder)) await router.push('/group/overview')
+  })
+}
+
+async function forgetGroup(group: GroupRecord) {
+  await registry.forgetGroup(group.id)
+  reportRegistryError()
+}
+
 async function onCreated() {
   dialogOpen.value = false
   await registry.load()
   reportRegistryError()
 }
 
+// Focus and visibility changes can fire in bursts; wait for a quiet period before reloading.
+const REFRESH_DEBOUNCE_MS = 500
+let refreshTimer: ReturnType<typeof setTimeout> | undefined
+
+// Skips while a scan or another list load is running, so the list never reloads over itself.
+function reloadRegistry() {
+  if (scanning.value || registry.loading) return
+  void registry.load().then(reportRegistryError)
+}
+
+function scheduleReload() {
+  clearTimeout(refreshTimer)
+  refreshTimer = setTimeout(reloadRegistry, REFRESH_DEBOUNCE_MS)
+}
+
+function onVisibilityChange() {
+  if (document.visibilityState === 'visible') scheduleReload()
+}
+
 onMounted(() => {
   void registry.load().then(reportRegistryError)
+  window.addEventListener('focus', scheduleReload)
+  document.addEventListener('visibilitychange', onVisibilityChange)
+})
+
+onBeforeUnmount(() => {
+  clearTimeout(refreshTimer)
+  window.removeEventListener('focus', scheduleReload)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
 })
 
 function visible(list: ProjectRecord[]): ProjectRecord[] {
@@ -247,6 +296,8 @@ function isCurrent(p: ProjectRecord): boolean {
             :group="s.group"
             :count="s.projects.length"
             @navigate="(target) => openGroup(s.group, target)"
+            @locate="locateGroup"
+            @forget="forgetGroup"
           />
           <ul class="pv__list" :class="viewMode">
             <li v-for="p in s.projects" :key="p.id">

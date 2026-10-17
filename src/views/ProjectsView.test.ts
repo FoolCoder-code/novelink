@@ -1,11 +1,12 @@
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { pickFolder } from '@/api/dialog'
 import {
   archiveRegistryProject,
   checkFolder,
+  forgetRegistryGroup,
   forgetRegistryProject,
   listRegistryGroups,
   listRegistryProjects,
@@ -84,8 +85,17 @@ async function mountView(seed: ProjectRecord[] = projects, seedGroups: GroupReco
   const openProject = vi.spyOn(session, 'openProject').mockResolvedValue(true)
   const openGroup = vi.spyOn(session, 'openGroup').mockResolvedValue(true)
   const wrapper = mount(ProjectsView, { global: { plugins: [pinia, router] } })
+  mounted.push(wrapper)
   await flushPromises()
-  return { wrapper, router, openProject, openGroup }
+  return { wrapper, router, pinia, openProject, openGroup }
+}
+
+// Mounted views keep window listeners, so every test unmounts what it mounted.
+const mounted: VueWrapper[] = []
+
+function unmountTracked(wrapper: VueWrapper) {
+  wrapper.unmount()
+  mounted.splice(mounted.indexOf(wrapper), 1)
 }
 
 function names(wrapper: VueWrapper): string[] {
@@ -100,6 +110,10 @@ function cardMenu(wrapper: VueWrapper, name: string) {
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.clearAllMocks()
+})
+
+afterEach(() => {
+  for (const wrapper of mounted.splice(0)) wrapper.unmount()
 })
 
 describe('ProjectsView layout', () => {
@@ -374,6 +388,38 @@ describe('ProjectsView flows', () => {
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
+  it('locates a missing group and opens it from its header', async () => {
+    const missing: GroupRecord = { ...groups[0], missing: true }
+    const { wrapper, openGroup, router } = await mountView([], [missing])
+    vi.mocked(pickFolder).mockResolvedValue('/moved-group')
+    vi.mocked(checkFolder).mockResolvedValue({ hasDatabase: true, kind: 'group', id: 'g1', name: '灰港宇宙' })
+    await wrapper.findAll('button').find((b) => b.text() === '重新定位 Locate')!.trigger('click')
+    await flushPromises()
+    expect(openGroup).toHaveBeenCalledWith('/moved-group')
+    expect(router.currentRoute.value.path).toBe('/group/overview')
+  })
+
+  it('toasts when the relocated folder is a different group', async () => {
+    const missing: GroupRecord = { ...groups[0], missing: true }
+    const { wrapper, openGroup } = await mountView([], [missing])
+    vi.mocked(pickFolder).mockResolvedValue('/other-group')
+    vi.mocked(checkFolder).mockResolvedValue({ hasDatabase: true, kind: 'group', id: 'zzz', name: '別的群組' })
+    await wrapper.findAll('button').find((b) => b.text() === '重新定位 Locate')!.trigger('click')
+    await flushPromises()
+    expect(useToastStore().current?.text).toBe('這個資料夾不是「灰港宇宙」 This folder is not "灰港宇宙"')
+    expect(openGroup).not.toHaveBeenCalled()
+  })
+
+  it('removes a missing group from the list without touching its files', async () => {
+    const missing: GroupRecord = { ...groups[0], missing: true }
+    const { wrapper } = await mountView([], [missing])
+    vi.mocked(listRegistryGroups).mockClear()
+    await wrapper.findAll('button').find((b) => b.text() === '從清單移除（不刪除檔案） Remove from list (files kept)')!.trigger('click')
+    await flushPromises()
+    expect(forgetRegistryGroup).toHaveBeenCalledWith('g1')
+    expect(listRegistryGroups).toHaveBeenCalledTimes(1)
+  })
+
   it('toasts a registry load failure on mount', async () => {
     vi.mocked(listRegistryGroups).mockResolvedValue([])
     vi.mocked(listRegistryProjects).mockRejectedValue({ code: 'io', message: '讀取失敗' })
@@ -382,9 +428,107 @@ describe('ProjectsView flows', () => {
     const router = makeRouter()
     await router.push('/projects')
     const wrapper = mount(ProjectsView, { global: { plugins: [pinia, router] } })
+    mounted.push(wrapper)
     await flushPromises()
     expect(useToastStore().current).toMatchObject({ text: '讀取失敗', kind: 'error' })
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+})
+
+describe('ProjectsView reload on enter', () => {
+  it('reloads the list each time the view is entered', async () => {
+    const { wrapper, router, pinia } = await mountView()
+    unmountTracked(wrapper)
+    await router.push('/overview')
+    vi.mocked(listRegistryProjects).mockClear()
+
+    const again = mount(ProjectsView, { global: { plugins: [pinia, router] } })
+    mounted.push(again)
+    await flushPromises()
+    expect(listRegistryProjects).toHaveBeenCalledTimes(1)
+    expect(again.text()).toContain('灰港之夜')
+  })
+})
+
+describe('ProjectsView refresh', () => {
+  const setVisibility = (state: DocumentVisibilityState) =>
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: state })
+  const focusWindow = () => window.dispatchEvent(new Event('focus'))
+  const settle = (ms = 500) => vi.advanceTimersByTimeAsync(ms)
+  let view: VueWrapper
+
+  beforeEach(async () => {
+    setVisibility('visible')
+    ;({ wrapper: view } = await mountView())
+    vi.useFakeTimers()
+    vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('reloads when the window regains focus', async () => {
+    focusWindow()
+    await settle()
+    expect(listRegistryProjects).toHaveBeenCalledTimes(1)
+    expect(listRegistryGroups).toHaveBeenCalledTimes(1)
+  })
+
+  it('reloads when the document becomes visible and ignores hiding', async () => {
+    setVisibility('hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+    expect(listRegistryProjects).not.toHaveBeenCalled()
+
+    setVisibility('visible')
+    document.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+    expect(listRegistryProjects).toHaveBeenCalledTimes(1)
+  })
+
+  it('debounces a burst of focus events into one reload', async () => {
+    focusWindow()
+    await settle(300)
+    focusWindow()
+    await settle(300)
+    focusWindow()
+    await settle(499)
+    expect(listRegistryProjects).not.toHaveBeenCalled()
+    await settle(1)
+    expect(listRegistryProjects).toHaveBeenCalledTimes(1)
+  })
+
+  it('skips the reload while another list load is in flight', async () => {
+    vi.mocked(listRegistryProjects).mockReturnValueOnce(new Promise<ProjectRecord[]>(() => {}))
+    focusWindow()
+    await settle()
+    expect(listRegistryProjects).toHaveBeenCalledTimes(1)
+
+    focusWindow()
+    await settle()
+    expect(listRegistryProjects).toHaveBeenCalledTimes(1)
+  })
+
+  it('skips the reload while a folder scan is running', async () => {
+    vi.mocked(pickFolder).mockResolvedValue('/scan')
+    vi.mocked(scanFolder).mockReturnValue(new Promise<ScanReport>(() => {}))
+    await view.findAll('button').find((b) => b.text().startsWith('搜尋子目錄'))!.trigger('click')
+    await settle(0)
+    expect(view.text()).toContain('搜尋中')
+
+    focusWindow()
+    await settle()
+    expect(listRegistryProjects).not.toHaveBeenCalled()
+  })
+
+  it('drops a queued reload and stops listening after unmount', async () => {
+    focusWindow()
+    unmountTracked(view)
+    focusWindow()
+    document.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+    expect(listRegistryProjects).not.toHaveBeenCalled()
   })
 })
 
