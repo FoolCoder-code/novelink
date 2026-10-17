@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { useLanguageStore } from '@/stores/language'
 import {
   FORBIDDEN,
   graphemeCount,
@@ -29,6 +31,19 @@ describe('normalizeNfc', () => {
 })
 
 describe('validateHandle', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('reports the message in English alone when primary is English and secondary is off', () => {
+    const language = useLanguageStore()
+    language.setPrimary('en')
+    language.setSecondary('off')
+    expect(validateHandle('')).toBe('Handle is empty')
+    language.setPrimary('zh-Hant')
+    language.setSecondary('en')
+  })
+
   it('accepts plain, CJK and cluster handles', () => {
     expect(validateHandle('Test')).toBeNull()
     expect(validateHandle('新條目')).toBeNull()
