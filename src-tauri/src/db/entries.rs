@@ -303,6 +303,11 @@ pub fn get_entry(conn: &Connection, id: &str) -> Result<Entry> {
 }
 
 /// Lists entries oldest first, optionally only those of `type_id`.
+/// Own entries (`main`) in the file. One statement, no rows read.
+pub fn count_entries(conn: &Connection) -> Result<i64> {
+    Ok(conn.query_row("SELECT COUNT(*) FROM main.entries", [], |r| r.get(0))?)
+}
+
 pub fn list_entries(conn: &Connection, type_id: Option<&str>) -> Result<Vec<Entry>> {
     let mut stmt = conn.prepare(
         "SELECT id, type_id, created_at, updated_at, COALESCE(handle, '') FROM entries
@@ -926,4 +931,17 @@ mod tests {
         }
     }
 
+    #[test]
+    fn count_entries_matches_list_entries() {
+        let (_dir, conn) = group();
+        assert_eq!(count_entries(&conn).unwrap(), 0);
+        let t = crate::db::types::create_type(&conn, "人物", "entity-character", "circle").unwrap();
+        create_entry(&conn, &t.id, Some("Ann")).unwrap();
+        create_entry(&conn, &t.id, Some("Bo")).unwrap();
+        assert_eq!(count_entries(&conn).unwrap(), 2);
+        assert_eq!(
+            count_entries(&conn).unwrap(),
+            list_entries(&conn, None).unwrap().len() as i64
+        );
+    }
 }
