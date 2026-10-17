@@ -76,8 +76,16 @@ function relationAliases(id: string): RelationAlias[] {
       { id: 'ra2t', relationId: 'r2', text: '老夥伴', sort: 0, side: 'target' },
     ]
   }
+  if (id === 'r5') return [{ id: 'ra5', relationId: 'r5', text: '上司', sort: 0, side: 'target' }]
   return []
 }
+
+// r1 and r5 join 林默 and 灰港商會 in both directions; r6 joins 林默 and 沈舟 in between them.
+const pairRelations: Relation[] = [
+  { id: 'r1', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '隸屬', createdAt: 1, bidirectional: false },
+  { id: 'r6', sourceEntryId: 'e1', targetEntryId: 'e3', kind: '同伴', createdAt: 2, bidirectional: false },
+  { id: 'r5', sourceEntryId: 'e2', targetEntryId: 'e1', kind: '長官', createdAt: 3, bidirectional: false },
+]
 
 interface MountOptions {
   kind?: 'project' | 'group'
@@ -921,5 +929,76 @@ describe('RelationsTable layout', () => {
   it('stacks the name pills in a column with a fixed maximum width', () => {
     expect(ruleOf('.rt__pills')).toMatch(/flex-direction:\s*column/)
     expect(ruleOf('.rt__pills')).toMatch(/max-width:\s*240px/)
+  })
+})
+
+describe('RelationsTable counterpart pairs', () => {
+  function rowTexts(wrapper: VueWrapper): string[] {
+    return wrapper.findAll('tbody tr').filter((tr) => tr.find('.rt__sentence').exists()).map((tr) => tr.text())
+  }
+
+  it('shows one row per relation when two relations join the same pair', async () => {
+    vi.mocked(listRelationEnds).mockResolvedValue(pairRelations.map(endOf))
+    const { wrapper } = await mountTable()
+    const pairRows = rowTexts(wrapper).filter((text) => text.includes('灰港商會'))
+    expect(pairRows).toHaveLength(2)
+    expect(rowFor(wrapper, '隸屬')!.text()).toContain('灰港商會')
+    expect(rowFor(wrapper, '長官')!.text()).toContain('灰港商會')
+  })
+
+  it('keeps rows of one counterpart adjacent in the default sort', async () => {
+    vi.mocked(listRelationEnds).mockResolvedValue(pairRelations.map(endOf))
+    const { wrapper } = await mountTable()
+    const isPair = rowTexts(wrapper).map((text) => text.includes('灰港商會'))
+    const first = isPair.indexOf(true)
+    expect(isPair.slice(first, first + 2)).toEqual([true, true])
+  })
+
+  it('shows the ×2 badge only on rows whose counterpart has two or more relations', async () => {
+    vi.mocked(listRelationEnds).mockResolvedValue(pairRelations.map(endOf))
+    const { wrapper } = await mountTable()
+    const badges = wrapper.findAll('.rt__dup').map((b) => b.text())
+    expect(badges).toEqual(['×2', '×2'])
+    expect(rowFor(wrapper, '同伴')!.find('.rt__dup').exists()).toBe(false)
+  })
+
+  it('shows no badge when every counterpart has one relation', async () => {
+    const { wrapper } = await mountTable()
+    expect(wrapper.find('.rt__dup').exists()).toBe(false)
+  })
+
+  it('groups by target with a header that names the counterpart and counts its rows', async () => {
+    vi.mocked(listRelationEnds).mockResolvedValue(pairRelations.map(endOf))
+    const { wrapper } = await mountTable()
+    wrapper.findComponent(ViewBar).vm.$emit('update:group', 'target')
+    await flushPromises()
+    const headers = wrapper.findAll('th[scope="rowgroup"]')
+    expect(headers).toHaveLength(2)
+    const pairHeader = headers.find((th) => th.text().includes('灰港商會'))!
+    expect(pairHeader.text().replace(/\s+/g, ' ').trim()).toMatch(/灰港商會 · 2$/)
+    expect(pairHeader.find('.rt__count').text().trim()).toBe('· 2')
+    const soloHeader = headers.find((th) => th.text().includes('沈舟'))!
+    expect(soloHeader.find('.rt__count').text().trim()).toBe('· 1')
+  })
+
+  it('puts each counterpart group in its own body with only its rows', async () => {
+    vi.mocked(listRelationEnds).mockResolvedValue(pairRelations.map(endOf))
+    const { wrapper } = await mountTable()
+    wrapper.findComponent(ViewBar).vm.$emit('update:group', 'target')
+    await flushPromises()
+    const pairBody = wrapper.findAll('tbody').find((tb) => tb.find('th[scope="rowgroup"]').text().includes('灰港商會'))!
+    expect(pairBody.findAll('tr')).toHaveLength(3)
+    expect(pairBody.findAll('.rt__sentence')).toHaveLength(2)
+  })
+
+  it('keeps the nicknames of each relation on its own row', async () => {
+    vi.mocked(listRelationEnds).mockResolvedValue(pairRelations.map(endOf))
+    const { wrapper } = await mountTable()
+    const outRow = rowFor(wrapper, '隸屬')!
+    const inRow = rowFor(wrapper, '長官')!
+    expect(outRow.text()).toContain('商會信差')
+    expect(outRow.text()).not.toContain('上司')
+    expect(inRow.find('input[aria-label="重新命名 Rename 上司"]').exists()).toBe(true)
+    expect(inRow.find('input[aria-label="重新命名 Rename 商會信差"]').exists()).toBe(false)
   })
 })

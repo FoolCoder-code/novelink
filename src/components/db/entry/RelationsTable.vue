@@ -63,6 +63,7 @@ const sortKey = ref('target')
 const groupOptions = computed(() => [
   { value: 'none', label: label('無', 'None') },
   { value: 'kind', label: label('種類', 'Kind') },
+  { value: 'target', label: label('對象', 'Target') },
 ])
 const sortOptions = computed(() => [
   { value: 'target', label: label('對象', 'Target') },
@@ -205,28 +206,52 @@ function typeOf(id: string) {
   return typeId ? db.typeById(typeId) : undefined
 }
 
+// Target order keeps rows with the same counterpart adjacent: name, then id, then kind.
 function compare(key: string): (a: RelRow, b: RelRow) => number {
+  const byKind = (a: RelRow, b: RelRow) => a.relation.kind.localeCompare(b.relation.kind, 'zh-Hant')
+  const byTarget = (a: RelRow, b: RelRow) =>
+    nameOf(a.otherId).localeCompare(nameOf(b.otherId), 'zh-Hant') || a.otherId.localeCompare(b.otherId) || byKind(a, b)
   switch (key) {
     case 'kind':
-      return (a, b) => a.relation.kind.localeCompare(b.relation.kind, 'zh-Hant')
+      return byKind
     case 'created':
       return (a, b) => a.relation.createdAt - b.relation.createdAt
     default:
-      return (a, b) => nameOf(a.otherId).localeCompare(nameOf(b.otherId), 'zh-Hant')
+      return byTarget
   }
 }
 
-const groups = computed(() => {
+interface RowGroup {
+  key: string
+  label: string
+  counterpartId: string | null
+  items: RelRow[]
+}
+
+const groups = computed<RowGroup[]>(() => {
   const sorted = [...rows.value].sort(compare(sortKey.value))
-  if (groupKey.value === 'none') return [{ key: 'all', label: '', items: sorted }]
-  const byKind = new Map<string, RelRow[]>()
+  if (groupKey.value === 'none') return [{ key: 'all', label: '', counterpartId: null, items: sorted }]
+  const byKey = new Map<string, RelRow[]>()
   for (const row of sorted) {
-    const list = byKind.get(row.relation.kind) ?? []
-    list.push(row)
-    byKind.set(row.relation.kind, list)
+    const key = groupKey.value === 'target' ? row.otherId : row.relation.kind
+    byKey.set(key, [...(byKey.get(key) ?? []), row])
   }
-  return [...byKind].map(([kind, items]) => ({ key: kind, label: kind, items }))
+  return [...byKey].map(([key, items]) => {
+    const counterpart = groupKey.value === 'target'
+    return { key, label: counterpart ? '' : key, counterpartId: counterpart ? key : null, items }
+  })
 })
+
+// Rows that share a counterpart show a count, so duplicates read as one pair.
+const counterpartCounts = computed(() => {
+  const counts = new Map<string, number>()
+  for (const row of rows.value) counts.set(row.otherId, (counts.get(row.otherId) ?? 0) + 1)
+  return counts
+})
+
+function sameCounterpartCount(row: RelRow): number {
+  return counterpartCounts.value.get(row.otherId) ?? 0
+}
 
 function otherOf(relation: Relation, id: string): string {
   return relation.sourceEntryId === id ? relation.targetEntryId : relation.sourceEntryId
@@ -540,7 +565,20 @@ onBeforeUnmount(() => clearTimeout(timer))
       </tbody>
       <template v-else>
       <tbody v-for="group in groups" :key="group.key">
-        <tr v-if="group.label">
+        <tr v-if="group.counterpartId">
+          <th scope="rowgroup" colspan="5" class="rt__group">
+            <span class="rt__party">
+              <EntityShape
+                :shape="typeOf(group.counterpartId)?.entryType.shape ?? 'circle'"
+                :color="typeOf(group.counterpartId)?.entryType.color ?? ''"
+                :label="typeOf(group.counterpartId)?.entryType.name ?? label('未知類型', 'Unknown type')"
+              />
+              {{ nameOf(group.counterpartId) }}
+            </span>
+            <span class="rt__count"> · {{ group.items.length }}</span>
+          </th>
+        </tr>
+        <tr v-else-if="group.label">
           <th scope="rowgroup" colspan="5" class="rt__group">{{ group.label }}</th>
         </tr>
         <tr v-for="row in group.items" :key="row.relation.id">
@@ -559,6 +597,7 @@ onBeforeUnmount(() => clearTimeout(timer))
                     :to="entryPath(names[row.otherId].typeId, row.otherId)"
                   >{{ nameOf(row.otherId) }}</RouterLink>
                   <span v-else>{{ nameOf(row.otherId) }}</span>
+                  <span v-if="sameCounterpartCount(row) > 1" class="rt__dup">×{{ sameCounterpartCount(row) }}</span>
                 </span>
                 <span v-else-if="part === 'kind' && isGroup(row)" class="rt__party">{{ row.relation.kind }}</span>
                 <span v-else-if="part === 'kind'" class="rt__kind-wrap">
@@ -919,6 +958,14 @@ onBeforeUnmount(() => clearTimeout(timer))
   color: var(--ink);
   font-weight: 600;
   text-align: left;
+}
+.rt__count,
+.rt__dup {
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
 }
 .rt__kind {
   width: 96px;
