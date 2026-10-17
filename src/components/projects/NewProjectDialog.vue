@@ -400,6 +400,7 @@ function onTemplateKey(e: KeyboardEvent) {
 
 .nl-newproj__card {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -439,5 +440,13 @@ function onTemplateKey(e: KeyboardEvent) {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 4px;
+}
+
+.nl-newproj__actions .nl-btn {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--control-md);
+  white-space: normal;
+  text-align: center;
 }
 </style>
