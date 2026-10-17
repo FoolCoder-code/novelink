@@ -133,9 +133,12 @@ function onNameChanged(next: EffectiveEntry, warning: string | null) {
 }
 .dbe-entry__hint {
   margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--accent-tint);
   font-size: 12px;
   line-height: 16px;
-  color: var(--ink-muted);
+  color: var(--ink);
 }
 .dbe-entry__grid {
   display: grid;
