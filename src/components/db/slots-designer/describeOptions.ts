@@ -9,36 +9,48 @@ import type {
   TableOptions,
 } from '@/db/slots'
 
-export function describeOptions(kind: SlotKind, options: Options, typeNames: Record<string, string> = {}): string {
+export type Label = (zh: string, en: string) => string
+
+export function describeOptions(
+  kind: SlotKind,
+  options: Options,
+  label: Label,
+  typeNames: Record<string, string> = {},
+): string {
   switch (kind) {
     case 'TEXT':
-      return '單行'
+      return label('單行', 'Single line')
     case 'LONG_TEXT':
-      return '多行'
+      return label('多行', 'Multi-line')
     case 'DATE':
-      return '日期'
+      return label('日期', 'Date')
     case 'NUMBER': {
       const { integer, unit } = options as NumberOptions
-      const base = integer ? '整數' : '小數'
+      const base = integer ? label('整數', 'Integer') : label('小數', 'Decimal')
       return unit ? `${base}（${unit}）` : base
     }
     case 'SELECT':
-    case 'MULTI_SELECT':
-      return `${(options as SelectOptions).choices.length} 個選項`
+    case 'MULTI_SELECT': {
+      const count = (options as SelectOptions).choices.length
+      return label(`${count} 個選項`, `${count} options`)
+    }
     case 'TAGS':
-      return '自由輸入'
+      return label('自由輸入', 'Free text')
     case 'RELATION': {
       const { targetTypeId, multiple } = options as RelationOptions
-      const suffix = multiple ? '（多選）' : '（單選）'
-      if (targetTypeId === null) return '→ （未設定）'
-      return `→ ${typeNames[targetTypeId] ?? '（未知類型）'}${suffix}`
+      if (targetTypeId === null) return `→ ${label('（未設定）', '(not set)')}`
+      const cardinality = multiple ? label('（多選）', '(multiple)') : label('（單選）', '(single)')
+      const target = typeNames[targetTypeId] ?? label('（未知類型）', '(unknown type)')
+      return `→ ${target}${cardinality}`
     }
     case 'LIST':
       return (options as ListOptions).itemFields.map((field) => field.name).join(' + ')
-    case 'TABLE':
-      return `${(options as TableOptions).columns.length} 欄`
+    case 'TABLE': {
+      const count = (options as TableOptions).columns.length
+      return label(`${count} 欄`, `${count} columns`)
+    }
     case 'IMAGE':
-      return (options as ImageOptions).multiple ? '多張' : '單張'
+      return (options as ImageOptions).multiple ? label('多張', 'Multiple') : label('單張', 'Single')
     default:
       return ''
   }
