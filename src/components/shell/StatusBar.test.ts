@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -90,4 +92,17 @@ describe('StatusBar', () => {
     const w = mount(StatusBar, { props: { saved: true } })
     expect(w.element.tagName).toBe('FOOTER')
   })
+
+  it('keeps each status item on one line and lets long bilingual items ellipsize', () => {
+    expect(readRule('.nl-status__item')).toMatch(/white-space:\s*nowrap/)
+    expect(readRule('.nl-status__item')).toMatch(/text-overflow:\s*ellipsis/)
+    expect(readRule('.nl-status__item')).toMatch(/min-width:\s*0/)
+    expect(readRule('.nl-status')).toMatch(/min-width:\s*0/)
+  })
 })
+
+function readRule(selector: string): string {
+  const css = readFileSync(resolve(process.cwd(), 'src/components/shell/StatusBar.vue'), 'utf8')
+  const start = css.indexOf(`${selector} {`)
+  return start < 0 ? '' : css.slice(start, css.indexOf('}', start))
+}
