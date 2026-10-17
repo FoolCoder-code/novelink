@@ -34,4 +34,23 @@ describe('GroupHeader', () => {
     await byText('設定 Settings').trigger('click')
     expect(wrapper.emitted('navigate')).toEqual([['db'], ['timeline'], ['settings']])
   })
+
+  it('shows the Missing badge and recovery actions instead of navigation when the folder is gone', async () => {
+    const wrapper = mount(GroupHeader, { props: { group: { ...group, missing: true }, count: 2 } })
+    expect(wrapper.text()).toContain('找不到 Missing')
+    expect(wrapper.findAll('button').map((b) => b.text())).toEqual([
+      '重新定位 Locate',
+      '從清單移除（不刪除檔案） Remove from list (files kept)',
+    ])
+    await wrapper.findAll('button')[0].trigger('click')
+    await wrapper.findAll('button')[1].trigger('click')
+    expect(wrapper.emitted('locate')).toEqual([[{ ...group, missing: true }]])
+    expect(wrapper.emitted('forget')).toEqual([[{ ...group, missing: true }]])
+    expect(wrapper.emitted('navigate')).toBeUndefined()
+  })
+
+  it('omits the Missing badge for a group that is present', () => {
+    const wrapper = mount(GroupHeader, { props: { group, count: 2 } })
+    expect(wrapper.text()).not.toContain('找不到')
+  })
 })
