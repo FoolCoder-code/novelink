@@ -1,38 +1,38 @@
 import { onBeforeUnmount, ref, watch, type Ref } from 'vue'
-import { resolveMentions, type Resolution } from '@/api/mention'
-import { findMentions } from '@/db/mention'
+import { resolveMentionIds } from '@/api/mention'
 import { labelNow } from '@/i18n/label'
+import { mentionRefs, refKey, type ResolvedMap } from '@/mention/anchors'
 import { useToastStore } from '@/stores/toast'
 
 /**
- * Resolutions keyed by the mention's raw text, from one batch call per change.
- * A raw text missing from the map is not resolved yet.
+ * Resolutions keyed by token body, from one batch call per change.
+ * A key missing from the map is not resolved yet.
  */
-export function useMentionResolution(text: Ref<string>, delayMs = 200) {
-  const byRaw = ref<Record<string, Resolution>>({})
+export function useMentionResolution(stored: Ref<string>, delayMs = 200) {
+  const byKey = ref<ResolvedMap>({})
   let timer: ReturnType<typeof setTimeout> | undefined
   let generation = 0
 
   async function resolve(value: string) {
     const current = ++generation
-    const raws = [...new Set(findMentions(value).map((m) => m.raw))]
-    if (raws.length === 0) {
-      byRaw.value = {}
+    const refs = mentionRefs(value)
+    if (refs.length === 0) {
+      byKey.value = {}
       return
     }
     try {
-      const results = await resolveMentions(raws)
+      const results = await resolveMentionIds(refs)
       if (current !== generation) return
-      byRaw.value = Object.fromEntries(raws.map((raw, i) => [raw, results[i]]))
+      byKey.value = Object.fromEntries(refs.map((ref, i) => [refKey(ref), results[i]]))
     } catch (e) {
       if (current !== generation) return
-      byRaw.value = {}
+      byKey.value = {}
       useToastStore().pushError(e, labelNow('無法解析提及', 'Could not resolve mentions'))
     }
   }
 
   watch(
-    text,
+    stored,
     (value) => {
       clearTimeout(timer)
       timer = setTimeout(() => resolve(value), delayMs)
@@ -41,5 +41,5 @@ export function useMentionResolution(text: Ref<string>, delayMs = 200) {
   )
   onBeforeUnmount(() => clearTimeout(timer))
 
-  return byRaw
+  return byKey
 }

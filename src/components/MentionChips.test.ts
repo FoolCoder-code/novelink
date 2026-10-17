@@ -1,39 +1,47 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { resolveMentions } from '@/api/mention'
+import { resolveMentionIds } from '@/api/mention'
 import MentionChips from './MentionChips.vue'
 
-vi.mock('@/api/mention', () => ({ resolveMentions: vi.fn() }))
+vi.mock('@/api/mention', () => ({ resolveMentionIds: vi.fn() }))
+
+const O = '\uE000'
+const C = '\uE001'
 
 beforeEach(() => {
   setActivePinia(createPinia())
-  vi.mocked(resolveMentions).mockReset()
+  vi.mocked(resolveMentionIds).mockReset()
 })
 
 describe('MentionChips', () => {
-  it('shows one chip per distinct mention with the resolved name', async () => {
-    vi.mocked(resolveMentions).mockResolvedValue([
-      { status: 'resolved', entryId: 'e1', display: 'Hero', kind: { type: 'name' } },
-      { status: 'resolved', entryId: 'e2', display: '徒弟甲', kind: { type: 'aliasValue', key: '徒弟', idx: 1 } },
+  it('shows one chip per distinct stored ref with the resolved name', async () => {
+    vi.mocked(resolveMentionIds).mockResolvedValue([
+      { status: 'ok', displayText: '林默', handle: 'hero', name: '林默', typeId: 't', entryId: 'e1' },
+      { status: 'ok', displayText: '甲', handle: 'ann', name: '沈舟', typeId: 't', entryId: 'e2' },
     ])
-    const wrapper = mount(MentionChips, { props: { text: '@hero 與 @ann:徒弟:bob 又 @hero' } })
+    const text = `見 ${O}e:e1${C} 與 ${O}a:e2:r9:1${C} 又 ${O}e:e1${C}`
+    const wrapper = mount(MentionChips, { props: { text } })
+    await vi.waitFor(() => expect(resolveMentionIds).toHaveBeenCalled())
     await flushPromises()
-    await vi.waitFor(() => expect(wrapper.findAll('.mt-chip')).toHaveLength(2))
-    await vi.waitFor(() => expect(resolveMentions).toHaveBeenCalledWith(['@hero', '@ann:徒弟:bob']))
-    expect(wrapper.findAll('.mt-chip__name').map((n) => n.text())).toEqual(['Hero', '徒弟甲'])
+    expect(resolveMentionIds).toHaveBeenCalledWith([{ entryId: 'e1' }, { entryId: 'e2', relationId: 'r9', idx: 1 }])
+    expect(wrapper.findAll('.mt-chip__name').map((n) => n.text())).toEqual(['林默', '甲'])
+    expect(wrapper.findAll('.mt-chip__raw').map((n) => n.text())).toEqual(['@hero', '@ann'])
   })
 
-  it('marks an unknown mention as broken', async () => {
-    vi.mocked(resolveMentions).mockResolvedValue([{ status: 'unresolved', reason: { code: 'unknownHandle' } }])
-    const wrapper = mount(MentionChips, { props: { text: '@nobody' } })
+  it('marks a missing reference as broken', async () => {
+    vi.mocked(resolveMentionIds).mockResolvedValue([
+      { status: 'entryMissing', displayText: '', handle: '', name: '', typeId: '', entryId: 'e9' },
+    ])
+    const wrapper = mount(MentionChips, { props: { text: `${O}e:e9${C}` } })
     await vi.waitFor(() => expect(wrapper.find('.mt-chip.is-broken').exists()).toBe(true))
-    expect(wrapper.find('.mt-chip__raw').text()).toBe('@nobody')
+    expect(wrapper.find('.mt-chip__name').text()).toBe('無法解析 Unresolved')
   })
 
-  it('renders nothing without mentions and makes no call', () => {
-    const wrapper = mount(MentionChips, { props: { text: '沒有提及' } })
+  it('renders nothing for plain or legacy text and makes no call', async () => {
+    const wrapper = mount(MentionChips, { props: { text: '沒有提及 @hero' } })
+    await flushPromises()
     expect(wrapper.find('.mt-chips').exists()).toBe(false)
-    expect(resolveMentions).not.toHaveBeenCalled()
+    expect(resolveMentionIds).not.toHaveBeenCalled()
   })
 })

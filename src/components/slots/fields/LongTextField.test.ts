@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FieldProps } from '../types'
 import LongTextField from './LongTextField.vue'
 
-vi.mock('@/api/mention', () => ({ resolveMention: vi.fn(), resolveMentions: vi.fn().mockResolvedValue([]) }))
+vi.mock('@/api/mention', () => ({ resolveMention: vi.fn(), resolveMentionIds: vi.fn().mockResolvedValue([]) }))
 vi.mock('@/api/timeline', () => ({ listDerivedAliases: vi.fn().mockResolvedValue([]) }))
 
 beforeEach(() => setActivePinia(createPinia()))
@@ -50,22 +50,22 @@ describe('LongTextField', () => {
   })
 
   it('shows mention chips below the text when disabled', async () => {
-    const { resolveMentions } = await import('@/api/mention')
-    vi.mocked(resolveMentions).mockResolvedValueOnce([
-      { status: 'resolved', entryId: 'e1', display: '林默', kind: { type: 'name' } },
+    const { resolveMentionIds } = await import('@/api/mention')
+    vi.mocked(resolveMentionIds).mockResolvedValueOnce([
+      { status: 'ok', displayText: '林默', handle: 'hero', name: '林默', typeId: 't', entryId: 'e1' },
     ])
-    const wrapper = mountField({ modelValue: '見 @hero', disabled: true })
+    const wrapper = mountField({ modelValue: '見 \uE000e:e1\uE001', disabled: true })
     await vi.waitFor(() => expect(wrapper.find('.mt-chip__name').text()).toBe('林默'))
   })
 
   it('shows no mention chips for an editable field', async () => {
-    const { resolveMentions } = await import('@/api/mention')
-    vi.mocked(resolveMentions).mockImplementation(async (texts) =>
-      texts.map(() => ({ status: 'resolved', entryId: 'e1', display: '林默', kind: { type: 'name' } })),
+    const { resolveMentionIds } = await import('@/api/mention')
+    vi.mocked(resolveMentionIds).mockImplementation(async (refs) =>
+      refs.map(() => ({ status: 'ok', displayText: '林默', handle: 'hero', name: '林默', typeId: 't', entryId: 'e1' })),
     )
-    const wrapper = mountField({ modelValue: '見 @hero' })
-    await vi.waitFor(() => expect(wrapper.find('.mt-token.is-resolved').text()).toBe('林默'), { timeout: 3000 })
+    const wrapper = mountField({ modelValue: '見 \uE000e:e1\uE001' })
+    await vi.waitFor(() => expect(wrapper.find('.mt-token').text()).toBe('林默'), { timeout: 3000 })
     expect(wrapper.find('.mt-chips').exists()).toBe(false)
-    vi.mocked(resolveMentions).mockResolvedValue([])
+    vi.mocked(resolveMentionIds).mockResolvedValue([])
   })
 })
