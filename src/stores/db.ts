@@ -107,6 +107,9 @@ export const useDbStore = defineStore('db', () => {
       applyCounts(rows)
     })
 
+  // Reloads the type list and counts for the open file after a switch.
+  const reloadScope = () => Promise.all([loadTypes(), loadCounts()]).then(() => undefined)
+
   const loadSlots = (typeId: string) => run((gen) => fetchSlots(typeId, gen))
 
   const loadSummaries = (typeId: string) =>
@@ -201,6 +204,7 @@ export const useDbStore = defineStore('db', () => {
     lookup,
     loadTypes,
     loadCounts,
+    reloadScope,
     loadSlots,
     loadSummaries,
     selectType,
