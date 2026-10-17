@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
-use super::effective_entries::{GROUP_ONLY, group_available};
+use super::effective_entries::{EntrySource, GROUP_ONLY, get_effective_entry, group_available};
 use super::handle::{
     HANDLE_IN_USE, KEY_IN_USE, MAX_HANDLE_GRAPHEMES, clean_handle, clean_key, fallback_handle,
     normalize_key, sanitize, unique_handle,
@@ -242,12 +242,33 @@ pub fn list_entries(conn: &Connection, type_id: Option<&str>) -> Result<Vec<Entr
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
-/// Values and aliases are removed by cascade.
+/// Deletes an entry this file owns. Values, aliases and relation aliases go by cascade;
+/// relations, event participants and mentions are cleared here, in one write transaction.
 pub fn delete_entry(conn: &Connection, id: &str) -> Result<()> {
-    if conn.execute("DELETE FROM entries WHERE id = ?1", [id])? == 0 {
-        return Err(missing_entry(id));
+    let tx = begin_write(conn)?;
+    if get_effective_entry(&tx, id)?.source != EntrySource::Own {
+        return Err(DbError::Invalid(GROUP_ONLY.into()));
     }
+    tx.execute(
+        "DELETE FROM relations WHERE source_entry_id = ?1 OR target_entry_id = ?1",
+        [id],
+    )?;
+    tx.execute("DELETE FROM event_participants WHERE entry_id = ?1", [id])?;
+    if table_exists(&tx, "mentions")? {
+        tx.execute("DELETE FROM mentions WHERE entry_id = ?1", [id])?;
+    }
+    tx.execute("DELETE FROM entries WHERE id = ?1", [id])?;
+    tx.commit()?;
     Ok(())
+}
+
+/// Project files have a `mentions` table; group files do not.
+fn table_exists(conn: &Connection, name: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+        [name],
+        |r| r.get(0),
+    )?)
 }
 
 pub fn touch_entry(conn: &Connection, id: &str) -> Result<()> {
@@ -617,6 +638,73 @@ mod tests {
         let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
         assert_eq!(count("SELECT count(*) FROM entry_values"), 0);
         assert_eq!(count("SELECT count(*) FROM entry_aliases"), 0);
+    }
+
+    fn count(conn: &Connection, sql: &str) -> i64 {
+        conn.query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn delete_project_entry_clears_references_in_one_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_project(&dir.path().join("p.db"), "P", None).unwrap();
+        let a = create_entry(&conn, "t1", Some("A")).unwrap().id;
+        let b = create_entry(&conn, "t1", Some("B")).unwrap().id;
+        let rel = crate::db::relations::create_relation(&conn, &a, &b, "knows").unwrap();
+        crate::db::relations::add_relation_alias_side(&conn, &rel.id, "source", "Friend").unwrap();
+        conn.execute(
+            "INSERT INTO events (id, title, created_at, updated_at) VALUES ('ev', 'E', 0, 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO event_participants (event_id, entry_id) VALUES ('ev', ?1)",
+            [&a],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO manuscript_nodes (id, parent_id, kind, title, word_count, sort)
+             VALUES ('sc', NULL, 'scene', 'S', 0, 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO mentions (id, scene_id, entry_id, alias_id, position)
+             VALUES ('m', 'sc', ?1, NULL, 0)",
+            [&a],
+        )
+        .unwrap();
+
+        delete_entry(&conn, &a).unwrap();
+        assert_eq!(count(&conn, "SELECT count(*) FROM relations"), 0);
+        assert_eq!(count(&conn, "SELECT count(*) FROM relation_aliases"), 0);
+        assert_eq!(count(&conn, "SELECT count(*) FROM event_participants"), 0);
+        assert_eq!(count(&conn, "SELECT count(*) FROM mentions"), 0);
+        assert_eq!(count(&conn, "SELECT count(*) FROM entries"), 1);
+        assert!(is_not_found(delete_entry(&conn, &a)));
+    }
+
+    #[test]
+    fn delete_group_entry_clears_relations_and_participants() {
+        let (_dir, conn) = group();
+        let a = create_entry(&conn, "t1", Some("A")).unwrap().id;
+        let b = create_entry(&conn, "t1", Some("B")).unwrap().id;
+        crate::db::relations::create_relation(&conn, &b, &a, "knows").unwrap();
+        conn.execute(
+            "INSERT INTO events (id, title, created_at, updated_at) VALUES ('ev', 'E', 0, 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO event_participants (event_id, entry_id) VALUES ('ev', ?1)",
+            [&a],
+        )
+        .unwrap();
+
+        delete_entry(&conn, &a).unwrap();
+        assert_eq!(count(&conn, "SELECT count(*) FROM relations"), 0);
+        assert_eq!(count(&conn, "SELECT count(*) FROM event_participants"), 0);
+        assert_eq!(count(&conn, "SELECT count(*) FROM entries"), 1);
     }
 
     #[test]
