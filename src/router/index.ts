@@ -18,6 +18,7 @@ const scopes: NavScope[] = ['project', 'group']
 const publicPaths = new Set(['/projects'])
 const dbPrefixes = ['/db', '/group/db']
 const timelinePaths = ['/timeline', '/group/timeline']
+const graphPaths = ['/graph', '/group/graph']
 
 /** The title is read at navigation time, so a route opened after a language switch shows the new text. */
 function titledMeta(title: () => string, rest: Omit<RouteMeta, 'title'> = {}): RouteMeta {
@@ -39,6 +40,7 @@ function stubRoutes(): RouteRecordRaw[] {
     '/group/settings',
     ...dbPrefixes,
     ...timelinePaths,
+    ...graphPaths,
   ])
   const routes: RouteRecordRaw[] = []
   for (const scope of scopes) {
@@ -54,6 +56,14 @@ function stubRoutes(): RouteRecordRaw[] {
     }
   }
   return routes
+}
+
+function graphRoutes(): RouteRecordRaw[] {
+  return graphPaths.map((path) => ({
+    path,
+    component: () => import('@/views/GraphView.vue'),
+    meta: titledMeta(() => useLabel()('關係圖', 'Graph')),
+  }))
 }
 
 function timelineRoutes(): RouteRecordRaw[] {
@@ -152,6 +162,7 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
       ...dbRoutes('/db'),
       ...dbRoutes('/group/db'),
       ...timelineRoutes(),
+      ...graphRoutes(),
       ...stubRoutes(),
     ],
   })
