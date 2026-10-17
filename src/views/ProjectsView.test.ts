@@ -370,8 +370,9 @@ describe('ProjectsView flows', () => {
   it('missing card cannot open and can be relocated to the same project', async () => {
     const missing = project({ id: 'm1', name: '失蹤的稿', missing: true })
     const { wrapper, openProject, router } = await mountView([missing], [])
-    expect(wrapper.get('article').text()).not.toContain('找不到')
-    expect(wrapper.get('.pc__cover').attributes('title')).toBe('找不到 Missing')
+    expect(wrapper.get('.pc__title').text()).not.toContain('找不到')
+    const described = wrapper.get('.pc__cover button').attributes('aria-describedby')
+    expect(wrapper.get(`[id="${described}"]`).text()).toBe('找不到 Missing')
     expect(wrapper.find('button.pc__open').exists()).toBe(false)
 
     vi.mocked(pickFolder).mockResolvedValue('/moved')

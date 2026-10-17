@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useLabel } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
 import type { ToastKind } from '@/stores/toast'
+import { formatClock } from '@/utils/formatClock'
 
 const toast = useToastStore()
 const label = useLabel()
@@ -12,13 +13,6 @@ function labelOf(kind: ToastKind) {
   if (kind === 'error') return label('錯誤：', 'Error:')
   if (kind === 'success') return label('完成：', 'Done:')
   return ''
-}
-
-/** Local 24-hour HH:MM of a message's push time. */
-function clockOf(at: number) {
-  const date = new Date(at)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 </script>
 
@@ -36,7 +30,7 @@ function clockOf(at: number) {
       >
         <span class="nl-status-message__text">
           <span class="nl-status-message__label">{{ labelOf('error') }}</span>{{ message.text }}
-          <span class="nl-status-message__time" :title="label('時間', 'Time')">· {{ clockOf(message.at) }}</span>
+          <span class="nl-status-message__time" :title="label('時間', 'Time')">· {{ formatClock(message.at) }}</span>
         </span>
       </button>
     </span>
@@ -52,7 +46,7 @@ function clockOf(at: number) {
       >
         <span class="nl-status-message__text">
           <span v-if="labelOf(message.kind)" class="nl-status-message__label">{{ labelOf(message.kind) }}</span>{{ message.text }}
-          <span class="nl-status-message__time" :title="label('時間', 'Time')">· {{ clockOf(message.at) }}</span>
+          <span class="nl-status-message__time" :title="label('時間', 'Time')">· {{ formatClock(message.at) }}</span>
         </span>
       </button>
     </span>

@@ -34,6 +34,34 @@ describe('ImagePlaceholder', () => {
     expect(wrapper.find('img').exists()).toBe(false)
   })
 
+  it('describes the button with visually hidden state text', () => {
+    const wrapper = mount(ImagePlaceholder, { props: { label: '封面 Cover', stateText: '使用中 In use' } })
+    const button = wrapper.get('button.nl-img-b')
+    expect(button.attributes('aria-label')).toBe('封面 Cover')
+    const describedBy = button.attributes('aria-describedby') ?? ''
+    expect(describedBy).not.toBe('')
+    expect(wrapper.get(`[id="${describedBy}"]`).text()).toBe('使用中 In use')
+    expect(wrapper.get('.nl-img-in').text()).toBe('封面 Cover')
+  })
+
+  it('omits the state text and describedby when no stateText is given', () => {
+    const wrapper = mount(ImagePlaceholder, { props: { label: '圖片' } })
+    expect(wrapper.find('button').attributes('aria-describedby')).toBeUndefined()
+    expect(wrapper.find('.nl-img-sr').exists()).toBe(false)
+  })
+
+  it('keeps the state text out of the expanded box when an image is set', () => {
+    const wrapper = mount(ImagePlaceholder, { props: { label: '封面', src: '/a.png', stateText: '找不到 Missing' } })
+    expect(wrapper.find('img').attributes('alt')).toBe('封面')
+    expect(wrapper.find('img').exists()).toBe(true)
+    expect(wrapper.get('.nl-img-sr').text()).toBe('找不到 Missing')
+  })
+
+  it('hides the state text with a clip rule, not display none', () => {
+    expect(sfc).toMatch(/\.nl-img-sr\s*\{[^}]*clip:\s*rect\(0 0 0 0\)/)
+    expect(sfc).not.toMatch(/\.nl-img-sr\s*\{[^}]*display:\s*none/)
+  })
+
   it('renders an img with alt when src is set', () => {
     const wrapper = mount(ImagePlaceholder, {
       props: { label: '肖像', src: '/a.png' },

@@ -45,7 +45,7 @@ function fromMenu(action: () => void) {
         class="pc__cover"
         :class="`pc__cover--${status}`"
         :label="label('封面', 'Cover')"
-        :title="statusText()"
+        :state-text="statusText()"
         disabled
       />
       <span class="pc__tags">

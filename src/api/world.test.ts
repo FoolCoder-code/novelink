@@ -1,9 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useToastStore } from '@/stores/toast'
 
 const { call } = vi.hoisted(() => ({ call: vi.fn() }))
 vi.mock('./ipc', () => ({ call }))
+vi.mock('@/log', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
 import * as world from './world'
 
@@ -72,6 +75,31 @@ describe('createEntry', () => {
     expect(call.mock.calls.map(([command]) => command)).toEqual(['setting_get', 'entry_create', 'entry_handle_sync_set'])
     expect(call).toHaveBeenLastCalledWith('entry_handle_sync_set', { entryId: 'e1', sync: true })
     expect(created.handleSync).toBe(true)
+  })
+
+  describe('when handle sync fails after the entry exists', () => {
+    beforeEach(() => {
+      setActivePinia(createPinia())
+      localStorage.setItem('novelink.secondaryLanguage', 'en')
+      call.mockImplementation(async (command?: string) => {
+        if (command === 'setting_get') return 'true'
+        if (command === 'entry_create') return entry
+        if (command === 'entry_handle_sync_set') throw new Error('sync down')
+        return undefined
+      })
+    })
+
+    it('still returns the created entry, unsynced', async () => {
+      await expect(world.createEntry('t1', 'Ann')).resolves.toEqual(entry)
+    })
+
+    it('pushes exactly one bilingual error message to the status bar', async () => {
+      await world.createEntry('t1', 'Ann')
+      const toast = useToastStore()
+      expect(toast.current?.kind).toBe('error')
+      expect(toast.current?.text).toBe('已建立條目，但無法開啟代號同步 Entry created, but handle sync could not be enabled')
+      expect(toast.current?.id).toBe(1)
+    })
   })
 })
 

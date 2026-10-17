@@ -58,15 +58,21 @@ describe('ProjectCard', () => {
     expect(wrapper.findComponent(ImagePlaceholder).classes()).toContain('pc__cover--open')
   })
 
-  it('keeps the cover button named as the cover, and puts the state in the dot title', () => {
-    const button = mount(ProjectCard, { props: { project, current: true } }).get('.pc__cover button')
+  it('keeps the cover button named as the cover, and describes it with the state', () => {
+    const wrapper = mount(ProjectCard, { props: { project, current: true } })
+    const button = wrapper.get('.pc__cover button')
     expect(button.attributes('aria-label')).toBe('封面 Cover')
+    expect(wrapper.get(`[id="${button.attributes('aria-describedby')}"]`).text()).toBe('使用中 In use')
   })
 
-  it('puts the state text in the dot title for each status', () => {
-    expect(mount(ProjectCard, { props: { project } }).get('.pc__cover').attributes('title')).toBe('未開啟 Not open')
-    expect(mount(ProjectCard, { props: { project, current: true } }).get('.pc__cover').attributes('title')).toBe('使用中 In use')
-    expect(mount(ProjectCard, { props: { project: { ...project, missing: true } } }).get('.pc__cover').attributes('title')).toBe('找不到 Missing')
+  it('describes the cover with the state text for each status', () => {
+    const describedText = (wrapper: ReturnType<typeof mount>) => {
+      const id = wrapper.get('.pc__cover button').attributes('aria-describedby') ?? ''
+      return wrapper.get(`[id="${id}"]`).text()
+    }
+    expect(describedText(mount(ProjectCard, { props: { project } }))).toBe('未開啟 Not open')
+    expect(describedText(mount(ProjectCard, { props: { project, current: true } }))).toBe('使用中 In use')
+    expect(describedText(mount(ProjectCard, { props: { project: { ...project, missing: true } } }))).toBe('找不到 Missing')
   })
 
   it('treats a missing project as missing even when it is marked current', () => {
@@ -83,7 +89,7 @@ describe('ProjectCard', () => {
   })
 
   it('does not show the open state as a text pill', () => {
-    expect(mount(ProjectCard, { props: { project, current: true } }).text()).not.toContain('使用中')
+    expect(mount(ProjectCard, { props: { project, current: true } }).get('.pc__tags').text()).not.toContain('使用中')
   })
 
   it('emits open when the name button is clicked', async () => {
@@ -119,7 +125,7 @@ describe('ProjectCard', () => {
   it('renders a missing card without visible Missing text, and no open button', async () => {
     const missing = { ...project, missing: true }
     const wrapper = mount(ProjectCard, { props: { project: missing } })
-    expect(wrapper.text()).not.toContain('找不到')
+    expect(wrapper.get('.pc__title').text()).not.toContain('找不到')
     expect(wrapper.find('.pc__missing').exists()).toBe(false)
     expect(wrapper.find('button.pc__open').exists()).toBe(false)
     await wrapper.findAll('.pc__actions button')[0].trigger('click')

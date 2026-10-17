@@ -27,6 +27,14 @@ describe('ThemeSwitch', () => {
     expect(w.find('.nl-btn--primary').exists()).toBe(false)
   })
 
+  it('names the group with a visually hidden heading instead of a visible one', () => {
+    const w = mount(ThemeSwitch)
+    expect(w.find('.nl-appearance__heading').exists()).toBe(false)
+    const heading = w.get('#settings-appearance')
+    expect(heading.classes()).toContain('nl-appearance__sr')
+    expect(heading.text()).toBe('外觀 Appearance')
+  })
+
   it('selecting an option changes the store and <html> immediately', async () => {
     const w = mount(ThemeSwitch)
     const theme = useThemeStore()
