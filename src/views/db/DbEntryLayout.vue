@@ -228,7 +228,22 @@ async function remove() {
   toast.push(label(`已刪除條目：${name}`, `Deleted entry: ${name}`), 'success')
 }
 
-watch(() => [typeId.value, entryId.value], load, { immediate: true })
+// The same component serves /db and /group/db, so a version switch keeps this instance; the prefix must reload it.
+watch(() => `${prefix.value}|${typeId.value}|${entryId.value}`, load, { immediate: true })
+
+// A version switch resets the store's summaries; reload this type's list so the page sees the new source.
+watch(prefix, () => {
+  if (db.summaries.length === 0) void db.selectType(typeId.value)
+})
+
+// A move or override changes the source while the page stays open. Reload only when it differs from what is shown,
+// so a save that already set the new source keeps the draft.
+watch(
+  () => summary.value?.source,
+  (next) => {
+    if (next && entry.value && next !== entry.value.source) void load()
+  },
+)
 </script>
 
 <template>

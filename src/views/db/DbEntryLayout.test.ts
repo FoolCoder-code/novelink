@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { defineComponent, h, type Component } from 'vue'
-import { listEntrySummaries, getTypeCounts, getEntryNames } from '@/api/summary'
+import { listEntrySummaries, getTypeCounts, getEntryNames, type EntrySummary } from '@/api/summary'
 import { getManuscriptTree, getScenesMentioning } from '@/api/manuscript'
 import { getEntry, listEntryAliases, listEntryValues, listSlots, listTypes, type EffectiveAlias, type EffectiveType, type Slot } from '@/api/world'
 import { saveEntry } from '@/api/save'
@@ -77,6 +77,8 @@ async function mountAt(path: string, { slotList = slots }: MountOptions = {}) {
     routes: [
       { path: '/db/:typeId', component: stub },
       { path: '/db/:typeId/:entryId', component: DbEntryLayout, children },
+      { path: '/group/db/:typeId', component: stub },
+      { path: '/group/db/:typeId/:entryId', component: DbEntryLayout, children },
     ],
   })
   await router.push(path)
@@ -261,5 +263,56 @@ describe('DbEntryLayout save from any tab', () => {
     expect(router.currentRoute.value.path).toBe('/db/t-char/e1')
     expect(focus.mock.contexts[0]).toBe(wrapper.find('[data-slot="name"] input').element)
     focus.mockRestore()
+  })
+})
+
+function ownedEntry(id: string, source: 'own' | 'group' | 'overridden') {
+  return { id, typeId: 't-char', handle: id, name: id, source, handleSync: false, createdAt: 0, updatedAt: 0 }
+}
+
+describe('DbEntryLayout reloads after a version switch or move', () => {
+  it('reloads the entry and its source when the same entry opens in the group window', async () => {
+    const { wrapper, router } = await mountAt('/db/t-char/e1')
+    expect(header(wrapper).props('source')).toBe('own')
+
+    vi.mocked(getEntry).mockResolvedValue(ownedEntry('e1', 'group'))
+    await router.push('/group/db/t-char/e1')
+    await flushPromises()
+    expect(getEntry).toHaveBeenLastCalledWith('e1')
+    expect(header(wrapper).props('source')).toBe('group')
+    expect(wrapper.findComponent(SlotStub).props('state')).toBe('inherited')
+
+    vi.mocked(getEntry).mockResolvedValue(ownedEntry('e1', 'own'))
+    await router.push('/db/t-char/e1')
+    await flushPromises()
+    expect(header(wrapper).props('source')).toBe('own')
+    expect(wrapper.findComponent(SlotStub).props('state')).toBe('own')
+  })
+
+  it('reloads when the entry source changes in place after a move or override', async () => {
+    const { wrapper } = await mountAt('/db/t-char/e1')
+    const db = useDbStore()
+    db.summaries = [{ id: 'e1', typeId: 't-char', handle: 'e1', name: 'e1', source: 'own' }] as EntrySummary[]
+    await flushPromises()
+    vi.mocked(getEntry).mockClear()
+
+    vi.mocked(getEntry).mockResolvedValue(ownedEntry('e1', 'group'))
+    db.summaries = [{ id: 'e1', typeId: 't-char', handle: 'e1', name: 'e1', source: 'group' }] as EntrySummary[]
+    await flushPromises()
+    expect(getEntry).toHaveBeenCalledTimes(1)
+    expect(header(wrapper).props('source')).toBe('group')
+  })
+
+  it('does not reload when the summary source matches the source the page already loaded', async () => {
+    const { wrapper } = await mountAt('/db/t-char/e1')
+    const db = useDbStore()
+    db.summaries = [{ id: 'e1', typeId: 't-char', handle: 'e1', name: 'e1', source: 'own' }] as EntrySummary[]
+    await flushPromises()
+    vi.mocked(getEntry).mockClear()
+
+    db.summaries = [{ id: 'e1', typeId: 't-char', handle: 'e1', name: 'e1', source: 'own' }] as EntrySummary[]
+    await flushPromises()
+    expect(getEntry).not.toHaveBeenCalled()
+    expect(wrapper.findComponent(SlotStub).props('modelValue')).toBe('林默')
   })
 })

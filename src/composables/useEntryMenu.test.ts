@@ -19,7 +19,7 @@ import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
-import { useEntryMenu, type EntryMenuEntry } from './useEntryMenu'
+import { useEntryMenu, type EntryMenuEntry, type EntryMenuItem, type EntryMenuRow } from './useEntryMenu'
 
 vi.mock('@/api/registry')
 vi.mock('@/api/summary')
@@ -109,8 +109,18 @@ async function setup(path: string, info: SessionInfo) {
   return { api, session, db, confirm: useConfirmStore(), toast: useToastStore() }
 }
 
+const CANONICAL = ['copyHandle', 'switchVersion', 'move', 'delete']
+
+function isItem(row: EntryMenuRow): row is EntryMenuItem {
+  return !('separator' in row)
+}
+
+function itemsOf(entry: EntryMenuEntry, api: ReturnType<typeof useEntryMenu>): EntryMenuItem[] {
+  return api.itemsFor(entry).filter(isItem)
+}
+
 function ids(entry: EntryMenuEntry, api: ReturnType<typeof useEntryMenu>): string[] {
-  return api.itemsFor(entry).map((item) => item.id)
+  return itemsOf(entry, api).map((item) => item.id)
 }
 
 beforeEach(() => {
@@ -122,13 +132,13 @@ beforeEach(() => {
 describe('useEntryMenu visibility in a project', () => {
   it('offers copy and delete for an own entry without a group copy', async () => {
     const { api } = await setup('/db/char', projectInfo)
-    expect(ids(own, api)).toEqual(['copyHandle', 'delete', 'move'])
+    expect(ids(own, api)).toEqual(['copyHandle', 'move', 'delete'])
   })
 
   it('offers copy and go-to-group for a group entry, without delete', async () => {
     const { api } = await setup('/db/char', projectInfo)
     expect(ids(group, api)).toEqual(['copyHandle', 'switchVersion', 'move'])
-    expect(api.itemsFor(group).find((i) => i.id === 'switchVersion')?.label).toBe('切換到群組版 Go to group version')
+    expect(itemsOf(group, api).find((i) => i.id === 'switchVersion')?.label).toBe('切換到群組版 Go to group version')
   })
 
   it('offers go-to-group for an overridden entry', async () => {
@@ -147,8 +157,8 @@ describe('useEntryMenu visibility in a group', () => {
     vi.mocked(listRegistryProjects).mockResolvedValue([record('a')])
     const { api } = await setup('/group/db/char', groupInfo)
     await flushPromises()
-    expect(ids(own, api)).toEqual(['copyHandle', 'delete', 'switchVersion'])
-    expect(api.itemsFor(own).find((i) => i.id === 'switchVersion')?.label).toBe('切換到專案版 Go to project version')
+    expect(ids(own, api)).toEqual(['copyHandle', 'switchVersion', 'delete'])
+    expect(itemsOf(own, api).find((i) => i.id === 'switchVersion')?.label).toBe('切換到專案版 Go to project version')
   })
 
   it('hides go-to-project when no project is attached', async () => {
@@ -276,12 +286,12 @@ function preview(over: Partial<EntryMovePreview> = {}): EntryMovePreview {
 describe('useEntryMenu move visibility', () => {
   it('offers move to group for an own entry in a project with a group', async () => {
     const { api } = await setup('/db/char', projectInfo)
-    expect(api.itemsFor(own).find((i) => i.id === 'move')?.label).toBe('移到群組 Move to group')
+    expect(itemsOf(own, api).find((i) => i.id === 'move')?.label).toBe('移到群組 Move to group')
   })
 
   it('offers move to project for a group entry in a project', async () => {
     const { api } = await setup('/db/char', projectInfo)
-    expect(api.itemsFor(group).find((i) => i.id === 'move')?.label).toBe('移到專案 Move to project')
+    expect(itemsOf(group, api).find((i) => i.id === 'move')?.label).toBe('移到專案 Move to project')
   })
 
   it('does not offer move for an overridden entry', async () => {
@@ -400,5 +410,60 @@ describe('useEntryMenu move', () => {
     expect(refresh).toHaveBeenCalled()
     expect(toast.current).toMatchObject({ kind: 'error', text: message })
     expect(router.currentRoute.value.path).toBe('/db/char/e-own')
+  })
+})
+
+const GROUP_OF: Record<string, string> = { copyHandle: 'copy', switchVersion: 'navigate', move: 'structure', delete: 'danger' }
+
+function isSubsequence(sub: string[], full: string[]): boolean {
+  let at = 0
+  for (const id of full) if (id === sub[at]) at += 1
+  return at === sub.length
+}
+
+describe('useEntryMenu fixed order', () => {
+  const windows = [
+    { name: 'project', path: '/db/char', info: projectInfo },
+    { name: 'group', path: '/group/db/char', info: groupInfo },
+  ]
+  const entries = [
+    { name: 'own', entry: own },
+    { name: 'group', entry: group },
+    { name: 'overridden', entry: overridden },
+  ]
+
+  for (const w of windows) {
+    for (const e of entries) {
+      for (const withGroup of [true, false]) {
+        it(`orders ${e.name} in ${w.name} window, ${withGroup ? 'with' : 'without'} group`, async () => {
+          vi.mocked(listRegistryProjects).mockResolvedValue(withGroup ? [record('p1')] : [])
+          const { api } = await setup(w.path, w.info)
+          await flushPromises()
+          const rows = api.itemsFor(e.entry)
+          const present = rows.filter(isItem).map((i) => i.id)
+
+          expect(isSubsequence(present, CANONICAL)).toBe(true)
+          if (present.includes('delete')) expect(present.at(-1)).toBe('delete')
+          expect(rows.at(0) && !isItem(rows.at(0)!)).toBe(false)
+          expect(rows.at(-1) && !isItem(rows.at(-1)!)).toBe(false)
+          rows.forEach((row, i) => {
+            if (!isItem(row)) expect(isItem(rows[i + 1])).toBe(true)
+          })
+
+          const groups = new Set(present.map((id) => GROUP_OF[id]))
+          const dividers = rows.filter((row) => !isItem(row)).length
+          expect(dividers).toBe(Math.max(0, groups.size - 1))
+        })
+      }
+    }
+  }
+
+  it('separates copy, structure and danger groups for an own entry in a project', async () => {
+    vi.mocked(listRegistryProjects).mockResolvedValue([record('p1')])
+    const { api } = await setup('/db/char', projectInfo)
+    await flushPromises()
+    const rows = api.itemsFor(own)
+    expect(rows.map((r) => (isItem(r) ? r.id : 'sep'))).toEqual(['copyHandle', 'sep', 'move', 'sep', 'delete'])
+    expect(rows.find((r) => isItem(r) && r.id === 'delete')).toMatchObject({ danger: true })
   })
 })

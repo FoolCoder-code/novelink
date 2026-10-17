@@ -25,8 +25,20 @@ export interface EntryMenuItem {
   danger: boolean
 }
 
+export interface EntryMenuSeparator {
+  id: string
+  separator: true
+}
+
+export type EntryMenuRow = EntryMenuItem | EntryMenuSeparator
+
+// Render order of the groups. Dangerous actions stay in the last group.
+const GROUP_ORDER = ['copy', 'navigate', 'structure', 'danger'] as const
+type EntryMenuGroup = (typeof GROUP_ORDER)[number]
+
 interface EntryMenuDef {
   id: EntryMenuItemId
+  group: EntryMenuGroup
   danger: boolean
   label: (entry: EntryMenuEntry) => string
   /** Hidden items are left out, so keyboard focus never lands on them. */
@@ -34,7 +46,7 @@ interface EntryMenuDef {
   run: (entry: EntryMenuEntry) => Promise<void>
 }
 
-/** Actions for the entry context menu. Append new items to `defs`; the menu renders them in order. */
+/** Actions for the entry context menu. A new item goes in its group; the menu orders groups and separates them. */
 export function useEntryMenu() {
   const db = useDbStore()
   const session = useSessionStore()
@@ -152,20 +164,15 @@ export function useEntryMenu() {
   const defs: EntryMenuDef[] = [
     {
       id: 'copyHandle',
+      group: 'copy',
       danger: false,
       label: () => label('複製代號', 'Copy handle'),
       visible: () => true,
       run: copyHandle,
     },
     {
-      id: 'delete',
-      danger: true,
-      label: () => label('刪除', 'Delete'),
-      visible: (entry) => entry.source === 'own',
-      run: removeEntry,
-    },
-    {
       id: 'switchVersion',
+      group: 'navigate',
       danger: false,
       label: () =>
         versions.mode.value === 'toGroup'
@@ -176,6 +183,7 @@ export function useEntryMenu() {
     },
     {
       id: 'move',
+      group: 'structure',
       danger: false,
       label: (entry) =>
         moveDirectionOf(entry) === 'toProject'
@@ -184,12 +192,28 @@ export function useEntryMenu() {
       visible: (entry) => moveDirectionOf(entry) !== null,
       run: moveEntry,
     },
+    {
+      id: 'delete',
+      group: 'danger',
+      danger: true,
+      label: () => label('刪除', 'Delete'),
+      visible: (entry) => entry.source === 'own',
+      run: removeEntry,
+    },
   ]
 
-  function itemsFor(entry: EntryMenuEntry): EntryMenuItem[] {
-    return defs
-      .filter((def) => def.visible(entry))
-      .map((def) => ({ id: def.id, label: def.label(entry), danger: def.danger }))
+  // Empty groups are skipped, so a divider only ever sits between two non-empty groups.
+  function itemsFor(entry: EntryMenuEntry): EntryMenuRow[] {
+    const rows: EntryMenuRow[] = []
+    for (const group of GROUP_ORDER) {
+      const items = defs
+        .filter((def) => def.group === group && def.visible(entry))
+        .map((def) => ({ id: def.id, label: def.label(entry), danger: def.danger }))
+      if (items.length === 0) continue
+      if (rows.length > 0) rows.push({ id: `separator:${group}`, separator: true })
+      rows.push(...items)
+    }
+    return rows
   }
 
   async function run(id: EntryMenuItemId, entry: EntryMenuEntry) {
