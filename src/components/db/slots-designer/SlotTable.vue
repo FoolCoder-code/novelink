@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { ChevronDown, ChevronUp } from 'lucide-vue-next'
 import type { SlotKind } from '@/api/world'
 import { SLOT_KIND_LABELS } from '@/db/slots'
+import { useLabel } from '@/i18n/label'
 import type { DraftRow } from './useSlotsDraft'
 import { describeOptions } from './describeOptions'
 
@@ -18,6 +19,8 @@ const emit = defineEmits<{
   select: [key: string]
   move: [key: string, delta: number]
 }>()
+
+const label = useLabel()
 
 const kinds = Object.keys(SLOT_KIND_LABELS) as SlotKind[]
 const body = ref<HTMLElement | null>(null)
@@ -43,12 +46,12 @@ defineExpose({ focusRow })
       <table class="st__table">
         <thead>
           <tr>
-            <th scope="col">名稱 NAME</th>
-            <th scope="col">類型 TYPE</th>
-            <th scope="col">設定 OPTIONS</th>
+            <th scope="col">{{ label('名稱', 'NAME') }}</th>
+            <th scope="col">{{ label('類型', 'TYPE') }}</th>
+            <th scope="col">{{ label('設定', 'OPTIONS') }}</th>
             <th scope="col">必填</th>
             <th scope="col">列表顯示</th>
-            <th scope="col"><span class="st__sr">排序 Order</span></th>
+            <th scope="col"><span class="st__sr">{{ label('排序', 'Order') }}</span></th>
           </tr>
         </thead>
         <tbody ref="body">
@@ -88,7 +91,7 @@ defineExpose({ focusRow })
                 <button
                   type="button"
                   class="nl-btn nl-btn--ghost nl-btn--xs st__icon"
-                  aria-label="上移 Move up"
+                  :aria-label="label('上移', 'Move up')"
                   :disabled="disabled || index === 0"
                   @click="emit('move', row.key, -1)"
                 >
@@ -97,7 +100,7 @@ defineExpose({ focusRow })
                 <button
                   type="button"
                   class="nl-btn nl-btn--ghost nl-btn--xs st__icon"
-                  aria-label="下移 Move down"
+                  :aria-label="label('下移', 'Move down')"
                   :disabled="disabled || index === rows.length - 1"
                   @click="emit('move', row.key, 1)"
                 >
@@ -111,7 +114,7 @@ defineExpose({ focusRow })
     </div>
 
     <div class="st__kinds">
-      <h2 class="nl-label">可用的欄位類型 Slot types</h2>
+      <h2 class="nl-label">{{ label('可用的欄位類型', 'Slot types') }}</h2>
       <ul class="st__pills">
         <li v-for="kind in kinds" :key="kind">
           <span class="nl-pill st__pill">{{ SLOT_KIND_LABELS[kind] }}</span>

@@ -1,8 +1,14 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { defaultOptions, SLOT_KIND_LABELS } from '@/db/slots'
+import { useLanguageStore } from '@/stores/language'
 import SlotTable from './SlotTable.vue'
 import type { DraftRow } from './useSlotsDraft'
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
 
 function row(key: string, overrides: Partial<DraftRow> = {}): DraftRow {
   return {
@@ -145,5 +151,24 @@ describe('SlotTable', () => {
     wrapper.vm.focusRow('b')
     expect(document.activeElement).toBe(wrapper.findAll('.st__name')[1].element)
     wrapper.unmount()
+  })
+})
+
+describe('SlotTable language', () => {
+  it('shows English only when primary is English and secondary is off', () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const language = useLanguageStore()
+    language.setPrimary('en')
+    language.setSecondary('off')
+    const wrapper = mount(SlotTable, {
+      props: { rows, selectedKey: null, errors: {}, typeNames },
+      global: { plugins: [pinia] },
+    })
+    expect(wrapper.find('thead').text()).toContain('NAME')
+    expect(wrapper.find('[aria-label="Move up"]').exists()).toBe(true)
+    expect(wrapper.find('h2').text()).toBe('Slot types')
+    language.setPrimary('zh-Hant')
+    language.setSecondary('en')
   })
 })
