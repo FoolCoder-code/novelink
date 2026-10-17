@@ -1,45 +1,40 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, useId, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { X } from 'lucide-vue-next'
+import { ArrowLeftRight, X } from 'lucide-vue-next'
 import EntityShape from '@/components/db/EntityShape.vue'
 import ViewBar from '@/components/db/ViewBar.vue'
 import type { EntryRef } from '@/components/slots/types'
 import { isIpcError } from '@/api/ipc'
 import { getEntryNames, type EntryName } from '@/api/summary'
+import { useEntryNavigation } from '@/composables/useEntryNavigation'
 import { useLabel } from '@/i18n/label'
 import {
   addRelationAlias,
   createRelation,
   deleteRelation,
   deleteRelationAlias,
-  listDerivedAliases,
   listRelationAliases,
-  listRelationsForEntry,
+  listRelationEnds,
+  listRelationKinds,
+  renameRelationAlias,
   setRelationBidirectional,
   updateRelationKind,
-  type DerivedAlias,
   type Relation,
   type RelationAlias,
 } from '@/api/timeline'
 import { formatMention } from '@/db/mention'
 import { useDbStore } from '@/stores/db'
-import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 
 type Direction = 'out' | 'in' | 'both'
 type AliasSide = RelationAlias['side']
 
-interface AliasGroup {
-  side: AliasSide
-  label: string
-  items: RelationAlias[]
-  editable: boolean
-}
-
 interface RelRow {
   relation: Relation
-  aliases: RelationAlias[]
+  ownSide: AliasSide | null
+  ownValues: RelationAlias[]
+  otherValues: RelationAlias[]
   direction: Direction
   otherId: string
 }
@@ -51,14 +46,12 @@ const emit = defineEmits<{ changed: [] }>()
 const DEBOUNCE_MS = 200
 
 const db = useDbStore()
-const session = useSessionStore()
 const toast = useToastStore()
 const label = useLabel()
+const { entryPath } = useEntryNavigation()
 const uid = useId()
-const prefix = computed(() => (session.kind === 'group' ? '/group/db' : '/db'))
 
 const rows = ref<RelRow[]>([])
-const derived = ref<DerivedAlias[]>([])
 const names = ref<Record<string, EntryName>>({})
 const invalid = ref<string | null>(null)
 const confirmingId = ref<string | null>(null)
@@ -76,20 +69,53 @@ const sortOptions = computed(() => [
   { value: 'kind', label: label('種類', 'Kind') },
   { value: 'created', label: label('建立順序', 'Created') },
 ])
-const directions = computed<{ value: Direction; label: string }[]>(() => [
-  { value: 'out', label: label('指向', 'Points to') },
-  { value: 'in', label: label('被指向', 'Pointed at') },
-  { value: 'both', label: label('雙向', 'Both') },
-])
+type SentencePart = 'self' | 'other' | 'lead' | 'kind' | 'tail'
 
-function directionText(d: Direction): string {
-  if (d === 'in') return `← ${label('被指向', 'Pointed at')}`
-  if (d === 'both') return `↔ ${label('雙向', 'Both')}`
-  return `→ ${label('指向', 'Points to')}`
+// Reads "此條目 —kind→ other" for outgoing and "other —kind→ 此條目" for incoming rows.
+function sentenceOrder(row: RelRow): SentencePart[] {
+  const first: SentencePart = row.direction === 'in' ? 'other' : 'self'
+  return [first, 'lead', 'kind', 'tail', first === 'self' ? 'other' : 'self']
 }
 
+function arrowText(row: RelRow, part: 'lead' | 'tail'): string {
+  if (row.direction === 'both') return '↔'
+  return part === 'lead' ? '—' : '→'
+}
+
+// Screen readers get the direction the arrows show.
+function directionWord(row: RelRow): string {
+  if (row.direction === 'both') return label('雙向', 'Two-way')
+  return row.direction === 'in' ? label('被指向', 'Pointed at') : label('指向', 'Points to')
+}
+
+// A value is edited on the other page only when that end holds a side here.
+function editedOnOtherPage(row: RelRow): boolean {
+  return !isGroup(row) && (row.relation.bidirectional || row.relation.sourceEntryId === props.entryId)
+}
+
+const NEW_KIND = 'new'
+const kinds = ref<string[]>([])
+const kindText = reactive<Record<string, string>>({})
+const kindFocus = ref<string | null>(null)
+const kindActive = ref(-1)
+
 const newKind = ref('')
-const direction = ref<Direction>('out')
+const selfIsSource = ref(true)
+const bidirectional = ref(false)
+const addDirection = computed<Direction>(() => (bidirectional.value ? 'both' : selfIsSource.value ? 'out' : 'in'))
+const selfName = computed(() => names.value[props.entryId]?.name ?? label('此條目', 'This entry'))
+// The chip on the left is always this entry, so an incoming relation points left.
+const addArrows = computed(() => {
+  const d = addDirection.value
+  if (d === 'both') return { lead: '↔', tail: '↔' }
+  return d === 'in' ? { lead: '←', tail: '—' } : { lead: '—', tail: '→' }
+})
+const preview = computed(() => {
+  const target = picked.value?.name ?? label('對象', 'Target')
+  const kind = newKind.value.trim() || label('種類', 'Kind')
+  if (bidirectional.value) return `${selfName.value} ↔${kind}↔ ${target}`
+  return selfIsSource.value ? `${selfName.value} —${kind}→ ${target}` : `${target} —${kind}→ ${selfName.value}`
+})
 const query = ref('')
 const picked = ref<EntryRef | null>(null)
 const results = ref<EntryRef[]>([])
@@ -99,6 +125,39 @@ const listId = `${uid}-list`
 const comboId = `${uid}-target`
 const kindId = `${uid}-kind`
 let timer: ReturnType<typeof setTimeout> | undefined
+
+function kindQuery(key: string): string {
+  return key === NEW_KIND ? newKind.value : (kindText[key] ?? '')
+}
+
+// Suggestions come from the project and its group. The exact typed text is not repeated.
+function kindOptions(key: string): string[] {
+  if (kindFocus.value !== key) return []
+  const q = kindQuery(key).trim()
+  return kinds.value.filter((k) => k !== q && k.includes(q)).slice(0, 8)
+}
+
+function kindListId(key: string): string {
+  return `${uid}-kinds-${key}`
+}
+
+function kindOptionId(key: string, i: number): string {
+  return `${uid}-kind-${key}-${i}`
+}
+
+function kindActiveId(key: string): string | undefined {
+  return kindActive.value >= 0 && kindOptions(key)[kindActive.value] ? kindOptionId(key, kindActive.value) : undefined
+}
+
+function openKinds(key: string) {
+  kindFocus.value = key
+  kindActive.value = -1
+}
+
+function closeKinds() {
+  kindFocus.value = null
+  kindActive.value = -1
+}
 
 function reportError(e: unknown) {
   if (isIpcError(e) && e.code === 'notFound') toast.push(label('這是群組的關係，請在群組中修改', 'This relation belongs to the group'))
@@ -141,25 +200,37 @@ const groups = computed(() => {
   return [...byKind].map(([kind, items]) => ({ key: kind, label: kind, items }))
 })
 
+function otherOf(relation: Relation, id: string): string {
+  return relation.sourceEntryId === id ? relation.targetEntryId : relation.sourceEntryId
+}
+
+// Legacy 'source' rows on one-way relations are hidden.
+function valuesOn(relation: Relation, aliases: RelationAlias[], side: AliasSide | null): RelationAlias[] {
+  if (side === null) return []
+  return aliases.filter((a) => a.side === side && (relation.bidirectional || a.side !== 'source'))
+}
+
 async function load() {
   const id = props.entryId
   try {
-    const [list, derivedList] = await Promise.all([listRelationsForEntry(id), listDerivedAliases(id)])
-    const aliasLists = await Promise.all(list.map((r) => listRelationAliases(r.id)))
-    const others = [
-      ...new Set(list.map((r) => (r.sourceEntryId === id ? r.targetEntryId : r.sourceEntryId))),
-    ]
-    const found = others.length > 0 ? await getEntryNames(others) : []
+    const [ends, kindList] = await Promise.all([listRelationEnds(id), listRelationKinds()])
+    kinds.value = kindList
+    const aliasLists = await Promise.all(ends.map((end) => listRelationAliases(end.relation.id)))
+    const others = [...new Set(ends.map((end) => otherOf(end.relation, id)))]
+    const found = await getEntryNames([...new Set([id, ...others])])
     if (props.entryId !== id) return
     names.value = Object.fromEntries(found.map((n) => [n.id, n]))
-    derived.value = derivedList
-    rows.value = list.map((relation, i) => {
+    rows.value = ends.map(({ relation, ownSide, otherSide }, i) => {
       const out = relation.sourceEntryId === id
+      const aliases = aliasLists[i]
+      const mySide: AliasSide = out ? 'source' : 'target'
       return {
         relation,
-        aliases: aliasLists[i],
+        ownSide,
+        ownValues: valuesOn(relation, aliases, ownSide ?? mySide),
+        otherValues: valuesOn(relation, aliases, otherSide),
         direction: relation.bidirectional ? 'both' : out ? 'out' : 'in',
-        otherId: out ? relation.targetEntryId : relation.sourceEntryId,
+        otherId: otherOf(relation, id),
       }
     })
   } catch (e) {
@@ -179,24 +250,72 @@ async function mutate(task: () => Promise<unknown>): Promise<boolean> {
   return true
 }
 
-async function commitKind(row: RelRow, event: Event) {
-  const input = event.target as HTMLInputElement
-  const kind = input.value.trim()
+function valueOf(event: Event): string {
+  return (event.target as HTMLInputElement).value
+}
+
+// Typed text lives in kindText until the commit settles; a failed commit shows the stored kind again.
+async function commitKind(row: RelRow, text: string) {
+  const id = row.relation.id
+  const kind = text.trim()
   if (!kind) {
     invalid.value = kindField(row)
     toast.push(label('種類不可為空', 'Kind is required'))
     return
   }
   invalid.value = null
-  if (kind === row.relation.kind) return
-  const ok = await mutate(() => updateRelationKind(row.relation.id, kind))
-  if (!ok) input.value = row.relation.kind
+  closeKinds()
+  kindText[id] = kind
+  if (kind !== row.relation.kind) await mutate(() => updateRelationKind(id, kind))
+  delete kindText[id]
 }
 
 function revertKind(row: RelRow, event: Event) {
-  const input = event.target as HTMLInputElement
-  input.value = row.relation.kind
+  delete kindText[row.relation.id]
+  closeKinds()
   invalid.value = null
+  ;(event.target as HTMLInputElement).value = row.relation.kind
+}
+
+function typeKind(key: string, event: Event) {
+  if (key === NEW_KIND) newKind.value = valueOf(event)
+  else kindText[key] = valueOf(event)
+  invalid.value = null
+  openKinds(key)
+}
+
+function pickKind(key: string, kind: string, row: RelRow | null) {
+  closeKinds()
+  if (key === NEW_KIND) newKind.value = kind
+  else if (row) void commitKind(row, kind)
+}
+
+function onKindKey(event: KeyboardEvent, key: string, row: RelRow | null) {
+  const options = kindOptions(key)
+  if (event.key === 'Escape') {
+    if (options.length > 0) {
+      event.preventDefault()
+      closeKinds()
+    } else if (row) {
+      revertKind(row, event)
+    }
+    return
+  }
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    if (options.length === 0) return
+    event.preventDefault()
+    const step = event.key === 'ArrowDown' ? 1 : -1
+    kindActive.value = (kindActive.value + step + options.length) % options.length
+  } else if (event.key === 'Enter') {
+    const choice = options[kindActive.value]
+    if (choice !== undefined) {
+      event.preventDefault()
+      pickKind(key, choice, row)
+    } else if (row) {
+      event.preventDefault()
+      void commitKind(row, valueOf(event))
+    }
+  }
 }
 
 async function removeRelation(row: RelRow) {
@@ -204,8 +323,23 @@ async function removeRelation(row: RelRow) {
   await mutate(() => deleteRelation(row.relation.id))
 }
 
-function mentionOf(alias: DerivedAlias, index: number): string {
-  return formatMention({ handle: props.handle, head: alias.head, other: alias.otherHandle, idx: index + 1 })
+function isEditable(row: RelRow): boolean {
+  return row.ownSide !== null && !isGroup(row)
+}
+
+// Only a one-way relation from this entry has no own side to edit.
+function isOneWaySource(row: RelRow): boolean {
+  return !row.relation.bidirectional && row.relation.sourceEntryId === props.entryId && !isGroup(row)
+}
+
+// A side's values are held by the entry at that side. Index follows the side's sort order.
+function mentionFor(row: RelRow, alias: RelationAlias, index: number): string | null {
+  const otherHandle = names.value[row.otherId]?.handle
+  if (!otherHandle) return null
+  const iAmSource = row.relation.sourceEntryId === props.entryId
+  const heldByMe = (alias.side === 'source') === iAmSource
+  const [holder, other] = heldByMe ? [props.handle, otherHandle] : [otherHandle, props.handle]
+  return formatMention({ handle: holder, head: row.relation.kind, other, idx: index + 1 })
 }
 
 async function copyMention(text: string) {
@@ -216,55 +350,48 @@ async function copyMention(text: string) {
   }
 }
 
-function draftKey(relationId: string, side: AliasSide): string {
-  return `${relationId}:${side}`
-}
-
 function kindField(row: RelRow): string {
   return `kind:${row.relation.id}`
 }
 
-function aliasField(row: RelRow, group: AliasGroup): string {
-  return `alias:${draftKey(row.relation.id, group.side)}`
-}
-
-// One-way: only the source's aliases, editable at the source end. Two-way: both ends.
-// Group relations are read-only here, so their aliases never become editable.
-function aliasGroups(row: RelRow): AliasGroup[] {
-  const own = !isGroup(row)
-  const mine: AliasSide = row.relation.sourceEntryId === props.entryId ? 'source' : 'target'
-  if (!row.relation.bidirectional) {
-    return mine === 'source'
-      ? [{ side: 'source', label: label('此條目的稱呼', 'Aliases here'), items: row.aliases, editable: own }]
-      : [{ side: 'source', label: label('對方的稱呼', 'Aliases there'), items: row.aliases, editable: false }]
-  }
-  const theirs: AliasSide = mine === 'source' ? 'target' : 'source'
-  return [
-    { side: mine, label: label('此條目的稱呼', 'Aliases here'), items: row.aliases.filter((a) => a.side === mine), editable: own },
-    { side: theirs, label: label('對方的稱呼', 'Aliases there'), items: row.aliases.filter((a) => a.side === theirs), editable: own },
-  ]
+function aliasField(row: RelRow): string {
+  return `alias:${row.relation.id}`
 }
 
 async function setBidirectional(row: RelRow) {
   await mutate(() => setRelationBidirectional(row.relation.id, !row.relation.bidirectional))
 }
 
-async function addAlias(row: RelRow, group: AliasGroup) {
-  const key = draftKey(row.relation.id, group.side)
-  const text = (aliasDrafts[key] ?? '').trim()
+async function addAlias(row: RelRow) {
+  const side = row.ownSide
+  if (side === null) return
+  const text = (aliasDrafts[row.relation.id] ?? '').trim()
   if (!text) {
-    invalid.value = aliasField(row, group)
+    invalid.value = aliasField(row)
     toast.push(label('別名不可為空', 'Alias is required'))
     return
   }
-  if (group.items.some((a) => a.text === text)) {
-    invalid.value = aliasField(row, group)
+  if (row.ownValues.some((a) => a.text === text)) {
+    invalid.value = aliasField(row)
     toast.push(label('別名重複', 'Duplicate alias'))
     return
   }
   invalid.value = null
-  const ok = await mutate(() => addRelationAlias(row.relation.id, text, group.side))
-  if (ok) aliasDrafts[key] = ''
+  const ok = await mutate(() => addRelationAlias(row.relation.id, text, side))
+  if (ok) aliasDrafts[row.relation.id] = ''
+}
+
+async function renameAlias(alias: RelationAlias, event: Event) {
+  const input = event.target as HTMLInputElement
+  const text = input.value.trim()
+  if (!text) {
+    input.value = alias.text
+    toast.push(label('別名不可為空', 'Alias is required'))
+    return
+  }
+  if (text === alias.text) return
+  const ok = await mutate(() => renameRelationAlias(alias.id, text))
+  if (!ok) input.value = alias.text
 }
 
 async function removeAlias(alias: RelationAlias) {
@@ -311,16 +438,6 @@ function onComboKey(event: KeyboardEvent) {
   }
 }
 
-function onDirKey(event: KeyboardEvent, index: number) {
-  const step = ({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 } as Record<string, number>)[event.key]
-  if (!step) return
-  event.preventDefault()
-  const next = (index + step + directions.value.length) % directions.value.length
-  direction.value = directions.value[next].value
-  const buttons = (event.currentTarget as HTMLElement).parentElement?.querySelectorAll<HTMLElement>('[role="radio"]')
-  buttons?.[next]?.focus()
-}
-
 async function addRelation() {
   const kind = newKind.value.trim()
   const target = picked.value
@@ -341,8 +458,8 @@ async function addRelation() {
   }
   invalid.value = null
   const [source, dest] =
-    direction.value === 'in' ? [target.id, props.entryId] : [props.entryId, target.id]
-  const ok = await mutate(() => createRelation(source, dest, kind, direction.value === 'both'))
+    addDirection.value === 'in' ? [target.id, props.entryId] : [props.entryId, target.id]
+  const ok = await mutate(() => createRelation(source, dest, kind, bidirectional.value))
   if (!ok) return
   newKind.value = ''
   query.value = ''
@@ -353,7 +470,6 @@ watch(
   () => props.entryId,
   () => {
     rows.value = []
-    derived.value = []
     invalid.value = null
     confirmingId.value = null
     void load()
@@ -381,103 +497,166 @@ onBeforeUnmount(() => clearTimeout(timer))
     <table class="rt__table">
       <thead>
         <tr>
-          <th scope="col">{{ label('方向', 'Direction') }}</th>
-          <th scope="col">{{ label('種類', 'Kind') }}</th>
-          <th scope="col">{{ label('對象', 'Target') }}</th>
-          <th scope="col">{{ label('此關係下的別名', 'Aliases in context') }}</th>
+          <th scope="col">{{ label('關係', 'Relation') }}</th>
+          <th scope="col">{{ label('對方對此條目的稱呼', 'Their names for this') }}</th>
+          <th scope="col">{{ label('此條目對對方的稱呼', 'Names here for them') }}</th>
           <th scope="col"><span class="rt__sr">{{ label('操作', 'Actions') }}</span></th>
         </tr>
       </thead>
       <tbody v-if="rows.length === 0">
         <tr>
-          <td colspan="5" class="nl-help">{{ label('尚無關係', 'No relations yet') }}</td>
+          <td colspan="6" class="nl-help">{{ label('尚無關係', 'No relations yet') }}</td>
         </tr>
       </tbody>
       <template v-else>
       <tbody v-for="group in groups" :key="group.key">
         <tr v-if="group.label">
-          <th scope="rowgroup" colspan="5" class="rt__group">{{ group.label }}</th>
+          <th scope="rowgroup" colspan="6" class="rt__group">{{ group.label }}</th>
         </tr>
         <tr v-for="row in group.items" :key="row.relation.id">
           <td>
-            <span v-if="isGroup(row)">{{ directionText(row.direction) }}</span>
-            <span v-else class="nl-switch">
-              <span>{{ directionText(row.direction) }}</span>
-              <button
-                type="button"
-                role="switch"
-                class="nl-switch__track"
-                :aria-label="label('雙向', 'Both')"
-                :aria-checked="row.relation.bidirectional ? 'true' : 'false'"
-                @click="setBidirectional(row)"
-              />
-            </span>
-          </td>
-          <td>
-            <span v-if="isGroup(row)" class="rt__kind-group">
-              <span>{{ row.relation.kind }}</span>
-              <span class="rt__origin" :title="label('這是群組的關係，請在群組中修改', 'This relation belongs to the group')">↓ {{ label('群組', 'Group') }}</span>
-            </span>
-            <input
-              v-else
-              class="nl-input rt__kind"
-              type="text"
-              :aria-label="label('種類', 'Kind')"
-              :value="row.relation.kind"
-              :aria-invalid="invalid === kindField(row) ? 'true' : undefined"
-              @input="invalid = null"
-              @change="commitKind(row, $event)"
-              @keydown.esc="revertKind(row, $event)"
-            />
-          </td>
-          <td>
-            <span class="rt__target">
-              <EntityShape
-                :shape="typeOf(row.otherId)?.entryType.shape ?? 'circle'"
-                :color="typeOf(row.otherId)?.entryType.color ?? ''"
-                :label="typeOf(row.otherId)?.entryType.name ?? label('未知類型', 'Unknown type')"
-              />
-              <RouterLink
-                v-if="names[row.otherId]"
-                :to="`${prefix}/${names[row.otherId].typeId}/${row.otherId}`"
-              >{{ nameOf(row.otherId) }}</RouterLink>
-              <span v-else>{{ nameOf(row.otherId) }}</span>
-            </span>
-          </td>
-          <td>
-            <div v-for="group in aliasGroups(row)" :key="group.side + group.label" class="rt__aliases">
-              <span class="rt__alias-label">{{ group.label }}</span>
-              <ul class="rt__pills" :aria-label="group.label">
-                <li v-for="alias in group.items" :key="alias.id" class="nl-pill">
-                  {{ alias.text }}
-                  <button
-                    v-if="group.editable"
-                    type="button"
-                    class="nl-pill__x"
-                    :aria-label="`${label('移除關係別名', 'Remove')} ${alias.text}`"
-                    @click="removeAlias(alias)"
+            <div class="rt__sentence">
+              <template v-for="part in sentenceOrder(row)" :key="part">
+                <span v-if="part === 'self'" class="rt__party">{{ label('此條目', 'This entry') }}</span>
+                <span v-else-if="part === 'other'" class="rt__party">
+                  <EntityShape
+                    :shape="typeOf(row.otherId)?.entryType.shape ?? 'circle'"
+                    :color="typeOf(row.otherId)?.entryType.color ?? ''"
+                    :label="typeOf(row.otherId)?.entryType.name ?? label('未知類型', 'Unknown type')"
+                  />
+                  <RouterLink
+                    v-if="names[row.otherId]"
+                    :to="entryPath(names[row.otherId].typeId, row.otherId)"
+                  >{{ nameOf(row.otherId) }}</RouterLink>
+                  <span v-else>{{ nameOf(row.otherId) }}</span>
+                </span>
+                <span v-else-if="part === 'kind' && isGroup(row)" class="rt__party">{{ row.relation.kind }}</span>
+                <span v-else-if="part === 'kind'" class="rt__kind-wrap">
+                  <input
+                    class="nl-input rt__kind"
+                    type="text"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    :aria-label="label('種類', 'Kind')"
+                    :value="kindText[row.relation.id] ?? row.relation.kind"
+                    :aria-invalid="invalid === kindField(row) ? 'true' : undefined"
+                    :aria-expanded="kindOptions(row.relation.id).length > 0 ? 'true' : 'false'"
+                    :aria-controls="kindListId(row.relation.id)"
+                    :aria-activedescendant="kindActiveId(row.relation.id)"
+                    @input="typeKind(row.relation.id, $event)"
+                    @focus="openKinds(row.relation.id)"
+                    @blur="closeKinds"
+                    @change="commitKind(row, valueOf($event))"
+                    @keydown="onKindKey($event, row.relation.id, row)"
+                  />
+                  <ul
+                    v-if="kindOptions(row.relation.id).length > 0"
+                    :id="kindListId(row.relation.id)"
+                    role="listbox"
+                    :aria-label="label('種類', 'Kind')"
+                    class="rt__list rt__list--kind"
                   >
-                    <X :size="10" aria-hidden="true" />
-                  </button>
-                </li>
-              </ul>
-              <form
-                v-if="group.editable"
-                class="rt__alias-form"
-                @submit.prevent="addAlias(row, group)"
-              >
+                    <li
+                      v-for="(kind, i) in kindOptions(row.relation.id)"
+                      :id="kindOptionId(row.relation.id, i)"
+                      :key="kind"
+                      role="option"
+                      :aria-selected="i === kindActive ? 'true' : 'false'"
+                      class="rt__option"
+                      @mousedown.prevent="pickKind(row.relation.id, kind, row)"
+                    >
+                      {{ kind }}
+                    </li>
+                  </ul>
+                </span>
+                <span v-else class="rt__arrow" aria-hidden="true">{{ arrowText(row, part) }}</span>
+              </template>
+              <span class="rt__sr">{{ directionWord(row) }}</span>
+            </div>
+            <div class="rt__switch-row">
+              <span v-if="isGroup(row)" class="rt__origin" :title="label('這是群組的關係，請在群組中修改', 'This relation belongs to the group')">↓ {{ label('群組', 'Group') }}</span>
+              <template v-if="!isGroup(row) || row.relation.bidirectional">
+                <span :id="`${uid}-bi-${row.relation.id}`" class="rt__switch-label">{{ label('雙向', 'Two-way') }}</span>
+                <button
+                  v-if="!isGroup(row)"
+                  type="button"
+                  role="switch"
+                  class="nl-switch__track"
+                  :aria-labelledby="`${uid}-bi-${row.relation.id}`"
+                  :aria-checked="row.relation.bidirectional ? 'true' : 'false'"
+                  @click="setBidirectional(row)"
+                />
+              </template>
+            </div>
+          </td>
+          <td>
+            <ul class="rt__pills" :aria-label="label('對方對此條目的稱呼', 'Their names for this')">
+              <li v-for="(alias, i) in row.ownValues" :key="alias.id" class="nl-pill rt__value">
                 <input
-                  v-model="aliasDrafts[draftKey(row.relation.id, group.side)]"
+                  v-if="isEditable(row)"
                   type="text"
                   class="nl-input rt__alias-input"
-                  :aria-label="`${group.label} ${label('新增關係別名', 'Add alias')}`"
-                  :placeholder="label('新別名', 'New alias')"
-                  :aria-invalid="invalid === aliasField(row, group) ? 'true' : undefined"
-                  @input="invalid = null"
+                  :value="alias.text"
+                  :aria-label="`${label('重新命名', 'Rename')} ${alias.text}`"
+                  @change="renameAlias(alias, $event)"
                 />
-                <button type="submit" class="nl-btn nl-btn--secondary nl-btn--xs">{{ label('新增', 'Add') }}</button>
-              </form>
-            </div>
+                <span v-else>{{ alias.text }}</span>
+                <button
+                  v-if="mentionFor(row, alias, i)"
+                  type="button"
+                  class="nl-btn nl-btn--ghost nl-btn--xs"
+                  :aria-label="`${label('複製引用', 'Copy')} ${mentionFor(row, alias, i)}`"
+                  @click="copyMention(mentionFor(row, alias, i)!)"
+                >
+                  {{ label('複製', 'Copy') }}
+                </button>
+                <button
+                  v-if="isEditable(row)"
+                  type="button"
+                  class="nl-pill__x"
+                  :aria-label="`${label('移除關係別名', 'Remove')} ${alias.text}`"
+                  @click="removeAlias(alias)"
+                >
+                  <X :size="10" aria-hidden="true" />
+                </button>
+              </li>
+            </ul>
+            <span v-if="isOneWaySource(row)" class="nl-help">
+              {{ label('稱呼請在被指向的條目頁面設定', 'Set names on the pointed-at entry') }}
+            </span>
+            <form v-if="isEditable(row)" class="rt__alias-form" @submit.prevent="addAlias(row)">
+              <input
+                v-model="aliasDrafts[row.relation.id]"
+                type="text"
+                class="nl-input rt__alias-input"
+                :aria-label="`${label('對方對此條目的稱呼', 'Their names for this')} ${label('新增關係別名', 'Add alias')}`"
+                :placeholder="label('新別名', 'New alias')"
+                :aria-invalid="invalid === aliasField(row) ? 'true' : undefined"
+                @input="invalid = null"
+              />
+              <button type="submit" class="nl-btn nl-btn--secondary nl-btn--xs">{{ label('新增', 'Add') }}</button>
+            </form>
+          </td>
+          <td>
+            <ul class="rt__pills" :aria-label="label('此條目對對方的稱呼', 'Names here for them')">
+              <li v-for="(alias, i) in row.otherValues" :key="alias.id" class="nl-pill rt__value">
+                <span>{{ alias.text }}</span>
+                <button
+                  v-if="mentionFor(row, alias, i)"
+                  type="button"
+                  class="nl-btn nl-btn--ghost nl-btn--xs"
+                  :aria-label="`${label('複製引用', 'Copy')} ${mentionFor(row, alias, i)}`"
+                  @click="copyMention(mentionFor(row, alias, i)!)"
+                >
+                  {{ label('複製', 'Copy') }}
+                </button>
+              </li>
+            </ul>
+            <RouterLink
+              v-if="names[row.otherId] && editedOnOtherPage(row)"
+              class="rt__hint"
+              :to="entryPath(names[row.otherId].typeId, row.otherId)"
+            >{{ label('到對方頁面設定', 'Set on their page') }}</RouterLink>
           </td>
           <td>
             <button
@@ -503,58 +682,62 @@ onBeforeUnmount(() => clearTimeout(timer))
       </template>
     </table>
 
-    <div v-if="derived.length > 0" class="rt__derived">
-      <h3 class="rt__sub">{{ label('派生別名', 'Derived aliases') }}</h3>
-      <ul class="rt__derived-list">
-        <li v-for="alias in derived" :key="alias.key" class="rt__derived-row">
-          <span class="rt__mono">{{ alias.key }}</span>
-          <ul class="rt__pills" :aria-label="`${alias.key} ${label('別名值', 'Values')}`">
-            <li v-for="(value, i) in alias.values" :key="value.id" class="nl-pill">
-              {{ value.text }}
-              <span class="rt__mono">{{ mentionOf(alias, i) }}</span>
-              <button
-                type="button"
-                class="nl-btn nl-btn--ghost nl-btn--xs"
-                :aria-label="`${label('複製引用', 'Copy')} ${mentionOf(alias, i)}`"
-                @click="copyMention(mentionOf(alias, i))"
-              >
-                {{ label('複製', 'Copy') }}
-              </button>
-            </li>
-          </ul>
-          <span v-if="alias.values.length === 0" class="nl-help">{{ label('尚無別名值', 'No alias values yet') }}</span>
-        </li>
-      </ul>
-    </div>
-
     <form class="rt__form" :aria-label="label('新增關係', 'Add relation')" @submit.prevent="addRelation">
-      <label class="nl-label" :for="kindId">{{ label('種類', 'Kind') }}</label>
-      <input
-        :id="kindId"
-        v-model="newKind"
-        type="text"
-        class="nl-input rt__form-kind"
-        :aria-invalid="invalid === 'newKind' ? 'true' : undefined"
-        @input="invalid = null"
-      />
-
-      <div class="nl-seg" role="radiogroup" :aria-label="label('方向', 'Direction')">
-        <button
-          v-for="(opt, i) in directions"
-          :key="opt.value"
-          type="button"
-          class="nl-seg__item"
-          role="radio"
-          :aria-checked="direction === opt.value ? 'true' : 'false'"
-          :tabindex="direction === opt.value ? 0 : -1"
-          @click="direction = opt.value"
-          @keydown="onDirKey($event, i)"
-        >
-          {{ opt.label }}
-        </button>
+      <div class="rt__field">
+        <span class="nl-label">{{ label('此條目', 'This entry') }}</span>
+        <span class="rt__chip">{{ selfName }}</span>
       </div>
+      <button
+        type="button"
+        class="nl-btn nl-btn--ghost nl-btn--xs rt__swap"
+        :disabled="bidirectional"
+        :aria-label="label('交換方向', 'Swap direction')"
+        @click="selfIsSource = !selfIsSource"
+      >
+        <ArrowLeftRight :size="14" aria-hidden="true" />
+      </button>
+      <span class="rt__arrow" aria-hidden="true">{{ addArrows.lead }}</span>
+      <div class="rt__field rt__kind-wrap">
+        <label class="nl-label" :for="kindId">{{ label('種類', 'Kind') }}</label>
+        <input
+          :id="kindId"
+          type="text"
+          role="combobox"
+          aria-autocomplete="list"
+          class="nl-input rt__form-kind"
+          :value="newKind"
+          :aria-invalid="invalid === 'newKind' ? 'true' : undefined"
+          :aria-expanded="kindOptions(NEW_KIND).length > 0 ? 'true' : 'false'"
+          :aria-controls="kindListId(NEW_KIND)"
+          :aria-activedescendant="kindActiveId(NEW_KIND)"
+          @input="typeKind(NEW_KIND, $event)"
+          @focus="openKinds(NEW_KIND)"
+          @blur="closeKinds"
+          @keydown="onKindKey($event, NEW_KIND, null)"
+        />
+        <ul
+          v-if="kindOptions(NEW_KIND).length > 0"
+          :id="kindListId(NEW_KIND)"
+          role="listbox"
+          :aria-label="label('種類', 'Kind')"
+          class="rt__list rt__list--kind"
+        >
+          <li
+            v-for="(kind, i) in kindOptions(NEW_KIND)"
+            :id="kindOptionId(NEW_KIND, i)"
+            :key="kind"
+            role="option"
+            :aria-selected="i === kindActive ? 'true' : 'false'"
+            class="rt__option"
+            @mousedown.prevent="pickKind(NEW_KIND, kind, null)"
+          >
+            {{ kind }}
+          </li>
+        </ul>
+      </div>
+      <span class="rt__arrow" aria-hidden="true">{{ addArrows.tail }}</span>
 
-      <div class="rt__combo">
+      <div class="rt__combo rt__field">
         <label class="nl-label" :for="comboId">{{ label('對象', 'Target') }}</label>
         <input
           :id="comboId"
@@ -587,7 +770,23 @@ onBeforeUnmount(() => clearTimeout(timer))
         </ul>
       </div>
 
+      <div class="rt__field">
+        <span :id="`${uid}-new-bi`" class="nl-label">{{ label('雙向', 'Two-way') }}</span>
+        <div class="rt__switch-box">
+          <button
+            type="button"
+            role="switch"
+            class="nl-switch__track"
+            :aria-labelledby="`${uid}-new-bi`"
+            :aria-checked="bidirectional ? 'true' : 'false'"
+            @click="bidirectional = !bidirectional"
+          />
+        </div>
+      </div>
+
       <button type="submit" class="nl-btn nl-btn--secondary nl-btn--sm">＋ {{ label('新增關係', 'Add relation') }}</button>
+      <p class="rt__preview" aria-live="polite">{{ preview }}</p>
+      <p class="nl-help rt__note">{{ label('稱呼請在被指向的條目頁面設定', 'Names are set on the pointed-at entry page') }}</p>
     </form>
   </section>
 </template>
@@ -645,63 +844,76 @@ onBeforeUnmount(() => clearTimeout(timer))
 .rt__kind {
   width: 96px;
 }
-.rt__sub {
-  margin: 0;
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 600;
-}
-.rt__derived {
-  display: grid;
-  gap: var(--space-2);
-}
-.rt__derived-list {
-  display: grid;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.rt__derived-row {
+.rt__sentence {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
-.rt__mono {
-  color: var(--ink);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 16px;
-}
-.rt__kind-group {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.rt__origin {
-  color: var(--ink-muted);
-  font-size: 12px;
-}
-.rt__target {
+.rt__party {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
 }
-.rt__target a {
+.rt__party a {
   color: var(--accent-text);
 }
-.rt__aliases {
+.rt__arrow {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-md);
+  color: var(--ink-muted);
+}
+.rt__switch-box {
+  display: flex;
+  align-items: center;
+  height: var(--control-md);
+}
+.rt__switch-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  margin-top: 4px;
 }
-.rt__alias-label {
+.rt__switch-label {
   color: var(--ink-muted);
   font-size: 12px;
+}
+.rt__origin {
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+.rt__field {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+.rt__chip {
+  display: inline-flex;
+  align-items: center;
+  height: var(--control-md);
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 14px;
+}
+.rt__swap {
+  align-self: end;
+  height: var(--control-md);
+}
+.rt__preview {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+}
+.rt__note {
+  flex-basis: 100%;
+  margin: 0;
 }
 .rt__pills {
   display: flex;
@@ -711,10 +923,18 @@ onBeforeUnmount(() => clearTimeout(timer))
   padding: 0;
   list-style: none;
 }
+.rt__value {
+  gap: 6px;
+}
+.rt__hint {
+  color: var(--accent-text);
+  font-size: 12px;
+}
 .rt__alias-form {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  margin-top: 6px;
 }
 .rt__alias-input {
   width: 120px;
@@ -758,6 +978,16 @@ onBeforeUnmount(() => clearTimeout(timer))
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-md);
+}
+.rt__kind-wrap {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+.rt__list--kind {
+  right: auto;
+  min-width: 160px;
 }
 .rt__option {
   min-height: var(--control-sm);

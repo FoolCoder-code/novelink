@@ -5,7 +5,7 @@ import { h, type Component } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { getEntryNames, getTypeCounts } from '@/api/summary'
 import { getEntry, listEntryAliases, listTypes, type EffectiveAlias, type EffectiveEntry, type EffectiveType } from '@/api/world'
-import { listDerivedAliases, listRelationsForEntry } from '@/api/timeline'
+import { listRelationEnds, listRelationKinds } from '@/api/timeline'
 import HandleField from '@/components/db/entry/HandleField.vue'
 import RelationsTable from '@/components/db/entry/RelationsTable.vue'
 import { useDbStore } from '@/stores/db'
@@ -88,8 +88,8 @@ beforeEach(() => {
   vi.mocked(getTypeCounts).mockResolvedValue([])
   vi.mocked(getEntry).mockImplementation((id) => Promise.resolve(entryOf(id)))
   vi.mocked(listEntryAliases).mockResolvedValue(aliases)
-  vi.mocked(listRelationsForEntry).mockResolvedValue([])
-  vi.mocked(listDerivedAliases).mockResolvedValue([])
+  vi.mocked(listRelationEnds).mockResolvedValue([])
+  vi.mocked(listRelationKinds).mockResolvedValue([])
   vi.mocked(getEntryNames).mockResolvedValue([])
 })
 
@@ -116,10 +116,16 @@ describe('DbRelationsView header', () => {
     expect(header(wrapper).attributes('data-conflict')).toBe('true')
   })
 
+  it('loads the relations tab without an error toast', async () => {
+    const { toast } = await mountView()
+    expect(toast.current).toBeFalsy()
+  })
+
   it('does not render the handle field on the relations tab', async () => {
     const { wrapper } = await mountView()
     expect(wrapper.findComponent(HandleField).exists()).toBe(false)
-    expect(wrapper.find('[role="switch"]').exists()).toBe(false)
+    const switches = wrapper.findAll('[role="switch"]')
+    expect(switches.every((s) => s.element.closest('form.rt__form') !== null)).toBe(true)
   })
 
   it('has no save button on the page', async () => {
