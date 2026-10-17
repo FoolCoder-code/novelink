@@ -6,7 +6,7 @@ import { useEntryDraft } from '@/components/db/entry/useEntryDraft'
 import SlotField from '@/components/slots/SlotField.vue'
 import { isIpcError } from '@/api/ipc'
 import { saveEntry } from '@/api/save'
-import { getEntry, listEntryAliases, listEntryValues, type EffectiveEntry } from '@/api/world'
+import { getEntry, listEntryValues, type EffectiveEntry } from '@/api/world'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
@@ -116,14 +116,10 @@ async function load() {
       if (token === seq) entry.value = null
       return
     }
-    const [found, values, aliases] = await Promise.all([
-      getEntry(id),
-      listEntryValues(id),
-      listEntryAliases(id),
-    ])
+    const [found, values] = await Promise.all([getEntry(id), listEntryValues(id)])
     if (token !== seq) return
     entry.value = found
-    entryName.value = aliases.find((a) => a.isPrimary)?.text ?? ''
+    entryName.value = found.name
     draft.reset({ source: found.source, values })
     const ids = relationIds()
     if (ids.length > 0) await db.cacheNames(ids)
