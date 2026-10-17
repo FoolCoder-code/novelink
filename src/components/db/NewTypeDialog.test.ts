@@ -151,7 +151,14 @@ describe('NewTypeDialog pickers', () => {
   it('renders one labelled swatch per palette token, then the custom radio, in order', () => {
     setup()
     const labels = colorOptions().map((b) => b.textContent?.trim())
-    expect(labels).toEqual(['角色色', '地點色', '物品色', '勢力色', '事件色', '自訂 Custom'])
+    expect(labels).toEqual([
+      '角色色 Character color',
+      '地點色 Location color',
+      '物品色 Item color',
+      '勢力色 Faction color',
+      '事件色 Event color',
+      '自訂 Custom',
+    ])
     expect(labels).toHaveLength(ENTITY_COLOR_TOKENS.length + 1)
   })
 
@@ -250,7 +257,7 @@ describe('NewTypeDialog validation', () => {
     setup()
     primaryButton().click()
     await flushPromises()
-    expect(useToastStore().current).toMatchObject({ text: '請輸入名稱', kind: 'error' })
+    expect(useToastStore().current).toMatchObject({ text: '請輸入名稱 Enter a name', kind: 'error' })
     expect(nameInput().getAttribute('aria-invalid')).toBe('true')
     expect(nameInput().closest('.nl-field')?.classList).toContain('nl-field--error')
     expect(document.activeElement).toBe(nameInput())
@@ -263,7 +270,7 @@ describe('NewTypeDialog validation', () => {
     await typeName('  hero ')
     primaryButton().click()
     await flushPromises()
-    expect(useToastStore().current?.text).toBe('已有同名類型')
+    expect(useToastStore().current?.text).toBe('已有同名類型 A type with this name exists')
     expect(nameInput().getAttribute('aria-invalid')).toBe('true')
     expect(createType).not.toHaveBeenCalled()
   })
