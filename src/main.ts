@@ -5,6 +5,7 @@ import { router } from './router'
 import { useLanguageStore } from './stores/language'
 import { useThemeStore } from './stores/theme'
 import './styles/tokens.css'
+import './styles/fonts.css'
 import './styles/bundle.css'
 import './styles/base.css'
 
