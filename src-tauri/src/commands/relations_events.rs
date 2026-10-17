@@ -14,10 +14,10 @@ use crate::db::events::{
     list_events, list_lanes, list_unscheduled, rename_lane, reorder_lanes, update_event,
 };
 use crate::db::relations::{
-    Relation, RelationAlias, add_relation_alias_side, create_relation_with, delete_relation,
-    delete_relation_alias, list_alias_options_for_entry, list_relation_aliases,
-    list_relations_for_entry, rename_relation_alias, set_relation_bidirectional,
-    update_relation_kind,
+    DerivedAlias, Relation, RelationAlias, add_relation_alias_side, create_relation_with,
+    delete_relation, delete_relation_alias, list_alias_options_for_entry, list_derived_aliases,
+    list_relation_aliases, list_relations_for_entry, rename_relation_alias,
+    set_relation_bidirectional, update_relation_kind,
 };
 use crate::ipc_error::IpcError;
 use crate::session::{Session, Sessions};
@@ -175,6 +175,24 @@ pub fn alias_options_impl(
             own_alias_options(s.conn(), entry_id)
         }
     })
+}
+
+/// Derived aliases read the group through the attached file, so one read serves both modes.
+pub fn entry_derived_aliases_impl(
+    sessions: &Sessions,
+    label: &str,
+    entry_id: &str,
+) -> Result<Vec<DerivedAlias>, IpcError> {
+    sessions.with(label, |s| Ok(list_derived_aliases(s.conn(), entry_id)?))
+}
+
+#[tauri::command(async)]
+pub fn entry_derived_aliases(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    entry_id: String,
+) -> Result<Vec<DerivedAlias>, IpcError> {
+    entry_derived_aliases_impl(&state, window.label(), &entry_id)
 }
 
 #[tauri::command(async)]
@@ -839,14 +857,14 @@ mod tests {
         assert_eq!(opts[0].text, "舊友");
         let rel = relation_set_bidirectional_impl(&sessions, "g", &rel.id, false).unwrap();
         assert!(!rel.bidirectional);
-        assert!(
-            alias_options_impl(&sessions, "g", &b)
-                .unwrap()
-                .iter()
-                .all(|o| o.kind == AliasKind::Entry)
-        );
-        let refused = relation_alias_add_impl(&sessions, "g", &rel.id, "x", "target");
-        assert_eq!(refused.unwrap_err().code, "invalid");
+        let kept: Vec<AliasOption> = alias_options_impl(&sessions, "g", &b)
+            .unwrap()
+            .into_iter()
+            .filter(|o| o.kind == AliasKind::Relation)
+            .collect();
+        assert_eq!(kept.len(), 1);
+        let one_way = relation_alias_add_impl(&sessions, "g", &rel.id, "x", "target").unwrap();
+        assert_eq!(one_way.side, "target");
 
         session_create_project_impl(
             &sessions,
