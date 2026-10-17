@@ -1,5 +1,7 @@
 import { call } from './ipc'
+import { labelNow } from '@/i18n/label'
 import { recordSaved } from '@/stores/saveStamp'
+import { useToastStore } from '@/stores/toast'
 import { getSetting } from './registry'
 
 export type SlotKind =
@@ -145,7 +147,12 @@ export async function createEntry(typeId: string, primaryAlias: string | null): 
   const syncByDefault = await handleSyncByDefault()
   const entry = await recordSaved(call<EffectiveEntry>('entry_create', { typeId, primaryAlias }))
   if (!syncByDefault) return entry
-  return (await setEntryHandleSync(entry.id, true)).entry
+  try {
+    return (await setEntryHandleSync(entry.id, true)).entry
+  } catch {
+    useToastStore().push(labelNow('已建立條目，但無法開啟代號同步', 'Entry created, but handle sync could not be enabled'))
+    return entry
+  }
 }
 
 export function deleteEntry(id: string): Promise<void> {
