@@ -10,6 +10,9 @@ export const SCALES: readonly Scale[] = ['month', 'quarter', 'year']
 
 export const TICK_PX = 120
 
+/** Zoom multiplies the tick spacing. The default is the first level at 1. */
+export const ZOOM_LEVELS = [0.5, 0.75, 1, 1.5, 2] as const
+
 const TICKS_PER_YEAR: Record<Scale, number> = { month: 12, quarter: 4, year: 1 }
 const EPSILON = 1e-9
 

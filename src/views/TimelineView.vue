@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { ZoomIn, ZoomOut } from 'lucide-vue-next'
 import {
   createEvent,
   createLane,
@@ -28,7 +29,7 @@ import { formatDate, ordinal } from '@/timeline/date'
 import { draftFromEvent, draftIssue, emptyDraft, planSave, toInput, type EventDraft, type EventField } from '@/timeline/draft'
 import { buildLayout } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
-import { precisionOf, rangeOf, SCALES, snapToUnit, TICK_PX, unitName, type Scale } from '@/timeline/scale'
+import { precisionOf, rangeOf, SCALES, snapToUnit, TICK_PX, unitName, ZOOM_LEVELS, type Scale } from '@/timeline/scale'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
@@ -82,6 +83,9 @@ const snapshot = ref('')
 const invalidField = ref<string | null>(null)
 const newLaneName = ref('')
 const scale = ref<Scale>('year')
+const zoomIndex = ref(ZOOM_LEVELS.indexOf(1))
+const zoom = computed(() => ZOOM_LEVELS[zoomIndex.value])
+const tickPx = computed(() => TICK_PX * zoom.value)
 const view = ref<ViewMode>('timeline')
 const sort = ref<SortKey>('date')
 const hiddenLanes = ref<string[]>([])
@@ -103,7 +107,7 @@ const sortOptions = computed<ViewBarOption[]>(() => [
 ])
 
 const selected = computed(() => events.value.find((e) => e.event.id === selectedId.value) ?? null)
-const layout = computed(() => buildLayout(events.value, lanes.value, scale.value))
+const layout = computed(() => buildLayout(events.value, lanes.value, scale.value, zoom.value))
 const unscheduledAll = computed(() => events.value.filter((e) => e.event.start === null))
 const unscheduled = computed(() => sortEvents(unscheduledAll.value, sort.value))
 const panelOpen = computed(() => mode.value !== 'idle')
@@ -163,7 +167,7 @@ const ghost = computed(() => {
   return {
     laneId: g.laneId,
     left: (ordinal(range.start) - layout.value.from) * layout.value.pxPerYear,
-    width: range.units * TICK_PX,
+    width: range.units * tickPx.value,
     units: range.units,
   }
 })
@@ -187,6 +191,10 @@ function laneIsGroup(laneId: string | null): boolean {
 
 function positionAt(x: number): number {
   return layout.value.from + x / layout.value.pxPerYear
+}
+
+function changeZoom(step: -1 | 1) {
+  zoomIndex.value = Math.min(ZOOM_LEVELS.length - 1, Math.max(0, zoomIndex.value + step))
 }
 
 function scaleLabel(next: Scale): string {
@@ -562,6 +570,23 @@ onMounted(async () => {
         >{{ scaleLabel(s) }}</button>
       </div>
       <span class="tlv__spacer" />
+      <div class="tlv__zoom" role="group" :aria-label="label('縮放', 'Zoom')">
+        <button
+          type="button"
+          class="nl-btn nl-btn--sm nl-btn--ghost"
+          :disabled="zoomIndex === 0"
+          :aria-label="label('縮小', 'Zoom out')"
+          @click="changeZoom(-1)"
+        ><ZoomOut :size="14" aria-hidden="true" /></button>
+        <span class="tlv__zoom-value">{{ Math.round(zoom * 100) }}%</span>
+        <button
+          type="button"
+          class="nl-btn nl-btn--sm nl-btn--ghost"
+          :disabled="zoomIndex === ZOOM_LEVELS.length - 1"
+          :aria-label="label('放大', 'Zoom in')"
+          @click="changeZoom(1)"
+        ><ZoomIn :size="14" aria-hidden="true" /></button>
+      </div>
       <ViewBar
         :sort-options="sortOptions"
         :sort="sort"
@@ -614,7 +639,7 @@ onMounted(async () => {
             <div
               class="tlv__track"
               :data-lane-key="laneKeyOf(lane.laneId)"
-              :style="{ width: `${layout.width}px`, height: `${lane.rows * ROW_PX + 8}px` }"
+              :style="{ width: `${layout.width}px`, height: `${lane.rows * ROW_PX + 8}px`, backgroundSize: `${tickPx}px 100%` }"
               @pointerdown="onTrackDown($event, lane.laneId)"
               @pointermove="onTrackMove"
               @pointerup="onTrackUp"
@@ -728,6 +753,8 @@ onMounted(async () => {
 .tlv__bar { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); }
 .tlv__title { margin: 0; font-size: 16px; font-weight: 600; color: var(--ink); }
 .tlv__spacer { flex: 1; }
+.tlv__zoom { display: inline-flex; align-items: center; gap: 2px; }
+.tlv__zoom-value { min-width: 40px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; text-align: center; font-variant-numeric: tabular-nums; }
 .tlv__scale { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface-0); }
 .tlv__scale-btn { height: 28px; padding: 0 10px; border: 0; border-radius: var(--radius-full); background: transparent; color: var(--ink-muted); font: inherit; font-size: 13px; font-weight: 500; }
 .tlv__scale-btn[aria-checked="true"] { background: var(--surface-2); color: var(--ink); box-shadow: var(--shadow-sm); }

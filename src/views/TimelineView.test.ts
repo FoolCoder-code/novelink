@@ -299,6 +299,33 @@ describe('TimelineView scales, views and lanes', () => {
     expect(wrapper.findAll('.tlv__tick')[1].text()).toContain('Y414 Q2')
   })
 
+  it('zooms the axis, keeps the grid on the tick spacing, and stops at both ends', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(416, 1), 'l1')]
+    const { wrapper } = await mountView()
+    const zoomIn = () => wrapper.find('button[aria-label^="放大"]')
+    const zoomOut = () => wrapper.find('button[aria-label^="縮小"]')
+    const track = () => wrapper.find('[data-lane-key="l1"]').element as HTMLElement
+    const tickSpacing = () => {
+      const [first, second] = wrapper.findAll('.tlv__tick').map((t) => parseFloat((t.element as HTMLElement).style.left))
+      return second - first
+    }
+    expect(track().style.backgroundSize).toBe('120px 100%')
+    await zoomIn().trigger('click')
+    expect(wrapper.find('.tlv__zoom-value').text()).toBe('150%')
+    expect(track().style.backgroundSize).toBe('180px 100%')
+    expect(tickSpacing()).toBeCloseTo(180)
+    await zoomOut().trigger('click')
+    await zoomOut().trigger('click')
+    expect(wrapper.find('.tlv__zoom-value').text()).toBe('75%')
+    expect(tickSpacing()).toBeCloseTo(90)
+    await zoomOut().trigger('click')
+    expect(wrapper.find('.tlv__zoom-value').text()).toBe('50%')
+    expect(zoomOut().attributes('disabled')).toBeDefined()
+    for (let i = 0; i < 4; i++) await zoomIn().trigger('click')
+    expect(wrapper.find('.tlv__zoom-value').text()).toBe('200%')
+    expect(zoomIn().attributes('disabled')).toBeDefined()
+  })
+
   it('shows the same events as a table and as a list, then returns to the timeline', async () => {
     events = [ev('a', '舊塔', day(415, 1), 'l1'), ev('b', '沈舟', null, 'l2')]
     const { wrapper } = await mountView()

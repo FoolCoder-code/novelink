@@ -126,6 +126,14 @@ describe('buildLayout scales', () => {
     expect(second.x - first.x).toBeCloseTo(2 * layout.pxPerYear / 12)
   })
 
+  it('multiplies the axis width by the zoom factor', () => {
+    const events = [ev('a', 'A', d(415), 'l1'), ev('b', 'B', d(417), 'l1')]
+    const base = buildLayout(events, lanes, 'year', 1)
+    const zoomed = buildLayout(events, lanes, 'year', 1.5)
+    expect(zoomed.pxPerYear).toBeCloseTo(1.5 * base.pxPerYear)
+    expect(zoomed.lanes[0].items[1].x - zoomed.lanes[0].items[0].x).toBeCloseTo(2 * 1.5 * PX_PER_YEAR)
+  })
+
   it('defaults to the year scale', () => {
     const events = [ev('a', 'A', d(415), 'l1')]
     expect(buildLayout(events, lanes).pxPerYear).toBe(buildLayout(events, lanes, 'year').pxPerYear)

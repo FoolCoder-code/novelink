@@ -38,9 +38,9 @@ export interface TimelineLayout {
   lanes: LaneLayout[]
 }
 
-/** Lays out scheduled events on a year axis at the scale's zoom, one row group per lane. Unscheduled events are left out. */
-export function buildLayout(events: EffectiveEvent[], lanes: Lane[], scale: Scale = 'year'): TimelineLayout {
-  const px = pxPerYear(scale)
+/** Lays out scheduled events on a year axis at the scale and zoom, one row group per lane. Unscheduled events are left out. */
+export function buildLayout(events: EffectiveEvent[], lanes: Lane[], scale: Scale = 'year', zoom = 1): TimelineLayout {
+  const px = pxPerYear(scale) * zoom
   const scheduled = events.filter((e) => e.event.start !== null)
   const extremes = scheduled.flatMap((e) => dateSpan(e.event.start, e.event.end))
   const from = extremes.length ? Math.floor(Math.min(...extremes)) - 1 : 0
