@@ -225,6 +225,13 @@ const groupSections = computed(() =>
 function isCurrent(p: ProjectRecord): boolean {
   return session.info?.id === p.id
 }
+
+// A group is in use when it is the open session, or when the open project belongs to it.
+function isGroupCurrent(group: GroupRecord): boolean {
+  const info = session.info
+  if (!info) return false
+  return info.kind === 'group' ? info.id === group.id : info.groupId === group.id
+}
 </script>
 
 <template>
@@ -241,13 +248,20 @@ function isCurrent(p: ProjectRecord): boolean {
     </div>
 
     <div class="pv__bar">
-      <input
-        v-model="query"
-        type="search"
-        class="nl-input pv__search"
-        :placeholder="label('搜尋專案', 'Search projects')"
-        :aria-label="label('搜尋專案', 'Search projects')"
-      />
+      <div class="pv__find">
+        <input
+          v-model="query"
+          type="search"
+          class="nl-input pv__search"
+          :placeholder="label('搜尋專案', 'Search projects')"
+          :aria-label="label('搜尋專案', 'Search projects')"
+        />
+        <ul class="pv__legend" :aria-label="label('狀態圖例', 'Status legend')">
+          <li class="pv__legend-item"><span class="pv__dot pv__dot--open" aria-hidden="true" />{{ label('使用中', 'In use') }}</li>
+          <li class="pv__legend-item"><span class="pv__dot" aria-hidden="true" />{{ label('未開啟', 'Not open') }}</li>
+          <li class="pv__legend-item"><span class="pv__dot pv__dot--missing" aria-hidden="true" />{{ label('找不到', 'Missing') }}</li>
+        </ul>
+      </div>
       <div class="nl-vb" role="toolbar" :aria-label="label('檢視', 'View options')">
         <button type="button" class="nl-vb__menu" @click="grouped = !grouped">
           {{ grouped ? label('分組：群組', 'Group: by group') : label('分組：無', 'Group: none') }}
@@ -295,6 +309,7 @@ function isCurrent(p: ProjectRecord): boolean {
           <GroupHeader
             :group="s.group"
             :count="s.projects.length"
+            :open="isGroupCurrent(s.group)"
             @navigate="(target) => openGroup(s.group, target)"
             @locate="locateGroup"
             @forget="forgetGroup"
@@ -416,6 +431,40 @@ function isCurrent(p: ProjectRecord): boolean {
 .pv__title { margin: 0; font-size: 24px; line-height: 32px; font-weight: 600; }
 .pv__bar { flex-wrap: wrap; justify-content: space-between; }
 .pv__search { width: 280px; }
+
+.pv__find {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  min-width: 0;
+}
+
+.pv__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.pv__legend-item { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+
+.pv__dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--radius-full);
+  background: var(--ink-muted);
+}
+
+.pv__dot--open { background: var(--success); }
+.pv__dot--missing { background: var(--danger); }
 
 .pv__box {
   padding: var(--space-3);

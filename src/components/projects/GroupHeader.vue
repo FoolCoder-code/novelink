@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { FolderOpen } from 'lucide-vue-next'
+import { computed } from 'vue'
+import { FolderOpen, FolderX } from 'lucide-vue-next'
 import type { GroupRecord } from '@/api/registry'
 import { useLabel } from '@/i18n/label'
 
-defineProps<{ group: GroupRecord; count: number }>()
+const props = withDefaults(defineProps<{ group: GroupRecord; count: number; open?: boolean }>(), { open: false })
 
 const emit = defineEmits<{
   navigate: [target: 'db' | 'timeline' | 'settings']
@@ -11,14 +12,29 @@ const emit = defineEmits<{
   forget: [group: GroupRecord]
 }>()
 const label = useLabel()
+
+// Same state words as the project cards: missing wins, then in use (attached to the open session), else not open.
+const status = computed(() => (props.group.missing ? 'missing' : props.open ? 'open' : 'closed'))
+const statusText = computed(() => {
+  if (status.value === 'missing') return label('找不到', 'Missing')
+  return status.value === 'open' ? label('使用中', 'In use') : label('未開啟', 'Not open')
+})
 </script>
 
 <template>
   <header class="gh">
-    <FolderOpen class="gh__icon" :size="16" aria-hidden="true" />
+    <span
+      class="gh__icon"
+      :class="`gh__icon--${status}`"
+      role="img"
+      :aria-label="statusText"
+      :title="statusText"
+    >
+      <FolderX v-if="group.missing" :size="16" aria-hidden="true" />
+      <FolderOpen v-else :size="16" aria-hidden="true" />
+    </span>
     <h2 class="gh__name">{{ group.name }}</h2>
     <span class="nl-tag gh__tag">GROUP</span>
-    <span v-if="group.missing" class="nl-tag gh__missing">{{ label('找不到', 'Missing') }}</span>
     <span class="gh__count">{{ label(`${count} 專案`, `${count} projects`) }}</span>
     <nav class="gh__actions" :aria-label="label('群組動作', 'Group actions')">
       <template v-if="group.missing">
@@ -38,22 +54,22 @@ const label = useLabel()
 .gh {
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 32px;
-  margin-bottom: 8px;
+  gap: var(--space-2);
+  min-height: var(--control-md);
+  margin-bottom: var(--space-2);
 }
 
-.gh__icon { color: var(--ink-muted); flex: none; }
+.gh__icon { display: inline-flex; flex: none; color: var(--ink-muted); }
+.gh__icon--open { color: var(--success); }
+.gh__icon--missing { color: var(--danger); }
 
 .gh__name { margin: 0; font-size: 15px; line-height: 22px; font-weight: 600; }
 
 .gh__tag { border-color: var(--accent-text); color: var(--accent-text); }
 
-.gh__missing { color: var(--danger); border-color: var(--danger); }
-
 .gh__count { color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
 
-.gh__actions { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+.gh__actions { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-left: auto; }
 
 .gh__actions .nl-btn { color: var(--accent-text); }
 </style>
