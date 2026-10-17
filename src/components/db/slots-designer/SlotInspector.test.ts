@@ -196,3 +196,44 @@ describe('SlotInspector language', () => {
     language.setSecondary('en')
   })
 })
+
+describe('SlotInspector overrides', () => {
+  const groupRow: DraftRow = { ...saved, key: 'g1', id: 'g1', name: '身分', required: false, origin: 'group' }
+  const overriddenRow: DraftRow = { ...groupRow, key: 'g1', origin: 'overridden', name: '出身' }
+
+  function mountWith(row: DraftRow, canOverride: boolean) {
+    return mount(SlotInspector, {
+      props: { row, typeChoices, canOverride },
+      global: { stubs: { SlotOptionsEditor: EditorStub } },
+    })
+  }
+
+  it('shows Override for a group row in a project window and emits override', async () => {
+    const wrapper = mountWith(groupRow, true)
+    const override = wrapper.findAll('button').find((b) => b.text() === '覆寫 Override')
+    expect(override).toBeDefined()
+    await override?.trigger('click')
+    expect(wrapper.emitted('override')).toHaveLength(1)
+  })
+
+  it('shows no override action outside a project window', () => {
+    const wrapper = mountWith(groupRow, false)
+    expect(wrapper.findAll('button').some((b) => b.text().includes('覆寫'))).toBe(false)
+  })
+
+  it('opens an overridden row editable with its values, keeps the kind read-only and shows the note', () => {
+    const wrapper = mountWith(overriddenRow, true)
+    expect(wrapper.find('input[type="text"]').element).toHaveProperty('value', '出身')
+    expect(wrapper.find('input[type="text"]').attributes('disabled')).toBeUndefined()
+    expect(wrapper.find('select').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('覆寫會取代整個欄位定義(種類除外)')
+  })
+
+  it('offers Revert on an overridden row and hides the delete action', async () => {
+    const wrapper = mountWith(overriddenRow, true)
+    expect(wrapper.findAll('button').some((b) => b.text().includes('刪除欄位'))).toBe(false)
+    const revert = wrapper.findAll('button').find((b) => b.text() === '還原為群組 Revert to group')
+    await revert?.trigger('click')
+    expect(wrapper.emitted('revert')).toHaveLength(1)
+  })
+})

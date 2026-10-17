@@ -93,6 +93,7 @@ function onNameChanged(next: EffectiveEntry, warning: string | null) {
             :state="f.mode"
             :required="f.slot.required"
             :project="f.slot.origin === 'project'"
+            :slot-overridden="f.slot.origin === 'overridden'"
             :lookup="db.lookup"
             :relation-target-name="f.slot.kind === 'RELATION' ? targetName(f) : undefined"
             :error="ctx.shownErrors.value[f.slot.id] ?? null"

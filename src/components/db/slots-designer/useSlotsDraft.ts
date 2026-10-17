@@ -11,17 +11,19 @@ export interface DraftRow {
   required: boolean
   showInList: boolean
   options: Options
-  /** `group` rows are read-only and stay above the project rows. */
+  /** `group` rows stay above the project rows. `overridden` rows are group rows with a project override. */
   origin: SlotOrigin
 }
 
 export type DraftPatch = Partial<Pick<DraftRow, 'name' | 'kind' | 'required' | 'showInList' | 'options'>>
 
-/** Project-slot changes for a group type, applied in the order the fields are listed. */
+/** Project-slot and override changes for a group type, applied in the order the fields are listed. */
 export interface ProjectSlotPlan {
   creates: { key: string; name: string; kind: SlotKind; required: boolean; showInList: boolean; optionsJson: string | null }[]
   updates: { id: string; name: string; required: boolean; showInList: boolean; optionsJson: string | null }[]
   deletes: string[]
+  /** Group slots whose override is new or changed. */
+  overrides: { groupSlotId: string; name: string; required: boolean; showInList: boolean; optionsJson: string | null }[]
   /** Keys of the project rows in their final order. A saved row's key is its id. */
   order: string[]
   /** Ids of the project slots as saved before this edit. */
@@ -53,15 +55,16 @@ function cloneRows(rows: DraftRow[]): DraftRow[] {
 }
 
 function fields(row: DraftRow): unknown[] {
-  return [row.id, row.name, row.kind, row.required, row.showInList, serializeOptions(row.kind, row.options)]
+  return [row.id, row.origin, row.name, row.kind, row.required, row.showInList, serializeOptions(row.kind, row.options)]
 }
 
 function snapshot(rows: DraftRow[]): string {
   return JSON.stringify(rows.map(fields))
 }
 
-function isMovable(row: DraftRow): boolean {
-  return row.origin !== 'group'
+/** Group rows, overridden or not, keep their place in the group order. */
+export function isFixedRow(row: DraftRow): boolean {
+  return row.origin === 'group' || row.origin === 'overridden'
 }
 
 function isSavedProject(row: DraftRow): row is DraftRow & { id: string } {
@@ -80,6 +83,12 @@ export function useSlotsDraft(slots: Slot[] = []) {
   function editable(key: string): DraftRow | undefined {
     const row = rows.value[indexOf(key)]
     return row && row.origin !== 'group' ? row : undefined
+  }
+
+  // Overriding keeps the group's values, so the row opens editable with them.
+  function override(key: string) {
+    const row = rows.value[indexOf(key)]
+    if (row?.origin === 'group') row.origin = 'overridden'
   }
 
   function add(kind: SlotKind = 'TEXT', origin: SlotOrigin = 'own'): string {
@@ -117,18 +126,19 @@ export function useSlotsDraft(slots: Slot[] = []) {
   function move(key: string, delta: number) {
     const row = editable(key)
     if (!row) return
-    const order = rows.value.filter(isMovable)
+    const order = rows.value.filter((current) => !isFixedRow(current))
     const from = order.indexOf(row)
     const to = Math.min(Math.max(from + delta, 0), order.length - 1)
     if (to === from) return
     const [moved] = order.splice(from, 1)
     order.splice(to, 0, moved)
     let next = 0
-    rows.value = rows.value.map((current) => (isMovable(current) ? order[next++] : current))
+    rows.value = rows.value.map((current) => (isFixedRow(current) ? current : order[next++]))
   }
 
   function remove(key: string) {
-    if (editable(key)) rows.value.splice(indexOf(key), 1)
+    const row = editable(key)
+    if (row && row.origin !== 'overridden') rows.value.splice(indexOf(key), 1)
   }
 
   function reset(next: Slot[]) {
@@ -164,9 +174,22 @@ export function useSlotsDraft(slots: Slot[] = []) {
   function projectPlan(): ProjectSlotPlan {
     const savedRows = baseline.filter(isSavedProject)
     const savedById = new Map(savedRows.map((row) => [row.id, row]))
+    const baselineById = new Map(baseline.filter((row) => row.id !== null).map((row) => [row.id, row]))
     const projectRows = rows.value.filter((row) => row.origin === 'project')
     const keptIds = new Set(projectRows.map((row) => row.id))
     return {
+      overrides: rows.value.flatMap((row) => {
+        if (row.origin !== 'overridden' || row.id === null) return []
+        const saved = baselineById.get(row.id)
+        if (saved && JSON.stringify(fields(row)) === JSON.stringify(fields(saved))) return []
+        return [{
+          groupSlotId: row.id,
+          name: row.name.trim(),
+          required: row.required,
+          showInList: row.showInList,
+          optionsJson: serializeOptions(row.kind, row.options),
+        }]
+      }),
       creates: projectRows
         .filter((row) => row.id === null)
         .map((row) => ({
@@ -194,5 +217,5 @@ export function useSlotsDraft(slots: Slot[] = []) {
     }
   }
 
-  return { rows, dirty, add, update, move, remove, reset, discard, errors, toDrafts, projectPlan }
+  return { rows, dirty, add, update, override, move, remove, reset, discard, errors, toDrafts, projectPlan }
 }

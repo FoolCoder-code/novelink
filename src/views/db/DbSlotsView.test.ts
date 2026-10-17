@@ -7,15 +7,18 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { saveSlots } from '@/api/save'
 import { getTypeCounts } from '@/api/summary'
 import {
+  clearProjectSlotOverride,
   createProjectSlot,
   deleteProjectSlot,
   listSlots,
   listTypes,
   reorderProjectSlots,
+  setProjectSlotOverride,
   updateProjectSlot,
   type EffectiveType,
   type Slot,
 } from '@/api/world'
+import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
@@ -342,7 +345,7 @@ describe('DbSlotsView', () => {
     expect(listSlots).toHaveBeenCalledTimes(2)
   })
 
-  it('edits, deletes and reorders project slots in one save, creates first and reorder last', async () => {
+  it('edits, deletes and reorders project slots in one save, deletes first and reorder last', async () => {
     vi.mocked(listSlots).mockResolvedValue([...groupSlots, ...projectSlots, { ...projectSlots[1], id: 'p3', name: '第三' }])
     vi.mocked(updateProjectSlot).mockResolvedValue(projectSlots[0])
     vi.mocked(deleteProjectSlot).mockResolvedValue(undefined)
@@ -360,8 +363,8 @@ describe('DbSlotsView', () => {
     expect(deleteProjectSlot).toHaveBeenCalledWith('p3')
     expect(reorderProjectSlots).toHaveBeenCalledWith('t-fac', ['p2', 'p1'])
     const calls = [
-      vi.mocked(updateProjectSlot).mock.invocationCallOrder[0],
       vi.mocked(deleteProjectSlot).mock.invocationCallOrder[0],
+      vi.mocked(updateProjectSlot).mock.invocationCallOrder[0],
       vi.mocked(reorderProjectSlots).mock.invocationCallOrder[0],
     ]
     expect(calls).toEqual([...calls].sort((a, b) => a - b))
@@ -409,6 +412,130 @@ describe('DbSlotsView', () => {
     expect(saveSlots).toHaveBeenCalledWith('t-fac', expect.arrayContaining([expect.objectContaining({ id: 'g1' })]))
     expect(createProjectSlot).not.toHaveBeenCalled()
     expect(reorderProjectSlots).not.toHaveBeenCalled()
+  })
+})
+
+describe('DbSlotsView group overrides', () => {
+  const overriddenSlots: Slot[] = [{ ...groupSlots[0], name: '出身', origin: 'overridden' }, groupSlots[1], ...projectSlots]
+
+  it('offers Override only on group rows of a project window', async () => {
+    vi.mocked(listSlots).mockResolvedValue([...groupSlots, ...projectSlots])
+    const { wrapper } = await mountAt('/db/t-fac/slots', 'project')
+    const overrideButtons = wrapper.findAll('button').filter((b) => b.text() === '覆寫 Override')
+    expect(overrideButtons).toHaveLength(2)
+    expect(wrapper.findAll('tbody tr')[2].findAll('button').some((b) => b.text().includes('覆寫'))).toBe(false)
+  })
+
+  it('shows no override or revert action in a group window', async () => {
+    vi.mocked(listSlots).mockResolvedValue(groupSlots.map((slot) => ({ ...slot, origin: 'own' as const })))
+    const { wrapper } = await mountAt('/group/db/t-fac/slots', 'group')
+    expect(wrapper.findAll('button').some((b) => /覆寫|還原/.test(b.text()))).toBe(false)
+  })
+
+  it('tags an overridden row 已覆寫 Overridden', async () => {
+    vi.mocked(listSlots).mockResolvedValue(overriddenSlots)
+    const { wrapper } = await mountAt('/db/t-fac/slots', 'project')
+    expect(wrapper.findAll('.st__origin').map((tag) => tag.text())).toEqual(['已覆寫 Overridden', '群組 Group', '專案 Project', '專案 Project'])
+  })
+
+  it('opens the group row editable with its values, then saves the override with setProjectSlotOverride', async () => {
+    vi.mocked(listSlots).mockResolvedValue([...groupSlots, ...projectSlots])
+    vi.mocked(setProjectSlotOverride).mockResolvedValue(overriddenSlots[0])
+    const { wrapper } = await mountAt('/db/t-fac/slots', 'project')
+    await button(wrapper, '覆寫 Override').trigger('click')
+    const name = wrapper.find('input[type="text"]')
+    expect(name.element).toHaveProperty('value', '身分')
+    expect(name.attributes('disabled')).toBeUndefined()
+    expect(wrapper.find('select').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('覆寫會取代整個欄位定義(種類除外)')
+    await name.setValue('出身')
+    await button(wrapper, '儲存 Save').trigger('click')
+    await flushPromises()
+    expect(setProjectSlotOverride).toHaveBeenCalledWith('g1', '出身', false, false, null)
+    expect(saveSlots).not.toHaveBeenCalled()
+  })
+
+  it('saves overrides before creates in one save', async () => {
+    vi.mocked(listSlots).mockResolvedValue([...groupSlots, ...projectSlots])
+    vi.mocked(setProjectSlotOverride).mockResolvedValue(overriddenSlots[0])
+    vi.mocked(createProjectSlot).mockResolvedValue({ ...projectSlots[0], id: 'p3', name: '幸運數' })
+    const { wrapper } = await mountAt('/db/t-fac/slots', 'project')
+    await button(wrapper, '覆寫 Override').trigger('click')
+    await wrapper.find('input[type="text"]').setValue('出身')
+    await button(wrapper, '新增欄位 Add field').trigger('click')
+    await wrapper.find('input[type="text"]').setValue('幸運數')
+    await button(wrapper, '儲存 Save').trigger('click')
+    await flushPromises()
+    expect(vi.mocked(setProjectSlotOverride).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(createProjectSlot).mock.invocationCallOrder[0],
+    )
+  })
+
+  it('pushes one toast and reloads the backend state when an override save fails', async () => {
+    vi.mocked(listSlots).mockResolvedValue([...groupSlots, ...projectSlots])
+    vi.mocked(setProjectSlotOverride).mockRejectedValue({ code: 'invalid', message: 'duplicate slot name: 綽號' })
+    const { wrapper } = await mountAt('/db/t-fac/slots', 'project')
+    await button(wrapper, '覆寫 Override').trigger('click')
+    await wrapper.find('input[type="text"]').setValue('綽號')
+    await button(wrapper, '儲存 Save').trigger('click')
+    await flushPromises()
+    expect(useToastStore().current).toMatchObject({ text: 'duplicate slot name: 綽號', kind: 'error' })
+    expect(wrapper.findAll('.st__name').map((n) => n.text())).toEqual(['身分', '出生地', '外號', '座右銘'])
+    expect(listSlots).toHaveBeenCalledTimes(2)
+  })
+
+  it('reverts an overridden row after confirm and reloads the group definition', async () => {
+    vi.mocked(listSlots).mockResolvedValueOnce(overriddenSlots).mockResolvedValue([...groupSlots, ...projectSlots])
+    vi.mocked(clearProjectSlotOverride).mockResolvedValue(groupSlots[0])
+    const { wrapper } = await mountAt('/db/t-fac/slots', 'project')
+    const pending = button(wrapper, '還原為群組 Revert to group').trigger('click')
+    await flushPromises()
+    expect(useConfirmStore().request).not.toBeNull()
+    expect(clearProjectSlotOverride).not.toHaveBeenCalled()
+    useConfirmStore().answer(true)
+    await pending
+    await flushPromises()
+    expect(clearProjectSlotOverride).toHaveBeenCalledWith('g1')
+    expect(wrapper.findAll('.st__name')[0].text()).toBe('身分')
+  })
+
+  it('keeps the override when the revert is declined', async () => {
+    vi.mocked(listSlots).mockResolvedValue(overriddenSlots)
+    const { wrapper } = await mountAt('/db/t-fac/slots', 'project')
+    const pending = button(wrapper, '還原為群組 Revert to group').trigger('click')
+    await flushPromises()
+    useConfirmStore().answer(false)
+    await pending
+    await flushPromises()
+    expect(clearProjectSlotOverride).not.toHaveBeenCalled()
+    expect(wrapper.findAll('.st__name')[0].text()).toBe('出身')
+  })
+
+  it('blocks a revert while the draft has unsaved edits', async () => {
+    vi.mocked(listSlots).mockResolvedValue(overriddenSlots)
+    const { wrapper } = await mountAt('/db/t-fac/slots', 'project')
+    await selectRow(wrapper, 2)
+    await wrapper.find('input[type="text"]').setValue('綽號')
+    await button(wrapper, '還原為群組 Revert to group').trigger('click')
+    await flushPromises()
+    expect(useToastStore().current).toMatchObject({ kind: 'error' })
+    expect(useToastStore().current?.text).toContain('請先儲存或放棄變更')
+    expect(useConfirmStore().request).toBeNull()
+    expect(clearProjectSlotOverride).not.toHaveBeenCalled()
+  })
+
+  it('pushes one toast and reloads when a revert fails', async () => {
+    vi.mocked(listSlots).mockResolvedValue(overriddenSlots)
+    vi.mocked(clearProjectSlotOverride).mockRejectedValue({ code: 'invalid', message: '找不到此覆寫' })
+    const { wrapper } = await mountAt('/db/t-fac/slots', 'project')
+    const pending = button(wrapper, '還原為群組 Revert to group').trigger('click')
+    await flushPromises()
+    useConfirmStore().answer(true)
+    await pending
+    await flushPromises()
+    expect(useToastStore().current).toMatchObject({ text: '找不到此覆寫', kind: 'error' })
+    expect(wrapper.findAll('.st__name')[0].text()).toBe('出身')
+    expect(listSlots).toHaveBeenCalledTimes(2)
   })
 })
 

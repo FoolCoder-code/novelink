@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { onBeforeRouteUpdate, RouterLink, useRoute } from 'vue-router'
 import { saveSlots } from '@/api/save'
-import type { Slot } from '@/api/world'
+import { clearProjectSlotOverride, type Slot } from '@/api/world'
 import EntityShape from '@/components/db/EntityShape.vue'
 import SlotInspector from '@/components/db/slots-designer/SlotInspector.vue'
 import SlotTable from '@/components/db/slots-designer/SlotTable.vue'
@@ -10,6 +10,7 @@ import { saveProjectSlots } from '@/components/db/slots-designer/saveProjectSlot
 import { useSlotsDraft, type DraftPatch } from '@/components/db/slots-designer/useSlotsDraft'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useLabel } from '@/i18n/label'
+import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
@@ -21,6 +22,7 @@ const route = useRoute()
 const db = useDbStore()
 const session = useSessionStore()
 const toast = useToastStore()
+const confirm = useConfirmStore()
 const dirtyStore = useDirtyStore()
 const draft = useSlotsDraft()
 const rows = computed(() => draft.rows.value)
@@ -130,6 +132,41 @@ async function reloadAfterFailure() {
   }
 }
 
+function overrideRow(key: string) {
+  draft.override(key)
+  selectedKey.value = key
+}
+
+// A revert is a direct write that returns the group definition, so it needs a clean draft.
+async function revertOverride(key: string) {
+  const row = rows.value.find((current) => current.key === key)
+  if (!row || row.origin !== 'overridden' || row.id === null) return
+  if (draft.dirty.value) {
+    toast.push(label('請先儲存或放棄變更，再還原覆寫', 'Save or discard changes before reverting'), 'error')
+    return
+  }
+  const ok = await confirm.ask({
+    title: label('還原為群組', 'Revert to group'),
+    text: label('還原後會套用群組的欄位定義。條目已填的值會保留。', 'The group definition applies again. Entry values are kept.'),
+    confirmLabel: label('還原', 'Revert'),
+    danger: false,
+  })
+  if (!ok) return
+  try {
+    await clearProjectSlotOverride(row.id)
+  } catch (e) {
+    toast.pushError(e)
+    await reloadAfterFailure()
+    return
+  }
+  await reloadAfterFailure()
+  try {
+    await db.refresh()
+  } catch {
+    /* the saved slots are already shown */
+  }
+}
+
 async function onSave() {
   try {
     await commit()
@@ -140,6 +177,14 @@ async function onSave() {
 
 function addSlot() {
   selectedKey.value = draft.add('TEXT', projectSlotMode.value ? 'project' : 'own')
+}
+
+function overrideSelected() {
+  if (selectedKey.value) overrideRow(selectedKey.value)
+}
+
+function revertSelected() {
+  if (selectedKey.value) revertOverride(selectedKey.value)
 }
 
 function updateSelected(patch: DraftPatch) {
@@ -191,8 +236,11 @@ function deleteSelected() {
           :selected-key="selectedKey"
           :errors="issues"
           :type-names="typeNames"
+          :can-override="projectSlotMode"
           @select="(key) => (selectedKey = key)"
           @move="(key, delta) => draft.move(key, delta)"
+          @override="overrideRow"
+          @revert="revertOverride"
         />
         <SlotInspector
           class="dsv__inspector"
@@ -200,8 +248,11 @@ function deleteSelected() {
           :error="selectedError"
           :type-choices="typeChoices"
           :disabled="selectedGroupRow"
+          :can-override="projectSlotMode"
           @update="updateSelected"
           @delete="deleteSelected"
+          @override="overrideSelected"
+          @revert="revertSelected"
         />
       </div>
     </template>

@@ -32,7 +32,7 @@ const rows: DraftRow[] = [
 
 const typeNames = { t2: '勢力' }
 
-function mountTable(props: Partial<{ rows: DraftRow[]; selectedKey: string | null; errors: Record<string, string>; disabled: boolean }> = {}) {
+function mountTable(props: Partial<{ rows: DraftRow[]; selectedKey: string | null; errors: Record<string, string>; disabled: boolean; canOverride: boolean }> = {}) {
   return mount(SlotTable, {
     props: { rows, selectedKey: null, errors: {}, typeNames, ...props },
   })
@@ -205,5 +205,48 @@ describe('SlotTable origin rows', () => {
     const wrapper = mountTable({ rows: mixed })
     await wrapper.findAll('tbody tr')[2].find('[aria-label="上移 Move up"]').trigger('click')
     expect(wrapper.emitted('move')).toEqual([['p2', -1]])
+  })
+})
+
+describe('SlotTable overrides', () => {
+  const overrideRows: DraftRow[] = [
+    row('g1', { name: '身分', origin: 'group' }),
+    row('g2', { name: '出生地', origin: 'overridden' }),
+    row('p1', { name: '外號', origin: 'project' }),
+  ]
+
+  it('tags an overridden row 已覆寫 Overridden in a dashed style, not only by color', () => {
+    const wrapper = mountTable({ rows: overrideRows, canOverride: true })
+    const tags = wrapper.findAll('.st__origin')
+    expect(tags.map((tag) => tag.text())).toEqual(['群組 Group', '已覆寫 Overridden', '專案 Project'])
+    expect(tags[1].classes()).toContain('st__origin--overridden')
+    expect(tags[0].classes()).not.toContain('st__origin--overridden')
+  })
+
+  it('offers Override on group rows and Revert to group on overridden rows in a project window', () => {
+    const wrapper = mountTable({ rows: overrideRows, canOverride: true })
+    const [groupRow, overriddenRow, projectRow] = wrapper.findAll('tbody tr')
+    expect(groupRow.findAll('.nl-btn').map((b) => b.text())).toEqual(['覆寫 Override'])
+    expect(overriddenRow.findAll('.nl-btn').map((b) => b.text())).toEqual(['還原為群組 Revert to group'])
+    expect(projectRow.findAll('.nl-btn').some((b) => b.text().includes('覆寫') || b.text().includes('還原'))).toBe(false)
+  })
+
+  it('shows no override actions when the table is not in a project window', () => {
+    const wrapper = mountTable({ rows: overrideRows })
+    expect(wrapper.findAll('tbody button').filter((b) => /覆寫|還原/.test(b.text()))).toHaveLength(0)
+  })
+
+  it('renders no move controls for overridden rows', () => {
+    const wrapper = mountTable({ rows: overrideRows, canOverride: true })
+    const overriddenRow = wrapper.findAll('tbody tr')[1]
+    expect(overriddenRow.findAll('[aria-label^="上移"], [aria-label^="下移"]')).toHaveLength(0)
+  })
+
+  it('emits override for a group row and revert for an overridden row, by key', async () => {
+    const wrapper = mountTable({ rows: overrideRows, canOverride: true })
+    await wrapper.findAll('tbody tr')[0].find('.nl-btn').trigger('click')
+    await wrapper.findAll('tbody tr')[1].find('.nl-btn').trigger('click')
+    expect(wrapper.emitted('override')).toEqual([['g1']])
+    expect(wrapper.emitted('revert')).toEqual([['g2']])
   })
 })
