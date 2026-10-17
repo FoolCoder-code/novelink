@@ -74,6 +74,7 @@ pub fn run() {
             commands::relations_events::relation_alias_delete,
             commands::relations_events::relation_aliases_list,
             commands::relations_events::alias_options,
+            commands::relations_events::entry_derived_aliases,
             commands::relations_events::event_create,
             commands::relations_events::event_update,
             commands::relations_events::event_delete,

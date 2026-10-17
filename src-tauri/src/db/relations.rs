@@ -1,8 +1,12 @@
 //! Relations and relation aliases.
 
+use std::collections::BTreeMap;
+
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
+use super::effective_entries::{get_effective_entry, list_effective_relations};
+use super::handle::has_forbidden_char;
 use super::ids;
 use super::open::{DbError, Result};
 use super::tx::begin_write;
@@ -36,8 +40,31 @@ pub struct RelationAlias {
     pub relation_id: String,
     pub text: String,
     pub sort: i64,
-    /// `source` names the source end. `target` names the target end of a two-way relation.
+    /// `source` holds the values of a two-way relation's source end. `target` holds the target end's.
+    /// A one-way relation's source rows are legacy and not derived.
     pub side: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AliasValue {
+    pub id: String,
+    pub text: String,
+    pub sort: i64,
+}
+
+/// An alias an entry gets from a relation. Its key is `<head>:<other handle>`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DerivedAlias {
+    pub key: String,
+    pub relation_id: String,
+    /// The end the entry holds: `source` for a two-way relation's source, else `target`.
+    pub side: String,
+    pub other_entry_id: String,
+    pub other_handle: String,
+    pub head: String,
+    pub values: Vec<AliasValue>,
 }
 
 pub(super) const RELATION_COLUMNS: &str =
@@ -75,6 +102,17 @@ fn clean(value: &str, what: &str) -> Result<String> {
         return Err(DbError::Invalid(format!("{what} must not be empty")));
     }
     Ok(trimmed.to_string())
+}
+
+/// A kind is the head of derived keys, so it may not hold reserved characters.
+fn clean_kind(value: &str) -> Result<String> {
+    let kind = clean(value, "kind")?;
+    if has_forbidden_char(&kind) {
+        return Err(DbError::Invalid(
+            "關係種類含有不允許的字元 (kind has a forbidden character)".into(),
+        ));
+    }
+    Ok(kind)
 }
 
 /// True when a relation of `kind` already joins the two entries in the same direction, or in the
@@ -116,7 +154,7 @@ pub fn create_relation_with(
     kind: &str,
     bidirectional: bool,
 ) -> Result<Relation> {
-    let kind = clean(kind, "kind")?;
+    let kind = clean_kind(kind)?;
     if source_entry_id == target_entry_id {
         return Err(DbError::Invalid(
             "a relation must connect two different entries".into(),
@@ -209,7 +247,7 @@ pub fn list_relations_for_entry(conn: &Connection, entry_id: &str) -> Result<Vec
 }
 
 pub fn update_relation_kind(conn: &Connection, id: &str, kind: &str) -> Result<Relation> {
-    let kind = clean(kind, "kind")?;
+    let kind = clean_kind(kind)?;
     let tx = begin_write(conn)?;
     let current = get_relation(&tx, id)?;
     if pair_taken(
@@ -248,8 +286,7 @@ pub fn add_relation_alias(
     add_relation_alias_side(conn, relation_id, SOURCE, text)
 }
 
-/// Appends an alias to one end of a relation. The text must be unique per relation and side.
-/// The target end needs a two-way relation.
+/// Appends a value to one end of a relation. The text must be unique per relation and side.
 pub fn add_relation_alias_side(
     conn: &Connection,
     relation_id: &str,
@@ -259,12 +296,7 @@ pub fn add_relation_alias_side(
     check_side(side)?;
     let text = clean(text, "alias")?;
     let tx = begin_write(conn)?;
-    let relation = get_relation(&tx, relation_id)?;
-    if side == TARGET && !relation.bidirectional {
-        return Err(DbError::Invalid(
-            "目標端別名只適用於雙向關係 (target-side alias needs a two-way relation)".into(),
-        ));
-    }
+    get_relation(&tx, relation_id)?;
     ensure_alias_text_free(&tx, relation_id, side, &text, None)?;
     let alias = RelationAlias {
         id: ids::new_id(),
@@ -286,16 +318,87 @@ pub fn add_relation_alias_side(
     Ok(alias)
 }
 
-/// Aliases the project can show: target-side aliases only while the relation is two-way.
 pub fn list_relation_aliases(conn: &Connection, relation_id: &str) -> Result<Vec<RelationAlias>> {
     let mut stmt = conn.prepare(
-        "SELECT a.id, a.relation_id, a.text, a.sort, a.side FROM relation_aliases a
-         JOIN relations r ON r.id = a.relation_id
-         WHERE a.relation_id = ?1 AND (a.side = 'source' OR r.bidirectional = 1)
-         ORDER BY a.side, a.sort, a.id",
+        "SELECT id, relation_id, text, sort, side FROM relation_aliases
+         WHERE relation_id = ?1
+         ORDER BY side, sort, id",
     )?;
     let rows = stmt.query_map([relation_id], alias_from_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+fn alias_values(
+    conn: &Connection,
+    schema: &str,
+    relation_id: &str,
+    side: &str,
+) -> Result<Vec<AliasValue>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT id, text, sort FROM {schema}.relation_aliases
+         WHERE relation_id = ?1 AND side = ?2 ORDER BY sort, id"
+    ))?;
+    let rows = stmt.query_map(params![relation_id, side], |r| {
+        Ok(AliasValue {
+            id: r.get(0)?,
+            text: r.get(1)?,
+            sort: r.get(2)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Aliases an entry derives from its relations, sorted by key. Each relation pointing at the entry
+/// gives one; both ends of a two-way relation give one. Keys stay unique per entry.
+pub fn list_derived_aliases(conn: &Connection, entry_id: &str) -> Result<Vec<DerivedAlias>> {
+    let mut by_key: BTreeMap<String, DerivedAlias> = BTreeMap::new();
+    for relation in list_effective_relations(conn, entry_id)? {
+        let (side, other_id) = if relation.target_entry_id == entry_id {
+            (TARGET, relation.source_entry_id.clone())
+        } else if relation.source_entry_id == entry_id && relation.bidirectional {
+            (SOURCE, relation.target_entry_id.clone())
+        } else {
+            continue;
+        };
+        let other = match get_effective_entry(conn, &other_id) {
+            Ok(entry) => entry,
+            Err(DbError::NotFound(_)) => continue,
+            Err(e) => return Err(e),
+        };
+        let key = format!("{}:{}", relation.kind, other.handle);
+        let schema = match relation.origin {
+            RelationOrigin::Own => "main",
+            RelationOrigin::Group => "grp",
+        };
+        let values = alias_values(conn, schema, &relation.id, side)?;
+        by_key
+            .entry(key.clone())
+            .and_modify(|a| a.values.extend(values.clone()))
+            .or_insert(DerivedAlias {
+                key,
+                relation_id: relation.id.clone(),
+                side: side.to_string(),
+                other_entry_id: other_id,
+                other_handle: other.handle.clone(),
+                head: relation.kind.clone(),
+                values,
+            });
+    }
+    Ok(by_key.into_values().collect())
+}
+
+/// Counts relation kinds that are empty or hold a reserved character. Kinds are not rewritten.
+pub fn count_invalid_kinds(conn: &Connection) -> Result<i64> {
+    let mut stmt = conn.prepare("SELECT kind FROM relations")?;
+    let kinds = stmt.query_map([], |r| r.get::<_, String>(0))?;
+    let mut count = 0;
+    for kind in kinds {
+        let kind = kind?;
+        if kind.trim().is_empty() || has_forbidden_char(&kind) {
+            count += 1;
+        }
+    }
+    Ok(count)
 }
 
 pub fn rename_relation_alias(conn: &Connection, id: &str, text: &str) -> Result<RelationAlias> {
@@ -319,8 +422,8 @@ pub fn delete_relation_alias(conn: &Connection, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Source-side aliases of relations sourced at the entry, plus target-side aliases of two-way
-/// relations targeting it. Used by the alias picker.
+/// Source-side values of relations sourced at the entry, plus target-side values of relations
+/// targeting it. Used by the alias picker.
 pub fn list_alias_options_for_entry(
     conn: &Connection,
     entry_id: &str,
@@ -330,7 +433,7 @@ pub fn list_alias_options_for_entry(
          FROM relation_aliases a
          JOIN relations r ON r.id = a.relation_id
          WHERE (r.source_entry_id = ?1 AND a.side = 'source')
-            OR (r.target_entry_id = ?1 AND a.side = 'target' AND r.bidirectional = 1)
+            OR (r.target_entry_id = ?1 AND a.side = 'target')
          ORDER BY r.created_at, r.id, a.sort, a.id",
     )?;
     let rows = stmt.query_map([entry_id], alias_from_row)?;
@@ -382,6 +485,7 @@ fn ensure_alias_text_free(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::entries::create_entry;
     use crate::db::open::{create_group, create_project, open_project};
 
     fn group() -> (tempfile::TempDir, Connection) {
@@ -635,12 +739,10 @@ mod tests {
     }
 
     #[test]
-    fn target_side_and_bad_side_are_refused_while_directed() {
+    fn target_side_is_allowed_while_directed_and_bad_side_is_refused() {
         let (_dir, conn) = group();
         let r = create_relation(&conn, "a", "b", "x").unwrap();
-        assert!(is_invalid(add_relation_alias_side(
-            &conn, &r.id, "target", "甲"
-        )));
+        add_relation_alias_side(&conn, &r.id, "target", "甲").unwrap();
         assert!(is_invalid(add_relation_alias_side(
             &conn, &r.id, "both", "甲"
         )));
@@ -683,13 +785,157 @@ mod tests {
         set_relation_bidirectional(&conn, &r.id, true).unwrap();
         let tgt = add_relation_alias_side(&conn, &r.id, "target", "乙稱").unwrap();
         set_relation_bidirectional(&conn, &r.id, false).unwrap();
-        assert!(list_relation_aliases(&conn, &r.id).unwrap().is_empty());
-        assert!(list_alias_options_for_entry(&conn, "b").unwrap().is_empty());
-        set_relation_bidirectional(&conn, &r.id, true).unwrap();
-        assert_eq!(list_relation_aliases(&conn, &r.id).unwrap(), vec![tgt]);
-        set_relation_bidirectional(&conn, &r.id, false).unwrap();
-        set_relation_bidirectional(&conn, &r.id, true).unwrap();
-        assert_eq!(list_alias_options_for_entry(&conn, "b").unwrap().len(), 1);
+        assert_eq!(
+            list_relation_aliases(&conn, &r.id).unwrap(),
+            vec![tgt.clone()]
+        );
+        assert_eq!(list_alias_options_for_entry(&conn, "b").unwrap(), vec![tgt]);
+    }
+
+    fn project_with_people() -> (tempfile::TempDir, Connection, String, String, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_project(&dir.path().join("p.db"), "P", None).unwrap();
+        let alice = create_entry(&conn, "t1", Some("Alice")).unwrap().id;
+        let bob = create_entry(&conn, "t1", Some("Bob")).unwrap().id;
+        let carol = create_entry(&conn, "t1", Some("Carol")).unwrap().id;
+        (dir, conn, alice, bob, carol)
+    }
+
+    fn handle_of(conn: &Connection, id: &str) -> String {
+        crate::db::effective_entries::get_effective_entry(conn, id)
+            .unwrap()
+            .handle
+    }
+
+    #[test]
+    fn one_way_relation_gives_only_the_target_an_alias() {
+        let (_dir, conn, alice, bob, _) = project_with_people();
+        let r = create_relation(&conn, &alice, &bob, "師徒").unwrap();
+        add_relation_alias_side(&conn, &r.id, "target", "師父").unwrap();
+
+        let derived = list_derived_aliases(&conn, &bob).unwrap();
+        assert_eq!(derived.len(), 1);
+        assert_eq!(derived[0].key, format!("師徒:{}", handle_of(&conn, &alice)));
+        assert_eq!(derived[0].head, "師徒");
+        assert_eq!(derived[0].side, "target");
+        assert_eq!(derived[0].relation_id, r.id);
+        assert_eq!(derived[0].other_entry_id, alice);
+        assert_eq!(derived[0].values.len(), 1);
+        assert_eq!(derived[0].values[0].text, "師父");
+        assert!(list_derived_aliases(&conn, &alice).unwrap().is_empty());
+    }
+
+    #[test]
+    fn two_way_relation_gives_both_ends_an_alias() {
+        let (_dir, conn, alice, bob, _) = project_with_people();
+        let r = create_relation_with(&conn, &alice, &bob, "友人", true).unwrap();
+        add_relation_alias(&conn, &r.id, "老友").unwrap();
+        add_relation_alias_side(&conn, &r.id, "target", "舊友").unwrap();
+
+        let a = list_derived_aliases(&conn, &alice).unwrap();
+        let b = list_derived_aliases(&conn, &bob).unwrap();
+        assert_eq!(a.len(), 1);
+        assert_eq!(a[0].key, format!("友人:{}", handle_of(&conn, &bob)));
+        assert_eq!(a[0].side, "source");
+        assert_eq!(a[0].values[0].text, "老友");
+        assert_eq!(b.len(), 1);
+        assert_eq!(b[0].key, format!("友人:{}", handle_of(&conn, &alice)));
+        assert_eq!(b[0].side, "target");
+        assert_eq!(b[0].values[0].text, "舊友");
+    }
+
+    #[test]
+    fn deleting_relation_removes_derived_alias_and_values() {
+        let (_dir, conn, alice, bob, _) = project_with_people();
+        let r = create_relation(&conn, &alice, &bob, "師徒").unwrap();
+        add_relation_alias_side(&conn, &r.id, "target", "師父").unwrap();
+        assert_eq!(list_derived_aliases(&conn, &bob).unwrap().len(), 1);
+        delete_relation(&conn, &r.id).unwrap();
+        assert!(list_derived_aliases(&conn, &bob).unwrap().is_empty());
+        let n: i64 = conn
+            .query_row("SELECT count(*) FROM relation_aliases", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn same_kind_from_two_sources_gives_distinct_keys() {
+        let (_dir, conn, alice, bob, carol) = project_with_people();
+        create_relation(&conn, &alice, &carol, "友人").unwrap();
+        create_relation(&conn, &bob, &carol, "友人").unwrap();
+        let keys: Vec<String> = list_derived_aliases(&conn, &carol)
+            .unwrap()
+            .into_iter()
+            .map(|a| a.key)
+            .collect();
+        let mut expected = vec![
+            format!("友人:{}", handle_of(&conn, &alice)),
+            format!("友人:{}", handle_of(&conn, &bob)),
+        ];
+        expected.sort();
+        assert_eq!(keys, expected);
+    }
+
+    #[test]
+    fn kind_with_reserved_character_is_rejected_on_create_and_update() {
+        let (_dir, conn, alice, bob, _) = project_with_people();
+        assert!(is_invalid(create_relation(&conn, &alice, &bob, "師:徒")));
+        assert!(is_invalid(create_relation(&conn, &alice, &bob, "師：徒")));
+        assert!(is_invalid(create_relation(
+            &conn,
+            &alice,
+            &bob,
+            "師\u{200B}徒"
+        )));
+        let r = create_relation(&conn, &alice, &bob, "師徒").unwrap();
+        assert!(is_invalid(update_relation_kind(&conn, &r.id, "a.b")));
+        assert_eq!(get_relation(&conn, &r.id).unwrap().kind, "師徒");
+    }
+
+    #[test]
+    fn count_invalid_kinds_counts_stored_bad_kinds() {
+        let (_dir, conn, alice, bob, _) = project_with_people();
+        create_relation(&conn, &alice, &bob, "師徒").unwrap();
+        assert_eq!(count_invalid_kinds(&conn).unwrap(), 0);
+        for (id, kind) in [("bad1", "a:b"), ("bad2", "  "), ("bad3", "x[1]")] {
+            conn.execute(
+                "INSERT INTO relations (id, source_entry_id, target_entry_id, kind, created_at)
+                 VALUES (?1, 'x', 'y', ?2, 0)",
+                params![id, kind],
+            )
+            .unwrap();
+        }
+        assert_eq!(count_invalid_kinds(&conn).unwrap(), 3);
+    }
+
+    #[test]
+    fn legacy_source_rows_on_one_way_relations_are_kept_and_not_derived() {
+        let (_dir, conn, alice, bob, _) = project_with_people();
+        let r = create_relation(&conn, &alice, &bob, "師徒").unwrap();
+        let legacy = add_relation_alias(&conn, &r.id, "舊別名").unwrap();
+
+        assert!(list_derived_aliases(&conn, &alice).unwrap().is_empty());
+        assert_eq!(
+            list_derived_aliases(&conn, &bob).unwrap()[0].values.len(),
+            0
+        );
+        assert_eq!(
+            list_relation_aliases(&conn, &r.id).unwrap(),
+            vec![legacy.clone()]
+        );
+        assert_eq!(
+            list_alias_options_for_entry(&conn, &alice).unwrap(),
+            vec![legacy]
+        );
+    }
+
+    #[test]
+    fn works_on_project_file_derived() {
+        let (_dir, conn, alice, bob, _) = project_with_people();
+        create_relation(&conn, &alice, &bob, "師徒").unwrap();
+        assert_eq!(list_derived_aliases(&conn, &bob).unwrap().len(), 1);
     }
 
     #[test]

@@ -465,7 +465,7 @@ fn relation_alias_options(
         "SELECT a.id, a.text FROM {schema}.relation_aliases a
          JOIN {schema}.relations r ON r.id = a.relation_id
          WHERE (r.source_entry_id = ?1 AND a.side = 'source')
-            OR (r.target_entry_id = ?1 AND a.side = 'target' AND r.bidirectional = 1)
+            OR (r.target_entry_id = ?1 AND a.side = 'target')
          ORDER BY r.created_at, r.id, a.sort, a.id"
     ))?;
     let rows = stmt.query_map([entry_id], |r| {
@@ -521,7 +521,7 @@ pub fn list_effective_relation_aliases(
     let mut stmt = conn.prepare(&format!(
         "SELECT a.id, a.relation_id, a.text, a.sort, a.side FROM {schema}.relation_aliases a
          JOIN {schema}.relations r ON r.id = a.relation_id
-         WHERE a.relation_id = ?1 AND (a.side = 'source' OR r.bidirectional = 1)
+         WHERE a.relation_id = ?1
          ORDER BY a.side, a.sort, a.id"
     ))?;
     let rows = stmt.query_map([relation_id], |r| {
@@ -542,6 +542,7 @@ mod tests {
     use crate::db::entries::{add_alias, create_entry, list_aliases, set_primary_alias, set_value};
     use crate::db::relations::{
         add_relation_alias, add_relation_alias_side, create_relation, create_relation_with,
+        list_derived_aliases,
     };
     use crate::db::{
         GroupStatus, create_group, create_project, meta_get, open_group, open_project,
@@ -859,6 +860,35 @@ mod tests {
         let origin_of = |id: &str| rels.iter().find(|r| r.id == id).unwrap().origin;
         assert_eq!(origin_of(&group_rel), RelationOrigin::Group);
         assert_eq!(origin_of(&own.id), RelationOrigin::Own);
+    }
+
+    #[test]
+    fn project_relation_to_group_entry_derives_alias_on_group_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid, ann) = seeded_group(dir.path());
+        let bob: String = open_group(&gpath)
+            .unwrap()
+            .query_row("SELECT target_entry_id FROM relations", [], |r| r.get(0))
+            .unwrap();
+        let conn = attached_project(dir.path(), &gid, &gpath);
+        let hero = create_entry(&conn, "t1", Some("Hero")).unwrap().id;
+        let own = create_relation(&conn, &hero, &ann, "弟子").unwrap();
+
+        let derived = list_derived_aliases(&conn, &ann).unwrap();
+        let hero_handle = get_effective_entry(&conn, &hero).unwrap().handle;
+        assert_eq!(derived.len(), 1);
+        assert_eq!(derived[0].key, format!("弟子:{hero_handle}"));
+        assert_eq!(derived[0].relation_id, own.id);
+        assert_eq!(derived[0].other_entry_id, hero);
+
+        let group_rel = group_relation_id(&gpath);
+        let g = open_group(&gpath).unwrap();
+        add_relation_alias_side(&g, &group_rel, "target", "徒弟甲").unwrap();
+        drop(g);
+        let on_bob = list_derived_aliases(&conn, &bob).unwrap();
+        assert_eq!(on_bob.len(), 1);
+        assert_eq!(on_bob[0].values[0].text, "徒弟甲");
+        assert_eq!(on_bob[0].relation_id, group_rel);
     }
 
     #[test]

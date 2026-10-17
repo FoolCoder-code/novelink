@@ -16,6 +16,11 @@ const FORBIDDEN: &[char] = &[
     '．', '：', '＃', '［', '］', '（', '）', '／', '＼', '，', '；', '｜', '＜', '＞', '＂', '＇',
 ];
 
+/// True when the text holds a reserved or invisible character. Relation kinds use this check.
+pub fn has_forbidden_char(s: &str) -> bool {
+    s.chars().any(|c| FORBIDDEN.contains(&c) || is_invisible(c))
+}
+
 fn is_forbidden(c: char) -> bool {
     c.is_whitespace() || c.is_control() || FORBIDDEN.contains(&c)
 }
