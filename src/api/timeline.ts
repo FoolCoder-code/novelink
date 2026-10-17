@@ -21,6 +21,23 @@ export interface RelationAlias {
 
 export type AliasKind = 'entry' | 'relation'
 
+export interface AliasValue {
+  id: string
+  text: string
+  sort: number
+}
+
+/** Alias an entry derives from a relation. Its key is `<head>:<otherHandle>`. */
+export interface DerivedAlias {
+  key: string
+  relationId: string
+  side: 'source' | 'target'
+  otherEntryId: string
+  otherHandle: string
+  head: string
+  values: AliasValue[]
+}
+
 export interface AliasOption {
   id: string
   text: string
@@ -126,6 +143,10 @@ export async function listRelationAliases(relationId: string): Promise<RelationA
 
 export async function listAliasOptions(entryId: string): Promise<AliasOption[]> {
   return call<AliasOption[]>('alias_options', { entryId })
+}
+
+export async function listDerivedAliases(entryId: string): Promise<DerivedAlias[]> {
+  return call<DerivedAlias[]>('entry_derived_aliases', { entryId })
 }
 
 export async function createEvent(input: EventInput): Promise<Event> {
