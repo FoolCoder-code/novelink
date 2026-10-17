@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { ChevronDown, X } from 'lucide-vue-next'
 import { pickFolder } from '@/api/dialog'
 import { isIpcError } from '@/api/ipc'
 import type { GroupRecord } from '@/api/registry'
@@ -240,7 +241,12 @@ function onTemplateKey(e: KeyboardEvent) {
       @keydown.esc.stop="emit('close')"
       @keydown.tab="trapTab"
     >
-      <h2 :id="TITLE_ID" class="nl-newproj__title">{{ title }}</h2>
+      <header class="nl-newproj__head">
+        <h2 :id="TITLE_ID" class="nl-newproj__title">{{ title }}</h2>
+        <button type="button" class="nl-newproj__close" :aria-label="label('關閉', 'Close')" @click="emit('close')">
+          <X aria-hidden="true" />
+        </button>
+      </header>
 
       <form class="nl-newproj__form" novalidate @submit.prevent="submit">
         <div role="radiogroup" :aria-label="label('類型', 'Kind')" class="nl-seg nl-newproj__kind">
@@ -278,7 +284,7 @@ function onTemplateKey(e: KeyboardEvent) {
             <input
               id="np-location"
               ref="locationInput"
-              class="nl-input"
+              class="nl-input nl-newproj__mono"
               type="text"
               readonly
               :aria-label="label('位置（最終路徑）', 'Location (final path)')"
@@ -292,10 +298,13 @@ function onTemplateKey(e: KeyboardEvent) {
         <template v-if="!isGroup">
           <div class="nl-field">
             <label class="nl-label" for="np-group">{{ label('所屬群組', 'Group') }}</label>
-            <select id="np-group" v-model="groupId" class="nl-input">
-              <option value="">{{ label('無（獨立專案）', 'None (standalone)') }}</option>
-              <option v-for="g in groupOptions" :key="g.id" :value="g.id">{{ g.name }}</option>
-            </select>
+            <div class="nl-newproj__select">
+              <select id="np-group" v-model="groupId" class="nl-input">
+                <option value="">{{ label('無（獨立專案）', 'None (standalone)') }}</option>
+                <option v-for="g in groupOptions" :key="g.id" :value="g.id">{{ g.name }}</option>
+              </select>
+              <ChevronDown aria-hidden="true" />
+            </div>
           </div>
 
           <div class="nl-field">
@@ -362,11 +371,61 @@ function onTemplateKey(e: KeyboardEvent) {
   outline-offset: 2px;
 }
 
+.nl-newproj__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .nl-newproj__title {
   margin: 0;
   font-size: 18px;
   line-height: 26px;
   font-weight: 600;
+}
+
+.nl-newproj__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.nl-newproj__close svg { width: 14px; height: 14px; }
+
+.nl-newproj__mono {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.nl-newproj__select {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.nl-newproj__select select {
+  width: 100%;
+  padding-right: 28px;
+  appearance: none;
+}
+
+.nl-newproj__select svg {
+  position: absolute;
+  right: 10px;
+  width: 14px;
+  height: 14px;
+  color: var(--ink-muted);
+  pointer-events: none;
 }
 
 .nl-newproj__form {
@@ -403,15 +462,14 @@ function onTemplateKey(e: KeyboardEvent) {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0;
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--surface-0);
-  color: var(--ink-muted);
-  font: inherit;
-  font-size: 13px;
-  text-align: center;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  text-align: left;
   cursor: pointer;
 }
 
@@ -420,18 +478,20 @@ function onTemplateKey(e: KeyboardEvent) {
   display: block;
 }
 
-.nl-newproj__card-desc {
-  font-size: 12px;
+.nl-newproj__card-name {
+  font-size: 14px;
+  font-weight: 500;
 }
 
-.nl-newproj__card:hover {
-  color: var(--ink);
+.nl-newproj__card-desc {
+  color: var(--ink-muted);
+  font-size: 12px;
+  line-height: 16px;
 }
 
 .nl-newproj__card[aria-checked='true'] {
-  border-color: var(--accent);
-  background: var(--surface-3);
-  color: var(--ink);
+  border: 1.5px solid var(--accent-text);
+  background: var(--accent-tint);
 }
 
 .nl-newproj__actions {

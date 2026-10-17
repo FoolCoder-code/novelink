@@ -77,6 +77,12 @@ describe('NewProjectDialog shell', () => {
     expect(wrapper.emitted('close')).toHaveLength(3)
   })
 
+  it('emits close from the header close button', async () => {
+    const { wrapper } = setup()
+    wrapper.get('button[aria-label="關閉 Close"]').trigger('click')
+    expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+
   it('does not emit close when clicking inside the dialog', async () => {
     const { wrapper } = setup()
     await wrapper.find('.nl-newproj__title').trigger('click')
