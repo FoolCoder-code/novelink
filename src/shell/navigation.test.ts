@@ -1,11 +1,28 @@
 import { Clock, Database, FolderOpen, LayoutGrid, PenLine, Settings, Share2, SlidersHorizontal, Users } from 'lucide-vue-next'
+import { createPinia, setActivePinia } from 'pinia'
 import { describe, expect, it } from 'vitest'
+import { useLanguageStore } from '@/stores/language'
 import { currentNavId, navigationFor, type NavScope } from './navigation'
 
 const ids = (scope: NavScope) => {
   const { top, bottom } = navigationFor(scope)
   return { top: top.map((i) => i.id), bottom: bottom.map((i) => i.id) }
 }
+
+describe('navigation labels', () => {
+  it('follow the language store when it changes', () => {
+    setActivePinia(createPinia())
+    const language = useLanguageStore()
+    language.setPrimary('en')
+    language.setSecondary('off')
+    try {
+      expect(navigationFor('project').top[1].label).toBe('Writing')
+    } finally {
+      language.setPrimary('zh-Hant')
+      language.setSecondary('en')
+    }
+  })
+})
 
 describe('navigationFor', () => {
   it('lists project scope ids in order', () => {
