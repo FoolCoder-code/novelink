@@ -1,6 +1,6 @@
 //! Entry list read-model commands. Logic lives in `db::summary`; `*_impl` resolves the session.
 
-use crate::db::summary::{self, EntryName, EntrySummary, TypeCount};
+use crate::db::summary::{self, EntryName, EntrySummary, OverviewAttention, TypeCount};
 use crate::ipc_error::IpcError;
 use crate::session::Sessions;
 
@@ -22,6 +22,17 @@ pub fn entry_names_impl(
     ids: &[String],
 ) -> Result<Vec<EntryName>, IpcError> {
     sessions.with(label, |s| Ok(summary::entry_names(s.conn(), ids)?))
+}
+
+pub fn relation_count_impl(sessions: &Sessions, label: &str) -> Result<i64, IpcError> {
+    sessions.with(label, |s| Ok(summary::relation_count(s.conn())?))
+}
+
+pub fn overview_attention_impl(
+    sessions: &Sessions,
+    label: &str,
+) -> Result<OverviewAttention, IpcError> {
+    sessions.with(label, |s| Ok(summary::overview_attention(s.conn())?))
 }
 
 #[tauri::command(async)]
@@ -50,6 +61,22 @@ pub fn entry_names(
     entry_names_impl(&state, window.label(), &ids)
 }
 
+#[tauri::command(async)]
+pub fn relation_count(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+) -> Result<i64, IpcError> {
+    relation_count_impl(&state, window.label())
+}
+
+#[tauri::command(async)]
+pub fn overview_attention(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+) -> Result<OverviewAttention, IpcError> {
+    overview_attention_impl(&state, window.label())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -72,6 +99,14 @@ mod tests {
         );
         assert_eq!(
             entry_names_impl(&sessions, "w", &ids).unwrap_err().code,
+            "noSession"
+        );
+        assert_eq!(
+            relation_count_impl(&sessions, "w").unwrap_err().code,
+            "noSession"
+        );
+        assert_eq!(
+            overview_attention_impl(&sessions, "w").unwrap_err().code,
             "noSession"
         );
     }
@@ -98,5 +133,31 @@ mod tests {
         assert_eq!(counts[0].count, 1);
         let names = entry_names_impl(&sessions, "g", std::slice::from_ref(&id)).unwrap();
         assert_eq!(names[0].name, "Gray");
+    }
+
+    #[test]
+    fn overview_reads_count_relations_and_attention_on_group_session() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("g.db");
+        let g = create_group(&path, "G").unwrap();
+        let t = create_type(&g, "角色", "entity-character", "circle").unwrap().id;
+        let a = entries::create_entry(&g, &t, Some("Gray")).unwrap().id;
+        let b = entries::create_entry(&g, &t, Some("Hal")).unwrap().id;
+        crate::db::relations::create_relation(&g, &a, &b, "師徒").unwrap();
+        let sessions = Sessions::default();
+        sessions.insert("g", Session::Group { conn: g, path });
+
+        assert_eq!(relation_count_impl(&sessions, "g").unwrap(), 1);
+        let attention = overview_attention_impl(&sessions, "g").unwrap();
+        assert!(attention.isolated_entries.is_empty());
+        let mut unplaced: Vec<&str> = attention
+            .characters_outside_events
+            .iter()
+            .map(|e| e.name.as_str())
+            .collect();
+        unplaced.sort();
+        assert_eq!(unplaced, vec!["Gray", "Hal"]);
+        let v = serde_json::to_value(&attention).unwrap();
+        assert!(v["charactersOutsideEvents"].is_array());
     }
 }

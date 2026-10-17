@@ -362,11 +362,78 @@ pub fn entry_names(conn: &Connection, ids: &[String]) -> Result<Vec<EntryName>> 
     Ok(ids.iter().filter_map(|id| found.get(id).cloned()).collect())
 }
 
+/// Relations live in `main` only, the rows `list_relations_for_entry` reads. One statement.
+pub fn relation_count(conn: &Connection) -> Result<i64> {
+    Ok(conn.query_row("SELECT COUNT(*) FROM main.relations", [], |r| r.get(0))?)
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OverviewAttention {
+    pub isolated_entries: Vec<EntryName>,
+    pub characters_outside_events: Vec<EntryName>,
+}
+
+/// Own entries (`main`) with no relation at either end, oldest first. One statement.
+pub fn isolated_entries(conn: &Connection) -> Result<Vec<EntryName>> {
+    let sql = format!(
+        "SELECT e.id, {name}, COALESCE(e.handle, ''), e.type_id
+         FROM main.entries AS e
+         WHERE NOT EXISTS (
+           SELECT 1 FROM main.relations r
+           WHERE r.source_entry_id = e.id OR r.target_entry_id = e.id)
+         ORDER BY e.created_at, e.id",
+        name = name_sql("main")
+    );
+    own_entry_names(conn, &sql)
+}
+
+/// Own entries of the builtin character color (`entity-character`) that no event lists, in own or
+/// group events. One statement, plus the group check.
+pub fn characters_outside_events(conn: &Connection) -> Result<Vec<EntryName>> {
+    let files = file_set(conn)?;
+    let participants = per_file(&files, |f| {
+        format!("SELECT entry_id FROM {f}.event_participants")
+    });
+    let sql = format!(
+        "SELECT e.id, {name}, COALESCE(e.handle, ''), e.type_id
+         FROM main.entries AS e
+         JOIN main.entry_types AS t ON t.id = e.type_id
+         WHERE t.color = 'entity-character'
+           AND NOT EXISTS (SELECT 1 FROM ({participants}) p WHERE p.entry_id = e.id)
+         ORDER BY e.created_at, e.id",
+        name = name_sql("main")
+    );
+    own_entry_names(conn, &sql)
+}
+
+pub fn overview_attention(conn: &Connection) -> Result<OverviewAttention> {
+    Ok(OverviewAttention {
+        isolated_entries: isolated_entries(conn)?,
+        characters_outside_events: characters_outside_events(conn)?,
+    })
+}
+
+fn own_entry_names(conn: &Connection, sql: &str) -> Result<Vec<EntryName>> {
+    let mut stmt = conn.prepare(sql)?;
+    let rows = stmt.query_map([], |r| {
+        Ok(EntryName {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            handle: r.get(2)?,
+            type_id: r.get(3)?,
+            source: EntrySource::Own,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::db::effective_entries::{add_alias_addition, set_override};
     use crate::db::manuscript::{MentionInput, NodeKind, create_node, replace_mentions};
+    use crate::db::relations::create_relation;
     use crate::db::types::{SlotKind, create_slot, create_type};
     use crate::db::{GroupStatus, create_group, create_project, entries, meta_get, open_project};
     use tempfile::TempDir;
@@ -377,6 +444,68 @@ mod tests {
 
     fn find<'a>(list: &'a [EntrySummary], id: &str) -> &'a EntrySummary {
         list.iter().find(|e| e.id == id).unwrap()
+    }
+
+    #[test]
+    fn overview_counts_relations_once_and_lists_isolated_and_unplaced_characters() {
+        let dir = TempDir::new().unwrap();
+        let conn = project(&dir);
+        let character = create_type(&conn, "角色", "entity-character", "circle").unwrap().id;
+        let place = create_type(&conn, "地點", "entity-location", "diamond").unwrap().id;
+        let gray = entries::create_entry(&conn, &character, Some("Gray"))
+            .unwrap()
+            .id;
+        let hal = entries::create_entry(&conn, &character, Some("Hal"))
+            .unwrap()
+            .id;
+        let port = entries::create_entry(&conn, &place, Some("Port"))
+            .unwrap()
+            .id;
+        let lone = entries::create_entry(&conn, &character, Some("Lone"))
+            .unwrap()
+            .id;
+        create_relation(&conn, &gray, &hal, "師徒").unwrap();
+        create_relation(&conn, &gray, &port, "居住").unwrap();
+        conn.execute(
+            "INSERT INTO events (id, title, created_at, updated_at) VALUES ('v1', 'E', 0, 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO event_participants (event_id, entry_id) VALUES ('v1', ?1)",
+            [&gray],
+        )
+        .unwrap();
+
+        assert_eq!(relation_count(&conn).unwrap(), 2);
+        let attention = overview_attention(&conn).unwrap();
+        assert_eq!(names(&attention.isolated_entries), vec!["Lone"]);
+        assert_eq!(
+            names(&attention.characters_outside_events),
+            vec!["Hal", "Lone"]
+        );
+        assert_eq!(attention.isolated_entries[0].id, lone);
+        assert_eq!(attention.isolated_entries[0].source, EntrySource::Own);
+    }
+
+    fn names(list: &[EntryName]) -> Vec<&str> {
+        let mut names: Vec<&str> = list.iter().map(|e| e.name.as_str()).collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn overview_on_empty_project_is_zero() {
+        let dir = TempDir::new().unwrap();
+        let conn = project(&dir);
+        assert_eq!(relation_count(&conn).unwrap(), 0);
+        assert_eq!(
+            overview_attention(&conn).unwrap(),
+            OverviewAttention {
+                isolated_entries: vec![],
+                characters_outside_events: vec![],
+            }
+        );
     }
 
     #[test]
