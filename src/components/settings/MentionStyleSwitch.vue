@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
 import { useLabel } from '@/i18n/label'
+import '@/components/mentionStyle.css'
 import { type MentionStyle, useMentionStyleStore } from '@/stores/mentionStyle'
 
 const mentionStyle = useMentionStyleStore()
@@ -40,12 +41,13 @@ function onKeydown(e: KeyboardEvent, index: number) {
         type="button"
         role="radio"
         class="nl-mention-style__option"
+        :aria-labelledby="`mention-style-${option.value}`"
         :aria-checked="mentionStyle.choice === option.value"
         :tabindex="mentionStyle.choice === option.value ? 0 : -1"
         @click="mentionStyle.choice = option.value"
         @keydown="onKeydown($event, index)"
       >
-        <span class="nl-mention-style__name">{{ option.name }}</span>
+        <span :id="`mention-style-${option.value}`" class="nl-mention-style__name">{{ option.name }}</span>
         <span class="nl-mention-style__sample" :data-mention-style="option.value">
           <span class="mt-token">林默</span>把外套拉到下巴，<span class="mt-token">默</span>沒有回頭，<span class="mt-token is-missing">沈舟</span>還在碼頭等他。
         </span>

@@ -8,7 +8,6 @@ import { useThemeStore } from './stores/theme'
 import './styles/tokens.css'
 import './styles/bundle.css'
 import './styles/base.css'
-import './components/mentionStyle.css'
 
 const pinia = createPinia()
 const app = createApp(App).use(pinia).use(router)

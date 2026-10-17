@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { listDerivedAliases } from '@/api/timeline'
 import { resolveMention } from '@/api/mention'
+import './mentionStyle.css'
 import type { RelationLookup } from '@/components/slots/types'
 import { mentionTriggerAt, type MentionTrigger } from '@/db/mention'
 import { labelNow, useLabel } from '@/i18n/label'

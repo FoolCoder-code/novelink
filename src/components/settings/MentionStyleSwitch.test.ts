@@ -76,6 +76,15 @@ describe('MentionStyleSwitch', () => {
     w.unmount()
   })
 
+  it('names each radio by its short label, not the preview sentence', () => {
+    const w = mount(MentionStyleSwitch)
+    for (const radio of radios(w)) {
+      const id = radio.attributes('aria-labelledby')!
+      expect(w.get(`#${id}`).classes()).toContain('nl-mention-style__name')
+      expect(w.get(`#${id}`).text()).toBe(radio.find('.nl-mention-style__name').text())
+    }
+  })
+
   it('keeps the roving tabindex on the checked option', async () => {
     const w = mount(MentionStyleSwitch)
     await radios(w)[2]!.trigger('click')
