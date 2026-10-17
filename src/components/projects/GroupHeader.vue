@@ -59,7 +59,7 @@ const statusText = computed(() => {
   margin-bottom: var(--space-2);
 }
 
-.gh__icon { display: inline-flex; flex: none; color: var(--ink-muted); }
+.gh__icon { display: flex; flex: none; color: var(--ink-muted); }
 .gh__icon--open { color: var(--success); }
 .gh__icon--missing { color: var(--danger); }
 
