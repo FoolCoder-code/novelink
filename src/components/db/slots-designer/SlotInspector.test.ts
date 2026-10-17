@@ -1,7 +1,9 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { defaultOptions, type Options } from '@/db/slots'
+import { useLanguageStore } from '@/stores/language'
 import SlotInspector from './SlotInspector.vue'
 import type { DraftRow } from './useSlotsDraft'
 
@@ -38,6 +40,10 @@ const fresh: DraftRow = {
   showInList: true,
   options: defaultOptions('SELECT'),
 }
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
 
 function mountInspector(props: Partial<{ row: DraftRow | null; error: string; disabled: boolean }> = {}) {
   return mount(SlotInspector, {
@@ -172,5 +178,19 @@ describe('SlotInspector', () => {
     expect(wrapper.find('select').attributes('disabled')).toBeDefined()
     for (const sw of wrapper.findAll('[role="switch"]')) expect(sw.attributes('disabled')).toBeDefined()
     expect(wrapper.find('.si__danger').attributes('disabled')).toBeDefined()
+  })
+})
+
+describe('SlotInspector language', () => {
+  it('shows English only when primary is English and secondary is off', () => {
+    const language = useLanguageStore()
+    language.setPrimary('en')
+    language.setSecondary('off')
+    const wrapper = mountInspector()
+    expect(wrapper.find('aside').attributes('aria-label')).toBe('Inspector')
+    expect(wrapper.find('label').text()).toBe('Name')
+    expect(wrapper.text()).toContain('Required')
+    language.setPrimary('zh-Hant')
+    language.setSecondary('en')
   })
 })

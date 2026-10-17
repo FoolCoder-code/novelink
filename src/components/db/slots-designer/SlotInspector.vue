@@ -2,6 +2,7 @@
 import { computed, ref, useId, watch } from 'vue'
 import type { SlotKind } from '@/api/world'
 import { defaultOptions, SLOT_KIND_LABELS } from '@/db/slots'
+import { useLabel } from '@/i18n/label'
 import InfoTip from '@/components/InfoTip.vue'
 import SlotOptionsEditor from '@/components/db/slots-designer/SlotOptionsEditor.vue'
 import type { DraftPatch, DraftRow } from './useSlotsDraft'
@@ -17,6 +18,8 @@ const emit = defineEmits<{
   update: [patch: DraftPatch]
   delete: []
 }>()
+
+const label = useLabel()
 
 const uid = useId()
 const nameId = `${uid}-name`
@@ -49,7 +52,7 @@ function onKind(event: Event) {
 </script>
 
 <template>
-  <aside class="si" aria-label="欄位屬性 Inspector">
+  <aside class="si" :aria-label="label('欄位屬性', 'Inspector')">
     <p v-if="!row" class="nl-help si__hint">選擇左側欄位以編輯</p>
 
     <template v-else>
@@ -59,7 +62,7 @@ function onKind(event: Event) {
       </h2>
 
       <div class="nl-field si__field" :class="{ 'nl-field--error': error }">
-        <label class="nl-label" :for="nameId">名稱 Name</label>
+        <label class="nl-label" :for="nameId">{{ label('名稱', 'Name') }}</label>
         <input
           :id="nameId"
           class="nl-input"
@@ -76,8 +79,8 @@ function onKind(event: Event) {
 
       <div class="nl-field si__field">
         <div class="si__label">
-          <InfoTip v-if="kindLocked" text="類型建立後無法更改 Kind cannot change" />
-          <label class="nl-label" :for="kindId">類型 Type</label>
+          <InfoTip v-if="kindLocked" :text="label('類型建立後無法更改', 'Kind cannot change')" />
+          <label class="nl-label" :for="kindId">{{ label('類型', 'Type') }}</label>
         </div>
         <select
           :id="kindId"
@@ -110,7 +113,7 @@ function onKind(event: Event) {
             :disabled="disabled"
             @click="emit('update', { required: !row.required })"
           />
-          <span :id="`${requiredId}-label`">必填 Required</span>
+          <span :id="`${requiredId}-label`">{{ label('必填', 'Required') }}</span>
         </div>
         <div class="nl-switch">
           <button
@@ -123,7 +126,7 @@ function onKind(event: Event) {
             :disabled="disabled"
             @click="emit('update', { showInList: !row.showInList })"
           />
-          <span :id="`${listId}-label`">顯示於條目列表 Show in list</span>
+          <span :id="`${listId}-label`">{{ label('顯示於條目列表', 'Show in list') }}</span>
         </div>
       </div>
 
