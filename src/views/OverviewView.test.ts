@@ -1,9 +1,9 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getManuscriptBookWordCount } from '@/api/manuscript'
-import { getTypeCounts, listEntrySummaries } from '@/api/summary'
-import { listEvents, listRelationsForEntry } from '@/api/timeline'
+import { getManuscriptBookWordCount, getManuscriptTree, getManuscriptWordCounts } from '@/api/manuscript'
+import { countRelations, getOverviewAttention, getTypeCounts, listEntrySummaries } from '@/api/summary'
+import { listEvents } from '@/api/timeline'
 import { listTypes } from '@/api/world'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
@@ -14,8 +14,15 @@ vi.mock('@/api/summary')
 vi.mock('@/api/timeline')
 vi.mock('@/api/world')
 
-function type(id: string, name: string, shape = 'circle') {
-  return { entryType: { id, name, color: 'entity-character', shape, sort: 0 }, source: 'own' as const }
+const NOW = 1_700_000_000_000
+const MINUTE = 60_000
+
+function type(id: string, name: string, color: string, shape: string) {
+  return { entryType: { id, name, color, shape, sort: 0 }, source: 'own' as const }
+}
+
+function summary(id: string, name: string, typeId: string, updatedAt: number, source = 'own') {
+  return { id, name, typeId, handle: id, source, updatedAt, createdAt: 0 }
 }
 
 function mountView(kind: 'project' | 'group') {
@@ -24,7 +31,7 @@ function mountView(kind: 'project' | 'group') {
     kind,
     path: `/x/${kind}`,
     id: 'id',
-    name: 'Name',
+    name: '灰港之夜',
     groupStatus: null,
     groupId: null,
     groupFolder: null,
@@ -40,68 +47,143 @@ function valueOf(wrapper: VueWrapper, name: string): string | undefined {
     .text()
 }
 
-function tileNames(wrapper: VueWrapper): string[] {
-  return wrapper.findAll('li.tile').map((tile) => tile.text())
-}
-
 describe('OverviewView', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
-    vi.mocked(listTypes).mockResolvedValue([type('t1', '角色'), type('t2', '地點', 'diamond')])
-    vi.mocked(getTypeCounts).mockResolvedValue([
-      { typeId: 't1', count: 3, inherited: 1 },
+    vi.spyOn(Date, 'now').mockReturnValue(NOW)
+    vi.mocked(listTypes).mockResolvedValue([
+      type('t1', '角色', 'entity-character', 'circle'),
+      type('t2', '地點', 'entity-location', 'diamond'),
     ])
-    vi.mocked(listEntrySummaries).mockResolvedValue([{ id: 'e1' }, { id: 'e2' }] as never)
-    vi.mocked(listRelationsForEntry).mockImplementation(async (id: string) =>
-      (id === 'e1' ? [{ id: 'r1' }, { id: 'r2' }] : [{ id: 'r1' }]) as never,
-    )
+    vi.mocked(getTypeCounts).mockResolvedValue([
+      { typeId: 't1', count: 3, inherited: 0 },
+      { typeId: 't2', count: 1, inherited: 0 },
+    ])
+    vi.mocked(listEntrySummaries).mockResolvedValue([
+      summary('e2', 'Port', 't2', NOW - 120 * MINUTE, 'group'),
+      summary('e1', 'Gray', 't1', NOW - 12 * MINUTE),
+    ] as never)
+    vi.mocked(countRelations).mockResolvedValue(2)
     vi.mocked(listEvents).mockResolvedValue([{ id: 'v1' }, { id: 'v2' }] as never)
+    vi.mocked(getOverviewAttention).mockResolvedValue({
+      isolatedEntries: [{ id: 'x1', name: 'Lone', handle: 'Lone', typeId: 't1', source: 'own' }],
+      charactersOutsideEvents: [],
+    })
     vi.mocked(getManuscriptBookWordCount).mockResolvedValue(1234)
+    vi.mocked(getManuscriptTree).mockResolvedValue([
+      { id: 'v0', parentId: null, kind: 'volume', title: '卷一', bodyJson: null, wordCount: 0, sort: 0 },
+      { id: 'c1', parentId: 'v0', kind: 'chapter', title: '第 1 章', bodyJson: null, wordCount: 0, sort: 0 },
+    ] as never)
+    vi.mocked(getManuscriptWordCounts).mockResolvedValue({ v0: 4120, c1: 4120 })
   })
 
   afterEach(() => {
     document.body.innerHTML = ''
+    vi.restoreAllMocks()
     vi.clearAllMocks()
   })
 
-  it('renders project totals, deduplicated relations, events, words and per-type counts', async () => {
+  it('shows the project name and the stat tiles without any action button', async () => {
     const wrapper = mountView('project')
     await flushPromises()
 
-    expect(wrapper.find('h1').text()).toContain('概覽')
-    expect(valueOf(wrapper, '條目')).toBe('3')
+    expect(wrapper.find('h1').text()).toBe('灰港之夜')
+    expect(wrapper.find('button').exists()).toBe(false)
+    expect(valueOf(wrapper, '全書字數')).toBe('1,234')
+    expect(valueOf(wrapper, '條目')).toBe('4')
     expect(valueOf(wrapper, '關係')).toBe('2')
     expect(valueOf(wrapper, '事件')).toBe('2')
-    expect(valueOf(wrapper, '總字數')).toBe('1234')
-    expect(valueOf(wrapper, '角色')).toBe('3')
-    expect(valueOf(wrapper, '地點')).toBe('0')
-    expect(wrapper.find('svg[aria-hidden="true"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('平均每條目 0.5')
+    expect(wrapper.text()).toContain('2 類型')
+  })
+
+  it('shares each type bar of the total entry count and keeps mono counts', async () => {
+    const wrapper = mountView('project')
+    await flushPromises()
+
+    const rows = wrapper.findAll('.type-row')
+    expect(rows.map((row) => row.find('.type-name').text())).toEqual(['角色', '地點'])
+    expect(rows[0].find('.bar-fill').attributes('style')).toContain('width: 75%')
+    expect(rows[1].find('.bar-fill').attributes('style')).toContain('width: 25%')
+    expect(rows[0].find('.bar-fill').attributes('style')).toContain('var(--entity-character)')
+    expect(rows[0].find('.num').text()).toBe('3')
+  })
+
+  it('lists chapters with plain word counts and no progress bars', async () => {
+    const wrapper = mountView('project')
+    await flushPromises()
+
+    const chapters = wrapper.find('#overview-chapters').element.parentElement!
+    expect(chapters.textContent).toContain('第 1 章')
+    expect(chapters.textContent).toContain('4,120')
+    expect(chapters.querySelector('.bar, progress, [role="progressbar"]')).toBeNull()
+  })
+
+  it('omits the chapter card when the manuscript has no chapters', async () => {
+    vi.mocked(getManuscriptTree).mockResolvedValue([])
+
+    const wrapper = mountView('project')
+    await flushPromises()
+
+    expect(wrapper.find('#overview-chapters').exists()).toBe(false)
+    expect(wrapper.find('#overview-recent').exists()).toBe(true)
+  })
+
+  it('shows the most recently edited entries with their age and source', async () => {
+    const wrapper = mountView('project')
+    await flushPromises()
+
+    const rows = wrapper.find('#overview-recent').element.parentElement!.querySelectorAll('.list-row')
+    expect(rows[0].textContent).toContain('Gray')
+    expect(rows[0].textContent).toContain('12 分鐘前')
+    expect(rows[1].textContent).toContain('Port')
+    expect(rows[1].textContent).toContain('2 小時前')
+    expect(rows[1].textContent).toContain('群組')
+  })
+
+  it('shows isolated entries as a count with a collapsed list', async () => {
+    const wrapper = mountView('project')
+    await flushPromises()
+
+    const details = wrapper.find('#overview-attention').element.parentElement!.querySelector('details')!
+    expect(details.querySelector('summary')!.textContent).toContain('1')
+    expect(details.querySelector('summary')!.textContent).toContain('孤立條目')
+    expect(details.textContent).toContain('Lone')
+    const unplaced = wrapper.findAll('.attention')[1]
+    expect(unplaced.find('.num').text()).toBe('0')
+    expect(unplaced.text()).toContain('未出現在任何事件的角色')
   })
 
   it('shows only the counts that apply to a group window', async () => {
     const wrapper = mountView('group')
     await flushPromises()
 
-    expect(wrapper.find('h1').text()).toContain('群組概覽')
+    expect(wrapper.find('h1').text()).toBe('灰港之夜')
+    expect(wrapper.text()).toContain('群組')
     expect(getManuscriptBookWordCount).not.toHaveBeenCalled()
-    expect(tileNames(wrapper).some((text) => text.startsWith('總字數'))).toBe(false)
-    expect(valueOf(wrapper, '條目')).toBe('3')
+    expect(getManuscriptTree).not.toHaveBeenCalled()
+    expect(wrapper.find('#overview-chapters').exists()).toBe(false)
+    expect(valueOf(wrapper, '全書字數')).toBeUndefined()
+    expect(valueOf(wrapper, '條目')).toBe('4')
     expect(valueOf(wrapper, '關係')).toBe('2')
-    expect(valueOf(wrapper, '事件')).toBe('2')
   })
 
   it('shows plain-text guidance when there are no entries', async () => {
     vi.mocked(getTypeCounts).mockResolvedValue([])
     vi.mocked(listEntrySummaries).mockResolvedValue([])
-    vi.mocked(listRelationsForEntry).mockResolvedValue([])
+    vi.mocked(countRelations).mockResolvedValue(0)
     vi.mocked(listEvents).mockResolvedValue([])
-    vi.mocked(getManuscriptBookWordCount).mockResolvedValue(0)
+    vi.mocked(getOverviewAttention).mockResolvedValue({
+      isolatedEntries: [],
+      charactersOutsideEvents: [],
+    })
 
     const wrapper = mountView('project')
     await flushPromises()
 
     expect(wrapper.text()).toContain('尚無條目')
     expect(valueOf(wrapper, '條目')).toBe('0')
+    expect(wrapper.text()).toContain('平均每條目 0.0')
   })
 
   it('shows a loading line until the counts arrive', async () => {

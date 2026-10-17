@@ -1,13 +1,22 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import EntityShape from '@/components/db/EntityShape.vue'
-import { getManuscriptBookWordCount } from '@/api/manuscript'
-import { listEntrySummaries, getTypeCounts } from '@/api/summary'
-import { listEvents, listRelationsForEntry } from '@/api/timeline'
+import { colorVar } from '@/db/entityVisual'
+import { getManuscriptBookWordCount, getManuscriptTree, getManuscriptWordCounts } from '@/api/manuscript'
+import {
+  countRelations,
+  getOverviewAttention,
+  getTypeCounts,
+  listEntrySummaries,
+  type EntrySummary,
+  type OverviewAttention,
+} from '@/api/summary'
+import { listEvents } from '@/api/timeline'
 import { listTypes } from '@/api/world'
 import { useLabel } from '@/i18n/label'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
+import { formatAge } from '@/utils/formatAge'
 
 interface TypeStat {
   id: string
@@ -17,14 +26,28 @@ interface TypeStat {
   count: number
 }
 
-interface Stats {
-  entries: number
+interface Chapter {
+  id: string
+  title: string
+  wordCount: number
+}
+
+interface Manuscript {
+  words: number
+  chapters: Chapter[]
+}
+
+interface Overview {
   types: TypeStat[]
+  entries: EntrySummary[]
   relations: number
   events: number
+  attention: OverviewAttention
   /** Null in a group window, where the manuscript does not apply. */
-  words: number | null
+  manuscript: Manuscript | null
 }
+
+const RECENT_LIMIT = 5
 
 const label = useLabel()
 const session = useSessionStore()
@@ -32,27 +55,74 @@ const toast = useToastStore()
 
 const isGroup = computed(() => session.kind === 'group')
 const loading = ref(true)
-const stats = ref<Stats | null>(null)
+const overview = ref<Overview | null>(null)
+const now = ref(Date.now())
 
-// Relations are read per entry; the same relation can appear on both ends, so count by id.
-async function loadRelationCount(entryIds: string[]): Promise<number> {
-  const lists = await Promise.all(entryIds.map((id) => listRelationsForEntry(id)))
-  return new Set(lists.flat().map((relation) => relation.id)).size
+const entryTotal = computed(() => overview.value?.types.reduce((sum, type) => sum + type.count, 0) ?? 0)
+const typesInUse = computed(() => overview.value?.types.filter((type) => type.count > 0).length ?? 0)
+const typeById = computed(() => new Map(overview.value?.types.map((type) => [type.id, type]) ?? []))
+const recent = computed(() =>
+  [...(overview.value?.entries ?? [])]
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, RECENT_LIMIT),
+)
+const chapters = computed(() => overview.value?.manuscript?.chapters ?? [])
+const averageRelations = computed(() => {
+  const entries = entryTotal.value
+  return entries === 0 ? '0.0' : ((overview.value?.relations ?? 0) / entries).toFixed(1)
+})
+
+const attentionGroups = computed(() => {
+  const attention = overview.value?.attention
+  return [
+    {
+      key: 'isolated',
+      title: label('孤立條目（沒有任何關係）', 'Entries with no relations'),
+      list: attention?.isolatedEntries ?? [],
+    },
+    {
+      key: 'unplaced',
+      title: label('未出現在任何事件的角色', 'Characters in no event'),
+      list: attention?.charactersOutsideEvents ?? [],
+    },
+  ]
+})
+
+function formatCount(value: number): string {
+  return value.toLocaleString('en-US')
+}
+
+function subtitle(): string {
+  return isGroup.value ? label('群組', 'Group') : label('專案', 'Project')
+}
+
+async function loadManuscript(): Promise<Manuscript> {
+  const [words, tree, wordCounts] = await Promise.all([
+    getManuscriptBookWordCount(),
+    getManuscriptTree(),
+    getManuscriptWordCounts(),
+  ])
+  const chapters = tree
+    .filter((node) => node.kind === 'chapter')
+    .map((node) => ({ id: node.id, title: node.title, wordCount: wordCounts[node.id] ?? node.wordCount }))
+  return { words, chapters }
 }
 
 async function load() {
   loading.value = true
   try {
-    const [types, counts, entries, events, words] = await Promise.all([
+    const [types, counts, entries, events, relations, attention, manuscript] = await Promise.all([
       listTypes(),
       getTypeCounts(),
       listEntrySummaries(null),
       listEvents(null),
-      isGroup.value ? Promise.resolve(null) : getManuscriptBookWordCount(),
+      countRelations(),
+      getOverviewAttention(),
+      isGroup.value ? Promise.resolve(null) : loadManuscript(),
     ])
     const countByType = new Map(counts.map((count) => [count.typeId, count.count]))
-    stats.value = {
-      entries: counts.reduce((sum, count) => sum + count.count, 0),
+    now.value = Date.now()
+    overview.value = {
       types: types.map(({ entryType }) => ({
         id: entryType.id,
         name: entryType.name,
@@ -60,12 +130,14 @@ async function load() {
         shape: entryType.shape,
         count: countByType.get(entryType.id) ?? 0,
       })),
-      relations: await loadRelationCount(entries.map((entry) => entry.id)),
+      entries,
+      relations,
       events: events.length,
-      words,
+      attention,
+      manuscript,
     }
   } catch (error) {
-    stats.value = null
+    overview.value = null
     toast.pushError(error)
   } finally {
     loading.value = false
@@ -77,54 +149,136 @@ onMounted(load)
 
 <template>
   <section class="overview" :aria-busy="loading">
-    <h1>{{ isGroup ? label('群組概覽', 'Group overview') : label('概覽', 'Overview') }}</h1>
+    <header class="head">
+      <span class="dot" aria-hidden="true" />
+      <div>
+        <h1>{{ session.info?.name ?? label('概覽', 'Overview') }}</h1>
+        <p class="caption">{{ subtitle() }}</p>
+      </div>
+    </header>
 
     <p v-if="loading" class="caption">{{ label('載入中…', 'Loading…') }}</p>
 
-    <template v-else-if="stats">
-      <p v-if="stats.entries === 0" class="caption">
-        {{ label('尚無條目。建立條目後，數量會顯示在這裡。', 'No entries yet. Counts appear here once you add entries.') }}
-      </p>
-
-      <ul class="grid">
+    <template v-else-if="overview">
+      <ul class="tiles">
+        <li v-if="overview.manuscript" class="tile">
+          <span class="caption">{{ label('全書字數', 'Words') }}</span>
+          <strong class="num">{{ formatCount(overview.manuscript.words) }}</strong>
+        </li>
         <li class="tile">
           <span class="caption">{{ label('條目', 'Entries') }}</span>
-          <strong class="num">{{ stats.entries }}</strong>
+          <strong class="num">{{ formatCount(entryTotal) }}</strong>
+          <span class="caption">{{ label(`${typesInUse} 類型`, `${typesInUse} types`) }}</span>
         </li>
         <li class="tile">
           <span class="caption">{{ label('關係', 'Relations') }}</span>
-          <strong class="num">{{ stats.relations }}</strong>
+          <strong class="num">{{ formatCount(overview.relations) }}</strong>
+          <span class="caption">{{ label(`平均每條目 ${averageRelations}`, `${averageRelations} per entry`) }}</span>
         </li>
         <li class="tile">
           <span class="caption">{{ label('事件', 'Events') }}</span>
-          <strong class="num">{{ stats.events }}</strong>
-        </li>
-        <li v-if="stats.words !== null" class="tile">
-          <span class="caption">{{ label('總字數', 'Words') }}</span>
-          <strong class="num">{{ stats.words }}</strong>
+          <strong class="num">{{ formatCount(overview.events) }}</strong>
         </li>
       </ul>
 
-      <h2>{{ label('各類型條目', 'Entries by type') }}</h2>
-      <ul class="grid">
-        <li v-for="type in stats.types" :key="type.id" class="tile">
-          <span class="type">
-            <EntityShape :shape="type.shape" :color="type.color" />
-            {{ type.name }}
-          </span>
-          <strong class="num">{{ type.count }}</strong>
-        </li>
-      </ul>
+      <p v-if="entryTotal === 0" class="caption">
+        {{ label('尚無條目。建立條目後，數量會顯示在這裡。', 'No entries yet. Counts appear here once you add entries.') }}
+      </p>
+
+      <section class="card" aria-labelledby="overview-types">
+        <h2 id="overview-types">{{ label('條目分佈', 'Entries by type') }}</h2>
+        <ul class="types">
+          <li v-for="type in overview.types" :key="type.id" class="type-row">
+            <span class="type-name">
+              <EntityShape :shape="type.shape" :color="type.color" />
+              {{ type.name }}
+            </span>
+            <span class="bar" aria-hidden="true">
+              <span
+                class="bar-fill"
+                :style="{
+                  width: entryTotal ? `${(type.count / entryTotal) * 100}%` : '0%',
+                  background: colorVar(type.color),
+                }"
+              />
+            </span>
+            <strong class="num">{{ formatCount(type.count) }}</strong>
+          </li>
+        </ul>
+      </section>
+
+      <div class="row">
+        <section v-if="chapters.length" class="card" aria-labelledby="overview-chapters">
+          <h2 id="overview-chapters">{{ label('章節', 'Chapters') }}</h2>
+          <ol class="list">
+            <li v-for="chapter in chapters" :key="chapter.id" class="list-row">
+              <span>{{ chapter.title }}</span>
+              <span class="num">{{ formatCount(chapter.wordCount) }}</span>
+            </li>
+          </ol>
+        </section>
+
+        <section class="card" aria-labelledby="overview-recent">
+          <h2 id="overview-recent">{{ label('最近編輯', 'Recent') }}</h2>
+          <p v-if="recent.length === 0" class="caption">{{ label('尚無條目', 'No entries yet') }}</p>
+          <ol v-else class="list">
+            <li v-for="entry in recent" :key="entry.id" class="list-row">
+              <span>
+                {{ entry.name }}
+                <span class="caption">{{ typeById.get(entry.typeId)?.name }}</span>
+                <span v-if="entry.source !== 'own'" class="caption">{{ label('群組', 'Group') }}</span>
+              </span>
+              <span class="caption">{{ formatAge(entry.updatedAt, now, label) }}</span>
+            </li>
+          </ol>
+        </section>
+
+        <section class="card" aria-labelledby="overview-attention">
+          <h2 id="overview-attention">{{ label('待處理', 'Needs attention') }}</h2>
+          <ul class="list">
+            <li v-for="group in attentionGroups" :key="group.key" class="attention">
+              <details v-if="group.list.length">
+                <summary>
+                  <span class="num">{{ group.list.length }}</span>
+                  {{ group.title }}
+                </summary>
+                <ul class="list nested">
+                  <li v-for="entry in group.list" :key="entry.id" class="list-row">
+                    <span>{{ entry.name }}</span>
+                    <span class="caption">{{ typeById.get(entry.typeId)?.name }}</span>
+                  </li>
+                </ul>
+              </details>
+              <p v-else class="list-row">
+                <span class="num">0</span>
+                <span>{{ group.title }}</span>
+              </p>
+            </li>
+          </ul>
+        </section>
+      </div>
     </template>
   </section>
 </template>
 
 <style scoped>
 .overview { display: grid; gap: var(--space-4); align-content: start; min-height: 100%; padding: var(--space-4); box-sizing: border-box; }
-.overview h2 { margin: var(--space-2) 0 0; font-size: 13px; font-weight: 600; color: var(--ink-muted); }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
-.tile { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-1); }
+.overview h1 { margin: 0; font-size: 22px; font-weight: 600; color: var(--ink); }
+.overview h2 { margin: 0 0 var(--space-3); font-size: 13px; font-weight: 600; color: var(--ink-muted); }
+.head { display: flex; align-items: center; gap: var(--space-3); }
+.dot { width: 12px; height: 12px; border-radius: 50%; background: var(--ink-muted); flex: none; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.tile, .card { display: grid; gap: var(--space-2); align-content: start; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-1); }
+.row { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-3); }
+.types, .list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.type-row { display: grid; grid-template-columns: minmax(96px, 160px) 1fr 48px; align-items: center; gap: var(--space-3); font-size: 13px; color: var(--ink); }
+.type-name { display: inline-flex; align-items: center; gap: var(--space-2); }
+.bar { height: 8px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
+.bar-fill { display: block; height: 100%; border-radius: 4px; }
+.list-row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); margin: 0; font-size: 13px; color: var(--ink); }
+.nested { margin-top: var(--space-2); padding-left: var(--space-4); }
+.attention summary { cursor: pointer; display: flex; gap: var(--space-2); align-items: baseline; font-size: 13px; color: var(--ink); }
 .num { font-family: var(--font-mono); font-size: 22px; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--ink); }
-.caption { font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); }
-.type { display: inline-flex; align-items: center; gap: var(--space-2); font-size: 13px; color: var(--ink); }
+.caption { margin: 0; font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); }
+@media (prefers-reduced-motion: no-preference) { .bar-fill { transition: width 200ms ease-out; } }
 </style>
