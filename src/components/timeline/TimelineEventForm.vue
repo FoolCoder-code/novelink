@@ -164,35 +164,37 @@ function fieldClass(field: EventField) {
 
     <fieldset class="tef__dates" :class="{ 'nl-field--error': invalid('start') || invalid('end') }">
       <legend class="nl-label">{{ fieldName('start') }} / {{ fieldName('end') }}</legend>
-      <div class="tef__row">
-        <label v-for="part in dateParts" :key="`start-${part.key}`" class="nl-field">
-          <span class="nl-label">{{ label(part.zh, part.en) }}</span>
-          <input
-            class="nl-input tef__num"
-            type="number"
-            inputmode="numeric"
-            :aria-label="`${fieldName('start')} ${label(part.zh, part.en)}`"
-            :value="draft.start[part.key] ?? ''"
-            :disabled="locked('start')"
-            :aria-invalid="invalid('start')"
-            @input="setNumber(draft.start, part.key, $event)"
-          />
-        </label>
-      </div>
-      <div class="tef__row">
-        <label v-for="part in dateParts" :key="`end-${part.key}`" class="nl-field">
-          <span class="nl-label">{{ label(part.zh, part.en) }}</span>
-          <input
-            class="nl-input tef__num"
-            type="number"
-            inputmode="numeric"
-            :aria-label="`${fieldName('end')} ${label(part.zh, part.en)}`"
-            :value="draft.end[part.key] ?? ''"
-            :disabled="locked('end')"
-            :aria-invalid="invalid('end')"
-            @input="setNumber(draft.end, part.key, $event)"
-          />
-        </label>
+      <div class="tef__range">
+        <div class="tef__row">
+          <label v-for="part in dateParts" :key="`start-${part.key}`" class="nl-field">
+            <span class="nl-label">{{ label(part.zh, part.en) }}</span>
+            <input
+              class="nl-input tef__num"
+              type="number"
+              inputmode="numeric"
+              :aria-label="`${fieldName('start')} ${label(part.zh, part.en)}`"
+              :value="draft.start[part.key] ?? ''"
+              :disabled="locked('start')"
+              :aria-invalid="invalid('start')"
+              @input="setNumber(draft.start, part.key, $event)"
+            />
+          </label>
+        </div>
+        <div class="tef__row">
+          <label v-for="part in dateParts" :key="`end-${part.key}`" class="nl-field">
+            <span class="nl-label">{{ label(part.zh, part.en) }}</span>
+            <input
+              class="nl-input tef__num"
+              type="number"
+              inputmode="numeric"
+              :aria-label="`${fieldName('end')} ${label(part.zh, part.en)}`"
+              :value="draft.end[part.key] ?? ''"
+              :disabled="locked('end')"
+              :aria-invalid="invalid('end')"
+              @input="setNumber(draft.end, part.key, $event)"
+            />
+          </label>
+        </div>
       </div>
       <div class="tef__override">
         <button
@@ -307,7 +309,8 @@ function fieldClass(field: EventField) {
 .tef__head { display: flex; align-items: center; gap: var(--space-2); }
 .tef__mode { flex: 1; font-size: 13px; font-weight: 600; color: var(--ink); }
 .tef__dates { display: grid; gap: var(--space-2); margin: 0; padding: 0; border: 0; }
-.tef__row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); }
+.tef__range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.tef__row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-1); }
 .tef__row .nl-field { width: auto; }
 .tef__num { width: 100%; font-family: var(--font-mono); font-size: 11px; }
 .tef__override { display: flex; justify-content: flex-end; }
