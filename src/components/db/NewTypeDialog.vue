@@ -10,6 +10,7 @@ import {
   type HexColor,
   type Shape,
 } from '@/db/entityVisual'
+import { useLabel } from '@/i18n/label'
 import { useDbStore } from '@/stores/db'
 import { useToastStore } from '@/stores/toast'
 
@@ -22,7 +23,6 @@ const emit = defineEmits<{
 
 const TITLE_ID = 'nt-title'
 const NAME_ID = 'nt-name'
-const CREATE_FAILED = '建立失敗 Create failed'
 const SHAPE_LABEL_ID = 'nt-shape-label'
 const COLOR_LABEL_ID = 'nt-color-label'
 const FOCUSABLE = 'button, input, [tabindex]'
@@ -31,24 +31,25 @@ const DEFAULT_CUSTOM: HexColor = '#808080'
 type ColorChoice = EntityColorToken | typeof CUSTOM
 const COLOR_CHOICES: ColorChoice[] = [...ENTITY_COLOR_TOKENS, CUSTOM]
 
-const SHAPE_OPTIONS: { value: Shape; label: string }[] = [
-  { value: 'circle', label: '圓 Circle' },
-  { value: 'diamond', label: '菱形 Diamond' },
-  { value: 'triangle', label: '三角形 Triangle' },
-  { value: 'hexagon', label: '六邊形 Hexagon' },
-  { value: 'rounded-square', label: '圓角方形 Rounded square' },
-]
-
-const COLOR_OPTIONS: { value: EntityColorToken; label: string }[] = [
-  { value: 'entity-character', label: '角色色' },
-  { value: 'entity-location', label: '地點色' },
-  { value: 'entity-item', label: '物品色' },
-  { value: 'entity-faction', label: '勢力色' },
-  { value: 'entity-event', label: '事件色' },
-]
-
 const db = useDbStore()
 const toast = useToastStore()
+const label = useLabel()
+
+const shapeOptions = computed<{ value: Shape; label: string }[]>(() => [
+  { value: 'circle', label: label('圓', 'Circle') },
+  { value: 'diamond', label: label('菱形', 'Diamond') },
+  { value: 'triangle', label: label('三角形', 'Triangle') },
+  { value: 'hexagon', label: label('六邊形', 'Hexagon') },
+  { value: 'rounded-square', label: label('圓角方形', 'Rounded square') },
+])
+
+const colorOptions = computed<{ value: EntityColorToken; label: string }[]>(() => [
+  { value: 'entity-character', label: label('角色色', 'Character color') },
+  { value: 'entity-location', label: label('地點色', 'Location color') },
+  { value: 'entity-item', label: label('物品色', 'Item color') },
+  { value: 'entity-faction', label: label('勢力色', 'Faction color') },
+  { value: 'entity-event', label: label('事件色', 'Event color') },
+])
 const dialogEl = ref<HTMLElement | null>(null)
 const nameInput = ref<HTMLInputElement | null>(null)
 const name = ref('')
@@ -69,8 +70,8 @@ const duplicate = computed(
     db.types.some((t) => t.entryType.name.trim().toLowerCase() === trimmed.value.toLowerCase()),
 )
 const problem = computed(() => {
-  if (trimmed.value === '') return '請輸入名稱'
-  return duplicate.value ? '已有同名類型' : ''
+  if (trimmed.value === '') return label('請輸入名稱', 'Enter a name')
+  return duplicate.value ? label('已有同名類型', 'A type with this name exists') : ''
 })
 const invalid = computed(() => attempted.value && problem.value !== '')
 
@@ -105,7 +106,7 @@ async function submit() {
     }
     emit('created', created.id)
   } catch (e) {
-    toast.pushError(e, CREATE_FAILED)
+    toast.pushError(e, label('建立失敗', 'Create failed'))
   } finally {
     submitting.value = false
   }
@@ -194,11 +195,11 @@ function trapTab(e: KeyboardEvent) {
       @keydown.esc.stop="emit('close')"
       @keydown.tab="trapTab"
     >
-      <h2 :id="TITLE_ID" class="nl-newtype__title">新增類型 New type</h2>
+      <h2 :id="TITLE_ID" class="nl-newtype__title">{{ label('新增類型', 'New type') }}</h2>
 
       <form class="nl-newtype__form" novalidate @submit.prevent="submit">
         <div class="nl-field" :class="{ 'nl-field--error': invalid }">
-          <label class="nl-label" :for="NAME_ID">名稱 Name</label>
+          <label class="nl-label" :for="NAME_ID">{{ label('名稱', 'Name') }}</label>
           <input
             :id="NAME_ID"
             ref="nameInput"
@@ -212,10 +213,10 @@ function trapTab(e: KeyboardEvent) {
         </div>
 
         <div class="nl-field">
-          <span :id="SHAPE_LABEL_ID" class="nl-label">形狀 Shape</span>
+          <span :id="SHAPE_LABEL_ID" class="nl-label">{{ label('形狀', 'Shape') }}</span>
           <div role="radiogroup" :aria-labelledby="SHAPE_LABEL_ID" class="nl-newtype__options">
             <button
-              v-for="s in SHAPE_OPTIONS"
+              v-for="s in shapeOptions"
               :key="s.value"
               type="button"
               role="radio"
@@ -232,10 +233,10 @@ function trapTab(e: KeyboardEvent) {
         </div>
 
         <div class="nl-field">
-          <span :id="COLOR_LABEL_ID" class="nl-label">顏色 Color</span>
+          <span :id="COLOR_LABEL_ID" class="nl-label">{{ label('顏色', 'Color') }}</span>
           <div role="radiogroup" :aria-labelledby="COLOR_LABEL_ID" class="nl-newtype__options">
             <button
-              v-for="c in COLOR_OPTIONS"
+              v-for="c in colorOptions"
               :key="c.value"
               type="button"
               role="radio"
@@ -258,13 +259,13 @@ function trapTab(e: KeyboardEvent) {
               @keydown="onColorKey"
             >
               <EntityShape :shape="shape" :color="customColor" />
-              自訂 Custom
+              {{ label('自訂', 'Custom') }}
             </button>
             <input
               ref="customInput"
               class="nl-newtype__picker"
               type="color"
-              aria-label="自訂顏色 Custom color"
+              :aria-label="label('自訂顏色', 'Custom color')"
               :value="customColor"
               @input="onCustomInput"
             />
@@ -272,7 +273,7 @@ function trapTab(e: KeyboardEvent) {
         </div>
 
         <div class="nl-newtype__preview">
-          <span class="nl-label">預覽 Preview</span>
+          <span class="nl-label">{{ label('預覽', 'Preview') }}</span>
           <p class="nl-newtype__preview-row">
             <EntityShape :shape="shape" :color="chosenColor" :size="16" />
             <span class="nl-newtype__preview-name">{{ trimmed }}</span>
@@ -280,8 +281,8 @@ function trapTab(e: KeyboardEvent) {
         </div>
 
         <footer class="nl-newtype__actions">
-          <button type="button" class="nl-btn nl-btn--secondary" @click="emit('close')">取消 Cancel</button>
-          <button type="submit" class="nl-btn nl-btn--primary" :disabled="submitting">建立類型 Create</button>
+          <button type="button" class="nl-btn nl-btn--secondary" @click="emit('close')">{{ label('取消', 'Cancel') }}</button>
+          <button type="submit" class="nl-btn nl-btn--primary" :disabled="submitting">{{ label('建立類型', 'Create') }}</button>
         </footer>
       </form>
     </section>

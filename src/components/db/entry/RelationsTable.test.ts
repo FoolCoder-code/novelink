@@ -158,7 +158,7 @@ describe('RelationsTable rows', () => {
   it('renders the three direction options with 指向 selected by default', async () => {
     const { wrapper } = await mountTable()
     const radios = wrapper.findAll('form.rt__form button[role="radio"]')
-    expect(radios.map((r) => r.text())).toEqual(['指向', '被指向', '雙向 Both'])
+    expect(radios.map((r) => r.text())).toEqual(['指向 Points to', '被指向 Pointed at', '雙向 Both'])
     expect(radios.map((r) => r.attributes('aria-checked'))).toEqual(['true', 'false', 'false'])
     expect(radios.map((r) => r.attributes('tabindex'))).toEqual(['0', '-1', '-1'])
   })
@@ -299,7 +299,7 @@ describe('RelationsTable add relation', () => {
     await wrapper.findAll('[role="option"]')[0].trigger('mousedown')
     await wrapper.find('form.rt__form').trigger('submit')
     await flushPromises()
-    expect(useToastStore().current?.text).toBe('不能與自己建立關係')
+    expect(useToastStore().current?.text).toBe('不能與自己建立關係 Cannot relate an entry to itself')
     expect(wrapper.find('input[role="combobox"]').attributes('aria-invalid')).toBe('true')
     expect(createRelation).not.toHaveBeenCalled()
   })
@@ -307,12 +307,12 @@ describe('RelationsTable add relation', () => {
   it('requires a kind and a target with toasts and invalid fields', async () => {
     const { wrapper } = await mountTable()
     await wrapper.find('form.rt__form').trigger('submit')
-    expect(useToastStore().current?.text).toBe('請輸入關係種類')
+    expect(useToastStore().current?.text).toBe('請輸入關係種類 Enter a relation kind')
     expect(wrapper.find('.rt__form-kind').attributes('aria-invalid')).toBe('true')
     await wrapper.find('.rt__form-kind').setValue('同伴')
     expect(wrapper.find('.rt__form-kind').attributes('aria-invalid')).toBeUndefined()
     await wrapper.find('form.rt__form').trigger('submit')
-    expect(useToastStore().current?.text).toBe('請選擇對象')
+    expect(useToastStore().current?.text).toBe('請選擇對象 Choose a target')
     expect(wrapper.find('input[role="combobox"]').attributes('aria-invalid')).toBe('true')
     expect(createRelation).not.toHaveBeenCalled()
   })
@@ -354,8 +354,8 @@ describe('RelationsTable two-way', () => {
   it('shows only the source group for a one-way relation from this entry', async () => {
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '隸屬')!
-    expect(row.text()).toContain('此條目的稱呼')
-    expect(row.text()).not.toContain('對方的稱呼')
+    expect(row.text()).toContain('此條目的稱呼 Aliases here')
+    expect(row.text()).not.toContain('對方的稱呼 Aliases there')
     expect(aliasForms(row)).toHaveLength(1)
   })
 
@@ -368,8 +368,8 @@ describe('RelationsTable two-way', () => {
     ])
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '僱用')!
-    expect(row.text()).toContain('對方的稱呼')
-    expect(row.text()).not.toContain('此條目的稱呼')
+    expect(row.text()).toContain('對方的稱呼 Aliases there')
+    expect(row.text()).not.toContain('此條目的稱呼 Aliases here')
     expect(row.text()).toContain('前雇主')
     expect(row.find('button[aria-label^="移除關係別名"]').exists()).toBe(false)
     expect(aliasForms(row)).toHaveLength(0)
@@ -385,7 +385,7 @@ describe('RelationsTable two-way', () => {
     ])
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '合夥')!
-    expect(row.findAll('.rt__alias-label').map((l) => l.text())).toEqual(['此條目的稱呼', '對方的稱呼'])
+    expect(row.findAll('.rt__alias-label').map((l) => l.text())).toEqual(['此條目的稱呼 Aliases here', '對方的稱呼 Aliases there'])
     const forms = aliasForms(row)
     await forms[0].find('input.rt__alias-input').setValue('新甲')
     await forms[0].trigger('submit')
@@ -400,7 +400,7 @@ describe('RelationsTable two-way', () => {
   it('swaps the sides from the target end of a two-way relation', async () => {
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '同伴')!
-    expect(row.findAll('.rt__alias-label').map((l) => l.text())).toEqual(['此條目的稱呼', '對方的稱呼'])
+    expect(row.findAll('.rt__alias-label').map((l) => l.text())).toEqual(['此條目的稱呼 Aliases here', '對方的稱呼 Aliases there'])
     const pillsOwn = row.findAll('ul.rt__pills')[0]
     expect(pillsOwn.text()).toContain('老夥伴')
     expect(row.findAll('ul.rt__pills')[1].text()).toContain('舊友')
@@ -432,7 +432,7 @@ describe('RelationsTable edits', () => {
     el.value = '   '
     await input.trigger('change')
     expect(updateRelationKind).not.toHaveBeenCalled()
-    expect(useToastStore().current?.text).toBe('種類不可為空')
+    expect(useToastStore().current?.text).toBe('種類不可為空 Kind is required')
     expect(input.attributes('aria-invalid')).toBe('true')
   })
 
@@ -461,7 +461,7 @@ describe('RelationsTable edits', () => {
     await row.find('input.rt__alias-input').setValue('商會信差')
     await row.find('form.rt__alias-form').trigger('submit')
     expect(addRelationAlias).not.toHaveBeenCalled()
-    expect(useToastStore().current?.text).toBe('別名重複')
+    expect(useToastStore().current?.text).toBe('別名重複 Duplicate alias')
     expect(row.find('input.rt__alias-input').attributes('aria-invalid')).toBe('true')
   })
 
@@ -476,15 +476,15 @@ describe('RelationsTable edits', () => {
   it('removes a relation only after the second confirmation', async () => {
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '隸屬')!
-    await row.findAll('button').find((b) => b.text() === '移除')!.trigger('click')
+    await row.findAll('button').find((b) => b.text() === '移除 Remove')!.trigger('click')
     expect(row.text()).toContain('確定移除？')
     expect(deleteRelation).not.toHaveBeenCalled()
 
-    await row.findAll('button').find((b) => b.text() === '取消')!.trigger('click')
+    await row.findAll('button').find((b) => b.text() === '取消 Cancel')!.trigger('click')
     expect(rowFor(wrapper, '隸屬')!.text()).not.toContain('確定移除？')
 
-    await rowFor(wrapper, '隸屬')!.findAll('button').find((b) => b.text() === '移除')!.trigger('click')
-    await rowFor(wrapper, '隸屬')!.findAll('button').find((b) => b.text() === '確定')!.trigger('click')
+    await rowFor(wrapper, '隸屬')!.findAll('button').find((b) => b.text() === '移除 Remove')!.trigger('click')
+    await rowFor(wrapper, '隸屬')!.findAll('button').find((b) => b.text() === '確定 Confirm')!.trigger('click')
     await flushPromises()
     expect(deleteRelation).toHaveBeenCalledWith('r1')
   })
@@ -495,8 +495,8 @@ describe('RelationsTable errors', () => {
     vi.mocked(deleteRelation).mockRejectedValue({ code: 'invalid', message: '關係不合法' })
     const { wrapper, pushError } = await mountTable()
     const row = rowFor(wrapper, '隸屬')!
-    await row.findAll('button').find((b) => b.text() === '移除')!.trigger('click')
-    await rowFor(wrapper, '隸屬')!.findAll('button').find((b) => b.text() === '確定')!.trigger('click')
+    await row.findAll('button').find((b) => b.text() === '移除 Remove')!.trigger('click')
+    await rowFor(wrapper, '隸屬')!.findAll('button').find((b) => b.text() === '確定 Confirm')!.trigger('click')
     await flushPromises()
     expect(pushError).toHaveBeenCalledWith({ code: 'invalid', message: '關係不合法' })
     expect(useToastStore().current).toMatchObject({ text: '關係不合法', kind: 'error' })
@@ -507,8 +507,8 @@ describe('RelationsTable errors', () => {
     vi.mocked(deleteRelation).mockRejectedValue({ code: 'notFound', message: 'x' })
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '隸屬')!
-    await row.findAll('button').find((b) => b.text() === '移除')!.trigger('click')
-    await rowFor(wrapper, '隸屬')!.findAll('button').find((b) => b.text() === '確定')!.trigger('click')
+    await row.findAll('button').find((b) => b.text() === '移除 Remove')!.trigger('click')
+    await rowFor(wrapper, '隸屬')!.findAll('button').find((b) => b.text() === '確定 Confirm')!.trigger('click')
     await flushPromises()
     expect(useToastStore().current?.text).toBe(
       '這是群組的關係，請在群組中修改 This relation belongs to the group',
@@ -535,7 +535,7 @@ describe('RelationsTable group relations', () => {
   const groupTwoWay: Relation = { id: 'g2', sourceEntryId: 'e3', targetEntryId: 'e1', kind: '舊識', createdAt: 4, bidirectional: true, origin: 'group' }
 
   function groupRowFor(wrapper: VueWrapper, kind: string) {
-    return wrapper.findAll('tbody tr').find((tr) => tr.text().includes(kind) && tr.text().includes('↓ 群組'))
+    return wrapper.findAll('tbody tr').find((tr) => tr.text().includes(kind) && tr.text().includes('↓ 群組 Group'))
   }
 
   beforeEach(() => {
@@ -550,8 +550,8 @@ describe('RelationsTable group relations', () => {
     vi.mocked(listRelationsForEntry).mockResolvedValue([groupOneWay])
     const { wrapper } = await mountTable()
     const row = groupRowFor(wrapper, '盟約')!
-    expect(row.find('.rt__origin').text()).toBe('↓ 群組')
-    expect(row.find('.rt__origin').attributes('title')).toBe('這是群組的關係，請在群組中修改')
+    expect(row.find('.rt__origin').text()).toBe('↓ 群組 Group')
+    expect(row.find('.rt__origin').attributes('title')).toBe('這是群組的關係，請在群組中修改 This relation belongs to the group')
     expect(row.find('.rt__kind-group').text()).toContain('盟約')
     expect(row.find('input').exists()).toBe(false)
     expect(row.find('button[role="switch"]').exists()).toBe(false)
@@ -559,7 +559,7 @@ describe('RelationsTable group relations', () => {
     expect(row.find('form.rt__alias-form').exists()).toBe(false)
     expect(row.find('input.rt__alias-input').exists()).toBe(false)
     expect(row.find('button[aria-label^="移除關係別名"]').exists()).toBe(false)
-    expect(row.findAll('button').find((b) => b.text() === '移除')).toBeUndefined()
+    expect(row.findAll('button').find((b) => b.text() === '移除 Remove')).toBeUndefined()
   })
 
   it('shows the two-way state as text for a group relation', async () => {
@@ -586,7 +586,7 @@ describe('RelationsTable group relations', () => {
     expect(own.find('button[role="switch"]').exists()).toBe(true)
     expect(own.find('input[aria-label="種類 Kind"]').exists()).toBe(true)
     expect(own.find('form.rt__alias-form').exists()).toBe(true)
-    expect(own.findAll('button').find((b) => b.text() === '移除')).toBeDefined()
+    expect(own.findAll('button').find((b) => b.text() === '移除 Remove')).toBeDefined()
     const twoWay = rowFor(wrapper, '同伴')!
     expect(twoWay.find('button[role="switch"]').exists()).toBe(true)
     expect(twoWay.find('.rt__origin').exists()).toBe(false)
@@ -612,7 +612,7 @@ describe('RelationsTable derived aliases', () => {
     const rows = section.findAll('li.rt__derived-row')
     expect(rows).toHaveLength(2)
     expect(rows[0].find('.rt__mono').text()).toBe('隸屬:e2')
-    expect(rows[0].findAll('.nl-pill').map((p) => p.text())).toEqual(['商會信差 @mo:隸屬:e2 複製 Copy', '港邊人 @mo:隸屬:e2:2 複製 Copy'])
+    expect(rows[0].findAll('.nl-pill').map((p) => p.text())).toEqual(['商會信差 @mo:隸屬:e2複製 Copy', '港邊人 @mo:隸屬:e2:2複製 Copy'])
     expect(rows[1].text()).toContain('尚無別名值')
   })
 

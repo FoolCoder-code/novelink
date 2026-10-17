@@ -3,12 +3,15 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Plus } from 'lucide-vue-next'
 import NewTypeDialog from '@/components/db/NewTypeDialog.vue'
+import { useLabel } from '@/i18n/label'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 
-const props = withDefaults(
-  defineProps<{ message?: string; showNewType?: boolean }>(),
-  { message: '選擇左側條目，或按「新增條目」', showNewType: false },
+const props = withDefaults(defineProps<{ message?: string; showNewType?: boolean }>(), { showNewType: false })
+
+const label = useLabel()
+const text = computed(
+  () => props.message ?? label('選擇左側條目，或按「新增條目」', 'Select an entry on the left, or press "New entry"'),
 )
 
 const db = useDbStore()
@@ -26,11 +29,11 @@ async function onCreated(typeId: string) {
 
 <template>
   <section class="dbe">
-    <p class="dbe__text">{{ props.message }}</p>
+    <p class="dbe__text">{{ text }}</p>
     <template v-if="props.showNewType">
       <button type="button" class="nl-btn nl-btn--secondary" @click="dialogOpen = true">
         <Plus aria-hidden="true" />
-        新增類型 New type
+        {{ label('新增類型', 'New type') }}
       </button>
       <NewTypeDialog :open="dialogOpen" @close="dialogOpen = false" @created="onCreated" />
     </template>

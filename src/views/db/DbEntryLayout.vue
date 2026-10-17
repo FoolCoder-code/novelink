@@ -7,6 +7,7 @@ import { provideEntryContext, type ProfileBridge } from '@/components/db/entry/e
 import { isIpcError } from '@/api/ipc'
 import { getEntry, listEntryAliases, type EffectiveAlias, type EffectiveEntry } from '@/api/world'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
+import { useLabel } from '@/i18n/label'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
@@ -18,6 +19,7 @@ const db = useDbStore()
 const dirty = useDirtyStore()
 const confirm = useConfirmStore()
 const toast = useToastStore()
+const label = useLabel()
 
 const prefix = computed(() => (route.path.startsWith('/group') ? '/group/db' : '/db'))
 const typeId = computed(() => String(route.params.typeId))
@@ -89,11 +91,11 @@ async function load() {
 
 // Only entries this file owns; the backend refuses group entries.
 async function remove() {
-  const name = primaryName.value || current.value.handle || '條目'
+  const name = primaryName.value || current.value.handle || label('條目', 'entry')
   const ok = await confirm.ask({
-    title: '刪除條目 Delete entry',
-    text: `刪除「${name}」後無法復原，關係、事件與出現紀錄也會一併移除，未儲存的變更會遺失。Deleting cannot be undone.`,
-    confirmLabel: '刪除 Delete',
+    title: label('刪除條目', 'Delete entry'),
+    text: label(`刪除「${name}」後無法復原，關係、事件與出現紀錄也會一併移除，未儲存的變更會遺失。`, 'Deleting cannot be undone.'),
+    confirmLabel: label('刪除', 'Delete'),
     danger: true,
   })
   if (!ok) return
@@ -101,7 +103,7 @@ async function remove() {
   profile.discard?.()
   guard.markClean()
   await router.push(`${prefix.value}/${typeId.value}`)
-  toast.push(`已刪除條目：${name} Deleted`, 'success')
+  toast.push(label(`已刪除條目：${name}`, `Deleted entry: ${name}`), 'success')
 }
 
 watch(() => [typeId.value, entryId.value], load, { immediate: true })
@@ -109,10 +111,10 @@ watch(() => [typeId.value, entryId.value], load, { immediate: true })
 
 <template>
   <section class="del">
-    <p v-if="loading" class="del__status">載入中… Loading</p>
+    <p v-if="loading" class="del__status">{{ label('載入中…', 'Loading…') }}</p>
     <div v-else-if="notFound" class="del__status">
-      <p>找不到此條目。Entry not found.</p>
-      <RouterLink :to="`${prefix}/${typeId}`">返回類型 Back to type</RouterLink>
+      <p>{{ label('找不到此條目。', 'Entry not found.') }}</p>
+      <RouterLink :to="`${prefix}/${typeId}`">{{ label('返回類型', 'Back to type') }}</RouterLink>
     </div>
     <template v-else-if="entry">
       <EntryHeader

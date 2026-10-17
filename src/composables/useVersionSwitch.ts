@@ -2,6 +2,7 @@ import { computed, nextTick, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { listRegistryProjects, type ProjectRecord } from '@/api/registry'
 import type { EntrySummary } from '@/api/summary'
+import { labelNow } from '@/i18n/label'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
@@ -63,9 +64,9 @@ export function targetPath(currentPath: string, ctx: TargetContext): string {
   return ctx.mode === 'toGroup' ? toGroupPath(currentPath, ctx) : toProjectPath(currentPath)
 }
 
-const GROUP_UNAVAILABLE = '群組目前無法使用 The group is unavailable'
-const GROUP_FOLDER_MISSING = '找不到群組資料夾 Group folder not found'
-const NO_MEMBER = '沒有成員專案 No member project'
+const groupUnavailable = () => labelNow('群組目前無法使用', 'The group is unavailable')
+const groupFolderMissing = () => labelNow('找不到群組資料夾', 'Group folder not found')
+const noMember = () => labelNow('沒有成員專案', 'No member project')
 
 export function useVersionSwitch() {
   const session = useSessionStore()
@@ -85,9 +86,9 @@ export function useVersionSwitch() {
   const reason = computed<string | null>(() => {
     const info = session.info
     if (!info || mode.value === null) return null
-    if (mode.value === 'toProject') return candidates.value.length === 0 ? NO_MEMBER : null
-    if (info.groupStatus === 'unavailable' || info.groupStatus === 'idMismatch') return GROUP_UNAVAILABLE
-    if (!info.groupFolder) return GROUP_FOLDER_MISSING
+    if (mode.value === 'toProject') return candidates.value.length === 0 ? noMember() : null
+    if (info.groupStatus === 'unavailable' || info.groupStatus === 'idMismatch') return groupUnavailable()
+    if (!info.groupFolder) return groupFolderMissing()
     return null
   })
 

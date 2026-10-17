@@ -91,7 +91,7 @@ describe('VersionSwitch rendering', () => {
   it('labels the switch to the group in a project window', async () => {
     await mountWith('/db', projectInfo)
     const btn = button()
-    expect(btn.text()).toBe('切換到群組版 Group')
+    expect(btn.text()).toBe('切換到群組版 Switch to Group')
     expect(btn.classes()).toEqual(expect.arrayContaining(['nl-btn', 'nl-btn--xs', 'nl-btn--secondary']))
     expect(btn.attributes('aria-haspopup')).toBeUndefined()
     expect(btn.attributes('aria-disabled')).toBeUndefined()
@@ -109,7 +109,7 @@ describe('VersionSwitch rendering', () => {
   it('labels the switch to the project in a group window', async () => {
     vi.mocked(listRegistryProjects).mockResolvedValue([record('only')])
     await mountWith('/group/db', groupInfo)
-    expect(button().text()).toBe('切換到專案版 Project')
+    expect(button().text()).toBe('切換到專案版 Switch to Project')
   })
 })
 

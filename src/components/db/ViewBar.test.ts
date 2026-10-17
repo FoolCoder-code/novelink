@@ -1,5 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { useLanguageStore } from '@/stores/language'
 import ViewBar from './ViewBar.vue'
 
 const viewOptions = [
@@ -11,6 +13,14 @@ const viewOptions = [
 function radios(wrapper: ReturnType<typeof mount>) {
   return wrapper.findAll('[role="radio"]')
 }
+
+beforeEach(() => setActivePinia(createPinia()))
+
+afterEach(() => {
+  const language = useLanguageStore()
+  language.setPrimary('zh-Hant')
+  language.setSecondary('en')
+})
 
 describe('ViewBar view switch', () => {
   it('renders only the view switch when only view options are given', () => {
@@ -91,14 +101,14 @@ describe('ViewBar menus', () => {
   it('renders only the control groups that have options', () => {
     const wrapper = mount(ViewBar, { props: { sortOptions, viewOptions } })
     const menus = wrapper.findAll('[aria-haspopup="menu"]')
-    expect(menus.map((m) => m.text())).toEqual(['排序：次數'])
+    expect(menus.map((m) => m.text())).toEqual(['排序 Sort：次數'])
     expect(wrapper.findAll('[role="radiogroup"]')).toHaveLength(1)
   })
 
   it('shows the group and sort buttons with their current labels', () => {
     const wrapper = mount(ViewBar, { props: { groupOptions, sortOptions, group: 'faction', sort: 'name' } })
     const menus = wrapper.findAll('button[aria-haspopup="menu"]')
-    expect(menus.map((m) => m.text())).toEqual(['分組：勢力', '排序：名稱'])
+    expect(menus.map((m) => m.text())).toEqual(['分組 Group：勢力', '排序 Sort：名稱'])
     expect(menus.map((m) => m.attributes('aria-expanded'))).toEqual(['false', 'false'])
   })
 
@@ -170,7 +180,7 @@ describe('ViewBar menus', () => {
     await group.trigger('click')
     await sort.trigger('click')
     expect(wrapper.findAll('[role="menu"]')).toHaveLength(1)
-    expect(wrapper.find('[role="menu"]').attributes('aria-label')).toBe('排序')
+    expect(wrapper.find('[role="menu"]').attributes('aria-label')).toBe('排序 Sort')
     expect(group.attributes('aria-expanded')).toBe('false')
     expect(sort.attributes('aria-expanded')).toBe('true')
     wrapper.unmount()
@@ -249,6 +259,18 @@ describe('ViewBar menu keyboard', () => {
     await items(wrapper)[0].trigger('keydown', { key: 'Tab' })
     expect(wrapper.find('[role="menu"]').exists()).toBe(false)
     expect(document.activeElement).toBe(button.element)
+    wrapper.unmount()
+  })
+})
+
+describe('ViewBar language', () => {
+  it('shows only the English default labels when the secondary language is off', () => {
+    const language = useLanguageStore()
+    language.setPrimary('en')
+    language.setSecondary('off')
+    const wrapper = mount(ViewBar, { props: { groupOptions, sortOptions } })
+    const texts = wrapper.findAll('.nl-vb__menu').map((m) => m.text())
+    expect(texts).toEqual(['Group：類型', 'Sort：次數'])
     wrapper.unmount()
   })
 })

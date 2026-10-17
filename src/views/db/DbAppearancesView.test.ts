@@ -104,9 +104,9 @@ describe('DbAppearancesView project list', () => {
   it('lists mentioning scenes by their volume and chapter path in manuscript order', async () => {
     const { wrapper } = await mountView()
     expect(items(wrapper)).toEqual([
-      '第 1 卷 › 第 2 章 › 場景 1提及 2 次',
-      '第 1 卷 › 第 2 章 › 場景 2提及 5 次',
-      '第 2 卷 › 第 1 章 › 場景 1提及 1 次',
+      '第 1 卷 Volume 1 › 第 2 章 Chapter 2 › 場景 1 Scene 1提及 2 次 2 mentions',
+      '第 1 卷 Volume 1 › 第 2 章 Chapter 2 › 場景 2 Scene 2提及 5 次 5 mentions',
+      '第 2 卷 Volume 2 › 第 1 章 Chapter 1 › 場景 1 Scene 1提及 1 次 1 mentions',
     ])
   })
 
@@ -120,7 +120,7 @@ describe('DbAppearancesView project list', () => {
     const { wrapper } = await mountView()
     wrapper.findComponent(ViewBar).vm.$emit('update:sort', 'mentions')
     await flushPromises()
-    expect(items(wrapper).map((t) => t.slice(-6))).toEqual(['提及 5 次', '提及 2 次', '提及 1 次'])
+    expect(items(wrapper).map((t) => t.match(/提及 \d+ 次/)?.[0])).toEqual(['提及 5 次', '提及 2 次', '提及 1 次'])
   })
 
   it('wraps the list in a ViewBar with sort only', async () => {

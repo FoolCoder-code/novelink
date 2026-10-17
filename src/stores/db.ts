@@ -4,9 +4,10 @@ import { isIpcError } from '@/api/ipc'
 import { getEntryNames, getTypeCounts, listEntrySummaries, type EntrySummary, type TypeCount } from '@/api/summary'
 import { deleteEntry, listSlots, listTypes, type EffectiveType, type Slot } from '@/api/world'
 import type { EntryRef, RelationLookup } from '@/components/slots/types'
+import { labelNow } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
 
-const GENERIC_ERROR = '操作失敗，請再試一次。'
+const genericError = () => labelNow('操作失敗，請再試一次。', 'Action failed. Try again.')
 const EMPTY_QUERY_LIMIT = 20
 
 export const useDbStore = defineStore('db', () => {
@@ -54,8 +55,8 @@ export const useDbStore = defineStore('db', () => {
   }
 
   function fail(e: unknown) {
-    error.value = isIpcError(e) ? e.message : GENERIC_ERROR
-    toast.pushError(e, GENERIC_ERROR)
+    error.value = isIpcError(e) ? e.message : genericError()
+    toast.pushError(e, genericError())
   }
 
   function applyCounts(rows: TypeCount[]) {
