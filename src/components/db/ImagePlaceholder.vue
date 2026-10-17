@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 
 const props = withDefaults(
   defineProps<{
@@ -9,13 +9,15 @@ const props = withDefaults(
     height?: number
     radius?: string
     disabled?: boolean
+    stateText?: string
   }>(),
-  { src: null, width: 200, height: 110, radius: 'var(--radius-md)', disabled: false },
+  { src: null, width: 200, height: 110, radius: 'var(--radius-md)', disabled: false, stateText: '' },
 )
 const emit = defineEmits<{ select: [] }>()
 
 const failed = ref(false)
 const hasImage = computed(() => !!props.src && !failed.value)
+const stateId = `${useId()}-state`
 
 // A mouse click leaves the button focused, so blur it to collapse the placeholder.
 function activate(event?: MouseEvent | KeyboardEvent) {
@@ -42,6 +44,7 @@ watch(
       type="button"
       class="nl-img-b"
       :aria-label="label"
+      :aria-describedby="stateText ? stateId : undefined"
       :aria-disabled="disabled ? 'true' : undefined"
       @click="activate"
       @keydown.enter="activate"
@@ -56,6 +59,7 @@ watch(
         @error="failed = true"
       />
       <span v-else class="nl-img-in">{{ label }}</span>
+      <span v-if="stateText" :id="stateId" class="nl-img-sr">{{ stateText }}</span>
     </button>
   </span>
 </template>
@@ -85,6 +89,14 @@ watch(
   .nl-img-in {
     transition: none;
   }
+}
+.nl-img-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 .nl-img__img {
   display: block;
