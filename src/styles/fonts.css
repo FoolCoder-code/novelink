@@ -1,0 +1,11 @@
+/* Bundled locally so the app works offline. Faces are split by unicode-range in the Noto sheets. */
+@import url("../assets/fonts/noto-sans-tc/wght.css");
+@import url("../assets/fonts/noto-serif-tc/wght.css");
+
+@font-face {
+  font-family: "Departure Mono";
+  src: url("../assets/fonts/DepartureMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
