@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { Copy, Minus, Search, Square, X } from 'lucide-vue-next'
 import { useLabel } from '@/i18n/label'
 
-defineProps<{
-  /** Optional mono label shown next to the app name, for example "GROUP". */
-  scope?: string
+const props = defineProps<{
+  /** Window scope; unset shows no tag. */
+  windowKind?: 'project' | 'group'
   /** Current project name, shown after the brand. */
   projectName?: string
 }>()
@@ -16,6 +16,11 @@ const emit = defineEmits<{
 }>()
 
 const label = useLabel()
+const scopeTag = computed(() => {
+  if (props.windowKind === 'group') return { text: 'GROUP', name: label('群組視窗', 'Group window') }
+  if (props.windowKind === 'project') return { text: 'PROJECT', name: label('專案視窗', 'Project window') }
+  return undefined
+})
 const maximized = ref(false)
 let unlisten: (() => void) | undefined
 let disposed = false
@@ -75,10 +80,20 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <header class="nl-titlebar" data-tauri-drag-region>
+  <header
+    class="nl-titlebar"
+    :class="{ 'nl-titlebar--group': windowKind === 'group' }"
+    data-tauri-drag-region
+  >
     <div class="nl-titlebar__brand" data-tauri-drag-region>
       <span data-tauri-drag-region>NOVELINK</span>
-      <span v-if="scope" class="nl-titlebar__scope" data-tauri-drag-region>{{ scope }}</span>
+      <span
+        v-if="scopeTag"
+        class="nl-tag nl-titlebar__scope"
+        role="img"
+        :aria-label="scopeTag.name"
+        data-tauri-drag-region
+      >{{ scopeTag.text }}</span>
     </div>
     <span v-if="projectName" class="nl-titlebar__project" data-tauri-drag-region>{{ projectName }}</span>
     <button
@@ -113,10 +128,12 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .nl-titlebar__scope {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: .02em;
-  color: var(--ink-muted);
+  border-color: var(--accent-text);
+  color: var(--accent-text);
+}
+
+.nl-titlebar--group {
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 .nl-titlebar__project {

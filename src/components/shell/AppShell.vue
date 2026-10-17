@@ -14,7 +14,7 @@ const props = withDefaults(defineProps<{
   navBottom: NavItem[]
   current: string
   saved: boolean
-  scope?: string
+  windowKind?: 'project' | 'group'
   projectName?: string
   statusItems?: StatusItem[]
   showSidebar?: boolean
@@ -59,12 +59,13 @@ function inspectorHasContent(): boolean {
       </main>
     </template>
     <template v-else>
-      <TitleBar :scope="props.scope" :project-name="props.projectName" @search="emit('search')" />
+      <TitleBar :window-kind="props.windowKind" :project-name="props.projectName" @search="emit('search')" />
       <div class="nl-shell__body">
         <NavRail
           :top="props.navTop"
           :bottom="props.navBottom"
           :current="props.current"
+          :tinted="props.windowKind === 'group'"
           @select="emit('navigate', $event)"
         />
         <ResizablePane

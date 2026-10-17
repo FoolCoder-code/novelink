@@ -67,10 +67,10 @@ describe('App', () => {
     expect(db.attributes('aria-current')).toBe('page')
   })
 
-  it('shows the project name and no GROUP label in a project session', async () => {
+  it('shows the project name and a PROJECT tag in a project session', async () => {
     const { wrapper } = await mountAt('/db', projectSession)
     expect(wrapper.find('.nl-titlebar__project').text()).toBe('長篇 Novel')
-    expect(wrapper.find('.nl-titlebar__scope').exists()).toBe(false)
+    expect(wrapper.find('.nl-titlebar__scope').text()).toBe('PROJECT')
   })
 
   it('shows the GROUP label in a group session', async () => {

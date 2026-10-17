@@ -53,7 +53,7 @@ useShortcut('mod+k', openPalette)
     :nav-bottom="nav.bottom"
     :current="current"
     :saved="!dirty.isDirty"
-    :scope="session.kind === 'group' ? 'GROUP' : undefined"
+    :window-kind="session.kind ?? undefined"
     :project-name="session.title"
     :show-sidebar="route.meta.sidebar === true"
     :inspector-persistent="settings.inspectorPersistent"

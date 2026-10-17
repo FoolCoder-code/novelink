@@ -12,6 +12,8 @@ defineProps<{
   top: NavItem[]
   bottom: NavItem[]
   current: string
+  /** Tints the first top item with the accent, marking a group window. */
+  tinted?: boolean
 }>()
 
 const emit = defineEmits<{ select: [id: string] }>()
@@ -19,7 +21,7 @@ const label = useLabel()
 </script>
 
 <template>
-  <nav class="nl-rail" :aria-label="label('導覽', 'Navigation')">
+  <nav class="nl-rail" :class="{ 'nl-rail--tinted': tinted }" :aria-label="label('導覽', 'Navigation')">
     <template v-for="(group, gi) in [top, bottom]" :key="gi">
       <span v-if="gi === 1" class="nl-rail__sp" />
       <button
@@ -40,5 +42,6 @@ const label = useLabel()
 
 <style scoped>
 .nl-rail__item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.nl-rail--tinted > .nl-rail__item:first-child { color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .nl-rail__item { transition: none; } }
 </style>
