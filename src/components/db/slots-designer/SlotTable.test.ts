@@ -215,10 +215,10 @@ describe('SlotTable overrides', () => {
     row('p1', { name: '外號', origin: 'project' }),
   ]
 
-  it('tags an overridden row 已覆寫 Overridden in a dashed style, not only by color', () => {
+  it('tags an overridden row 欄位已覆寫 Slot overridden in a dashed style, not only by color', () => {
     const wrapper = mountTable({ rows: overrideRows, canOverride: true })
     const tags = wrapper.findAll('.st__origin')
-    expect(tags.map((tag) => tag.text())).toEqual(['群組 Group', '已覆寫 Overridden', '專案 Project'])
+    expect(tags.map((tag) => tag.text())).toEqual(['群組 Group', '欄位已覆寫 Slot overridden', '專案 Project'])
     expect(tags[1].classes()).toContain('st__origin--overridden')
     expect(tags[0].classes()).not.toContain('st__origin--overridden')
   })

@@ -69,7 +69,7 @@ function onKind(event: Event) {
         <button type="button" class="nl-btn nl-btn--secondary" @click="emit('override')">{{ label('覆寫', 'Override') }}</button>
       </div>
       <div v-else-if="canOverride && row.origin === 'overridden'" class="si__revert">
-        <p class="nl-help">{{ label('覆寫會取代整個欄位定義(種類除外)', 'Overriding replaces the whole slot definition (except its type)') }}</p>
+        <p class="nl-help">{{ label('覆寫會取代整個欄位定義(種類除外)', 'Overriding replaces the whole slot definition (except its kind)') }}</p>
         <div>
           <button type="button" class="nl-btn nl-btn--ghost" @click="emit('revert')">{{ label('還原為群組', 'Revert to group') }}</button>
         </div>

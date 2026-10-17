@@ -432,10 +432,10 @@ describe('DbSlotsView group overrides', () => {
     expect(wrapper.findAll('button').some((b) => /覆寫|還原/.test(b.text()))).toBe(false)
   })
 
-  it('tags an overridden row 已覆寫 Overridden', async () => {
+  it('tags an overridden row 欄位已覆寫 Slot overridden', async () => {
     vi.mocked(listSlots).mockResolvedValue(overriddenSlots)
     const { wrapper } = await mountAt('/db/t-fac/slots', 'project')
-    expect(wrapper.findAll('.st__origin').map((tag) => tag.text())).toEqual(['已覆寫 Overridden', '群組 Group', '專案 Project', '專案 Project'])
+    expect(wrapper.findAll('.st__origin').map((tag) => tag.text())).toEqual(['欄位已覆寫 Slot overridden', '群組 Group', '專案 Project', '專案 Project'])
   })
 
   it('opens the group row editable with its values, then saves the override with setProjectSlotOverride', async () => {
