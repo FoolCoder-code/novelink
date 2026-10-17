@@ -135,11 +135,20 @@ fn raw_entries(
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// FROM and WHERE of the show-in-list slots of one file, aliased `s`. In `grp` the project's overrides decide.
+fn shown_slots_from(f: &str) -> String {
+    if f == "grp" {
+        "FROM grp.slots s LEFT JOIN main.project_slot_overrides o ON o.group_slot_id = s.id
+         WHERE (CASE WHEN o.group_slot_id IS NULL THEN s.show_in_list ELSE o.show_in_list END) = 1"
+            .into()
+    } else {
+        format!("FROM {f}.slots s WHERE s.show_in_list = 1")
+    }
+}
+
 /// `SELECT id` of every show-in-list slot in the given files.
 fn show_slot_ids(files: &[&str]) -> String {
-    per_file(files, |f| {
-        format!("SELECT id FROM {f}.slots WHERE show_in_list = 1")
-    })
+    per_file(files, |f| format!("SELECT s.id {}", shown_slots_from(f)))
 }
 
 /// 1 statement: show-in-list slot ids per type, ordered by sort, id. A type in `main` reads only `main`'s slots.
@@ -151,8 +160,8 @@ fn list_slots(conn: &Connection, files: &[&str]) -> Result<HashMap<String, Vec<S
             ""
         };
         format!(
-            "SELECT s.type_id AS tid, s.id AS sid, s.sort AS srt
-             FROM {f}.slots s WHERE s.show_in_list = 1{owned_by_main}"
+            "SELECT s.type_id AS tid, s.id AS sid, s.sort AS srt {}{owned_by_main}",
+            shown_slots_from(f)
         )
     });
     let mut stmt = conn.prepare(&format!("{sql} ORDER BY srt, sid"))?;

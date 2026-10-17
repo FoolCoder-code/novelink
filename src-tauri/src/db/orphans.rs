@@ -15,7 +15,8 @@ fn gone(col: &str) -> String {
 }
 
 /// Clears project rows that reference an entry id absent from both the project and its group,
-/// and project slots whose group type is gone (with their values). Does nothing without an attached group.
+/// project slots whose group type is gone (with their values), and slot overrides whose group slot
+/// or type is gone. Does nothing without an attached group.
 /// Returns the number of rows changed.
 pub fn prune_orphan_rows(conn: &Connection) -> Result<usize> {
     let tx = begin_write(conn)?;
@@ -35,6 +36,10 @@ pub fn prune_orphan_rows(conn: &Connection) -> Result<usize> {
         format!(
             "DELETE FROM main.project_slots WHERE id IN ({stale_slot})"
         ),
+        "DELETE FROM main.project_slot_overrides
+         WHERE group_slot_id NOT IN (SELECT id FROM grp.slots)
+            OR group_type_id NOT IN (SELECT id FROM grp.entry_types)"
+            .to_string(),
         format!(
             "DELETE FROM main.project_slot_values WHERE {}",
             gone("group_entry_id")
