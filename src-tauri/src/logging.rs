@@ -27,3 +27,28 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
         .targets(targets)
         .build()
 }
+
+/// One line for a failed IPC command. `invalid` messages can echo names or entry text, so only their code is logged.
+pub fn ipc_error_line(code: &str, message: &str) -> String {
+    if code == "invalid" {
+        return format!("ipc error code={code}");
+    }
+    format!("ipc error code={code} message={message}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ipc_line_keeps_code_and_message() {
+        let line = ipc_error_line("sqlite", "sqlite: database is locked");
+        assert_eq!(line, "ipc error code=sqlite message=sqlite: database is locked");
+    }
+
+    #[test]
+    fn invalid_line_drops_message() {
+        let line = ipc_error_line("invalid", "alias \"Lin\" is taken");
+        assert_eq!(line, "ipc error code=invalid");
+    }
+}
