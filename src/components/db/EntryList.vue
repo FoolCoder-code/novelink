@@ -8,6 +8,7 @@ import type { EntrySummary } from '@/api/summary'
 import { createEntry, type EntrySource, type Slot } from '@/api/world'
 import { parseOptions, parseValue, summarizeValue, type Options, type Value } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
+import { useEntryNavigation } from '@/composables/useEntryNavigation'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
@@ -29,6 +30,7 @@ const toast = useToastStore()
 const label = useLabel()
 const route = useRoute()
 const router = useRouter()
+const entryNav = useEntryNavigation()
 
 const query = ref('')
 const groupKey = ref('none')
@@ -65,7 +67,7 @@ const viewOptions = computed(() => [
 ])
 
 function entryTo(id: string): string {
-  return `${prefix.value}/${typeId.value}/${id}`
+  return entryNav.entryPath(typeId.value, id)
 }
 
 function cellText(s: EntrySummary, slot: Slot): string {

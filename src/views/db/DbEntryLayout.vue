@@ -11,6 +11,7 @@ import { useLabel } from '@/i18n/label'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
+import { useEntryTabStore } from '@/stores/entryTab'
 import { useToastStore } from '@/stores/toast'
 
 const route = useRoute()
@@ -25,6 +26,8 @@ const prefix = computed(() => (route.path.startsWith('/group') ? '/group/db' : '
 const typeId = computed(() => String(route.params.typeId))
 const entryId = computed(() => String(route.params.entryId))
 const tab = computed<EntryTab>(() => (route.meta.entryTab as EntryTab | undefined) ?? 'profile')
+const entryTabs = useEntryTabStore()
+watch(tab, (next) => entryTabs.remember(next), { immediate: true })
 const entryType = computed(() => db.typeById(typeId.value)?.entryType)
 const summary = computed(() => db.summaries.find((s) => s.id === entryId.value))
 
