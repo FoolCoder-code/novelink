@@ -5,6 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 const { call } = vi.hoisted(() => ({ call: vi.fn() }))
 vi.mock('./ipc', () => ({ call }))
 
+import { lastSavedAt, resetSaveStamp } from '@/stores/saveStamp'
 import {
   createManuscriptNode,
   deleteManuscriptNode,
@@ -104,4 +105,15 @@ it('registers every command the wrappers call in lib.rs', () => {
   const names = [...wrappers.matchAll(/\bcall(?:<.*?>)?\(\s*'(\w+)'/g)].map((m) => m[1])
   expect(names.length).toBeGreaterThan(0)
   for (const name of names) expect(lib).toContain(`commands::manuscript::${name}`)
+})
+
+it('stamps the save time when a scene body autosaves', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date(2026, 9, 17, 14, 32))
+  resetSaveStamp()
+  call.mockResolvedValue(undefined)
+  await setManuscriptBody('s1', '{}', 120)
+  expect(lastSavedAt.value).toBe(new Date(2026, 9, 17, 14, 32).getTime())
+  vi.useRealTimers()
+  resetSaveStamp()
 })
