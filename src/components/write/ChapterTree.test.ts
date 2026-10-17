@@ -53,6 +53,11 @@ function focusedTitle(): string | undefined {
   return document.activeElement?.querySelector('.nl-chapters__name')?.textContent ?? undefined
 }
 
+function focusAt(index: number) {
+  const element = rows()[index]!.element as HTMLElement
+  element.focus()
+}
+
 async function key(index: number, keyName: string, options: { altKey?: boolean } = {}) {
   await rows()[index]!.trigger('keydown', { key: keyName, ...options })
 }
@@ -119,7 +124,7 @@ describe('ChapterTree expand and collapse', () => {
 
   it('moves focus to the first child with ArrowRight and from a scene back to its chapter with ArrowLeft', async () => {
     mountTree()
-    rows()[0]!.element.focus()
+    focusAt(0)
     await key(0, 'ArrowRight')
     expect(focusedTitle()).toBe('第 1 章')
     await key(2, 'ArrowLeft')
@@ -138,7 +143,7 @@ describe('ChapterTree expand and collapse', () => {
 describe('ChapterTree keyboard navigation', () => {
   it('moves focus with ArrowDown, ArrowUp, Home and End', async () => {
     mountTree()
-    rows()[0]!.element.focus()
+    focusAt(0)
     await key(0, 'ArrowDown')
     expect(focusedTitle()).toBe('第 1 章')
     await key(1, 'ArrowUp')
@@ -151,7 +156,7 @@ describe('ChapterTree keyboard navigation', () => {
 
   it('keeps focus on the last row when ArrowDown is pressed at the end', async () => {
     mountTree()
-    rows()[4]!.element.focus()
+    focusAt(4)
     await key(4, 'ArrowDown')
     expect(focusedTitle()).toBe('第 2 章')
   })
@@ -217,11 +222,11 @@ describe('ChapterTree create and actions', () => {
     mountTree()
     const buttons = () => wrapper!.find('[role="toolbar"]').findAll('button')
     const labelled = (text: string) => buttons().find((b) => b.attributes('aria-label')?.includes(text))!
-    rows()[0]!.element.focus()
+    focusAt(0)
     await wrapper!.vm.$nextTick()
     expect(labelled('Move up').attributes('disabled')).toBeDefined()
     expect(labelled('Move down').attributes('disabled')).toBeUndefined()
-    rows()[4]!.element.focus()
+    focusAt(4)
     await wrapper!.vm.$nextTick()
     expect(labelled('Move up').attributes('disabled')).toBeUndefined()
     expect(labelled('Move down').attributes('disabled')).toBeDefined()
