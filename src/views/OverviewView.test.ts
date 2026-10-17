@@ -71,12 +71,15 @@ describe('OverviewView', () => {
       isolatedEntries: [{ id: 'x1', name: 'Lone', handle: 'Lone', typeId: 't1', source: 'own' }],
       charactersOutsideEvents: [],
     })
-    vi.mocked(getManuscriptBookWordCount).mockResolvedValue(1234)
+    vi.mocked(getManuscriptBookWordCount).mockResolvedValue({ words: 1234, all: 1400 })
     vi.mocked(getManuscriptTree).mockResolvedValue([
-      { id: 'v0', parentId: null, kind: 'volume', title: '卷一', bodyJson: null, wordCount: 0, sort: 0 },
-      { id: 'c1', parentId: 'v0', kind: 'chapter', title: '第 1 章', bodyJson: null, wordCount: 0, sort: 0 },
+      { id: 'v0', parentId: null, kind: 'volume', title: '卷一', bodyJson: null, wordCount: 0, wordCountAll: 0, sort: 0 },
+      { id: 'c1', parentId: 'v0', kind: 'chapter', title: '第 1 章', bodyJson: null, wordCount: 0, wordCountAll: 0, sort: 0 },
     ] as never)
-    vi.mocked(getManuscriptWordCounts).mockResolvedValue({ v0: 4120, c1: 4120 })
+    vi.mocked(getManuscriptWordCounts).mockResolvedValue({
+      v0: { words: 4120, all: 4500 },
+      c1: { words: 4120, all: 4500 },
+    })
   })
 
   afterEach(() => {

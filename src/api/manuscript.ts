@@ -9,19 +9,39 @@ export interface ManuscriptNode {
   kind: NodeKind
   title: string
   bodyJson: string | null
+  /** Without punctuation. */
   wordCount: number
+  /** With punctuation. */
+  wordCountAll: number
   sort: number
+}
+
+/** Rollup counts: `words` without punctuation, `all` with it. */
+export interface WordCounts {
+  words: number
+  all: number
 }
 
 export interface MentionInput {
   entryId: string
   aliasId: string | null
+  /** Character offset of the mention token start in the scene's plain text, 0-based. */
   position: number
 }
 
 export interface Appearance {
   entryId: string
   count: number
+  name: string | null
+  typeId: string | null
+}
+
+export interface FirstAppearance {
+  sceneId: string
+  /** Titles from the top ancestor down to the scene. */
+  path: string[]
+  /** Smallest mention position in that scene. */
+  index: number
 }
 
 export function getManuscriptTree(): Promise<ManuscriptNode[]> {
@@ -60,20 +80,23 @@ export function setManuscriptBody(
   sceneId: string,
   bodyJson: string | null,
   wordCount: number,
+  wordCountAll: number,
 ): Promise<void> {
-  return recordSaved(call<void>('manuscript_set_body', { sceneId, bodyJson, wordCount }))
+  return recordSaved(
+    call<void>('manuscript_set_body', { sceneId, bodyJson, wordCount, wordCountAll }),
+  )
 }
 
-export function getManuscriptWordCount(id: string): Promise<number> {
-  return call<number>('manuscript_word_count', { id })
+export function getManuscriptWordCount(id: string): Promise<WordCounts> {
+  return call<WordCounts>('manuscript_word_count', { id })
 }
 
-export function getManuscriptBookWordCount(): Promise<number> {
-  return call<number>('manuscript_book_word_count')
+export function getManuscriptBookWordCount(): Promise<WordCounts> {
+  return call<WordCounts>('manuscript_book_word_count')
 }
 
-export function getManuscriptWordCounts(): Promise<Record<string, number>> {
-  return call<Record<string, number>>('manuscript_word_counts')
+export function getManuscriptWordCounts(): Promise<Record<string, WordCounts>> {
+  return call<Record<string, WordCounts>>('manuscript_word_counts')
 }
 
 export function replaceMentions(sceneId: string, mentions: MentionInput[]): Promise<void> {
@@ -86,4 +109,12 @@ export function getSceneAppearances(sceneId: string): Promise<Appearance[]> {
 
 export function getScenesMentioning(entryId: string): Promise<string[]> {
   return call<string[]>('scenes_mentioning', { entryId })
+}
+
+export function getEntryFirstAppearance(entryId: string): Promise<FirstAppearance | null> {
+  return call<FirstAppearance | null>('entry_first_appearance', { entryId })
+}
+
+export function getEntriesFirstAppearance(): Promise<Record<string, FirstAppearance>> {
+  return call<Record<string, FirstAppearance>>('entries_first_appearance')
 }
