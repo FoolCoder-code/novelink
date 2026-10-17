@@ -181,6 +181,7 @@ describe('DbEntryLayout unsaved guard', () => {
     await router.push('/db/t-char/e1/relations')
     await flushPromises()
     expect(confirm).toHaveBeenCalled()
+    expect(useDirtyStore().confirmOpen).toBe(false)
     expect(useDirtyStore().dirtyIds).toEqual([])
     expect(router.currentRoute.value.path).toBe('/db/t-char/e1/relations')
   })
