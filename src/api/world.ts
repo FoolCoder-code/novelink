@@ -1,4 +1,5 @@
 import { call } from './ipc'
+import { recordSaved } from '@/stores/saveStamp'
 
 export type SlotKind =
   | 'TEXT'
@@ -44,23 +45,23 @@ export function listTypes(): Promise<EffectiveType[]> {
 }
 
 export function createType(name: string, color: string, shape: string): Promise<EntryType> {
-  return call<EntryType>('type_create', { name, color, shape })
+  return recordSaved(call<EntryType>('type_create', { name, color, shape }))
 }
 
 export function updateType(id: string, name: string, color: string, shape: string): Promise<EntryType> {
-  return call<EntryType>('type_update', { id, name, color, shape })
+  return recordSaved(call<EntryType>('type_update', { id, name, color, shape }))
 }
 
 export function deleteType(id: string): Promise<void> {
-  return call<void>('type_delete', { id })
+  return recordSaved(call<void>('type_delete', { id }))
 }
 
 export function reorderTypes(ids: string[]): Promise<void> {
-  return call<void>('types_reorder', { ids })
+  return recordSaved(call<void>('types_reorder', { ids }))
 }
 
 export function seedBuiltinTypes(): Promise<void> {
-  return call<void>('types_seed_builtin')
+  return recordSaved(call<void>('types_seed_builtin'))
 }
 
 export function listSlots(typeId: string): Promise<Slot[]> {
@@ -75,7 +76,7 @@ export function createSlot(
   showInList: boolean,
   optionsJson: string | null,
 ): Promise<Slot> {
-  return call<Slot>('slot_create', { typeId, name, kind, required, showInList, optionsJson })
+  return recordSaved(call<Slot>('slot_create', { typeId, name, kind, required, showInList, optionsJson }))
 }
 
 export function updateSlot(
@@ -85,15 +86,15 @@ export function updateSlot(
   showInList: boolean,
   optionsJson: string | null,
 ): Promise<Slot> {
-  return call<Slot>('slot_update', { id, name, required, showInList, optionsJson })
+  return recordSaved(call<Slot>('slot_update', { id, name, required, showInList, optionsJson }))
 }
 
 export function deleteSlot(id: string): Promise<void> {
-  return call<void>('slot_delete', { id })
+  return recordSaved(call<void>('slot_delete', { id }))
 }
 
 export function reorderSlots(typeId: string, ids: string[]): Promise<void> {
-  return call<void>('slots_reorder', { typeId, ids })
+  return recordSaved(call<void>('slots_reorder', { typeId, ids }))
 }
 
 export type EntrySource = 'own' | 'group' | 'overridden'
@@ -131,11 +132,11 @@ export function getEntry(id: string): Promise<EffectiveEntry> {
 }
 
 export function createEntry(typeId: string, primaryAlias: string | null): Promise<EffectiveEntry> {
-  return call<EffectiveEntry>('entry_create', { typeId, primaryAlias })
+  return recordSaved(call<EffectiveEntry>('entry_create', { typeId, primaryAlias }))
 }
 
 export function deleteEntry(id: string): Promise<void> {
-  return call<void>('entry_delete', { id })
+  return recordSaved(call<void>('entry_delete', { id }))
 }
 
 export function listEntryValues(entryId: string): Promise<EffectiveValue[]> {
@@ -143,11 +144,11 @@ export function listEntryValues(entryId: string): Promise<EffectiveValue[]> {
 }
 
 export function setEntryValue(entryId: string, slotId: string, valueJson: string): Promise<void> {
-  return call<void>('entry_value_set', { entryId, slotId, valueJson })
+  return recordSaved(call<void>('entry_value_set', { entryId, slotId, valueJson }))
 }
 
 export function clearEntryValue(entryId: string, slotId: string): Promise<void> {
-  return call<void>('entry_value_clear', { entryId, slotId })
+  return recordSaved(call<void>('entry_value_clear', { entryId, slotId }))
 }
 
 export function listEntryOverrides(entryId: string): Promise<string[]> {
@@ -169,13 +170,13 @@ export function listEntryAliases(entryId: string): Promise<EffectiveAlias[]> {
 }
 
 export function setEntryHandle(entryId: string, handle: string): Promise<EffectiveEntry> {
-  return call<EffectiveEntry>('entry_handle_set', { entryId, handle })
+  return recordSaved(call<EffectiveEntry>('entry_handle_set', { entryId, handle }))
 }
 
 export function setEntryName(entryId: string, name: string): Promise<NameResult> {
-  return call<NameResult>('entry_name_set', { entryId, name })
+  return recordSaved(call<NameResult>('entry_name_set', { entryId, name }))
 }
 
 export function setEntryHandleSync(entryId: string, sync: boolean): Promise<NameResult> {
-  return call<NameResult>('entry_handle_sync_set', { entryId, sync })
+  return recordSaved(call<NameResult>('entry_handle_sync_set', { entryId, sync }))
 }
