@@ -214,6 +214,33 @@ describe('NewProjectDialog fields', () => {
   })
 })
 
+describe('NewProjectDialog template cards', () => {
+  it('renders each template as a name element and a description element', () => {
+    setup()
+    const cards = document.querySelectorAll('.nl-newproj__card')
+    expect(cards).toHaveLength(3)
+    const novel = cards[1]
+    expect(novel.querySelector('.nl-newproj__card-name')?.textContent).toBe('長篇小說 Novel')
+    expect(novel.querySelector('.nl-newproj__card-desc')?.textContent).toBe('卷／章／場景 Volumes / chapters / scenes')
+    expect(novel.textContent).not.toContain(' — ')
+    expect(novel.querySelector('br')).toBeNull()
+  })
+
+  it('names the radio with both lines', () => {
+    setup()
+    const novel = document.querySelectorAll<HTMLElement>('.nl-newproj__card')[1]
+    expect(novel.getAttribute('role')).toBe('radio')
+    expect(novel.getAttribute('aria-label')).toBe('長篇小說 Novel 卷／章／場景 Volumes / chapters / scenes')
+  })
+
+  it('keeps the selected card marked by aria-checked after a click', async () => {
+    const { wrapper } = setup()
+    const cards = wrapper.findAll('.nl-newproj__card')
+    await cards[2].trigger('click')
+    expect(cards.map((c) => c.attributes('aria-checked'))).toEqual(['false', 'false', 'true'])
+  })
+})
+
 describe('NewProjectDialog validation', () => {
   it('marks the name invalid only after a submit attempt', async () => {
     const { wrapper } = setup()
