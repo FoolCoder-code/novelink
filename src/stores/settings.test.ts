@@ -157,3 +157,36 @@ describe('settings store default paths', () => {
     useToastStore().clear()
   })
 })
+
+describe('handle sync default', () => {
+  it('is off by default, matching entries created without sync', async () => {
+    vi.mocked(getSetting).mockResolvedValue(null)
+    const settings = useSettingsStore()
+    await settings.load()
+    expect(settings.handleSyncByDefault).toBe(false)
+  })
+
+  it('loads a stored true', async () => {
+    vi.mocked(getSetting).mockImplementation(async (key) => (key === 'handleSyncByDefault' ? 'true' : null))
+    const settings = useSettingsStore()
+    await settings.load()
+    expect(settings.handleSyncByDefault).toBe(true)
+  })
+
+  it('persists under its own key and keeps the new value', async () => {
+    vi.mocked(setSetting).mockResolvedValue(undefined)
+    const settings = useSettingsStore()
+    await settings.setHandleSyncByDefault(true)
+    expect(settings.handleSyncByDefault).toBe(true)
+    expect(setSetting).toHaveBeenCalledWith('handleSyncByDefault', 'true')
+  })
+
+  it('rolls back and toasts when the write fails', async () => {
+    vi.mocked(setSetting).mockRejectedValue({ code: 'sqlite', message: '寫入失敗' })
+    const settings = useSettingsStore()
+    await settings.setHandleSyncByDefault(true)
+    expect(settings.handleSyncByDefault).toBe(false)
+    expect(useToastStore().current).toMatchObject({ text: '寫入失敗', kind: 'error' })
+    useToastStore().clear()
+  })
+})

@@ -7,6 +7,7 @@ const INSPECTOR_KEY = 'inspectorPersistent'
 const PROJECT_FOLDER_KEY = 'defaultProjectsFolder'
 const GROUP_FOLDER_KEY = 'defaultGroupFolder'
 const GROUP_FOLLOWS_KEY = 'groupFolderFollowsProject'
+const HANDLE_SYNC_KEY = 'handleSyncByDefault'
 
 export type FolderKind = 'project' | 'group'
 
@@ -43,6 +44,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const projectFolder = ref('')
   const groupFolder = ref('')
   const groupFollowsProject = ref(false)
+  const handleSyncByDefault = ref(false)
 
   /** The group default in effect: the project folder while synced, otherwise the group's own path. */
   const effectiveGroupFolder = computed(() => (groupFollowsProject.value ? projectFolder.value : groupFolder.value))
@@ -63,6 +65,7 @@ export const useSettingsStore = defineStore('settings', () => {
     } catch {
       inspectorPersistent.value = false
     }
+    handleSyncByDefault.value = await readOr(HANDLE_SYNC_KEY, parseBoolean, false)
     await loadDefaultPaths()
   }
 
@@ -101,11 +104,17 @@ export const useSettingsStore = defineStore('settings', () => {
     return write(groupFollowsProject, GROUP_FOLLOWS_KEY, value)
   }
 
+  /** New entries start with the handle following the name when on. */
+  function setHandleSyncByDefault(value: boolean) {
+    return write(handleSyncByDefault, HANDLE_SYNC_KEY, value)
+  }
+
   return {
     inspectorPersistent,
     projectFolder,
     groupFolder,
     groupFollowsProject,
+    handleSyncByDefault,
     effectiveGroupFolder,
     effectiveFolder,
     load,
@@ -114,5 +123,6 @@ export const useSettingsStore = defineStore('settings', () => {
     setProjectFolder,
     setGroupFolder,
     setGroupFollowsProject,
+    setHandleSyncByDefault,
   }
 })
