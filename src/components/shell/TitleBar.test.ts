@@ -81,14 +81,22 @@ describe('TitleBar', () => {
     expect(wrapper.findAll('.nl-wc button')[1].attributes('aria-label')).toBe('還原 Restore')
   })
 
-  it('renders the scope label only when the scope prop is set', async () => {
-    const withScope = mount(TitleBar, { props: { scope: 'GROUP' } })
-    await flushPromises()
-    expect(withScope.find('.nl-titlebar__scope').text()).toBe('GROUP')
+  it('renders a PROJECT tag in a project window', () => {
+    const tag = mount(TitleBar, { props: { windowKind: 'project' } }).get('.nl-titlebar__scope')
+    expect(tag.classes()).toContain('nl-tag')
+    expect(tag.text()).toBe('PROJECT')
+    expect(tag.attributes('aria-label')).toBe('專案視窗 Project window')
+  })
 
-    const withoutScope = mount(TitleBar)
-    await flushPromises()
-    expect(withoutScope.find('.nl-titlebar__scope').exists()).toBe(false)
+  it('renders a GROUP tag in a group window', () => {
+    const tag = mount(TitleBar, { props: { windowKind: 'group' } }).get('.nl-titlebar__scope')
+    expect(tag.classes()).toContain('nl-tag')
+    expect(tag.text()).toBe('GROUP')
+    expect(tag.attributes('aria-label')).toBe('群組視窗 Group window')
+  })
+
+  it('renders no window tag when the window kind is unset', () => {
+    expect(mount(TitleBar).find('.nl-titlebar__scope').exists()).toBe(false)
   })
 
   it('renders the project name with the drag attribute only when set', async () => {
