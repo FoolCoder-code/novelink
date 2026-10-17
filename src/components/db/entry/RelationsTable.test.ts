@@ -25,6 +25,7 @@ import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import RelationsTable from './RelationsTable.vue'
+import tableSource from './RelationsTable.vue?raw'
 
 vi.mock('@/api/summary')
 vi.mock('@/api/timeline')
@@ -291,16 +292,19 @@ describe('RelationsTable add relation', () => {
     expect(wrapper.find('[role="listbox"]').exists()).toBe(false)
   })
 
-  it('blocks a self relation with a toast and without calling the API', async () => {
-    const { wrapper } = await mountTable({ search: [{ id: 'e1', name: '林默', typeId: 't-char' }] })
+  it('omits this entry from the target picker and its keyboard options', async () => {
+    const { wrapper } = await mountTable({ search: [
+      { id: 'e1', name: '林默', typeId: 't-char' },
+      { id: 'e3', name: '沈舟', typeId: 't-char' },
+    ] })
+    const combo = wrapper.find('.rt__combo input')
     await wrapper.find('.rt__form-kind').setValue('自我')
     await pickFirst(wrapper, '林')
-    await wrapper.findAll('[role="option"]')[0].trigger('mousedown')
+    expect(wrapper.findAll('[role="option"]').map((o) => o.text())).toEqual(['沈舟'])
+    await combo.trigger('keydown', { key: 'Enter' })
     await wrapper.find('form.rt__form').trigger('submit')
     await flushPromises()
-    expect(useToastStore().current?.text).toBe('不能與自己建立關係 Cannot relate an entry to itself')
-    expect(wrapper.find('.rt__combo input').attributes('aria-invalid')).toBe('true')
-    expect(createRelation).not.toHaveBeenCalled()
+    expect(createRelation).toHaveBeenCalledWith('e1', 'e3', '自我', false)
   })
 
   it('requires a kind and a target with toasts and invalid fields', async () => {
@@ -813,5 +817,109 @@ describe('RelationsTable copy mention', () => {
   it('shows no derived section any more', async () => {
     const { wrapper } = await mountTable()
     expect(wrapper.text()).not.toContain('派生別名')
+  })
+})
+
+describe('RelationsTable two-way column', () => {
+  it('puts the two-way switch in its own column, not in the sentence', async () => {
+    const { wrapper } = await mountTable()
+    expect(wrapper.findAll('thead th')[1].text()).toBe('雙向 Two-way')
+    const row = rowFor(wrapper, '隸屬')!
+    expect(row.find('.rt__sentence').find('button[role="switch"]').exists()).toBe(false)
+    expect(row.find('td.rt__two-way button[role="switch"]').exists()).toBe(true)
+  })
+
+  it('toggles the switch from the two-way column', async () => {
+    const { wrapper } = await mountTable()
+    await rowFor(wrapper, '隸屬')!.find('td.rt__two-way button[role="switch"]').trigger('click')
+    await flushPromises()
+    expect(setRelationBidirectional).toHaveBeenCalledWith('r1', true)
+  })
+})
+
+function mockAliases(extra: Record<string, RelationAlias[]>) {
+  vi.mocked(listRelationAliases).mockImplementation((id) => Promise.resolve(extra[id] ?? relationAliases(id)))
+}
+
+function namesOf(side: 'source' | 'target', relationId: string, count: number): RelationAlias[] {
+  return Array.from({ length: count }, (_, i) => ({ id: `${relationId}-${side}-${i}`, relationId, text: `${side}${i + 1}`, sort: i, side }))
+}
+
+describe('RelationsTable two-way column', () => {
+  it('puts the two-way switch in its own column, not in the sentence', async () => {
+    const { wrapper } = await mountTable()
+    expect(wrapper.findAll('thead th')[1].text()).toBe('雙向 Two-way')
+    const row = rowFor(wrapper, '隸屬')!
+    expect(row.find('.rt__sentence').find('button[role="switch"]').exists()).toBe(false)
+    expect(row.find('td.rt__two-way button[role="switch"]').exists()).toBe(true)
+  })
+
+  it('toggles the switch from the two-way column', async () => {
+    const { wrapper } = await mountTable()
+    await rowFor(wrapper, '隸屬')!.find('td.rt__two-way button[role="switch"]').trigger('click')
+    await flushPromises()
+    expect(setRelationBidirectional).toHaveBeenCalledWith('r1', true)
+  })
+})
+
+describe('RelationsTable name lists', () => {
+  it('shows the first three own names with a show-all toggle that reports the total', async () => {
+    mockAliases({ r2: namesOf('target', 'r2', 5) })
+    const { wrapper } = await mountTable()
+    const row = rowFor(wrapper, '同伴')!
+    const toggle = row.find('button.rt__more')
+    expect(row.findAll('ul.rt__pills')[0].findAll('li')).toHaveLength(3)
+    expect(toggle.text()).toBe('展開 Show all 5')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(toggle.attributes('aria-controls')).toBe(row.findAll('ul.rt__pills')[0].attributes('id'))
+    await toggle.trigger('click')
+    expect(rowFor(wrapper, '同伴')!.findAll('ul.rt__pills')[0].findAll('li')).toHaveLength(5)
+    expect(toggle.text()).toBe('收合 Collapse')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    await toggle.trigger('click')
+    expect(rowFor(wrapper, '同伴')!.findAll('ul.rt__pills')[0].findAll('li')).toHaveLength(3)
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+  })
+
+  it('collapses the other-side list the same way and keeps its page link under it', async () => {
+    mockAliases({ r1: namesOf('target', 'r1', 4) })
+    const { wrapper } = await mountTable()
+    const cell = () => rowFor(wrapper, '隸屬')!.findAll('td.rt__names-cell')[1]
+    expect(cell().findAll('li')).toHaveLength(3)
+    expect(cell().find('button.rt__more').text()).toBe('展開 Show all 4')
+    expect(cell().find('a.rt__hint').exists()).toBe(true)
+    await cell().find('button.rt__more').trigger('click')
+    expect(cell().findAll('li')).toHaveLength(4)
+    expect(cell().find('button.rt__more').attributes('aria-expanded')).toBe('true')
+    expect(cell().find('a.rt__hint').exists()).toBe(true)
+  })
+
+  it('shows no toggle for three names or fewer', async () => {
+    const { wrapper } = await mountTable()
+    expect(wrapper.find('button.rt__more').exists()).toBe(false)
+  })
+})
+
+describe('RelationsTable layout', () => {
+  function ruleOf(selector: string): string {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`).exec(tableSource)?.[1] ?? ''
+  }
+
+  it('spans the section, the table and the add row across the tab width', () => {
+    expect(ruleOf('.rt')).toMatch(/width:\s*100%/)
+    expect(ruleOf('.rt__table')).toMatch(/width:\s*100%/)
+    expect(ruleOf('.rt__form')).toMatch(/width:\s*100%/)
+  })
+
+  it('keeps the name headers on one line and the actions column compact', () => {
+    expect(ruleOf('.rt__table th.rt__names-col')).toMatch(/white-space:\s*nowrap/)
+    expect(ruleOf('.rt__table th.rt__names-col')).toMatch(/min-width:\s*12em/)
+    expect(ruleOf('.rt__actions-cell')).toMatch(/width:\s*1%/)
+  })
+
+  it('stacks the name pills in a column with a fixed maximum width', () => {
+    expect(ruleOf('.rt__pills')).toMatch(/flex-direction:\s*column/)
+    expect(ruleOf('.rt__pills')).toMatch(/max-width:\s*240px/)
   })
 })

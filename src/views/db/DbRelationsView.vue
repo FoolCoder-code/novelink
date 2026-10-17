@@ -32,7 +32,7 @@ onMounted(() => {
   display: grid;
   align-content: start;
   gap: var(--space-5);
-  max-width: 880px;
+  width: 100%;
 }
 .dr :focus-visible {
   outline: 2px solid var(--focus-ring);

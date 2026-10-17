@@ -93,6 +93,34 @@ function editedOnOtherPage(row: RelRow): boolean {
   return !isGroup(row) && (row.relation.bidirectional || row.relation.sourceEntryId === props.entryId)
 }
 
+const PILL_PREVIEW = 3
+type ListSide = 'own' | 'other'
+const expandedLists = reactive<Record<string, boolean>>({})
+
+function listKey(row: RelRow, side: ListSide): string {
+  return `${row.relation.id}:${side}`
+}
+
+function listDomId(row: RelRow, side: ListSide): string {
+  return `${uid}-${side}-${row.relation.id}`
+}
+
+function isListExpanded(row: RelRow, side: ListSide): boolean {
+  return expandedLists[listKey(row, side)] === true
+}
+
+function shownValues(row: RelRow, side: ListSide, values: RelationAlias[]): RelationAlias[] {
+  return isListExpanded(row, side) ? values : values.slice(0, PILL_PREVIEW)
+}
+
+function toggleList(row: RelRow, side: ListSide) {
+  expandedLists[listKey(row, side)] = !isListExpanded(row, side)
+}
+
+function toggleText(row: RelRow, side: ListSide, total: number): string {
+  return isListExpanded(row, side) ? label('收合', 'Collapse') : `${label('展開', 'Show all')} ${total}`
+}
+
 const NEW_KIND = 'new'
 const kinds = ref<string[]>([])
 const kindText = reactive<Record<string, string>>({})
@@ -404,7 +432,8 @@ function onQuery() {
   open.value = true
   clearTimeout(timer)
   timer = setTimeout(async () => {
-    results.value = await db.lookup.search(query.value, null)
+    const found = await db.lookup.search(query.value, null)
+    results.value = found.filter((entry) => entry.id !== props.entryId)
     activeIndex.value = results.value.length > 0 ? 0 : -1
   }, DEBOUNCE_MS)
 }
@@ -498,20 +527,21 @@ onBeforeUnmount(() => clearTimeout(timer))
       <thead>
         <tr>
           <th scope="col">{{ label('關係', 'Relation') }}</th>
-          <th scope="col">{{ label('對方對此條目的稱呼', 'Their names for this') }}</th>
-          <th scope="col">{{ label('此條目對對方的稱呼', 'Names here for them') }}</th>
-          <th scope="col"><span class="rt__sr">{{ label('操作', 'Actions') }}</span></th>
+          <th scope="col">{{ label('雙向', 'Two-way') }}</th>
+          <th scope="col" class="rt__names-col">{{ label('對方對此條目的稱呼', 'Their names for this') }}</th>
+          <th scope="col" class="rt__names-col">{{ label('此條目對對方的稱呼', 'Names here for them') }}</th>
+          <th scope="col" class="rt__actions-col"><span class="rt__sr">{{ label('操作', 'Actions') }}</span></th>
         </tr>
       </thead>
       <tbody v-if="rows.length === 0">
         <tr>
-          <td colspan="6" class="nl-help">{{ label('尚無關係', 'No relations yet') }}</td>
+          <td colspan="5" class="nl-help">{{ label('尚無關係', 'No relations yet') }}</td>
         </tr>
       </tbody>
       <template v-else>
       <tbody v-for="group in groups" :key="group.key">
         <tr v-if="group.label">
-          <th scope="rowgroup" colspan="6" class="rt__group">{{ group.label }}</th>
+          <th scope="rowgroup" colspan="5" class="rt__group">{{ group.label }}</th>
         </tr>
         <tr v-for="row in group.items" :key="row.relation.id">
           <td>
@@ -573,25 +603,29 @@ onBeforeUnmount(() => clearTimeout(timer))
               </template>
               <span class="rt__sr">{{ directionWord(row) }}</span>
             </div>
-            <div class="rt__switch-row">
-              <span v-if="isGroup(row)" class="rt__origin" :title="label('這是群組的關係，請在群組中修改', 'This relation belongs to the group')">↓ {{ label('群組', 'Group') }}</span>
-              <template v-if="!isGroup(row) || row.relation.bidirectional">
-                <span :id="`${uid}-bi-${row.relation.id}`" class="rt__switch-label">{{ label('雙向', 'Two-way') }}</span>
-                <button
-                  v-if="!isGroup(row)"
-                  type="button"
-                  role="switch"
-                  class="nl-switch__track"
-                  :aria-labelledby="`${uid}-bi-${row.relation.id}`"
-                  :aria-checked="row.relation.bidirectional ? 'true' : 'false'"
-                  @click="setBidirectional(row)"
-                />
-              </template>
-            </div>
+            <span v-if="isGroup(row)" class="rt__origin" :title="label('這是群組的關係，請在群組中修改', 'This relation belongs to the group')">↓ {{ label('群組', 'Group') }}</span>
           </td>
-          <td>
-            <ul class="rt__pills" :aria-label="label('對方對此條目的稱呼', 'Their names for this')">
-              <li v-for="(alias, i) in row.ownValues" :key="alias.id" class="nl-pill rt__value">
+          <td class="rt__two-way">
+            <template v-if="!isGroup(row)">
+              <span :id="`${uid}-bi-${row.relation.id}`" class="rt__sr">{{ label('雙向', 'Two-way') }}</span>
+              <button
+                type="button"
+                role="switch"
+                class="nl-switch__track"
+                :aria-labelledby="`${uid}-bi-${row.relation.id}`"
+                :aria-checked="row.relation.bidirectional ? 'true' : 'false'"
+                @click="setBidirectional(row)"
+              />
+            </template>
+            <span v-else-if="row.relation.bidirectional" class="rt__switch-label">{{ label('雙向', 'Two-way') }}</span>
+          </td>
+          <td class="rt__names-cell">
+            <ul
+              :id="listDomId(row, 'own')"
+              class="rt__pills"
+              :aria-label="label('對方對此條目的稱呼', 'Their names for this')"
+            >
+              <li v-for="(alias, i) in shownValues(row, 'own', row.ownValues)" :key="alias.id" class="nl-pill rt__value">
                 <input
                   v-if="isEditable(row)"
                   type="text"
@@ -621,6 +655,16 @@ onBeforeUnmount(() => clearTimeout(timer))
                 </button>
               </li>
             </ul>
+            <button
+              v-if="row.ownValues.length > PILL_PREVIEW"
+              type="button"
+              class="nl-btn nl-btn--ghost nl-btn--xs rt__more"
+              :aria-expanded="isListExpanded(row, 'own') ? 'true' : 'false'"
+              :aria-controls="listDomId(row, 'own')"
+              @click="toggleList(row, 'own')"
+            >
+              {{ toggleText(row, 'own', row.ownValues.length) }}
+            </button>
             <span v-if="isOneWaySource(row)" class="nl-help">
               {{ label('稱呼請在被指向的條目頁面設定', 'Set names on the pointed-at entry') }}
             </span>
@@ -637,9 +681,13 @@ onBeforeUnmount(() => clearTimeout(timer))
               <button type="submit" class="nl-btn nl-btn--secondary nl-btn--xs">{{ label('新增', 'Add') }}</button>
             </form>
           </td>
-          <td>
-            <ul class="rt__pills" :aria-label="label('此條目對對方的稱呼', 'Names here for them')">
-              <li v-for="(alias, i) in row.otherValues" :key="alias.id" class="nl-pill rt__value">
+          <td class="rt__names-cell">
+            <ul
+              :id="listDomId(row, 'other')"
+              class="rt__pills"
+              :aria-label="label('此條目對對方的稱呼', 'Names here for them')"
+            >
+              <li v-for="(alias, i) in shownValues(row, 'other', row.otherValues)" :key="alias.id" class="nl-pill rt__value">
                 <span>{{ alias.text }}</span>
                 <button
                   v-if="mentionFor(row, alias, i)"
@@ -652,13 +700,23 @@ onBeforeUnmount(() => clearTimeout(timer))
                 </button>
               </li>
             </ul>
+            <button
+              v-if="row.otherValues.length > PILL_PREVIEW"
+              type="button"
+              class="nl-btn nl-btn--ghost nl-btn--xs rt__more"
+              :aria-expanded="isListExpanded(row, 'other') ? 'true' : 'false'"
+              :aria-controls="listDomId(row, 'other')"
+              @click="toggleList(row, 'other')"
+            >
+              {{ toggleText(row, 'other', row.otherValues.length) }}
+            </button>
             <RouterLink
               v-if="names[row.otherId] && editedOnOtherPage(row)"
               class="rt__hint"
               :to="entryPath(names[row.otherId].typeId, row.otherId)"
             >{{ label('到對方頁面設定', 'Set on their page') }}</RouterLink>
           </td>
-          <td>
+          <td class="rt__actions-cell">
             <button
               v-if="!isGroup(row) && confirmingId !== row.relation.id"
               type="button"
@@ -795,6 +853,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 .rt {
   display: grid;
   gap: var(--space-3);
+  width: 100%;
   min-width: 0;
 }
 .rt :focus-visible {
@@ -835,6 +894,26 @@ onBeforeUnmount(() => clearTimeout(timer))
   vertical-align: middle;
   color: var(--ink);
 }
+.rt__table th.rt__names-col {
+  min-width: 12em;
+  white-space: nowrap;
+}
+.rt__names-cell {
+  min-width: 12em;
+  vertical-align: top;
+}
+.rt__two-way {
+  width: 1%;
+  white-space: nowrap;
+}
+.rt__actions-col {
+  width: 1%;
+  white-space: nowrap;
+}
+.rt__actions-cell {
+  width: 1%;
+  white-space: nowrap;
+}
 .rt__group {
   padding-top: 12px;
   color: var(--ink);
@@ -870,18 +949,13 @@ onBeforeUnmount(() => clearTimeout(timer))
   align-items: center;
   height: var(--control-md);
 }
-.rt__switch-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 4px;
-}
 .rt__switch-label {
   color: var(--ink-muted);
   font-size: 12px;
 }
 .rt__origin {
+  display: block;
+  margin-top: 4px;
   color: var(--ink-muted);
   font-size: 12px;
 }
@@ -917,11 +991,16 @@ onBeforeUnmount(() => clearTimeout(timer))
 }
 .rt__pills {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 6px;
+  max-width: 240px;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+.rt__more {
+  margin-top: 4px;
 }
 .rt__value {
   gap: 6px;
@@ -950,6 +1029,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 .rt__form {
   display: flex;
   flex-wrap: wrap;
+  width: 100%;
   align-items: flex-end;
   gap: var(--space-2);
 }
