@@ -56,7 +56,6 @@ const name = ref('')
 const shape = ref<Shape>('circle')
 const colorChoice = ref<ColorChoice>(ENTITY_COLOR_TOKENS[0])
 const customColor = ref<HexColor>(DEFAULT_CUSTOM)
-const customInput = ref<HTMLInputElement | null>(null)
 const chosenColor = computed<string>(() =>
   colorChoice.value === CUSTOM ? customColor.value : colorChoice.value,
 )
@@ -149,10 +148,14 @@ function onColorKey(e: KeyboardEvent) {
   onRadioKey(e, COLOR_CHOICES, colorChoice.value, (v) => (colorChoice.value = v as ColorChoice))
 }
 
-// Opens the native picker from the custom radio; the input sits right after it.
-function pickCustom() {
-  colorChoice.value = CUSTOM
-  customInput.value?.click()
+// Space or Enter selects the custom radio only; the color input inside keeps its own keys.
+function onCustomKey(e: KeyboardEvent) {
+  if (e.target === e.currentTarget && (e.key === ' ' || e.key === 'Enter')) {
+    e.preventDefault()
+    colorChoice.value = CUSTOM
+    return
+  }
+  onColorKey(e)
 }
 
 function onCustomInput(e: Event) {
@@ -249,26 +252,26 @@ function trapTab(e: KeyboardEvent) {
               <EntityShape :shape="shape" :color="c.value" />
               {{ c.label }}
             </button>
-            <button
-              type="button"
+            <span
               role="radio"
               class="nl-newtype__option"
               :aria-checked="colorChoice === CUSTOM ? 'true' : 'false'"
               :tabindex="colorChoice === CUSTOM ? 0 : -1"
-              @click="pickCustom"
-              @keydown="onColorKey"
+              @click="colorChoice = CUSTOM"
+              @keydown="onCustomKey"
             >
-              <EntityShape :shape="shape" :color="customColor" />
+              <span class="nl-newtype__swatch">
+                <EntityShape :shape="shape" :color="customColor" :size="12" />
+                <input
+                  class="nl-newtype__picker"
+                  type="color"
+                  :aria-label="label('自訂顏色', 'Custom color')"
+                  :value="customColor"
+                  @input="onCustomInput"
+                />
+              </span>
               {{ label('自訂', 'Custom') }}
-            </button>
-            <input
-              ref="customInput"
-              class="nl-newtype__picker"
-              type="color"
-              :aria-label="label('自訂顏色', 'Custom color')"
-              :value="customColor"
-              @input="onCustomInput"
-            />
+            </span>
           </div>
         </div>
 
@@ -369,13 +372,28 @@ function trapTab(e: KeyboardEvent) {
   color: var(--ink);
 }
 
+.nl-newtype__swatch {
+  position: relative;
+  display: inline-flex;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+}
+
+.nl-newtype__swatch:has(.nl-newtype__picker:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 .nl-newtype__picker {
-  width: 28px;
-  height: 28px;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface-0);
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
   cursor: pointer;
 }
 
