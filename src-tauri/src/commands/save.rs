@@ -58,7 +58,7 @@ mod tests {
     fn put_group(sessions: &Sessions, label: &str, dir: &TempDir) -> (String, String, String) {
         let path = dir.path().join("g.db");
         let conn = create_group(&path, "G").unwrap();
-        let t = create_type(&conn, "T", "c", "s").unwrap();
+        let t = create_type(&conn, "T", "entity-character", "s").unwrap();
         let slot = create_slot(&conn, &t.id, "a", SlotKind::Text, false, false, None).unwrap();
         let entry = create_entry(&conn, &t.id, Some("Ann")).unwrap();
         set_value(&conn, &entry.id, &slot.id, "\"v\"").unwrap();

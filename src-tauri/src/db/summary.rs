@@ -383,7 +383,7 @@ mod tests {
     fn own_entries_names_values_and_mentions() {
         let dir = TempDir::new().unwrap();
         let p = project(&dir);
-        let t = create_type(&p, "角色", "c", "circle").unwrap().id;
+        let t = create_type(&p, "角色", "entity-character", "circle").unwrap().id;
         let show = create_slot(&p, &t, "身分", SlotKind::Text, false, true, None)
             .unwrap()
             .id;
@@ -457,7 +457,7 @@ mod tests {
 
         let only = entries_summary(&p, Some(&t)).unwrap();
         assert_eq!(only.len(), 4);
-        let other = create_type(&p, "道具", "c", "triangle").unwrap().id;
+        let other = create_type(&p, "道具", "entity-character", "triangle").unwrap().id;
         assert!(entries_summary(&p, Some(&other)).unwrap().is_empty());
     }
 
@@ -465,7 +465,7 @@ mod tests {
     fn three_hundred_entries_in_one_call() {
         let dir = TempDir::new().unwrap();
         let p = project(&dir);
-        let t = create_type(&p, "角色", "c", "circle").unwrap().id;
+        let t = create_type(&p, "角色", "entity-character", "circle").unwrap().id;
         let slots: Vec<String> = (0..3)
             .map(|i| {
                 create_slot(&p, &t, &format!("s{i}"), SlotKind::Text, false, true, None)
@@ -497,7 +497,7 @@ mod tests {
         let gpath = dir.path().join("g.db");
         let g = create_group(&gpath, "G").unwrap();
         let gid = meta_get(&g, "id").unwrap().unwrap();
-        let t = create_type(&g, "角色", "c", "circle").unwrap().id;
+        let t = create_type(&g, "角色", "entity-character", "circle").unwrap().id;
         let ppath = dir.path().join("p.db");
         drop(create_project(&ppath, "P", Some((&gid, gpath.to_str().unwrap()))).unwrap());
         let (p, status) = open_project(&ppath).unwrap();
@@ -570,7 +570,7 @@ mod tests {
         let gpath = dir.path().join("g.db");
         let g = create_group(&gpath, "G").unwrap();
         let gid = meta_get(&g, "id").unwrap().unwrap();
-        let t = create_type(&g, "角色", "c", "circle").unwrap().id;
+        let t = create_type(&g, "角色", "entity-character", "circle").unwrap().id;
         let show = create_slot(&g, &t, "身分", SlotKind::Text, false, true, None)
             .unwrap()
             .id;
@@ -673,7 +673,7 @@ mod tests {
     fn group_session_has_no_mentions_and_no_error() {
         let dir = TempDir::new().unwrap();
         let g = create_group(&dir.path().join("g.db"), "G").unwrap();
-        let t = create_type(&g, "角色", "c", "circle").unwrap().id;
+        let t = create_type(&g, "角色", "entity-character", "circle").unwrap().id;
         let show = create_slot(&g, &t, "身分", SlotKind::Text, false, true, None)
             .unwrap()
             .id;
@@ -694,7 +694,7 @@ mod tests {
         let gpath = dir.path().join("g.db");
         let g = create_group(&gpath, "G").unwrap();
         let gid = meta_get(&g, "id").unwrap().unwrap();
-        let t = create_type(&g, "角色", "c", "circle").unwrap().id;
+        let t = create_type(&g, "角色", "entity-character", "circle").unwrap().id;
         for name in ["Gray", "Hal"] {
             entries::create_entry(&g, &t, Some(name)).unwrap();
         }
@@ -704,9 +704,9 @@ mod tests {
         drop(create_project(&ppath, "P", Some((&gid, gpath.to_str().unwrap()))).unwrap());
         let (p, _) = open_project(&ppath).unwrap();
         entries::create_entry(&p, &t, Some("Own")).unwrap();
-        let x = create_type(&p, "道具", "c", "triangle").unwrap().id;
+        let x = create_type(&p, "道具", "entity-character", "triangle").unwrap().id;
         entries::create_entry(&p, &x, Some("Sword")).unwrap();
-        create_type(&p, "空", "c", "circle").unwrap();
+        create_type(&p, "空", "entity-character", "circle").unwrap();
 
         let mut expected = vec![
             TypeCount {
@@ -730,7 +730,7 @@ mod tests {
         let gpath = dir.path().join("g.db");
         let g = create_group(&gpath, "G").unwrap();
         let gid = meta_get(&g, "id").unwrap().unwrap();
-        let t = create_type(&g, "角色", "c", "circle").unwrap().id;
+        let t = create_type(&g, "角色", "entity-character", "circle").unwrap().id;
         entries::create_entry(&g, &t, Some("Gray")).unwrap();
         drop(g);
         let ppath = dir.path().join("p.db");
@@ -754,7 +754,7 @@ mod tests {
     fn type_counts_plain_project_and_group_session() {
         let dir = TempDir::new().unwrap();
         let p = project(&dir);
-        let t = create_type(&p, "角色", "c", "circle").unwrap().id;
+        let t = create_type(&p, "角色", "entity-character", "circle").unwrap().id;
         entries::create_entry(&p, &t, Some("A")).unwrap();
         entries::create_entry(&p, &t, Some("B")).unwrap();
         assert_eq!(
@@ -767,7 +767,7 @@ mod tests {
         );
 
         let g = create_group(&dir.path().join("g.db"), "G").unwrap();
-        let gt = create_type(&g, "角色", "c", "circle").unwrap().id;
+        let gt = create_type(&g, "角色", "entity-character", "circle").unwrap().id;
         entries::create_entry(&g, &gt, Some("C")).unwrap();
         assert_eq!(
             type_counts(&g).unwrap(),
@@ -785,7 +785,7 @@ mod tests {
         let gpath = dir.path().join("g.db");
         let g = create_group(&gpath, "G").unwrap();
         let gid = meta_get(&g, "id").unwrap().unwrap();
-        let t = create_type(&g, "角色", "c", "circle").unwrap().id;
+        let t = create_type(&g, "角色", "entity-character", "circle").unwrap().id;
         let g1 = entries::create_entry(&g, &t, Some("Gray")).unwrap().id;
         let g2 = entries::create_entry(&g, &t, Some("Hal")).unwrap().id;
         drop(g);
@@ -817,7 +817,7 @@ mod tests {
     fn entry_names_longer_than_one_chunk() {
         let dir = TempDir::new().unwrap();
         let p = project(&dir);
-        let t = create_type(&p, "角色", "c", "circle").unwrap().id;
+        let t = create_type(&p, "角色", "entity-character", "circle").unwrap().id;
         let ids: Vec<String> = (0..300)
             .map(|i| {
                 entries::create_entry(&p, &t, Some(&format!("E{i}")))

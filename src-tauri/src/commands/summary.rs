@@ -81,7 +81,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let path = dir.path().join("g.db");
         let g = create_group(&path, "G").unwrap();
-        let t = create_type(&g, "角色", "c", "circle").unwrap().id;
+        let t = create_type(&g, "角色", "entity-character", "circle").unwrap().id;
         let id = entries::create_entry(&g, &t, Some("Gray")).unwrap().id;
         let sessions = Sessions::default();
         sessions.insert("g", Session::Group { conn: g, path });
