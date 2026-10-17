@@ -9,6 +9,7 @@ import NameField from '@/components/db/entry/NameField.vue'
 import SlotField from '@/components/slots/SlotField.vue'
 import { saveEntry } from '@/api/save'
 import { listEntryValues, type EffectiveEntry } from '@/api/world'
+import { useLabel } from '@/i18n/label'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
@@ -19,6 +20,7 @@ const db = useDbStore()
 const session = useSessionStore()
 const toast = useToastStore()
 const ctx = useEntryContext()
+const label = useLabel()
 const typeId = computed(() => String(route.params.typeId))
 const entryId = computed(() => String(route.params.entryId))
 const entry = computed(() => ctx.entry.value)
@@ -29,8 +31,8 @@ const slotsReady = computed(() => db.slots[typeId.value] !== undefined)
 const slotsInGroup = computed(() => db.isGroupType(typeId.value) && session.kind === 'project')
 const emptyText = computed(() =>
   slotsInGroup.value
-    ? '這個類型的欄位在群組中設計，專案內無法修改 Fields are designed in the group'
-    : '欄位定義條目的資料，新增後才能填寫 Fields define what each entry holds',
+    ? label('這個類型的欄位在群組中設計，專案內無法修改', 'Fields are designed in the group')
+    : label('欄位定義條目的資料，新增後才能填寫', 'Fields define what each entry holds'),
 )
 
 const draft = useEntryDraft(() => db.slots[typeId.value] ?? [])
@@ -147,7 +149,7 @@ async function persist(): Promise<boolean> {
   const errs = draft.errors()
   const invalid = draft.fieldList.value.find((f) => errs[f.slot.id])
   if (invalid) {
-    toast.push(`此欄位為必填：${invalid.slot.name} Required`)
+    toast.push(label(`此欄位為必填：${invalid.slot.name}`, `Required: ${invalid.slot.name}`))
     focusField(invalid.slot.id)
     return false
   }
@@ -199,18 +201,18 @@ watch(() => [typeId.value, entryId.value], load, { immediate: true })
         @changed="onIdentityChanged"
       />
     </div>
-    <p v-if="loading" class="dbe-entry__status">載入中… Loading</p>
+    <p v-if="loading" class="dbe-entry__status">{{ label('載入中…', 'Loading…') }}</p>
     <template v-else-if="slotsReady">
-      <p v-if="draft.isGroup.value" class="dbe-entry__hint">這是群組條目。覆寫的欄位只影響這個專案。</p>
+      <p v-if="draft.isGroup.value" class="dbe-entry__hint">{{ label('這是群組條目。覆寫的欄位只影響這個專案。', 'This is a group entry. Overrides affect only this project.') }}</p>
       <div v-if="noSlots" class="dbe-entry__empty">
-        <h2 class="dbe-entry__empty-title">這個類型還沒有欄位 This type has no fields yet</h2>
+        <h2 class="dbe-entry__empty-title">{{ label('這個類型還沒有欄位', 'This type has no fields yet') }}</h2>
         <p class="dbe-entry__empty-text">{{ emptyText }}</p>
         <RouterLink
           v-if="!slotsInGroup"
           :to="`${prefix}/${typeId}/slots`"
           class="nl-btn nl-btn--secondary dbe-entry__empty-link"
-        >前往欄位設計 Slot designer</RouterLink>
-        <p v-else class="nl-help">請在群組中設計欄位 Design the fields in the group</p>
+        >{{ label('前往欄位設計', 'Slot designer') }}</RouterLink>
+        <p v-else class="nl-help">{{ label('請在群組中設計欄位', 'Design the fields in the group') }}</p>
       </div>
       <div v-else ref="gridEl" class="dbe-entry__grid">
         <div
@@ -235,7 +237,7 @@ watch(() => [typeId.value, entryId.value], load, { immediate: true })
             @override="draft.override(f.slot.id)"
             @revert="draft.revert(f.slot.id)"
           />
-          <p v-if="draft.isReverted(f.slot.id)" class="nl-help dbe-entry__revert">儲存後套用群組值 Applies on save</p>
+          <p v-if="draft.isReverted(f.slot.id)" class="nl-help dbe-entry__revert">{{ label('儲存後套用群組值', 'Applies on save') }}</p>
         </div>
       </div>
     </template>

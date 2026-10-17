@@ -337,7 +337,7 @@ describe('DbEntryView save, guard and group flows', () => {
     await flushPromises()
     expect(saveEntry).not.toHaveBeenCalled()
     expect(wrapper.findAll('.slot-stub')[0].attributes('data-error')).toBe(REQUIRED_MESSAGE)
-    expect(useToastStore().current?.text).toBe('此欄位為必填：全名 Required')
+    expect(useToastStore().current?.text).toBe('此欄位為必填：全名 Required: 全名')
     expect(useDirtyStore().isDirty).toBe(true)
   })
 
@@ -478,7 +478,7 @@ describe('DbEntryView required error visibility', () => {
     await flushPromises()
     expect(saveEntry).not.toHaveBeenCalled()
     expect(push).toHaveBeenCalledTimes(1)
-    expect(push).toHaveBeenCalledWith('此欄位為必填：全名 Required')
+    expect(push).toHaveBeenCalledWith('此欄位為必填：全名 Required: 全名')
     expect(focus.mock.contexts[0]).toBe(wrapper.find('[data-slot="name"] input').element)
     focus.mockRestore()
   })
