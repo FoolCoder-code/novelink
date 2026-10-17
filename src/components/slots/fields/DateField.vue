@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useLabel } from '@/i18n/label'
 import type { DateValue, Value } from '@/db/slots'
 import type { FieldProps } from '../types'
 
@@ -11,6 +12,7 @@ interface Parts {
 }
 
 const props = defineProps<FieldProps>()
+const bilingual = useLabel()
 const emit = defineEmits<{ 'update:modelValue': [value: Value] }>()
 
 const year = ref('')
@@ -93,8 +95,8 @@ watch(
       type="text"
       inputmode="numeric"
       class="nl-input nl-date__part nl-date__year"
-      placeholder="年 Y"
-      :aria-label="partLabel('年 Year')"
+      :placeholder="bilingual('年', 'Y')"
+      :aria-label="partLabel(bilingual('年', 'Year'))"
       :value="year"
       :readonly="disabled"
       :aria-disabled="disabled ? 'true' : undefined"
@@ -106,8 +108,8 @@ watch(
       type="text"
       inputmode="numeric"
       class="nl-input nl-date__part"
-      placeholder="月 M"
-      :aria-label="partLabel('月 Month')"
+      :placeholder="bilingual('月', 'M')"
+      :aria-label="partLabel(bilingual('月', 'Month'))"
       :value="month"
       :readonly="disabled"
       :aria-disabled="disabled ? 'true' : undefined"
@@ -119,8 +121,8 @@ watch(
       type="text"
       inputmode="numeric"
       class="nl-input nl-date__part"
-      placeholder="日 D"
-      :aria-label="partLabel('日 Day')"
+      :placeholder="bilingual('日', 'D')"
+      :aria-label="partLabel(bilingual('日', 'Day'))"
       :value="day"
       :readonly="disabled"
       :aria-disabled="disabled ? 'true' : undefined"

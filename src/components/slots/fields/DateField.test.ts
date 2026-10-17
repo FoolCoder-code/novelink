@@ -1,8 +1,13 @@
+import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import type { DateValue } from '@/db/slots'
 import type { FieldProps } from '../types'
 import DateField from './DateField.vue'
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
 
 function mountField(props: Partial<FieldProps> = {}) {
   return mount(DateField, { props: { modelValue: null, options: {}, inputId: 'd-1', ...props } })
