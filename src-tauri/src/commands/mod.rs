@@ -1,3 +1,4 @@
+pub mod calendar;
 pub mod entry_move;
 pub mod manuscript;
 pub mod mention;
