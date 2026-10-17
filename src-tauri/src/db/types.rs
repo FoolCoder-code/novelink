@@ -150,6 +150,30 @@ const BUILTIN_SLOTS: [BuiltinSlot; 7] = [
     },
 ];
 
+const PALETTE_TOKENS: [&str; 5] = [
+    "entity-character",
+    "entity-location",
+    "entity-item",
+    "entity-faction",
+    "entity-event",
+];
+
+/// A color is a palette token or a lowercase `#rrggbb` value.
+pub fn check_color(color: &str) -> Result<()> {
+    let b = color.as_bytes();
+    let hex = b.len() == 7
+        && b[0] == b'#'
+        && b[1..]
+            .iter()
+            .all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'));
+    if PALETTE_TOKENS.contains(&color) || hex {
+        return Ok(());
+    }
+    Err(DbError::Invalid(format!(
+        "color {color} is not a palette token or #rrggbb"
+    )))
+}
+
 fn clean_name(name: &str) -> Result<&str> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
@@ -427,6 +451,37 @@ mod tests {
 
     fn is_invalid<T: std::fmt::Debug>(r: Result<T>) -> bool {
         matches!(r, Err(DbError::Invalid(_)))
+    }
+
+    #[test]
+    fn check_color_accepts_palette_tokens_and_lowercase_hex() {
+        for token in PALETTE_TOKENS {
+            assert!(check_color(token).is_ok());
+        }
+        for hex in ["#000000", "#ffffff", "#a1b2c3", "#0f0f0f"] {
+            assert!(check_color(hex).is_ok(), "{hex}");
+        }
+    }
+
+    #[test]
+    fn check_color_rejects_anything_else() {
+        let bad = [
+            "",
+            "red",
+            "ink",
+            "entity-unknown",
+            "#FFFFFF",
+            "#fff",
+            "#ffffffff",
+            "ffffff",
+            "#12345g",
+            "#ffffff\n",
+            " #ffffff",
+            "red); background: url(x",
+        ];
+        for color in bad {
+            assert!(is_invalid(check_color(color)), "{color:?}");
+        }
     }
 
     #[test]

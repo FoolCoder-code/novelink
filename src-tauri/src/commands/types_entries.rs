@@ -560,6 +560,7 @@ pub fn type_create(
     color: String,
     shape: String,
 ) -> Result<EntryType, IpcError> {
+    crate::db::types::check_color(&color)?;
     type_create_impl(&state, window.label(), &name, &color, &shape)
 }
 
@@ -572,6 +573,7 @@ pub fn type_update(
     color: String,
     shape: String,
 ) -> Result<EntryType, IpcError> {
+    crate::db::types::check_color(&color)?;
     type_update_impl(&state, window.label(), &id, &name, &color, &shape)
 }
 
