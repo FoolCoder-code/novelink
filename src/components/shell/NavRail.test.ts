@@ -1,5 +1,6 @@
+import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { Clock, Database, FolderOpen, LayoutGrid, PenLine, Settings, Share2, SlidersHorizontal } from 'lucide-vue-next'
 import NavRail, { type NavItem } from './NavRail.vue'
 
@@ -18,6 +19,10 @@ const bottom: NavItem[] = [
 ]
 
 const mountRail = (current = 'write') => mount(NavRail, { props: { top, bottom, current } })
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
 
 describe('NavRail', () => {
   it('renders the top group, then the bottom group, in order', () => {

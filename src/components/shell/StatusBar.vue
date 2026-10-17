@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useLabel } from '@/i18n/label'
+
 export interface StatusItem {
   id: string
   label: string
@@ -8,17 +10,19 @@ export interface StatusItem {
 withDefaults(defineProps<{ saved: boolean; items?: StatusItem[] }>(), {
   items: () => [],
 })
+
+const label = useLabel()
 </script>
 
 <template>
   <footer class="nl-status">
     <span v-if="saved" class="nl-status__ok" role="status">
       <span class="nl-status__dot" aria-hidden="true" />
-      已儲存 Saved
+      {{ label('已儲存', 'Saved') }}
     </span>
     <span v-else class="nl-status__warn" role="status">
       <span class="nl-status__tri" aria-hidden="true" />
-      未儲存 Unsaved
+      {{ label('未儲存', 'Unsaved') }}
     </span>
     <span v-for="item in items" :key="item.id" class="nl-status__item">
       {{ item.label }} <span class="nl-status__num">{{ item.value }}</span>

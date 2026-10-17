@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { Copy, Minus, Search, Square, X } from 'lucide-vue-next'
+import { useLabel } from '@/i18n/label'
 
 defineProps<{
   /** Optional mono label shown next to the app name, for example "GROUP". */
@@ -14,6 +15,7 @@ const emit = defineEmits<{
   search: []
 }>()
 
+const label = useLabel()
 const maximized = ref(false)
 let unlisten: (() => void) | undefined
 let disposed = false
@@ -82,27 +84,27 @@ onBeforeUnmount(() => {
     <button
       type="button"
       class="nl-titlebar__search"
-      aria-label="搜尋 Search"
+      :aria-label="label('搜尋', 'Search')"
       aria-keyshortcuts="Control+K"
       @click="emit('search')"
     >
       <Search aria-hidden="true" />
-      <span>搜尋或輸入指令</span>
+      <span>{{ label('搜尋或輸入指令', 'Search or enter a command') }}</span>
       <kbd class="nl-kbd">Ctrl K</kbd>
     </button>
     <div class="nl-wc">
-      <button type="button" aria-label="最小化 Minimize" @click="minimize">
+      <button type="button" :aria-label="label('最小化', 'Minimize')" @click="minimize">
         <Minus aria-hidden="true" />
       </button>
       <button
         type="button"
-        :aria-label="maximized ? '還原 Restore' : '最大化 Maximize'"
+        :aria-label="maximized ? label('還原', 'Restore') : label('最大化', 'Maximize')"
         @click="toggleMaximize"
       >
         <Copy v-if="maximized" aria-hidden="true" />
         <Square v-else aria-hidden="true" />
       </button>
-      <button type="button" class="nl-wc__close" aria-label="關閉 Close" @click="close">
+      <button type="button" class="nl-wc__close" :aria-label="label('關閉', 'Close')" @click="close">
         <X aria-hidden="true" />
       </button>
     </div>

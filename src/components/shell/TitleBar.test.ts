@@ -1,3 +1,4 @@
+import { createPinia, setActivePinia } from 'pinia'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -16,6 +17,10 @@ vi.mock('@tauri-apps/api/window', () => ({
 }))
 
 import TitleBar from './TitleBar.vue'
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
 
 describe('TitleBar', () => {
   beforeEach(() => {

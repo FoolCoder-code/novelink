@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
+import { useLabel } from '@/i18n/label'
 
 export interface NavItem {
   id: string
@@ -14,10 +15,11 @@ defineProps<{
 }>()
 
 const emit = defineEmits<{ select: [id: string] }>()
+const label = useLabel()
 </script>
 
 <template>
-  <nav class="nl-rail" aria-label="導覽 Navigation">
+  <nav class="nl-rail" :aria-label="label('導覽', 'Navigation')">
     <template v-for="(group, gi) in [top, bottom]" :key="gi">
       <span v-if="gi === 1" class="nl-rail__sp" />
       <button

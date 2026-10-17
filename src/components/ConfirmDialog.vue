@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { useConfirmStore } from '@/stores/confirm'
+import { useLabel } from '@/i18n/label'
 import { useDirtyStore } from '@/stores/dirty'
 
 const TITLE_ID = 'cd-title'
 const TEXT_ID = 'cd-text'
 const FOCUSABLE = 'button, input, select, [tabindex]'
 
+const label = useLabel()
 const dirty = useDirtyStore()
 const confirm = useConfirmStore()
 const dialogEl = ref<HTMLElement | null>(null)
@@ -60,17 +62,17 @@ function trapTab(e: KeyboardEvent) {
       @keydown.esc.stop="dirty.answer('cancel')"
       @keydown.tab="trapTab"
     >
-      <h2 :id="TITLE_ID" class="nl-confirm__title">有未儲存的變更 Unsaved changes</h2>
-      <p :id="TEXT_ID" class="nl-confirm__text">離開前要儲存目前的變更嗎？</p>
+      <h2 :id="TITLE_ID" class="nl-confirm__title">{{ label('有未儲存的變更', 'Unsaved changes') }}</h2>
+      <p :id="TEXT_ID" class="nl-confirm__text">{{ label('離開前要儲存目前的變更嗎？', 'Save your current changes before leaving?') }}</p>
 
       <footer class="nl-confirm__actions">
         <button ref="cancelBtn" type="button" class="nl-btn nl-btn--secondary" @click="dirty.answer('cancel')">
-          取消 Cancel
+          {{ label('取消', 'Cancel') }}
         </button>
         <button type="button" class="nl-btn nl-btn--secondary nl-confirm__danger" @click="dirty.answer('discard')">
-          捨棄 Discard
+          {{ label('捨棄', 'Discard') }}
         </button>
-        <button type="button" class="nl-btn nl-btn--primary" @click="dirty.answer('save')">儲存 Save</button>
+        <button type="button" class="nl-btn nl-btn--primary" @click="dirty.answer('save')">{{ label('儲存', 'Save') }}</button>
       </footer>
     </section>
   </div>
@@ -90,7 +92,7 @@ function trapTab(e: KeyboardEvent) {
 
       <footer class="nl-confirm__actions">
         <button ref="cancelBtn" type="button" class="nl-btn nl-btn--secondary" @click="confirm.answer(false)">
-          取消 Cancel
+          {{ label('取消', 'Cancel') }}
         </button>
         <button
           type="button"

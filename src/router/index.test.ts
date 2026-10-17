@@ -3,6 +3,7 @@ import { createMemoryHistory } from 'vue-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { sessionInfo, type SessionInfo } from '@/api/session'
 import { listTypes, type EffectiveType } from '@/api/world'
+import { useLanguageStore } from '@/stores/language'
 import { navigationFor, type NavScope } from '@/shell/navigation'
 import GlobalSettingsView from '@/views/GlobalSettingsView.vue'
 import { createAppRouter } from './index'
@@ -61,6 +62,19 @@ beforeEach(() => {
 })
 
 describe('app router', () => {
+  it('reads route titles in the current language', () => {
+    const router = createAppRouter(createMemoryHistory())
+    const language = useLanguageStore()
+    language.setPrimary('en')
+    language.setSecondary('off')
+    try {
+      expect(router.resolve('/projects').meta.title).toBe('Projects')
+    } finally {
+      language.setPrimary('zh-Hant')
+      language.setSecondary('en')
+    }
+  })
+
   it('redirects / to /overview', async () => {
     withSession(projectSession)
     const router = createAppRouter(createMemoryHistory())
@@ -149,7 +163,7 @@ describe('app router', () => {
     await router.push('/db')
     expect(router.currentRoute.value.path).toBe('/db')
     expect(router.currentRoute.value.matched.at(-1)?.props.default).toEqual({
-      message: '尚無類型。請先新增類型。',
+      message: '尚無類型。請先新增類型。 No types yet. Add a type first.',
       showNewType: true,
     })
   })
