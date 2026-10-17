@@ -14,6 +14,8 @@ pub mod handle;
 mod ids;
 pub mod manuscript;
 pub mod mention;
+pub mod mention_ids;
+pub mod mention_token;
 mod open;
 pub mod orphans;
 pub mod registry;
