@@ -13,6 +13,13 @@ import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import EntryHeader from '@/components/db/entry/EntryHeader.vue'
 import DbEntryView from './DbEntryView.vue'
+import DbEntryLayout from './DbEntryLayout.vue'
+
+const entryChildren = [
+  { path: '', component: DbEntryView, meta: { entryTab: 'profile' } },
+  { path: 'relations', component: { render: () => null }, meta: { entryTab: 'relations' } },
+  { path: 'appearances', component: { render: () => null }, meta: { entryTab: 'appearances' } },
+]
 
 vi.mock('@/api/world')
 vi.mock('@/api/summary')
@@ -100,11 +107,9 @@ async function mountAt(
     history: createMemoryHistory(),
     routes: [
       { path: '/db/:typeId', component: stub },
-      { path: '/db/:typeId/:entryId', component: DbEntryView },
-      { path: '/db/:typeId/:entryId/relations', component: stub },
-      { path: '/db/:typeId/:entryId/appearances', component: stub },
+      { path: '/db/:typeId/:entryId', component: DbEntryLayout, children: entryChildren },
       { path: '/group/db/:typeId', component: stub },
-      { path: '/group/db/:typeId/:entryId', component: DbEntryView },
+      { path: '/group/db/:typeId/:entryId', component: DbEntryLayout, children: entryChildren },
     ],
   })
   await router.push(path)

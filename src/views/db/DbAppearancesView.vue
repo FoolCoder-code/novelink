@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import EntryHeader from '@/components/db/entry/EntryHeader.vue'
 import ViewBar from '@/components/db/ViewBar.vue'
-import { isIpcError } from '@/api/ipc'
 import {
   getManuscriptTree,
   getSceneAppearances,
@@ -11,7 +9,6 @@ import {
   type ManuscriptNode,
   type NodeKind,
 } from '@/api/manuscript'
-import { getEntry, listEntryAliases, type EffectiveAlias, type EffectiveEntry } from '@/api/world'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
@@ -34,19 +31,13 @@ const db = useDbStore()
 const session = useSessionStore()
 const toast = useToastStore()
 
-const typeId = computed(() => String(route.params.typeId ?? ''))
 const entryId = computed(() => String(route.params.entryId ?? ''))
-const type = computed(() => db.typeById(typeId.value))
 const isGroup = computed(() => session.kind === 'group')
 
-const entry = ref<EffectiveEntry | null>(null)
-const aliases = ref<EffectiveAlias[]>([])
 const rows = ref<Row[]>([])
 const loaded = ref(false)
 const failed = ref(false)
 const sortKey = ref('order')
-
-const primaryName = computed(() => aliases.value.find((a) => a.isPrimary)?.text ?? '')
 
 const sortOptions = [
   { value: 'order', label: '章節順序' },
@@ -99,24 +90,16 @@ function chainOf(node: ManuscriptNode, byId: Map<string, ManuscriptNode>): Manus
 
 async function load() {
   const id = entryId.value
-  entry.value = null
-  aliases.value = []
   rows.value = []
   loaded.value = false
   failed.value = false
   try {
-    const [found, list] = await Promise.all([getEntry(id), listEntryAliases(id)])
-    if (entryId.value !== id) return
-    entry.value = found
-    aliases.value = list
     if (!isGroup.value) rows.value = await loadRows(id)
   } catch (e) {
-    if (entryId.value !== id) return
     failed.value = true
-    if (isIpcError(e) && e.code === 'notFound') toast.push('找不到這個條目 Entry not found')
-    else toast.pushError(e)
+    toast.pushError(e)
   } finally {
-    if (entryId.value === id) loaded.value = true
+    loaded.value = true
   }
 }
 
@@ -147,18 +130,7 @@ onMounted(() => {
 <template>
   <div class="da">
     <p v-if="!loaded" class="nl-help">載入中… Loading</p>
-    <template v-else-if="entry">
-      <EntryHeader
-        :type-id="typeId"
-        :entry-id="entryId"
-        :entry-name="primaryName"
-        :type-name="type?.entryType.name ?? ''"
-        :type-shape="type?.entryType.shape ?? 'circle'"
-        :type-color="type?.entryType.color ?? ''"
-        :source="entry.source"
-        tab="appearances"
-      />
-
+    <template v-else>
       <p v-if="isGroup" class="nl-help da__note">群組沒有稿件，出現章節只在專案中顯示</p>
       <template v-else>
         <ViewBar
@@ -183,8 +155,6 @@ onMounted(() => {
   display: grid;
   align-content: start;
   gap: var(--space-4);
-  min-height: 100%;
-  padding: var(--space-5);
 }
 .da :focus-visible {
   outline: 2px solid var(--focus-ring);
