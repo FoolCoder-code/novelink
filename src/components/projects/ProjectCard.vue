@@ -221,8 +221,22 @@ function fromMenu(action: () => void) {
   position: relative;
   z-index: 1;
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: stretch;
   gap: var(--space-2);
+  min-width: 0;
+}
+
+.pc__actions .nl-btn {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  height: auto;
+  padding: var(--space-1) 8px;
+  justify-content: flex-start;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .pc--list {
