@@ -9,7 +9,7 @@ use crate::db::effective_entries::{
     AliasOrigin, EffectiveAlias, EffectiveEntry, EffectiveValue, EntrySource, GROUP_ONLY,
     effective_aliases, effective_values, get_effective_entry,
 };
-use crate::db::entries::{EntryAlias, list_aliases, touch_entry, write_handle};
+use crate::db::entries::{EntryAlias, HANDLE_SYNCED, list_aliases, touch_entry, write_handle};
 use crate::db::handle::{KEY_IN_USE, clean_handle, clean_key, normalize_key, normalize_nfc};
 use crate::db::tx::begin_write;
 use crate::db::types::{Slot, SlotKind, list_slots};
@@ -429,7 +429,16 @@ fn check_handle(
         return Ok(None);
     };
     if own {
-        return clean_handle(raw).map(Some);
+        let cleaned = clean_handle(raw)?;
+        let (synced, current): (bool, String) = conn.query_row(
+            "SELECT handle_sync, COALESCE(handle, '') FROM entries WHERE id = ?1",
+            [entry_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        if synced && cleaned != current {
+            return Err(DbError::Invalid(HANDLE_SYNCED.into()));
+        }
+        return Ok(Some(cleaned));
     }
     let current: String = conn.query_row(
         "SELECT COALESCE(handle, '') FROM grp.entries WHERE id = ?1",
@@ -502,7 +511,7 @@ mod tests {
     use crate::db::effective_entries::{
         AliasOrigin, ValueSource, effective_aliases, list_overrides,
     };
-    use crate::db::entries::{add_alias, create_entry, get_entry, set_value};
+    use crate::db::entries::{add_alias, create_entry, get_entry, set_handle_sync, set_value};
     use crate::db::types::{create_slot, create_type};
     use crate::db::{
         GroupStatus, create_group, create_project, meta_get, open_group, open_project,
@@ -910,6 +919,71 @@ mod tests {
         assert_eq!(get_entry(&conn, &id).unwrap().handle, "Ann");
         save_entry(&conn, &id, &with_handle(" Fresh ")).unwrap();
         assert_eq!(get_entry(&conn, &id).unwrap().handle, "Fresh");
+        save_entry(&conn, &id, &with_handle("Fresh")).unwrap();
+        assert_eq!(get_entry(&conn, &id).unwrap().handle, "Fresh");
+    }
+
+    #[test]
+    fn synced_save_rejects_changed_handle_and_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
+        let id = own_entry(&conn);
+        create_entry(&conn, "t1", Some("Other")).unwrap();
+        set_handle_sync(&conn, &id, true).unwrap();
+        let (ann, _) = ids_of(&conn, &id);
+        let before_values = effective_values(&conn, &id).unwrap();
+        let before_aliases = list_aliases(&conn, &id).unwrap();
+        let before = get_entry(&conn, &id).unwrap();
+
+        let r = save_entry(
+            &conn,
+            &id,
+            &EntryChanges {
+                values: vec![value("s1", Some("\"new\""))],
+                aliases: Some(vec![keyed(Some(&ann), "Renamed", true, None)]),
+                handle: Some("Fresh".into()),
+            },
+        );
+        assert!(matches!(
+            r,
+            Err(DbError::Invalid(ref m)) if m == HANDLE_SYNCED
+        ));
+        assert_eq!(effective_values(&conn, &id).unwrap(), before_values);
+        assert_eq!(list_aliases(&conn, &id).unwrap(), before_aliases);
+        let after = get_entry(&conn, &id).unwrap();
+        assert_eq!(after.handle, "Ann");
+        assert_eq!(after.updated_at, before.updated_at);
+        assert!(is_invalid(save_entry(&conn, &id, &with_handle("ann"))));
+    }
+
+    #[test]
+    fn synced_save_accepts_the_stored_handle_as_a_no_op() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
+        let id = own_entry(&conn);
+        set_handle_sync(&conn, &id, true).unwrap();
+        let saved = save_entry(
+            &conn,
+            &id,
+            &EntryChanges {
+                values: vec![value("s1", Some("\"new\""))],
+                aliases: None,
+                handle: Some(" Ann ".into()),
+            },
+        )
+        .unwrap();
+        assert_eq!(saved.entry.handle, "Ann");
+        assert_eq!(get_entry(&conn, &id).unwrap().handle, "Ann");
+        assert!(saved.entry.handle_sync);
+    }
+
+    #[test]
+    fn unsynced_save_changes_handle_and_sync_off_again_allows_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
+        let id = own_entry(&conn);
+        set_handle_sync(&conn, &id, true).unwrap();
+        set_handle_sync(&conn, &id, false).unwrap();
         save_entry(&conn, &id, &with_handle("Fresh")).unwrap();
         assert_eq!(get_entry(&conn, &id).unwrap().handle, "Fresh");
     }
