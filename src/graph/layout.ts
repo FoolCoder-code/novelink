@@ -25,6 +25,8 @@ const MAX_STEP = 40
 /** Repulsion beyond this many link lengths is too small to matter. */
 const REPEL_RANGE_LINKS = 3
 const SPAWN_LINKS = 0.5
+const CELL_OFFSET = 1 << 20
+const CELL_STRIDE = 1 << 21
 
 /** mulberry32: a small seeded generator returning values in [0, 1). Same seed, same layout. */
 export function createRng(seed: number): () => number {
@@ -47,76 +49,91 @@ export function relax(
   iterations = ITERATIONS,
 ): Map<string, Point> {
   const rng = createRng(seed)
-  const pos = new Map<string, Point>()
-  for (const node of nodes) pos.set(node.id, { x: node.x ?? 0, y: node.y ?? 0 })
-  const movable = nodes.filter((node) => !node.pinned).map((node) => node.id)
-  const validLinks = links.filter((link) => link.source !== link.target && pos.has(link.source) && pos.has(link.target))
+  const n = nodes.length
+  const index = new Map(nodes.map((node, i) => [node.id, i]))
+  const xs = Float64Array.from(nodes, (node) => node.x ?? 0)
+  const ys = Float64Array.from(nodes, (node) => node.y ?? 0)
+  const fixed = Uint8Array.from(nodes, (node) => (node.pinned ? 1 : 0))
+  const pairs: number[] = []
+  for (const link of links) {
+    const a = index.get(link.source)
+    const b = index.get(link.target)
+    if (a !== undefined && b !== undefined && a !== b) pairs.push(a, b)
+  }
+  const dxs = new Float64Array(n)
+  const dys = new Float64Array(n)
   const cutoff = Math.max(forces.linkDistance * REPEL_RANGE_LINKS, 1)
+  const k = SPRING_RATE * forces.linkStrength
 
   for (let step = 0; step < iterations; step++) {
     const alpha = 1 - step / iterations
-    const disp = new Map<string, Point>()
-    for (const id of movable) disp.set(id, { x: 0, y: 0 })
-    addRepulsion(pos, disp, forces.repelStrength, cutoff, rng)
-    addSprings(pos, disp, validLinks, forces)
-    for (const id of movable) {
-      const d = disp.get(id)!
-      const p = pos.get(id)!
-      p.x -= p.x * CENTER_RATE * forces.centerStrength
-      p.y -= p.y * CENTER_RATE * forces.centerStrength
-      const length = Math.hypot(d.x, d.y) * alpha
+    dxs.fill(0)
+    dys.fill(0)
+    addRepulsion(xs, ys, dxs, dys, fixed, forces.repelStrength, cutoff, rng)
+    addSprings(xs, ys, dxs, dys, fixed, pairs, forces.linkDistance, k)
+    for (let i = 0; i < n; i++) {
+      if (fixed[i]) continue
+      xs[i] -= xs[i] * CENTER_RATE * forces.centerStrength
+      ys[i] -= ys[i] * CENTER_RATE * forces.centerStrength
+      const length = Math.sqrt(dxs[i] * dxs[i] + dys[i] * dys[i]) * alpha
       const scale = length > MAX_STEP ? MAX_STEP / length : alpha
-      p.x += d.x * scale
-      p.y += d.y * scale
+      xs[i] += dxs[i] * scale
+      ys[i] += dys[i] * scale
     }
   }
-  return pos
+  const out = new Map<string, Point>()
+  nodes.forEach((node, i) => out.set(node.id, { x: xs[i], y: ys[i] }))
+  return out
 }
 
 function addRepulsion(
-  pos: Map<string, Point>,
-  disp: Map<string, Point>,
+  xs: Float64Array,
+  ys: Float64Array,
+  dxs: Float64Array,
+  dys: Float64Array,
+  fixed: Uint8Array,
   strength: number,
   cutoff: number,
   rng: () => number,
 ) {
   if (strength <= 0) return
-  const cells = new Map<string, string[]>()
-  for (const [id, p] of pos) {
-    const key = `${Math.floor(p.x / cutoff)}:${Math.floor(p.y / cutoff)}`
+  const n = xs.length
+  const cellKey = (cx: number, cy: number) => (cx + CELL_OFFSET) * CELL_STRIDE + (cy + CELL_OFFSET)
+  const cells = new Map<number, number[]>()
+  for (let i = 0; i < n; i++) {
+    const key = cellKey(Math.floor(xs[i] / cutoff), Math.floor(ys[i] / cutoff))
     const bucket = cells.get(key)
-    if (bucket) bucket.push(id)
-    else cells.set(key, [id])
+    if (bucket) bucket.push(i)
+    else cells.set(key, [i])
   }
-  for (const [id, p] of pos) {
-    const cx = Math.floor(p.x / cutoff)
-    const cy = Math.floor(p.y / cutoff)
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dy = -1; dy <= 1; dy++) {
-        for (const otherId of cells.get(`${cx + dx}:${cy + dy}`) ?? []) {
-          if (otherId <= id) continue
-          const q = pos.get(otherId)!
-          let ox = p.x - q.x
-          let oy = p.y - q.y
-          let d = Math.hypot(ox, oy)
+  for (let i = 0; i < n; i++) {
+    const cx = Math.floor(xs[i] / cutoff)
+    const cy = Math.floor(ys[i] / cutoff)
+    for (let gx = -1; gx <= 1; gx++) {
+      for (let gy = -1; gy <= 1; gy++) {
+        const bucket = cells.get(cellKey(cx + gx, cy + gy))
+        if (!bucket) continue
+        for (const j of bucket) {
+          if (j <= i) continue
+          let ox = xs[i] - xs[j]
+          let oy = ys[i] - ys[j]
+          let d = Math.sqrt(ox * ox + oy * oy)
           if (d === 0) {
             ox = rng() - 0.5
             oy = rng() - 0.5
-            d = Math.hypot(ox, oy) || 1
+            d = Math.sqrt(ox * ox + oy * oy) || 1
           }
           if (d > cutoff) continue
           const f = (strength * REPEL_SCALE) / (d * d)
           const fx = (ox / d) * f
           const fy = (oy / d) * f
-          const a = disp.get(id)
-          if (a) {
-            a.x += fx
-            a.y += fy
+          if (!fixed[i]) {
+            dxs[i] += fx
+            dys[i] += fy
           }
-          const b = disp.get(otherId)
-          if (b) {
-            b.x -= fx
-            b.y -= fy
+          if (!fixed[j]) {
+            dxs[j] -= fx
+            dys[j] -= fy
           }
         }
       }
@@ -124,24 +141,30 @@ function addRepulsion(
   }
 }
 
-function addSprings(pos: Map<string, Point>, disp: Map<string, Point>, links: LayoutLink[], forces: GraphForces) {
-  const k = SPRING_RATE * forces.linkStrength
-  for (const link of links) {
-    const a = pos.get(link.source)!
-    const b = pos.get(link.target)!
-    const d = Math.hypot(b.x - a.x, b.y - a.y) || 1
-    const pull = ((d - forces.linkDistance) * k) / d / 2
-    const dx = (b.x - a.x) * pull
-    const dy = (b.y - a.y) * pull
-    const da = disp.get(link.source)
-    if (da) {
-      da.x += dx
-      da.y += dy
+function addSprings(
+  xs: Float64Array,
+  ys: Float64Array,
+  dxs: Float64Array,
+  dys: Float64Array,
+  fixed: Uint8Array,
+  pairs: number[],
+  linkDistance: number,
+  k: number,
+) {
+  for (let p = 0; p < pairs.length; p += 2) {
+    const a = pairs[p]
+    const b = pairs[p + 1]
+    const d = Math.sqrt((xs[b] - xs[a]) ** 2 + (ys[b] - ys[a]) ** 2) || 1
+    const pull = ((d - linkDistance) * k) / d / 2
+    const fx = (xs[b] - xs[a]) * pull
+    const fy = (ys[b] - ys[a]) * pull
+    if (!fixed[a]) {
+      dxs[a] += fx
+      dys[a] += fy
     }
-    const db = disp.get(link.target)
-    if (db) {
-      db.x -= dx
-      db.y -= dy
+    if (!fixed[b]) {
+      dxs[b] -= fx
+      dys[b] -= fy
     }
   }
 }
