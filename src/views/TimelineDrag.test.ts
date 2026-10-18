@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import {
+  applyEventOverrides,
   listEvents,
   listLanes,
-  setEventOverride,
   updateEvent,
   type EffectiveEvent,
   type Event,
@@ -122,7 +122,7 @@ beforeEach(() => {
   vi.mocked(listEntries).mockResolvedValue([])
   vi.mocked(getManuscriptTree).mockResolvedValue([])
   vi.mocked(updateEvent).mockResolvedValue(evt('x', 'x', null, null, null).event)
-  vi.mocked(setEventOverride).mockResolvedValue(undefined)
+  vi.mocked(applyEventOverrides).mockResolvedValue(undefined)
   HTMLElement.prototype.setPointerCapture = vi.fn()
 })
 
@@ -250,33 +250,33 @@ describe('TimelineView inherited events and the open form', () => {
     const { wrapper } = await mountView()
     stubBands()
     await dragFrom(evButton(wrapper, '群組戰').element, [200, 50], [200, 150])
-    expect(setEventOverride).toHaveBeenCalledTimes(1)
-    expect(setEventOverride).toHaveBeenCalledWith('g', 'laneId', JSON.stringify('l2'))
+    expect(applyEventOverrides).toHaveBeenCalledTimes(1)
+    expect(applyEventOverrides).toHaveBeenCalledWith('g', { laneId: 'l2' }, [])
   })
 
-  it('overrides the date group and the lane of an inherited event, one field at a time', async () => {
+  it('overrides the dates of an inherited event in one call, and never updates it', async () => {
     events = [evt('g', '群組戰', year(415), year(417), 'l1', 'group')]
     const { wrapper } = await mountView()
     stubBands()
     await dragFrom(evButton(wrapper, '群組戰').element, [200, 50], [320, 50])
     expect(updateEvent).not.toHaveBeenCalled()
-    expect(setEventOverride).toHaveBeenCalledWith('g', 'start', JSON.stringify(full(416)))
-    expect(setEventOverride).toHaveBeenCalledWith('g', 'end', JSON.stringify(full(418)))
-    expect(setEventOverride).toHaveBeenCalledWith('g', 'precision', JSON.stringify('year'))
-    expect(setEventOverride).toHaveBeenCalledTimes(3)
+    expect(applyEventOverrides).toHaveBeenCalledTimes(1)
+    expect(applyEventOverrides).toHaveBeenCalledWith('g', { start: full(416), end: full(418), precision: 'year' }, [])
   })
 
-  it('moves an inherited event past its stored end with every override accepted, one message at most', async () => {
+  it('moves an inherited event past its stored end in one call, accepted once with no message', async () => {
     events = [evt('g', '群組戰', year(415), year(417), 'l1', 'group')]
-    // Mirrors the backend: each override is checked against the whole event as it stands after that write.
+    // Mirrors the backend: the whole set applies, then the event is checked once.
     const stored: { start: EventDate | null; end: EventDate | null } = { start: year(415), end: year(417) }
-    vi.mocked(setEventOverride).mockImplementation(async (_id, field, valueJson) => {
-      if (field === 'start' || field === 'end') stored[field] = JSON.parse(valueJson)
+    vi.mocked(applyEventOverrides).mockImplementation(async (_id, set) => {
+      if ('start' in set) stored.start = set.start as EventDate | null
+      if ('end' in set) stored.end = set.end as EventDate | null
       if (stored.start && stored.end && compareDates(stored.end, stored.start) < 0) throw new Error('invalid: end is before start')
     })
     const { wrapper, push } = await mountView()
     stubBands()
     await dragFrom(evButton(wrapper, '群組戰').element, [200, 50], [560, 50])
+    expect(applyEventOverrides).toHaveBeenCalledTimes(1)
     expect(push).not.toHaveBeenCalled()
     expect(stored).toEqual({ start: full(418), end: full(420) })
   })

@@ -14,8 +14,7 @@ import {
   listLanes,
   renameLane,
   reorderLanes,
-  revertEventOverride,
-  setEventOverride,
+  applyEventOverrides,
   updateEvent,
   type EffectiveEvent,
   type Event,
@@ -102,8 +101,7 @@ beforeEach(() => {
   vi.mocked(getManuscriptTree).mockResolvedValue([])
   vi.mocked(createEvent).mockResolvedValue(ev('new', 'x', null, null).event)
   vi.mocked(updateEvent).mockResolvedValue(ev('u', 'x', null, null).event)
-  vi.mocked(setEventOverride).mockResolvedValue(undefined)
-  vi.mocked(revertEventOverride).mockResolvedValue(undefined)
+  vi.mocked(applyEventOverrides).mockResolvedValue(undefined)
 })
 
 describe('TimelineView rendering', () => {
@@ -317,7 +315,7 @@ describe('TimelineView group rules', () => {
     expect(wrapper.find('button[aria-label^="覆寫標題"]').exists()).toBe(true)
   })
 
-  it('writes one override per field and never calls updateEvent for an inherited event', async () => {
+  it('overrides a field in one call and never calls updateEvent for an inherited event', async () => {
     events = [inherited]
     const { wrapper } = await mountView()
     await wrapper.find('.tlv__ev').trigger('click')
@@ -325,12 +323,12 @@ describe('TimelineView group rules', () => {
 
     await wrapper.find('button[aria-label^="覆寫標題"]').trigger('click')
     await flushPromises()
-    expect(setEventOverride).toHaveBeenCalledTimes(1)
-    expect(setEventOverride).toHaveBeenCalledWith('g1', 'title', '"群組事件"')
+    expect(applyEventOverrides).toHaveBeenCalledTimes(1)
+    expect(applyEventOverrides).toHaveBeenCalledWith('g1', { title: '群組事件' }, [])
     expect(updateEvent).not.toHaveBeenCalled()
   })
 
-  it('overrides the date fields together as one action', async () => {
+  it('overrides the date fields together in one call', async () => {
     events = [inherited]
     const { wrapper } = await mountView()
     await wrapper.find('.tlv__ev').trigger('click')
@@ -338,9 +336,12 @@ describe('TimelineView group rules', () => {
     await wrapper.find('button[aria-label^="覆寫日期"]').trigger('click')
     await flushPromises()
 
-    expect(setEventOverride).toHaveBeenCalledWith('g1', 'start', JSON.stringify(inherited.event.start))
-    expect(setEventOverride).toHaveBeenCalledWith('g1', 'end', 'null')
-    expect(setEventOverride).toHaveBeenCalledWith('g1', 'precision', '"day"')
+    expect(applyEventOverrides).toHaveBeenCalledTimes(1)
+    expect(applyEventOverrides).toHaveBeenCalledWith(
+      'g1',
+      { start: inherited.event.start, end: null, precision: 'day' },
+      [],
+    )
   })
 
   it('saves only the changed overridden field of an inherited event', async () => {
@@ -353,19 +354,20 @@ describe('TimelineView group rules', () => {
     await wrapper.find('.tef').trigger('submit')
     await flushPromises()
 
-    expect(setEventOverride).toHaveBeenCalledTimes(1)
-    expect(setEventOverride).toHaveBeenCalledWith('g1', 'title', '"新標題"')
+    expect(applyEventOverrides).toHaveBeenCalledTimes(1)
+    expect(applyEventOverrides).toHaveBeenCalledWith('g1', { title: '新標題' }, [])
     expect(updateEvent).not.toHaveBeenCalled()
   })
 
-  it('reverts an overridden field through revertEventOverride', async () => {
+  it('reverts an overridden field in one call', async () => {
     events = [{ ...inherited, source: 'overridden', overriddenFields: ['title'] }]
     const { wrapper } = await mountView()
     await wrapper.find('.tlv__ev').trigger('click')
     await flushPromises()
     await wrapper.find('button[aria-label^="還原標題"]').trigger('click')
     await flushPromises()
-    expect(revertEventOverride).toHaveBeenCalledWith('g1', 'title')
+    expect(applyEventOverrides).toHaveBeenCalledTimes(1)
+    expect(applyEventOverrides).toHaveBeenCalledWith('g1', {}, ['title'])
   })
 
   it('hides the scene picker in a group window', async () => {
@@ -559,10 +561,12 @@ describe('TimelineView scales, views and lanes', () => {
     await fire(chip, 'pointermove', 300)
     await fire(chip, 'pointerup', 300)
     expect(updateEvent).not.toHaveBeenCalled()
-    expect(setEventOverride).toHaveBeenCalledWith('g', 'start', JSON.stringify({ year: 416, month: null, day: null, hour: null }))
-    expect(setEventOverride).toHaveBeenCalledWith('g', 'end', 'null')
-    expect(setEventOverride).toHaveBeenCalledWith('g', 'precision', '"year"')
-    expect(setEventOverride).toHaveBeenCalledWith('g', 'laneId', '"l1"')
+    expect(applyEventOverrides).toHaveBeenCalledTimes(1)
+    expect(applyEventOverrides).toHaveBeenCalledWith(
+      'g',
+      { start: { year: 416, month: null, day: null, hour: null }, end: null, precision: 'year', laneId: 'l1' },
+      [],
+    )
   })
 
   it('deletes an own event after confirmation', async () => {
