@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { convertLiteralMentions, resolveMention, resolveMentionIds, type IdResolution } from '@/api/mention'
-import { listEntrySummaries } from '@/api/summary'
+import { listEntrySummaries, type EntrySummary } from '@/api/summary'
 import { listDerivedAliases, type DerivedAlias } from '@/api/timeline'
 import './mentionStyle.css'
 import { mentionTriggerAt, type MentionTrigger } from '@/db/mention'
@@ -330,6 +330,7 @@ async function onBlur() {
   entrySeq++
   if (!editing.value || committing) return
   committing = true
+  entryList = null
   close()
   const snapshot = model.value
   if (snapshot.display !== baseline) commitStored(await storeFrom(snapshot))
@@ -361,9 +362,13 @@ function placePicker(width = 240, height = 240) {
   pos.value = { top, left: Math.min(0, maxLeft) }
 }
 
+/** Entries for the stage-one picker. Fetched once per edit session, then kept until blur. */
+let entryList: EntrySummary[] | null = null
+
 async function entryItems(query: string): Promise<PickItem[]> {
   const q = query.trim().toLowerCase()
-  const list = await listEntrySummaries(null)
+  entryList ??= await listEntrySummaries(null)
+  const list = entryList
   return list
     .filter((s) => s.handle && (s.name.toLowerCase().includes(q) || s.handle.toLowerCase().includes(q)))
     .map(
