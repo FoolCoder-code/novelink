@@ -48,6 +48,7 @@ watch(
     if (info?.kind === 'project') void typeHealth.checkOnOpen()
     else typeHealth.reset()
   },
+  { immediate: true },
 )
 
 function openPalette() {

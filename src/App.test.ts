@@ -3,6 +3,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory } from 'vue-router'
 import { sessionInfo, type SessionInfo } from '@/api/session'
+import { getTypeHealth } from '@/api/world'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
@@ -12,6 +13,11 @@ vi.mock('@/api/session')
 vi.mock('@/api/registry', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/registry')>()),
   getSetting: vi.fn(() => Promise.resolve(null)),
+}))
+
+vi.mock('@/api/world', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/world')>()),
+  getTypeHealth: vi.fn(() => Promise.resolve({ missingTypeEntries: [], total: 0 })),
 }))
 
 vi.mock('@tauri-apps/api/window', () => ({
@@ -198,5 +204,25 @@ describe('App command palette', () => {
     const { wrapper } = await mountAt('/overview', projectSession)
     await wrapper.find('button.nl-titlebar__search').trigger('click')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+  })
+})
+
+describe('App type health check', () => {
+  it('checks once per session open, not on navigation', async () => {
+    const { router } = await mountAt('/write', projectSession)
+    expect(getTypeHealth).toHaveBeenCalledTimes(1)
+    await router.push('/overview')
+    await flushPromises()
+    expect(getTypeHealth).toHaveBeenCalledTimes(1)
+  })
+
+  it('checks again when a new session opens and skips a group window', async () => {
+    await mountAt('/write', projectSession)
+    useSessionStore().info = { ...projectSession }
+    await flushPromises()
+    expect(getTypeHealth).toHaveBeenCalledTimes(2)
+    useSessionStore().info = { ...groupSession }
+    await flushPromises()
+    expect(getTypeHealth).toHaveBeenCalledTimes(2)
   })
 })

@@ -9,7 +9,7 @@ const NONE: TypeHealth = { missingTypeEntries: [], total: 0 }
 function missingTypeWarning(total: number): string {
   return labelNow(
     `${total} 個條目的類型已不存在(可能因群組刪除了類型),請重新指定類型或刪除`,
-    `${total} entries use a type that no longer exists (a group type may have been deleted). Reassign their type or delete them.`,
+    `${total} entries use a type that no longer exists`,
   )
 }
 
