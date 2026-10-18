@@ -25,6 +25,7 @@ import {
 import { editModelOf, gapsOf, literalFor, storedOf, unanchorBeforeColon, type Literal } from '@/mention/literal'
 import { useToastStore } from '@/stores/toast'
 import { dimSpans, mirrorTail, spansOf, type Span } from '@/mention/spans'
+import MentionPicker from './MentionPicker.vue'
 import { useMentionPicker, type TextRange } from './useMentionPicker'
 import { useMentionResolution } from './useMentionResolution'
 
@@ -425,28 +426,16 @@ onBeforeUnmount(() => {
       @compositionstart="onCompositionStart"
       @compositionend="onCompositionEnd"
     />
-    <ul
+    <MentionPicker
       v-if="open"
-      :id="listId"
-      role="listbox"
-      class="mt-picker"
-      :aria-label="label('提及條目', 'Mention entries')"
-      :style="pickerStyle"
-    >
-      <li
-        v-for="(item, i) in items"
-        :id="optionId(i)"
-        :key="item.key"
-        role="option"
-        class="mt-option"
-        :class="{ 'is-active': i === active }"
-        :aria-selected="i === active ? 'true' : 'false'"
-        @mousedown.prevent="accept(item)"
-      >
-        <span>{{ item.label }}</span>
-        <small>{{ item.detail }}</small>
-      </li>
-    </ul>
+      :list-id="listId"
+      :option-id="optionId"
+      :items="items"
+      :active="active"
+      :label="label('提及條目', 'Mention entries')"
+      :placement="pickerStyle"
+      @pick="accept"
+    />
     <div
       v-if="menu"
       ref="menuEl"
@@ -589,21 +578,4 @@ onBeforeUnmount(() => {
 .mt-radio.is-checked { background: var(--accent-tint); color: var(--accent-text); }
 .mt-radio small { margin-left: auto; color: var(--ink-muted); font-size: 12px; }
 .mt-radio input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.mt-option {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 4px 8px;
-  border-radius: var(--radius-xs);
-  color: var(--ink);
-  font-size: 13px;
-  cursor: pointer;
-}
-.mt-option small { color: var(--ink-muted); font-size: 12px; }
-.mt-option.is-active { background: var(--accent-tint); color: var(--accent-text); }
-.mt-option:focus-visible { outline: 2px solid var(--focus-ring); }
-
-@media (prefers-reduced-motion: reduce) {
-  .mt-option { transition: none; }
-}
 </style>
