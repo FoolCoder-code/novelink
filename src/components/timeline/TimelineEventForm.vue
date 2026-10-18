@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue'
 import type { Lane, Precision } from '@/api/timeline'
+import OriginBadge from '@/components/OriginBadge.vue'
 import { useLabel } from '@/i18n/label'
 import type { DateDraft, EventDraft, EventField } from '@/timeline/draft'
 
@@ -136,7 +137,7 @@ function fieldClass(field: EventField) {
 <template>
   <form class="tef" novalidate @submit.prevent="emit('submit')" @keydown.esc.prevent="emit('cancel')">
     <header class="tef__head">
-      <span v-if="inherited" class="nl-tag">{{ label('↓ 群組', '↓ Group') }}</span>
+      <OriginBadge v-if="inherited" origin="group" />
       <span class="tef__mode">{{ mode === 'create' ? label('新增事件', 'New event') : label('事件', 'Event') }}</span>
       <span v-if="mode === 'create'" class="nl-tag">{{ label('草稿', 'DRAFT') }}</span>
     </header>

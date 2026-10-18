@@ -383,7 +383,7 @@ async function create() {
                     </RouterLink>
                     <span v-if="s.handleConflict" class="el__marker" :title="label('群組有另一個條目使用相同代號', 'Another entry in the group uses this handle')">{{ label('代號衝突', 'Handle conflict') }}</span>
                   </td>
-                  <td>{{ sourceLabel(s.source) }}</td>
+                  <td><OriginBadge v-if="s.source === 'group'" origin="group" /><template v-else>{{ sourceLabel(s.source) }}</template></td>
                   <td class="el__mentions">{{ s.mentionCount }}</td>
                   <td v-for="slot in listSlots" :key="slot.id">{{ cellText(s, slot) }}</td>
                 </tr>
