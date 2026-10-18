@@ -3,7 +3,6 @@ import {
   clampDay,
   compareDates,
   dateAtIndex,
-  DAYS_PER_MONTH,
   finerPrecision,
   finestPrecision,
   formatDate,
@@ -11,14 +10,12 @@ import {
   precisionFits,
 } from './date'
 import { draftFromEvent, emptyDraft, type EventDraft, type EventField, type SavePlan } from './draft'
-import { precisionOf, ticksPerYear, unitIndex, type Scale } from './scale'
+import { precisionOf, ticksPerYear, unitIndex, unitStart, type Scale } from './scale'
 
 /** Pointer travel below this many pixels is a click, not a drag. */
 export const DRAG_THRESHOLD_PX = 4
 /** Largest year a drag may reach. Matches the year bounds of the event form. */
 export const MAX_YEAR = 99_999
-
-const HOURS_PER_DAY = 24
 
 /** The axis as drawn. `from` is the year at x = 0 and `pxPerYear` the zoomed width of one year. */
 export interface DragAxis {
@@ -76,16 +73,8 @@ export function unitPx(axis: DragAxis): number {
 
 /** Index of the scale unit that holds the date's start, counted from year 0. Missing fields count as the first unit. */
 export function unitOf(date: EventDate, scale: Scale): number {
-  const monthIndex = (date.month ?? 1) - 1
-  const dayIndex = monthIndex * DAYS_PER_MONTH + (date.day ?? 1) - 1
-  const indexInYear = {
-    year: 0,
-    quarter: Math.floor(monthIndex / 3),
-    month: monthIndex,
-    day: dayIndex,
-    hour: dayIndex * HOURS_PER_DAY + (date.hour ?? 0),
-  }[scale]
-  return date.year * ticksPerYear(scale) + indexInYear
+  if (scale === 'quarter') return Math.floor(indexAt(date, 'month') / 3)
+  return indexAt(date, precisionOf(scale))
 }
 
 /**
@@ -93,24 +82,17 @@ export function unitOf(date: EventDate, scale: Scale): number {
  * matching field of `fine` when one is given. The day is clamped to the Gregorian length of its month.
  */
 export function dateAtUnit(unit: number, scale: Scale, fine: EventDate | null = null): EventDate {
-  const per = ticksPerYear(scale)
-  const year = Math.floor(unit / per)
-  const index = unit - year * per
-  let month: number
-  let day: number
-  let hour: number
-  if (scale === 'hour' || scale === 'day') {
-    const dayIndex = scale === 'hour' ? Math.floor(index / HOURS_PER_DAY) : index
-    month = Math.floor(dayIndex / DAYS_PER_MONTH) + 1
-    day = (dayIndex % DAYS_PER_MONTH) + 1
-    hour = scale === 'hour' ? index % HOURS_PER_DAY : (fine?.hour ?? 0)
-  } else {
-    const fineMonthOffset = ((fine?.month ?? 1) - 1) % 3
-    month = { year: fine?.month ?? 1, quarter: index * 3 + 1 + fineMonthOffset, month: index + 1 }[scale]
-    day = fine?.day ?? 1
-    hour = fine?.hour ?? 0
+  const start = unitStart(unit, scale)
+  const day = fine?.day ?? 1
+  const hour = fine?.hour ?? 0
+  if (scale === 'year') return clampDay({ year: start.year, month: fine?.month ?? 1, day, hour })
+  if (scale === 'quarter') {
+    const monthInQuarter = ((fine?.month ?? 1) - 1) % 3
+    return clampDay({ year: start.year, month: (start.month ?? 1) + monthInQuarter, day, hour })
   }
-  return clampDay({ year, month, day, hour })
+  if (scale === 'month') return clampDay({ year: start.year, month: start.month, day, hour })
+  if (scale === 'day') return { ...start, hour }
+  return start
 }
 
 /** The unit `unit` itself, or the nearest unit in direction `step` whose date keeps that unit (skips Feb 29-31 and the like). */

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import type { EventDate } from '@/api/timeline'
+import { ordinal } from './date'
 import {
   clampStart,
   precisionOf,
@@ -13,37 +15,45 @@ import {
   unitName,
 } from './scale'
 
+const at = (year: number, month: number | null = null, day: number | null = null, hour: number | null = null): EventDate => ({
+  year,
+  month,
+  day,
+  hour,
+})
+
 describe('scale zoom', () => {
   it('spaces every scale tick TICK_PX apart', () => {
     expect(pxPerYear('year')).toBe(TICK_PX)
     expect(pxPerYear('quarter')).toBe(4 * TICK_PX)
     expect(pxPerYear('month')).toBe(12 * TICK_PX)
-    expect(pxPerYear('day')).toBe(372 * TICK_PX)
-    expect(pxPerYear('hour')).toBe(372 * 24 * TICK_PX)
+    expect(pxPerYear('day')).toBeCloseTo(365.2425 * TICK_PX)
+    expect(pxPerYear('hour')).toBeCloseTo(365.2425 * 24 * TICK_PX)
   })
 
   it('offers all five scales, coarse on the right', () => {
     expect(SCALES).toEqual(['hour', 'day', 'month', 'quarter', 'year'])
-    expect(SCALES.map(ticksPerYear)).toEqual([372 * 24, 372, 12, 4, 1])
+    expect(ticksPerYear('hour')).toBeCloseTo(365.2425 * 24)
+    expect(ticksPerYear('day')).toBeCloseTo(365.2425)
+    expect(SCALES.slice(2).map(ticksPerYear)).toEqual([12, 4, 1])
   })
 })
 
 describe('tickLabel', () => {
   it('labels years, quarters and months', () => {
-    expect(tickLabel('year', 417, 0)).toBe('Y417')
-    expect(tickLabel('quarter', 417, 2)).toBe('Y417 Q3')
-    expect(tickLabel('month', 417, 8)).toBe('Y417-09')
+    expect(tickLabel('year', at(417, 1, 1, 0))).toBe('Y417')
+    expect(tickLabel('quarter', at(417, 7, 1, 0))).toBe('Y417 Q3')
+    expect(tickLabel('month', at(417, 9, 1, 0))).toBe('Y417-09')
   })
 
-  it('labels days with the 31-day month placement', () => {
-    expect(tickLabel('day', 417, 0)).toBe('Y417-01-01')
-    expect(tickLabel('day', 417, 31)).toBe('Y417-02-01')
-    expect(tickLabel('day', 417, 371)).toBe('Y417-12-31')
+  it('labels days on the Gregorian calendar', () => {
+    expect(tickLabel('day', at(417, 1, 1, 0))).toBe('Y417-01-01')
+    expect(tickLabel('day', at(416, 2, 29, 0))).toBe('Y416-02-29')
   })
 
   it('labels hours from the start of their day', () => {
-    expect(tickLabel('hour', 417, 0)).toBe('Y417-01-01 00:00')
-    expect(tickLabel('hour', 417, 24 + 6)).toBe('Y417-01-02 06:00')
+    expect(tickLabel('hour', at(417, 1, 1, 0))).toBe('Y417-01-01 00:00')
+    expect(tickLabel('hour', at(417, 1, 2, 6))).toBe('Y417-01-02 06:00')
   })
 })
 
@@ -55,20 +65,23 @@ describe('snapToUnit', () => {
   })
 
   it('snaps to the day that holds the position', () => {
-    const day = 417 + (31 * 7 + 13) / 372 + 0.5 / 372
-    expect(snapToUnit(day, 'day')).toEqual({ year: 417, month: 8, day: 14, hour: null })
+    expect(snapToUnit(ordinal(at(417, 8, 14)) + 0.5 / 365, 'day')).toEqual({ year: 417, month: 8, day: 14, hour: null })
   })
 
   it('snaps to the hour that holds the position', () => {
-    const hour = 417 + (31 * 7 + 13 + 6 / 24) / 372 + 0.5 / (372 * 24)
-    expect(snapToUnit(hour, 'hour')).toEqual({ year: 417, month: 8, day: 14, hour: 6 })
+    expect(snapToUnit(ordinal(at(417, 8, 14, 6)) + 0.5 / (365 * 24), 'hour')).toEqual({
+      year: 417,
+      month: 8,
+      day: 14,
+      hour: 6,
+    })
   })
 
   it('keeps a position on a unit boundary in that unit despite float error', () => {
-    expect(snapToUnit(417 + 4 / 12, 'month').month).toBe(5)
-    expect(snapToUnit(417 + 3 / 12, 'quarter').month).toBe(4)
-    expect(snapToUnit(417 + 31 / 372, 'day')).toEqual({ year: 417, month: 2, day: 1, hour: null })
-    expect(snapToUnit(417 + 24 / 8928, 'hour')).toEqual({ year: 417, month: 1, day: 2, hour: 0 })
+    expect(snapToUnit(ordinal(at(417, 5, 1)), 'month').month).toBe(5)
+    expect(snapToUnit(ordinal(at(417, 4, 1)), 'quarter').month).toBe(4)
+    expect(snapToUnit(ordinal(at(417, 2, 1)), 'day')).toEqual({ year: 417, month: 2, day: 1, hour: null })
+    expect(snapToUnit(ordinal(at(417, 1, 2, 0)), 'hour')).toEqual({ year: 417, month: 1, day: 2, hour: 0 })
   })
 
   it('snaps positions before year 0 and before the axis start downward', () => {
@@ -86,8 +99,10 @@ describe('snapToUnit', () => {
 
 describe('rangeOf', () => {
   it('snaps a drag to whole units, start first whatever the drag direction', () => {
-    const forward = rangeOf(417.1, 417 + 4 / 12 + 0.02, 'month')
-    const backward = rangeOf(417 + 4 / 12 + 0.02, 417.1, 'month')
+    const a = ordinal(at(417, 2, 10))
+    const b = ordinal(at(417, 5, 10))
+    const forward = rangeOf(a, b, 'month')
+    const backward = rangeOf(b, a, 'month')
     expect(forward).toEqual(backward)
     expect(forward.start).toEqual({ year: 417, month: 2, day: null, hour: null })
     expect(forward.end).toEqual({ year: 417, month: 5, day: null, hour: null })
@@ -95,11 +110,11 @@ describe('rangeOf', () => {
   })
 
   it('counts day and hour boundaries', () => {
-    const range = rangeOf(417 + 31 / 372, 417 + 34 / 372, 'day')
+    const range = rangeOf(ordinal(at(417, 2, 1)), ordinal(at(417, 2, 4)) + 0.5 / 365, 'day')
     expect(range.start).toEqual({ year: 417, month: 2, day: 1, hour: null })
     expect(range.end).toEqual({ year: 417, month: 2, day: 4, hour: null })
     expect(range.units).toBe(3)
-    expect(rangeOf(417, 417 + 5 / 8928, 'hour').units).toBe(5)
+    expect(rangeOf(ordinal(at(417, 1, 1, 0)), ordinal(at(417, 1, 1, 5)), 'hour').units).toBe(5)
   })
 
   it('turns a span inside one unit into a point', () => {
@@ -129,7 +144,7 @@ describe('window stepping', () => {
   it('moves by whole units of the current scale', () => {
     expect(stepStart(412, 1, 'year', span)).toBe(413)
     expect(stepStart(412, 10, 'month', span)).toBeCloseTo(412 + 10 / 12)
-    expect(stepStart(412, -1, 'day', span)).toBeCloseTo(412 - 1 / 372)
+    expect(stepStart(412, -1, 'day', span)).toBeCloseTo(412 - 1 / 365.2425)
   })
 
   it('clamps at the start and at the end, where the last event end is the right edge', () => {

@@ -1,9 +1,9 @@
 import type { EventDate, Precision } from '@/api/timeline'
-import { formatDate } from './date'
+import { dateAtIndex, formatDate, truncateTo, unitAt } from './date'
 
 /**
  * Scale units, coarse to fine. Every scale spaces its ticks `TICK_PX` apart, so the grid keeps one size and the
- * scale only sets zoom. Day and hour use the axis's uniform 31-day months and 24-hour days until rulesets land.
+ * scale only sets zoom. Ticks sit on Gregorian unit starts; the per-year counts are averages.
  */
 export type Scale = 'hour' | 'day' | 'month' | 'quarter' | 'year'
 
@@ -16,9 +16,9 @@ export const ZOOM_LEVELS = [0.5, 0.75, 1, 1.5, 2] as const
 
 /** Matches the placement in `date.ts`: every month spans 31 days. */
 const MONTHS_PER_YEAR = 12
-const DAYS_PER_MONTH = 31
 const HOURS_PER_DAY = 24
-const DAYS_PER_YEAR = MONTHS_PER_YEAR * DAYS_PER_MONTH
+/** Average Gregorian year in days (400 years hold 146097 days). */
+const DAYS_PER_YEAR = 146097 / 400
 
 const TICKS_PER_YEAR: Record<Scale, number> = {
   year: 1,
@@ -27,7 +27,6 @@ const TICKS_PER_YEAR: Record<Scale, number> = {
   day: DAYS_PER_YEAR,
   hour: DAYS_PER_YEAR * HOURS_PER_DAY,
 }
-const EPSILON = 1e-9
 
 /** The visible part of an axis: its bounds and how many years fit in the viewport. */
 export interface AxisSpan {
@@ -44,34 +43,27 @@ export function pxPerYear(scale: Scale): number {
   return TICK_PX * TICKS_PER_YEAR[scale]
 }
 
-/** Calendar fields of the unit `index` ticks into `year`. Fields finer than the scale stay null. */
-function fieldsOf(scale: Scale, year: number, index: number): EventDate {
-  if (scale === 'year') return { year, month: null, day: null, hour: null }
-  if (scale === 'month' || scale === 'quarter') {
-    return { year, month: index * (MONTHS_PER_YEAR / TICKS_PER_YEAR[scale]) + 1, day: null, hour: null }
-  }
-  const dayIndex = scale === 'hour' ? Math.floor(index / HOURS_PER_DAY) : index
-  const hour = scale === 'hour' ? index % HOURS_PER_DAY : null
-  return { year, month: Math.floor(dayIndex / DAYS_PER_MONTH) + 1, day: (dayIndex % DAYS_PER_MONTH) + 1, hour }
-}
-
-/** Label of the tick that sits `index` ticks into `year`. */
-export function tickLabel(scale: Scale, year: number, index: number): string {
-  if (scale === 'quarter') return `Y${year} Q${index + 1}`
-  return formatDate(fieldsOf(scale, year, index))
+/** Label of the tick that starts at `date`, which is a unit start from `unitStart`. */
+export function tickLabel(scale: Scale, date: EventDate): string {
+  if (scale === 'quarter') return `Y${date.year} Q${Math.floor(((date.month ?? 1) - 1) / 3) + 1}`
+  return formatDate(date, precisionOf(scale))
 }
 
 /** Index of the scale unit that contains `position`, counted from year 0. */
 export function unitIndex(position: number, scale: Scale): number {
-  return Math.floor(position * TICKS_PER_YEAR[scale] + EPSILON)
+  if (scale === 'quarter') return Math.floor(unitAt(position, 'month') / 3)
+  return unitAt(position, precisionOf(scale))
+}
+
+/** Start of the scale unit with `index` from `unitIndex`, as a date at that unit's precision. */
+export function unitStart(index: number, scale: Scale): EventDate {
+  const precision = precisionOf(scale)
+  return truncateTo(dateAtIndex(scale === 'quarter' ? index * 3 : index, precision), precision)
 }
 
 /** Start of the scale unit that contains `position`, as a date at that unit's precision. */
 export function snapToUnit(position: number, scale: Scale): EventDate {
-  const per = TICKS_PER_YEAR[scale]
-  const tick = unitIndex(position, scale)
-  const year = Math.floor(tick / per)
-  return fieldsOf(scale, year, tick - year * per)
+  return unitStart(unitIndex(position, scale), scale)
 }
 
 export function precisionOf(scale: Scale): Precision {

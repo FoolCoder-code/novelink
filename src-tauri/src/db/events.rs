@@ -5,6 +5,8 @@ use std::collections::HashSet;
 use rusqlite::{Connection, OptionalExtension, Params, Row, params};
 use serde::{Deserialize, Serialize};
 
+use super::effective_events::list_effective_lanes;
+use super::handle::normalize_nfc;
 use super::ids::{new_id, now_ms};
 use super::open::{DbError, Result};
 use super::tx::begin_write;
@@ -143,13 +145,33 @@ fn get_lane(conn: &Connection, id: &str) -> Result<Lane> {
     .ok_or_else(|| DbError::NotFound(format!("lane {id}")))
 }
 
+/// Lane names compare trimmed, NFC-normalised and case-folded.
+fn lane_name_key(name: &str) -> String {
+    normalize_nfc(name.trim()).to_lowercase()
+}
+
+/// Rejects a name that another own or group lane already uses. `except_id` is the lane being renamed.
+fn ensure_lane_name_free(conn: &Connection, name: &str, except_id: Option<&str>) -> Result<()> {
+    let key = lane_name_key(name);
+    let taken = list_effective_lanes(conn)?
+        .iter()
+        .any(|lane| Some(lane.id.as_str()) != except_id && lane_name_key(&lane.name) == key);
+    if taken {
+        return Err(invalid("軌道名稱已存在 Lane name already exists"));
+    }
+    Ok(())
+}
+
 pub fn create_lane(conn: &Connection, name: &str) -> Result<Lane> {
+    let tx = begin_write(conn)?;
+    ensure_lane_name_free(&tx, name, None)?;
     let id = new_id();
-    conn.execute(
+    tx.execute(
         "INSERT INTO lanes (id, name, sort)
          VALUES (?1, ?2, (SELECT COALESCE(MAX(sort) + 1, 0) FROM lanes))",
         params![id, name],
     )?;
+    tx.commit()?;
     get_lane(conn, &id)
 }
 
@@ -169,13 +191,13 @@ pub fn list_lanes(conn: &Connection) -> Result<Vec<Lane>> {
 }
 
 pub fn rename_lane(conn: &Connection, id: &str, name: &str) -> Result<Lane> {
-    let n = conn.execute(
-        "UPDATE lanes SET name = ?1 WHERE id = ?2",
-        params![name, id],
-    )?;
+    let tx = begin_write(conn)?;
+    ensure_lane_name_free(&tx, name, Some(id))?;
+    let n = tx.execute("UPDATE lanes SET name = ?1 WHERE id = ?2", params![name, id])?;
     if n == 0 {
         return Err(DbError::NotFound(format!("lane {id}")));
     }
+    tx.commit()?;
     get_lane(conn, id)
 }
 
@@ -831,5 +853,64 @@ mod tests {
         )
         .unwrap();
         assert_eq!(list_events(&conn, Some(&lane.id)).unwrap(), vec![event]);
+    }
+}
+
+#[cfg(test)]
+mod lane_name_tests {
+    use super::*;
+    use crate::db::open::create_group;
+
+    fn fresh() -> (tempfile::TempDir, Connection) {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
+        (dir, conn)
+    }
+
+    fn is_duplicate<T: std::fmt::Debug>(result: Result<T>) -> bool {
+        matches!(result, Err(DbError::Invalid(msg)) if msg.contains("軌道名稱已存在"))
+    }
+
+    #[test]
+    fn create_rejects_an_exact_duplicate() {
+        let (_dir, conn) = fresh();
+        create_lane(&conn, "主線").unwrap();
+        assert!(is_duplicate(create_lane(&conn, "主線")));
+    }
+
+    #[test]
+    fn names_match_regardless_of_case() {
+        let (_dir, conn) = fresh();
+        create_lane(&conn, "Alpha").unwrap();
+        assert!(is_duplicate(create_lane(&conn, "ALPHA")));
+    }
+
+    #[test]
+    fn names_match_after_nfc_normalisation() {
+        let (_dir, conn) = fresh();
+        create_lane(&conn, "caf\u{e9}").unwrap();
+        assert!(is_duplicate(create_lane(&conn, "cafe\u{301}")));
+    }
+
+    #[test]
+    fn names_match_ignoring_surrounding_spaces() {
+        let (_dir, conn) = fresh();
+        create_lane(&conn, "Beta").unwrap();
+        assert!(is_duplicate(create_lane(&conn, "  Beta \t")));
+    }
+
+    #[test]
+    fn rename_to_the_lanes_own_name_is_allowed() {
+        let (_dir, conn) = fresh();
+        let lane = create_lane(&conn, "Gamma").unwrap();
+        assert_eq!(rename_lane(&conn, &lane.id, " gamma ").unwrap().name, " gamma ");
+    }
+
+    #[test]
+    fn rename_rejects_another_lanes_name() {
+        let (_dir, conn) = fresh();
+        create_lane(&conn, "Delta").unwrap();
+        let other = create_lane(&conn, "Epsilon").unwrap();
+        assert!(is_duplicate(rename_lane(&conn, &other.id, "DELTA")));
     }
 }

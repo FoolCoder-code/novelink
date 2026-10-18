@@ -123,6 +123,17 @@ describe('buildLayout placement', () => {
     expect(rows).toEqual({ a: 0, b: 1, c: 0 })
     expect(layout.lanes[0].rows).toBe(2)
   })
+
+  it('keeps a range ending 12/31 23:00 and one starting 1/1 00:00 in the same row', () => {
+    const endsAtNewYearsEve: EventDate = { year: 4, month: 12, day: 31, hour: 23 }
+    const layout = buildLayout(
+      [ev('test', 'Test', d(4, 1, 1), 'l1', endsAtNewYearsEve), ev('boom', '爆破', d(5, 1, 1), 'l1', d(7, 1, 1))],
+      lanes,
+    )
+    const rows = Object.fromEntries(layout.lanes[0].items.map((p) => [p.event.event.id, p.row]))
+    expect(rows).toEqual({ test: 0, boom: 0 })
+    expect(layout.lanes[0].rows).toBe(1)
+  })
 })
 
 describe('buildLayout scales', () => {
@@ -142,7 +153,8 @@ describe('buildLayout scales', () => {
   it('places a month-precision event at its month on a month axis', () => {
     const layout = buildLayout([ev('a', 'A', d(415, 3), 'l1'), ev('b', 'B', d(415, 5), 'l1')], lanes, 'month')
     const [first, second] = layout.lanes[0].items
-    expect(second.x - first.x).toBeCloseTo(2 * layout.pxPerYear / 12)
+    // 1 March to 1 May 415 is 61 Gregorian days, not two twelfths of a year.
+    expect(second.x - first.x).toBeCloseTo((61 / 365) * layout.pxPerYear)
   })
 
   it('multiplies the axis width by the zoom factor', () => {
@@ -164,6 +176,15 @@ describe('buildLayout without events', () => {
     const layout = buildLayout([], lanes)
     expect(layout.lanes.map((l) => l.laneId)).toEqual(['l1', 'l2', 'l3'])
     expect(layout.lanes.every((l) => l.items.length === 0 && l.rows === 1)).toBe(true)
+  })
+})
+
+describe('buildLayout calendar ticks', () => {
+  it('follows real month lengths, so 28 February is followed by 1 March in a common year', () => {
+    const labels = buildLayout([ev('a', 'A', d(417, 2, 27), 'l1', d(417, 3, 2))], lanes, 'day').ticks.map((t) => t.label)
+    expect(labels[labels.indexOf('Y417-02-28') + 1]).toBe('Y417-03-01')
+    expect(labels).not.toContain('Y417-02-29')
+    expect(labels).toContain('Y416-02-29')
   })
 })
 

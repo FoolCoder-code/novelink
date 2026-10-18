@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { EffectiveEvent, Event, EventDate, Precision } from '@/api/timeline'
-import { compareDates, precisionFits } from './date'
+import { compareDates, indexAt, precisionFits } from './date'
 import {
   adjacentOwnLane,
   beginDrag,
@@ -90,13 +90,13 @@ describe('unitOf', () => {
     expect(unitOf(d(417, 5), 'quarter')).toBe(417 * 4 + 1)
     expect(unitOf(d(417, 5, 9, 4), 'year')).toBe(417)
     expect(unitOf(d(417), 'month')).toBe(417 * 12)
-    expect(unitOf(d(417, 3, 14, 5), 'day')).toBe(417 * 372 + 2 * 31 + 13)
-    expect(unitOf(d(417, 3, 14, 5), 'hour')).toBe((417 * 372 + 2 * 31 + 13) * 24 + 5)
+    expect(unitOf(d(417, 3, 14, 5), 'day')).toBe(indexAt(d(417, 3, 14), 'day'))
+    expect(unitOf(d(417, 3, 14, 5), 'hour')).toBe(indexAt(d(417, 3, 14, 5), 'hour'))
   })
 
   it('treats missing day and hour as the first ones', () => {
-    expect(unitOf(d(417, 3), 'day')).toBe(417 * 372 + 2 * 31)
-    expect(unitOf(d(417, 3, 14), 'hour')).toBe((417 * 372 + 2 * 31 + 13) * 24)
+    expect(unitOf(d(417, 3), 'day')).toBe(indexAt(d(417, 3, 1), 'day'))
+    expect(unitOf(d(417, 3, 14), 'hour')).toBe(indexAt(d(417, 3, 14), 'hour'))
   })
 })
 
@@ -105,14 +105,14 @@ describe('dateAtUnit', () => {
     expect(dateAtUnit(417, 'year')).toEqual(d(417, 1, 1, 0))
     expect(dateAtUnit(417 * 4 + 2, 'quarter')).toEqual(d(417, 7, 1, 0))
     expect(dateAtUnit(417 * 12 + 11, 'month')).toEqual(d(417, 12, 1, 0))
-    expect(dateAtUnit(417 * 372 + 2 * 31 + 13, 'day')).toEqual(d(417, 3, 14, 0))
-    expect(dateAtUnit((417 * 372 + 2 * 31 + 13) * 24 + 5, 'hour')).toEqual(d(417, 3, 14, 5))
+    expect(dateAtUnit(indexAt(d(417, 3, 14), 'day'), 'day')).toEqual(d(417, 3, 14, 0))
+    expect(dateAtUnit(indexAt(d(417, 3, 14, 5), 'hour'), 'hour')).toEqual(d(417, 3, 14, 5))
   })
 
   it('keeps the finer fields of a given date and fills only what it lacks', () => {
     expect(dateAtUnit(417 * 12 + 3, 'month', d(417, 3, 17, 9))).toEqual(d(417, 4, 17, 9))
     expect(dateAtUnit(417 * 12 + 3, 'month', d(417, 3))).toEqual(d(417, 4, 1, 0))
-    expect(dateAtUnit(417 * 372 + 3 * 31, 'day', d(417, 1, 1, 9))).toEqual(d(417, 4, 1, 9))
+    expect(dateAtUnit(indexAt(d(417, 4, 1), 'day'), 'day', d(417, 1, 1, 9))).toEqual(d(417, 4, 1, 9))
   })
 
   it('keeps the offset of the month inside a quarter when the quarter is kept', () => {
@@ -134,11 +134,11 @@ describe('dateAtUnit', () => {
     }
   })
 
-  it('round-trips the fine scales on days the month has, and clamps the rest', () => {
-    expect(unitOf(dateAtUnit(417 * 372 + 31 + 5, 'day'), 'day')).toBe(417 * 372 + 36)
-    expect(unitOf(dateAtUnit(417 * 372 + 31 + 27, 'day'), 'day')).toBe(417 * 372 + 58)
-    expect(dateAtUnit(417 * 372 + 31 + 28, 'day')).toEqual(d(417, 2, 28, 0))
-    expect(unitOf(dateAtUnit(417 * 372 * 24 + 30 * 24 + 7, 'hour'), 'hour')).toBe(417 * 372 * 24 + 30 * 24 + 7)
+  it('round-trips the fine scales across the Gregorian month lengths', () => {
+    expect(dateAtUnit(indexAt(d(417, 2, 6), 'day'), 'day')).toEqual(d(417, 2, 6, 0))
+    expect(dateAtUnit(indexAt(d(417, 2, 28), 'day'), 'day')).toEqual(d(417, 2, 28, 0))
+    expect(dateAtUnit(indexAt(d(416, 2, 29, 7), 'hour'), 'hour')).toEqual(d(416, 2, 29, 7))
+    expect(unitOf(dateAtUnit(indexAt(d(417, 2, 28, 7), 'hour'), 'hour'), 'hour')).toBe(indexAt(d(417, 2, 28, 7), 'hour'))
   })
 })
 

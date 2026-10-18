@@ -12,6 +12,7 @@ import {
   indexAt,
   isLeapYear,
   ordinal,
+  unitAt,
   precisionFits,
 } from './date'
 
@@ -25,9 +26,16 @@ const d = (year: number, month: number | null = null, day: number | null = null,
 describe('ordinal', () => {
   it('places a year at its start and advances by month, day and hour', () => {
     expect(ordinal(d(417))).toBe(417)
-    expect(ordinal(d(417, 7))).toBeCloseTo(417 + 6 / 12)
+    expect(ordinal(d(417, 7))).toBeCloseTo(417 + 181 / 365)
     expect(ordinal(d(417, 1, 1))).toBe(417)
-    expect(ordinal(d(417, 1, 1, 12))).toBeCloseTo(417 + 0.5 / 372)
+    expect(ordinal(d(417, 1, 1, 12))).toBeCloseTo(417 + 0.5 / 365)
+    expect(ordinal(d(416, 7))).toBeCloseTo(416 + 182 / 366)
+  })
+
+  it('inverts to the unit it lies in, at each precision', () => {
+    expect(unitAt(ordinal(d(416, 3, 1)), 'day')).toBe(indexAt(d(416, 3, 1), 'day'))
+    expect(unitAt(ordinal(d(417, 12, 31, 23)) + 1e-9, 'hour')).toBe(indexAt(d(417, 12, 31, 23), 'hour'))
+    expect(unitAt(ordinal(d(417, 3, 14)) + 0.5 / 365, 'month')).toBe(indexAt(d(417, 3), 'month'))
   })
 
   it('keeps dates in the same year ordered', () => {

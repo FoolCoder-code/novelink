@@ -1,6 +1,6 @@
 import type { EffectiveEvent, EventDate, Lane } from '@/api/timeline'
-import { compareDates, ordinal } from './date'
-import { pxPerYear, tickLabel, ticksPerYear, type Scale } from './scale'
+import { compareDates, indexAt, ordinal } from './date'
+import { pxPerYear, tickLabel, unitIndex, unitStart, type Scale } from './scale'
 
 const MARKER_PX = 28
 const CHAR_PX = 12
@@ -61,11 +61,10 @@ export function buildLayout(events: EffectiveEvent[], lanes: Lane[], scale: Scal
 }
 
 function ticksBetween(from: number, to: number, scale: Scale): TimelineTick[] {
-  const per = ticksPerYear(scale)
-  return Array.from({ length: (to - from) * per + 1 }, (_, i) => {
-    const year = from + Math.floor(i / per)
-    const index = i % per
-    return { position: year + index / per, label: tickLabel(scale, year, index) }
+  const first = unitIndex(from, scale)
+  return Array.from({ length: unitIndex(to, scale) - first + 1 }, (_, i) => {
+    const date = unitStart(first + i, scale)
+    return { position: ordinal(date), label: tickLabel(scale, date) }
   })
 }
 
@@ -74,20 +73,41 @@ function dateSpan(start: EventDate | null, end: EventDate | null): number[] {
   return end ? [ordinal(start), ordinal(end)] : [ordinal(start)]
 }
 
+/** Half-open hour span [from, to) that an event occupies. A point occupies its hour. */
+interface Occupancy {
+  from: number
+  to: number
+  point: boolean
+}
+
+function occupancyOf(event: EffectiveEvent): Occupancy {
+  const from = indexAt(event.event.start!, 'hour')
+  const to = event.event.end ? indexAt(event.event.end, 'hour') : from
+  return to > from ? { from, to, point: false } : { from, to: from + 1, point: true }
+}
+
+/** Two items clash when their time overlaps. Points also clash when their labels reach each other on screen. */
+function clashes(a: PlacedEvent & { occupancy: Occupancy }, b: PlacedEvent & { occupancy: Occupancy }): boolean {
+  if (a.occupancy.from < b.occupancy.to && b.occupancy.from < a.occupancy.to) return true
+  if (!a.occupancy.point && !b.occupancy.point) return false
+  return a.span.left < b.span.right + GAP_PX && b.span.left < a.span.right + GAP_PX
+}
+
 function layoutLane(laneId: string | null, events: EffectiveEvent[], from: number, px: number): LaneLayout {
   const sorted = [...events].sort((a, b) => compareDates(a.event.start!, b.event.start!))
-  const rowEnds: number[] = []
+  const rows: (PlacedEvent & { occupancy: Occupancy })[][] = []
   const items = sorted.map((event) => {
     const { x, width, span } = measure(event, from, px)
-    let row = rowEnds.findIndex((end) => end <= span.left)
-    if (row < 0) {
-      row = rowEnds.length
-      rowEnds.push(0)
+    const item = { event, x, width, span, row: 0, occupancy: occupancyOf(event) }
+    item.row = rows.findIndex((row) => row.every((other) => !clashes(item, other)))
+    if (item.row < 0) {
+      item.row = rows.length
+      rows.push([])
     }
-    rowEnds[row] = span.right + GAP_PX
-    return { event, x, width, span, row }
+    rows[item.row].push(item)
+    return item
   })
-  return { laneId, items, rows: Math.max(rowEnds.length, 1) }
+  return { laneId, items: items.map(({ occupancy: _, ...placed }) => placed), rows: Math.max(rows.length, 1) }
 }
 
 /** Point labels sit centred under their marker, so they can reach left of `x`. Range labels sit inside the bar. */
