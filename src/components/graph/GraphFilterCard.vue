@@ -76,7 +76,7 @@ function numberOf(event: Event): number {
 </script>
 
 <template>
-  <div class="graph-card">
+  <div class="graph-card" role="region" :aria-label="label('視圖選項', 'View options')" tabindex="0">
     <details class="graph-card__section" open>
       <summary>{{ label('過濾', 'Filters') }}</summary>
       <h3 class="graph-card__sub">{{ label('顯示類型', 'Types') }}</h3>
@@ -201,9 +201,12 @@ function numberOf(event: Event): number {
 </template>
 
 <style scoped>
+/* Shrinks inside the dock's column, so it never reaches the zoom controls. */
 .graph-card {
+  flex: 0 1 auto;
+  min-height: 0;
   width: 240px;
-  max-height: calc(100% - 24px);
+  max-height: 100%;
   overflow: auto;
   padding: 12px 14px;
   background: var(--surface-2);
