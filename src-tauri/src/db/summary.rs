@@ -243,7 +243,8 @@ fn render_values(
 /// Only call when the group is available: this table exists in project files.
 fn overridden_ids(conn: &Connection, where_sql: &str, params: &[Value]) -> Result<HashSet<String>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT group_entry_id FROM main.entry_value_overrides WHERE {where_sql}"
+        "SELECT group_entry_id FROM main.entry_value_overrides WHERE {where_sql}
+         UNION SELECT group_entry_id FROM main.entry_name_overrides WHERE {where_sql}"
     ))?;
     let rows = stmt.query_map(params_from_iter(params.iter()), |r| r.get::<_, String>(0))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)

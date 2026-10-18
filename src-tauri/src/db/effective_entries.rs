@@ -106,13 +106,19 @@ pub fn group_available(conn: &Connection) -> Result<bool> {
     }
 }
 
-/// The name as read: the `name` column, else the primary alias, else the handle.
-/// Expects the entries table as `e`. `schema` is `main` or `grp`.
+/// The name as read: a group entry's project override first, then the `name` column, else the
+/// primary alias, else the handle. Expects the entries table as `e`. `schema` is `main` or `grp`.
 pub(crate) fn name_sql(schema: &str) -> String {
-    format!(
+    let stored = format!(
         "CASE WHEN e.name <> '' THEN e.name ELSE COALESCE(
            (SELECT a.text FROM {schema}.entry_aliases a WHERE a.entry_id = e.id AND a.is_primary = 1),
            COALESCE(e.handle, '')) END"
+    );
+    if schema != "grp" {
+        return stored;
+    }
+    format!(
+        "COALESCE((SELECT o.name FROM main.entry_name_overrides o WHERE o.group_entry_id = e.id), {stored})"
     )
 }
 
@@ -156,10 +162,11 @@ fn list_raw(
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// A group entry is `Overridden` when it has a value override.
+/// A group entry is `Overridden` when it has a value or name override.
 fn group_entry_source(conn: &Connection, group_entry_id: &str) -> Result<EntrySource> {
     let touched: bool = conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM main.entry_value_overrides WHERE group_entry_id = ?1)",
+        "SELECT EXISTS (SELECT 1 FROM main.entry_value_overrides WHERE group_entry_id = ?1)
+            OR EXISTS (SELECT 1 FROM main.entry_name_overrides WHERE group_entry_id = ?1)",
         [group_entry_id],
         |r| r.get(0),
     )?;

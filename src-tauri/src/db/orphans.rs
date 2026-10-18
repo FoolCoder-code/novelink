@@ -61,6 +61,7 @@ fn rules() -> Vec<Rule> {
         delete("main.graph_positions", gone("entry_id")),
         delete("mentions", gone("entry_id")),
         delete("entry_value_overrides", gone("group_entry_id")),
+        delete("main.entry_name_overrides", gone("group_entry_id")),
         Rule {
             table: "events",
             cond: format!(
@@ -145,7 +146,9 @@ mod tests {
     /// One orphan and one live row in each table, with `gone` as the orphan entry id.
     fn seed_rows(conn: &Connection) {
         conn.execute_batch(
-            "INSERT INTO entry_value_overrides VALUES ('gone', 's1', '\"x\"');
+            "INSERT INTO entry_name_overrides VALUES ('gone', 'Old');
+             INSERT INTO entry_name_overrides VALUES ('g1', 'Kept');
+             INSERT INTO entry_value_overrides VALUES ('gone', 's1', '\"x\"');
              INSERT INTO entry_value_overrides VALUES ('g1', 's1', '\"x\"');
              INSERT INTO relations (id, source_entry_id, target_entry_id, kind, created_at) VALUES ('r1', 'p1', 'gone', 'k', 0);
              INSERT INTO relations (id, source_entry_id, target_entry_id, kind, created_at) VALUES ('r2', 'p1', 'g1', 'k', 0);
@@ -170,7 +173,7 @@ mod tests {
 
         let changed = prune_orphan_rows(&conn).unwrap();
 
-        assert_eq!(changed, 5);
+        assert_eq!(changed, 6);
         assert_eq!(
             count(
                 &conn,
@@ -182,6 +185,20 @@ mod tests {
             count(
                 &conn,
                 "SELECT count(*) FROM entry_value_overrides WHERE group_entry_id = 'g1'"
+            ),
+            1
+        );
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT count(*) FROM entry_name_overrides WHERE group_entry_id = 'gone'"
+            ),
+            0
+        );
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT count(*) FROM entry_name_overrides WHERE group_entry_id = 'g1'"
             ),
             1
         );
