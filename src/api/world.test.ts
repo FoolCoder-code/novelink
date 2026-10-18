@@ -47,6 +47,8 @@ const cases: [string, () => Promise<unknown>, unknown[]][] = [
   ['setEntryHandle', () => world.setEntryHandle('e1', 'Test'), ['entry_handle_set', { entryId: 'e1', handle: 'Test' }]],
   ['setEntryName', () => world.setEntryName('e1', 'Ann'), ['entry_name_set', { entryId: 'e1', name: 'Ann' }]],
   ['setEntryHandleSync', () => world.setEntryHandleSync('e1', true), ['entry_handle_sync_set', { entryId: 'e1', sync: true }]],
+  ['setEntryNameOverride', () => world.setEntryNameOverride('e1', 'Ann'), ['entry_name_override_set', { entryId: 'e1', name: 'Ann' }]],
+  ['clearEntryNameOverride', () => world.clearEntryNameOverride('e1'), ['entry_name_override_clear', { entryId: 'e1' }]],
 ]
 
 it.each(cases)('%s calls the matching command with exact arguments', async (_name, run, expected) => {
@@ -121,7 +123,7 @@ const worldSource = read('src/api/world.ts')
 const wrapperCommands = [...worldSource.matchAll(/call<[^>]*>\('(\w+)'/g)].map((m) => m[1])
 
 it('finds the Rust commands', () => {
-  expect(rustCommands).toHaveLength(33)
+  expect(rustCommands).toHaveLength(35)
 })
 
 it.each(rustCommands)('wraps Rust command %s', (name) => {
