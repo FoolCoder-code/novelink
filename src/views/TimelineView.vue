@@ -1294,6 +1294,8 @@ onMounted(async () => {
 .tlv__viewport { position: relative; min-width: 0; overflow: hidden; }
 .tlv__nav { display: flex; align-items: center; gap: 2px; padding-top: 4px; }
 .tlv__nav--end { padding-left: 0; }
+.tlv__row--axis > .tlv__nav { height: 28px; padding-top: 4px; padding-bottom: var(--space-2); }
+.tlv__row--axis > .tlv__nav--end { padding-right: var(--space-3); }
 .tlv__row--axis { border-bottom-color: var(--border-strong); }
 .tlv__name { display: flex; align-items: center; gap: 8px; padding: 8px 12px 0 0; color: var(--ink); font-size: 13px; line-height: 18px; }
 .tlv__lane-mark { flex: none; width: 12px; height: 12px; background: var(--lane-token); }
@@ -1302,7 +1304,7 @@ onMounted(async () => {
 .tlv__track { position: relative; background-image: linear-gradient(to right, var(--border) 1px, transparent 1px); background-size: 120px 100%; }
 .tlv__track--axis { height: 28px; background-image: none; }
 .tlv__tick { position: absolute; top: 6px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.tlv__ev { position: absolute; max-width: 100%; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; }
+.tlv__ev { position: absolute; display: flex; align-items: center; gap: 6px; max-width: 100%; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; }
 .tlv__ev--ghosted { opacity: 0.4; }
 .tlv__handle { position: absolute; top: 0; bottom: 0; z-index: 1; display: flex; align-items: center; justify-content: center; width: 8px; cursor: ew-resize; opacity: 0; }
 .tlv__handle--start { left: 0; }
