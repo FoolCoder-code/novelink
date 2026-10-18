@@ -5,6 +5,7 @@ import type { EffectiveRuleset, RulesetInput } from '@/api/calendar'
 import type { GraphData, GraphSettingsPatch, GraphSettings } from '@/api/graph'
 import { PROJECT_GENERAL_EMPTY, type ProjectGeneralPatch } from '@/api/projectGeneral'
 import { PROJECT_META_EMPTY, type ProjectMetaPatch } from '@/api/projectMeta'
+import { GROUP_SETTINGS_EMPTY, type GroupSettings, type GroupSettingsPatch } from '@/api/groupSettings'
 import type { EntryName, EntrySummary, OverviewAttention, TypeCount } from '@/api/summary'
 import type { ScanReport, SettingEntry } from '@/api/registry'
 import type { IdRef, IdResolution, Resolution } from '@/api/mention'
@@ -289,6 +290,12 @@ function graphData(world: SampleWorld): GraphData {
   }
 }
 
+let groupSettings: GroupSettings = {
+  ...GROUP_SETTINGS_EMPTY,
+  name: '灰港宇宙',
+  description: '共用灰港世界觀的系列專案',
+}
+
 function mergeGraphSettings(current: GraphSettings, patch: GraphSettingsPatch): GraphSettings {
   return {
     filters: { ...current.filters, ...patch.filters },
@@ -524,6 +531,11 @@ export const HANDLERS: Record<string, Handler> = {
   graph_positions_get: (_args, world) => world.graphPositions,
   graph_positions_set: () => undefined,
   graph_positions_clear: () => undefined,
+  group_settings_get: () => groupSettings,
+  group_settings_set: (args) => {
+    groupSettings = { ...groupSettings, ...arg<GroupSettingsPatch>(args, 'patch') }
+    return groupSettings
+  },
   graph_settings_get: (_args, world) => world.graphSettings,
   graph_settings_set: (args, world) => mergeGraphSettings(world.graphSettings, arg<GraphSettingsPatch>(args, 'patch')),
   project_meta_get: () => structuredClone(PROJECT_META_EMPTY),
