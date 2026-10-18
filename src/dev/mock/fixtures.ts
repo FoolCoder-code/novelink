@@ -417,7 +417,7 @@ function eventsFor(scope: WorldScope): EffectiveEvent[] {
         description: '林默在倉庫門口聽見七下敲擊，潮汐石的溫度第一次升高。',
       }),
       source: scope === 'group' ? 'own' : 'overridden',
-      overriddenFields: scope === 'group' ? [] : ['start'],
+      overriddenFields: scope === 'group' ? [] : ['start', 'end', 'precision'],
     },
     base('ev-arrive', '抵達灰港', 'ln-tide', { year: 416, month: 11, day: 2, hour: null }, {
       participants: ['e-linmo'],
@@ -428,6 +428,12 @@ function eventsFor(scope: WorldScope): EffectiveEvent[] {
     base('ev-clash', '與海關署衝突', 'ln-main', { year: 417, month: 3, day: 2, hour: null }, {
       participants: ['e-customs', 'e-hgs'],
     }),
+    {
+      ...base('ev-tariff', '關稅調整', 'ln-main', { year: 417, month: 2, day: 28, hour: null }, {
+        participants: ['e-customs'],
+      }),
+      source: scope === 'group' ? 'own' : 'group',
+    },
     base('ev-guild', '加入公會', 'ln-group', { year: 417, month: 1, day: 20, hour: null }, {
       participants: ['e-shenzhou'],
     }),
