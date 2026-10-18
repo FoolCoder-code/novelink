@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, useId, watch } from 'vue'
+import { computed, reactive, ref, useId, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ArrowLeftRight, X } from 'lucide-vue-next'
+import { ArrowLeftRight } from 'lucide-vue-next'
 import EntityShape from '@/components/db/EntityShape.vue'
 import ViewBar from '@/components/db/ViewBar.vue'
-import type { EntryRef } from '@/components/slots/types'
 import { isIpcError } from '@/api/ipc'
 import { getEntryNames, type EntryName } from '@/api/summary'
 import { useEntryNavigation } from '@/composables/useEntryNavigation'
@@ -23,34 +22,22 @@ import {
   restoreEntryRelations,
   setRelationBidirectional,
   updateRelationKind,
-  type Relation,
   type RelationAlias,
 } from '@/api/timeline'
-import { formatMention } from '@/db/mention'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
 import { recordSaved } from '@/stores/saveStamp'
 import { useToastStore } from '@/stores/toast'
 import OriginBadge from '@/components/OriginBadge.vue'
-
-type Direction = 'out' | 'in' | 'both'
-type AliasSide = RelationAlias['side']
-
-interface RelRow {
-  relation: Relation
-  ownSide: AliasSide | null
-  ownValues: RelationAlias[]
-  otherValues: RelationAlias[]
-  direction: Direction
-  otherId: string
-  editable: boolean
-}
-
+import { aliasMention, buildRelRows, otherOf, type Direction, type RelRow } from './relationRows'
+import { editedOnOtherPage, isEditable, isGroupRow, isLocked, isOneWaySource } from './relationRules'
+import { countCounterparts, groupRows } from './relationGroups'
+import { useTargetSearch } from './useTargetSearch'
+import { NEW_KIND, useKindSuggest } from './useKindSuggest'
+import AliasList from './AliasList.vue'
 
 const props = defineProps<{ entryId: string; handle: string; inheritable?: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
-
-const DEBOUNCE_MS = 200
 
 const db = useDbStore()
 const toast = useToastStore()
@@ -100,13 +87,6 @@ function directionWord(row: RelRow): string {
   return row.direction === 'in' ? label('被指向', 'Pointed at') : label('指向', 'Points to')
 }
 
-// A value is edited on the other page only when that end holds a side here.
-function editedOnOtherPage(row: RelRow): boolean {
-  return !isGroup(row) && (row.relation.bidirectional || row.relation.sourceEntryId === props.entryId)
-}
-
-const PILL_PREVIEW = 1
-const COLLAPSE_MIN = 2
 type ListSide = 'own' | 'other'
 const expandedLists = reactive<Record<string, boolean>>({})
 
@@ -122,29 +102,24 @@ function isListExpanded(row: RelRow, side: ListSide): boolean {
   return expandedLists[listKey(row, side)] === true
 }
 
-function isCollapsible(values: RelationAlias[]): boolean {
-  return values.length >= COLLAPSE_MIN
-}
-
-function shownValues(row: RelRow, side: ListSide, values: RelationAlias[]): RelationAlias[] {
-  return isCollapsible(values) && !isListExpanded(row, side) ? values.slice(0, PILL_PREVIEW) : values
-}
-
 function toggleList(row: RelRow, side: ListSide) {
   expandedLists[listKey(row, side)] = !isListExpanded(row, side)
 }
 
-function toggleText(row: RelRow, side: ListSide, total: number): string {
-  return isListExpanded(row, side) ? label('收合', 'Collapse') : `${label('展開', 'Show all')} ${total}`
-}
-
-const NEW_KIND = 'new'
 const kinds = ref<string[]>([])
-const kindText = reactive<Record<string, string>>({})
-const kindFocus = ref<string | null>(null)
-const kindActive = ref(-1)
-
 const newKind = ref('')
+const {
+  kindText,
+  kindActive,
+  kindOptions,
+  kindListId,
+  kindOptionId,
+  kindActiveId,
+  openKinds,
+  closeKinds,
+  setKindText,
+  moveKindActive,
+} = useKindSuggest(uid, kinds, newKind)
 const selfIsSource = ref(true)
 const bidirectional = ref(false)
 const addDirection = computed<Direction>(() => (bidirectional.value ? 'both' : selfIsSource.value ? 'out' : 'in'))
@@ -161,56 +136,19 @@ const preview = computed(() => {
   if (bidirectional.value) return `${selfName.value} ↔${kind}↔ ${target}`
   return selfIsSource.value ? `${selfName.value} —${kind}→ ${target}` : `${target} —${kind}→ ${selfName.value}`
 })
-const query = ref('')
-const picked = ref<EntryRef | null>(null)
-const results = ref<EntryRef[]>([])
-const open = ref(false)
-const activeIndex = ref(-1)
+const { query, picked, results, open, activeIndex, onQuery, pick, clear, optionId, onComboKey } = useTargetSearch({
+  idPrefix: uid,
+  search: (text) => db.lookup.search(text, null),
+  excludeId: () => props.entryId,
+  onEdit: () => (invalid.value = null),
+})
 const listId = `${uid}-list`
 const comboId = `${uid}-target`
 const kindId = `${uid}-kind`
-let timer: ReturnType<typeof setTimeout> | undefined
-
-function kindQuery(key: string): string {
-  return key === NEW_KIND ? newKind.value : (kindText[key] ?? '')
-}
-
-// Suggestions come from the project and its group. The exact typed text is not repeated.
-function kindOptions(key: string): string[] {
-  if (kindFocus.value !== key) return []
-  const q = kindQuery(key).trim()
-  return kinds.value.filter((k) => k !== q && k.includes(q)).slice(0, 8)
-}
-
-function kindListId(key: string): string {
-  return `${uid}-kinds-${key}`
-}
-
-function kindOptionId(key: string, i: number): string {
-  return `${uid}-kind-${key}-${i}`
-}
-
-function kindActiveId(key: string): string | undefined {
-  return kindActive.value >= 0 && kindOptions(key)[kindActive.value] ? kindOptionId(key, kindActive.value) : undefined
-}
-
-function openKinds(key: string) {
-  kindFocus.value = key
-  kindActive.value = -1
-}
-
-function closeKinds() {
-  kindFocus.value = null
-  kindActive.value = -1
-}
 
 function reportError(e: unknown) {
   if (isIpcError(e) && e.code === 'notFound') toast.push(label('這是群組的關係，請在群組中修改', 'This relation belongs to the group'))
   else toast.pushError(e)
-}
-
-function isGroup(row: RelRow): boolean {
-  return row.relation.origin === 'group'
 }
 
 function nameOf(id: string): string {
@@ -222,61 +160,11 @@ function typeOf(id: string) {
   return typeId ? db.typeById(typeId) : undefined
 }
 
-// Target order keeps rows with the same counterpart adjacent: name, then id, then kind.
-function compare(key: string): (a: RelRow, b: RelRow) => number {
-  const byKind = (a: RelRow, b: RelRow) => a.relation.kind.localeCompare(b.relation.kind, 'zh-Hant')
-  const byTarget = (a: RelRow, b: RelRow) =>
-    nameOf(a.otherId).localeCompare(nameOf(b.otherId), 'zh-Hant') || a.otherId.localeCompare(b.otherId) || byKind(a, b)
-  switch (key) {
-    case 'kind':
-      return byKind
-    case 'created':
-      return (a, b) => a.relation.createdAt - b.relation.createdAt
-    default:
-      return byTarget
-  }
-}
-
-interface RowGroup {
-  key: string
-  label: string
-  counterpartId: string | null
-  items: RelRow[]
-}
-
-const groups = computed<RowGroup[]>(() => {
-  const sorted = [...rows.value].sort(compare(sortKey.value))
-  if (groupKey.value === 'none') return [{ key: 'all', label: '', counterpartId: null, items: sorted }]
-  const byKey = new Map<string, RelRow[]>()
-  for (const row of sorted) {
-    const key = groupKey.value === 'target' ? row.otherId : row.relation.kind
-    byKey.set(key, [...(byKey.get(key) ?? []), row])
-  }
-  return [...byKey].map(([key, items]) => {
-    const counterpart = groupKey.value === 'target'
-    return { key, label: counterpart ? '' : key, counterpartId: counterpart ? key : null, items }
-  })
-})
-
-// Rows that share a counterpart show a count, so duplicates read as one pair.
-const counterpartCounts = computed(() => {
-  const counts = new Map<string, number>()
-  for (const row of rows.value) counts.set(row.otherId, (counts.get(row.otherId) ?? 0) + 1)
-  return counts
-})
+const groups = computed(() => groupRows(rows.value, groupKey.value, sortKey.value, nameOf))
+const counterpartCounts = computed(() => countCounterparts(rows.value))
 
 function sameCounterpartCount(row: RelRow): number {
   return counterpartCounts.value.get(row.otherId) ?? 0
-}
-
-function otherOf(relation: Relation, id: string): string {
-  return relation.sourceEntryId === id ? relation.targetEntryId : relation.sourceEntryId
-}
-
-// Legacy 'source' rows on one-way relations are hidden.
-function valuesOn(relation: Relation, aliases: RelationAlias[], side: AliasSide | null): RelationAlias[] {
-  if (side === null) return []
-  return aliases.filter((a) => a.side === side && (relation.bidirectional || a.side !== 'source'))
 }
 
 async function load() {
@@ -294,20 +182,7 @@ async function load() {
     if (props.entryId !== id) return
     names.value = Object.fromEntries(found.map((n) => [n.id, n]))
     inherited.value = isInherited === true
-    rows.value = ends.map(({ relation, ownSide, otherSide, editable }, i) => {
-      const out = relation.sourceEntryId === id
-      const aliases = aliasLists[i]
-      const mySide: AliasSide = out ? 'source' : 'target'
-      return {
-        relation,
-        ownSide,
-        ownValues: valuesOn(relation, aliases, ownSide ?? mySide),
-        otherValues: valuesOn(relation, aliases, otherSide),
-        direction: relation.bidirectional ? 'both' : out ? 'out' : 'in',
-        otherId: otherOf(relation, id),
-        editable: editable === true,
-      }
-    })
+    rows.value = buildRelRows(id, ends, aliasLists)
   } catch (e) {
     if (props.entryId === id) toast.pushError(e)
   }
@@ -353,8 +228,7 @@ function revertKind(row: RelRow, event: Event) {
 }
 
 function typeKind(key: string, event: Event) {
-  if (key === NEW_KIND) newKind.value = valueOf(event)
-  else kindText[key] = valueOf(event)
+  setKindText(key, valueOf(event))
   invalid.value = null
   openKinds(key)
 }
@@ -379,8 +253,7 @@ function onKindKey(event: KeyboardEvent, key: string, row: RelRow | null) {
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     if (options.length === 0) return
     event.preventDefault()
-    const step = event.key === 'ArrowDown' ? 1 : -1
-    kindActive.value = (kindActive.value + step + options.length) % options.length
+    moveKindActive(key, event.key === 'ArrowDown' ? 1 : -1)
   } else if (event.key === 'Enter') {
     const choice = options[kindActive.value]
     if (choice !== undefined) {
@@ -396,15 +269,6 @@ function onKindKey(event: KeyboardEvent, key: string, row: RelRow | null) {
 async function removeRelation(row: RelRow) {
   confirmingId.value = null
   await mutate(() => deleteRelation(row.relation.id))
-}
-
-// A group relation is editable only when the backend marks an end inherited.
-function isLocked(row: RelRow): boolean {
-  return isGroup(row) && !row.editable
-}
-
-function isEditable(row: RelRow): boolean {
-  return row.ownSide !== null && !isLocked(row)
 }
 
 // Inherit and restore change which group relations the entry holds, so the table reloads.
@@ -433,19 +297,8 @@ async function restoreRelations() {
   if (ok) await changeInheritance(() => recordSaved(restoreEntryRelations(props.entryId)))
 }
 
-// Only a one-way relation from this entry has no own side to edit.
-function isOneWaySource(row: RelRow): boolean {
-  return !row.relation.bidirectional && row.relation.sourceEntryId === props.entryId && !isGroup(row)
-}
-
-// A side's values are held by the entry at that side. Index follows the side's sort order.
 function mentionFor(row: RelRow, alias: RelationAlias, index: number): string | null {
-  const otherHandle = names.value[row.otherId]?.handle
-  if (!otherHandle) return null
-  const iAmSource = row.relation.sourceEntryId === props.entryId
-  const heldByMe = (alias.side === 'source') === iAmSource
-  const [holder, other] = heldByMe ? [props.handle, otherHandle] : [otherHandle, props.handle]
-  return formatMention({ handle: holder, head: row.relation.kind, other, idx: index + 1 })
+  return aliasMention(row, alias, index, { entryId: props.entryId, handle: props.handle }, names.value)
 }
 
 async function copyMention(text: string) {
@@ -504,47 +357,6 @@ async function removeAlias(alias: RelationAlias) {
   await mutate(() => deleteRelationAlias(alias.id))
 }
 
-function onQuery() {
-  invalid.value = null
-  picked.value = null
-  open.value = true
-  clearTimeout(timer)
-  timer = setTimeout(async () => {
-    const found = await db.lookup.search(query.value, null)
-    results.value = found.filter((entry) => entry.id !== props.entryId)
-    activeIndex.value = results.value.length > 0 ? 0 : -1
-  }, DEBOUNCE_MS)
-}
-
-function pick(entry: EntryRef) {
-  picked.value = entry
-  query.value = entry.name
-  open.value = false
-  activeIndex.value = -1
-}
-
-function optionId(i: number) {
-  return `${uid}-opt-${i}`
-}
-
-function onComboKey(event: KeyboardEvent) {
-  if (event.key === 'Escape') {
-    if (open.value) event.preventDefault()
-    open.value = false
-    return
-  }
-  if (!open.value || results.value.length === 0) return
-  const count = results.value.length
-  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-    event.preventDefault()
-    const step = event.key === 'ArrowDown' ? 1 : -1
-    activeIndex.value = (activeIndex.value + step + count) % count
-  } else if (event.key === 'Enter' && activeIndex.value >= 0) {
-    event.preventDefault()
-    pick(results.value[activeIndex.value])
-  }
-}
-
 async function addRelation() {
   const kind = newKind.value.trim()
   const target = picked.value
@@ -569,8 +381,7 @@ async function addRelation() {
   const ok = await mutate(() => createRelation(source, dest, kind, bidirectional.value))
   if (!ok) return
   newKind.value = ''
-  query.value = ''
-  picked.value = null
+  clear()
 }
 
 watch(
@@ -584,7 +395,6 @@ watch(
   { immediate: true },
 )
 
-onBeforeUnmount(() => clearTimeout(timer))
 </script>
 
 <template>
@@ -711,7 +521,7 @@ onBeforeUnmount(() => clearTimeout(timer))
               </template>
               <span class="rt__sr">{{ directionWord(row) }}</span>
             </div>
-            <OriginBadge v-if="isGroup(row)" origin="group" class="rt__origin" :title="label('這是群組的關係，請在群組中修改', 'This relation belongs to the group')" />
+            <OriginBadge v-if="isGroupRow(row)"origin="group" class="rt__origin" :title="label('這是群組的關係，請在群組中修改', 'This relation belongs to the group')" />
           </td>
           <td class="rt__two-way">
             <template v-if="!isLocked(row)">
@@ -728,52 +538,19 @@ onBeforeUnmount(() => clearTimeout(timer))
             <span v-else-if="row.relation.bidirectional" class="rt__switch-label">{{ label('雙向', 'Two-way') }}</span>
           </td>
           <td class="rt__names-cell">
-            <ul
-              :id="listDomId(row, 'own')"
-              class="rt__names"
-              :aria-label="label('對方對此條目的稱呼', 'Their names for this')"
-            >
-              <li v-for="(alias, i) in shownValues(row, 'own', row.ownValues)" :key="alias.id" class="rt__name">
-                <input
-                  v-if="isEditable(row)"
-                  type="text"
-                  class="nl-input rt__name-input"
-                  :value="alias.text"
-                  :aria-label="`${label('重新命名', 'Rename')} ${alias.text}`"
-                  @change="renameAlias(alias, $event)"
-                />
-                <span v-else class="rt__name-text" :title="alias.text">{{ alias.text }}</span>
-                <button
-                  v-if="mentionFor(row, alias, i)"
-                  type="button"
-                  class="nl-btn nl-btn--ghost nl-btn--xs"
-                  :aria-label="`${label('複製引用', 'Copy')} ${mentionFor(row, alias, i)}`"
-                  @click="copyMention(mentionFor(row, alias, i)!)"
-                >
-                  {{ label('複製', 'Copy') }}
-                </button>
-                <button
-                  v-if="isEditable(row)"
-                  type="button"
-                  class="nl-btn nl-btn--ghost nl-btn--xs rt__name-remove"
-                  :aria-label="`${label('移除關係別名', 'Remove')} ${alias.text}`"
-                  @click="removeAlias(alias)"
-                >
-                  <X :size="12" aria-hidden="true" />
-                </button>
-              </li>
-            </ul>
-            <button
-              v-if="isCollapsible(row.ownValues)"
-              type="button"
-              class="nl-btn nl-btn--ghost nl-btn--xs rt__more"
-              :aria-expanded="isListExpanded(row, 'own') ? 'true' : 'false'"
-              :aria-controls="listDomId(row, 'own')"
-              @click="toggleList(row, 'own')"
-            >
-              {{ toggleText(row, 'own', row.ownValues.length) }}
-            </button>
-            <span v-if="isOneWaySource(row)" class="nl-help">
+            <AliasList
+              :values="row.ownValues"
+              :expanded="isListExpanded(row, 'own')"
+              :editable="isEditable(row)"
+              :list-id="listDomId(row, 'own')"
+              :list-label="label('對方對此條目的稱呼', 'Their names for this')"
+              :mention-of="(alias, i) => mentionFor(row, alias, i)"
+              @toggle="toggleList(row, 'own')"
+              @rename="renameAlias"
+              @remove="removeAlias"
+              @copy="copyMention"
+            />
+            <span v-if="isOneWaySource(row, entryId)" class="nl-help">
               {{ label('稱呼請在被指向的條目頁面設定', 'Set names on the pointed-at entry') }}
             </span>
             <form v-if="isEditable(row)" class="rt__alias-form" @submit.prevent="addAlias(row)">
@@ -790,36 +567,18 @@ onBeforeUnmount(() => clearTimeout(timer))
             </form>
           </td>
           <td class="rt__names-cell">
-            <ul
-              :id="listDomId(row, 'other')"
-              class="rt__names"
-              :aria-label="label('此條目對對方的稱呼', 'Names here for them')"
-            >
-              <li v-for="(alias, i) in shownValues(row, 'other', row.otherValues)" :key="alias.id" class="rt__name">
-                <span class="rt__name-text" :title="alias.text">{{ alias.text }}</span>
-                <button
-                  v-if="mentionFor(row, alias, i)"
-                  type="button"
-                  class="nl-btn nl-btn--ghost nl-btn--xs"
-                  :aria-label="`${label('複製引用', 'Copy')} ${mentionFor(row, alias, i)}`"
-                  @click="copyMention(mentionFor(row, alias, i)!)"
-                >
-                  {{ label('複製', 'Copy') }}
-                </button>
-              </li>
-            </ul>
-            <button
-              v-if="isCollapsible(row.otherValues)"
-              type="button"
-              class="nl-btn nl-btn--ghost nl-btn--xs rt__more"
-              :aria-expanded="isListExpanded(row, 'other') ? 'true' : 'false'"
-              :aria-controls="listDomId(row, 'other')"
-              @click="toggleList(row, 'other')"
-            >
-              {{ toggleText(row, 'other', row.otherValues.length) }}
-            </button>
+            <AliasList
+              :values="row.otherValues"
+              :expanded="isListExpanded(row, 'other')"
+              :editable="false"
+              :list-id="listDomId(row, 'other')"
+              :list-label="label('此條目對對方的稱呼', 'Names here for them')"
+              :mention-of="(alias, i) => mentionFor(row, alias, i)"
+              @toggle="toggleList(row, 'other')"
+              @copy="copyMention"
+            />
             <RouterLink
-              v-if="names[row.otherId] && editedOnOtherPage(row)"
+              v-if="names[row.otherId] && editedOnOtherPage(row, entryId)"
               class="rt__hint"
               :to="entryPath(names[row.otherId].typeId, row.otherId)"
             >{{ label('到對方頁面設定', 'Set on their page') }}</RouterLink>
@@ -1119,46 +878,6 @@ onBeforeUnmount(() => clearTimeout(timer))
 .rt__note {
   flex-basis: 100%;
   margin: 0;
-}
-.rt__names {
-  display: flex;
-  flex-direction: column;
-  max-width: 240px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-.rt__name {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: var(--control-xs);
-  padding: 2px 6px;
-  border-bottom: 1px solid var(--border);
-  white-space: nowrap;
-}
-.rt__name:last-child {
-  border-bottom: 0;
-}
-.rt__name-text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.rt__name-input {
-  flex: 1;
-  min-width: 0;
-  height: var(--control-xs);
-  font-size: 12px;
-}
-.rt__name-remove {
-  flex: none;
-}
-.rt__more {
-  margin-top: 4px;
 }
 .rt__hint {
   color: var(--accent-text);
