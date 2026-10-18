@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileText, Pencil, Plus, Trash2 } from 'lucide-vue-next'
-import type { ManuscriptNode, NodeKind } from '@/api/manuscript'
+import { moveManuscriptNode, type ManuscriptNode, type NodeKind } from '@/api/manuscript'
 import EntryContextMenu from '@/components/db/EntryContextMenu.vue'
+import { useTreeDrag, type DragRowHit } from '@/composables/useTreeDrag'
 import { useTreeMenu, type MoveState, type TreeMenuItemId, type TreeMenuRow } from '@/composables/useTreeMenu'
 import { useLabel } from '@/i18n/label'
+import { useToastStore } from '@/stores/toast'
 import { formatCount } from '@/utils/manuscriptText'
+import { outdentTarget, resolveTarget, type DropTarget } from '@/write/treeDrag'
 
 interface Row {
   node: ManuscriptNode
@@ -41,10 +44,15 @@ const emit = defineEmits<{
   cancelRename: []
   remove: [id: string]
   move: [id: string, delta: number]
+  /** Fired after a drag or a keyboard reparent, so the parent reloads the tree. */
+  moved: [id: string]
 }>()
 
 const label = useLabel()
+const toast = useToastStore()
 const treeMenu = useTreeMenu()
+const treeEl = ref<HTMLElement | null>(null)
+const liveText = ref('')
 const collapsed = ref(new Set<string>())
 const focusId = ref<string | null>(null)
 const draft = ref('')
@@ -135,6 +143,7 @@ function activate(row: Row) {
 }
 
 function onRowClick(row: Row) {
+  if (drag.consumeClick()) return
   if (props.renamingId === row.node.id) return
   focusRow(row.node.id)
   activate(row)
@@ -223,8 +232,10 @@ function onKeydown(event: KeyboardEvent, row: Row, index: number) {
   }
   const id = row.node.id
   let handled = true
-  if (event.altKey && event.key === 'ArrowUp') emit('move', id, -1)
-  else if (event.altKey && event.key === 'ArrowDown') emit('move', id, 1)
+  if (event.altKey && event.key === 'ArrowUp') moveAmongSiblings(row.node, -1)
+  else if (event.altKey && event.key === 'ArrowDown') moveAmongSiblings(row.node, 1)
+  else if (event.altKey && event.key === 'ArrowLeft') outdent(row.node)
+  else if (event.altKey && event.key === 'ArrowRight') indent(row.node)
   else if (event.key === 'ArrowDown') go(index + 1)
   else if (event.key === 'ArrowUp') go(index - 1)
   else if (event.key === 'Home') go(0)
@@ -289,10 +300,92 @@ watch(
 
 watch(() => props.selectedId, reveal)
 
+function expandRow(id: string) {
+  if (!collapsed.value.has(id)) return
+  toggle(id)
+}
+
+function hitTest(_x: number, y: number): DragRowHit | null {
+  for (const row of rows.value) {
+    const el = rowEls.get(row.node.id)
+    if (!el) continue
+    const rect = el.getBoundingClientRect()
+    if (y >= rect.top && y < rect.bottom) return { id: row.node.id, top: rect.top, height: rect.height }
+  }
+  return null
+}
+
+const drag = useTreeDrag({
+  nodes: () => props.nodes,
+  hitTest,
+  container: () => treeEl.value,
+  onExpand: expandRow,
+  onDrop: commitDrop,
+})
+const { draggedId, active, pointer, target } = drag
+const ghostTitle = computed(() => (draggedId.value ? titleOf(draggedId.value) : ''))
+
+function dropClass(id: string): Record<string, boolean> {
+  const indicator = target.value?.rowId === id ? target.value.indicator : null
+  return {
+    'is-drop-before': indicator === 'before',
+    'is-drop-after': indicator === 'after',
+    'is-drop-inside': indicator === 'inside',
+  }
+}
+
+function onRowPointerDown(event: PointerEvent, row: Row) {
+  if (event.button !== 0 || props.renamingId === row.node.id) return
+  if ((event.target as HTMLElement).closest('input')) return
+  drag.onPress(row.node.id, event.clientX, event.clientY)
+  const el = event.currentTarget as HTMLElement
+  el.setPointerCapture?.(event.pointerId)
+}
+
+async function commitDrop(id: string, dropAt: DropTarget) {
+  const title = titleOf(id)
+  try {
+    await moveManuscriptNode(id, dropAt.parentId, dropAt.index)
+  } catch (error) {
+    toast.pushError(error)
+    return
+  }
+  liveText.value = label(`已移動「${title}」`, `Moved "${title}"`)
+  emit('moved', id)
+}
+
+async function moveByKeyboard(node: ManuscriptNode, dropAt: DropTarget | null) {
+  if (!dropAt) {
+    toast.push(label('無法移動到這裡', 'Cannot move here'), 'error')
+    return
+  }
+  await commitDrop(node.id, dropAt)
+}
+
+function outdent(node: ManuscriptNode) {
+  void moveByKeyboard(node, outdentTarget(props.nodes, node.id))
+}
+
+function indent(node: ManuscriptNode) {
+  const siblings = childrenOf.value.get(node.parentId) ?? []
+  const previous = siblings[siblings.findIndex((sibling) => sibling.id === node.id) - 1]
+  void moveByKeyboard(node, previous ? resolveTarget(props.nodes, node.id, previous.id, 'inside') : null)
+}
+
+function moveAmongSiblings(node: ManuscriptNode, delta: number) {
+  emit('move', node.id, delta)
+  const state = moveStateOf(node)
+  if (delta < 0 ? state.canMoveUp : state.canMoveDown) liveText.value = label(`已移動「${node.title}」`, `Moved "${node.title}"`)
+}
+
 </script>
 
 <template>
-  <section class="nl-chapters" :aria-label="label('章節', 'Chapters')">
+  <section
+    class="nl-chapters"
+    :class="{ 'is-dragging': active, 'is-invalid': active && !target }"
+    :aria-label="label('章節', 'Chapters')"
+  >
     <header class="nl-chapters__head">
       <h2 class="nl-chapters__title">{{ label('章節', 'Chapters') }}</h2>
       <button
@@ -315,14 +408,19 @@ watch(() => props.selectedId, reveal)
     </div>
 
     <template v-else>
-      <div role="tree" class="nl-chapters__tree" :aria-label="label('章節樹', 'Chapter tree')">
+      <div
+        ref="treeEl"
+        role="tree"
+        class="nl-chapters__tree"
+        :aria-label="label('章節樹', 'Chapter tree')"
+      >
         <div
           v-for="(row, index) in rows"
           :key="row.node.id"
           :ref="(el) => setRowEl(row.node.id, el)"
           role="treeitem"
           class="nl-chapters__row"
-          :class="{ 'is-selected': row.node.id === selectedId }"
+          :class="{ 'is-selected': row.node.id === selectedId, 'is-dragged': draggedId === row.node.id, ...dropClass(row.node.id) }"
           :style="{ '--depth': row.depth }"
           :aria-level="row.depth + 1"
           :aria-setsize="row.setSize"
@@ -331,6 +429,7 @@ watch(() => props.selectedId, reveal)
           :aria-selected="row.node.id === selectedId"
           :tabindex="row.node.id === tabStop ? 0 : -1"
           @click="onRowClick(row)"
+          @pointerdown="onRowPointerDown($event, row)"
           @contextmenu="onRowContext($event, row)"
           @keydown="onKeydown($event, row, index)"
           @focus="focusId = row.node.id"
@@ -355,6 +454,17 @@ watch(() => props.selectedId, reveal)
           <span class="nl-chapters__count">{{ formatCount(countOf(row.node)) }}</span>
         </div>
       </div>
+
+      <div
+        v-if="active && ghostTitle"
+        class="nl-chapters__ghost"
+        aria-hidden="true"
+        :style="{ left: `${pointer.x + 12}px`, top: `${pointer.y + 12}px` }"
+      >
+        {{ ghostTitle }}
+      </div>
+
+      <p class="nl-chapters__live" aria-live="polite">{{ liveText }}</p>
 
       <div
         v-if="activeNode"
@@ -505,6 +615,7 @@ watch(() => props.selectedId, reveal)
 }
 
 .nl-chapters__row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -523,6 +634,61 @@ watch(() => props.selectedId, reveal)
 .nl-chapters__row.is-selected {
   background: var(--accent-tint);
   color: var(--accent-text);
+}
+
+.nl-chapters__row.is-dragged {
+  opacity: 0.4;
+}
+
+.nl-chapters__row.is-drop-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.nl-chapters__row.is-drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.nl-chapters__row.is-drop-inside {
+  background: var(--accent-tint);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.nl-chapters.is-dragging {
+  user-select: none;
+}
+
+.nl-chapters.is-dragging .nl-chapters__tree {
+  cursor: grabbing;
+}
+
+.nl-chapters.is-invalid .nl-chapters__tree {
+  cursor: not-allowed;
+}
+
+.nl-chapters__ghost {
+  position: fixed;
+  z-index: 50;
+  max-width: 240px;
+  overflow: hidden;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-popover);
+  color: var(--ink);
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.nl-chapters__live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .nl-chapters__glyph {
