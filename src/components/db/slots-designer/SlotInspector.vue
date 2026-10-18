@@ -32,7 +32,11 @@ const kindId = `${uid}-kind`
 const requiredId = `${uid}-required`
 const listId = `${uid}-list`
 
-const kinds = USER_SLOT_KINDS
+/** The designer's kinds, plus the slot's own kind when it is a system kind such as DATE_RANGE. */
+const kinds = computed<SlotKind[]>(() => {
+  const kind = props.row?.kind
+  return kind && !USER_SLOT_KINDS.includes(kind) ? [...USER_SLOT_KINDS, kind] : USER_SLOT_KINDS
+})
 const confirming = ref(false)
 
 const kindLocked = computed(() => props.row?.id != null)
