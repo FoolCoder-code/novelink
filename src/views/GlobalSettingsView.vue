@@ -13,11 +13,12 @@ import KeybindSettings from '@/components/settings/KeybindSettings.vue'
 import LanguageSwitch from '@/components/settings/LanguageSwitch.vue'
 import MentionStyleSwitch from '@/components/settings/MentionStyleSwitch.vue'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
+import SlotPresetsSettings from '@/components/settings/SlotPresetsSettings.vue'
 import TimelineRowGapSwitch from '@/components/settings/TimelineRowGapSwitch.vue'
 import ThemeSwitch from '@/components/settings/ThemeSwitch.vue'
 import { useLabel } from '@/i18n/label'
 
-type TabKey = 'general' | 'appearance' | 'editor' | 'keybinds' | 'files' | 'developer' | 'about' | 'ai'
+type TabKey = 'general' | 'appearance' | 'editor' | 'presets' | 'keybinds' | 'files' | 'developer' | 'about' | 'ai'
 
 const route = useRoute()
 const router = useRouter()
@@ -28,6 +29,7 @@ const tabs = computed<{ key: TabKey; text: string }[]>(() => [
   { key: 'general', text: label('一般', 'General') },
   { key: 'appearance', text: label('外觀', 'Appearance') },
   { key: 'editor', text: label('編輯器', 'Editor') },
+  { key: 'presets', text: label('欄位預設', 'Slot presets') },
   { key: 'keybinds', text: label('快捷鍵', 'Keybinds') },
   { key: 'files', text: label('檔案與更新', 'Files & updates') },
   { key: 'developer', text: label('開發', 'Developer') },
@@ -118,6 +120,15 @@ function onKeydown(event: KeyboardEvent, index: number) {
       aria-labelledby="settings-tab-editor"
     >
       <EditorDefaultsSettings />
+    </div>
+    <div
+      id="settings-panel-presets"
+      v-show="active === 'presets'"
+      role="tabpanel"
+      tabindex="0"
+      aria-labelledby="settings-tab-presets"
+    >
+      <SlotPresetsSettings />
     </div>
     <div
       id="settings-panel-keybinds"

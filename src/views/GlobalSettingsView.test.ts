@@ -35,10 +35,10 @@ const selectedText = (w: Awaited<ReturnType<typeof mountView>>['wrapper']) =>
   w.get('.nl-settings__tab[aria-selected="true"]').text()
 
 describe('GlobalSettingsView tabs', () => {
-  it('renders the heading and eight bilingual tabs', async () => {
+  it('renders the heading and nine bilingual tabs', async () => {
     const { wrapper } = await mountView()
     expect(wrapper.get('h1').text()).toBe('全域設定 Global settings')
-    expect(tabs(wrapper).map((t) => t.text())).toEqual(['一般 General', '外觀 Appearance', '編輯器 Editor', '快捷鍵 Keybinds', '檔案與更新 Files & updates', '開發 Developer', '關於 About', 'AI'])
+    expect(tabs(wrapper).map((t) => t.text())).toEqual(['一般 General', '外觀 Appearance', '編輯器 Editor', '欄位預設 Slot presets', '快捷鍵 Keybinds', '檔案與更新 Files & updates', '開發 Developer', '關於 About', 'AI'])
     expect(wrapper.get('[role="tablist"]').attributes('aria-label')).toBe('全域設定分頁 Global settings tabs')
   })
 
@@ -48,13 +48,13 @@ describe('GlobalSettingsView tabs', () => {
     expect(tabs(wrapper)[0]!.attributes('tabindex')).toBe('0')
     expect(tabs(wrapper)[1]!.attributes('tabindex')).toBe('-1')
     const panels = wrapper.findAll('.nl-settings__main > [role="tabpanel"]')
-    expect(panels).toHaveLength(8)
+    expect(panels).toHaveLength(9)
     panels.forEach((panel, index) => expect(panel.isVisible()).toBe(index === 0))
   })
 
   it('links every tab to its panel and every panel back to its tab', async () => {
     const { wrapper } = await mountView()
-    for (const key of ['general', 'appearance', 'editor', 'keybinds', 'files', 'developer', 'about', 'ai']) {
+    for (const key of ['general', 'appearance', 'editor', 'presets', 'keybinds', 'files', 'developer', 'about', 'ai']) {
       expect(wrapper.get(`#settings-tab-${key}`).attributes('aria-controls')).toBe(`settings-panel-${key}`)
       expect(wrapper.get(`#settings-panel-${key}`).attributes('aria-labelledby')).toBe(`settings-tab-${key}`)
     }
@@ -87,8 +87,8 @@ describe('GlobalSettingsView tabs', () => {
     await tabs(wrapper)[0]!.trigger('keydown', { key: 'ArrowLeft' })
     await flushPromises()
     expect(selectedText(wrapper)).toBe('AI')
-    expect(document.activeElement).toBe(tabs(wrapper)[7]!.element)
-    await tabs(wrapper)[7]!.trigger('keydown', { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(tabs(wrapper)[8]!.element)
+    await tabs(wrapper)[8]!.trigger('keydown', { key: 'ArrowRight' })
     await flushPromises()
     expect(selectedText(wrapper)).toBe('一般 General')
   })
@@ -110,9 +110,11 @@ describe('GlobalSettingsView tabs', () => {
     expect(selectedText(wrapper)).toBe('一般 General')
   })
 
-  it('renders no primary button', async () => {
+  it('renders one primary button, the Slot presets save', async () => {
     const { wrapper } = await mountView()
-    expect(wrapper.find('.nl-btn--primary').exists()).toBe(false)
+    const primary = wrapper.findAll('.nl-btn--primary')
+    expect(primary).toHaveLength(1)
+    expect(wrapper.get('#settings-panel-presets').find('.nl-btn--primary').exists()).toBe(true)
   })
 })
 
@@ -190,6 +192,15 @@ describe('GlobalSettingsView tab contents', () => {
     expect(ai.findAll('[role="tab"]').map((t) => t.text())).toEqual(['Advisor', 'MCP'])
     expect(ai.findAll('input, select, textarea')).toHaveLength(0)
     expect(ai.text()).toContain('尚未啟用 Not active yet')
+  })
+})
+
+describe('GlobalSettingsView slot presets tab', () => {
+  it('sits after Editor and opens from the tab query', async () => {
+    const { wrapper } = await mountView('?tab=presets')
+    expect(selectedText(wrapper)).toBe('欄位預設 Slot presets')
+    expect(wrapper.get('#settings-panel-presets').isVisible()).toBe(true)
+    expect(wrapper.get('#settings-panel-presets').text()).toContain('新增欄位預設')
   })
 })
 
