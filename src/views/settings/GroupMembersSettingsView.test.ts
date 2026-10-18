@@ -11,9 +11,10 @@ vi.mock('@/api/ipc', async (importOriginal) => ({
   call: vi.fn(),
 }))
 
-const ann: GroupMember = { projectId: 'p-ann', path: '/w/ann/novel.db', name: 'Ann Book', missing: false }
-const gone: GroupMember = { projectId: 'p-gone', path: '/w/gone/novel.db', name: null, missing: true }
-const zed: GroupMember = { projectId: 'p-zed', path: '/a/zed.db', name: 'Zed', missing: false }
+const ann: GroupMember = { projectId: 'p-ann', path: '/w/ann', name: 'Ann Book', status: 'found' }
+const gone: GroupMember = { projectId: 'p-gone', path: '/w/gone', name: null, status: 'missing' }
+const stuck: GroupMember = { projectId: 'p-stuck', path: '/w/stuck', name: null, status: 'unreadable' }
+const zed: GroupMember = { projectId: 'p-zed', path: '/a/zed', name: 'Zed', status: 'found' }
 
 function settingsWith(members: GroupMember[]): GroupSettings {
   return { ...GROUP_SETTINGS_EMPTY, name: '灰港宇宙', members }
@@ -59,15 +60,23 @@ describe('GroupMembersSettingsView', () => {
     const wrapper = await mountWith([ann])
     expect(rows(wrapper)).toHaveLength(1)
     expect(rows(wrapper)[0]!.find('.nl-members__name').text()).toBe('Ann Book')
-    expect(rows(wrapper)[0]!.find('.nl-members__path').text()).toBe('/w/ann/novel.db')
+    expect(rows(wrapper)[0]!.find('.nl-members__path').text()).toBe('/w/ann')
     expect(rows(wrapper)[0]!.find('.nl-members__missing').exists()).toBe(false)
   })
 
   it('marks a member whose file is missing with a text label', async () => {
     const wrapper = await mountWith([ann, gone])
-    const missing = rows(wrapper).find((row) => row.text().includes('/w/gone/novel.db'))!
+    const missing = rows(wrapper).find((row) => row.text().includes('/w/gone'))!
     expect(missing.find('.nl-members__missing').text()).toBe('找不到檔案 File missing')
     expect(missing.find('.nl-members__name').text()).toBe('未命名專案 Untitled project')
+  })
+
+  it('shows a neutral name state, not missing, when the member name cannot be read', async () => {
+    const wrapper = await mountWith([stuck])
+    const row = rows(wrapper)[0]!
+    expect(row.find('.nl-members__missing').exists()).toBe(false)
+    expect(row.find('.nl-members__name').text()).toBe('名稱無法讀取 Name unavailable')
+    expect(row.find('.nl-members__path').text()).toBe('/w/stuck')
   })
 
   it('shows a plain empty state when no project is a member', async () => {
@@ -85,16 +94,16 @@ describe('GroupMembersSettingsView', () => {
   it('sorts by name with unnamed members last, then by path when the view bar switches', async () => {
     const wrapper = await mountWith([gone, ann, zed])
     expect(rows(wrapper).map((row) => row.find('.nl-members__path').text())).toEqual([
-      '/w/ann/novel.db',
-      '/a/zed.db',
-      '/w/gone/novel.db',
+      '/w/ann',
+      '/a/zed',
+      '/w/gone',
     ])
     wrapper.findComponent({ name: 'ViewBar' }).vm.$emit('update:sort', 'path')
     await flushPromises()
     expect(rows(wrapper).map((row) => row.find('.nl-members__path').text())).toEqual([
-      '/a/zed.db',
-      '/w/ann/novel.db',
-      '/w/gone/novel.db',
+      '/a/zed',
+      '/w/ann',
+      '/w/gone',
     ])
   })
 })

@@ -33,6 +33,7 @@ function sortedMembers(list: GroupMember[], key: string): GroupMember[] {
 }
 
 function displayName(member: GroupMember): string {
+  if (member.status === 'unreadable') return label('名稱無法讀取', 'Name unavailable')
   return member.name ?? label('未命名專案', 'Untitled project')
 }
 
@@ -58,7 +59,7 @@ onMounted(async () => {
         <li v-for="member in members" :key="member.projectId" class="nl-members__row">
           <span class="nl-members__name">{{ displayName(member) }}</span>
           <span class="nl-members__path">{{ member.path }}</span>
-          <span v-if="member.missing" class="nl-members__missing">{{ label('找不到檔案', 'File missing') }}</span>
+          <span v-if="member.status === 'missing'" class="nl-members__missing">{{ label('找不到檔案', 'File missing') }}</span>
         </li>
       </ul>
       <p v-else class="nl-members__empty">
