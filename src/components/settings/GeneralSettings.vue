@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import InfoTip from '@/components/InfoTip.vue'
+import DateFormatSettings from '@/components/settings/DateFormatSettings.vue'
 import DefaultPaths from '@/components/settings/DefaultPaths.vue'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
 import { useLabel } from '@/i18n/label'
@@ -63,6 +64,7 @@ function toggleHandleSync() {
       </div>
     </SettingsCard>
 
+    <DateFormatSettings />
     <DefaultPaths />
   </div>
 </template>
