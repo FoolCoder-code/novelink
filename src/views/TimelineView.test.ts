@@ -20,6 +20,7 @@ import {
   type Event,
 } from '@/api/timeline'
 import { getManuscriptTree } from '@/api/manuscript'
+import { getSetting } from '@/api/registry'
 import { listEntries } from '@/api/world'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
@@ -32,6 +33,7 @@ HTMLElement.prototype.setPointerCapture = vi.fn()
 
 vi.mock('@/api/timeline')
 vi.mock('@/api/manuscript')
+vi.mock('@/api/registry')
 vi.mock('@/api/world')
 
 function ev(
@@ -952,7 +954,7 @@ async function addNewEvent(wrapper: { findAll: (selector: string) => DOMWrapper<
 }
 
 describe('timeline event list and row gap', () => {
-  afterEach(() => localStorage.removeItem('novelink.timelineRowGap'))
+  beforeEach(() => vi.mocked(getSetting).mockResolvedValue(null))
 
   it('lists every event, unscheduled ones included, in the shell sidebar', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', null, null)]
@@ -993,7 +995,7 @@ describe('timeline event list and row gap', () => {
   })
 
   it('stacks a second row at the saved row gap', async () => {
-    localStorage.setItem('novelink.timelineRowGap', '24')
+    vi.mocked(getSetting).mockResolvedValue('24')
     events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(415, 1), 'l1')]
     const { wrapper } = await mountView()
     expect((wrapper.find('[data-event-id="b"]').element as HTMLElement).style.top).toBe('76px')

@@ -119,6 +119,7 @@ function setSort(value: string) {
         :aria-label="label('搜尋標題', 'Search titles')"
       />
     </div>
+    <div class="tls__body">
     <p class="tls__count">{{ label(`${count} 事件`, `${count} events`) }}</p>
     <div v-for="bucket in buckets" :key="bucket.key" class="tls__group">
       <h3 v-if="query.group !== 'none'" class="tls__group-title">
@@ -141,11 +142,13 @@ function setSort(value: string) {
       </ul>
     </div>
     <p v-if="!buckets.length" class="tls__empty">{{ label('沒有符合的事件', 'No matching events') }}</p>
+    </div>
   </section>
 </template>
 
 <style scoped>
-.tls { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.tls { display: flex; flex-direction: column; gap: var(--space-3); height: 100%; min-height: 0; min-width: 0; }
+.tls__body { display: flex; flex: 1; flex-direction: column; gap: var(--space-3); min-height: 0; overflow: auto; }
 .tls__title { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink); }
 .tls__filters { display: flex; flex-direction: column; gap: var(--space-2); }
 .tls__count { margin: 0; font-size: 12px; color: var(--ink-muted); }
