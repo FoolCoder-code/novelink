@@ -1,6 +1,8 @@
 import type { SlotKind } from '@/api/world'
 import { describe, expect, it } from 'vitest'
 import {
+  DEFAULT_RULESET_ID,
+  dateRulesetId,
   defaultOptions,
   defaultValue,
   isEmptyValue,
@@ -27,7 +29,7 @@ describe('defaultOptions', () => {
     ['TEXT', {}],
     ['LONG_TEXT', {}],
     ['TAGS', {}],
-    ['DATE', {}],
+    ['DATE', { rulesetId: 'gregorian' }],
     ['NUMBER', { integer: false, min: null, max: null, unit: null }],
     ['SELECT', { choices: [] }],
     ['MULTI_SELECT', { choices: [] }],
@@ -36,7 +38,7 @@ describe('defaultOptions', () => {
     ['IMAGE', { multiple: false }],
     ['LIST', {
       itemFields: [
-        { id: 'date', name: '日期', kind: 'DATE', options: {} },
+        { id: 'date', name: '日期', kind: 'DATE', options: { rulesetId: 'gregorian' } },
         { id: 'text', name: '文字', kind: 'TEXT', options: {} },
       ],
     }],
@@ -61,7 +63,7 @@ describe('options round trip', () => {
     ['RELATION', { targetTypeId: null, multiple: false }],
     ['LIST', {
       itemFields: [
-        { id: 'when', name: '時間', kind: 'DATE', options: {} },
+        { id: 'when', name: '時間', kind: 'DATE', options: { rulesetId: 'gregorian' } },
         { id: 'n', name: '數', kind: 'NUMBER', options: { integer: true, min: null, max: null, unit: null } },
         { id: 'st', name: '狀態', kind: 'SELECT', options: { choices: [{ id: 's1', label: '持有' }] } },
         { id: 'rel', name: '關聯', kind: 'RELATION', options: { targetTypeId: 't2', multiple: false } },
@@ -285,9 +287,10 @@ describe('parseValue tolerance', () => {
 
   it.each([
     ['{"year":412,"month":3,"day":9}', { year: 412, month: 3, day: 9 }],
-    ['{"year":412,"month":13,"day":1}', { year: 412, month: null, day: null }],
+    ['{"year":412,"month":13,"day":1}', { year: 412, month: 13, day: 1 }],
     ['{"year":412,"month":0,"day":1}', { year: 412, month: null, day: null }],
-    ['{"year":412,"month":3,"day":32}', { year: 412, month: 3, day: null }],
+    ['{"year":412,"month":0,"day":1}', { year: 412, month: null, day: null }],
+    ['{"year":412,"month":3,"day":32}', { year: 412, month: 3, day: 32 }],
     ['{"year":412,"month":3,"day":0}', { year: 412, month: 3, day: null }],
     ['{"year":412,"month":3.5,"day":2}', { year: 412, month: null, day: null }],
     ['{"year":412,"day":5}', { year: 412, month: null, day: null }],
@@ -495,5 +498,35 @@ describe('newChoiceId', () => {
     const ids = new Set(Array.from({ length: 50 }, () => newChoiceId()))
     expect(ids.size).toBe(50)
     expect([...ids].every((id) => id.length > 0)).toBe(true)
+  })
+})
+
+describe('DATE ruleset option', () => {
+  it('defaults to the built-in Gregorian ruleset', () => {
+    expect(defaultOptions('DATE')).toEqual({ rulesetId: DEFAULT_RULESET_ID })
+    expect(parseOptions('DATE', null)).toEqual({ rulesetId: 'gregorian' })
+  })
+
+  it('keeps an explicit ruleset id through serialize and parse', () => {
+    const json = serializeOptions('DATE', { rulesetId: 'fantasy' })
+    expect(json).toBe('{"rulesetId":"fantasy"}')
+    expect(parseOptions('DATE', json)).toEqual({ rulesetId: 'fantasy' })
+  })
+
+  it('stores the default ruleset as null so existing DATE slots stay unchanged', () => {
+    expect(serializeOptions('DATE', { rulesetId: 'gregorian' })).toBeNull()
+  })
+
+  it.each(['{"rulesetId":""}', '{"rulesetId":"  "}', '{"rulesetId":3}', '{"other":1}', '[]', 'not json'])(
+    'falls back to Gregorian for %s',
+    (json) => {
+      expect(parseOptions('DATE', json)).toEqual({ rulesetId: 'gregorian' })
+    },
+  )
+
+  it('reads the id from raw options and falls back for anything else', () => {
+    expect(dateRulesetId({ rulesetId: 'fantasy' })).toBe('fantasy')
+    expect(dateRulesetId({})).toBe('gregorian')
+    expect(dateRulesetId(null)).toBe('gregorian')
   })
 })

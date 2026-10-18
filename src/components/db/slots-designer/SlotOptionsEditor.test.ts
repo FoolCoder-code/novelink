@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { SlotKind } from '@/api/world'
 import type { Options, SubField } from '@/db/slots'
+import { useCalendarStore } from '@/stores/calendar'
 import { useToastStore } from '@/stores/toast'
 import SlotOptionsEditor from './SlotOptionsEditor.vue'
 
@@ -125,7 +126,7 @@ describe('SlotOptionsEditor IMAGE', () => {
 })
 
 describe('SlotOptionsEditor kinds without options', () => {
-  it.each(['TEXT', 'LONG_TEXT', 'TAGS', 'DATE'])('shows the no-option note for %s', (kind) => {
+  it.each(['TEXT', 'LONG_TEXT', 'TAGS'])('shows the no-option note for %s', (kind) => {
     const wrapper = make(kind, {})
     expect(wrapper.text()).toContain('此類型沒有額外設定 No extra options')
     expect(wrapper.find('input').exists()).toBe(false)
@@ -189,7 +190,7 @@ describe('SlotOptionsEditor SELECT, MULTI_SELECT and RELATION', () => {
 
 describe('SlotOptionsEditor LIST and TABLE', () => {
   const itemFields: SubField[] = [
-    { id: 'd', name: '日期', kind: 'DATE', options: {} },
+    { id: 'd', name: '日期', kind: 'DATE', options: { rulesetId: 'gregorian' } },
     { id: 't', name: '文字', kind: 'TEXT', options: {} },
   ]
 
@@ -241,5 +242,23 @@ describe('SlotOptionsEditor language', () => {
     expect(wrapper.text()).toContain('Default view')
     expect(wrapper.text()).not.toContain('預設檢視')
     expect(wrapper.find('[role="radiogroup"]').attributes('aria-label')).toBe('Default view')
+  })
+})
+
+describe('SlotOptionsEditor DATE', () => {
+  it('shows the calendar select and forwards its change', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    useCalendarStore().rulesets = [
+      { id: 'gregorian', name: '公曆 Gregorian', origin: 'builtin', hoursPerDay: 24, minutesPerHour: 60, leap: 'gregorian', months: [] },
+    ]
+    const wrapper = mount(SlotOptionsEditor, {
+      props: { kind: 'DATE' as SlotKind, options: { rulesetId: 'gregorian' } },
+      global: { plugins: [pinia] },
+    })
+    expect(wrapper.text()).toContain('曆法 Calendar')
+    expect(wrapper.text()).not.toContain('No extra options')
+    await wrapper.find('select').setValue('gregorian')
+    expect(wrapper.emitted('update:options')).toEqual([[{ rulesetId: 'gregorian' }]])
   })
 })

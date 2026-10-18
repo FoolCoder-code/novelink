@@ -3,6 +3,7 @@ import { computed, ref, useId, watch } from 'vue'
 import type { SlotKind } from '@/api/world'
 import type {
   Choice,
+  DateOptions,
   ImageOptions,
   ListOptions,
   NumberOptions,
@@ -14,6 +15,7 @@ import type {
 } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
 import ChoicesEditor from './ChoicesEditor.vue'
+import DateOptionsEditor from './DateOptionsEditor.vue'
 import RelationEditor from './RelationEditor.vue'
 import SegControl from './SegControl.vue'
 import SubFieldsEditor from './SubFieldsEditor.vue'
@@ -44,6 +46,7 @@ function emitOptions(next: Options) {
 
 const numberOptions = computed(() => props.options as NumberOptions)
 const imageOptions = computed(() => props.options as ImageOptions)
+const dateOptions = computed(() => props.options as DateOptions)
 const selectChoices = computed(() => (props.options as SelectOptions).choices)
 const relationOptions = computed(() => props.options as RelationOptions)
 
@@ -164,7 +167,7 @@ function setImageMode(mode: string) {
   emitOptions({ ...imageOptions.value, multiple: mode === 'multiple' })
 }
 
-const hasNoOptions = computed(() => ['TEXT', 'LONG_TEXT', 'TAGS', 'DATE'].includes(props.kind))
+const hasNoOptions = computed(() => ['TEXT', 'LONG_TEXT', 'TAGS'].includes(props.kind))
 </script>
 
 <template>
@@ -239,6 +242,13 @@ const hasNoOptions = computed(() => ['TEXT', 'LONG_TEXT', 'TAGS', 'DATE'].includ
         @update:model-value="setImageMode"
       />
     </template>
+
+    <DateOptionsEditor
+      v-else-if="props.kind === 'DATE'"
+      :options="dateOptions"
+      :disabled="disabled"
+      @update:options="emitOptions"
+    />
 
     <ChoicesEditor
       v-else-if="props.kind === 'SELECT' || props.kind === 'MULTI_SELECT'"
