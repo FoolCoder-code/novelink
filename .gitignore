@@ -37,3 +37,7 @@ docs/
 
 # Visual harness screenshots and reports
 scripts/visual/out/
+
+# E2E tools (downloaded by setup) and run output
+.e2e-tools/
+scripts/e2e/out/

@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "test": "vitest run",
-    "typecheck": "vue-tsc -b --noEmit"
+    "typecheck": "vue-tsc -b --noEmit",
+    "e2e": "node scripts/e2e/run.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.4",
