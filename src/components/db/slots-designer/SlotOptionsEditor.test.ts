@@ -190,7 +190,7 @@ describe('SlotOptionsEditor SELECT, MULTI_SELECT and RELATION', () => {
 
 describe('SlotOptionsEditor LIST and TABLE', () => {
   const itemFields: SubField[] = [
-    { id: 'd', name: '日期', kind: 'DATE', options: {} },
+    { id: 'd', name: '日期', kind: 'DATE', options: { rulesetId: 'gregorian' } },
     { id: 't', name: '文字', kind: 'TEXT', options: {} },
   ]
 

@@ -6,7 +6,7 @@ import { useLanguageStore } from '@/stores/language'
 import SubFieldsEditor from './SubFieldsEditor.vue'
 
 const fields: SubField[] = [
-  { id: 'f1', name: '日期', kind: 'DATE', options: {} },
+  { id: 'f1', name: '日期', kind: 'DATE', options: { rulesetId: 'gregorian' } },
   { id: 'f2', name: '狀態', kind: 'SELECT', options: { choices: [{ id: 'c1', label: '存活' }] } },
   { id: 'f3', name: '物品', kind: 'RELATION', options: { targetTypeId: null, multiple: false } },
 ]
