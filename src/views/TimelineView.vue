@@ -1045,7 +1045,7 @@ onMounted(async () => {
 .tlv__track { position: relative; background-image: linear-gradient(to right, var(--border) 1px, transparent 1px); background-size: 120px 100%; }
 .tlv__track--axis { height: 28px; background-image: none; }
 .tlv__tick { position: absolute; top: 6px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.tlv__ev { position: absolute; max-width: 100%; overflow: hidden; touch-action: none; user-select: none; }
+.tlv__ev { position: absolute; max-width: 100%; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; }
 .tlv__ev--ghosted { opacity: 0.4; }
 .tlv__handle { position: absolute; top: 0; bottom: 0; z-index: 1; display: flex; align-items: center; justify-content: center; width: 8px; cursor: ew-resize; opacity: 0; }
 .tlv__handle--start { left: 0; }
@@ -1053,7 +1053,7 @@ onMounted(async () => {
 .tlv__handle::after { content: ''; width: 4px; height: 16px; border-radius: 2px; background: var(--accent); }
 .tlv__ghost-title { min-width: 0; padding: 0 6px; overflow: hidden; color: var(--ink); font-size: 12px; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
 .tlv__ev:hover .tlv__handle, .tlv__ev:focus-visible .tlv__handle, .tlv__ev[aria-pressed="true"] .tlv__handle, .tlv__handle:hover { opacity: 1; }
-.tlv--dragging, .tlv--dragging * { user-select: none; cursor: grabbing; }
+.tlv--dragging, .tlv--dragging * { -webkit-user-select: none; user-select: none; cursor: grabbing; }
 .tlv--dragging .tlv__handle, .tlv--dragging .tlv__handle * { cursor: ew-resize; }
 .tlv__track--target { background-color: var(--accent-tint); }
 .tlv__ghost--move { z-index: 2; }
