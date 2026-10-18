@@ -1077,4 +1077,566 @@ mod tests {
         let conn = attached(&f);
         assert!(get_event(&conn, &f.event).unwrap().participants.is_empty());
     }
+
+    fn hour_date(year: i64, month: i64, day: i64, hour: i64) -> EventDate {
+        EventDate {
+            year,
+            month: Some(month),
+            day: Some(day),
+            hour: Some(hour),
+        }
+    }
+
+    fn clear(conn: &Connection, id: &str, fields: &[&str]) {
+        let fields: Vec<String> = fields.iter().map(|f| f.to_string()).collect();
+        apply_event_overrides(conn, id, &BTreeMap::new(), &fields).unwrap();
+    }
+
+    fn override_one(conn: &Connection, id: &str, field: &str, json: &str) -> EffectiveEvent {
+        apply_event_overrides(conn, id, &set_of(&[(field, json)]), &[]).unwrap();
+        get_effective_event(conn, id).unwrap()
+    }
+
+    #[test]
+    fn update_rejects_days_the_month_does_not_have_and_keeps_the_event() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _, _) = fresh_group(dir.path());
+        let created =
+            create_event(&conn, &scheduled("Kept", date(1200, Some(2), Some(2)))).unwrap();
+        assert_invalid(update_event(
+            &conn,
+            &created.id,
+            &scheduled("Changed", date(1200, Some(2), Some(30))),
+        ));
+        let after = get_event(&conn, &created.id).unwrap();
+        assert_eq!(after.title, "Kept");
+        assert_eq!(after.start, Some(date(1200, Some(2), Some(2))));
+    }
+
+    #[test]
+    fn create_rejects_bad_dates_precision_and_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _, _) = fresh_group(dir.path());
+        let year_only = date(1200, None, None);
+        assert_invalid(create_event(
+            &conn,
+            &EventInput {
+                start: Some(date(1200, None, Some(3))),
+                precision: Some(Precision::Year),
+                ..input("Gap")
+            },
+        ));
+        assert_invalid(create_event(
+            &conn,
+            &EventInput {
+                start: Some(year_only.clone()),
+                precision: Some(Precision::Month),
+                ..input("Finer")
+            },
+        ));
+        assert_invalid(create_event(
+            &conn,
+            &EventInput {
+                start: Some(year_only.clone()),
+                ..input("NoPrecision")
+            },
+        ));
+        assert_invalid(create_event(
+            &conn,
+            &EventInput {
+                end: Some(year_only.clone()),
+                ..input("EndOnly")
+            },
+        ));
+        assert_invalid(create_event(
+            &conn,
+            &EventInput {
+                precision: Some(Precision::Year),
+                ..input("Unscheduled")
+            },
+        ));
+        assert_invalid(create_event(
+            &conn,
+            &EventInput {
+                start: Some(date(1200, Some(5), None)),
+                end: Some(date(1200, Some(4), None)),
+                precision: Some(Precision::Month),
+                ..input("Backwards")
+            },
+        ));
+        assert_invalid(create_event(
+            &conn,
+            &scheduled("Hour", hour_date(1200, 1, 1, 24)).with_precision(Precision::Hour),
+        ));
+        assert!(list_events(&conn, None).unwrap().is_empty());
+        let same_day = create_event(
+            &conn,
+            &EventInput {
+                end: Some(date(1200, Some(1), Some(1))),
+                ..scheduled("Same", date(1200, Some(1), Some(1)))
+            },
+        );
+        assert!(same_day.is_ok());
+    }
+
+    #[test]
+    fn update_rejects_a_missing_lane_and_keeps_the_lane() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _, _) = fresh_group(dir.path());
+        let lane = create_lane(&conn, "Main").unwrap();
+        let created = create_event(
+            &conn,
+            &EventInput {
+                lane_id: Some(lane.id.clone()),
+                ..input("Kept")
+            },
+        )
+        .unwrap();
+        assert_invalid(update_event(
+            &conn,
+            &created.id,
+            &EventInput {
+                lane_id: Some("missing".into()),
+                ..input("Changed")
+            },
+        ));
+        let after = get_event(&conn, &created.id).unwrap();
+        assert_eq!(after.title, "Kept");
+        assert_eq!(after.lane_id, Some(lane.id));
+    }
+
+    #[test]
+    fn negative_years_and_undated_events_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _, _) = fresh_group(dir.path());
+        let ancient = create_event(
+            &conn,
+            &scheduled("Flood", date(-500, None, None)).with_precision(Precision::Year),
+        )
+        .unwrap();
+        assert_eq!(
+            get_event(&conn, &ancient.id).unwrap().start,
+            Some(date(-500, None, None))
+        );
+        let undated = create_event(
+            &conn,
+            &EventInput {
+                description: Some("note".into()),
+                ..input("Rumour")
+            },
+        )
+        .unwrap();
+        let got = get_event(&conn, &undated.id).unwrap();
+        assert_eq!((got.start, got.end, got.precision), (None, None, None));
+        assert_eq!(got.description.as_deref(), Some("note"));
+    }
+
+    #[test]
+    fn participants_keep_first_occurrence_order_and_replace_on_update() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _, _) = fresh_group(dir.path());
+        let a = create_entry(&conn, &character_type(&conn), Some("A"))
+            .unwrap()
+            .id;
+        let b = create_entry(&conn, &character_type(&conn), Some("B"))
+            .unwrap()
+            .id;
+        let created = create_event(
+            &conn,
+            &EventInput {
+                participants: vec![b.clone(), a.clone(), b.clone()],
+                ..input("E")
+            },
+        )
+        .unwrap();
+        assert_eq!(created.participants, vec![b.clone(), a.clone()]);
+        let updated = update_event(
+            &conn,
+            &created.id,
+            &EventInput {
+                participants: vec![a.clone(), a.clone()],
+                ..input("E")
+            },
+        )
+        .unwrap();
+        assert_eq!(updated.participants, vec![a]);
+    }
+
+    #[test]
+    fn deleting_an_own_event_clears_its_lane_place_and_mentions() {
+        let f = fixture();
+        let conn = attached(&f);
+        let place = create_entry(&f.group, &character_type(&f.group), Some("Hall"))
+            .unwrap()
+            .id;
+        let feast = create_event(
+            &conn,
+            &EventInput {
+                lane_id: Some(f.lane2.clone()),
+                location_entry_id: Some(place.clone()),
+                participants: vec![f.ann.clone()],
+                ..input("Feast")
+            },
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO manuscript_nodes (id, kind, title) VALUES ('scene1', 'scene', 'S')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO mentions (id, scene_id, entry_id, position) VALUES ('m1', 'scene1', ?1, 0)",
+            [&feast.id],
+        )
+        .unwrap();
+        delete_event(&conn, &feast.id).unwrap();
+        let count = |sql: &str| -> i64 { conn.query_row(sql, [&feast.id], |r| r.get(0)).unwrap() };
+        assert_eq!(
+            count("SELECT count(*) FROM event_placements WHERE entry_id = ?1"),
+            0
+        );
+        assert_eq!(
+            count("SELECT count(*) FROM entry_values WHERE entry_id = ?1"),
+            0
+        );
+        assert_eq!(
+            count("SELECT count(*) FROM mentions WHERE entry_id = ?1"),
+            0
+        );
+        assert_eq!(count("SELECT count(*) FROM entries WHERE id = ?1"), 0);
+        assert!(crate::db::entries::get_entry(&f.group, &place).is_ok());
+    }
+
+    #[test]
+    fn group_event_reads_as_group_data_and_new_group_events_show_up() {
+        let f = fixture();
+        let conn = attached(&f);
+        let group_view = get_event(&f.group, &f.event).unwrap();
+        let projected = get_effective_event(&conn, &f.event).unwrap();
+        assert_eq!(projected.source, EventSource::Group);
+        assert!(projected.overridden_fields.is_empty());
+        assert_eq!(projected.event, group_view);
+        let late = create_event(&f.group, &input("Late")).unwrap();
+        let listed = list_events(&conn, None).unwrap();
+        assert_eq!(listed.len(), 2);
+        let late_view = listed.iter().find(|e| e.event.id == late.id).unwrap();
+        assert_eq!(late_view.source, EventSource::Group);
+        assert!(late_view.overridden_fields.is_empty());
+    }
+
+    #[test]
+    fn each_field_override_changes_only_its_own_field() {
+        let f = fixture();
+        let conn = attached(&f);
+        let base = get_event(&f.group, &f.event).unwrap();
+        let hall = create_entry(&f.group, &character_type(&f.group), Some("Hall"))
+            .unwrap()
+            .id;
+        let hall_json = format!("\"{hall}\"");
+        let lane2_json = format!("\"{}\"", f.lane2);
+
+        let title = override_one(&conn, &f.event, "title", "\"Duel\"");
+        assert_eq!(title.overridden_fields, ["title"]);
+        assert_eq!(title.event.title, "Duel");
+        assert_eq!(title.event.lane_id, base.lane_id);
+        assert_eq!(title.event.participants, base.participants);
+        clear(&conn, &f.event, &["title"]);
+
+        let desc = override_one(&conn, &f.event, "description", "\"d\"");
+        assert_eq!(desc.overridden_fields, ["description"]);
+        assert_eq!(desc.event.description.as_deref(), Some("d"));
+        assert_eq!(desc.event.title, base.title);
+        clear(&conn, &f.event, &["description"]);
+
+        let people = override_one(&conn, &f.event, "participants", "[]");
+        assert_eq!(people.overridden_fields, ["participants"]);
+        assert!(people.event.participants.is_empty());
+        assert_eq!(people.event.description, base.description);
+        clear(&conn, &f.event, &["participants"]);
+
+        let place = override_one(&conn, &f.event, "locationEntryId", &hall_json);
+        assert_eq!(place.overridden_fields, ["locationEntryId"]);
+        assert_eq!(place.event.location_entry_id, Some(hall));
+        assert_eq!(place.event.start, base.start);
+        clear(&conn, &f.event, &["locationEntryId"]);
+
+        let no_lane = override_one(&conn, &f.event, "laneId", "null");
+        assert_eq!(no_lane.overridden_fields, ["laneId"]);
+        assert_eq!(no_lane.event.lane_id, None);
+        assert_eq!(no_lane.event.title, base.title);
+        let to_lane2 = override_one(&conn, &f.event, "laneId", &lane2_json);
+        assert_eq!(to_lane2.event.lane_id.as_deref(), Some(f.lane2.as_str()));
+        clear(&conn, &f.event, &["laneId"]);
+        assert_eq!(
+            get_effective_event(&conn, &f.event).unwrap().source,
+            EventSource::Group
+        );
+        assert_eq!(get_event(&conn, &f.event).unwrap().lane_id, base.lane_id);
+    }
+
+    #[test]
+    fn date_override_is_validated_as_a_whole() {
+        let f = fixture();
+        let conn = attached(&f);
+        assert_invalid(apply_event_overrides(
+            &conn,
+            &f.event,
+            &set_of(&[
+                ("start", r#"{"year":1851,"month":6,"day":5,"hour":null}"#),
+                ("end", r#"{"year":1851,"month":6,"day":4,"hour":null}"#),
+                ("precision", "\"day\""),
+            ]),
+            &[],
+        ));
+        assert_invalid(apply_event_overrides(
+            &conn,
+            &f.event,
+            &set_of(&[
+                (
+                    "start",
+                    r#"{"year":1851,"month":null,"day":null,"hour":null}"#,
+                ),
+                ("end", "null"),
+                ("precision", "\"day\""),
+            ]),
+            &[],
+        ));
+        assert_invalid(apply_event_overrides(
+            &conn,
+            &f.event,
+            &set_of(&[
+                ("start", r#"{"year":1851,"month":1,"day":1,"hour":null}"#),
+                ("end", "null"),
+                ("precision", "null"),
+            ]),
+            &[],
+        ));
+        let got = get_effective_event(&conn, &f.event).unwrap();
+        assert_eq!(got.source, EventSource::Group);
+        assert_eq!(got.event.start, Some(date(1850, Some(6), Some(2))));
+        assert_eq!(got.event.end, Some(date(1850, Some(6), Some(5))));
+    }
+
+    #[test]
+    fn apply_mixes_sets_and_clears_and_refusal_keeps_earlier_overrides() {
+        let f = fixture();
+        let conn = attached(&f);
+        apply_event_overrides(&conn, &f.event, &set_of(&[("title", "\"Duel\"")]), &[]).unwrap();
+        apply_event_overrides(
+            &conn,
+            &f.event,
+            &set_of(&[("description", "\"e\"")]),
+            &["title".to_string()],
+        )
+        .unwrap();
+        let mixed = get_effective_event(&conn, &f.event).unwrap();
+        assert_eq!(mixed.event.title, "Battle");
+        assert_eq!(mixed.event.description.as_deref(), Some("e"));
+        assert_eq!(mixed.overridden_fields, ["description"]);
+
+        assert_invalid(apply_event_overrides(
+            &conn,
+            &f.event,
+            &set_of(&[("description", "\"f\""), ("laneId", "\"nope\"")]),
+            &[],
+        ));
+        let kept = get_effective_event(&conn, &f.event).unwrap();
+        assert_eq!(kept.event.description.as_deref(), Some("e"));
+        assert_eq!(kept.overridden_fields, ["description"]);
+
+        let too_long = format!("\"{}\"", "字".repeat(MAX_NAME_CHARS + 1));
+        for title in ["\"   \"", too_long.as_str()] {
+            assert_invalid(apply_event_overrides(
+                &conn,
+                &f.event,
+                &set_of(&[("title", title)]),
+                &[],
+            ));
+        }
+        assert_eq!(get_event(&conn, &f.event).unwrap().title, "Battle");
+    }
+
+    #[test]
+    fn apply_is_refused_for_own_missing_and_deleted_group_events() {
+        let f = fixture();
+        let conn = attached(&f);
+        let own = create_event(&conn, &input("Mine")).unwrap();
+        let title = set_of(&[("title", "\"x\"")]);
+        assert!(matches!(
+            apply_event_overrides(&conn, &own.id, &title, &[]),
+            Err(DbError::NotFound(_))
+        ));
+        assert!(matches!(
+            apply_event_overrides(&conn, "missing", &title, &[]),
+            Err(DbError::NotFound(_))
+        ));
+        delete_entry(&f.group, &f.event).unwrap();
+        assert!(matches!(
+            apply_event_overrides(&conn, &f.event, &title, &[]),
+            Err(DbError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn project_writes_leave_the_group_file_unchanged() {
+        let f = fixture();
+        let conn = attached(&f);
+        let before = get_event(&f.group, &f.event).unwrap();
+        apply_event_overrides(
+            &conn,
+            &f.event,
+            &set_of(&[("title", "\"Duel\""), ("laneId", "null")]),
+            &[],
+        )
+        .unwrap();
+        create_event(&conn, &input("Mine")).unwrap();
+        assert_eq!(get_event(&f.group, &f.event).unwrap(), before);
+        assert_eq!(list_events(&f.group, None).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn standalone_project_keeps_own_events_without_a_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_project(&dir.path().join("p.db"), "P", None).unwrap();
+        seed_builtin_types(&conn).unwrap();
+        let own = create_event(&conn, &input("Own")).unwrap();
+        let listed = list_events(&conn, None).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].event, own);
+        assert_eq!(listed[0].source, EventSource::Own);
+        assert!(matches!(
+            get_effective_event(&conn, "missing"),
+            Err(DbError::NotFound(_))
+        ));
+        assert!(matches!(
+            apply_event_overrides(&conn, "missing", &set_of(&[("title", "\"x\"")]), &[]),
+            Err(DbError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn ties_sort_by_created_at_then_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _, _) = fresh_group(dir.path());
+        let year = date(1200, None, None);
+        let first = create_event(
+            &conn,
+            &scheduled("First", year.clone()).with_precision(Precision::Year),
+        )
+        .unwrap();
+        let second = create_event(
+            &conn,
+            &scheduled("Second", year).with_precision(Precision::Year),
+        )
+        .unwrap();
+        let u1 = create_event(&conn, &input("U1")).unwrap();
+        let u2 = create_event(&conn, &input("U2")).unwrap();
+
+        let mut dated = vec![first.clone(), second.clone()];
+        dated.sort_by_key(|e| (e.created_at, e.id.clone()));
+        let mut undated = vec![u1, u2];
+        undated.sort_by_key(|e| (e.created_at, e.id.clone()));
+
+        let ids: Vec<String> = list_events(&conn, None)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.event.id)
+            .collect();
+        let expected: Vec<String> = dated.iter().chain(&undated).map(|e| e.id.clone()).collect();
+        assert_eq!(ids, expected);
+        let unscheduled: Vec<String> = list_unscheduled(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.event.id)
+            .collect();
+        assert_eq!(
+            unscheduled,
+            undated.iter().map(|e| e.id.clone()).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn group_lane_deletion_clears_group_and_own_events() {
+        let f = fixture();
+        let conn = attached(&f);
+        delete_lane(&f.group, &f.lane1).unwrap();
+        assert_eq!(get_event(&conn, &f.event).unwrap().lane_id, None);
+        assert_eq!(
+            get_effective_event(&conn, &f.event).unwrap().source,
+            EventSource::Group
+        );
+
+        let lane = create_lane(&f.group, "Keep").unwrap();
+        let own = create_event(
+            &f.group,
+            &EventInput {
+                lane_id: Some(lane.id.clone()),
+                ..input("Own")
+            },
+        )
+        .unwrap();
+        delete_lane(&f.group, &lane.id).unwrap();
+        let after = get_event(&f.group, &own.id).unwrap();
+        assert_eq!(after.lane_id, None);
+        assert_eq!(after.title, "Own");
+    }
+
+    #[test]
+    fn place_deleted_in_group_reads_as_no_place() {
+        let f = fixture();
+        let hall = create_entry(&f.group, &character_type(&f.group), Some("Hall"))
+            .unwrap()
+            .id;
+        let feast = create_event(
+            &f.group,
+            &EventInput {
+                location_entry_id: Some(hall.clone()),
+                ..input("Feast")
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            get_event(&f.group, &feast.id).unwrap().location_entry_id,
+            Some(hall.clone())
+        );
+        delete_entry(&f.group, &hall).unwrap();
+        let conn = attached(&f);
+        assert_eq!(get_event(&conn, &feast.id).unwrap().location_entry_id, None);
+        assert_eq!(
+            get_event(&f.group, &feast.id).unwrap().location_entry_id,
+            None
+        );
+    }
+
+    #[test]
+    fn project_and_group_handles_stay_unique() {
+        let f = fixture();
+        let conn = attached(&f);
+        let own = create_event(&conn, &input("Battle")).unwrap();
+        let own_handle = crate::db::entries::get_entry(&conn, &own.id)
+            .unwrap()
+            .handle;
+        let group_handle = crate::db::effective_entries::get_effective_entry(&conn, &f.event)
+            .unwrap()
+            .handle;
+        assert_ne!(own_handle, group_handle);
+    }
+
+    #[test]
+    fn moved_events_stay_readable_on_both_sides() {
+        let f = fixture();
+        let conn = attached(&f);
+        let mine = create_event(&conn, &input("Mine")).unwrap();
+        crate::db::entry_move::move_to_group(&conn, &f.group, &mine.id).unwrap();
+        let in_group = get_effective_event(&conn, &mine.id).unwrap();
+        assert_eq!(in_group.source, EventSource::Group);
+        assert_eq!(in_group.event.title, "Mine");
+
+        crate::db::entry_move::move_to_project(&conn, &f.group, &f.event).unwrap();
+        let back = get_effective_event(&conn, &f.event).unwrap();
+        assert_eq!(back.source, EventSource::Own);
+        assert_eq!(back.event.title, "Battle");
+        assert_eq!(back.event.participants, vec![f.ann.clone()]);
+        assert_eq!(back.event.start, Some(date(1850, Some(6), Some(2))));
+    }
 }
