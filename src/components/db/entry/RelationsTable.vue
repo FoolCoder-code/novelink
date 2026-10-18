@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, useId, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ArrowLeftRight, X } from 'lucide-vue-next'
 import EntityShape from '@/components/db/EntityShape.vue'
 import ViewBar from '@/components/db/ViewBar.vue'
 import { isIpcError } from '@/api/ipc'
@@ -13,37 +12,35 @@ import {
   createRelation,
   deleteRelation,
   deleteRelationAlias,
-  inheritEntryRelations,
   isEntryRelationsInherited,
   listRelationAliases,
   listRelationEnds,
   listRelationKinds,
-  previewRestoreEntryRelations,
   renameRelationAlias,
-  restoreEntryRelations,
   setRelationAliasesEnabled,
   setRelationBidirectional,
   updateRelationKind,
   type RelationAlias,
 } from '@/api/timeline'
-import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
-import { recordSaved } from '@/stores/saveStamp'
 import { useToastStore } from '@/stores/toast'
 import OriginBadge from '@/components/OriginBadge.vue'
-import { aliasMention, buildRelRows, otherOf, type Direction, type RelRow } from './relationRows'
-import { editedOnOtherPage, holdsNoAliases, isEditable, isGroupRow, isLocked, isOneWaySource } from './relationRules'
+import { aliasMention, buildRelRows, otherOf, type RelRow } from './relationRows'
+import { editedOnOtherPage, isEditable, isGroupRow, isLocked, isOneWaySource } from './relationRules'
 import { countCounterparts, groupRows } from './relationGroups'
-import { useTargetSearch } from './useTargetSearch'
-import { NEW_KIND, useKindSuggest } from './useKindSuggest'
+import { useKindSuggest } from './useKindSuggest'
 import AliasList from './AliasList.vue'
+import KindCombobox from './KindCombobox.vue'
+import RelationAddForm from './RelationAddForm.vue'
+import RelationAliasForm from './RelationAliasForm.vue'
+import RelationAliasesCell from './RelationAliasesCell.vue'
+import RelationInheritActions from './RelationInheritActions.vue'
 
 const props = defineProps<{ entryId: string; handle: string; inheritable?: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
 
 const db = useDbStore()
 const toast = useToastStore()
-const confirm = useConfirmStore()
 const label = useLabel()
 const { entryPath } = useEntryNavigation()
 const uid = useId()
@@ -110,43 +107,9 @@ function toggleList(row: RelRow, side: ListSide) {
 
 const kinds = ref<string[]>([])
 const newKind = ref('')
-const {
-  kindText,
-  kindActive,
-  kindOptions,
-  kindListId,
-  kindOptionId,
-  kindActiveId,
-  openKinds,
-  closeKinds,
-  setKindText,
-  moveKindActive,
-} = useKindSuggest(uid, kinds, newKind)
-const selfIsSource = ref(true)
-const bidirectional = ref(false)
-const addDirection = computed<Direction>(() => (bidirectional.value ? 'both' : selfIsSource.value ? 'out' : 'in'))
+const suggest = useKindSuggest(uid, kinds, newKind)
+const { kindText, kindActive, kindOptions, openKinds, closeKinds, setKindText, moveKindActive } = suggest
 const selfName = computed(() => names.value[props.entryId]?.name ?? label('此條目', 'This entry'))
-// The chip on the left is always this entry, so an incoming relation points left.
-const addArrows = computed(() => {
-  const d = addDirection.value
-  if (d === 'both') return { lead: '↔', tail: '↔' }
-  return d === 'in' ? { lead: '←', tail: '—' } : { lead: '—', tail: '→' }
-})
-const preview = computed(() => {
-  const target = picked.value?.name ?? label('對象', 'Target')
-  const kind = newKind.value.trim() || label('種類', 'Kind')
-  if (bidirectional.value) return `${selfName.value} ↔${kind}↔ ${target}`
-  return selfIsSource.value ? `${selfName.value} —${kind}→ ${target}` : `${target} —${kind}→ ${selfName.value}`
-})
-const { query, picked, results, open, activeIndex, onQuery, pick, clear, optionId, onComboKey } = useTargetSearch({
-  idPrefix: uid,
-  search: (text) => db.lookup.search(text, null),
-  excludeId: () => props.entryId,
-  onEdit: () => (invalid.value = null),
-})
-const listId = `${uid}-list`
-const comboId = `${uid}-target`
-const kindId = `${uid}-kind`
 
 function reportError(e: unknown) {
   if (isIpcError(e) && e.code === 'notFound') toast.push(label('這是群組的關係，請在群組中修改', 'This relation belongs to the group'))
@@ -188,6 +151,11 @@ async function load() {
   } catch (e) {
     if (props.entryId === id) toast.pushError(e)
   }
+}
+
+async function reloadAfterWrite() {
+  await load()
+  emit('changed')
 }
 
 async function mutate(task: () => Promise<unknown>): Promise<boolean> {
@@ -235,19 +203,19 @@ function typeKind(key: string, event: Event) {
   openKinds(key)
 }
 
-function pickKind(key: string, kind: string, row: RelRow | null) {
+function pickKind(row: RelRow, kind: string) {
   closeKinds()
-  if (key === NEW_KIND) newKind.value = kind
-  else if (row) void commitKind(row, kind)
+  void commitKind(row, kind)
 }
 
-function onKindKey(event: KeyboardEvent, key: string, row: RelRow | null) {
+function onKindKey(event: KeyboardEvent, row: RelRow) {
+  const key = row.relation.id
   const options = kindOptions(key)
   if (event.key === 'Escape') {
     if (options.length > 0) {
       event.preventDefault()
       closeKinds()
-    } else if (row) {
+    } else {
       revertKind(row, event)
     }
     return
@@ -257,56 +225,16 @@ function onKindKey(event: KeyboardEvent, key: string, row: RelRow | null) {
     event.preventDefault()
     moveKindActive(key, event.key === 'ArrowDown' ? 1 : -1)
   } else if (event.key === 'Enter') {
+    event.preventDefault()
     const choice = options[kindActive.value]
-    if (choice !== undefined) {
-      event.preventDefault()
-      pickKind(key, choice, row)
-    } else if (row) {
-      event.preventDefault()
-      void commitKind(row, valueOf(event))
-    }
+    if (choice !== undefined) pickKind(row, choice)
+    else void commitKind(row, valueOf(event))
   }
 }
 
 async function removeRelation(row: RelRow) {
   confirmingId.value = null
   await mutate(() => deleteRelation(row.relation.id))
-}
-
-// Inherit and restore change which group relations the entry holds, so the table reloads.
-async function changeInheritance(write: () => Promise<boolean>) {
-  try {
-    await write()
-  } catch (e) {
-    toast.pushError(e)
-    return
-  }
-  await load()
-  emit('changed')
-}
-
-function inheritRelations() {
-  return changeInheritance(() => recordSaved(inheritEntryRelations(props.entryId)))
-}
-
-async function restoreRelations() {
-  let removed: number
-  try {
-    removed = await previewRestoreEntryRelations(props.entryId)
-  } catch (e) {
-    toast.pushError(e)
-    return
-  }
-  const ok = await confirm.ask({
-    title: label('還原關係與稱呼', 'Restore relations and aliases'),
-    text: label(
-      `還原會丟掉此條目在專案中對關係與稱呼的修改，並移除專案中 ${removed} 條自有的關係，回到群組的內容。`,
-      `Restore drops the project changes to relations and aliases, removes ${removed} project-owned relations, and returns to the group.`,
-    ),
-    confirmLabel: label('還原', 'Restore'),
-    danger: true,
-  })
-  if (ok) await changeInheritance(() => recordSaved(restoreEntryRelations(props.entryId)))
 }
 
 function mentionFor(row: RelRow, alias: RelationAlias, index: number): string | null {
@@ -373,31 +301,8 @@ async function removeAlias(alias: RelationAlias) {
   await mutate(() => deleteRelationAlias(alias.id))
 }
 
-async function addRelation() {
-  const kind = newKind.value.trim()
-  const target = picked.value
-  if (!kind) {
-    invalid.value = 'newKind'
-    toast.push(label('請輸入關係種類', 'Enter a relation kind'))
-    return
-  }
-  if (!target) {
-    invalid.value = 'target'
-    toast.push(label('請選擇對象', 'Choose a target'))
-    return
-  }
-  if (target.id === props.entryId) {
-    invalid.value = 'target'
-    toast.push(label('不能與自己建立關係', 'Cannot relate an entry to itself'))
-    return
-  }
-  invalid.value = null
-  const [source, dest] =
-    addDirection.value === 'in' ? [target.id, props.entryId] : [props.entryId, target.id]
-  const ok = await mutate(() => createRelation(source, dest, kind, bidirectional.value))
-  if (!ok) return
-  newKind.value = ''
-  clear()
+function createEntryRelation(source: string, dest: string, kind: string, bidirectional: boolean) {
+  return mutate(() => createRelation(source, dest, kind, bidirectional))
 }
 
 watch(
@@ -417,16 +322,12 @@ watch(
   <section class="rt" aria-labelledby="rt-title">
     <div class="rt__head">
       <h2 id="rt-title" class="rt__title">{{ label('關係', 'Relations') }}</h2>
-      <template v-if="inheritable && inherited !== null">
-        <span v-if="inherited" class="nl-tag rt__inherited">{{ label('已繼承', 'Inherited') }}</span>
-        <button v-if="!inherited" type="button" class="nl-btn nl-btn--secondary nl-btn--sm rt__inherit" @click="inheritRelations">
-          {{ label('繼承此條目的關係與稱呼', 'Inherit relations and aliases') }}
-        </button>
-        <button v-else type="button" class="nl-btn nl-btn--secondary nl-btn--sm rt__restore" @click="restoreRelations">
-          {{ label('還原', 'Restore') }}
-        </button>
-        <span v-if="!inherited" class="nl-help">{{ label('稱呼請在群組頁面或繼承後設定', 'Set aliases in the group page or after inheriting') }}</span>
-      </template>
+      <RelationInheritActions
+        v-if="inheritable && inherited !== null"
+        :entry-id="entryId"
+        :inherited="inherited === true"
+        @changed="reloadAfterWrite"
+      />
     </div>
     <ViewBar
       :group-options="groupOptions"
@@ -497,42 +398,20 @@ watch(
                 </span>
                 <span v-else-if="part === 'kind' && isLocked(row)" class="rt__party">{{ row.relation.kind }}</span>
                 <span v-else-if="part === 'kind'" class="rt__kind-wrap">
-                  <input
-                    class="nl-input rt__kind"
-                    type="text"
-                    role="combobox"
-                    aria-autocomplete="list"
+                  <KindCombobox
+                    :suggest="suggest"
+                    :suggest-key="row.relation.id"
+                    :model-value="kindText[row.relation.id] ?? row.relation.kind"
+                    :invalid="invalid === kindField(row)"
+                    input-class="nl-input rt__kind"
                     :aria-label="label('種類', 'Kind')"
-                    :value="kindText[row.relation.id] ?? row.relation.kind"
-                    :aria-invalid="invalid === kindField(row) ? 'true' : undefined"
-                    :aria-expanded="kindOptions(row.relation.id).length > 0 ? 'true' : 'false'"
-                    :aria-controls="kindListId(row.relation.id)"
-                    :aria-activedescendant="kindActiveId(row.relation.id)"
                     @input="typeKind(row.relation.id, $event)"
                     @focus="openKinds(row.relation.id)"
                     @blur="closeKinds"
                     @change="commitKind(row, valueOf($event))"
-                    @keydown="onKindKey($event, row.relation.id, row)"
+                    @keydown="onKindKey($event, row)"
+                    @pick="pickKind(row, $event)"
                   />
-                  <ul
-                    v-if="kindOptions(row.relation.id).length > 0"
-                    :id="kindListId(row.relation.id)"
-                    role="listbox"
-                    :aria-label="label('種類', 'Kind')"
-                    class="rt__list rt__list--kind"
-                  >
-                    <li
-                      v-for="(kind, i) in kindOptions(row.relation.id)"
-                      :id="kindOptionId(row.relation.id, i)"
-                      :key="kind"
-                      role="option"
-                      :aria-selected="i === kindActive ? 'true' : 'false'"
-                      class="rt__option"
-                      @mousedown.prevent="pickKind(row.relation.id, kind, row)"
-                    >
-                      {{ kind }}
-                    </li>
-                  </ul>
                 </span>
                 <span v-else class="rt__arrow" aria-hidden="true">{{ arrowText(row, part) }}</span>
               </template>
@@ -554,27 +433,12 @@ watch(
             </template>
             <span v-else-if="row.relation.bidirectional" class="rt__switch-label">{{ label('雙向', 'Two-way') }}</span>
           </td>
-          <td class="rt__aliases-cell">
-            <span
-              v-if="holdsNoAliases(row, entryId)"
-              class="rt__no-aliases"
-              role="img"
-              :aria-label="label('此端沒有稱呼', 'No aliases on this side')"
-              :title="label('此端沒有稱呼', 'No aliases on this side')"
-            >
-              <X :size="14" aria-hidden="true" />
-            </span>
-            <button
-              v-else-if="!isLocked(row)"
-              type="button"
-              role="switch"
-              class="nl-switch__track"
-              data-testid="aliases-switch"
-              :aria-label="`${row.relation.kind} · ${nameOf(row.otherId)} ${label('稱呼', 'Aliases')}`"
-              :aria-checked="row.relation.aliasesEnabled ? 'true' : 'false'"
-              @click="setAliasesEnabled(row)"
-            />
-          </td>
+          <RelationAliasesCell
+            :row="row"
+            :entry-id="entryId"
+            :other-name="nameOf(row.otherId)"
+            @toggle="setAliasesEnabled(row)"
+          />
           <td class="rt__names-cell" :class="{ 'rt__names--off': !row.relation.aliasesEnabled }">
             <span v-if="!row.relation.aliasesEnabled" class="nl-help rt__aliases-off">
               {{ label('稱呼已停用', 'Aliases are off') }}
@@ -594,18 +458,14 @@ watch(
             <span v-if="isOneWaySource(row, entryId)" class="nl-help">
               {{ label('稱呼請在被指向的條目頁面設定', 'Set names on the pointed-at entry') }}
             </span>
-            <form v-if="isEditable(row)" class="rt__alias-form" @submit.prevent="addAlias(row)">
-              <input
-                v-model="aliasDrafts[row.relation.id]"
-                type="text"
-                class="nl-input rt__alias-input"
-                :aria-label="`${label('對方對此條目的稱呼', 'Their names for this')} ${label('新增關係別名', 'Add alias')}`"
-                :placeholder="label('新別名', 'New alias')"
-                :aria-invalid="invalid === aliasField(row) ? 'true' : undefined"
-                @input="invalid = null"
-              />
-              <button type="submit" class="nl-btn nl-btn--secondary nl-btn--xs">{{ label('新增', 'Add') }}</button>
-            </form>
+            <RelationAliasForm
+              v-if="isEditable(row)"
+              :model-value="aliasDrafts[row.relation.id]"
+              :invalid="invalid === aliasField(row)"
+              @update:model-value="aliasDrafts[row.relation.id] = $event"
+              @edit="invalid = null"
+              @submit="addAlias(row)"
+            />
           </td>
           <td class="rt__names-cell" :class="{ 'rt__names--off': !row.relation.aliasesEnabled }">
             <AliasList
@@ -649,123 +509,20 @@ watch(
     </table>
     </div>
 
-    <form
-      class="rt__form"
-      :class="{ 'nl-locked': dimmed }"
-      :aria-disabled="dimmed ? 'true' : undefined"
-      :inert="dimmed || undefined"
-      :aria-label="label('新增關係', 'Add relation')"
-      @submit.prevent="addRelation"
-    >
-      <button
-        type="button"
-        class="nl-btn nl-btn--ghost nl-btn--xs rt__swap"
-        :disabled="bidirectional"
-        :aria-label="label('交換方向', 'Swap direction')"
-        @click="selfIsSource = !selfIsSource"
-      >
-        <ArrowLeftRight :size="14" aria-hidden="true" />
-      </button>
-      <div class="rt__field">
-        <span class="nl-label">{{ label('此條目', 'This entry') }}</span>
-        <span class="rt__chip">{{ selfName }}</span>
-      </div>
-      <span class="rt__arrow" aria-hidden="true">{{ addArrows.lead }}</span>
-      <div class="rt__field rt__kind-wrap">
-        <label class="nl-label" :for="kindId">{{ label('種類', 'Kind') }}</label>
-        <input
-          :id="kindId"
-          type="text"
-          role="combobox"
-          aria-autocomplete="list"
-          class="nl-input rt__form-kind"
-          :value="newKind"
-          :aria-invalid="invalid === 'newKind' ? 'true' : undefined"
-          :aria-expanded="kindOptions(NEW_KIND).length > 0 ? 'true' : 'false'"
-          :aria-controls="kindListId(NEW_KIND)"
-          :aria-activedescendant="kindActiveId(NEW_KIND)"
-          @input="typeKind(NEW_KIND, $event)"
-          @focus="openKinds(NEW_KIND)"
-          @blur="closeKinds"
-          @keydown="onKindKey($event, NEW_KIND, null)"
-        />
-        <ul
-          v-if="kindOptions(NEW_KIND).length > 0"
-          :id="kindListId(NEW_KIND)"
-          role="listbox"
-          :aria-label="label('種類', 'Kind')"
-          class="rt__list rt__list--kind"
-        >
-          <li
-            v-for="(kind, i) in kindOptions(NEW_KIND)"
-            :id="kindOptionId(NEW_KIND, i)"
-            :key="kind"
-            role="option"
-            :aria-selected="i === kindActive ? 'true' : 'false'"
-            class="rt__option"
-            @mousedown.prevent="pickKind(NEW_KIND, kind, null)"
-          >
-            {{ kind }}
-          </li>
-        </ul>
-      </div>
-      <span class="rt__arrow" aria-hidden="true">{{ addArrows.tail }}</span>
-
-      <div class="rt__combo rt__field">
-        <label class="nl-label" :for="comboId">{{ label('對象', 'Target') }}</label>
-        <input
-          :id="comboId"
-          v-model="query"
-          type="text"
-          class="nl-input"
-          role="combobox"
-          aria-autocomplete="list"
-          :aria-invalid="invalid === 'target' ? 'true' : undefined"
-          :aria-expanded="open ? 'true' : 'false'"
-          :aria-controls="listId"
-          :aria-activedescendant="open && activeIndex >= 0 ? optionId(activeIndex) : undefined"
-          @input="onQuery"
-          @focus="onQuery"
-          @blur="open = false"
-          @keydown="onComboKey"
-        />
-        <ul v-if="open" :id="listId" role="listbox" :aria-label="label('對象', 'Target')" class="rt__list">
-          <li
-            v-for="(entry, i) in results"
-            :id="optionId(i)"
-            :key="entry.id"
-            role="option"
-            :aria-selected="i === activeIndex ? 'true' : 'false'"
-            class="rt__option"
-            @mousedown.prevent="pick(entry)"
-          >
-            {{ entry.name }}
-          </li>
-        </ul>
-      </div>
-
-      <div class="rt__field">
-        <span :id="`${uid}-new-bi`" class="nl-label">{{ label('雙向', 'Two-way') }}</span>
-        <div class="rt__switch-box">
-          <button
-            type="button"
-            role="switch"
-            class="nl-switch__track"
-            :aria-labelledby="`${uid}-new-bi`"
-            :aria-checked="bidirectional ? 'true' : 'false'"
-            @click="bidirectional = !bidirectional"
-          />
-        </div>
-      </div>
-
-      <button type="submit" class="nl-btn nl-btn--secondary nl-btn--sm">＋ {{ label('新增關係', 'Add relation') }}</button>
-      <p class="rt__preview" aria-live="polite">{{ preview }}</p>
-      <p class="nl-help rt__note">{{ label('稱呼請在被指向的條目頁面設定', 'Names are set on the pointed-at entry page') }}</p>
-    </form>
+    <RelationAddForm
+      v-model:invalid="invalid"
+      :uid="uid"
+      :entry-id="entryId"
+      :self-name="selfName"
+      :suggest="suggest"
+      :new-kind="newKind"
+      :dimmed="dimmed"
+      :create="createEntryRelation"
+    />
   </section>
 </template>
 
-<style scoped>
+<style>
 .rt {
   display: grid;
   gap: var(--space-3);
