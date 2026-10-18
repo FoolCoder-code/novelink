@@ -1,5 +1,5 @@
 import { computed, ref, type Ref } from 'vue'
-import { resolveMention } from '@/api/mention'
+import { resolveMention, resolveMentionIds } from '@/api/mention'
 import { listEntrySummaries, type EntrySummary } from '@/api/summary'
 import { listDerivedAliases } from '@/api/timeline'
 import { mentionTriggerAt, type MentionTrigger } from '@/db/mention'
@@ -60,8 +60,15 @@ export function useMentionPicker(host: PickerHost) {
     pos.value = { top, left: Math.min(0, maxLeft) }
   }
 
+  /** Drops entries the resolver cannot find, such as ones deleted after the list was built. */
+  async function listLiveEntries(): Promise<EntrySummary[]> {
+    const list = await listEntrySummaries(null)
+    const results = await resolveMentionIds(list.map((s) => ({ entryId: s.id })))
+    return list.filter((_, i) => results[i]?.status === 'ok')
+  }
+
   async function entryStage(query: string): Promise<PickItem[]> {
-    entryList ??= await listEntrySummaries(null)
+    entryList ??= await listLiveEntries()
     return entryItems(entryList, query)
   }
 

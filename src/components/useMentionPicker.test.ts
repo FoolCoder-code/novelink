@@ -4,10 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { resolveMention } from '@/api/mention'
 import { listEntrySummaries, type EntrySummary } from '@/api/summary'
+import { resolveMentionIds } from '@/api/mention'
 import { listDerivedAliases } from '@/api/timeline'
 import { useMentionPicker } from './useMentionPicker'
 
-vi.mock('@/api/mention', () => ({ resolveMention: vi.fn() }))
+vi.mock('@/api/mention', () => ({ resolveMention: vi.fn(), resolveMentionIds: vi.fn() }))
 vi.mock('@/api/timeline', () => ({ listDerivedAliases: vi.fn() }))
 vi.mock('@/api/summary', () => ({ listEntrySummaries: vi.fn() }))
 
@@ -28,6 +29,7 @@ beforeEach(() => {
   vi.mocked(listEntrySummaries).mockResolvedValue([summary('e1', '林默', 'hero'), summary('e2', '沈舟', 'ann')])
   vi.mocked(resolveMention).mockResolvedValue({ status: 'resolved', entryId: 'e1' } as never)
   vi.mocked(listDerivedAliases).mockResolvedValue([])
+  vi.mocked(resolveMentionIds).mockImplementation(async (refs) => refs.map(() => ({ status: 'ok' }) as never))
 })
 
 describe('useMentionPicker refresh', () => {
@@ -49,6 +51,20 @@ describe('useMentionPicker refresh', () => {
   it('closes when no entry matches', async () => {
     const { picker } = setup()
     await picker.refresh('@zzz', 4)
+    expect(picker.open.value).toBe(false)
+  })
+
+  it('lists only the entries that still resolve', async () => {
+    vi.mocked(resolveMentionIds).mockResolvedValue([{ status: 'ok' }, { status: 'entryMissing' }] as never)
+    const { picker } = setup()
+    await picker.refresh('@', 1)
+    expect(picker.items.value.map((i) => i.key)).toEqual(['e1'])
+  })
+
+  it('closes when no listed entry still resolves', async () => {
+    vi.mocked(resolveMentionIds).mockResolvedValue([{ status: 'entryMissing' }, { status: 'entryMissing' }] as never)
+    const { picker } = setup()
+    await picker.refresh('@', 1)
     expect(picker.open.value).toBe(false)
   })
 
