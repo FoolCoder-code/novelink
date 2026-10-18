@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { RouterLink } from 'vue-router'
 import {
   ChevronFirst,
   ChevronLast,
@@ -31,7 +32,6 @@ import { getManuscriptTree } from '@/api/manuscript'
 import { listEntries } from '@/api/world'
 import ViewBar, { type ViewBarOption } from '@/components/db/ViewBar.vue'
 import LaneMenu, { type LaneOption } from '@/components/timeline/LaneMenu.vue'
-import EventPreview from '@/components/timeline/EventPreview.vue'
 import TimelineEventForm, { type EventFormMode } from '@/components/timeline/TimelineEventForm.vue'
 import TimelineEventList from '@/components/timeline/TimelineEventList.vue'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
@@ -185,8 +185,8 @@ const visibleTicks = computed(() => {
 })
 const unscheduledAll = computed(() => events.value.filter((e) => e.event.start === null))
 const unscheduled = computed(() => sortEvents(unscheduledAll.value, sort.value))
-const panelOpen = computed(() => mode.value === 'create' || mode.value === 'edit')
-const formMode = computed<EventFormMode>(() => (mode.value === 'edit' ? 'edit' : 'create'))
+const panelOpen = computed(() => mode.value !== 'idle')
+const formMode = computed<EventFormMode>(() => (mode.value === 'idle' ? 'view' : mode.value))
 const inherited = computed(() => mode.value !== 'create' && selected.value !== null && selected.value.source !== 'own')
 /** The event's location is the only database entry it references, so it is what 「在設定庫開啟」 opens. */
 const openInDb = computed(() => {
@@ -195,6 +195,7 @@ const openInDb = computed(() => {
   if (!entry) return null
   return `${isGroup.value ? '/group/db' : '/db'}/${entry.typeId}/${entry.id}`
 })
+const canDelete = computed(() => mode.value === 'view' && selected.value?.source === 'own')
 const overridden = computed<EventField[]>(() => (selected.value?.overriddenFields ?? []) as EventField[])
 const isDirty = computed(
   () => (mode.value === 'create' || mode.value === 'edit') && JSON.stringify(draft.value) !== snapshot.value,
@@ -253,9 +254,11 @@ const ghost = computed(() => {
   }
 })
 
-/** The open form's draft, drawn on its lane. Null while the panel is closed or the schedule is not yet valid. */
+/** The open form's draft, drawn on its lane. Null unless an event is being created or edited, or its schedule is not yet valid. */
 const draftGhost = computed(() =>
-  panelOpen.value ? ghostSpan(draft.value, lanes.value, scale.value, zoom.value, windowStart.value, axisSpan.value.viewYears) : null,
+  mode.value === 'create' || mode.value === 'edit'
+    ? ghostSpan(draft.value, lanes.value, scale.value, zoom.value, windowStart.value, axisSpan.value.viewYears)
+    : null,
 )
 const draftTitle = computed(() => draft.value.title.trim() || label('新事件', 'New event'))
 
@@ -1189,23 +1192,18 @@ onMounted(async () => {
           :inherited="inherited"
           :overridden="overridden"
           :invalid-field="invalidField"
+          :deletable="canDelete"
           @submit="submit"
           @cancel="cancel"
+          @edit="startEdit"
+          @delete="removeSelected"
           @override="overrideField"
           @revert="revertField"
         />
+        <RouterLink v-if="openInDb && formMode === 'view'" class="tlv__open" :to="openInDb">
+          {{ isGroup ? label('在群組設定庫開啟', 'Open in group database') : label('在設定庫開啟', 'Open in database') }}
+        </RouterLink>
       </aside>
-      <Teleport defer to="#shell-inspector">
-        <EventPreview
-          :event="selected"
-          :lanes="lanes"
-          :entries="entries"
-          :db-path="openInDb"
-          :group="isGroup"
-          @edit="startEdit"
-          @delete="removeSelected"
-        />
-      </Teleport>
     </div>
   </section>
 </template>
@@ -1284,6 +1282,7 @@ onMounted(async () => {
 .tlv__tray-list { display: flex; flex-wrap: wrap; gap: 6px; margin: var(--space-2) 0 0; padding: 0; list-style: none; }
 .tlv__tray-list .nl-tag { touch-action: none; }
 .tlv__tray-list .nl-tag[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.tlv__open { display: flex; align-items: center; justify-content: center; height: 32px; margin-top: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); color: var(--ink); font-size: 14px; font-weight: 500; text-decoration: none; }
 .tlv__caption { margin: var(--space-3) 0 0; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
 .nl-btn:focus-visible, .nl-tag:focus-visible, .tlv__ev:focus-visible, .tlv__scale-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {

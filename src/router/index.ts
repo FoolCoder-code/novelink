@@ -82,7 +82,7 @@ function timelineRoutes(): RouteRecordRaw[] {
   return timelinePaths.map((path) => ({
     path,
     component: () => import('@/views/TimelineView.vue'),
-    meta: titledMeta(() => useLabel()('時間軸', 'Timeline'), { inspector: true }),
+    meta: titledMeta(() => useLabel()('時間軸', 'Timeline')),
   }))
 }
 
