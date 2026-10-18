@@ -1,5 +1,6 @@
 import { computed, nextTick, onMounted, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useToastStore, type ToastMessage } from '@/stores/toast'
 
 export interface Settleable {
   settle: () => Promise<void>
@@ -23,6 +24,9 @@ export function useFocusMode(options: {
   /** Bumped after the overlay closes, so the page editor reloads the text the overlay saved. */
   const pageKey = ref(0)
   let run = 0
+  const toast = useToastStore()
+  /** The latest toast raised in focus mode. The status bar is hidden there, so it shows once on exit. */
+  const queued = ref<ToastMessage | null>(null)
 
   async function enter() {
     const current = ++run
@@ -40,7 +44,26 @@ export function useFocusMode(options: {
     pageKey.value++
   }
 
-  watch(focusing, (on) => (on ? enter() : leave()))
+  function release() {
+    if (focusing.value || !queued.value) return
+    const { text, kind } = queued.value
+    queued.value = null
+    toast.push(text, kind)
+  }
+
+  watch(focusing, (on) => {
+    if (on) void enter()
+    else void leave().then(release)
+  })
+
+  watch(
+    () => toast.current,
+    (message) => {
+      if (!message || !focusing.value) return
+      queued.value = message
+      toast.clear()
+    },
+  )
 
   watch(
     () => focusing.value && options.missing.value,

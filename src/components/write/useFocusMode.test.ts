@@ -1,6 +1,8 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, defineComponent, reactive, ref, type Ref } from 'vue'
+import { createPinia, setActivePinia } from 'pinia'
+import { useToastStore } from '@/stores/toast'
 import { useFocusMode, type Settleable } from './useFocusMode'
 
 const route = reactive<{ path: string; query: Record<string, string> }>({ path: '/write/s1', query: {} })
@@ -49,6 +51,7 @@ function setup(options: { page?: Settleable; overlay?: Settleable; missing?: boo
 }
 
 beforeEach(() => {
+  setActivePinia(createPinia())
   route.path = '/write/s1'
   route.query = {}
   router.replace.mockReset()
@@ -122,5 +125,65 @@ describe('useFocusMode', () => {
     setup({ missing: false })
     await flushPromises()
     expect(router.replace).not.toHaveBeenCalled()
+  })
+})
+
+describe('useFocusMode toast queue', () => {
+  it('holds toasts raised in focus mode and shows the latest once on exit', async () => {
+    route.query = { mode: 'focus' }
+    setup()
+    await flushPromises()
+    const toast = useToastStore()
+    toast.push('first')
+    toast.push('second', 'info')
+    await flushPromises()
+    expect(toast.current).toBeNull()
+
+    const push = vi.spyOn(toast, 'push')
+    route.query = {}
+    await flushPromises()
+    expect(push).toHaveBeenCalledTimes(1)
+    expect(toast.current?.text).toBe('second')
+    expect(toast.current?.kind).toBe('info')
+  })
+
+  it('leaves toasts raised outside focus mode in the store', async () => {
+    setup()
+    const toast = useToastStore()
+    toast.push('before focus')
+    await flushPromises()
+    expect(toast.current?.text).toBe('before focus')
+  })
+
+  it('shows nothing on exit when focus mode raised no toast', async () => {
+    route.query = { mode: 'focus' }
+    setup()
+    await flushPromises()
+    const toast = useToastStore()
+    route.query = {}
+    await flushPromises()
+    expect(toast.current).toBeNull()
+  })
+
+  it('keeps the queue when focus returns before the exit settles', async () => {
+    const overlay = holdingSettle()
+    route.query = { mode: 'focus' }
+    setup({ overlay })
+    await flushPromises()
+    const toast = useToastStore()
+    toast.push('kept')
+    await flushPromises()
+
+    route.query = {}
+    await flushPromises()
+    route.query = { mode: 'focus' }
+    await flushPromises()
+    overlay.release()
+    await flushPromises()
+    expect(toast.current).toBeNull()
+
+    route.query = {}
+    await flushPromises()
+    expect(toast.current?.text).toBe('kept')
   })
 })
