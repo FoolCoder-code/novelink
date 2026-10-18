@@ -608,11 +608,11 @@ mod tests {
     fn tables_arrive_on_both_files_and_keep_data() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(GROUP_MIGRATIONS.len(), 8);
-        assert_eq!(PROJECT_MIGRATIONS.len(), 13);
+        assert_eq!(PROJECT_MIGRATIONS.len(), 14);
         let group_path = dir.path().join("g.db");
         let g = create_group(&group_path, "G").unwrap();
         drop(create_ruleset(&g, &input("Old", vec![month("a", 1)])).unwrap());
-        g.execute_batch("DROP TABLE calendar_months; DROP TABLE calendar_rulesets; DROP TABLE graph_positions; DROP TABLE graph_settings; PRAGMA user_version = 5")
+        g.execute_batch("DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE calendar_months; DROP TABLE calendar_rulesets; DROP TABLE graph_positions; DROP TABLE graph_settings; PRAGMA user_version = 5")
             .unwrap();
         drop(g);
         let g = crate::db::open::open_group(&group_path).unwrap();
@@ -622,13 +622,13 @@ mod tests {
         let p = create_project(&dir.path().join("p.db"), "P", None).unwrap();
         p.execute_batch("CREATE TABLE entry_alias_additions (id TEXT PRIMARY KEY NOT NULL, group_entry_id TEXT NOT NULL, text TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0, key TEXT) STRICT;")
             .unwrap();
-        p.execute_batch("DROP TABLE calendar_months; DROP TABLE calendar_rulesets; DROP TABLE graph_positions; DROP TABLE graph_settings; DROP TABLE project_slot_overrides; DROP TABLE entry_name_overrides; ALTER TABLE manuscript_nodes DROP COLUMN word_count_all; PRAGMA user_version = 7")
+        p.execute_batch("DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE calendar_months; DROP TABLE calendar_rulesets; DROP TABLE graph_positions; DROP TABLE graph_settings; DROP TABLE project_slot_overrides; DROP TABLE entry_name_overrides; ALTER TABLE manuscript_nodes DROP COLUMN word_count_all; PRAGMA user_version = 7")
             .unwrap();
         drop(p);
         let (p, _) = open_project(&dir.path().join("p.db")).unwrap();
         assert_eq!(list_rulesets(&p, Origin::Project).unwrap().len(), 1);
         let version: i64 = p.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 13);
+        assert_eq!(version, 14);
     }
 
     #[test]

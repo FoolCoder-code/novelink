@@ -388,6 +388,37 @@ CREATE TABLE entry_name_overrides (
 ) STRICT;
 ";
 
+/// Project version 14: inherited group entries and their relation overlay. Group ids have no FK.
+/// A relation or alias overlay is keyed by the group's id; project-added aliases keep their own ids.
+const V14_PROJECT: &str = "
+CREATE TABLE inherited_entries (
+  group_entry_id TEXT PRIMARY KEY NOT NULL
+) STRICT;
+
+CREATE TABLE relation_overrides (
+  group_relation_id TEXT PRIMARY KEY NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1)),
+  kind TEXT,
+  bidirectional INTEGER CHECK (bidirectional IN (0, 1))
+) STRICT;
+
+CREATE TABLE relation_alias_overrides (
+  group_alias_id TEXT PRIMARY KEY NOT NULL,
+  text TEXT,
+  deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1))
+) STRICT;
+
+CREATE TABLE relation_alias_additions (
+  id TEXT PRIMARY KEY NOT NULL,
+  group_relation_id TEXT NOT NULL,
+  side TEXT NOT NULL CHECK (side IN ('source', 'target')),
+  text TEXT NOT NULL,
+  sort INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE INDEX relation_alias_additions_relation ON relation_alias_additions(group_relation_id);
+CREATE UNIQUE INDEX relation_alias_additions_unique_text ON relation_alias_additions(group_relation_id, side, text);
+";
+
 pub const PROJECT_MIGRATIONS: &[Step] = &[
     Step::Sql(concat!(common_ddl!(), project_ddl!())),
     Step::Sql(concat!(shared_v2_ddl!(), project_v2_ddl!())),
@@ -402,6 +433,7 @@ pub const PROJECT_MIGRATIONS: &[Step] = &[
     Step::Sql(V11_PROJECT),
     Step::Sql(V12_PROJECT),
     Step::Sql(V13_PROJECT),
+    Step::Sql(V14_PROJECT),
 ];
 
 /// Version 1 = shared DDL plus the group-only tables. Version 2 = unique indexes.
@@ -412,6 +444,7 @@ pub const PROJECT_MIGRATIONS: &[Step] = &[
 /// Version 10 (project) = slot overrides. Version 11 (project) and 8 (group) = no non-primary aliases.
 /// Version 12 (project) = scene word counts with punctuation.
 /// Version 13 (project) = entry name overrides of group entries.
+/// Version 14 (project) = inherited group entries and their relation overlay.
 pub const GROUP_MIGRATIONS: &[Step] = &[
     Step::Sql(concat!(common_ddl!(), group_ddl!())),
     Step::Sql(shared_v2_ddl!()),
@@ -517,6 +550,10 @@ mod tests {
         "entry_moves",
         "project_slot_overrides",
         "entry_name_overrides",
+        "inherited_entries",
+        "relation_overrides",
+        "relation_alias_overrides",
+        "relation_alias_additions",
     ];
     const GROUP_ONLY: &[&str] = &["members"];
 
@@ -566,9 +603,9 @@ mod tests {
         migrate(&mut g, Kind::Group).unwrap();
         assert_eq!(version(&g), 8);
         let mut p = create_project(&dir.path().join("p.db"), "P", None).unwrap();
-        assert_eq!(version(&p), 13);
+        assert_eq!(version(&p), 14);
         migrate(&mut p, Kind::Project).unwrap();
-        assert_eq!(version(&p), 13);
+        assert_eq!(version(&p), 14);
     }
 
     #[test]
@@ -802,8 +839,8 @@ mod tests {
                 (a.join().unwrap(), b.join().unwrap())
             });
             let (a, b) = (a.unwrap(), b.unwrap());
-            assert_eq!(version(&a), 13);
-            assert_eq!(version(&b), 13);
+            assert_eq!(version(&a), 14);
+            assert_eq!(version(&b), 14);
             assert_eq!(handles(&a), handles(&b));
         }
     }
@@ -909,8 +946,8 @@ mod tests {
                 });
                 (a.join().unwrap(), b.join().unwrap())
             });
-            assert_eq!(version(&a.unwrap()), 13);
-            assert_eq!(version(&b.unwrap()), 13);
+            assert_eq!(version(&a.unwrap()), 14);
+            assert_eq!(version(&b.unwrap()), 14);
         }
     }
 
@@ -1010,7 +1047,7 @@ mod tests {
              INSERT INTO project_slot_values (group_entry_id, slot_id, value_json) VALUES ('e1', 'ps1', '\"x\"');
              INSERT INTO entry_values (entry_id, slot_id, value_json) VALUES ('e1', 's1', '\"v\"');
              ALTER TABLE manuscript_nodes DROP COLUMN word_count_all;
-             DROP TABLE IF EXISTS entry_name_overrides; PRAGMA user_version = 10;",
+             DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS entry_name_overrides; PRAGMA user_version = 10;",
         ))
         .unwrap();
         conn
@@ -1023,7 +1060,7 @@ mod tests {
         let mut conn = v10_project_with_additions(&path);
         migrate(&mut conn, Kind::Project).unwrap();
         assert!(!table_names(&conn).contains("entry_alias_additions"));
-        assert_eq!(version(&conn), 13);
+        assert_eq!(version(&conn), 14);
         let index_exists: i64 = conn
             .query_row(
                 "SELECT count(*) FROM sqlite_master WHERE name LIKE 'entry_alias_additions%'",
@@ -1075,7 +1112,7 @@ mod tests {
         migrate(&mut conn, Kind::Project).unwrap();
         drop(conn);
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 13);
+        assert_eq!(version(&conn), 14);
         assert_eq!(
             conn.query_row("SELECT count(*) FROM entry_aliases", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
@@ -1092,7 +1129,7 @@ mod tests {
         conn.execute_batch(
             "INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort) VALUES ('a0', 'e1', 'Name', 1, 0);
              INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort) VALUES ('a1', 'e1', 'Old', 0, 1);
-             DROP TABLE IF EXISTS entry_name_overrides; PRAGMA user_version = 7;",
+             DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS entry_name_overrides; PRAGMA user_version = 7;",
         )
         .unwrap();
         migrate(&mut conn, Kind::Group).unwrap();
@@ -1171,14 +1208,14 @@ mod tests {
         let conn = open_project(&path).unwrap().0;
         conn.execute_batch(ADDITIONS_DDL).unwrap();
         conn.execute_batch(
-            "DROP TABLE calendar_months; DROP TABLE calendar_rulesets; DROP TABLE entry_moves; DROP TABLE project_slot_values; DROP TABLE project_slots; DROP TABLE project_slot_overrides; DROP TABLE graph_positions; DROP TABLE graph_settings; ALTER TABLE manuscript_nodes DROP COLUMN word_count_all; DROP TABLE IF EXISTS entry_name_overrides; PRAGMA user_version = 5",
+            "DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE calendar_months; DROP TABLE calendar_rulesets; DROP TABLE entry_moves; DROP TABLE project_slot_values; DROP TABLE project_slots; DROP TABLE project_slot_overrides; DROP TABLE graph_positions; DROP TABLE graph_settings; ALTER TABLE manuscript_nodes DROP COLUMN word_count_all; DROP TABLE IF EXISTS entry_name_overrides; PRAGMA user_version = 5",
         )
         .unwrap();
         insert_entry(&conn, "e1");
         drop(conn);
 
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 13);
+        assert_eq!(version(&conn), 14);
         let tables = table_names(&conn);
         assert!(tables.contains("project_slots") && tables.contains("project_slot_values"));
         let kept: i64 = conn
@@ -1194,13 +1231,13 @@ mod tests {
         drop(create_project(&path, "P", None).unwrap());
         let conn = open_project(&path).unwrap().0;
         conn.execute_batch(ADDITIONS_DDL).unwrap();
-        conn.execute_batch("DROP TABLE project_slot_overrides; ALTER TABLE manuscript_nodes DROP COLUMN word_count_all; DROP TABLE IF EXISTS entry_name_overrides; PRAGMA user_version = 9")
+        conn.execute_batch("DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE project_slot_overrides; ALTER TABLE manuscript_nodes DROP COLUMN word_count_all; DROP TABLE IF EXISTS entry_name_overrides; PRAGMA user_version = 9")
             .unwrap();
         insert_entry(&conn, "e1");
         drop(conn);
 
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 13);
+        assert_eq!(version(&conn), 14);
         assert!(table_names(&conn).contains("project_slot_overrides"));
         let kept: i64 = conn
             .query_row("SELECT count(*) FROM entries", [], |r| r.get(0))
@@ -1231,7 +1268,7 @@ mod tests {
         )
         .unwrap();
         migrate(&mut conn, Kind::Project).unwrap();
-        assert_eq!(version(&conn), 13);
+        assert_eq!(version(&conn), 14);
         let rows: Vec<(String, i64, i64)> = conn
             .prepare("SELECT id, word_count, word_count_all FROM manuscript_nodes ORDER BY id")
             .unwrap()
@@ -1251,11 +1288,11 @@ mod tests {
         let path = dir.path().join("p.db");
         drop(create_project(&path, "P", None).unwrap());
         let conn = open_project(&path).unwrap().0;
-        conn.execute_batch("DROP TABLE entry_name_overrides; PRAGMA user_version = 12")
+        conn.execute_batch("DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE entry_name_overrides; PRAGMA user_version = 12")
             .unwrap();
         drop(conn);
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 13);
+        assert_eq!(version(&conn), 14);
         assert!(table_names(&conn).contains("entry_name_overrides"));
     }
 
@@ -1265,16 +1302,16 @@ mod tests {
         let path = dir.path().join("p.db");
         drop(create_project(&path, "P", None).unwrap());
         let mut conn = open_project(&path).unwrap().0;
-        conn.execute_batch("PRAGMA user_version = 14").unwrap();
+        conn.execute_batch("PRAGMA user_version = 15").unwrap();
         let err = migrate(&mut conn, Kind::Project).unwrap_err();
         assert!(matches!(
             err,
             DbError::NewerSchema {
-                found: 14,
-                supported: 13
+                found: 15,
+                supported: 14
             }
         ));
-        assert_eq!(version(&conn), 14);
+        assert_eq!(version(&conn), 15);
     }
 
     /// A version-4 file: steps 1-4 run by hand, `user_version` = 4.
@@ -1382,4 +1419,33 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn version_fourteen_adds_the_relation_overlay_and_keeps_relations() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("p.db");
+        drop(create_project(&path, "P", None).unwrap());
+        {
+            let conn = open_project(&path).unwrap().0;
+            conn.execute_batch(
+                "INSERT INTO entries (id, type_id, created_at, updated_at) VALUES ('a', 't', 0, 0), ('b', 't', 0, 0);
+                 INSERT INTO relations (id, source_entry_id, target_entry_id, kind, created_at) VALUES ('r1', 'a', 'b', 'k', 0);
+                 DROP TABLE inherited_entries; DROP TABLE relation_overrides;
+                 DROP TABLE relation_alias_overrides; DROP TABLE relation_alias_additions;
+                 PRAGMA user_version = 13;",
+            )
+            .unwrap();
+        }
+        let (conn, _) = open_project(&path).unwrap();
+        assert_eq!(version(&conn), 14);
+        let tables = table_names(&conn);
+        for name in ["inherited_entries", "relation_overrides", "relation_alias_overrides", "relation_alias_additions"] {
+            assert!(tables.contains(name), "{name}");
+        }
+        assert_eq!(
+            conn.query_row("SELECT count(*) FROM relations WHERE id = 'r1'", [], |r| r.get::<_, i64>(0)).unwrap(),
+            1
+        );
+    }
+
 }
