@@ -32,6 +32,7 @@ import { countCounterparts, groupRows } from './relationGroups'
 import { useTargetSearch } from './useTargetSearch'
 import { NEW_KIND, useKindSuggest } from './useKindSuggest'
 import AliasList from './AliasList.vue'
+import RelationAliasForm from './RelationAliasForm.vue'
 import RelationAliasesCell from './RelationAliasesCell.vue'
 import RelationInheritActions from './RelationInheritActions.vue'
 
@@ -540,18 +541,14 @@ watch(
             <span v-if="isOneWaySource(row, entryId)" class="nl-help">
               {{ label('稱呼請在被指向的條目頁面設定', 'Set names on the pointed-at entry') }}
             </span>
-            <form v-if="isEditable(row)" class="rt__alias-form" @submit.prevent="addAlias(row)">
-              <input
-                v-model="aliasDrafts[row.relation.id]"
-                type="text"
-                class="nl-input rt__alias-input"
-                :aria-label="`${label('對方對此條目的稱呼', 'Their names for this')} ${label('新增關係別名', 'Add alias')}`"
-                :placeholder="label('新別名', 'New alias')"
-                :aria-invalid="invalid === aliasField(row) ? 'true' : undefined"
-                @input="invalid = null"
-              />
-              <button type="submit" class="nl-btn nl-btn--secondary nl-btn--xs">{{ label('新增', 'Add') }}</button>
-            </form>
+            <RelationAliasForm
+              v-if="isEditable(row)"
+              :model-value="aliasDrafts[row.relation.id]"
+              :invalid="invalid === aliasField(row)"
+              @update:model-value="aliasDrafts[row.relation.id] = $event"
+              @edit="invalid = null"
+              @submit="addAlias(row)"
+            />
           </td>
           <td class="rt__names-cell" :class="{ 'rt__names--off': !row.relation.aliasesEnabled }">
             <AliasList
