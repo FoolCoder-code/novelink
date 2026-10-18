@@ -146,6 +146,7 @@ pub fn event_get(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::relations_events::lanes::lane_create_impl;
     use crate::commands::relations_events::test_support::path_str;
     use crate::commands::session::session_create_group_impl;
     use crate::db::event_entries::EventInput;
@@ -169,6 +170,14 @@ mod tests {
             description: None,
             image: None,
             participants: Vec::new(),
+        }
+    }
+
+    fn unscheduled(title: &str) -> EventInput {
+        EventInput {
+            start: None,
+            precision: None,
+            ..scheduled(title, None, 0)
         }
     }
 
@@ -218,5 +227,182 @@ mod tests {
                 .code,
             "notFound"
         );
+    }
+
+    fn create_project_on(sessions: &Sessions, label: &str, folder: &str, group: Option<&str>) {
+        crate::commands::session::session_create_project_impl(
+            sessions, label, folder, "P", group, "blank", true, None,
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn group_events_list_by_lane_and_unscheduled() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        session_create_group_impl(
+            &sessions,
+            "g",
+            &path_str(&dir.path().join("g.db")),
+            "G",
+            true,
+            None,
+        )
+        .unwrap();
+        let lane = lane_create_impl(&sessions, "g", "主線").unwrap();
+        let e1 = add_event(
+            &sessions,
+            "g",
+            scheduled("開戰", Some(lane.id.clone()), 1990),
+        );
+        let e2 = add_event(&sessions, "g", scheduled("和談", None, 1980));
+        let e3 = add_event(&sessions, "g", unscheduled("未定"));
+
+        let all: Vec<String> = events_list_impl(&sessions, "g", None)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.event.id)
+            .collect();
+        assert_eq!(all, vec![e2, e1.clone(), e3.clone()]);
+        let in_lane = events_list_impl(&sessions, "g", Some(&lane.id)).unwrap();
+        assert_eq!(in_lane.len(), 1);
+        assert_eq!(in_lane[0].event.id, e1);
+        assert_eq!(
+            in_lane[0].source,
+            crate::db::event_entries::EventSource::Own
+        );
+        assert!(in_lane[0].overridden_fields.is_empty());
+        let unsched = events_unscheduled_impl(&sessions, "g").unwrap();
+        assert_eq!(unsched.len(), 1);
+        assert_eq!(unsched[0].event.id, e3);
+    }
+
+    #[test]
+    fn project_with_group_lists_group_events_as_group_source() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        let ppath = path_str(&dir.path().join("p.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
+        let group_event = add_event(&sessions, "g", scheduled("群組事件", None, 1990));
+        add_event(&sessions, "g", unscheduled("群組未定"));
+        create_project_on(&sessions, "p", &ppath, Some(&gpath));
+        let own_event = add_event(&sessions, "p", scheduled("自己事件", None, 2000));
+        add_event(&sessions, "p", unscheduled("自己未定"));
+
+        let listed = events_list_impl(&sessions, "p", None).unwrap();
+        assert_eq!(listed.len(), 4);
+        let grp = listed.iter().find(|e| e.event.id == group_event).unwrap();
+        assert_eq!(grp.source, crate::db::event_entries::EventSource::Group);
+        let own = listed.iter().find(|e| e.event.id == own_event).unwrap();
+        assert_eq!(own.source, crate::db::event_entries::EventSource::Own);
+        assert_eq!(events_unscheduled_impl(&sessions, "p").unwrap().len(), 2);
+        assert_eq!(
+            event_get_impl(&sessions, "p", &group_event).unwrap().source,
+            crate::db::event_entries::EventSource::Group
+        );
+    }
+
+    #[test]
+    fn project_without_group_wraps_own_events() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        create_project_on(&sessions, "p", &path_str(&dir.path().join("p.db")), None);
+        let id = add_event(&sessions, "p", scheduled("一", None, 1990));
+        let got = event_get_impl(&sessions, "p", &id).unwrap();
+        assert_eq!(got.source, crate::db::event_entries::EventSource::Own);
+        assert!(got.overridden_fields.is_empty());
+        assert_eq!(events_list_impl(&sessions, "p", None).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn project_rejects_event_writes_to_group_event() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
+        let group_event = add_event(&sessions, "g", scheduled("群組", None, 1990));
+        create_project_on(
+            &sessions,
+            "p",
+            &path_str(&dir.path().join("p.db")),
+            Some(&gpath),
+        );
+
+        let err = event_update_impl(&sessions, "p", &group_event, &scheduled("改", None, 1991))
+            .unwrap_err();
+        assert_eq!(err.code, "invalid");
+        let err = event_delete_impl(&sessions, "p", &group_event).unwrap_err();
+        assert_eq!(err.code, "invalid");
+        assert_eq!(
+            event_get_impl(&sessions, "p", &group_event)
+                .unwrap()
+                .event
+                .title,
+            "群組"
+        );
+    }
+
+    #[test]
+    fn project_applies_group_event_overrides_in_one_call() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
+        let group_event = add_event(&sessions, "g", scheduled("群組", None, 1990));
+        create_project_on(
+            &sessions,
+            "p",
+            &path_str(&dir.path().join("p.db")),
+            Some(&gpath),
+        );
+
+        let set = set_of(&[
+            ("start", serde_json::json!({"year": 1991})),
+            ("end", Value::Null),
+            ("precision", serde_json::json!("year")),
+            ("title", serde_json::json!("專案")),
+        ]);
+        event_overrides_apply_impl(&sessions, "p", &group_event, &set, &[]).unwrap();
+        let got = event_get_impl(&sessions, "p", &group_event).unwrap();
+        assert_eq!(got.event.title, "專案");
+        assert_eq!(got.event.start.map(|d| d.year), Some(1991));
+        assert_eq!(
+            got.overridden_fields,
+            ["end", "precision", "start", "title"]
+        );
+
+        let clear = ["start", "end", "precision", "title"].map(String::from);
+        event_overrides_apply_impl(&sessions, "p", &group_event, &BTreeMap::new(), &clear).unwrap();
+        let got = event_get_impl(&sessions, "p", &group_event).unwrap();
+        assert_eq!(got.event.title, "群組");
+        assert_eq!(got.source, crate::db::event_entries::EventSource::Group);
+    }
+
+    #[test]
+    fn overrides_apply_refuses_a_bad_change_and_writes_nothing() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
+        let group_event = add_event(&sessions, "g", scheduled("群組", None, 1990));
+        create_project_on(
+            &sessions,
+            "p",
+            &path_str(&dir.path().join("p.db")),
+            Some(&gpath),
+        );
+
+        let set = set_of(&[
+            ("title", serde_json::json!("改")),
+            ("start", serde_json::json!({"year": 2000})),
+            ("end", serde_json::json!({"year": 1980})),
+            ("precision", serde_json::json!("year")),
+        ]);
+        let err = event_overrides_apply_impl(&sessions, "p", &group_event, &set, &[]).unwrap_err();
+        assert_eq!(err.code, "invalid");
+        let got = event_get_impl(&sessions, "p", &group_event).unwrap();
+        assert_eq!(got.event.title, "群組");
+        assert!(got.overridden_fields.is_empty());
     }
 }
