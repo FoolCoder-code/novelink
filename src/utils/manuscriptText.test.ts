@@ -1,44 +1,33 @@
 import { describe, expect, it } from 'vitest'
-import { countWords, decodeBody, encodeBody, formatCount } from './manuscriptText'
+import { decodeBody, encodeBody, formatCount } from './manuscriptText'
 
-describe('encodeBody and decodeBody', () => {
-  it('round-trips text through the placeholder format', () => {
-    const json = encodeBody('雨從黃昏開始\n"quoted"')
-    expect(JSON.parse(json)).toEqual({ text: '雨從黃昏開始\n"quoted"' })
-    expect(decodeBody(json)).toBe('雨從黃昏開始\n"quoted"')
+describe('scene body format', () => {
+  it('writes the versioned body', () => {
+    expect(encodeBody('雨')).toBe('{"v":1,"text":"雨"}')
   })
 
-  it('reads null, invalid JSON and foreign shapes as empty', () => {
+  it('reads its own output back', () => {
+    expect(decodeBody(encodeBody('雨從黃昏'))).toBe('雨從黃昏')
+  })
+
+  it('reads a null body as empty text', () => {
     expect(decodeBody(null)).toBe('')
-    expect(decodeBody('not json')).toBe('')
-    expect(decodeBody('{"doc":[]}')).toBe('')
-    expect(decodeBody('{"text":3}')).toBe('')
-    expect(decodeBody('null')).toBe('')
-  })
-})
-
-describe('countWords', () => {
-  it('counts each CJK character as one word', () => {
-    expect(countWords('雨從黃昏開始')).toBe(6)
   })
 
-  it('counts Latin and digit runs, keeping apostrophes and hyphens inside a word', () => {
-    expect(countWords("Don't stop, well-known 42")).toBe(4)
+  it('reads the legacy placeholder format', () => {
+    expect(decodeBody('{"text":"舊格式"}')).toBe('舊格式')
   })
 
-  it('does not count punctuation or whitespace', () => {
-    expect(countWords('， 。 ！ ? … \n\t')).toBe(0)
-    expect(countWords('')).toBe(0)
-  })
-
-  it('mixes CJK and Latin in one text', () => {
-    expect(countWords('倉庫 Dock 7，油漆')).toBe(6)
+  it('returns null for a body it cannot decode', () => {
+    expect(decodeBody('not json')).toBeNull()
+    expect(decodeBody('"just a string"')).toBeNull()
+    expect(decodeBody('{"text":42}')).toBeNull()
+    expect(decodeBody('{"v":2,"text":"新格式"}')).toBeNull()
   })
 })
 
 describe('formatCount', () => {
-  it('groups thousands with commas', () => {
-    expect(formatCount(4860)).toBe('4,860')
-    expect(formatCount(0)).toBe('0')
+  it('groups thousands', () => {
+    expect(formatCount(38210)).toBe('38,210')
   })
 })

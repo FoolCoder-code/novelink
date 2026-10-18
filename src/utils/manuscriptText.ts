@@ -1,26 +1,33 @@
-/** Placeholder body format `{"text": "..."}` until the real editor defines its document shape. */
+/** Current scene body format. The legacy `{"text": "..."}` placeholder format still reads. */
+const BODY_VERSION = 1
+
 export function encodeBody(text: string): string {
-  return JSON.stringify({ text })
+  return JSON.stringify({ v: BODY_VERSION, text })
 }
 
-/** Reads the placeholder body. Anything that does not match the format reads as empty. */
-export function decodeBody(bodyJson: string | null): string {
+/**
+ * Stored text of a scene body. A null body is empty. Null means the body is in no known format,
+ * and the caller must not write over it.
+ */
+export function decodeBody(bodyJson: string | null): string | null {
   if (bodyJson === null) return ''
+  let parsed: unknown
   try {
-    const parsed: unknown = JSON.parse(bodyJson)
-    if (typeof parsed === 'object' && parsed !== null && 'text' in parsed && typeof parsed.text === 'string') {
-      return parsed.text
-    }
+    parsed = JSON.parse(bodyJson)
   } catch {
-    /* not JSON: treated as empty below */
+    return null
   }
-  return ''
+  if (typeof parsed !== 'object' || parsed === null || !('text' in parsed) || typeof parsed.text !== 'string') {
+    return null
+  }
+  if ('v' in parsed && parsed.v !== BODY_VERSION) return null
+  return parsed.text
 }
-
-const CJK_CHAR = /[぀-ヿ㐀-䶿一-鿿豈-﫿가-힯]/g
-const LATIN_WORD = /[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g
 
 /** Each CJK character and each Latin or digit run counts as one word. Punctuation does not count. */
+const CJK_CHAR = /[぀-ヿ㐀-䶿一-鿿豈-﫿가-힯]/g
+const LATIN_WORD = /[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g
+
 export function countWords(text: string): number {
   return (text.match(CJK_CHAR)?.length ?? 0) + (text.match(LATIN_WORD)?.length ?? 0)
 }
