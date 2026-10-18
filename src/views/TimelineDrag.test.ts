@@ -289,6 +289,22 @@ describe('TimelineView keyboard parity', () => {
     expect(updateEvent).toHaveBeenCalledWith('p', expect.objectContaining({ laneId: 'l1' }))
   })
 
+  it('keeps keyboard focus on the event across repeated lane changes', async () => {
+    vi.mocked(updateEvent).mockImplementation(async (id, input) => {
+      events = events.map((e) => (e.event.id === id ? { ...e, event: { ...e.event, ...input } } : e))
+      return events.find((e) => e.event.id === id)!.event
+    })
+    const { wrapper } = await mountView()
+    await wrapper.find('[data-event-id="p"]').trigger('keydown', { key: 'ArrowUp', altKey: true })
+    await flushPromises()
+    expect(updateEvent).toHaveBeenLastCalledWith('p', expect.objectContaining({ laneId: 'l1' }))
+    expect(document.activeElement?.getAttribute('data-event-id')).toBe('p')
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }))
+    await flushPromises()
+    expect(updateEvent).toHaveBeenLastCalledWith('p', expect.objectContaining({ laneId: 'l2' }))
+    expect(updateEvent).toHaveBeenCalledTimes(2)
+  })
+
   it('blocks a step past the representable year with one message', async () => {
     events = [evt('m', '遠方', year(MAX_YEAR), null, 'l1')]
     const { wrapper, push } = await mountView()

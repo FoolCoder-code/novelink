@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { ZoomIn, ZoomOut } from 'lucide-vue-next'
 import {
@@ -709,35 +709,43 @@ function onEventKey(event: KeyboardEvent, item: EffectiveEvent) {
   void moveByKey(item, action)
 }
 
+/** Keeps keyboard focus on an event after its write re-renders it in another lane or position. */
+async function focusEvent(id: string) {
+  await nextTick()
+  Array.from(mainEl.value?.querySelectorAll<HTMLElement>('[data-event-id]') ?? [])
+    .find((el) => el.dataset.eventId === id)
+    ?.focus()
+}
+
 /** Alt+arrow steps: move, end resize or lane change. The same save path as a drag. */
 async function moveByKey(item: EffectiveEvent, action: KeyboardAction) {
   const { start, end, laneId } = item.event
   if (start === null) return
   if (action.kind === 'lane') {
     const next = adjacentOwnLane(visibleOwnLaneIds(), laneId, action.delta)
-    if (next !== null) await commitSpan(item.event.id, { start, end }, next)
+    if (next !== null && (await commitSpan(item.event.id, { start, end }, next))) await focusEvent(item.event.id)
     return
   }
   const span = keyboardSpan(action.kind, { start, end }, action.units, scale.value)
-  if (!sameSpan(span, { start, end })) await commitSpan(item.event.id, span, laneId)
+  if (!sameSpan(span, { start, end }) && (await commitSpan(item.event.id, span, laneId))) await focusEvent(item.event.id)
 }
 
 function visibleOwnLaneIds(): string[] {
   return lanes.value.filter((lane) => lane.origin === 'own' && !hiddenLanes.value.includes(lane.id)).map((lane) => lane.id)
 }
 
-/** Validates, writes and reloads. Own events update in place. Inherited events override the changed fields. */
-async function commitSpan(id: string, span: Span, laneId: string | null) {
+/** Validates, writes and reloads. Own events update in place. Inherited events override the changed fields. Resolves true when written. */
+async function commitSpan(id: string, span: Span, laneId: string | null): Promise<boolean> {
   const item = events.value.find((e) => e.event.id === id)
-  if (!item) return
+  if (!item) return false
   if (formBlocks(id)) {
     toast.push(labelNow('請先儲存或捨棄此事件的變更', 'Save or discard this event first'), 'error')
-    return
+    return false
   }
   const issue = saveIssue(item, span, laneId)
   if (issue) {
     toast.push(labelNow(issue.zh, issue.en), 'error')
-    return
+    return false
   }
   try {
     const input = toInput(draftForSpan(item.event, span, laneId, scale.value))
@@ -747,12 +755,13 @@ async function commitSpan(id: string, span: Span, laneId: string | null) {
   } catch (e) {
     toast.pushError(e)
     await loadEvents()
-    return
+    return false
   }
   await loadEvents()
   refreshSelected(id)
   const [zh, en] = describeSpan(span, scale.value)
   announcement.value = label(`已更新 ${zh}`, `Updated ${en}`)
+  return true
 }
 
 /** Keeps the open panel on the event after a write, so it shows the stored dates. */
@@ -899,6 +908,7 @@ onMounted(async () => {
                 }"
                 :aria-pressed="item.event.event.id === selectedId"
                 :title="item.event.event.title"
+                :data-event-id="item.event.event.id"
                 @pointerdown="onEventDown($event, item.event, 'move')"
                 @pointermove="onDragMove"
                 @pointerup="onDragUp"
