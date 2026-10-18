@@ -56,6 +56,7 @@ import {
   rangeIssue,
   sameSpan,
   trackDrag,
+  withKeepFine,
   type DragAxis,
   type DragKind,
   type DragState,
@@ -80,6 +81,7 @@ import {
 } from '@/timeline/scale'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
+import { isKeybindHeld, TIMELINE_KEEP_FINE, useKeybindsStore, type ModifierState } from '@/stores/keybinds'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 
@@ -727,15 +729,21 @@ function onEventDown(event: PointerEvent, item: EffectiveEvent, kind: DragKind) 
   if (event.button !== 0 || start === null || (kind !== 'move' && end === null)) return
   dragClickSuppressed.value = false
   ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
-  drag.value = beginDrag(item.event.id, kind, { start, end }, item.event.laneId, { x: event.clientX, y: event.clientY })
+  drag.value = withKeepFine(beginDrag(item.event.id, kind, { start, end }, item.event.laneId, { x: event.clientX, y: event.clientY }), keepFineHeld(event))
   window.addEventListener('keydown', onDragKey, true)
+  window.addEventListener('keyup', onDragKeyUp, true)
+}
+
+/** Whether the keep-finer keybind is held in these modifier flags. Read live, so a rebind applies to the next move. */
+function keepFineHeld(flags: ModifierState): boolean {
+  return isKeybindHeld(useKeybindsStore().bindings[TIMELINE_KEEP_FINE].primary, flags)
 }
 
 function onDragMove(event: PointerEvent) {
   const state = drag.value
   if (!state) return
   const point = { x: event.clientX, y: event.clientY }
-  const next = trackDrag(state, point, state.kind === 'move' ? laneHitAt(point.y) : null)
+  const next = withKeepFine(trackDrag(state, point, state.kind === 'move' ? laneHitAt(point.y) : null), keepFineHeld(event))
   if (next.moved && !state.moved && formBlocks(state.eventId)) {
     dragClickSuppressed.value = true
     endDrag()
@@ -745,9 +753,10 @@ function onDragMove(event: PointerEvent) {
   drag.value = next
 }
 
-async function onDragUp() {
-  const state = drag.value
-  if (!state) return
+async function onDragUp(event: PointerEvent) {
+  const current = drag.value
+  if (!current) return
+  const state = withKeepFine(current, keepFineHeld(event))
   endDrag()
   if (!state.moved) return
   dragClickSuppressed.value = true
@@ -760,17 +769,23 @@ function onDragCancel() {
   endDrag()
 }
 
-/** Esc restores the axis. Nothing was written during the drag, so ending it is the whole restore. */
+/** Esc restores the axis. Nothing was written during the drag, so ending it is the whole restore. Other keys update the keep-finer flag. */
 function onDragKey(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || !drag.value) return
+  if (!drag.value) return
+  if (event.key !== 'Escape') return onDragKeyUp(event)
   event.preventDefault()
   event.stopPropagation()
   onDragCancel()
 }
 
+function onDragKeyUp(event: KeyboardEvent) {
+  if (drag.value) drag.value = withKeepFine(drag.value, keepFineHeld(event))
+}
+
 function endDrag() {
   drag.value = null
   window.removeEventListener('keydown', onDragKey, true)
+  window.removeEventListener('keyup', onDragKeyUp, true)
 }
 
 function onEventClick(item: EffectiveEvent) {

@@ -18,6 +18,7 @@ import { listEntries } from '@/api/world'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import { MAX_YEAR } from '@/timeline/drag'
+import { TIMELINE_KEEP_FINE, useKeybindsStore } from '@/stores/keybinds'
 import TimelineView from './TimelineView.vue'
 
 // jsdom has no pointer capture, so the drag handlers need a stub.
@@ -325,5 +326,87 @@ describe('TimelineView keyboard parity', () => {
     await flushPromises()
     expect(updateEvent).not.toHaveBeenCalled()
     expect(push).toHaveBeenCalledWith(expect.stringContaining('範圍'), 'error')
+  })
+})
+
+describe('TimelineView keep-finer drag', () => {
+  beforeEach(() => {
+    events = [evt('a', '長期戰', { year: 417, month: 3, day: 17, hour: 9 }, null, 'l1', 'own', 'hour')]
+  })
+
+  async function mountAtMonth() {
+    const { wrapper } = await mountView()
+    stubBands()
+    await wrapper.findAll('.tlv__scale-btn').find((b) => b.text().startsWith('月'))!.trigger('click')
+    await flushPromises()
+    return wrapper
+  }
+
+  /** A pointer step with modifier flags, the way a real Alt or Shift drag reports them. */
+  async function step(target: Element, type: string, x: number, mods: { altKey?: boolean; shiftKey?: boolean } = {}) {
+    target.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 50, ...mods }))
+    await flushPromises()
+  }
+
+  /** Drags the body one month to the right (120px per month at this zoom). */
+  async function dragOneMonth(el: Element, held: { altKey?: boolean; shiftKey?: boolean }, releasedWith = held) {
+    await step(el, 'pointerdown', 100, held)
+    await step(el, 'pointermove', 230, held)
+    await step(el, 'pointerup', 230, releasedWith)
+  }
+
+  it('keeps the day and hour of the start while Alt is held', async () => {
+    const wrapper = await mountAtMonth()
+    await dragOneMonth(evButton(wrapper, '長期戰').element, { altKey: true })
+    expect(updateEvent).toHaveBeenLastCalledWith('a', expect.objectContaining({ start: { year: 417, month: 4, day: 17, hour: 9 }, precision: 'month' }))
+  })
+
+  it('fills the finer units with their first values without the modifier', async () => {
+    const wrapper = await mountAtMonth()
+    await dragOneMonth(evButton(wrapper, '長期戰').element, {})
+    expect(updateEvent).toHaveBeenLastCalledWith('a', expect.objectContaining({ start: { year: 417, month: 4, day: 1, hour: 0 }, precision: 'month' }))
+  })
+
+  it('clamps the kept day to the length of the target month', async () => {
+    events = [evt('a', '長期戰', { year: 417, month: 1, day: 31, hour: 9 }, null, 'l1', 'own', 'hour')]
+    const wrapper = await mountAtMonth()
+    await dragOneMonth(evButton(wrapper, '長期戰').element, { altKey: true })
+    expect(updateEvent).toHaveBeenLastCalledWith('a', expect.objectContaining({ start: { year: 417, month: 2, day: 28, hour: 9 } }))
+  })
+
+  it('follows Alt pressed during the drag, from the keydown, and released before the pointer', async () => {
+    const wrapper = await mountAtMonth()
+    const el = evButton(wrapper, '長期戰').element
+    await step(el, 'pointerdown', 100, {})
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', altKey: true }))
+    await step(el, 'pointermove', 230, { altKey: true })
+    await step(el, 'pointerup', 230, { altKey: true })
+    expect(updateEvent).toHaveBeenLastCalledWith('a', expect.objectContaining({ start: { year: 417, month: 4, day: 17, hour: 9 } }))
+  })
+
+  it('drops the kept units when Alt is released before the pointer', async () => {
+    const wrapper = await mountAtMonth()
+    const el = evButton(wrapper, '長期戰').element
+    await step(el, 'pointerdown', 100, { altKey: true })
+    await step(el, 'pointermove', 230, { altKey: true })
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Alt', altKey: false }))
+    await step(el, 'pointerup', 230, {})
+    expect(updateEvent).toHaveBeenLastCalledWith('a', expect.objectContaining({ start: { year: 417, month: 4, day: 1, hour: 0 } }))
+  })
+
+  it('uses the rebound key, and ignores Alt once it is rebound', async () => {
+    const wrapper = await mountAtMonth()
+    useKeybindsStore().bindings[TIMELINE_KEEP_FINE].primary = { key: 'Shift', ctrl: false, alt: false, shift: false, meta: false }
+    await dragOneMonth(evButton(wrapper, '長期戰').element, { altKey: true })
+    expect(updateEvent).toHaveBeenLastCalledWith('a', expect.objectContaining({ start: { year: 417, month: 4, day: 1, hour: 0 } }))
+    await dragOneMonth(evButton(wrapper, '長期戰').element, { shiftKey: true })
+    expect(updateEvent).toHaveBeenLastCalledWith('a', expect.objectContaining({ start: { year: 417, month: 4, day: 17, hour: 9 } }))
+  })
+
+  it('does not read the held key on Alt+arrow moves, which always keep the finer units', async () => {
+    const wrapper = await mountAtMonth()
+    evButton(wrapper, '長期戰').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true }))
+    await flushPromises()
+    expect(updateEvent).toHaveBeenLastCalledWith('a', expect.objectContaining({ start: { year: 417, month: 4, day: 17, hour: 9 }, precision: 'hour' }))
   })
 })
