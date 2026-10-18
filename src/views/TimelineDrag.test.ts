@@ -203,6 +203,17 @@ describe('TimelineView move and lane change', () => {
     expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l1', start: year(416) }))
   })
 
+  it('shows the title in the ghost and the new range beside the pointer while dragging', async () => {
+    const { wrapper } = await mountView()
+    stubBands()
+    const body = evButton(wrapper, '長期戰').element
+    await pointer(body, 'pointerdown', 200, 50)
+    await pointer(body, 'pointermove', 320, 50)
+    expect(wrapper.find('.tlv__ghost-title').text()).toBe('長期戰')
+    expect(wrapper.find('.tlv__drag-tip').text()).toContain('Y416 → Y418 · 2 年')
+    await pointer(body, 'pointerup', 320, 50)
+  })
+
   it('treats a pointer within the threshold as a click and opens the event', async () => {
     const { wrapper } = await mountView()
     stubBands()

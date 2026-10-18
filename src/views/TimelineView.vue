@@ -213,7 +213,7 @@ const dragPreview = computed(() => {
   const item = state && events.value.find((e) => e.event.id === state.eventId)
   if (!state?.moved || !item) return null
   const result = dragResult(state, dragAxis.value)
-  return { result, issue: saveIssue(item, result.span, result.laneId) }
+  return { result, title: item.event.title, issue: saveIssue(item, result.span, result.laneId) }
 })
 const dragTip = computed(() => (dragPreview.value ? label(...describeSpan(dragPreview.value.result.span, scale.value)) : ''))
 
@@ -890,7 +890,7 @@ onMounted(async () => {
                 class="tlv__ghost tlv__ghost--move"
                 :class="{ 'tlv__ghost--invalid': dragPreview.issue }"
                 :style="spanStyle(dragPreview.result.span)"
-              />
+              ><span class="tlv__ghost-title">{{ dragPreview.title }}</span></div>
               <button
                 v-for="item in lane.items"
                 :key="item.event.event.id"
@@ -1050,14 +1050,15 @@ onMounted(async () => {
 .tlv__handle { position: absolute; top: 0; bottom: 0; z-index: 1; display: flex; align-items: center; justify-content: center; width: 8px; cursor: ew-resize; opacity: 0; }
 .tlv__handle--start { left: 0; }
 .tlv__handle--end { right: 0; }
-.tlv__handle::after { content: ''; width: 2px; height: 12px; border-radius: 1px; background: var(--ink-muted); }
+.tlv__handle::after { content: ''; width: 4px; height: 16px; border-radius: 2px; background: var(--accent); }
+.tlv__ghost-title { min-width: 0; padding: 0 6px; overflow: hidden; color: var(--ink); font-size: 12px; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
 .tlv__ev:hover .tlv__handle, .tlv__ev:focus-visible .tlv__handle, .tlv__ev[aria-pressed="true"] .tlv__handle, .tlv__handle:hover { opacity: 1; }
 .tlv--dragging, .tlv--dragging * { user-select: none; cursor: grabbing; }
 .tlv--dragging .tlv__handle, .tlv--dragging .tlv__handle * { cursor: ew-resize; }
 .tlv__track--target { background-color: var(--accent-tint); }
 .tlv__ghost--move { z-index: 2; }
 .tlv__ghost--invalid { border-color: var(--danger); background: transparent; }
-.tlv__drag-tip { position: fixed; z-index: 10; padding: 2px 8px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-3); box-shadow: var(--shadow-sm); color: var(--ink); font-family: var(--font-mono); font-size: 11px; line-height: 16px; white-space: nowrap; pointer-events: none; }
+.tlv__drag-tip { position: fixed; z-index: 10; padding: 2px 8px; border-radius: var(--radius-md); background: var(--ink); color: var(--surface-0); font-family: var(--font-mono); font-size: 11px; line-height: 16px; white-space: nowrap; pointer-events: none; }
 .tlv__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .tlv__ev[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .tlv__ghost { position: absolute; top: 2px; bottom: 2px; display: flex; align-items: center; justify-content: center; border: 1.5px dashed var(--accent-text); border-radius: var(--radius-md); background: var(--accent-tint); pointer-events: none; }
