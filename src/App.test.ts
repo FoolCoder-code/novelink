@@ -2,7 +2,10 @@ import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory } from 'vue-router'
+import { getSetting } from '@/api/registry'
 import { sessionInfo, type SessionInfo } from '@/api/session'
+import { pickerAction, setPickerKeyMap } from '@/mention/pickerKeys'
+import { useKeybindsStore } from '@/stores/keybinds'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
@@ -12,6 +15,7 @@ vi.mock('@/api/session')
 vi.mock('@/api/registry', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/registry')>()),
   getSetting: vi.fn(() => Promise.resolve(null)),
+  setSetting: vi.fn(() => Promise.resolve()),
 }))
 
 vi.mock('@tauri-apps/api/window', () => ({
@@ -134,6 +138,24 @@ describe('App', () => {
     const { wrapper, router } = await mountAt('/projects', null)
     await wrapper.find('button[aria-label="全域設定 Global settings"]').trigger('click')
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/settings/global'))
+  })
+})
+
+describe('App keybinds', () => {
+  afterEach(() => setPickerKeyMap())
+
+  it('loads the saved keybinds at startup', async () => {
+    await mountAt('/db', projectSession)
+    expect(vi.mocked(getSetting)).toHaveBeenCalledWith('keybinds.linkPicker')
+  })
+
+  it('applies a rebinding to the mention picker at once', async () => {
+    await mountAt('/db', projectSession)
+    const ctrlJ = { key: 'j', ctrl: true, alt: false, shift: false, meta: false }
+    expect(await useKeybindsStore().setPrimary('linkPickerDown', ctrlJ)).toBe(true)
+    await flushPromises()
+    expect(pickerAction(new KeyboardEvent('keydown', { key: 'j', ctrlKey: true }))).toBe('down')
+    expect(pickerAction(new KeyboardEvent('keydown', { key: 'ArrowDown' }))).toBeNull()
   })
 })
 
