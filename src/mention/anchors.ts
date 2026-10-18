@@ -284,3 +284,37 @@ export function mapOffset(edit: Edit, pos: number): number {
   if (pos >= edit.oldEnd) return pos + (edit.newEnd - edit.oldEnd)
   return edit.newEnd
 }
+
+/** Text runs and valid tokens of a stored string. Runs and tokens alternate, and the list starts and ends with a run. */
+export type StoredPart = { text: string } | { ref: MentionRef }
+
+export function storedParts(stored: string): StoredPart[] {
+  const out: StoredPart[] = []
+  let text = ''
+  let cursor = 0
+  for (const m of stored.matchAll(TOKEN)) {
+    const at = m.index ?? 0
+    text += stripStray(stored.slice(cursor, at))
+    cursor = at + m[0].length
+    if (m[1] === undefined) continue
+    const ref = parseBody(m[1])
+    if (!ref) {
+      text += m[1]
+      continue
+    }
+    out.push({ text }, { ref })
+    text = ''
+  }
+  out.push({ text: text + stripStray(stored.slice(cursor)) })
+  return out
+}
+
+/** Points the token at `index` (counted as in {@link fromStored}) at another reference. */
+export function replaceToken(stored: string, index: number, ref: MentionRef): string {
+  let seen = -1
+  return stored.replace(TOKEN, (whole: string, body?: string) => {
+    if (body === undefined || !parseBody(body)) return whole
+    seen++
+    return seen === index ? OPEN + refKey(ref) + CLOSE : whole
+  })
+}

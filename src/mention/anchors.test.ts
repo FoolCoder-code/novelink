@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   anchorAt,
+  replaceToken,
+  storedParts,
   applyEdit,
   countableText,
   diffEdit,
@@ -331,5 +333,31 @@ describe('long text', () => {
     expect(edited.anchors[0].start).toBe(2)
     expect(toStored(edited.display, edited.anchors)).toBe(`開${stored}`)
     expect(performance.now() - started).toBeLessThan(1000)
+  })
+})
+
+describe('storedParts and replaceToken', () => {
+  const token = (body: string) => `${body}`
+
+  it('splits a stored string into runs and refs, starting and ending with a run', () => {
+    const stored = `見${token('e:h')}後${token('a:h:v')}`
+    expect(storedParts(stored)).toEqual([
+      { text: '見' },
+      { ref: { entryId: 'h' } },
+      { text: '後' },
+      { ref: { entryId: 'h', aliasValueId: 'v' } },
+      { text: '' },
+    ])
+  })
+
+  it('keeps an invalid token as plain text', () => {
+    expect(storedParts(`x${token('e:')}y`)).toEqual([{ text: 'xe:y' }])
+  })
+
+  it('replaces the token at the index only, counting valid tokens', () => {
+    const stored = `${token('e:h')}${token('bad')}${token('e:a')}`
+    expect(replaceToken(stored, 1, { entryId: 'b', aliasValueId: 'v' })).toBe(
+      `${token('e:h')}${token('bad')}${token('a:b:v')}`,
+    )
   })
 })
