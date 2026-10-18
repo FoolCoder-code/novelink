@@ -38,7 +38,7 @@ function percent(key: FontScaleKey): string {
 
 <template>
   <section class="nl-font-size" aria-labelledby="settings-font-size">
-    <h2 id="settings-font-size" class="nl-font-size__title">{{ label('字型大小', 'Font size') }}</h2>
+    <h2 id="settings-font-size" class="nl-font-size__title">{{ label('介面縮放', 'Interface scale') }}</h2>
     <p id="settings-font-size-note" class="nl-font-size__note">{{ label('縮放整個介面', 'Scales the whole interface') }}</p>
     <div
       ref="group"

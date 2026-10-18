@@ -22,13 +22,13 @@ function isFontScaleKey(value: unknown): value is FontScaleKey {
   return FONT_SCALES.some((step) => step.key === value)
 }
 
-/** Whole-UI scale, applied as CSS zoom on <html>. Persisted like the theme. */
+/** Whole-UI scale, published as --ui-scale; base.css applies the zoom and sizes the root. Persisted like the theme. */
 export const useFontSizeStore = defineStore('fontSize', () => {
   const saved = localStorage.getItem(KEY)
   const choice = ref<FontScaleKey>(isFontScaleKey(saved) ? saved : DEFAULT_KEY)
 
   function apply() {
-    document.documentElement.style.zoom = String(scaleOf(choice.value))
+    document.documentElement.style.setProperty('--ui-scale', String(scaleOf(choice.value)))
   }
   watch(choice, (value) => { localStorage.setItem(KEY, value); apply() }, { immediate: true })
 

@@ -2,6 +2,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DeveloperSettings from '@/components/settings/DeveloperSettings.vue'
+import EditorFontSizeSwitch from '@/components/settings/EditorFontSizeSwitch.vue'
 import FontSizeSwitch from '@/components/settings/FontSizeSwitch.vue'
 import GeneralSettings from '@/components/settings/GeneralSettings.vue'
 import KeybindSettings from '@/components/settings/KeybindSettings.vue'
@@ -94,6 +95,7 @@ function onKeydown(event: KeyboardEvent, index: number) {
       <LanguageSwitch />
       <MentionStyleSwitch />
       <FontSizeSwitch />
+      <EditorFontSizeSwitch />
     </div>
     <div
       id="settings-panel-keybinds"

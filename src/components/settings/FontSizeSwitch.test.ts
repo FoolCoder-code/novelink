@@ -11,7 +11,7 @@ import FontSizeSwitch from './FontSizeSwitch.vue'
 beforeEach(() => {
   localStorage.clear()
   localStorage.setItem('novelink.secondaryLanguage', 'en')
-  document.documentElement.style.zoom = ''
+  document.documentElement.style.removeProperty('--ui-scale')
   setActivePinia(createPinia())
   useLanguageStore()
 })
@@ -49,7 +49,7 @@ describe('FontSizeSwitch', () => {
       '特大 Extra large',
     ])
     expect(w.get('[role="radiogroup"]').attributes('aria-labelledby')).toBe('settings-font-size')
-    expect(w.get('#settings-font-size').text()).toBe('字型大小 Font size')
+    expect(w.get('#settings-font-size').text()).toBe('介面縮放 Interface scale')
     expect(w.get('[role="radiogroup"]').attributes('aria-describedby')).toBe('settings-font-size-note')
     expect(w.get('#settings-font-size-note').text()).toBe('縮放整個介面 Scales the whole interface')
     expect(radios(w)[1]!.attributes('aria-checked')).toBe('true')
@@ -78,7 +78,7 @@ describe('FontSizeSwitch', () => {
       'font-size: 18.75px;',
       'font-size: 22.5px;',
     ])
-    expect(document.documentElement.style.zoom).toBe('1')
+    expect(document.documentElement.style.getPropertyValue('--ui-scale')).toBe('1')
   })
 
   it('selecting an option applies it to <html> immediately', async () => {
@@ -86,7 +86,7 @@ describe('FontSizeSwitch', () => {
     const store = useFontSizeStore()
     await radios(w)[4]!.trigger('click')
     expect(store.choice).toBe('extraLarge')
-    expect(document.documentElement.style.zoom).toBe('1.5')
+    expect(document.documentElement.style.getPropertyValue('--ui-scale')).toBe('1.5')
     expect(radios(w)[4]!.attributes('aria-checked')).toBe('true')
     expect(radios(w)[1]!.attributes('aria-checked')).toBe('false')
   })

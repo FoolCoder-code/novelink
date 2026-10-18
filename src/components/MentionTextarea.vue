@@ -811,8 +811,8 @@ onBeforeUnmount(() => {
   background: transparent;
   color: var(--ink);
   font-family: var(--font-serif);
-  font-size: 17px;
-  line-height: 30px;
+  font-size: var(--editor-font-size, 17px);
+  line-height: var(--editor-line-height, 30px);
 }
 .mt-field.is-prose.is-readonly .mt-mirror { color: var(--ink-disabled); }
 

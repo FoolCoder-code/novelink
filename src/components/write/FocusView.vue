@@ -131,8 +131,8 @@ defineExpose({ settle: () => editor.value?.settle() ?? Promise.resolve() })
 .nl-focus :deep(.mt-field.is-prose .nl-input.nl-textarea),
 .nl-focus :deep(.mt-field.is-prose .mt-mirror) {
   font-family: var(--font-serif);
-  font-size: 19px;
-  line-height: 34px;
+  font-size: var(--editor-focus-font-size, 19px);
+  line-height: var(--editor-focus-line-height, 34px);
 }
 
 .nl-focus__count {
