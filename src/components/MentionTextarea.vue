@@ -29,7 +29,7 @@ import {
 import { gapsOf, literalOf, storedOf } from '@/mention/literal'
 import { pickerAction } from '@/mention/pickerKeys'
 import { useToastStore } from '@/stores/toast'
-import { currentParagraphRange } from '@/write/currentParagraph'
+import { dimSpans, mirrorTail, spansOf, type Span } from '@/mention/spans'
 import { useMentionResolution } from './useMentionResolution'
 
 const props = defineProps<{
@@ -74,15 +74,6 @@ interface AnchorMenu {
   options: AnchorOption[]
 }
 
-interface Span {
-  text: string
-  start: number
-  end: number
-  anchor: boolean
-  missing: boolean
-  dim?: boolean
-}
-
 interface TextRange {
   start: number
   end: number
@@ -124,47 +115,10 @@ let committing = false
 const caret = ref(0)
 const dimming = computed(() => props.focusParagraph === true && editing.value)
 
-/** The literal text split around the caret's paragraph: the lit middle, the dim rest. */
-function dimSpans(text: string): Span[] {
-  const lit = currentParagraphRange(text, caret.value)
-  const parts = [
-    { start: 0, end: lit.start, dim: true },
-    { start: lit.start, end: lit.end, dim: false },
-    { start: lit.end, end: text.length, dim: true },
-  ]
-  return parts
-    .filter((part) => part.end > part.start)
-    .map((part) => ({ text: text.slice(part.start, part.end), ...part, anchor: false, missing: false }))
-}
-
-const spans = computed<Span[]>(() => {
-  if (dimming.value) return dimSpans(model.value.display)
-  const { display, anchors } = rendered.value
-  const out: Span[] = []
-  const plain = (start: number, end: number) => ({
-    text: display.slice(start, end),
-    start,
-    end,
-    anchor: false,
-    missing: false,
-  })
-  let cursor = 0
-  for (const a of anchors) {
-    if (a.start > cursor) out.push(plain(cursor, a.start))
-    out.push({
-      text: display.slice(a.start, a.start + a.length),
-      start: a.start,
-      end: a.start + a.length,
-      anchor: true,
-      missing: a.missing,
-    })
-    cursor = a.start + a.length
-  }
-  if (cursor < display.length) out.push(plain(cursor, display.length))
-  return out
-})
-/** A trailing newline needs a glyph, or the mirror is one line short. */
-const mirrorText = computed(() => ((dimming.value ? model.value.display : rendered.value.display).endsWith('\n') ? ' ' : ''))
+const spans = computed<Span[]>(() =>
+  dimming.value ? dimSpans(model.value.display, caret.value) : spansOf(rendered.value.display, rendered.value.anchors),
+)
+const mirrorText = computed(() => mirrorTail(dimming.value ? model.value.display : rendered.value.display))
 
 const listId = computed(() => `${props.inputId}-mentions`)
 const optionId = (i: number) => `${props.inputId}-mention-${i}`
