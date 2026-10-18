@@ -8,7 +8,12 @@ const STORAGE_KEY = 'keybinds.linkPicker'
 const MODIFIER_NAMES = ['ctrl', 'alt', 'shift', 'meta'] as const
 const MODIFIER_KEYS = new Set(['Control', 'Alt', 'AltGraph', 'Shift', 'Meta', 'OS'])
 const UNBINDABLE_KEYS = new Set(['Escape', 'Dead', 'Unidentified', 'Process'])
-const KEY_NAMES: Record<string, string> = { ArrowDown: '↓', ArrowUp: '↑', ArrowLeft: '←', ArrowRight: '→', ' ': 'Space' }
+const KEY_NAMES: Record<string, string> = { ArrowDown: '↓', ArrowUp: '↑', ArrowLeft: '←', ArrowRight: '→', ' ': 'Space', Control: 'Ctrl' }
+/** Modifier keys that can be bound alone, and the event flag each one sets. */
+const MODIFIER_FLAGS = { Control: 'ctrlKey', Alt: 'altKey', Shift: 'shiftKey', Meta: 'metaKey' } as const
+type ModifierFlag = (typeof MODIFIER_FLAGS)[keyof typeof MODIFIER_FLAGS]
+/** The modifier flags a keyboard or pointer event carries. */
+export type ModifierState = Pick<KeyboardEvent, ModifierFlag>
 
 /** A normalized key plus modifiers. Letters are stored lowercase; Shift is a flag. */
 export interface Descriptor {
@@ -19,7 +24,12 @@ export interface Descriptor {
   meta: boolean
 }
 
-export type KeybindAction = 'linkPickerDown' | 'linkPickerUp' | 'linkPickerConfirm'
+export type KeybindAction = 'linkPickerDown' | 'linkPickerUp' | 'linkPickerConfirm' | 'timeline.dragKeepFine'
+
+/** Held during a pointer drag, it keeps the finer units of the dragged date. */
+export const TIMELINE_KEEP_FINE: KeybindAction = 'timeline.dragKeepFine'
+/** Actions bound to a modifier key pressed alone. */
+const MODIFIER_ONLY_ACTIONS = new Set<KeybindAction>([TIMELINE_KEEP_FINE])
 
 /** The primary binding is shown and rebound. Secondary bindings always work and are not rebound. */
 export interface KeybindSet {
@@ -36,7 +46,7 @@ export interface LinkPickerKeyMap {
   confirm: Descriptor[]
 }
 
-export const KEYBIND_ACTIONS: KeybindAction[] = ['linkPickerDown', 'linkPickerUp', 'linkPickerConfirm']
+export const KEYBIND_ACTIONS: KeybindAction[] = ['linkPickerDown', 'linkPickerUp', 'linkPickerConfirm', TIMELINE_KEEP_FINE]
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
@@ -59,12 +69,22 @@ function hasModifier(descriptor: Descriptor): boolean {
   return descriptor.ctrl || descriptor.alt || descriptor.shift || descriptor.meta
 }
 
-/** Defaults: arrows move, Enter confirms, and Tab stays as the confirm secondary. */
+function modifierFlagOf(key: string): ModifierFlag | null {
+  return Object.keys(MODIFIER_FLAGS).includes(key) ? MODIFIER_FLAGS[key as keyof typeof MODIFIER_FLAGS] : null
+}
+
+/** A modifier key bound on its own: the key name, with no other modifier flags. */
+function isModifierOnly(descriptor: Descriptor): boolean {
+  return modifierFlagOf(descriptor.key) !== null && !hasModifier(descriptor)
+}
+
+/** Defaults: arrows move, Enter confirms, Tab stays as the confirm secondary, and Alt keeps finer units while dragging. */
 export function defaultKeybinds(): KeybindMap {
   return {
     linkPickerDown: { primary: plain('ArrowDown'), secondary: [] },
     linkPickerUp: { primary: plain('ArrowUp'), secondary: [] },
     linkPickerConfirm: { primary: plain('Enter'), secondary: [plain('Tab')] },
+    [TIMELINE_KEEP_FINE]: { primary: plain('Alt'), secondary: [] },
   }
 }
 
@@ -79,6 +99,23 @@ export function describeKeyEvent(event: KeyboardEvent): Descriptor | null {
   if (event.isComposing || event.keyCode === 229 || MODIFIER_KEYS.has(event.key)) return null
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key
   return { key, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, meta: event.metaKey }
+}
+
+/** Turns a keydown of Ctrl, Alt, Shift or Meta alone into a descriptor. Returns null for any other key. */
+export function describeModifierKey(event: KeyboardEvent): Descriptor | null {
+  if (event.isComposing || event.keyCode === 229 || modifierFlagOf(event.key) === null) return null
+  return plain(event.key)
+}
+
+/** The descriptor a capture produces. Modifier-only actions take a modifier key alone, the rest take any key. */
+export function describeCaptureKey(event: KeyboardEvent, action: KeybindAction): Descriptor | null {
+  return (MODIFIER_ONLY_ACTIONS.has(action) ? describeModifierKey(event) : null) ?? describeKeyEvent(event)
+}
+
+/** Whether a modifier-only binding is held in these flags. Keys that are not modifiers are never held. */
+export function isKeybindHeld(descriptor: Descriptor, state: ModifierState): boolean {
+  const flag = modifierFlagOf(descriptor.key)
+  return flag !== null && state[flag]
 }
 
 /** True only when the event is exactly the descriptor: same key and same modifiers. */
@@ -117,7 +154,10 @@ function readSet(value: unknown): KeybindSet | undefined {
 
 function isConsistent(map: KeybindMap): boolean {
   return KEYBIND_ACTIONS.every(
-    (action) => !isReservedKeybind(map[action].primary) && findOwner(map, action, map[action].primary) === null,
+    (action) =>
+      !isReservedKeybind(map[action].primary) &&
+      (!MODIFIER_ONLY_ACTIONS.has(action) || isModifierOnly(map[action].primary)) &&
+      findOwner(map, action, map[action].primary) === null,
   )
 }
 
@@ -131,17 +171,16 @@ function parseKeybinds(raw: unknown): KeybindMap {
     return fallback
   }
   if (!isRecord(parsed)) return fallback
-  const map: KeybindMap = {
-    linkPickerDown: readSet(parsed.linkPickerDown) ?? fallback.linkPickerDown,
-    linkPickerUp: readSet(parsed.linkPickerUp) ?? fallback.linkPickerUp,
-    linkPickerConfirm: readSet(parsed.linkPickerConfirm) ?? fallback.linkPickerConfirm,
-  }
+  const map = Object.fromEntries(
+    KEYBIND_ACTIONS.map((action) => [action, readSet(parsed[action]) ?? fallback[action]]),
+  ) as KeybindMap
   return isConsistent(map) ? map : fallback
 }
 
 function actionName(action: KeybindAction): string {
   if (action === 'linkPickerDown') return labelNow('向下移動', 'Move down')
   if (action === 'linkPickerUp') return labelNow('向上移動', 'Move up')
+  if (action === TIMELINE_KEEP_FINE) return labelNow('時間軸拖曳:保留較細單位', 'Timeline drag: keep finer units')
   return labelNow('確認', 'Confirm')
 }
 
@@ -183,6 +222,9 @@ export const useKeybindsStore = defineStore('keybinds', () => {
     const shown = formatKeybind(next.primary)
     if (isReservedKeybind(next.primary)) {
       return refuse(action, labelNow(`「${shown}」不能用作快捷鍵。`, `"${shown}" cannot be used as a keybind.`))
+    }
+    if (MODIFIER_ONLY_ACTIONS.has(action) && !isModifierOnly(next.primary)) {
+      return refuse(action, labelNow('請只使用 Ctrl、Alt、Shift 或 Meta 其中一個。', 'Use Ctrl, Alt, Shift or Meta alone.'))
     }
     const owner = findOwner(bindings.value, action, next.primary)
     if (owner) {
