@@ -141,6 +141,14 @@ describe('TimelineView border resize', () => {
     expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ start: year(414), end: year(417) }))
   })
 
+  it('writes nothing for a few pixels of border drag that stay in the same unit', async () => {
+    const { wrapper } = await mountView()
+    stubBands()
+    const handle = evButton(wrapper, '長期戰').find('.tlv__handle--start').element
+    await dragFrom(handle, [120, 50], [114, 50])
+    expect(updateEvent).not.toHaveBeenCalled()
+  })
+
   it('blocks an end before the start with one message and writes nothing', async () => {
     const { wrapper, push } = await mountView()
     stubBands()

@@ -135,12 +135,17 @@ describe('candidateSpan for a border', () => {
     const origin = span(d(417, 3), d(419, 1))
     expect(candidateSpan('start', origin, -360, axis('month'))).toEqual(span(d(416, 12), d(419, 1)))
     expect(candidateSpan('start', origin, 240, axis('month'))).toEqual(span(d(417, 5), d(419, 1)))
+    expect(candidateSpan('start', origin, -59, axis('month'))).toEqual(origin)
+    expect(candidateSpan('start', origin, -61, axis('month'))).toEqual(span(d(417, 2), d(419, 1)))
   })
 
-  it('snaps the moved end to the unit under the pointer, not the one after it', () => {
+  it('snaps the moved end to the nearest unit boundary, so a few pixels never lose a unit', () => {
     const origin = span(d(416), d(419))
-    expect(candidateSpan('end', origin, 180, axis('year'))).toEqual(span(d(416), d(420)))
-    expect(candidateSpan('end', origin, 119, axis('year'))).toEqual(span(d(416), d(419)))
+    expect(candidateSpan('end', origin, -6, axis('year'))).toEqual(origin)
+    expect(candidateSpan('end', origin, 59, axis('year'))).toEqual(origin)
+    expect(candidateSpan('end', origin, 61, axis('year'))).toEqual(span(d(416), d(420)))
+    expect(candidateSpan('end', origin, -61, axis('year'))).toEqual(span(d(416), d(418)))
+    expect(candidateSpan('end', origin, 170, axis('year'))).toEqual(span(d(416), d(420)))
   })
 
   it('lets an end move before the start, which the caller then refuses', () => {

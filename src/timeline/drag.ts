@@ -1,7 +1,7 @@
 import type { Event, EventDate, EventInput, EffectiveEvent, Precision } from '@/api/timeline'
 import { formatDate, ordinal, precisionFits } from './date'
 import { draftFromEvent, emptyDraft, type EventDraft, type EventField, type SavePlan } from './draft'
-import { precisionOf, snapToUnit, ticksPerYear, type Scale } from './scale'
+import { precisionOf, ticksPerYear, type Scale } from './scale'
 
 /** Pointer travel below this many pixels is a click, not a drag. */
 export const DRAG_THRESHOLD_PX = 4
@@ -86,13 +86,14 @@ export function shiftSpan(span: Span, units: number, scale: Scale): Span {
 
 /**
  * The span a pointer offset of `dx` pixels gives. A move shifts both ends by the nearest whole number of units.
- * A border drag snaps its edge to the unit under the pointer, as creation does. A point cannot be resized.
+ * A border drag snaps its edge to the nearest unit boundary. A point cannot be resized.
  */
 export function candidateSpan(kind: DragKind, origin: Span, dx: number, axis: DragAxis): Span {
   if (kind === 'move') return shiftSpan(origin, Math.round(dx / unitPx(axis)), axis.scale)
   if (origin.end === null) return origin
   const edge = kind === 'start' ? origin.start : origin.end
-  const snapped = snapToUnit(ordinal(edge) + dx / axis.pxPerYear, axis.scale)
+  const units = Math.round((ordinal(edge) + dx / axis.pxPerYear) * ticksPerYear(axis.scale))
+  const snapped = dateAtUnit(units, axis.scale)
   return kind === 'start' ? { start: snapped, end: origin.end } : { start: origin.start, end: snapped }
 }
 
