@@ -143,7 +143,7 @@ describe('ScenePreview mention card', () => {
   it('is keyboard reachable because the mention is a button, and closes with Escape', async () => {
     await mountPreview('m1')
     await settleMentions()
-    const mention = wrapper!.find('button.mt-token')
+    const mention = wrapper!.find<HTMLButtonElement>('button.mt-token')
     expect(mention.element.tagName).toBe('BUTTON')
     mention.element.focus()
     mention.element.click()
