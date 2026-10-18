@@ -9,6 +9,7 @@ use super::effective_entries::{get_effective_entry, group_available, list_effect
 use super::handle::has_forbidden_char;
 use super::ids;
 use super::open::{DbError, Result};
+use super::relation_overlay::{GROUP_RELATION_VIEW, group_alias_values};
 use super::tx::begin_write;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -98,7 +99,7 @@ fn alias_from_row(row: &Row) -> rusqlite::Result<RelationAlias> {
     })
 }
 
-fn clean(value: &str, what: &str) -> Result<String> {
+pub(super) fn clean(value: &str, what: &str) -> Result<String> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
         return Err(DbError::Invalid(format!("{what} must not be empty")));
@@ -107,7 +108,7 @@ fn clean(value: &str, what: &str) -> Result<String> {
 }
 
 /// A kind is the head of derived keys, so it may not hold reserved characters.
-fn clean_kind(value: &str) -> Result<String> {
+pub(super) fn clean_kind(value: &str) -> Result<String> {
     let kind = clean(value, "kind")?;
     if has_forbidden_char(&kind) {
         return Err(DbError::Invalid(
@@ -363,6 +364,16 @@ fn alias_values(
     relation_id: &str,
     side: &str,
 ) -> Result<Vec<AliasValue>> {
+    if schema == "grp" {
+        return Ok(group_alias_values(conn, relation_id, side)?
+            .into_iter()
+            .map(|a| AliasValue {
+                id: a.id,
+                text: a.text,
+                sort: a.sort,
+            })
+            .collect());
+    }
     let mut stmt = conn.prepare(&format!(
         "SELECT id, text, sort FROM {schema}.relation_aliases
          WHERE relation_id = ?1 AND side = ?2 ORDER BY sort, id"
@@ -576,9 +587,11 @@ fn ensure_side_writable(relation: &Relation, side: &str) -> Result<()> {
 /// Blank kinds are skipped.
 pub fn list_relation_kinds(conn: &Connection, include_group: bool) -> Result<Vec<String>> {
     let with_group = include_group && group_available(conn).unwrap_or(false);
-    let mut parts = vec!["SELECT trim(kind) AS k FROM main.relations"];
+    let mut parts = vec!["SELECT trim(kind) AS k FROM main.relations".to_string()];
     if with_group {
-        parts.push("SELECT trim(kind) AS k FROM grp.relations");
+        parts.push(format!(
+            "SELECT trim(kind) AS k FROM ({GROUP_RELATION_VIEW})"
+        ));
     }
     let mut stmt = conn.prepare(&format!(
         "SELECT DISTINCT k FROM ({}) WHERE k <> '' ORDER BY k",
@@ -596,24 +609,34 @@ pub struct RelationEnds {
     pub relation: Relation,
     pub own_side: Option<String>,
     pub other_side: Option<String>,
+    /// Own relations are always editable. A group relation is editable when an end is inherited.
+    pub editable: bool,
 }
 
-/// Group relations are read-only from a project, so they have no `own_side` there.
-pub fn relation_ends(relation: &Relation, entry_id: &str) -> RelationEnds {
+/// Group relations hold an `own_side` only for an inherited holder. `entry_inherited` says whether
+/// the entry is inherited, and `editable` whether either end of a group relation is.
+pub fn relation_ends(
+    relation: &Relation,
+    entry_id: &str,
+    entry_inherited: bool,
+    editable: bool,
+) -> RelationEnds {
     let other_id = if relation.source_entry_id == entry_id {
         &relation.target_entry_id
     } else {
         &relation.source_entry_id
     };
-    let own = holding_side(relation, entry_id).filter(|_| relation.origin == RelationOrigin::Own);
+    let own_origin = relation.origin == RelationOrigin::Own;
+    let own = holding_side(relation, entry_id).filter(|_| own_origin || entry_inherited);
     RelationEnds {
         relation: relation.clone(),
         own_side: own.map(str::to_string),
         other_side: holding_side(relation, other_id).map(str::to_string),
+        editable: own_origin || editable,
     }
 }
 
-fn check_side(side: &str) -> Result<()> {
+pub(super) fn check_side(side: &str) -> Result<()> {
     match side {
         SOURCE | TARGET => Ok(()),
         _ => Err(DbError::Invalid(
@@ -1126,7 +1149,7 @@ mod tests {
         let r = create_relation(&conn, &alice, &bob, "師徒").unwrap();
         let key = format!("師徒:{}", handle_of(&conn, &alice));
         // The side the frontend edits on B's page must feed B's `kind:aHandle` alias.
-        let side = relation_ends(&r, &bob).own_side.unwrap();
+        let side = relation_ends(&r, &bob, false, false).own_side.unwrap();
         add_relation_alias_side(&conn, &r.id, &side, "師父").unwrap();
 
         let b = list_derived_aliases(&conn, &bob).unwrap();
@@ -1143,7 +1166,7 @@ mod tests {
         let alice_key = format!("友人:{}", handle_of(&conn, &bob));
         let bob_key = format!("友人:{}", handle_of(&conn, &alice));
 
-        let alice_side = relation_ends(&r, &alice).own_side.unwrap();
+        let alice_side = relation_ends(&r, &alice, false, false).own_side.unwrap();
         add_relation_alias_side(&conn, &r.id, &alice_side, "老友").unwrap();
         let a = list_derived_aliases(&conn, &alice).unwrap();
         assert_eq!(a[0].key, alice_key);
@@ -1154,7 +1177,7 @@ mod tests {
                 .is_empty()
         );
 
-        let bob_side = relation_ends(&r, &bob).own_side.unwrap();
+        let bob_side = relation_ends(&r, &bob, false, false).own_side.unwrap();
         add_relation_alias_side(&conn, &r.id, &bob_side, "舊友").unwrap();
         let b = list_derived_aliases(&conn, &bob).unwrap();
         assert_eq!(b[0].key, bob_key);
@@ -1168,18 +1191,18 @@ mod tests {
     fn relation_ends_name_the_editable_side_and_the_read_only_side() {
         let (_dir, conn, alice, bob, carol) = project_with_people();
         let one_way = create_relation(&conn, &alice, &bob, "師徒").unwrap();
-        let ends = relation_ends(&one_way, &alice);
+        let ends = relation_ends(&one_way, &alice, false, false);
         assert_eq!(ends.own_side, None);
         assert_eq!(ends.other_side.as_deref(), Some("target"));
-        let ends = relation_ends(&one_way, &bob);
+        let ends = relation_ends(&one_way, &bob, false, false);
         assert_eq!(ends.own_side.as_deref(), Some("target"));
         assert_eq!(ends.other_side, None);
 
         let two_way = create_relation_with(&conn, &alice, &carol, "友人", true).unwrap();
-        let ends = relation_ends(&two_way, &alice);
+        let ends = relation_ends(&two_way, &alice, false, false);
         assert_eq!(ends.own_side.as_deref(), Some("source"));
         assert_eq!(ends.other_side.as_deref(), Some("target"));
-        let ends = relation_ends(&two_way, &carol);
+        let ends = relation_ends(&two_way, &carol, false, false);
         assert_eq!(ends.own_side.as_deref(), Some("target"));
         assert_eq!(ends.other_side.as_deref(), Some("source"));
     }
@@ -1189,7 +1212,7 @@ mod tests {
         let (_dir, conn, alice, bob, _) = project_with_people();
         let mut r = create_relation_with(&conn, &alice, &bob, "友人", true).unwrap();
         r.origin = RelationOrigin::Group;
-        let ends = relation_ends(&r, &alice);
+        let ends = relation_ends(&r, &alice, false, false);
         assert_eq!(ends.own_side, None);
         assert_eq!(ends.other_side.as_deref(), Some("target"));
     }

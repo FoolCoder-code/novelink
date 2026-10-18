@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::effective_entries::{EntrySource, group_available, name_sql};
 use super::open::{DbError, Result};
+use super::relation_overlay::GROUP_RELATION_VIEW;
 use super::tx::begin_write;
 
 /// Largest positions batch one call accepts.
@@ -110,6 +111,11 @@ fn edge_rows(conn: &Connection, schemas: &[&str]) -> Result<Vec<GraphEdge>> {
     let parts: Vec<String> = schemas
         .iter()
         .map(|s| {
+            if *s == "grp" {
+                return format!(
+                    "SELECT id, source_entry_id, target_entry_id, kind, bidirectional, created_at FROM ({GROUP_RELATION_VIEW})"
+                );
+            }
             format!(
                 "SELECT id, source_entry_id, target_entry_id, kind, bidirectional, created_at FROM {s}.relations"
             )
@@ -140,7 +146,15 @@ fn version(conn: &Connection, schemas: &[&str]) -> Result<String> {
             let extra = if *s == "main" && schemas.len() > 1 {
                 " || ',' || (SELECT COUNT(*) FROM main.entry_value_overrides)
                   || ',' || (SELECT COALESCE(group_concat(group_entry_id || '=' || name, ','), '')
-                             FROM main.entry_name_overrides)"
+                             FROM main.entry_name_overrides)
+                  || ',' || (SELECT COALESCE(group_concat(group_entry_id, ','), '') FROM main.inherited_entries)
+                  || ',' || (SELECT COALESCE(group_concat(group_relation_id || '=' || deleted || ':'
+                             || COALESCE(kind, '') || ':' || COALESCE(bidirectional, ''), ','), '')
+                             FROM main.relation_overrides)
+                  || ',' || (SELECT COALESCE(group_concat(group_alias_id || '=' || deleted || ':'
+                             || COALESCE(text, ''), ','), '') FROM main.relation_alias_overrides)
+                  || ',' || (SELECT COALESCE(group_concat(id || '=' || group_relation_id || ':' || side
+                             || ':' || text || ':' || sort, ','), '') FROM main.relation_alias_additions)"
             } else {
                 ""
             };
@@ -411,6 +425,31 @@ mod tests {
         assert_eq!(
             rows.iter().map(|r| r.entry_id.as_str()).collect::<Vec<_>>(),
             ["p2"]
+        );
+    }
+
+    #[test]
+    fn edges_and_version_follow_the_overlay() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _) = project_with_group(dir.path());
+        let before = graph_data(&conn).unwrap().version;
+        crate::db::relation_overlay::inherit(&conn, "g1").unwrap();
+        let inherited = graph_data(&conn).unwrap().version;
+        assert_ne!(inherited, before);
+        crate::db::relation_overlay::update_kind(&conn, "rg1", "rival").unwrap();
+        let data = graph_data(&conn).unwrap();
+        assert_eq!(
+            data.edges.iter().find(|e| e.id == "rg1").unwrap().kind,
+            "rival"
+        );
+        assert_ne!(data.version, inherited);
+        crate::db::relation_overlay::delete(&conn, "rg1").unwrap();
+        assert!(
+            graph_data(&conn)
+                .unwrap()
+                .edges
+                .iter()
+                .all(|e| e.id != "rg1")
         );
     }
 }

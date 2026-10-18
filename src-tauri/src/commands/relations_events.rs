@@ -13,12 +13,11 @@ use crate::db::events::{
     Event, EventInput, Lane, create_event, create_lane, delete_event, delete_lane, get_event,
     list_events, list_lanes, list_unscheduled, rename_lane, reorder_lanes, update_event,
 };
+use crate::db::relation_overlay;
 use crate::db::relations::{
-    DerivedAlias, Relation, RelationAlias, RelationEnds, add_editable_relation_alias,
-    create_relation_with, delete_editable_relation_alias, delete_relation,
+    DerivedAlias, Relation, RelationAlias, RelationEnds, create_relation_with,
     list_alias_options_for_entry, list_derived_aliases, list_relation_aliases, list_relation_kinds,
-    list_relations_for_entry, relation_ends, rename_editable_relation_alias,
-    set_relation_bidirectional, update_relation_kind,
+    list_relations_for_entry, relation_ends,
 };
 use crate::ipc_error::IpcError;
 use crate::session::{Session, Sessions};
@@ -99,7 +98,11 @@ pub fn relation_set_bidirectional_impl(
     bidirectional: bool,
 ) -> Result<Relation, IpcError> {
     sessions.with(label, |s| {
-        Ok(set_relation_bidirectional(s.conn(), id, bidirectional)?)
+        Ok(relation_overlay::set_bidirectional(
+            s.conn(),
+            id,
+            bidirectional,
+        )?)
     })
 }
 
@@ -109,11 +112,13 @@ pub fn relation_update_kind_impl(
     id: &str,
     kind: &str,
 ) -> Result<Relation, IpcError> {
-    sessions.with(label, |s| Ok(update_relation_kind(s.conn(), id, kind)?))
+    sessions.with(label, |s| {
+        Ok(relation_overlay::update_kind(s.conn(), id, kind)?)
+    })
 }
 
 pub fn relation_delete_impl(sessions: &Sessions, label: &str, id: &str) -> Result<(), IpcError> {
-    sessions.with(label, |s| Ok(delete_relation(s.conn(), id)?))
+    sessions.with(label, |s| Ok(relation_overlay::delete(s.conn(), id)?))
 }
 
 pub fn relation_alias_add_impl(
@@ -124,7 +129,7 @@ pub fn relation_alias_add_impl(
     side: &str,
 ) -> Result<RelationAlias, IpcError> {
     sessions.with(label, |s| {
-        Ok(add_editable_relation_alias(
+        Ok(relation_overlay::add_alias(
             s.conn(),
             relation_id,
             side,
@@ -140,7 +145,7 @@ pub fn relation_alias_rename_impl(
     text: &str,
 ) -> Result<RelationAlias, IpcError> {
     sessions.with(label, |s| {
-        Ok(rename_editable_relation_alias(s.conn(), id, text)?)
+        Ok(relation_overlay::rename_alias(s.conn(), id, text)?)
     })
 }
 
@@ -149,7 +154,7 @@ pub fn relation_alias_delete_impl(
     label: &str,
     id: &str,
 ) -> Result<(), IpcError> {
-    sessions.with(label, |s| Ok(delete_editable_relation_alias(s.conn(), id)?))
+    sessions.with(label, |s| Ok(relation_overlay::delete_alias(s.conn(), id)?))
 }
 
 pub fn relation_aliases_list_impl(
@@ -209,10 +214,77 @@ pub fn relation_ends_for_entry_impl(
     entry_id: &str,
 ) -> Result<Vec<RelationEnds>, IpcError> {
     let relations = relations_for_entry_impl(sessions, label, entry_id)?;
-    Ok(relations
-        .iter()
-        .map(|r| relation_ends(r, entry_id))
-        .collect())
+    sessions.with(label, |s| {
+        let entry_inherited = relation_overlay::is_inherited(s.conn(), entry_id)?;
+        let mut ends = Vec::with_capacity(relations.len());
+        for relation in &relations {
+            let editable = relation_overlay::is_inherited(s.conn(), &relation.source_entry_id)?
+                || relation_overlay::is_inherited(s.conn(), &relation.target_entry_id)?;
+            ends.push(relation_ends(relation, entry_id, entry_inherited, editable));
+        }
+        Ok(ends)
+    })
+}
+
+/// Marks the entry inherited and returns `true`. Refused outside a project with an attached group.
+pub fn entry_relations_inherit_impl(
+    sessions: &Sessions,
+    label: &str,
+    entry_id: &str,
+) -> Result<bool, IpcError> {
+    sessions.with(label, |s| {
+        relation_overlay::inherit(s.conn(), entry_id)?;
+        Ok(true)
+    })
+}
+
+/// Drops the entry's overlay and returns `false`. Refused outside a project with an attached group.
+pub fn entry_relations_restore_impl(
+    sessions: &Sessions,
+    label: &str,
+    entry_id: &str,
+) -> Result<bool, IpcError> {
+    sessions.with(label, |s| {
+        relation_overlay::restore(s.conn(), entry_id)?;
+        Ok(false)
+    })
+}
+
+pub fn entry_relations_inherited_impl(
+    sessions: &Sessions,
+    label: &str,
+    entry_id: &str,
+) -> Result<bool, IpcError> {
+    sessions.with(label, |s| {
+        Ok(relation_overlay::is_inherited(s.conn(), entry_id)?)
+    })
+}
+
+#[tauri::command(async)]
+pub fn entry_relations_inherit(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    entry_id: String,
+) -> Result<bool, IpcError> {
+    entry_relations_inherit_impl(&state, window.label(), &entry_id)
+}
+
+#[tauri::command(async)]
+pub fn entry_relations_restore(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    entry_id: String,
+) -> Result<bool, IpcError> {
+    entry_relations_restore_impl(&state, window.label(), &entry_id)
+}
+
+#[tauri::command(async)]
+pub fn entry_relations_inherited(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    entry_id: String,
+) -> Result<bool, IpcError> {
+    entry_relations_inherited_impl(&state, window.label(), &entry_id)
 }
 
 pub fn relation_kinds_list_impl(sessions: &Sessions, label: &str) -> Result<Vec<String>, IpcError> {
@@ -1383,5 +1455,50 @@ mod tests {
         let sessions = Sessions::default();
         let err = relations_for_entry_impl(&sessions, "nobody", "x").unwrap_err();
         assert_eq!(err.code, "noSession");
+    }
+
+    #[test]
+    fn inherit_commands_refuse_group_windows_and_unknown_entries() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        let ppath = path_str(&dir.path().join("p.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
+        let a = new_entry(&sessions, "g", "甲");
+        let b = new_entry(&sessions, "g", "乙");
+        let rel = relation_create_impl(&sessions, "g", &a, &b, "友人", false).unwrap();
+        let err = entry_relations_inherit_impl(&sessions, "g", &a).unwrap_err();
+        assert_eq!(err.code, "invalid");
+        assert!(!entry_relations_inherited_impl(&sessions, "g", &a).unwrap());
+        session_create_project_impl(
+            &sessions,
+            "p",
+            &ppath,
+            "P",
+            Some(&gpath),
+            "blank",
+            true,
+            None,
+        )
+        .unwrap();
+        assert!(!entry_relations_inherited_impl(&sessions, "p", &a).unwrap());
+        assert_eq!(
+            entry_relations_inherit_impl(&sessions, "p", "nobody")
+                .unwrap_err()
+                .code,
+            "notFound"
+        );
+        assert!(entry_relations_inherit_impl(&sessions, "p", &a).unwrap());
+        assert!(entry_relations_inherit_impl(&sessions, "p", &a).unwrap());
+        assert!(entry_relations_inherit_impl(&sessions, "p", &b).unwrap());
+        let ends = relation_ends_for_entry_impl(&sessions, "p", &a).unwrap();
+        assert!(ends[0].editable);
+        assert_eq!(ends[0].own_side, None);
+        relation_update_kind_impl(&sessions, "p", &rel.id, "敵人").unwrap();
+        relation_alias_add_impl(&sessions, "p", &rel.id, "老友", "target").unwrap();
+        assert!(!entry_relations_restore_impl(&sessions, "p", &a).unwrap());
+        assert!(!entry_relations_inherited_impl(&sessions, "p", &a).unwrap());
+        assert!(entry_relations_inherited_impl(&sessions, "p", &b).unwrap());
+        assert!(relation_update_kind_impl(&sessions, "p", &rel.id, "仇人").is_ok());
     }
 }

@@ -24,6 +24,7 @@ pub mod registry;
 pub mod project_general;
 pub mod project_meta;
 pub mod project_slots;
+pub mod relation_overlay;
 pub mod relations;
 pub mod save;
 mod schema;
