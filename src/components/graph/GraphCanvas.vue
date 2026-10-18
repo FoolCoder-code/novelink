@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { GraphDisplay } from '@/api/graph'
+import { GRAPH_SETTINGS_DEFAULTS, type GraphDisplay, type GraphForces } from '@/api/graph'
 import { buildDrawPlan, nodeRadius, paint, type PlanEdge, type PlanNode } from '@/graph/drawPlan'
+import type { Point } from '@/graph/layout'
+import { SIM_MAX_FRAMES, Simulation, type MovedPoint } from '@/graph/physics'
 import { DEFAULT_VIEWPORT, fitView, hitTest, toWorld, zoomAt, type Viewport } from '@/graph/viewport'
 
 const props = defineProps<{
@@ -9,16 +11,25 @@ const props = defineProps<{
   edges: PlanEdge[]
   selectedId: string | null
   display: GraphDisplay
+  forces?: GraphForces
 }>()
 
 const emit = defineEmits<{
   select: [id: string | null]
   drag: [id: string, x: number, y: number]
   dragEnd: [id: string]
+  /** Unpinned nodes that the dragged node pulled along. Sent each frame while they move. */
+  follow: [moves: MovedPoint[]]
+  /** Final positions of the followers that moved, once the system rests. Persist these. */
+  followEnd: [moves: MovedPoint[]]
 }>()
 
 const WHEEL_STEP = 1.1
 const DRAG_THRESHOLD = 3
+const REFERENCE_FRAME_MS = 1000 / 60
+/** Steps per pointer move under reduced motion. They land at once with no animation. */
+const REDUCED_STEPS = 30
+const MOVE_EPSILON = 0.01
 
 interface Gesture {
   id: string | null
@@ -37,6 +48,13 @@ let gesture: Gesture | null = null
 let observer: ResizeObserver | null = null
 let themeObserver: MutationObserver | null = null
 
+/** Positions the physics has moved. Drawn in place of the parent's positions until they catch up. */
+const live = new Map<string, Point>()
+let sim: Simulation | null = null
+let startPositions = new Map<string, Point>()
+let frameId: number | null = null
+let lastFrame = 0
+
 const radius = computed(() => nodeRadius(props.display))
 
 function localPoint(event: { clientX: number; clientY: number }) {
@@ -50,6 +68,18 @@ function resolveColor(value: string): string {
   return resolved || 'CanvasText'
 }
 
+function prefersReducedMotion(): boolean {
+  return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+function placedNodes(): PlanNode[] {
+  if (live.size === 0) return props.nodes
+  return props.nodes.map((node) => {
+    const at = live.get(node.id)
+    return at ? { ...node, x: at.x, y: at.y } : node
+  })
+}
+
 function draw() {
   const canvas = surface.value
   const ctx = canvas?.getContext('2d')
@@ -60,7 +90,7 @@ function draw() {
   canvas.height = Math.round(height * dpr)
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
   const plan = buildDrawPlan(
-    { nodes: props.nodes, edges: props.edges, selectedId: props.selectedId, display: props.display },
+    { nodes: placedNodes(), edges: props.edges, selectedId: props.selectedId, display: props.display },
     view.value,
     size.value,
   )
@@ -69,7 +99,77 @@ function draw() {
 
 function targets() {
   const r = radius.value
-  return props.nodes.map((node) => ({ id: node.id, x: node.x, y: node.y, radius: r }))
+  return placedNodes().map((node) => ({ id: node.id, x: node.x, y: node.y, radius: r }))
+}
+
+function startSimulation(): Simulation {
+  const nodes = placedNodes()
+  startPositions = new Map(nodes.map((node) => [node.id, { x: node.x, y: node.y }]))
+  lastFrame = 0
+  return new Simulation(
+    nodes.map((node) => ({ id: node.id, x: node.x, y: node.y, pinned: !!node.pinned })),
+    props.edges.map((edge) => ({ source: edge.sourceId, target: edge.targetId })),
+    props.forces ?? GRAPH_SETTINGS_DEFAULTS.forces,
+  )
+}
+
+function dragNode(id: string, world: Point) {
+  sim ??= startSimulation()
+  sim.drag(id, world.x, world.y)
+  live.set(id, { x: world.x, y: world.y })
+  emit('drag', id, world.x, world.y)
+  if (prefersReducedMotion()) {
+    sim.advance(REDUCED_STEPS)
+    publish()
+  } else {
+    requestTick()
+  }
+}
+
+function releaseSimulation() {
+  if (!sim) return
+  sim.release()
+  if (prefersReducedMotion()) {
+    sim.advance(SIM_MAX_FRAMES)
+    publish()
+    finishSimulation()
+  } else {
+    requestTick()
+  }
+}
+
+function requestTick() {
+  if (frameId === null) frameId = requestAnimationFrame(tick)
+}
+
+function tick(now: number) {
+  frameId = null
+  if (!sim) return
+  const dt = lastFrame ? (now - lastFrame) / REFERENCE_FRAME_MS : 1
+  lastFrame = now
+  const active = sim.step(dt)
+  publish()
+  if (active) requestTick()
+  else finishSimulation()
+}
+
+function publish() {
+  if (!sim) return
+  const moves = sim.movedPoints()
+  for (const move of moves) live.set(move.id, { x: move.x, y: move.y })
+  draw()
+  emit('follow', moves)
+}
+
+function finishSimulation() {
+  if (!sim) return
+  const moves = sim.movedPoints().filter((move) => {
+    const from = startPositions.get(move.id)
+    return !from || Math.hypot(move.x - from.x, move.y - from.y) > MOVE_EPSILON
+  })
+  sim = null
+  startPositions = new Map()
+  emit('followEnd', moves)
 }
 
 function onPointerDown(event: PointerEvent) {
@@ -87,8 +187,7 @@ function onPointerMove(event: PointerEvent) {
   }
   if (gesture.moved) {
     if (gesture.id !== null) {
-      const world = toWorld(point, view.value)
-      emit('drag', gesture.id, world.x, world.y)
+      dragNode(gesture.id, toWorld(point, view.value))
     } else {
       view.value = { ...view.value, panX: view.value.panX + point.x - gesture.lastX, panY: view.value.panY + point.y - gesture.lastY }
     }
@@ -101,9 +200,16 @@ function onPointerUp() {
   if (!gesture) return
   const { id, moved } = gesture
   gesture = null
-  if (id !== null && moved) emit('dragEnd', id)
-  else if (id !== null) emit('select', id)
+  if (id !== null && moved) {
+    emit('dragEnd', id)
+    releaseSimulation()
+  } else if (id !== null) emit('select', id)
   else if (!moved) emit('select', null)
+}
+
+function onPointerCancel() {
+  gesture = null
+  releaseSimulation()
 }
 
 function onWheel(event: WheelEvent) {
@@ -119,7 +225,7 @@ function zoomBy(factor: number) {
 
 function fit() {
   view.value = fitView(
-    props.nodes.map((node) => ({ x: node.x, y: node.y })),
+    placedNodes().map((node) => ({ x: node.x, y: node.y })),
     size.value.width,
     size.value.height,
   )
@@ -131,6 +237,15 @@ watch(
   () => [props.nodes, props.edges, props.selectedId, props.display, view.value, size.value],
   () => draw(),
   { deep: true, flush: 'post' },
+)
+
+/** Parent positions that arrive after a drag supersede the live overlay. Mid-drag updates keep it. */
+watch(
+  () => props.nodes,
+  () => {
+    if (!sim) live.clear()
+  },
+  { flush: 'sync' },
 )
 
 onMounted(() => {
@@ -154,6 +269,9 @@ onBeforeUnmount(() => {
   surface.value?.removeEventListener('wheel', onWheel)
   observer?.disconnect()
   themeObserver?.disconnect()
+  if (frameId !== null) cancelAnimationFrame(frameId)
+  frameId = null
+  sim = null
 })
 </script>
 
@@ -167,7 +285,7 @@ onBeforeUnmount(() => {
       @pointerdown="onPointerDown"
       @pointermove="onPointerMove"
       @pointerup="onPointerUp"
-      @pointercancel="gesture = null"
+      @pointercancel="onPointerCancel"
     />
   </div>
 </template>
