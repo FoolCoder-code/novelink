@@ -163,9 +163,8 @@ describe('TimelineView border resize', () => {
     expect(push).toHaveBeenCalledWith(expect.stringContaining('結束'), 'error')
   })
 
-  it('shows no handles on a point', async () => {
+  it('shows both border handles on a point, so it can become a range', async () => {
     const { wrapper } = await mountView()
-    expect(wrapper.find('.tlv__ev--point .tlv__handle').exists()).toBe(false)
     expect(evButton(wrapper, '長期戰').findAll('.tlv__handle')).toHaveLength(2)
   })
 })
@@ -386,6 +385,21 @@ describe('TimelineView keep-finer drag', () => {
     expect(updateEvent).toHaveBeenLastCalledWith('a', expect.objectContaining({ start: { year: 417, month: 4, day: 17, hour: 9 }, precision: 'month' }))
   })
 
+  it('drops the kept fields at once when the window blurs, before the next pointer move', async () => {
+    const wrapper = await mountAtMonth()
+    const el = evButton(wrapper, '長期戰').element
+    const ghostLeft = () => (wrapper.find('.tlv__ghost--move').element as HTMLElement).style.left
+    await step(el, 'pointerdown', 100, { altKey: true })
+    await step(el, 'pointermove', 230, { altKey: true })
+    const held = ghostLeft()
+    window.dispatchEvent(new Event('blur'))
+    await flushPromises()
+    const released = ghostLeft()
+    expect(released).not.toBe(held)
+    await step(el, 'pointermove', 230, {})
+    expect(ghostLeft()).toBe(released)
+  })
+
   it('fills the finer units with their first values without the modifier', async () => {
     const wrapper = await mountAtMonth()
     await dragOneMonth(evButton(wrapper, '長期戰').element, {})
@@ -433,5 +447,111 @@ describe('TimelineView keep-finer drag', () => {
     evButton(wrapper, '長期戰').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true }))
     await flushPromises()
     expect(updateEvent).toHaveBeenLastCalledWith('a', expect.objectContaining({ start: { year: 417, month: 4, day: 17, hour: 9 }, precision: 'hour' }))
+  })
+})
+
+describe('TimelineView drag edge cases', () => {
+  beforeEach(() => {
+    events = [evt('a', '長期戰', year(415), year(417), 'l1')]
+  })
+
+  it('cancels a drag when the scale changes mid-drag and writes nothing', async () => {
+    const { wrapper } = await mountView()
+    stubBands()
+    const body = evButton(wrapper, '長期戰').element
+    await pointer(body, 'pointerdown', 200, 50)
+    await pointer(body, 'pointermove', 440, 50)
+    await wrapper.findAll('.tlv__scale-btn').find((b) => b.text().startsWith('月'))!.trigger('click')
+    await pointer(body, 'pointerup', 440, 50)
+    expect(updateEvent).not.toHaveBeenCalled()
+  })
+
+  it('turns a point into a range when its end border is dragged', async () => {
+    events = [evt('p', '點', year(417), null, 'l1')]
+    const { wrapper } = await mountView()
+    stubBands()
+    await dragFrom(evButton(wrapper, '點').find('.tlv__handle--end').element, [200, 50], [440, 50])
+    expect(updateEvent).toHaveBeenLastCalledWith('p', expect.objectContaining({ start: full(417), end: full(419), precision: 'year' }))
+  })
+
+  it('clamps a drag to the visible window edge, so the write matches a drop on the edge', async () => {
+    const { wrapper } = await mountView()
+    stubBands()
+    await dragFrom(evButton(wrapper, '長期戰').element, [200, 50], [5000, 50])
+    expect(updateEvent).toHaveBeenLastCalledWith('a', expect.objectContaining({ start: full(430) }))
+  })
+
+  it('keeps the origin lane for a move dropped over a group lane, and says so once', async () => {
+    const { wrapper } = await mountView()
+    stubBands()
+    await dragFrom(evButton(wrapper, '長期戰').element, [200, 50], [440, 250])
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l1' }))
+    expect(useToastStore().current?.kind).toBe('info')
+  })
+
+  it('blocks the open form from saving while the event has a write in flight', async () => {
+    vi.mocked(updateEvent).mockReturnValueOnce(new Promise(() => {}))
+    const { wrapper } = await mountView()
+    stubBands()
+    const body = evButton(wrapper, '長期戰').element
+    await dragFrom(body, [200, 50], [440, 50])
+    await evButton(wrapper, '長期戰').trigger('click')
+    await evButton(wrapper, '長期戰').trigger('click')
+    await wrapper.findAll('button').find((b) => b.text().startsWith('編輯'))!.trigger('click')
+    await wrapper.find('.tef').trigger('submit')
+    await flushPromises()
+    expect(updateEvent).toHaveBeenCalledTimes(1)
+    expect(useToastStore().current?.kind).toBe('error')
+  })
+
+  it('ends a drag on pointercancel and writes nothing', async () => {
+    const { wrapper } = await mountView()
+    stubBands()
+    const body = evButton(wrapper, '長期戰').element
+    await pointer(body, 'pointerdown', 200, 50)
+    await pointer(body, 'pointermove', 440, 50)
+    await pointer(body, 'pointercancel', 440, 50)
+    expect(wrapper.find('.tlv__ghost--move').exists()).toBe(false)
+    await pointer(body, 'pointerup', 440, 50)
+    expect(updateEvent).not.toHaveBeenCalled()
+  })
+
+  it('reports one message and reloads when an inherited write fails, with no partial move', async () => {
+    events = [evt('g', '群組戰', year(415), year(417), 'l1', 'group')]
+    vi.mocked(applyEventOverrides).mockRejectedValueOnce(new Error('group file unavailable'))
+    const { wrapper } = await mountView()
+    stubBands()
+    const before = (evButton(wrapper, '群組戰').element as HTMLElement).style.left
+    const reloads = vi.mocked(listEvents).mock.calls.length
+    await dragFrom(evButton(wrapper, '群組戰').element, [200, 50], [320, 50])
+    expect(applyEventOverrides).toHaveBeenCalledTimes(1)
+    expect(useToastStore().current?.kind).toBe('error')
+    expect(vi.mocked(listEvents).mock.calls.length).toBe(reloads + 1)
+    expect((evButton(wrapper, '群組戰').element as HTMLElement).style.left).toBe(before)
+  })
+
+  it('refuses a second drag on an event whose write is still in flight', async () => {
+    vi.mocked(updateEvent).mockReturnValueOnce(new Promise(() => {}))
+    const { wrapper, push } = await mountView()
+    stubBands()
+    const body = evButton(wrapper, '長期戰').element
+    await dragFrom(body, [200, 50], [440, 50])
+    await pointer(body, 'pointerdown', 200, 50)
+    await pointer(body, 'pointermove', 440, 50)
+    await pointer(body, 'pointerup', 440, 50)
+    expect(updateEvent).toHaveBeenCalledTimes(1)
+    expect(push).toHaveBeenLastCalledWith(expect.any(String), 'error')
+  })
+})
+
+describe('TimelineView axis size', () => {
+  it('draws a bounded number of ticks on a 100-year project at hour scale', async () => {
+    events = [evt('a', '長期戰', year(-50), year(50), 'l1')]
+    const { wrapper } = await mountView()
+    await wrapper.findAll('.tlv__scale-btn').find((b) => b.text().startsWith('時'))!.trigger('click')
+    await flushPromises()
+    const ticks = wrapper.findAll('.tlv__tick').length
+    expect(ticks).toBeGreaterThan(0)
+    expect(ticks).toBeLessThan(200)
   })
 })

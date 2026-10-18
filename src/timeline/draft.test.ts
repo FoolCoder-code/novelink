@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import type { EffectiveEvent, Event } from '@/api/timeline'
-import { draftFromEvent, draftIssue, emptyDraft, isEditable, planSave, toInput, type EventDraft } from './draft'
+import type { EffectiveEvent, EventDate, Event, Lane, Precision } from '@/api/timeline'
+import { MAX_YEAR, rangeIssue } from './drag'
+import { ghostSpan } from './ghost'
+import { draftFromEvent, draftIssue, emptyDraft, isEditable, planSave, toInput, type DateDraft, type EventDraft } from './draft'
 
 function draftWith(patch: Partial<EventDraft>): EventDraft {
   return { ...emptyDraft('l1'), title: '倉庫之夜', start: { year: 417, month: 3, day: 14, hour: null }, precision: 'day', ...patch }
@@ -128,5 +130,71 @@ describe('edit routing for inherited events', () => {
   it('drops changes to fields that are not overridden, so the group value stays', () => {
     const plan = planSave(eventOf('group'), toInput(draftWith({ title: '改了' })))
     expect(plan).toEqual({ kind: 'override', groupEventId: 'g1', set: {}, clear: [] })
+  })
+})
+
+/**
+ * Shared validation vectors. Each verdict was derived by reading `events::validate` in src-tauri/src/db/events.rs,
+ * not by running it. `ok` means the backend accepts. Feb 30 and Feb 29 in common years pass, because the backend
+ * checks days only against 1..=31, and the drag clamps such days before saving. The partial-end row is a TS-only rule.
+ */
+const VECTORS: { name: string; start: DateDraft; end?: DateDraft; precision?: Precision; title?: string; verdict: 'ok' | 'reject' }[] = [
+  { name: 'Feb 30', start: date(417, 2, 30), precision: 'day', verdict: 'ok' },
+  { name: 'Feb 29 in a common year', start: date(417, 2, 29), precision: 'day', verdict: 'ok' },
+  { name: 'Feb 29 in a leap year', start: date(416, 2, 29), precision: 'day', verdict: 'ok' },
+  { name: 'negative year', start: date(-5, 6, 1), precision: 'month', verdict: 'ok' },
+  { name: 'hour 24', start: date(417, 1, 1, 24), precision: 'hour', verdict: 'reject' },
+  { name: 'end equals start', start: date(417, 1, 1), end: date(417, 1, 1), precision: 'day', verdict: 'ok' },
+  { name: 'end before start', start: date(417, 2), end: date(417, 1), precision: 'month', verdict: 'reject' },
+  { name: 'negative end before start', start: date(-5, 1), end: date(-6, 1), precision: 'month', verdict: 'reject' },
+  { name: 'point event', start: date(417, 3), precision: 'month', verdict: 'ok' },
+  { name: 'day without month', start: { year: 417, month: null, day: 5, hour: null }, precision: 'day', verdict: 'reject' },
+  { name: 'hour without day', start: { year: 417, month: 1, day: null, hour: 5 }, precision: 'hour', verdict: 'reject' },
+  { name: 'precision finer than fields', start: date(417, 3), precision: 'day', verdict: 'reject' },
+  { name: 'empty title', start: date(417, 3), precision: 'month', title: '  ', verdict: 'reject' },
+  { name: 'end with no start', start: date(null), end: date(417, 1), verdict: 'reject' },
+  { name: 'end month without year', start: date(417, 1), end: { year: null, month: 3, day: null, hour: null }, precision: 'month', verdict: 'reject' },
+]
+
+function date(year: number | null, month: number | null = null, day: number | null = null, hour: number | null = null): DateDraft {
+  return { year, month, day, hour }
+}
+
+function draftOf(vector: (typeof VECTORS)[number]): EventDraft {
+  return {
+    ...emptyDraft('l1'),
+    title: vector.title ?? 'T',
+    start: vector.start,
+    end: vector.end ?? date(null),
+    precision: vector.precision ?? null,
+  }
+}
+
+const verdict = (issue: unknown) => (issue === null ? 'ok' : 'reject')
+const LANES: Lane[] = [{ id: 'l1', name: '主線', sort: 0, origin: 'own' }]
+
+describe('the form, the save path and the ghost agree on shared vectors', () => {
+  it.each(VECTORS.map((vector) => [vector.name, vector] as const))('%s', (_name, vector) => {
+    const draft = draftOf(vector)
+    expect(verdict(draftIssue(draft))).toBe(vector.verdict)
+    if (vector.start.year !== null) {
+      const span = { start: { ...vector.start } as EventDate, end: vector.end?.year != null ? ({ ...vector.end } as EventDate) : null }
+      expect(verdict(rangeIssue(span) ?? draftIssue(draft))).toBe(vector.verdict)
+    }
+    if (vector.title === undefined) expect(ghostSpan(draft, LANES, 'day', 1, 0, 10) === null ? 'reject' : 'ok').toBe(vector.verdict)
+  })
+})
+
+describe('year bounds are a UI limit, wider than the backend', () => {
+  it('accepts MAX_YEAR in the form and ghost, and the save path accepts it too', () => {
+    const draft = draftOf({ name: 'max', start: date(MAX_YEAR, 3), precision: 'month', verdict: 'ok' })
+    expect(verdict(draftIssue(draft))).toBe('ok')
+    expect(verdict(rangeIssue({ start: { year: MAX_YEAR, month: 3, day: null, hour: null }, end: null }))).toBe('ok')
+  })
+
+  it('rejects MAX_YEAR+1 on the save path only, because the drag clamps there; the backend accepts it', () => {
+    const past = { year: MAX_YEAR + 1, month: null, day: null, hour: null }
+    expect(verdict(draftIssue(draftOf({ name: 'past', start: date(MAX_YEAR + 1), precision: 'year', verdict: 'ok' })))).toBe('ok')
+    expect(rangeIssue({ start: past, end: null })).not.toBeNull()
   })
 })

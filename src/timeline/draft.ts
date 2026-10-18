@@ -126,9 +126,9 @@ export function draftIssue(draft: EventDraft): DraftIssue | null {
   if (draft.precision !== null && !precisionFits(draft.precision, start)) {
     return { field: 'precision', zh: '精度不能細於已填的日期欄位', en: 'Precision cannot be finer than the date fields' }
   }
-  if (draft.end.year === null) return null
   const endIssue = dateIssue(draft.end, 'end')
   if (endIssue) return endIssue
+  if (draft.end.year === null) return null
   if (compareDates(toDate(draft.end)!, start) < 0) {
     return { field: 'end', zh: '結束不能早於開始', en: 'End cannot be before start' }
   }
