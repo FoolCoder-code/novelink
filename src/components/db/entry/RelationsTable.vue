@@ -14,17 +14,22 @@ import {
   createRelation,
   deleteRelation,
   deleteRelationAlias,
+  inheritEntryRelations,
+  isEntryRelationsInherited,
   listRelationAliases,
   listRelationEnds,
   listRelationKinds,
   renameRelationAlias,
+  restoreEntryRelations,
   setRelationBidirectional,
   updateRelationKind,
   type Relation,
   type RelationAlias,
 } from '@/api/timeline'
 import { formatMention } from '@/db/mention'
+import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
+import { recordSaved } from '@/stores/saveStamp'
 import { useToastStore } from '@/stores/toast'
 import OriginBadge from '@/components/OriginBadge.vue'
 
@@ -38,21 +43,26 @@ interface RelRow {
   otherValues: RelationAlias[]
   direction: Direction
   otherId: string
+  editable: boolean
 }
 
 
-const props = defineProps<{ entryId: string; handle: string }>()
+const props = defineProps<{ entryId: string; handle: string; inheritable?: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
 
 const DEBOUNCE_MS = 200
 
 const db = useDbStore()
 const toast = useToastStore()
+const confirm = useConfirmStore()
 const label = useLabel()
 const { entryPath } = useEntryNavigation()
 const uid = useId()
 
 const rows = ref<RelRow[]>([])
+// Null until the first load; a group entry shows its relations once it inherits them.
+const inherited = ref<boolean | null>(null)
+const dimmed = computed(() => props.inheritable === true && inherited.value !== true)
 const names = ref<Record<string, EntryName>>({})
 const invalid = ref<string | null>(null)
 const confirmingId = ref<string | null>(null)
@@ -118,11 +128,6 @@ function isCollapsible(values: RelationAlias[]): boolean {
 
 function shownValues(row: RelRow, side: ListSide, values: RelationAlias[]): RelationAlias[] {
   return isCollapsible(values) && !isListExpanded(row, side) ? values.slice(0, PILL_PREVIEW) : values
-}
-
-// Group relations are named on the group page, so an empty block says where to set them.
-function showsGroupNamesHint(row: RelRow, values: RelationAlias[]): boolean {
-  return isGroup(row) && values.length === 0
 }
 
 function toggleList(row: RelRow, side: ListSide) {
@@ -277,14 +282,19 @@ function valuesOn(relation: Relation, aliases: RelationAlias[], side: AliasSide 
 async function load() {
   const id = props.entryId
   try {
-    const [ends, kindList] = await Promise.all([listRelationEnds(id), listRelationKinds()])
+    const [ends, kindList, isInherited] = await Promise.all([
+      listRelationEnds(id),
+      listRelationKinds(),
+      props.inheritable ? isEntryRelationsInherited(id) : false,
+    ])
     kinds.value = kindList
     const aliasLists = await Promise.all(ends.map((end) => listRelationAliases(end.relation.id)))
     const others = [...new Set(ends.map((end) => otherOf(end.relation, id)))]
     const found = await getEntryNames([...new Set([id, ...others])])
     if (props.entryId !== id) return
     names.value = Object.fromEntries(found.map((n) => [n.id, n]))
-    rows.value = ends.map(({ relation, ownSide, otherSide }, i) => {
+    inherited.value = isInherited === true
+    rows.value = ends.map(({ relation, ownSide, otherSide, editable }, i) => {
       const out = relation.sourceEntryId === id
       const aliases = aliasLists[i]
       const mySide: AliasSide = out ? 'source' : 'target'
@@ -295,6 +305,7 @@ async function load() {
         otherValues: valuesOn(relation, aliases, otherSide),
         direction: relation.bidirectional ? 'both' : out ? 'out' : 'in',
         otherId: otherOf(relation, id),
+        editable: editable === true,
       }
     })
   } catch (e) {
@@ -387,8 +398,39 @@ async function removeRelation(row: RelRow) {
   await mutate(() => deleteRelation(row.relation.id))
 }
 
+// A group relation is editable only when the backend marks an end inherited.
+function isLocked(row: RelRow): boolean {
+  return isGroup(row) && !row.editable
+}
+
 function isEditable(row: RelRow): boolean {
-  return row.ownSide !== null && !isGroup(row)
+  return row.ownSide !== null && !isLocked(row)
+}
+
+// Inherit and restore change which group relations the entry holds, so the table reloads.
+async function changeInheritance(write: () => Promise<boolean>) {
+  try {
+    await write()
+  } catch (e) {
+    toast.pushError(e)
+    return
+  }
+  await load()
+  emit('changed')
+}
+
+function inheritRelations() {
+  return changeInheritance(() => recordSaved(inheritEntryRelations(props.entryId)))
+}
+
+async function restoreRelations() {
+  const ok = await confirm.ask({
+    title: label('還原關係與稱呼', 'Restore relations and aliases'),
+    text: label('還原會丟掉此條目在專案中對關係與稱呼的修改，回到群組的內容。', 'Restore drops the project changes to these relations and aliases.'),
+    confirmLabel: label('還原', 'Restore'),
+    danger: true,
+  })
+  if (ok) await changeInheritance(() => recordSaved(restoreEntryRelations(props.entryId)))
 }
 
 // Only a one-way relation from this entry has no own side to edit.
@@ -549,6 +591,16 @@ onBeforeUnmount(() => clearTimeout(timer))
   <section class="rt" aria-labelledby="rt-title">
     <div class="rt__head">
       <h2 id="rt-title" class="rt__title">{{ label('關係', 'Relations') }}</h2>
+      <template v-if="inheritable && inherited !== null">
+        <span v-if="inherited" class="nl-tag rt__inherited">{{ label('已繼承', 'Inherited') }}</span>
+        <button v-if="!inherited" type="button" class="nl-btn nl-btn--secondary nl-btn--sm rt__inherit" @click="inheritRelations">
+          {{ label('繼承此條目的關係與稱呼', 'Inherit relations and aliases') }}
+        </button>
+        <button v-else type="button" class="nl-btn nl-btn--secondary nl-btn--sm rt__restore" @click="restoreRelations">
+          {{ label('還原', 'Restore') }}
+        </button>
+        <span v-if="!inherited" class="nl-help">{{ label('稱呼請在群組頁面或繼承後設定', 'Set aliases in the group page or after inheriting') }}</span>
+      </template>
     </div>
     <ViewBar
       :group-options="groupOptions"
@@ -559,7 +611,12 @@ onBeforeUnmount(() => clearTimeout(timer))
       @update:sort="sortKey = $event"
     />
 
-    <div class="rt__scroll">
+    <div
+      class="rt__scroll"
+      :class="{ 'nl-locked': dimmed }"
+      :aria-disabled="dimmed ? 'true' : undefined"
+      :inert="dimmed || undefined"
+    >
     <table class="rt__table">
       <thead>
         <tr>
@@ -611,7 +668,7 @@ onBeforeUnmount(() => clearTimeout(timer))
                   <span v-else>{{ nameOf(row.otherId) }}</span>
                   <span v-if="sameCounterpartCount(row) > 1" class="rt__dup">×{{ sameCounterpartCount(row) }}</span>
                 </span>
-                <span v-else-if="part === 'kind' && isGroup(row)" class="rt__party">{{ row.relation.kind }}</span>
+                <span v-else-if="part === 'kind' && isLocked(row)" class="rt__party">{{ row.relation.kind }}</span>
                 <span v-else-if="part === 'kind'" class="rt__kind-wrap">
                   <input
                     class="nl-input rt__kind"
@@ -657,7 +714,7 @@ onBeforeUnmount(() => clearTimeout(timer))
             <OriginBadge v-if="isGroup(row)" origin="group" class="rt__origin" :title="label('這是群組的關係，請在群組中修改', 'This relation belongs to the group')" />
           </td>
           <td class="rt__two-way">
-            <template v-if="!isGroup(row)">
+            <template v-if="!isLocked(row)">
               <span :id="`${uid}-bi-${row.relation.id}`" class="rt__sr">{{ label('雙向', 'Two-way') }}</span>
               <button
                 type="button"
@@ -673,19 +730,19 @@ onBeforeUnmount(() => clearTimeout(timer))
           <td class="rt__names-cell">
             <ul
               :id="listDomId(row, 'own')"
-              class="rt__pills"
+              class="rt__names"
               :aria-label="label('對方對此條目的稱呼', 'Their names for this')"
             >
-              <li v-for="(alias, i) in shownValues(row, 'own', row.ownValues)" :key="alias.id" class="nl-pill rt__value">
+              <li v-for="(alias, i) in shownValues(row, 'own', row.ownValues)" :key="alias.id" class="rt__name">
                 <input
                   v-if="isEditable(row)"
                   type="text"
-                  class="nl-input rt__alias-input"
+                  class="nl-input rt__name-input"
                   :value="alias.text"
                   :aria-label="`${label('重新命名', 'Rename')} ${alias.text}`"
                   @change="renameAlias(alias, $event)"
                 />
-                <span v-else>{{ alias.text }}</span>
+                <span v-else class="rt__name-text" :title="alias.text">{{ alias.text }}</span>
                 <button
                   v-if="mentionFor(row, alias, i)"
                   type="button"
@@ -698,11 +755,11 @@ onBeforeUnmount(() => clearTimeout(timer))
                 <button
                   v-if="isEditable(row)"
                   type="button"
-                  class="nl-pill__x"
+                  class="nl-btn nl-btn--ghost nl-btn--xs rt__name-remove"
                   :aria-label="`${label('移除關係別名', 'Remove')} ${alias.text}`"
                   @click="removeAlias(alias)"
                 >
-                  <X :size="10" aria-hidden="true" />
+                  <X :size="12" aria-hidden="true" />
                 </button>
               </li>
             </ul>
@@ -718,9 +775,6 @@ onBeforeUnmount(() => clearTimeout(timer))
             </button>
             <span v-if="isOneWaySource(row)" class="nl-help">
               {{ label('稱呼請在被指向的條目頁面設定', 'Set names on the pointed-at entry') }}
-            </span>
-            <span v-if="showsGroupNamesHint(row, row.ownValues)" class="nl-help">
-              {{ label('稱呼請在群組頁面或繼承後設定', 'Set aliases in the group page or after inheriting') }}
             </span>
             <form v-if="isEditable(row)" class="rt__alias-form" @submit.prevent="addAlias(row)">
               <input
@@ -738,11 +792,11 @@ onBeforeUnmount(() => clearTimeout(timer))
           <td class="rt__names-cell">
             <ul
               :id="listDomId(row, 'other')"
-              class="rt__pills"
+              class="rt__names"
               :aria-label="label('此條目對對方的稱呼', 'Names here for them')"
             >
-              <li v-for="(alias, i) in shownValues(row, 'other', row.otherValues)" :key="alias.id" class="nl-pill rt__value">
-                <span>{{ alias.text }}</span>
+              <li v-for="(alias, i) in shownValues(row, 'other', row.otherValues)" :key="alias.id" class="rt__name">
+                <span class="rt__name-text" :title="alias.text">{{ alias.text }}</span>
                 <button
                   v-if="mentionFor(row, alias, i)"
                   type="button"
@@ -764,9 +818,6 @@ onBeforeUnmount(() => clearTimeout(timer))
             >
               {{ toggleText(row, 'other', row.otherValues.length) }}
             </button>
-            <span v-if="showsGroupNamesHint(row, row.otherValues)" class="nl-help">
-              {{ label('稱呼請在群組頁面或繼承後設定', 'Set aliases in the group page or after inheriting') }}
-            </span>
             <RouterLink
               v-if="names[row.otherId] && editedOnOtherPage(row)"
               class="rt__hint"
@@ -775,14 +826,14 @@ onBeforeUnmount(() => clearTimeout(timer))
           </td>
           <td class="rt__actions-cell">
             <button
-              v-if="!isGroup(row) && confirmingId !== row.relation.id"
+              v-if="!isLocked(row) && confirmingId !== row.relation.id"
               type="button"
               class="nl-btn nl-btn--secondary nl-btn--xs"
               @click="confirmingId = row.relation.id"
             >
               {{ label('移除', 'Remove') }}
             </button>
-            <span v-else-if="!isGroup(row)" class="rt__confirm">
+            <span v-else-if="!isLocked(row)" class="rt__confirm">
               <span>{{ label('確定移除？', 'Confirm removal?') }}</span>
               <button type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="removeRelation(row)">
                 {{ label('確定', 'Confirm') }}
@@ -918,6 +969,12 @@ onBeforeUnmount(() => clearTimeout(timer))
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
+.rt__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
 .rt__title {
   margin: 0;
   font-size: 14px;
@@ -955,7 +1012,6 @@ onBeforeUnmount(() => clearTimeout(timer))
   padding: 8px;
   border-bottom: 1px solid var(--border);
   vertical-align: top;
-  color: var(--ink);
 }
 .rt__table th.rt__names-col {
   min-width: 12em;
@@ -1028,9 +1084,10 @@ onBeforeUnmount(() => clearTimeout(timer))
   font-size: 12px;
 }
 .rt__origin {
-  display: block;
+  display: inline-flex;
+  max-width: 12em;
   margin-top: 4px;
-  color: var(--ink-muted);
+  color: var(--ink);
   font-size: 12px;
 }
 .rt__field {
@@ -1063,22 +1120,45 @@ onBeforeUnmount(() => clearTimeout(timer))
   flex-basis: 100%;
   margin: 0;
 }
-.rt__pills {
+.rt__names {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
   max-width: 240px;
   margin: 0;
   padding: 0;
   list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.rt__name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-xs);
+  padding: 2px 6px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.rt__name:last-child {
+  border-bottom: 0;
+}
+.rt__name-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rt__name-input {
+  flex: 1;
+  min-width: 0;
+  height: var(--control-xs);
+  font-size: 12px;
+}
+.rt__name-remove {
+  flex: none;
 }
 .rt__more {
   margin-top: 4px;
-}
-.rt__value {
-  gap: 6px;
-  white-space: nowrap;
 }
 .rt__hint {
   color: var(--accent-text);

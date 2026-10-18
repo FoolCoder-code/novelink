@@ -23,7 +23,7 @@ onMounted(() => {
 
 <template>
   <div class="dr">
-    <RelationsTable :entry-id="entryId" :handle="entry.handle" @changed="onChanged" />
+    <RelationsTable :entry-id="entryId" :handle="entry.handle" :inheritable="entry.source === 'group'" @changed="onChanged" />
   </div>
 </template>
 

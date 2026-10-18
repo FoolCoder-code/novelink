@@ -185,3 +185,16 @@ describe('DbRelationsView layout', () => {
     expect(viewSource).not.toMatch(/max-width/)
   })
 })
+
+describe('DbRelationsView inheritance', () => {
+  it('offers the inherit control only for a group entry in the project', async () => {
+    vi.mocked(getEntry).mockImplementation((id) => Promise.resolve(entryOf(id, { source: 'group' })))
+    const { wrapper } = await mountView()
+    expect(wrapper.find('.rt__inherit').exists()).toBe(true)
+  })
+
+  it('shows no inherit control for an own entry', async () => {
+    const { wrapper } = await mountView()
+    expect(wrapper.find('.rt__inherit').exists()).toBe(false)
+  })
+})

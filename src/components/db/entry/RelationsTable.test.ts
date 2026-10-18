@@ -10,10 +10,13 @@ import {
   createRelation,
   deleteRelation,
   deleteRelationAlias,
+  inheritEntryRelations,
+  isEntryRelationsInherited,
   listRelationAliases,
   listRelationEnds,
   listRelationKinds,
   renameRelationAlias,
+  restoreEntryRelations,
   setRelationBidirectional,
   updateRelationKind,
   type Relation,
@@ -23,7 +26,9 @@ import {
 import type { EffectiveType } from '@/api/world'
 import type { EntryRef } from '@/components/slots/types'
 import ViewBar from '@/components/db/ViewBar.vue'
+import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
+import { lastSavedAt, resetSaveStamp } from '@/stores/saveStamp'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import RelationsTable from './RelationsTable.vue'
@@ -92,9 +97,10 @@ const pairRelations: Relation[] = [
 interface MountOptions {
   kind?: 'project' | 'group'
   search?: EntryRef[]
+  inheritable?: boolean
 }
 
-async function mountTable({ kind = 'project', search = [] }: MountOptions = {}) {
+async function mountTable({ kind = 'project', search = [], inheritable = false }: MountOptions = {}) {
   const pinia = createPinia()
   setActivePinia(pinia)
   const pushError = vi.spyOn(useToastStore(), 'pushError')
@@ -110,12 +116,12 @@ async function mountTable({ kind = 'project', search = [] }: MountOptions = {}) 
     ],
   })
   const wrapper = mount(RelationsTable, {
-    props: { entryId: 'e1', handle: 'mo' },
+    props: { entryId: 'e1', handle: 'mo', inheritable },
     global: { plugins: [pinia, router] },
     attachTo: document.body,
   })
   await flushPromises()
-  return { wrapper, db, pushError }
+  return { wrapper, db, pushError, confirm: useConfirmStore() }
 }
 
 function kindInput(wrapper: VueWrapper, kind: string) {
@@ -555,10 +561,10 @@ describe('RelationsTable two-way', () => {
   it('shows the other block read-only with a link to the other entry page', async () => {
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '同伴')!
-    const otherPills = row.findAll('ul.rt__pills')[1]
+    const otherPills = row.findAll('ul.rt__names')[1]
     expect(otherPills.text()).toContain('舊友')
     expect(otherPills.find('input').exists()).toBe(false)
-    expect(otherPills.find('.nl-pill__x').exists()).toBe(false)
+    expect(otherPills.find('.rt__name-remove').exists()).toBe(false)
     expect(row.find('a.rt__hint').attributes('href')).toBe('/db/t-char/e3')
   })
 
@@ -743,10 +749,10 @@ describe('RelationsTable group relations', () => {
     vi.mocked(listRelationEnds).mockResolvedValue([endOf(groupOneWay)])
     const { wrapper } = await mountTable()
     const row = groupRowFor(wrapper, '盟約')!
-    expect(row.findAll('ul.rt__pills')[1].text()).toContain('盟友')
+    expect(row.findAll('ul.rt__names')[1].text()).toContain('盟友')
     expect(row.find('a.rt__hint').exists()).toBe(false)
     expect(row.findAll('button').every((b) => (b.attributes('aria-label') ?? '').startsWith('複製引用'))).toBe(true)
-    expect(row.find('.nl-pill__x').exists()).toBe(false)
+    expect(row.find('.rt__name-remove').exists()).toBe(false)
     expect(row.find('input[aria-label^="重新命名"]').exists()).toBe(false)
   })
 
@@ -880,16 +886,16 @@ describe('RelationsTable name lists', () => {
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '同伴')!
     const toggle = row.find('button.rt__more')
-    expect(row.findAll('ul.rt__pills')[0].findAll('li')).toHaveLength(1)
+    expect(row.findAll('ul.rt__names')[0].findAll('li')).toHaveLength(1)
     expect(toggle.text()).toBe('展開 Show all 5')
     expect(toggle.attributes('aria-expanded')).toBe('false')
-    expect(toggle.attributes('aria-controls')).toBe(row.findAll('ul.rt__pills')[0].attributes('id'))
+    expect(toggle.attributes('aria-controls')).toBe(row.findAll('ul.rt__names')[0].attributes('id'))
     await toggle.trigger('click')
-    expect(rowFor(wrapper, '同伴')!.findAll('ul.rt__pills')[0].findAll('li')).toHaveLength(5)
+    expect(rowFor(wrapper, '同伴')!.findAll('ul.rt__names')[0].findAll('li')).toHaveLength(5)
     expect(toggle.text()).toBe('收合 Collapse')
     expect(toggle.attributes('aria-expanded')).toBe('true')
     await toggle.trigger('click')
-    expect(rowFor(wrapper, '同伴')!.findAll('ul.rt__pills')[0].findAll('li')).toHaveLength(1)
+    expect(rowFor(wrapper, '同伴')!.findAll('ul.rt__names')[0].findAll('li')).toHaveLength(1)
     expect(toggle.attributes('aria-expanded')).toBe('false')
   })
 
@@ -916,7 +922,7 @@ describe('RelationsTable name lists', () => {
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '同伴')!
     expect(row.find('button.rt__more').exists()).toBe(hasToggle)
-    expect(row.findAll('ul.rt__pills')[0].findAll('li')).toHaveLength(hasToggle ? 1 : count)
+    expect(row.findAll('ul.rt__names')[0].findAll('li')).toHaveLength(hasToggle ? 1 : count)
   })
 
   it('keeps the toggle state per row and per side', async () => {
@@ -934,7 +940,7 @@ describe('RelationsTable group names hint', () => {
   const groupOneWay: Relation = { id: 'g1', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '盟約', createdAt: 3, bidirectional: false, origin: 'group' }
   const hint = '稱呼請在群組頁面或繼承後設定 Set aliases in the group page or after inheriting'
 
-  it('shows the muted hint in both empty alias cells of a group relation, with no control in them', async () => {
+  it('keeps the hint out of the empty alias cells of a group relation, with no control in them', async () => {
     vi.mocked(listRelationEnds).mockResolvedValue([endOf(groupOneWay)])
     vi.mocked(listRelationAliases).mockResolvedValue([])
     const { wrapper } = await mountTable()
@@ -942,7 +948,7 @@ describe('RelationsTable group names hint', () => {
     const cells = row.findAll('td.rt__names-cell')
     expect(cells).toHaveLength(2)
     for (const cell of cells) {
-      expect(cell.find('.nl-help').text()).toBe(hint)
+      expect(cell.find('.nl-help').exists()).toBe(false)
       expect(cell.findAll('button')).toHaveLength(0)
       expect(cell.find('input').exists()).toBe(false)
     }
@@ -986,9 +992,9 @@ describe('RelationsTable layout', () => {
     expect(ruleOf('.rt__actions-cell')).toMatch(/width:\s*1%/)
   })
 
-  it('stacks the name pills in a column with a fixed maximum width', () => {
-    expect(ruleOf('.rt__pills')).toMatch(/flex-direction:\s*column/)
-    expect(ruleOf('.rt__pills')).toMatch(/max-width:\s*240px/)
+  it('stacks the names in a boxed column with a fixed maximum width', () => {
+    expect(ruleOf('.rt__names')).toMatch(/flex-direction:\s*column/)
+    expect(ruleOf('.rt__names')).toMatch(/max-width:\s*240px/)
   })
 
   it('keeps every header on one line', () => {
@@ -1006,7 +1012,7 @@ describe('RelationsTable layout', () => {
   it('keeps sentence parts and alias chips from wrapping inside themselves', () => {
     expect(ruleOf('.rt__party')).toMatch(/white-space:\s*nowrap/)
     expect(ruleOf('.rt__arrow')).toMatch(/white-space:\s*nowrap/)
-    expect(ruleOf('.rt__value')).toMatch(/white-space:\s*nowrap/)
+    expect(ruleOf('.rt__name')).toMatch(/white-space:\s*nowrap/)
   })
 
   it('scrolls the table inside its own container instead of squeezing columns', async () => {
@@ -1096,6 +1102,152 @@ describe('RelationsTable add row fit', () => {
     expect(readRule('.rt__form > *')).toMatch(/min-width:\s*0/)
     expect(readRule('.rt__form-kind')).toMatch(/max-width:\s*100%/)
     expect(readRule('.rt__combo')).toMatch(/min-width:\s*min\(200px,\s*100%\)/)
+  })
+})
+
+describe('RelationsTable inheritance', () => {
+  const groupRel: Relation = { id: 'g1', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '盟約', createdAt: 3, bidirectional: false, origin: 'group' }
+  const inheritLabel = '繼承此條目的關係與稱呼 Inherit relations and aliases'
+  const hint = '稱呼請在群組頁面或繼承後設定 Set aliases in the group page or after inheriting'
+
+  function rowWithText(wrapper: VueWrapper, text: string) {
+    return wrapper.findAll('tbody tr').find((tr) => tr.text().includes(text))!
+  }
+
+  beforeEach(() => {
+    resetSaveStamp()
+    vi.mocked(isEntryRelationsInherited).mockResolvedValue(false)
+    vi.mocked(inheritEntryRelations).mockResolvedValue(true)
+    vi.mocked(restoreEntryRelations).mockResolvedValue(true)
+    vi.mocked(listRelationEnds).mockResolvedValue([endOf(groupRel)])
+    vi.mocked(listRelationAliases).mockResolvedValue([])
+  })
+
+  it('dims and disables the table of a group entry until it inherits', async () => {
+    const { wrapper } = await mountTable({ inheritable: true })
+    const box = wrapper.find('.rt__scroll')
+    expect(box.classes()).toContain('nl-locked')
+    expect(box.attributes('aria-disabled')).toBe('true')
+    expect(box.attributes('inert')).toBeDefined()
+  })
+
+  it('leaves a project-owned entry undimmed and without the inherit controls', async () => {
+    const { wrapper } = await mountTable()
+    const box = wrapper.find('.rt__scroll')
+    expect(box.classes()).not.toContain('nl-locked')
+    expect(box.attributes('aria-disabled')).toBeUndefined()
+    expect(box.attributes('inert')).toBeUndefined()
+    expect(wrapper.find('.rt__inherit').exists()).toBe(false)
+    expect(wrapper.find('.rt__restore').exists()).toBe(false)
+  })
+
+  it('puts the inherit button and the name hint in the heading, not in the rows', async () => {
+    const { wrapper } = await mountTable({ inheritable: true })
+    expect(wrapper.find('.rt__head .rt__inherit').text()).toBe(inheritLabel)
+    expect(wrapper.find('.rt__head').text()).toContain(hint)
+    expect(wrapper.find('tbody').text()).not.toContain(hint)
+  })
+
+  it('inherits on click, reloads the rows and records the save', async () => {
+    const { wrapper } = await mountTable({ inheritable: true })
+    vi.mocked(isEntryRelationsInherited).mockResolvedValue(true)
+    await wrapper.find('.rt__inherit').trigger('click')
+    await flushPromises()
+    expect(inheritEntryRelations).toHaveBeenCalledWith('e1')
+    expect(wrapper.emitted('changed')).toHaveLength(1)
+    expect(lastSavedAt.value).not.toBeNull()
+    expect(wrapper.find('.rt__scroll').attributes('aria-disabled')).toBeUndefined()
+    expect(wrapper.find('.rt__inherited').text()).toBe('已繼承 Inherited')
+    expect(wrapper.find('.rt__inherit').exists()).toBe(false)
+    expect(wrapper.find('.rt__restore').exists()).toBe(true)
+    expect(wrapper.find('.rt__head').text()).not.toContain(hint)
+  })
+
+  it('asks before restoring and changes nothing when the user declines', async () => {
+    vi.mocked(isEntryRelationsInherited).mockResolvedValue(true)
+    const { wrapper, confirm } = await mountTable({ inheritable: true })
+    const ask = vi.spyOn(confirm, 'ask').mockResolvedValue(false)
+    await wrapper.find('.rt__restore').trigger('click')
+    await flushPromises()
+    expect(ask).toHaveBeenCalledOnce()
+    expect(ask).toHaveBeenCalledWith(expect.objectContaining({ danger: true }))
+    expect(restoreEntryRelations).not.toHaveBeenCalled()
+    expect(wrapper.find('.rt__restore').exists()).toBe(true)
+  })
+
+  it('restores after confirmation, reloads and dims the table again', async () => {
+    vi.mocked(isEntryRelationsInherited).mockResolvedValueOnce(true).mockResolvedValue(false)
+    const { wrapper, confirm } = await mountTable({ inheritable: true })
+    vi.spyOn(confirm, 'ask').mockResolvedValue(true)
+    await wrapper.find('.rt__restore').trigger('click')
+    await flushPromises()
+    expect(restoreEntryRelations).toHaveBeenCalledWith('e1')
+    expect(wrapper.emitted('changed')).toHaveLength(1)
+    expect(wrapper.find('.rt__scroll').attributes('aria-disabled')).toBe('true')
+    expect(wrapper.find('.rt__inherit').exists()).toBe(true)
+    expect(wrapper.find('.rt__restore').exists()).toBe(false)
+  })
+
+  it('shows one status message and stays dimmed when inheriting fails', async () => {
+    vi.mocked(inheritEntryRelations).mockRejectedValue(new Error('disk full'))
+    const { wrapper, pushError } = await mountTable({ inheritable: true })
+    await wrapper.find('.rt__inherit').trigger('click')
+    await flushPromises()
+    expect(pushError).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('.rt__scroll').attributes('aria-disabled')).toBe('true')
+    expect(wrapper.emitted('changed')).toBeUndefined()
+  })
+
+  it('makes a group relation editable when the backend marks its end editable', async () => {
+    vi.mocked(isEntryRelationsInherited).mockResolvedValue(true)
+    vi.mocked(listRelationEnds).mockResolvedValue([{ relation: groupRel, ownSide: 'source', otherSide: 'target', editable: true }])
+    const { wrapper } = await mountTable({ inheritable: true })
+    const row = rowFor(wrapper, '盟約')!
+    expect(row.find('input[aria-label="種類 Kind"]').exists()).toBe(true)
+    expect(row.find('button[role="switch"]').exists()).toBe(true)
+    expect(row.find('form.rt__alias-form').exists()).toBe(true)
+  })
+
+  it('keeps a group relation read-only when the backend does not mark it editable', async () => {
+    vi.mocked(isEntryRelationsInherited).mockResolvedValue(true)
+    vi.mocked(listRelationEnds).mockResolvedValue([{ relation: groupRel, ownSide: null, otherSide: 'target', editable: false }])
+    const { wrapper } = await mountTable({ inheritable: true })
+    const row = rowWithText(wrapper, '盟約')
+    expect(row.find('input[aria-label="種類 Kind"]').exists()).toBe(false)
+    expect(row.find('form.rt__alias-form').exists()).toBe(false)
+  })
+})
+
+describe('RelationsTable name lists', () => {
+  it('lists each name as a row of the box, with copy and rename controls where editable', async () => {
+    const { wrapper } = await mountTable()
+    const items = rowFor(wrapper, '同伴')!.find('ul.rt__names').findAll('li.rt__name')
+    expect(items).toHaveLength(1)
+    expect(items[0].find('input[aria-label="重新命名 Rename 老夥伴"]').exists()).toBe(true)
+    expect(items[0].find('button[aria-label^="複製引用"]').exists()).toBe(true)
+    expect(items[0].find('button.rt__name-remove').exists()).toBe(true)
+  })
+
+  it('collapses a list of two or more names and expands it in place', async () => {
+    const { wrapper } = await mountTable()
+    const row = rowFor(wrapper, '隸屬')!
+    const list = row.findAll('ul.rt__names')[1]
+    expect(list.findAll('li.rt__name')).toHaveLength(1)
+    await row.find(`button[aria-controls="${list.attributes('id')}"]`).trigger('click')
+    expect(list.findAll('li.rt__name')).toHaveLength(2)
+  })
+
+  it('separates names with a thin border line inside one box, not pill chips', () => {
+    expect(readRule('.rt__names')).toMatch(/border:\s*1px solid var\(--border\)/)
+    expect(readRule('.rt__name')).toMatch(/border-bottom:\s*1px solid var\(--border\)/)
+    expect(tableSource).not.toContain('nl-pill')
+  })
+
+  it('truncates long names and the group badge instead of widening the table', () => {
+    expect(readRule('.rt__name-text')).toMatch(/overflow:\s*hidden/)
+    expect(readRule('.rt__name-text')).toMatch(/text-overflow:\s*ellipsis/)
+    expect(readRule('.rt__origin')).toMatch(/max-width:\s*12em/)
+    expect(readRule('.rt__origin')).toMatch(/color:\s*var\(--ink\)/)
   })
 })
 
