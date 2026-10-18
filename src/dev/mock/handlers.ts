@@ -13,7 +13,7 @@ import type { EffectiveEntry, EntryType, Slot, TypeHealth } from '@/api/world'
 import { validateDatetime, type DateTimeParts, type Ruleset } from '@/db/calendar'
 import { sceneOrder, type SampleWorld } from './fixtures'
 import { withOverlayReads } from './overlay'
-import { entryRelationsInherit, entryRelationsInherited, entryRelationsRestore, relationAliasAdd, relationAliasDelete, relationAliasRename, relationDelete } from './inherit'
+import { entryRelationsInherit, entryRelationsInherited, entryRelationsRestore, relationAliasAdd, relationAliasDelete, relationAliasRename, relationDelete, relationSetAliasesEnabled } from './inherit'
 import { entryNameOverrideClear, entryNameOverrideSet, eventOverridesApply } from './overrides'
 
 export type Args = Record<string, unknown>
@@ -431,6 +431,7 @@ const BASE_HANDLERS: Record<string, Handler> = {
     kind: arg<string>(args, 'kind'),
     createdAt: Date.now(),
     bidirectional: arg<boolean>(args, 'bidirectional'),
+    aliasesEnabled: true,
     origin: 'own',
   }),
   relation_update_kind: (args, world) => ({ ...requireRelation(world, arg<string>(args, 'id')), kind: arg<string>(args, 'kind') }),
@@ -438,6 +439,7 @@ const BASE_HANDLERS: Record<string, Handler> = {
     ...requireRelation(world, arg<string>(args, 'id')),
     bidirectional: arg<boolean>(args, 'bidirectional'),
   }),
+  relation_set_aliases_enabled: relationSetAliasesEnabled,
   relation_delete: relationDelete,
   relation_alias_add: relationAliasAdd,
   relation_alias_rename: relationAliasRename,

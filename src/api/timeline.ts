@@ -8,6 +8,8 @@ export interface Relation {
   kind: string
   createdAt: number
   bidirectional: boolean
+  /** False hides the relation's alias values from new links. Existing mentions still resolve. */
+  aliasesEnabled: boolean
   /** Where the relation lives. Absent means own; `group` is read-only in a project. */
   origin?: 'own' | 'group'
 }
@@ -128,6 +130,10 @@ export async function createRelation(
 
 export async function setRelationBidirectional(id: string, bidirectional: boolean): Promise<Relation> {
   return recordSaved(call<Relation>('relation_set_bidirectional', { id, bidirectional }))
+}
+
+export async function setRelationAliasesEnabled(id: string, enabled: boolean): Promise<Relation> {
+  return recordSaved(call<Relation>('relation_set_aliases_enabled', { id, enabled }))
 }
 
 export async function updateRelationKind(id: string, kind: string): Promise<Relation> {

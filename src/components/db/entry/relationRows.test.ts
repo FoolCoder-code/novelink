@@ -5,7 +5,7 @@ import { formatMention } from '@/db/mention'
 import { aliasMention, buildRelRows, type RelRow } from './relationRows'
 
 function relation(overrides: Partial<Relation> = {}): Relation {
-  return { id: 'r1', sourceEntryId: 'me', targetEntryId: 'other', kind: '隸屬', createdAt: 1, bidirectional: false, ...overrides }
+  return { id: 'r1', sourceEntryId: 'me', targetEntryId: 'other', kind: '隸屬', createdAt: 1, bidirectional: false, aliasesEnabled: true, ...overrides }
 }
 
 function alias(side: RelationAlias['side'], text: string, id = `${side}-${text}`): RelationAlias {
@@ -53,7 +53,7 @@ describe('buildRelRows', () => {
   })
 
   it('marks a bidirectional relation as both and keeps its source-side values', () => {
-    const both = relation({ bidirectional: true })
+    const both = relation({ bidirectional: true, aliasesEnabled: true })
     const ends: RelationEnds[] = [{ relation: both, ownSide: 'target', otherSide: 'source' }]
     const [built] = buildRelRows('me', ends, [[alias('source', '甲'), alias('target', '乙')]])
     expect(built.direction).toBe('both')
@@ -69,7 +69,7 @@ describe('buildRelRows', () => {
   })
 
   it('shows legacy source rows on bidirectional relations', () => {
-    const ends: RelationEnds[] = [{ relation: relation({ bidirectional: true }), ownSide: 'source', otherSide: 'source' }]
+    const ends: RelationEnds[] = [{ relation: relation({ bidirectional: true, aliasesEnabled: true }), ownSide: 'source', otherSide: 'source' }]
     const [built] = buildRelRows('me', ends, [[alias('source', '舊')]])
     expect(built.ownValues.map((a) => a.text)).toEqual(['舊'])
   })

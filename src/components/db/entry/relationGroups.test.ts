@@ -7,7 +7,7 @@ const names: Record<string, string> = { a: 'Ann', b: 'Bob', c: 'Cy' }
 const nameOf = (id: string) => names[id] ?? id
 
 function row(id: string, otherId: string, kind: string, createdAt: number): RelRow {
-  const relation: Relation = { id, sourceEntryId: 'me', targetEntryId: otherId, kind, createdAt, bidirectional: false }
+  const relation: Relation = { id, sourceEntryId: 'me', targetEntryId: otherId, kind, createdAt, bidirectional: false, aliasesEnabled: true }
   return { relation, ownSide: 'source', ownValues: [], otherValues: [], direction: 'out', otherId, editable: true }
 }
 

@@ -483,6 +483,7 @@ function relationsFor(scope: WorldScope): { relations: Relation[]; aliases: Rela
     kind,
     createdAt: NOW - 86_400_000,
     bidirectional,
+    aliasesEnabled: true,
     origin: scope === 'group' ? 'own' : origin,
   })
   const relations = [
