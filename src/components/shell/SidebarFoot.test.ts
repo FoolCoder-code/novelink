@@ -40,7 +40,7 @@ describe('SidebarFoot', () => {
   it('puts the version switch directly above the project button', async () => {
     const wrapper = mountFoot(projectInfo)
     await flushPromises()
-    const children = Array.from(wrapper.element.children)
+    const children = Array.from((wrapper.element as HTMLElement).children)
     expect(children[0].classList).toContain('vs')
     expect(children[1].tagName).toBe('A')
     expect(children[1].getAttribute('href')).toBe('/projects')
