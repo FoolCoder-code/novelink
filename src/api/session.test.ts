@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeEach, expect, it, vi } from 'vitest'
 
@@ -68,8 +68,9 @@ it('returns the result of the call', async () => {
 const readSource = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
 const sessionTs = readSource('src/api/session.ts')
 
-it('wraps every #[tauri::command] in session.rs', () => {
-  const rust = readSource('src-tauri/src/commands/session.rs')
+it('wraps every #[tauri::command] in session/', () => {
+  const dir = 'src-tauri/src/commands/session'
+  const rust = readdirSync(join(process.cwd(), dir)).map((file) => readSource(`${dir}/${file}`)).join('\n')
   const names = [...rust.matchAll(/#\[tauri::command(?:\([^)]*\))?\][\s\S]*?fn (\w+)/g)].map((m) => m[1])
   expect(names).toHaveLength(6)
   for (const name of names) expect(sessionTs).toContain(`'${name}'`)
