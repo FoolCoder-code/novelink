@@ -360,7 +360,7 @@ onBeforeUnmount(() => {
           @drag-end="onDragEnd"
         />
 
-        <div class="graph-stage__filters">
+        <div class="graph-stage__dock">
           <GraphFilterCard
             :settings="settings"
             :types="typeRows"
@@ -369,18 +369,18 @@ onBeforeUnmount(() => {
             @relayout="relayout"
             @reset="resetForces"
           />
-        </div>
 
-        <div class="graph-stage__zoom" role="group" :aria-label="label('縮放', 'Zoom')">
-          <button type="button" class="nl-btn nl-btn--ghost" :aria-label="label('放大 Zoom in', 'Zoom in')" @click="canvas?.zoomBy(1.25)">
-            <ZoomIn :size="16" aria-hidden="true" />
-          </button>
-          <button type="button" class="nl-btn nl-btn--ghost" :aria-label="label('縮小 Zoom out', 'Zoom out')" @click="canvas?.zoomBy(0.8)">
-            <ZoomOut :size="16" aria-hidden="true" />
-          </button>
-          <button type="button" class="nl-btn nl-btn--ghost" :aria-label="label('符合視窗 Fit', 'Fit')" @click="canvas?.fit()">
-            <Maximize :size="16" aria-hidden="true" />
-          </button>
+          <div class="graph-stage__zoom" role="group" :aria-label="label('縮放', 'Zoom')">
+            <button type="button" class="nl-btn nl-btn--ghost" :aria-label="label('放大 Zoom in', 'Zoom in')" @click="canvas?.zoomBy(1.25)">
+              <ZoomIn :size="16" aria-hidden="true" />
+            </button>
+            <button type="button" class="nl-btn nl-btn--ghost" :aria-label="label('縮小 Zoom out', 'Zoom out')" @click="canvas?.zoomBy(0.8)">
+              <ZoomOut :size="16" aria-hidden="true" />
+            </button>
+            <button type="button" class="nl-btn nl-btn--ghost" :aria-label="label('符合視窗 Fit', 'Fit')" @click="canvas?.fit()">
+              <Maximize :size="16" aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
         <p v-if="notice" class="graph-stage__notice" role="status">
@@ -451,22 +451,26 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
-.graph-stage__filters {
+/* One column holds the card and the zoom group, so the card shrinks above the zoom controls. */
+.graph-stage__dock {
   position: absolute;
   top: 12px;
   left: 12px;
   bottom: 12px;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
   pointer-events: none;
 }
 
-.graph-stage__filters > * {
+.graph-stage__dock > * {
   pointer-events: auto;
 }
 
 .graph-stage__zoom {
-  position: absolute;
-  left: 12px;
-  bottom: 12px;
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: 4px;
