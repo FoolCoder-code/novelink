@@ -5,6 +5,7 @@ import { h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import {
   createEvent,
+  createLane,
   deleteEvent,
   deleteLane,
   listEvents,
@@ -117,10 +118,19 @@ describe('TimelineView rendering', () => {
     expect(lane2.findAll('.tlv__ev').map((b) => b.find('.tlv__text').text())).toEqual(['先前', '後來'])
   })
 
-  it('shows an empty state and no lanes when there are no events', async () => {
+  it('shows an empty state with no events, and still renders every rail', async () => {
     const { wrapper } = await mountView()
     expect(wrapper.find('.tlv__empty').exists()).toBe(true)
-    expect(wrapper.find('.tlv__scroll').exists()).toBe(false)
+    expect(wrapper.findAll('.tlv__row').map((row) => row.find('.tlv__name').text())).toEqual(['', '主線', '林默'])
+  })
+
+  it('renders a rail that holds no events as an empty row with its name', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1')]
+    const { wrapper } = await mountView()
+    const rail = wrapper.findAll('.tlv__row')[2]
+    expect(rail.find('.tlv__name').text()).toBe('林默')
+    expect(rail.find('.tlv__lane-mark').exists()).toBe(true)
+    expect(rail.findAll('.tlv__ev')).toHaveLength(0)
   })
 
   it('lists unscheduled events in the tray and keeps them off the axis', async () => {
@@ -193,10 +203,85 @@ describe('TimelineView create flow', () => {
     expect(pushError).toHaveBeenCalled()
   })
 
-  it('adds a lane through createLane and rejects a blank name', async () => {
+  it('opens the lane name form from the toolbar, and rejects a blank name with aria-invalid and a toast', async () => {
     const { wrapper, push } = await mountView()
+    expect(wrapper.find('.tlv__lane-add').exists()).toBe(false)
+    await addLaneButton(wrapper).trigger('click')
+    const input = wrapper.find('.tlv__lane-add input')
+    expect(input.attributes('aria-invalid')).toBeUndefined()
     await wrapper.find('.tlv__lane-add').trigger('submit')
     expect(push).toHaveBeenCalledWith(expect.stringContaining('軌道名稱不可為空'), 'error')
+    expect(input.attributes('aria-invalid')).toBe('true')
+  })
+
+  it('creates a lane from the name form and closes it', async () => {
+    const { wrapper } = await mountView()
+    await addLaneButton(wrapper).trigger('click')
+    await wrapper.find('.tlv__lane-add input').setValue('新軌道')
+    await wrapper.find('.tlv__lane-add').trigger('submit')
+    await flushPromises()
+    expect(createLane).toHaveBeenCalledWith('新軌道')
+    expect(wrapper.find('.tlv__lane-add').exists()).toBe(false)
+  })
+
+  it('keeps the old inline lane form out of the rails', async () => {
+    const { wrapper } = await mountView()
+    expect(wrapper.find('.tlv__main .tlv__lane-add').exists()).toBe(false)
+    expect(wrapper.find('.tlv__main').findAll('button').some((b) => b.text().startsWith('新增軌道'))).toBe(false)
+  })
+})
+
+/** The toolbar's add-lane button. */
+function addLaneButton(wrapper: { findAll: (selector: string) => DOMWrapper<Element>[] }): DOMWrapper<Element> {
+  return wrapper.findAll('button').find((b) => b.text().startsWith('新增軌道'))!
+}
+
+describe('TimelineView rails window', () => {
+  const navButton = (wrapper: { findAll: (selector: string) => DOMWrapper<Element>[] }, name: string) =>
+    wrapper.findAll('.tlv__nav button').find((b) => b.attributes('aria-label')?.startsWith(name))!
+  const axisTransform = (wrapper: { find: (selector: string) => DOMWrapper<Element> }) =>
+    (wrapper.find('.tlv__track--axis').element as HTMLElement).style.transform
+
+  it('disables the arrows that would leave the axis, and steps by one or ten units', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(425, 1), 'l1')]
+    const { wrapper } = await mountView()
+    expect(navButton(wrapper, '捲到開頭').attributes('disabled')).toBeDefined()
+    expect(navButton(wrapper, '往前 1 年').attributes('disabled')).toBeDefined()
+    expect(navButton(wrapper, '往前 10 年').attributes('disabled')).toBeDefined()
+    expect(navButton(wrapper, '往後 1 年').attributes('disabled')).toBeUndefined()
+
+    await navButton(wrapper, '往後 1 年').trigger('click')
+    expect(axisTransform(wrapper)).toBe('translateX(-120px)')
+    expect(navButton(wrapper, '往前 1 年').attributes('disabled')).toBeUndefined()
+
+    await navButton(wrapper, '往後 10 年').trigger('click')
+    expect(axisTransform(wrapper)).toBe('translateX(-1320px)')
+
+    await navButton(wrapper, '捲到結尾').trigger('click')
+    expect(axisTransform(wrapper)).toBe('translateX(-1440px)')
+    expect(navButton(wrapper, '往後 1 年').attributes('disabled')).toBeDefined()
+    expect(navButton(wrapper, '往後 10 年').attributes('disabled')).toBeDefined()
+    expect(navButton(wrapper, '捲到結尾').attributes('disabled')).toBeDefined()
+
+    await navButton(wrapper, '捲到開頭').trigger('click')
+    expect(axisTransform(wrapper)).toBe('translateX(0px)')
+  })
+
+  it('keeps the rails inside the viewport, with no horizontal scroll container', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1')]
+    const { wrapper } = await mountView()
+    expect(wrapper.findAll('.tlv__viewport').length).toBe(3)
+    expect(wrapper.find('.tlv__viewport [data-lane-key="l1"]').exists()).toBe(true)
+  })
+
+  it('offers day and hour scales with their own tick labels', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1')]
+    const { wrapper } = await mountView()
+    expect(wrapper.findAll('.tlv__scale-btn')).toHaveLength(5)
+    await wrapper.findAll('.tlv__scale-btn').find((b) => b.text().startsWith('日'))!.trigger('click')
+    expect(wrapper.findAll('.tlv__tick')[0].text()).toBe('Y414-01-01')
+    await wrapper.findAll('.tlv__scale-btn').find((b) => b.text().startsWith('時'))!.trigger('click')
+    expect(wrapper.findAll('.tlv__tick')[0].text()).toBe('Y414-01-01 00:00')
   })
 })
 

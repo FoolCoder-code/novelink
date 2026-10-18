@@ -158,3 +158,22 @@ describe('buildLayout scales', () => {
     expect(buildLayout(events, lanes).pxPerYear).toBe(buildLayout(events, lanes, 'year').pxPerYear)
   })
 })
+
+describe('buildLayout without events', () => {
+  it('still lays out one row per lane, so empty rails render', () => {
+    const layout = buildLayout([], lanes)
+    expect(layout.lanes.map((l) => l.laneId)).toEqual(['l1', 'l2', 'l3'])
+    expect(layout.lanes.every((l) => l.items.length === 0 && l.rows === 1)).toBe(true)
+  })
+})
+
+describe('buildLayout day and hour scales', () => {
+  it('ticks each day and hour, labelled at that unit', () => {
+    const events = [ev('a', 'A', d(417, 8, 14), 'l1')]
+    const days = buildLayout(events, lanes, 'day')
+    expect(days.ticks.find((t) => t.label === 'Y417-08-14')?.position).toBeCloseTo(417 + (31 * 7 + 13) / 372)
+    expect(days.pxPerYear).toBe(pxPerYear('day'))
+    const hours = buildLayout(events, lanes, 'hour')
+    expect(hours.ticks[1].label).toBe('Y416-01-01 01:00')
+  })
+})

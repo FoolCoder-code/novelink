@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ZoomIn, ZoomOut } from 'lucide-vue-next'
+import {
+  ChevronFirst,
+  ChevronLast,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-vue-next'
 import {
   createEvent,
   createLane,
@@ -53,7 +62,20 @@ import {
   type LaneRect,
   type Span,
 } from '@/timeline/drag'
-import { precisionOf, rangeOf, SCALES, snapToUnit, TICK_PX, unitName, ZOOM_LEVELS, type Scale } from '@/timeline/scale'
+import {
+  clampStart,
+  precisionOf,
+  rangeOf,
+  SCALES,
+  snapToUnit,
+  stepStart,
+  ticksPerYear,
+  TICK_PX,
+  unitName,
+  ZOOM_LEVELS,
+  type AxisSpan,
+  type Scale,
+} from '@/timeline/scale'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
@@ -106,6 +128,12 @@ const draft = ref<EventDraft>(emptyDraft())
 const snapshot = ref('')
 const invalidField = ref<string | null>(null)
 const newLaneName = ref('')
+const laneFormOpen = ref(false)
+const laneNameInvalid = ref(false)
+/** Visible left edge in axis years. Null opens the axis at its first event. */
+const viewStart = ref<number | null>(null)
+const viewportEl = ref<HTMLElement | null>(null)
+const viewportPx = ref(0)
 const scale = ref<Scale>('year')
 const zoomIndex = ref(ZOOM_LEVELS.indexOf(1))
 const zoom = computed(() => ZOOM_LEVELS[zoomIndex.value])
@@ -135,6 +163,20 @@ const sortOptions = computed<ViewBarOption[]>(() => [
 
 const selected = computed(() => events.value.find((e) => e.event.id === selectedId.value) ?? null)
 const layout = computed(() => buildLayout(events.value, lanes.value, scale.value, zoom.value))
+const axisSpan = computed<AxisSpan>(() => ({
+  from: layout.value.from,
+  to: layout.value.to,
+  viewYears: viewportPx.value / layout.value.pxPerYear,
+}))
+const windowStart = computed(() => clampStart(viewStart.value ?? layout.value.from, axisSpan.value))
+const trackTransform = computed(() => `translateX(${-(windowStart.value - layout.value.from) * layout.value.pxPerYear}px)`)
+/** Only the ticks near the window are drawn, since a day or hour axis holds far more ticks than fit. */
+const visibleTicks = computed(() => {
+  const edge = 1 / ticksPerYear(scale.value)
+  const lo = windowStart.value - edge
+  const hi = windowStart.value + axisSpan.value.viewYears + edge
+  return layout.value.ticks.filter((t) => t.position >= lo && t.position <= hi)
+})
 const unscheduledAll = computed(() => events.value.filter((e) => e.event.start === null))
 const unscheduled = computed(() => sortEvents(unscheduledAll.value, sort.value))
 const panelOpen = computed(() => mode.value !== 'idle')
@@ -280,6 +322,29 @@ function positionAt(x: number): number {
 function changeZoom(step: -1 | 1) {
   zoomIndex.value = Math.min(ZOOM_LEVELS.length - 1, Math.max(0, zoomIndex.value + step))
 }
+
+/** Moves the window by scale units. Infinite steps jump to the axis start or end. */
+function scrollBy(units: number) {
+  viewStart.value = stepStart(windowStart.value, units, scale.value, axisSpan.value)
+}
+
+function canScrollBy(units: number): boolean {
+  return stepStart(windowStart.value, units, scale.value, axisSpan.value) !== windowStart.value
+}
+
+let viewportObserver: ResizeObserver | null = null
+watch(viewportEl, (el) => {
+  viewportObserver?.disconnect()
+  viewportObserver = null
+  if (!el) return
+  viewportPx.value = el.clientWidth
+  if (typeof ResizeObserver === 'undefined') return
+  viewportObserver = new ResizeObserver(() => {
+    viewportPx.value = el.clientWidth
+  })
+  viewportObserver.observe(el)
+})
+onBeforeUnmount(() => viewportObserver?.disconnect())
 
 function scaleLabel(next: Scale): string {
   return label(...unitName(next))
@@ -469,15 +534,27 @@ async function revertField(field: EventField) {
   }
 }
 
+function toggleLaneForm() {
+  laneFormOpen.value = !laneFormOpen.value
+  laneNameInvalid.value = false
+}
+
+function closeLaneForm() {
+  laneFormOpen.value = false
+  laneNameInvalid.value = false
+}
+
 async function addLane() {
   const name = newLaneName.value.trim()
   if (!name) {
+    laneNameInvalid.value = true
     toast.push(labelNow('軌道名稱不可為空', 'Lane name is required'), 'error')
     return
   }
   try {
     await createLane(name)
     newLaneName.value = ''
+    closeLaneForm()
     lanes.value = await listLanes()
   } catch (e) {
     toast.pushError(e)
@@ -834,6 +911,12 @@ onMounted(async () => {
       />
       <button
         type="button"
+        class="nl-btn nl-btn--sm nl-btn--secondary"
+        :aria-expanded="laneFormOpen"
+        @click="toggleLaneForm"
+      >{{ label('新增軌道', 'Add lane') }}</button>
+      <button
+        type="button"
         class="nl-btn nl-btn--sm"
         :class="panelOpen ? 'nl-btn--secondary' : 'nl-btn--primary'"
         @click="openCreate"
@@ -841,21 +924,81 @@ onMounted(async () => {
     </header>
 
     <div class="tlv__body" :class="{ 'tlv__body--panel': panelOpen }">
+      <form v-if="loaded && laneFormOpen" class="tlv__lane-add" @submit.prevent="addLane" @keydown.esc="closeLaneForm">
+        <input
+          v-model="newLaneName"
+          class="nl-input"
+          type="text"
+          :aria-invalid="laneNameInvalid ? 'true' : undefined"
+          :aria-label="label('新軌道名稱', 'New lane name')"
+          :placeholder="label('新軌道名稱', 'New lane name')"
+          @input="laneNameInvalid = false"
+        />
+        <button type="submit" class="nl-btn nl-btn--sm nl-btn--secondary">{{ label('建立', 'Create') }}</button>
+      </form>
+
       <div ref="mainEl" class="tlv__main">
         <p v-if="loaded && events.length === 0" class="tlv__empty">
           {{ label('尚無事件。按「新增事件」建立第一個事件。', 'No events yet. Use "New event" to add the first one.') }}
         </p>
 
-        <div v-else-if="events.length && view === 'timeline'" class="tlv__scroll">
+        <div v-if="view === 'timeline' && (events.length || lanes.length)" class="tlv__scroll">
           <div class="tlv__row tlv__row--axis">
-            <div class="tlv__name" />
-            <div class="tlv__track tlv__track--axis" :style="{ width: `${layout.width}px` }">
-              <span
-                v-for="t in layout.ticks"
-                :key="t.label"
-                class="tlv__tick"
-                :style="{ left: `${(t.position - layout.from) * layout.pxPerYear}px` }"
-              >{{ t.label }}</span>
+            <div class="tlv__name tlv__nav">
+              <button
+                type="button"
+                class="nl-btn nl-btn--sm nl-btn--ghost"
+                :disabled="!canScrollBy(-Infinity)"
+                :aria-label="label('捲到開頭', 'Scroll to start')"
+                @click="scrollBy(-Infinity)"
+              ><ChevronFirst :size="14" aria-hidden="true" /></button>
+              <button
+                type="button"
+                class="nl-btn nl-btn--sm nl-btn--ghost"
+                :disabled="!canScrollBy(-10)"
+                :aria-label="label(`往前 10 ${unitName(scale)[0]}`, `Back 10 ${unitName(scale)[1]}s`)"
+                @click="scrollBy(-10)"
+              ><ChevronsLeft :size="14" aria-hidden="true" /></button>
+              <button
+                type="button"
+                class="nl-btn nl-btn--sm nl-btn--ghost"
+                :disabled="!canScrollBy(-1)"
+                :aria-label="label(`往前 1 ${unitName(scale)[0]}`, `Back 1 ${unitName(scale)[1]}`)"
+                @click="scrollBy(-1)"
+              ><ChevronLeft :size="14" aria-hidden="true" /></button>
+            </div>
+            <div ref="viewportEl" class="tlv__viewport">
+              <div class="tlv__track tlv__track--axis" :style="{ width: `${layout.width}px`, transform: trackTransform }">
+                <span
+                  v-for="t in visibleTicks"
+                  :key="t.label"
+                  class="tlv__tick"
+                  :style="{ left: `${(t.position - layout.from) * layout.pxPerYear}px` }"
+                >{{ t.label }}</span>
+              </div>
+            </div>
+            <div class="tlv__nav tlv__nav--end">
+              <button
+                type="button"
+                class="nl-btn nl-btn--sm nl-btn--ghost"
+                :disabled="!canScrollBy(1)"
+                :aria-label="label(`往後 1 ${unitName(scale)[0]}`, `Forward 1 ${unitName(scale)[1]}`)"
+                @click="scrollBy(1)"
+              ><ChevronRight :size="14" aria-hidden="true" /></button>
+              <button
+                type="button"
+                class="nl-btn nl-btn--sm nl-btn--ghost"
+                :disabled="!canScrollBy(10)"
+                :aria-label="label(`往後 10 ${unitName(scale)[0]}`, `Forward 10 ${unitName(scale)[1]}s`)"
+                @click="scrollBy(10)"
+              ><ChevronsRight :size="14" aria-hidden="true" /></button>
+              <button
+                type="button"
+                class="nl-btn nl-btn--sm nl-btn--ghost"
+                :disabled="!canScrollBy(Infinity)"
+                :aria-label="label('捲到結尾', 'Scroll to end')"
+                @click="scrollBy(Infinity)"
+              ><ChevronLast :size="14" aria-hidden="true" /></button>
             </div>
           </div>
 
@@ -870,11 +1013,12 @@ onMounted(async () => {
               {{ laneName(lane.laneId) }}
               <span v-if="laneIsGroup(lane.laneId)" class="tlv__origin">{{ label('↓ 群組', '↓ Group') }}</span>
             </div>
+            <div class="tlv__viewport">
             <div
               class="tlv__track"
               :data-lane-key="laneKeyOf(lane.laneId)"
               :class="{ 'tlv__track--target': isDragTarget(lane.laneId) }"
-              :style="{ width: `${layout.width}px`, height: `${lane.rows * ROW_PX + 8}px`, backgroundSize: `${tickPx}px 100%` }"
+              :style="{ width: `${layout.width}px`, height: `${lane.rows * ROW_PX + 8}px`, backgroundSize: `${tickPx}px 100%`, transform: trackTransform }"
               @pointerdown="onTrackDown($event, lane.laneId)"
               @pointermove="onTrackMove"
               @pointerup="onTrackUp"
@@ -937,6 +1081,8 @@ onMounted(async () => {
                 </span>
               </button>
             </div>
+            </div>
+            <div class="tlv__pad" aria-hidden="true" />
           </div>
         </div>
 
@@ -948,17 +1094,6 @@ onMounted(async () => {
           :selected-id="selectedId"
           @select="openEvent"
         />
-
-        <form v-if="loaded" class="tlv__lane-add" @submit.prevent="addLane">
-          <input
-            v-model="newLaneName"
-            class="nl-input"
-            type="text"
-            :aria-label="label('新軌道名稱', 'New lane name')"
-            :placeholder="label('新軌道名稱', 'New lane name')"
-          />
-          <button type="submit" class="nl-btn nl-btn--sm nl-btn--secondary">{{ label('新增軌道', 'Add lane') }}</button>
-        </form>
 
         <section v-if="unscheduledAll.length" class="tlv__tray" :aria-label="label('未排程事件', 'Unscheduled events')">
           <div class="tlv__tray-head">
@@ -1035,8 +1170,11 @@ onMounted(async () => {
 .tlv__main { min-width: 0; min-height: 0; overflow: auto; padding: var(--space-3) var(--space-4); }
 .tlv__panel { min-width: 0; padding: var(--space-4); overflow: auto; border-left: 1px solid var(--border); background: var(--surface-2); }
 .tlv__empty { margin: var(--space-4) 0; color: var(--ink-muted); font-size: 13px; }
-.tlv__scroll { overflow-x: auto; }
-.tlv__row { display: grid; grid-template-columns: 160px auto; align-items: stretch; border-bottom: 1px solid var(--border); }
+.tlv__scroll { min-width: 0; }
+.tlv__row { display: grid; grid-template-columns: 160px minmax(0, 1fr) 96px; align-items: stretch; border-bottom: 1px solid var(--border); }
+.tlv__viewport { position: relative; min-width: 0; overflow: hidden; }
+.tlv__nav { display: flex; align-items: center; gap: 2px; padding-top: 4px; }
+.tlv__nav--end { padding-left: 0; }
 .tlv__row--axis { border-bottom-color: var(--border-strong); }
 .tlv__name { display: flex; align-items: center; gap: 8px; padding: 8px 12px 0 0; color: var(--ink); font-size: 13px; line-height: 18px; }
 .tlv__lane-mark { flex: none; width: 12px; height: 12px; background: var(--lane-token); }
@@ -1073,6 +1211,7 @@ onMounted(async () => {
 .tlv__origin { color: var(--accent-text); }
 .tlv__lane-add { display: flex; gap: var(--space-2); margin-top: var(--space-3); max-width: 360px; }
 .tlv__lane-add .nl-input { flex: 1; min-width: 0; }
+.tlv__lane-add .nl-input[aria-invalid="true"] { border-color: var(--danger); }
 .tlv__tray { margin-top: var(--space-4); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-2); box-shadow: var(--shadow-md); }
 .tlv__tray-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .tlv__tray-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
