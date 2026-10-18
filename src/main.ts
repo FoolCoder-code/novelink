@@ -2,6 +2,7 @@ import { createPinia } from 'pinia'
 import { createApp } from 'vue'
 import App from './App.vue'
 import { router } from './router'
+import { useFontSizeStore } from './stores/fontSize'
 import { useLanguageStore } from './stores/language'
 import { useMentionStyleStore } from './stores/mentionStyle'
 import { useThemeStore } from './stores/theme'
@@ -24,6 +25,8 @@ async function start() {
   useLanguageStore(pinia)
   // Apply the saved mention style before the first render.
   useMentionStyleStore(pinia)
+  // Apply the saved font scale before the first render.
+  useFontSizeStore(pinia)
   app.mount('#app')
 }
 

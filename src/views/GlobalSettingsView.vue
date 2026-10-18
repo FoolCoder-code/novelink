@@ -2,6 +2,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DeveloperSettings from '@/components/settings/DeveloperSettings.vue'
+import FontSizeSwitch from '@/components/settings/FontSizeSwitch.vue'
 import GeneralSettings from '@/components/settings/GeneralSettings.vue'
 import LanguageSwitch from '@/components/settings/LanguageSwitch.vue'
 import MentionStyleSwitch from '@/components/settings/MentionStyleSwitch.vue'
@@ -90,6 +91,7 @@ function onKeydown(event: KeyboardEvent, index: number) {
       <ThemeSwitch />
       <LanguageSwitch />
       <MentionStyleSwitch />
+      <FontSizeSwitch />
     </div>
     <div
       id="settings-panel-developer"
