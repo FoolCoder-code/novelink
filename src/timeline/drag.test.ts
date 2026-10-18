@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { EffectiveEvent, Event, EventDate } from '@/api/timeline'
+import type { EffectiveEvent, Event, EventDate, Precision } from '@/api/timeline'
+import { compareDates, precisionFits } from './date'
 import {
   adjacentOwnLane,
   beginDrag,
@@ -25,10 +26,11 @@ import {
   unitPx,
   withKeepFine,
   type DragAxis,
+  type DragKind,
   type Span,
 } from './drag'
-import { draftIssue, toInput } from './draft'
-import { pxPerYear, type Scale } from './scale'
+import { draftIssue, toInput, type SavePlan } from './draft'
+import { pxPerYear, ticksPerYear, type Scale } from './scale'
 
 
 const d = (year: number, month: number | null = null, day: number | null = null, hour: number | null = null): EventDate => ({
@@ -37,6 +39,10 @@ const d = (year: number, month: number | null = null, day: number | null = null,
   day,
   hour,
 })
+
+function unitWidth(scale: Scale): number {
+  return pxPerYear(scale) / ticksPerYear(scale)
+}
 
 function axis(scale: Scale, zoom = 1): DragAxis {
   return { from: 415, pxPerYear: pxPerYear(scale) * zoom, scale }
@@ -541,3 +547,122 @@ describe('describeSpan', () => {
     expect(describeSpan(span(d(417, 3)), 'month')).toEqual(['Y417-03', 'Y417-03'])
   })
 })
+
+/** Applies a plan's overrides in order, as the backend does, and reports whether every intermediate event is valid. */
+function applyPlan(stored: EffectiveEvent, plan: SavePlan): { valid: boolean; start: EventDate | null; end: EventDate | null } {
+  let start = stored.event.start
+  let end = stored.event.end
+  let valid = true
+  if (plan.kind === 'update') return { valid, start: plan.input.start, end: plan.input.end }
+  for (const { field, valueJson } of plan.overrides) {
+    const value = JSON.parse(valueJson)
+    if (field === 'start') start = value
+    if (field === 'end') end = value
+    if (start && end && compareDates(end, start) < 0) valid = false
+  }
+  return { valid, start, end }
+}
+
+/** A drag of `kind` on `item` by `dx` pixels, planned as the view would save it. Null when the drop writes nothing. */
+function dropPlan(item: EffectiveEvent, scale: Scale, kind: DragKind, dx: number, keepFine: boolean) {
+  const axis: DragAxis = { from: 415, pxPerYear: pxPerYear(scale), scale }
+  const origin = { start: item.event.start!, end: item.event.end }
+  const state = withKeepFine(trackDrag(beginDrag(item.event.id, kind, origin, item.event.laneId, { x: 0, y: 0 }), { x: dx, y: 0 }, null), keepFine)
+  const result = dragResult(state, axis)
+  if (!result.changed) return null
+  const draft = draftForSpan(item.event, result.span, result.laneId, savePrecision(result, item.event.precision, scale))
+  return { result, issue: rangeIssue(result.span) ?? draftIssue(draft), plan: planDragSave(item, toInput(draft)) }
+}
+
+const DRAG_SCALES: Scale[] = ['hour', 'day', 'month', 'quarter', 'year']
+
+describe('planDragSave write order', () => {
+  it('writes the end first when an inherited range moves past its stored end', () => {
+    const item = stored({ start: d(415), end: d(416), precision: 'year' }, 'group')
+    const drop = dropPlan(item, 'year', 'move', 3 * pxPerYear('year'), false)!
+    expect(drop.issue).toBeNull()
+    expect(drop.plan).toMatchObject({ kind: 'override', overrides: [{ field: 'end' }, { field: 'start' }, { field: 'precision' }] })
+    expect(applyPlan(item, drop.plan)).toEqual({ valid: true, start: drop.result.span.start, end: drop.result.span.end })
+  })
+
+  it('writes the start first when an inherited range moves earlier', () => {
+    const item = stored({ start: d(415), end: d(420), precision: 'year' }, 'group')
+    const drop = dropPlan(item, 'year', 'move', -2 * pxPerYear('year'), false)!
+    expect(drop.plan).toMatchObject({ kind: 'override', overrides: [{ field: 'start' }, { field: 'end' }, { field: 'precision' }] })
+    expect(applyPlan(item, drop.plan).valid).toBe(true)
+  })
+
+  it('keeps every write valid for a dragged point past the scale units it moves across', () => {
+    for (const scale of DRAG_SCALES) {
+      const item = stored({ start: d(415, 6, 20, 0), end: null, precision: 'day' }, 'group')
+      for (const units of [-3, -1, 1, 3, 9]) {
+        const drop = dropPlan(item, scale, 'move', units * unitWidth(scale), false)
+        if (drop) expect(applyPlan(item, drop.plan).valid, `${scale} ${units}`).toBe(true)
+      }
+    }
+  })
+})
+
+describe('randomized drags', () => {
+  it('never sends a write that leaves an event with its end before its start', () => {
+    const next = prng(415)
+    let written = 0
+    for (let i = 0; i < 6000; i++) {
+      const scale = pick(next, DRAG_SCALES)
+      const item = randomEvent(next)
+      const kind: DragKind = item.event.end === null ? 'move' : pick(next, ['move', 'start', 'end'] as const)
+      const dx = (between(next, -40, 40) + (next() - 0.5) * 0.8) * (unitWidth(scale))
+      const drop = dropPlan(item, scale, kind, dx, next() < 0.5)
+      if (!drop) continue
+      if (drop.issue) {
+        expect(drop.issue, JSON.stringify(drop.result.span)).toMatchObject({ en: 'End cannot be before start' })
+        continue
+      }
+      written++
+      const applied = applyPlan(item, drop.plan)
+      expect(applied.valid, JSON.stringify({ item: item.event, kind, scale, span: drop.result.span })).toBe(true)
+      expect(applied.end).toEqual(drop.result.span.end)
+      expect(applied.start).toEqual(drop.result.span.start)
+    }
+    expect(written).toBeGreaterThan(1000)
+  })
+})
+
+/** Seeded PRNG (mulberry32), so a failing random case reproduces. */
+function prng(seed: number): () => number {
+  let state = seed
+  return () => {
+    state = (state + 0x6d2b79f5) | 0
+    let t = Math.imul(state ^ (state >>> 15), 1 | state)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+function pick<T>(next: () => number, items: readonly T[]): T {
+  return items[Math.floor(next() * items.length)]
+}
+
+function between(next: () => number, min: number, max: number): number {
+  return min + Math.floor(next() * (max - min + 1))
+}
+
+/** A date with its fields nested: a day needs a month, an hour needs a day. Days stop at 28 so every month holds them. */
+function randomDate(next: () => number): EventDate {
+  const month = next() < 0.4 ? null : between(next, 1, 12)
+  const day = month === null || next() < 0.4 ? null : between(next, 1, 28)
+  const hour = day === null || next() < 0.4 ? null : between(next, 0, 23)
+  return { year: between(next, -20, 60), month, day, hour }
+}
+
+/** A stored inherited or own event with a valid range. The end is null on about one event in five. */
+function randomEvent(next: () => number): EffectiveEvent {
+  const start = randomDate(next)
+  let end: EventDate | null = null
+  if (next() >= 0.2) {
+    const other = randomDate(next)
+    end = compareDates(other, start) >= 0 ? other : { ...start }
+  }
+  const precision = pick(next, (['year', 'month', 'day', 'hour'] as Precision[]).filter((p) => precisionFits(p, start)))
+  return stored({ id: 'e1', start, end, precision, laneId: 'l1' }, next() < 0.5 ? 'group' : 'own')
+}

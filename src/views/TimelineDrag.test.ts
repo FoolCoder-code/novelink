@@ -18,6 +18,7 @@ import { listEntries } from '@/api/world'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import { MAX_YEAR } from '@/timeline/drag'
+import { compareDates } from '@/timeline/date'
 import EventPreview from '@/components/timeline/EventPreview.vue'
 import { TIMELINE_KEEP_FINE, useKeybindsStore } from '@/stores/keybinds'
 import TimelineView from './TimelineView.vue'
@@ -268,6 +269,21 @@ describe('TimelineView inherited events and the open form', () => {
     expect(setEventOverride).toHaveBeenCalledWith('g', 'end', JSON.stringify(full(418)))
     expect(setEventOverride).toHaveBeenCalledWith('g', 'precision', JSON.stringify('year'))
     expect(setEventOverride).toHaveBeenCalledTimes(3)
+  })
+
+  it('moves an inherited event past its stored end with every override accepted, one message at most', async () => {
+    events = [evt('g', '群組戰', year(415), year(417), 'l1', 'group')]
+    // Mirrors the backend: each override is checked against the whole event as it stands after that write.
+    const stored: { start: EventDate | null; end: EventDate | null } = { start: year(415), end: year(417) }
+    vi.mocked(setEventOverride).mockImplementation(async (_id, field, valueJson) => {
+      if (field === 'start' || field === 'end') stored[field] = JSON.parse(valueJson)
+      if (stored.start && stored.end && compareDates(stored.end, stored.start) < 0) throw new Error('invalid: end is before start')
+    })
+    const { wrapper, push } = await mountView()
+    stubBands()
+    await dragFrom(evButton(wrapper, '群組戰').element, [200, 50], [560, 50])
+    expect(push).not.toHaveBeenCalled()
+    expect(stored).toEqual({ start: full(418), end: full(420) })
   })
 
   it('blocks a drag of the event whose form has unsaved changes, with one message', async () => {

@@ -1,5 +1,5 @@
 import type { Event, EventDate, EventInput, EffectiveEvent, Precision } from '@/api/timeline'
-import { clampDay, DAYS_PER_MONTH, formatDate, precisionFits } from './date'
+import { clampDay, compareDates, DAYS_PER_MONTH, formatDate, precisionFits } from './date'
 import { draftFromEvent, emptyDraft, type EventDraft, type EventField, type SavePlan } from './draft'
 import { precisionOf, ticksPerYear, type Scale } from './scale'
 
@@ -268,11 +268,20 @@ export function draftForSpan(event: Event, span: Span, laneId: string | null, pr
 
 const DATE_FIELDS: EventField[] = ['start', 'end', 'precision']
 
+/**
+ * The order of the date writes. The backend checks the whole event after each one, so a start past the stored end
+ * goes after the end. Every other start goes first.
+ */
+function dateFieldOrder(stored: Event, input: EventInput): EventField[] {
+  const startFirst = stored.end === null || input.start === null || compareDates(input.start, stored.end) <= 0
+  return startFirst ? DATE_FIELDS : ['end', 'start', 'precision']
+}
+
 /** Own events update in place. Inherited events override the date group and the lane only when either changed. */
 export function planDragSave(event: EffectiveEvent, input: EventInput): SavePlan {
   if (event.source === 'own') return { kind: 'update', id: event.event.id, input }
   const changed = (field: EventField) => JSON.stringify(input[field]) !== JSON.stringify(event.event[field])
-  const fields: EventField[] = DATE_FIELDS.some(changed) ? [...DATE_FIELDS] : []
+  const fields: EventField[] = DATE_FIELDS.some(changed) ? dateFieldOrder(event.event, input) : []
   if (changed('laneId')) fields.push('laneId')
   return {
     kind: 'override',
