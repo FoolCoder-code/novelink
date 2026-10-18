@@ -62,7 +62,7 @@ const slots: Slot[] = [
 ]
 
 const SlotStub = defineComponent({
-  props: ['label', 'kind', 'state', 'required', 'relationTargetName', 'modelValue', 'error', 'options', 'slotOverridden'],
+  props: ['label', 'kind', 'state', 'required', 'relationTargetName', 'modelValue', 'error', 'options', 'slotOverridden', 'lookup'],
   setup(props) {
     return () =>
       h(
@@ -77,6 +77,7 @@ const SlotStub = defineComponent({
           'data-error': props.error ?? '',
           'data-options': JSON.stringify(props.options ?? {}),
           'data-slot-overridden': String(!!props.slotOverridden),
+          'data-owner': (props.lookup as { ownerId?: string } | undefined)?.ownerId ?? '',
         },
         [String(props.modelValue ?? ''), h('div', { class: 'nl-slot__field' }, [h('input')])],
       )
@@ -175,6 +176,11 @@ describe('DbEntryView loading and layout', () => {
     expect(relation.attributes('data-target')).toBe('勢力')
     expect(getEntryNames).toHaveBeenCalledWith(['f1'])
     expect(useDbStore().names.f1).toBe('灰港商會')
+  })
+
+  it('passes the route entry id as the lookup owner to relation fields', async () => {
+    const { wrapper } = await mountAt('/db/t-char/e1')
+    expect(wrapper.findAll('.slot-stub')[3].attributes('data-owner')).toBe('e1')
   })
 
   it('shows the not-found state with a link back to the type', async () => {
