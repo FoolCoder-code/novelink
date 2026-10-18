@@ -2,17 +2,28 @@
 import { computed, ref } from 'vue'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
 import { useLabel } from '@/i18n/label'
-import { type KeybindAction, describeKeyEvent, formatKeybind, useKeybindsStore } from '@/stores/keybinds'
+import { type KeybindAction, describeCaptureKey, formatKeybind, TIMELINE_KEEP_FINE, useKeybindsStore } from '@/stores/keybinds'
 
 const keybinds = useKeybindsStore()
 const label = useLabel()
 const capturing = ref<KeybindAction | null>(null)
 const announcement = ref('')
 
-const rows = computed<{ action: KeybindAction; name: string }[]>(() => [
-  { action: 'linkPickerDown', name: label('向下移動', 'Move down') },
-  { action: 'linkPickerUp', name: label('向上移動', 'Move up') },
-  { action: 'linkPickerConfirm', name: label('確認', 'Confirm') },
+const cards = computed<{ heading: string; title: string; rows: { action: KeybindAction; name: string }[] }[]>(() => [
+  {
+    heading: 'settings-keybinds-link-picker',
+    title: label('連結選單', 'Link picker'),
+    rows: [
+      { action: 'linkPickerDown', name: label('向下移動', 'Move down') },
+      { action: 'linkPickerUp', name: label('向上移動', 'Move up') },
+      { action: 'linkPickerConfirm', name: label('確認', 'Confirm') },
+    ],
+  },
+  {
+    heading: 'settings-keybinds-timeline',
+    title: label('時間軸', 'Timeline'),
+    rows: [{ action: TIMELINE_KEEP_FINE, name: label('時間軸拖曳:保留較細單位', 'Timeline drag: keep finer units') }],
+  },
 ])
 
 function startCapture(action: KeybindAction) {
@@ -30,7 +41,7 @@ async function onCaptureKeydown(event: KeyboardEvent, action: KeybindAction) {
   if (capturing.value !== action || event.isComposing) return
   event.preventDefault()
   if (event.key === 'Escape') return cancelCapture()
-  const descriptor = describeKeyEvent(event)
+  const descriptor = describeCaptureKey(event, action)
   if (!descriptor) return
   capturing.value = null
   if (await keybinds.setPrimary(action, descriptor)) {
@@ -54,10 +65,10 @@ async function resetAll() {
 </script>
 
 <template>
-  <SettingsCard heading-id="settings-keybinds-link-picker" :title="label('連結選單', 'Link picker')">
-    <p class="nl-keybind__sr" aria-live="polite">{{ announcement }}</p>
+  <p class="nl-keybind__sr" aria-live="polite">{{ announcement }}</p>
+  <SettingsCard v-for="card in cards" :key="card.heading" :heading-id="card.heading" :title="card.title">
     <ul class="nl-keybind__list">
-      <li v-for="row in rows" :key="row.action" class="nl-keybind__row">
+      <li v-for="row in card.rows" :key="row.action" class="nl-keybind__row">
         <span :id="`keybind-${row.action}-name`" class="nl-keybind__name">{{ row.name }}</span>
         <button
           type="button"
@@ -78,10 +89,10 @@ async function resetAll() {
         </button>
       </li>
     </ul>
-    <div class="nl-keybind__foot">
-      <button type="button" class="nl-keybind__reset" @click="resetAll">{{ label('全部還原', 'Reset all') }}</button>
-    </div>
   </SettingsCard>
+  <div class="nl-keybind__foot">
+    <button type="button" class="nl-keybind__reset" @click="resetAll">{{ label('全部還原', 'Reset all') }}</button>
+  </div>
 </template>
 
 <style scoped>

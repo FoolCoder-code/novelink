@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { EventDate } from '@/api/timeline'
-import { compareDates, finestPrecision, formatDate, ordinal, precisionFits } from './date'
+import { clampDay, compareDates, daysInMonth, finestPrecision, formatDate, ordinal, precisionFits } from './date'
 
 const d = (year: number, month: number | null = null, day: number | null = null, hour: number | null = null): EventDate => ({
   year,
@@ -55,5 +55,36 @@ describe('formatDate', () => {
     expect(formatDate(d(417))).toBe('Y417')
     expect(formatDate(d(417, 3))).toBe('Y417-03')
     expect(formatDate(d(417, 3, 14, 23))).toBe('Y417-03-14 23:00')
+  })
+})
+
+describe('daysInMonth', () => {
+  it('follows the Gregorian leap rule for February', () => {
+    expect(daysInMonth(0, 2)).toBe(29)
+    expect(daysInMonth(-4, 2)).toBe(29)
+    expect(daysInMonth(100, 2)).toBe(28)
+    expect(daysInMonth(400, 2)).toBe(29)
+    expect(daysInMonth(417, 2)).toBe(28)
+    expect(daysInMonth(-100, 2)).toBe(28)
+  })
+
+  it('gives 30 days to April, June, September and November and 31 to the rest', () => {
+    expect([1, 3, 5, 7, 8, 10, 12].map((m) => daysInMonth(417, m))).toEqual([31, 31, 31, 31, 31, 31, 31])
+    expect([4, 6, 9, 11].map((m) => daysInMonth(417, m))).toEqual([30, 30, 30, 30])
+  })
+})
+
+describe('clampDay', () => {
+  it('lowers a day past the end of its month', () => {
+    expect(clampDay(d(417, 2, 31, 9))).toEqual(d(417, 2, 28, 9))
+    expect(clampDay(d(416, 2, 31))).toEqual(d(416, 2, 29))
+    expect(clampDay(d(417, 4, 31))).toEqual(d(417, 4, 30))
+  })
+
+  it('leaves valid days and dates without a month or day unchanged', () => {
+    expect(clampDay(d(417, 2, 28))).toEqual(d(417, 2, 28))
+    expect(clampDay(d(417, 3, 31))).toEqual(d(417, 3, 31))
+    expect(clampDay(d(417, 3))).toEqual(d(417, 3))
+    expect(clampDay(d(417))).toEqual(d(417))
   })
 })

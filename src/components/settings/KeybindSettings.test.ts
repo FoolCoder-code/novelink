@@ -2,7 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getSetting, setSetting } from '@/api/registry'
-import { useKeybindsStore } from '@/stores/keybinds'
+import { TIMELINE_KEEP_FINE, useKeybindsStore } from '@/stores/keybinds'
 import { useToastStore } from '@/stores/toast'
 import KeybindSettings from './KeybindSettings.vue'
 
@@ -35,16 +35,28 @@ describe('KeybindSettings display', () => {
     const wrapper = mountCard()
     expect(wrapper.get('h2').text()).toBe('連結選單 Link picker')
     const names = wrapper.findAll('.nl-keybind__name').map((n) => n.text())
-    expect(names).toEqual(['向下移動 Move down', '向上移動 Move up', '確認 Confirm'])
+    expect(names).toEqual([
+      '向下移動 Move down',
+      '向上移動 Move up',
+      '確認 Confirm',
+      '時間軸拖曳:保留較細單位 Timeline drag: keep finer units',
+    ])
     expect([0, 1, 2].map((i) => rowValue(wrapper, i))).toEqual(['↓', '↑', 'Enter'])
+  })
+
+  it('renders a Timeline card whose row shows Alt by default', () => {
+    const wrapper = mountCard()
+    expect(wrapper.findAll('h2').map((h) => h.text())).toEqual(['連結選單 Link picker', '時間軸 Timeline'])
+    expect(rowValue(wrapper, 3)).toBe('Alt')
   })
 
   it('gives each row a reset button named after the row and one reset-all action', () => {
     const wrapper = mountCard()
     const resets = wrapper.findAll('.nl-keybind__reset')
-    expect(resets).toHaveLength(4)
+    expect(resets).toHaveLength(5)
     expect(resets[0]!.attributes('aria-label')).toBe('向下移動 Move down 還原 Reset')
-    expect(resets[3]!.text()).toBe('全部還原 Reset all')
+    expect(resets[3]!.attributes('aria-label')).toBe('時間軸拖曳:保留較細單位 Timeline drag: keep finer units 還原 Reset')
+    expect(resets[4]!.text()).toBe('全部還原 Reset all')
   })
 
 })
@@ -146,9 +158,47 @@ describe('KeybindSettings reset', () => {
     await press(rowButton(wrapper, 0).element, { key: 'k' })
     await rowButton(wrapper, 1).trigger('click')
     await press(rowButton(wrapper, 1).element, { key: 'i' })
-    await wrapper.findAll('.nl-keybind__reset')[3]!.trigger('click')
+    await wrapper.findAll('.nl-keybind__reset')[4]!.trigger('click')
     await flushPromises()
     expect([0, 1, 2].map((i) => rowValue(wrapper, i))).toEqual(['↓', '↑', 'Enter'])
     expect(announcement(wrapper)).toContain('All reset.')
+  })
+})
+
+describe('KeybindSettings timeline row', () => {
+  it('binds a modifier key pressed alone and shows its name', async () => {
+    const wrapper = mountCard()
+    await rowButton(wrapper, 3).trigger('click')
+    await press(rowButton(wrapper, 3).element, { key: 'Control', ctrlKey: true })
+    expect(rowValue(wrapper, 3)).toBe('Ctrl')
+    expect(useKeybindsStore().bindings[TIMELINE_KEEP_FINE].primary).toEqual({ key: 'Control', ctrl: false, alt: false, shift: false, meta: false })
+    expect(setSetting).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses a key that is not a modifier and keeps the previous binding', async () => {
+    const wrapper = mountCard()
+    await rowButton(wrapper, 3).trigger('click')
+    await press(rowButton(wrapper, 3).element, { key: 'k' })
+    expect(rowValue(wrapper, 3)).toBe('Alt')
+    expect(rowButton(wrapper, 3).attributes('aria-invalid')).toBe('true')
+    expect(useToastStore().current?.kind).toBe('error')
+    expect(setSetting).not.toHaveBeenCalled()
+  })
+
+  it('refuses a combo such as Alt with a key', async () => {
+    const wrapper = mountCard()
+    await rowButton(wrapper, 3).trigger('click')
+    await press(rowButton(wrapper, 3).element, { key: 'j', altKey: true })
+    expect(rowValue(wrapper, 3)).toBe('Alt')
+    expect(setSetting).not.toHaveBeenCalled()
+  })
+
+  it('resets to Alt after a rebind', async () => {
+    const wrapper = mountCard()
+    await rowButton(wrapper, 3).trigger('click')
+    await press(rowButton(wrapper, 3).element, { key: 'Shift', shiftKey: true })
+    await wrapper.findAll('.nl-keybind__reset')[3]!.trigger('click')
+    await flushPromises()
+    expect(rowValue(wrapper, 3)).toBe('Alt')
   })
 })

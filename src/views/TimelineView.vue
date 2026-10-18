@@ -24,6 +24,7 @@ import {
   updateEvent,
   type EffectiveEvent,
   type EventDate,
+  type Precision,
   type Lane,
 } from '@/api/timeline'
 import { getManuscriptTree } from '@/api/manuscript'
@@ -50,10 +51,13 @@ import {
   hitLane,
   keyboardAction,
   keyboardSpan,
+  keptPrecision,
   planDragSave,
+  savePrecision,
   rangeIssue,
   sameSpan,
   trackDrag,
+  withKeepFine,
   type DragAxis,
   type DragKind,
   type DragState,
@@ -78,6 +82,7 @@ import {
 } from '@/timeline/scale'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
+import { isKeybindHeld, TIMELINE_KEEP_FINE, useKeybindsStore, type ModifierState } from '@/stores/keybinds'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 
@@ -254,7 +259,7 @@ const dragPreview = computed(() => {
   const item = state && events.value.find((e) => e.event.id === state.eventId)
   if (!state?.moved || !item) return null
   const result = dragResult(state, dragAxis.value)
-  return { result, title: item.event.title, issue: saveIssue(item, result.span, result.laneId) }
+  return { result, title: item.event.title, issue: saveIssue(item, result.span, result.laneId, savePrecision(result, item.event.precision, scale.value)) }
 })
 const dragTip = computed(() => (dragPreview.value ? label(...describeSpan(dragPreview.value.result.span, scale.value)) : ''))
 
@@ -272,8 +277,8 @@ function laneName(laneId: string | null): string {
 }
 
 /** The reason a span cannot be saved, or null. Range and draft rules both apply. */
-function saveIssue(item: EffectiveEvent, span: Span, laneId: string | null): { zh: string; en: string } | null {
-  return rangeIssue(span) ?? draftIssue(draftForSpan(item.event, span, laneId, scale.value))
+function saveIssue(item: EffectiveEvent, span: Span, laneId: string | null, precision: Precision): { zh: string; en: string } | null {
+  return rangeIssue(span) ?? draftIssue(draftForSpan(item.event, span, laneId, precision))
 }
 
 function spanStyle(span: Span): { left: string; width: string } {
@@ -724,15 +729,21 @@ function onEventDown(event: PointerEvent, item: EffectiveEvent, kind: DragKind) 
   if (event.button !== 0 || start === null || (kind !== 'move' && end === null)) return
   dragClickSuppressed.value = false
   ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
-  drag.value = beginDrag(item.event.id, kind, { start, end }, item.event.laneId, { x: event.clientX, y: event.clientY })
+  drag.value = withKeepFine(beginDrag(item.event.id, kind, { start, end }, item.event.laneId, { x: event.clientX, y: event.clientY }), keepFineHeld(event))
   window.addEventListener('keydown', onDragKey, true)
+  window.addEventListener('keyup', onDragKeyUp, true)
+}
+
+/** Whether the keep-finer keybind is held in these modifier flags. Read live, so a rebind applies to the next move. */
+function keepFineHeld(flags: ModifierState): boolean {
+  return isKeybindHeld(useKeybindsStore().bindings[TIMELINE_KEEP_FINE].primary, flags)
 }
 
 function onDragMove(event: PointerEvent) {
   const state = drag.value
   if (!state) return
   const point = { x: event.clientX, y: event.clientY }
-  const next = trackDrag(state, point, state.kind === 'move' ? laneHitAt(point.y) : null)
+  const next = withKeepFine(trackDrag(state, point, state.kind === 'move' ? laneHitAt(point.y) : null), keepFineHeld(event))
   if (next.moved && !state.moved && formBlocks(state.eventId)) {
     dragClickSuppressed.value = true
     endDrag()
@@ -742,14 +753,16 @@ function onDragMove(event: PointerEvent) {
   drag.value = next
 }
 
-async function onDragUp() {
-  const state = drag.value
-  if (!state) return
+async function onDragUp(event: PointerEvent) {
+  const current = drag.value
+  if (!current) return
+  const state = withKeepFine(current, keepFineHeld(event))
   endDrag()
   if (!state.moved) return
   dragClickSuppressed.value = true
   const result = dragResult(state, dragAxis.value)
-  if (result.changed) await commitSpan(state.eventId, result.span, result.laneId)
+  const eventPrecision = events.value.find((e) => e.event.id === state.eventId)?.event.precision ?? null
+  if (result.changed) await commitSpan(state.eventId, result.span, result.laneId, savePrecision(result, eventPrecision, scale.value))
 }
 
 function onDragCancel() {
@@ -757,17 +770,23 @@ function onDragCancel() {
   endDrag()
 }
 
-/** Esc restores the axis. Nothing was written during the drag, so ending it is the whole restore. */
+/** Esc restores the axis. Nothing was written during the drag, so ending it is the whole restore. Other keys update the keep-finer flag. */
 function onDragKey(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || !drag.value) return
+  if (!drag.value) return
+  if (event.key !== 'Escape') return onDragKeyUp(event)
   event.preventDefault()
   event.stopPropagation()
   onDragCancel()
 }
 
+function onDragKeyUp(event: KeyboardEvent) {
+  if (drag.value) drag.value = withKeepFine(drag.value, keepFineHeld(event))
+}
+
 function endDrag() {
   drag.value = null
   window.removeEventListener('keydown', onDragKey, true)
+  window.removeEventListener('keyup', onDragKeyUp, true)
 }
 
 function onEventClick(item: EffectiveEvent) {
@@ -799,11 +818,13 @@ async function moveByKey(item: EffectiveEvent, action: KeyboardAction) {
   if (start === null) return
   if (action.kind === 'lane') {
     const next = adjacentOwnLane(visibleOwnLaneIds(), laneId, action.delta)
-    if (next !== null && (await commitSpan(item.event.id, { start, end }, next))) await focusEvent(item.event.id)
+    const precision = keptPrecision(item.event.precision, start, scale.value)
+    if (next !== null && (await commitSpan(item.event.id, { start, end }, next, precision))) await focusEvent(item.event.id)
     return
   }
   const span = keyboardSpan(action.kind, { start, end }, action.units, scale.value)
-  if (!sameSpan(span, { start, end }) && (await commitSpan(item.event.id, span, laneId))) await focusEvent(item.event.id)
+  const precision = keptPrecision(item.event.precision, span.start, scale.value)
+  if (!sameSpan(span, { start, end }) && (await commitSpan(item.event.id, span, laneId, precision))) await focusEvent(item.event.id)
 }
 
 function visibleOwnLaneIds(): string[] {
@@ -811,20 +832,20 @@ function visibleOwnLaneIds(): string[] {
 }
 
 /** Validates, writes and reloads. Own events update in place. Inherited events override the changed fields. Resolves true when written. */
-async function commitSpan(id: string, span: Span, laneId: string | null): Promise<boolean> {
+async function commitSpan(id: string, span: Span, laneId: string | null, precision: Precision): Promise<boolean> {
   const item = events.value.find((e) => e.event.id === id)
   if (!item) return false
   if (formBlocks(id)) {
     toast.push(labelNow('請先儲存或捨棄此事件的變更', 'Save or discard this event first'), 'error')
     return false
   }
-  const issue = saveIssue(item, span, laneId)
+  const issue = saveIssue(item, span, laneId, precision)
   if (issue) {
     toast.push(labelNow(issue.zh, issue.en), 'error')
     return false
   }
   try {
-    const input = toInput(draftForSpan(item.event, span, laneId, scale.value))
+    const input = toInput(draftForSpan(item.event, span, laneId, precision))
     const plan = planDragSave(item, input)
     if (plan.kind === 'update') await updateEvent(plan.id, input)
     else for (const o of plan.overrides) await setEventOverride(plan.groupEventId, o.field, o.valueJson)

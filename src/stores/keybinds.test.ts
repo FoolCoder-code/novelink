@@ -4,11 +4,15 @@ import { getSetting, setSetting } from '@/api/registry'
 import { useToastStore } from '@/stores/toast'
 import {
   type Descriptor,
+  describeCaptureKey,
   describeKeyEvent,
+  describeModifierKey,
   formatKeybind,
+  isKeybindHeld,
   isReservedKeybind,
   linkPickerKeyMap,
   matchesKeybind,
+  TIMELINE_KEEP_FINE,
   useKeybindsStore,
 } from './keybinds'
 
@@ -257,5 +261,97 @@ describe('formatKeybind', () => {
     expect(isReservedKeybind(plain('Tab'))).toBe(true)
     expect(isReservedKeybind({ ...plain('Escape'), ctrl: true })).toBe(true)
     expect(isReservedKeybind(plain('Enter'))).toBe(false)
+  })
+})
+
+describe('timeline keep-finer keybind', () => {
+  it('defaults to Alt pressed alone', () => {
+    expect(useKeybindsStore().bindings[TIMELINE_KEEP_FINE].primary).toEqual(plain('Alt'))
+    expect(formatKeybind(plain('Alt'))).toBe('Alt')
+    expect(formatKeybind(plain('Control'))).toBe('Ctrl')
+  })
+
+  it('captures a modifier key alone, and only for the modifier-only action', () => {
+    expect(describeModifierKey(keyEvent('Alt', { altKey: true }))).toEqual(plain('Alt'))
+    expect(describeModifierKey(keyEvent('a'))).toBeNull()
+    expect(describeCaptureKey(keyEvent('Alt', { altKey: true }), TIMELINE_KEEP_FINE)).toEqual(plain('Alt'))
+    expect(describeCaptureKey(keyEvent('Alt', { altKey: true }), 'linkPickerDown')).toBeNull()
+    expect(describeCaptureKey(keyEvent('k'), TIMELINE_KEEP_FINE)).toEqual(plain('k'))
+  })
+
+  it('reads a held modifier from the flags and never holds a non-modifier', () => {
+    const flags = (init: Partial<Record<'altKey' | 'ctrlKey' | 'shiftKey' | 'metaKey', boolean>>) => ({
+      altKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      metaKey: false,
+      ...init,
+    })
+    expect(isKeybindHeld(plain('Alt'), flags({ altKey: true }))).toBe(true)
+    expect(isKeybindHeld(plain('Alt'), flags({ ctrlKey: true }))).toBe(false)
+    expect(isKeybindHeld(plain('Control'), flags({ ctrlKey: true }))).toBe(true)
+    expect(isKeybindHeld(plain('k'), flags({ altKey: true, ctrlKey: true, shiftKey: true, metaKey: true }))).toBe(false)
+  })
+
+  it('rebinds to another modifier and persists it under the same registry key', async () => {
+    const store = useKeybindsStore()
+    expect(await store.setPrimary(TIMELINE_KEEP_FINE, plain('Shift'))).toBe(true)
+    expect(store.bindings[TIMELINE_KEEP_FINE].primary).toEqual(plain('Shift'))
+    expect(JSON.parse(vi.mocked(setSetting).mock.calls.at(-1)![1])[TIMELINE_KEEP_FINE].primary).toEqual(plain('Shift'))
+  })
+
+  it('refuses a combo or a plain key, with the invalid mark and an error toast', async () => {
+    const store = useKeybindsStore()
+    expect(await store.setPrimary(TIMELINE_KEEP_FINE, { ...plain('j'), alt: true })).toBe(false)
+    expect(await store.setPrimary(TIMELINE_KEEP_FINE, plain('k'))).toBe(false)
+    expect(store.invalid).toBe(TIMELINE_KEEP_FINE)
+    expect(store.bindings[TIMELINE_KEEP_FINE].primary).toEqual(plain('Alt'))
+    expect(useToastStore().current?.kind).toBe('error')
+    expect(setSetting).not.toHaveBeenCalled()
+  })
+
+  it('refuses a modifier that a link picker action already uses, both ways', async () => {
+    const store = useKeybindsStore()
+    expect(await store.setPrimary('linkPickerDown', plain('Alt'))).toBe(false)
+    expect(store.invalid).toBe('linkPickerDown')
+    expect(await store.setPrimary(TIMELINE_KEEP_FINE, plain('ArrowDown'))).toBe(false)
+    expect(await store.setPrimary(TIMELINE_KEEP_FINE, plain('Control'))).toBe(true)
+    expect(await store.setPrimary('linkPickerUp', plain('Control'))).toBe(false)
+  })
+
+  it('resets to Alt on its own and with reset all', async () => {
+    const store = useKeybindsStore()
+    await store.setPrimary(TIMELINE_KEEP_FINE, plain('Meta'))
+    expect(await store.resetKeybind(TIMELINE_KEEP_FINE)).toBe(true)
+    expect(store.bindings[TIMELINE_KEEP_FINE].primary).toEqual(plain('Alt'))
+    await store.setPrimary(TIMELINE_KEEP_FINE, plain('Shift'))
+    expect(await store.resetAll()).toBe(true)
+    expect(store.bindings[TIMELINE_KEEP_FINE].primary).toEqual(plain('Alt'))
+  })
+
+  it('loads an old saved map without the timeline key, keeping the saved link picker keys', async () => {
+    const saved = JSON.parse(JSON.stringify(useKeybindsStore().bindings))
+    saved.linkPickerDown.primary = plain('j')
+    delete saved[TIMELINE_KEEP_FINE]
+    vi.mocked(getSetting).mockResolvedValue(JSON.stringify(saved))
+    const store = useKeybindsStore()
+    await store.load()
+    expect(store.keyMap.down).toEqual([plain('j')])
+    expect(store.bindings[TIMELINE_KEEP_FINE].primary).toEqual(plain('Alt'))
+  })
+
+  it('loads a saved modifier and falls back to defaults when the saved timeline key is not a modifier', async () => {
+    const saved = JSON.parse(JSON.stringify(useKeybindsStore().bindings))
+    saved[TIMELINE_KEEP_FINE].primary = plain('Shift')
+    vi.mocked(getSetting).mockResolvedValue(JSON.stringify(saved))
+    const store = useKeybindsStore()
+    await store.load()
+    expect(store.bindings[TIMELINE_KEEP_FINE].primary).toEqual(plain('Shift'))
+
+    saved[TIMELINE_KEEP_FINE].primary = plain('k')
+    vi.mocked(getSetting).mockResolvedValue(JSON.stringify(saved))
+    await store.load()
+    expect(store.bindings[TIMELINE_KEEP_FINE].primary).toEqual(plain('Alt'))
+    expect(store.keyMap.down).toEqual([plain('ArrowDown')])
   })
 })
