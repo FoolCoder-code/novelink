@@ -14,6 +14,7 @@ import {
   type GraphData,
 } from '@/api/graph'
 import { listTypes } from '@/api/world'
+import GraphCanvas from '@/components/graph/GraphCanvas.vue'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import GraphView from './GraphView.vue'
@@ -264,5 +265,80 @@ describe('GraphView selection and navigation', () => {
     window.dispatchEvent(new Event('focus'))
     await settle(0)
     expect(hiddenListNames(wrapper)).toContain('白鷺')
+  })
+})
+
+describe('GraphView live drag physics', () => {
+  const storedAt = (pinnedA: boolean) => [
+    { entryId: 'a', x: 10, y: 20, pinned: pinnedA },
+    { entryId: 'b', x: 200, y: 0, pinned: false },
+    { entryId: 'c', x: 0, y: 150, pinned: false },
+  ]
+  const canvasOf = (wrapper: VueWrapper) => wrapper.findComponent(GraphCanvas)
+  const planNode = (wrapper: VueWrapper, id: string) => canvasOf(wrapper).props('nodes').find((n: { id: string }) => n.id === id)
+
+  it('passes the saved graph forces to the canvas', async () => {
+    const wrapper = mountView()
+    await settle()
+    expect(canvasOf(wrapper).props('forces')).toEqual(GRAPH_SETTINGS_DEFAULTS.forces)
+  })
+
+  it('marks stored pinned nodes as pinned in the plan and leaves the others free', async () => {
+    vi.mocked(getGraphPositions).mockResolvedValueOnce(storedAt(true))
+    const wrapper = mountView()
+    await settle()
+    expect(planNode(wrapper, 'a')).toMatchObject({ x: 10, y: 20, pinned: true })
+    expect(planNode(wrapper, 'b')).toMatchObject({ pinned: false })
+  })
+
+  it('applies follow moves to the placed positions without saving anything', async () => {
+    vi.mocked(getGraphPositions).mockResolvedValueOnce(storedAt(false))
+    const wrapper = mountView()
+    await settle()
+    vi.mocked(setGraphPositions).mockClear()
+    canvasOf(wrapper).vm.$emit('follow', [{ id: 'c', x: 33, y: 44 }])
+    await flushPromises()
+    expect(planNode(wrapper, 'c')).toMatchObject({ x: 33, y: 44, pinned: false })
+    await settle(1000)
+    expect(setGraphPositions).not.toHaveBeenCalled()
+  })
+
+  it('saves followers unpinned in one debounced batch when the system rests', async () => {
+    vi.mocked(getGraphPositions).mockResolvedValueOnce(storedAt(false))
+    const wrapper = mountView()
+    await settle()
+    vi.mocked(setGraphPositions).mockClear()
+    canvasOf(wrapper).vm.$emit('followEnd', [
+      { id: 'b', x: 1, y: 2 },
+      { id: 'c', x: 3, y: 4 },
+    ])
+    await settle(399)
+    expect(setGraphPositions).not.toHaveBeenCalled()
+    await settle(10)
+    expect(setGraphPositions).toHaveBeenCalledTimes(1)
+    const [batch] = vi.mocked(setGraphPositions).mock.calls[0]
+    expect(batch).toEqual([
+      { entryId: 'b', x: 1, y: 2, pinned: false },
+      { entryId: 'c', x: 3, y: 4, pinned: false },
+    ])
+  })
+
+  it('keeps the dragged node pinned even when it appears among the followers', async () => {
+    vi.mocked(getGraphPositions).mockResolvedValueOnce(storedAt(false))
+    const wrapper = mountView()
+    await settle()
+    vi.mocked(setGraphPositions).mockClear()
+    const canvas = canvasOf(wrapper)
+    canvas.vm.$emit('drag', 'a', 50, 60)
+    canvas.vm.$emit('dragEnd', 'a')
+    canvas.vm.$emit('followEnd', [
+      { id: 'a', x: 99, y: 99 },
+      { id: 'c', x: 3, y: 4 },
+    ])
+    await settle(500)
+    expect(setGraphPositions).toHaveBeenCalledTimes(1)
+    const [batch] = vi.mocked(setGraphPositions).mock.calls[0]
+    expect(batch.find((p) => p.entryId === 'a')).toEqual({ entryId: 'a', x: 50, y: 60, pinned: true })
+    expect(batch.find((p) => p.entryId === 'c')).toEqual({ entryId: 'c', x: 3, y: 4, pinned: false })
   })
 })
