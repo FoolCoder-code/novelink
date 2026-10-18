@@ -6,7 +6,7 @@ function node(id: string, typeId = 'char', name = id): GraphNode {
   return { id, name, handle: `@${id}`, typeId, source: 'own', hasImage: false }
 }
 
-const NONE: GraphFilters = { showOrphans: true, typeIds: [], relationKinds: [], search: '' }
+const NONE: GraphFilters = { showOrphans: true, typeIds: [], relationKinds: [], search: '', showAliasOff: false }
 
 const data: GraphData = {
   version: 'v1',

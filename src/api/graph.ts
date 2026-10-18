@@ -40,6 +40,7 @@ export interface GraphFilters {
   typeIds: string[]
   relationKinds: string[]
   search: string
+  showAliasOff: boolean
 }
 
 export interface GraphDisplay {
@@ -73,7 +74,7 @@ export interface GraphSettingsPatch {
 
 /** Mirrors the defaults in `src-tauri/src/db/graph_settings.rs`. */
 export const GRAPH_SETTINGS_DEFAULTS: GraphSettings = {
-  filters: { showOrphans: true, typeIds: [], relationKinds: [], search: '' },
+  filters: { showOrphans: true, typeIds: [], relationKinds: [], search: '', showAliasOff: false },
   display: {
     arrows: true,
     edgeLabels: true,

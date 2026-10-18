@@ -84,6 +84,14 @@ describe('mock invoke', () => {
     expect(merged.display.edgeLabels).toBe(true)
   })
 
+  it('keeps the alias switch in the merged filters', async () => {
+    const merged = (await invoke('graph_settings_set', { patch: { filters: { showAliasOff: true } } })) as {
+      filters: { showAliasOff: boolean; showOrphans: boolean }
+    }
+    expect(merged.filters.showAliasOff).toBe(true)
+    expect(merged.filters.showOrphans).toBe(true)
+  })
+
   it('merges group settings patches and keeps the other fields', async () => {
     const before = (await invoke('group_settings_get')) as { name: string; defaultEventScope: string }
     const merged = (await invoke('group_settings_set', { patch: { defaultEventScope: 'group' } })) as {
