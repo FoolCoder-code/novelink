@@ -759,8 +759,13 @@ onBeforeUnmount(() => {
 .nl-input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .nl-input[aria-invalid='true'] { border-color: var(--danger); }
 
-/* Prose: no frame, the serif manuscript size, and bottom room so the empty area below the text still takes clicks. */
-.mt-field.is-prose { min-height: 100%; }
+/* Prose: a 1px frame outside the text box, so padding and width stay put. Bottom room keeps the empty area clickable. */
+.mt-field.is-prose {
+  min-height: 100%;
+  border-radius: var(--radius-md);
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+.mt-field.is-prose .nl-input.nl-textarea { box-shadow: none; }
 .mt-field.is-prose .nl-input.nl-textarea,
 .mt-field.is-prose .mt-mirror {
   min-height: 100%;
