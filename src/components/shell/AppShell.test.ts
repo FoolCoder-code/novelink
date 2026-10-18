@@ -172,12 +172,21 @@ describe('AppShell window kind', () => {
 describe('AppShell sidebar foot', () => {
   const foot = { sidebar: '<div>SIDEBAR_SLOT</div>', 'sidebar-foot': '<div>FOOT_SLOT</div>', default: '<div>MAIN_SLOT</div>' }
 
-  it('renders the foot slot below the sidebar body inside the sidebar aside', () => {
+  it('renders the foot after the sidebar aside, so teleported content stays inside the aside', () => {
     const w = mount(AppShell, { props: { navTop, navBottom, current: 'db', saved: true }, slots: foot })
     const aside = w.get('aside#shell-sidebar')
-    expect(aside.get('.nl-shell__sidebar-body').text()).toContain('SIDEBAR_SLOT')
-    expect(aside.get('.nl-shell__sidebar-foot').text()).toContain('FOOT_SLOT')
-    expect(aside.get('.nl-shell__sidebar-body').text()).not.toContain('FOOT_SLOT')
+    const footEl = w.get('.nl-shell__sidebar-foot')
+    expect(aside.text()).toContain('SIDEBAR_SLOT')
+    expect(aside.text()).not.toContain('FOOT_SLOT')
+    expect(footEl.text()).toContain('FOOT_SLOT')
+    expect(aside.element.nextElementSibling).toBe(footEl.element)
+  })
+
+  it('narrows the pane for a slim sidebar', () => {
+    const slim = mount(AppShell, { props: { navTop, navBottom, current: 'timeline', saved: true, sidebarSlim: true }, slots: foot })
+    expect(slim.get('.nl-pane__handle').attributes('aria-valuemax')).toBe('200')
+    const wide = mount(AppShell, { props: { navTop, navBottom, current: 'db', saved: true }, slots: foot })
+    expect(wide.get('.nl-pane__handle').attributes('aria-valuemax')).toBe('264')
   })
 
   it('renders no foot when the slot is not given', () => {

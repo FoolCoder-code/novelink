@@ -18,6 +18,8 @@ const props = withDefaults(defineProps<{
   projectName?: string
   statusItems?: StatusItem[]
   showSidebar?: boolean
+  /** Narrows the sidebar pane for pages whose sidebar only holds the version switch. */
+  sidebarSlim?: boolean
   showInspector?: boolean
   /** Keeps the inspector visible even when its slot is empty. */
   inspectorPersistent?: boolean
@@ -26,6 +28,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   statusItems: () => [],
   showSidebar: true,
+  sidebarSlim: false,
   showInspector: true,
   inspectorPersistent: false,
   focus: false,
@@ -73,19 +76,19 @@ function inspectorHasContent(): boolean {
         v-if="props.showSidebar"
         v-show="!props.focus"
         v-model="sidebarWidth"
-        :min="220"
-        :max="264"
+        :min="props.sidebarSlim ? 180 : 220"
+        :max="props.sidebarSlim ? 200 : 264"
         side="right"
         :label="label('側欄寬度', 'Sidebar width')"
       >
-        <aside id="shell-sidebar" class="nl-shell__sidebar" :aria-label="label('側欄', 'Sidebar')">
-          <div class="nl-shell__sidebar-body">
+        <div class="nl-shell__sidebar-pane">
+          <aside id="shell-sidebar" class="nl-shell__sidebar" :aria-label="label('側欄', 'Sidebar')">
             <slot name="sidebar" />
-          </div>
+          </aside>
           <div v-if="$slots['sidebar-foot']" class="nl-shell__sidebar-foot">
             <slot name="sidebar-foot" />
           </div>
-        </aside>
+        </div>
       </ResizablePane>
       <main class="nl-shell__main">
         <slot />
@@ -142,7 +145,7 @@ function inspectorHasContent(): boolean {
   background: var(--surface-1);
 }
 
-.nl-shell__sidebar {
+.nl-shell__sidebar-pane {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -151,7 +154,8 @@ function inspectorHasContent(): boolean {
   border-right: 1px solid var(--border);
 }
 
-.nl-shell__sidebar-body {
+.nl-shell__sidebar {
+  box-sizing: border-box;
   flex: 1 1 auto;
   min-height: 0;
 }
