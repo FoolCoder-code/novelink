@@ -2,7 +2,8 @@
 import { computed, useId } from 'vue'
 import type { SlotKind } from '@/api/world'
 import { SLOT_KIND_LABELS, type Options, type Value } from '@/db/slots'
-import OriginBadge from '@/components/OriginBadge.vue'
+import OriginBadge, { type Origin } from '@/components/OriginBadge.vue'
+import { useSessionStore } from '@/stores/session'
 import { FIELD_COMPONENTS } from './index'
 import { useLabel } from '@/i18n/label'
 import type { FieldState, RelationLookup } from './types'
@@ -32,7 +33,21 @@ const emit = defineEmits<{
 
 const bilingual = useLabel()
 const controlId = useId()
+const session = useSessionStore()
 const inherited = computed(() => props.state === 'inherited')
+// Group or project follows the open view; an overridden field is always its own origin.
+const origin = computed<Origin>(() => {
+  if (props.state === 'overridden' || props.slotOverridden) return 'overridden'
+  if (props.state === 'inherited') return 'group'
+  if (props.project) return 'project'
+  return session.scope === 'group' ? 'group' : 'project'
+})
+const current = computed(() => origin.value === session.scope)
+const originText = computed(() => {
+  if (origin.value === 'overridden' && props.slotOverridden) return bilingual('欄位已覆寫', 'Slot overridden')
+  if (origin.value === 'group' && inherited.value) return props.groupName || undefined
+  return undefined
+})
 const typeText = computed(() =>
   props.kind === 'RELATION' && props.relationTargetName
     ? `${SLOT_KIND_LABELS.RELATION} → ${props.relationTargetName}`
@@ -44,17 +59,12 @@ const typeText = computed(() =>
   <div class="nl-slot">
     <div class="nl-slot__head">
       <label class="nl-slot__label" :for="controlId">{{ label }}<span v-if="required" class="nl-slot__req" aria-hidden="true"> *</span></label>
-      <OriginBadge v-if="project" origin="project" />
-      <span v-if="slotOverridden" class="nl-tag">{{ bilingual('欄位已覆寫', 'Slot overridden') }}</span>
       <span class="nl-slot__type">{{ typeText }}</span>
     </div>
-    <div v-if="state === 'inherited'" class="nl-slot__state">
-      <OriginBadge origin="group" :text="groupName || undefined" />
-      <button type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="emit('override')">{{ bilingual('覆寫', 'Override') }}</button>
-    </div>
-    <div v-else-if="state === 'overridden'" class="nl-slot__state">
-      <span class="nl-slot__mark">● {{ bilingual('已覆寫', 'Overridden') }}</span>
-      <button type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="emit('revert')">{{ bilingual('還原', 'Revert') }}</button>
+    <div class="nl-slot__state">
+      <OriginBadge :origin="origin" :current="current" :text="originText" />
+      <button v-if="inherited" type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="emit('override')">{{ bilingual('覆寫', 'Override') }}</button>
+      <button v-else-if="state === 'overridden'" type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="emit('revert')">{{ bilingual('還原', 'Revert') }}</button>
     </div>
     <div class="nl-slot__field" :class="{ 'nl-slot__field--invalid': !!error }">
       <component
@@ -75,14 +85,12 @@ const typeText = computed(() =>
 .nl-slot { min-width: 0; max-width: 100%; }
 .nl-slot__req { color: var(--danger); }
 .nl-slot__head { gap: var(--space-2); }
-.nl-slot__head > .nl-tag { align-self: baseline; }
 .nl-slot__state {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
 }
-.nl-slot__mark { font-size: 12px; line-height: 16px; color: var(--ink-muted); }
 .nl-slot__field { min-width: 0; }
 .nl-slot__field--invalid { border: 1px solid var(--danger); border-radius: var(--radius-md); }
 </style>

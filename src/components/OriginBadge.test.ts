@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import OriginBadge from './OriginBadge.vue'
 
 const tokens = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8')
+const sfc = readFileSync(resolve(process.cwd(), 'src/components/OriginBadge.vue'), 'utf8')
 
 function block(selector: RegExp): Record<string, string> {
   const body = tokens.match(selector)?.[1] ?? ''
@@ -35,18 +36,39 @@ beforeEach(() => {
 const mountBadge = (props: InstanceType<typeof OriginBadge>['$props']) => mount(OriginBadge, { props })
 
 describe('OriginBadge', () => {
-  it('shows 群組 with a down arrow for the group origin', () => {
+  it('shows 群組 with the download icon for the group origin', () => {
     const wrapper = mountBadge({ origin: 'group' })
     expect(wrapper.classes()).toContain('ob--group')
     expect(wrapper.find('.ob__text').text()).toBe('群組 Group')
-    expect(wrapper.find('.ob__arrow').attributes('aria-hidden')).toBe('true')
+    expect(wrapper.find('.ob__icon').classes()).toContain('lucide-arrow-down-to-line')
+    expect(wrapper.find('.ob__icon').attributes('aria-hidden')).toBe('true')
   })
 
-  it('shows 專案 without an arrow for the project origin', () => {
+  it('shows 專案 with the bookmark icon for the project origin', () => {
     const wrapper = mountBadge({ origin: 'project' })
     expect(wrapper.classes()).toContain('ob--project')
     expect(wrapper.find('.ob__text').text()).toBe('專案 Project')
-    expect(wrapper.find('.ob__arrow').exists()).toBe(false)
+    expect(wrapper.find('.ob__icon').classes()).toContain('lucide-bookmark')
+  })
+
+  it('shows 已覆寫 with the pen icon for the overridden origin', () => {
+    const wrapper = mountBadge({ origin: 'overridden' })
+    expect(wrapper.classes()).toContain('ob--overridden')
+    expect(wrapper.find('.ob__text').text()).toBe('已覆寫 Overridden')
+    expect(wrapper.find('.ob__icon').classes()).toContain('lucide-pen-line')
+  })
+
+  it('gives each origin its own icon', () => {
+    const icons = (['group', 'project', 'overridden'] as const).map((origin) =>
+      mountBadge({ origin }).find('.ob__icon').html(),
+    )
+    expect(new Set(icons).size).toBe(3)
+  })
+
+  it('marks only the badge of the current view as current', () => {
+    expect(mountBadge({ origin: 'project', current: true }).classes()).toContain('ob--current')
+    expect(mountBadge({ origin: 'group' }).classes()).not.toContain('ob--current')
+    expect(mountBadge({ origin: 'overridden', current: true }).classes()).toContain('ob--overridden')
   })
 
   it('replaces the text with a given name and keeps the origin in the accessible text', () => {
@@ -60,27 +82,33 @@ describe('OriginBadge', () => {
     expect(mountBadge({ origin: 'project' }).find('.ob__sr').exists()).toBe(false)
   })
 
+  it('is a rounded rectangle in ink text, never a pill', () => {
+    const style = sfc.slice(sfc.indexOf('<style'))
+    expect(style).toContain('border-radius: var(--radius-sm)')
+    expect(style).not.toContain('--radius-full')
+    expect(style).toMatch(/color:\s*var\(--ink\)/)
+  })
+
   it.each([
     ['light', light],
     ['dark', dark],
-  ])('keeps the group and project edges distinct and at least 3:1 against their fill in %s', (_, vars) => {
-    const groupEdge = vars['--accent-text']
-    const groupFill = vars['--accent-tint']
-    const projectEdge = vars['--border-strong']
-    const projectFill = vars['--surface-2']
-    expect(groupEdge).toBeDefined()
-    expect(projectEdge).toBeDefined()
-    expect(groupEdge).not.toBe(projectEdge)
-    expect(contrast(groupEdge, groupFill)).toBeGreaterThanOrEqual(3)
-    expect(contrast(projectEdge, projectFill)).toBeGreaterThanOrEqual(3)
-    for (const surface of ['--surface-0', '--surface-1', '--surface-2']) {
-      expect(contrast(groupEdge, vars[surface]), surface).toBeGreaterThanOrEqual(3)
-      expect(contrast(projectEdge, vars[surface]), surface).toBeGreaterThanOrEqual(3)
+  ])('keeps the three edges distinct and at least 3:1 against their fill and surfaces in %s', (_, vars) => {
+    const edges = {
+      current: [vars['--accent-text'], vars['--accent-tint']],
+      other: [vars['--border-strong'], vars['--surface-2']],
+      overridden: [vars['--success'], vars['--surface-2']],
+    }
+    const [current, other, overridden] = Object.values(edges).map(([edge]) => edge)
+    expect(new Set([current, other, overridden]).size).toBe(3)
+    for (const [edge, fill] of Object.values(edges)) {
+      expect(contrast(edge, fill)).toBeGreaterThanOrEqual(3)
+      for (const surface of ['--surface-0', '--surface-1', '--surface-2']) {
+        expect(contrast(edge, vars[surface]), surface).toBeGreaterThanOrEqual(3)
+      }
     }
   })
 
   it('takes its edge and fill from tokens, not hard-coded colors', () => {
-    const sfc = readFileSync(resolve(process.cwd(), 'src/components/OriginBadge.vue'), 'utf8')
     const style = sfc.slice(sfc.indexOf('<style'))
     expect(style).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
   })

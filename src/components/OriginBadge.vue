@@ -1,24 +1,34 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ArrowDown } from 'lucide-vue-next'
+import { ArrowDownToLine, Bookmark, PenLine } from 'lucide-vue-next'
 import { useLabel } from '@/i18n/label'
 
-export type Origin = 'group' | 'project'
+export type Origin = 'group' | 'project' | 'overridden'
 
-const props = defineProps<{
-  origin: Origin
-  /** Replaces the default 群組 / 專案 text, for example with the group's name. */
-  text?: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    origin: Origin
+    /** The origin is the level of the open view: accent for group or project, gray otherwise. */
+    current?: boolean
+    /** Replaces the default origin text, for example with the group's name. */
+    text?: string
+  }>(),
+  { current: false },
+)
 
 const label = useLabel()
-const originName = computed(() => (props.origin === 'group' ? label('群組', 'Group') : label('專案', 'Project')))
+const originName = computed(() => {
+  if (props.origin === 'group') return label('群組', 'Group')
+  if (props.origin === 'project') return label('專案', 'Project')
+  return label('已覆寫', 'Overridden')
+})
+const icon = computed(() => ({ group: ArrowDownToLine, project: Bookmark, overridden: PenLine })[props.origin])
 const shown = computed(() => props.text ?? originName.value)
 </script>
 
 <template>
-  <span class="ob" :class="`ob--${origin}`">
-    <ArrowDown v-if="origin === 'group'" class="ob__arrow" :size="11" aria-hidden="true" />
+  <span class="ob" :class="[`ob--${origin}`, { 'ob--current': current }]">
+    <component :is="icon" class="ob__icon" :size="11" aria-hidden="true" />
     <span v-if="text" class="ob__sr">{{ originName }}: </span>
     <span class="ob__text">{{ shown }}</span>
   </span>
@@ -44,9 +54,11 @@ const shown = computed(() => props.text ?? originName.value)
   letter-spacing: .02em;
   white-space: nowrap;
 }
+.ob__icon { flex: none; }
 .ob__text { overflow: hidden; text-overflow: ellipsis; }
-.ob--group { --ob-edge: var(--accent-text); --ob-fill: var(--accent-tint); }
-.ob--project { --ob-edge: var(--border-strong); --ob-fill: var(--surface-2); }
+.ob--group, .ob--project { --ob-edge: var(--border-strong); --ob-fill: var(--surface-2); }
+.ob--group.ob--current, .ob--project.ob--current { --ob-edge: var(--accent-text); --ob-fill: var(--accent-tint); }
+.ob--overridden { --ob-edge: var(--success); --ob-fill: var(--surface-2); }
 .ob__sr {
   position: absolute;
   width: 1px;
