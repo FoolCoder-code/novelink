@@ -71,6 +71,17 @@ pub fn relation_update_kind_impl(
     })
 }
 
+pub fn relation_set_aliases_enabled_impl(
+    sessions: &Sessions,
+    label: &str,
+    id: &str,
+    enabled: bool,
+) -> Result<Relation, IpcError> {
+    sessions.with(label, |s| {
+        Ok(relation_overlay::set_aliases_enabled(s.conn(), id, enabled)?)
+    })
+}
+
 pub fn relation_delete_impl(sessions: &Sessions, label: &str, id: &str) -> Result<(), IpcError> {
     sessions.with(label, |s| Ok(relation_overlay::delete(s.conn(), id)?))
 }
@@ -152,6 +163,16 @@ pub fn relation_set_bidirectional(
     bidirectional: bool,
 ) -> Result<Relation, IpcError> {
     relation_set_bidirectional_impl(&state, window.label(), &id, bidirectional)
+}
+
+#[tauri::command(async)]
+pub fn relation_set_aliases_enabled(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    id: String,
+    enabled: bool,
+) -> Result<Relation, IpcError> {
+    relation_set_aliases_enabled_impl(&state, window.label(), &id, enabled)
 }
 
 #[tauri::command(async)]
@@ -263,6 +284,20 @@ mod tests {
             origin: RelationOrigin::Group,
             ..group_rel
         }));
+    }
+
+    #[test]
+    fn alias_switch_round_trip_through_sessions() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
+        let a = new_entry(&sessions, "g", "甲");
+        let b = new_entry(&sessions, "g", "乙");
+        let rel = relation_create_impl(&sessions, "g", &a, &b, "師徒", false).unwrap();
+        let off = relation_set_aliases_enabled_impl(&sessions, "g", &rel.id, false).unwrap();
+        assert!(!off.aliases_enabled);
+        assert!(relation_set_aliases_enabled_impl(&sessions, "g", "nope", false).is_err());
     }
 
     #[test]

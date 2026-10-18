@@ -232,6 +232,19 @@ pub fn set_relation_bidirectional(
     Ok(updated)
 }
 
+/// Shows or hides a relation's alias values. The values stay in the file.
+pub fn set_relation_aliases_enabled(conn: &Connection, id: &str, enabled: bool) -> Result<Relation> {
+    let tx = begin_write(conn)?;
+    get_relation(&tx, id)?;
+    tx.execute(
+        "UPDATE relations SET alias_disabled = ?2 WHERE id = ?1",
+        params![id, !enabled],
+    )?;
+    let updated = get_relation(&tx, id)?;
+    tx.commit()?;
+    Ok(updated)
+}
+
 pub fn get_relation(conn: &Connection, id: &str) -> Result<Relation> {
     conn.query_row(
         &format!("SELECT {RELATION_COLUMNS} FROM relations WHERE id = ?1"),
@@ -686,6 +699,21 @@ mod tests {
 
     fn is_invalid<T: std::fmt::Debug>(r: Result<T>) -> bool {
         matches!(r, Err(DbError::Invalid(_)))
+    }
+
+    #[test]
+    fn set_aliases_enabled_toggles_and_keeps_values() {
+        let (_dir, conn) = group();
+        let r = create_relation(&conn, "a", "b", "師徒").unwrap();
+        add_relation_alias(&conn, &r.id, "師父").unwrap();
+        let off = set_relation_aliases_enabled(&conn, &r.id, false).unwrap();
+        assert!(!off.aliases_enabled);
+        assert_eq!(list_relation_aliases(&conn, &r.id).unwrap().len(), 1);
+        assert!(set_relation_aliases_enabled(&conn, &r.id, true).unwrap().aliases_enabled);
+        assert!(matches!(
+            set_relation_aliases_enabled(&conn, "nope", false),
+            Err(DbError::NotFound(_))
+        ));
     }
 
     #[test]
