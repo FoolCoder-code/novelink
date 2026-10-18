@@ -52,12 +52,13 @@ async function setup(
   path = '/db/t-char',
   kind: 'project' | 'group' = 'project',
   inherited: Record<string, number> = {},
+  types: EffectiveType[] = [characters, factions],
 ) {
   const pinia = createPinia()
   setActivePinia(pinia)
   useSessionStore().info = { kind, path: '/p', id: 'p1', name: 'N', groupStatus: null, groupId: null, groupFolder: null }
   const db = useDbStore()
-  db.types = [characters, factions]
+  db.types = types
   db.counts = { 't-char': 24, 't-fac': 6 }
   db.inheritedCounts = { 't-char': 0, 't-fac': 0, ...inherited }
   const router = makeRouter()
@@ -346,6 +347,20 @@ describe('TypeSidebar context menu and delete', () => {
     const remove = document.querySelector<HTMLElement>('[data-id="delete"]')!
     expect(remove.getAttribute('aria-disabled')).toBe('true')
     expect(document.getElementById(remove.getAttribute('aria-describedby')!)?.textContent).toContain('群組類型不能在專案中刪除')
+  })
+
+  it('disables New entry on the event type with the timeline reason and keeps delete out of that item', async () => {
+    const events: EffectiveType = {
+      entryType: { id: 't-event', name: '事件', color: 'entity-event', shape: 'square', sort: 2, systemKey: 'event', undeletable: true },
+      source: 'own',
+    }
+    const { wrapper } = await setup('/db/t-char', 'project', {}, [characters, factions, events])
+    wrapper.findAll('nav li')[2].trigger('contextmenu', { clientX: 40, clientY: 60 })
+    await flushPromises()
+    const create = document.querySelector<HTMLElement>('[data-id="newEntry"]')!
+    expect(create.getAttribute('aria-disabled')).toBe('true')
+    expect(document.getElementById(create.getAttribute('aria-describedby')!)?.textContent).toContain('事件請在時間軸新增')
+    expect(document.querySelector('[data-id="delete"]')?.getAttribute('aria-disabled')).toBe('true')
   })
 
   it('opens the same menu from the keyboard with Shift+F10 or the ContextMenu key', async () => {

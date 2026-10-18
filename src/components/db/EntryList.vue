@@ -52,6 +52,9 @@ const prefix = computed(() => (session.kind === 'group' ? '/group/db' : '/db'))
 const typeId = computed(() => String(route.params.typeId ?? ''))
 const entryId = computed(() => (typeof route.params.entryId === 'string' ? route.params.entryId : null))
 const type = computed(() => db.typeById(typeId.value))
+const newEntryReason = computed(() =>
+  type.value?.entryType.systemKey === 'event' ? label('事件請在時間軸新增', 'Add events from the timeline') : undefined,
+)
 const slots = computed(() => db.slots[typeId.value] ?? [])
 const listSlots = computed(() => slots.value.filter((s) => s.showInList).sort((a, b) => a.sort - b.sort))
 const all = computed(() => db.summaries.filter((s) => s.typeId === typeId.value))
@@ -256,6 +259,7 @@ async function onMenuSelect(item: MenuItem) {
 }
 
 async function create() {
+  if (newEntryReason.value) return
   creating.value = true
   try {
     const entry = await createEntry(typeId.value, '新條目')
@@ -286,7 +290,14 @@ async function create() {
             {{ typeInherited }} INHERITED
           </span>
         </div>
-        <button type="button" class="nl-btn nl-btn--secondary" :disabled="creating" @click="create">
+        <button
+          type="button"
+          class="nl-btn nl-btn--secondary el__create"
+          :aria-disabled="newEntryReason ? 'true' : undefined"
+          :title="newEntryReason"
+          :disabled="creating"
+          @click="create"
+        >
           <Plus aria-hidden="true" />
           {{ label('新增條目', 'New entry') }}
         </button>
@@ -450,6 +461,7 @@ async function create() {
   padding: 16px 12px 0;
   border-right: 1px solid var(--border);
 }
+.el__create[aria-disabled='true'] { color: var(--ink-disabled); cursor: not-allowed; }
 .el__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .el__heading { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .el__title { margin: 0; color: var(--ink); font-size: 18px; font-weight: 600; }
