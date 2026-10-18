@@ -5,4 +5,11 @@ html { zoom: var(--ui-scale, 1); width: calc(100vw / var(--ui-scale, 1)); height
 :root, [data-theme="light"] { color-scheme: light; }
 [data-theme="dark"] { color-scheme: dark; }
 body { background: var(--surface-1); color: var(--ink); font-family: var(--font-sans); }
+/* Unavailable boxes dim alike: boxed slot controls (LIST, TABLE, RELATION) and read-only tables. */
+.nl-slot__box[aria-disabled='true'],
+.nl-locked[aria-disabled='true'] {
+  background: var(--surface-0);
+  color: var(--ink-disabled);
+  box-shadow: none;
+}
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; } }

@@ -85,10 +85,4 @@ const typeText = computed(() =>
 .nl-slot__mark { font-size: 12px; line-height: 16px; color: var(--ink-muted); }
 .nl-slot__field { min-width: 0; }
 .nl-slot__field--invalid { border: 1px solid var(--danger); border-radius: var(--radius-md); }
-/* Boxed controls (LIST, TABLE, RELATION) share the inherited look of the text-style inputs. */
-.nl-slot__field :deep(.nl-slot__box[aria-disabled='true']) {
-  background: var(--surface-0);
-  color: var(--ink-disabled);
-  box-shadow: none;
-}
 </style>
