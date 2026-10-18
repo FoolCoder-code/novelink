@@ -4,6 +4,7 @@ import { RouterView, useRoute, useRouter } from 'vue-router'
 import AppShell from '@/components/shell/AppShell.vue'
 import CommandPalette from '@/components/palette/CommandPalette.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
+import SidebarFoot from '@/components/shell/SidebarFoot.vue'
 import StatusMessage from '@/components/StatusMessage.vue'
 import { useShortcut } from '@/composables/useShortcut'
 import { setPickerKeyMap } from '@/mention/pickerKeys'
@@ -89,6 +90,9 @@ useShortcut('mod+k', openPalette)
     @search="openPalette"
   >
     <RouterView />
+    <template #sidebar-foot>
+      <SidebarFoot />
+    </template>
     <template #status-end>
       <StatusMessage />
     </template>

@@ -168,3 +168,23 @@ describe('AppShell window kind', () => {
     expect(w.find('.nl-rail').classes()).not.toContain('nl-rail--tinted')
   })
 })
+
+describe('AppShell sidebar foot', () => {
+  const foot = { sidebar: '<div>SIDEBAR_SLOT</div>', 'sidebar-foot': '<div>FOOT_SLOT</div>', default: '<div>MAIN_SLOT</div>' }
+
+  it('renders the foot slot below the sidebar body inside the sidebar aside', () => {
+    const w = mount(AppShell, { props: { navTop, navBottom, current: 'db', saved: true }, slots: foot })
+    const aside = w.get('aside#shell-sidebar')
+    expect(aside.get('.nl-shell__sidebar-body').text()).toContain('SIDEBAR_SLOT')
+    expect(aside.get('.nl-shell__sidebar-foot').text()).toContain('FOOT_SLOT')
+    expect(aside.get('.nl-shell__sidebar-body').text()).not.toContain('FOOT_SLOT')
+  })
+
+  it('renders no foot when the slot is not given', () => {
+    const w = mount(AppShell, {
+      props: { navTop, navBottom, current: 'db', saved: true },
+      slots: { sidebar: '<div>SIDEBAR_SLOT</div>', default: '<div>MAIN_SLOT</div>' },
+    })
+    expect(w.find('.nl-shell__sidebar-foot').exists()).toBe(false)
+  })
+})

@@ -79,7 +79,12 @@ function inspectorHasContent(): boolean {
         :label="label('側欄寬度', 'Sidebar width')"
       >
         <aside id="shell-sidebar" class="nl-shell__sidebar" :aria-label="label('側欄', 'Sidebar')">
-          <slot name="sidebar" />
+          <div class="nl-shell__sidebar-body">
+            <slot name="sidebar" />
+          </div>
+          <div v-if="$slots['sidebar-foot']" class="nl-shell__sidebar-foot">
+            <slot name="sidebar-foot" />
+          </div>
         </aside>
       </ResizablePane>
       <main class="nl-shell__main">
@@ -139,9 +144,22 @@ function inspectorHasContent(): boolean {
 
 .nl-shell__sidebar {
   box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
   height: 100%;
   background: var(--surface-0);
   border-right: 1px solid var(--border);
+}
+
+.nl-shell__sidebar-body {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.nl-shell__sidebar-foot {
+  flex: none;
+  padding: 12px 8px;
+  border-top: 1px solid var(--border);
 }
 
 .nl-shell__inspector {
