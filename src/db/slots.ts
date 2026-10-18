@@ -406,7 +406,7 @@ export const SLOT_KIND_LABELS: Record<SlotKind, string> = {
 }
 
 /** Kinds a user can pick in the slot designer. DATE_RANGE comes only with the event type. */
-export const USER_SLOT_KINDS = (Object.keys(SLOT_KIND_LABELS) as SlotKind[]).filter((kind) => kind !== 'DATE_RANGE')
+export const USER_SLOT_KINDS: SlotKind[] = (Object.keys(SLOT_KIND_LABELS) as SlotKind[]).filter((kind) => kind !== 'DATE_RANGE')
 
 export interface SummaryContext {
   entryNames?: Record<string, string>
