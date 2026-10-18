@@ -380,6 +380,14 @@ ALTER TABLE manuscript_nodes ADD COLUMN word_count_all INTEGER NOT NULL DEFAULT 
 UPDATE manuscript_nodes SET word_count_all = word_count;
 ";
 
+/// Project version 13: a project-side name for a group entry. The handle stays the group's.
+const V13_PROJECT: &str = "
+CREATE TABLE entry_name_overrides (
+  group_entry_id TEXT PRIMARY KEY NOT NULL,
+  name TEXT NOT NULL
+) STRICT;
+";
+
 pub const PROJECT_MIGRATIONS: &[Step] = &[
     Step::Sql(concat!(common_ddl!(), project_ddl!())),
     Step::Sql(concat!(shared_v2_ddl!(), project_v2_ddl!())),
@@ -393,6 +401,7 @@ pub const PROJECT_MIGRATIONS: &[Step] = &[
     Step::Sql(V10_PROJECT),
     Step::Sql(V11_PROJECT),
     Step::Sql(V12_PROJECT),
+    Step::Sql(V13_PROJECT),
 ];
 
 /// Version 1 = shared DDL plus the group-only tables. Version 2 = unique indexes.
@@ -402,6 +411,7 @@ pub const PROJECT_MIGRATIONS: &[Step] = &[
 /// Version 7 (group) and 9 (project) = graph positions and settings.
 /// Version 10 (project) = slot overrides. Version 11 (project) and 8 (group) = no non-primary aliases.
 /// Version 12 (project) = scene word counts with punctuation.
+/// Version 13 (project) = entry name overrides of group entries.
 pub const GROUP_MIGRATIONS: &[Step] = &[
     Step::Sql(concat!(common_ddl!(), group_ddl!())),
     Step::Sql(shared_v2_ddl!()),
@@ -506,6 +516,7 @@ mod tests {
         "project_slot_values",
         "entry_moves",
         "project_slot_overrides",
+        "entry_name_overrides",
     ];
     const GROUP_ONLY: &[&str] = &["members"];
 
@@ -555,9 +566,9 @@ mod tests {
         migrate(&mut g, Kind::Group).unwrap();
         assert_eq!(version(&g), 8);
         let mut p = create_project(&dir.path().join("p.db"), "P", None).unwrap();
-        assert_eq!(version(&p), 12);
+        assert_eq!(version(&p), 13);
         migrate(&mut p, Kind::Project).unwrap();
-        assert_eq!(version(&p), 12);
+        assert_eq!(version(&p), 13);
     }
 
     #[test]
@@ -791,8 +802,8 @@ mod tests {
                 (a.join().unwrap(), b.join().unwrap())
             });
             let (a, b) = (a.unwrap(), b.unwrap());
-            assert_eq!(version(&a), 12);
-            assert_eq!(version(&b), 12);
+            assert_eq!(version(&a), 13);
+            assert_eq!(version(&b), 13);
             assert_eq!(handles(&a), handles(&b));
         }
     }
@@ -898,8 +909,8 @@ mod tests {
                 });
                 (a.join().unwrap(), b.join().unwrap())
             });
-            assert_eq!(version(&a.unwrap()), 12);
-            assert_eq!(version(&b.unwrap()), 12);
+            assert_eq!(version(&a.unwrap()), 13);
+            assert_eq!(version(&b.unwrap()), 13);
         }
     }
 
@@ -999,7 +1010,7 @@ mod tests {
              INSERT INTO project_slot_values (group_entry_id, slot_id, value_json) VALUES ('e1', 'ps1', '\"x\"');
              INSERT INTO entry_values (entry_id, slot_id, value_json) VALUES ('e1', 's1', '\"v\"');
              ALTER TABLE manuscript_nodes DROP COLUMN word_count_all;
-             PRAGMA user_version = 10;",
+             DROP TABLE IF EXISTS entry_name_overrides; PRAGMA user_version = 10;",
         ))
         .unwrap();
         conn
@@ -1012,7 +1023,7 @@ mod tests {
         let mut conn = v10_project_with_additions(&path);
         migrate(&mut conn, Kind::Project).unwrap();
         assert!(!table_names(&conn).contains("entry_alias_additions"));
-        assert_eq!(version(&conn), 12);
+        assert_eq!(version(&conn), 13);
         let index_exists: i64 = conn
             .query_row(
                 "SELECT count(*) FROM sqlite_master WHERE name LIKE 'entry_alias_additions%'",
@@ -1064,7 +1075,7 @@ mod tests {
         migrate(&mut conn, Kind::Project).unwrap();
         drop(conn);
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 12);
+        assert_eq!(version(&conn), 13);
         assert_eq!(
             conn.query_row("SELECT count(*) FROM entry_aliases", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
@@ -1081,7 +1092,7 @@ mod tests {
         conn.execute_batch(
             "INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort) VALUES ('a0', 'e1', 'Name', 1, 0);
              INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort) VALUES ('a1', 'e1', 'Old', 0, 1);
-             PRAGMA user_version = 7;",
+             DROP TABLE IF EXISTS entry_name_overrides; PRAGMA user_version = 7;",
         )
         .unwrap();
         migrate(&mut conn, Kind::Group).unwrap();
@@ -1160,14 +1171,14 @@ mod tests {
         let conn = open_project(&path).unwrap().0;
         conn.execute_batch(ADDITIONS_DDL).unwrap();
         conn.execute_batch(
-            "DROP TABLE calendar_months; DROP TABLE calendar_rulesets; DROP TABLE entry_moves; DROP TABLE project_slot_values; DROP TABLE project_slots; DROP TABLE project_slot_overrides; DROP TABLE graph_positions; DROP TABLE graph_settings; ALTER TABLE manuscript_nodes DROP COLUMN word_count_all; PRAGMA user_version = 5",
+            "DROP TABLE calendar_months; DROP TABLE calendar_rulesets; DROP TABLE entry_moves; DROP TABLE project_slot_values; DROP TABLE project_slots; DROP TABLE project_slot_overrides; DROP TABLE graph_positions; DROP TABLE graph_settings; ALTER TABLE manuscript_nodes DROP COLUMN word_count_all; DROP TABLE IF EXISTS entry_name_overrides; PRAGMA user_version = 5",
         )
         .unwrap();
         insert_entry(&conn, "e1");
         drop(conn);
 
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 12);
+        assert_eq!(version(&conn), 13);
         let tables = table_names(&conn);
         assert!(tables.contains("project_slots") && tables.contains("project_slot_values"));
         let kept: i64 = conn
@@ -1183,13 +1194,13 @@ mod tests {
         drop(create_project(&path, "P", None).unwrap());
         let conn = open_project(&path).unwrap().0;
         conn.execute_batch(ADDITIONS_DDL).unwrap();
-        conn.execute_batch("DROP TABLE project_slot_overrides; ALTER TABLE manuscript_nodes DROP COLUMN word_count_all; PRAGMA user_version = 9")
+        conn.execute_batch("DROP TABLE project_slot_overrides; ALTER TABLE manuscript_nodes DROP COLUMN word_count_all; DROP TABLE IF EXISTS entry_name_overrides; PRAGMA user_version = 9")
             .unwrap();
         insert_entry(&conn, "e1");
         drop(conn);
 
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 12);
+        assert_eq!(version(&conn), 13);
         assert!(table_names(&conn).contains("project_slot_overrides"));
         let kept: i64 = conn
             .query_row("SELECT count(*) FROM entries", [], |r| r.get(0))
@@ -1220,7 +1231,7 @@ mod tests {
         )
         .unwrap();
         migrate(&mut conn, Kind::Project).unwrap();
-        assert_eq!(version(&conn), 12);
+        assert_eq!(version(&conn), 13);
         let rows: Vec<(String, i64, i64)> = conn
             .prepare("SELECT id, word_count, word_count_all FROM manuscript_nodes ORDER BY id")
             .unwrap()
@@ -1235,21 +1246,35 @@ mod tests {
     }
 
     #[test]
-    fn version_thirteen_file_is_rejected() {
+    fn version_thirteen_adds_name_overrides_and_keeps_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("p.db");
+        drop(create_project(&path, "P", None).unwrap());
+        let conn = open_project(&path).unwrap().0;
+        conn.execute_batch("DROP TABLE entry_name_overrides; PRAGMA user_version = 12")
+            .unwrap();
+        drop(conn);
+        let (conn, _) = open_project(&path).unwrap();
+        assert_eq!(version(&conn), 13);
+        assert!(table_names(&conn).contains("entry_name_overrides"));
+    }
+
+    #[test]
+    fn version_fourteen_file_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("p.db");
         drop(create_project(&path, "P", None).unwrap());
         let mut conn = open_project(&path).unwrap().0;
-        conn.execute_batch("PRAGMA user_version = 13").unwrap();
+        conn.execute_batch("PRAGMA user_version = 14").unwrap();
         let err = migrate(&mut conn, Kind::Project).unwrap_err();
         assert!(matches!(
             err,
             DbError::NewerSchema {
-                found: 13,
-                supported: 12
+                found: 14,
+                supported: 13
             }
         ));
-        assert_eq!(version(&conn), 13);
+        assert_eq!(version(&conn), 14);
     }
 
     /// A version-4 file: steps 1-4 run by hand, `user_version` = 4.
