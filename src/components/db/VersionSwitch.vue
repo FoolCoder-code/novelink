@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
-import { ArrowLeftRight } from 'lucide-vue-next'
 import { useLabel } from '@/i18n/label'
 import { useVersionSwitch } from '@/composables/useVersionSwitch'
 
@@ -9,14 +8,16 @@ const { mode, canSwitch, reason, candidates, loadCandidates, switchTo } = useVer
 const label = useLabel()
 const uid = useId()
 const rootEl = ref<HTMLElement>()
-const buttonEl = ref<HTMLButtonElement>()
+const projectEl = ref<HTMLButtonElement>()
 const menuEl = ref<HTMLElement>()
 const open = ref(false)
 
+// A project window shows the project version; a group window shows the group version.
+const inGroup = computed(() => mode.value === 'toProject')
+const inProject = computed(() => mode.value === 'toGroup')
 const isMenu = computed(() => mode.value === 'toProject' && candidates.value.length > 1)
-const switchLabel = computed(() =>
-  mode.value === 'toGroup' ? label('切換到群組版', 'Switch to Group') : label('切換到專案版', 'Switch to Project'),
-)
+const groupReason = computed(() => (inGroup.value ? null : reason.value))
+const projectReason = computed(() => (inProject.value ? null : reason.value))
 
 function menuItems(): HTMLButtonElement[] {
   return Array.from(menuEl.value?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])
@@ -24,7 +25,7 @@ function menuItems(): HTMLButtonElement[] {
 
 function close(returnFocus: boolean) {
   open.value = false
-  if (returnFocus) buttonEl.value?.focus()
+  if (returnFocus) projectEl.value?.focus()
 }
 
 async function openMenu() {
@@ -45,17 +46,27 @@ async function activate() {
   else if (candidates.value.length > 1) await openMenu()
 }
 
+async function pickGroup() {
+  if (inGroup.value || !canSwitch.value) return
+  await switchTo()
+}
+
+async function pickProject() {
+  if (inProject.value) return
+  await activate()
+}
+
 async function pick(path: string) {
   close(true)
   await switchTo(path)
 }
 
-function onClick() {
+function onProjectClick() {
   if (open.value) close(true)
-  else void activate()
+  else void pickProject()
 }
 
-function onButtonKey(event: KeyboardEvent) {
+function onProjectKey(event: KeyboardEvent) {
   if (event.key === 'Escape' && open.value) {
     event.preventDefault()
     close(true)
@@ -114,21 +125,33 @@ watch(isMenu, (value) => {
 
 <template>
   <div v-if="mode" ref="rootEl" class="vs">
-    <button
-      ref="buttonEl"
-      type="button"
-      class="nl-btn nl-btn--xs nl-btn--secondary vs-btn"
-      :aria-disabled="canSwitch ? undefined : 'true'"
-      :aria-haspopup="isMenu ? 'menu' : undefined"
-      :aria-expanded="isMenu ? open : undefined"
-      :aria-controls="isMenu && open ? `${uid}-menu` : undefined"
-      :title="reason ?? undefined"
-      @click="onClick"
-      @keydown="onButtonKey"
-    >
-      <ArrowLeftRight :size="12" aria-hidden="true" />
-      {{ switchLabel }}
-    </button>
+    <div class="vs-seg" role="group" :aria-label="label('版本', 'Version')">
+      <button
+        type="button"
+        class="vs-seg__item"
+        :aria-current="inGroup ? 'true' : undefined"
+        :aria-disabled="groupReason ? 'true' : undefined"
+        :title="groupReason ?? undefined"
+        @click="pickGroup"
+      >
+        {{ label('群組', 'Group') }}
+      </button>
+      <button
+        ref="projectEl"
+        type="button"
+        class="vs-seg__item"
+        :aria-current="inProject ? 'true' : undefined"
+        :aria-disabled="projectReason ? 'true' : undefined"
+        :aria-haspopup="isMenu ? 'menu' : undefined"
+        :aria-expanded="isMenu ? open : undefined"
+        :aria-controls="isMenu && open ? `${uid}-menu` : undefined"
+        :title="projectReason ?? undefined"
+        @click="onProjectClick"
+        @keydown="onProjectKey"
+      >
+        {{ label('專案', 'Project') }}
+      </button>
+    </div>
     <div
       v-if="isMenu && open"
       :id="`${uid}-menu`"
@@ -154,9 +177,40 @@ watch(isMenu, (value) => {
 </template>
 
 <style scoped>
-.vs { position: relative; display: inline-block; flex: none; }
-.vs-btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
-.vs-btn:focus-visible,
+.vs { position: relative; display: flex; flex: none; }
+.vs-seg {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+.vs-seg__item {
+  flex: 1 1 0;
+  height: var(--control-xs);
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--dur-snap) var(--ease-out);
+}
+.vs-seg__item:hover { background: var(--surface-0); }
+.vs-seg__item[aria-current='true'] {
+  border-color: var(--accent-text);
+  background: var(--accent-tint);
+  color: var(--ink);
+  font-weight: 600;
+  cursor: default;
+}
+.vs-seg__item[aria-disabled='true'] { color: var(--ink-disabled); cursor: not-allowed; }
+.vs-seg__item:focus-visible,
 .vs-menu__item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .vs-menu {
   position: absolute;
@@ -190,6 +244,6 @@ watch(isMenu, (value) => {
 }
 .vs-menu__item:hover { background: var(--surface-0); }
 @media (prefers-reduced-motion: reduce) {
-  .vs-btn { transition: none; }
+  .vs-seg__item { transition: none; }
 }
 </style>

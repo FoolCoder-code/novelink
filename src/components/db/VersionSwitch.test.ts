@@ -64,7 +64,9 @@ async function mountWith(path: string, info: SessionInfo | null) {
   return { session, wrapper }
 }
 
-const button = () => wrapper!.find('button')
+const segments = () => wrapper!.findAll('.vs-seg__item')
+const groupSeg = () => segments().find((s) => s.text() === '群組 Group')!
+const projectSeg = () => segments().find((s) => s.text() === '專案 Project')!
 const items = () => wrapper!.findAll('[role="menuitem"]')
 
 beforeEach(() => {
@@ -78,59 +80,79 @@ afterEach(() => {
 })
 
 describe('VersionSwitch rendering', () => {
-  it('leaves the button size to the shared .nl-btn content sizing', () => {
+  it('leaves the segment size to the shared control sizing', () => {
     const sfc = readFileSync(resolve(process.cwd(), 'src/components/db/VersionSwitch.vue'), 'utf8')
-    expect(sfc).not.toMatch(/\.vs-btn[^{]*\{[^}]*\b(width|height)\s*:/)
+    expect(sfc).not.toMatch(/\.vs-seg__item[^{]*\{[^}]*\bwidth\s*:/)
   })
 
   it('renders nothing when the window has no group', async () => {
     await mountWith('/db', { ...projectInfo, groupStatus: 'none', groupId: null, groupFolder: null })
-    expect(button().exists()).toBe(false)
+    expect(wrapper!.find('.vs').exists()).toBe(false)
   })
 
-  it('labels the switch to the group in a project window', async () => {
+  it('shows both versions in a group labelled control, with 專案 current in a project window', async () => {
     await mountWith('/db', projectInfo)
-    const btn = button()
-    expect(btn.text()).toBe('切換到群組版 Switch to Group')
-    expect(btn.classes()).toEqual(expect.arrayContaining(['nl-btn', 'nl-btn--xs', 'nl-btn--secondary']))
-    expect(btn.attributes('aria-haspopup')).toBeUndefined()
-    expect(btn.attributes('aria-disabled')).toBeUndefined()
+    expect(wrapper!.find('[role="group"]').attributes('aria-label')).toBe('版本 Version')
+    expect(segments().map((s) => s.text())).toEqual(['群組 Group', '專案 Project'])
+    expect(projectSeg().attributes('aria-current')).toBe('true')
+    expect(groupSeg().attributes('aria-current')).toBeUndefined()
+    expect(groupSeg().attributes('aria-disabled')).toBeUndefined()
   })
 
-  it('disables the switch with the reason as title when the group is unavailable', async () => {
+  it('marks 群組 current in a group window', async () => {
+    vi.mocked(listRegistryProjects).mockResolvedValue([record('only')])
+    await mountWith('/group/db', groupInfo)
+    expect(groupSeg().attributes('aria-current')).toBe('true')
+    expect(projectSeg().attributes('aria-current')).toBeUndefined()
+    expect(projectSeg().attributes('aria-disabled')).toBeUndefined()
+  })
+
+  it('disables the group segment with the reason as title when the group is unavailable', async () => {
     const { session } = await mountWith('/db', { ...projectInfo, groupStatus: 'unavailable' })
     const open = vi.spyOn(session, 'openGroup').mockResolvedValue(true)
-    expect(button().attributes('aria-disabled')).toBe('true')
-    expect(button().attributes('title')).toBe('群組目前無法使用 The group is unavailable')
-    await button().trigger('click')
+    expect(groupSeg().attributes('aria-disabled')).toBe('true')
+    expect(groupSeg().attributes('title')).toBe('群組目前無法使用 The group is unavailable')
+    await groupSeg().trigger('click')
     expect(open).not.toHaveBeenCalled()
   })
 
-  it('labels the switch to the project in a group window', async () => {
-    vi.mocked(listRegistryProjects).mockResolvedValue([record('only')])
+  it('disables the project segment in a group window without a member project', async () => {
+    vi.mocked(listRegistryProjects).mockResolvedValue([])
     await mountWith('/group/db', groupInfo)
-    expect(button().text()).toBe('切換到專案版 Switch to Project')
+    expect(projectSeg().attributes('aria-disabled')).toBe('true')
+    expect(projectSeg().attributes('title')).toBe('沒有成員專案 No member project')
   })
 })
 
 describe('VersionSwitch direct switch', () => {
+  it('switches to the group from a project window', async () => {
+    const { session } = await mountWith('/db/char/e-group', projectInfo)
+    const open = vi.spyOn(session, 'openGroup').mockResolvedValue(true)
+    await groupSeg().trigger('click')
+    await flushPromises()
+    expect(open).toHaveBeenCalledWith('/g/world')
+  })
+
   it('switches the project from a group window with one candidate', async () => {
     vi.mocked(listRegistryProjects).mockResolvedValue([record('only')])
     const { session } = await mountWith('/group/timeline', groupInfo)
     const open = vi.spyOn(session, 'openProject').mockResolvedValue(true)
-    await button().trigger('click')
+    await projectSeg().trigger('click')
     await flushPromises()
     expect(open).toHaveBeenCalledWith('/p/only')
-    expect(button().attributes('aria-haspopup')).toBeUndefined()
     expect(wrapper!.find('[role="menu"]').exists()).toBe(false)
+    expect(projectSeg().attributes('aria-haspopup')).toBeUndefined()
   })
 
-  it('switches the group from a project window', async () => {
-    const { session } = await mountWith('/db/char/e-group', projectInfo)
-    const open = vi.spyOn(session, 'openGroup').mockResolvedValue(true)
-    await button().trigger('click')
+  it('does nothing when the current version is clicked', async () => {
+    vi.mocked(listRegistryProjects).mockResolvedValue([record('only')])
+    const { session } = await mountWith('/db', projectInfo)
+    const openGroup = vi.spyOn(session, 'openGroup').mockResolvedValue(true)
+    const openProject = vi.spyOn(session, 'openProject').mockResolvedValue(true)
+    await projectSeg().trigger('click')
     await flushPromises()
-    expect(open).toHaveBeenCalledWith('/g/world')
+    expect(openGroup).not.toHaveBeenCalled()
+    expect(openProject).not.toHaveBeenCalled()
   })
 })
 
@@ -145,15 +167,15 @@ describe('VersionSwitch menu', () => {
 
   async function openMenu() {
     const { session } = await mountWith('/group/db/char/e-group', groupInfo)
-    await button().trigger('click')
+    await projectSeg().trigger('click')
     await flushPromises()
     return session
   }
 
   it('shows the candidates in order of last opened', async () => {
     await openMenu()
-    expect(button().attributes('aria-haspopup')).toBe('menu')
-    expect(button().attributes('aria-expanded')).toBe('true')
+    expect(projectSeg().attributes('aria-haspopup')).toBe('menu')
+    expect(projectSeg().attributes('aria-expanded')).toBe('true')
     expect(items().map((i) => i.text())).toEqual(['專案 new', '專案 mid', '專案 old'])
   })
 
@@ -181,12 +203,12 @@ describe('VersionSwitch menu', () => {
     expect(wrapper!.find('[role="menu"]').exists()).toBe(false)
   })
 
-  it('closes with Escape and returns focus to the button', async () => {
+  it('closes with Escape and returns focus to the project segment', async () => {
     await openMenu()
     await items()[0].trigger('keydown', { key: 'Escape' })
     expect(wrapper!.find('[role="menu"]').exists()).toBe(false)
-    expect(button().attributes('aria-expanded')).toBe('false')
-    expect(document.activeElement).toBe(button().element)
+    expect(projectSeg().attributes('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(projectSeg().element)
   })
 
   it('closes on an outside pointer down', async () => {
