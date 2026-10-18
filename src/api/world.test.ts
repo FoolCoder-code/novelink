@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -116,8 +116,10 @@ describe('createEntry', () => {
 })
 
 const read = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
-const rustCommands = ['types_entries', 'entry_move'].flatMap((file) =>
-  [...read(`src-tauri/src/commands/${file}.rs`).matchAll(/#\[tauri::command(?:\([^)]*\))?\]\s*pub fn (\w+)/g)].map((m) => m[1]),
+const typesEntriesDir = 'src-tauri/src/commands/types_entries'
+const rustSources = [read('src-tauri/src/commands/entry_move.rs'), ...readdirSync(join(process.cwd(), typesEntriesDir)).map((file) => read(`${typesEntriesDir}/${file}`))]
+const rustCommands = rustSources.flatMap((src) =>
+  [...src.matchAll(/#\[tauri::command(?:\([^)]*\))?\]\s*pub fn (\w+)/g)].map((m) => m[1]),
 )
 const worldSource = read('src/api/world.ts')
 const wrapperCommands = [...worldSource.matchAll(/call<[^>]*>\('(\w+)'/g)].map((m) => m[1])
