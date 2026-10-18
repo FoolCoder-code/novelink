@@ -38,7 +38,25 @@ describe('TimelineEventList', () => {
     expect(rows[0].text()).toContain('舊塔')
     expect(rows[0].text()).toContain('Y415')
     expect(rows[1].text()).toContain('未排程')
-    expect(rows[1].find('.tel__origin').text()).toContain('↓ 群組')
+    expect(rows[1].find('.tel__origin').text()).toContain('繼承')
+    expect(rows[0].find('.tel__origin').exists()).toBe(false)
+  })
+
+  it('shows one origin icon per event, project for own events when a group is attached', () => {
+    const overridden = { ...item('c', '覆寫', y(420)), source: 'overridden' as const }
+    const wrapper = mount(TimelineEventList, {
+      props: { items: [item('a', '舊塔', y(415)), overridden, items[1]], mode: 'list', lanes, selectedId: null, projectScope: true },
+    })
+    const rows = wrapper.findAll('.tel__row')
+    expect(rows[0].find('.tel__origin').text()).toContain('專案')
+    expect(rows[1].find('.tel__origin').text()).toContain('覆寫')
+    expect(rows[2].find('.tel__origin').text()).toContain('繼承')
+    expect(rows.map((row) => row.findAll('svg').length)).toEqual([1, 1, 1])
+  })
+
+  it('hides the origin of own events in a group window or without an attached group', () => {
+    const wrapper = mount(TimelineEventList, { props: { items: [item('a', '舊塔', y(415))], mode: 'list', lanes, selectedId: null } })
+    expect(wrapper.find('.tel__origin').exists()).toBe(false)
   })
 
   it('renders the table with headers, precision and origin columns', () => {
@@ -48,7 +66,8 @@ describe('TimelineEventList', () => {
     const cells = (row: number) => rows[row].findAll('td').map((td) => td.text())
     expect(cells(0)).toEqual(['主線', 'Y415', '—', '年 Year', '—'])
     expect(cells(1)[3]).toBe('—')
-    expect(cells(1)[4]).toContain('↓ 群組')
+    expect(cells(1)[4]).toContain('繼承')
+    expect(cells(0)[4]).toBe('—')
     expect(rows[0].find('button').attributes('aria-pressed')).toBe('true')
   })
 

@@ -3,12 +3,15 @@ import { computed } from 'vue'
 import type { EffectiveEvent, Lane, Precision, EventDate } from '@/api/timeline'
 import { useLabel } from '@/i18n/label'
 import { formatDate } from '@/timeline/date'
+import { originOf, type TimelineOrigin as Origin } from '@/timeline/origin'
+import TimelineOrigin from './TimelineOrigin.vue'
 
 const props = defineProps<{
   items: EffectiveEvent[]
   mode: 'list' | 'table'
   lanes: Lane[]
   selectedId: string | null
+  projectScope?: boolean
 }>()
 
 const emit = defineEmits<{ select: [item: EffectiveEvent] }>()
@@ -31,10 +34,8 @@ function dateText(date: EventDate | null, precision: Precision | null): string {
   return date ? formatDate(date, precision) : label('未排程', 'Unscheduled')
 }
 
-function originText(item: EffectiveEvent): string {
-  if (item.source === 'group') return label('↓ 群組', '↓ Group')
-  if (item.source === 'overridden') return label('● 已覆寫', '● Overridden')
-  return ''
+function originFor(item: EffectiveEvent): Origin | null {
+  return originOf(item.source, props.projectScope ?? false)
 }
 </script>
 
@@ -51,7 +52,7 @@ function originText(item: EffectiveEvent): string {
       >
         <span class="tel__title">{{ item.event.title }}</span>
         <span class="tel__meta">{{ laneName(item.event.laneId) }} · {{ dateText(item.event.start, item.event.precision) }}</span>
-        <span v-if="originText(item)" class="tel__origin">{{ originText(item) }}</span>
+        <span v-if="originFor(item)" class="tel__origin"><TimelineOrigin :origin="originFor(item)!" with-text /></span>
       </button>
     </li>
   </ul>
@@ -81,7 +82,7 @@ function originText(item: EffectiveEvent): string {
         <td class="tel__mono">{{ item.event.start ? formatDate(item.event.start, item.event.precision) : '—' }}</td>
         <td class="tel__mono">{{ item.event.end ? formatDate(item.event.end, item.event.precision) : '—' }}</td>
         <td>{{ item.event.precision ? precisionNames[item.event.precision] : '—' }}</td>
-        <td>{{ originText(item) || '—' }}</td>
+        <td><TimelineOrigin v-if="originFor(item)" :origin="originFor(item)!" with-text /><template v-else>—</template></td>
       </tr>
     </tbody>
   </table>
