@@ -232,14 +232,6 @@ export async function reorderLanes(ids: string[]): Promise<void> {
   return recordSaved(call<void>('lanes_reorder', { ids }))
 }
 
-export async function setEventOverride(
-  groupEventId: string,
-  field: string,
-  valueJson: string,
-): Promise<void> {
-  return recordSaved(call<void>('event_override_set', { groupEventId, field, valueJson }))
-}
-
 /** Sets and clears overrides of one inherited event in one backend write. The backend checks the result once. */
 export async function applyEventOverrides(
   eventId: string,
@@ -247,12 +239,4 @@ export async function applyEventOverrides(
   clear: string[],
 ): Promise<void> {
   return recordSaved(call<void>('event_overrides_apply', { eventId, set, clear }))
-}
-
-export async function revertEventOverride(groupEventId: string, field: string): Promise<void> {
-  return recordSaved(call<void>('event_override_revert', { groupEventId, field }))
-}
-
-export async function listEventOverrides(groupEventId: string): Promise<string[]> {
-  return call<string[]>('event_overrides_list', { groupEventId })
 }
