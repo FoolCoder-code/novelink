@@ -93,7 +93,6 @@ const drawnNodes = computed<PlanNode[]>(() => {
       hasImage: node.hasImage,
       x: at.x,
       y: at.y,
-      pinned: at.pinned,
     }
   })
 })

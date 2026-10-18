@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { GRAPH_SETTINGS_DEFAULTS, type GraphDisplay, type GraphForces } from '@/api/graph'
-import { buildDrawPlan, nodeRadius, paint, type PlanEdge, type PlanNode } from '@/graph/drawPlan'
+import { buildDrawPlan, paint, type PlanEdge, type PlanNode } from '@/graph/drawPlan'
 import type { Point } from '@/graph/layout'
 import { SIM_MAX_FRAMES, Simulation, type MovedPoint } from '@/graph/physics'
+import { screenSizes } from '@/graph/scale'
 import { DEFAULT_VIEWPORT, fitView, hitTest, toWorld, zoomAt, type Viewport } from '@/graph/viewport'
 
 const props = defineProps<{
@@ -55,7 +56,6 @@ let startPositions = new Map<string, Point>()
 let frameId: number | null = null
 let lastFrame = 0
 
-const radius = computed(() => nodeRadius(props.display))
 
 function localPoint(event: { clientX: number; clientY: number }) {
   const box = surface.value!.getBoundingClientRect()
@@ -98,7 +98,7 @@ function draw() {
 }
 
 function targets() {
-  const r = radius.value
+  const r = screenSizes(view.value.zoom, props.display).radius
   return placedNodes().map((node) => ({ id: node.id, x: node.x, y: node.y, radius: r }))
 }
 

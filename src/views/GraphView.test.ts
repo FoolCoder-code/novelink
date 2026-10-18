@@ -174,7 +174,7 @@ describe('GraphView placement and persistence', () => {
     expect(vi.mocked(setGraphSettings).mock.calls[0][0]).toMatchObject({ filters: { typeIds: ['loc'] } })
   })
 
-  it('re-lays out unpinned nodes after a force change and keeps the pinned one still', async () => {
+  it('re-lays out every node after a force change, including ones stored as pinned', async () => {
     vi.mocked(getGraphPositions).mockResolvedValueOnce([
       { entryId: 'a', x: 10, y: 20, pinned: true },
       { entryId: 'b', x: 200, y: 0, pinned: false },
@@ -187,7 +187,7 @@ describe('GraphView placement and persistence', () => {
     await settle(1000)
     expect(vi.mocked(setGraphSettings).mock.calls.at(-1)![0]).toMatchObject({ forces: { linkDistance: 400 } })
     const saved = vi.mocked(setGraphPositions).mock.calls.flatMap(([batch]) => batch)
-    expect(saved.find((p) => p.entryId === 'a')).toBeUndefined()
+    expect(saved.every((p) => p.pinned === false)).toBe(true)
   })
 
   it('re-layout clears stored positions and writes every node unpinned', async () => {
@@ -309,12 +309,12 @@ describe('GraphView live drag physics', () => {
     expect(canvasOf(wrapper).props('forces')).toEqual(GRAPH_SETTINGS_DEFAULTS.forces)
   })
 
-  it('marks stored pinned nodes as pinned in the plan and leaves the others free', async () => {
+  it('starts a stored node from its saved position even when it was stored as pinned', async () => {
     vi.mocked(getGraphPositions).mockResolvedValueOnce(storedAt(true))
     const wrapper = mountView()
     await settle()
-    expect(planNode(wrapper, 'a')).toMatchObject({ x: 10, y: 20, pinned: true })
-    expect(planNode(wrapper, 'b')).toMatchObject({ pinned: false })
+    expect(planNode(wrapper, 'a')).toMatchObject({ x: 10, y: 20 })
+    expect(canvasOf(wrapper).props('nodes')).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'b', x: 200, y: 0 })]))
   })
 
   it('applies follow moves to the placed positions without saving anything', async () => {
@@ -324,7 +324,7 @@ describe('GraphView live drag physics', () => {
     vi.mocked(setGraphPositions).mockClear()
     canvasOf(wrapper).vm.$emit('follow', [{ id: 'c', x: 33, y: 44 }])
     await flushPromises()
-    expect(planNode(wrapper, 'c')).toMatchObject({ x: 33, y: 44, pinned: false })
+    expect(planNode(wrapper, 'c')).toMatchObject({ x: 33, y: 44 })
     await settle(1000)
     expect(setGraphPositions).not.toHaveBeenCalled()
   })
@@ -349,14 +349,14 @@ describe('GraphView live drag physics', () => {
     ])
   })
 
-  it('keeps the dragged node pinned even when it appears among the followers', async () => {
+  it('saves a released node unpinned even when it appears among the followers', async () => {
     vi.mocked(getGraphPositions).mockResolvedValueOnce(storedAt(false))
     const wrapper = mountView()
     await settle()
     vi.mocked(setGraphPositions).mockClear()
     const canvas = canvasOf(wrapper)
     canvas.vm.$emit('drag', 'a', 50, 60)
-    canvas.vm.$emit('dragEnd', 'a', true)
+    canvas.vm.$emit('dragEnd', 'a')
     canvas.vm.$emit('followEnd', [
       { id: 'a', x: 99, y: 99 },
       { id: 'c', x: 3, y: 4 },
@@ -364,7 +364,7 @@ describe('GraphView live drag physics', () => {
     await settle(500)
     expect(setGraphPositions).toHaveBeenCalledTimes(1)
     const [batch] = vi.mocked(setGraphPositions).mock.calls[0]
-    expect(batch.find((p) => p.entryId === 'a')).toEqual({ entryId: 'a', x: 50, y: 60, pinned: true })
+    expect(batch.find((p) => p.entryId === 'a')).toEqual({ entryId: 'a', x: 99, y: 99, pinned: false })
     expect(batch.find((p) => p.entryId === 'c')).toEqual({ entryId: 'c', x: 3, y: 4, pinned: false })
   })
 
@@ -375,7 +375,7 @@ describe('GraphView live drag physics', () => {
     vi.mocked(setGraphPositions).mockClear()
     const canvas = canvasOf(wrapper)
     canvas.vm.$emit('drag', 'c', 50, 60)
-    canvas.vm.$emit('dragEnd', 'c', false)
+    canvas.vm.$emit('dragEnd', 'c')
     canvas.vm.$emit('followEnd', [{ id: 'c', x: 99, y: 99 }])
     await settle(500)
     const [batch] = vi.mocked(setGraphPositions).mock.calls[0]
