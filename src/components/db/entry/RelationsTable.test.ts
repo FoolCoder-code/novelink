@@ -15,6 +15,7 @@ import {
   listRelationAliases,
   listRelationEnds,
   listRelationKinds,
+  previewRestoreEntryRelations,
   renameRelationAlias,
   restoreEntryRelations,
   setRelationAliasesEnabled,
@@ -100,9 +101,10 @@ interface MountOptions {
   kind?: 'project' | 'group'
   search?: EntryRef[]
   inheritable?: boolean
+  entryId?: string
 }
 
-async function mountTable({ kind = 'project', search = [], inheritable = false }: MountOptions = {}) {
+async function mountTable({ kind = 'project', search = [], inheritable = false, entryId = 'e1' }: MountOptions = {}) {
   const pinia = createPinia()
   setActivePinia(pinia)
   const pushError = vi.spyOn(useToastStore(), 'pushError')
@@ -118,7 +120,7 @@ async function mountTable({ kind = 'project', search = [], inheritable = false }
     ],
   })
   const wrapper = mount(RelationsTable, {
-    props: { entryId: 'e1', handle: 'mo', inheritable },
+    props: { entryId, handle: 'mo', inheritable },
     global: { plugins: [pinia, router] },
     attachTo: document.body,
   })
@@ -510,9 +512,9 @@ describe('RelationsTable two-way', () => {
 
   it('turns a relation\'s aliases off and reloads', async () => {
     const { wrapper } = await mountTable()
-    await aliasSwitchIn(rowFor(wrapper, '隸屬')).trigger('click')
+    await aliasSwitchIn(rowFor(wrapper, '同伴')).trigger('click')
     await flushPromises()
-    expect(setRelationAliasesEnabled).toHaveBeenCalledWith('r1', false)
+    expect(setRelationAliasesEnabled).toHaveBeenCalledWith('e1', 'r2', false)
     expect(listRelationEnds).toHaveBeenCalledTimes(2)
   })
 
@@ -523,7 +525,7 @@ describe('RelationsTable two-way', () => {
     ])
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '隸屬')!
-    expect(aliasSwitchIn(row).attributes('aria-checked')).toBe('false')
+    expect(aliasCellOf(row).find(`[aria-label="${NO_ALIASES}"]`).exists()).toBe(true)
     expect(row.find('.rt__names--off').exists()).toBe(true)
     expect(row.text()).toContain('稱呼已停用 Aliases are off')
     expect(row.text()).toContain('商會信差')
@@ -1295,3 +1297,144 @@ function readRule(selector: string): string {
   const start = css.indexOf(`${selector} {`)
   return start < 0 ? '' : css.slice(start, css.indexOf('}', start))
 }
+
+const NO_ALIASES = '此端沒有稱呼 No aliases on this side'
+
+function aliasCellOf(row: ReturnType<typeof rowFor>) {
+  return row!.find('td.rt__aliases-cell')
+}
+
+describe('RelationsTable aliases column', () => {
+  it('gives the aliases switch its own column after the two-way column', async () => {
+    const { wrapper } = await mountTable()
+    expect(wrapper.findAll('thead th')[2].text()).toBe('稱呼 Aliases')
+    const cell = aliasCellOf(rowFor(wrapper, '同伴'))
+    expect(cell.find('button[role="switch"][data-testid="aliases-switch"]').exists()).toBe(true)
+    expect(cell.find('.rt__sentence').exists()).toBe(false)
+  })
+
+  it('names the relation and the other entry on the switch', async () => {
+    const { wrapper } = await mountTable()
+    const switchButton = aliasCellOf(rowFor(wrapper, '同伴')).find('button[role="switch"]')
+    expect(switchButton.attributes('aria-label')).toBe('同伴 · 沈舟 稱呼 Aliases')
+    expect(switchButton.element.tagName).toBe('BUTTON')
+  })
+
+  it('shows only a centered X on the end that holds no aliases of a one-way relation', async () => {
+    const { wrapper } = await mountTable()
+    const cell = aliasCellOf(rowFor(wrapper, '隸屬'))
+    const mark = cell.find(`[aria-label="${NO_ALIASES}"]`)
+    expect(mark.exists()).toBe(true)
+    expect(mark.attributes('title')).toBe(NO_ALIASES)
+    expect(cell.find('button').exists()).toBe(false)
+    expect(cell.find('input').exists()).toBe(false)
+    expect(cell.text()).toBe('')
+  })
+
+  it('keeps the switch and no X on the end that holds the aliases of a one-way relation', async () => {
+    vi.mocked(listRelationEnds).mockResolvedValue([{ relation: relations[0], ownSide: 'target', otherSide: null, editable: true }])
+    const { wrapper } = await mountTable({ entryId: 'e2' })
+    const cell = aliasCellOf(rowFor(wrapper, '隸屬'))
+    expect(cell.find('button[role="switch"]').exists()).toBe(true)
+    expect(cell.find(`[aria-label="${NO_ALIASES}"]`).exists()).toBe(false)
+  })
+
+  it('keeps the switch on both ends of a two-way relation', async () => {
+    const { wrapper } = await mountTable()
+    expect(aliasCellOf(rowFor(wrapper, '同伴')).find('button[role="switch"]').exists()).toBe(true)
+    expect(aliasCellOf(rowFor(wrapper, '同伴')).find(`[aria-label="${NO_ALIASES}"]`).exists()).toBe(false)
+  })
+
+  it('sends the switch with the entry that holds the aliases', async () => {
+    vi.mocked(listRelationEnds).mockResolvedValue([{ relation: relations[0], ownSide: 'target', otherSide: null, editable: true }])
+    const { wrapper } = await mountTable({ entryId: 'e2' })
+    await aliasCellOf(rowFor(wrapper, '隸屬')).find('button[role="switch"]').trigger('click')
+    await flushPromises()
+    expect(setRelationAliasesEnabled).toHaveBeenCalledWith('e2', 'r1', false)
+  })
+
+  it('keeps the switch out of both name cells', async () => {
+    const { wrapper } = await mountTable()
+    const row = rowFor(wrapper, '同伴')!
+    expect(row.findAll('td.rt__names-cell [data-testid="aliases-switch"]')).toHaveLength(0)
+  })
+
+  it('has six header cells and six cells in each row', async () => {
+    const { wrapper } = await mountTable()
+    expect(wrapper.findAll('thead th')).toHaveLength(6)
+    expect(rowFor(wrapper, '隸屬')!.findAll('td')).toHaveLength(6)
+  })
+
+  it('keeps the aliases column one line wide in the stylesheet', () => {
+    expect(tableSource).toMatch(/\.rt__aliases-col\s*\{[^}]*white-space:\s*nowrap/)
+    expect(tableSource).toMatch(/\.rt__aliases-cell\s*\{[^}]*width:\s*\d+em/)
+  })
+})
+
+describe('RelationsTable add row lock', () => {
+  beforeEach(() => {
+    vi.mocked(listRelationEnds).mockResolvedValue([endOf(relations[0])])
+  })
+
+  it('dims and disables the add-relation form of a group entry until it inherits', async () => {
+    vi.mocked(isEntryRelationsInherited).mockResolvedValue(false)
+    const { wrapper } = await mountTable({ inheritable: true })
+    const form = wrapper.find('form.rt__form')
+    expect(form.classes()).toContain('nl-locked')
+    expect(form.attributes('aria-disabled')).toBe('true')
+    expect(form.attributes('inert')).toBeDefined()
+  })
+
+  it('enables the add-relation form once the group entry inherits', async () => {
+    vi.mocked(isEntryRelationsInherited).mockResolvedValue(true)
+    const { wrapper } = await mountTable({ inheritable: true })
+    const form = wrapper.find('form.rt__form')
+    expect(form.classes()).not.toContain('nl-locked')
+    expect(form.attributes('aria-disabled')).toBeUndefined()
+    expect(form.attributes('inert')).toBeUndefined()
+  })
+
+  it('leaves the add-relation form of a project-owned entry undimmed', async () => {
+    const { wrapper } = await mountTable()
+    expect(wrapper.find('form.rt__form').classes()).not.toContain('nl-locked')
+    expect(wrapper.find('form.rt__form').attributes('inert')).toBeUndefined()
+  })
+})
+
+describe('RelationsTable restore preview', () => {
+  beforeEach(() => {
+    vi.mocked(isEntryRelationsInherited).mockResolvedValue(true)
+    vi.mocked(listRelationEnds).mockResolvedValue([endOf(relations[0])])
+    vi.mocked(previewRestoreEntryRelations).mockResolvedValue(2)
+  })
+
+  it('asks with the number of project relations the restore removes', async () => {
+    const { wrapper, confirm } = await mountTable({ inheritable: true })
+    const ask = vi.spyOn(confirm, 'ask').mockResolvedValue(false)
+    await wrapper.find('.rt__restore').trigger('click')
+    await flushPromises()
+    expect(previewRestoreEntryRelations).toHaveBeenCalledWith('e1')
+    expect(ask).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('移除專案中 2 條') }))
+    expect(restoreEntryRelations).not.toHaveBeenCalled()
+  })
+
+  it('still asks when the restore removes no project relation', async () => {
+    vi.mocked(previewRestoreEntryRelations).mockResolvedValue(0)
+    const { wrapper, confirm } = await mountTable({ inheritable: true })
+    const ask = vi.spyOn(confirm, 'ask').mockResolvedValue(false)
+    await wrapper.find('.rt__restore').trigger('click')
+    await flushPromises()
+    expect(ask).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('移除專案中 0 條') }))
+  })
+
+  it('shows one message and does not ask when the count fails', async () => {
+    vi.mocked(previewRestoreEntryRelations).mockRejectedValue(new Error('locked'))
+    const { wrapper, confirm, pushError } = await mountTable({ inheritable: true })
+    const ask = vi.spyOn(confirm, 'ask').mockResolvedValue(true)
+    await wrapper.find('.rt__restore').trigger('click')
+    await flushPromises()
+    expect(pushError).toHaveBeenCalledTimes(1)
+    expect(ask).not.toHaveBeenCalled()
+    expect(restoreEntryRelations).not.toHaveBeenCalled()
+  })
+})

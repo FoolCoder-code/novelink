@@ -13,7 +13,7 @@ import type { EffectiveEntry, EntryType, Slot, TypeHealth } from '@/api/world'
 import { validateDatetime, type DateTimeParts, type Ruleset } from '@/db/calendar'
 import { sceneOrder, type SampleWorld } from './fixtures'
 import { viewOf, withOverlayReads } from './overlay'
-import { entryRelationsInherit, entryRelationsInherited, entryRelationsRestore, relationAliasAdd, relationAliasDelete, relationAliasRename, relationDelete, relationSetAliasesEnabled } from './inherit'
+import { entryRelationsInherit, entryRelationsInherited, entryRelationsRestore, entryRelationsRestorePreview, relationAliasAdd, relationAliasDelete, relationAliasRename, relationDelete, relationSetAliasesEnabled } from './inherit'
 import { entryNameOverrideClear, entryNameOverrideSet, eventOverridesApply } from './overrides'
 
 export type Args = Record<string, unknown>
@@ -451,6 +451,7 @@ const BASE_HANDLERS: Record<string, Handler> = {
   relation_ends_for_entry: (args, world) => relationEnds(world, arg<string>(args, 'entryId')),
   entry_relations_inherit: entryRelationsInherit,
   entry_relations_restore: entryRelationsRestore,
+  entry_relations_restore_preview: entryRelationsRestorePreview,
   entry_relations_inherited: entryRelationsInherited,
   alias_options: (args, world) => world.aliasOptions[arg<string>(args, 'entryId')] ?? [],
   entry_derived_aliases: (args, world) => world.derivedAliases[arg<string>(args, 'entryId')] ?? [],

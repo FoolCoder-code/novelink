@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, useId, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ArrowLeftRight } from 'lucide-vue-next'
+import { ArrowLeftRight, X } from 'lucide-vue-next'
 import EntityShape from '@/components/db/EntityShape.vue'
 import ViewBar from '@/components/db/ViewBar.vue'
 import { isIpcError } from '@/api/ipc'
@@ -18,6 +18,7 @@ import {
   listRelationAliases,
   listRelationEnds,
   listRelationKinds,
+  previewRestoreEntryRelations,
   renameRelationAlias,
   restoreEntryRelations,
   setRelationAliasesEnabled,
@@ -31,7 +32,7 @@ import { recordSaved } from '@/stores/saveStamp'
 import { useToastStore } from '@/stores/toast'
 import OriginBadge from '@/components/OriginBadge.vue'
 import { aliasMention, buildRelRows, otherOf, type Direction, type RelRow } from './relationRows'
-import { editedOnOtherPage, isEditable, isGroupRow, isLocked, isOneWaySource } from './relationRules'
+import { editedOnOtherPage, holdsNoAliases, isEditable, isGroupRow, isLocked, isOneWaySource } from './relationRules'
 import { countCounterparts, groupRows } from './relationGroups'
 import { useTargetSearch } from './useTargetSearch'
 import { NEW_KIND, useKindSuggest } from './useKindSuggest'
@@ -289,9 +290,19 @@ function inheritRelations() {
 }
 
 async function restoreRelations() {
+  let removed: number
+  try {
+    removed = await previewRestoreEntryRelations(props.entryId)
+  } catch (e) {
+    toast.pushError(e)
+    return
+  }
   const ok = await confirm.ask({
     title: label('還原關係與稱呼', 'Restore relations and aliases'),
-    text: label('還原會丟掉此條目在專案中對關係與稱呼的修改，回到群組的內容。', 'Restore drops the project changes to these relations and aliases.'),
+    text: label(
+      `還原會丟掉此條目在專案中對關係與稱呼的修改，並移除專案中 ${removed} 條自有的關係，回到群組的內容。`,
+      `Restore drops the project changes to relations and aliases, removes ${removed} project-owned relations, and returns to the group.`,
+    ),
     confirmLabel: label('還原', 'Restore'),
     danger: true,
   })
@@ -323,7 +334,7 @@ async function setBidirectional(row: RelRow) {
 }
 
 async function setAliasesEnabled(row: RelRow) {
-  await mutate(() => setRelationAliasesEnabled(row.relation.id, !row.relation.aliasesEnabled))
+  await mutate(() => setRelationAliasesEnabled(props.entryId, row.relation.id, !row.relation.aliasesEnabled))
 }
 
 async function addAlias(row: RelRow) {
@@ -437,6 +448,7 @@ watch(
         <tr>
           <th scope="col">{{ label('關係', 'Relation') }}</th>
           <th scope="col" class="rt__two-way">{{ label('雙向', 'Two-way') }}</th>
+          <th scope="col" class="rt__aliases-col">{{ label('稱呼', 'Aliases') }}</th>
           <th scope="col" class="rt__names-col">{{ label('對方對此條目的稱呼', 'Their names for this') }}</th>
           <th scope="col" class="rt__names-col">{{ label('此條目對對方的稱呼', 'Names here for them') }}</th>
           <th scope="col" class="rt__actions-col"><span class="rt__sr">{{ label('操作', 'Actions') }}</span></th>
@@ -444,13 +456,13 @@ watch(
       </thead>
       <tbody v-if="rows.length === 0">
         <tr>
-          <td colspan="5" class="nl-help">{{ label('尚無關係', 'No relations yet') }}</td>
+          <td colspan="6" class="nl-help">{{ label('尚無關係', 'No relations yet') }}</td>
         </tr>
       </tbody>
       <template v-else>
       <tbody v-for="group in groups" :key="group.key">
         <tr v-if="group.counterpartId">
-          <th scope="rowgroup" colspan="5" class="rt__group">
+          <th scope="rowgroup" colspan="6" class="rt__group">
             <span class="rt__party">
               <EntityShape
                 :shape="typeOf(group.counterpartId)?.entryType.shape ?? 'circle'"
@@ -463,7 +475,7 @@ watch(
           </th>
         </tr>
         <tr v-else-if="group.label">
-          <th scope="rowgroup" colspan="5" class="rt__group">{{ group.label }}</th>
+          <th scope="rowgroup" colspan="6" class="rt__group">{{ group.label }}</th>
         </tr>
         <tr v-for="row in group.items" :key="row.relation.id">
           <td>
@@ -542,19 +554,28 @@ watch(
             </template>
             <span v-else-if="row.relation.bidirectional" class="rt__switch-label">{{ label('雙向', 'Two-way') }}</span>
           </td>
+          <td class="rt__aliases-cell">
+            <span
+              v-if="holdsNoAliases(row, entryId)"
+              class="rt__no-aliases"
+              role="img"
+              :aria-label="label('此端沒有稱呼', 'No aliases on this side')"
+              :title="label('此端沒有稱呼', 'No aliases on this side')"
+            >
+              <X :size="14" aria-hidden="true" />
+            </span>
+            <button
+              v-else-if="!isLocked(row)"
+              type="button"
+              role="switch"
+              class="nl-switch__track"
+              data-testid="aliases-switch"
+              :aria-label="`${row.relation.kind} · ${nameOf(row.otherId)} ${label('稱呼', 'Aliases')}`"
+              :aria-checked="row.relation.aliasesEnabled ? 'true' : 'false'"
+              @click="setAliasesEnabled(row)"
+            />
+          </td>
           <td class="rt__names-cell" :class="{ 'rt__names--off': !row.relation.aliasesEnabled }">
-            <div v-if="!isLocked(row)" class="rt__aliases-switch">
-              <span :id="`${uid}-al-${row.relation.id}`" class="rt__switch-label">{{ label('稱呼', 'Aliases') }}</span>
-              <button
-                type="button"
-                role="switch"
-                class="nl-switch__track"
-                data-testid="aliases-switch"
-                :aria-labelledby="`${uid}-al-${row.relation.id}`"
-                :aria-checked="row.relation.aliasesEnabled ? 'true' : 'false'"
-                @click="setAliasesEnabled(row)"
-              />
-            </div>
             <span v-if="!row.relation.aliasesEnabled" class="nl-help rt__aliases-off">
               {{ label('稱呼已停用', 'Aliases are off') }}
             </span>
@@ -628,7 +649,14 @@ watch(
     </table>
     </div>
 
-    <form class="rt__form" :aria-label="label('新增關係', 'Add relation')" @submit.prevent="addRelation">
+    <form
+      class="rt__form"
+      :class="{ 'nl-locked': dimmed }"
+      :aria-disabled="dimmed ? 'true' : undefined"
+      :inert="dimmed || undefined"
+      :aria-label="label('新增關係', 'Add relation')"
+      @submit.prevent="addRelation"
+    >
       <button
         type="button"
         class="nl-btn nl-btn--ghost nl-btn--xs rt__swap"
@@ -804,10 +832,21 @@ watch(
   color: var(--ink-muted);
   opacity: 0.6;
 }
-.rt__aliases-switch {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.rt__aliases-col,
+.rt__aliases-cell {
+  width: 7em;
+  min-width: 7em;
+  text-align: center;
+}
+.rt__aliases-col {
+  white-space: nowrap;
+}
+.rt__aliases-cell {
+  white-space: nowrap;
+}
+.rt__no-aliases {
+  display: inline-flex;
+  color: var(--ink-muted);
 }
 .rt__two-way {
   width: 1%;

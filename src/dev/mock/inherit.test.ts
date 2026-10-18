@@ -1,11 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { buildSampleWorld } from './fixtures'
 import { HANDLERS, UNSUPPORTED, type MockIpcError } from './handlers'
-import { NOT_INHERITED, PROJECT_ONLY } from './overlay'
+import { NOT_INHERITED, ONE_WAY_SOURCE, PROJECT_ONLY } from './overlay'
 import { createInvoke } from './tauri'
 
 // r-customs-hgs is a group relation: e-customs (source) and e-hgs (target), bidirectional.
 const GROUP_RELATION = 'r-customs-hgs'
+
+function ownRelation(id: string, sourceEntryId: string, targetEntryId: string, bidirectional: boolean) {
+  return { id, sourceEntryId, targetEntryId, kind: '同門', createdAt: 1, bidirectional, aliasesEnabled: true, origin: 'own' as const }
+}
 
 async function rejectionOf(promise: Promise<unknown>): Promise<MockIpcError> {
   try {
@@ -49,13 +53,13 @@ describe('mock inheritance and relation overlay', () => {
   })
 
   it('refuses to switch aliases of a group relation until one of its ends is inherited', async () => {
-    const error = await rejectionOf(invoke('relation_set_aliases_enabled', { relationId: GROUP_RELATION, enabled: false }))
+    const error = await rejectionOf(invoke('relation_set_aliases_enabled', { entryId: 'e-hgs', relationId: GROUP_RELATION, enabled: false }))
     expect(error).toEqual({ code: 'notFound', message: `${NOT_INHERITED}: relation ${GROUP_RELATION}` })
   })
 
   it('keeps an alias switch for the group relation across reads once an end is inherited', async () => {
     await invoke('entry_relations_inherit', { entryId: 'e-hgs' })
-    const updated = (await invoke('relation_set_aliases_enabled', { relationId: GROUP_RELATION, enabled: false })) as { aliasesEnabled: boolean }
+    const updated = (await invoke('relation_set_aliases_enabled', { entryId: 'e-hgs', relationId: GROUP_RELATION, enabled: false })) as { aliasesEnabled: boolean }
     expect(updated.aliasesEnabled).toBe(false)
     const relations = (await invoke('relations_for_entry', { entryId: 'e-hgs' })) as { id: string; aliasesEnabled: boolean }[]
     expect(relations.find((relation) => relation.id === GROUP_RELATION)?.aliasesEnabled).toBe(false)
@@ -131,6 +135,30 @@ describe('mock inheritance and relation overlay', () => {
     expect(await invoke('relation_aliases_list', { relationId: GROUP_RELATION })).toEqual([])
     const error = await rejectionOf(invoke('relation_delete', { id: GROUP_RELATION }))
     expect(error.code).toBe('notFound')
+  })
+
+  it('restore also removes the project relations that touch the group entry', async () => {
+    const world = buildSampleWorld('project')
+    const local = createInvoke(HANDLERS, world, UNSUPPORTED)
+    world.relations.push(ownRelation('r-own-test', 'e-hgs', 'e-linmo', false))
+    await local('entry_relations_inherit', { entryId: 'e-hgs' })
+    const before = (await local('entry_relations_restore_preview', { entryId: 'e-hgs' })) as number
+    expect(before).toBeGreaterThan(0)
+    await local('entry_relations_restore', { entryId: 'e-hgs' })
+    const ids = ((await local('relations_for_entry', { entryId: 'e-hgs' })) as { id: string }[]).map((relation) => relation.id)
+    expect(ids).not.toContain('r-own-test')
+    expect(ids).toContain(GROUP_RELATION)
+    expect(await local('entry_relations_restore_preview', { entryId: 'e-hgs' })).toBe(0)
+  })
+
+  it('refuses the alias switch from the end that holds no aliases of a one-way relation', async () => {
+    const world = buildSampleWorld('project')
+    const local = createInvoke(HANDLERS, world, UNSUPPORTED)
+    world.relations.push(ownRelation('r-own-test', 'e-hgs', 'e-linmo', false))
+    const error = await rejectionOf(local('relation_set_aliases_enabled', { entryId: 'e-hgs', relationId: 'r-own-test', enabled: false }))
+    expect(error).toEqual({ code: 'invalid', message: ONE_WAY_SOURCE })
+    const updated = (await local('relation_set_aliases_enabled', { entryId: 'e-linmo', relationId: 'r-own-test', enabled: false })) as { aliasesEnabled: boolean }
+    expect(updated.aliasesEnabled).toBe(false)
   })
 
   it('keeps a group relation editable while its other end stays inherited', async () => {
