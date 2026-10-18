@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import {
   ChevronFirst,
@@ -14,17 +14,12 @@ import {
 import {
   applyEventOverrides,
   createEvent,
-  createLane,
   deleteEvent,
-  deleteLane,
   listEvents,
   listLanes,
-  renameLane,
-  reorderLanes,
   updateEvent,
   type EffectiveEvent,
   type EventDate,
-  type Precision,
   type Lane,
 } from '@/api/timeline'
 import { getManuscriptTree } from '@/api/manuscript'
@@ -39,61 +34,24 @@ import TimelineEventList from '@/components/timeline/TimelineEventList.vue'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { labelNow, useLabel } from '@/i18n/label'
 import { formatDate, ordinal } from '@/timeline/date'
-import { draftFromEvent, draftIssue, emptyDraft, planSave, toInput, type EventDraft, type EventField, type OverridePlan } from '@/timeline/draft'
+import { draftFromEvent, draftIssue, emptyDraft, planSave, toInput, type EventDraft, type EventField } from '@/timeline/draft'
 import { ghostSpan } from '@/timeline/ghost'
 import { laneNeighbors } from '@/timeline/neighbors'
 import { buildLayout } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
-import { isLaneNameTaken, laneMark, type LaneMark } from '@/timeline/lane'
+import { laneMark, type LaneMark } from '@/timeline/lane'
 import { legendOrigins, originOf, type TimelineOrigin as Origin } from '@/timeline/origin'
-import {
-  adjacentOwnLane,
-  beginDrag,
-  clampToViewport,
-  createKeyedGate,
-  describeSpan,
-  DRAG_THRESHOLD_PX,
-  draftForSpan,
-  dragResult,
-  hitLane,
-  keyboardAction,
-  keyboardSpan,
-  keptPrecision,
-  planDragSave,
-  savePrecision,
-  rangeIssue,
-  sameSpan,
-  scheduleDate,
-  trackDrag,
-  withKeepFine,
-  type DragAxis,
-  type DragKind,
-  type DragState,
-  type KeyboardAction,
-  type LaneHit,
-  type LaneRect,
-  type Span,
-} from '@/timeline/drag'
-import {
-  clampStart,
-  precisionOf,
-  rangeOf,
-  SCALES,
-  pxPerYear,
-  stepStart,
-  ticksPerYear,
-  TICK_PX,
-  unitName,
-  ZOOM_LEVELS,
-  type AxisSpan,
-  type Scale,
-} from '@/timeline/scale'
+import { DRAG_THRESHOLD_PX, scheduleDate, type Span } from '@/timeline/drag'
+import { clampStart, precisionOf, rangeOf, pxPerYear, SCALES, stepStart, ticksPerYear, TICK_PX, unitName, ZOOM_LEVELS, type AxisSpan, type Scale } from '@/timeline/scale'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
-import { isKeybindHeld, TIMELINE_KEEP_FINE, useKeybindsStore, type ModifierState } from '@/stores/keybinds'
 import { useSessionStore } from '@/stores/session'
 import { useTimelineLayoutStore } from '@/stores/timelineLayout'
 import { useToastStore } from '@/stores/toast'
+import { NONE_LANE, useDragController } from '@/timeline/useDragController'
+import { useKeyboardMove } from '@/timeline/useKeyboardMove'
+import { useLaneEditor } from '@/timeline/useLaneEditor'
+import { useSpanSave, writeOverrides } from '@/timeline/useSpanSave'
 
 type PanelMode = 'idle' | 'create' | 'view' | 'edit'
 type ViewMode = 'timeline' | 'list' | 'table'
@@ -115,8 +73,6 @@ interface ChipDrag {
 
 /** Width of a point marker. A range can never be drawn narrower. */
 const MARKER_PX = 28
-/** Stands for scheduled events whose lane is unknown. */
-const NONE_LANE = '__none'
 /** Date fields are overridden together, so the start always carries its end and precision. */
 const DATE_FIELDS: EventField[] = ['start', 'end', 'precision']
 
@@ -144,11 +100,6 @@ const mode = ref<PanelMode>('idle')
 const draft = ref<EventDraft>(emptyDraft())
 const snapshot = ref('')
 const invalidField = ref<string | null>(null)
-const newLaneName = ref('')
-const renameInvalidId = ref<string | null>(null)
-/** The lane form and the event panel share the inspector, so at most one is open. */
-const laneFormOpen = ref(false)
-const laneNameInvalid = ref(false)
 /** Visible left edge in axis years. Null opens the axis at its first event. */
 const viewStart = ref<number | null>(null)
 const viewportEl = ref<HTMLElement | null>(null)
@@ -164,11 +115,6 @@ const gesture = ref<TrackGesture | null>(null)
 const chipDrag = ref<ChipDrag | null>(null)
 const chipDragged = ref(false)
 const mainEl = ref<HTMLElement | null>(null)
-const drag = ref<DragState | null>(null)
-const dragClickSuppressed = ref(false)
-/** One write per event at a time. A second drag or step on a busy event waits for the first to reload. */
-const writes = createKeyedGate()
-const announcement = ref('')
 
 const viewOptions = computed<ViewBarOption[]>(() => [
   { value: 'timeline', label: label('時間軸', 'Timeline'), icon: 'columns' },
@@ -220,6 +166,57 @@ const overridden = computed<EventField[]>(() => (selected.value?.overriddenField
 const isDirty = computed(
   () => (mode.value === 'create' || mode.value === 'edit') && JSON.stringify(draft.value) !== snapshot.value,
 )
+
+const { writes, announcement, waitIfSaving, formBlocks, saveIssue, commitSpan } = useSpanSave({
+  events,
+  selectedId,
+  dirty: isDirty,
+  scale,
+  reload: loadEvents,
+  refreshSelected,
+})
+const {
+  drag,
+  dragClickSuppressed,
+  dragPreview,
+  dragTip,
+  isDragging,
+  isDragTarget,
+  onEventDown,
+  onDragMove,
+  onDragUp,
+  onDragCancel,
+} = useDragController({
+  events,
+  lanes,
+  layout,
+  scale,
+  zoomIndex,
+  viewStart,
+  viewportEl,
+  mainEl,
+  laneIsGroup,
+  waitIfSaving,
+  formBlocks,
+  saveIssue,
+  commitSpan,
+})
+const { onScaleKey, onEventKey } = useKeyboardMove({ lanes, hiddenLanes, mainEl, scale, commitSpan })
+const {
+  laneFormOpen,
+  laneNameInvalid,
+  newLaneName,
+  renameInvalidId,
+  laneName,
+  openLaneForm,
+  cancelLaneForm,
+  closeLaneForm,
+  addLane,
+  toggleLane,
+  renameLaneTo,
+  removeLane,
+  moveLane,
+} = useLaneEditor({ lanes, hiddenLanes, leavePanel, reload: loadEvents })
 
 const knownLaneIds = computed(() => new Set(lanes.value.map((lane) => lane.id)))
 /** The lane key a scheduled event lands on. Unknown lanes fall into the none lane, as the layout does. */
@@ -282,17 +279,6 @@ const draftGhost = computed(() =>
 )
 const draftTitle = computed(() => draft.value.title.trim() || label('新事件', 'New event'))
 
-const dragAxis = computed<DragAxis>(() => ({ from: layout.value.from, pxPerYear: layout.value.pxPerYear, scale: scale.value }))
-/** What releasing now would save, and why it would not. Null until the pointer passes the threshold. */
-const dragPreview = computed(() => {
-  const state = drag.value
-  const item = state && events.value.find((e) => e.event.id === state.eventId)
-  if (!state?.moved || !item) return null
-  const result = dragResult(state, dragAxis.value)
-  return { result, title: item.event.title, issue: saveIssue(item, result.span, result.laneId, savePrecision(result, item.event.precision, scale.value)) }
-})
-const dragTip = computed(() => (dragPreview.value ? label(...describeSpan(dragPreview.value.result.span, scale.value)) : ''))
-
 const guard = useUnsavedGuard('timeline', {
   save: async () => {
     if (!(await submit())) throw new Error('timeline draft is invalid')
@@ -301,16 +287,6 @@ const guard = useUnsavedGuard('timeline', {
 })
 watch(isDirty, (dirty) => (dirty ? guard.markDirty() : guard.markClean()))
 
-function laneName(laneId: string | null): string {
-  if (laneId === null) return label('未分軌', 'No lane')
-  return lanes.value.find((lane) => lane.id === laneId)?.name ?? ''
-}
-
-/** The reason a span cannot be saved, or null. Range and draft rules both apply. */
-function saveIssue(item: EffectiveEvent, span: Span, laneId: string | null, precision: Precision): { zh: string; en: string } | null {
-  return rangeIssue(span) ?? draftIssue(draftForSpan(item.event, span, laneId, precision))
-}
-
 function spanStyle(span: Span): { left: string; width: string } {
   const { from, pxPerYear: px } = layout.value
   const left = (ordinal(span.start) - from) * px
@@ -318,39 +294,9 @@ function spanStyle(span: Span): { left: string; width: string } {
   return { left: `${left}px`, width: `${width}px` }
 }
 
-/** Shows the wait message and reports true while the event has a write in flight. */
-function waitIfSaving(id: string | null): boolean {
-  if (id === null || !writes.busy(id)) return false
-  toast.push(labelNow('請稍候，此事件正在儲存', 'Wait, this event is saving'), 'error')
-  return true
-}
-
-/** Editing the same event in the open form blocks its drag until the form is saved or discarded. */
-function formBlocks(id: string): boolean {
-  return selectedId.value === id && isDirty.value
-}
-
-function isDragging(id: string): boolean {
-  return drag.value?.moved === true && drag.value.eventId === id
-}
-
 /** While an event is edited, its ghost stands in for the chip, so the chip dims. */
 function isShadowed(id: string): boolean {
   return draftGhost.value !== null && mode.value === 'edit' && selectedId.value === id
-}
-
-function isDragTarget(laneId: string | null): boolean {
-  const state = drag.value
-  return !!state && laneId !== null && dragPreview.value?.result.laneId === laneId && laneId !== state.originLaneId
-}
-
-function laneHitAt(y: number): LaneHit | null {
-  const rects = Array.from(mainEl.value?.querySelectorAll<HTMLElement>('[data-lane-key]') ?? []).map((el): LaneRect => {
-    const key = el.dataset.laneKey ?? NONE_LANE
-    const { top, bottom } = el.getBoundingClientRect()
-    return { laneId: key, own: lanes.value.some((lane) => lane.id === key && lane.origin === 'own'), top, bottom }
-  })
-  return hitLane(y, rects)
 }
 
 function laneMarkOf(laneId: string | null): LaneMark {
@@ -397,11 +343,6 @@ watch(viewportEl, (el) => {
   })
   viewportObserver.observe(el)
 })
-/** Resizing keeps ew-resize across the whole page, even after the pointer leaves the handle. */
-watch(
-  () => drag.value?.kind,
-  (kind) => document.body.classList.toggle('tlv-resizing', kind === 'start' || kind === 'end'),
-)
 onBeforeUnmount(() => {
   viewportObserver?.disconnect()
   document.body.classList.remove('tlv-resizing')
@@ -414,13 +355,6 @@ function scaleLabel(next: Scale): string {
 function hintFor(units: number): string {
   const [zh, en] = unitName(scale.value)
   return label(`${units} ${zh}`, `${units} ${en}`)
-}
-
-function onScaleKey(event: KeyboardEvent) {
-  const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
-  if (!step) return
-  event.preventDefault()
-  scale.value = SCALES[(SCALES.indexOf(scale.value) + step + SCALES.length) % SCALES.length]
 }
 
 function setDraft(next: EventDraft) {
@@ -579,12 +513,6 @@ function fieldsOf(field: EventField): EventField[] {
   return field === 'start' ? DATE_FIELDS : [field]
 }
 
-/** Saves an inherited event's plan in one call. A plan with nothing to set or clear writes nothing. */
-async function writeOverrides(plan: OverridePlan) {
-  if (Object.keys(plan.set).length + plan.clear.length === 0) return
-  await applyEventOverrides(plan.groupEventId, plan.set, plan.clear)
-}
-
 async function overrideField(field: EventField) {
   const item = selected.value
   if (!item || waitIfSaving(item.event.id)) return
@@ -608,104 +536,6 @@ async function revertField(field: EventField) {
     toast.pushError(e)
     await loadEvents()
   }
-}
-
-/** Opening the lane form first settles the event panel, so an unsaved event asks before it is dropped. */
-async function openLaneForm() {
-  if (!(await leavePanel())) return
-  laneFormOpen.value = true
-}
-
-async function cancelLaneForm() {
-  await leavePanel()
-}
-
-function closeLaneForm() {
-  laneFormOpen.value = false
-  laneNameInvalid.value = false
-  newLaneName.value = ''
-}
-
-async function addLane() {
-  const name = newLaneName.value.trim()
-  if (!name) {
-    laneNameInvalid.value = true
-    toast.push(labelNow('軌道名稱不可為空', 'Lane name is required'), 'error')
-    return
-  }
-  if (isLaneNameTaken(name, lanes.value)) {
-    laneNameInvalid.value = true
-    toast.push(labelNow('軌道名稱已存在', 'Lane name already exists'), 'error')
-    return
-  }
-  try {
-    await createLane(name)
-    closeLaneForm()
-    lanes.value = await listLanes()
-  } catch (e) {
-    toast.pushError(e)
-  }
-}
-
-function toggleLane(key: string) {
-  hiddenLanes.value = hiddenLanes.value.includes(key)
-    ? hiddenLanes.value.filter((k) => k !== key)
-    : [...hiddenLanes.value, key]
-}
-
-async function renameLaneTo(id: string, name: string) {
-  const next = name.trim()
-  renameInvalidId.value = null
-  if (isLaneNameTaken(next, lanes.value, id)) {
-    renameInvalidId.value = id
-    toast.push(labelNow('軌道名稱已存在', 'Lane name already exists'), 'error')
-    return
-  }
-  if (!next) {
-    toast.push(labelNow('軌道名稱不可為空', 'Lane name is required'), 'error')
-    await loadEvents()
-    return
-  }
-  try {
-    await renameLane(id, next)
-    await loadEvents()
-  } catch (e) {
-    toast.pushError(e)
-    await loadEvents()
-  }
-}
-
-async function removeLane(id: string) {
-  const name = laneName(id)
-  const ok = await confirm.ask({
-    title: labelNow('刪除軌道', 'Delete lane'),
-    text: labelNow(`刪除「${name}」？軌道上的事件會變成未分軌。`, `Delete "${name}"? Its events become unlaned.`),
-    confirmLabel: labelNow('刪除', 'Delete'),
-    danger: true,
-  })
-  if (!ok) return
-  try {
-    await deleteLane(id)
-    hiddenLanes.value = hiddenLanes.value.filter((k) => k !== id)
-  } catch (e) {
-    toast.pushError(e)
-  }
-  await loadEvents()
-}
-
-/** Reorders the project's own lanes. Group lanes keep their place after them. */
-async function moveLane(id: string, delta: -1 | 1) {
-  const ids = lanes.value.filter((lane) => lane.origin === 'own').map((lane) => lane.id)
-  const from = ids.indexOf(id)
-  const to = from + delta
-  if (from < 0 || to < 0 || to >= ids.length) return
-  ;[ids[from], ids[to]] = [ids[to], ids[from]]
-  try {
-    await reorderLanes(ids)
-  } catch (e) {
-    toast.pushError(e)
-  }
-  await loadEvents()
 }
 
 /** Opens the form with a start (and optional end) from the axis. Range and point creation both come through here. */
@@ -814,161 +644,12 @@ async function writeSchedule(item: EffectiveEvent, start: EventDate, laneId: str
   await loadEvents()
 }
 
-/** Starts a drag on an event body or one of its borders. Nothing is written until the pointer passes the threshold. */
-function onEventDown(event: PointerEvent, item: EffectiveEvent, kind: DragKind) {
-  const { start, end } = item.event
-  if (event.button !== 0 || start === null) return
-  if (waitIfSaving(item.event.id)) return
-  dragClickSuppressed.value = false
-  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
-  drag.value = withKeepFine(beginDrag(item.event.id, kind, { start, end }, item.event.laneId, { x: event.clientX, y: event.clientY }), keepFineHeld(event))
-  window.addEventListener('keydown', onDragKey, true)
-  window.addEventListener('keyup', onDragKeyUp, true)
-  window.addEventListener('blur', onDragBlur)
-}
-
-/** Losing focus can drop the keyup that releases keep-finer, so the held state resets here. */
-function onDragBlur() {
-  if (drag.value) drag.value = withKeepFine(drag.value, false)
-}
-
-/** Whether the keep-finer keybind is held in these modifier flags. Read live, so a rebind applies to the next move. */
-function keepFineHeld(flags: ModifierState): boolean {
-  return isKeybindHeld(useKeybindsStore().bindings[TIMELINE_KEEP_FINE].primary, flags)
-}
-
-function onDragMove(event: PointerEvent) {
-  const state = drag.value
-  if (!state) return
-  const bounds = viewportEl.value?.getBoundingClientRect()
-  const x = bounds ? clampToViewport(event.clientX, bounds.left, bounds.right) : event.clientX
-  const point = { x, y: event.clientY }
-  const next = withKeepFine(trackDrag(state, point, state.kind === 'move' ? laneHitAt(point.y) : null), keepFineHeld(event))
-  if (next.moved && !state.moved && formBlocks(state.eventId)) {
-    dragClickSuppressed.value = true
-    endDrag()
-    toast.push(labelNow('請先儲存或捨棄此事件的變更', 'Save or discard this event first'), 'error')
-    return
-  }
-  drag.value = next
-}
-
-async function onDragUp(event: PointerEvent) {
-  const current = drag.value
-  if (!current) return
-  const state = withKeepFine(current, keepFineHeld(event))
-  endDrag()
-  if (!state.moved) return
-  dragClickSuppressed.value = true
-  const hit = laneHitAt(event.clientY)
-  if (state.kind === 'move' && hit && laneIsGroup(hit.laneId)) {
-    toast.push(labelNow('群組軌道唯讀，事件留在原軌道', 'Group lanes are read-only, the event stays in its lane'), 'info')
-  }
-  const result = dragResult(state, dragAxis.value)
-  const eventPrecision = events.value.find((e) => e.event.id === state.eventId)?.event.precision ?? null
-  if (result.changed) await commitSpan(state.eventId, result.span, result.laneId, savePrecision(result, eventPrecision, scale.value))
-}
-
-function onDragCancel() {
-  dragClickSuppressed.value = drag.value?.moved ?? false
-  endDrag()
-}
-
-/** Esc restores the axis. Nothing was written during the drag, so ending it is the whole restore. Other keys update the keep-finer flag. */
-function onDragKey(event: KeyboardEvent) {
-  if (!drag.value) return
-  if (event.key !== 'Escape') return onDragKeyUp(event)
-  event.preventDefault()
-  event.stopPropagation()
-  onDragCancel()
-}
-
-function onDragKeyUp(event: KeyboardEvent) {
-  if (drag.value) drag.value = withKeepFine(drag.value, keepFineHeld(event))
-}
-
-function endDrag() {
-  drag.value = null
-  window.removeEventListener('keydown', onDragKey, true)
-  window.removeEventListener('keyup', onDragKeyUp, true)
-  window.removeEventListener('blur', onDragBlur)
-}
-
 function onEventClick(item: EffectiveEvent) {
   if (dragClickSuppressed.value) {
     dragClickSuppressed.value = false
     return
   }
   openEvent(item)
-}
-
-function onEventKey(event: KeyboardEvent, item: EffectiveEvent) {
-  const action = keyboardAction(event.key, event.altKey, event.shiftKey)
-  if (!action) return
-  event.preventDefault()
-  void moveByKey(item, action)
-}
-
-/** Keeps keyboard focus on an event after its write re-renders it in another lane or position. */
-async function focusEvent(id: string) {
-  await nextTick()
-  Array.from(mainEl.value?.querySelectorAll<HTMLElement>('[data-event-id]') ?? [])
-    .find((el) => el.dataset.eventId === id)
-    ?.focus()
-}
-
-/** Alt+arrow steps: move, end resize or lane change. The same save path as a drag. */
-async function moveByKey(item: EffectiveEvent, action: KeyboardAction) {
-  const { start, end, laneId } = item.event
-  if (start === null) return
-  if (action.kind === 'lane') {
-    const next = adjacentOwnLane(visibleOwnLaneIds(), laneId, action.delta)
-    const precision = keptPrecision(item.event.precision, start, scale.value)
-    if (next !== null && (await commitSpan(item.event.id, { start, end }, next, precision))) await focusEvent(item.event.id)
-    return
-  }
-  const span = keyboardSpan(action.kind, { start, end }, action.units, scale.value)
-  const precision = keptPrecision(item.event.precision, span.start, scale.value)
-  if (!sameSpan(span, { start, end }) && (await commitSpan(item.event.id, span, laneId, precision))) await focusEvent(item.event.id)
-}
-
-function visibleOwnLaneIds(): string[] {
-  return lanes.value.filter((lane) => lane.origin === 'own' && !hiddenLanes.value.includes(lane.id)).map((lane) => lane.id)
-}
-
-/** Validates, writes and reloads. Own events update in place. Inherited events override the changed fields. Resolves true when written. */
-async function commitSpan(id: string, span: Span, laneId: string | null, precision: Precision): Promise<boolean> {
-  if (waitIfSaving(id)) return false
-  return (await writes.run(id, () => writeSpan(id, span, laneId, precision))) === true
-}
-
-async function writeSpan(id: string, span: Span, laneId: string | null, precision: Precision): Promise<boolean> {
-  const item = events.value.find((e) => e.event.id === id)
-  if (!item) return false
-  if (formBlocks(id)) {
-    toast.push(labelNow('請先儲存或捨棄此事件的變更', 'Save or discard this event first'), 'error')
-    return false
-  }
-  const issue = saveIssue(item, span, laneId, precision)
-  if (issue) {
-    toast.push(labelNow(issue.zh, issue.en), 'error')
-    return false
-  }
-  try {
-    const input = toInput(draftForSpan(item.event, span, laneId, precision))
-    const plan = planDragSave(item, input)
-    if (plan.kind === 'update') await updateEvent(plan.id, input)
-    else await writeOverrides(plan)
-  } catch (e) {
-    toast.pushError(e)
-    await loadEvents()
-    return false
-  }
-  await loadEvents()
-  refreshSelected(id)
-  const [zh, en] = describeSpan(span, scale.value)
-  announcement.value = label(`已更新 ${zh}`, `Updated ${en}`)
-  return true
 }
 
 /** Keeps the open panel on the event after a write, so it shows the stored dates. */
@@ -978,15 +659,6 @@ function refreshSelected(id: string) {
   if (item) showView(item)
   else closePanel()
 }
-
-onBeforeUnmount(endDrag)
-
-/** Changing the scale, the zoom or the window mid-drag cancels it. The preview no longer matches the axis, so nothing is written. */
-watch([scale, zoomIndex, viewStart], () => {
-  if (!drag.value) return
-  dragClickSuppressed.value = drag.value.moved
-  endDrag()
-})
 
 onMounted(async () => {
   await Promise.all([loadEvents(), loadPeople()])

@@ -1,0 +1,110 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { ref } from 'vue'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { applyEventOverrides, updateEvent, type EffectiveEvent, type EventDate } from '@/api/timeline'
+import { useSpanSave, writeOverrides } from './useSpanSave'
+
+vi.mock('@/api/timeline', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/timeline')>()),
+  updateEvent: vi.fn(),
+  applyEventOverrides: vi.fn(),
+}))
+
+const year = (y: number): EventDate => ({ year: y, month: null, day: null, hour: null })
+
+function evt(source: EffectiveEvent['source']): EffectiveEvent {
+  return {
+    event: {
+      id: 'a',
+      title: 'A',
+      laneId: 'l1',
+      start: year(5),
+      end: null,
+      precision: 'year',
+      locationEntryId: null,
+      sceneId: null,
+      description: null,
+      image: null,
+      participants: [],
+      createdAt: 0,
+      updatedAt: 0,
+    },
+    source,
+    overriddenFields: [],
+  }
+}
+
+function setup(item: EffectiveEvent) {
+  const deps = {
+    events: ref([item]),
+    selectedId: ref<string | null>(null),
+    dirty: ref(false),
+    scale: ref<'year'>('year'),
+    reload: vi.fn(async () => {}),
+    refreshSelected: vi.fn(),
+  }
+  return { deps, save: useSpanSave(deps) }
+}
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  vi.mocked(updateEvent).mockReset().mockResolvedValue(undefined as never)
+  vi.mocked(applyEventOverrides).mockReset().mockResolvedValue(undefined as never)
+})
+
+describe('useSpanSave', () => {
+  it('updates an own event in place, reloads and refreshes the selection', async () => {
+    const { deps, save } = setup(evt('own'))
+    const ok = await save.commitSpan('a', { start: year(6), end: null }, 'l2', 'year')
+
+    expect(ok).toBe(true)
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l2' }))
+    expect(applyEventOverrides).not.toHaveBeenCalled()
+    expect(deps.reload).toHaveBeenCalledOnce()
+    expect(deps.refreshSelected).toHaveBeenCalledWith('a')
+    expect(save.announcement.value).toContain('已更新')
+  })
+
+  it('writes an inherited event as overrides of the changed fields', async () => {
+    const { save } = setup(evt('group'))
+    await save.commitSpan('a', { start: year(6), end: null }, 'l2', 'year')
+
+    expect(updateEvent).not.toHaveBeenCalled()
+    expect(applyEventOverrides).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l2' }), [])
+  })
+
+  it('refuses a span while the open form has unsaved changes on the same event', async () => {
+    const { deps, save } = setup(evt('own'))
+    deps.selectedId.value = 'a'
+    deps.dirty.value = true
+
+    expect(await save.commitSpan('a', { start: year(6), end: null }, 'l1', 'year')).toBe(false)
+    expect(updateEvent).not.toHaveBeenCalled()
+  })
+
+  it('refuses a span that is out of range without writing', async () => {
+    const { save } = setup(evt('own'))
+    expect(save.saveIssue(evt('own'), { start: year(100_000), end: null }, 'l1', 'year')).not.toBeNull()
+    expect(await save.commitSpan('a', { start: year(100_000), end: null }, 'l1', 'year')).toBe(false)
+    expect(updateEvent).not.toHaveBeenCalled()
+  })
+
+  it('rejects a second write on an event while the first is in flight', async () => {
+    const { save } = setup(evt('own'))
+    let finish = () => {}
+    vi.mocked(updateEvent).mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)) as never)
+
+    const first = save.commitSpan('a', { start: year(6), end: null }, 'l1', 'year')
+    expect(save.waitIfSaving('a')).toBe(true)
+    expect(await save.commitSpan('a', { start: year(7), end: null }, 'l1', 'year')).toBe(false)
+
+    finish()
+    expect(await first).toBe(true)
+    expect(save.waitIfSaving('a')).toBe(false)
+  })
+
+  it('writes nothing for an empty override plan', async () => {
+    await writeOverrides({ kind: 'override', groupEventId: 'a', set: {}, clear: [] })
+    expect(applyEventOverrides).not.toHaveBeenCalled()
+  })
+})
