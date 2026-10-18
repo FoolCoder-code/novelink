@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useId } from 'vue'
+import { computed, ref, useId } from 'vue'
 import type { Lane, Precision } from '@/api/timeline'
 import { useLabel } from '@/i18n/label'
 import type { DateDraft, EventDraft, EventField } from '@/timeline/draft'
@@ -96,10 +96,12 @@ function setPrecision(event: Event) {
   props.draft.precision = value === '' ? null : (value as Precision)
 }
 
-function addParticipant(event: Event) {
-  const select = event.target as HTMLSelectElement
-  if (select.value && !props.draft.participants.includes(select.value)) props.draft.participants.push(select.value)
-  select.value = ''
+const pickerOpen = ref(false)
+const candidates = computed(() => props.entries.filter((e) => !props.draft.participants.includes(e.id)))
+
+function addParticipant(id: string) {
+  if (!props.draft.participants.includes(id)) props.draft.participants.push(id)
+  pickerOpen.value = false
 }
 
 function removeParticipant(id: string) {
@@ -257,16 +259,26 @@ function fieldClass(field: EventField) {
             @click="removeParticipant(id)"
           >×</button>
         </span>
-        <select
-          v-if="!locked('participants')"
-          :id="`${uid}-participant`"
-          class="nl-input tef__add"
-          :aria-label="label('加入參與者', 'Add participant')"
-          @change="addParticipant($event)"
-        >
-          <option value="">{{ label('+ 加入', '+ Add') }}</option>
-          <option v-for="entry in entries" :key="entry.id" :value="entry.id">{{ entry.name }}</option>
-        </select>
+        <div v-if="!locked('participants')" class="tef__picker" @keydown.esc.stop.prevent="pickerOpen = false">
+          <button
+            type="button"
+            class="tef__add"
+            aria-controls="tef-participant-options"
+            :aria-expanded="pickerOpen"
+            :aria-label="label('加入參與者', 'Add participant')"
+            :disabled="candidates.length === 0"
+            @click="pickerOpen = !pickerOpen"
+          >{{ label('+ 加入', '+ Add') }}</button>
+          <div v-if="pickerOpen" id="tef-participant-options" class="tef__options">
+            <button
+              v-for="entry in candidates"
+              :key="entry.id"
+              type="button"
+              class="nl-btn nl-btn--xs nl-btn--ghost"
+              @click="addParticipant(entry.id)"
+            >{{ entry.name }}</button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -317,7 +329,10 @@ function fieldClass(field: EventField) {
 .tef__num { width: 100%; font-family: var(--font-mono); font-size: 11px; }
 .tef__override { display: flex; justify-content: flex-end; }
 .tef__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.tef__add { width: auto; height: 24px; padding: 0 8px; border: 1px dashed var(--border-strong); border-radius: var(--radius-full); background: transparent; font-size: 12px; }
+.tef__picker { display: grid; gap: 6px; justify-items: start; }
+.tef__add { height: 24px; padding: 0 8px; border: 1px dashed var(--border-strong); border-radius: var(--radius-full); background: transparent; color: var(--ink); font-size: 12px; cursor: pointer; }
+.tef__add:disabled { color: var(--ink-disabled); cursor: default; }
+.tef__options { display: flex; flex-wrap: wrap; gap: 6px; }
 .tef__text { height: auto; padding: 8px 10px; resize: vertical; }
 .tef__hint { margin: 0; color: var(--ink-muted); font-size: 12px; line-height: 16px; }
 .tef__foot { display: flex; justify-content: flex-end; gap: var(--space-2); }

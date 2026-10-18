@@ -4,13 +4,17 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import TimelineEventForm from './TimelineEventForm.vue'
 import { emptyDraft } from '@/timeline/draft'
 
-function mountForm(mode: 'create' | 'edit' | 'view' = 'create') {
+function mountForm(
+  mode: 'create' | 'edit' | 'view' = 'create',
+  draft = emptyDraft(),
+  entries = [{ id: 'e1', name: '林默' }],
+) {
   return mount(TimelineEventForm, {
     props: {
-      draft: emptyDraft(),
+      draft,
       mode,
       lanes: [{ id: 'l1', name: '主線', sort: 0, origin: 'own' }],
-      entries: [{ id: 'e1', name: '林默' }],
+      entries,
       scenes: [],
       showScene: false,
       inherited: false,
@@ -48,5 +52,37 @@ describe('TimelineEventForm', () => {
     const picker = wrapper.find('.tef__chips .tef__add')
     expect(picker.exists()).toBe(true)
     expect(picker.attributes('aria-label')).toContain('加入參與者')
+  })
+
+  it('lists only entries that are not selected yet, and never the add trigger', async () => {
+    const draft = emptyDraft()
+    draft.participants = ['e1']
+    const wrapper = mountForm('create', draft, [
+      { id: 'e1', name: '林默' },
+      { id: 'e2', name: '沈岳' },
+    ])
+    await wrapper.find('.tef__add').trigger('click')
+    const options = wrapper.findAll('.tef__options button').map((b) => b.text())
+    expect(options).toEqual(['沈岳'])
+    expect(options.some((text) => text.includes('加入'))).toBe(false)
+  })
+
+  it('adds the chosen entry to the draft and closes the list', async () => {
+    const draft = emptyDraft()
+    const wrapper = mountForm('create', draft, [
+      { id: 'e1', name: '林默' },
+      { id: 'e2', name: '沈岳' },
+    ])
+    await wrapper.find('.tef__add').trigger('click')
+    await wrapper.findAll('.tef__options button')[0].trigger('click')
+    expect(draft.participants).toEqual(['e1'])
+    expect(wrapper.find('.tef__options').exists()).toBe(false)
+  })
+
+  it('disables the add trigger when every entry is already selected', () => {
+    const draft = emptyDraft()
+    draft.participants = ['e1']
+    const wrapper = mountForm('create', draft, [{ id: 'e1', name: '林默' }])
+    expect(wrapper.find('.tef__add').attributes('disabled')).toBeDefined()
   })
 })
