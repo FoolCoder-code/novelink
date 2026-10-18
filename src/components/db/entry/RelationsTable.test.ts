@@ -785,6 +785,7 @@ describe('RelationsTable copy mention', () => {
 
   it('uses the index among the side values', async () => {
     const { wrapper } = await mountTable()
+    await rowFor(wrapper, '隸屬')!.findAll('td.rt__names-cell')[1].find('button.rt__more').trigger('click')
     expect(wrapper.find('button[aria-label="複製引用 Copy @e2:隸屬:mo"]').exists()).toBe(true)
     expect(wrapper.find('button[aria-label="複製引用 Copy @e2:隸屬:mo:2"]').exists()).toBe(true)
   })
@@ -810,6 +811,7 @@ describe('RelationsTable copy mention', () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     const { wrapper } = await mountTable()
+    await rowFor(wrapper, '隸屬')!.findAll('td.rt__names-cell')[1].find('button.rt__more').trigger('click')
     await wrapper.find('button[aria-label="複製引用 Copy @e2:隸屬:mo:2"]').trigger('click')
     await flushPromises()
     expect(writeText).toHaveBeenCalledWith('@e2:隸屬:mo:2')
@@ -873,12 +875,12 @@ describe('RelationsTable two-way column', () => {
 })
 
 describe('RelationsTable name lists', () => {
-  it('shows the first three own names with a show-all toggle that reports the total', async () => {
+  it('shows the first own name with a show-all toggle that reports the total', async () => {
     mockAliases({ r2: namesOf('target', 'r2', 5) })
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '同伴')!
     const toggle = row.find('button.rt__more')
-    expect(row.findAll('ul.rt__pills')[0].findAll('li')).toHaveLength(3)
+    expect(row.findAll('ul.rt__pills')[0].findAll('li')).toHaveLength(1)
     expect(toggle.text()).toBe('展開 Show all 5')
     expect(toggle.attributes('aria-expanded')).toBe('false')
     expect(toggle.attributes('aria-controls')).toBe(row.findAll('ul.rt__pills')[0].attributes('id'))
@@ -887,7 +889,7 @@ describe('RelationsTable name lists', () => {
     expect(toggle.text()).toBe('收合 Collapse')
     expect(toggle.attributes('aria-expanded')).toBe('true')
     await toggle.trigger('click')
-    expect(rowFor(wrapper, '同伴')!.findAll('ul.rt__pills')[0].findAll('li')).toHaveLength(3)
+    expect(rowFor(wrapper, '同伴')!.findAll('ul.rt__pills')[0].findAll('li')).toHaveLength(1)
     expect(toggle.attributes('aria-expanded')).toBe('false')
   })
 
@@ -895,7 +897,7 @@ describe('RelationsTable name lists', () => {
     mockAliases({ r1: namesOf('target', 'r1', 4) })
     const { wrapper } = await mountTable()
     const cell = () => rowFor(wrapper, '隸屬')!.findAll('td.rt__names-cell')[1]
-    expect(cell().findAll('li')).toHaveLength(3)
+    expect(cell().findAll('li')).toHaveLength(1)
     expect(cell().find('button.rt__more').text()).toBe('展開 Show all 4')
     expect(cell().find('a.rt__hint').exists()).toBe(true)
     await cell().find('button.rt__more').trigger('click')
@@ -904,9 +906,65 @@ describe('RelationsTable name lists', () => {
     expect(cell().find('a.rt__hint').exists()).toBe(true)
   })
 
-  it('shows no toggle for three names or fewer', async () => {
+  it.each([
+    [0, false],
+    [1, false],
+    [2, true],
+    [5, true],
+  ])('with %i names shows the toggle: %s', async (count, hasToggle) => {
+    mockAliases({ r2: namesOf('target', 'r2', count) })
     const { wrapper } = await mountTable()
-    expect(wrapper.find('button.rt__more').exists()).toBe(false)
+    const row = rowFor(wrapper, '同伴')!
+    expect(row.find('button.rt__more').exists()).toBe(hasToggle)
+    expect(row.findAll('ul.rt__pills')[0].findAll('li')).toHaveLength(hasToggle ? 1 : count)
+  })
+
+  it('keeps the toggle state per row and per side', async () => {
+    mockAliases({ r1: namesOf('target', 'r1', 2), r2: namesOf('target', 'r2', 2) })
+    const { wrapper } = await mountTable()
+    const ownToggle = () => rowFor(wrapper, '同伴')!.findAll('td.rt__names-cell')[0].find('button.rt__more')
+    const otherToggle = () => rowFor(wrapper, '隸屬')!.findAll('td.rt__names-cell')[1].find('button.rt__more')
+    await ownToggle().trigger('click')
+    expect(ownToggle().attributes('aria-expanded')).toBe('true')
+    expect(otherToggle().attributes('aria-expanded')).toBe('false')
+  })
+})
+
+describe('RelationsTable group names hint', () => {
+  const groupOneWay: Relation = { id: 'g1', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '盟約', createdAt: 3, bidirectional: false, origin: 'group' }
+  const hint = '稱呼請在群組頁面或繼承後設定 Set aliases in the group page or after inheriting'
+
+  it('shows the muted hint in both empty alias cells of a group relation, with no control in them', async () => {
+    vi.mocked(listRelationEnds).mockResolvedValue([endOf(groupOneWay)])
+    vi.mocked(listRelationAliases).mockResolvedValue([])
+    const { wrapper } = await mountTable()
+    const row = wrapper.findAll('tbody tr').find((tr) => tr.text().includes('↓ 群組 Group'))!
+    const cells = row.findAll('td.rt__names-cell')
+    expect(cells).toHaveLength(2)
+    for (const cell of cells) {
+      expect(cell.find('.nl-help').text()).toBe(hint)
+      expect(cell.findAll('button')).toHaveLength(0)
+      expect(cell.find('input').exists()).toBe(false)
+    }
+  })
+
+  it('does not show the hint in a group alias cell that holds names', async () => {
+    vi.mocked(listRelationEnds).mockResolvedValue([endOf(groupOneWay)])
+    vi.mocked(listRelationAliases).mockResolvedValue([{ id: 'ga1', relationId: 'g1', text: '盟友', sort: 0, side: 'target' }])
+    const { wrapper } = await mountTable()
+    const row = wrapper.findAll('tbody tr').find((tr) => tr.text().includes('↓ 群組 Group'))!
+    const otherCell = row.findAll('td.rt__names-cell')[1]
+    expect(otherCell.text()).toContain('盟友')
+    expect(otherCell.text()).not.toContain(hint)
+  })
+
+  it('never shows the hint on an editable own row, even when it is empty', async () => {
+    vi.mocked(listRelationEnds).mockResolvedValue([endOf(relations[1])])
+    vi.mocked(listRelationAliases).mockResolvedValue([])
+    const { wrapper } = await mountTable()
+    const row = rowFor(wrapper, '同伴')!
+    expect(row.text()).not.toContain(hint)
+    expect(row.find('form.rt__alias-form').exists()).toBe(true)
   })
 })
 
@@ -931,6 +989,34 @@ describe('RelationsTable layout', () => {
   it('stacks the name pills in a column with a fixed maximum width', () => {
     expect(ruleOf('.rt__pills')).toMatch(/flex-direction:\s*column/)
     expect(ruleOf('.rt__pills')).toMatch(/max-width:\s*240px/)
+  })
+
+  it('keeps every header on one line', () => {
+    expect(ruleOf('.rt__table th')).toMatch(/white-space:\s*nowrap/)
+  })
+
+  it('gives the two-way column a minimum width and keeps it on one line', async () => {
+    expect(ruleOf('.rt__two-way')).toMatch(/min-width:\s*4em/)
+    expect(ruleOf('.rt__two-way')).toMatch(/white-space:\s*nowrap/)
+    const { wrapper } = await mountTable()
+    expect(wrapper.find('thead th.rt__two-way').text()).toBe('雙向 Two-way')
+    expect(wrapper.find('tbody td.rt__two-way').exists()).toBe(true)
+  })
+
+  it('keeps sentence parts and alias chips from wrapping inside themselves', () => {
+    expect(ruleOf('.rt__party')).toMatch(/white-space:\s*nowrap/)
+    expect(ruleOf('.rt__arrow')).toMatch(/white-space:\s*nowrap/)
+    expect(ruleOf('.rt__value')).toMatch(/white-space:\s*nowrap/)
+  })
+
+  it('scrolls the table inside its own container instead of squeezing columns', async () => {
+    expect(ruleOf('.rt__scroll')).toMatch(/overflow-x:\s*auto/)
+    const { wrapper } = await mountTable()
+    expect(wrapper.find('.rt__scroll > table.rt__table').exists()).toBe(true)
+  })
+
+  it('aligns cells to the top so a growing name list does not shift the other columns', () => {
+    expect(ruleOf('.rt__table td')).toMatch(/vertical-align:\s*top/)
   })
 })
 
