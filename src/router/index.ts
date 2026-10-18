@@ -74,7 +74,7 @@ function graphRoutes(): RouteRecordRaw[] {
   return graphPaths.map((path) => ({
     path,
     component: () => import('@/views/GraphView.vue'),
-    meta: titledMeta(() => useLabel()('關係圖', 'Graph')),
+    meta: titledMeta(() => useLabel()('關係圖', 'Graph'), { sidebar: true }),
   }))
 }
 
@@ -82,7 +82,7 @@ function timelineRoutes(): RouteRecordRaw[] {
   return timelinePaths.map((path) => ({
     path,
     component: () => import('@/views/TimelineView.vue'),
-    meta: titledMeta(() => useLabel()('時間軸', 'Timeline')),
+    meta: titledMeta(() => useLabel()('時間軸', 'Timeline'), { sidebar: true }),
   }))
 }
 

@@ -312,7 +312,7 @@ describe('TimelineView group rules', () => {
     await wrapper.find('.tlv__ev').trigger('click')
     await flushPromises()
 
-    expect(wrapper.find('.tef .nl-tag').text()).toContain('↓ 群組')
+    expect(wrapper.find('.tef .ob--group').text()).toContain('群組 Group')
     expect(wrapper.find('.tef input[type="text"]').attributes('disabled')).toBeDefined()
     expect(wrapper.find('button[aria-label^="覆寫標題"]').exists()).toBe(true)
   })

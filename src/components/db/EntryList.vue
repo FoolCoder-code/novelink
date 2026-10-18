@@ -14,6 +14,7 @@ import { useEntryNavigation } from '@/composables/useEntryNavigation'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
+import OriginBadge from '@/components/OriginBadge.vue'
 
 type SortKey = 'name' | 'mentions' | 'updated' | 'created'
 type ViewKey = 'list' | 'grid' | 'table'
@@ -112,7 +113,6 @@ function inheritedIn(g: Group): number {
 }
 
 function marker(s: EntrySummary): string {
-  if (s.source === 'group') return `↓ ${label('群組', 'Group')}`
   if (s.source === 'overridden') return `● ${label('覆寫', 'Overridden')}`
   return ''
 }
@@ -324,7 +324,8 @@ async function create() {
                         <span class="el__name-text">{{ s.name }}</span>
                         {{ ' ' }}
                         <span class="el__handle">@{{ s.handle }}</span>
-                        <span v-if="marker(s)" class="el__marker">{{ marker(s) }}</span>
+                        <OriginBadge v-if="s.source === 'group'" origin="group" />
+                        <span v-else-if="marker(s)" class="el__marker">{{ marker(s) }}</span>
                         <span v-if="s.handleConflict" class="el__marker" :title="label('群組有另一個條目使用相同代號', 'Another entry in the group uses this handle')">{{ label('代號衝突', 'Handle conflict') }}</span>
                       </span>
                       <span class="el__sub">{{ subtitle(s) }}</span>
@@ -351,7 +352,8 @@ async function create() {
                     </span>
                     <span class="el__sub">{{ subtitle(s) }}</span>
                     <span class="el__card-foot">
-                      <span class="el__marker">{{ marker(s) }}</span>
+                      <OriginBadge v-if="s.source === 'group'" origin="group" />
+                      <span v-else class="el__marker">{{ marker(s) }}</span>
                       <span class="el__mentions">{{ s.mentionCount }}</span>
                     </span>
                   </a>
@@ -381,7 +383,7 @@ async function create() {
                     </RouterLink>
                     <span v-if="s.handleConflict" class="el__marker" :title="label('群組有另一個條目使用相同代號', 'Another entry in the group uses this handle')">{{ label('代號衝突', 'Handle conflict') }}</span>
                   </td>
-                  <td>{{ sourceLabel(s.source) }}</td>
+                  <td><OriginBadge v-if="s.source === 'group'" origin="group" /><template v-else>{{ sourceLabel(s.source) }}</template></td>
                   <td class="el__mentions">{{ s.mentionCount }}</td>
                   <td v-for="slot in listSlots" :key="slot.id">{{ cellText(s, slot) }}</td>
                 </tr>

@@ -76,9 +76,9 @@ describe('EntryHeader', () => {
   })
 
   it('marks group and overridden sources with text and leaves own entries unmarked', async () => {
-    expect((await mountAt('/db/t1/e1', { source: 'group' })).find('.eh__mark').text()).toBe('↓ 群組 Group')
+    expect((await mountAt('/db/t1/e1', { source: 'group' })).find('.ob--group .ob__text').text()).toBe('群組 Group')
     expect((await mountAt('/db/t1/e1', { source: 'overridden' })).find('.eh__mark').text()).toBe('● 覆寫 Overridden')
-    expect((await mountAt('/db/t1/e1', { source: 'own' })).find('.eh__mark').exists()).toBe(false)
+    expect((await mountAt('/db/t1/e1', { source: 'own' })).find('.eh__mark, .ob--group').exists()).toBe(false)
   })
 
   it('copies the mention and shows feedback that clears after about 2 seconds', async () => {

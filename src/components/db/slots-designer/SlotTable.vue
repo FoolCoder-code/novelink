@@ -6,6 +6,7 @@ import { SLOT_KIND_LABELS } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
 import { isFixedRow, type DraftRow } from './useSlotsDraft'
 import { describeOptions } from './describeOptions'
+import OriginBadge from '@/components/OriginBadge.vue'
 
 const props = defineProps<{
   rows: DraftRow[]
@@ -45,12 +46,6 @@ function onRowClick(event: MouseEvent, key: string) {
   emit('select', key)
 }
 
-function originText(row: DraftRow): string {
-  if (row.origin === 'group') return label('群組', 'Group')
-  if (row.origin === 'overridden') return label('欄位已覆寫', 'Slot overridden')
-  return label('專案', 'Project')
-}
-
 function focusRow(key: string) {
   const index = props.rows.findIndex((row) => row.key === key)
   body.value?.querySelectorAll<HTMLButtonElement>('.st__name')[index]?.focus()
@@ -85,7 +80,9 @@ defineExpose({ focusRow })
               <button type="button" class="st__name">
                 {{ row.name }}
               </button>
-              <span v-if="row.origin !== 'own'" class="nl-tag st__origin" :class="{ 'st__origin--overridden': row.origin === 'overridden' }">{{ originText(row) }}</span>
+              <OriginBadge v-if="row.origin === 'group'" origin="group" class="st__origin" />
+              <OriginBadge v-else-if="row.origin !== 'own' && row.origin !== 'overridden'" origin="project" class="st__origin" />
+              <span v-else-if="row.origin === 'overridden'" class="nl-tag st__origin st__origin--overridden">{{ label('欄位已覆寫', 'Slot overridden') }}</span>
               <span v-if="errors[row.key]" class="nl-help nl-help--error st__error">{{ errors[row.key] }}</span>
             </td>
             <td><span class="st__kind">{{ SLOT_KIND_LABELS[row.kind] }}</span></td>

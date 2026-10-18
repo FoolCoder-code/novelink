@@ -2,6 +2,7 @@
 import { computed, useId } from 'vue'
 import type { SlotKind } from '@/api/world'
 import { SLOT_KIND_LABELS, type Options, type Value } from '@/db/slots'
+import OriginBadge from '@/components/OriginBadge.vue'
 import { FIELD_COMPONENTS } from './index'
 import { useLabel } from '@/i18n/label'
 import type { FieldState, RelationLookup } from './types'
@@ -43,12 +44,12 @@ const typeText = computed(() =>
   <div class="nl-slot">
     <div class="nl-slot__head">
       <label class="nl-slot__label" :for="controlId">{{ label }}<span v-if="required" class="nl-slot__req" aria-hidden="true"> *</span></label>
-      <span v-if="project" class="nl-tag">{{ bilingual('專案', 'Project') }}</span>
+      <OriginBadge v-if="project" origin="project" />
       <span v-if="slotOverridden" class="nl-tag">{{ bilingual('欄位已覆寫', 'Slot overridden') }}</span>
       <span class="nl-slot__type">{{ typeText }}</span>
     </div>
     <div v-if="state === 'inherited'" class="nl-slot__state">
-      <span class="nl-slot__mark">↓ {{ groupName || bilingual('群組', 'Group') }}</span>
+      <OriginBadge origin="group" :text="groupName || undefined" />
       <button type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="emit('override')">{{ bilingual('覆寫', 'Override') }}</button>
     </div>
     <div v-else-if="state === 'overridden'" class="nl-slot__state">

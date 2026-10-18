@@ -14,7 +14,6 @@ import { useToastStore } from '@/stores/toast'
 import { useTypeHealthStore } from '@/stores/typeHealth'
 import NewTypeDialog from './NewTypeDialog.vue'
 import TypeSidebar from './TypeSidebar.vue'
-import VersionSwitch from './VersionSwitch.vue'
 
 vi.mock('@/api/world')
 vi.mock('@/api/summary')
@@ -136,9 +135,9 @@ describe('TypeSidebar', () => {
     expect(tally.text()).toBe('24')
   })
 
-  it('mounts the version switch in the heading row', async () => {
+  it('keeps the version switch out of the heading row; the shell foot owns it', async () => {
     const { wrapper } = await setup()
-    expect(wrapper.findComponent(VersionSwitch).exists()).toBe(true)
+    expect(wrapper.find('.dbs__head .vs').exists()).toBe(false)
     expect(wrapper.find('.dbs__head h2').text()).toBe('設定庫 DB')
   })
 
@@ -250,11 +249,6 @@ describe('TypeSidebar', () => {
     expect(sfc).toMatch(
       /\.dbs__row:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--focus-ring\)[^}]*outline-offset:\s*-2px/,
     )
-  })
-
-  it('lets the header wrap so the VersionSwitch button never overflows the sidebar', () => {
-    const sfc = readFileSync(resolve(process.cwd(), 'src/components/db/TypeSidebar.vue'), 'utf8')
-    expect(sfc).toMatch(/\.dbs__head\s*\{[^}]*flex-wrap:\s*wrap/)
   })
 
   it('refreshes and opens the new type when the dialog creates one', async () => {

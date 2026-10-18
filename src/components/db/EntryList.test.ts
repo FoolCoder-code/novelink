@@ -233,7 +233,7 @@ describe('EntryList rows', () => {
 
   it('marks group and overridden entries with text markers', async () => {
     const { wrapper } = await setup()
-    expect(wrapper.text()).toContain('↓ 群組')
+    expect(wrapper.text()).toContain('群組 Group')
     expect(wrapper.text()).toContain('● 覆寫')
   })
 

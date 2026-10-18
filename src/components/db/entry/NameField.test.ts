@@ -91,7 +91,7 @@ describe('NameField', () => {
   it('shows the group name read-only with an override button for a group entry', async () => {
     const { wrapper } = mountField({ source: 'group' })
     expect(input(wrapper).attributes('readonly')).toBeDefined()
-    expect(wrapper.find('.nf__mark').text()).toBe('↓ 群組 Group')
+    expect(wrapper.find('.ob--group .ob__text').text()).toBe('群組 Group')
     await input(wrapper).setValue('Other')
     await input(wrapper).trigger('blur')
     await flushPromises()

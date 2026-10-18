@@ -26,6 +26,7 @@ import {
 import { formatMention } from '@/db/mention'
 import { useDbStore } from '@/stores/db'
 import { useToastStore } from '@/stores/toast'
+import OriginBadge from '@/components/OriginBadge.vue'
 
 type Direction = 'out' | 'in' | 'both'
 type AliasSide = RelationAlias['side']
@@ -653,7 +654,7 @@ onBeforeUnmount(() => clearTimeout(timer))
               </template>
               <span class="rt__sr">{{ directionWord(row) }}</span>
             </div>
-            <span v-if="isGroup(row)" class="rt__origin" :title="label('這是群組的關係，請在群組中修改', 'This relation belongs to the group')">↓ {{ label('群組', 'Group') }}</span>
+            <OriginBadge v-if="isGroup(row)" origin="group" class="rt__origin" :title="label('這是群組的關係，請在群組中修改', 'This relation belongs to the group')" />
           </td>
           <td class="rt__two-way">
             <template v-if="!isGroup(row)">

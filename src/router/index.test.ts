@@ -100,6 +100,14 @@ describe('app router', () => {
     expect(new Set(paths).size).toBe(paths.length)
   })
 
+  it('shows the sidebar on the timeline and graph pages in both windows', () => {
+    const router = createAppRouter(createMemoryHistory())
+    for (const path of ['/timeline', '/group/timeline', '/graph', '/group/graph']) {
+      const route = router.options.routes.find((r) => r.path === path)
+      expect(route?.meta?.sidebar, path).toBe(true)
+    }
+  })
+
   it('registers the DB layout for both prefixes with children', () => {
     const router = createAppRouter(createMemoryHistory())
     for (const prefix of ['/db', '/group/db']) {

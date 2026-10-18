@@ -4,6 +4,7 @@ import { RouterLink, useRoute } from 'vue-router'
 import type { EntrySource } from '@/api/world'
 import EntityShape from '@/components/db/EntityShape.vue'
 import { useLabel } from '@/i18n/label'
+import OriginBadge from '@/components/OriginBadge.vue'
 
 export type EntryTab = 'profile' | 'relations' | 'appearances'
 
@@ -42,7 +43,6 @@ const tabs = computed(() => [
 ])
 const mention = computed(() => `@${props.handle || props.entryName}`)
 const sourceMark = computed(() => {
-  if (props.source === 'group') return `↓ ${bilingual('群組', 'Group')}`
   if (props.source === 'overridden') return `● ${bilingual('覆寫', 'Overridden')}`
   return ''
 })
@@ -82,7 +82,8 @@ onUnmounted(() => {
           </span>
           <span class="eh__mention">{{ mention }}</span>
           <span v-if="handleConflict" class="eh__conflict">{{ bilingual('代號衝突', 'Handle conflict') }}</span>
-          <span v-if="sourceMark" class="eh__mark">{{ sourceMark }}</span>
+          <OriginBadge v-if="source === 'group'" origin="group" />
+          <span v-else-if="sourceMark" class="eh__mark">{{ sourceMark }}</span>
         </div>
       </div>
       <div class="eh__actions">
