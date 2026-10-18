@@ -62,6 +62,18 @@ describe('EventPreview', () => {
     expect(wrapper.findAll('button')).toHaveLength(0)
   })
 
+  it('truncates a complete date range to the event precision', () => {
+    const wrapper = mountPreview(
+      ev({
+        start: { year: 417, month: 3, day: 14, hour: 0 },
+        end: { year: 418, month: 1, day: 1, hour: 0 },
+        precision: 'month',
+      }),
+    )
+    expect(wrapper.text()).toContain('Y417-03 – Y418-01')
+    expect(wrapper.text()).not.toContain('Y417-03-14')
+  })
+
   it('shows the name, lane with its origin, the date range, precision, place and participants', () => {
     const wrapper = mountPreview(ev())
     expect(wrapper.find('.ep__title').text()).toBe('倉庫之夜')

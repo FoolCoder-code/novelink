@@ -1,5 +1,5 @@
 import type { Event, EventDate, EventInput, EffectiveEvent, Precision } from '@/api/timeline'
-import { clampDay, DAYS_PER_MONTH, formatDate, precisionFits, truncateTo } from './date'
+import { clampDay, DAYS_PER_MONTH, formatDate, precisionFits } from './date'
 import { draftFromEvent, emptyDraft, type EventDraft, type EventField, type SavePlan } from './draft'
 import { precisionOf, ticksPerYear, type Scale } from './scale'
 
@@ -322,7 +322,7 @@ function durationOf(units: number, scale: Scale): [string, string] {
 
 /** The tooltip text for a span, as `[zh, en]`, for example 「Y417-03 → Y418-01 · 10 個月」. Points have no duration. */
 export function describeSpan(span: Span, scale: Scale): [string, string] {
-  const shown = (date: EventDate) => formatDate(truncateTo(date, precisionOf(scale)))
+  const shown = (date: EventDate) => formatDate(date, precisionOf(scale))
   const from = shown(span.start)
   if (!span.end) return [from, from]
   const [zh, en] = durationOf(unitOf(span.end, scale) - unitOf(span.start, scale), scale)

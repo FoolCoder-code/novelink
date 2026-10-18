@@ -34,13 +34,14 @@ export function precisionFits(precision: Precision, date: EventDate): boolean {
   return PRECISION_ORDER.indexOf(precision) <= PRECISION_ORDER.indexOf(finestPrecision(date))
 }
 
-/** Displays only the filled fields, for example `Y417`, `Y417-03` or `Y417-03-14 23:00`. */
-export function formatDate(date: EventDate): string {
+/** Shows the fields down to `precision`, for example `Y417-03` at month. Without a precision it shows every filled field. */
+export function formatDate(date: EventDate, precision?: Precision | null): string {
+  const shown = precision ? truncateTo(date, precision) : date
   const pad = (n: number) => String(n).padStart(2, '0')
-  let text = `Y${date.year}`
-  if (date.month !== null) text += `-${pad(date.month)}`
-  if (date.day !== null) text += `-${pad(date.day)}`
-  if (date.hour !== null) text += ` ${pad(date.hour)}:00`
+  let text = `Y${shown.year}`
+  if (shown.month !== null) text += `-${pad(shown.month)}`
+  if (shown.day !== null) text += `-${pad(shown.day)}`
+  if (shown.hour !== null) text += ` ${pad(shown.hour)}:00`
   return text
 }
 

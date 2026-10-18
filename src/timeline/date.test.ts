@@ -51,10 +51,23 @@ describe('precision', () => {
 })
 
 describe('formatDate', () => {
-  it('shows only the filled fields', () => {
+  it('shows only the filled fields without a precision', () => {
     expect(formatDate(d(417))).toBe('Y417')
     expect(formatDate(d(417, 3))).toBe('Y417-03')
     expect(formatDate(d(417, 3, 14, 23))).toBe('Y417-03-14 23:00')
+    expect(formatDate(d(417, 3, 14, 23), null)).toBe('Y417-03-14 23:00')
+  })
+
+  it('truncates a complete date to the precision', () => {
+    const full = d(417, 3, 14, 23)
+    expect(formatDate(full, 'year')).toBe('Y417')
+    expect(formatDate(full, 'month')).toBe('Y417-03')
+    expect(formatDate(full, 'day')).toBe('Y417-03-14')
+    expect(formatDate(full, 'hour')).toBe('Y417-03-14 23:00')
+  })
+
+  it('keeps the stored values when the precision is finer than the fields', () => {
+    expect(formatDate(d(417, 3), 'day')).toBe('Y417-03')
   })
 })
 

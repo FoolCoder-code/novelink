@@ -516,6 +516,10 @@ describe('describeSpan', () => {
     ])
   })
 
+  it('shows complete dates down to the scale precision', () => {
+    expect(describeSpan(span(d(417, 3, 14, 0), d(418, 1, 1, 0)), 'month')[0]).toBe('Y417-03 → Y418-01 · 10 個月')
+  })
+
   it('uses the scale word for quarters and years and the singular for one unit', () => {
     expect(describeSpan(span(d(417), d(419)), 'year')[0]).toBe('Y417 → Y419 · 2 年')
     expect(describeSpan(span(d(417, 1), d(417, 4)), 'quarter')[1]).toBe('Y417-01 → Y417-04 · 1 quarter')
