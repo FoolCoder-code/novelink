@@ -855,6 +855,20 @@ mod tests {
     }
 
     #[test]
+    fn disabled_group_relation_leaves_alias_options_but_stays_derived() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, ann, bob, _) = seeded_group(dir.path());
+        let conn = attached(dir.path(), &gpath);
+        inherit(&conn, &bob).unwrap();
+        let id = group_relation_id(&conn, "師徒");
+        assert!(alias_options(&conn, &bob).unwrap().iter().any(|o| o.text == "徒弟甲"));
+        set_aliases_enabled(&conn, &id, false).unwrap();
+        assert!(!alias_options(&conn, &bob).unwrap().iter().any(|o| o.text == "徒弟甲"));
+        assert!(texts(&conn, &bob).contains(&"徒弟甲".to_string()));
+        assert!(texts(&conn, &ann).is_empty());
+    }
+
+    #[test]
     fn alias_switch_reads_the_group_value_until_the_project_overrides_it() {
         let dir = tempfile::tempdir().unwrap();
         let (gpath, ann, _, _) = seeded_group(dir.path());

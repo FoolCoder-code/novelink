@@ -568,8 +568,9 @@ pub fn list_alias_options_for_entry(
         "SELECT a.id, a.relation_id, a.text, a.sort, a.side
          FROM relation_aliases a
          JOIN relations r ON r.id = a.relation_id
-         WHERE (r.source_entry_id = ?1 AND r.bidirectional = 1 AND a.side = 'source')
-            OR (r.target_entry_id = ?1 AND a.side = 'target')
+         WHERE ((r.source_entry_id = ?1 AND r.bidirectional = 1 AND a.side = 'source')
+            OR (r.target_entry_id = ?1 AND a.side = 'target'))
+           AND r.alias_disabled = 0
          ORDER BY r.created_at, r.id, a.sort, a.id",
     )?;
     let rows = stmt.query_map([entry_id], alias_from_row)?;
@@ -856,6 +857,15 @@ mod tests {
         assert_eq!(options[0].relation_id, as_source.id);
         assert_eq!(options[1].text, "徒弟");
         assert!(list_alias_options_for_entry(&conn, "b").unwrap().is_empty());
+    }
+
+    #[test]
+    fn disabled_relations_leave_alias_options() {
+        let (_dir, conn) = group();
+        let rel = create_relation(&conn, "c", "a", "y").unwrap();
+        add_relation_alias_side(&conn, &rel.id, "target", "徒弟").unwrap();
+        set_relation_aliases_enabled(&conn, &rel.id, false).unwrap();
+        assert!(list_alias_options_for_entry(&conn, "a").unwrap().is_empty());
     }
 
     #[test]

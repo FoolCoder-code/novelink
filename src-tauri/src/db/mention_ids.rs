@@ -423,6 +423,17 @@ mod tests {
     }
 
     #[test]
+    fn disabled_relation_values_still_resolve() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = fixture(dir.path(), true);
+        let id = value(&f.conn, &f.ann, "弟子甲");
+        crate::db::relations::set_relation_aliases_enabled(&f.conn, &f.own_rel, false).unwrap();
+        let got = one(&f.conn, id_ref(&f.ann, Some(&id)));
+        assert_eq!(got.status, IdStatus::Ok);
+        assert_eq!(got.display_text.as_deref(), Some("弟子甲"));
+    }
+
+    #[test]
     fn group_value_resolves_only_from_the_holding_end() {
         let dir = tempfile::tempdir().unwrap();
         let f = fixture(dir.path(), true);
