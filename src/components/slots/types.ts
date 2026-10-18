@@ -8,12 +8,24 @@ export interface EntryRef {
   handle?: string
 }
 
+/** Shape, color and name of a type, for the marker on an entry of that type. */
+export interface TypeMark {
+  name: string
+  shape: string
+  color: string
+}
+
 /** Supplied by the page: names of known entries and a search for the relation picker. */
 export interface RelationLookup {
   names: Record<string, string>
+  /** A `null` type searches every type. */
   search: (query: string, typeId: string | null) => Promise<EntryRef[]>
   /** Opens the target entry. Without it, selected relation names are plain text. */
   open?: (id: string) => void
+  /** Marks entries of any-type relations. Entries with no known type have none. */
+  typeOf?: (id: string) => TypeMark | undefined
+  /** The entry that owns the field. Any-type results leave it out. */
+  ownerId?: string
 }
 
 /** Props shared by every field component in `fields/`. */

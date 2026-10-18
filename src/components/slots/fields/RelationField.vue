@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { X } from 'lucide-vue-next'
+import EntityShape from '@/components/db/EntityShape.vue'
 import { useLabel } from '@/i18n/label'
 import type { RelationOptions, Value } from '@/db/slots'
-import type { EntryRef, FieldProps } from '../types'
+import type { EntryRef, FieldProps, TypeMark } from '../types'
 
 const props = defineProps<FieldProps>()
 const emit = defineEmits<{ 'update:modelValue': [value: Value] }>()
@@ -23,7 +24,8 @@ let requestSeq = 0
 
 const multiple = computed(() => (props.options as RelationOptions).multiple)
 const targetTypeId = computed(() => (props.options as RelationOptions).targetTypeId)
-const editable = computed(() => !props.disabled && props.lookup !== undefined && targetTypeId.value !== null)
+const anyType = computed(() => targetTypeId.value === null)
+const editable = computed(() => !props.disabled && props.lookup !== undefined)
 
 const selectedIds = computed(() => {
   const raw = props.modelValue
@@ -32,18 +34,23 @@ const selectedIds = computed(() => {
 })
 
 const visible = computed(() =>
-  results.value.filter((entry) => !(multiple.value && selectedIds.value.includes(entry.id))),
+  results.value.filter(
+    (entry) =>
+      !(multiple.value && selectedIds.value.includes(entry.id)) &&
+      !(anyType.value && entry.id === props.lookup?.ownerId),
+  ),
 )
 const showList = computed(() => editable.value && isOpen.value && visible.value.length > 0)
 const activeIndex = computed(() => Math.min(active.value, Math.max(visible.value.length - 1, 0)))
 const listboxId = computed(() => `${props.inputId}-listbox`)
-const placeholder = computed(() => {
-  if (targetTypeId.value === null) return bilingual('尚未設定目標類型', 'Target type not set')
-  return editable.value ? bilingual('搜尋條目', 'Search') : ''
-})
+const placeholder = computed(() => (editable.value ? bilingual('搜尋條目', 'Search') : ''))
 
 function optionId(index: number): string {
   return `${props.inputId}-option-${index}`
+}
+
+function markOf(id: string): TypeMark | undefined {
+  return anyType.value ? props.lookup?.typeOf?.(id) : undefined
 }
 
 function nameOf(id: string): string | undefined {
@@ -77,11 +84,10 @@ function remember(entries: EntryRef[]) {
 
 async function runSearch() {
   const current = ++requestSeq
-  const typeId = targetTypeId.value
-  if (!props.lookup || typeId === null) return
+  if (!props.lookup) return
   let found: EntryRef[] = []
   try {
-    found = await props.lookup.search(query.value, typeId)
+    found = await props.lookup.search(query.value, targetTypeId.value)
   } catch {
     found = []
   }
@@ -189,6 +195,12 @@ onBeforeUnmount(() => {
         :class="{ 'nl-relation__pill--missing': isMissing(id) }"
         :title="isMissing(id) ? id : undefined"
       >
+        <EntityShape
+          v-if="markOf(id)"
+          :shape="markOf(id)?.shape ?? 'circle'"
+          :color="markOf(id)?.color ?? ''"
+          :label="markOf(id)?.name"
+        />
         <button v-if="canOpen(id)" type="button" class="nl-relation__open" @click="openEntry(id)">{{ pillText(id) }}</button>
         <span v-else>{{ pillText(id) }}</span>
         <button
@@ -247,6 +259,12 @@ onBeforeUnmount(() => {
         @click="pick(entry)"
         @mousemove="active = index"
       >
+        <EntityShape
+          v-if="markOf(entry.id)"
+          :shape="markOf(entry.id)?.shape ?? 'circle'"
+          :color="markOf(entry.id)?.color ?? ''"
+          :label="markOf(entry.id)?.name"
+        />
         {{ entry.name }}
       </div>
     </div>
@@ -328,6 +346,9 @@ onBeforeUnmount(() => {
   animation: nl-relation-in var(--dur-fast) var(--ease-out);
 }
 .nl-relation__option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   padding: 6px 8px;
   border-radius: var(--radius-sm);
   color: var(--ink);
