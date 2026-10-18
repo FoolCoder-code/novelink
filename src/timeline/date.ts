@@ -43,3 +43,20 @@ export function formatDate(date: EventDate): string {
   if (date.hour !== null) text += ` ${pad(date.hour)}:00`
   return text
 }
+
+/** Whether `year` is a Gregorian leap year. Negative years follow the same rule. */
+export function isLeapYear(year: number): boolean {
+  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+}
+
+/** Length of a Gregorian month. Used to clamp dates, not to place them. */
+export function daysInMonth(year: number, month: number): number {
+  if (month === 2) return isLeapYear(year) ? 29 : 28
+  return [4, 6, 9, 11].includes(month) ? 30 : 31
+}
+
+/** Lowers a day that the month does not have to its last day. Dates without a month or day pass through. */
+export function clampDay(date: EventDate): EventDate {
+  if (date.month === null || date.day === null) return date
+  return { ...date, day: Math.min(date.day, daysInMonth(date.year, date.month)) }
+}
