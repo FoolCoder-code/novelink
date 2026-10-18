@@ -5,12 +5,15 @@ export const GROUP_SCOPES = ['project', 'group'] as const
 
 export type GroupScope = (typeof GROUP_SCOPES)[number]
 
+/** `found`: the database is there and its name was read. `unreadable`: it is there but the name failed to read. */
+export type GroupMemberStatus = 'found' | 'unreadable' | 'missing'
+
 export interface GroupMember {
   projectId: string
   path: string
-  /** Read from the member file. Null when the file is missing or unreadable. */
+  /** Read from the member file. Null when the name cannot be read or the file is missing. */
   name: string | null
-  missing: boolean
+  status: GroupMemberStatus
 }
 
 export interface GroupSettings {

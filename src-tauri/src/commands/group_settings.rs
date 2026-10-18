@@ -1,5 +1,7 @@
 //! Group settings commands. Logic lives in `db::group_settings`; `*_impl` resolves the session and refuses projects.
 
+use std::path::Path;
+
 use crate::db::DbError;
 use crate::db::group_settings::{GroupSettings, GroupSettingsPatch, settings_patch, settings_read};
 use crate::ipc_error::IpcError;
@@ -15,10 +17,14 @@ fn group_only(s: &Session) -> Result<(), IpcError> {
     Ok(())
 }
 
-pub fn group_settings_get_impl(sessions: &Sessions, label: &str) -> Result<GroupSettings, IpcError> {
+pub fn group_settings_get_impl(
+    sessions: &Sessions,
+    label: &str,
+    registry: &Path,
+) -> Result<GroupSettings, IpcError> {
     sessions.with(label, |s| {
         group_only(s)?;
-        Ok(settings_read(s.conn())?)
+        Ok(settings_read(s.conn(), registry)?)
     })
 }
 
@@ -26,28 +32,31 @@ pub fn group_settings_set_impl(
     sessions: &Sessions,
     label: &str,
     patch: &GroupSettingsPatch,
+    registry: &Path,
 ) -> Result<GroupSettings, IpcError> {
     sessions.with(label, |s| {
         group_only(s)?;
-        Ok(settings_patch(s.conn(), patch)?)
+        Ok(settings_patch(s.conn(), patch, registry)?)
     })
 }
 
 #[tauri::command(async)]
 pub fn group_settings_get(
     window: tauri::Window,
+    app: tauri::AppHandle,
     state: tauri::State<'_, Sessions>,
 ) -> Result<GroupSettings, IpcError> {
-    group_settings_get_impl(&state, window.label())
+    group_settings_get_impl(&state, window.label(), &super::registry_path(&app)?)
 }
 
 #[tauri::command(async)]
 pub fn group_settings_set(
     window: tauri::Window,
+    app: tauri::AppHandle,
     state: tauri::State<'_, Sessions>,
     patch: GroupSettingsPatch,
 ) -> Result<GroupSettings, IpcError> {
-    group_settings_set_impl(&state, window.label(), &patch)
+    group_settings_set_impl(&state, window.label(), &patch, &super::registry_path(&app)?)
 }
 
 #[cfg(test)]
@@ -85,14 +94,18 @@ mod tests {
         serde_json::from_str(json).unwrap()
     }
 
+    fn registry(dir: &tempfile::TempDir) -> std::path::PathBuf {
+        dir.path().join("app.db")
+    }
+
     #[test]
     fn group_window_round_trips_settings() {
         let dir = tempfile::tempdir().unwrap();
         let sessions = Sessions::default();
         put_group(&sessions, "g", &dir.path().join("g.db"));
-        let after = group_settings_set_impl(&sessions, "g", &patch(r#"{"name":"Saga"}"#)).unwrap();
+        let after = group_settings_set_impl(&sessions, "g", &patch(r#"{"name":"Saga"}"#), &registry(&dir)).unwrap();
         assert_eq!(after.name, "Saga");
-        assert_eq!(group_settings_get_impl(&sessions, "g").unwrap(), after);
+        assert_eq!(group_settings_get_impl(&sessions, "g", &registry(&dir)).unwrap(), after);
     }
 
     #[test]
@@ -100,9 +113,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let sessions = Sessions::default();
         put_group(&sessions, "g", &dir.path().join("g.db"));
-        let result = group_settings_set_impl(&sessions, "g", &patch(r#"{"name":""}"#));
+        let result = group_settings_set_impl(&sessions, "g", &patch(r#"{"name":""}"#), &registry(&dir));
         assert_eq!(result.unwrap_err().code, "invalid");
-        assert_eq!(group_settings_get_impl(&sessions, "g").unwrap().name, "G");
+        assert_eq!(group_settings_get_impl(&sessions, "g", &registry(&dir)).unwrap().name, "G");
     }
 
     #[test]
@@ -110,17 +123,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let sessions = Sessions::default();
         put_project(&sessions, "p", &dir.path().join("p.db"));
-        let read = group_settings_get_impl(&sessions, "p").unwrap_err();
+        let read = group_settings_get_impl(&sessions, "p", &registry(&dir)).unwrap_err();
         assert_eq!(read.code, "invalid");
         assert_eq!(read.message, format!("invalid: {GROUP_ONLY}"));
-        let write = group_settings_set_impl(&sessions, "p", &patch(r#"{"name":"X"}"#));
+        let write = group_settings_set_impl(&sessions, "p", &patch(r#"{"name":"X"}"#), &registry(&dir));
         assert_eq!(write.unwrap_err().code, "invalid");
     }
 
     #[test]
     fn missing_window_reports_no_session() {
+        let dir = tempfile::tempdir().unwrap();
         let sessions = Sessions::default();
-        assert_eq!(group_settings_get_impl(&sessions, "w").unwrap_err().code, "noSession");
-        assert!(group_settings_set_impl(&sessions, "w", &GroupSettingsPatch::default()).is_err());
+        let reg = registry(&dir);
+        assert_eq!(group_settings_get_impl(&sessions, "w", &reg).unwrap_err().code, "noSession");
+        assert!(group_settings_set_impl(&sessions, "w", &GroupSettingsPatch::default(), &reg).is_err());
     }
 }
