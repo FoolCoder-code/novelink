@@ -73,6 +73,8 @@ const typeText = computed(() =>
 <style scoped>
 .nl-slot { min-width: 0; max-width: 100%; }
 .nl-slot__req { color: var(--danger); }
+.nl-slot__head { gap: var(--space-2); }
+.nl-slot__head > .nl-tag { align-self: baseline; }
 .nl-slot__state {
   display: flex;
   align-items: center;
