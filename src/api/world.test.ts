@@ -15,6 +15,7 @@ beforeEach(() => call.mockReset())
 // [wrapper, invocation, exact arguments passed to call]
 const cases: [string, () => Promise<unknown>, unknown[]][] = [
   ['listTypes', () => world.listTypes(), ['types_list']],
+  ['getTypeHealth', () => world.getTypeHealth(), ['type_health']],
   ['createType', () => world.createType('Character', '#fff', 'circle'), ['type_create', { name: 'Character', color: '#fff', shape: 'circle' }]],
   ['updateType', () => world.updateType('t1', 'Name', '#000', 'diamond'), ['type_update', { id: 't1', name: 'Name', color: '#000', shape: 'diamond' }]],
   ['deleteType', () => world.deleteType('t1'), ['type_delete', { id: 't1' }]],
@@ -120,7 +121,7 @@ const worldSource = read('src/api/world.ts')
 const wrapperCommands = [...worldSource.matchAll(/call<[^>]*>\('(\w+)'/g)].map((m) => m[1])
 
 it('finds the Rust commands', () => {
-  expect(rustCommands).toHaveLength(32)
+  expect(rustCommands).toHaveLength(33)
 })
 
 it.each(rustCommands)('wraps Rust command %s', (name) => {
