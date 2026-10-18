@@ -1,5 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { EffectiveRuleset } from '@/api/calendar'
 import type { DateRangeValue } from '@/db/slots'
@@ -32,8 +32,8 @@ function mountField(modelValue: DateRangeValue | null = null, props: Partial<Fie
 const PARTS = { year: 0, month: 1, day: 2, hour: 3 } as const
 
 /** A date part input. Start parts come first in the DOM, then end parts. */
-function part(wrapper: Wrapper, side: 'start' | 'end', name: keyof typeof PARTS) {
-  return wrapper.findAll('input.tef__num')[(side === 'start' ? 0 : 4) + PARTS[name]]
+function part(wrapper: Wrapper, side: 'start' | 'end', name: keyof typeof PARTS): DOMWrapper<HTMLInputElement> {
+  return wrapper.findAll('input.tef__num')[(side === 'start' ? 0 : 4) + PARTS[name]] as DOMWrapper<HTMLInputElement>
 }
 
 async function type(wrapper: Wrapper, side: 'start' | 'end', name: keyof typeof PARTS, text: string) {
@@ -52,7 +52,7 @@ describe('DateRangeField', () => {
   it('edits both ends and the precision as inputs', () => {
     const wrapper = mountField()
     expect(wrapper.findAll('input.tef__num')).toHaveLength(8)
-    expect(wrapper.get('select').exists()).toBe(true)
+    expect(wrapper.find('select').exists()).toBe(true)
     expect(wrapper.get('input#when').element.tagName).toBe('INPUT')
   })
 
@@ -165,6 +165,6 @@ describe('DateRangeField', () => {
 
   it('shows empty parts when the range is not set', () => {
     const wrapper = mountField(null)
-    for (const input of wrapper.findAll('input.tef__num')) expect(input.element.value).toBe('')
+    for (const input of wrapper.findAll<HTMLInputElement>('input.tef__num')) expect(input.element.value).toBe('')
   })
 })
