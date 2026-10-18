@@ -7,6 +7,7 @@ import { useLanguageStore } from '@/stores/language'
 import { navigationFor, type NavScope } from '@/shell/navigation'
 import GlobalSettingsView from '@/views/GlobalSettingsView.vue'
 import CalendarSettingsView from '@/views/settings/CalendarSettingsView.vue'
+import MetadataSettingsView from '@/views/settings/MetadataSettingsView.vue'
 import { createAppRouter } from './index'
 
 vi.mock('@/api/session')
@@ -215,6 +216,15 @@ describe('app router', () => {
       expect((await load()).default).toBe(CalendarSettingsView)
       expect(matched[0]?.props.default).toEqual({ own })
     }
+  })
+
+  it('routes /settings/project/metadata to the metadata view inside the project settings', async () => {
+    const router = createAppRouter(createMemoryHistory())
+    const matched = router.resolve('/settings/project/metadata').matched
+    expect(matched).toHaveLength(1)
+    expect(matched[0]?.meta.title).toBe('專案設定 · 中繼資料 Project settings · Metadata')
+    const load = matched[0]?.components?.default as () => Promise<{ default: unknown }>
+    expect((await load()).default).toBe(MetadataSettingsView)
   })
 
   it('routes /settings/global explicitly to the global settings view', async () => {
