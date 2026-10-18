@@ -42,7 +42,7 @@ import { draftFromEvent, draftIssue, emptyDraft, planSave, toInput, type EventDr
 import { ghostSpan } from '@/timeline/ghost'
 import { buildLayout } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
-import { laneMark, type LaneMark } from '@/timeline/lane'
+import { isLaneNameTaken, laneMark, type LaneMark } from '@/timeline/lane'
 import { legendOrigins, originOf, type TimelineOrigin as Origin } from '@/timeline/origin'
 import {
   adjacentOwnLane,
@@ -141,6 +141,7 @@ const draft = ref<EventDraft>(emptyDraft())
 const snapshot = ref('')
 const invalidField = ref<string | null>(null)
 const newLaneName = ref('')
+const renameInvalidId = ref<string | null>(null)
 const laneFormOpen = ref(false)
 const laneNameInvalid = ref(false)
 /** Visible left edge in axis years. Null opens the axis at its first event. */
@@ -612,6 +613,12 @@ function toggleLane(key: string) {
 
 async function renameLaneTo(id: string, name: string) {
   const next = name.trim()
+  renameInvalidId.value = null
+  if (isLaneNameTaken(next, lanes.value, id)) {
+    renameInvalidId.value = id
+    toast.push(labelNow('軌道名稱已存在', 'Lane name already exists'), 'error')
+    return
+  }
   if (!next) {
     toast.push(labelNow('軌道名稱不可為空', 'Lane name is required'), 'error')
     await loadEvents()
@@ -994,6 +1001,7 @@ onMounted(async () => {
           :lanes="laneOptions"
           :hidden="hiddenLanes"
           @toggle="toggleLane"
+          :invalid-key="renameInvalidId"
           @rename="renameLaneTo"
           @remove="removeLane"
           @move="moveLane"

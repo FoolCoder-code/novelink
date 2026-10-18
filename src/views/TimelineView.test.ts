@@ -471,6 +471,16 @@ describe('TimelineView scales, views and lanes', () => {
     expect(deleteLane).toHaveBeenCalledWith('l2')
   })
 
+  it('blocks a rename to another lane name and marks that field invalid', async () => {
+    events = []
+    const { wrapper } = await mountView()
+    await wrapper.find('.lm__toggle').trigger('click')
+    await wrapper.find('input.lm__name').setValue('林默')
+    await flushPromises()
+    expect(renameLane).not.toHaveBeenCalled()
+    expect(wrapper.find('input.lm__name').attributes('aria-invalid')).toBe('true')
+  })
+
   it('marks group lanes read-only, with no edit controls and no creation on them', async () => {
     vi.mocked(listLanes).mockResolvedValue([
       { id: 'l1', name: '主線', sort: 0, origin: 'own' },

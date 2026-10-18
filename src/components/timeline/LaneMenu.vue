@@ -10,7 +10,9 @@ export interface LaneOption {
   origin: 'own' | 'group' | 'none'
 }
 
-const props = defineProps<{ lanes: LaneOption[]; hidden: string[] }>()
+const props = withDefaults(defineProps<{ lanes: LaneOption[]; hidden: string[]; invalidKey?: string | null }>(), {
+  invalidKey: null,
+})
 
 const emit = defineEmits<{
   toggle: [key: string]
@@ -65,8 +67,10 @@ function onRename(key: string, event: Event) {
             <input
               v-if="lane.origin === 'own'"
               class="nl-input lm__name"
+              :class="{ 'lm__name--invalid': lane.key === invalidKey }"
               type="text"
               :value="lane.name"
+              :aria-invalid="lane.key === invalidKey ? 'true' : undefined"
               :aria-label="label('軌道名稱', 'Lane name')"
               @change="onRename(lane.key, $event)"
             />
@@ -103,6 +107,7 @@ function onRename(key: string, event: Event) {
 
 <style scoped>
 .lm { position: relative; }
+.lm__name--invalid { border-color: var(--danger); }
 .lm__count { margin-left: 4px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; }
 .lm__panel { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 300px; padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-2); box-shadow: var(--shadow-md); }
 .lm__list { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
