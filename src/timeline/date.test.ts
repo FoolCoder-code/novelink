@@ -11,8 +11,8 @@ import {
   formatDate,
   indexAt,
   isLeapYear,
+  dateAtPosition,
   ordinal,
-  unitAt,
   precisionFits,
 } from './date'
 
@@ -32,10 +32,11 @@ describe('ordinal', () => {
     expect(ordinal(d(416, 7))).toBeCloseTo(416 + 182 / 366)
   })
 
-  it('inverts to the unit it lies in, at each precision', () => {
-    expect(unitAt(ordinal(d(416, 3, 1)), 'day')).toBe(indexAt(d(416, 3, 1), 'day'))
-    expect(unitAt(ordinal(d(417, 12, 31, 23)) + 1e-9, 'hour')).toBe(indexAt(d(417, 12, 31, 23), 'hour'))
-    expect(unitAt(ordinal(d(417, 3, 14)) + 0.5 / 365, 'month')).toBe(indexAt(d(417, 3), 'month'))
+  it('inverts to the hour it lies in, so every precision reads it back', () => {
+    expect(dateAtPosition(ordinal(d(416, 3, 1)))).toEqual(d(416, 3, 1, 0))
+    expect(dateAtPosition(ordinal(d(417, 12, 31, 23)) + 1e-9)).toEqual(d(417, 12, 31, 23))
+    expect(indexAt(dateAtPosition(ordinal(d(417, 3, 14)) + 0.5 / 365), 'month')).toBe(indexAt(d(417, 3), 'month'))
+    expect(indexAt(dateAtPosition(ordinal(d(416, 3, 1))), 'day')).toBe(indexAt(d(416, 3, 1), 'day'))
   })
 
   it('keeps dates in the same year ordered', () => {

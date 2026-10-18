@@ -40,7 +40,7 @@ export function ghostSpan(
     source: 'own',
     overriddenFields: [],
   }
-  const layout = buildLayout([ghost], [lane], scale, zoom)
+  const layout = buildLayout([ghost], [lane], scale, zoom, { start: windowStart, years: viewYears })
   const item = layout.lanes[0].items[0]
   const px = layout.pxPerYear
   const left = item.x - (windowStart - layout.from) * px

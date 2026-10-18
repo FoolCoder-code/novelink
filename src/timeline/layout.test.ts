@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { EffectiveEvent, Event, EventDate, Lane } from '@/api/timeline'
 import { buildLayout } from './layout'
-import { pxPerYear } from './scale'
+import { clampStart, pxPerYear, SCALES, ticksPerYear, type Scale } from './scale'
 
 const PX_PER_YEAR = pxPerYear('year')
 
@@ -196,5 +196,35 @@ describe('buildLayout day and hour scales', () => {
     expect(days.pxPerYear).toBe(pxPerYear('day'))
     const hours = buildLayout(events, lanes, 'hour')
     expect(hours.ticks[1].label).toBe('Y416-01-01 01:00')
+  })
+})
+
+describe('buildLayout windowed ticks', () => {
+  it('builds only the hour ticks near the window for a 100-year range', () => {
+    const events = [ev('a', 'A', d(300), 'l1'), ev('b', 'B', d(399), 'l1')]
+    const window = { start: 350, years: 1200 / pxPerYear('hour') }
+    expect(buildLayout(events, lanes, 'hour', 1, window).ticks.length).toBeLessThan(500)
+  })
+
+  it('keeps every tick that the window shows, as the full list would', () => {
+    const events = [ev('a', 'A', d(414, 2, 3), 'l1'), ev('b', 'B', d(416, 11, 20), 'l2')]
+    let seed = 7
+    const random = () => {
+      seed = (seed * 16807) % 2147483647
+      return seed / 2147483647
+    }
+    for (const scale of SCALES as readonly Scale[]) {
+      const full = buildLayout(events, lanes, scale, 1).ticks
+      for (let i = 0; i < 25; i++) {
+        const { from, to } = buildLayout(events, lanes, scale, 1)
+        const years = 0.001 + random() * (to - from)
+        const start = from - 1 + random() * (to - from + 2)
+        const edge = 1 / ticksPerYear(scale)
+        const at = clampStart(start, { from, to, viewYears: years })
+        const shown = (t: { position: number }) => t.position >= at - edge && t.position <= at + years + edge
+        const windowed = buildLayout(events, lanes, scale, 1, { start, years }).ticks
+        expect(windowed.filter(shown)).toEqual(full.filter(shown))
+      }
+    }
   })
 })

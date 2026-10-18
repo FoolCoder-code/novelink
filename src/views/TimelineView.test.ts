@@ -811,6 +811,24 @@ describe('TimelineView draft ghost', () => {
     expect(ghostLane(ghosts(wrapper)[0])).toBe('l1')
   })
 
+  it('draws the edit ghost on the lane an own event sits on', async () => {
+    events = [ev('a', 'A', day(415, 1, 1), 'l2')]
+    const { wrapper } = await mountView()
+    await wrapper.find('.tlv__ev').trigger('click')
+    await flushPromises()
+    await openEditor()
+    expect(ghostLane(ghosts(wrapper)[0])).toBe('l2')
+  })
+
+  it('draws the edit ghost on the lane a group event sits on', async () => {
+    events = [ev('g', 'G', day(415, 1, 1), 'l2', 'group')]
+    const { wrapper } = await mountView()
+    await wrapper.find('.tlv__ev').trigger('click')
+    await flushPromises()
+    await openEditor()
+    expect(ghostLane(ghosts(wrapper)[0])).toBe('l2')
+  })
+
   it('keeps the ghost out of the focus order and the click path', async () => {
     const { wrapper } = await mountView()
     await openCreate(wrapper)

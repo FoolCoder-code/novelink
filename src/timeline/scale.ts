@@ -1,5 +1,5 @@
 import type { EventDate, Precision } from '@/api/timeline'
-import { dateAtIndex, formatDate, truncateTo, unitAt } from './date'
+import { dateAtIndex, dateAtPosition, formatDate, indexAt, truncateTo } from './date'
 
 /**
  * Scale units, coarse to fine. Every scale spaces its ticks `TICK_PX` apart, so the grid keeps one size and the
@@ -51,8 +51,13 @@ export function tickLabel(scale: Scale, date: EventDate): string {
 
 /** Index of the scale unit that contains `position`, counted from year 0. */
 export function unitIndex(position: number, scale: Scale): number {
-  if (scale === 'quarter') return Math.floor(unitAt(position, 'month') / 3)
-  return unitAt(position, precisionOf(scale))
+  return unitOfDate(dateAtPosition(position), scale)
+}
+
+/** Index of the scale unit that holds the start of `date`, counted from year 0. Missing fields count as the first unit. */
+export function unitOfDate(date: EventDate, scale: Scale): number {
+  if (scale === 'quarter') return Math.floor(indexAt(date, 'month') / 3)
+  return indexAt(date, precisionOf(scale))
 }
 
 /** Start of the scale unit with `index` from `unitIndex`, as a date at that unit's precision. */

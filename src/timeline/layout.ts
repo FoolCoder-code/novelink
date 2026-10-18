@@ -1,6 +1,6 @@
 import type { EffectiveEvent, EventDate, Lane } from '@/api/timeline'
 import { compareDates, indexAt, ordinal } from './date'
-import { pxPerYear, tickLabel, unitIndex, unitStart, type Scale } from './scale'
+import { clampStart, pxPerYear, tickLabel, ticksPerYear, unitIndex, unitStart, type Scale } from './scale'
 
 const MARKER_PX = 28
 const CHAR_PX = 12
@@ -38,8 +38,17 @@ export interface TimelineLayout {
   lanes: LaneLayout[]
 }
 
-/** Lays out scheduled events on a year axis at the scale and zoom, one row group per lane. Unscheduled events are left out. */
-export function buildLayout(events: EffectiveEvent[], lanes: Lane[], scale: Scale = 'year', zoom = 1): TimelineLayout {
+/** The visible window: its left edge (null opens at the first event) and its width in years. */
+export interface TickWindow {
+  start: number | null
+  years: number
+}
+
+/**
+ * Lays out scheduled events on a year axis at the scale and zoom, one row group per lane. Unscheduled events are left
+ * out. With a window, only the ticks in it are built, plus the unit on each edge.
+ */
+export function buildLayout(events: EffectiveEvent[], lanes: Lane[], scale: Scale = 'year', zoom = 1, window?: TickWindow): TimelineLayout {
   const px = pxPerYear(scale) * zoom
   const scheduled = events.filter((e) => e.event.start !== null)
   const extremes = scheduled.flatMap((e) => dateSpan(e.event.start, e.event.end))
@@ -57,7 +66,14 @@ export function buildLayout(events: EffectiveEvent[], lanes: Lane[], scale: Scal
   const unlaned = byLane.get(null)
   if (unlaned?.length) laneLayouts.push(layoutLane(null, unlaned, from, px))
 
-  return { from, to, pxPerYear: px, width: (to - from) * px, ticks: ticksBetween(from, to, scale), lanes: laneLayouts }
+  const ticks = window ? windowTicks(from, to, scale, window) : ticksBetween(from, to, scale)
+  return { from, to, pxPerYear: px, width: (to - from) * px, ticks, lanes: laneLayouts }
+}
+
+function windowTicks(from: number, to: number, scale: Scale, { start, years }: TickWindow): TimelineTick[] {
+  const edge = 1 / ticksPerYear(scale)
+  const left = clampStart(start ?? from, { from, to, viewYears: years })
+  return ticksBetween(Math.max(from, left - edge), Math.min(to, left + years + edge), scale)
 }
 
 function ticksBetween(from: number, to: number, scale: Scale): TimelineTick[] {

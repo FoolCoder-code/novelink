@@ -77,6 +77,7 @@ import {
   precisionOf,
   rangeOf,
   SCALES,
+  pxPerYear,
   stepStart,
   ticksPerYear,
   TICK_PX,
@@ -179,7 +180,9 @@ const sortOptions = computed<ViewBarOption[]>(() => [
 ])
 
 const selected = computed(() => events.value.find((e) => e.event.id === selectedId.value) ?? null)
-const layout = computed(() => buildLayout(events.value, lanes.value, scale.value, zoom.value))
+const layout = computed(() =>
+  buildLayout(events.value, lanes.value, scale.value, zoom.value, { start: viewStart.value, years: viewportPx.value / (pxPerYear(scale.value) * zoom.value) }),
+)
 const axisSpan = computed<AxisSpan>(() => ({
   from: layout.value.from,
   to: layout.value.to,
