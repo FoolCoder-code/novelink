@@ -3,6 +3,7 @@ import type { Event, EventInput, Lane, Relation, RelationAlias, RelationEnds } f
 import type { Appearance, FirstAppearance, ManuscriptNode, WordCounts } from '@/api/manuscript'
 import type { EffectiveRuleset, RulesetInput } from '@/api/calendar'
 import type { GraphData, GraphSettingsPatch, GraphSettings } from '@/api/graph'
+import { PROJECT_META_EMPTY, type ProjectMetaPatch } from '@/api/projectMeta'
 import type { EntryName, EntrySummary, OverviewAttention, TypeCount } from '@/api/summary'
 import type { ScanReport, SettingEntry } from '@/api/registry'
 import type { IdRef, IdResolution, Resolution } from '@/api/mention'
@@ -514,4 +515,6 @@ export const HANDLERS: Record<string, Handler> = {
   graph_positions_clear: () => undefined,
   graph_settings_get: (_args, world) => world.graphSettings,
   graph_settings_set: (args, world) => mergeGraphSettings(world.graphSettings, arg<GraphSettingsPatch>(args, 'patch')),
+  project_meta_get: () => structuredClone(PROJECT_META_EMPTY),
+  project_meta_set: (args) => ({ ...PROJECT_META_EMPTY, ...arg<ProjectMetaPatch>(args, 'patch') }),
 }

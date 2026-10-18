@@ -165,6 +165,11 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
         meta: titledMeta(() => useLabel()('專案設定', 'Project settings')),
       },
       {
+        path: '/settings/project/metadata',
+        component: () => import('@/views/settings/MetadataSettingsView.vue'),
+        meta: titledMeta(() => useLabel()('專案設定 · 中繼資料', 'Project settings · Metadata')),
+      },
+      {
         path: '/group/settings',
         component: () => import('@/views/settings/CalendarSettingsView.vue'),
         props: { own: 'group' },

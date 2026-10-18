@@ -20,6 +20,7 @@ pub mod mention_upgrade;
 mod open;
 pub mod orphans;
 pub mod registry;
+pub mod project_meta;
 pub mod project_slots;
 pub mod relations;
 pub mod save;

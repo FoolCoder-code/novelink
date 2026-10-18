@@ -61,8 +61,9 @@ describe('CalendarSettingsView', () => {
     const wrapper = await mountView('project')
     expect(wrapper.find('h1').text()).toBe('專案設定 · 曆法 Project settings · Calendar')
     expect(wrapper.find('.nl-settings-layout__nav-title').text()).toBe('專案設定 Project')
-    expect(wrapper.find('.nl-settings-layout__list').text()).toBe('曆法 Calendar')
-    expect(wrapper.find('.nl-settings-layout__list a').attributes('href')).toBe('/settings/project')
+    const links = wrapper.findAll('.nl-settings-layout__list a')
+    expect(links.map((link) => link.text())).toEqual(['曆法 Calendar', '中繼資料 Metadata'])
+    expect(links.map((link) => link.attributes('href'))).toEqual(['/settings/project', '/settings/project/metadata'])
     expect(wrapper.find('#calendar-list-title').exists()).toBe(true)
   })
 
@@ -71,6 +72,7 @@ describe('CalendarSettingsView', () => {
     expect(wrapper.find('h1').text()).toBe('群組設定 · 曆法 Group settings · Calendar')
     expect(wrapper.find('.nl-settings-layout__nav-title').text()).toBe('群組設定 Group')
     expect(wrapper.find('.nl-settings-layout__list a').attributes('href')).toBe('/group/settings')
+    expect(wrapper.findAll('.nl-settings-layout__list a').map((link) => link.text())).toEqual(['曆法 Calendar'])
   })
 
   it('disables Revert and Save until the draft changes', async () => {
