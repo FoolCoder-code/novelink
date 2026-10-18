@@ -1027,8 +1027,8 @@ describe('timeline event list and row gap', () => {
     wrapper.unmount()
   })
 
-  it('stacks a second row at the saved row gap', async () => {
-    vi.mocked(getSetting).mockResolvedValue('24')
+  it('stacks a second row at the saved row pitch', async () => {
+    vi.mocked(getSetting).mockResolvedValue('72')
     events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(415, 1), 'l1')]
     const { wrapper } = await mountView()
     expect((wrapper.find('[data-event-id="b"]').element as HTMLElement).style.top).toBe('76px')

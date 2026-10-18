@@ -6,13 +6,10 @@ const MARKER_PX = 28
 const CHAR_PX = 12
 const GAP_PX = 8
 /** A point marker plus its label, which ends 48px below the block top. */
-const POINT_FOOTPRINT_PX = 48
-const RANGE_BLOCK_PX = 28
-/** Height of one event block: the taller of a point with its label and a range bar. */
-export const BLOCK_PX = Math.max(POINT_FOOTPRINT_PX, RANGE_BLOCK_PX)
-/** Row pitch before the gap was counted from the block height. Saved gaps convert from it. */
-export const LEGACY_PITCH_PX = 48
-export const DEFAULT_ROW_GAP = 8
+export const POINT_FOOTPRINT_PX = 48
+/** Outer height of a range bar. */
+export const RANGE_BLOCK_PX = 28
+export const DEFAULT_ROW_PITCH = 56
 
 export interface PlacedEvent {
   event: EffectiveEvent
@@ -29,6 +26,10 @@ export interface LaneLayout {
   laneId: string | null
   items: PlacedEvent[]
   rows: number
+  /** Top of each stacking row, measured from the lane top. */
+  rowTops: number[]
+  /** Height of all rows, without the track padding. */
+  height: number
 }
 
 export interface TimelineTick {
@@ -42,8 +43,6 @@ export interface TimelineLayout {
   to: number
   pxPerYear: number
   width: number
-  /** Vertical pitch of one stacking row: block height plus the row gap. */
-  rowPx: number
   ticks: TimelineTick[]
   lanes: LaneLayout[]
 }
@@ -56,7 +55,8 @@ export interface TickWindow {
 
 /**
  * Lays out scheduled events on a year axis at the scale and zoom, one row group per lane. Unscheduled events are left
- * out. With a window, only the ticks in it are built, plus the unit on each edge. The row gap is the space between blocks.
+ * out. With a window, only the ticks in it are built, plus the unit on each edge. The row pitch is the distance between
+ * the starts of stacked rows, never less than the rows' content needs.
  */
 export function buildLayout(
   events: EffectiveEvent[],
@@ -64,7 +64,7 @@ export function buildLayout(
   scale: Scale = 'year',
   zoom = 1,
   window?: TickWindow,
-  rowGap = DEFAULT_ROW_GAP,
+  rowPitch = DEFAULT_ROW_PITCH,
 ): TimelineLayout {
   const px = pxPerYear(scale) * zoom
   const scheduled = events.filter((e) => e.event.start !== null)
@@ -79,12 +79,12 @@ export function buildLayout(
     byLane.set(key, [...(byLane.get(key) ?? []), e])
   }
 
-  const laneLayouts = lanes.map((lane) => layoutLane(lane.id, byLane.get(lane.id) ?? [], from, px))
+  const laneLayouts = lanes.map((lane) => layoutLane(lane.id, byLane.get(lane.id) ?? [], from, px, rowPitch))
   const unlaned = byLane.get(null)
-  if (unlaned?.length) laneLayouts.push(layoutLane(null, unlaned, from, px))
+  if (unlaned?.length) laneLayouts.push(layoutLane(null, unlaned, from, px, rowPitch))
 
   const ticks = window ? windowTicks(from, to, scale, window) : ticksBetween(from, to, scale)
-  return { from, to, pxPerYear: px, width: (to - from) * px, rowPx: BLOCK_PX + rowGap, ticks, lanes: laneLayouts }
+  return { from, to, pxPerYear: px, width: (to - from) * px, ticks, lanes: laneLayouts }
 }
 
 function windowTicks(from: number, to: number, scale: Scale, { start, years }: TickWindow): TimelineTick[] {
@@ -126,7 +126,7 @@ function clashes(a: PlacedEvent & { occupancy: Occupancy }, b: PlacedEvent & { o
   return a.span.left < b.span.right + GAP_PX && b.span.left < a.span.right + GAP_PX
 }
 
-function layoutLane(laneId: string | null, events: EffectiveEvent[], from: number, px: number): LaneLayout {
+function layoutLane(laneId: string | null, events: EffectiveEvent[], from: number, px: number, rowPitch: number): LaneLayout {
   const sorted = [...events].sort((a, b) => compareDates(a.event.start!, b.event.start!))
   const rows: (PlacedEvent & { occupancy: Occupancy })[][] = []
   const items = sorted.map((event) => {
@@ -140,7 +140,20 @@ function layoutLane(laneId: string | null, events: EffectiveEvent[], from: numbe
     rows[item.row].push(item)
     return item
   })
-  return { laneId, items: items.map(({ occupancy: _, ...placed }) => placed), rows: Math.max(rows.length, 1) }
+  const stacked = rows.length ? rows : [[]]
+  const rowTops: number[] = []
+  let height = 0
+  for (const row of stacked) {
+    rowTops.push(height)
+    height += rowHeight(row, rowPitch)
+  }
+  return { laneId, items: items.map(({ occupancy: _, ...placed }) => placed), rows: stacked.length, rowTops, height }
+}
+
+/** A row is at least as tall as its content: a range bar, or a point with its label. Empty rows count as points. */
+function rowHeight(row: (PlacedEvent & { occupancy: Occupancy })[], rowPitch: number): number {
+  const needsPoint = row.length === 0 || row.some((item) => item.occupancy.point)
+  return Math.max(needsPoint ? POINT_FOOTPRINT_PX : RANGE_BLOCK_PX, rowPitch)
 }
 
 /** Point labels sit centred under their marker, so they can reach left of `x`. Range labels sit inside the bar. */

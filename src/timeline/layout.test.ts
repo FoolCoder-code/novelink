@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { EffectiveEvent, Event, EventDate, Lane } from '@/api/timeline'
-import { BLOCK_PX, buildLayout, DEFAULT_ROW_GAP } from './layout'
+import { buildLayout, DEFAULT_ROW_PITCH, POINT_FOOTPRINT_PX, RANGE_BLOCK_PX } from './layout'
 import { clampStart, pxPerYear, SCALES, ticksPerYear, type Scale } from './scale'
 
 const PX_PER_YEAR = pxPerYear('year')
@@ -229,31 +229,37 @@ describe('buildLayout windowed ticks', () => {
   })
 })
 
-describe('buildLayout row gap', () => {
-  it('defaults to the 8px gap, so a row is 56px tall as before', () => {
-    expect(DEFAULT_ROW_GAP).toBe(8)
-    expect(buildLayout([], lanes).rowPx).toBe(56)
+describe('buildLayout row pitch', () => {
+  const ranges = [ev('a', 'A', d(1), 'l1', d(3)), ev('b', 'B', d(2), 'l1', d(4))]
+  const points = [ev('a', 'A', d(1), 'l1'), ev('b', 'B', d(1), 'l1')]
+  const mixed = [ev('p', 'P', d(1), 'l1'), ev('r', 'R', d(1), 'l1', d(3))]
+  const tops = (events: EffectiveEvent[], pitch?: number) => buildLayout(events, lanes, 'year', 1, undefined, pitch).lanes[0]!.rowTops
+
+  it('defaults to 56px a row for range, point, mixed and empty lanes', () => {
+    expect(DEFAULT_ROW_PITCH).toBe(56)
+    expect(tops(ranges)).toEqual([0, 56])
+    expect(tops(points)).toEqual([0, 56])
+    expect(tops(mixed)).toEqual([0, 56])
+    expect(buildLayout([], lanes).lanes[0]!.height).toBe(56)
   })
 
-  it('makes a row the block height plus the given gap', () => {
-    expect(BLOCK_PX).toBe(48)
-    expect(buildLayout([], lanes, 'year', 1, undefined, 0).rowPx).toBe(BLOCK_PX)
-    expect(buildLayout([], lanes, 'year', 1, undefined, 24).rowPx).toBe(BLOCK_PX + 24)
-    expect(buildLayout([], lanes, 'year', 1, undefined, 32).rowPx).toBe(BLOCK_PX + 32)
+  it('lets zero-pitch range rows touch edge to edge', () => {
+    expect(tops(ranges, 0)).toEqual([0, RANGE_BLOCK_PX])
   })
 
-  it('stacks zero-gap blocks edge to edge', () => {
-    const events = [ev('a', 'A', d(1), 'l1', d(3)), ev('b', 'B', d(2), 'l1', d(4))]
-    expect(buildLayout(events, lanes, 'year', 1, undefined, 0).lanes[0]!.items[1]!.row).toBe(1)
-    expect(buildLayout(events, lanes, 'year', 1, undefined, 0).rowPx).toBe(BLOCK_PX)
+  it('keeps point labels clear of the next row even at zero pitch', () => {
+    expect(tops(points, 0)).toEqual([0, POINT_FOOTPRINT_PX])
+    expect(tops(mixed, 0)).toEqual([0, POINT_FOOTPRINT_PX])
   })
 
-  it('moves a stacked item down by the row pitch at each gap', () => {
-    const events = [ev('a', 'A', d(1), 'l1', d(3)), ev('b', 'B', d(2), 'l1', d(4))]
-    const second = (gap: number) => buildLayout(events, lanes, 'year', 1, undefined, gap).lanes[0]!.items.find((i) => i.event.event.id === 'b')!
-    expect(second(4).row).toBe(1)
-    expect(buildLayout(events, lanes, 'year', 1, undefined, 4).rowPx).toBe(BLOCK_PX + 4)
-    expect(buildLayout(events, lanes, 'year', 1, undefined, 16).rowPx).toBe(BLOCK_PX + 16)
-    expect(second(16).row).toBe(1)
+  it('follows the chosen pitch above the minimum', () => {
+    expect(tops(ranges, 32)).toEqual([0, 32])
+    expect(tops(points, 64)).toEqual([0, 64])
+  })
+
+  it('sizes each row by its own content, not by the lane', () => {
+    const lane = buildLayout([ev('r', 'R', d(1), 'l1', d(3)), ev('p', 'P', d(2), 'l1')], lanes, 'year', 1, undefined, 0).lanes[0]!
+    expect(lane.rowTops).toEqual([0, RANGE_BLOCK_PX])
+    expect(lane.height).toBe(RANGE_BLOCK_PX + POINT_FOOTPRINT_PX)
   })
 })

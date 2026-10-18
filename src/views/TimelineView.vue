@@ -183,7 +183,7 @@ const sortOptions = computed<ViewBarOption[]>(() => [
 
 const selected = computed(() => events.value.find((e) => e.event.id === selectedId.value) ?? null)
 const layout = computed(() =>
-  buildLayout(events.value, lanes.value, scale.value, zoom.value, { start: viewStart.value, years: viewportPx.value / (pxPerYear(scale.value) * zoom.value) }, timelineLayout.rowGap),
+  buildLayout(events.value, lanes.value, scale.value, zoom.value, { start: viewStart.value, years: viewportPx.value / (pxPerYear(scale.value) * zoom.value) }, timelineLayout.rowPitch),
 )
 const axisSpan = computed<AxisSpan>(() => ({
   from: layout.value.from,
@@ -1137,7 +1137,7 @@ onMounted(async () => {
               class="tlv__track"
               :data-lane-key="laneKeyOf(lane.laneId)"
               :class="{ 'tlv__track--target': isDragTarget(lane.laneId) }"
-              :style="{ width: `${layout.width}px`, height: `${lane.rows * layout.rowPx + 8}px`, backgroundSize: `${tickPx}px 100%`, transform: trackTransform }"
+              :style="{ width: `${layout.width}px`, height: `${lane.height + 8}px`, backgroundSize: `${tickPx}px 100%`, transform: trackTransform }"
               @pointerdown="onTrackDown($event, lane.laneId)"
               @pointermove="onTrackMove"
               @pointerup="onTrackUp"
@@ -1166,7 +1166,7 @@ onMounted(async () => {
                 }"
                 :style="{
                   left: `${item.x}px`,
-                  top: `${item.row * layout.rowPx + 4}px`,
+                  top: `${lane.rowTops[item.row]! + 4}px`,
                   width: item.event.event.end ? `${item.width}px` : undefined,
                 }"
                 :aria-pressed="item.event.event.id === selectedId"
