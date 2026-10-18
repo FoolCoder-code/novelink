@@ -6,6 +6,7 @@ import {
   type Descriptor,
   describeCaptureKey,
   describeKeyEvent,
+  defaultKeybinds,
   describeModifierKey,
   formatKeybind,
   isKeybindHeld,
@@ -160,7 +161,7 @@ describe('persistence', () => {
   it('writes the bindings under one registry key', async () => {
     const store = useKeybindsStore()
     await store.setPrimary('linkPickerDown', plain('k'))
-    expect(setSetting).toHaveBeenCalledWith('keybinds.linkPicker', JSON.stringify(store.bindings))
+    expect(setSetting).toHaveBeenCalledWith('keybinds', JSON.stringify(store.bindings))
   })
 
   it('loads a saved map', async () => {
@@ -169,7 +170,7 @@ describe('persistence', () => {
     vi.mocked(getSetting).mockResolvedValue(JSON.stringify(saved))
     const store = useKeybindsStore()
     await store.load()
-    expect(getSetting).toHaveBeenCalledWith('keybinds.linkPicker')
+    expect(getSetting).toHaveBeenCalledWith('keybinds')
     expect(store.keyMap.down).toEqual([{ ...plain('j'), ctrl: true }])
   })
 
@@ -201,6 +202,84 @@ describe('persistence', () => {
     const store = useKeybindsStore()
     await store.load()
     expect(store.keyMap.down).toEqual([plain('ArrowDown')])
+  })
+})
+
+describe('legacy keybinds.linkPicker migration', () => {
+  const ctrlJ = { ...plain('j'), ctrl: true }
+  const legacyJson = JSON.stringify({ linkPickerDown: { primary: ctrlJ, secondary: [] } })
+  const stored = (values: Record<string, string>) =>
+    vi.mocked(getSetting).mockImplementation(async (key: string) => values[key] ?? null)
+
+  it('writes nothing on a fresh install and keeps the defaults', async () => {
+    const store = useKeybindsStore()
+    await store.load()
+    expect(store.keyMap.down).toEqual([plain('ArrowDown')])
+    expect(setSetting).not.toHaveBeenCalled()
+  })
+
+  it('copies a legacy-only value to the new key, and later edits write only the new key', async () => {
+    stored({ 'keybinds.linkPicker': legacyJson })
+    const store = useKeybindsStore()
+    await store.load()
+    expect(store.keyMap.down).toEqual([ctrlJ])
+    expect(setSetting).toHaveBeenCalledTimes(1)
+    expect(setSetting).toHaveBeenCalledWith('keybinds', JSON.stringify(store.bindings))
+
+    vi.mocked(setSetting).mockClear()
+    await store.setPrimary('linkPickerUp', plain('k'))
+    expect(setSetting).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(setSetting).mock.calls[0]![0]).toBe('keybinds')
+    expect(vi.mocked(setSetting).mock.calls.map(([key]) => key)).not.toContain('keybinds.linkPicker')
+  })
+
+  it('uses the new key and ignores the legacy key when both exist', async () => {
+    const newer = JSON.stringify({ linkPickerDown: { primary: plain('j'), secondary: [] } })
+    stored({ keybinds: newer, 'keybinds.linkPicker': legacyJson })
+    const store = useKeybindsStore()
+    await store.load()
+    expect(store.keyMap.down).toEqual([plain('j')])
+    expect(setSetting).not.toHaveBeenCalled()
+  })
+
+  it('writes the defaults to the new key when the legacy value is corrupt', async () => {
+    stored({ 'keybinds.linkPicker': '{not json' })
+    const store = useKeybindsStore()
+    await store.load()
+    expect(store.keyMap.down).toEqual([plain('ArrowDown')])
+    expect(setSetting).toHaveBeenCalledWith('keybinds', JSON.stringify(defaultKeybinds()))
+  })
+
+  it('keeps the migrated value for this session when the copy fails', async () => {
+    stored({ 'keybinds.linkPicker': legacyJson })
+    vi.mocked(setSetting).mockRejectedValueOnce({ code: 'sqlite', message: 'db busy' })
+    const store = useKeybindsStore()
+    await store.load()
+    expect(store.keyMap.down).toEqual([ctrlJ])
+  })
+
+  it('resets to defaults in the new key and leaves the legacy key untouched', async () => {
+    stored({ 'keybinds.linkPicker': legacyJson })
+    const store = useKeybindsStore()
+    await store.load()
+    expect(await store.resetAll()).toBe(true)
+    expect(setSetting).toHaveBeenLastCalledWith('keybinds', JSON.stringify(defaultKeybinds()))
+    expect(vi.mocked(setSetting).mock.calls.map(([key]) => key)).not.toContain('keybinds.linkPicker')
+
+    stored({ keybinds: JSON.stringify(defaultKeybinds()), 'keybinds.linkPicker': legacyJson })
+    setActivePinia(createPinia())
+    const reloaded = useKeybindsStore()
+    await reloaded.load()
+    expect(reloaded.keyMap.down).toEqual([plain('ArrowDown')])
+  })
+
+  it('resets one action and writes the whole map to the new key', async () => {
+    stored({ 'keybinds.linkPicker': legacyJson })
+    const store = useKeybindsStore()
+    await store.load()
+    expect(await store.resetKeybind('linkPickerDown')).toBe(true)
+    expect(store.keyMap.down).toEqual([plain('ArrowDown')])
+    expect(vi.mocked(setSetting).mock.calls.at(-1)![0]).toBe('keybinds')
   })
 })
 

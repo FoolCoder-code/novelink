@@ -4,7 +4,9 @@ import { getSetting, setSetting } from '@/api/registry'
 import { labelNow } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
 
-const STORAGE_KEY = 'keybinds.linkPicker'
+const STORAGE_KEY = 'keybinds'
+/** Key used before timeline bindings joined. Read once to migrate, never written again. */
+const LEGACY_STORAGE_KEY = 'keybinds.linkPicker'
 const MODIFIER_NAMES = ['ctrl', 'alt', 'shift', 'meta'] as const
 const MODIFIER_KEYS = new Set(['Control', 'Alt', 'AltGraph', 'Shift', 'Meta', 'OS'])
 const UNBINDABLE_KEYS = new Set(['Escape', 'Dead', 'Unidentified', 'Process'])
@@ -234,10 +236,25 @@ export const useKeybindsStore = defineStore('keybinds', () => {
     return commit({ ...bindings.value, [action]: next })
   }
 
+  /** Reads the current key. When it is missing, migrates the legacy key once and copies its validated value over. */
+  async function readSaved(): Promise<KeybindMap> {
+    const saved = await getSetting(STORAGE_KEY)
+    if (saved !== null) return parseKeybinds(saved)
+    const legacy = await getSetting(LEGACY_STORAGE_KEY)
+    if (legacy === null) return defaultKeybinds()
+    const migrated = parseKeybinds(legacy)
+    try {
+      await setSetting(STORAGE_KEY, JSON.stringify(migrated))
+    } catch {
+      // The legacy key stays, so the next launch migrates again.
+    }
+    return migrated
+  }
+
   /** Loads the saved bindings. Missing, corrupt or conflicting data falls back to defaults. */
   async function load() {
     try {
-      bindings.value = parseKeybinds(await getSetting(STORAGE_KEY))
+      bindings.value = await readSaved()
     } catch {
       bindings.value = defaultKeybinds()
     }
