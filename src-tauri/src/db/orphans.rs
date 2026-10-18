@@ -105,7 +105,7 @@ pub fn prune_orphan_rows(conn: &Connection) -> Result<usize> {
 mod tests {
     use super::*;
     use crate::db::effective_entries::set_override;
-    use crate::db::entries::{create_entry, set_value};
+    use crate::db::entries::{create_entry, delete_entry, set_value};
     use crate::db::project_slots::create_project_slot;
     use crate::db::types::{SlotKind, create_type, delete_type};
     use crate::db::{
@@ -292,8 +292,9 @@ mod tests {
     #[test]
     fn project_slots_of_a_removed_group_type_go_with_their_values() {
         let dir = tempfile::tempdir().unwrap();
-        let (conn, gpath, type_id, slot_id, _) = project_with_slot(dir.path());
+        let (conn, gpath, type_id, slot_id, ann_id) = project_with_slot(dir.path());
         let g = open_group(&gpath).unwrap();
+        delete_entry(&g, &ann_id).unwrap();
         delete_type(&g, &type_id).unwrap();
         drop(g);
 
