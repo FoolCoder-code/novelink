@@ -7,7 +7,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
 use super::entries::Entry;
-use super::handle::{KEY_IN_USE, clean_key, normalize_key};
+use super::handle::{KEY_IN_USE, clean_key, normalize_key, normalize_nfc};
 use super::ids::new_id;
 use super::open::{DbError, Result};
 use super::project_slots::{is_project_slot, write_group_value};
@@ -16,6 +16,7 @@ use super::schema::GROUP_MIGRATIONS;
 use super::tx::begin_write;
 
 pub const GROUP_ONLY: &str = "group data can only be changed from the group";
+const MAX_NAME_CHARS: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -329,6 +330,46 @@ pub fn revert_override(conn: &Connection, group_entry_id: &str, slot_id: &str) -
     Ok(())
 }
 
+/// Sets the project's name for a group entry. The name is trimmed and NFC. The handle is not changed.
+pub fn set_name_override(
+    conn: &Connection,
+    group_entry_id: &str,
+    name: &str,
+) -> Result<EffectiveEntry> {
+    let name = normalize_nfc(name.trim());
+    if name.is_empty() {
+        return Err(DbError::Invalid("名稱不可為空 Name is empty".into()));
+    }
+    if name.chars().count() > MAX_NAME_CHARS {
+        return Err(DbError::Invalid(format!(
+            "name is longer than {MAX_NAME_CHARS} characters"
+        )));
+    }
+    let tx = begin_write(conn)?;
+    ensure_group_entry(&tx, group_entry_id)?;
+    tx.execute(
+        "INSERT INTO main.entry_name_overrides (group_entry_id, name) VALUES (?1, ?2)
+         ON CONFLICT(group_entry_id) DO UPDATE SET name = excluded.name",
+        params![group_entry_id, name],
+    )?;
+    let entry = get_effective_entry(&tx, group_entry_id)?;
+    tx.commit()?;
+    Ok(entry)
+}
+
+/// Deletes the project's name, so the group's name applies again. A missing row is fine.
+pub fn clear_name_override(conn: &Connection, group_entry_id: &str) -> Result<EffectiveEntry> {
+    let tx = begin_write(conn)?;
+    ensure_group_entry(&tx, group_entry_id)?;
+    tx.execute(
+        "DELETE FROM main.entry_name_overrides WHERE group_entry_id = ?1",
+        [group_entry_id],
+    )?;
+    let entry = get_effective_entry(&tx, group_entry_id)?;
+    tx.commit()?;
+    Ok(entry)
+}
+
 pub fn list_overrides(conn: &Connection, group_entry_id: &str) -> Result<Vec<String>> {
     let mut stmt = conn.prepare(
         "SELECT slot_id FROM main.entry_value_overrides
@@ -600,6 +641,71 @@ mod tests {
         g.execute("UPDATE entries SET name = '' WHERE id = ?1", [&ann])
             .unwrap();
         assert_eq!(get_effective_entry(&conn, &ann).unwrap().name, "Ann");
+    }
+
+    fn raw_group_name(gpath: &Path, id: &str) -> String {
+        let g = open_group(gpath).unwrap();
+        g.query_row("SELECT name FROM entries WHERE id = ?1", [id], |r| r.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn name_override_wins_on_every_read_and_clear_restores() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid, ann) = seeded_group(dir.path());
+        let conn = attached_project(dir.path(), &gid, &gpath);
+        conn.execute_batch(&format!(
+            "INSERT INTO manuscript_nodes (id, kind, title) VALUES ('sc1', 'scene', 'S');
+             INSERT INTO mentions (id, scene_id, entry_id, alias_id, position) VALUES ('m1', 'sc1', '{ann}', NULL, 0);"
+        ))
+        .unwrap();
+        let before = get_effective_entry(&conn, &ann).unwrap();
+        let graph_before = crate::db::graph::graph_data(&conn).unwrap().version;
+
+        let name = "Caf\u{e9}";
+        let set = set_name_override(&conn, &ann, "  Cafe\u{301}  ").unwrap();
+        assert_eq!(set.name, name);
+        assert_eq!(set.handle, before.handle);
+        assert_eq!(set.source, EntrySource::Overridden);
+        assert!(list_effective_entries(&conn, None).unwrap().iter().any(|e| e.id == ann && e.name == name));
+        assert_eq!(get_effective_entry(&conn, &ann).unwrap().name, name);
+        assert_eq!(crate::db::summary::entry_names(&conn, std::slice::from_ref(&ann)).unwrap()[0].name, name);
+        assert_eq!(crate::db::summary::entries_summary(&conn, None).unwrap().iter().find(|e| e.id == ann).unwrap().name, name);
+        let graph = crate::db::graph::graph_data(&conn).unwrap();
+        assert_eq!(graph.nodes.iter().find(|n| n.id == ann).unwrap().name, name);
+        assert_ne!(graph.version, graph_before);
+        let appearances = crate::db::manuscript::scene_appearances(&conn, "sc1").unwrap();
+        assert_eq!(appearances[0].name.as_deref(), Some(name));
+
+        set_name_override(&conn, &ann, "Second").unwrap();
+        assert_ne!(crate::db::graph::graph_data(&conn).unwrap().version, graph.version);
+
+        let cleared = clear_name_override(&conn, &ann).unwrap();
+        assert_eq!((cleared.name.as_str(), cleared.source), ("Ann", EntrySource::Group));
+        assert_eq!(cleared.handle, before.handle);
+        assert!(clear_name_override(&conn, &ann).is_ok());
+        assert_eq!(raw_group_name(&gpath, &ann), "Ann");
+    }
+
+    #[test]
+    fn name_override_validates_and_only_targets_group_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid, ann) = seeded_group(dir.path());
+        let conn = attached_project(dir.path(), &gid, &gpath);
+        assert!(matches!(set_name_override(&conn, &ann, " \t "), Err(DbError::Invalid(_))));
+        let too_long = "字".repeat(MAX_NAME_CHARS + 1);
+        assert!(matches!(set_name_override(&conn, &ann, &too_long), Err(DbError::Invalid(_))));
+        let at_limit = "字".repeat(MAX_NAME_CHARS);
+        assert_eq!(set_name_override(&conn, &ann, &at_limit).unwrap().name, at_limit);
+        assert!(matches!(set_name_override(&conn, "missing", "X"), Err(DbError::NotFound(_))));
+        assert!(matches!(clear_name_override(&conn, "missing"), Err(DbError::NotFound(_))));
+        let own = create_entry(&conn, "t1", Some("Mine")).unwrap();
+        assert!(matches!(set_name_override(&conn, &own.id, "X"), Err(DbError::NotFound(_))));
+        assert_eq!(raw_group_name(&gpath, &ann), "Ann");
+
+        let plain_dir = tempfile::tempdir().unwrap();
+        let plain = plain_project(plain_dir.path());
+        assert!(matches!(set_name_override(&plain, &ann, "X"), Err(DbError::NotFound(_))));
     }
 
     #[test]

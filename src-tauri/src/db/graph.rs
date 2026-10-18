@@ -139,7 +139,8 @@ fn version(conn: &Connection, schemas: &[&str]) -> Result<String> {
         .map(|s| {
             let extra = if *s == "main" && schemas.len() > 1 {
                 " || ',' || (SELECT COUNT(*) FROM main.entry_value_overrides)
-                  || ',' || (SELECT COUNT(*) FROM main.entry_name_overrides)"
+                  || ',' || (SELECT COALESCE(group_concat(group_entry_id || '=' || name, ','), '')
+                             FROM main.entry_name_overrides)"
             } else {
                 ""
             };
