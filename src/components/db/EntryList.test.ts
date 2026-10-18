@@ -262,6 +262,61 @@ describe('EntryList rows', () => {
   })
 })
 
+describe('EntryList handle', () => {
+  const ruleOf = (selector: string) => {
+    const sfc = readFileSync(resolve(process.cwd(), 'src/components/db/EntryList.vue'), 'utf8')
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return new RegExp(`${escaped}\\s*\\{([^}]*)\\}`).exec(sfc)?.[1] ?? ''
+  }
+
+  it('shows the handle after the name in own, group and overridden rows', async () => {
+    const summaries = [
+      entry('e1', '林默', { handle: 'lin-mo' }),
+      entry('e2', '沈舟', { handle: 'shen-zhou', source: 'group' }),
+      entry('e3', '蘇禾', { handle: 'su-he', source: 'overridden' }),
+    ]
+    const { wrapper } = await setup('/db/t-char', { summaries })
+    const handles = wrapper.findAll('.el__row .el__handle').map((h) => h.text())
+    expect([...handles].sort()).toEqual(['@lin-mo', '@shen-zhou', '@su-he'])
+    const rowFor = (name: string) => wrapper.findAll('.el__row').find((r) => r.text().includes(name))!
+    expect(rowFor('沈舟').find('.el__handle').text()).toBe('@shen-zhou')
+    expect(rowFor('蘇禾').find('.el__handle').text()).toBe('@su-he')
+  })
+
+  it('puts the handle in the row accessible text after the name', async () => {
+    const { wrapper } = await setup('/db/t-char', { summaries: [entry('e1', '林默', { handle: 'lin-mo' })] })
+    const link = wrapper.find('.el__row')
+    expect(link.text().replace(/\s+/g, ' ')).toContain('林默 @lin-mo')
+    expect(wrapper.find('.el__row .el__name-text').text()).toBe('林默')
+  })
+
+  it('keeps the handle outside the truncating name text', async () => {
+    const { wrapper } = await setup()
+    const handle = wrapper.find('.el__row .el__handle')
+    expect(handle.element.parentElement!.classList).toContain('el__name')
+    expect(handle.element.previousElementSibling!.classList).toContain('el__name-text')
+  })
+
+  it('truncates the name before the handle with ellipsis and no wrap', () => {
+    const nameText = ruleOf('.el__name-text')
+    expect(nameText).toMatch(/min-width:\s*0/)
+    expect(nameText).toMatch(/text-overflow:\s*ellipsis/)
+    expect(nameText).toMatch(/white-space:\s*nowrap/)
+    const handle = ruleOf('.el__handle')
+    expect(handle).toMatch(/flex:\s*none/)
+    expect(handle).toMatch(/white-space:\s*nowrap/)
+    expect(handle).toMatch(/font-size:\s*11px/)
+    expect(handle).toMatch(/font-family:\s*var\(--font-mono\)/)
+    expect(handle).toMatch(/color:\s*var\(--ink-muted\)/)
+  })
+
+  it('keeps name search matching names only', async () => {
+    const { wrapper } = await setup('/db/t-char', { summaries: [entry('e1', '林默', { handle: 'lin-mo' })] })
+    await wrapper.find('input[type="search"]').setValue('lin-mo')
+    expect(wrapper.findAll('.el__row')).toHaveLength(0)
+  })
+})
+
 describe('EntryList search', () => {
   it('filters names case-insensitively', async () => {
     const summaries = [entry('e1', 'Alpha'), entry('e2', 'beta'), entry('e3', 'alphabet')]
