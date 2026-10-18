@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { FolderOpen, FolderX } from 'lucide-vue-next'
 import type { GroupRecord } from '@/api/registry'
 import { useLabel } from '@/i18n/label'
@@ -19,6 +19,16 @@ const statusText = computed(() => {
   if (status.value === 'missing') return label('找不到', 'Missing')
   return status.value === 'open' ? label('使用中', 'In use') : label('未開啟', 'Not open')
 })
+
+const menuOpen = ref(false)
+function removeText(): string {
+  return label('從清單移除（資料夾與專案保留）', 'Remove from list (folder and projects kept)')
+}
+
+function fromMenu(action: () => void) {
+  menuOpen.value = false
+  action()
+}
 </script>
 
 <template>
@@ -39,13 +49,28 @@ const statusText = computed(() => {
     <nav class="gh__actions" :aria-label="label('群組動作', 'Group actions')">
       <template v-if="group.missing">
         <button type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="emit('locate', group)">{{ label('重新定位', 'Locate') }}</button>
-        <button type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="emit('forget', group)">{{ label('從清單移除（不刪除檔案）', 'Remove from list (files kept)') }}</button>
+        <button type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="emit('forget', group)">{{ removeText() }}</button>
       </template>
       <template v-else>
         <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" @click="emit('navigate', 'db')">{{ label('設定庫', 'DB') }}</button>
         <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" @click="emit('navigate', 'timeline')">{{ label('時間軸', 'Timeline') }}</button>
         <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" @click="emit('navigate', 'settings')">{{ label('設定', 'Settings') }}</button>
       </template>
+      <div class="gh__more">
+        <button
+          type="button"
+          class="nl-btn nl-btn--ghost nl-btn--xs gh__more-btn"
+          :aria-label="label('更多動作', 'More actions')"
+          aria-haspopup="menu"
+          :aria-expanded="menuOpen"
+          @click="menuOpen = !menuOpen"
+        >
+          ⋯
+        </button>
+        <div v-if="menuOpen" class="gh__menu" role="menu" @keydown.esc="menuOpen = false">
+          <button type="button" role="menuitem" @click="fromMenu(() => emit('forget', group))">{{ removeText() }}</button>
+        </div>
+      </div>
     </nav>
   </header>
 </template>
@@ -82,4 +107,36 @@ const statusText = computed(() => {
 .gh__actions { display: flex; flex-wrap: wrap; gap: var(--space-4); min-width: 0; margin-left: auto; }
 
 .gh__actions .nl-btn { max-width: 100%; height: auto; min-height: var(--control-xs); white-space: normal; text-align: center; color: var(--accent-text); font-size: 13px; }
+
+.gh__more { position: relative; }
+.gh__more-btn { width: 24px; padding: 0; font-size: 14px; }
+
+.gh__menu {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 20;
+  display: grid;
+  min-width: 240px;
+  padding: var(--space-1);
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-popover);
+}
+
+.gh__menu button {
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.gh__menu button:hover { background: var(--surface-0); }
 </style>

@@ -47,13 +47,33 @@ describe('GroupHeader', () => {
     const wrapper = mount(GroupHeader, { props: { group: { ...group, missing: true }, count: 2 } })
     expect(wrapper.findAll('button').map((b) => b.text())).toEqual([
       '重新定位 Locate',
-      '從清單移除（不刪除檔案） Remove from list (files kept)',
+      '從清單移除（資料夾與專案保留） Remove from list (folder and projects kept)',
+      '⋯',
     ])
     await wrapper.findAll('button')[0].trigger('click')
     await wrapper.findAll('button')[1].trigger('click')
     expect(wrapper.emitted('locate')).toEqual([[{ ...group, missing: true }]])
     expect(wrapper.emitted('forget')).toEqual([[{ ...group, missing: true }]])
     expect(wrapper.emitted('navigate')).toBeUndefined()
+  })
+
+  it('offers removing a healthy group from the more-actions menu and emits forget', async () => {
+    const wrapper = mount(GroupHeader, { props: { group, count: 2 } })
+    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+    await wrapper.get('[aria-label="更多動作 More actions"]').trigger('click')
+    const item = wrapper.get('[role="menuitem"]')
+    expect(item.text()).toBe('從清單移除（資料夾與專案保留） Remove from list (folder and projects kept)')
+    await item.trigger('click')
+    expect(wrapper.emitted('forget')).toEqual([[group]])
+    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+  })
+
+  it('closes the more-actions menu on Escape', async () => {
+    const wrapper = mount(GroupHeader, { props: { group, count: 2 } })
+    await wrapper.get('[aria-label="更多動作 More actions"]').trigger('click')
+    await wrapper.get('[role="menu"]').trigger('keydown', { key: 'Escape' })
+    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+    expect(wrapper.emitted('forget')).toBeUndefined()
   })
 
   it('shows no Missing text for a group that is missing, only the red folder icon', () => {
