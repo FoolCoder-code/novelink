@@ -219,8 +219,10 @@ fn own_aliases(
 /// Relations of a group entry, read from the group file.
 fn group_relations(conn: &Connection, id: &str) -> Result<Vec<RelationRow>> {
     let mut stmt = conn.prepare(
-        "SELECT id, source_entry_id, target_entry_id, kind, created_at, bidirectional
-         FROM grp.relations WHERE source_entry_id = ?1 OR target_entry_id = ?1 ORDER BY id",
+        &format!(
+            "SELECT id, source_entry_id, target_entry_id, kind, created_at, bidirectional
+             FROM ({GROUP_RELATION_VIEW}) AS v WHERE source_entry_id = ?1 OR target_entry_id = ?1 ORDER BY id"
+        ),
     )?;
     let rows = stmt.query_map([id], |r| {
         Ok(RelationRow {

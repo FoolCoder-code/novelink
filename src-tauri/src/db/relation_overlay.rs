@@ -814,4 +814,24 @@ mod tests {
             0
         );
     }
+    #[test]
+    fn move_preview_skips_tombstoned_relations() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, ann, _, _) = seeded_group(dir.path());
+        let conn = attached(dir.path(), &gpath);
+        assert_eq!(
+            crate::db::entry_move::preview(&conn, &ann)
+                .unwrap()
+                .relations_moved,
+            1
+        );
+        inherit(&conn, &ann).unwrap();
+        delete(&conn, &group_relation_id(&conn, "師徒")).unwrap();
+        assert_eq!(
+            crate::db::entry_move::preview(&conn, &ann)
+                .unwrap()
+                .relations_moved,
+            0
+        );
+    }
 }
