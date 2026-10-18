@@ -84,6 +84,15 @@ describe('valueItems', () => {
     expect(valueItems('e1', 'hero', ALIAS, '2').map((i) => i.key)).toEqual(['v2'])
   })
 
+  it('drops blank values but keeps the number of each remaining value', () => {
+    const alias = { ...ALIAS, values: [{ id: 'v0', text: '  ', sort: 0 }, ...ALIAS.values] }
+    const items = valueItems('e1', 'hero', alias, '')
+    expect(items.map((i) => [i.key, i.detail])).toEqual([
+      ['v1', '2'],
+      ['v2', '3'],
+    ])
+  })
+
   it('returns nothing without an alias', () => {
     expect(valueItems('e1', 'hero', undefined, '')).toEqual([])
   })
