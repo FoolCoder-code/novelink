@@ -61,10 +61,45 @@ describe('GraphFilterCard fit', () => {
   })
 })
 
+describe('GraphFilterCard horizontal containment', () => {
+  it('scrolls vertically only and never sideways', () => {
+    expect(readRule('.graph-card')).toMatch(/overflow-x:\s*hidden/)
+    expect(readRule('.graph-card')).toMatch(/overflow-y:\s*auto/)
+    expect(readRule('.graph-card')).not.toMatch(/overflow:\s*auto/)
+  })
+
+  it('lets the search input shrink to the card width', () => {
+    const wrapper = mountCard()
+    expect(wrapper.find('input[type="search"]').classes()).toContain('graph-card__search')
+    expect(readRule('.graph-card__search')).toMatch(/width:\s*100%/)
+    expect(readRule('.graph-card__search')).toMatch(/min-width:\s*0/)
+    expect(readRule('.graph-card__search')).toMatch(/max-width:\s*100%/)
+  })
+
+  it('lets flex children and sliders shrink below their intrinsic width', () => {
+    expect(readRule('.graph-card__name')).toMatch(/min-width:\s*0/)
+    expect(readRule('.graph-card__name')).toMatch(/overflow-wrap:\s*anywhere/)
+    expect(readRule('.graph-card__list li')).toMatch(/min-width:\s*0/)
+    expect(readRule('.graph-card__field')).toMatch(/max-width:\s*100%/)
+    expect(readRule('.graph-card__field input[type=\'range\']')).toMatch(/min-width:\s*0/)
+  })
+
+  it('shows the full name of a long type or relation as a tooltip', () => {
+    const wrapper = mountCard()
+    expect(wrapper.find('.graph-card__name').attributes('title')).toBe('角色')
+    expect(wrapper.findAll('.graph-card__name')[2].attributes('title')).toBe('出身')
+  })
+
+  it('has no fixed width wider than the 240px card', () => {
+    const widths = [...styleBlock().matchAll(/(?<![-\w])width:\s*(\d+)px/g)].map((m) => Number(m[1]))
+    expect(widths.length).toBeGreaterThan(0)
+    for (const width of widths) expect(width).toBeLessThanOrEqual(240)
+  })
+})
+
 describe('GraphFilterCard overlay bounds', () => {
   it('caps its height inside the dock and scrolls its own content', () => {
     expect(readRule('.graph-card')).toMatch(/max-height:\s*100%/)
-    expect(readRule('.graph-card')).toMatch(/overflow:\s*auto/)
     expect(readRule('.graph-card')).toMatch(/min-height:\s*0/)
     expect(readRule('.graph-card')).toMatch(/flex:\s*0 1 auto/)
   })
@@ -85,8 +120,13 @@ describe('GraphFilterCard overlay bounds', () => {
   })
 })
 
+function styleBlock(): string {
+  const source = readFileSync(resolve(process.cwd(), 'src/components/graph/GraphFilterCard.vue'), 'utf8')
+  return source.slice(source.indexOf('<style scoped>'))
+}
+
 function readRule(selector: string): string {
-  const css = readFileSync(resolve(process.cwd(), 'src/components/graph/GraphFilterCard.vue'), 'utf8')
+  const css = styleBlock()
   const start = css.indexOf(`${selector} {`)
   return start < 0 ? '' : css.slice(start, css.indexOf('}', start))
 }

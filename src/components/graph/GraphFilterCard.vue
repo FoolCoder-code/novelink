@@ -89,7 +89,7 @@ function numberOf(event: Event): number {
               @change="setType(type.id, ($event.target as HTMLInputElement).checked)"
             />
             <EntityShape :shape="type.shape" :color="type.color" />
-            <span class="graph-card__name">{{ type.name }}</span>
+            <span class="graph-card__name" :title="type.name">{{ type.name }}</span>
             <span class="graph-card__count">{{ type.count }}</span>
           </label>
         </li>
@@ -104,7 +104,7 @@ function numberOf(event: Event): number {
                 :checked="!settings.filters.relationKinds.includes(item.kind)"
                 @change="setKind(item.kind, ($event.target as HTMLInputElement).checked)"
               />
-              <span class="graph-card__name">{{ item.kind }}</span>
+              <span class="graph-card__name" :title="item.kind">{{ item.kind }}</span>
               <span class="graph-card__count">{{ item.count }}</span>
             </label>
           </li>
@@ -114,7 +114,7 @@ function numberOf(event: Event): number {
         <span class="nl-label">{{ label('搜尋', 'Search') }}</span>
         <input
           type="search"
-          class="nl-field"
+          class="nl-field graph-card__search"
           :value="settings.filters.search"
           @input="setFilter('search', ($event.target as HTMLInputElement).value)"
         />
@@ -202,12 +202,14 @@ function numberOf(event: Event): number {
 
 <style scoped>
 /* Shrinks inside the dock's column, so it never reaches the zoom controls. */
+/* Scrolls vertically only; every child must fit the 240px width. */
 .graph-card {
   flex: 0 1 auto;
   min-height: 0;
   width: 240px;
   max-height: 100%;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   padding: 12px 14px;
   background: var(--surface-2);
   border: 1px solid var(--border);
@@ -242,6 +244,10 @@ function numberOf(event: Event): number {
   padding: 0;
 }
 
+.graph-card__list li {
+  min-width: 0;
+}
+
 .graph-card__row {
   display: flex;
   align-items: center;
@@ -253,6 +259,7 @@ function numberOf(event: Event): number {
 .graph-card__name {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .graph-card__count { flex: none; white-space: nowrap; }
@@ -266,11 +273,21 @@ function numberOf(event: Event): number {
 
 .graph-card__field {
   display: block;
+  max-width: 100%;
   margin: 6px 0;
+}
+
+.graph-card__search {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 4px;
 }
 
 .graph-card__field input[type='range'] {
   width: 100%;
+  min-width: 0;
 }
 
 .graph-card__caption {
