@@ -31,11 +31,13 @@ export interface AliasValue {
 /**
  * A relation as one entry sees it. `ownSide` is the side this entry may edit (null when read-only).
  * `otherSide` holds what this entry calls the other end (read-only here).
+ * `editable` is false for a group relation with no inherited end. Missing on older payloads.
  */
 export interface RelationEnds {
   relation: Relation
   ownSide: 'source' | 'target' | null
   otherSide: 'source' | 'target' | null
+  editable?: boolean
 }
 
 /** Alias an entry derives from a relation. Its key is `<head>:<otherHandle>`. */
@@ -170,6 +172,20 @@ export async function listRelationKinds(): Promise<string[]> {
 
 export async function listRelationEnds(entryId: string): Promise<RelationEnds[]> {
   return call<RelationEnds[]>('relation_ends_for_entry', { entryId })
+}
+
+/** Marks a group entry inherited so its group relations and aliases become editable. */
+export async function inheritEntryRelations(entryId: string): Promise<boolean> {
+  return call<boolean>('entry_relations_inherit', { entryId })
+}
+
+/** Drops the entry's relation overlay. Project-added aliases on its values are removed. */
+export async function restoreEntryRelations(entryId: string): Promise<boolean> {
+  return call<boolean>('entry_relations_restore', { entryId })
+}
+
+export async function isEntryRelationsInherited(entryId: string): Promise<boolean> {
+  return call<boolean>('entry_relations_inherited', { entryId })
 }
 
 export async function createEvent(input: EventInput): Promise<Event> {
