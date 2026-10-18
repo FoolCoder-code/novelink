@@ -69,6 +69,7 @@ fn node_rows(conn: &Connection, schemas: &[&str]) -> Result<Vec<GraphNode>> {
         .map(|&s| {
             let source = if s == "grp" {
                 "CASE WHEN EXISTS (SELECT 1 FROM main.entry_value_overrides o WHERE o.group_entry_id = e.id)
+                   OR EXISTS (SELECT 1 FROM main.entry_name_overrides n WHERE n.group_entry_id = e.id)
                  THEN 'overridden' ELSE 'group' END"
             } else {
                 "'own'"
@@ -137,7 +138,9 @@ fn version(conn: &Connection, schemas: &[&str]) -> Result<String> {
         .iter()
         .map(|s| {
             let extra = if *s == "main" && schemas.len() > 1 {
-                " || ',' || (SELECT COUNT(*) FROM main.entry_value_overrides)"
+                " || ',' || (SELECT COUNT(*) FROM main.entry_value_overrides)
+                  || ',' || (SELECT COALESCE(group_concat(group_entry_id || '=' || name, ','), '')
+                             FROM main.entry_name_overrides)"
             } else {
                 ""
             };

@@ -46,7 +46,7 @@ describe('HandleField display', () => {
   it('is read-only for group entries and does not save', async () => {
     const { wrapper } = mountField({ readonly: true })
     expect(input(wrapper).attributes('readonly')).toBeDefined()
-    expect(wrapper.text()).toContain('這是群組條目的代號，請在群組中修改')
+    expect(wrapper.text()).toContain('代號由群組決定 The handle is set by the group')
     await input(wrapper).setValue('Other')
     await input(wrapper).trigger('blur')
     await flushPromises()

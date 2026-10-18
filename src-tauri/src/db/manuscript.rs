@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
+use super::effective_entries::{group_available, name_sql};
 use super::ids::new_id;
 use super::open::{DbError, Result};
 use super::tx::begin_write;
@@ -461,13 +462,26 @@ pub fn replace_mentions(
     Ok(())
 }
 
+/// Names are the effective ones: a group entry shows the project's name override when it has one.
 pub fn scene_appearances(conn: &Connection, scene_id: &str) -> Result<Vec<Appearance>> {
-    let mut stmt = conn.prepare(
+    let own = format!(
+        "SELECT id, type_id, {name} AS name FROM main.entries e",
+        name = name_sql("main")
+    );
+    let entries = if group_available(conn)? {
+        format!(
+            "{own} UNION ALL SELECT id, type_id, {name} AS name FROM grp.entries e",
+            name = name_sql("grp")
+        )
+    } else {
+        own
+    };
+    let mut stmt = conn.prepare(&format!(
         "SELECT m.entry_id, COUNT(*) AS c, e.name, e.type_id FROM mentions m
-         LEFT JOIN entries e ON e.id = m.entry_id
+         LEFT JOIN ({entries}) e ON e.id = m.entry_id
          WHERE m.scene_id = ?1
-         GROUP BY m.entry_id, e.name, e.type_id ORDER BY c DESC, m.entry_id",
-    )?;
+         GROUP BY m.entry_id, e.name, e.type_id ORDER BY c DESC, m.entry_id"
+    ))?;
     let rows = stmt
         .query_map([scene_id], |r| {
             Ok(Appearance {

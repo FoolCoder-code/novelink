@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { setEntryName, type EffectiveEntry } from '@/api/world'
+import { clearEntryNameOverride, setEntryName, setEntryNameOverride, type EffectiveEntry } from '@/api/world'
 import { useToastStore } from '@/stores/toast'
 import NameField from './NameField.vue'
 
@@ -82,12 +82,63 @@ describe('NameField', () => {
     expect(wrapper.emitted('changed')).toBeUndefined()
   })
 
-  it('does not commit when read-only', async () => {
-    const { wrapper } = mountField({ readonly: true })
+  it('shows no override affordance for an own entry', () => {
+    const { wrapper } = mountField({ source: 'own' })
+    expect(input(wrapper).attributes('readonly')).toBeUndefined()
+    expect(wrapper.findAll('button')).toHaveLength(0)
+  })
+
+  it('shows the group name read-only with an override button for a group entry', async () => {
+    const { wrapper } = mountField({ source: 'group' })
     expect(input(wrapper).attributes('readonly')).toBeDefined()
+    expect(wrapper.find('.nf__mark').text()).toBe('↓ 群組 Group')
     await input(wrapper).setValue('Other')
     await input(wrapper).trigger('blur')
     await flushPromises()
     expect(setEntryName).not.toHaveBeenCalled()
+    expect(setEntryNameOverride).not.toHaveBeenCalled()
+  })
+
+  it('overrides a group entry on click and emits the overridden entry', async () => {
+    vi.mocked(setEntryNameOverride).mockResolvedValue({ ...entryWith('林默'), source: 'overridden' })
+    const { wrapper } = mountField({ source: 'group' })
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+    expect(setEntryNameOverride).toHaveBeenCalledWith('e1', '林默')
+    expect(wrapper.emitted('changed')?.[0]).toEqual([{ ...entryWith('林默'), source: 'overridden' }, null])
+    expect(setEntryName).not.toHaveBeenCalled()
+  })
+
+  it('writes an overridden name through the override and never renames the group', async () => {
+    vi.mocked(setEntryNameOverride).mockResolvedValue({ ...entryWith('別名'), source: 'overridden' })
+    const { wrapper } = mountField({ source: 'overridden' })
+    await input(wrapper).setValue('  別名 ')
+    await input(wrapper).trigger('blur')
+    await flushPromises()
+    expect(setEntryNameOverride).toHaveBeenCalledWith('e1', '別名')
+    expect(setEntryName).not.toHaveBeenCalled()
+    expect(wrapper.emitted('changed')?.[0]?.[0]).toMatchObject({ name: '別名', source: 'overridden' })
+  })
+
+  it('reverts an overridden name to the group name on click', async () => {
+    vi.mocked(clearEntryNameOverride).mockResolvedValue({ ...entryWith('群組名'), source: 'group' })
+    const { wrapper } = mountField({ source: 'overridden', name: '別名' })
+    expect(wrapper.find('.nf__mark').text()).toBe('● 已覆寫 Overridden')
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+    expect(clearEntryNameOverride).toHaveBeenCalledWith('e1')
+    expect(input(wrapper).element).toHaveProperty('value', '群組名')
+    expect(wrapper.emitted('changed')?.[0]).toEqual([{ ...entryWith('群組名'), source: 'group' }, null])
+  })
+
+  it('shows the refused override as a toast and keeps the stored name', async () => {
+    vi.mocked(setEntryNameOverride).mockRejectedValue({ code: 'invalid', message: '名稱不可為空 Name is empty' })
+    const { wrapper, toast } = mountField({ source: 'overridden', name: '別名' })
+    await input(wrapper).setValue('   ')
+    await input(wrapper).trigger('blur')
+    await flushPromises()
+    expect(toast.current).toMatchObject({ text: '名稱不可為空 Name is empty', kind: 'error' })
+    expect(input(wrapper).element).toHaveProperty('value', '別名')
+    expect(input(wrapper).attributes('aria-invalid')).toBe('true')
   })
 })

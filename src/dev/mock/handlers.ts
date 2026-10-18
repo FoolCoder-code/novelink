@@ -353,6 +353,12 @@ export const HANDLERS: Record<string, Handler> = {
     entry: { ...requireEntry(world, arg<string>(args, 'entryId')), name: arg<string>(args, 'name') },
     warning: null,
   }),
+  entry_name_override_set: (args, world) => ({
+    ...requireEntry(world, arg<string>(args, 'entryId')),
+    name: arg<string>(args, 'name').trim(),
+    source: 'overridden',
+  }),
+  entry_name_override_clear: (args, world) => ({ ...requireEntry(world, arg<string>(args, 'entryId')), source: 'group' }),
   entry_handle_sync_set: (args, world) => ({
     entry: { ...requireEntry(world, arg<string>(args, 'entryId')), handleSync: arg<boolean>(args, 'sync') },
     warning: null,

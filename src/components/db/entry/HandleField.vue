@@ -135,7 +135,7 @@ async function toggleSync() {
       />
       <span :id="syncLabelId" class="hf__sync-label">{{ bilingual('代號跟隨名稱', 'Handle follows name') }}</span>
     </div>
-    <p v-if="readonly" class="nl-help">{{ bilingual('這是群組條目的代號，請在群組中修改', 'This handle belongs to a group entry. Change it in the group.') }}</p>
+    <p v-if="readonly" class="nl-help">{{ bilingual('代號由群組決定', 'The handle is set by the group') }}</p>
     <div v-if="handleConflict" class="hf__conflict">
       <span class="nl-tag">{{ bilingual('代號衝突', 'Handle conflict') }}</span>
       <p class="nl-help">{{ bilingual('群組有另一個條目使用相同代號，請改名', 'Another entry in the group uses this handle. Rename it.') }}</p>

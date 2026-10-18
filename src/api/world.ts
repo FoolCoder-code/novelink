@@ -293,6 +293,16 @@ export function setEntryName(entryId: string, name: string): Promise<NameResult>
   return recordSaved(call<NameResult>('entry_name_set', { entryId, name }))
 }
 
+/** Project-side name for a group entry. The handle stays the group's. */
+export function setEntryNameOverride(entryId: string, name: string): Promise<EffectiveEntry> {
+  return recordSaved(call<EffectiveEntry>('entry_name_override_set', { entryId, name }))
+}
+
+/** Drops the project-side name, so the group's name applies again. */
+export function clearEntryNameOverride(entryId: string): Promise<EffectiveEntry> {
+  return recordSaved(call<EffectiveEntry>('entry_name_override_clear', { entryId }))
+}
+
 export function setEntryHandleSync(entryId: string, sync: boolean): Promise<NameResult> {
   return recordSaved(call<NameResult>('entry_handle_sync_set', { entryId, sync }))
 }
