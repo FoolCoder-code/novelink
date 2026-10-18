@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue'
 import type { SlotDraft } from '@/api/save'
 import type { Slot, SlotKind, SlotOrigin } from '@/api/world'
-import { defaultOptions, parseOptions, serializeOptions, validateSlotName, type Options } from '@/db/slots'
+import { defaultOptions, parseOptions, serializeOptions, validateSlotName, type Options, type RelationOptions } from '@/db/slots'
 
 export interface DraftRow {
   key: string
@@ -13,6 +13,8 @@ export interface DraftRow {
   options: Options
   /** `group` rows stay above the project rows. `overridden` rows are group rows with a project override. */
   origin: SlotOrigin
+  system: boolean
+  systemKey: string | null
 }
 
 export type DraftPatch = Partial<Pick<DraftRow, 'name' | 'kind' | 'required' | 'showInList' | 'options'>>
@@ -28,6 +30,16 @@ export interface ProjectSlotPlan {
   order: string[]
   /** Ids of the project slots as saved before this edit. */
   savedOrder: string[]
+}
+
+const LOCKED_RELATION_FIELDS: Record<string, (keyof RelationOptions)[]> = {
+  participants: ['targetTypeId', 'multiple'],
+  place: ['targetTypeId'],
+}
+
+/** Relation settings a system field fixes. Other settings stay editable. */
+export function lockedRelationFields(systemKey: string | null): (keyof RelationOptions)[] {
+  return (systemKey && LOCKED_RELATION_FIELDS[systemKey]) || []
 }
 
 let seq = 0
@@ -47,7 +59,16 @@ function toRows(slots: Slot[]): DraftRow[] {
     showInList: slot.showInList,
     options: parseOptions(slot.kind, slot.optionsJson),
     origin: slot.origin ?? 'own',
+    system: slot.system,
+    systemKey: slot.systemKey,
   }))
+}
+
+// A system field keeps the relation settings its key fixes.
+function keepLocked(row: DraftRow, options: Options): Options {
+  if (row.kind !== 'RELATION') return options
+  const locked = lockedRelationFields(row.systemKey).map((field) => [field, (row.options as RelationOptions)[field]])
+  return { ...options, ...Object.fromEntries(locked) }
 }
 
 function cloneRows(rows: DraftRow[]): DraftRow[] {
@@ -102,6 +123,8 @@ export function useSlotsDraft(slots: Slot[] = []) {
       showInList: false,
       options: defaultOptions(kind),
       origin,
+      system: false,
+      systemKey: null,
     })
     return key
   }
@@ -119,7 +142,7 @@ export function useSlotsDraft(slots: Slot[] = []) {
       }
       return
     }
-    if (options !== undefined) row.options = options
+    if (options !== undefined) row.options = keepLocked(row, options)
   }
 
   // Moves only among the editable rows; group rows keep their places.
@@ -138,7 +161,7 @@ export function useSlotsDraft(slots: Slot[] = []) {
 
   function remove(key: string) {
     const row = editable(key)
-    if (row && row.origin !== 'overridden') rows.value.splice(indexOf(key), 1)
+    if (row && !row.system && row.origin !== 'overridden') rows.value.splice(indexOf(key), 1)
   }
 
   function reset(next: Slot[]) {
@@ -152,7 +175,9 @@ export function useSlotsDraft(slots: Slot[] = []) {
 
   function errors(): Record<string, string> {
     const out: Record<string, string> = {}
+    // Group rows are read-only here, so a clash is reported on the editable row.
     for (const row of rows.value) {
+      if (row.origin === 'group') continue
       const others = rows.value.filter((other) => other !== row).map((other) => other.name)
       const message = validateSlotName(row.name, others)
       if (message) out[row.key] = message
