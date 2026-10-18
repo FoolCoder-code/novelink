@@ -130,6 +130,8 @@ pub fn run() {
             commands::graph::graph_positions_clear,
             commands::graph::graph_settings_get,
             commands::graph::graph_settings_set,
+            commands::project_meta::project_meta_get,
+            commands::project_meta::project_meta_set,
             commands::mention::mention_resolve_many,
             commands::mention::mention_resolve_ids,
             commands::mention::mention_convert_literals,

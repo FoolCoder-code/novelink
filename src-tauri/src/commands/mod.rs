@@ -3,6 +3,7 @@ pub mod entry_move;
 pub mod graph;
 pub mod manuscript;
 pub mod mention;
+pub mod project_meta;
 pub mod registry;
 pub mod relations_events;
 pub mod save;
