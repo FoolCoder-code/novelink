@@ -69,7 +69,8 @@ describe('SlotField', () => {
 
   it('disables the field and offers Override when inherited', async () => {
     const wrapper = mountSlot({ state: 'inherited', groupName: '灰港群組' })
-    expect(wrapper.find('.nl-slot__mark').text()).toBe('↓ 灰港群組')
+    expect(wrapper.find('.ob--group .ob__text').text()).toBe('灰港群組')
+    expect(wrapper.find('.ob--group .ob__arrow').exists()).toBe(true)
     expect(wrapper.find('input').element.disabled).toBe(true)
     await wrapper.find('button').trigger('click')
     expect(wrapper.find('button').text()).toBe('覆寫 Override')
@@ -78,7 +79,7 @@ describe('SlotField', () => {
 
   it('falls back to 群組 when inherited without a group name', () => {
     const wrapper = mountSlot({ state: 'inherited' })
-    expect(wrapper.find('.nl-slot__mark').text()).toBe('↓ 群組 Group')
+    expect(wrapper.find('.ob--group .ob__text').text()).toBe('群組 Group')
   })
 
   it('makes the field editable and offers Revert when overridden', async () => {
@@ -111,7 +112,7 @@ describe('SlotField', () => {
 
   it('tags a project field 專案 and offers no override or revert', () => {
     const wrapper = mountSlot({ project: true, state: 'own' })
-    expect(wrapper.find('.nl-tag').text()).toBe('專案 Project')
+    expect(wrapper.find('.ob--project .ob__text').text()).toBe('專案 Project')
     expect(wrapper.find('.nl-slot__state').exists()).toBe(false)
     expect(wrapper.findAll('button')).toHaveLength(0)
     expect(wrapper.find('input').attributes('disabled')).toBeUndefined()
@@ -119,12 +120,14 @@ describe('SlotField', () => {
 
   it('tags an overridden definition 欄位已覆寫 Slot overridden next to a project tag and not for others', () => {
     expect(mountSlot({ state: 'inherited', groupName: '群組', slotOverridden: true }).find('.nl-tag').text()).toBe('欄位已覆寫 Slot overridden')
-    expect(mountSlot({ project: true, slotOverridden: true }).findAll('.nl-tag').map((t) => t.text())).toEqual(['專案 Project', '欄位已覆寫 Slot overridden'])
+    expect(mountSlot({ project: true, slotOverridden: true }).findAll('.nl-tag').map((t) => t.text())).toEqual(['欄位已覆寫 Slot overridden'])
+    expect(mountSlot({ project: true, slotOverridden: true }).find('.ob--project').exists()).toBe(true)
     expect(mountSlot({ state: 'inherited', groupName: '群組' }).find('.nl-tag').exists()).toBe(false)
   })
 
   it('shows no project tag for a group or own field', () => {
     expect(mountSlot({ state: 'inherited', groupName: '群組' }).find('.nl-tag').exists()).toBe(false)
+    expect(mountSlot({ state: 'inherited', groupName: '群組' }).find('.ob--project').exists()).toBe(false)
     expect(mountSlot({ state: 'own' }).find('.nl-tag').exists()).toBe(false)
   })
 })
