@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
 import { useLabel } from '@/i18n/label'
 import EntityShape from '@/components/db/EntityShape.vue'
+import GraphConnections from '@/components/graph/GraphConnections.vue'
+import type { Connection } from '@/graph/connections'
 
 export interface InspectorTarget {
   id: string
@@ -12,22 +13,9 @@ export interface InspectorTarget {
   color: string
 }
 
-/** `out` points from the selected entry to the other, `in` the reverse, `both` is two-way. */
-export interface InspectorRelation {
-  edgeId: string
-  kind: string
-  direction: 'out' | 'in' | 'both'
-  other: InspectorTarget
-}
-
-interface RelationGroup {
-  other: InspectorTarget
-  rows: InspectorRelation[]
-}
-
-const props = defineProps<{
-  node: InspectorTarget
-  relations: InspectorRelation[]
+defineProps<{
+  node: InspectorTarget | null
+  connections: Connection[]
   focus: boolean
   hops: number
 }>()
@@ -41,112 +29,77 @@ const emit = defineEmits<{
 }>()
 
 const label = useLabel()
-
-/** Relations to the same neighbor share one group, in the order they first appear. */
-const groups = computed<RelationGroup[]>(() => {
-  const byOther = new Map<string, RelationGroup>()
-  for (const relation of props.relations) {
-    const group = byOther.get(relation.other.id)
-    if (group) group.rows.push(relation)
-    else byOther.set(relation.other.id, { other: relation.other, rows: [relation] })
-  }
-  return [...byOther.values()]
-})
-
-const ARROWS = { out: '→', in: '←', both: '↔' } as const
 </script>
 
 <template>
-  <aside class="graph-inspector" :aria-label="label('檢視器', 'Inspector')">
-    <header class="graph-inspector__head">
-      <EntityShape :shape="node.shape" :color="node.color" :size="22" />
-      <div class="graph-inspector__title">
-        <h2 :title="node.name">{{ node.name }}</h2>
-        <p class="graph-inspector__caption" :title="`${node.typeName} @${node.handle}`">
-          {{ node.typeName }} <span class="graph-inspector__handle">@{{ node.handle }}</span>
-        </p>
-      </div>
-    </header>
+  <section class="graph-inspector" :aria-label="label('檢視器', 'Inspector')">
+    <p v-if="!node" class="graph-inspector__empty">{{ label('選取一個節點', 'Select a node') }}</p>
 
-    <div class="graph-inspector__focus">
-      <button
-        type="button"
-        class="nl-btn nl-btn--secondary nl-btn--sm"
-        :aria-pressed="focus"
-        @click="emit('update:focus', !focus)"
-      >
-        {{ label('聚焦', 'Focus') }}
-      </button>
-      <label class="graph-inspector__hops">
-        <span>{{ label('跳數', 'Hops') }}</span>
-        <select
-          class="nl-field"
-          :value="hops"
-          :disabled="!focus"
-          @change="emit('update:hops', Number(($event.target as HTMLSelectElement).value))"
-        >
-          <option value="1">1</option>
-          <option value="2">2</option>
-        </select>
-      </label>
-    </div>
+    <template v-else>
+      <header class="graph-inspector__head">
+        <EntityShape :shape="node.shape" :color="node.color" :size="22" />
+        <div class="graph-inspector__title">
+          <h2 :title="node.name">{{ node.name }}</h2>
+          <p class="graph-inspector__caption" :title="`${node.typeName} @${node.handle}`">
+            {{ node.typeName }} <span class="graph-inspector__handle">@{{ node.handle }}</span>
+          </p>
+        </div>
+      </header>
 
-    <h3 class="graph-inspector__heading">
-      {{ label('關係', 'Edges') }}
-      <span class="graph-inspector__count">{{ relations.length }}</span>
-    </h3>
-    <ul class="graph-inspector__rows">
-      <li v-for="group in groups" :key="group.other.id">
+      <div class="graph-inspector__focus">
         <button
-          v-if="group.rows.length === 1"
           type="button"
-          class="graph-inspector__row"
-          @click="emit('select', group.other.id)"
+          class="nl-btn nl-btn--secondary nl-btn--sm"
+          :aria-pressed="focus"
+          @click="emit('update:focus', !focus)"
         >
-          <span class="graph-inspector__kind" :title="group.rows[0].kind">{{ group.rows[0].kind }}</span>
-          <EntityShape :shape="group.other.shape" :color="group.other.color" />
-          <span class="graph-inspector__other" :title="group.other.name">{{ group.other.name }}</span>
+          {{ label('聚焦', 'Focus') }}
         </button>
-        <template v-else>
-          <button type="button" class="graph-inspector__row graph-inspector__row--group" @click="emit('select', group.other.id)">
-            <EntityShape :shape="group.other.shape" :color="group.other.color" />
-            <span class="graph-inspector__other" :title="group.other.name">{{ group.other.name }}</span>
-            <span class="graph-inspector__badge">{{ group.rows.length }}</span>
-          </button>
-          <ul class="graph-inspector__children">
-            <li v-for="row in group.rows" :key="row.edgeId" class="graph-inspector__child">
-              <span class="graph-inspector__kind" :title="row.kind">{{ row.kind }}</span>
-              <span class="graph-inspector__arrow" :aria-label="row.direction">{{ ARROWS[row.direction] }}</span>
-            </li>
-          </ul>
-        </template>
-      </li>
-    </ul>
+        <label class="graph-inspector__hops">
+          <span>{{ label('跳數', 'Hops') }}</span>
+          <select
+            class="nl-field"
+            :value="hops"
+            :disabled="!focus"
+            @change="emit('update:hops', Number(($event.target as HTMLSelectElement).value))"
+          >
+            <option value="1">1</option>
+            <option value="2">2</option>
+          </select>
+        </label>
+      </div>
 
-    <footer class="graph-inspector__actions">
-      <button type="button" class="nl-btn nl-btn--primary" @click="emit('open')">
-        {{ label('在設定庫開啟', 'Open') }}
-      </button>
-      <button type="button" class="nl-btn nl-btn--secondary" @click="emit('addRelation')">
-        {{ label('新增關係', 'Add relation') }}
-      </button>
-    </footer>
-  </aside>
+      <GraphConnections :connections="connections" @select="emit('select', $event)" />
+
+      <footer class="graph-inspector__actions">
+        <button type="button" class="nl-btn nl-btn--primary" @click="emit('open')">
+          {{ label('在設定庫開啟', 'Open') }}
+        </button>
+        <button type="button" class="nl-btn nl-btn--secondary" @click="emit('addRelation')">
+          {{ label('新增關係', 'Add relation') }}
+        </button>
+      </footer>
+    </template>
+  </section>
 </template>
 
 <style scoped>
 .graph-inspector {
-  width: 280px;
+  min-width: 0;
   height: 100%;
   display: flex;
   flex-direction: column;
   gap: 12px;
   padding: 16px;
-  background: var(--surface-2);
-  border-left: 1px solid var(--border);
   color: var(--ink);
   overflow-x: hidden;
   overflow-y: auto;
+}
+
+.graph-inspector__empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-muted);
 }
 
 .graph-inspector__head {
@@ -203,93 +156,6 @@ const ARROWS = { out: '→', in: '←', both: '↔' } as const
   width: 72px;
   min-width: 0;
   flex: none;
-}
-
-.graph-inspector__heading {
-  margin: 4px 0 0;
-  font-size: 13px;
-}
-
-.graph-inspector__count {
-  margin-left: 6px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--ink-muted);
-}
-
-.graph-inspector__rows {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.graph-inspector__row {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  background: var(--surface-1);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.graph-inspector__kind {
-  width: 56px;
-  flex: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-  color: var(--ink-muted);
-}
-
-.graph-inspector__other {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.graph-inspector__row--group {
-  justify-content: flex-start;
-}
-
-.graph-inspector__badge {
-  flex: none;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: var(--accent-tint);
-  color: var(--accent-text);
-  font-family: var(--font-mono);
-  font-size: 11px;
-}
-
-.graph-inspector__children {
-  list-style: none;
-  margin: 4px 0 0 20px;
-  padding: 0 0 0 10px;
-  border-left: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.graph-inspector__child {
-  display: flex;
-  gap: 8px;
-  font-size: 12px;
-}
-
-.graph-inspector__arrow {
-  color: var(--ink-muted);
 }
 
 .graph-inspector__actions {
