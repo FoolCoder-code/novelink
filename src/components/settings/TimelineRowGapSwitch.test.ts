@@ -1,0 +1,61 @@
+import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { getSetting, setSetting } from '@/api/registry'
+import { useTimelineLayoutStore } from '@/stores/timelineLayout'
+import TimelineRowGapSwitch from './TimelineRowGapSwitch.vue'
+
+vi.mock('@/api/registry')
+
+beforeEach(() => {
+  localStorage.setItem('novelink.secondaryLanguage', 'en')
+  setActivePinia(createPinia())
+  vi.clearAllMocks()
+  vi.mocked(getSetting).mockResolvedValue(null)
+  vi.mocked(setSetting).mockResolvedValue(undefined)
+})
+
+const radios = (w: ReturnType<typeof mount>) => w.findAll('[role="radio"]')
+
+describe('TimelineRowGapSwitch', () => {
+  it('renders one radio per gap in a labelled radiogroup, with the default checked', () => {
+    const wrapper = mount(TimelineRowGapSwitch)
+    expect(radios(wrapper).map((r) => r.text())).toEqual(['0px', '4px', '8px', '12px', '16px', '24px'])
+    expect(wrapper.get('[role="radiogroup"]').attributes('aria-labelledby')).toBeTruthy()
+    expect(radios(wrapper)[2]!.attributes('aria-checked')).toBe('true')
+    expect(radios(wrapper)[2]!.attributes('tabindex')).toBe('0')
+  })
+
+  it('selecting an option sets the store and saves it', async () => {
+    const wrapper = mount(TimelineRowGapSwitch)
+    const store = useTimelineLayoutStore()
+    await radios(wrapper)[5]!.trigger('click')
+    expect(store.rowGap).toBe(24)
+    expect(setSetting).toHaveBeenCalledWith('timelineRowGap', '24')
+    expect(radios(wrapper)[5]!.attributes('aria-checked')).toBe('true')
+  })
+
+  it('arrow keys move the selection and wrap around', async () => {
+    const wrapper = mount(TimelineRowGapSwitch)
+    const store = useTimelineLayoutStore()
+    await radios(wrapper)[5]!.trigger('keydown', { key: 'ArrowRight' })
+    expect(store.rowGap).toBe(0)
+    await radios(wrapper)[0]!.trigger('keydown', { key: 'ArrowLeft' })
+    expect(store.rowGap).toBe(24)
+  })
+
+  it('ignores keys that are not arrows', async () => {
+    const wrapper = mount(TimelineRowGapSwitch)
+    await radios(wrapper)[2]!.trigger('keydown', { key: 'Enter' })
+    expect(useTimelineLayoutStore().rowGap).toBe(8)
+  })
+
+  it('shows the explanation and a preview whose spacing follows the choice', async () => {
+    const wrapper = mount(TimelineRowGapSwitch)
+    expect(wrapper.get('.nl-row-gap__note').text()).toContain('空隙')
+    const preview = () => wrapper.get('.nl-row-gap__preview').element as HTMLElement
+    expect(preview().style.gap).toBe('8px')
+    await radios(wrapper)[4]!.trigger('click')
+    expect(preview().style.gap).toBe('16px')
+  })
+})

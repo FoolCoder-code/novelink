@@ -12,6 +12,8 @@ import GeneralSettings from '@/components/settings/GeneralSettings.vue'
 import KeybindSettings from '@/components/settings/KeybindSettings.vue'
 import LanguageSwitch from '@/components/settings/LanguageSwitch.vue'
 import MentionStyleSwitch from '@/components/settings/MentionStyleSwitch.vue'
+import SettingsCard from '@/components/settings/SettingsCard.vue'
+import TimelineRowGapSwitch from '@/components/settings/TimelineRowGapSwitch.vue'
 import ThemeSwitch from '@/components/settings/ThemeSwitch.vue'
 import { useLabel } from '@/i18n/label'
 
@@ -104,6 +106,9 @@ function onKeydown(event: KeyboardEvent, index: number) {
       <MentionStyleSwitch />
       <FontSizeSwitch />
       <EditorFontSizeSwitch />
+      <SettingsCard :title="label('時間軸', 'Timeline')" heading-id="settings-timeline">
+        <TimelineRowGapSwitch />
+      </SettingsCard>
     </div>
     <div
       id="settings-panel-editor"

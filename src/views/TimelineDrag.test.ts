@@ -117,7 +117,7 @@ function inspector(): DOMWrapper<Element> {
 }
 
 beforeEach(() => {
-  document.body.innerHTML = '<aside id="shell-inspector"></aside>'
+  document.body.innerHTML = '<aside id="shell-sidebar"></aside><aside id="shell-inspector"></aside>'
   vi.mocked(listLanes).mockResolvedValue([
     { id: 'l1', name: '主線', sort: 0, origin: 'own' },
     { id: 'l2', name: '林默', sort: 1, origin: 'own' },
