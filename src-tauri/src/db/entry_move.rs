@@ -8,6 +8,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
 use super::effective_entries::{effective_values, group_available};
+use super::relation_overlay::GROUP_RELATION_VIEW;
 use super::handle::{HANDLE_IN_USE, normalize_key};
 use super::ids::now_ms;
 use super::open::{DbError, Result, meta_get, open_group};
@@ -218,8 +219,10 @@ fn own_aliases(
 /// Relations of a group entry, read from the group file.
 fn group_relations(conn: &Connection, id: &str) -> Result<Vec<RelationRow>> {
     let mut stmt = conn.prepare(
-        "SELECT id, source_entry_id, target_entry_id, kind, created_at, bidirectional
-         FROM grp.relations WHERE source_entry_id = ?1 OR target_entry_id = ?1 ORDER BY id",
+        &format!(
+            "SELECT id, source_entry_id, target_entry_id, kind, created_at, bidirectional
+             FROM ({GROUP_RELATION_VIEW}) AS v WHERE source_entry_id = ?1 OR target_entry_id = ?1 ORDER BY id"
+        ),
     )?;
     let rows = stmt.query_map([id], |r| {
         Ok(RelationRow {
@@ -421,19 +424,54 @@ fn copy_to_project(conn: &Connection, id: &str) -> Result<()> {
          WHERE entry_id = ?1 AND is_primary = 1 ON CONFLICT(id) DO NOTHING",
         [id],
     )?;
+    // The overlay is folded in: tombstones drop out, renames and direction or kind changes apply,
+    // and project additions keep their ids so their tokens stay valid.
     tx.execute(
-        "INSERT INTO main.relations (id, source_entry_id, target_entry_id, kind, created_at, bidirectional)
-         SELECT id, source_entry_id, target_entry_id, kind, created_at, bidirectional FROM grp.relations
-         WHERE source_entry_id = ?1 OR target_entry_id = ?1 ON CONFLICT(id) DO NOTHING",
+        &format!(
+            "INSERT INTO main.relations (id, source_entry_id, target_entry_id, kind, created_at, bidirectional)
+             SELECT id, source_entry_id, target_entry_id, kind, created_at, bidirectional
+             FROM ({GROUP_RELATION_VIEW}) AS v WHERE v.source_entry_id = ?1 OR v.target_entry_id = ?1
+             ON CONFLICT(id) DO NOTHING"
+        ),
         [id],
     )?;
     tx.execute(
         "INSERT INTO main.relation_aliases (id, relation_id, text, sort, side)
-         SELECT a.id, a.relation_id, a.text, a.sort, a.side FROM grp.relation_aliases a
+         SELECT a.id, a.relation_id, COALESCE(o.text, a.text), a.sort, a.side FROM grp.relation_aliases a
          JOIN grp.relations r ON r.id = a.relation_id
-         WHERE r.source_entry_id = ?1 OR r.target_entry_id = ?1 ON CONFLICT(id) DO NOTHING",
+         LEFT JOIN main.relation_alias_overrides o ON o.group_alias_id = a.id
+         LEFT JOIN main.relation_overrides ro ON ro.group_relation_id = r.id
+         WHERE (r.source_entry_id = ?1 OR r.target_entry_id = ?1)
+           AND COALESCE(o.deleted, 0) = 0 AND COALESCE(ro.deleted, 0) = 0
+         ON CONFLICT(id) DO NOTHING",
         [id],
     )?;
+    tx.execute(
+        "INSERT INTO main.relation_aliases (id, relation_id, text, sort, side)
+         SELECT ad.id, ad.group_relation_id, ad.text, ad.sort, ad.side FROM main.relation_alias_additions ad
+         JOIN grp.relations r ON r.id = ad.group_relation_id
+         LEFT JOIN main.relation_overrides ro ON ro.group_relation_id = r.id
+         WHERE (r.source_entry_id = ?1 OR r.target_entry_id = ?1) AND COALESCE(ro.deleted, 0) = 0
+         ON CONFLICT(id) DO NOTHING",
+        [id],
+    )?;
+    tx.execute(
+        "DELETE FROM main.relation_alias_overrides WHERE group_alias_id IN (
+           SELECT a.id FROM grp.relation_aliases a JOIN grp.relations r ON r.id = a.relation_id
+           WHERE r.source_entry_id = ?1 OR r.target_entry_id = ?1)",
+        [id],
+    )?;
+    tx.execute(
+        "DELETE FROM main.relation_alias_additions WHERE group_relation_id IN
+           (SELECT id FROM grp.relations WHERE source_entry_id = ?1 OR target_entry_id = ?1)",
+        [id],
+    )?;
+    tx.execute(
+        "DELETE FROM main.relation_overrides WHERE group_relation_id IN
+           (SELECT id FROM grp.relations WHERE source_entry_id = ?1 OR target_entry_id = ?1)",
+        [id],
+    )?;
+    tx.execute("DELETE FROM main.inherited_entries WHERE group_entry_id = ?1", [id])?;
     tx.execute(
         "DELETE FROM main.entry_value_overrides WHERE group_entry_id = ?1",
         [id],

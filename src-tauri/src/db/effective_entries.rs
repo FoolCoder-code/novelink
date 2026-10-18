@@ -11,6 +11,7 @@ use super::handle::{KEY_IN_USE, clean_key, normalize_key, normalize_nfc};
 use super::ids::new_id;
 use super::open::{DbError, Result};
 use super::project_slots::{is_project_slot, write_group_value};
+use super::relation_overlay::{group_alias_rows, group_alias_values, group_relation, group_relations_touching};
 use super::relations::{RELATION_COLUMNS, Relation, RelationOrigin, relation_from_row};
 use super::schema::GROUP_MIGRATIONS;
 use super::tx::begin_write;
@@ -433,17 +434,11 @@ fn touching_relations(
     Ok(relations.collect::<rusqlite::Result<_>>()?)
 }
 
-/// The project's relations plus the group's, touching the entry. Group relations are read-only here.
+/// The project's relations plus the group's, touching the entry. Group relations carry the
+/// project overlay and are read-only unless the entry is inherited.
 pub fn list_effective_relations(conn: &Connection, entry_id: &str) -> Result<Vec<Relation>> {
     let mut out = touching_relations(conn, "main", entry_id, RelationOrigin::Own)?;
-    if group_available(conn)? {
-        out.extend(touching_relations(
-            conn,
-            "grp",
-            entry_id,
-            RelationOrigin::Group,
-        )?);
-    }
+    out.extend(group_relations_touching(conn, entry_id)?);
     out.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
     Ok(out)
 }
@@ -483,41 +478,54 @@ pub fn alias_options(conn: &Connection, entry_id: &str) -> Result<Vec<AliasOptio
         })
         .collect();
     out.extend(relation_alias_options(conn, "main", entry_id)?);
-    if group_available(conn)? {
-        out.extend(relation_alias_options(conn, "grp", entry_id)?);
+    out.extend(group_relation_alias_options(conn, entry_id)?);
+    Ok(out)
+}
+
+/// Group relation values the entry can pick, with the overlay applied. Same visibility as the project's.
+fn group_relation_alias_options(conn: &Connection, entry_id: &str) -> Result<Vec<AliasOption>> {
+    let mut out = Vec::new();
+    for relation in group_relations_touching(conn, entry_id)? {
+        let side = if relation.target_entry_id == entry_id {
+            "target"
+        } else if relation.bidirectional {
+            "source"
+        } else {
+            continue;
+        };
+        for value in group_alias_values(conn, &relation.id, side)? {
+            out.push(AliasOption {
+                id: value.id,
+                text: value.text,
+                kind: AliasKind::Relation,
+            });
+        }
     }
     Ok(out)
 }
 
-/// Aliases of a relation from the project when it is a project relation, else from the group when it is a group relation.
+/// Aliases of a relation from the project when it is a project relation, else from the group with
+/// the overlay applied. Group relations that are tombstoned or absent give none.
 pub fn list_effective_relation_aliases(
     conn: &Connection,
     relation_id: &str,
 ) -> Result<Vec<super::relations::RelationAlias>> {
-    let mut schema = None;
-    for candidate in ["main", "grp"] {
-        if candidate == "grp" && !group_available(conn)? {
-            break;
+    let own: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM main.relations WHERE id = ?1)",
+        [relation_id],
+        |r| r.get(0),
+    )?;
+    if !own {
+        if group_relation(conn, relation_id)?.is_none() {
+            return Ok(Vec::new());
         }
-        let found: bool = conn.query_row(
-            &format!("SELECT EXISTS (SELECT 1 FROM {candidate}.relations WHERE id = ?1)"),
-            [relation_id],
-            |r| r.get(0),
-        )?;
-        if found {
-            schema = Some(candidate);
-            break;
-        }
+        return group_alias_rows(conn, relation_id);
     }
-    let Some(schema) = schema else {
-        return Ok(Vec::new());
-    };
-    let mut stmt = conn.prepare(&format!(
-        "SELECT a.id, a.relation_id, a.text, a.sort, a.side FROM {schema}.relation_aliases a
-         JOIN {schema}.relations r ON r.id = a.relation_id
+    let mut stmt = conn.prepare(
+        "SELECT a.id, a.relation_id, a.text, a.sort, a.side FROM main.relation_aliases a
          WHERE a.relation_id = ?1
-         ORDER BY a.side, a.sort, a.id"
-    ))?;
+         ORDER BY a.side, a.sort, a.id",
+    )?;
     let rows = stmt.query_map([relation_id], |r| {
         Ok(super::relations::RelationAlias {
             id: r.get(0)?,

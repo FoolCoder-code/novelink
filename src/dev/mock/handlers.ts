@@ -123,6 +123,7 @@ function relationEnds(world: SampleWorld, entryId: string): RelationEnds[] {
         relation,
         ownSide: editable ? (isSource ? 'source' : 'target') : null,
         otherSide: isSource ? 'target' : 'source',
+        editable,
       }
     })
 }
@@ -450,6 +451,9 @@ export const HANDLERS: Record<string, Handler> = {
     world.relationAliases.filter((alias) => alias.relationId === arg<string>(args, 'relationId')),
   relation_kinds_list: (_args, world) => world.relationKinds,
   relation_ends_for_entry: (args, world) => relationEnds(world, arg<string>(args, 'entryId')),
+  entry_relations_inherit: () => true,
+  entry_relations_restore: () => false,
+  entry_relations_inherited: () => false,
   alias_options: (args, world) => world.aliasOptions[arg<string>(args, 'entryId')] ?? [],
   entry_derived_aliases: (args, world) => world.derivedAliases[arg<string>(args, 'entryId')] ?? [],
 

@@ -62,6 +62,19 @@ fn rules() -> Vec<Rule> {
         delete("mentions", gone("entry_id")),
         delete("entry_value_overrides", gone("group_entry_id")),
         delete("main.entry_name_overrides", gone("group_entry_id")),
+        delete("main.inherited_entries", gone("group_entry_id")),
+        delete(
+            "main.relation_overrides",
+            "group_relation_id NOT IN (SELECT id FROM grp.relations)".to_string(),
+        ),
+        delete(
+            "main.relation_alias_overrides",
+            "group_alias_id NOT IN (SELECT id FROM grp.relation_aliases)".to_string(),
+        ),
+        delete(
+            "main.relation_alias_additions",
+            "group_relation_id NOT IN (SELECT id FROM grp.relations)".to_string(),
+        ),
         Rule {
             table: "events",
             cond: format!(
@@ -419,4 +432,28 @@ mod tests {
         assert!(prune_orphan_rows(&conn).unwrap() > 0);
         assert_eq!(prune_orphan_rows(&conn).unwrap(), 0);
     }
+
+    #[test]
+    fn overlay_rows_for_missing_group_ids_are_pruned() {
+        let dir = tempfile::tempdir().unwrap();
+        let gpath = dir.path().join("g.db");
+        drop(create_group(&gpath, "G").unwrap());
+        let gid = meta_get(&open_group(&gpath).unwrap(), "id").unwrap().unwrap();
+        let ppath = dir.path().join("p.db");
+        drop(create_project(&ppath, "P", Some((gid.as_str(), gpath.to_str().unwrap()))).unwrap());
+        let conn = open_project(&ppath).unwrap().0;
+        conn.execute_batch(
+            "INSERT INTO main.inherited_entries (group_entry_id) VALUES ('gone');
+             INSERT INTO main.relation_overrides (group_relation_id, deleted) VALUES ('gone', 1);
+             INSERT INTO main.relation_alias_overrides (group_alias_id, deleted) VALUES ('gone', 1);
+             INSERT INTO main.relation_alias_additions (id, group_relation_id, side, text, sort)
+               VALUES ('ad1', 'gone', 'target', 'T', 0);",
+        )
+        .unwrap();
+        assert_eq!(prune_orphan_rows(&conn).unwrap(), 4);
+        for table in ["inherited_entries", "relation_overrides", "relation_alias_overrides", "relation_alias_additions"] {
+            assert_eq!(count(&conn, &format!("SELECT count(*) FROM main.{table}")), 0, "{table}");
+        }
+    }
+
 }

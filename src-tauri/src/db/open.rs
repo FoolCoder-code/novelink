@@ -294,7 +294,7 @@ mod tests {
         let g = create_group(&dir.path().join("g.db"), "G").unwrap();
         let p = create_project(&dir.path().join("p.db"), "P", None).unwrap();
         assert_eq!(version(&g), 8);
-        assert_eq!(version(&p), 13);
+        assert_eq!(version(&p), 14);
     }
 
     #[test]
