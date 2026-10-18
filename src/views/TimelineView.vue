@@ -38,6 +38,7 @@ import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { labelNow, useLabel } from '@/i18n/label'
 import { formatDate, ordinal } from '@/timeline/date'
 import { draftFromEvent, draftIssue, emptyDraft, planSave, toInput, type EventDraft, type EventField } from '@/timeline/draft'
+import { ghostSpan } from '@/timeline/ghost'
 import { buildLayout } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
 import { laneMark, type LaneMark } from '@/timeline/lane'
@@ -252,6 +253,12 @@ const ghost = computed(() => {
   }
 })
 
+/** The open form's draft, drawn on its lane. Null while the panel is closed or the schedule is not yet valid. */
+const draftGhost = computed(() =>
+  panelOpen.value ? ghostSpan(draft.value, lanes.value, scale.value, zoom.value, windowStart.value, axisSpan.value.viewYears) : null,
+)
+const draftTitle = computed(() => draft.value.title.trim() || label('新事件', 'New event'))
+
 const dragAxis = computed<DragAxis>(() => ({ from: layout.value.from, pxPerYear: layout.value.pxPerYear, scale: scale.value }))
 /** What releasing now would save, and why it would not. Null until the pointer passes the threshold. */
 const dragPreview = computed(() => {
@@ -295,6 +302,11 @@ function formBlocks(id: string): boolean {
 
 function isDragging(id: string): boolean {
   return drag.value?.moved === true && drag.value.eventId === id
+}
+
+/** While an event is edited, its ghost stands in for the chip, so the chip dims. */
+function isShadowed(id: string): boolean {
+  return draftGhost.value !== null && mode.value === 'edit' && selectedId.value === id
 }
 
 function isDragTarget(laneId: string | null): boolean {
@@ -1063,7 +1075,7 @@ onMounted(async () => {
                 :class="{
                   'nl-ev--range': item.event.event.end,
                   'tlv__ev--point': !item.event.event.end,
-                  'tlv__ev--ghosted': isDragging(item.event.event.id),
+                  'tlv__ev--ghosted': isDragging(item.event.event.id) || isShadowed(item.event.event.id),
                 }"
                 :style="{
                   left: `${item.x}px`,
@@ -1101,6 +1113,24 @@ onMounted(async () => {
                 </span>
               </button>
             </div>
+              <div
+                v-if="draftGhost && draftGhost.laneId === lane.laneId"
+                class="tlv__draft"
+                :class="`tlv__draft--${draftGhost.kind}`"
+                :style="{ left: `${draftGhost.left}px`, width: `${draftGhost.width}px` }"
+              ><span class="tlv__draft-title">{{ draftTitle }}</span></div>
+              <span
+                v-if="draftGhost && draftGhost.laneId === lane.laneId && draftGhost.outside === 'left'"
+                class="tlv__draft-edge tlv__draft-edge--left"
+                role="img"
+                :aria-label="label('預覽在左側', 'Preview on the left')"
+              ><ChevronLeft :size="14" aria-hidden="true" /></span>
+              <span
+                v-if="draftGhost && draftGhost.laneId === lane.laneId && draftGhost.outside === 'right'"
+                class="tlv__draft-edge tlv__draft-edge--right"
+                role="img"
+                :aria-label="label('預覽在右側', 'Preview on the right')"
+              ><ChevronRight :size="14" aria-hidden="true" /></span>
             </div>
             <div class="tlv__pad" aria-hidden="true" />
           </div>
@@ -1221,6 +1251,15 @@ onMounted(async () => {
 .tlv__track--target { background-color: var(--accent-tint); }
 .tlv__ghost--move { z-index: 2; }
 .tlv__ghost--invalid { border-color: var(--danger); background: transparent; }
+.tlv__draft { position: absolute; top: 4px; height: 28px; box-sizing: border-box; border: 1.5px dashed var(--entity-event); border-radius: var(--radius-md); opacity: 0.7; pointer-events: none; }
+.tlv__draft--point { width: 28px; }
+.tlv__draft--range { overflow: hidden; }
+.tlv__draft-title { display: block; color: var(--ink); font-size: 12px; line-height: 16px; white-space: nowrap; }
+.tlv__draft--range .tlv__draft-title { padding: 0 6px; overflow: hidden; text-overflow: ellipsis; }
+.tlv__draft--point .tlv__draft-title { position: absolute; top: 32px; left: 50%; transform: translateX(-50%); }
+.tlv__draft-edge { position: absolute; top: 0; bottom: 0; z-index: 3; display: flex; align-items: center; justify-content: center; width: 16px; color: var(--accent-text); background: var(--accent-tint); pointer-events: none; }
+.tlv__draft-edge--left { left: 0; }
+.tlv__draft-edge--right { right: 0; }
 .tlv__drag-tip { position: fixed; z-index: 10; padding: 2px 8px; border-radius: var(--radius-md); background: var(--ink); color: var(--surface-0); font-family: var(--font-mono); font-size: 11px; line-height: 16px; white-space: nowrap; pointer-events: none; }
 .tlv__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .tlv__ev[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 1px; }

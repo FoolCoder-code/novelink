@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, type DOMWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -612,5 +614,130 @@ describe('TimelineView scales, views and lanes', () => {
     expect(caption).toContain('3 事件')
     expect(caption).toContain('1 未排程')
     expect(caption).toContain('↓ 群組事件')
+  })
+})
+
+describe('TimelineView draft ghost', () => {
+  const ghosts = (wrapper: { findAll: (selector: string) => DOMWrapper<Element>[] }) => wrapper.findAll('.tlv__draft')
+  const ghostLane = (ghost: DOMWrapper<Element>) =>
+    ghost.element.parentElement!.querySelector('[data-lane-key]')!.getAttribute('data-lane-key')
+  const ghostWidth = (ghost: DOMWrapper<Element>) => parseFloat((ghost.element as HTMLElement).style.width)
+  const numbers = (wrapper: { findAll: (selector: string) => DOMWrapper<Element>[] }) =>
+    wrapper.findAll('.tef input[type="number"]')
+  const openCreate = async (wrapper: Awaited<ReturnType<typeof mountView>>['wrapper']) => {
+    await wrapper.find('.nl-btn--primary').trigger('click')
+    await flushPromises()
+  }
+
+  it('draws no ghost while the panel is closed', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1')]
+    const { wrapper } = await mountView()
+    expect(ghosts(wrapper)).toHaveLength(0)
+  })
+
+  it('draws the ghost only once the schedule is valid, and reports no error', async () => {
+    const { wrapper, pushError } = await mountView()
+    await openCreate(wrapper)
+    expect(ghosts(wrapper)).toHaveLength(0)
+
+    await numbers(wrapper)[0].setValue('417')
+    expect(ghosts(wrapper)).toHaveLength(1)
+    expect(ghosts(wrapper)[0].text()).toContain('新事件')
+
+    await numbers(wrapper)[2].setValue('40')
+    expect(ghosts(wrapper)).toHaveLength(0)
+    expect(pushError).not.toHaveBeenCalled()
+  })
+
+  it('updates live with the title and the end date, and clears when the end is before the start', async () => {
+    const { wrapper } = await mountView()
+    await openCreate(wrapper)
+    await numbers(wrapper)[0].setValue('417')
+    await wrapper.find('.tef input[type="text"]').setValue('倉庫之夜')
+    expect(ghosts(wrapper)[0].text()).toBe('倉庫之夜')
+    expect(ghosts(wrapper)[0].classes()).toContain('tlv__draft--point')
+
+    await numbers(wrapper)[4].setValue('420')
+    expect(ghosts(wrapper)[0].classes()).toContain('tlv__draft--range')
+    const narrow = ghostWidth(ghosts(wrapper)[0])
+    await numbers(wrapper)[4].setValue('422')
+    expect(ghostWidth(ghosts(wrapper)[0])).toBeGreaterThan(narrow)
+
+    await numbers(wrapper)[4].setValue('416')
+    expect(ghosts(wrapper)).toHaveLength(0)
+  })
+
+  it('draws on the chosen lane, and falls back to the first lane while none is set', async () => {
+    const { wrapper } = await mountView()
+    await openCreate(wrapper)
+    await numbers(wrapper)[0].setValue('417')
+    expect(ghostLane(ghosts(wrapper)[0])).toBe('l1')
+
+    await wrapper.findAll('.tef select')[1].setValue('l2')
+    expect(ghosts(wrapper)).toHaveLength(1)
+    expect(ghostLane(ghosts(wrapper)[0])).toBe('l2')
+  })
+
+  it('follows the precision the form sets, and hides the ghost for one finer than the fields', async () => {
+    const { wrapper } = await mountView()
+    await openCreate(wrapper)
+    await numbers(wrapper)[0].setValue('417')
+    await wrapper.findAll('.tef select')[0].setValue('hour')
+    expect(ghosts(wrapper)).toHaveLength(0)
+    await wrapper.findAll('.tef select')[0].setValue('year')
+    expect(ghosts(wrapper)).toHaveLength(1)
+  })
+
+  it('shows an edge arrow for a ghost past either edge, and leaves the window where it is', async () => {
+    const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(600)
+    try {
+      events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(425, 1), 'l1')]
+      const { wrapper } = await mountView()
+      const transform = (wrapper.find('.tlv__track--axis').element as HTMLElement).style.transform
+      await openCreate(wrapper)
+
+      await numbers(wrapper)[0].setValue('430')
+      expect(wrapper.find('.tlv__draft-edge--right').attributes('aria-label')).toContain('預覽在右側')
+      expect(wrapper.find('.tlv__draft-edge--left').exists()).toBe(false)
+      expect(ghosts(wrapper)).toHaveLength(1)
+
+      await numbers(wrapper)[0].setValue('400')
+      expect(wrapper.find('.tlv__draft-edge--left').attributes('aria-label')).toContain('預覽在左側')
+      expect(wrapper.find('.tlv__draft-edge--right').exists()).toBe(false)
+      expect((wrapper.find('.tlv__track--axis').element as HTMLElement).style.transform).toBe(transform)
+
+      await numbers(wrapper)[0].setValue('416')
+      expect(wrapper.findAll('.tlv__draft-edge')).toHaveLength(0)
+    } finally {
+      width.mockRestore()
+    }
+  })
+
+  it('dims the original chip while its event is edited, and the ghost takes its place', async () => {
+    events = [ev('a', 'A', day(415, 1, 1), 'l1')]
+    const { wrapper } = await mountView()
+    await wrapper.find('.tlv__ev').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-event-id="a"]').classes()).not.toContain('tlv__ev--ghosted')
+    expect(ghosts(wrapper)).toHaveLength(0)
+
+    await openEditor(wrapper)
+    expect(wrapper.find('[data-event-id="a"]').classes()).toContain('tlv__ev--ghosted')
+    expect(ghosts(wrapper)).toHaveLength(1)
+    expect(ghostLane(ghosts(wrapper)[0])).toBe('l1')
+  })
+
+  it('keeps the ghost out of the focus order and the click path', async () => {
+    const { wrapper } = await mountView()
+    await openCreate(wrapper)
+    await numbers(wrapper)[0].setValue('417')
+    const ghost = ghosts(wrapper)[0].element as HTMLElement
+    expect(ghost.tagName).toBe('DIV')
+    expect(ghost.hasAttribute('tabindex')).toBe(false)
+    expect(ghost.querySelector('button, input, a')).toBeNull()
+
+    const css = readFileSync(join(process.cwd(), 'src/views/TimelineView.vue'), 'utf8')
+    expect(css).toMatch(/\.tlv__draft \{[^}]*pointer-events: none/)
+    expect(css).toMatch(/\.tlv__draft-edge \{[^}]*pointer-events: none/)
   })
 })

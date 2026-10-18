@@ -1,0 +1,176 @@
+import { describe, expect, it } from 'vitest'
+import type { EventDate, Lane } from '@/api/timeline'
+import { ordinal } from './date'
+import { emptyDraft, type DateDraft, type EventDraft } from './draft'
+import { ghostSpan } from './ghost'
+import { pxPerYear, type Scale } from './scale'
+
+const LANES: Lane[] = [
+  { id: 'l1', name: '主線', sort: 0, origin: 'own' },
+  { id: 'l2', name: '林默', sort: 1, origin: 'own' },
+]
+const YEAR_PX = pxPerYear('year')
+const START: EventDate = { year: 417, month: 3, day: 14, hour: null }
+
+const at = (year: number | null, month: number | null = null, day: number | null = null, hour: number | null = null): DateDraft => ({
+  year,
+  month,
+  day,
+  hour,
+})
+
+function draftWith(patch: Partial<EventDraft> = {}): EventDraft {
+  return { ...emptyDraft('l1'), title: '倉庫之夜', start: at(417, 3, 14), ...patch }
+}
+
+function span(draft: EventDraft, scale: Scale = 'year', zoom = 1, windowStart = 400, viewYears = 100) {
+  return ghostSpan(draft, LANES, scale, zoom, windowStart, viewYears)
+}
+
+describe('ghostSpan presence', () => {
+  it('draws a point for a scheduled draft without an end', () => {
+    expect(span(draftWith())).toMatchObject({ laneId: 'l1', kind: 'point', outside: null })
+  })
+
+  it('draws a range when the draft has a valid end', () => {
+    expect(span(draftWith({ end: at(420) }))).toMatchObject({ kind: 'range' })
+  })
+
+  it('draws nothing for an unscheduled draft', () => {
+    expect(span(draftWith({ start: at(null) }))).toBeNull()
+  })
+
+  it('draws nothing when the end is before the start', () => {
+    expect(span(draftWith({ start: at(420), end: at(417) }))).toBeNull()
+  })
+
+  it('draws nothing when an end is set but the start is unscheduled', () => {
+    expect(span(draftWith({ start: at(null), end: at(420) }))).toBeNull()
+  })
+
+  it('draws nothing for an out-of-range month, day or hour', () => {
+    expect(span(draftWith({ start: at(417, 13, null) }))).toBeNull()
+    expect(span(draftWith({ start: at(417, 3, 32) }))).toBeNull()
+    expect(span(draftWith({ start: at(417, 3, 14, 24) }))).toBeNull()
+  })
+
+  it('draws nothing for a field filled out of order', () => {
+    expect(span(draftWith({ start: at(417, null, 14) }))).toBeNull()
+    expect(span(draftWith({ start: at(417, 3, null, 9) }))).toBeNull()
+  })
+
+  it('draws nothing when the precision is finer than the date fields', () => {
+    expect(span(draftWith({ start: at(417, 3), precision: 'day' }))).toBeNull()
+  })
+
+  it('draws nothing when there are no lanes', () => {
+    expect(ghostSpan(draftWith(), [], 'year', 1, 400, 100)).toBeNull()
+  })
+
+  it('still draws with an empty title, since only the dates are checked', () => {
+    expect(span(draftWith({ title: '   ' }))).not.toBeNull()
+  })
+})
+
+describe('ghostSpan geometry', () => {
+  it('draws a point as a marker at the start, measured from the window edge', () => {
+    const result = span(draftWith(), 'year', 1, 415)
+    expect(result!.width).toBe(28)
+    expect(result!.left).toBeCloseTo((ordinal(START) - 415) * YEAR_PX, 6)
+  })
+
+  it('draws a range from its start to its end at the zoomed scale', () => {
+    const end: EventDate = { year: 420, month: null, day: null, hour: null }
+    const result = span(draftWith({ end: at(420) }), 'year', 2, 410)
+    expect(result!.width).toBeCloseTo((ordinal(end) - ordinal(START)) * YEAR_PX * 2, 6)
+    expect(result!.left).toBeCloseTo((ordinal(START) - 410) * YEAR_PX * 2, 6)
+  })
+
+  it('keeps a range at least one marker wide when it spans no visible unit', () => {
+    expect(span(draftWith({ end: at(417, 3, 15) }), 'year')!.width).toBe(28)
+  })
+
+  it('draws the same range wider on a month scale', () => {
+    const yearWidth = span(draftWith({ end: at(418) }), 'year')!.width
+    const monthWidth = span(draftWith({ end: at(418) }), 'month')!.width
+    expect(monthWidth).toBeCloseTo(yearWidth * 12, 6)
+  })
+
+  it('scales the width with zoom', () => {
+    const base = span(draftWith({ end: at(419) }), 'year', 1)!.width
+    expect(span(draftWith({ end: at(419) }), 'year', 1.5)!.width).toBeCloseTo(base * 1.5, 6)
+  })
+})
+
+describe('ghostSpan live updates', () => {
+  it('moves when the start year changes', () => {
+    const before = span(draftWith(), 'year', 1, 400)!
+    const after = span(draftWith({ start: at(418, 3, 14) }), 'year', 1, 400)!
+    expect(after.left - before.left).toBeCloseTo(YEAR_PX, 6)
+  })
+
+  it('stretches when the end year changes', () => {
+    const short = span(draftWith({ end: at(418) }))!
+    const long = span(draftWith({ end: at(421) }))!
+    expect(long.width - short.width).toBeCloseTo(3 * YEAR_PX, 6)
+  })
+
+  it('becomes a range when an end is typed, and a point when it is cleared', () => {
+    expect(span(draftWith({ end: at(420) }))!.kind).toBe('range')
+    expect(span(draftWith({ end: at(null) }))!.kind).toBe('point')
+  })
+
+  it('disappears when a field becomes invalid, and returns when it is fixed', () => {
+    expect(span(draftWith({ start: at(417, 3, 40) }))).toBeNull()
+    expect(span(draftWith({ start: at(417, 3, 14) }))).not.toBeNull()
+  })
+
+  it('follows the lane the form selects', () => {
+    expect(span(draftWith({ laneId: 'l2' }))!.laneId).toBe('l2')
+  })
+
+  it('falls back to the first lane when no lane is set or the lane is unknown', () => {
+    expect(span(draftWith({ laneId: null }))!.laneId).toBe('l1')
+    expect(span(draftWith({ laneId: 'gone' }))!.laneId).toBe('l1')
+  })
+
+  it('follows the precision the form sets, and rejects one finer than the fields', () => {
+    expect(span(draftWith({ precision: 'day' }))).not.toBeNull()
+    expect(span(draftWith({ precision: 'hour' }))).toBeNull()
+  })
+})
+
+describe('ghostSpan outside the window', () => {
+  it('reports left when the whole ghost lies before the window', () => {
+    expect(span(draftWith({ end: at(418) }), 'year', 1, 420, 10)!.outside).toBe('left')
+  })
+
+  it('reports right when the whole ghost lies after the window', () => {
+    expect(span(draftWith(), 'year', 1, 300, 10)!.outside).toBe('right')
+  })
+
+  it('reports no edge when any part of the ghost is still in view', () => {
+    expect(span(draftWith({ end: at(420) }), 'year', 1, 418, 10)!.outside).toBeNull()
+  })
+
+  it('reports left when a range ends exactly at the window edge', () => {
+    expect(span(draftWith({ start: at(410), end: at(416) }), 'year', 1, 416, 10)!.outside).toBe('left')
+  })
+
+  it('reports no edge before the viewport has a width', () => {
+    expect(span(draftWith(), 'year', 1, 300, 0)!.outside).toBeNull()
+  })
+
+  it('leaves the placement alone, so the window never has to move to show it', () => {
+    expect(span(draftWith(), 'year', 1, 300, 10)!.left).toBeGreaterThan(10 * YEAR_PX)
+  })
+
+  it('uses the same window rules on a month scale', () => {
+    expect(span(draftWith(), 'month', 1, 300, 10)!.outside).toBe('right')
+    expect(span(draftWith(), 'month', 1, 417, 0.5)!.outside).toBeNull()
+  })
+
+  it('does not depend on the window width for placement', () => {
+    expect(span(draftWith(), 'year', 1, 400, 1000)!.left).toBe(span(draftWith(), 'year', 1, 400, 1)!.left)
+  })
+})
