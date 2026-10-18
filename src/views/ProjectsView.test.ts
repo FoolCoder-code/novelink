@@ -450,10 +450,31 @@ describe('ProjectsView flows', () => {
     const missing: GroupRecord = { ...groups[0], missing: true }
     const { wrapper } = await mountView([], [missing])
     vi.mocked(listRegistryGroups).mockClear()
-    await wrapper.findAll('button').find((b) => b.text() === '從清單移除（不刪除檔案） Remove from list (files kept)')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text() === '從清單移除（資料夾與專案保留） Remove from list (folder and projects kept)')!.trigger('click')
     await flushPromises()
     expect(forgetRegistryGroup).toHaveBeenCalledWith('g1')
     expect(listRegistryGroups).toHaveBeenCalledTimes(1)
+  })
+
+  it('removes a healthy group from its menu, calls the API and reloads', async () => {
+    const { wrapper } = await mountView()
+    vi.mocked(listRegistryGroups).mockClear()
+    const section = wrapper.get('section[aria-label="灰港宇宙"]')
+    await section.get('[aria-label="更多動作 More actions"]').trigger('click')
+    await section.get('[role="menuitem"]').trigger('click')
+    await flushPromises()
+    expect(forgetRegistryGroup).toHaveBeenCalledWith('g1')
+    expect(listRegistryGroups).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows a newly created group in the list without reopening the view', async () => {
+    const { wrapper } = await mountView()
+    const created: GroupRecord = { id: 'g2', path: '/g/new', name: '新群組', lastOpened: now, projectCount: 0, missing: false }
+    vi.mocked(listRegistryGroups).mockResolvedValue([...groups, created])
+    await wrapper.get('.nl-btn--primary').trigger('click')
+    await wrapper.get('[role="dialog"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('section[aria-label="新群組"]').text()).toContain('新群組')
   })
 
   it('toasts a registry load failure on mount', async () => {

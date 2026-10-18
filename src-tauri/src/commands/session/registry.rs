@@ -222,4 +222,29 @@ mod tests {
         flush_registry_writes();
         assert_eq!(*seen.lock().unwrap(), vec![0, 1, 2]);
     }
+
+    #[test]
+    fn registry_lists_see_creates_still_queued() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let reg = reg_db(&dir);
+        let gpath = path_str(&dir.path().join("g"));
+        let ppath = path_str(&dir.path().join("p"));
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        run_registry_job(move || {
+            let _ = gate.recv();
+        });
+        session_create_group_impl(&sessions, "g", &gpath, "G", false, Some(&reg)).unwrap();
+        session_create_project_impl(&sessions, "p", &ppath, "P", None, "blank", false, Some(&reg))
+            .unwrap();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            let _ = release.send(());
+        });
+
+        let groups = crate::commands::registry::registry_groups_impl(&reg).unwrap();
+        let projects = crate::commands::registry::registry_projects_impl(&reg).unwrap();
+        assert_eq!(groups.len(), 1);
+        assert_eq!(projects.len(), 1);
+    }
 }

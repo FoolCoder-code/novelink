@@ -9,6 +9,7 @@ use std::time::UNIX_EPOCH;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
+use super::session::flush_registry_writes;
 use crate::db::registry::{self, GroupRecord, ProjectRecord};
 use crate::ipc_error::IpcError;
 
@@ -18,6 +19,7 @@ pub fn registry_projects(app: tauri::AppHandle) -> Result<Vec<ProjectRecord>, Ip
 }
 
 pub fn registry_projects_impl(registry: &Path) -> Result<Vec<ProjectRecord>, IpcError> {
+    flush_registry_writes();
     Ok(registry::list_projects(&registry::open_registry(
         registry,
     )?)?)
@@ -29,6 +31,7 @@ pub fn registry_groups(app: tauri::AppHandle) -> Result<Vec<GroupRecord>, IpcErr
 }
 
 pub fn registry_groups_impl(registry: &Path) -> Result<Vec<GroupRecord>, IpcError> {
+    flush_registry_writes();
     Ok(registry::list_groups(&registry::open_registry(registry)?)?)
 }
 
