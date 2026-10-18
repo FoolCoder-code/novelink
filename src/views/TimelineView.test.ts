@@ -300,25 +300,20 @@ describe('TimelineView rails window', () => {
   const axisTransform = (wrapper: { find: (selector: string) => DOMWrapper<Element> }) =>
     (wrapper.find('.tlv__track--axis').element as HTMLElement).style.transform
 
-  it('disables the arrows that would leave the axis, and steps by one or ten units', async () => {
+  it('disables the arrows that would leave the axis, and steps by one unit', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(425, 1), 'l1')]
     const { wrapper } = await mountView()
     expect(navButton(wrapper, '捲到開頭').attributes('disabled')).toBeDefined()
     expect(navButton(wrapper, '往前 1 年').attributes('disabled')).toBeDefined()
-    expect(navButton(wrapper, '往前 10 年').attributes('disabled')).toBeDefined()
     expect(navButton(wrapper, '往後 1 年').attributes('disabled')).toBeUndefined()
 
     await navButton(wrapper, '往後 1 年').trigger('click')
     expect(axisTransform(wrapper)).toBe('translateX(-120px)')
     expect(navButton(wrapper, '往前 1 年').attributes('disabled')).toBeUndefined()
 
-    await navButton(wrapper, '往後 10 年').trigger('click')
-    expect(axisTransform(wrapper)).toBe('translateX(-1320px)')
-
     await navButton(wrapper, '捲到結尾').trigger('click')
     expect(axisTransform(wrapper)).toBe('translateX(-1440px)')
     expect(navButton(wrapper, '往後 1 年').attributes('disabled')).toBeDefined()
-    expect(navButton(wrapper, '往後 10 年').attributes('disabled')).toBeDefined()
     expect(navButton(wrapper, '捲到結尾').attributes('disabled')).toBeDefined()
 
     await navButton(wrapper, '捲到開頭').trigger('click')
@@ -1034,5 +1029,95 @@ describe('timeline event list and row gap', () => {
     expect((wrapper.find('[data-event-id="b"]').element as HTMLElement).style.top).toBe('76px')
     expect((wrapper.find('[data-lane-key="l1"]').element as HTMLElement).style.height).toBe('152px')
     wrapper.unmount()
+  })
+})
+
+describe('TimelineView same-lane arrows', () => {
+  const laneButton = (wrapper: { findAll: (selector: string) => DOMWrapper<Element>[] }, name: string) =>
+    wrapper.findAll('.tlv__nav button').find((b) => b.attributes('aria-label')?.startsWith(name))!
+  const pressedId = (wrapper: { findAll: (selector: string) => DOMWrapper<Element>[] }) =>
+    wrapper.findAll('.tlv__ev').find((el) => el.attributes('aria-pressed') === 'true')?.attributes('data-event-id')
+
+  it('disables both lane arrows until an event is selected, and says why in the tooltip', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(420, 1), 'l1')]
+    const { wrapper } = await mountView()
+    for (const name of ['上一個同軌事件', '下一個同軌事件']) {
+      expect(laneButton(wrapper, name).attributes('disabled')).toBeDefined()
+      expect(laneButton(wrapper, name).attributes('title')).toContain('先選取一個事件')
+    }
+  })
+
+  it('selects and reveals the neighbour on the same lane, skipping other lanes', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1'), ev('x', 'X', day(416, 1), 'l2'), ev('b', 'B', day(420, 1), 'l1'), ev('c', 'C', day(430, 1), 'l1')]
+    const { wrapper } = await mountView()
+    await wrapper.find('.tlv__ev[data-event-id="a"]').trigger('click')
+    await flushPromises()
+    expect(laneButton(wrapper, '上一個同軌事件').attributes('disabled')).toBeDefined()
+
+    const before = (wrapper.find('.tlv__track--axis').element as HTMLElement).style.transform
+    await laneButton(wrapper, '下一個同軌事件').trigger('click')
+    await flushPromises()
+    expect(pressedId(wrapper)).toBe('b')
+    expect(inspector().find('.tef__mode').text()).toContain('事件')
+    expect((wrapper.find('.tlv__track--axis').element as HTMLElement).style.transform).not.toBe(before)
+
+    await laneButton(wrapper, '上一個同軌事件').trigger('click')
+    await flushPromises()
+    expect(pressedId(wrapper)).toBe('a')
+  })
+
+  it('disables the arrow that has no earlier or later event on the lane', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(420, 1), 'l1')]
+    const { wrapper } = await mountView()
+    await wrapper.find('.tlv__ev[data-event-id="b"]').trigger('click')
+    await flushPromises()
+    expect(laneButton(wrapper, '下一個同軌事件').attributes('disabled')).toBeDefined()
+    expect(laneButton(wrapper, '上一個同軌事件').attributes('disabled')).toBeUndefined()
+  })
+})
+
+describe('TimelineView resize cursor', () => {
+  const fireOn = async (target: DOMWrapper<Element>, type: string, clientX: number) => {
+    target.element.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX, clientY: 10 }))
+    await flushPromises()
+  }
+
+  afterEach(() => document.body.classList.remove('tlv-resizing'))
+
+  it('marks the body while a border handle drags, and clears it when the drag ends', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1', 'own', [], day(420, 1))]
+    const { wrapper } = await mountView()
+    const handle = wrapper.find('.tlv__ev .tlv__handle--end')
+    await fireOn(handle, 'pointerdown', 10)
+    expect(document.body.classList.contains('tlv-resizing')).toBe(true)
+    await fireOn(handle, 'pointermove', 60)
+    expect(document.body.classList.contains('tlv-resizing')).toBe(true)
+    await fireOn(handle, 'pointerup', 60)
+    expect(document.body.classList.contains('tlv-resizing')).toBe(false)
+  })
+
+  it('clears the body mark when a resize is cancelled', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1', 'own', [], day(420, 1))]
+    const { wrapper } = await mountView()
+    const handle = wrapper.find('.tlv__ev .tlv__handle--start')
+    await fireOn(handle, 'pointerdown', 10)
+    await fireOn(handle, 'pointercancel', 10)
+    expect(document.body.classList.contains('tlv-resizing')).toBe(false)
+  })
+
+  it('does not mark the body when an event body is moved', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1')]
+    const { wrapper } = await mountView()
+    const body = wrapper.find('.tlv__ev')
+    await fireOn(body, 'pointerdown', 10)
+    await fireOn(body, 'pointermove', 60)
+    expect(document.body.classList.contains('tlv-resizing')).toBe(false)
+    await fireOn(body, 'pointerup', 60)
+  })
+
+  it('keeps ew-resize over the whole page while resizing, and grab on idle event bodies', () => {
+    const css = readFileSync(join(process.cwd(), 'src/views/TimelineView.vue'), 'utf8')
+    expect(css).toMatch(/:global\(body\.tlv-resizing \*\)\s*\{[^}]*cursor: ew-resize/)
+    expect(declarations('.tlv__ev')).toMatch(/cursor: grab/)
   })
 })

@@ -6,8 +6,8 @@ import {
   ChevronLast,
   ChevronLeft,
   ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
+  SkipBack,
+  SkipForward,
   ZoomIn,
   ZoomOut,
 } from 'lucide-vue-next'
@@ -41,6 +41,7 @@ import { labelNow, useLabel } from '@/i18n/label'
 import { formatDate, ordinal } from '@/timeline/date'
 import { draftFromEvent, draftIssue, emptyDraft, planSave, toInput, type EventDraft, type EventField, type OverridePlan } from '@/timeline/draft'
 import { ghostSpan } from '@/timeline/ghost'
+import { laneNeighbors } from '@/timeline/neighbors'
 import { buildLayout } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
 import { isLaneNameTaken, laneMark, type LaneMark } from '@/timeline/lane'
@@ -182,6 +183,9 @@ const sortOptions = computed<ViewBarOption[]>(() => [
 ])
 
 const selected = computed(() => events.value.find((e) => e.event.id === selectedId.value) ?? null)
+/** The same-lane events either side of the selection. Both are null until an event is selected. */
+const neighbors = computed(() => laneNeighbors(events.value, selectedId.value ?? '', (laneId) => hiddenLanes.value.includes(laneKeyOf(laneId))))
+const laneNavHint = computed(() => (selected.value ? '' : labelNow('先選取一個事件', 'Select an event first')))
 const layout = computed(() =>
   buildLayout(events.value, lanes.value, scale.value, zoom.value, { start: viewStart.value, years: viewportPx.value / (pxPerYear(scale.value) * zoom.value) }, timelineLayout.rowPitch),
 )
@@ -393,7 +397,15 @@ watch(viewportEl, (el) => {
   })
   viewportObserver.observe(el)
 })
-onBeforeUnmount(() => viewportObserver?.disconnect())
+/** Resizing keeps ew-resize across the whole page, even after the pointer leaves the handle. */
+watch(
+  () => drag.value?.kind,
+  (kind) => document.body.classList.toggle('tlv-resizing', kind === 'start' || kind === 'end'),
+)
+onBeforeUnmount(() => {
+  viewportObserver?.disconnect()
+  document.body.classList.remove('tlv-resizing')
+})
 
 function scaleLabel(next: Scale): string {
   return label(...unitName(next))
@@ -1074,10 +1086,11 @@ onMounted(async () => {
               <button
                 type="button"
                 class="nl-btn nl-btn--sm nl-btn--ghost"
-                :disabled="!canScrollBy(-10)"
-                :aria-label="label(`往前 10 ${unitName(scale)[0]}`, `Back 10 ${unitName(scale)[1]}s`)"
-                @click="scrollBy(-10)"
-              ><ChevronsLeft :size="14" aria-hidden="true" /></button>
+                :disabled="!neighbors.previous"
+                :aria-label="label('上一個同軌事件', 'Previous event on this lane')"
+                :title="laneNavHint || label('上一個同軌事件', 'Previous event on this lane')"
+                @click="neighbors.previous && selectFromList(neighbors.previous)"
+              ><SkipBack :size="14" aria-hidden="true" /></button>
               <button
                 type="button"
                 class="nl-btn nl-btn--sm nl-btn--ghost"
@@ -1107,10 +1120,11 @@ onMounted(async () => {
               <button
                 type="button"
                 class="nl-btn nl-btn--sm nl-btn--ghost"
-                :disabled="!canScrollBy(10)"
-                :aria-label="label(`往後 10 ${unitName(scale)[0]}`, `Forward 10 ${unitName(scale)[1]}s`)"
-                @click="scrollBy(10)"
-              ><ChevronsRight :size="14" aria-hidden="true" /></button>
+                :disabled="!neighbors.next"
+                :aria-label="label('下一個同軌事件', 'Next event on this lane')"
+                :title="laneNavHint || label('下一個同軌事件', 'Next event on this lane')"
+                @click="neighbors.next && selectFromList(neighbors.next)"
+              ><SkipForward :size="14" aria-hidden="true" /></button>
               <button
                 type="button"
                 class="nl-btn nl-btn--sm nl-btn--ghost"
@@ -1364,7 +1378,7 @@ onMounted(async () => {
 .tlv__track { position: relative; background-image: linear-gradient(to right, var(--border) 1px, transparent 1px); background-size: 120px 100%; }
 .tlv__track--axis { height: 28px; background-image: none; }
 .tlv__tick { position: absolute; top: 6px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.tlv__ev { position: absolute; display: flex; align-items: center; gap: 6px; max-width: 100%; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; }
+.tlv__ev { position: absolute; display: flex; align-items: center; gap: 6px; max-width: 100%; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; cursor: grab; }
 .tlv__ev--ghosted { opacity: 0.4; }
 .tlv__handle { position: absolute; top: 0; bottom: 0; z-index: 1; display: flex; align-items: center; justify-content: center; width: 8px; cursor: ew-resize; opacity: 0; }
 .tlv__handle--start { left: 0; }
@@ -1374,6 +1388,7 @@ onMounted(async () => {
 .tlv__ev:hover .tlv__handle, .tlv__ev:focus-visible .tlv__handle, .tlv__ev[aria-pressed="true"] .tlv__handle, .tlv__handle:hover { opacity: 1; }
 .tlv--dragging, .tlv--dragging * { -webkit-user-select: none; user-select: none; cursor: grabbing; }
 .tlv--dragging .tlv__handle, .tlv--dragging .tlv__handle * { cursor: ew-resize; }
+:global(body.tlv-resizing *) { cursor: ew-resize !important; }
 .tlv__track--target { background-color: var(--accent-tint); }
 .tlv__ghost--move { z-index: 2; }
 .tlv__ghost--invalid { border-color: var(--danger); background: transparent; }
