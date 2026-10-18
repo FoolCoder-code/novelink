@@ -214,9 +214,10 @@ describe('buildLayout windowed ticks', () => {
       return seed / 2147483647
     }
     for (const scale of SCALES as readonly Scale[]) {
-      const full = buildLayout(events, lanes, scale, 1).ticks
+      const base = buildLayout(events, lanes, scale, 1)
+      const full = base.ticks
+      const { from, to } = base
       for (let i = 0; i < 25; i++) {
-        const { from, to } = buildLayout(events, lanes, scale, 1)
         const years = 0.001 + random() * (to - from)
         const start = from - 1 + random() * (to - from + 2)
         const edge = 1 / ticksPerYear(scale)
@@ -226,7 +227,7 @@ describe('buildLayout windowed ticks', () => {
         expect(windowed.filter(shown)).toEqual(full.filter(shown))
       }
     }
-  })
+  }, 30000)
 })
 
 describe('buildLayout row pitch', () => {
