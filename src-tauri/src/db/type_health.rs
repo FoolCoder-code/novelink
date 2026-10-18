@@ -66,7 +66,7 @@ mod tests {
     use crate::db::entries::create_entry;
     use crate::db::types::{create_type, delete_type};
     use crate::db::{
-        create_group, create_project, meta_get, open_group, open_project, GroupStatus,
+        GroupStatus, create_group, create_project, meta_get, open_group, open_project,
     };
     use std::path::{Path, PathBuf};
     use tempfile::TempDir;
@@ -170,5 +170,21 @@ mod tests {
         let g = open_group(&gpath).unwrap();
         raw_entry(&g, "g1", "gone", 1);
         assert_eq!(orphan_type_entries(&g).unwrap(), TypeHealth::default());
+    }
+
+    #[test]
+    fn configured_but_unavailable_group_reports_nothing() {
+        let dir = TempDir::new().unwrap();
+        let (gpath, gid, tid) = group_with_type(dir.path());
+        let ppath = dir.path().join("project.db");
+        {
+            let p = attached(dir.path(), &gid, &gpath);
+            create_entry(&p, &tid, Some("Harbor")).unwrap();
+        }
+        std::fs::remove_file(&gpath).unwrap();
+        let (p, status) = open_project(&ppath).unwrap();
+        assert_eq!(status, GroupStatus::Unavailable);
+        raw_entry(&p, "e2", "gone", 1);
+        assert_eq!(orphan_type_entries(&p).unwrap(), TypeHealth::default());
     }
 }
