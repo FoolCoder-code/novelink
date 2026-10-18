@@ -22,7 +22,7 @@ interface PickerHost {
   anchorRange: (range: TextRange, text: string, ref: MentionRef) => void
 }
 
-/** The stage-one picker: entries, then keys, then values. Each pick opens the next stage until a mention is anchored. */
+/** The picker for entries, then keys, then values. Each pick opens the next stage until a mention is anchored. */
 export function useMentionPicker(host: PickerHost) {
   const label = useLabel()
   const open = ref(false)
