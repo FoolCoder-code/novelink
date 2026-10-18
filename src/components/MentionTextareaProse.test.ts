@@ -62,7 +62,7 @@ describe('prose frame border', () => {
   })
 
   it('keeps the prose metrics and the 2px focus ring unchanged', () => {
-    expect(source).toMatch(/padding: 0 0 48px;\n  border: 0;/)
+    expect(source).toMatch(/padding: var\(--space-4\) var\(--space-5\) 48px;\n  border: 0;/)
     expect(source).toMatch(/font-size: 17px;\n  line-height: 30px;/)
     expect(source).toMatch(/\.nl-input:focus-visible \{ outline: 2px solid var\(--focus-ring\)/)
   })

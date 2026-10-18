@@ -805,7 +805,7 @@ onBeforeUnmount(() => {
 .mt-field.is-prose .mt-mirror {
   min-height: 100%;
   max-height: none;
-  padding: 0 0 48px;
+  padding: var(--space-4) var(--space-5) 48px;
   border: 0;
   border-radius: 0;
   background: transparent;
