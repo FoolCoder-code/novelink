@@ -260,7 +260,9 @@ function onDrag(id: string, x: number, y: number) {
   placed.value.set(id, { x, y, pinned: true })
 }
 
-function onDragEnd(id: string) {
+function onDragEnd(id: string, pinned: boolean) {
+  const at = placed.value.get(id)
+  if (at) placed.value.set(id, { ...at, pinned })
   queuePositionSave([id])
 }
 
