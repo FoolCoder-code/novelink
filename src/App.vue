@@ -6,8 +6,10 @@ import CommandPalette from '@/components/palette/CommandPalette.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import StatusMessage from '@/components/StatusMessage.vue'
 import { useShortcut } from '@/composables/useShortcut'
+import { setPickerKeyMap } from '@/mention/pickerKeys'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
+import { useKeybindsStore } from '@/stores/keybinds'
 import { usePaletteStore } from '@/stores/palette'
 import { useSessionStore } from '@/stores/session'
 import { useSettingsStore } from '@/stores/settings'
@@ -20,10 +22,14 @@ const dirty = useDirtyStore()
 const db = useDbStore()
 const settings = useSettingsStore()
 const palette = usePaletteStore()
+const keybinds = useKeybindsStore()
 
 onMounted(() => {
   void settings.load()
+  void keybinds.load()
 })
+
+watch(() => keybinds.keyMap, (map) => setPickerKeyMap(map), { immediate: true })
 
 const sessionlessIds = ['projects', 'global-settings']
 const nav = computed(() => {
