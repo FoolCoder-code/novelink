@@ -61,8 +61,10 @@ const ARROWS = { out: '→', in: '←', both: '↔' } as const
     <header class="graph-inspector__head">
       <EntityShape :shape="node.shape" :color="node.color" :size="22" />
       <div class="graph-inspector__title">
-        <h2>{{ node.name }}</h2>
-        <p class="graph-inspector__caption">{{ node.typeName }} <span class="graph-inspector__handle">@{{ node.handle }}</span></p>
+        <h2 :title="node.name">{{ node.name }}</h2>
+        <p class="graph-inspector__caption" :title="`${node.typeName} @${node.handle}`">
+          {{ node.typeName }} <span class="graph-inspector__handle">@{{ node.handle }}</span>
+        </p>
       </div>
     </header>
 
@@ -101,19 +103,19 @@ const ARROWS = { out: '→', in: '←', both: '↔' } as const
           class="graph-inspector__row"
           @click="emit('select', group.other.id)"
         >
-          <span class="graph-inspector__kind">{{ group.rows[0].kind }}</span>
+          <span class="graph-inspector__kind" :title="group.rows[0].kind">{{ group.rows[0].kind }}</span>
           <EntityShape :shape="group.other.shape" :color="group.other.color" />
-          <span class="graph-inspector__other">{{ group.other.name }}</span>
+          <span class="graph-inspector__other" :title="group.other.name">{{ group.other.name }}</span>
         </button>
         <template v-else>
           <button type="button" class="graph-inspector__row graph-inspector__row--group" @click="emit('select', group.other.id)">
             <EntityShape :shape="group.other.shape" :color="group.other.color" />
-            <span class="graph-inspector__other">{{ group.other.name }}</span>
+            <span class="graph-inspector__other" :title="group.other.name">{{ group.other.name }}</span>
             <span class="graph-inspector__badge">{{ group.rows.length }}</span>
           </button>
           <ul class="graph-inspector__children">
             <li v-for="row in group.rows" :key="row.edgeId" class="graph-inspector__child">
-              <span class="graph-inspector__kind">{{ row.kind }}</span>
+              <span class="graph-inspector__kind" :title="row.kind">{{ row.kind }}</span>
               <span class="graph-inspector__arrow" :aria-label="row.direction">{{ ARROWS[row.direction] }}</span>
             </li>
           </ul>
@@ -143,7 +145,8 @@ const ARROWS = { out: '→', in: '←', both: '↔' } as const
   background: var(--surface-2);
   border-left: 1px solid var(--border);
   color: var(--ink);
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .graph-inspector__head {
@@ -152,15 +155,26 @@ const ARROWS = { out: '→', in: '←', both: '↔' } as const
   align-items: flex-start;
 }
 
+.graph-inspector__title {
+  min-width: 0;
+  flex: 1;
+}
+
 .graph-inspector__title h2 {
   margin: 0;
   font-size: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .graph-inspector__caption {
   margin: 2px 0 0;
   font-size: 12px;
   color: var(--ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .graph-inspector__handle {
@@ -172,7 +186,6 @@ const ARROWS = { out: '→', in: '←', both: '↔' } as const
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
 }
 
 .graph-inspector__hops {
@@ -182,12 +195,23 @@ const ARROWS = { out: '→', in: '←', both: '↔' } as const
   font-size: 12px;
 }
 
+.graph-inspector__hops span {
+  white-space: nowrap;
+}
+
+.graph-inspector__hops select {
+  width: 72px;
+  min-width: 0;
+  flex: none;
+}
+
 .graph-inspector__heading {
   margin: 4px 0 0;
   font-size: 13px;
 }
 
 .graph-inspector__count {
+  margin-left: 6px;
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--ink-muted);
@@ -220,6 +244,9 @@ const ARROWS = { out: '→', in: '←', both: '↔' } as const
 .graph-inspector__kind {
   width: 56px;
   flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 12px;
   color: var(--ink-muted);
 }
