@@ -91,6 +91,7 @@ interface Literal {
 const area = ref<HTMLTextAreaElement | null>(null)
 const mirror = ref<HTMLDivElement | null>(null)
 const wrap = ref<HTMLDivElement | null>(null)
+const menuEl = ref<HTMLDivElement | null>(null)
 const placeholders = computed<Placeholders>(() => ({
   pending: label('〔解析中〕', '〔Resolving〕'),
   entryMissing: label('〔已刪除條目〕', '〔Entry removed〕'),
@@ -228,6 +229,7 @@ function onFocus() {
 /** Shows the literal form. Resolves each reference first, so the text names the current handles and keys. */
 async function beginEdit() {
   if (editing.value || props.disabled) return
+  closeMenu()
   const seq = ++entrySeq
   const at = pendingOffset
   pendingOffset = undefined
@@ -304,15 +306,22 @@ function literalFor(ref: MentionRef, r: IdResolution, aliases: DerivedAlias[]): 
   return { text: literalOf(r.handle, { head: alias.head, other: alias.otherHandle, idx }), shown }
 }
 
+/** An anchor that a colon follows is the start of a longer literal, so it reverts to text and converts with the rest. */
+function unanchorBeforeColon(model: AnchoredText): AnchoredText {
+  const anchors = model.anchors.filter((a) => !/^[:：]/.test(model.display.slice(a.start + a.length)))
+  return { display: model.display, anchors }
+}
+
 /** Stored text for the edited literal. Each run converts on its own, and anchors keep their tokens. */
 async function storeFrom(snapshot: AnchoredText): Promise<string> {
-  const runs = gapsOf(snapshot).map((run) => stripStray(run))
+  const edited = unanchorBeforeColon(snapshot)
+  const runs = gapsOf(edited).map((run) => stripStray(run))
   try {
     const converted = runs.some((run) => run.includes('@')) ? await convertLiteralMentions(runs) : runs
-    return storedOf(converted, snapshot.anchors)
+    return storedOf(converted, edited.anchors)
   } catch (e) {
     useToastStore().pushError(e, labelNow('無法儲存提及', 'Could not save mentions'))
-    return storedOf(runs, snapshot.anchors)
+    return storedOf(runs, edited.anchors)
   }
 }
 
@@ -514,6 +523,12 @@ async function openMenu(index: number) {
   if (seq !== menuSeq) return
   menu.value = { index, title: label(`引用 ${name}`, `Mention ${name}`), current: refKey(a.ref), options }
   placePicker(260, 240)
+  await nextTick()
+  menuEl.value?.querySelector<HTMLInputElement>('input:checked')?.focus()
+}
+
+function onPressOutside(event: MouseEvent) {
+  if (!wrap.value?.contains(event.target as Node)) closeMenu()
 }
 
 /** Points the token at the chosen reference. Its text shows at once, before the resolution arrives. */
@@ -578,6 +593,10 @@ function onCompositionEnd() {
   if (el && editing.value) void refreshPicker(model.value.display, applyTyped(el.value, el.selectionStart))
 }
 
+watch(menu, (value) => {
+  if (value) document.addEventListener('mousedown', onPressOutside)
+  else document.removeEventListener('mousedown', onPressOutside)
+})
 watch(
   () => props.modelValue,
   (value) => {
@@ -597,6 +616,7 @@ onMounted(() => {
   grow()
 })
 onBeforeUnmount(() => {
+  document.removeEventListener('mousedown', onPressOutside)
   if (editing.value) void onBlur()
 })
 </script>
@@ -662,6 +682,7 @@ onBeforeUnmount(() => {
     </ul>
     <div
       v-if="menu"
+      ref="menuEl"
       class="mt-menu"
       role="dialog"
       :aria-label="menu.title"
@@ -676,6 +697,7 @@ onBeforeUnmount(() => {
           :key="opt.key"
           class="mt-radio"
           :class="{ 'is-checked': opt.key === menu.current }"
+          @click="opt.key === menu.current && closeMenu()"
         >
           <input
             type="radio"

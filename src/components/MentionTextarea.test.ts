@@ -58,12 +58,13 @@ function resolveIds(refs: { entryId: string; aliasValueId?: string }[]): IdResol
   })
 }
 
+/** Like the backend, a handle runs on through letters, digits and CJK, so `@hero後` is not a mention. */
 function convertFake(texts: string[]): string[] {
   return texts.map((t) =>
     t
-      .replace(/@hero:師徒:ann:([12])/g, (_, i: string) => T(`a:e1:v${i}`))
-      .replace(/@hero(?![:\w])/g, T('e:e1'))
-      .replace(/@ann(?![\w])/g, T('e:e2')),
+      .replace(/@hero:師徒:ann:([12])/gu, (_, i: string) => T(`a:e1:v${i}`))
+      .replace(/@hero(?![\p{L}\p{N}_:：])/gu, T('e:e1'))
+      .replace(/@ann(?![\p{L}\p{N}_])/gu, T('e:e2')),
   )
 }
 
@@ -205,9 +206,25 @@ describe('MentionTextarea focus and blur', () => {
     const wrapper = mountArea({ modelValue: stored })
     await focus(wrapper)
     expect(text(wrapper)).toBe('見@hero後@hero:師徒:ann:2末@ann')
+    await type(wrapper, '見@hero後@hero:師徒:ann:2末@ann好')
+    await blur(wrapper)
+    expect(emittedAt(wrapper)).toBe(`${stored}好`)
+  })
+
+  it('stores nothing when focus and blur leave the mixed text unchanged', async () => {
+    const stored = `見${T('e:e1')}後${T('a:e1:v2')}末${T('e:e2')}`
+    const wrapper = mountArea({ modelValue: stored })
+    await focus(wrapper)
     await blur(wrapper)
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
-    expect(wrapper.props('modelValue')).toBe(stored)
+  })
+
+  it('turns a token followed by typed colon-index into one alias token on blur', async () => {
+    const wrapper = mountArea({ modelValue: T('e:e1') })
+    await focus(wrapper)
+    await type(wrapper, '@hero:師徒:ann:2')
+    await blur(wrapper)
+    expect(emittedAt(wrapper)).toBe(T('a:e1:v2'))
   })
 
   it('converts a literal typed on blur into a token', async () => {
@@ -261,6 +278,30 @@ describe('MentionTextarea alias menu', () => {
     expect(wrapper.find('.mt-field').classes()).not.toContain('is-editing')
     await wrapper.find('input[value="a:e1:v2"]').trigger('change')
     expect(emittedAt(wrapper)).toBe(T('a:e1:v2'))
+  })
+
+  it('closes on a press outside the field', async () => {
+    const wrapper = mount(MentionTextarea, {
+      props: { modelValue: T('e:e1'), inputId: 'm-3' },
+      attachTo: document.body,
+    })
+    mounted.push(wrapper)
+    await vi.waitFor(() => expect(wrapper.find('.mt-token').text()).toBe('林默'))
+    await wrapper.find('.mt-token').trigger('mousedown')
+    await flushPromises()
+    expect(wrapper.find('.mt-menu').exists()).toBe(true)
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await flushPromises()
+    expect(wrapper.find('.mt-menu').exists()).toBe(false)
+  })
+
+  it('closes when editing starts', async () => {
+    const wrapper = mountArea({ modelValue: T('e:e1') })
+    await vi.waitFor(() => expect(wrapper.find('.mt-token').text()).toBe('林默'))
+    await wrapper.find('.mt-token').trigger('mousedown')
+    await flushPromises()
+    await focus(wrapper)
+    expect(wrapper.find('.mt-menu').exists()).toBe(false)
   })
 
   it('starts editing when the rendered text outside a mention is clicked', async () => {
@@ -346,6 +387,16 @@ describe('MentionTextarea picker', () => {
     await type(wrapper, '@h', 2, true)
     expect(wrapper.find('.mt-picker').exists()).toBe(false)
     expect(text(wrapper)).toBe('@h')
+  })
+
+  it('does not advance the open picker on Enter during composition', async () => {
+    const wrapper = mountArea()
+    await focus(wrapper)
+    await type(wrapper, '@h')
+    await wrapper.find('textarea').trigger('keydown', { key: 'Enter', isComposing: true })
+    await flushPromises()
+    expect(text(wrapper)).toBe('@h')
+    expect(wrapper.find('.mt-picker').exists()).toBe(true)
   })
 
   it('does not reach stage three from a key typed during composition', async () => {
