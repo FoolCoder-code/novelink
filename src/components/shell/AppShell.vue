@@ -116,7 +116,7 @@ function inspectorHasContent(): boolean {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  height: 100vh;
+  height: 100%;
   min-width: 960px;
   min-height: 600px;
   margin: 0;
