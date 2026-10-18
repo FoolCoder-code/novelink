@@ -3,7 +3,8 @@ import { computed, ref } from 'vue'
 import { isIpcError } from '@/api/ipc'
 import { getEntryNames, getTypeCounts, listEntrySummaries, type EntrySummary, type TypeCount } from '@/api/summary'
 import { deleteEntry, listSlots, listTypes, type EffectiveType, type Slot } from '@/api/world'
-import type { EntryRef, RelationLookup } from '@/components/slots/types'
+import type { EntryRef, RelationLookup, TypeMark } from '@/components/slots/types'
+import { useEntryNavigation } from '@/composables/useEntryNavigation'
 import { labelNow } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
 import { useTypeHealthStore } from '@/stores/typeHealth'
@@ -19,6 +20,8 @@ export const useDbStore = defineStore('db', () => {
   const summaries = ref<EntrySummary[]>([])
   const currentTypeId = ref<string | null>(null)
   const names = ref<Record<string, string>>({})
+  // Type id of each name in `names`. A lost entry has none, so it cannot be opened.
+  const typeIds = ref<Record<string, string>>({})
   const loading = ref(false)
   const error = ref<string | null>(null)
   const toast = useToastStore()
@@ -157,7 +160,10 @@ export const useDbStore = defineStore('db', () => {
       if (missing.length === 0) return
       const found = await getEntryNames(missing)
       if (gen !== generation) return
-      for (const e of found) names.value[e.id] = e.name
+      for (const e of found) {
+        names.value[e.id] = e.name
+        typeIds.value[e.id] = e.typeId
+      }
     })
 
   async function searchEntries(query: string, typeId: string | null): Promise<EntryRef[]> {
@@ -175,7 +181,10 @@ export const useDbStore = defineStore('db', () => {
         ? list.filter((s) => s.name.toLowerCase().includes(q))
         : list.slice(0, EMPTY_QUERY_LIMIT)
       const refs = picked.map((s) => ({ id: s.id, name: s.name, typeId: s.typeId, handle: s.handle }))
-      for (const r of refs) names.value[r.id] = r.name
+      for (const r of refs) {
+        names.value[r.id] = r.name
+        typeIds.value[r.id] = r.typeId
+      }
       return refs
     } catch (e) {
       if (gen === generation) fail(e)
@@ -183,9 +192,25 @@ export const useDbStore = defineStore('db', () => {
     }
   }
 
+  function typeMarkOf(id: string): TypeMark | undefined {
+    const typeId = typeIds.value[id]
+    const type = typeId ? typeById(typeId)?.entryType : undefined
+    return type && { name: type.name, shape: type.shape, color: type.color }
+  }
+
+  function openEntry(id: string) {
+    const typeId = typeIds.value[id]
+    if (!typeId) return
+    const { entryPath } = useEntryNavigation()
+    // Dynamic: the router imports this store, so a static import would be circular.
+    void import('@/router').then(({ router }) => router.push(entryPath(typeId, id)))
+  }
+
   const lookup = computed<RelationLookup>(() => ({
     names: names.value,
     search: searchEntries,
+    open: openEntry,
+    typeOf: typeMarkOf,
   }))
 
   // Resolves false when the delete failed; the failure is already in the status bar.
@@ -197,6 +222,7 @@ export const useDbStore = defineStore('db', () => {
       return false
     }
     delete names.value[id]
+    delete typeIds.value[id]
     searchCache = new Map()
     await Promise.all([refresh(), typeHealth.refresh()])
     return true
@@ -212,6 +238,7 @@ export const useDbStore = defineStore('db', () => {
     summaries.value = []
     currentTypeId.value = null
     names.value = {}
+    typeIds.value = {}
     loading.value = false
     error.value = null
     searchCache = new Map()

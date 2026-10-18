@@ -112,13 +112,38 @@ describe('RelationField', () => {
     expect(wrapper.find('[role="listbox"]').exists()).toBe(false)
   })
 
-  it('shows a hint and does not search without a target type', async () => {
-    const lookup = makeLookup()
+  it('searches every type with a null target and marks each result type', async () => {
+    const typeOf = vi.fn(() => ({ name: '勢力', shape: 'hexagon', color: 'entity-faction' }))
+    const lookup = { ...makeLookup(), typeOf }
     const wrapper = mountField(null, { targetTypeId: null }, { lookup })
-    expect(input(wrapper).attributes('placeholder')).toBe('尚未設定目標類型 Target type not set')
-    expect(input(wrapper).attributes('readonly')).toBeDefined()
+    expect(input(wrapper).attributes('readonly')).toBeUndefined()
+    await type(wrapper, 'a')
+    vi.advanceTimersByTime(200)
+    await flushPromises()
+    expect(lookup.search).toHaveBeenCalledWith('a', null)
+    expect(wrapper.get('[role="option"] [role="img"]').attributes('aria-label')).toBe('勢力')
+  })
+
+  it('marks selected entries with their type when the target is null', () => {
+    const typeOf = () => ({ name: '勢力', shape: 'hexagon', color: 'entity-faction' })
+    const lookup = { ...makeLookup({ e1: '灰港商會' }), typeOf }
+    const wrapper = mountField(['e1'], { targetTypeId: null, multiple: true }, { lookup })
+    expect(wrapper.get('.nl-pill [role="img"]').attributes('aria-label')).toBe('勢力')
+  })
+
+  it('leaves its owner out of any-type results only', async () => {
+    const found = [{ id: 'self', name: '自己', typeId: 'event' }, ...entries]
+    const anyType = { ...makeLookup({}, found), ownerId: 'self' }
+    const wrapper = mountField(null, { targetTypeId: null }, { lookup: anyType })
     await input(wrapper).trigger('click')
-    expect(lookup.search).not.toHaveBeenCalled()
+    await flushPromises()
+    expect(options(wrapper).map((option) => option.text())).toEqual(['灰港商會', '船工公會', '海關署'])
+
+    const typed = { ...makeLookup({}, found), ownerId: 'self' }
+    const typedWrapper = mountField(null, { targetTypeId: 'faction' }, { lookup: typed })
+    await input(typedWrapper).trigger('click')
+    await flushPromises()
+    expect(options(typedWrapper).map((option) => option.text())).toContain('自己')
   })
 
   it('debounces typing by about 200ms before searching', async () => {
