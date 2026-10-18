@@ -134,8 +134,9 @@ export async function setRelationBidirectional(id: string, bidirectional: boolea
   return recordSaved(call<Relation>('relation_set_bidirectional', { id, bidirectional }))
 }
 
-export async function setRelationAliasesEnabled(id: string, enabled: boolean): Promise<Relation> {
-  return recordSaved(call<Relation>('relation_set_aliases_enabled', { relationId: id, enabled }))
+/** Only the end that holds the aliases may switch them. `entryId` names that end. */
+export async function setRelationAliasesEnabled(entryId: string, id: string, enabled: boolean): Promise<Relation> {
+  return recordSaved(call<Relation>('relation_set_aliases_enabled', { entryId, relationId: id, enabled }))
 }
 
 export async function updateRelationKind(id: string, kind: string): Promise<Relation> {
@@ -190,6 +191,11 @@ export async function inheritEntryRelations(entryId: string): Promise<boolean> {
 /** Drops the entry's relation overlay. Project-added aliases on its values are removed. */
 export async function restoreEntryRelations(entryId: string): Promise<boolean> {
   return call<boolean>('entry_relations_restore', { entryId })
+}
+
+/** How many project relations a restore would remove. */
+export async function previewRestoreEntryRelations(entryId: string): Promise<number> {
+  return call<number>('entry_relations_restore_preview', { entryId })
 }
 
 export async function isEntryRelationsInherited(entryId: string): Promise<boolean> {

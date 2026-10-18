@@ -8,17 +8,16 @@ use super::effective_entries::{group_available, list_effective_relations};
 use super::ids;
 use super::open::{DbError, Result};
 use super::relations::{
-    Relation, RelationAlias, RelationOrigin, add_editable_relation_alias, check_side, clean,
-    clean_kind, delete_editable_relation_alias, delete_relation, relation_from_row,
-    rename_editable_relation_alias, set_relation_aliases_enabled, set_relation_bidirectional,
-    update_relation_kind,
+    ONE_WAY_SOURCE, Relation, RelationAlias, RelationOrigin, add_editable_relation_alias,
+    check_side, clean, clean_kind, delete_editable_relation_alias, delete_relation,
+    ensure_holds_aliases, relation_from_row, rename_editable_relation_alias,
+    set_relation_aliases_enabled, set_relation_bidirectional, update_relation_kind,
 };
 use super::tx::begin_write;
 
 const PROJECT_ONLY: &str =
     "需要已連結群組的專案 (project only: the project needs an attached group)";
 const NOT_INHERITED: &str = "請先繼承此條目 (inherit an end first)";
-const ONE_WAY_SOURCE: &str = "這一側不可編輯 (this side is read-only for a one-way relation)";
 const DUPLICATE_ALIAS: &str = "別名已存在 (alias already exists)";
 const DUPLICATE_RELATION: &str = "此關係已存在 (this relation already exists)";
 
@@ -76,12 +75,37 @@ pub fn inherit(conn: &Connection, entry_id: &str) -> Result<()> {
     Ok(())
 }
 
+/// Project relations that touch the entry. A restore removes them along with the overlay.
+fn own_relation_ids_touching(conn: &Connection, entry_id: &str) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT id FROM main.relations WHERE source_entry_id = ?1 OR target_entry_id = ?1",
+    )?;
+    let rows = stmt.query_map([entry_id], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// How many project relations a restore of the entry would remove.
+pub fn restore_preview(conn: &Connection, entry_id: &str) -> Result<usize> {
+    ensure_group_entry(conn, entry_id)?;
+    Ok(own_relation_ids_touching(conn, entry_id)?.len())
+}
+
 /// Drops every overlay row tied to the entry. Relation rows are those touching it. Alias rows are
 /// those whose holding side is its end. Project-added aliases on those sides go, so their tokens
-/// render as missing and their mentions are unlinked. Group values are not touched.
+/// render as missing and their mentions are unlinked. Project relations touching the entry go with
+/// their aliases, and their mentions are unlinked. Group values are not touched.
 pub fn restore(conn: &Connection, entry_id: &str) -> Result<()> {
     let tx = begin_write(conn)?;
     ensure_group_entry(&tx, entry_id)?;
+    for id in own_relation_ids_touching(&tx, entry_id)? {
+        tx.execute(
+            "UPDATE mentions SET alias_id = NULL WHERE alias_id IN (
+               SELECT id FROM main.relation_aliases WHERE relation_id = ?1)",
+            [&id],
+        )?;
+        tx.execute("DELETE FROM main.relation_aliases WHERE relation_id = ?1", [&id])?;
+        tx.execute("DELETE FROM main.relations WHERE id = ?1", [&id])?;
+    }
     let held = "(a.side = 'target' AND r.target_entry_id = ?1) OR (a.side = 'source' AND r.source_entry_id = ?1)";
     let added: Vec<String> = {
         let mut stmt = tx.prepare(&format!(
@@ -370,14 +394,19 @@ pub fn set_bidirectional(conn: &Connection, id: &str, bidirectional: bool) -> Re
     Ok(updated)
 }
 
-/// Shows or hides a relation's alias values. Own relations change their row. A group relation gets an
-/// overlay value, so the group file keeps its own.
-pub fn set_aliases_enabled(conn: &Connection, id: &str, enabled: bool) -> Result<Relation> {
+/// Shows or hides a relation's alias values. Only the end that holds them may switch them. Own
+/// relations change their row. A group relation gets an overlay value, so the group file keeps its own.
+pub fn set_aliases_enabled(
+    conn: &Connection,
+    entry_id: &str,
+    id: &str,
+    enabled: bool,
+) -> Result<Relation> {
     if own_relation(conn, id)? {
-        return set_relation_aliases_enabled(conn, id, enabled);
+        return set_relation_aliases_enabled(conn, entry_id, id, enabled);
     }
     let tx = begin_write(conn)?;
-    editable_group_relation(&tx, id)?;
+    ensure_holds_aliases(&editable_group_relation(&tx, id)?, entry_id)?;
     tx.execute(
         "INSERT INTO main.relation_overrides (group_relation_id, alias_disabled) VALUES (?1, ?2)
          ON CONFLICT(group_relation_id) DO UPDATE SET alias_disabled = excluded.alias_disabled",
@@ -838,20 +867,95 @@ mod tests {
     #[test]
     fn alias_switch_needs_an_inherited_end_and_leaves_the_group_file() {
         let dir = tempfile::tempdir().unwrap();
-        let (gpath, ann, _, _) = seeded_group(dir.path());
+        let (gpath, ann, bob, _) = seeded_group(dir.path());
         let conn = attached(dir.path(), &gpath);
         let id = group_relation_id(&conn, "師徒");
         assert!(matches!(
-            set_aliases_enabled(&conn, &id, false),
+            set_aliases_enabled(&conn, &bob, &id, false),
             Err(DbError::NotFound(m)) if m.contains("請先繼承此條目")
         ));
         inherit(&conn, &ann).unwrap();
-        assert!(!set_aliases_enabled(&conn, &id, false).unwrap().aliases_enabled);
-        assert!(set_aliases_enabled(&conn, &id, true).unwrap().aliases_enabled);
+        assert!(!set_aliases_enabled(&conn, &bob, &id, false).unwrap().aliases_enabled);
+        assert!(set_aliases_enabled(&conn, &bob, &id, true).unwrap().aliases_enabled);
         assert_eq!(
             count(&conn, "SELECT count(*) FROM grp.relations WHERE alias_disabled = 1"),
             0
         );
+    }
+
+    #[test]
+    fn alias_switch_is_refused_from_the_end_that_holds_no_aliases() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, ann, bob, carol) = seeded_group(dir.path());
+        let conn = attached(dir.path(), &gpath);
+        inherit(&conn, &ann).unwrap();
+        inherit(&conn, &bob).unwrap();
+        let master = group_relation_id(&conn, "師徒");
+        assert!(matches!(
+            set_aliases_enabled(&conn, &ann, &master, false),
+            Err(DbError::Invalid(_))
+        ));
+        assert!(!set_aliases_enabled(&conn, &bob, &master, false).unwrap().aliases_enabled);
+        let friend = group_relation_id(&conn, "友");
+        assert!(!set_aliases_enabled(&conn, &carol, &friend, false).unwrap().aliases_enabled);
+        let own = create_relation(&conn, &bob, &carol, "同事").unwrap();
+        assert!(matches!(
+            set_aliases_enabled(&conn, &bob, &own.id, false),
+            Err(DbError::Invalid(_))
+        ));
+        assert!(!set_aliases_enabled(&conn, &carol, &own.id, false).unwrap().aliases_enabled);
+        assert!(matches!(
+            set_aliases_enabled(&conn, &ann, "nope", false),
+            Err(DbError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn restore_removes_own_relations_that_touch_the_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, ann, bob, carol) = seeded_group(dir.path());
+        let conn = attached(dir.path(), &gpath);
+        inherit(&conn, &bob).unwrap();
+        let own = create_relation(&conn, &bob, &carol, "同事").unwrap();
+        let alias = add_relation_alias_side(&conn, &own.id, "target", "同僚").unwrap();
+        let other = create_relation(&conn, &ann, &carol, "同門").unwrap();
+        conn.execute_batch(&format!(
+            "INSERT INTO manuscript_nodes (id, kind, title) VALUES ('sc1', 'scene', 'S');
+             INSERT INTO mentions (id, scene_id, entry_id, alias_id, position)
+               VALUES ('m1', 'sc1', '{bob}', '{}', 0);",
+            alias.id
+        ))
+        .unwrap();
+        assert_eq!(restore_preview(&conn, &bob).unwrap(), 1);
+        restore(&conn, &bob).unwrap();
+        assert_eq!(
+            count(&conn, &format!("SELECT count(*) FROM main.relations WHERE id = '{}'", own.id)),
+            0
+        );
+        assert_eq!(
+            count(&conn, &format!("SELECT count(*) FROM main.relation_aliases WHERE relation_id = '{}'", own.id)),
+            0
+        );
+        assert_eq!(
+            count(&conn, &format!("SELECT count(*) FROM main.relations WHERE id = '{}'", other.id)),
+            1
+        );
+        assert_eq!(count(&conn, "SELECT count(*) FROM main.mentions WHERE alias_id IS NULL"), 1);
+        assert_eq!(count(&conn, "SELECT count(*) FROM grp.relations"), 2);
+        assert_eq!(restore_preview(&conn, &bob).unwrap(), 0);
+    }
+
+    #[test]
+    fn restore_preview_counts_own_relations_and_needs_a_group_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, _, bob, carol) = seeded_group(dir.path());
+        let conn = attached(dir.path(), &gpath);
+        inherit(&conn, &bob).unwrap();
+        assert_eq!(restore_preview(&conn, &bob).unwrap(), 0);
+        create_relation(&conn, &bob, &carol, "同事").unwrap();
+        create_relation(&conn, &carol, &bob, "同學").unwrap();
+        assert_eq!(restore_preview(&conn, &bob).unwrap(), 2);
+        assert!(matches!(restore_preview(&conn, "nobody"), Err(DbError::NotFound(_))));
     }
 
     #[test]
@@ -862,7 +966,7 @@ mod tests {
         inherit(&conn, &bob).unwrap();
         let id = group_relation_id(&conn, "師徒");
         assert!(alias_options(&conn, &bob).unwrap().iter().any(|o| o.text == "徒弟甲"));
-        set_aliases_enabled(&conn, &id, false).unwrap();
+        set_aliases_enabled(&conn, &bob, &id, false).unwrap();
         assert!(!alias_options(&conn, &bob).unwrap().iter().any(|o| o.text == "徒弟甲"));
         let derived = crate::db::relations::list_derived_aliases(&conn, &bob).unwrap();
         let held: Vec<_> = derived

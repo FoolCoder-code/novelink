@@ -95,6 +95,7 @@ pub fn run() {
             commands::relations_events::entry_relations_inherit,
             commands::relations_events::entry_relations_restore,
             commands::relations_events::entry_relations_inherited,
+            commands::relations_events::entry_relations_restore_preview,
             commands::relations_events::event_create,
             commands::relations_events::event_update,
             commands::relations_events::event_delete,

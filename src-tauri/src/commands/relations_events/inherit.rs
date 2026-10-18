@@ -28,6 +28,17 @@ pub fn entry_relations_restore_impl(
     })
 }
 
+/// Counts the project relations a restore would remove. Refused outside a project with a group.
+pub fn entry_relations_restore_preview_impl(
+    sessions: &Sessions,
+    label: &str,
+    entry_id: &str,
+) -> Result<usize, IpcError> {
+    sessions.with(label, |s| {
+        Ok(relation_overlay::restore_preview(s.conn(), entry_id)?)
+    })
+}
+
 pub fn entry_relations_inherited_impl(
     sessions: &Sessions,
     label: &str,
@@ -54,6 +65,15 @@ pub fn entry_relations_restore(
     entry_id: String,
 ) -> Result<bool, IpcError> {
     entry_relations_restore_impl(&state, window.label(), &entry_id)
+}
+
+#[tauri::command(async)]
+pub fn entry_relations_restore_preview(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    entry_id: String,
+) -> Result<usize, IpcError> {
+    entry_relations_restore_preview_impl(&state, window.label(), &entry_id)
 }
 
 #[tauri::command(async)]
@@ -116,5 +136,28 @@ mod tests {
         assert!(!entry_relations_inherited_impl(&sessions, "p", &a).unwrap());
         assert!(entry_relations_inherited_impl(&sessions, "p", &b).unwrap());
         assert!(relation_update_kind_impl(&sessions, "p", &rel.id, "仇人").is_ok());
+    }
+
+    #[test]
+    fn restore_preview_counts_project_relations_touching_the_entry() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        let ppath = path_str(&dir.path().join("p.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
+        let a = new_entry(&sessions, "g", "甲");
+        let b = new_entry(&sessions, "g", "乙");
+        assert_eq!(
+            entry_relations_restore_preview_impl(&sessions, "g", &a).unwrap_err().code,
+            "invalid"
+        );
+        session_create_project_impl(&sessions, "p", &ppath, "P", Some(&gpath), "blank", true, None)
+            .unwrap();
+        entry_relations_inherit_impl(&sessions, "p", &a).unwrap();
+        assert_eq!(entry_relations_restore_preview_impl(&sessions, "p", &a).unwrap(), 0);
+        relation_create_impl(&sessions, "p", &a, &b, "友人", false).unwrap();
+        assert_eq!(entry_relations_restore_preview_impl(&sessions, "p", &a).unwrap(), 1);
+        assert!(entry_relations_restore_impl(&sessions, "p", &a).is_ok());
+        assert_eq!(entry_relations_restore_preview_impl(&sessions, "p", &a).unwrap(), 0);
     }
 }

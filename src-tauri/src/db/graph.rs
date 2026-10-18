@@ -458,12 +458,12 @@ mod tests {
         assert!(graph_data(&conn).unwrap().edges.iter().all(|e| e.aliases_enabled));
         crate::db::relation_overlay::inherit(&conn, "g1").unwrap();
         let inherited = graph_data(&conn).unwrap().version;
-        crate::db::relation_overlay::set_aliases_enabled(&conn, "rg1", false).unwrap();
+        crate::db::relation_overlay::set_aliases_enabled(&conn, "g2", "rg1", false).unwrap();
         let data = graph_data(&conn).unwrap();
         assert!(!data.edges.iter().find(|e| e.id == "rg1").unwrap().aliases_enabled);
         assert_ne!(data.version, inherited);
         let before = data.version;
-        crate::db::relations::set_relation_aliases_enabled(&conn, "r1", false).unwrap();
+        crate::db::relations::set_relation_aliases_enabled(&conn, "p1", "r1", false).unwrap();
         let data = graph_data(&conn).unwrap();
         assert!(!data.edges.iter().find(|e| e.id == "r1").unwrap().aliases_enabled);
         assert_ne!(data.version, before);

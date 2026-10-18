@@ -13,6 +13,11 @@ export function isEditable(row: RelRow): boolean {
   return row.ownSide !== null && !isLocked(row)
 }
 
+// A one-way relation holds its aliases on the target side, so its source end has none.
+export function holdsNoAliases(row: RelRow, entryId: string): boolean {
+  return !row.relation.bidirectional && row.relation.sourceEntryId === entryId
+}
+
 // Only a one-way relation from this entry has no own side to edit.
 export function isOneWaySource(row: RelRow, entryId: string): boolean {
   return !row.relation.bidirectional && row.relation.sourceEntryId === entryId && !isGroupRow(row)

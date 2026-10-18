@@ -5,8 +5,10 @@ import {
   DUPLICATE_ALIAS,
   withAliasSwitch,
   NOT_INHERITED,
+  ONE_WAY_SOURCE,
   PROJECT_ONLY,
   arg,
+  holdingSide,
   invalid,
   isEditable,
   notFound,
@@ -29,12 +31,33 @@ export const entryRelationsInherit: Handler = (args, world) => {
   return true
 }
 
-/** Drops the overlay that touches the entry. A group relation stays editable while its other end is inherited. */
+/** Project relations that touch the entry and are still visible. A restore removes them. */
+function ownRelationsTouching(world: SampleWorld, id: string) {
+  const overlay = overlayOf(world)
+  return world.relations.filter(
+    (relation) =>
+      relation.origin !== 'group' &&
+      (relation.sourceEntryId === id || relation.targetEntryId === id) &&
+      !overlay.hiddenRelations.has(relation.id),
+  )
+}
+
+export const entryRelationsRestorePreview: Handler = (args, world) => {
+  const id = arg<string>(args, 'entryId')
+  requireGroupEntry(world, id)
+  return ownRelationsTouching(world, id).length
+}
+
+/** Drops the overlay that touches the entry and the project relations touching it. A group relation stays editable while its other end is inherited. */
 export const entryRelationsRestore: Handler = (args, world) => {
   const id = arg<string>(args, 'entryId')
   requireGroupEntry(world, id)
   const overlay = overlayOf(world)
   overlay.inherited.delete(id)
+  for (const relation of ownRelationsTouching(world, id)) {
+    overlay.hiddenRelations.add(relation.id)
+    for (const alias of world.relationAliases.filter((candidate) => candidate.relationId === relation.id)) overlay.hiddenAliases.add(alias.id)
+  }
   for (const relation of world.relations) {
     const touches = relation.sourceEntryId === id || relation.targetEntryId === id
     if (!touches || relation.origin !== 'group' || isEditable(overlay, relation)) continue
@@ -46,7 +69,7 @@ export const entryRelationsRestore: Handler = (args, world) => {
   }
   overlay.addedAliases = overlay.addedAliases.filter((alias) => {
     const relation = world.relations.find((candidate) => candidate.id === alias.relationId)
-    return !relation || relation.origin !== 'group' || (relation.sourceEntryId !== id && relation.targetEntryId !== id)
+    return !relation || (relation.sourceEntryId !== id && relation.targetEntryId !== id)
   })
   return false
 }
@@ -69,11 +92,12 @@ function visibleAlias(world: SampleWorld, id: string): RelationAlias {
   return alias
 }
 
-/** A relation's switch as the mock keeps it. Own and group relations both store it in the overlay. */
+/** A relation's switch as the mock keeps it. Own and group relations both store it in the overlay. Only the holding end may switch it. */
 export const relationSetAliasesEnabled: Handler = (args, world) => {
   const overlay = overlayOf(world)
   const relation = requireRelation(world, arg<string>(args, 'relationId'))
   if (!isEditable(overlay, relation)) throw notFound(`${NOT_INHERITED}: relation ${relation.id}`)
+  if (!holdingSide(relation, arg<string>(args, 'entryId'))) throw invalid(ONE_WAY_SOURCE)
   overlay.aliasSwitches.set(relation.id, arg<boolean>(args, 'enabled'))
   return withAliasSwitch(overlay, relation)
 }

@@ -82,7 +82,7 @@ export function isEditable(overlay: Overlay, relation: Relation): boolean {
 }
 
 /** The side whose values an entry holds. A one-way relation's target holds values. */
-function holdingSide(relation: Relation, entryId: string): 'source' | 'target' | null {
+export function holdingSide(relation: Relation, entryId: string): 'source' | 'target' | null {
   if (relation.targetEntryId === entryId) return 'target'
   if (relation.sourceEntryId === entryId && relation.bidirectional) return 'source'
   return null

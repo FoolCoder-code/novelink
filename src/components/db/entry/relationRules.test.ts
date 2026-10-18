@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Relation } from '@/api/timeline'
 import type { RelRow } from './relationRows'
-import { editedOnOtherPage, isEditable, isGroupRow, isLocked, isOneWaySource } from './relationRules'
+import { editedOnOtherPage, holdsNoAliases, isEditable, isGroupRow, isLocked, isOneWaySource } from './relationRules'
 
 function rowWith(relation: Partial<Relation>, overrides: Partial<RelRow> = {}): RelRow {
   const full: Relation = { id: 'r1', sourceEntryId: 'me', targetEntryId: 'other', kind: '隸屬', createdAt: 1, bidirectional: false, aliasesEnabled: true, ...relation }
@@ -39,5 +39,14 @@ describe('relation row rules', () => {
     expect(editedOnOtherPage(rowWith({ sourceEntryId: 'me' }), 'me')).toBe(true)
     expect(editedOnOtherPage(rowWith({ sourceEntryId: 'other' }), 'me')).toBe(false)
     expect(editedOnOtherPage(rowWith({ sourceEntryId: 'me', origin: 'group' }), 'me')).toBe(false)
+  })
+})
+
+describe('holdsNoAliases', () => {
+  it('is true only for the source end of a one-way relation', () => {
+    expect(holdsNoAliases(rowWith({ sourceEntryId: 'me', targetEntryId: 'other' }), 'me')).toBe(true)
+    expect(holdsNoAliases(rowWith({ sourceEntryId: 'other', targetEntryId: 'me' }), 'me')).toBe(false)
+    expect(holdsNoAliases(rowWith({ sourceEntryId: 'me', bidirectional: true }), 'me')).toBe(false)
+    expect(holdsNoAliases(rowWith({ sourceEntryId: 'me', origin: 'group' }), 'me')).toBe(true)
   })
 })
