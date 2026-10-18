@@ -57,6 +57,8 @@ fn type_row(r: &Row) -> rusqlite::Result<EntryType> {
         color: r.get(2)?,
         shape: r.get(3)?,
         sort: r.get(4)?,
+        system_key: r.get(5)?,
+        undeletable: r.get(6)?,
     })
 }
 
@@ -73,13 +75,16 @@ fn slot_row(r: &Row) -> rusqlite::Result<Slot> {
         show_in_list: r.get(5)?,
         options_json: r.get(6)?,
         sort: r.get(7)?,
+        system_key: r.get(8)?,
+        system: r.get(9)?,
     })
 }
 
 /// `schema` is only ever `"main"` or `"grp"`, never user input.
 fn raw_types(conn: &Connection, schema: &str) -> Result<Vec<EntryType>> {
-    let sql =
-        format!("SELECT id, name, color, shape, sort FROM {schema}.entry_types ORDER BY sort, id");
+    let sql = format!(
+        "SELECT id, name, color, shape, sort, system_key, undeletable FROM {schema}.entry_types ORDER BY sort, id"
+    );
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map([], type_row)?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -102,7 +107,7 @@ pub fn list_effective_types(conn: &Connection) -> Result<Vec<EffectiveType>> {
 
 fn find_type(conn: &Connection, schema: &str, id: &str) -> Result<Option<EntryType>> {
     let sql =
-        format!("SELECT id, name, color, shape, sort FROM {schema}.entry_types WHERE id = ?1");
+        format!("SELECT id, name, color, shape, sort, system_key, undeletable FROM {schema}.entry_types WHERE id = ?1");
     Ok(conn.query_row(&sql, [id], type_row).optional()?)
 }
 
@@ -125,10 +130,39 @@ pub fn get_effective_type(conn: &Connection, id: &str) -> Result<EffectiveType> 
     Err(DbError::NotFound(format!("entry type {id}")))
 }
 
+/// The type with a system key. A project reads the group's first, so an own type cannot shadow it.
+pub fn find_system_type(conn: &Connection, key: &str) -> Result<Option<EffectiveType>> {
+    let by_key = |schema: &str| -> Result<Option<EntryType>> {
+        let sql = format!(
+            "SELECT id, name, color, shape, sort, system_key, undeletable FROM {schema}.entry_types WHERE system_key = ?1"
+        );
+        Ok(conn.query_row(&sql, [key], type_row).optional()?)
+    };
+    if group_available(conn)? {
+        if let Some(entry_type) = by_key("grp")? {
+            return Ok(Some(EffectiveType {
+                entry_type,
+                source: TypeSource::Group,
+            }));
+        }
+    }
+    Ok(by_key("main")?.map(|entry_type| EffectiveType {
+        entry_type,
+        source: TypeSource::Own,
+    }))
+}
+
+/// The slot of `type_id` with a system key, as `list_effective_slots` shows it.
+pub fn find_system_slot(conn: &Connection, type_id: &str, key: &str) -> Result<Option<EffectiveSlot>> {
+    Ok(list_effective_slots(conn, type_id)?
+        .into_iter()
+        .find(|slot| slot.system_key.as_deref() == Some(key)))
+}
+
 /// `schema` is only ever `"main"` or `"grp"`, never user input.
 fn raw_slots(conn: &Connection, schema: &str, type_id: &str) -> Result<Vec<Slot>> {
     let sql = format!(
-        "SELECT id, type_id, name, kind, required, show_in_list, options_json, sort
+        "SELECT id, type_id, name, kind, required, show_in_list, options_json, sort, system_key, system
          FROM {schema}.slots WHERE type_id = ?1 ORDER BY sort, id"
     );
     let mut stmt = conn.prepare(&sql)?;
@@ -151,11 +185,11 @@ const GROUP_SLOT_SQL: &str = "SELECT g.id, g.type_id,
        CASE WHEN o.group_slot_id IS NULL THEN g.required ELSE o.required END,
        CASE WHEN o.group_slot_id IS NULL THEN g.show_in_list ELSE o.show_in_list END,
        CASE WHEN o.group_slot_id IS NULL THEN g.options_json ELSE o.options_json END,
-       g.sort, o.group_slot_id IS NOT NULL
+       g.sort, g.system_key, g.system, o.group_slot_id IS NOT NULL
 FROM grp.slots g LEFT JOIN main.project_slot_overrides o ON o.group_slot_id = g.id";
 
 fn group_slot_row(r: &Row) -> rusqlite::Result<EffectiveSlot> {
-    let overridden: bool = r.get(8)?;
+    let overridden: bool = r.get(10)?;
     let origin = if overridden {
         SlotOrigin::Overridden
     } else {
@@ -380,5 +414,22 @@ mod tests {
             get_effective_type(&conn, "missing"),
             Err(DbError::NewerSchema { .. })
         ));
+    }
+
+    #[test]
+    fn system_type_and_slot_are_found_by_key_with_the_group_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, gid) = seeded_group(dir.path());
+        let p = attached_project(dir.path(), &gid, &gpath);
+        let own = create_type(&p, "Own", "entity-event", "rounded-square").unwrap();
+        p.execute("UPDATE entry_types SET system_key = 'event' WHERE id = ?1", [&own.id])
+            .unwrap();
+        let found = find_system_type(&p, "event").unwrap().unwrap();
+        assert_eq!(found.source, TypeSource::Group);
+        assert_ne!(found.entry_type.id, own.id);
+        let when = find_system_slot(&p, &found.entry_type.id, "when").unwrap().unwrap();
+        assert_eq!(when.kind, SlotKind::DateRange);
+        assert!(when.system);
+        assert_eq!(find_system_type(&p, "missing").unwrap(), None);
     }
 }

@@ -91,7 +91,7 @@ pub fn is_project_slot(conn: &Connection, slot_id: &str) -> Result<bool> {
 
 fn get_project_slot(conn: &Connection, id: &str) -> Result<Slot> {
     conn.query_row(
-        "SELECT id, group_type_id, name, kind, required, show_in_list, options_json, sort
+        "SELECT id, group_type_id, name, kind, required, show_in_list, options_json, sort, NULL, 0
          FROM main.project_slots WHERE id = ?1",
         [id],
         slot_from_row,
@@ -103,7 +103,7 @@ fn get_project_slot(conn: &Connection, id: &str) -> Result<Slot> {
 /// Project slots of one group type, in order.
 pub fn list_project_slots(conn: &Connection, group_type_id: &str) -> Result<Vec<Slot>> {
     let mut stmt = conn.prepare(
-        "SELECT id, group_type_id, name, kind, required, show_in_list, options_json, sort
+        "SELECT id, group_type_id, name, kind, required, show_in_list, options_json, sort, NULL, 0
          FROM main.project_slots WHERE group_type_id = ?1 ORDER BY sort, id",
     )?;
     let rows = stmt.query_map([group_type_id], slot_from_row)?;
