@@ -91,7 +91,7 @@ describe('useMentionPicker accept', () => {
         otherHandle: 'ann',
         head: '師徒',
         values: [],
-        valueIds: [],
+        valueIds: [], aliasesEnabled: true,
       },
     ])
     await picker.refresh('@', 1)

@@ -57,7 +57,7 @@ const alias = (text: string): DerivedAlias => ({
   otherHandle: 'x',
   head: 'friend',
   values: [{ id: `v-${text}`, text, sort: 0 }],
-  valueIds: [`v-${text}`],
+  valueIds: [`v-${text}`], aliasesEnabled: true,
 })
 
 const sceneOne: Appearance[] = [

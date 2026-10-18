@@ -70,6 +70,8 @@ pub struct DerivedAlias {
     pub values: Vec<AliasValue>,
     /// Ids of `values`, in the same order.
     pub value_ids: Vec<String>,
+    /// False when a relation it comes from has its aliases off. Candidates leave these out.
+    pub aliases_enabled: bool,
 }
 
 pub(super) const RELATION_COLUMNS: &str =
@@ -427,6 +429,7 @@ pub fn list_derived_aliases(conn: &Connection, entry_id: &str) -> Result<Vec<Der
             Some(alias) => {
                 alias.values.extend(source.values);
                 alias.value_ids.extend(value_ids);
+                alias.aliases_enabled &= source.aliases_enabled;
             }
             None => {
                 by_key.insert(
@@ -440,6 +443,7 @@ pub fn list_derived_aliases(conn: &Connection, entry_id: &str) -> Result<Vec<Der
                         head: source.head,
                         values: source.values,
                         value_ids,
+                        aliases_enabled: source.aliases_enabled,
                     },
                 );
             }
@@ -458,6 +462,7 @@ pub struct AliasSource {
     pub other_entry_id: String,
     pub other_handle: String,
     pub values: Vec<AliasValue>,
+    pub aliases_enabled: bool,
 }
 
 /// Per-relation alias sources of an entry, in the order `list_derived_aliases` merges them.
@@ -482,6 +487,7 @@ pub fn list_alias_sources(conn: &Connection, entry_id: &str) -> Result<Vec<Alias
             RelationOrigin::Group => "grp",
         };
         sources.push(AliasSource {
+            aliases_enabled: relation.aliases_enabled,
             key: format!("{}:{}", relation.kind, other.handle),
             relation_id: relation.id.clone(),
             head: relation.kind.clone(),

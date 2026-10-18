@@ -728,6 +728,7 @@ export function buildSampleWorld(scope: WorldScope, variant: 'full' | 'empty' = 
           head: '隸屬',
           values: [{ id: 'ra-1', text: '商會信差', sort: 0 }],
           valueIds: ['ra-1'],
+          aliasesEnabled: true,
         },
       ],
     },

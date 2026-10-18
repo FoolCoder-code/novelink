@@ -864,6 +864,13 @@ mod tests {
         assert!(alias_options(&conn, &bob).unwrap().iter().any(|o| o.text == "徒弟甲"));
         set_aliases_enabled(&conn, &id, false).unwrap();
         assert!(!alias_options(&conn, &bob).unwrap().iter().any(|o| o.text == "徒弟甲"));
+        let derived = crate::db::relations::list_derived_aliases(&conn, &bob).unwrap();
+        let held: Vec<_> = derived
+            .iter()
+            .filter(|a| a.values.iter().any(|v| v.text == "徒弟甲"))
+            .collect();
+        assert_eq!(held.len(), 1);
+        assert!(!held[0].aliases_enabled);
         assert!(texts(&conn, &bob).contains(&"徒弟甲".to_string()));
         assert!(texts(&conn, &ann).is_empty());
     }

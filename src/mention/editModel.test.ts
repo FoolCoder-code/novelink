@@ -15,7 +15,7 @@ const ALIAS: DerivedAlias = {
     { id: 'v1', text: '師父', sort: 1 },
     { id: 'v2', text: '徒弟', sort: 2 },
   ],
-  valueIds: ['v1', 'v2'],
+  valueIds: ['v1', 'v2'], aliasesEnabled: true,
 }
 
 const ok = { status: 'ok', displayText: null, handle: 'hero', name: '林默', typeId: 't', entryId: 'e1' } as const

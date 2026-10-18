@@ -53,6 +53,8 @@ export interface DerivedAlias {
   values: AliasValue[]
   /** Ids of `values`, in the same order. A stored alias token refers to one of these. */
   valueIds: string[]
+  /** False when a relation it comes from has its aliases off. New links leave these out. */
+  aliasesEnabled: boolean
 }
 
 export interface AliasOption {
