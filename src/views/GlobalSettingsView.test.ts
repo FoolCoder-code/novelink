@@ -35,10 +35,10 @@ const selectedText = (w: Awaited<ReturnType<typeof mountView>>['wrapper']) =>
   w.get('[role="tab"][aria-selected="true"]').text()
 
 describe('GlobalSettingsView tabs', () => {
-  it('renders the heading and three bilingual tabs', async () => {
+  it('renders the heading and four bilingual tabs', async () => {
     const { wrapper } = await mountView()
     expect(wrapper.get('h1').text()).toBe('全域設定 Global settings')
-    expect(tabs(wrapper).map((t) => t.text())).toEqual(['一般 General', '外觀 Appearance', '開發 Developer'])
+    expect(tabs(wrapper).map((t) => t.text())).toEqual(['一般 General', '外觀 Appearance', '快捷鍵 Keybinds', '開發 Developer'])
     expect(wrapper.get('[role="tablist"]').attributes('aria-label')).toBe('全域設定分頁 Global settings tabs')
   })
 
@@ -48,10 +48,11 @@ describe('GlobalSettingsView tabs', () => {
     expect(tabs(wrapper)[0]!.attributes('tabindex')).toBe('0')
     expect(tabs(wrapper)[1]!.attributes('tabindex')).toBe('-1')
     const panels = wrapper.findAll('[role="tabpanel"]')
-    expect(panels).toHaveLength(3)
+    expect(panels).toHaveLength(4)
     expect(panels[0]!.isVisible()).toBe(true)
     expect(panels[1]!.isVisible()).toBe(false)
     expect(panels[2]!.isVisible()).toBe(false)
+    expect(panels[3]!.isVisible()).toBe(false)
   })
 
   it('links every tab to its panel and every panel back to its tab', async () => {
@@ -89,8 +90,8 @@ describe('GlobalSettingsView tabs', () => {
     await tabs(wrapper)[0]!.trigger('keydown', { key: 'ArrowLeft' })
     await flushPromises()
     expect(selectedText(wrapper)).toBe('開發 Developer')
-    expect(document.activeElement).toBe(tabs(wrapper)[2]!.element)
-    await tabs(wrapper)[2]!.trigger('keydown', { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(tabs(wrapper)[3]!.element)
+    await tabs(wrapper)[3]!.trigger('keydown', { key: 'ArrowRight' })
     await flushPromises()
     expect(selectedText(wrapper)).toBe('一般 General')
   })
@@ -152,6 +153,15 @@ describe('GlobalSettingsView tab contents', () => {
   it('has no Editor tab', async () => {
     const { wrapper } = await mountView()
     expect(wrapper.findAll('[role="tab"]').map((t) => t.text())).not.toContain('編輯器 Editor')
+  })
+})
+
+describe('GlobalSettingsView keybinds tab', () => {
+  it('shows the link picker keybind card in the Keybinds tab', async () => {
+    const { wrapper } = await mountView('?tab=keybinds')
+    expect(selectedText(wrapper)).toBe('快捷鍵 Keybinds')
+    expect(wrapper.get('#settings-panel-keybinds').isVisible()).toBe(true)
+    expect(wrapper.get('#settings-panel-keybinds').text()).toContain('連結選單 Link picker')
   })
 })
 

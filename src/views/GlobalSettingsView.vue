@@ -4,12 +4,13 @@ import { useRoute, useRouter } from 'vue-router'
 import DeveloperSettings from '@/components/settings/DeveloperSettings.vue'
 import FontSizeSwitch from '@/components/settings/FontSizeSwitch.vue'
 import GeneralSettings from '@/components/settings/GeneralSettings.vue'
+import KeybindSettings from '@/components/settings/KeybindSettings.vue'
 import LanguageSwitch from '@/components/settings/LanguageSwitch.vue'
 import MentionStyleSwitch from '@/components/settings/MentionStyleSwitch.vue'
 import ThemeSwitch from '@/components/settings/ThemeSwitch.vue'
 import { useLabel } from '@/i18n/label'
 
-type TabKey = 'general' | 'appearance' | 'developer'
+type TabKey = 'general' | 'appearance' | 'keybinds' | 'developer'
 
 const route = useRoute()
 const router = useRouter()
@@ -19,6 +20,7 @@ const tablist = ref<HTMLElement>()
 const tabs = computed<{ key: TabKey; text: string }[]>(() => [
   { key: 'general', text: label('一般', 'General') },
   { key: 'appearance', text: label('外觀', 'Appearance') },
+  { key: 'keybinds', text: label('快捷鍵', 'Keybinds') },
   { key: 'developer', text: label('開發', 'Developer') },
 ])
 
@@ -92,6 +94,15 @@ function onKeydown(event: KeyboardEvent, index: number) {
       <LanguageSwitch />
       <MentionStyleSwitch />
       <FontSizeSwitch />
+    </div>
+    <div
+      id="settings-panel-keybinds"
+      v-show="active === 'keybinds'"
+      role="tabpanel"
+      tabindex="0"
+      aria-labelledby="settings-tab-keybinds"
+    >
+      <KeybindSettings />
     </div>
     <div
       id="settings-panel-developer"
