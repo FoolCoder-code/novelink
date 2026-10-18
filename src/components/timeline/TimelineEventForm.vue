@@ -130,7 +130,7 @@ function fieldClass(field: EventField) {
       <button v-if="isView" type="button" class="nl-btn nl-btn--sm nl-btn--secondary" @click="emit('edit')">
         {{ label('編輯', 'Edit') }}
       </button>
-      <button v-if="isView && deletable" type="button" class="nl-btn nl-btn--sm nl-btn--ghost" @click="emit('delete')">
+      <button v-if="isView && deletable" type="button" class="nl-btn nl-btn--sm nl-btn--ghost tef__delete" @click="emit('delete')">
         {{ label('刪除', 'Delete') }}
       </button>
     </header>
@@ -322,6 +322,7 @@ function fieldClass(field: EventField) {
 .tef { display: grid; gap: var(--space-3); align-content: start; }
 .tef__head { display: flex; align-items: center; gap: var(--space-2); }
 .tef__mode { flex: 1; font-size: 13px; font-weight: 600; color: var(--ink); }
+.tef__delete { color: var(--danger); }
 .tef__dates { display: grid; gap: var(--space-2); margin: 0; padding: 0; border: 0; }
 .tef__range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
 .tef__row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-1); }

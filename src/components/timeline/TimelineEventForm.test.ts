@@ -3,6 +3,12 @@ import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it } from 'vitest'
 import TimelineEventForm from './TimelineEventForm.vue'
 import { emptyDraft } from '@/timeline/draft'
+import { contrastRatio } from '@/db/entityVisual'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import formSource from './TimelineEventForm.vue?raw'
+
+const tokensSource = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8')
 
 function mountForm(
   mode: 'create' | 'edit' | 'view' = 'create',
@@ -77,6 +83,27 @@ describe('TimelineEventForm', () => {
     await wrapper.findAll('.tef__options button')[0].trigger('click')
     expect(draft.participants).toEqual(['e1'])
     expect(wrapper.find('.tef__options').exists()).toBe(false)
+  })
+
+  it('paints the delete button with the danger token', () => {
+    const wrapper = mountForm('view')
+    expect(formSource).toMatch(/\.tef__delete\s*\{\s*color:\s*var\(--danger\)/)
+    const deletable = mount(TimelineEventForm, {
+      props: { ...wrapper.props(), deletable: true },
+    })
+    expect(deletable.find('.tef__delete').exists()).toBe(true)
+  })
+
+  it('keeps the danger text at 4.5:1 or better on every surface in both themes', () => {
+    const block = (selector: RegExp) => tokensSource.match(selector)?.[1] ?? ''
+    const light = block(/:root, \[data-theme="light"\] \{([^}]*)\}/)
+    const dark = block(/\[data-theme="dark"\] \{([^}]*)\}/)
+    for (const theme of [light, dark]) {
+      const token = (name: string) => theme.match(new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{6})`))![1]
+      for (const surface of ['surface-0', 'surface-1', 'surface-2', 'surface-3']) {
+        expect(contrastRatio(token('danger'), token(surface))).toBeGreaterThanOrEqual(4.5)
+      }
+    }
   })
 
   it('disables the add trigger when every entry is already selected', () => {
