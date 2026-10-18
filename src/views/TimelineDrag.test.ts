@@ -385,6 +385,21 @@ describe('TimelineView keep-finer drag', () => {
     expect(updateEvent).toHaveBeenLastCalledWith('a', expect.objectContaining({ start: { year: 417, month: 4, day: 17, hour: 9 }, precision: 'month' }))
   })
 
+  it('drops the kept fields at once when the window blurs, before the next pointer move', async () => {
+    const wrapper = await mountAtMonth()
+    const el = evButton(wrapper, '長期戰').element
+    const ghostLeft = () => (wrapper.find('.tlv__ghost--move').element as HTMLElement).style.left
+    await step(el, 'pointerdown', 100, { altKey: true })
+    await step(el, 'pointermove', 230, { altKey: true })
+    const held = ghostLeft()
+    window.dispatchEvent(new Event('blur'))
+    await flushPromises()
+    const released = ghostLeft()
+    expect(released).not.toBe(held)
+    await step(el, 'pointermove', 230, {})
+    expect(ghostLeft()).toBe(released)
+  })
+
   it('fills the finer units with their first values without the modifier', async () => {
     const wrapper = await mountAtMonth()
     await dragOneMonth(evButton(wrapper, '長期戰').element, {})
@@ -459,6 +474,36 @@ describe('TimelineView drag edge cases', () => {
     expect(updateEvent).toHaveBeenLastCalledWith('p', expect.objectContaining({ start: full(417), end: full(419), precision: 'year' }))
   })
 
+  it('clamps a drag to the visible window edge, so the write matches a drop on the edge', async () => {
+    const { wrapper } = await mountView()
+    stubBands()
+    await dragFrom(evButton(wrapper, '長期戰').element, [200, 50], [5000, 50])
+    expect(updateEvent).toHaveBeenLastCalledWith('a', expect.objectContaining({ start: full(430) }))
+  })
+
+  it('keeps the origin lane for a move dropped over a group lane, and says so once', async () => {
+    const { wrapper } = await mountView()
+    stubBands()
+    await dragFrom(evButton(wrapper, '長期戰').element, [200, 50], [440, 250])
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l1' }))
+    expect(useToastStore().current?.kind).toBe('info')
+  })
+
+  it('blocks the open form from saving while the event has a write in flight', async () => {
+    vi.mocked(updateEvent).mockReturnValueOnce(new Promise(() => {}))
+    const { wrapper } = await mountView()
+    stubBands()
+    const body = evButton(wrapper, '長期戰').element
+    await dragFrom(body, [200, 50], [440, 50])
+    await evButton(wrapper, '長期戰').trigger('click')
+    await evButton(wrapper, '長期戰').trigger('click')
+    await wrapper.findAll('button').find((b) => b.text().startsWith('編輯'))!.trigger('click')
+    await wrapper.find('.tef').trigger('submit')
+    await flushPromises()
+    expect(updateEvent).toHaveBeenCalledTimes(1)
+    expect(useToastStore().current?.kind).toBe('error')
+  })
+
   it('ends a drag on pointercancel and writes nothing', async () => {
     const { wrapper } = await mountView()
     stubBands()
@@ -476,9 +521,13 @@ describe('TimelineView drag edge cases', () => {
     vi.mocked(applyEventOverrides).mockRejectedValueOnce(new Error('group file unavailable'))
     const { wrapper } = await mountView()
     stubBands()
+    const before = evButton(wrapper, '群組戰').element.style.left
+    const reloads = vi.mocked(listEvents).mock.calls.length
     await dragFrom(evButton(wrapper, '群組戰').element, [200, 50], [320, 50])
     expect(applyEventOverrides).toHaveBeenCalledTimes(1)
     expect(useToastStore().current?.kind).toBe('error')
+    expect(vi.mocked(listEvents).mock.calls.length).toBe(reloads + 1)
+    expect(evButton(wrapper, '群組戰').element.style.left).toBe(before)
   })
 
   it('refuses a second drag on an event whose write is still in flight', async () => {

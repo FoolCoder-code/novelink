@@ -307,6 +307,13 @@ function spanStyle(span: Span): { left: string; width: string } {
   return { left: `${left}px`, width: `${width}px` }
 }
 
+/** Shows the wait message and reports true while the event has a write in flight. */
+function waitIfSaving(id: string | null): boolean {
+  if (id === null || !writes.busy(id)) return false
+  toast.push(labelNow('請稍候，此事件正在儲存', 'Wait, this event is saving'), 'error')
+  return true
+}
+
 /** Editing the same event in the open form blocks its drag until the form is saved or discarded. */
 function formBlocks(id: string): boolean {
   return selectedId.value === id && isDirty.value
@@ -482,6 +489,7 @@ function startEdit() {
 
 /** Validates, then writes. Resolves false when nothing was saved. */
 async function submit(): Promise<boolean> {
+  if (waitIfSaving(selectedId.value)) return false
   const issue = draftIssue(draft.value)
   if (issue) {
     invalidField.value = issue.field
@@ -546,7 +554,7 @@ async function writeOverrides(plan: OverridePlan) {
 
 async function overrideField(field: EventField) {
   const item = selected.value
-  if (!item) return
+  if (!item || waitIfSaving(item.event.id)) return
   try {
     const set = Object.fromEntries(fieldsOf(field).map((f) => [f, item.event[f]]))
     await applyEventOverrides(item.event.id, set, [])
@@ -559,7 +567,7 @@ async function overrideField(field: EventField) {
 
 async function revertField(field: EventField) {
   const item = selected.value
-  if (!item) return
+  if (!item || waitIfSaving(item.event.id)) return
   try {
     await applyEventOverrides(item.event.id, {}, fieldsOf(field))
     await afterWrite(true)
@@ -731,7 +739,7 @@ async function dropOnTrack(item: EffectiveEvent, clientX: number, clientY: numbe
 
 /** Own events are updated in place. Inherited events are scheduled by overriding the same fields the form would. */
 async function schedule(item: EffectiveEvent, start: EventDate, laneId: string | null) {
-  if (writes.busy(item.event.id)) return toast.push(labelNow('請稍候，此事件正在儲存', 'Wait, this event is saving'), 'error')
+  if (waitIfSaving(item.event.id)) return
   await writes.run(item.event.id, () => writeSchedule(item, start, laneId))
 }
 
@@ -761,7 +769,7 @@ async function writeSchedule(item: EffectiveEvent, start: EventDate, laneId: str
 function onEventDown(event: PointerEvent, item: EffectiveEvent, kind: DragKind) {
   const { start, end } = item.event
   if (event.button !== 0 || start === null) return
-  if (writes.busy(item.event.id)) return toast.push(labelNow('請稍候，此事件正在儲存', 'Wait, this event is saving'), 'error')
+  if (waitIfSaving(item.event.id)) return
   dragClickSuppressed.value = false
   ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
   drag.value = withKeepFine(beginDrag(item.event.id, kind, { start, end }, item.event.laneId, { x: event.clientX, y: event.clientY }), keepFineHeld(event))
@@ -803,6 +811,10 @@ async function onDragUp(event: PointerEvent) {
   endDrag()
   if (!state.moved) return
   dragClickSuppressed.value = true
+  const hit = laneHitAt(event.clientY)
+  if (state.kind === 'move' && hit && laneIsGroup(hit.laneId)) {
+    toast.push(labelNow('群組軌道唯讀，事件留在原軌道', 'Group lanes are read-only, the event stays in its lane'), 'info')
+  }
   const result = dragResult(state, dragAxis.value)
   const eventPrecision = events.value.find((e) => e.event.id === state.eventId)?.event.precision ?? null
   if (result.changed) await commitSpan(state.eventId, result.span, result.laneId, savePrecision(result, eventPrecision, scale.value))
@@ -877,10 +889,7 @@ function visibleOwnLaneIds(): string[] {
 
 /** Validates, writes and reloads. Own events update in place. Inherited events override the changed fields. Resolves true when written. */
 async function commitSpan(id: string, span: Span, laneId: string | null, precision: Precision): Promise<boolean> {
-  if (writes.busy(id)) {
-    toast.push(labelNow('請稍候，此事件正在儲存', 'Wait, this event is saving'), 'error')
-    return false
-  }
+  if (waitIfSaving(id)) return false
   return (await writes.run(id, () => writeSpan(id, span, laneId, precision))) === true
 }
 
