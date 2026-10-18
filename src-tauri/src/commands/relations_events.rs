@@ -1,12 +1,16 @@
 //! Relation and timeline event commands.
+use std::collections::BTreeMap;
+
+use serde_json::Value;
+
 use crate::db::DbError;
 use crate::db::GroupStatus;
 use crate::db::effective_entries::{
     AliasKind, AliasOption, alias_options as effective_alias_options, list_effective_relations,
 };
 use crate::db::effective_events::{
-    EffectiveEvent, EventSource, get_effective_event, list_effective_events, list_effective_lanes,
-    list_event_overrides, revert_event_override, set_event_override,
+    EffectiveEvent, EventSource, apply_event_overrides, get_effective_event, list_effective_events,
+    list_effective_lanes, list_event_overrides, revert_event_override, set_event_override,
 };
 use crate::db::entries::list_aliases;
 use crate::db::events::{
@@ -480,6 +484,26 @@ pub fn event_overrides_list_impl(
     })
 }
 
+/// Sets and clears group-event overrides in one write. Refused in a window without an attached group.
+pub fn event_overrides_apply_impl(
+    sessions: &Sessions,
+    label: &str,
+    event_id: &str,
+    set: &BTreeMap<String, Value>,
+    clear: &[String],
+) -> Result<(), IpcError> {
+    sessions.with(label, |s| {
+        if !reads_group(s) {
+            return Err(DbError::NotFound(format!("group event {event_id}")).into());
+        }
+        let set: BTreeMap<String, String> = set
+            .iter()
+            .map(|(field, value)| (field.clone(), value.to_string()))
+            .collect();
+        Ok(apply_event_overrides(s.conn(), event_id, &set, clear)?)
+    })
+}
+
 pub fn lanes_list_impl(sessions: &Sessions, label: &str) -> Result<Vec<Lane>, IpcError> {
     sessions.with(label, |s| {
         if reads_group(s) {
@@ -565,6 +589,17 @@ pub fn event_override_revert(
     field: String,
 ) -> Result<(), IpcError> {
     event_override_revert_impl(&state, window.label(), &group_event_id, &field)
+}
+
+#[tauri::command(async)]
+pub fn event_overrides_apply(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    event_id: String,
+    set: BTreeMap<String, Value>,
+    clear: Vec<String>,
+) -> Result<(), IpcError> {
+    event_overrides_apply_impl(&state, window.label(), &event_id, &set, &clear)
 }
 
 #[tauri::command(async)]
@@ -655,6 +690,7 @@ mod tests {
     use crate::db::events::{EventDate, EventInput, LaneOrigin, Precision, create_event};
     use crate::db::list_types;
     use crate::db::relations::RelationOrigin;
+    use serde_json::json;
     use tempfile::TempDir;
 
     fn path_str(p: &std::path::Path) -> String {
@@ -1251,6 +1287,109 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    fn set_of(pairs: &[(&str, Value)]) -> BTreeMap<String, Value> {
+        pairs
+            .iter()
+            .map(|(f, v)| (f.to_string(), v.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn project_applies_group_event_overrides_in_one_call() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        let ppath = path_str(&dir.path().join("p.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
+        let group_event = add_event(&sessions, "g", scheduled("群組", None, 1990));
+        session_create_project_impl(
+            &sessions,
+            "p",
+            &ppath,
+            "P",
+            Some(&gpath),
+            "blank",
+            true,
+            None,
+        )
+        .unwrap();
+
+        let set = set_of(&[
+            ("start", json!({"year": 1991})),
+            ("end", Value::Null),
+            ("precision", json!("year")),
+            ("title", json!("專案")),
+        ]);
+        event_overrides_apply_impl(&sessions, "p", &group_event, &set, &[]).unwrap();
+        let got = event_get_impl(&sessions, "p", &group_event).unwrap();
+        assert_eq!(got.event.title, "專案");
+        assert_eq!(got.event.start.map(|d| d.year), Some(1991));
+        assert_eq!(
+            got.overridden_fields,
+            ["end", "precision", "start", "title"]
+        );
+
+        let clear = ["start", "end", "precision", "title"].map(String::from);
+        event_overrides_apply_impl(&sessions, "p", &group_event, &BTreeMap::new(), &clear).unwrap();
+        let got = event_get_impl(&sessions, "p", &group_event).unwrap();
+        assert_eq!(got.event.title, "群組");
+        assert_eq!(got.source, EventSource::Group);
+    }
+
+    #[test]
+    fn overrides_apply_refuses_a_bad_change_and_writes_nothing() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        let ppath = path_str(&dir.path().join("p.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
+        let group_event = add_event(&sessions, "g", scheduled("群組", None, 1990));
+        session_create_project_impl(
+            &sessions,
+            "p",
+            &ppath,
+            "P",
+            Some(&gpath),
+            "blank",
+            true,
+            None,
+        )
+        .unwrap();
+
+        let set = set_of(&[
+            ("title", json!("改")),
+            ("start", json!({"year": 2000})),
+            ("end", json!({"year": 1980})),
+            ("precision", json!("year")),
+        ]);
+        let err = event_overrides_apply_impl(&sessions, "p", &group_event, &set, &[]).unwrap_err();
+        assert_eq!(err.code, "invalid");
+        assert!(
+            event_overrides_list_impl(&sessions, "p", &group_event)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            event_get_impl(&sessions, "p", &group_event)
+                .unwrap()
+                .event
+                .title,
+            "群組"
+        );
+    }
+
+    #[test]
+    fn overrides_apply_is_not_found_outside_an_attached_project() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
+        let id = add_event(&sessions, "g", scheduled("群組", None, 1990));
+        let set = set_of(&[("title", json!("改"))]);
+        let err = event_overrides_apply_impl(&sessions, "g", &id, &set, &[]).unwrap_err();
+        assert_eq!(err.code, "notFound");
     }
 
     #[test]
