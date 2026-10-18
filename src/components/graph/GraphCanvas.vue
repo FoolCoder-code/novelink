@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { GRAPH_SETTINGS_DEFAULTS, type GraphDisplay, type GraphForces } from '@/api/graph'
-import { buildDrawPlan, nodeRadius, paint, type PlanEdge, type PlanNode } from '@/graph/drawPlan'
+import { buildDrawPlan, paint, type PlanEdge, type PlanNode } from '@/graph/drawPlan'
 import type { Point } from '@/graph/layout'
 import { SIM_MAX_FRAMES, Simulation, type MovedPoint } from '@/graph/physics'
+import { screenSizes } from '@/graph/scale'
 import { DEFAULT_VIEWPORT, fitView, hitTest, toWorld, zoomAt, type Viewport } from '@/graph/viewport'
 
 const props = defineProps<{
@@ -17,9 +18,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   select: [id: string | null]
   drag: [id: string, x: number, y: number]
-  /** `pinned` is false when the released node was isolated and rejoins the forces. */
-  dragEnd: [id: string, pinned: boolean]
-  /** Unpinned nodes that the dragged node pulled along. Sent each frame while they move. */
+  dragEnd: [id: string]
+  /** Nodes that the dragged node pulled along. Sent each frame while they move. */
   follow: [moves: MovedPoint[]]
   /** Final positions of the followers that moved, once the system rests. Persist these. */
   followEnd: [moves: MovedPoint[]]
@@ -56,7 +56,6 @@ let startPositions = new Map<string, Point>()
 let frameId: number | null = null
 let lastFrame = 0
 
-const radius = computed(() => nodeRadius(props.display))
 
 function localPoint(event: { clientX: number; clientY: number }) {
   const box = surface.value!.getBoundingClientRect()
@@ -99,7 +98,7 @@ function draw() {
 }
 
 function targets() {
-  const r = radius.value
+  const r = screenSizes(view.value.zoom, props.display).radius
   return placedNodes().map((node) => ({ id: node.id, x: node.x, y: node.y, radius: r }))
 }
 
@@ -108,7 +107,7 @@ function startSimulation(): Simulation {
   startPositions = new Map(nodes.map((node) => [node.id, { x: node.x, y: node.y }]))
   lastFrame = 0
   return new Simulation(
-    nodes.map((node) => ({ id: node.id, x: node.x, y: node.y, pinned: !!node.pinned })),
+    nodes.map((node) => ({ id: node.id, x: node.x, y: node.y })),
     props.edges.map((edge) => ({ source: edge.sourceId, target: edge.targetId })),
     props.forces ?? GRAPH_SETTINGS_DEFAULTS.forces,
   )
@@ -127,11 +126,9 @@ function dragNode(id: string, world: Point) {
   }
 }
 
-/** Returns whether the released node stays pinned. */
-function releaseSimulation(id: string | null): boolean {
-  if (!sim) return true
+function releaseSimulation() {
+  if (!sim) return
   sim.release()
-  const pinned = id === null || sim.isPinned(id)
   if (prefersReducedMotion()) {
     sim.advance(SIM_MAX_FRAMES)
     publish()
@@ -139,7 +136,6 @@ function releaseSimulation(id: string | null): boolean {
   } else {
     requestTick()
   }
-  return pinned
 }
 
 function requestTick() {
@@ -204,16 +200,18 @@ function onPointerUp() {
   if (!gesture) return
   const { id, moved } = gesture
   gesture = null
-  if (id !== null && moved) emit('dragEnd', id, releaseSimulation(id))
-  else if (id !== null) emit('select', id)
+  if (id !== null && moved) {
+    releaseSimulation()
+    emit('dragEnd', id)
+  } else if (id !== null) emit('select', id)
   else if (!moved) emit('select', null)
 }
 
 function onPointerCancel() {
   const { id = null, moved = false } = gesture ?? {}
   gesture = null
-  if (id !== null && moved) emit('dragEnd', id, releaseSimulation(id))
-  else releaseSimulation(null)
+  releaseSimulation()
+  if (id !== null && moved) emit('dragEnd', id)
 }
 
 function onWheel(event: WheelEvent) {

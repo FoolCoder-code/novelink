@@ -1,15 +1,11 @@
 import type { GraphDisplay } from '@/api/graph'
 import { isEntityColorToken, isHexColor } from '@/db/entityVisual'
 import { edgeAlpha, litNodeIds, nodeAlpha } from './emphasis'
+import { screenSizes } from './scale'
 import { labelFade, toScreen, type Viewport } from './viewport'
 import type { Point } from './layout'
 
 export const GRID_SPACING = 16
-const BASE_RADIUS = 22
-
-export function nodeRadius(display: Pick<GraphDisplay, 'nodeSize'>): number {
-  return BASE_RADIUS * display.nodeSize
-}
 const LABEL_OFFSET = 14
 
 export interface PlanNode extends Point {
@@ -18,8 +14,6 @@ export interface PlanNode extends Point {
   shape: string
   color: string
   hasImage: boolean
-  /** Pinned nodes stay put while a drag pulls their neighbors. */
-  pinned?: boolean
 }
 
 export interface PlanEdge {
@@ -60,13 +54,14 @@ export type DrawCommand =
       op: 'node'
       at: Point
       radius: number
+      stroke: number
       shape: string
       color: string
       alpha: number
       selected: boolean
       image: boolean
     }
-  | { op: 'nodeLabel'; at: Point; text: string; alpha: number }
+  | { op: 'nodeLabel'; at: Point; text: string; px: number; alpha: number }
 
 /** Colors are CSS variable names such as `--ink`, or `#rrggbb` values. `paint` resolves them at draw time. */
 export function cssColor(value: string): string {
@@ -86,7 +81,8 @@ export function buildDrawPlan(input: PlanInput, view: Viewport, size: PlanSize):
     },
   ]
   const byId = new Map(input.nodes.map((node) => [node.id, node]))
-  const radius = nodeRadius(input.display)
+  const sizes = screenSizes(view.zoom, input.display)
+  const radius = sizes.radius
   const lit = litNodeIds(input.selectedId, input.edges.filter((edge) => byId.has(edge.sourceId) && byId.has(edge.targetId)))
   const fade = labelFade(view.zoom, input.display.labelFadeThreshold)
 
@@ -109,7 +105,7 @@ export function buildDrawPlan(input: PlanInput, view: Viewport, size: PlanSize):
       from: start,
       to: end,
       control,
-      width: 1.5 * input.display.linkWidth,
+      width: sizes.edgeWidth,
       alpha,
       color: '--border-strong',
       arrows: arrowsFor(edge, input.display.arrows),
@@ -133,6 +129,7 @@ export function buildDrawPlan(input: PlanInput, view: Viewport, size: PlanSize):
       op: 'node',
       at,
       radius,
+      stroke: sizes.nodeStroke,
       shape: node.shape,
       color: cssColor(node.color),
       alpha,
@@ -144,6 +141,7 @@ export function buildDrawPlan(input: PlanInput, view: Viewport, size: PlanSize):
         op: 'nodeLabel',
         at: { x: at.x, y: at.y + radius + LABEL_OFFSET },
         text: node.name,
+        px: sizes.labelPx,
         alpha: alpha * fade,
       })
     }
@@ -263,13 +261,13 @@ export function paint(
         paintEdge(ctx, command, resolve)
         break
       case 'edgeLabel':
-        paintTag(ctx, command.text, command.at, command.alpha, '11px ui-monospace, monospace', resolve)
+        paintTag(ctx, command.text, command.at, command.alpha, '11px ui-monospace, monospace', 16, resolve)
         break
       case 'node':
         paintNode(ctx, command, resolve)
         break
       case 'nodeLabel':
-        paintTag(ctx, command.text, command.at, command.alpha, '12px sans-serif', resolve)
+        paintTag(ctx, command.text, command.at, command.alpha, `${command.px}px sans-serif`, command.px + 4, resolve)
         break
     }
   }
@@ -327,13 +325,13 @@ function paintNode(ctx: CanvasRenderingContext2D, command: Extract<DrawCommand, 
   ctx.arc(at.x, at.y, radius, 0, Math.PI * 2)
   ctx.fill()
   if (command.selected) {
-    ctx.lineWidth = 2
+    ctx.lineWidth = command.stroke
     ctx.strokeStyle = resolve('--focus-ring')
     ctx.beginPath()
     ctx.arc(at.x, at.y, radius + 3, 0, Math.PI * 2)
     ctx.stroke()
   }
-  ctx.lineWidth = 2
+  ctx.lineWidth = command.stroke
   ctx.strokeStyle = resolve(command.color)
   ctx.stroke()
   ctx.fillStyle = resolve(command.color)
@@ -383,6 +381,7 @@ function paintTag(
   at: Point,
   alpha: number,
   font: string,
+  boxHeight: number,
   resolve: (c: string) => string,
 ) {
   ctx.save()
@@ -390,7 +389,7 @@ function paintTag(
   ctx.globalAlpha = alpha
   const width = ctx.measureText(text).width
   ctx.fillStyle = resolve('--surface-1')
-  ctx.fillRect(at.x - width / 2 - 3, at.y - 8, width + 6, 16)
+  ctx.fillRect(at.x - width / 2 - 3, at.y - boxHeight / 2, width + 6, boxHeight)
   ctx.fillStyle = resolve('--ink')
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'

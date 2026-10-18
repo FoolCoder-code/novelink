@@ -93,7 +93,6 @@ const drawnNodes = computed<PlanNode[]>(() => {
       hasImage: node.hasImage,
       x: at.x,
       y: at.y,
-      pinned: at.pinned,
     }
   })
 })
@@ -226,7 +225,7 @@ async function load() {
     ])
     settings.value = saved
     types.value = new Map(typeList.map((item: { entryType: EntryType }) => [item.entryType.id, item.entryType]))
-    applyGraph(data, new Map(stored.map((p) => [p.entryId, { x: p.x, y: p.y, pinned: p.pinned }])))
+    applyGraph(data, new Map(stored.map((p) => [p.entryId, { x: p.x, y: p.y, pinned: false }])))
     await nextTick()
     canvas.value?.fit()
   } catch (error) {
@@ -266,29 +265,25 @@ function flushPositions() {
 }
 
 function onDrag(id: string, x: number, y: number) {
-  placed.value.set(id, { x, y, pinned: true })
+  placed.value.set(id, { x, y, pinned: false })
 }
 
-function onDragEnd(id: string, pinned: boolean) {
-  const at = placed.value.get(id)
-  if (at) placed.value.set(id, { ...at, pinned })
+function onDragEnd(id: string) {
   queuePositionSave([id])
 }
 
 /** Runs every frame while followers move. One replacement of the map keeps it to a single reactive update. */
 function onFollow(moves: MovedPoint[]) {
   const next = new Map(placed.value)
-  for (const move of moves) next.set(move.id, { x: move.x, y: move.y, pinned: next.get(move.id)?.pinned ?? false })
+  for (const move of moves) next.set(move.id, { x: move.x, y: move.y, pinned: false })
   placed.value = next
 }
 
-/** Followers are unpinned by definition. A pinned node is left to the drag path that owns it. */
 function onFollowEnd(moves: MovedPoint[]) {
-  const free = moves.filter((move) => placed.value.get(move.id)?.pinned !== true)
   const next = new Map(placed.value)
-  for (const move of free) next.set(move.id, { x: move.x, y: move.y, pinned: false })
+  for (const move of moves) next.set(move.id, { x: move.x, y: move.y, pinned: false })
   placed.value = next
-  queuePositionSave(free.map((move) => move.id))
+  queuePositionSave(moves.map((move) => move.id))
 }
 
 async function relayout() {

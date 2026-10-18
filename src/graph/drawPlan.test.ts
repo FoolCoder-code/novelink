@@ -62,6 +62,13 @@ describe('buildDrawPlan', () => {
     expect(plan.some((c) => c.op === 'nodeLabel')).toBe(false)
   })
 
+  it('scales node radius, stroke, label size and edge width with the zoom', () => {
+    const plan = buildDrawPlan({ nodes, edges, selectedId: null, display }, { ...view, zoom: 2 }, size)
+    expect(nodeCmds(plan)[0]).toMatchObject({ radius: 44, stroke: 4 })
+    expect(plan.find((c) => c.op === 'nodeLabel')).toMatchObject({ px: 24 })
+    expect(edgeCmds(plan)[0].width).toBe(3)
+  })
+
   it('maps type colors to CSS variables or keeps hex values', () => {
     const plan = nodeCmds(buildDrawPlan({ nodes, edges, selectedId: null, display }, view, size))
     expect(plan.map((c) => c.color)).toEqual(['--entity-character', '#2f6b4f', '--entity-character'])

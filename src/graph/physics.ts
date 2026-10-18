@@ -4,7 +4,6 @@ import { accumulateRepulsion, buildQuadtree, type Field, type RepelOptions } fro
 
 export interface SimNode extends Point {
   id: string
-  pinned: boolean
 }
 
 export interface MovedPoint extends Point {
@@ -29,7 +28,7 @@ const MAX_SPEED = 60
 const MAX_DT = 2
 
 /**
- * Live force simulation. The dragged node is fixed to the pointer and every other unpinned node
+ * Live force simulation. The dragged node is fixed to the pointer and every other node
  * follows the springs, repulsion and centre pull. Pure: a fixed time step gives the same result.
  */
 export class Simulation {
@@ -42,7 +41,6 @@ export class Simulation {
   private readonly forces: Float64Array
   private readonly fixed: Uint8Array
   private readonly pairs: Int32Array
-  private readonly linked: Uint8Array
   private readonly repel: RepelOptions
   private readonly springK: number
   private readonly centerK: number
@@ -62,10 +60,8 @@ export class Simulation {
     this.vxs = new Float64Array(n)
     this.vys = new Float64Array(n)
     this.forces = new Float64Array(2 * n)
-    this.fixed = Uint8Array.from(nodes, (node) => (node.pinned ? 1 : 0))
+    this.fixed = new Uint8Array(n)
     this.pairs = Int32Array.from(this.linkPairs(links))
-    this.linked = new Uint8Array(n)
-    for (const i of this.pairs) this.linked[i] = 1
     this.repel = {
       strength: forces.repelStrength * REPEL_SCALE,
       cutoff: Math.max(forces.linkDistance * REPEL_RANGE_LINKS, 1),
@@ -92,11 +88,11 @@ export class Simulation {
     this.active = true
   }
 
-  /** Stops holding the dragged node. An isolated node is freed and joins the forces. A linked one stays pinned. */
+  /** Stops holding the dragged node. It is freed at once and joins the forces again. */
   release() {
     if (!this.dragging) return
     this.dragging = false
-    if (this.held >= 0 && !this.linked[this.held]) this.fixed[this.held] = 0
+    if (this.held >= 0) this.fixed[this.held] = 0
     this.held = -1
     this.cooled = 0
     this.active = true
@@ -130,7 +126,7 @@ export class Simulation {
     return this.dragging
   }
 
-  /** Positions of every unpinned node. Pinned nodes are omitted because they never move. */
+  /** Positions of every node that moves. The held node is omitted while the pointer holds it. */
   movedPoints(): MovedPoint[] {
     const out: MovedPoint[] = []
     for (let i = 0; i < this.ids.length; i++) {
@@ -139,17 +135,12 @@ export class Simulation {
     return out
   }
 
-  isPinned(id: string): boolean {
-    const i = this.index.get(id)
-    return i !== undefined && this.fixed[i] === 1
-  }
-
   position(id: string): Point | undefined {
     const i = this.index.get(id)
     return i === undefined ? undefined : { x: this.xs[i], y: this.ys[i] }
   }
 
-  /** Mean squared speed of the unpinned nodes. Near zero means the system is at rest. */
+  /** Mean squared speed of the moving nodes. Near zero means the system is at rest. */
   energy(): number {
     let sum = 0
     let count = 0
