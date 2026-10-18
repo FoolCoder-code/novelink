@@ -30,6 +30,8 @@ pub struct Relation {
     pub created_at: i64,
     /// A two-way relation joins its entries in both directions. The pair counts as unordered.
     pub bidirectional: bool,
+    /// False hides the relation's alias values from new links. Mentions that use them still resolve.
+    pub aliases_enabled: bool,
     #[serde(default)]
     pub origin: RelationOrigin,
 }
@@ -71,7 +73,7 @@ pub struct DerivedAlias {
 }
 
 pub(super) const RELATION_COLUMNS: &str =
-    "id, source_entry_id, target_entry_id, kind, created_at, bidirectional";
+    "id, source_entry_id, target_entry_id, kind, created_at, bidirectional, alias_disabled";
 const ALIAS_COLUMNS: &str = "id, relation_id, text, sort, side";
 const SOURCE: &str = "source";
 const TARGET: &str = "target";
@@ -85,6 +87,7 @@ pub(super) fn relation_from_row(row: &Row) -> rusqlite::Result<Relation> {
         kind: row.get(3)?,
         created_at: row.get(4)?,
         bidirectional: row.get(5)?,
+        aliases_enabled: !row.get::<_, bool>(6)?,
         origin: RelationOrigin::Own,
     })
 }
@@ -181,6 +184,7 @@ pub fn create_relation_with(
         kind,
         created_at: ids::now_ms(),
         bidirectional,
+        aliases_enabled: true,
         origin: RelationOrigin::Own,
     };
     tx.execute(
@@ -682,6 +686,16 @@ mod tests {
 
     fn is_invalid<T: std::fmt::Debug>(r: Result<T>) -> bool {
         matches!(r, Err(DbError::Invalid(_)))
+    }
+
+    #[test]
+    fn own_alias_switch_defaults_on_and_reads_back_off() {
+        let (_dir, conn) = group();
+        let r = create_relation(&conn, "a", "b", "師徒").unwrap();
+        assert!(r.aliases_enabled);
+        conn.execute("UPDATE relations SET alias_disabled = 1 WHERE id = ?1", [&r.id])
+            .unwrap();
+        assert!(!get_relation(&conn, &r.id).unwrap().aliases_enabled);
     }
 
     #[test]

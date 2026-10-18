@@ -428,8 +428,8 @@ fn copy_to_project(conn: &Connection, id: &str) -> Result<()> {
     // and project additions keep their ids so their tokens stay valid.
     tx.execute(
         &format!(
-            "INSERT INTO main.relations (id, source_entry_id, target_entry_id, kind, created_at, bidirectional)
-             SELECT id, source_entry_id, target_entry_id, kind, created_at, bidirectional
+            "INSERT INTO main.relations (id, source_entry_id, target_entry_id, kind, created_at, bidirectional, alias_disabled)
+             SELECT id, source_entry_id, target_entry_id, kind, created_at, bidirectional, alias_disabled
              FROM ({GROUP_RELATION_VIEW}) AS v WHERE v.source_entry_id = ?1 OR v.target_entry_id = ?1
              ON CONFLICT(id) DO NOTHING"
         ),

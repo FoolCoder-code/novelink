@@ -25,7 +25,8 @@ const DUPLICATE_RELATION: &str = "此關係已存在 (this relation already exis
 /// dropped. Columns follow `RELATION_COLUMNS`. Callers add their own `WHERE` with `AND`.
 pub(crate) const GROUP_RELATION_VIEW: &str = "SELECT r.id, r.source_entry_id, r.target_entry_id,
     COALESCE(o.kind, r.kind) AS kind, r.created_at,
-    COALESCE(o.bidirectional, r.bidirectional) AS bidirectional
+    COALESCE(o.bidirectional, r.bidirectional) AS bidirectional,
+    COALESCE(o.alias_disabled, r.alias_disabled) AS alias_disabled
   FROM grp.relations r LEFT JOIN main.relation_overrides o ON o.group_relation_id = r.id
   WHERE COALESCE(o.deleted, 0) = 0";
 
@@ -814,6 +815,26 @@ mod tests {
             0
         );
     }
+    #[test]
+    fn alias_switch_reads_the_group_value_until_the_project_overrides_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, ann, _, _) = seeded_group(dir.path());
+        open_group(&gpath)
+            .unwrap()
+            .execute_batch("UPDATE relations SET alias_disabled = 1 WHERE kind = '師徒'")
+            .unwrap();
+        let conn = attached(dir.path(), &gpath);
+        inherit(&conn, &ann).unwrap();
+        let id = group_relation_id(&conn, "師徒");
+        assert!(!group_relation(&conn, &id).unwrap().unwrap().aliases_enabled);
+        conn.execute(
+            "INSERT INTO main.relation_overrides (group_relation_id, alias_disabled) VALUES (?1, 0)",
+            [&id],
+        )
+        .unwrap();
+        assert!(group_relation(&conn, &id).unwrap().unwrap().aliases_enabled);
+    }
+
     #[test]
     fn move_preview_skips_tombstoned_relations() {
         let dir = tempfile::tempdir().unwrap();
