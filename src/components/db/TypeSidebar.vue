@@ -13,6 +13,7 @@ import { useDbStore } from '@/stores/db'
 import { useLastEntryStore } from '@/stores/lastEntry'
 import { useSessionStore } from '@/stores/session'
 import { useTypeHealthStore } from '@/stores/typeHealth'
+import OriginBadge from '@/components/OriginBadge.vue'
 
 const db = useDbStore()
 const session = useSessionStore()
@@ -173,7 +174,7 @@ function deleteActive() {
                 </span>
               </template>
               <template v-else>
-                <span v-if="t.source === 'group'" class="dbs__group" :title="label('群組類型', 'Group type')">{{ label('群組', 'Group') }}</span>
+                <OriginBadge v-if="t.source === 'group'" origin="group" :title="label('群組類型', 'Group type')" />
                 <span class="dbs__count">{{ db.counts[t.entryType.id] ?? 0 }}</span>
                 <span
                   v-if="inherited(t) > 0"
@@ -289,7 +290,6 @@ function deleteActive() {
 .dbs__row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .dbs__row[aria-current='page'] { background: var(--accent-tint); color: var(--accent-text); }
 .dbs__name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.dbs__group { flex: none; color: var(--ink-muted); font-size: 11px; }
 .dbs__inherited {
   display: inline-flex;
   flex: none;

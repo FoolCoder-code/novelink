@@ -9,6 +9,7 @@ import {
 } from '@/api/world'
 import { useLabel } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
+import OriginBadge from '@/components/OriginBadge.vue'
 
 const props = withDefaults(defineProps<{ entryId: string; name: string; source?: EntrySource }>(), {
   source: 'own',
@@ -103,7 +104,7 @@ async function revertOverride() {
   <div class="nf">
     <div class="nf__head">
       <label class="nl-label" :for="inputId">{{ bilingual('名稱', 'Name') }}</label>
-      <span v-if="inherited" class="nf__mark">↓ {{ bilingual('群組', 'Group') }}</span>
+      <OriginBadge v-if="inherited" origin="group" />
       <span v-else-if="overridden" class="nf__mark">● {{ bilingual('已覆寫', 'Overridden') }}</span>
       <button
         v-if="inherited"

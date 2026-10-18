@@ -703,7 +703,7 @@ describe('RelationsTable group relations', () => {
   const groupTwoWay: Relation = { id: 'g2', sourceEntryId: 'e3', targetEntryId: 'e1', kind: '舊識', createdAt: 4, bidirectional: true, origin: 'group' }
 
   function groupRowFor(wrapper: VueWrapper, kind: string) {
-    return wrapper.findAll('tbody tr').find((tr) => tr.text().includes(kind) && tr.text().includes('↓ 群組 Group'))
+    return wrapper.findAll('tbody tr').find((tr) => tr.text().includes(kind) && tr.text().includes('群組 Group'))
   }
 
   beforeEach(() => {
@@ -718,7 +718,7 @@ describe('RelationsTable group relations', () => {
     vi.mocked(listRelationEnds).mockResolvedValue([endOf(groupOneWay)])
     const { wrapper } = await mountTable()
     const row = groupRowFor(wrapper, '盟約')!
-    expect(row.find('.rt__origin').text()).toBe('↓ 群組 Group')
+    expect(row.find('.rt__origin').text()).toBe('群組 Group')
     expect(row.find('.rt__origin').attributes('title')).toBe('這是群組的關係，請在群組中修改 This relation belongs to the group')
     expect(row.find('.rt__sentence').text()).toContain('盟約')
     expect(row.find('input').exists()).toBe(false)
@@ -938,7 +938,7 @@ describe('RelationsTable group names hint', () => {
     vi.mocked(listRelationEnds).mockResolvedValue([endOf(groupOneWay)])
     vi.mocked(listRelationAliases).mockResolvedValue([])
     const { wrapper } = await mountTable()
-    const row = wrapper.findAll('tbody tr').find((tr) => tr.text().includes('↓ 群組 Group'))!
+    const row = wrapper.findAll('tbody tr').find((tr) => tr.text().includes('群組 Group'))!
     const cells = row.findAll('td.rt__names-cell')
     expect(cells).toHaveLength(2)
     for (const cell of cells) {
@@ -952,7 +952,7 @@ describe('RelationsTable group names hint', () => {
     vi.mocked(listRelationEnds).mockResolvedValue([endOf(groupOneWay)])
     vi.mocked(listRelationAliases).mockResolvedValue([{ id: 'ga1', relationId: 'g1', text: '盟友', sort: 0, side: 'target' }])
     const { wrapper } = await mountTable()
-    const row = wrapper.findAll('tbody tr').find((tr) => tr.text().includes('↓ 群組 Group'))!
+    const row = wrapper.findAll('tbody tr').find((tr) => tr.text().includes('群組 Group'))!
     const otherCell = row.findAll('td.rt__names-cell')[1]
     expect(otherCell.text()).toContain('盟友')
     expect(otherCell.text()).not.toContain(hint)
