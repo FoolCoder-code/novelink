@@ -26,6 +26,7 @@ function toGroupPath(path: string, ctx: TargetContext): string {
   const segs = segments(path)
   const whole = '/group/db'
   if (segs.length === 1 && segs[0] === 'timeline') return '/group/timeline'
+  if (segs.length === 1 && segs[0] === 'graph') return '/group/graph'
   if (segs[0] !== 'db' || segs.length < 2) return whole
 
   const [, typeId, third, tab] = segs
@@ -48,6 +49,7 @@ function toProjectPath(path: string): string {
   const segs = segments(path)
   const rest = segs[0] === 'group' ? segs.slice(1) : segs
   if (rest.length === 1 && rest[0] === 'timeline') return '/timeline'
+  if (rest.length === 1 && rest[0] === 'graph') return '/graph'
   if (rest[0] === 'db') return `/${rest.join('/')}`
   return '/db'
 }

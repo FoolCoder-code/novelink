@@ -110,8 +110,11 @@ describe('targetPath from a project path to the group', () => {
     expect(targetPath('/timeline', toGroup())).toBe('/group/timeline')
   })
 
+  it('maps the project graph to the group graph', () => {
+    expect(targetPath('/graph', toGroup())).toBe('/group/graph')
+  })
+
   it('falls back to the group DB for unknown paths', () => {
-    expect(targetPath('/graph', toGroup())).toBe('/group/db')
     expect(targetPath('/dbx/char', toGroup())).toBe('/group/db')
     expect(targetPath('/projects', toGroup())).toBe('/group/db')
   })
@@ -133,6 +136,10 @@ describe('targetPath from a group path to the project', () => {
 
   it('maps the group DB root to the project DB', () => {
     expect(targetPath('/group/db', toProject)).toBe('/db')
+  })
+
+  it('maps the group graph to the project graph', () => {
+    expect(targetPath('/group/graph', toProject)).toBe('/graph')
   })
 
   it('falls back to the project DB for other paths', () => {
