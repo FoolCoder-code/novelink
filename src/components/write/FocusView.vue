@@ -59,7 +59,7 @@ defineExpose({ settle: () => editor.value?.settle() ?? Promise.resolve() })
         <span class="nl-focus__hint">{{ label('Esc 離開專注', 'Esc to exit focus') }}</span>
       </header>
       <div class="nl-focus__stage">
-        <SceneEditor ref="editor" :scene-id="sceneId" :title="title" @count="counts = $event" />
+        <SceneEditor ref="editor" mode="focus" :scene-id="sceneId" :title="title" @count="counts = $event" />
       </div>
       <p v-if="wordsText" class="nl-focus__count">{{ wordsText }}</p>
     </div>

@@ -83,6 +83,18 @@ describe('FocusView', () => {
     expect(field().value).toBe('雨從黃昏')
   })
 
+  it('dims every paragraph but the one holding the caret', async () => {
+    vi.mocked(getManuscriptTree).mockResolvedValue([{ ...tree[0], bodyJson: encodeBody('甲\n乙\n丙') }])
+    await mountFocus()
+    field().dispatchEvent(new Event('focus'))
+    await flushPromises()
+    field().setSelectionRange(2, 2)
+    document.dispatchEvent(new Event('selectionchange'))
+    await flushPromises()
+    const dimmed = [...document.querySelectorAll('.nl-focus .mt-mirror .is-dim')].map((span) => span.textContent)
+    expect(dimmed).toEqual(['甲\n', '\n丙'])
+  })
+
   it('exits focus on Esc by removing only the mode query', async () => {
     await mountFocus()
     pressEscape()

@@ -183,6 +183,7 @@ defineExpose({ settle })
         :model-value="stored"
         :aria-label="label('場景內容', 'Scene text')"
         :disabled="loadedId === null"
+        :focus-paragraph="props.mode === 'focus'"
         @update:model-value="onFieldUpdate"
       />
     </div>
