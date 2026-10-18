@@ -252,22 +252,65 @@ fn check_date_range_values(conn: &Connection, values: &[ValueChange]) -> Result<
         let Some(json) = &change.value_json else {
             continue;
         };
-        if slot_kind(conn, &change.slot_id)?.as_deref() == Some(SlotKind::DateRange.as_str()) {
+        if slot_row(conn, &change.slot_id)?.is_some_and(|(kind, _)| kind == SlotKind::DateRange.as_str()) {
             validate_date_range_json(json)?;
         }
     }
     Ok(())
 }
 
-fn slot_kind(conn: &Connection, slot_id: &str) -> Result<Option<String>> {
-    let own: Option<String> = conn
-        .query_row("SELECT kind FROM main.slots WHERE id = ?1", [slot_id], |r| r.get(0))
+/// A RELATION value is one id (or null) when single, and an id list when multiple.
+/// Every id must name an entry of any type, own or group. A null target type allows all types.
+fn check_relation_values(conn: &Connection, values: &[ValueChange]) -> Result<()> {
+    for change in values {
+        let Some(json) = &change.value_json else {
+            continue;
+        };
+        let Some((kind, options)) = slot_row(conn, &change.slot_id)? else {
+            continue;
+        };
+        if kind != SlotKind::Relation.as_str() {
+            continue;
+        }
+        let multiple = options
+            .as_deref()
+            .and_then(|o| serde_json::from_str::<serde_json::Value>(o).ok())
+            .and_then(|o| o["multiple"].as_bool())
+            .unwrap_or(false);
+        let value: serde_json::Value = serde_json::from_str(json)
+            .map_err(|e| DbError::Invalid(format!("value_json: {e}")))?;
+        let ids = match (multiple, &value) {
+            (true, serde_json::Value::Array(items)) => items.iter().map(serde_json::Value::as_str).collect(),
+            (false, serde_json::Value::String(id)) => Some(vec![id.as_str()]),
+            (false, serde_json::Value::Null) => Some(Vec::new()),
+            _ => None,
+        };
+        let ids = ids.ok_or_else(|| DbError::Invalid(format!("{}: not a relation value", change.slot_id)))?;
+        for id in ids {
+            match get_effective_entry(conn, id) {
+                Ok(_) => {}
+                Err(DbError::NotFound(_)) => return Err(DbError::Invalid(format!("relation: entry {id} not found"))),
+                Err(e) => return Err(e),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The kind and options of a slot, from the project or, when attached, the group.
+fn slot_row(conn: &Connection, slot_id: &str) -> Result<Option<(String, Option<String>)>> {
+    let own = conn
+        .query_row("SELECT kind, options_json FROM main.slots WHERE id = ?1", [slot_id], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
         .optional()?;
     if own.is_some() || !group_available(conn)? {
         return Ok(own);
     }
     Ok(conn
-        .query_row("SELECT kind FROM grp.slots WHERE id = ?1", [slot_id], |r| r.get(0))
+        .query_row("SELECT kind, options_json FROM grp.slots WHERE id = ?1", [slot_id], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
         .optional()?)
 }
 
@@ -444,6 +487,7 @@ pub fn save_entry(conn: &Connection, entry_id: &str, changes: &EntryChanges) -> 
     }
 
     check_date_range_values(&tx, &changes.values)?;
+    check_relation_values(&tx, &changes.values)?;
     if own {
         let mut changed = apply_own_values(&tx, entry_id, &changes.values)?;
         if let [alias] = desired.as_deref().unwrap_or_default() {
@@ -1333,5 +1377,54 @@ mod tests {
         assert!(is_invalid(save(r#"{"start":{"year":1200,"month":2,"day":30,"hour":null},"end":null,"precision":"day"}"#)));
         assert!(is_invalid(save(r#"{"start":{"year":1200,"month":null,"day":null,"hour":null},"end":null,"precision":null}"#)));
         save(r#"{"start":{"year":1200,"month":2,"day":28,"hour":null},"end":{"year":1201,"month":null,"day":null,"hour":null},"precision":"day"}"#).unwrap();
+    }
+
+    #[test]
+    fn relation_values_follow_the_target_type_rules() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
+        crate::db::types::seed_builtin_types(&conn).unwrap();
+        let event = event_type(&conn);
+        let character = create_type(&conn, "人物", "entity-character", "s").unwrap().id;
+        let who = create_entry(&conn, &character, Some("Ann")).unwrap().id;
+        let place = create_entry(&conn, &character, Some("Hall")).unwrap().id;
+        let battle = create_entry(&conn, &event, Some("Battle")).unwrap().id;
+        let slots = crate::db::types::list_slots(&conn, &event).unwrap();
+        let slot = |key: &str| slots.iter().find(|s| s.system_key.as_deref() == Some(key)).unwrap().id.clone();
+        let (participants, place_slot) = (slot("participants"), slot("place"));
+        let save = |slot_id: &str, json: &str| {
+            save_entry(&conn, &battle, &changes(vec![value(slot_id, Some(json))], None))
+        };
+        save(&participants, &format!(r#"["{who}"]"#)).unwrap();
+        save(&place_slot, &format!(r#""{place}""#)).unwrap();
+        save(&place_slot, "null").unwrap();
+        assert!(is_invalid(save(&participants, r#"["missing"]"#)));
+        assert!(is_invalid(save(&participants, &format!(r#""{who}""#))));
+        assert!(is_invalid(save(&place_slot, &format!(r#"["{place}"]"#))));
+        assert!(is_invalid(save(&place_slot, r#""missing""#)));
+        assert!(is_invalid(save(&place_slot, "1")));
+    }
+
+    #[test]
+    fn relation_values_accept_group_entries_of_any_type() {
+        let dir = tempfile::tempdir().unwrap();
+        let gpath = dir.path().join("group.db");
+        let g = create_group(&gpath, "G").unwrap();
+        let gid = meta_get(&g, "id").unwrap().unwrap();
+        crate::db::types::seed_builtin_types(&g).unwrap();
+        let event = event_type(&g);
+        let participants = crate::db::types::list_slots(&g, &event).unwrap()
+            .iter()
+            .find(|s| s.system_key.as_deref() == Some("participants"))
+            .unwrap()
+            .id
+            .clone();
+        let character = create_type(&g, "人物", "entity-character", "s").unwrap().id;
+        let who = create_entry(&g, &character, Some("Ann")).unwrap().id;
+        drop(g);
+        let p = attached(dir.path(), &gid, &gpath);
+        let battle = create_entry(&p, &event, Some("Battle")).unwrap().id;
+        save_entry(&p, &battle, &changes(vec![value(&participants, Some(&format!(r#"["{who}"]"#)))], None)).unwrap();
+        assert!(is_invalid(save_entry(&p, &battle, &changes(vec![value(&participants, Some(r#"["missing"]"#))], None))));
     }
 }
