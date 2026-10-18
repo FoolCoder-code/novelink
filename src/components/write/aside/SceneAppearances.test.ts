@@ -1,5 +1,5 @@
 import { createPinia } from 'pinia'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Appearance } from '@/api/manuscript'
 import type { EffectiveType } from '@/api/world'
@@ -30,6 +30,11 @@ function mountList(props: { rows: Appearance[] | null; selectedId?: string | nul
 
 function rowButtons(w: VueWrapper) {
   return w.findAll('.nl-aside__row')
+}
+
+function focusRow(buttons: DOMWrapper<Element>[], index: number) {
+  const element = buttons[index].element as HTMLElement
+  element.focus()
 }
 
 afterEach(() => {
@@ -89,7 +94,7 @@ describe('SceneAppearances selection', () => {
   it('moves focus with the arrow, Home and End keys', async () => {
     const w = mountList({ rows })
     const buttons = rowButtons(w)
-    buttons[0].element.focus()
+    focusRow(buttons, 0)
 
     await buttons[0].trigger('keydown', { key: 'ArrowDown' })
     expect(document.activeElement).toBe(buttons[1].element)
@@ -107,10 +112,10 @@ describe('SceneAppearances selection', () => {
   it('stops at the ends of the list', async () => {
     const w = mountList({ rows })
     const buttons = rowButtons(w)
-    buttons[0].element.focus()
+    focusRow(buttons, 0)
     await buttons[0].trigger('keydown', { key: 'ArrowUp' })
     expect(document.activeElement).toBe(buttons[0].element)
-    buttons[2].element.focus()
+    focusRow(buttons, 2)
     await buttons[2].trigger('keydown', { key: 'ArrowDown' })
     expect(document.activeElement).toBe(buttons[2].element)
   })
