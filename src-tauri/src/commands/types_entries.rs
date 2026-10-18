@@ -2,8 +2,8 @@
 use crate::db::effective_entries::GROUP_ONLY;
 use crate::db::effective_entries::{
     EffectiveAlias, EffectiveEntry, EffectiveValue, EntrySource, effective_aliases,
-    effective_values, get_effective_entry, list_effective_entries, list_overrides, revert_override,
-    set_override,
+    clear_name_override, effective_values, get_effective_entry, list_effective_entries,
+    list_overrides, revert_override, set_name_override, set_override,
 };
 use crate::db::effective_types::{
     EffectiveSlot, EffectiveType, get_effective_type, list_effective_slots, list_effective_types,
@@ -24,6 +24,7 @@ fn invalid(message: &str) -> IpcError {
 }
 
 const PROJECT_SLOTS_ONLY: &str = "project slots can only be changed from a project";
+const NAME_OVERRIDE_PROJECT_ONLY: &str = "name overrides are set in a project 名稱覆寫只能在專案中設定";
 
 fn group_only() -> IpcError {
     invalid(GROUP_ONLY)
@@ -158,6 +159,13 @@ pub fn slots_reorder_impl(
 fn project_only(s: &Session) -> Result<(), IpcError> {
     if matches!(s, Session::Group { .. }) {
         return Err(invalid(PROJECT_SLOTS_ONLY));
+    }
+    Ok(())
+}
+
+fn name_override_project_only(s: &Session) -> Result<(), IpcError> {
+    if matches!(s, Session::Group { .. }) {
+        return Err(invalid(NAME_OVERRIDE_PROJECT_ONLY));
     }
     Ok(())
 }
@@ -321,6 +329,31 @@ pub fn entry_name_set_impl(
 ) -> Result<entries::NameResult, IpcError> {
     sessions.with(label, |s| {
         Ok(entries::set_entry_name(s.conn(), entry_id, name)?)
+    })
+}
+
+/// Sets this project's name for a group entry. The handle stays the group's.
+pub fn entry_name_override_set_impl(
+    sessions: &Sessions,
+    label: &str,
+    entry_id: &str,
+    name: &str,
+) -> Result<EffectiveEntry, IpcError> {
+    sessions.with(label, |s| {
+        name_override_project_only(s)?;
+        Ok(set_name_override(s.conn(), entry_id, name)?)
+    })
+}
+
+/// Drops this project's name for a group entry, so the group's name applies again.
+pub fn entry_name_override_clear_impl(
+    sessions: &Sessions,
+    label: &str,
+    entry_id: &str,
+) -> Result<EffectiveEntry, IpcError> {
+    sessions.with(label, |s| {
+        name_override_project_only(s)?;
+        Ok(clear_name_override(s.conn(), entry_id)?)
     })
 }
 
@@ -509,6 +542,25 @@ pub fn entry_name_set(
     name: String,
 ) -> Result<entries::NameResult, IpcError> {
     entry_name_set_impl(&state, window.label(), &entry_id, &name)
+}
+
+#[tauri::command(async)]
+pub fn entry_name_override_set(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    entry_id: String,
+    name: String,
+) -> Result<EffectiveEntry, IpcError> {
+    entry_name_override_set_impl(&state, window.label(), &entry_id, &name)
+}
+
+#[tauri::command(async)]
+pub fn entry_name_override_clear(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    entry_id: String,
+) -> Result<EffectiveEntry, IpcError> {
+    entry_name_override_clear_impl(&state, window.label(), &entry_id)
 }
 
 #[tauri::command(async)]
@@ -1135,6 +1187,73 @@ mod tests {
         assert_eq!(
             entry_get_impl(&sessions, "p", &ge.id).unwrap().source,
             EntrySource::Group
+        );
+    }
+
+    #[test]
+    fn name_override_commands_round_trip_and_refuse_group_windows() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = dir.path().join("g.db");
+        let gid = put_group(&sessions, "g", &gpath);
+        put_project(
+            &sessions,
+            "p",
+            &dir.path().join("p.db"),
+            Some((gid.as_str(), gpath.as_path())),
+        );
+        let tid = types_list_impl(&sessions, "g").unwrap()[0]
+            .entry_type
+            .id
+            .clone();
+        let ge = entry_create_impl(&sessions, "g", &tid, Some("Hero")).unwrap();
+        let pe = entry_create_impl(&sessions, "p", &tid, Some("Mine")).unwrap();
+
+        let set = entry_name_override_set_impl(&sessions, "p", &ge.id, "  Alias ").unwrap();
+        assert_eq!(
+            (set.name.as_str(), set.handle.as_str(), set.source),
+            ("Alias", ge.handle.as_str(), EntrySource::Overridden)
+        );
+        assert_eq!(
+            entry_name_override_set_impl(&sessions, "g", &ge.id, "X")
+                .unwrap_err()
+                .code,
+            "invalid"
+        );
+        assert_eq!(
+            entry_name_override_clear_impl(&sessions, "g", &ge.id)
+                .unwrap_err()
+                .code,
+            "invalid"
+        );
+        assert_eq!(
+            entry_name_override_set_impl(&sessions, "p", &pe.id, "X")
+                .unwrap_err()
+                .code,
+            "notFound"
+        );
+        assert_eq!(
+            entry_name_override_set_impl(&sessions, "p", &ge.id, "  ")
+                .unwrap_err()
+                .code,
+            "invalid"
+        );
+        assert_eq!(
+            entry_name_override_set_impl(&sessions, "nobody", &ge.id, "X")
+                .unwrap_err()
+                .code,
+            "noSession"
+        );
+        assert_eq!(
+            entry_name_set_impl(&sessions, "p", &ge.id, "Y")
+                .unwrap_err()
+                .code,
+            "invalid"
+        );
+        let cleared = entry_name_override_clear_impl(&sessions, "p", &ge.id).unwrap();
+        assert_eq!(
+            (cleared.name.as_str(), cleared.source),
+            ("Hero", EntrySource::Group)
         );
     }
 

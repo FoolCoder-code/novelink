@@ -46,6 +46,8 @@ pub fn run() {
             commands::types_entries::entry_handle_set,
             commands::types_entries::entry_name_set,
             commands::types_entries::entry_handle_sync_set,
+            commands::types_entries::entry_name_override_set,
+            commands::types_entries::entry_name_override_clear,
             commands::types_entries::entry_aliases,
             commands::types_entries::entry_values,
             commands::types_entries::entry_value_set,
