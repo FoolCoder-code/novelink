@@ -1,7 +1,17 @@
 import type { Event, EventDate, EventInput, EffectiveEvent, Precision } from '@/api/timeline'
-import { clampDay, DAYS_PER_MONTH, formatDate, precisionFits } from './date'
+import {
+  clampDay,
+  compareDates,
+  dateAtIndex,
+  DAYS_PER_MONTH,
+  finerPrecision,
+  finestPrecision,
+  formatDate,
+  indexAt,
+  precisionFits,
+} from './date'
 import { draftFromEvent, emptyDraft, type EventDraft, type EventField, type SavePlan } from './draft'
-import { precisionOf, ticksPerYear, type Scale } from './scale'
+import { precisionOf, ticksPerYear, unitIndex, type Scale } from './scale'
 
 /** Pointer travel below this many pixels is a click, not a drag. */
 export const DRAG_THRESHOLD_PX = 4
@@ -124,29 +134,98 @@ export function shiftDate(date: EventDate, units: number, scale: Scale, keepFine
   return dateAtUnit(unitOf(date, scale) + units, scale, keepFine ? date : null)
 }
 
+/** The end that keeps `origin`'s duration from `start`. The duration counts in the finer precision of the two dates. */
+export function endAfter(origin: Span, start: EventDate): EventDate | null {
+  if (origin.end === null) return null
+  const precision = finerPrecision(finestPrecision(origin.start), finestPrecision(origin.end))
+  const duration = indexAt(origin.end, precision) - indexAt(origin.start, precision)
+  return dateAtIndex(indexAt(start, precision) + duration, precision)
+}
+
+/** Moves a span by whole scale units. The start moves first, then the end keeps the original duration from it. */
 export function shiftSpan(span: Span, units: number, scale: Scale, keepFine = false): Span {
-  return {
-    start: shiftDate(span.start, units, scale, keepFine),
-    end: span.end && shiftDate(span.end, units, scale, keepFine),
-  }
+  const start = shiftDate(span.start, units, scale, keepFine)
+  return { start, end: endAfter(span, start) }
+}
+
+/** The range a point becomes when its border is dragged: from the point to the pointer's unit, in order. */
+function pointRange(point: EventDate, units: number, scale: Scale, keepFine: boolean): Span {
+  const own = complete(point, scale)
+  const target = dateAtUnit(unitOf(point, scale) + units, scale, keepFine ? point : null)
+  return compareDates(target, own) < 0 ? { start: target, end: own } : { start: own, end: target }
+}
+
+/** Whether every year of the span lies within the range a drag may reach. */
+function inYearRange(span: Span): boolean {
+  return [span.start.year, span.end?.year ?? 0].every((year) => Math.abs(year) <= MAX_YEAR)
 }
 
 /**
- * The span a pointer offset of `dx` pixels gives. A move shifts both ends by the nearest whole number of units.
- * A border drag snaps its edge to the nearest unit boundary. A point cannot be resized.
+ * The largest magnitude up to `units`, with its sign, for which `fits` holds. Spans only move further out as the
+ * pointer does, so a binary search finds the limit.
+ */
+function clampUnits(units: number, fits: (candidate: number) => boolean): number {
+  if (fits(units)) return units
+  const sign = Math.sign(units)
+  let fitting = 0
+  let failing = Math.abs(units)
+  while (failing - fitting > 1) {
+    const middle = Math.floor((fitting + failing) / 2)
+    if (fits(sign * middle)) fitting = middle
+    else failing = middle
+  }
+  return sign * fitting
+}
+
+/** The span that `units` whole scale units of pointer travel give, before the years are clamped. */
+function spanAt(kind: DragKind, origin: Span, units: number, scale: Scale, keepFine: boolean): Span {
+  if (units === 0) return completeSpan(origin, scale)
+  if (kind === 'move') return shiftSpan(origin, units, scale, keepFine)
+  if (origin.end === null) return pointRange(origin.start, units, scale, keepFine)
+  const edge = kind === 'start' ? origin.start : origin.end
+  const snapped = dateAtUnit(unitOf(edge, scale) + units, scale, keepFine ? edge : null)
+  return kind === 'start'
+    ? { start: snapped, end: complete(origin.end, scale) }
+    : { start: complete(origin.start, scale), end: snapped }
+}
+
+/**
+ * The span a pointer offset of `dx` pixels gives. A move shifts the start by the nearest whole number of units and
+ * keeps the duration. A border drag snaps its edge to the nearest unit boundary. A point's border makes a range.
+ * Either way the years stop at MAX_YEAR, so the result is always one the backend stores.
  */
 export function candidateSpan(kind: DragKind, origin: Span, dx: number, axis: DragAxis, keepFine = false): Span {
   const { scale } = axis
   const units = Math.round(dx / unitPx(axis))
-  if (kind === 'move') return units === 0 ? completeSpan(origin, scale) : shiftSpan(origin, units, scale, keepFine)
-  if (origin.end === null) return origin
-  const edge = kind === 'start' ? origin.start : origin.end
-  const target = unitOf(edge, scale) + units
-  if (target === unitOf(edge, scale)) return completeSpan(origin, scale)
-  const snapped = dateAtUnit(target, scale, keepFine ? edge : null)
-  return kind === 'start'
-    ? { start: snapped, end: complete(origin.end, scale) }
-    : { start: complete(origin.start, scale), end: snapped }
+  const at = (candidate: number) => spanAt(kind, origin, candidate, scale, keepFine)
+  return at(clampUnits(units, (candidate) => inYearRange(at(candidate))))
+}
+
+/** The complete date a scheduled event takes when dropped at `position` on the axis. It matches a drag's date. */
+export function scheduleDate(position: number, scale: Scale): EventDate {
+  return dateAtUnit(unitIndex(position, scale), scale)
+}
+
+/** Keeps a pointer x inside the visible window, so a drag cannot leave the data the window shows. */
+export function clampToViewport(x: number, left: number, right: number): number {
+  return Math.min(Math.max(x, left), right)
+}
+
+/** Runs at most one write per key at a time. A caller that finds its key busy gets null and writes nothing. */
+export function createKeyedGate() {
+  const busy = new Set<string>()
+  return {
+    busy: (key: string) => busy.has(key),
+    async run<T>(key: string, write: () => Promise<T>): Promise<T | null> {
+      if (busy.has(key)) return null
+      busy.add(key)
+      try {
+        return await write()
+      } finally {
+        busy.delete(key)
+      }
+    },
+  }
 }
 
 /** A keyboard step by whole units. Finer units are kept, and steps skip the units that have no valid date. */
@@ -157,7 +236,10 @@ function stepDate(date: EventDate, units: number, scale: Scale): EventDate {
 
 /** The span a keyboard step gives. Moves shift by whole units. End steps snap the end to the unit it lands in. */
 export function keyboardSpan(kind: 'move' | 'end', origin: Span, units: number, scale: Scale): Span {
-  if (kind === 'move') return { start: stepDate(origin.start, units, scale), end: origin.end && stepDate(origin.end, units, scale) }
+  if (kind === 'move') {
+    const start = stepDate(origin.start, units, scale)
+    return { start, end: endAfter(origin, start) }
+  }
   if (origin.end === null) return completeSpan(origin, scale)
   const unit = validUnit(unitOf(origin.end, scale) + units, scale, units > 0 ? 1 : -1, null)
   return { start: complete(origin.start, scale), end: dateAtUnit(unit, scale) }

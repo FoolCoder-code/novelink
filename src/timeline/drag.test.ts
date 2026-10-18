@@ -17,8 +17,11 @@ import {
   keptPrecision,
   MAX_YEAR,
   planDragSave,
+  clampToViewport,
+  createKeyedGate,
   rangeIssue,
   sameSpan,
+  scheduleDate,
   shiftDate,
   shiftSpan,
   trackDrag,
@@ -176,7 +179,7 @@ describe('shiftDate and shiftSpan', () => {
 })
 
 describe('candidateSpan for a move', () => {
-  const origin = span(d(417, 3, 17, 9), d(418, 1, 5, 6))
+  const origin = span(d(417, 3), d(418, 1))
 
   it('shifts by the nearest whole number of units and fills the finer slots', () => {
     expect(candidateSpan('move', origin, 119, axis('month'))).toEqual(span(d(417, 4, 1, 0), d(418, 2, 1, 0)))
@@ -186,7 +189,8 @@ describe('candidateSpan for a move', () => {
   })
 
   it('keeps the finer units of both ends when the modifier is held', () => {
-    expect(candidateSpan('move', origin, 119, axis('month'), true)).toEqual(span(d(417, 4, 17, 9), d(418, 2, 5, 6)))
+    const fine = span(d(417, 3, 17, 9), d(418, 1, 5, 6))
+    expect(candidateSpan('move', fine, 119, axis('month'), true)).toEqual(span(d(417, 4, 17, 9), d(418, 2, 5, 6)))
   })
 
   it('clamps the held day to the target month', () => {
@@ -202,7 +206,8 @@ describe('candidateSpan for a move', () => {
   })
 
   it('completes the origin without moving it when the pointer moves less than one unit', () => {
-    expect(candidateSpan('move', origin, 59, axis('month'))).toEqual(span(d(417, 3, 17, 9), d(418, 1, 5, 6)))
+    const fine = span(d(417, 3, 17, 9), d(418, 1, 5, 6))
+    expect(candidateSpan('move', fine, 59, axis('month'))).toEqual(span(d(417, 3, 17, 9), d(418, 1, 5, 6)))
     expect(candidateSpan('move', span(d(417, 3, 14)), 10, axis('month'))).toEqual(span(d(417, 3, 14, 0)))
   })
 
@@ -243,17 +248,12 @@ describe('candidateSpan for a border', () => {
     expect(candidateSpan('end', span(d(417), d(419)), -360, axis('year'))).toEqual(span(d(417, 1, 1, 0), d(416, 1, 1, 0)))
   })
 
-  it('does not resize a point', () => {
-    const origin = span(d(417, 3))
-    expect(candidateSpan('end', origin, 500, axis('month'))).toEqual(origin)
-    expect(candidateSpan('start', origin, 500, axis('month'))).toEqual(origin)
-  })
 })
 
 describe('keyboardSpan', () => {
-  it('moves by whole units and keeps the finer fields', () => {
+  it('moves by whole units and keeps the duration', () => {
     expect(keyboardSpan('move', span(d(417, 3, 14), d(418, 1, 2, 3)), -1, 'month')).toEqual(
-      span(d(417, 2, 14, 0), d(417, 12, 2, 3)),
+      span(d(417, 2, 14, 0), d(417, 12, 5, 3)),
     )
   })
 
@@ -428,6 +428,101 @@ describe('drag state machine', () => {
   it('takes no modifier once the drag is cancelled', () => {
     const cancelled = cancelDrag(beginDrag('e1', 'move', origin, 'l1', { x: 0, y: 0 }))
     expect(withKeepFine(cancelled, true)).toBe(cancelled)
+  })
+})
+
+describe('moves keep the duration', () => {
+  it('shifts the start, then ends the span one original duration later', () => {
+    const origin = span(d(417, 3, 17, 9), d(418, 1, 5, 6))
+    expect(candidateSpan('move', origin, 119, axis('month'))).toEqual(span(d(417, 4, 1, 0), d(418, 1, 19, 21)))
+  })
+
+  it('clamps a held Feb 29-31 start and keeps the 39-hour span from it', () => {
+    const origin = span(d(417, 1, 29, 10), d(417, 1, 31, 1))
+    expect(candidateSpan('move', origin, 120, axis('month'), true)).toEqual(span(d(417, 2, 28, 10), d(417, 3, 2, 1)))
+  })
+
+  it('counts Feb 29 in a leap year', () => {
+    const origin = span(d(416, 1, 31, 10), d(416, 2, 2, 0))
+    expect(candidateSpan('move', origin, 120, axis('month'), true)).toEqual(span(d(416, 2, 29, 10), d(416, 3, 2, 0)))
+  })
+
+  it('keeps a day-precision span whole when its start is clamped', () => {
+    expect(candidateSpan('move', span(d(417, 1, 29), d(417, 1, 31)), 120, axis('month'), true)).toEqual(
+      span(d(417, 2, 28, 0), d(417, 3, 2, 0)),
+    )
+  })
+
+  it('moves backwards by the same rule', () => {
+    expect(candidateSpan('move', span(d(417, 3, 1, 0), d(417, 3, 3, 0)), -120, axis('month'), true)).toEqual(
+      span(d(417, 2, 1, 0), d(417, 2, 3, 0)),
+    )
+  })
+
+  it('applies the same rule to Alt+arrow moves', () => {
+    expect(keyboardSpan('move', span(d(417, 1, 29, 10), d(417, 1, 31, 1)), 1, 'month')).toEqual(span(d(417, 2, 28, 10), d(417, 3, 2, 1)))
+  })
+
+  it('stops a move at MAX_YEAR and at the minimum year, so the end never passes them', () => {
+    expect(candidateSpan('move', span(d(99_990), d(99_995)), 1200, axis('year'))).toEqual(span(d(99_994, 1, 1, 0), d(99_999, 1, 1, 0)))
+    expect(candidateSpan('move', span(d(-99_990), d(-99_985)), -1200, axis('year'))).toEqual(
+      span(d(-99_999, 1, 1, 0), d(-99_994, 1, 1, 0)),
+    )
+  })
+
+  it('stops a border at MAX_YEAR and keeps the other edge', () => {
+    expect(candidateSpan('end', span(d(417), d(99_998)), 1200, axis('year'))).toEqual(span(d(417, 1, 1, 0), d(99_999, 1, 1, 0)))
+  })
+})
+
+describe('point borders', () => {
+  it('turn a point into a range from the point to the pointer unit, in either direction', () => {
+    const point = span(d(417, 3))
+    expect(candidateSpan('end', point, 240, axis('month'))).toEqual(span(d(417, 3, 1, 0), d(417, 5, 1, 0)))
+    expect(candidateSpan('start', point, 240, axis('month'))).toEqual(span(d(417, 3, 1, 0), d(417, 5, 1, 0)))
+    expect(candidateSpan('start', point, -120, axis('month'))).toEqual(span(d(417, 2, 1, 0), d(417, 3, 1, 0)))
+  })
+
+  it('stays a point below one unit of travel', () => {
+    expect(candidateSpan('end', span(d(417, 3)), 59, axis('month'))).toEqual(span(d(417, 3, 1, 0)))
+  })
+})
+
+describe('scheduleDate', () => {
+  it('returns a complete date at the view precision, as a drop does', () => {
+    const date = scheduleDate(417.2, 'month')
+    expect(date).toEqual(d(417, 3, 1, 0))
+    expect(precisionFits('month', date)).toBe(true)
+  })
+})
+
+describe('clampToViewport', () => {
+  it('keeps the pointer inside the visible window', () => {
+    expect(clampToViewport(-30, 0, 800)).toBe(0)
+    expect(clampToViewport(900, 0, 800)).toBe(800)
+    expect(clampToViewport(300, 0, 800)).toBe(300)
+  })
+})
+
+describe('keyed gate', () => {
+  it('lets one write per key run and reports a busy key as null until it settles', async () => {
+    const gate = createKeyedGate()
+    let release!: () => void
+    const first = gate.run('e1', () => new Promise<string>((resolve) => (release = () => resolve('first'))))
+    expect(gate.busy('e1')).toBe(true)
+    expect(await gate.run('e1', async () => 'second')).toBeNull()
+    expect(await gate.run('e2', async () => 'other')).toBe('other')
+    release()
+    expect(await first).toBe('first')
+    expect(gate.busy('e1')).toBe(false)
+    expect(await gate.run('e1', async () => 'third')).toBe('third')
+  })
+})
+
+describe('Feb 29-31 drop zones', () => {
+  it('describe the clamped day that is saved, not the pointer day', () => {
+    expect(describeSpan(span(dateAtUnit(unitOf(d(417, 2, 29), 'day'), 'day')), 'day')).toEqual(['Y417-02-28', 'Y417-02-28'])
+    expect(describeSpan(span(dateAtUnit(unitOf(d(416, 2, 29), 'day'), 'day')), 'day')).toEqual(['Y416-02-29', 'Y416-02-29'])
   })
 })
 
