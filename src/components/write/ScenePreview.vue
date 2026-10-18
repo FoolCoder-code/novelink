@@ -197,8 +197,8 @@ onMounted(() => load(props.sceneId))
 
 .nl-preview__text {
   padding-bottom: 48px;
-  font-size: 17px;
-  line-height: 30px;
+  font-size: var(--editor-font-size, 17px);
+  line-height: var(--editor-line-height, 30px);
   user-select: text;
 }
 
