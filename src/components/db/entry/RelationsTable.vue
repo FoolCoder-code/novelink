@@ -33,6 +33,7 @@ import { aliasMention, buildRelRows, otherOf, type Direction, type RelRow } from
 import { editedOnOtherPage, isEditable, isGroupRow, isLocked, isOneWaySource } from './relationRules'
 import { countCounterparts, groupRows } from './relationGroups'
 import { useTargetSearch } from './useTargetSearch'
+import { NEW_KIND, useKindSuggest } from './useKindSuggest'
 import AliasList from './AliasList.vue'
 
 const props = defineProps<{ entryId: string; handle: string; inheritable?: boolean }>()
@@ -105,13 +106,20 @@ function toggleList(row: RelRow, side: ListSide) {
   expandedLists[listKey(row, side)] = !isListExpanded(row, side)
 }
 
-const NEW_KIND = 'new'
 const kinds = ref<string[]>([])
-const kindText = reactive<Record<string, string>>({})
-const kindFocus = ref<string | null>(null)
-const kindActive = ref(-1)
-
 const newKind = ref('')
+const {
+  kindText,
+  kindActive,
+  kindOptions,
+  kindListId,
+  kindOptionId,
+  kindActiveId,
+  openKinds,
+  closeKinds,
+  setKindText,
+  moveKindActive,
+} = useKindSuggest(uid, kinds, newKind)
 const selfIsSource = ref(true)
 const bidirectional = ref(false)
 const addDirection = computed<Direction>(() => (bidirectional.value ? 'both' : selfIsSource.value ? 'out' : 'in'))
@@ -137,39 +145,6 @@ const { query, picked, results, open, activeIndex, onQuery, pick, clear, optionI
 const listId = `${uid}-list`
 const comboId = `${uid}-target`
 const kindId = `${uid}-kind`
-
-function kindQuery(key: string): string {
-  return key === NEW_KIND ? newKind.value : (kindText[key] ?? '')
-}
-
-// Suggestions come from the project and its group. The exact typed text is not repeated.
-function kindOptions(key: string): string[] {
-  if (kindFocus.value !== key) return []
-  const q = kindQuery(key).trim()
-  return kinds.value.filter((k) => k !== q && k.includes(q)).slice(0, 8)
-}
-
-function kindListId(key: string): string {
-  return `${uid}-kinds-${key}`
-}
-
-function kindOptionId(key: string, i: number): string {
-  return `${uid}-kind-${key}-${i}`
-}
-
-function kindActiveId(key: string): string | undefined {
-  return kindActive.value >= 0 && kindOptions(key)[kindActive.value] ? kindOptionId(key, kindActive.value) : undefined
-}
-
-function openKinds(key: string) {
-  kindFocus.value = key
-  kindActive.value = -1
-}
-
-function closeKinds() {
-  kindFocus.value = null
-  kindActive.value = -1
-}
 
 function reportError(e: unknown) {
   if (isIpcError(e) && e.code === 'notFound') toast.push(label('這是群組的關係，請在群組中修改', 'This relation belongs to the group'))
@@ -253,8 +228,7 @@ function revertKind(row: RelRow, event: Event) {
 }
 
 function typeKind(key: string, event: Event) {
-  if (key === NEW_KIND) newKind.value = valueOf(event)
-  else kindText[key] = valueOf(event)
+  setKindText(key, valueOf(event))
   invalid.value = null
   openKinds(key)
 }
@@ -279,8 +253,7 @@ function onKindKey(event: KeyboardEvent, key: string, row: RelRow | null) {
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     if (options.length === 0) return
     event.preventDefault()
-    const step = event.key === 'ArrowDown' ? 1 : -1
-    kindActive.value = (kindActive.value + step + options.length) % options.length
+    moveKindActive(key, event.key === 'ArrowDown' ? 1 : -1)
   } else if (event.key === 'Enter') {
     const choice = options[kindActive.value]
     if (choice !== undefined) {
