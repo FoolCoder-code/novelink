@@ -10,6 +10,7 @@ import { setPickerKeyMap } from '@/mention/pickerKeys'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
 import { useKeybindsStore } from '@/stores/keybinds'
+import { usePageStatusStore } from '@/stores/pageStatus'
 import { usePaletteStore } from '@/stores/palette'
 import { useSessionStore } from '@/stores/session'
 import { useSettingsStore } from '@/stores/settings'
@@ -23,6 +24,7 @@ const db = useDbStore()
 const settings = useSettingsStore()
 const palette = usePaletteStore()
 const keybinds = useKeybindsStore()
+const pageStatus = usePageStatusStore()
 
 onMounted(() => {
   void settings.load()
@@ -67,6 +69,7 @@ useShortcut('mod+k', openPalette)
     :project-name="session.title"
     :show-sidebar="route.meta.sidebar === true"
     :inspector-persistent="settings.inspectorPersistent"
+    :status-items="pageStatus.statusItems"
     @navigate="navigate"
     @search="openPalette"
   >
