@@ -47,6 +47,8 @@ import { legendOrigins, originOf, type TimelineOrigin as Origin } from '@/timeli
 import {
   adjacentOwnLane,
   beginDrag,
+  clampToViewport,
+  createKeyedGate,
   describeSpan,
   DRAG_THRESHOLD_PX,
   draftForSpan,
@@ -59,6 +61,7 @@ import {
   savePrecision,
   rangeIssue,
   sameSpan,
+  scheduleDate,
   trackDrag,
   withKeepFine,
   type DragAxis,
@@ -74,7 +77,6 @@ import {
   precisionOf,
   rangeOf,
   SCALES,
-  snapToUnit,
   stepStart,
   ticksPerYear,
   TICK_PX,
@@ -158,6 +160,8 @@ const chipDragged = ref(false)
 const mainEl = ref<HTMLElement | null>(null)
 const drag = ref<DragState | null>(null)
 const dragClickSuppressed = ref(false)
+/** One write per event at a time. A second drag or step on a busy event waits for the first to reload. */
+const writes = createKeyedGate()
 const announcement = ref('')
 
 const viewOptions = computed<ViewBarOption[]>(() => [
@@ -721,12 +725,17 @@ async function dropOnTrack(item: EffectiveEvent, clientX: number, clientY: numbe
     toast.push(labelNow('群組軌道唯讀', 'Group lanes are read-only'), 'error')
     return
   }
-  const start = snapToUnit(positionAt(clientX - hit.getBoundingClientRect().left), scale.value)
+  const start = scheduleDate(positionAt(clientX - hit.getBoundingClientRect().left), scale.value)
   await schedule(item, start, laneId)
 }
 
 /** Own events are updated in place. Inherited events are scheduled by overriding the same fields the form would. */
 async function schedule(item: EffectiveEvent, start: EventDate, laneId: string | null) {
+  if (writes.busy(item.event.id)) return toast.push(labelNow('請稍候，此事件正在儲存', 'Wait, this event is saving'), 'error')
+  await writes.run(item.event.id, () => writeSchedule(item, start, laneId))
+}
+
+async function writeSchedule(item: EffectiveEvent, start: EventDate, laneId: string | null) {
   try {
     if (item.source === 'own') {
       const next = draftFromEvent(item.event)
@@ -751,12 +760,19 @@ async function schedule(item: EffectiveEvent, start: EventDate, laneId: string |
 /** Starts a drag on an event body or one of its borders. Nothing is written until the pointer passes the threshold. */
 function onEventDown(event: PointerEvent, item: EffectiveEvent, kind: DragKind) {
   const { start, end } = item.event
-  if (event.button !== 0 || start === null || (kind !== 'move' && end === null)) return
+  if (event.button !== 0 || start === null) return
+  if (writes.busy(item.event.id)) return toast.push(labelNow('請稍候，此事件正在儲存', 'Wait, this event is saving'), 'error')
   dragClickSuppressed.value = false
   ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
   drag.value = withKeepFine(beginDrag(item.event.id, kind, { start, end }, item.event.laneId, { x: event.clientX, y: event.clientY }), keepFineHeld(event))
   window.addEventListener('keydown', onDragKey, true)
   window.addEventListener('keyup', onDragKeyUp, true)
+  window.addEventListener('blur', onDragBlur)
+}
+
+/** Losing focus can drop the keyup that releases keep-finer, so the held state resets here. */
+function onDragBlur() {
+  if (drag.value) drag.value = withKeepFine(drag.value, false)
 }
 
 /** Whether the keep-finer keybind is held in these modifier flags. Read live, so a rebind applies to the next move. */
@@ -767,7 +783,9 @@ function keepFineHeld(flags: ModifierState): boolean {
 function onDragMove(event: PointerEvent) {
   const state = drag.value
   if (!state) return
-  const point = { x: event.clientX, y: event.clientY }
+  const bounds = viewportEl.value?.getBoundingClientRect()
+  const x = bounds ? clampToViewport(event.clientX, bounds.left, bounds.right) : event.clientX
+  const point = { x, y: event.clientY }
   const next = withKeepFine(trackDrag(state, point, state.kind === 'move' ? laneHitAt(point.y) : null), keepFineHeld(event))
   if (next.moved && !state.moved && formBlocks(state.eventId)) {
     dragClickSuppressed.value = true
@@ -812,6 +830,7 @@ function endDrag() {
   drag.value = null
   window.removeEventListener('keydown', onDragKey, true)
   window.removeEventListener('keyup', onDragKeyUp, true)
+  window.removeEventListener('blur', onDragBlur)
 }
 
 function onEventClick(item: EffectiveEvent) {
@@ -858,6 +877,14 @@ function visibleOwnLaneIds(): string[] {
 
 /** Validates, writes and reloads. Own events update in place. Inherited events override the changed fields. Resolves true when written. */
 async function commitSpan(id: string, span: Span, laneId: string | null, precision: Precision): Promise<boolean> {
+  if (writes.busy(id)) {
+    toast.push(labelNow('請稍候，此事件正在儲存', 'Wait, this event is saving'), 'error')
+    return false
+  }
+  return (await writes.run(id, () => writeSpan(id, span, laneId, precision))) === true
+}
+
+async function writeSpan(id: string, span: Span, laneId: string | null, precision: Precision): Promise<boolean> {
   const item = events.value.find((e) => e.event.id === id)
   if (!item) return false
   if (formBlocks(id)) {
@@ -895,6 +922,13 @@ function refreshSelected(id: string) {
 }
 
 onBeforeUnmount(endDrag)
+
+/** Changing the scale, the zoom or the window mid-drag cancels it. The preview no longer matches the axis, so nothing is written. */
+watch([scale, zoomIndex, viewStart], () => {
+  if (!drag.value) return
+  dragClickSuppressed.value = drag.value.moved
+  endDrag()
+})
 
 onMounted(async () => {
   await Promise.all([loadEvents(), loadPeople()])
@@ -1111,18 +1145,16 @@ onMounted(async () => {
                 @keydown="onEventKey($event, item.event)"
               >
                 <span v-if="!item.event.event.end" class="tlv__mark" aria-hidden="true" />
-                <template v-else>
-                  <span
-                    class="tlv__handle tlv__handle--start"
-                    aria-hidden="true"
-                    @pointerdown.stop="onEventDown($event, item.event, 'start')"
-                  />
-                  <span
-                    class="tlv__handle tlv__handle--end"
-                    aria-hidden="true"
-                    @pointerdown.stop="onEventDown($event, item.event, 'end')"
-                  />
-                </template>
+                <span
+                  class="tlv__handle tlv__handle--start"
+                  aria-hidden="true"
+                  @pointerdown.stop="onEventDown($event, item.event, 'start')"
+                />
+                <span
+                  class="tlv__handle tlv__handle--end"
+                  aria-hidden="true"
+                  @pointerdown.stop="onEventDown($event, item.event, 'end')"
+                />
                 <span class="tlv__text">{{ item.event.event.title }}</span>
                 <span v-if="originOfItem(item.event)" class="tlv__origin"><TimelineOrigin :origin="originOfItem(item.event)!" /></span>
                 <span class="tlv__sr">

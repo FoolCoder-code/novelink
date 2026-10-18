@@ -163,9 +163,8 @@ describe('TimelineView border resize', () => {
     expect(push).toHaveBeenCalledWith(expect.stringContaining('結束'), 'error')
   })
 
-  it('shows no handles on a point', async () => {
+  it('shows both border handles on a point, so it can become a range', async () => {
     const { wrapper } = await mountView()
-    expect(wrapper.find('.tlv__ev--point .tlv__handle').exists()).toBe(false)
     expect(evButton(wrapper, '長期戰').findAll('.tlv__handle')).toHaveLength(2)
   })
 })
@@ -433,5 +432,43 @@ describe('TimelineView keep-finer drag', () => {
     evButton(wrapper, '長期戰').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true }))
     await flushPromises()
     expect(updateEvent).toHaveBeenLastCalledWith('a', expect.objectContaining({ start: { year: 417, month: 4, day: 17, hour: 9 }, precision: 'hour' }))
+  })
+})
+
+describe('TimelineView drag edge cases', () => {
+  beforeEach(() => {
+    events = [evt('a', '長期戰', year(415), year(417), 'l1')]
+  })
+
+  it('cancels a drag when the scale changes mid-drag and writes nothing', async () => {
+    const { wrapper } = await mountView()
+    stubBands()
+    const body = evButton(wrapper, '長期戰').element
+    await pointer(body, 'pointerdown', 200, 50)
+    await pointer(body, 'pointermove', 440, 50)
+    await wrapper.findAll('.tlv__scale-btn').find((b) => b.text().startsWith('月'))!.trigger('click')
+    await pointer(body, 'pointerup', 440, 50)
+    expect(updateEvent).not.toHaveBeenCalled()
+  })
+
+  it('turns a point into a range when its end border is dragged', async () => {
+    events = [evt('p', '點', year(417), null, 'l1')]
+    const { wrapper } = await mountView()
+    stubBands()
+    await dragFrom(evButton(wrapper, '點').find('.tlv__handle--end').element, [200, 50], [440, 50])
+    expect(updateEvent).toHaveBeenLastCalledWith('p', expect.objectContaining({ start: full(417), end: full(419), precision: 'year' }))
+  })
+
+  it('refuses a second drag on an event whose write is still in flight', async () => {
+    vi.mocked(updateEvent).mockReturnValueOnce(new Promise(() => {}))
+    const { wrapper, push } = await mountView()
+    stubBands()
+    const body = evButton(wrapper, '長期戰').element
+    await dragFrom(body, [200, 50], [440, 50])
+    await pointer(body, 'pointerdown', 200, 50)
+    await pointer(body, 'pointermove', 440, 50)
+    await pointer(body, 'pointerup', 440, 50)
+    expect(updateEvent).toHaveBeenCalledTimes(1)
+    expect(push).toHaveBeenLastCalledWith(expect.any(String), 'error')
   })
 })

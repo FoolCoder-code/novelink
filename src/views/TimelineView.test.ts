@@ -544,7 +544,7 @@ describe('TimelineView scales, views and lanes', () => {
       'u',
       expect.objectContaining({
         laneId: 'l1',
-        start: { year: 416, month: null, day: null, hour: null },
+        start: { year: 416, month: 1, day: 1, hour: 0 },
         end: null,
         precision: 'year',
       }),
@@ -564,7 +564,7 @@ describe('TimelineView scales, views and lanes', () => {
     expect(applyEventOverrides).toHaveBeenCalledTimes(1)
     expect(applyEventOverrides).toHaveBeenCalledWith(
       'g',
-      { start: { year: 416, month: null, day: null, hour: null }, end: null, precision: 'year', laneId: 'l1' },
+      { start: { year: 416, month: 1, day: 1, hour: 0 }, end: null, precision: 'year', laneId: 'l1' },
       [],
     )
   })
