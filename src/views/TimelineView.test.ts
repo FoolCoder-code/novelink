@@ -113,6 +113,39 @@ beforeEach(() => {
   vi.mocked(applyEventOverrides).mockResolvedValue(undefined)
 })
 
+/** The declarations of the first rule whose selector is exactly `selector` in TimelineView's style block. */
+function declarations(selector: string): string {
+  const css = readFileSync(join(process.cwd(), 'src/views/TimelineView.vue'), 'utf8')
+  const styles = css.slice(css.indexOf('<style scoped>'), css.indexOf('</style>'))
+  const escaped = selector.replace(/[.>\s]/g, (c) => `\\${c}`)
+  return styles.match(new RegExp(`(?:^|\\n|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`))?.[1] ?? ''
+}
+
+describe('TimelineView header', () => {
+  it('keeps the title on one line and lets the toolbar wrap instead of squeezing', () => {
+    expect(declarations('.tlv__bar')).toMatch(/flex-wrap: wrap/)
+    expect(declarations('.tlv__title')).toMatch(/white-space: nowrap/)
+    expect(declarations('.tlv__title')).toMatch(/flex: none/)
+  })
+
+  it('never shrinks the primary new-event button', async () => {
+    const { wrapper } = await mountView()
+    const create = wrapper.findAll('button.tlv__new')
+    expect(create).toHaveLength(1)
+    expect(create[0]!.text()).toContain('新增事件')
+    expect(declarations('.tlv__bar > .nl-btn')).toMatch(/flex: none/)
+  })
+
+  it('shows a muted hint in the inspector until an event or lane is opened', async () => {
+    const { wrapper } = await mountView()
+    expect(inspector().find('.tlv__panel-hint').text()).toContain('選取一個事件，或按「新增事件」/「新增軌道」')
+    expect(declarations('.tlv__panel-hint')).toMatch(/color: var\(--ink-muted\)/)
+    await wrapper.get('button.tlv__new').trigger('click')
+    await flushPromises()
+    expect(inspector().find('.tlv__panel-hint').exists()).toBe(false)
+  })
+})
+
 describe('TimelineView rendering', () => {
   it('renders one row per lane in order, with events placed in date order', async () => {
     events = [
