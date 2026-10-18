@@ -50,6 +50,11 @@ const cases: Array<[string, () => Promise<unknown>, unknown[]]> = [
   ['event_override_set', () => timeline.setEventOverride('g1', 'title', '"Renamed"'), ['event_override_set', { groupEventId: 'g1', field: 'title', valueJson: '"Renamed"' }]],
   ['event_override_revert', () => timeline.revertEventOverride('g1', 'title'), ['event_override_revert', { groupEventId: 'g1', field: 'title' }]],
   ['event_overrides_list', () => timeline.listEventOverrides('g1'), ['event_overrides_list', { groupEventId: 'g1' }]],
+  [
+    'event_overrides_apply',
+    () => timeline.applyEventOverrides('g1', { title: 'Renamed', end: null }, ['start']),
+    ['event_overrides_apply', { eventId: 'g1', set: { title: 'Renamed', end: null }, clear: ['start'] }],
+  ],
 ]
 
 beforeEach(() => {
