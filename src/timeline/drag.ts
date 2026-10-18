@@ -5,8 +5,8 @@ import { precisionOf, ticksPerYear, type Scale } from './scale'
 
 /** Pointer travel below this many pixels is a click, not a drag. */
 export const DRAG_THRESHOLD_PX = 4
-/** Assumed frontend limit on a year. The backend stores years as 64-bit integers. */
-export const MAX_YEAR = 1_000_000_000
+/** Largest year a drag may reach. Matches the year bounds of the event form. */
+export const MAX_YEAR = 99_999
 
 /** The axis as drawn. `from` is the year at x = 0 and `pxPerYear` the zoomed width of one year. */
 export interface DragAxis {

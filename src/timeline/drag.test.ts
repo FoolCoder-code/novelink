@@ -260,6 +260,8 @@ describe('drag state machine', () => {
 describe('rangeIssue', () => {
   it('passes years inside the limit and rejects the rest', () => {
     expect(rangeIssue(span(d(417), d(MAX_YEAR)))).toBeNull()
+    expect(rangeIssue(span(d(-MAX_YEAR)))).toBeNull()
+    expect(rangeIssue(span(d(100_000)))).not.toBeNull()
     expect(rangeIssue(span(d(MAX_YEAR + 1)))).not.toBeNull()
     expect(rangeIssue(span(d(-MAX_YEAR - 1)))).not.toBeNull()
     expect(rangeIssue(span(d(417), d(Number.NaN)))).not.toBeNull()
