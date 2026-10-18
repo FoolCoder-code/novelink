@@ -182,11 +182,11 @@ describe('AppShell sidebar foot', () => {
     expect(aside.element.nextElementSibling).toBe(footEl.element)
   })
 
-  it('narrows the pane for a slim sidebar', () => {
-    const slim = mount(AppShell, { props: { navTop, navBottom, current: 'timeline', saved: true, sidebarSlim: true }, slots: foot })
-    expect(slim.get('.nl-pane__handle').attributes('aria-valuemax')).toBe('200')
-    const wide = mount(AppShell, { props: { navTop, navBottom, current: 'db', saved: true }, slots: foot })
-    expect(wide.get('.nl-pane__handle').attributes('aria-valuemax')).toBe('264')
+  it('uses one sidebar width range on every page', () => {
+    const timeline = mount(AppShell, { props: { navTop, navBottom, current: 'timeline', saved: true }, slots: foot })
+    const db = mount(AppShell, { props: { navTop, navBottom, current: 'db', saved: true }, slots: foot })
+    expect(timeline.get('.nl-pane__handle').attributes('aria-valuemax')).toBe('264')
+    expect(db.get('.nl-pane__handle').attributes('aria-valuemax')).toBe('264')
   })
 
   it('renders no foot when the slot is not given', () => {

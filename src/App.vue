@@ -47,7 +47,6 @@ const nav = computed(() => {
 const current = computed(() => currentNavId(session.scope, route.path))
 // The version switch belongs to pages with a DB or a timeline/graph counterpart; Write has none.
 const versionSwitchPages = ['db', 'timeline', 'graph']
-const slimSidebar = computed(() => current.value === 'timeline' || current.value === 'graph')
 
 // A different open file means different DB data.
 watch(
@@ -87,7 +86,6 @@ useShortcut('mod+k', openPalette)
     :project-name="session.title"
     :focus="focusing"
     :show-sidebar="route.meta.sidebar === true"
-    :sidebar-slim="slimSidebar"
     :inspector-persistent="settings.inspectorPersistent || route.meta.inspector === true"
     :status-items="pageStatus.statusItems"
     @navigate="navigate"

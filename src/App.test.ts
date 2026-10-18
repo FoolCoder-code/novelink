@@ -239,6 +239,29 @@ describe('App sidebar and DB store', () => {
   })
 })
 
+describe('App shell sidebar width', () => {
+  it.each([
+    ['/db', attachedSession],
+    ['/timeline', attachedSession],
+    ['/graph', attachedSession],
+    ['/write', attachedSession],
+  ])('uses the same width range and default on %s', async (path, info) => {
+    const { wrapper } = await mountAt(path, info)
+    const handle = wrapper.get('.nl-pane__handle')
+    expect(handle.attributes('aria-valuemin')).toBe('220')
+    expect(handle.attributes('aria-valuemax')).toBe('264')
+    expect(handle.attributes('aria-valuenow')).toBe('240')
+  })
+
+  it('keeps a width dragged on the DB page when the timeline opens', async () => {
+    const { wrapper, router } = await mountAt('/db', attachedSession)
+    await wrapper.get('.nl-pane__handle').trigger('keydown', { key: 'ArrowRight' })
+    await router.push('/timeline')
+    await flushPromises()
+    expect(wrapper.get('.nl-pane__handle').attributes('aria-valuenow')).toBe('248')
+  })
+})
+
 describe('App command palette', () => {
   function pressCtrlK(target: EventTarget = window) {
     target.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }))
