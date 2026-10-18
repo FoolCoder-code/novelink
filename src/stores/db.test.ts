@@ -8,6 +8,9 @@ import { useDbStore } from './db'
 vi.mock('@/api/world')
 vi.mock('@/api/summary')
 
+const { push } = vi.hoisted(() => ({ push: vi.fn() }))
+vi.mock('@/router', () => ({ router: { push } }))
+
 const characters: EffectiveType = {
   entryType: { id: 't-char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0, systemKey: null, undeletable: false },
   source: 'own',
@@ -201,6 +204,26 @@ describe('db store lookup', () => {
     const refs = await db.lookup.search('ALP', 't-char')
     expect(refs).toEqual([{ id: 'e1', name: 'Alpha', typeId: 't-char', handle: 'e1' }])
     expect(db.lookup.names.e1).toBe('Alpha')
+  })
+
+  it('opens a known entry at its type route and ignores ids it does not know', async () => {
+    vi.mocked(listEntrySummaries).mockResolvedValue([summary('e1', 'Alpha')])
+    const db = useDbStore()
+    await db.lookup.search('Alp', 't-char')
+    db.lookup.open?.('e1')
+    db.lookup.open?.('gone')
+    await vi.waitFor(() => expect(push).toHaveBeenCalledTimes(1))
+    expect(push).toHaveBeenCalledWith('/db/t-char/e1')
+  })
+
+  it('gives the type mark of a known entry', async () => {
+    vi.mocked(listTypes).mockResolvedValue([characters])
+    vi.mocked(listEntrySummaries).mockResolvedValue([summary('e1', 'Alpha')])
+    const db = useDbStore()
+    await db.loadTypes()
+    await db.lookup.search('Alp', null)
+    expect(db.lookup.typeOf?.('e1')).toEqual({ name: '角色', shape: 'circle', color: 'entity-character' })
+    expect(db.lookup.typeOf?.('gone')).toBeUndefined()
   })
 
   it('returns the first 20 entries for an empty query', async () => {
