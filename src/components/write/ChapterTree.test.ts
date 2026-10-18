@@ -58,8 +58,22 @@ function focusAt(index: number) {
   element.focus()
 }
 
-async function key(index: number, keyName: string, options: { altKey?: boolean } = {}) {
+async function key(index: number, keyName: string, options: { altKey?: boolean; shiftKey?: boolean } = {}) {
   await rows()[index]!.trigger('keydown', { key: keyName, ...options })
+}
+
+/** Items of the open menu. The menu teleports to body, so the query goes there. */
+function menuIds(): string[] {
+  return Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')).map((el) => el.dataset.id!)
+}
+
+function menuDividers(): number {
+  return document.body.querySelectorAll('[role="separator"]').length
+}
+
+async function pick(id: string) {
+  document.body.querySelector<HTMLButtonElement>(`[data-id="${id}"]`)!.click()
+  await flushPromises()
 }
 
 beforeEach(() => {
@@ -102,6 +116,9 @@ describe('ChapterTree rendering', () => {
     expect(wrapper!.find('[role="tree"]').exists()).toBe(false)
     expect(wrapper!.find('.nl-chapters__total').exists()).toBe(false)
     await wrapper!.find('.nl-chapters__empty button').trigger('click')
+    await flushPromises()
+    expect(menuIds()).toEqual(['newVolume', 'newChapter'])
+    await pick('newChapter')
     expect(wrapper!.emitted('create')).toEqual([[null, 'chapter']])
   })
 })
@@ -196,25 +213,35 @@ describe('ChapterTree keyboard navigation', () => {
 })
 
 describe('ChapterTree create and actions', () => {
-  it('creates a chapter at the root from the header button when nothing is focused', async () => {
+  it('opens the creation menu from the header and creates a chapter at the root when nothing is focused', async () => {
     mountTree({ selectedId: null })
     await wrapper!.find('.nl-chapters__head button').trigger('click')
+    expect(menuIds()).toEqual(['newVolume', 'newChapter'])
+    await pick('newChapter')
     expect(wrapper!.emitted('create')).toEqual([[null, 'chapter']])
   })
 
-  it('creates a chapter under the focused volume from the header button', async () => {
+  it('creates a chapter under the focused volume from the header menu', async () => {
     mountTree({ selectedId: null })
     await rows()[0]!.trigger('click')
     await wrapper!.find('.nl-chapters__head button').trigger('click')
+    await pick('newChapter')
     expect(wrapper!.emitted('create')).toEqual([['v1', 'chapter']])
   })
 
-  it('offers a child action for volumes and chapters but not for scenes', async () => {
+  it('creates a volume at the root from the header menu', async () => {
+    mountTree({ selectedId: null })
+    await wrapper!.find('.nl-chapters__head button').trigger('click')
+    await pick('newVolume')
+    expect(wrapper!.emitted('create')).toEqual([[null, 'volume']])
+  })
+
+  it('shows the same creation items from the toolbar add button', async () => {
     mountTree()
     await rows()[2]!.trigger('click')
-    expect(wrapper!.find('[role="toolbar"]').findAll('button')[0]!.attributes('aria-label')).toContain('Rename')
-    await rows()[1]!.trigger('click')
     await wrapper!.find('[role="toolbar"] button').trigger('click')
+    expect(menuIds()).toEqual(['newVolume', 'newChapter', 'newScene'])
+    await pick('newScene')
     expect(wrapper!.emitted('create')).toEqual([['c1', 'scene']])
   })
 
@@ -283,5 +310,113 @@ describe('ChapterTree inline rename', () => {
     await wrapper!.find('input.nl-chapters__rename').trigger('keydown', { key: 'ArrowDown' })
     expect(wrapper!.emitted('startRename')).toBeUndefined()
     expect(focusedTitle()).toBeUndefined()
+  })
+
+  it('expands collapsed ancestors when a node enters rename so its input renders', async () => {
+    mountTree({ selectedId: null })
+    await rows()[0]!.trigger('click')
+    expect(rowTitles()).toEqual(['第一卷', '第 2 章'])
+    await wrapper!.setProps({ renamingId: 's1' })
+    await flushPromises()
+    expect(rows()).toHaveLength(5)
+    expect(wrapper!.find('input.nl-chapters__rename').exists()).toBe(true)
+  })
+})
+
+describe('ChapterTree creation menu by focus', () => {
+  it('offers a scene under a focused chapter', async () => {
+    mountTree({ selectedId: null })
+    await rows()[1]!.trigger('click')
+    await wrapper!.find('.nl-chapters__head button').trigger('click')
+    expect(menuIds()).toEqual(['newVolume', 'newChapter', 'newScene'])
+    await pick('newScene')
+    expect(wrapper!.emitted('create')).toEqual([['c1', 'scene']])
+  })
+
+  it('hides the scene item when a volume is focused', async () => {
+    mountTree({ selectedId: null })
+    await rows()[0]!.trigger('click')
+    await wrapper!.find('.nl-chapters__head button').trigger('click')
+    expect(menuIds()).not.toContain('newScene')
+  })
+
+  it('creates a root chapter when a focused scene has no volume to nest under', async () => {
+    mountTree({ selectedId: 's2' })
+    await wrapper!.find('.nl-chapters__head button').trigger('click')
+    await pick('newChapter')
+    expect(wrapper!.emitted('create')).toEqual([[null, 'chapter']])
+  })
+
+  it('closes the menu on Escape and returns focus to the button', async () => {
+    mountTree({ selectedId: null })
+    const button = wrapper!.find<HTMLButtonElement>('.nl-chapters__head button')
+    await button.trigger('click')
+    document.body.querySelector<HTMLElement>('[role="menu"]')!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    )
+    await flushPromises()
+    expect(menuIds()).toEqual([])
+    expect(document.activeElement).toBe(button.element)
+  })
+})
+
+describe('ChapterTree row context menu', () => {
+  it('lists new child, rename, moves and delete for a volume in that order', async () => {
+    mountTree({ selectedId: null })
+    await rows()[0]!.trigger('contextmenu', { clientX: 40, clientY: 60 })
+    expect(menuIds()).toEqual(['newChild', 'rename', 'moveDown', 'delete'])
+    expect(menuDividers()).toBe(3)
+  })
+
+  it('hides move up on the first root node and move down on the last', async () => {
+    mountTree({ selectedId: null })
+    await rows()[4]!.trigger('contextmenu')
+    expect(menuIds()).toEqual(['newChild', 'rename', 'moveUp', 'delete'])
+    await pick('delete')
+    await rows()[0]!.trigger('contextmenu')
+    expect(menuIds()).not.toContain('moveUp')
+  })
+
+  it('offers new scene for a chapter and nothing to create under a scene', async () => {
+    mountTree()
+    await rows()[1]!.trigger('contextmenu')
+    expect(menuIds()).toEqual(['newChild', 'rename', 'delete'])
+    await pick('newChild')
+    expect(wrapper!.emitted('create')).toEqual([['c1', 'scene']])
+
+    await rows()[2]!.trigger('contextmenu')
+    expect(menuIds()).toEqual(['rename', 'moveDown', 'delete'])
+    expect(menuDividers()).toBe(2)
+  })
+
+  it('emits rename and move from the menu without taking focus from the input', async () => {
+    mountTree()
+    await rows()[3]!.trigger('contextmenu')
+    await pick('rename')
+    expect(wrapper!.emitted('startRename')).toEqual([['s2']])
+
+    await rows()[3]!.trigger('contextmenu')
+    await pick('moveUp')
+    expect(wrapper!.emitted('move')).toEqual([['s2', -1]])
+  })
+
+  it('opens from the keyboard with the ContextMenu key and Shift+F10', async () => {
+    mountTree()
+    focusAt(2)
+    await key(2, 'ContextMenu')
+    await flushPromises()
+    expect(menuIds()).toEqual(['rename', 'moveDown', 'delete'])
+    expect(document.activeElement?.getAttribute('data-id')).toBe('rename')
+    await pick('delete')
+    await key(2, 'F10', { shiftKey: true })
+    expect(menuIds()).toContain('delete')
+  })
+
+  it('emits remove for a scene picked from the menu', async () => {
+    mountTree()
+    await rows()[3]!.trigger('contextmenu')
+    await pick('delete')
+    expect(wrapper!.emitted('remove')).toEqual([['s2']])
+    expect(menuIds()).toEqual([])
   })
 })
