@@ -157,7 +157,7 @@ function numberOf(event: Event): number {
       </label>
       <label v-for="slider in displaySliders" :key="slider.key" class="graph-card__field">
         <span class="graph-card__caption">
-          {{ slider.label }}
+          <span class="graph-card__caption-label" :title="slider.label">{{ slider.label }}</span>
           <span class="graph-card__value">{{ settings.display[slider.key] }}</span>
         </span>
         <input
@@ -175,7 +175,7 @@ function numberOf(event: Event): number {
       <summary>{{ label('強度', 'Forces') }}</summary>
       <label v-for="slider in forceSliders" :key="slider.key" class="graph-card__field">
         <span class="graph-card__caption">
-          {{ slider.label }}
+          <span class="graph-card__caption-label" :title="slider.label">{{ slider.label }}</span>
           <span class="graph-card__value">{{ settings.forces[slider.key] }}</span>
         </span>
         <input
@@ -256,19 +256,37 @@ function numberOf(event: Event): number {
   cursor: pointer;
 }
 
+.graph-card__row input {
+  flex: none;
+  margin: 0;
+}
+
 .graph-card__name {
   flex: 1;
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.graph-card__count { flex: none; white-space: nowrap; }
-
-.graph-card__count,
-.graph-card__value {
+.graph-card__count {
+  flex: none;
+  min-width: 2.5ch;
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--ink-muted);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.graph-card__value {
+  flex: none;
+  padding-left: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+  text-align: right;
 }
 
 .graph-card__field {
@@ -294,6 +312,14 @@ function numberOf(event: Event): number {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
+  min-width: 0;
+}
+
+.graph-card__caption-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .graph-card__actions {
