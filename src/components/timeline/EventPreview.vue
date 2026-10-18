@@ -75,7 +75,9 @@ const lane = computed(() => {
 const rangeText = computed(() => {
   const event = item.value?.event
   if (!event?.start) return label('未排程', 'Unscheduled')
-  return event.end ? `${formatDate(event.start)} – ${formatDate(event.end)}` : formatDate(event.start)
+  return event.end
+    ? `${formatDate(event.start, event.precision)} – ${formatDate(event.end, event.precision)}`
+    : formatDate(event.start, event.precision)
 })
 
 const precisionText = computed(() => {

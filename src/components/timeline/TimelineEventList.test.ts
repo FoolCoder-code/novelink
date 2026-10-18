@@ -52,6 +52,16 @@ describe('TimelineEventList', () => {
     expect(rows[0].find('button').attributes('aria-pressed')).toBe('true')
   })
 
+  it('truncates a complete date to the event precision in both modes', () => {
+    const full = item('c', '補完', { year: 417, month: 3, day: 14, hour: 0 })
+    full.event.precision = 'month'
+    const list = mount(TimelineEventList, { props: { items: [full], mode: 'list', lanes, selectedId: null } })
+    expect(list.find('.tel__meta').text()).toContain('Y417-03')
+    expect(list.find('.tel__meta').text()).not.toContain('Y417-03-14')
+    const table = mount(TimelineEventList, { props: { items: [full], mode: 'table', lanes, selectedId: null } })
+    expect(table.findAll('tbody td')[1].text()).toBe('Y417-03')
+  })
+
   it('emits select with the clicked item in both modes', async () => {
     const list = mount(TimelineEventList, { props: { items, mode: 'list', lanes, selectedId: null } })
     await list.findAll('.tel__row')[1].trigger('click')

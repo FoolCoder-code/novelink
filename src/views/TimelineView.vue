@@ -1097,7 +1097,7 @@ onMounted(async () => {
                 <span v-if="item.event.source !== 'own'" class="tlv__origin" aria-hidden="true">↓</span>
                 <span v-if="item.event.source === 'overridden'" class="tlv__origin" aria-hidden="true">●</span>
                 <span class="tlv__sr">
-                  {{ item.event.event.start ? formatDate(item.event.event.start) : '' }}
+                  {{ item.event.event.start ? formatDate(item.event.event.start, item.event.event.precision) : '' }}
                 </span>
               </button>
             </div>

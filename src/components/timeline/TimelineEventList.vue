@@ -27,8 +27,8 @@ function laneName(laneId: string | null): string {
   return props.lanes.find((lane) => lane.id === laneId)?.name ?? ''
 }
 
-function dateText(date: EventDate | null): string {
-  return date ? formatDate(date) : label('未排程', 'Unscheduled')
+function dateText(date: EventDate | null, precision: Precision | null): string {
+  return date ? formatDate(date, precision) : label('未排程', 'Unscheduled')
 }
 
 function originText(item: EffectiveEvent): string {
@@ -50,7 +50,7 @@ function originText(item: EffectiveEvent): string {
         @click="emit('select', item)"
       >
         <span class="tel__title">{{ item.event.title }}</span>
-        <span class="tel__meta">{{ laneName(item.event.laneId) }} · {{ dateText(item.event.start) }}</span>
+        <span class="tel__meta">{{ laneName(item.event.laneId) }} · {{ dateText(item.event.start, item.event.precision) }}</span>
         <span v-if="originText(item)" class="tel__origin">{{ originText(item) }}</span>
       </button>
     </li>
@@ -78,8 +78,8 @@ function originText(item: EffectiveEvent): string {
           >{{ item.event.title }}</button>
         </th>
         <td>{{ laneName(item.event.laneId) }}</td>
-        <td class="tel__mono">{{ item.event.start ? formatDate(item.event.start) : '—' }}</td>
-        <td class="tel__mono">{{ item.event.end ? formatDate(item.event.end) : '—' }}</td>
+        <td class="tel__mono">{{ item.event.start ? formatDate(item.event.start, item.event.precision) : '—' }}</td>
+        <td class="tel__mono">{{ item.event.end ? formatDate(item.event.end, item.event.precision) : '—' }}</td>
         <td>{{ item.event.precision ? precisionNames[item.event.precision] : '—' }}</td>
         <td>{{ originText(item) || '—' }}</td>
       </tr>
