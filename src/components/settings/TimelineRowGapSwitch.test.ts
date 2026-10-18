@@ -1,14 +1,18 @@
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { nextTick } from 'vue'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { getSetting, setSetting } from '@/api/registry'
 import { useTimelineLayoutStore } from '@/stores/timelineLayout'
 import TimelineRowGapSwitch from './TimelineRowGapSwitch.vue'
 
+vi.mock('@/api/registry')
+
 beforeEach(() => {
-  localStorage.clear()
   localStorage.setItem('novelink.secondaryLanguage', 'en')
   setActivePinia(createPinia())
+  vi.clearAllMocks()
+  vi.mocked(getSetting).mockResolvedValue(null)
+  vi.mocked(setSetting).mockResolvedValue(undefined)
 })
 
 const radios = (w: ReturnType<typeof mount>) => w.findAll('[role="radio"]')
@@ -27,8 +31,7 @@ describe('TimelineRowGapSwitch', () => {
     const store = useTimelineLayoutStore()
     await radios(wrapper)[5]!.trigger('click')
     expect(store.rowGap).toBe(24)
-    await nextTick()
-    expect(localStorage.getItem('novelink.timelineRowGap')).toBe('24')
+    expect(setSetting).toHaveBeenCalledWith('timelineRowGap', '24')
     expect(radios(wrapper)[5]!.attributes('aria-checked')).toBe('true')
   })
 

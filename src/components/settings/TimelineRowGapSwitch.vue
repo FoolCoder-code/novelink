@@ -11,7 +11,7 @@ const keys: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -
 
 async function move(from: number, step: number) {
   const next = (from + step + ROW_GAPS.length) % ROW_GAPS.length
-  layout.rowGap = ROW_GAPS[next]
+  await layout.setRowGap(ROW_GAPS[next]!)
   await nextTick()
   group.value?.querySelectorAll<HTMLElement>('[role="radio"]')[next]?.focus()
 }
@@ -45,7 +45,7 @@ function onKeydown(e: KeyboardEvent, index: number) {
         class="nl-row-gap__option"
         :aria-checked="layout.rowGap === gap"
         :tabindex="layout.rowGap === gap ? 0 : -1"
-        @click="layout.rowGap = gap"
+        @click="layout.setRowGap(gap)"
         @keydown="onKeydown($event, index)"
       >{{ gap }}px</button>
     </div>
