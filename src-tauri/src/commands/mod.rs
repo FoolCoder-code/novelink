@@ -1,6 +1,7 @@
 pub mod calendar;
 pub mod entry_move;
 pub mod graph;
+pub mod group_settings;
 pub mod manuscript;
 pub mod mention;
 pub mod project_meta;
