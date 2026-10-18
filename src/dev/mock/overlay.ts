@@ -154,7 +154,6 @@ const READS_THROUGH_VIEW = [
   'events_list',
   'event_get',
   'events_unscheduled',
-  'event_overrides_list',
 ]
 
 /** Wraps the read handlers so they answer from `viewOf`. Relation ends get their own rule. */

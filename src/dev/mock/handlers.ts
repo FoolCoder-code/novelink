@@ -450,7 +450,6 @@ const BASE_HANDLERS: Record<string, Handler> = {
   event_update: (args) => eventFromInput(arg<string>(args, 'id'), arg<EventInput>(args, 'input')),
   event_delete: () => undefined,
   event_get: (args, world) => requireEvent(world, arg<string>(args, 'id')),
-  event_overrides_apply: () => undefined,
   events_list: (args, world) => {
     const laneId = arg<string | null>(args, 'laneId') ?? null
     return world.events.filter((event) => laneId === null || event.event.laneId === laneId)

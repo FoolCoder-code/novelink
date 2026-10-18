@@ -39,7 +39,6 @@ describe('mock event overrides', () => {
     const lane = (await invoke('events_list', { laneId: 'ln-main' })) as Effective[]
     const found = lane.find((effective) => effective.event.id === GROUP_EVENT)
     expect(found).toMatchObject({ source: 'overridden', overriddenFields: ['title'], event: { title: '稅則' } })
-    expect(await invoke('event_overrides_list', { groupEventId: GROUP_EVENT })).toEqual(['title'])
   })
 
   it('clears the seeded date override together and restores the group values', async () => {
