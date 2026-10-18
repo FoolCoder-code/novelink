@@ -29,6 +29,7 @@ pub mod slot_overrides;
 pub use schema::{GROUP_MIGRATIONS, PROJECT_MIGRATIONS};
 pub mod summary;
 mod tx;
+pub mod type_health;
 pub mod types;
 
 pub use ids::{new_id, now_ms};

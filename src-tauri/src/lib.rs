@@ -59,6 +59,7 @@ pub fn run() {
             commands::entry_move::entry_move_to_group,
             commands::entry_move::entry_move_to_project,
             commands::types_entries::types_list,
+            commands::types_entries::type_health,
             commands::types_entries::type_create,
             commands::types_entries::type_update,
             commands::types_entries::type_delete,

@@ -113,6 +113,10 @@ function dbRoutes(prefix: string): RouteRecordRaw[] {
           beforeEnter: () => firstTypeRedirect(prefix),
         },
         {
+          path: 'unknown-type',
+          component: () => import('@/views/db/DbUnknownTypeView.vue'),
+        },
+        {
           path: ':typeId/slots',
           component: () => import('@/views/db/DbSlotsView.vue'),
         },

@@ -52,6 +52,24 @@ export function listTypes(): Promise<EffectiveType[]> {
   return call<EffectiveType[]>('types_list')
 }
 
+export interface MissingTypeEntry {
+  entryId: string
+  name: string
+  typeId: string
+}
+
+/** Project entries whose type is in neither the project nor its group. Empty in a group window. */
+export interface TypeHealth {
+  /** At most 50 entries. */
+  missingTypeEntries: MissingTypeEntry[]
+  /** Every such entry, including those past the list cap. */
+  total: number
+}
+
+export function getTypeHealth(): Promise<TypeHealth> {
+  return call<TypeHealth>('type_health')
+}
+
 export function createType(name: string, color: string, shape: string): Promise<EntryType> {
   return recordSaved(call<EntryType>('type_create', { name, color, shape }))
 }

@@ -626,3 +626,15 @@ describe('removeEntry', () => {
     expect(listTypes).not.toHaveBeenCalled()
   })
 })
+
+describe('db store with a type missing from the list', () => {
+  it('loads no slots and reports no error for an entry of that type', async () => {
+    vi.mocked(listEntrySummaries).mockResolvedValue([summary('e1', '林默', 't-gone')])
+    const db = useDbStore()
+    db.types = [{ entryType: { id: 't-char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0 }, source: 'own' }]
+    await db.selectType('t-gone')
+    expect(listSlots).not.toHaveBeenCalled()
+    expect(db.slots['t-gone']).toEqual([])
+    expect(db.error).toBeNull()
+  })
+})

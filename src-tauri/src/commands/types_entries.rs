@@ -9,6 +9,7 @@ use crate::db::effective_types::{
     EffectiveSlot, EffectiveType, get_effective_type, list_effective_slots, list_effective_types,
 };
 use crate::db::project_slots;
+use crate::db::type_health::{TypeHealth, orphan_type_entries};
 use crate::db::slot_overrides;
 use crate::db::types::{self, EntryType, Slot, SlotKind};
 use crate::db::{DbError, GroupStatus, entries, seed_builtin_types};
@@ -30,6 +31,10 @@ fn group_only() -> IpcError {
 
 pub fn types_list_impl(sessions: &Sessions, label: &str) -> Result<Vec<EffectiveType>, IpcError> {
     sessions.with(label, |s| Ok(list_effective_types(s.conn())?))
+}
+
+pub fn type_health_impl(sessions: &Sessions, label: &str) -> Result<TypeHealth, IpcError> {
+    sessions.with(label, |s| Ok(orphan_type_entries(s.conn())?))
 }
 
 pub fn type_create_impl(
@@ -525,6 +530,14 @@ pub fn types_list(
 }
 
 #[tauri::command(async)]
+pub fn type_health(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+) -> Result<TypeHealth, IpcError> {
+    type_health_impl(&state, window.label())
+}
+
+#[tauri::command(async)]
 pub fn type_create(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
@@ -802,6 +815,20 @@ mod tests {
             type_update_impl(&sessions, "g", &t.id, "道具", "#12345", "s").unwrap_err();
         assert_eq!(updated.code, "invalid");
         assert_eq!(updated.message, "invalid: color #12345 is not a palette token or #rrggbb");
+    }
+
+    #[test]
+    fn type_health_reports_project_only_in_project_window() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = dir.path().join("g.db");
+        let gid = put_group(&sessions, "g", &gpath);
+        let ppath = dir.path().join("p.db");
+        put_project(&sessions, "p", &ppath, Some((&gid, &gpath)));
+        assert_eq!(type_health_impl(&sessions, "p").unwrap(), TypeHealth::default());
+        assert_eq!(type_health_impl(&sessions, "g").unwrap(), TypeHealth::default());
+        let error = type_health_impl(&Sessions::default(), "p").unwrap_err();
+        assert_eq!(error.code, "noSession");
     }
 
     #[test]

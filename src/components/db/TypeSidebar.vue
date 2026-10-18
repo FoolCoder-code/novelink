@@ -12,10 +12,12 @@ import { useLabel } from '@/i18n/label'
 import { useDbStore } from '@/stores/db'
 import { useLastEntryStore } from '@/stores/lastEntry'
 import { useSessionStore } from '@/stores/session'
+import { useTypeHealthStore } from '@/stores/typeHealth'
 
 const db = useDbStore()
 const session = useSessionStore()
 const lastEntries = useLastEntryStore()
+const typeHealth = useTypeHealthStore()
 const route = useRoute()
 const router = useRouter()
 const label = useLabel()
@@ -184,6 +186,21 @@ function deleteActive() {
                   {{ inherited(t) }}
                 </span>
               </template>
+            </a>
+          </RouterLink>
+        </li>
+      </ul>
+      <ul v-if="typeHealth.health.total > 0" class="dbs__list">
+        <li>
+          <RouterLink v-slot="{ href, navigate }" :to="`${prefix}/unknown-type`" custom>
+            <a
+              :href="href"
+              class="dbs__row"
+              :aria-current="route.path === `${prefix}/unknown-type` ? 'page' : undefined"
+              @click="navigate"
+            >
+              <span class="dbs__name">{{ label('未知類型', 'Unknown type') }}</span>
+              <span class="dbs__count">{{ typeHealth.health.total }}</span>
             </a>
           </RouterLink>
         </li>

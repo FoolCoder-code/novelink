@@ -7,7 +7,7 @@ import { PROJECT_META_EMPTY, type ProjectMetaPatch } from '@/api/projectMeta'
 import type { EntryName, EntrySummary, OverviewAttention, TypeCount } from '@/api/summary'
 import type { ScanReport, SettingEntry } from '@/api/registry'
 import type { IdRef, IdResolution, Resolution } from '@/api/mention'
-import type { EffectiveEntry, EntryType, Slot } from '@/api/world'
+import type { EffectiveEntry, EntryType, Slot, TypeHealth } from '@/api/world'
 import { validateDatetime, type DateTimeParts, type Ruleset } from '@/db/calendar'
 import { sceneOrder, type SampleWorld } from './fixtures'
 
@@ -170,6 +170,15 @@ function countsByType(world: SampleWorld): TypeCount[] {
       inherited: own.filter((entry) => entry.source === 'group').length,
     }
   })
+}
+
+function typeHealth(world: SampleWorld): TypeHealth {
+  const known = new Set(world.types.map(({ entryType }) => entryType.id))
+  const orphans = world.entries.filter((entry) => entry.source === 'own' && !known.has(entry.typeId))
+  const missingTypeEntries = orphans
+    .slice(0, 50)
+    .map((entry) => ({ entryId: entry.id, name: entry.name, typeId: entry.typeId }))
+  return { missingTypeEntries, total: orphans.length }
 }
 
 function attention(world: SampleWorld): OverviewAttention {
@@ -357,6 +366,7 @@ export const HANDLERS: Record<string, Handler> = {
   entry_move_to_project: (args, world) => requireEntry(world, arg<string>(args, 'id')),
 
   types_list: (_args, world) => world.types,
+  type_health: (_args, world) => typeHealth(world),
   type_create: (args): EntryType => ({
     id: 't-new',
     name: arg<string>(args, 'name'),

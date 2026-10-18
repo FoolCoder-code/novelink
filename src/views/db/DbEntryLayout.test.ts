@@ -50,9 +50,10 @@ const stub: Component = { render: () => h('div', { class: 'stub' }) }
 
 interface MountOptions {
   slotList?: Slot[]
+  entryTypeId?: string
 }
 
-async function mountAt(path: string, { slotList = slots }: MountOptions = {}) {
+async function mountAt(path: string, { slotList = slots, entryTypeId = 't-char' }: MountOptions = {}) {
   const pinia = createPinia()
   setActivePinia(pinia)
   useSessionStore().info = { kind: 'project', path: '/p', id: 'p1', name: 'N', groupStatus: null, groupId: null, groupFolder: null }
@@ -64,7 +65,7 @@ async function mountAt(path: string, { slotList = slots }: MountOptions = {}) {
   vi.mocked(getTypeCounts).mockResolvedValue([])
   vi.mocked(listEntrySummaries).mockResolvedValue([])
   vi.mocked(getEntryNames).mockResolvedValue([])
-  vi.mocked(getEntry).mockImplementation(async (id) => ({ id, typeId: 't-char', handle: id, name: id, source: 'own', handleSync: false, createdAt: 0, updatedAt: 0 }))
+  vi.mocked(getEntry).mockImplementation(async (id) => ({ id, typeId: entryTypeId, handle: id, name: id, source: 'own', handleSync: false, createdAt: 0, updatedAt: 0 }))
   vi.mocked(listEntryValues).mockResolvedValue([{ slotId: 'name', valueJson: '"林默"', source: 'own' }])
   vi.mocked(listEntryAliases).mockResolvedValue(aliases)
   const children = [
@@ -99,6 +100,14 @@ beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(getScenesMentioning).mockResolvedValue([])
   vi.mocked(getManuscriptTree).mockResolvedValue([])
+})
+
+describe('DbEntryLayout with a type that no longer exists', () => {
+  it('shows the entry without its type instead of failing', async () => {
+    const { wrapper } = await mountAt('/db/t-gone/e1', { entryTypeId: 't-gone', slotList: [] })
+    expect(header(wrapper).exists()).toBe(true)
+    expect(wrapper.text()).toContain('e1')
+  })
 })
 
 describe('DbEntryLayout remembered tab', () => {
