@@ -45,6 +45,7 @@ const title = computed(() => label('專案設定 · 中繼資料', 'Project sett
 const items = computed(() => [
   { id: 'calendar', to: '/settings/project', label: label('曆法', 'Calendar') },
   { id: 'metadata', to: '/settings/project/metadata', label: label('中繼資料', 'Metadata') },
+  { id: 'general', to: '/settings/project/general', label: label('一般', 'General') },
 ])
 
 function copyOf(meta: ProjectMeta): ProjectMeta {

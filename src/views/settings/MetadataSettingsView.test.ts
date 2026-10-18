@@ -58,8 +58,12 @@ describe('MetadataSettingsView', () => {
     expect(wrapper.find('h1').text()).toBe('專案設定 · 中繼資料 Project settings · Metadata')
     expect(wrapper.find('.nl-settings-layout__nav-title').text()).toBe('專案設定 Project')
     const links = wrapper.findAll('.nl-settings-layout__list a')
-    expect(links.map((link) => link.attributes('href'))).toEqual(['/settings/project', '/settings/project/metadata'])
-    expect(links.map((link) => link.text())).toEqual(['曆法 Calendar', '中繼資料 Metadata'])
+    expect(links.map((link) => link.attributes('href'))).toEqual([
+      '/settings/project',
+      '/settings/project/metadata',
+      '/settings/project/general',
+    ])
+    expect(links.map((link) => link.text())).toEqual(['曆法 Calendar', '中繼資料 Metadata', '一般 General'])
   })
 
   it('loads the stored fields and keeps Revert and Save disabled while clean', async () => {
