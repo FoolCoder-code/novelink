@@ -43,13 +43,20 @@ export interface ImageOptions {
   multiple: boolean
 }
 
+export interface DateOptions {
+  rulesetId: string
+}
+
+/** The built-in Gregorian ruleset. Its id is stored as null, so existing DATE slots stay unchanged. */
+export const DEFAULT_RULESET_ID = 'gregorian'
+
 export type EmptyOptions = Record<string, never>
 
 export interface OptionsMap {
   TEXT: EmptyOptions
   LONG_TEXT: EmptyOptions
   NUMBER: NumberOptions
-  DATE: EmptyOptions
+  DATE: DateOptions
   SELECT: SelectOptions
   MULTI_SELECT: SelectOptions
   TAGS: EmptyOptions
@@ -64,7 +71,7 @@ export type OptionsOf<K extends SlotKind> = OptionsMap[K]
 export type Options = OptionsMap[SlotKind]
 
 // Kinds whose options are always `{}`, so they store nothing.
-const EMPTY_OPTION_KINDS: SlotKind[] = ['TEXT', 'LONG_TEXT', 'TAGS', 'DATE']
+const EMPTY_OPTION_KINDS: SlotKind[] = ['TEXT', 'LONG_TEXT', 'TAGS']
 
 let choiceCounter = 0
 
@@ -91,7 +98,7 @@ function makeDefaultOptions(kind: SlotKind): Options {
     case 'LIST':
       return {
         itemFields: [
-          { id: 'date', name: '日期', kind: 'DATE', options: {} },
+          { id: 'date', name: '日期', kind: 'DATE', options: { rulesetId: DEFAULT_RULESET_ID } },
           { id: 'text', name: '文字', kind: 'TEXT', options: {} },
         ],
       }
@@ -99,6 +106,8 @@ function makeDefaultOptions(kind: SlotKind): Options {
       return { columns: [], defaultView: 'table' }
     case 'IMAGE':
       return { multiple: false }
+    case 'DATE':
+      return { rulesetId: DEFAULT_RULESET_ID }
     default:
       return {}
   }
@@ -110,7 +119,15 @@ export function parseOptions<K extends SlotKind>(kind: K, optionsJson: string | 
 
 export function serializeOptions<K extends SlotKind>(kind: K, options: OptionsOf<K>): string | null {
   if (EMPTY_OPTION_KINDS.includes(kind)) return null
-  return JSON.stringify(cleanOptions(kind, options))
+  const cleaned = cleanOptions(kind, options)
+  if (kind === 'DATE' && dateRulesetId(cleaned) === DEFAULT_RULESET_ID) return null
+  return JSON.stringify(cleaned)
+}
+
+/** The ruleset a DATE slot uses. Missing or empty values fall back to Gregorian. */
+export function dateRulesetId(options: unknown): string {
+  const id = isRecord(options) ? nonEmptyStringOrNull(options.rulesetId) : null
+  return id ?? DEFAULT_RULESET_ID
 }
 
 export function parseJson(text: string | null | undefined): unknown {
@@ -165,6 +182,8 @@ function cleanOptions(kind: SlotKind, raw: unknown): Options {
     }
     case 'IMAGE':
       return { multiple: base.multiple === true }
+    case 'DATE':
+      return { rulesetId: dateRulesetId(base) }
     default:
       return {}
   }
@@ -208,6 +227,7 @@ function cleanSubFields(raw: unknown): SubField[] {
   return out
 }
 
+/** Month and day are 1-based. Their upper limits come from the slot's ruleset, not from this type. */
 export interface DateValue {
   year: number
   month: number | null
@@ -310,13 +330,13 @@ function cleanDate(raw: unknown): DateValue | null {
   if (!isRecord(raw)) return null
   const { year } = raw
   if (typeof year !== 'number' || !Number.isInteger(year)) return null
-  const month = integerInRange(raw.month, 1, 12)
-  const day = month === null ? null : integerInRange(raw.day, 1, 31)
+  const month = positiveInteger(raw.month)
+  const day = month === null ? null : positiveInteger(raw.day)
   return { year, month, day }
 }
 
-function integerInRange(value: unknown, min: number, max: number): number | null {
-  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : null
+function positiveInteger(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? value : null
 }
 
 function cleanRows(fields: SubField[], raw: unknown): Record<string, unknown>[] {
