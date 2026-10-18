@@ -26,6 +26,7 @@ const cases: Array<[string, () => Promise<unknown>, unknown[]]> = [
   ['relation_create (bidirectional)', () => timeline.createRelation('a', 'b', '盟友', true), ['relation_create', { sourceEntryId: 'a', targetEntryId: 'b', kind: '盟友', bidirectional: true }]],
   ['relation_set_bidirectional', () => timeline.setRelationBidirectional('r1', true), ['relation_set_bidirectional', { id: 'r1', bidirectional: true }]],
   ['relation_update_kind', () => timeline.updateRelationKind('r1', 'rival'), ['relation_update_kind', { id: 'r1', kind: 'rival' }]],
+  ['relation_set_aliases_enabled', () => timeline.setRelationAliasesEnabled('r1', false), ['relation_set_aliases_enabled', { relationId: 'r1', enabled: false }]],
   ['relation_delete', () => timeline.deleteRelation('r1'), ['relation_delete', { id: 'r1' }]],
   ['entry_relations_inherit', () => timeline.inheritEntryRelations('e1'), ['entry_relations_inherit', { entryId: 'e1' }]],
   ['entry_relations_restore', () => timeline.restoreEntryRelations('e1'), ['entry_relations_restore', { entryId: 'e1' }]],
@@ -69,7 +70,7 @@ it.each(cases)('%s calls call() with the exact command and arguments', async (_n
 })
 
 it('returns the bidirectional relation and the alias side from Rust', async () => {
-  const relation: Relation = { id: 'r1', sourceEntryId: 'a', targetEntryId: 'b', kind: '盟友', createdAt: 1, bidirectional: true }
+  const relation: Relation = { id: 'r1', sourceEntryId: 'a', targetEntryId: 'b', kind: '盟友', createdAt: 1, bidirectional: true, aliasesEnabled: true }
   const alias: RelationAlias = { id: 'al1', relationId: 'r1', text: '弟子', sort: 0, side: 'target' }
   call.mockResolvedValueOnce(relation)
   await expect(timeline.setRelationBidirectional('r1', true)).resolves.toEqual(relation)

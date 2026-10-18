@@ -30,6 +30,8 @@ pub struct Relation {
     pub created_at: i64,
     /// A two-way relation joins its entries in both directions. The pair counts as unordered.
     pub bidirectional: bool,
+    /// False hides the relation's alias values from new links. Mentions that use them still resolve.
+    pub aliases_enabled: bool,
     #[serde(default)]
     pub origin: RelationOrigin,
 }
@@ -68,10 +70,12 @@ pub struct DerivedAlias {
     pub values: Vec<AliasValue>,
     /// Ids of `values`, in the same order.
     pub value_ids: Vec<String>,
+    /// False when a relation it comes from has its aliases off. Candidates leave these out.
+    pub aliases_enabled: bool,
 }
 
 pub(super) const RELATION_COLUMNS: &str =
-    "id, source_entry_id, target_entry_id, kind, created_at, bidirectional";
+    "id, source_entry_id, target_entry_id, kind, created_at, bidirectional, alias_disabled";
 const ALIAS_COLUMNS: &str = "id, relation_id, text, sort, side";
 const SOURCE: &str = "source";
 const TARGET: &str = "target";
@@ -85,6 +89,7 @@ pub(super) fn relation_from_row(row: &Row) -> rusqlite::Result<Relation> {
         kind: row.get(3)?,
         created_at: row.get(4)?,
         bidirectional: row.get(5)?,
+        aliases_enabled: !row.get::<_, bool>(6)?,
         origin: RelationOrigin::Own,
     })
 }
@@ -181,6 +186,7 @@ pub fn create_relation_with(
         kind,
         created_at: ids::now_ms(),
         bidirectional,
+        aliases_enabled: true,
         origin: RelationOrigin::Own,
     };
     tx.execute(
@@ -222,6 +228,19 @@ pub fn set_relation_bidirectional(
     tx.execute(
         "UPDATE relations SET bidirectional = ?2 WHERE id = ?1",
         params![id, bidirectional],
+    )?;
+    let updated = get_relation(&tx, id)?;
+    tx.commit()?;
+    Ok(updated)
+}
+
+/// Shows or hides a relation's alias values. The values stay in the file.
+pub fn set_relation_aliases_enabled(conn: &Connection, id: &str, enabled: bool) -> Result<Relation> {
+    let tx = begin_write(conn)?;
+    get_relation(&tx, id)?;
+    tx.execute(
+        "UPDATE relations SET alias_disabled = ?2 WHERE id = ?1",
+        params![id, !enabled],
     )?;
     let updated = get_relation(&tx, id)?;
     tx.commit()?;
@@ -410,6 +429,7 @@ pub fn list_derived_aliases(conn: &Connection, entry_id: &str) -> Result<Vec<Der
             Some(alias) => {
                 alias.values.extend(source.values);
                 alias.value_ids.extend(value_ids);
+                alias.aliases_enabled &= source.aliases_enabled;
             }
             None => {
                 by_key.insert(
@@ -423,6 +443,7 @@ pub fn list_derived_aliases(conn: &Connection, entry_id: &str) -> Result<Vec<Der
                         head: source.head,
                         values: source.values,
                         value_ids,
+                        aliases_enabled: source.aliases_enabled,
                     },
                 );
             }
@@ -441,6 +462,7 @@ pub struct AliasSource {
     pub other_entry_id: String,
     pub other_handle: String,
     pub values: Vec<AliasValue>,
+    pub aliases_enabled: bool,
 }
 
 /// Per-relation alias sources of an entry, in the order `list_derived_aliases` merges them.
@@ -465,6 +487,7 @@ pub fn list_alias_sources(conn: &Connection, entry_id: &str) -> Result<Vec<Alias
             RelationOrigin::Group => "grp",
         };
         sources.push(AliasSource {
+            aliases_enabled: relation.aliases_enabled,
             key: format!("{}:{}", relation.kind, other.handle),
             relation_id: relation.id.clone(),
             head: relation.kind.clone(),
@@ -551,8 +574,9 @@ pub fn list_alias_options_for_entry(
         "SELECT a.id, a.relation_id, a.text, a.sort, a.side
          FROM relation_aliases a
          JOIN relations r ON r.id = a.relation_id
-         WHERE (r.source_entry_id = ?1 AND r.bidirectional = 1 AND a.side = 'source')
-            OR (r.target_entry_id = ?1 AND a.side = 'target')
+         WHERE ((r.source_entry_id = ?1 AND r.bidirectional = 1 AND a.side = 'source')
+            OR (r.target_entry_id = ?1 AND a.side = 'target'))
+           AND r.alias_disabled = 0
          ORDER BY r.created_at, r.id, a.sort, a.id",
     )?;
     let rows = stmt.query_map([entry_id], alias_from_row)?;
@@ -685,6 +709,31 @@ mod tests {
     }
 
     #[test]
+    fn set_aliases_enabled_toggles_and_keeps_values() {
+        let (_dir, conn) = group();
+        let r = create_relation(&conn, "a", "b", "師徒").unwrap();
+        add_relation_alias(&conn, &r.id, "師父").unwrap();
+        let off = set_relation_aliases_enabled(&conn, &r.id, false).unwrap();
+        assert!(!off.aliases_enabled);
+        assert_eq!(list_relation_aliases(&conn, &r.id).unwrap().len(), 1);
+        assert!(set_relation_aliases_enabled(&conn, &r.id, true).unwrap().aliases_enabled);
+        assert!(matches!(
+            set_relation_aliases_enabled(&conn, "nope", false),
+            Err(DbError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn own_alias_switch_defaults_on_and_reads_back_off() {
+        let (_dir, conn) = group();
+        let r = create_relation(&conn, "a", "b", "師徒").unwrap();
+        assert!(r.aliases_enabled);
+        conn.execute("UPDATE relations SET alias_disabled = 1 WHERE id = ?1", [&r.id])
+            .unwrap();
+        assert!(!get_relation(&conn, &r.id).unwrap().aliases_enabled);
+    }
+
+    #[test]
     fn create_get_list_update_delete() {
         let (_dir, conn) = group();
         let r = create_relation(&conn, "a", "b", "  師徒  ").unwrap();
@@ -814,6 +863,15 @@ mod tests {
         assert_eq!(options[0].relation_id, as_source.id);
         assert_eq!(options[1].text, "徒弟");
         assert!(list_alias_options_for_entry(&conn, "b").unwrap().is_empty());
+    }
+
+    #[test]
+    fn disabled_relations_leave_alias_options() {
+        let (_dir, conn) = group();
+        let rel = create_relation(&conn, "c", "a", "y").unwrap();
+        add_relation_alias_side(&conn, &rel.id, "target", "徒弟").unwrap();
+        set_relation_aliases_enabled(&conn, &rel.id, false).unwrap();
+        assert!(list_alias_options_for_entry(&conn, "a").unwrap().is_empty());
     }
 
     #[test]

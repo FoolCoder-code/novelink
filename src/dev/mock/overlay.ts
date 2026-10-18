@@ -23,6 +23,8 @@ export interface Overlay {
   eventFields: Map<string, Record<string, unknown>>
   /** Name overrides per entry. `null` marks an override that was cleared. */
   entryNames: Map<string, string | null>
+  /** Alias switch per relation, set by `relation_set_aliases_enabled`. Absent means the sample value. */
+  aliasSwitches: Map<string, boolean>
 }
 
 const overlays = new WeakMap<SampleWorld, Overlay>()
@@ -56,6 +58,7 @@ export function overlayOf(world: SampleWorld): Overlay {
     aliasSeq: 0,
     eventFields,
     entryNames: new Map(),
+    aliasSwitches: new Map(),
   }
   overlays.set(world, overlay)
   return overlay
@@ -97,6 +100,11 @@ export function relationEnds(overlay: Overlay, relation: Relation, entryId: stri
 }
 
 /** One-way sources are never editable. A group side needs its holder inherited. */
+export function withAliasSwitch(overlay: Overlay, relation: Relation): Relation {
+  const enabled = overlay.aliasSwitches.get(relation.id)
+  return enabled === undefined ? relation : { ...relation, aliasesEnabled: enabled }
+}
+
 export function requireAliasSide(overlay: Overlay, relation: Relation, side: 'source' | 'target'): void {
   if (side === 'source' && !relation.bidirectional) throw invalid(ONE_WAY_SOURCE)
   if (relation.origin === 'own') return
@@ -142,7 +150,9 @@ export function viewOf(world: SampleWorld): SampleWorld {
     entries: world.entries.map((entry) => withName(overlay, entry)),
     summaries: world.summaries.map((row) => withName(overlay, row)),
     events: world.eventEntries.map((entry) => effectiveEvent(world, overlay, entry)),
-    relations: world.relations.filter((relation) => !overlay.hiddenRelations.has(relation.id)),
+    relations: world.relations
+      .filter((relation) => !overlay.hiddenRelations.has(relation.id))
+      .map((relation) => withAliasSwitch(overlay, relation)),
     relationAliases: [...world.relationAliases, ...overlay.addedAliases]
       .filter((alias) => !overlay.hiddenAliases.has(alias.id))
       .map((alias) => ({ ...alias, text: overlay.aliasTexts.get(alias.id) ?? alias.text })),
@@ -176,7 +186,7 @@ export function withOverlayReads(handlers: Record<string, Handler>): Record<stri
     return world.relations
       .filter((relation) => !overlay.hiddenRelations.has(relation.id))
       .filter((relation) => relation.sourceEntryId === entryId || relation.targetEntryId === entryId)
-      .map((relation) => relationEnds(overlay, relation, entryId))
+      .map((relation) => relationEnds(overlay, withAliasSwitch(overlay, relation), entryId))
   }
   return out
 }

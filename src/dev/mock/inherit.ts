@@ -3,6 +3,7 @@ import type { SampleWorld } from './fixtures'
 import type { Handler } from './handlers'
 import {
   DUPLICATE_ALIAS,
+  withAliasSwitch,
   NOT_INHERITED,
   PROJECT_ONLY,
   arg,
@@ -66,6 +67,15 @@ function visibleAlias(world: SampleWorld, id: string): RelationAlias {
   const relation = requireRelation(world, alias.relationId)
   requireAliasSide(overlay, relation, alias.side)
   return alias
+}
+
+/** A relation's switch as the mock keeps it. Own and group relations both store it in the overlay. */
+export const relationSetAliasesEnabled: Handler = (args, world) => {
+  const overlay = overlayOf(world)
+  const relation = requireRelation(world, arg<string>(args, 'relationId'))
+  if (!isEditable(overlay, relation)) throw notFound(`${NOT_INHERITED}: relation ${relation.id}`)
+  overlay.aliasSwitches.set(relation.id, arg<boolean>(args, 'enabled'))
+  return withAliasSwitch(overlay, relation)
 }
 
 export const relationAliasAdd: Handler = (args, world) => {

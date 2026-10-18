@@ -34,6 +34,8 @@ pub struct GraphEdge {
     pub target_id: String,
     pub kind: String,
     pub bidirectional: bool,
+    /// False when the relation's alias values are hidden. The graph hides such edges by default.
+    pub aliases_enabled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -131,16 +133,16 @@ fn edge_rows(conn: &Connection, schemas: &[&str]) -> Result<Vec<GraphEdge>> {
         .map(|s| {
             if *s == "grp" {
                 return format!(
-                    "SELECT id, source_entry_id, target_entry_id, kind, bidirectional, created_at FROM ({GROUP_RELATION_VIEW}) {keep}"
+                    "SELECT id, source_entry_id, target_entry_id, kind, bidirectional, created_at, alias_disabled FROM ({GROUP_RELATION_VIEW}) {keep}"
                 );
             }
             format!(
-                "SELECT id, source_entry_id, target_entry_id, kind, bidirectional, created_at FROM {s}.relations {keep}"
+                "SELECT id, source_entry_id, target_entry_id, kind, bidirectional, created_at, alias_disabled FROM {s}.relations {keep}"
             )
         })
         .collect();
     let sql = format!(
-        "SELECT id, source_entry_id, target_entry_id, kind, bidirectional FROM ({}) ORDER BY created_at, id",
+        "SELECT id, source_entry_id, target_entry_id, kind, bidirectional, alias_disabled FROM ({}) ORDER BY created_at, id",
         parts.join(" UNION ALL ")
     );
     let mut stmt = conn.prepare(&sql)?;
@@ -151,6 +153,7 @@ fn edge_rows(conn: &Connection, schemas: &[&str]) -> Result<Vec<GraphEdge>> {
             target_id: r.get(2)?,
             kind: r.get(3)?,
             bidirectional: r.get(4)?,
+            aliases_enabled: !r.get::<_, bool>(5)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -167,7 +170,8 @@ fn version(conn: &Connection, schemas: &[&str]) -> Result<String> {
                              FROM main.entry_name_overrides)
                   || ',' || (SELECT COALESCE(group_concat(group_entry_id, ','), '') FROM main.inherited_entries)
                   || ',' || (SELECT COALESCE(group_concat(group_relation_id || '=' || deleted || ':'
-                             || COALESCE(kind, '') || ':' || COALESCE(bidirectional, ''), ','), '')
+                             || COALESCE(kind, '') || ':' || COALESCE(bidirectional, '') || ':'
+                             || COALESCE(alias_disabled, ''), ','), '')
                              FROM main.relation_overrides)
                   || ',' || (SELECT COALESCE(group_concat(group_alias_id || '=' || deleted || ':'
                              || COALESCE(text, ''), ','), '') FROM main.relation_alias_overrides)
@@ -182,7 +186,8 @@ fn version(conn: &Connection, schemas: &[&str]) -> Result<String> {
                   || ',' || (SELECT COUNT(*) FROM {s}.relations)
                   || ',' || (SELECT COALESCE(MAX(rowid), 0) FROM {s}.relations)
                   || ',' || (SELECT COALESCE(SUM(bidirectional), 0) FROM {s}.relations)
-                  || ',' || (SELECT COALESCE(SUM(LENGTH(kind)), 0) FROM {s}.relations){extra})"
+                  || ',' || (SELECT COALESCE(SUM(LENGTH(kind)), 0) FROM {s}.relations)
+                  || ',' || (SELECT COALESCE(SUM(alias_disabled), 0) FROM {s}.relations){extra})"
             )
         })
         .collect();
@@ -444,6 +449,24 @@ mod tests {
             rows.iter().map(|r| r.entry_id.as_str()).collect::<Vec<_>>(),
             ["p2"]
         );
+    }
+
+    #[test]
+    fn edges_carry_the_alias_switch_and_version_follows_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _) = project_with_group(dir.path());
+        assert!(graph_data(&conn).unwrap().edges.iter().all(|e| e.aliases_enabled));
+        crate::db::relation_overlay::inherit(&conn, "g1").unwrap();
+        let inherited = graph_data(&conn).unwrap().version;
+        crate::db::relation_overlay::set_aliases_enabled(&conn, "rg1", false).unwrap();
+        let data = graph_data(&conn).unwrap();
+        assert!(!data.edges.iter().find(|e| e.id == "rg1").unwrap().aliases_enabled);
+        assert_ne!(data.version, inherited);
+        let before = data.version;
+        crate::db::relations::set_relation_aliases_enabled(&conn, "r1", false).unwrap();
+        let data = graph_data(&conn).unwrap();
+        assert!(!data.edges.iter().find(|e| e.id == "r1").unwrap().aliases_enabled);
+        assert_ne!(data.version, before);
     }
 
     #[test]

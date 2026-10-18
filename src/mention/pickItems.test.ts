@@ -17,6 +17,7 @@ const ALIAS: DerivedAlias = {
     { id: 'v2', text: '徒弟', sort: 2 },
   ],
   valueIds: ['v1', 'v2'],
+  aliasesEnabled: true,
 }
 
 describe('entryItems', () => {
@@ -43,6 +44,12 @@ describe('entryItems', () => {
 })
 
 describe('keyItems', () => {
+  it('leaves out keys whose relation has its aliases off', () => {
+    const friend = { ...ALIAS, head: '朋友', aliasesEnabled: true }
+    const items = keyItems('e1', 'hero', [{ ...ALIAS, aliasesEnabled: false }, friend], '', '主要')
+    expect(items.map((item) => item.key)).toEqual(['self', '朋友:ann'])
+  })
+
   it('lists the entry itself first, with the primary detail', () => {
     const [self] = keyItems('e1', 'hero', [ALIAS], '', '主要')
     expect(self).toEqual({ key: 'self', label: '@hero', detail: '主要', text: '@hero', ref: { entryId: 'e1' } })
@@ -105,5 +112,9 @@ describe('aliasByKey', () => {
 
   it('finds nothing for an unknown key', () => {
     expect(aliasByKey([ALIAS], '朋友:ann')).toBeUndefined()
+  })
+
+  it('finds nothing for an alias whose relation has its aliases off', () => {
+    expect(aliasByKey([{ ...ALIAS, aliasesEnabled: false }], '師徒:ann')).toBeUndefined()
   })
 })

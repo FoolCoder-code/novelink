@@ -22,6 +22,7 @@ export interface PlanEdge {
   targetId: string
   kind: string
   bidirectional: boolean
+  aliasesEnabled: boolean
 }
 
 export interface PlanInput {

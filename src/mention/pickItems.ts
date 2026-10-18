@@ -24,7 +24,7 @@ export function aliasKey(alias: DerivedAlias): string {
 
 /** The alias whose key equals `key`, compared without case. */
 export function aliasByKey(aliases: readonly DerivedAlias[], key: string): DerivedAlias | undefined {
-  return aliases.find((a) => aliasKey(a).toLowerCase() === key.toLowerCase())
+  return aliases.find((a) => a.aliasesEnabled && aliasKey(a).toLowerCase() === key.toLowerCase())
 }
 
 /** Stage one: entries whose name or handle contains the query. */
@@ -52,9 +52,10 @@ export function keyItems(
   query: string,
   primary: string,
 ): PickItem[] {
-  if (aliases.length === 0) return []
+  const live = aliases.filter((a) => a.aliasesEnabled)
+  if (live.length === 0) return []
   const q = query.toLowerCase()
-  const keys = aliases.flatMap((a): PickItem[] => {
+  const keys = live.flatMap((a): PickItem[] => {
     const key = aliasKey(a)
     if (!key.toLowerCase().startsWith(q)) return []
     return [

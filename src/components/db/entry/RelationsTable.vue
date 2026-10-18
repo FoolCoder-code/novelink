@@ -20,6 +20,7 @@ import {
   listRelationKinds,
   renameRelationAlias,
   restoreEntryRelations,
+  setRelationAliasesEnabled,
   setRelationBidirectional,
   updateRelationKind,
   type RelationAlias,
@@ -321,6 +322,10 @@ async function setBidirectional(row: RelRow) {
   await mutate(() => setRelationBidirectional(row.relation.id, !row.relation.bidirectional))
 }
 
+async function setAliasesEnabled(row: RelRow) {
+  await mutate(() => setRelationAliasesEnabled(row.relation.id, !row.relation.aliasesEnabled))
+}
+
 async function addAlias(row: RelRow) {
   const side = row.ownSide
   if (side === null) return
@@ -537,7 +542,22 @@ watch(
             </template>
             <span v-else-if="row.relation.bidirectional" class="rt__switch-label">{{ label('雙向', 'Two-way') }}</span>
           </td>
-          <td class="rt__names-cell">
+          <td class="rt__names-cell" :class="{ 'rt__names--off': !row.relation.aliasesEnabled }">
+            <div v-if="!isLocked(row)" class="rt__aliases-switch">
+              <span :id="`${uid}-al-${row.relation.id}`" class="rt__switch-label">{{ label('稱呼', 'Aliases') }}</span>
+              <button
+                type="button"
+                role="switch"
+                class="nl-switch__track"
+                data-testid="aliases-switch"
+                :aria-labelledby="`${uid}-al-${row.relation.id}`"
+                :aria-checked="row.relation.aliasesEnabled ? 'true' : 'false'"
+                @click="setAliasesEnabled(row)"
+              />
+            </div>
+            <span v-if="!row.relation.aliasesEnabled" class="nl-help rt__aliases-off">
+              {{ label('稱呼已停用', 'Aliases are off') }}
+            </span>
             <AliasList
               :values="row.ownValues"
               :expanded="isListExpanded(row, 'own')"
@@ -566,7 +586,7 @@ watch(
               <button type="submit" class="nl-btn nl-btn--secondary nl-btn--xs">{{ label('新增', 'Add') }}</button>
             </form>
           </td>
-          <td class="rt__names-cell">
+          <td class="rt__names-cell" :class="{ 'rt__names--off': !row.relation.aliasesEnabled }">
             <AliasList
               :values="row.otherValues"
               :expanded="isListExpanded(row, 'other')"
@@ -779,6 +799,15 @@ watch(
 .rt__names-cell {
   min-width: 12em;
   vertical-align: top;
+}
+.rt__names--off {
+  color: var(--ink-muted);
+  opacity: 0.6;
+}
+.rt__aliases-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .rt__two-way {
   width: 1%;

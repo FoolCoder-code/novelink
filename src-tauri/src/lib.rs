@@ -82,6 +82,7 @@ pub fn run() {
             commands::relations_events::relation_create,
             commands::relations_events::relation_update_kind,
             commands::relations_events::relation_set_bidirectional,
+            commands::relations_events::relation_set_aliases_enabled,
             commands::relations_events::relation_delete,
             commands::relations_events::relation_alias_add,
             commands::relations_events::relation_alias_rename,

@@ -453,8 +453,9 @@ fn relation_alias_options(
     let mut stmt = conn.prepare(&format!(
         "SELECT a.id, a.text FROM {schema}.relation_aliases a
          JOIN {schema}.relations r ON r.id = a.relation_id
-         WHERE (r.source_entry_id = ?1 AND r.bidirectional = 1 AND a.side = 'source')
-            OR (r.target_entry_id = ?1 AND a.side = 'target')
+         WHERE ((r.source_entry_id = ?1 AND r.bidirectional = 1 AND a.side = 'source')
+            OR (r.target_entry_id = ?1 AND a.side = 'target'))
+           AND r.alias_disabled = 0
          ORDER BY r.created_at, r.id, a.sort, a.id"
     ))?;
     let rows = stmt.query_map([entry_id], |r| {
@@ -486,6 +487,9 @@ pub fn alias_options(conn: &Connection, entry_id: &str) -> Result<Vec<AliasOptio
 fn group_relation_alias_options(conn: &Connection, entry_id: &str) -> Result<Vec<AliasOption>> {
     let mut out = Vec::new();
     for relation in group_relations_touching(conn, entry_id)? {
+        if !relation.aliases_enabled {
+            continue;
+        }
         let side = if relation.target_entry_id == entry_id {
             "target"
         } else if relation.bidirectional {

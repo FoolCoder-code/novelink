@@ -17,6 +17,7 @@ import {
   listRelationKinds,
   renameRelationAlias,
   restoreEntryRelations,
+  setRelationAliasesEnabled,
   setRelationBidirectional,
   updateRelationKind,
   type Relation,
@@ -49,8 +50,8 @@ const factionType: EffectiveType = {
 }
 
 const relations: Relation[] = [
-  { id: 'r1', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '隸屬', createdAt: 2, bidirectional: false },
-  { id: 'r2', sourceEntryId: 'e3', targetEntryId: 'e1', kind: '同伴', createdAt: 1, bidirectional: true },
+  { id: 'r1', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '隸屬', createdAt: 2, bidirectional: false, aliasesEnabled: true },
+  { id: 'r2', sourceEntryId: 'e3', targetEntryId: 'e1', kind: '同伴', createdAt: 1, bidirectional: true, aliasesEnabled: true },
 ]
 
 const names = [
@@ -90,9 +91,9 @@ function relationAliases(id: string): RelationAlias[] {
 
 // r1 and r5 join 林默 and 灰港商會 in both directions; r6 joins 林默 and 沈舟 in between them.
 const pairRelations: Relation[] = [
-  { id: 'r1', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '隸屬', createdAt: 1, bidirectional: false },
-  { id: 'r6', sourceEntryId: 'e1', targetEntryId: 'e3', kind: '同伴', createdAt: 2, bidirectional: false },
-  { id: 'r5', sourceEntryId: 'e2', targetEntryId: 'e1', kind: '長官', createdAt: 3, bidirectional: false },
+  { id: 'r1', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '隸屬', createdAt: 1, bidirectional: false, aliasesEnabled: true },
+  { id: 'r6', sourceEntryId: 'e1', targetEntryId: 'e3', kind: '同伴', createdAt: 2, bidirectional: false, aliasesEnabled: true },
+  { id: 'r5', sourceEntryId: 'e2', targetEntryId: 'e1', kind: '長官', createdAt: 3, bidirectional: false, aliasesEnabled: true },
 ]
 
 interface MountOptions {
@@ -147,6 +148,7 @@ beforeEach(() => {
   vi.mocked(updateRelationKind).mockResolvedValue(relations[0])
   vi.mocked(deleteRelation).mockResolvedValue()
   vi.mocked(setRelationBidirectional).mockResolvedValue(relations[0])
+  vi.mocked(setRelationAliasesEnabled).mockResolvedValue(relations[0])
   vi.mocked(addRelationAlias).mockResolvedValue({ id: 'ra9', relationId: 'r2', text: '新友', sort: 1, side: 'target' })
   vi.mocked(renameRelationAlias).mockResolvedValue({ id: 'ra2t', relationId: 'r2', text: '新稱', sort: 0, side: 'target' })
   vi.mocked(deleteRelationAlias).mockResolvedValue()
@@ -169,8 +171,8 @@ describe('RelationsTable rows', () => {
 
   it('shows 被指向 for a one-way relation pointing at this entry', async () => {
     vi.mocked(listRelationEnds).mockResolvedValue([
-      endOf({ id: 'r3', sourceEntryId: 'e3', targetEntryId: 'e1', kind: '僱用', createdAt: 1, bidirectional: false }),
-      endOf({ id: 'r4', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '合夥', createdAt: 2, bidirectional: true }),
+      endOf({ id: 'r3', sourceEntryId: 'e3', targetEntryId: 'e1', kind: '僱用', createdAt: 1, bidirectional: false, aliasesEnabled: true }),
+      endOf({ id: 'r4', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '合夥', createdAt: 2, bidirectional: true, aliasesEnabled: true }),
     ])
     const { wrapper } = await mountTable()
     const incoming = rowFor(wrapper, '僱用')!.find('.rt__sentence').text()
@@ -492,6 +494,10 @@ describe('RelationsTable two-way', () => {
     return row!.find('button[role="switch"]')
   }
 
+  function aliasSwitchIn(row: ReturnType<typeof rowFor>) {
+    return row!.find('[data-testid="aliases-switch"]')
+  }
+
   function aliasForm(row: ReturnType<typeof rowFor>) {
     return row!.find('form.rt__alias-form')
   }
@@ -500,6 +506,36 @@ describe('RelationsTable two-way', () => {
     const { wrapper } = await mountTable()
     expect(switchIn(rowFor(wrapper, '隸屬')).attributes('aria-checked')).toBe('false')
     expect(switchIn(rowFor(wrapper, '同伴')).attributes('aria-checked')).toBe('true')
+  })
+
+  it('turns a relation\'s aliases off and reloads', async () => {
+    const { wrapper } = await mountTable()
+    await aliasSwitchIn(rowFor(wrapper, '隸屬')).trigger('click')
+    await flushPromises()
+    expect(setRelationAliasesEnabled).toHaveBeenCalledWith('r1', false)
+    expect(listRelationEnds).toHaveBeenCalledTimes(2)
+  })
+
+  it('dims an alias-off block with a note and keeps its names readable', async () => {
+    vi.mocked(listRelationEnds).mockResolvedValue([
+      endOf({ ...relations[0], aliasesEnabled: false }),
+      endOf(relations[1]),
+    ])
+    const { wrapper } = await mountTable()
+    const row = rowFor(wrapper, '隸屬')!
+    expect(aliasSwitchIn(row).attributes('aria-checked')).toBe('false')
+    expect(row.find('.rt__names--off').exists()).toBe(true)
+    expect(row.text()).toContain('稱呼已停用 Aliases are off')
+    expect(row.text()).toContain('商會信差')
+    expect(rowFor(wrapper, '同伴')!.find('.rt__names--off').exists()).toBe(false)
+  })
+
+  it('shows no alias switch on a locked group relation, only its state', async () => {
+    vi.mocked(listRelationEnds).mockResolvedValue([endOf({ ...relations[0], origin: 'group', aliasesEnabled: false })])
+    const { wrapper } = await mountTable()
+    const row = wrapper.findAll('tbody tr').find((tr) => tr.text().includes('隸屬'))!
+    expect(aliasSwitchIn(row).exists()).toBe(false)
+    expect(row.text()).toContain('稱呼已停用 Aliases are off')
   })
 
   it('turns a relation two-way and reloads', async () => {
@@ -531,7 +567,7 @@ describe('RelationsTable two-way', () => {
 
   it('edits the own block on a one-way relation pointing here and hides legacy source rows', async () => {
     vi.mocked(listRelationEnds).mockResolvedValue([
-      endOf({ id: 'r3', sourceEntryId: 'e3', targetEntryId: 'e1', kind: '僱用', createdAt: 1, bidirectional: false }),
+      endOf({ id: 'r3', sourceEntryId: 'e3', targetEntryId: 'e1', kind: '僱用', createdAt: 1, bidirectional: false, aliasesEnabled: true }),
     ])
     vi.mocked(listRelationAliases).mockResolvedValue([
       { id: 'ra3', relationId: 'r3', text: '前雇主', sort: 0, side: 'target' },
@@ -553,7 +589,7 @@ describe('RelationsTable two-way', () => {
 
   it('hides the link on a one-way relation pointing here', async () => {
     vi.mocked(listRelationEnds).mockResolvedValue([
-      endOf({ id: 'r3', sourceEntryId: 'e3', targetEntryId: 'e1', kind: '僱用', createdAt: 1, bidirectional: false }),
+      endOf({ id: 'r3', sourceEntryId: 'e3', targetEntryId: 'e1', kind: '僱用', createdAt: 1, bidirectional: false, aliasesEnabled: true }),
     ])
     const { wrapper } = await mountTable()
     expect(rowFor(wrapper, '僱用')!.find('a.rt__hint').exists()).toBe(false)
@@ -706,8 +742,8 @@ describe('RelationsTable errors', () => {
 })
 
 describe('RelationsTable group relations', () => {
-  const groupOneWay: Relation = { id: 'g1', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '盟約', createdAt: 3, bidirectional: false, origin: 'group' }
-  const groupTwoWay: Relation = { id: 'g2', sourceEntryId: 'e3', targetEntryId: 'e1', kind: '舊識', createdAt: 4, bidirectional: true, origin: 'group' }
+  const groupOneWay: Relation = { id: 'g1', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '盟約', createdAt: 3, bidirectional: false, aliasesEnabled: true, origin: 'group' }
+  const groupTwoWay: Relation = { id: 'g2', sourceEntryId: 'e3', targetEntryId: 'e1', kind: '舊識', createdAt: 4, bidirectional: true, aliasesEnabled: true, origin: 'group' }
 
   function groupRowFor(wrapper: VueWrapper, kind: string) {
     return wrapper.findAll('tbody tr').find((tr) => tr.text().includes(kind) && tr.text().includes('群組 Group'))
@@ -938,7 +974,7 @@ describe('RelationsTable name lists', () => {
 })
 
 describe('RelationsTable group names hint', () => {
-  const groupOneWay: Relation = { id: 'g1', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '盟約', createdAt: 3, bidirectional: false, origin: 'group' }
+  const groupOneWay: Relation = { id: 'g1', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '盟約', createdAt: 3, bidirectional: false, aliasesEnabled: true, origin: 'group' }
   const hint = '稱呼請在群組頁面或繼承後設定 Set aliases in the group page or after inheriting'
 
   it('keeps the hint out of the empty alias cells of a group relation, with no control in them', async () => {
@@ -1107,7 +1143,7 @@ describe('RelationsTable add row fit', () => {
 })
 
 describe('RelationsTable inheritance', () => {
-  const groupRel: Relation = { id: 'g1', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '盟約', createdAt: 3, bidirectional: false, origin: 'group' }
+  const groupRel: Relation = { id: 'g1', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '盟約', createdAt: 3, bidirectional: false, aliasesEnabled: true, origin: 'group' }
   const inheritLabel = '繼承此條目的關係與稱呼 Inherit relations and aliases'
   const hint = '稱呼請在群組頁面或繼承後設定 Set aliases in the group page or after inheriting'
 

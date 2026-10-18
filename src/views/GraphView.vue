@@ -20,6 +20,7 @@ import GraphCanvas from '@/components/graph/GraphCanvas.vue'
 import GraphFilterCard, { type KindRow, type TypeRow } from '@/components/graph/GraphFilterCard.vue'
 import GraphInspector, { type InspectorTarget } from '@/components/graph/GraphInspector.vue'
 import { type Connection, type ConnectionTarget } from '@/graph/connections'
+import { filterAliasesOff } from '@/graph/edgeFilter'
 import { visibleGraph } from '@/graph/filter'
 import { layoutAll, relax, settleLayout, type LayoutLink, type LayoutNode, type Point } from '@/graph/layout'
 import type { PlanEdge, PlanNode } from '@/graph/drawPlan'
@@ -62,6 +63,8 @@ const settings = ref<GraphSettings>(structuredClone(GRAPH_SETTINGS_DEFAULTS))
 const placed = ref(new Map<string, Placed>())
 const selectedId = ref<string | null>(null)
 const focus = ref(false)
+/** Session only: the switch is not stored in graph settings. */
+const showAliasesOff = ref(false)
 const hops = ref(1)
 const canvas = ref<InstanceType<typeof GraphCanvas> | null>(null)
 const pendingPositions = new Map<string, GraphPosition>()
@@ -72,7 +75,8 @@ const loadFailedText = () => label('無法載入關係圖。', 'Could not load t
 const visible = computed(() => {
   if (!graph.value) return { nodes: [], edges: [] }
   const center = focus.value && selectedId.value !== null ? { centerId: selectedId.value, hops: hops.value } : null
-  return visibleGraph(graph.value, settings.value.filters, center)
+  const data = { ...graph.value, edges: filterAliasesOff(graph.value.edges, showAliasesOff.value) }
+  return visibleGraph(data, settings.value.filters, center)
 })
 const overLimit = computed(() => visible.value.nodes.length > MAX_VISIBLE_NODES)
 
@@ -105,6 +109,7 @@ const drawnEdges = computed<PlanEdge[]>(() => {
     targetId: edge.targetId,
     kind: edge.kind,
     bidirectional: edge.bidirectional,
+    aliasesEnabled: edge.aliasesEnabled,
   }))
 })
 
@@ -406,7 +411,9 @@ onBeforeUnmount(() => {
             :settings="settings"
             :types="typeRows"
             :kinds="kindRows"
+            :show-aliases-off="showAliasesOff"
             @change="changeSettings"
+            @aliases-off="showAliasesOff = $event"
             @relayout="relayout"
             @reset="resetForces"
           />

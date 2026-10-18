@@ -10,7 +10,8 @@ use super::open::{DbError, Result};
 use super::relations::{
     Relation, RelationAlias, RelationOrigin, add_editable_relation_alias, check_side, clean,
     clean_kind, delete_editable_relation_alias, delete_relation, relation_from_row,
-    rename_editable_relation_alias, set_relation_bidirectional, update_relation_kind,
+    rename_editable_relation_alias, set_relation_aliases_enabled, set_relation_bidirectional,
+    update_relation_kind,
 };
 use super::tx::begin_write;
 
@@ -25,7 +26,8 @@ const DUPLICATE_RELATION: &str = "此關係已存在 (this relation already exis
 /// dropped. Columns follow `RELATION_COLUMNS`. Callers add their own `WHERE` with `AND`.
 pub(crate) const GROUP_RELATION_VIEW: &str = "SELECT r.id, r.source_entry_id, r.target_entry_id,
     COALESCE(o.kind, r.kind) AS kind, r.created_at,
-    COALESCE(o.bidirectional, r.bidirectional) AS bidirectional
+    COALESCE(o.bidirectional, r.bidirectional) AS bidirectional,
+    COALESCE(o.alias_disabled, r.alias_disabled) AS alias_disabled
   FROM grp.relations r LEFT JOIN main.relation_overrides o ON o.group_relation_id = r.id
   WHERE COALESCE(o.deleted, 0) = 0";
 
@@ -361,6 +363,25 @@ pub fn set_bidirectional(conn: &Connection, id: &str, bidirectional: bool) -> Re
         "INSERT INTO main.relation_overrides (group_relation_id, bidirectional) VALUES (?1, ?2)
          ON CONFLICT(group_relation_id) DO UPDATE SET bidirectional = excluded.bidirectional",
         params![id, bidirectional],
+    )?;
+    let updated =
+        group_relation(&tx, id)?.ok_or_else(|| DbError::NotFound(format!("relation {id}")))?;
+    tx.commit()?;
+    Ok(updated)
+}
+
+/// Shows or hides a relation's alias values. Own relations change their row. A group relation gets an
+/// overlay value, so the group file keeps its own.
+pub fn set_aliases_enabled(conn: &Connection, id: &str, enabled: bool) -> Result<Relation> {
+    if own_relation(conn, id)? {
+        return set_relation_aliases_enabled(conn, id, enabled);
+    }
+    let tx = begin_write(conn)?;
+    editable_group_relation(&tx, id)?;
+    tx.execute(
+        "INSERT INTO main.relation_overrides (group_relation_id, alias_disabled) VALUES (?1, ?2)
+         ON CONFLICT(group_relation_id) DO UPDATE SET alias_disabled = excluded.alias_disabled",
+        params![id, !enabled],
     )?;
     let updated =
         group_relation(&tx, id)?.ok_or_else(|| DbError::NotFound(format!("relation {id}")))?;
@@ -814,6 +835,66 @@ mod tests {
             0
         );
     }
+    #[test]
+    fn alias_switch_needs_an_inherited_end_and_leaves_the_group_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, ann, _, _) = seeded_group(dir.path());
+        let conn = attached(dir.path(), &gpath);
+        let id = group_relation_id(&conn, "師徒");
+        assert!(matches!(
+            set_aliases_enabled(&conn, &id, false),
+            Err(DbError::NotFound(m)) if m.contains("請先繼承此條目")
+        ));
+        inherit(&conn, &ann).unwrap();
+        assert!(!set_aliases_enabled(&conn, &id, false).unwrap().aliases_enabled);
+        assert!(set_aliases_enabled(&conn, &id, true).unwrap().aliases_enabled);
+        assert_eq!(
+            count(&conn, "SELECT count(*) FROM grp.relations WHERE alias_disabled = 1"),
+            0
+        );
+    }
+
+    #[test]
+    fn disabled_group_relation_leaves_alias_options_but_stays_derived() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, ann, bob, _) = seeded_group(dir.path());
+        let conn = attached(dir.path(), &gpath);
+        inherit(&conn, &bob).unwrap();
+        let id = group_relation_id(&conn, "師徒");
+        assert!(alias_options(&conn, &bob).unwrap().iter().any(|o| o.text == "徒弟甲"));
+        set_aliases_enabled(&conn, &id, false).unwrap();
+        assert!(!alias_options(&conn, &bob).unwrap().iter().any(|o| o.text == "徒弟甲"));
+        let derived = crate::db::relations::list_derived_aliases(&conn, &bob).unwrap();
+        let held: Vec<_> = derived
+            .iter()
+            .filter(|a| a.values.iter().any(|v| v.text == "徒弟甲"))
+            .collect();
+        assert_eq!(held.len(), 1);
+        assert!(!held[0].aliases_enabled);
+        assert!(texts(&conn, &bob).contains(&"徒弟甲".to_string()));
+        assert!(texts(&conn, &ann).is_empty());
+    }
+
+    #[test]
+    fn alias_switch_reads_the_group_value_until_the_project_overrides_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gpath, ann, _, _) = seeded_group(dir.path());
+        open_group(&gpath)
+            .unwrap()
+            .execute_batch("UPDATE relations SET alias_disabled = 1 WHERE kind = '師徒'")
+            .unwrap();
+        let conn = attached(dir.path(), &gpath);
+        inherit(&conn, &ann).unwrap();
+        let id = group_relation_id(&conn, "師徒");
+        assert!(!group_relation(&conn, &id).unwrap().unwrap().aliases_enabled);
+        conn.execute(
+            "INSERT INTO main.relation_overrides (group_relation_id, alias_disabled) VALUES (?1, 0)",
+            [&id],
+        )
+        .unwrap();
+        assert!(group_relation(&conn, &id).unwrap().unwrap().aliases_enabled);
+    }
+
     #[test]
     fn move_preview_skips_tombstoned_relations() {
         let dir = tempfile::tempdir().unwrap();

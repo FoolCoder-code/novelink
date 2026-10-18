@@ -450,12 +450,13 @@ mod tests {
         conn.execute_batch(
             "INSERT INTO main.inherited_entries (group_entry_id) VALUES ('gone');
              INSERT INTO main.relation_overrides (group_relation_id, deleted) VALUES ('gone', 1);
+             INSERT INTO main.relation_overrides (group_relation_id, alias_disabled) VALUES ('gone2', 1);
              INSERT INTO main.relation_alias_overrides (group_alias_id, deleted) VALUES ('gone', 1);
              INSERT INTO main.relation_alias_additions (id, group_relation_id, side, text, sort)
                VALUES ('ad1', 'gone', 'target', 'T', 0);",
         )
         .unwrap();
-        assert_eq!(prune_orphan_rows(&conn).unwrap(), 4);
+        assert_eq!(prune_orphan_rows(&conn).unwrap(), 5);
         for table in ["inherited_entries", "relation_overrides", "relation_alias_overrides", "relation_alias_additions"] {
             assert_eq!(count(&conn, &format!("SELECT count(*) FROM main.{table}")), 0, "{table}");
         }

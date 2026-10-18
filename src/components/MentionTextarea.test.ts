@@ -38,7 +38,7 @@ const HERO_ALIASES = [
       { id: 'v1', text: '師父', sort: 0 },
       { id: 'v2', text: '徒弟', sort: 1 },
     ],
-    valueIds: ['v1', 'v2'],
+    valueIds: ['v1', 'v2'], aliasesEnabled: true,
   },
 ] as DerivedAlias[]
 
