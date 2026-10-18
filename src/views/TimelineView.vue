@@ -53,6 +53,7 @@ import {
   keyboardSpan,
   keptPrecision,
   planDragSave,
+  savePrecision,
   rangeIssue,
   sameSpan,
   trackDrag,
@@ -259,7 +260,7 @@ const dragPreview = computed(() => {
   const item = state && events.value.find((e) => e.event.id === state.eventId)
   if (!state?.moved || !item) return null
   const result = dragResult(state, dragAxis.value)
-  return { result, title: item.event.title, issue: saveIssue(item, result.span, result.laneId, precisionOf(scale.value)) }
+  return { result, title: item.event.title, issue: saveIssue(item, result.span, result.laneId, savePrecision(result, item.event.precision, scale.value)) }
 })
 const dragTip = computed(() => (dragPreview.value ? label(...describeSpan(dragPreview.value.result.span, scale.value)) : ''))
 
@@ -761,7 +762,8 @@ async function onDragUp(event: PointerEvent) {
   if (!state.moved) return
   dragClickSuppressed.value = true
   const result = dragResult(state, dragAxis.value)
-  if (result.changed) await commitSpan(state.eventId, result.span, result.laneId, precisionOf(scale.value))
+  const eventPrecision = events.value.find((e) => e.event.id === state.eventId)?.event.precision ?? null
+  if (result.changed) await commitSpan(state.eventId, result.span, result.laneId, savePrecision(result, eventPrecision, scale.value))
 }
 
 function onDragCancel() {

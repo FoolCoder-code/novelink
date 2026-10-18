@@ -55,6 +55,8 @@ export interface DragResult {
   span: Span
   laneId: string | null
   changed: boolean
+  /** Whether the drag moved the dates. A lane-only change keeps the origin span as it is stored. */
+  datesChanged: boolean
 }
 
 /** Width of one scale unit in pixels, at the current zoom. */
@@ -222,11 +224,17 @@ export function cancelDrag(state: DragState): DragState {
 
 /** What releasing the pointer would save. A click or a cancelled drag reports the origin, unchanged. */
 export function dragResult(state: DragState, axis: DragAxis): DragResult {
-  const origin = { span: state.origin, laneId: state.originLaneId, changed: false }
+  const origin = { span: state.origin, laneId: state.originLaneId, changed: false, datesChanged: false }
   if (state.cancelled || !state.moved) return origin
-  const span = candidateSpan(state.kind, state.origin, state.x - state.originX, axis, state.keepFine)
-  const changed = !sameUnits(span, state.origin, axis.scale) || state.laneId !== state.originLaneId
-  return { span, laneId: state.laneId, changed }
+  const dragged = candidateSpan(state.kind, state.origin, state.x - state.originX, axis, state.keepFine)
+  const datesChanged = !sameUnits(dragged, state.origin, axis.scale)
+  const laneChanged = state.laneId !== state.originLaneId
+  return {
+    span: datesChanged ? dragged : state.origin,
+    laneId: state.laneId,
+    changed: datesChanged || laneChanged,
+    datesChanged,
+  }
 }
 
 /** Whether a span has a year the stored value can hold. Returns the message, or null. */
@@ -241,6 +249,11 @@ export function rangeIssue(span: Span): { zh: string; en: string } | null {
 /** The precision an edit keeps: the current one while the start still has its fields, else the scale's. */
 export function keptPrecision(current: Precision | null, start: EventDate, scale: Scale): Precision {
   return current !== null && precisionFits(current, start) ? current : precisionOf(scale)
+}
+
+/** The precision a drag saves. Moved dates take the view's precision. A lane-only change keeps the event's own. */
+export function savePrecision(result: DragResult, current: Precision | null, scale: Scale): Precision {
+  return result.datesChanged ? precisionOf(scale) : keptPrecision(current, result.span.start, scale)
 }
 
 /** The draft a span would save. The event's title, places and people carry over. Call `draftIssue` on the result. */

@@ -192,7 +192,7 @@ describe('TimelineView move and lane change', () => {
     await pointer(body, 'pointermove', 200, 150)
     expect(wrapper.find('[data-lane-key="l2"]').classes()).toContain('tlv__track--target')
     await pointer(body, 'pointerup', 200, 150)
-    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l2', start: full(415) }))
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l2', start: year(415) }))
   })
 
   it('never targets a group lane, which keeps the origin lane', async () => {
@@ -244,6 +244,15 @@ describe('TimelineView move and lane change', () => {
 })
 
 describe('TimelineView inherited events and the open form', () => {
+  it('overrides only the lane when an inherited event is dragged to another lane without moving in time', async () => {
+    events = [evt('g', '群組戰', year(415), year(417), 'l1', 'group')]
+    const { wrapper } = await mountView()
+    stubBands()
+    await dragFrom(evButton(wrapper, '群組戰').element, [200, 50], [200, 150])
+    expect(setEventOverride).toHaveBeenCalledTimes(1)
+    expect(setEventOverride).toHaveBeenCalledWith('g', 'laneId', JSON.stringify('l2'))
+  })
+
   it('overrides the date group and the lane of an inherited event, one field at a time', async () => {
     events = [evt('g', '群組戰', year(415), year(417), 'l1', 'group')]
     const { wrapper } = await mountView()

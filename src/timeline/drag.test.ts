@@ -10,6 +10,7 @@ import {
   draftForSpan,
   dragResult,
   hitLane,
+  savePrecision,
   keyboardAction,
   keyboardSpan,
   keptPrecision,
@@ -346,13 +347,13 @@ describe('drag state machine', () => {
 
   it('reports a click as unchanged', () => {
     const click = beginDrag('e1', 'move', origin, 'l1', { x: 100, y: 10 })
-    expect(dragResult(click, ax)).toEqual({ span: origin, laneId: 'l1', changed: false })
+    expect(dragResult(click, ax)).toEqual({ span: origin, laneId: 'l1', changed: false, datesChanged: false })
   })
 
   it('moves the event to the own lane under the pointer and fills the finer slots', () => {
     const moved = trackDrag(beginDrag('e1', 'move', origin, 'l1', { x: 0, y: 0 }), { x: 130, y: 60 }, { laneId: 'l2', own: true })
     expect(moved.laneId).toBe('l2')
-    expect(dragResult(moved, ax)).toEqual({ span: span(d(417, 4, 1, 0), d(418, 2, 1, 0)), laneId: 'l2', changed: true })
+    expect(dragResult(moved, ax)).toEqual({ span: span(d(417, 4, 1, 0), d(418, 2, 1, 0)), laneId: 'l2', changed: true, datesChanged: true })
   })
 
   it('keeps the origin lane when the pointer is over a group lane, a gap or the unlaned row', () => {
@@ -368,7 +369,7 @@ describe('drag state machine', () => {
 
   it('reports a border drag as the resized span', () => {
     const resize = trackDrag(beginDrag('e1', 'end', origin, 'l1', { x: 0, y: 0 }), { x: 360, y: 0 }, null)
-    expect(dragResult(resize, ax)).toEqual({ span: span(d(417, 3, 1, 0), d(418, 4, 1, 0)), laneId: 'l1', changed: true })
+    expect(dragResult(resize, ax)).toEqual({ span: span(d(417, 3, 1, 0), d(418, 4, 1, 0)), laneId: 'l1', changed: true, datesChanged: true })
   })
 
   it('reports nothing changed when the snapped result covers the origin units', () => {
@@ -382,15 +383,23 @@ describe('drag state machine', () => {
     expect(dragResult(nudged, ax).changed).toBe(false)
   })
 
-  it('saves a lane-only change with complete dates and the origin finer units', () => {
+  it('keeps the origin span as stored on a lane-only change', () => {
     const laneOnly = trackDrag(beginDrag('e1', 'move', span(d(417, 3, 14, 9)), 'l1', { x: 0, y: 0 }), { x: 10, y: 60 }, { laneId: 'l2', own: true })
-    expect(dragResult(laneOnly, ax)).toEqual({ span: span(d(417, 3, 14, 9)), laneId: 'l2', changed: true })
+    expect(dragResult(laneOnly, ax)).toEqual({ span: span(d(417, 3, 14, 9)), laneId: 'l2', changed: true, datesChanged: false })
+  })
+
+  it('saves the view precision for moved dates and the event precision for a lane-only change', () => {
+    const moved = dragResult({ ...beginDrag('e1', 'move', origin, 'l1', { x: 0, y: 0 }), moved: true, x: 130 }, ax)
+    expect(savePrecision(moved, 'hour', 'month')).toBe('month')
+    const laneOnly = dragResult({ ...beginDrag('e1', 'move', span(d(417, 3, 14, 9)), 'l1', { x: 0, y: 0 }), moved: true, laneId: 'l2' }, ax)
+    expect(savePrecision(laneOnly, 'hour', 'month')).toBe('hour')
+    expect(savePrecision(laneOnly, null, 'month')).toBe('month')
   })
 
   it('cancels with the origin and no change, even after movement', () => {
     const moved = trackDrag(beginDrag('e1', 'move', origin, 'l1', { x: 0, y: 0 }), { x: 360, y: 60 }, { laneId: 'l2', own: true })
     const cancelled = cancelDrag(moved)
-    expect(dragResult(cancelled, ax)).toEqual({ span: origin, laneId: 'l1', changed: false })
+    expect(dragResult(cancelled, ax)).toEqual({ span: origin, laneId: 'l1', changed: false, datesChanged: false })
     expect(trackDrag(cancelled, { x: 0, y: 0 }, null)).toBe(cancelled)
   })
 
