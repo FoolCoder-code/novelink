@@ -10,6 +10,7 @@ import { saveEntry } from '@/api/save'
 import { getEntry, listEntryAliases, listEntryValues, type EffectiveAlias, type EffectiveEntry } from '@/api/world'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useLabel } from '@/i18n/label'
+import { systemTypeTitle } from '@/db/typeTitle'
 import type { ListOptions, TableOptions, Value } from '@/db/slots'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
@@ -258,7 +259,7 @@ watch(
         :type-id="typeId"
         :entry-id="entryId"
         :entry-name="primaryName"
-        :type-name="entryType?.name ?? ''"
+        :type-name="entryType ? systemTypeTitle(entryType, label) : ''"
         :type-shape="entryType?.shape ?? 'circle'"
         :type-color="entryType?.color ?? ''"
         :source="entry.source"

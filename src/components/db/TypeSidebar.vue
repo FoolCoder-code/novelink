@@ -9,6 +9,8 @@ import type { EffectiveType } from '@/api/world'
 import type { MenuItem } from '@/composables/menuModel'
 import { useTypeMenu } from '@/composables/useTypeMenu'
 import { useLabel } from '@/i18n/label'
+import { arrangeTypes } from '@/db/typeOrder'
+import { systemTypeTitle } from '@/db/typeTitle'
 import { useDbStore } from '@/stores/db'
 import { useLastEntryStore } from '@/stores/lastEntry'
 import { useSessionStore } from '@/stores/session'
@@ -71,6 +73,7 @@ async function toggleSlots() {
   await router.push(onSlots.value ? (lastEntries.recall(base) ?? base) : `${base}/slots`)
 }
 
+const arranged = computed(() => arrangeTypes(db.types))
 const isProject = computed(() => session.kind !== 'group')
 
 function inheritedLabel(n: number): string {
@@ -146,8 +149,9 @@ function deleteActive() {
     <nav class="dbs__nav" :aria-label="label('類型', 'Types')">
       <ul class="dbs__list">
         <li
-          v-for="t in db.types"
+          v-for="(t, index) in arranged.types"
           :key="t.entryType.id"
+          :class="{ 'dbs__item--divided': index === arranged.pinnedCount && arranged.pinnedCount > 0 }"
           @contextmenu="onRowContext($event, t)"
           @keydown="onRowKey($event, t)"
         >
@@ -159,7 +163,7 @@ function deleteActive() {
               @click="navigate"
             >
               <EntityShape :shape="t.entryType.shape" :color="t.entryType.color" />
-              <span class="dbs__name">{{ t.entryType.name }}</span>
+              <span class="dbs__name">{{ systemTypeTitle(t.entryType, label) }}</span>
               <template v-if="isProject">
                 <span class="dbs__tally">
                   <template v-if="inherited(t) > 0">
@@ -283,6 +287,12 @@ function deleteActive() {
   text-decoration: none;
   cursor: pointer;
   transition: background var(--dur-snap) var(--ease-out);
+}
+/* Separates the pinned event type from the rest; the first row after it carries the rule. */
+.dbs__item--divided {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
 }
 .dbs__row:hover { background: var(--surface-1); }
 /* Keep the 2px ring inside the list; the nav clips outside it. */
