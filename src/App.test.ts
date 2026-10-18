@@ -202,16 +202,31 @@ describe('App sidebar and DB store', () => {
   })
 
   it.each([
+    ['/db', attachedSession],
+    ['/group/db', groupSession],
     ['/timeline', attachedSession],
     ['/graph', attachedSession],
     ['/group/timeline', groupSession],
     ['/group/graph', groupSession],
   ])('puts the version switch above the project button in the sidebar foot on %s', async (path, info) => {
     const { wrapper } = await mountAt(path, info)
-    const foot = wrapper.get('#shell-sidebar .nl-shell__sidebar-foot').element
+    const foot = wrapper.get('.nl-shell__sidebar-foot').element
     const vs = foot.querySelector('.vs')!
     const projects = foot.querySelector('a[href="/projects"]')!
     expect(vs.compareDocumentPosition(projects) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('keeps the DB sidebar content inside the shell-sidebar aside, above the foot', async () => {
+    const { wrapper } = await mountAt('/db', attachedSession)
+    const aside = wrapper.get('aside#shell-sidebar').element
+    expect(aside.querySelector('.dbs')).not.toBeNull()
+    expect(aside.querySelector('.vs')).toBeNull()
+    expect(aside.nextElementSibling?.classList.contains('nl-shell__sidebar-foot')).toBe(true)
+  })
+
+  it('shows no version switch foot on the write page', async () => {
+    const { wrapper } = await mountAt('/write', attachedSession)
+    expect(wrapper.find('.nl-shell__sidebar-foot').exists()).toBe(false)
   })
 
   it('resets the DB store when the open session changes', async () => {
