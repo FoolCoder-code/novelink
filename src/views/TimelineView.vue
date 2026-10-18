@@ -12,6 +12,7 @@ import {
   ZoomOut,
 } from 'lucide-vue-next'
 import {
+  applyEventOverrides,
   createEvent,
   createLane,
   deleteEvent,
@@ -20,8 +21,6 @@ import {
   listLanes,
   renameLane,
   reorderLanes,
-  revertEventOverride,
-  setEventOverride,
   updateEvent,
   type EffectiveEvent,
   type EventDate,
@@ -39,7 +38,7 @@ import TimelineEventList from '@/components/timeline/TimelineEventList.vue'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { labelNow, useLabel } from '@/i18n/label'
 import { formatDate, ordinal } from '@/timeline/date'
-import { draftFromEvent, draftIssue, emptyDraft, planSave, toInput, type EventDraft, type EventField } from '@/timeline/draft'
+import { draftFromEvent, draftIssue, emptyDraft, planSave, toInput, type EventDraft, type EventField, type OverridePlan } from '@/timeline/draft'
 import { ghostSpan } from '@/timeline/ghost'
 import { buildLayout } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
@@ -500,7 +499,7 @@ async function submit(): Promise<boolean> {
     if (mode.value === 'edit' && current) {
       const plan = planSave(current, input)
       if (plan.kind === 'update') await updateEvent(plan.id, input)
-      else for (const o of plan.overrides) await setEventOverride(plan.groupEventId, o.field, o.valueJson)
+      else await writeOverrides(plan)
       await afterWrite(true)
     }
     return true
@@ -535,11 +534,18 @@ function fieldsOf(field: EventField): EventField[] {
   return field === 'start' ? DATE_FIELDS : [field]
 }
 
+/** Saves an inherited event's plan in one call. A plan with nothing to set or clear writes nothing. */
+async function writeOverrides(plan: OverridePlan) {
+  if (Object.keys(plan.set).length + plan.clear.length === 0) return
+  await applyEventOverrides(plan.groupEventId, plan.set, plan.clear)
+}
+
 async function overrideField(field: EventField) {
   const item = selected.value
   if (!item) return
   try {
-    for (const f of fieldsOf(field)) await setEventOverride(item.event.id, f, JSON.stringify(item.event[f]))
+    const set = Object.fromEntries(fieldsOf(field).map((f) => [f, item.event[f]]))
+    await applyEventOverrides(item.event.id, set, [])
     await afterWrite(false)
   } catch (e) {
     toast.pushError(e)
@@ -551,7 +557,7 @@ async function revertField(field: EventField) {
   const item = selected.value
   if (!item) return
   try {
-    for (const f of fieldsOf(field)) await revertEventOverride(item.event.id, f)
+    await applyEventOverrides(item.event.id, {}, fieldsOf(field))
     await afterWrite(true)
   } catch (e) {
     toast.pushError(e)
@@ -730,13 +736,11 @@ async function schedule(item: EffectiveEvent, start: EventDate, laneId: string |
       next.laneId = laneId
       await updateEvent(item.event.id, toInput(next))
     } else {
-      const overrides: [EventField, unknown][] = [
-        ['start', start],
-        ['end', null],
-        ['precision', precisionOf(scale.value)],
-        ['laneId', laneId],
-      ]
-      for (const [field, value] of overrides) await setEventOverride(item.event.id, field, JSON.stringify(value))
+      await applyEventOverrides(
+        item.event.id,
+        { start, end: null, precision: precisionOf(scale.value), laneId },
+        [],
+      )
     }
   } catch (e) {
     toast.pushError(e)
@@ -869,7 +873,7 @@ async function commitSpan(id: string, span: Span, laneId: string | null, precisi
     const input = toInput(draftForSpan(item.event, span, laneId, precision))
     const plan = planDragSave(item, input)
     if (plan.kind === 'update') await updateEvent(plan.id, input)
-    else for (const o of plan.overrides) await setEventOverride(plan.groupEventId, o.field, o.valueJson)
+    else await writeOverrides(plan)
   } catch (e) {
     toast.pushError(e)
     await loadEvents()

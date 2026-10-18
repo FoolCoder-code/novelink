@@ -157,15 +157,22 @@ export function isEditable(event: EffectiveEvent, field: EventField): boolean {
   return event.source === 'own' || event.overriddenFields.includes(field)
 }
 
-export type SavePlan =
-  | { kind: 'update'; id: string; input: EventInput }
-  | { kind: 'override'; groupEventId: string; overrides: { field: EventField; valueJson: string }[] }
+/** An inherited event's write: the fields to set and the fields to clear. It goes to the backend as one call. */
+export interface OverridePlan {
+  kind: 'override'
+  groupEventId: string
+  set: Partial<Record<EventField, unknown>>
+  clear: EventField[]
+}
 
-/** Own events update in place. Inherited events write one override per changed, editable field. */
+export type SavePlan = { kind: 'update'; id: string; input: EventInput } | OverridePlan
+
+/** Own events update in place. Inherited events set every changed, editable field in one plan. */
 export function planSave(event: EffectiveEvent, input: EventInput): SavePlan {
   if (event.source === 'own') return { kind: 'update', id: event.event.id, input }
-  const overrides = OVERRIDABLE_FIELDS.filter(
-    (field) => isEditable(event, field) && JSON.stringify(input[field]) !== JSON.stringify(event.event[field]),
-  ).map((field) => ({ field, valueJson: JSON.stringify(input[field]) }))
-  return { kind: 'override', groupEventId: event.event.id, overrides }
+  const set: Partial<Record<EventField, unknown>> = {}
+  for (const field of OVERRIDABLE_FIELDS) {
+    if (isEditable(event, field) && JSON.stringify(input[field]) !== JSON.stringify(event.event[field])) set[field] = input[field]
+  }
+  return { kind: 'override', groupEventId: event.event.id, set, clear: [] }
 }

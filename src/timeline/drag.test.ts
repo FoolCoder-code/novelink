@@ -451,27 +451,36 @@ describe('planDragSave', () => {
     expect(plan).toEqual({ kind: 'update', id: 'e1', input: input({}) })
   })
 
-  it('overrides the date group when an inherited event moves', () => {
+  it('sets the three date fields together when an inherited event moves', () => {
     const plan = planDragSave(stored({ laneId: 'l1' }, 'group'), input({ laneId: 'l1' }))
-    expect(plan.kind).toBe('override')
-    if (plan.kind !== 'override') return
-    expect(plan.overrides.map((o) => o.field)).toEqual(['start', 'end', 'precision'])
-    expect(plan.overrides[0].valueJson).toBe(JSON.stringify(input({}).start))
+    const dates = input({})
+    expect(plan).toEqual({
+      kind: 'override',
+      groupEventId: 'e1',
+      set: { start: dates.start, end: dates.end, precision: dates.precision },
+      clear: [],
+    })
   })
 
-  it('overrides only the lane when an inherited event changes lane alone', () => {
+  it('sets only the lane when an inherited event changes lane alone', () => {
     const base = stored({}, 'group')
     const sameDates = { ...toInput(draftForSpan(base.event, span(d(417, 3, 14)), 'l1', 'day')), laneId: 'l9' }
-    const plan = planDragSave(base, sameDates)
-    expect(plan).toEqual({ kind: 'override', groupEventId: 'e1', overrides: [{ field: 'laneId', valueJson: '"l9"' }] })
+    expect(planDragSave(base, sameDates)).toEqual({ kind: 'override', groupEventId: 'e1', set: { laneId: 'l9' }, clear: [] })
   })
 
-  it('writes no override when an inherited event is dropped where it was', () => {
+  it('sets the dates and the lane in one plan when both change', () => {
+    const plan = planDragSave(stored({ laneId: 'l1' }, 'group'), input({ laneId: 'l9' }))
+    expect(plan).toMatchObject({ kind: 'override', clear: [], set: { laneId: 'l9', start: input({}).start, end: input({}).end } })
+    expect(Object.keys(plan.kind === 'override' ? plan.set : {}).sort()).toEqual(['end', 'laneId', 'precision', 'start'])
+  })
+
+  it('sets nothing when an inherited event is dropped where it was', () => {
     const base = stored({}, 'group')
     expect(planDragSave(base, toInput(draftForSpan(base.event, span(d(417, 3, 14)), 'l1', 'day')))).toEqual({
       kind: 'override',
       groupEventId: 'e1',
-      overrides: [],
+      set: {},
+      clear: [],
     })
   })
 })
@@ -548,19 +557,12 @@ describe('describeSpan', () => {
   })
 })
 
-/** Applies a plan's overrides in order, as the backend does, and reports whether every intermediate event is valid. */
+/** The backend's check for one write: the plan's fields apply together, then the event is validated once. */
 function applyPlan(stored: EffectiveEvent, plan: SavePlan): { valid: boolean; start: EventDate | null; end: EventDate | null } {
-  let start = stored.event.start
-  let end = stored.event.end
-  let valid = true
-  if (plan.kind === 'update') return { valid, start: plan.input.start, end: plan.input.end }
-  for (const { field, valueJson } of plan.overrides) {
-    const value = JSON.parse(valueJson)
-    if (field === 'start') start = value
-    if (field === 'end') end = value
-    if (start && end && compareDates(end, start) < 0) valid = false
-  }
-  return { valid, start, end }
+  if (plan.kind === 'update') return { valid: true, start: plan.input.start, end: plan.input.end }
+  const start = plan.set.start !== undefined ? (plan.set.start as EventDate | null) : stored.event.start
+  const end = plan.set.end !== undefined ? (plan.set.end as EventDate | null) : stored.event.end
+  return { valid: !(start && end && compareDates(end, start) < 0), start, end }
 }
 
 /** A drag of `kind` on `item` by `dx` pixels, planned as the view would save it. Null when the drop writes nothing. */
@@ -576,19 +578,23 @@ function dropPlan(item: EffectiveEvent, scale: Scale, kind: DragKind, dx: number
 
 const DRAG_SCALES: Scale[] = ['hour', 'day', 'month', 'quarter', 'year']
 
-describe('planDragSave write order', () => {
-  it('writes the end first when an inherited range moves past its stored end', () => {
+describe('planDragSave is one write', () => {
+  it('moves an inherited range past its stored end in one valid set', () => {
     const item = stored({ start: d(415), end: d(416), precision: 'year' }, 'group')
     const drop = dropPlan(item, 'year', 'move', 3 * pxPerYear('year'), false)!
     expect(drop.issue).toBeNull()
-    expect(drop.plan).toMatchObject({ kind: 'override', overrides: [{ field: 'end' }, { field: 'start' }, { field: 'precision' }] })
+    expect(drop.plan).toMatchObject({
+      kind: 'override',
+      clear: [],
+      set: { start: drop.result.span.start, end: drop.result.span.end, precision: 'year' },
+    })
     expect(applyPlan(item, drop.plan)).toEqual({ valid: true, start: drop.result.span.start, end: drop.result.span.end })
   })
 
-  it('writes the start first when an inherited range moves earlier', () => {
+  it('moves an inherited range earlier in one valid set', () => {
     const item = stored({ start: d(415), end: d(420), precision: 'year' }, 'group')
     const drop = dropPlan(item, 'year', 'move', -2 * pxPerYear('year'), false)!
-    expect(drop.plan).toMatchObject({ kind: 'override', overrides: [{ field: 'start' }, { field: 'end' }, { field: 'precision' }] })
+    expect(drop.plan).toMatchObject({ kind: 'override', clear: [], set: { start: drop.result.span.start, end: drop.result.span.end, precision: 'year' } })
     expect(applyPlan(item, drop.plan).valid).toBe(true)
   })
 
@@ -619,6 +625,7 @@ describe('randomized drags', () => {
         continue
       }
       written++
+      if (item.source !== 'own') expect(drop.plan).toMatchObject({ kind: 'override', clear: [] })
       const applied = applyPlan(item, drop.plan)
       expect(applied.valid, JSON.stringify({ item: item.event, kind, scale, span: drop.result.span })).toBe(true)
       expect(applied.end).toEqual(drop.result.span.end)

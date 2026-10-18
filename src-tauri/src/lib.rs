@@ -96,6 +96,7 @@ pub fn run() {
             commands::relations_events::event_delete,
             commands::relations_events::event_override_set,
             commands::relations_events::event_override_revert,
+            commands::relations_events::event_overrides_apply,
             commands::relations_events::event_overrides_list,
             commands::relations_events::events_list,
             commands::relations_events::events_unscheduled,

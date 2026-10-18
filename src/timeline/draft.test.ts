@@ -114,21 +114,19 @@ describe('edit routing for inherited events', () => {
     expect(planSave(eventOf('own'), input)).toEqual({ kind: 'update', id: 'g1', input })
   })
 
-  it('plans one override per changed, editable field of an inherited event', () => {
+  it('plans one set holding every changed, editable field of an inherited event', () => {
     const event = eventOf('overridden', ['title', 'description'])
     const input = toInput(draftWith({ title: '新標題', description: '新描述', start: { year: 417, month: 3, day: 14, hour: null } }))
     expect(planSave(event, input)).toEqual({
       kind: 'override',
       groupEventId: 'g1',
-      overrides: [
-        { field: 'title', valueJson: '"新標題"' },
-        { field: 'description', valueJson: '"新描述"' },
-      ],
+      set: { title: '新標題', description: '新描述' },
+      clear: [],
     })
   })
 
   it('drops changes to fields that are not overridden, so the group value stays', () => {
     const plan = planSave(eventOf('group'), toInput(draftWith({ title: '改了' })))
-    expect(plan).toEqual({ kind: 'override', groupEventId: 'g1', overrides: [] })
+    expect(plan).toEqual({ kind: 'override', groupEventId: 'g1', set: {}, clear: [] })
   })
 })

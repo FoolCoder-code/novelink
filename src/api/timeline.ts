@@ -224,6 +224,15 @@ export async function setEventOverride(
   return recordSaved(call<void>('event_override_set', { groupEventId, field, valueJson }))
 }
 
+/** Sets and clears overrides of one inherited event in one backend write. The backend checks the result once. */
+export async function applyEventOverrides(
+  eventId: string,
+  set: Record<string, unknown>,
+  clear: string[],
+): Promise<void> {
+  return recordSaved(call<void>('event_overrides_apply', { eventId, set, clear }))
+}
+
 export async function revertEventOverride(groupEventId: string, field: string): Promise<void> {
   return recordSaved(call<void>('event_override_revert', { groupEventId, field }))
 }

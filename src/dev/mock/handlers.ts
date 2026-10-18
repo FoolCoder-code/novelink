@@ -459,6 +459,7 @@ export const HANDLERS: Record<string, Handler> = {
   event_get: (args, world) => requireEvent(world, arg<string>(args, 'id')),
   event_override_set: () => undefined,
   event_override_revert: () => undefined,
+  event_overrides_apply: () => undefined,
   event_overrides_list: (args, world) => requireEvent(world, arg<string>(args, 'groupEventId')).overriddenFields,
   events_list: (args, world) => {
     const laneId = arg<string | null>(args, 'laneId') ?? null
