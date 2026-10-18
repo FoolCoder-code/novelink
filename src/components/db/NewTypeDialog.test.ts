@@ -203,6 +203,26 @@ describe('NewTypeDialog custom color', () => {
     expect(colorOptions()[5].getAttribute('role')).toBe('radio')
   })
 
+  it('wraps the whole custom chip in a label around the color input', () => {
+    setup()
+    expect(colorOptions()[5].tagName).toBe('LABEL')
+    expect(colorOptions()[5].querySelector('.nl-newtype__picker')).toBe(picker())
+  })
+
+  it('opens the color input when the chip text is clicked', () => {
+    setup()
+    const opened = vi.fn()
+    picker().addEventListener('click', opened)
+    colorOptions()[5].querySelector('.nl-newtype__text')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    expect(opened).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the color input focusable on its own', () => {
+    setup()
+    picker().focus()
+    expect(document.activeElement).toBe(picker())
+  })
+
   it('shows the default grey dot until a color is picked', async () => {
     setup()
     const dotFill = () => colorOptions()[5].querySelector('svg')!.getAttribute('style') ?? ''

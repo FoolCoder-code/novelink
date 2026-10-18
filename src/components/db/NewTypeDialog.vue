@@ -253,7 +253,7 @@ function trapTab(e: KeyboardEvent) {
               <EntityShape :shape="shape" :color="c.value" />
               {{ c.label }}
             </button>
-            <span
+            <label
               role="radio"
               class="nl-newtype__option"
               :aria-checked="colorChoice === CUSTOM ? 'true' : 'false'"
@@ -263,16 +263,16 @@ function trapTab(e: KeyboardEvent) {
             >
               <span class="nl-newtype__swatch">
                 <EntityShape :shape="shape" :color="customColor" :size="12" />
-                <input
-                  class="nl-newtype__picker"
-                  type="color"
-                  :aria-label="label('自訂顏色', 'Custom color')"
-                  :value="customColor"
-                  @input="onCustomInput"
-                />
               </span>
-              {{ label('自訂', 'Custom') }}
-            </span>
+              <span class="nl-newtype__text">{{ label('自訂', 'Custom') }}</span>
+              <input
+                class="nl-newtype__picker"
+                type="color"
+                :aria-label="label('自訂顏色', 'Custom color')"
+                :value="customColor"
+                @input="onCustomInput"
+              />
+            </label>
           </div>
         </div>
 
@@ -350,6 +350,7 @@ function trapTab(e: KeyboardEvent) {
 }
 
 .nl-newtype__option {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -373,29 +374,28 @@ function trapTab(e: KeyboardEvent) {
   color: var(--ink);
 }
 
+.nl-newtype__option:has(.nl-newtype__picker:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 .nl-newtype__swatch {
-  position: relative;
   display: inline-flex;
   width: 12px;
   height: 12px;
   border-radius: 2px;
 }
 
-.nl-newtype__swatch:has(.nl-newtype__picker:focus-visible) {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
 .nl-newtype__picker {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
   padding: 0;
   border: 0;
-  opacity: 0;
-  cursor: pointer;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .nl-newtype__preview {
