@@ -22,6 +22,7 @@ import GraphInspector, { type InspectorRelation, type InspectorTarget } from '@/
 import { visibleGraph } from '@/graph/filter'
 import { layoutAll, relax, settleLayout, type LayoutLink, type LayoutNode, type Point } from '@/graph/layout'
 import type { PlanEdge, PlanNode } from '@/graph/drawPlan'
+import type { MovedPoint } from '@/graph/physics'
 import { useEntryNavigation } from '@/composables/useEntryNavigation'
 import { useLabel } from '@/i18n/label'
 import { useSessionStore } from '@/stores/session'
@@ -83,7 +84,16 @@ const drawnNodes = computed<PlanNode[]>(() => {
   return visible.value.nodes.map((node) => {
     const type = typeOf(node.typeId)
     const at = placed.value.get(node.id) ?? { x: 0, y: 0, pinned: false }
-    return { id: node.id, name: node.name, shape: type.shape, color: type.color, hasImage: node.hasImage, x: at.x, y: at.y }
+    return {
+      id: node.id,
+      name: node.name,
+      shape: type.shape,
+      color: type.color,
+      hasImage: node.hasImage,
+      x: at.x,
+      y: at.y,
+      pinned: at.pinned,
+    }
   })
 })
 
@@ -254,6 +264,22 @@ function onDragEnd(id: string) {
   queuePositionSave([id])
 }
 
+/** Runs every frame while followers move. One replacement of the map keeps it to a single reactive update. */
+function onFollow(moves: MovedPoint[]) {
+  const next = new Map(placed.value)
+  for (const move of moves) next.set(move.id, { x: move.x, y: move.y, pinned: next.get(move.id)?.pinned ?? false })
+  placed.value = next
+}
+
+/** Followers are unpinned by definition. A pinned node is left to the drag path that owns it. */
+function onFollowEnd(moves: MovedPoint[]) {
+  const free = moves.filter((move) => placed.value.get(move.id)?.pinned !== true)
+  const next = new Map(placed.value)
+  for (const move of free) next.set(move.id, { x: move.x, y: move.y, pinned: false })
+  placed.value = next
+  queuePositionSave(free.map((move) => move.id))
+}
+
 async function relayout() {
   if (!graph.value) return
   layoutRound++
@@ -355,9 +381,12 @@ onBeforeUnmount(() => {
           :edges="drawnEdges"
           :selected-id="selectedId"
           :display="settings.display"
+          :forces="settings.forces"
           @select="selectedId = $event"
           @drag="onDrag"
           @drag-end="onDragEnd"
+          @follow="onFollow"
+          @follow-end="onFollowEnd"
         />
 
         <div class="graph-stage__dock">
