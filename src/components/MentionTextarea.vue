@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { convertLiteralMentions, resolveMention, resolveMentionIds, type IdResolution } from '@/api/mention'
+import { convertLiteralMentions, resolveMention, resolveMentionIds } from '@/api/mention'
 import { listEntrySummaries, type EntrySummary } from '@/api/summary'
 import { listDerivedAliases, type DerivedAlias } from '@/api/timeline'
 import './mentionStyle.css'
@@ -16,17 +16,15 @@ import {
   mentionRefs,
   refKey,
   replaceToken,
-  storedParts,
   stripStray,
   toStored,
-  type Anchor,
   type AnchoredText,
   type Edit,
   type MentionRef,
   type Placeholders,
   type ResolvedMention,
 } from '@/mention/anchors'
-import { gapsOf, literalOf, storedOf } from '@/mention/literal'
+import { editModelOf, gapsOf, literalFor, literalOf, storedOf, unanchorBeforeColon, type Literal } from '@/mention/literal'
 import { pickerAction } from '@/mention/pickerKeys'
 import { useToastStore } from '@/stores/toast'
 import { dimSpans, mirrorTail, spansOf, type Span } from '@/mention/spans'
@@ -77,13 +75,6 @@ interface AnchorMenu {
 interface TextRange {
   start: number
   end: number
-}
-
-interface Literal {
-  /** Null when the reference has no literal form, for example a removed entry. */
-  text: string | null
-  /** Text shown in the rendered view for the reference. */
-  shown: string
 }
 
 const area = ref<HTMLTextAreaElement | null>(null)
@@ -243,33 +234,7 @@ async function beginEdit() {
  */
 async function editModel(at?: number): Promise<{ model: AnchoredText; caret?: number }> {
   const source = stored.value
-  const literals = await literalsFor(mentionRefs(source))
-  const shown = rendered.value.anchors
-  const anchors: Anchor[] = []
-  let display = ''
-  let renderedAt = 0
-  let refIndex = 0
-  let caret: number | undefined
-  for (const part of storedParts(source)) {
-    if ('text' in part) {
-      if (caret === undefined && at !== undefined && at >= renderedAt && at <= renderedAt + part.text.length) {
-        caret = display.length + at - renderedAt
-      }
-      display += part.text
-      renderedAt += part.text.length
-      continue
-    }
-    const width = shown[refIndex++]?.length ?? 0
-    const lit = literals.get(refKey(part.ref)) ?? { text: null, shown: '' }
-    const text = lit.text ?? lit.shown
-    if (caret === undefined && at !== undefined && at >= renderedAt && at <= renderedAt + width) {
-      caret = at < renderedAt + width / 2 ? display.length : display.length + text.length
-    }
-    anchors.push({ start: display.length, length: text.length, ref: part.ref, missing: false })
-    display += text
-    renderedAt += width
-  }
-  return { model: { display, anchors }, caret }
+  return editModelOf(source, rendered.value.anchors, await literalsFor(mentionRefs(source)), at)
 }
 
 async function literalsFor(refs: MentionRef[]): Promise<Map<string, Literal>> {
@@ -279,26 +244,10 @@ async function literalsFor(refs: MentionRef[]): Promise<Map<string, Literal>> {
   const holders = [...new Set(refs.flatMap((r) => (r.aliasValueId ? [r.entryId] : [])))]
   const aliases = new Map<string, DerivedAlias[]>()
   for (const id of holders) aliases.set(id, await listDerivedAliases(id))
-  refs.forEach((ref, i) => out.set(refKey(ref), literalFor(ref, results[i], aliases.get(ref.entryId) ?? [])))
+  refs.forEach((ref, i) =>
+    out.set(refKey(ref), literalFor(ref, results[i], aliases.get(ref.entryId) ?? [], placeholders.value)),
+  )
   return out
-}
-
-function literalFor(ref: MentionRef, r: IdResolution, aliases: DerivedAlias[]): Literal {
-  const p = placeholders.value
-  const shown = r.displayText || (r.status === 'ok' ? r.name || p.pending : r.status === 'entryMissing' ? p.entryMissing : p.aliasMissing)
-  if (r.status !== 'ok' || !r.handle) return { text: null, shown }
-  if (!ref.aliasValueId) return { text: literalOf(r.handle), shown }
-  const id = ref.aliasValueId
-  const alias = aliases.find((a) => a.valueIds.includes(id))
-  if (!alias) return { text: null, shown }
-  const idx = alias.valueIds.indexOf(id) + 1
-  return { text: literalOf(r.handle, { head: alias.head, other: alias.otherHandle, idx }), shown }
-}
-
-/** An anchor that a colon follows is the start of a longer literal, so it reverts to text and converts with the rest. */
-function unanchorBeforeColon(model: AnchoredText): AnchoredText {
-  const anchors = model.anchors.filter((a) => !/^[:：]/.test(model.display.slice(a.start + a.length)))
-  return { display: model.display, anchors }
 }
 
 /** Stored text for the edited literal. Each run converts on its own, and anchors keep their tokens. */
