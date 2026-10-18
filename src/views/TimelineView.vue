@@ -34,6 +34,7 @@ import LaneMenu, { type LaneOption } from '@/components/timeline/LaneMenu.vue'
 import TimelineLegend from '@/components/timeline/TimelineLegend.vue'
 import TimelineOrigin from '@/components/timeline/TimelineOrigin.vue'
 import TimelineEventForm, { type EventFormMode } from '@/components/timeline/TimelineEventForm.vue'
+import TimelineEventSidebar from '@/components/timeline/TimelineEventSidebar.vue'
 import TimelineEventList from '@/components/timeline/TimelineEventList.vue'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { labelNow, useLabel } from '@/i18n/label'
@@ -90,6 +91,7 @@ import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
 import { isKeybindHeld, TIMELINE_KEEP_FINE, useKeybindsStore, type ModifierState } from '@/stores/keybinds'
 import { useSessionStore } from '@/stores/session'
+import { useTimelineLayoutStore } from '@/stores/timelineLayout'
 import { useToastStore } from '@/stores/toast'
 
 type PanelMode = 'idle' | 'create' | 'view' | 'edit'
@@ -110,7 +112,6 @@ interface ChipDrag {
   moved: boolean
 }
 
-const ROW_PX = 56
 /** Width of a point marker. A range can never be drawn narrower. */
 const MARKER_PX = 28
 /** Stands for scheduled events whose lane is unknown. */
@@ -121,6 +122,7 @@ const DATE_FIELDS: EventField[] = ['start', 'end', 'precision']
 const label = useLabel()
 const session = useSessionStore()
 const toast = useToastStore()
+const timelineLayout = useTimelineLayoutStore()
 const dirtyStore = useDirtyStore()
 const confirm = useConfirmStore()
 
@@ -181,7 +183,7 @@ const sortOptions = computed<ViewBarOption[]>(() => [
 
 const selected = computed(() => events.value.find((e) => e.event.id === selectedId.value) ?? null)
 const layout = computed(() =>
-  buildLayout(events.value, lanes.value, scale.value, zoom.value, { start: viewStart.value, years: viewportPx.value / (pxPerYear(scale.value) * zoom.value) }),
+  buildLayout(events.value, lanes.value, scale.value, zoom.value, { start: viewStart.value, years: viewportPx.value / (pxPerYear(scale.value) * zoom.value) }, timelineLayout.rowGap),
 )
 const axisSpan = computed<AxisSpan>(() => ({
   from: layout.value.from,
@@ -368,6 +370,13 @@ function scrollBy(units: number) {
   viewStart.value = stepStart(windowStart.value, units, scale.value, axisSpan.value)
 }
 
+/** Scrolls the window so a scheduled event sits near its centre. Unscheduled events have no place on the axis. */
+function revealEvent(item: EffectiveEvent) {
+  if (item.event.start === null) return
+  const target = ordinal(item.event.start) - axisSpan.value.viewYears / 2
+  scrollBy(Math.round((target - windowStart.value) * ticksPerYear(scale.value)))
+}
+
 function canScrollBy(units: number): boolean {
   return stepStart(windowStart.value, units, scale.value, axisSpan.value) !== windowStart.value
 }
@@ -474,6 +483,11 @@ function startCreate(next: EventDraft) {
 
 function openCreate() {
   startCreate(emptyDraft())
+}
+
+function selectFromList(item: EffectiveEvent) {
+  openEvent(item)
+  revealEvent(item)
 }
 
 function openEvent(item: EffectiveEvent) {
@@ -1123,7 +1137,7 @@ onMounted(async () => {
               class="tlv__track"
               :data-lane-key="laneKeyOf(lane.laneId)"
               :class="{ 'tlv__track--target': isDragTarget(lane.laneId) }"
-              :style="{ width: `${layout.width}px`, height: `${lane.rows * ROW_PX + 8}px`, backgroundSize: `${tickPx}px 100%`, transform: trackTransform }"
+              :style="{ width: `${layout.width}px`, height: `${lane.rows * layout.rowPx + 8}px`, backgroundSize: `${tickPx}px 100%`, transform: trackTransform }"
               @pointerdown="onTrackDown($event, lane.laneId)"
               @pointermove="onTrackMove"
               @pointerup="onTrackUp"
@@ -1152,7 +1166,7 @@ onMounted(async () => {
                 }"
                 :style="{
                   left: `${item.x}px`,
-                  top: `${item.row * ROW_PX + 4}px`,
+                  top: `${item.row * layout.rowPx + 4}px`,
                   width: item.event.event.end ? `${item.width}px` : undefined,
                 }"
                 :aria-pressed="item.event.event.id === selectedId"
@@ -1251,6 +1265,16 @@ onMounted(async () => {
 
     </div>
   </section>
+
+  <Teleport defer to="#shell-sidebar">
+    <TimelineEventSidebar
+      :events="events"
+      :lanes="lanes"
+      :project-scope="projectScope"
+      :selected-id="selectedId"
+      @select="selectFromList"
+    />
+  </Teleport>
 
   <Teleport defer to="#shell-inspector">
     <section v-if="panelOpen || laneFormOpen" class="tlv__inspector" :aria-label="label('時間軸面板', 'Timeline panel')">

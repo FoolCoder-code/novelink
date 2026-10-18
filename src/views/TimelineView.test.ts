@@ -97,7 +97,7 @@ function inspector(): DOMWrapper<Element> {
 }
 
 beforeEach(() => {
-  document.body.innerHTML = '<aside id="shell-inspector"></aside>'
+  document.body.innerHTML = '<aside id="shell-sidebar"></aside><aside id="shell-inspector"></aside>'
   vi.mocked(listLanes).mockResolvedValue([
     { id: 'l1', name: '主線', sort: 0, origin: 'own' },
     { id: 'l2', name: '林默', sort: 1, origin: 'own' },
@@ -950,3 +950,54 @@ async function addNewEvent(wrapper: { findAll: (selector: string) => DOMWrapper<
   await wrapper.findAll('button').find((b) => b.text().startsWith('新增事件'))!.trigger('click')
   await flushPromises()
 }
+
+describe('timeline event list and row gap', () => {
+  afterEach(() => localStorage.removeItem('novelink.timelineRowGap'))
+
+  it('lists every event, unscheduled ones included, in the shell sidebar', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', null, null)]
+    const { wrapper } = await mountView()
+    expect(document.querySelectorAll('#shell-sidebar .tls__row')).toHaveLength(2)
+    wrapper.unmount()
+  })
+
+  it('opens the panel for the event picked in the list', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1')]
+    const { wrapper } = await mountView()
+    document.querySelector<HTMLElement>('#shell-sidebar .tls__row')!.click()
+    await flushPromises()
+    expect(document.querySelector('#shell-inspector .tlv__inspector')).not.toBeNull()
+    wrapper.unmount()
+  })
+
+  it('scrolls the window toward a scheduled event picked in the list', async () => {
+    const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(600)
+    try {
+      events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(440, 1), 'l1')]
+      const { wrapper } = await mountView()
+      const before = (wrapper.find('.tlv__track--axis').element as HTMLElement).style.transform
+      document.querySelectorAll<HTMLElement>('#shell-sidebar .tls__row')[1]!.click()
+      await flushPromises()
+      expect((wrapper.find('.tlv__track--axis').element as HTMLElement).style.transform).not.toBe(before)
+      wrapper.unmount()
+    } finally {
+      width.mockRestore()
+    }
+  })
+
+  it('stacks a second row 56px below the first by default', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(415, 1), 'l1')]
+    const { wrapper } = await mountView()
+    expect((wrapper.find('[data-event-id="b"]').element as HTMLElement).style.top).toBe('60px')
+    wrapper.unmount()
+  })
+
+  it('stacks a second row at the saved row gap', async () => {
+    localStorage.setItem('novelink.timelineRowGap', '24')
+    events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(415, 1), 'l1')]
+    const { wrapper } = await mountView()
+    expect((wrapper.find('[data-event-id="b"]').element as HTMLElement).style.top).toBe('76px')
+    expect((wrapper.find('[data-lane-key="l1"]').element as HTMLElement).style.height).toBe('152px')
+    wrapper.unmount()
+  })
+})
