@@ -5,7 +5,6 @@ import { ArrowDown, Plus, SlidersHorizontal } from 'lucide-vue-next'
 import EntityShape from '@/components/db/EntityShape.vue'
 import EntryContextMenu from '@/components/db/EntryContextMenu.vue'
 import NewTypeDialog from '@/components/db/NewTypeDialog.vue'
-import VersionSwitch from '@/components/db/VersionSwitch.vue'
 import type { EffectiveType } from '@/api/world'
 import { useTypeMenu, type TypeMenuItemId } from '@/composables/useTypeMenu'
 import { useLabel } from '@/i18n/label'
@@ -142,7 +141,6 @@ function deleteActive() {
   <div class="dbs">
     <div class="dbs__head">
       <h2 class="dbs__title">{{ label('設定庫', 'DB') }}</h2>
-      <VersionSwitch />
     </div>
     <nav class="dbs__nav" :aria-label="label('類型', 'Types')">
       <ul class="dbs__list">
