@@ -21,9 +21,9 @@ function displacement(sim: Simulation, id: string, from: { x: number; y: number 
 /** A chain a-b plus a separate node c far away, already at rest. */
 function chainAndStranger(forces: GraphForces) {
   const nodes: SimNode[] = [
-    { id: 'a', x: 0, y: 0, pinned: false },
-    { id: 'b', x: 250, y: 0, pinned: false },
-    { id: 'c', x: 0, y: 400, pinned: false },
+    { id: 'a', x: 0, y: 0 },
+    { id: 'b', x: 250, y: 0 },
+    { id: 'c', x: 0, y: 400 },
   ]
   const links: LayoutLink[] = [{ source: 'a', target: 'b' }]
   return settled(nodes, links, forces)
@@ -80,8 +80,8 @@ describe('Simulation release of a dragged node', () => {
 
   it('lets an isolated node released next to another push that node', () => {
     const nodes: SimNode[] = [
-      { id: 'x', x: 0, y: 0, pinned: false },
-      { id: 'y', x: 0, y: 400, pinned: false },
+      { id: 'x', x: 0, y: 0 },
+      { id: 'y', x: 0, y: 400 },
     ]
     const sim = settled(nodes, [], NO_CENTER)
     const neighborBefore = sim.position('x')!
@@ -92,34 +92,19 @@ describe('Simulation release of a dragged node', () => {
     expect(displacement(sim, 'x', neighborBefore)).toBeGreaterThan(1)
   })
 
-  it('reports an isolated node as unpinned after release', () => {
-    const sim = chainAndStranger(FULL)
-    sim.drag('c', 0, 900)
-    sim.release()
-    expect(sim.isPinned('c')).toBe(false)
-  })
-
-  it('keeps a linked node pinned after release', () => {
+  it('keeps a linked node moving after release', () => {
     const sim = chainAndStranger(FULL)
     sim.drag('a', -300, 0)
+    sim.advance(10)
     sim.release()
-    expect(sim.isPinned('a')).toBe(true)
+    const released = sim.position('a')!
+    sim.advance(60)
+    expect(displacement(sim, 'a', released)).toBeGreaterThan(1)
   })
+
 })
 
-describe('Simulation pins and finiteness', () => {
-  it('never moves a pinned node', () => {
-    const nodes: SimNode[] = [
-      { id: 'a', x: 0, y: 0, pinned: false },
-      { id: 'p', x: 250, y: 0, pinned: true },
-    ]
-    const sim = settled(nodes, [{ source: 'a', target: 'p' }], FULL)
-    sim.drag('a', -400, 90)
-    sim.advance(80)
-    expect(sim.position('p')).toEqual({ x: 250, y: 0 })
-    expect(sim.movedPoints().map((point) => point.id)).not.toContain('p')
-  })
-
+describe('Simulation finiteness', () => {
   it('keeps every position finite under a large drag', () => {
     const sim = chainAndStranger(FULL)
     sim.drag('a', 1e6, -1e6)
@@ -163,7 +148,7 @@ describe('Simulation settling', () => {
   })
 
   it('rests immediately when nothing is moving', () => {
-    const sim = new Simulation([{ id: 'a', x: 0, y: 0, pinned: true }], [], FULL)
+    const sim = new Simulation([{ id: 'a', x: 0, y: 0 }], [], FULL)
     expect(sim.step()).toBe(false)
   })
 })
@@ -176,7 +161,6 @@ describe('Simulation performance', () => {
       id: `n${i}`,
       x: (rng() - 0.5) * 3000,
       y: (rng() - 0.5) * 3000,
-      pinned: false,
     }))
     const links: LayoutLink[] = Array.from({ length: count * 2 }, () => ({
       source: `n${Math.floor(rng() * count)}`,
