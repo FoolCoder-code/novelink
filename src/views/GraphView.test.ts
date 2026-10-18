@@ -174,6 +174,32 @@ describe('GraphView placement and persistence', () => {
     expect(vi.mocked(setGraphSettings).mock.calls[0][0]).toMatchObject({ filters: { typeIds: ['loc'] } })
   })
 
+  it('starts the alias switch from the saved filters', async () => {
+    const saved = structuredClone(GRAPH_SETTINGS_DEFAULTS)
+    saved.filters.showAliasOff = true
+    vi.mocked(getGraphSettings).mockResolvedValueOnce(saved)
+    const wrapper = mountView()
+    await settle()
+    expect((wrapper.find('input[data-testid="aliases-off"]').element as HTMLInputElement).checked).toBe(true)
+  })
+
+  it('saves the alias switch with the filters after the debounce', async () => {
+    const wrapper = mountView()
+    await settle()
+    await wrapper.find('input[data-testid="aliases-off"]').setValue(true)
+    await settle(300)
+    expect(vi.mocked(setGraphSettings).mock.calls.at(-1)![0]).toMatchObject({ filters: { showAliasOff: true } })
+  })
+
+  it('shows one error toast when the settings write fails', async () => {
+    vi.mocked(setGraphSettings).mockRejectedValueOnce(new Error('disk full'))
+    const wrapper = mountView()
+    await settle()
+    await wrapper.find('input[data-testid="aliases-off"]').setValue(true)
+    await settle(300)
+    expect(useToastStore().current?.kind).toBe('error')
+  })
+
   it('re-lays out every node after a force change, including ones stored as pinned', async () => {
     vi.mocked(getGraphPositions).mockResolvedValueOnce([
       { entryId: 'a', x: 10, y: 20, pinned: true },

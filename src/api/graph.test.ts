@@ -81,7 +81,7 @@ describe('graph settings defaults', () => {
         compared++
       }
     }
-    expect(compared).toBe(11)
+    expect(compared).toBe(12)
   })
 })
 

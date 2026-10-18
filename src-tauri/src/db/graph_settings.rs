@@ -18,6 +18,8 @@ pub struct Filters {
     pub type_ids: Vec<String>,
     pub relation_kinds: Vec<String>,
     pub search: String,
+    #[serde(default, deserialize_with = "bool_or_false")]
+    pub show_alias_off: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -64,6 +66,7 @@ impl Default for Filters {
             type_ids: Vec::new(),
             relation_kinds: Vec::new(),
             search: String::new(),
+            show_alias_off: false,
         }
     }
 }
@@ -100,6 +103,11 @@ impl Default for GraphSettings {
             forces: Forces::default(),
         }
     }
+}
+
+/// A stored non-boolean reads as false, so one bad flag does not drop the other filters.
+fn bool_or_false<'de, D: serde::Deserializer<'de>>(de: D) -> std::result::Result<bool, D::Error> {
+    Ok(Value::deserialize(de)?.as_bool().unwrap_or(false))
 }
 
 fn invalid(what: &str, reason: impl std::fmt::Display) -> DbError {
@@ -247,6 +255,38 @@ mod tests {
         assert_eq!(settings.display.label_fade_threshold, 0.5);
         assert_eq!(settings.forces.center_strength, 0.52);
         assert_eq!(settings.forces.link_distance, 250.0);
+        assert!(!settings.filters.show_alias_off);
+    }
+
+    #[test]
+    fn show_alias_off_round_trips() {
+        let (_dir, conn) = fixture();
+        settings_patch(&conn, &patch(r#"{"filters":{"showAliasOff":true}}"#)).unwrap();
+        let reopened = settings_get(&conn).unwrap();
+        assert!(reopened.filters.show_alias_off);
+        settings_patch(&conn, &patch(r#"{"filters":{"showAliasOff":false}}"#)).unwrap();
+        assert!(!settings_get(&conn).unwrap().filters.show_alias_off);
+    }
+
+    #[test]
+    fn filters_saved_before_the_flag_read_it_as_false() {
+        let (_dir, conn) = fixture();
+        let old = r#"{"showOrphans":false,"typeIds":["t1"],"relationKinds":[],"search":"ann"}"#;
+        store_raw(&conn, "filters", old);
+        let filters = settings_get(&conn).unwrap().filters;
+        assert!(!filters.show_alias_off);
+        assert!(!filters.show_orphans);
+        assert_eq!(filters.search, "ann");
+    }
+
+    #[test]
+    fn a_non_boolean_flag_reads_as_false_and_keeps_the_other_filters() {
+        let (_dir, conn) = fixture();
+        let bad = r#"{"showOrphans":true,"typeIds":[],"relationKinds":["隸屬"],"search":"","showAliasOff":"yes"}"#;
+        store_raw(&conn, "filters", bad);
+        let filters = settings_get(&conn).unwrap().filters;
+        assert!(!filters.show_alias_off);
+        assert_eq!(filters.relation_kinds, ["隸屬"]);
     }
 
     #[test]
@@ -335,14 +375,19 @@ mod tests {
         ));
     }
 
+    fn store_raw(conn: &Connection, key: &str, json: &str) {
+        conn.execute(
+            "INSERT INTO graph_settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, json],
+        )
+        .unwrap();
+    }
+
     #[test]
     fn a_corrupt_stored_value_is_an_error() {
         let (_dir, conn) = fixture();
-        conn.execute(
-            "INSERT INTO graph_settings (key, value) VALUES ('forces', 'not json')",
-            [],
-        )
-        .unwrap();
+        store_raw(&conn, "forces", "not json");
         assert!(matches!(settings_get(&conn), Err(DbError::Invalid(_))));
     }
 }

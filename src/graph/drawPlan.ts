@@ -49,8 +49,9 @@ export type DrawCommand =
       alpha: number
       color: string
       arrows: 'none' | 'end' | 'both'
+      arrowSize: number
     }
-  | { op: 'edgeLabel'; at: Point; text: string; alpha: number }
+  | { op: 'edgeLabel'; at: Point; text: string; px: number; alpha: number }
   | {
       op: 'node'
       at: Point
@@ -110,12 +111,14 @@ export function buildDrawPlan(input: PlanInput, view: Viewport, size: PlanSize):
       alpha,
       color: '--border-strong',
       arrows: arrowsFor(edge, input.display.arrows),
+      arrowSize: sizes.arrowSize,
     })
     if (input.display.edgeLabels && fade > 0 && alpha > 0) {
       labelCommands.push({
         op: 'edgeLabel',
         at: control ? quadraticMidpoint(from, control, to) : { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 },
         text: edge.kind,
+        px: sizes.edgeLabelPx,
         alpha: alpha * fade,
       })
     }
@@ -262,7 +265,7 @@ export function paint(
         paintEdge(ctx, command, resolve)
         break
       case 'edgeLabel':
-        paintTag(ctx, command.text, command.at, command.alpha, '11px ui-monospace, monospace', 16, resolve)
+        paintTag(ctx, command.text, command.at, command.alpha, `${command.px}px ui-monospace, monospace`, command.px + 5, resolve)
         break
       case 'node':
         paintNode(ctx, command, resolve)
@@ -301,13 +304,12 @@ function paintEdge(ctx: CanvasRenderingContext2D, command: Extract<DrawCommand, 
   ctx.stroke()
   const headAngle = Math.atan2(to.y - (control ?? from).y, to.x - (control ?? from).x)
   const tailAngle = Math.atan2(from.y - (control ?? to).y, from.x - (control ?? to).x)
-  if (command.arrows === 'end' || command.arrows === 'both') arrowHead(ctx, to, headAngle, command.width, ctx.strokeStyle)
-  if (command.arrows === 'both') arrowHead(ctx, from, tailAngle, command.width, ctx.strokeStyle)
+  if (command.arrows === 'end' || command.arrows === 'both') arrowHead(ctx, to, headAngle, command.arrowSize, ctx.strokeStyle)
+  if (command.arrows === 'both') arrowHead(ctx, from, tailAngle, command.arrowSize, ctx.strokeStyle)
   ctx.restore()
 }
 
-function arrowHead(ctx: CanvasRenderingContext2D, tip: Point, angle: number, width: number, color: string | CanvasGradient | CanvasPattern) {
-  const size = 6 + width * 2
+function arrowHead(ctx: CanvasRenderingContext2D, tip: Point, angle: number, size: number, color: string | CanvasGradient | CanvasPattern) {
   ctx.beginPath()
   ctx.moveTo(tip.x, tip.y)
   ctx.lineTo(tip.x - size * Math.cos(angle - 0.4), tip.y - size * Math.sin(angle - 0.4))

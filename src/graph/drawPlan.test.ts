@@ -69,6 +69,23 @@ describe('buildDrawPlan', () => {
     expect(edgeCmds(plan)[0].width).toBe(3)
   })
 
+  it('scales the edge label and arrow with the zoom, both at 2x and 0.5x', () => {
+    const zoomed = (zoom: number) => buildDrawPlan({ nodes, edges, selectedId: null, display }, { ...view, zoom }, size)
+    expect(zoomed(2).find((c) => c.op === 'edgeLabel')).toMatchObject({ px: 22 })
+    expect(edgeCmds(zoomed(2))[0].arrowSize).toBe(18)
+    expect(zoomed(0.5).find((c) => c.op === 'edgeLabel')).toMatchObject({ px: 7 })
+    expect(edgeCmds(zoomed(0.5))[0].arrowSize).toBe(4.5)
+  })
+
+  it('ends the arrow tip on the target rim at every zoom', () => {
+    for (const zoom of [0.5, 2]) {
+      const plan = buildDrawPlan({ nodes, edges, selectedId: null, display }, { ...view, zoom }, size)
+      const [edge] = edgeCmds(plan)
+      const target = nodeCmds(plan)[1]
+      expect(Math.hypot(edge.to.x - target.at.x, edge.to.y - target.at.y)).toBeCloseTo(target.radius)
+    }
+  })
+
   it('maps type colors to CSS variables or keeps hex values', () => {
     const plan = nodeCmds(buildDrawPlan({ nodes, edges, selectedId: null, display }, view, size))
     expect(plan.map((c) => c.color)).toEqual(['--entity-character', '#2f6b4f', '--entity-character'])
