@@ -7,14 +7,13 @@ const editorFont = useEditorFontSizeStore()
 const group = ref<HTMLElement>()
 const label = useLabel()
 
-const options = computed<{ value: EditorFontSizeKey; name: string; size: number }[]>(() =>
-  [
-    { value: 'small', name: label('小', 'Small') },
-    { value: 'medium', name: label('中', 'Medium') },
-    { value: 'large', name: label('大', 'Large') },
-    { value: 'extraLarge', name: label('特大', 'Extra large') },
-  ].map((option) => ({ ...option, size: EDITOR_FONT_SIZES.find((step) => step.key === option.value)!.size })),
-)
+const names = computed<Record<EditorFontSizeKey, string>>(() => ({
+  small: label('小', 'Small'),
+  medium: label('中', 'Medium'),
+  large: label('大', 'Large'),
+  extraLarge: label('特大', 'Extra large'),
+}))
+const options = computed(() => EDITOR_FONT_SIZES.map((step) => ({ value: step.key, size: step.size, name: names.value[step.key] })))
 
 const keys: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }
 
