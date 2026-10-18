@@ -1,0 +1,281 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { getManuscriptTree } from '@/api/manuscript'
+import { listDerivedAliases } from '@/api/timeline'
+import '@/components/mentionStyle.css'
+import { useMentionResolution } from '@/components/useMentionResolution'
+import { useLabel } from '@/i18n/label'
+import { fromStored, refKey, type AnchoredText, type Placeholders } from '@/mention/anchors'
+import { useToastStore } from '@/stores/toast'
+import { decodeBody } from '@/utils/manuscriptText'
+
+interface Segment {
+  text: string
+  /** Index into the anchors of the text. Null for plain text. */
+  anchor: number | null
+}
+
+interface MentionOption {
+  key: string
+  text: string
+  detail: string
+  current: boolean
+}
+
+interface OpenMention {
+  title: string
+  options: MentionOption[]
+}
+
+const props = defineProps<{ sceneId: string; title: string }>()
+
+const label = useLabel()
+const toast = useToastStore()
+/** Stored text: the body with mention tokens, as the editor keeps it. */
+const stored = ref('')
+const byKey = useMentionResolution(stored)
+const placeholders = computed<Placeholders>(() => ({
+  pending: label('〔解析中〕', '〔Resolving〕'),
+  entryMissing: label('〔已刪除條目〕', '〔Entry removed〕'),
+  aliasMissing: label('〔已刪除別名〕', '〔Alias removed〕'),
+}))
+const model = computed<AnchoredText>(() => fromStored(stored.value, byKey.value, placeholders.value))
+
+/** One list of segments per line. Each line of the stored text is one paragraph. */
+const paragraphs = computed<Segment[][]>(() => splitLines(model.value))
+
+const opened = ref<OpenMention | null>(null)
+const openedIndex = ref<number | null>(null)
+const cardEl = ref<HTMLElement | null>(null)
+let openSeq = 0
+let loadSeq = 0
+
+function splitLines(text: AnchoredText): Segment[][] {
+  if (text.display === '') return []
+  const lines: Segment[][] = [[]]
+  const add = (part: string, anchor: number | null) => {
+    part.split('\n').forEach((piece, i) => {
+      if (i > 0) lines.push([])
+      if (piece !== '') lines[lines.length - 1]!.push({ text: piece, anchor })
+    })
+  }
+  let cursor = 0
+  text.anchors.forEach((anchor, index) => {
+    add(text.display.slice(cursor, anchor.start), null)
+    add(text.display.slice(anchor.start, anchor.start + anchor.length), index)
+    cursor = anchor.start + anchor.length
+  })
+  add(text.display.slice(cursor), null)
+  return lines
+}
+
+/** A mention opens only when it resolved to an entry. Broken and pending mentions have nothing to open. */
+function isOpenable(index: number): boolean {
+  const anchor = model.value.anchors[index]
+  return !!anchor && !anchor.missing && byKey.value[refKey(anchor.ref)] !== undefined
+}
+
+/** Read-only card: the entry and its relation aliases, with the one this mention uses marked. Nothing is changed. */
+async function openMention(index: number) {
+  const anchor = model.value.anchors[index]
+  if (!anchor) return
+  const seq = ++openSeq
+  const name = byKey.value[refKey(anchor.ref)]?.name || model.value.display.slice(anchor.start, anchor.start + anchor.length)
+  const options: MentionOption[] = [
+    { key: 'primary', text: name, detail: label('主要', 'Primary'), current: !anchor.ref.aliasValueId },
+  ]
+  try {
+    for (const alias of await listDerivedAliases(anchor.ref.entryId)) {
+      for (const value of alias.values) {
+        options.push({
+          key: value.id,
+          text: value.text,
+          detail: `${label('關係', 'Relation')}:${alias.otherHandle}`,
+          current: value.id === anchor.ref.aliasValueId,
+        })
+      }
+    }
+  } catch (error) {
+    toast.pushError(error, label('無法讀取別名', 'Could not load aliases'))
+  }
+  if (seq !== openSeq) return
+  opened.value = { title: label(`引用 ${name}`, `Mention ${name}`), options }
+  openedIndex.value = index
+  await nextTick()
+  cardEl.value?.querySelector<HTMLButtonElement>('button')?.focus()
+}
+
+function close() {
+  openSeq++
+  opened.value = null
+  openedIndex.value = null
+}
+
+async function load(id: string) {
+  const seq = ++loadSeq
+  close()
+  stored.value = ''
+  try {
+    const tree = await getManuscriptTree()
+    if (seq !== loadSeq) return
+    const node = tree.find((candidate) => candidate.id === id)
+    const body = decodeBody(node?.bodyJson ?? null)
+    if (body === null) {
+      toast.push(label('無法讀取此場景的內容。', 'Could not read this scene.'))
+      return
+    }
+    stored.value = body
+  } catch (error) {
+    if (seq === loadSeq) toast.pushError(error)
+  }
+}
+
+watch(
+  () => props.sceneId,
+  (id) => load(id),
+)
+
+onMounted(() => load(props.sceneId))
+</script>
+
+<template>
+  <article class="nl-preview">
+    <h1 class="nl-preview__title">{{ title }}</h1>
+    <section v-if="opened" ref="cardEl" class="nl-preview__card" role="dialog" :aria-label="opened.title" @keydown.esc="close">
+      <header class="nl-preview__card-head">
+        <p class="nl-preview__card-title">{{ opened.title }}</p>
+        <button type="button" class="nl-preview__close" :aria-label="label('關閉', 'Close')" @click="close">×</button>
+      </header>
+      <ul class="nl-preview__options">
+        <li v-for="option in opened.options" :key="option.key" :aria-current="option.current ? 'true' : undefined">
+          <span>{{ option.text }}</span>
+          <small>{{ option.detail }}</small>
+        </li>
+      </ul>
+    </section>
+    <div class="nl-preview__text">
+      <p v-for="(line, lineIndex) in paragraphs" :key="lineIndex" class="nl-preview__line">
+        <template v-for="(segment, segmentIndex) in line" :key="segmentIndex">
+          <button
+            v-if="segment.anchor !== null && isOpenable(segment.anchor)"
+            type="button"
+            class="mt-token nl-preview__mention"
+            :aria-expanded="openedIndex === segment.anchor ? 'true' : 'false'"
+            @click="openMention(segment.anchor)"
+          >{{ segment.text }}</button>
+          <span
+            v-else-if="segment.anchor !== null"
+            class="mt-token"
+            :class="{ 'is-missing': model.anchors[segment.anchor]?.missing }"
+          >{{ segment.text }}</span>
+          <template v-else>{{ segment.text }}</template>
+        </template>
+        <br v-if="line.length === 0" />
+      </p>
+    </div>
+
+  </article>
+</template>
+
+<style scoped>
+.nl-preview {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 640px;
+  min-height: 100%;
+  margin: 0 auto;
+  font-family: var(--font-serif);
+  color: var(--ink);
+}
+
+.nl-preview__title {
+  margin: 0 0 24px;
+  font-size: 28px;
+  line-height: 38px;
+  font-weight: 600;
+}
+
+.nl-preview__text {
+  padding-bottom: 48px;
+  font-size: 17px;
+  line-height: 30px;
+  user-select: text;
+}
+
+.nl-preview__line {
+  min-height: 30px;
+  margin: 0;
+}
+
+.nl-preview__mention {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.nl-preview__mention:focus-visible,
+.nl-preview__close:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.nl-preview__card {
+  max-width: 320px;
+  margin: 0 0 24px auto;
+  padding: 8px 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-0);
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+
+.nl-preview__card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 8px 0 12px;
+}
+
+.nl-preview__card-title {
+  margin: 4px 0;
+  font-weight: 600;
+}
+
+.nl-preview__close {
+  min-width: 24px;
+  min-height: 24px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.nl-preview__options {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nl-preview__options li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 12px;
+}
+
+.nl-preview__options li[aria-current='true'] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.nl-preview__options small {
+  margin-left: auto;
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+</style>
