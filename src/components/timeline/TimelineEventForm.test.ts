@@ -31,14 +31,103 @@ function mountForm(
   })
 }
 
+type Side = '開始' | '結束'
+
+/** Finds a stepper by direction, side and part name (zh), since the label pairs zh with en. */
+function stepper(wrapper: ReturnType<typeof mountForm>, dir: '增加' | '減少', side: Side, part: string) {
+  return wrapper.findAll('button.tef__step').find((b) => {
+    const text = b.attributes('aria-label') ?? ''
+    return text.includes(dir) && text.includes(side) && text.includes(part)
+  })!
+}
+
+function dateInput(wrapper: ReturnType<typeof mountForm>, side: Side, part: string) {
+  return wrapper.findAll('input.tef__num').find((i) => {
+    const text = i.attributes('aria-label') ?? ''
+    return text.includes(side) && text.includes(part)
+  })!
+}
+
 describe('TimelineEventForm', () => {
   beforeEach(() => setActivePinia(createPinia()))
 
-  it('lays out the start and end parts as two single rows of year, month, day and hour', () => {
+  it('stacks the start and end parts as one column each, every part on its own row', () => {
     const wrapper = mountForm()
-    const ranges = wrapper.findAll('.tef__range > .tef__row')
-    expect(ranges).toHaveLength(2)
-    for (const row of ranges) expect(row.findAll('input')).toHaveLength(4)
+    const sides = wrapper.findAll('.tef__range > .tef__side')
+    expect(sides).toHaveLength(2)
+    for (const side of sides) {
+      expect(side.findAll('.tef__part')).toHaveLength(4)
+      expect(side.findAll('input')).toHaveLength(4)
+      expect(side.findAll('.tef__step')).toHaveLength(8)
+    }
+  })
+
+  it('gives every part a stepper pair, a visible name and an aria-label', () => {
+    const wrapper = mountForm()
+    expect(stepper(wrapper, '減少', '開始', '時').exists()).toBe(true)
+    expect(stepper(wrapper, '增加', '結束', '年').exists()).toBe(true)
+    expect(dateInput(wrapper, '開始', '月').exists()).toBe(true)
+    expect(wrapper.find('.tef__part-name').text()).toContain('年')
+  })
+
+  it('steps a part with the stepper buttons and keeps it inside its bounds', async () => {
+    const draft = emptyDraft()
+    const wrapper = mountForm('create', draft)
+    await stepper(wrapper, '增加', '開始', '月').trigger('click')
+    expect(draft.start.month).toBe(1)
+    await stepper(wrapper, '減少', '開始', '月').trigger('click')
+    expect(draft.start.month).toBe(1)
+    draft.start.month = 12
+    await stepper(wrapper, '增加', '開始', '月').trigger('click')
+    expect(draft.start.month).toBe(12)
+    draft.start.hour = 23
+    await stepper(wrapper, '增加', '開始', '時').trigger('click')
+    expect(draft.start.hour).toBe(23)
+    draft.end.day = 31
+    await stepper(wrapper, '增加', '結束', '日').trigger('click')
+    expect(draft.end.day).toBe(31)
+  })
+
+  it('lets the year go negative and up to five digits', async () => {
+    const draft = emptyDraft()
+    draft.start.year = 0
+    const wrapper = mountForm('create', draft)
+    await stepper(wrapper, '減少', '開始', '年').trigger('click')
+    expect(draft.start.year).toBe(-1)
+    draft.start.year = 99999
+    await stepper(wrapper, '增加', '開始', '年').trigger('click')
+    expect(draft.start.year).toBe(99999)
+    const year = dateInput(wrapper, '開始', '年')
+    expect(year.attributes('min')).toBe('-99999')
+    expect(year.attributes('max')).toBe('99999')
+  })
+
+  it('steps with ArrowUp and ArrowDown and stops at the bounds', async () => {
+    const draft = emptyDraft()
+    draft.start.hour = 5
+    const wrapper = mountForm('create', draft)
+    const hour = dateInput(wrapper, '開始', '時')
+    await hour.trigger('keydown', { key: 'ArrowUp' })
+    expect(draft.start.hour).toBe(6)
+    await hour.trigger('keydown', { key: 'ArrowDown' })
+    await hour.trigger('keydown', { key: 'ArrowDown' })
+    expect(draft.start.hour).toBe(4)
+    draft.start.hour = 0
+    await hour.trigger('keydown', { key: 'ArrowDown' })
+    expect(draft.start.hour).toBe(0)
+  })
+
+  it('locks the steppers and inputs of a view-only event', () => {
+    const wrapper = mountForm('view')
+    expect(stepper(wrapper, '增加', '開始', '年').attributes('disabled')).toBeDefined()
+    expect(dateInput(wrapper, '結束', '日').attributes('disabled')).toBeDefined()
+  })
+
+  it('hides the browser spinner arrows in the date inputs', () => {
+    expect(formSource).toMatch(/appearance:\s*textfield/)
+    expect(formSource).toMatch(/::-webkit-inner-spin-button/)
+    expect(formSource).toMatch(/::-webkit-outer-spin-button/)
+    expect(formSource).not.toContain('.tef__row')
   })
 
   it('marks a new event as a draft and shows the keyboard hint', () => {

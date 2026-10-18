@@ -55,11 +55,22 @@ const precisions: { value: Precision; zh: string; en: string }[] = [
   { value: 'hour', zh: '時', en: 'Hour' },
 ]
 
-const dateParts: { key: keyof DateDraft; zh: string; en: string }[] = [
-  { key: 'year', zh: '年', en: 'Year' },
-  { key: 'month', zh: '月', en: 'Month' },
-  { key: 'day', zh: '日', en: 'Day' },
-  { key: 'hour', zh: '時', en: 'Hour' },
+interface DatePart {
+  key: keyof DateDraft
+  zh: string
+  en: string
+  min: number
+  max: number
+  /** The value a step lands on when the part is still empty. */
+  fallback: number
+}
+
+const dateSides = ['start', 'end'] as const
+const dateParts: DatePart[] = [
+  { key: 'year', zh: '年', en: 'Year', min: -99999, max: 99999, fallback: 0 },
+  { key: 'month', zh: '月', en: 'Month', min: 1, max: 12, fallback: 1 },
+  { key: 'day', zh: '日', en: 'Day', min: 1, max: 31, fallback: 1 },
+  { key: 'hour', zh: '時', en: 'Hour', min: 0, max: 23, fallback: 0 },
 ]
 
 const isView = computed(() => props.mode === 'view')
@@ -76,6 +87,12 @@ function fieldName(field: EventField): string {
 function setNumber(target: DateDraft, key: keyof DateDraft, event: Event) {
   const raw = (event.target as HTMLInputElement).value
   target[key] = raw === '' ? null : Number(raw)
+}
+
+/** Steps one part and clamps it to its bounds. An empty part jumps to its fallback. */
+function stepDate(target: DateDraft, part: DatePart, delta: number) {
+  const current = target[part.key]
+  target[part.key] = current === null ? part.fallback : Math.min(part.max, Math.max(part.min, current + delta))
 }
 
 function setTitle(event: Event) {
@@ -168,35 +185,39 @@ function fieldClass(field: EventField) {
     <fieldset class="tef__dates" :class="{ 'nl-field--error': invalid('start') || invalid('end') }">
       <legend class="nl-label">{{ fieldName('start') }} / {{ fieldName('end') }}</legend>
       <div class="tef__range">
-        <div class="tef__row">
-          <label v-for="part in dateParts" :key="`start-${part.key}`" class="nl-field">
-            <span class="nl-label">{{ label(part.zh, part.en) }}</span>
+        <div v-for="side in dateSides" :key="side" class="tef__side">
+          <span class="nl-label">{{ fieldName(side) }}</span>
+          <div v-for="part in dateParts" :key="part.key" class="tef__part">
+            <span class="tef__part-name">{{ label(part.zh, part.en) }}</span>
+            <button
+              type="button"
+              class="nl-btn nl-btn--xs nl-btn--ghost tef__step"
+              :aria-label="`${label('減少', 'Decrease')} ${fieldName(side)} ${label(part.zh, part.en)}`"
+              :disabled="locked(side)"
+              @click="stepDate(draft[side], part, -1)"
+            >−</button>
             <input
               class="nl-input tef__num"
               type="number"
               inputmode="numeric"
-              :aria-label="`${fieldName('start')} ${label(part.zh, part.en)}`"
-              :value="draft.start[part.key] ?? ''"
-              :disabled="locked('start')"
-              :aria-invalid="invalid('start')"
-              @input="setNumber(draft.start, part.key, $event)"
+              :min="part.min"
+              :max="part.max"
+              :aria-label="`${fieldName(side)} ${label(part.zh, part.en)}`"
+              :value="draft[side][part.key] ?? ''"
+              :disabled="locked(side)"
+              :aria-invalid="invalid(side)"
+              @input="setNumber(draft[side], part.key, $event)"
+              @keydown.up.prevent="stepDate(draft[side], part, 1)"
+              @keydown.down.prevent="stepDate(draft[side], part, -1)"
             />
-          </label>
-        </div>
-        <div class="tef__row">
-          <label v-for="part in dateParts" :key="`end-${part.key}`" class="nl-field">
-            <span class="nl-label">{{ label(part.zh, part.en) }}</span>
-            <input
-              class="nl-input tef__num"
-              type="number"
-              inputmode="numeric"
-              :aria-label="`${fieldName('end')} ${label(part.zh, part.en)}`"
-              :value="draft.end[part.key] ?? ''"
-              :disabled="locked('end')"
-              :aria-invalid="invalid('end')"
-              @input="setNumber(draft.end, part.key, $event)"
-            />
-          </label>
+            <button
+              type="button"
+              class="nl-btn nl-btn--xs nl-btn--ghost tef__step"
+              :aria-label="`${label('增加', 'Increase')} ${fieldName(side)} ${label(part.zh, part.en)}`"
+              :disabled="locked(side)"
+              @click="stepDate(draft[side], part, 1)"
+            >+</button>
+          </div>
         </div>
       </div>
       <div class="tef__override">
@@ -324,10 +345,13 @@ function fieldClass(field: EventField) {
 .tef__mode { flex: 1; font-size: 13px; font-weight: 600; color: var(--ink); }
 .tef__delete { color: var(--danger); }
 .tef__dates { display: grid; gap: var(--space-2); margin: 0; padding: 0; border: 0; }
-.tef__range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
-.tef__row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-1); }
-.tef__row .nl-field { width: auto; }
-.tef__num { width: 100%; font-family: var(--font-mono); font-size: 11px; }
+.tef__range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.tef__side { display: grid; gap: var(--space-1); align-content: start; min-width: 0; }
+.tef__part { display: grid; grid-template-columns: auto 24px minmax(0, 1fr) 24px; align-items: center; gap: 4px; }
+.tef__part-name { min-width: 2.5em; color: var(--ink-muted); font-size: 12px; }
+.tef__step { width: 24px; min-width: 24px; padding: 0; }
+.tef__num { width: 100%; min-width: 0; padding: 0 4px; text-align: center; font-family: var(--font-mono); font-size: 11px; appearance: textfield; -moz-appearance: textfield; }
+.tef__num::-webkit-inner-spin-button, .tef__num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .tef__override { display: flex; justify-content: flex-end; }
 .tef__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .tef__picker { display: grid; gap: 6px; justify-items: start; }
