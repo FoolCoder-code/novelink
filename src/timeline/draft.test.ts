@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { EffectiveEvent, Event } from '@/api/timeline'
-import { draftFromEvent, draftIssue, emptyDraft, isEditable, planSave, toInput, type EventDraft } from './draft'
+import type { EffectiveEvent, Event, Precision } from '@/api/timeline'
+import { draftFromEvent, draftIssue, emptyDraft, isEditable, planSave, toInput, type DateDraft, type EventDraft } from './draft'
 
 function draftWith(patch: Partial<EventDraft>): EventDraft {
   return { ...emptyDraft('l1'), title: '倉庫之夜', start: { year: 417, month: 3, day: 14, hour: null }, precision: 'day', ...patch }
@@ -128,5 +128,45 @@ describe('edit routing for inherited events', () => {
   it('drops changes to fields that are not overridden, so the group value stays', () => {
     const plan = planSave(eventOf('group'), toInput(draftWith({ title: '改了' })))
     expect(plan).toEqual({ kind: 'override', groupEventId: 'g1', set: {}, clear: [] })
+  })
+})
+
+/**
+ * Shared validation vectors. Each row is the verdict of `events::validate` in src-tauri/src/db/events.rs: `ok` when the
+ * backend accepts the input, `reject` when it refuses. Feb 30 and Feb 29 in common years pass both sides, because the
+ * backend checks days only against 1..=31. The drag and the ghost clamp such days before they save.
+ */
+const VECTORS: { name: string; start: DateDraft; end?: DateDraft; precision?: Precision; title?: string; verdict: 'ok' | 'reject' }[] = [
+  { name: 'Feb 30', start: date(417, 2, 30), precision: 'day', verdict: 'ok' },
+  { name: 'Feb 29 in a common year', start: date(417, 2, 29), precision: 'day', verdict: 'ok' },
+  { name: 'Feb 29 in a leap year', start: date(416, 2, 29), precision: 'day', verdict: 'ok' },
+  { name: 'negative year', start: date(-5, 6, 1), precision: 'month', verdict: 'ok' },
+  { name: 'hour 24', start: date(417, 1, 1, 24), precision: 'hour', verdict: 'reject' },
+  { name: 'end equals start', start: date(417, 1, 1), end: date(417, 1, 1), precision: 'day', verdict: 'ok' },
+  { name: 'end before start', start: date(417, 2), end: date(417, 1), precision: 'month', verdict: 'reject' },
+  { name: 'negative end before start', start: date(-5, 1), end: date(-6, 1), precision: 'month', verdict: 'reject' },
+  { name: 'point event', start: date(417, 3), precision: 'month', verdict: 'ok' },
+  { name: 'day without month', start: { year: 417, month: null, day: 5, hour: null }, precision: 'day', verdict: 'reject' },
+  { name: 'hour without day', start: { year: 417, month: 1, day: null, hour: 5 }, precision: 'hour', verdict: 'reject' },
+  { name: 'precision finer than fields', start: date(417, 3), precision: 'day', verdict: 'reject' },
+  { name: 'empty title', start: date(417, 3), precision: 'month', title: '  ', verdict: 'reject' },
+  { name: 'end with no start', start: date(null), end: date(417, 1), verdict: 'reject' },
+  { name: 'end month without year', start: date(417, 1), end: { year: null, month: 3, day: null, hour: null }, precision: 'month', verdict: 'reject' },
+]
+
+function date(year: number | null, month: number | null = null, day: number | null = null, hour: number | null = null): DateDraft {
+  return { year, month, day, hour }
+}
+
+describe('draftIssue agrees with events::validate on shared vectors', () => {
+  it.each(VECTORS.map((vector) => [vector.name, vector] as const))('%s', (_name, vector) => {
+    const draft: EventDraft = {
+      ...emptyDraft('l1'),
+      title: vector.title ?? 'T',
+      start: vector.start,
+      end: vector.end ?? date(null),
+      precision: vector.precision ?? null,
+    }
+    expect(draftIssue(draft) === null ? 'ok' : 'reject').toBe(vector.verdict)
   })
 })
