@@ -11,6 +11,7 @@ import { useDirtyStore } from '@/stores/dirty'
 import { usePaletteStore } from '@/stores/palette'
 import { useSessionStore } from '@/stores/session'
 import { useSettingsStore } from '@/stores/settings'
+import { useTypeHealthStore } from '@/stores/typeHealth'
 import { currentNavId, navigationFor } from '@/shell/navigation'
 
 const route = useRoute()
@@ -20,6 +21,7 @@ const dirty = useDirtyStore()
 const db = useDbStore()
 const settings = useSettingsStore()
 const palette = usePaletteStore()
+const typeHealth = useTypeHealthStore()
 
 onMounted(() => {
   void settings.load()
@@ -37,6 +39,15 @@ const current = computed(() => currentNavId(session.scope, route.path))
 watch(
   () => session.info?.id,
   () => db.reset(),
+)
+
+// Each new session checks its entry types once. A group window has no project entries to check.
+watch(
+  () => session.info,
+  (info) => {
+    if (info?.kind === 'project') void typeHealth.checkOnOpen()
+    else typeHealth.reset()
+  },
 )
 
 function openPalette() {
