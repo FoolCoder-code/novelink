@@ -3,9 +3,10 @@ import { computed, ref, useId, watch } from 'vue'
 import type { SlotKind } from '@/api/world'
 import { defaultOptions, SLOT_KIND_LABELS, USER_SLOT_KINDS } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
+import { useToastStore } from '@/stores/toast'
 import InfoTip from '@/components/InfoTip.vue'
 import SlotOptionsEditor from '@/components/db/slots-designer/SlotOptionsEditor.vue'
-import type { DraftPatch, DraftRow } from './useSlotsDraft'
+import { lockedRelationFields, type DraftPatch, type DraftRow } from './useSlotsDraft'
 
 const props = defineProps<{
   row: DraftRow | null
@@ -24,11 +25,12 @@ const emit = defineEmits<{
 }>()
 
 const label = useLabel()
+const toast = useToastStore()
 
 const uid = useId()
 const nameId = `${uid}-name`
-const errorId = `${uid}-error`
 const kindId = `${uid}-kind`
+const deleteReasonId = `${uid}-delete-reason`
 const requiredId = `${uid}-required`
 const listId = `${uid}-list`
 
@@ -39,12 +41,21 @@ const kinds = computed<SlotKind[]>(() => {
 })
 const confirming = ref(false)
 
-const kindLocked = computed(() => props.row?.id != null)
+const kindLocked = computed(() => props.row?.id != null || props.row?.system === true)
+const relationLocks = computed(() => lockedRelationFields(props.row?.systemKey ?? null))
 
 watch(
   () => props.row?.key,
   () => {
     confirming.value = false
+  },
+)
+
+// Sent once per change, so a name that stays invalid does not repeat the toast.
+watch(
+  () => [props.row?.key, props.error] as const,
+  ([, message]) => {
+    if (message) toast.push(message, 'error')
   },
 )
 
@@ -89,10 +100,8 @@ function onKind(event: Event) {
           :value="row.name"
           :disabled="disabled"
           :aria-invalid="error ? 'true' : undefined"
-          :aria-describedby="error ? errorId : undefined"
           @input="onName"
         />
-        <span v-if="error" :id="errorId" class="nl-help nl-help--error">{{ error }}</span>
       </div>
 
       <div class="nl-field si__field">
@@ -116,6 +125,7 @@ function onKind(event: Event) {
         :options="row.options"
         :type-choices="typeChoices"
         :disabled="disabled"
+        :locked-fields="relationLocks"
         @update:options="(options) => emit('update', { options })"
       />
 
@@ -149,8 +159,14 @@ function onKind(event: Event) {
       </div>
 
       <div v-if="row.origin !== 'overridden'" class="si__delete">
+        <template v-if="row.system">
+          <button type="button" class="nl-btn nl-btn--secondary si__danger" disabled :aria-describedby="deleteReasonId">
+            {{ label('刪除欄位', 'Delete field') }}
+          </button>
+          <p :id="deleteReasonId" class="nl-help">{{ label('系統欄位不可刪除', 'System fields cannot be deleted') }}</p>
+        </template>
         <button
-          v-if="!confirming"
+          v-else-if="!confirming"
           type="button"
           class="nl-btn nl-btn--secondary si__danger"
           :disabled="disabled"

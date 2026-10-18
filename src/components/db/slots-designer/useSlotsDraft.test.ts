@@ -283,7 +283,7 @@ describe('useSlotsDraft on a group type seen from a project', () => {
   it('reports duplicate names across group and project rows', () => {
     const draft = useSlotsDraft(mixed)
     draft.update('p1', { name: '身分' })
-    expect(draft.errors()).toMatchObject({ g1: expect.any(String), p1: expect.any(String) })
+    expect(draft.errors()).toEqual({ p1: '欄位名稱重複 Field name already in use' })
   })
 
   it('overrides a group row in place and keeps its values for editing', () => {
@@ -328,5 +328,63 @@ describe('useSlotsDraft on a group type seen from a project', () => {
     expect(draft.projectPlan().overrides).toEqual([])
     draft.update('g1', { name: '出身' })
     expect(draft.projectPlan().overrides).toEqual([expect.objectContaining({ groupSlotId: 'g1', name: '出身' })])
+  })
+})
+
+describe('useSlotsDraft on system fields', () => {
+  const when = slot('w', '時間', { system: true, systemKey: 'when', kind: 'DATE_RANGE' })
+  const participants = slot('pa', '參與者', {
+    system: true,
+    systemKey: 'participants',
+    kind: 'RELATION',
+    optionsJson: '{"targetTypeId":"t1","multiple":true}',
+    sort: 1,
+  })
+  const place = slot('pl', '地點', { system: true, systemKey: 'place', kind: 'RELATION', optionsJson: '{"targetTypeId":"t2","multiple":false}', sort: 2 })
+
+  it('carries the system flag and key onto the rows', () => {
+    const rows = useSlotsDraft([when, participants]).rows.value
+    expect(rows.map((r) => [r.system, r.systemKey])).toEqual([
+      [true, 'when'],
+      [true, 'participants'],
+    ])
+    expect(useSlotsDraft(base).rows.value[0]).toMatchObject({ system: false, systemKey: null })
+  })
+
+  it('never removes a system row', () => {
+    const draft = useSlotsDraft([when])
+    draft.remove('w')
+    expect(draft.rows.value.map((r) => r.key)).toEqual(['w'])
+    expect(draft.dirty.value).toBe(false)
+  })
+
+  it('still renames and moves a system row', () => {
+    const draft = useSlotsDraft([when, participants])
+    draft.update('w', { name: '何時' })
+    draft.move('w', 1)
+    expect(draft.rows.value.map((r) => [r.key, r.name])).toEqual([
+      ['pa', '參與者'],
+      ['w', '何時'],
+    ])
+  })
+
+  it('keeps the target type and count of participants when their options change', () => {
+    const draft = useSlotsDraft([participants])
+    draft.update('pa', { options: { targetTypeId: 't2', multiple: false } })
+    expect(draft.rows.value[0].options).toEqual({ targetTypeId: 't1', multiple: true })
+    expect(draft.dirty.value).toBe(false)
+  })
+
+  it('keeps only the target type of place when its options change', () => {
+    const draft = useSlotsDraft([place])
+    draft.update('pl', { options: { targetTypeId: 't3', multiple: true } })
+    expect(draft.rows.value[0].options).toEqual({ targetTypeId: 't2', multiple: true })
+  })
+
+  it('reports a name that collides with a system field of the group, on the editable row only', () => {
+    const groupWhen = slot('gw', '時間', { origin: 'group', system: true, systemKey: 'when', kind: 'DATE_RANGE' })
+    const draft = useSlotsDraft([groupWhen, slot('p1', '外號', { origin: 'project', sort: 1 })])
+    draft.update('p1', { name: '時間' })
+    expect(draft.errors()).toEqual({ p1: '欄位名稱重複 Field name already in use' })
   })
 })

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import type { RelationOptions } from '@/db/slots'
 import { useLanguageStore } from '@/stores/language'
 import RelationEditor from './RelationEditor.vue'
+import SegControl from './SegControl.vue'
 
 const typeChoices = [
   { id: 't1', name: '角色 Character' },
@@ -77,5 +78,24 @@ describe('RelationEditor language', () => {
     expect(wrapper.text()).toContain('Single')
     language.setPrimary('zh-Hant')
     language.setSecondary('en')
+  })
+
+  it('locks the target type and count of participants and says why', () => {
+    const wrapper = mount(RelationEditor, {
+      props: { options: { targetTypeId: 't1', multiple: true }, typeChoices, lockedFields: ['targetTypeId', 'multiple'] },
+    })
+    expect(wrapper.find('select').attributes('disabled')).toBeDefined()
+    expect(wrapper.findComponent(SegControl).props('disabled')).toBe(true)
+    expect(wrapper.find('.nl-help').text()).toBe('系統欄位已固定此設定 This setting is fixed for a system field')
+  })
+
+  it('locks only the target type of place and keeps its count editable', async () => {
+    const wrapper = mount(RelationEditor, {
+      props: { options: { targetTypeId: 't2', multiple: false }, typeChoices, lockedFields: ['targetTypeId'] },
+    })
+    expect(wrapper.find('select').attributes('disabled')).toBeDefined()
+    expect(wrapper.findComponent(SegControl).props('disabled')).toBe(false)
+    await wrapper.findComponent(SegControl).vm.$emit('update:model-value', 'multiple')
+    expect(wrapper.emitted('update:options')).toEqual([[{ targetTypeId: 't2', multiple: true }]])
   })
 })

@@ -62,6 +62,12 @@ export function useTypeMenu() {
     return undefined
   }
 
+  // Event entries come from the timeline, so the type cannot take new entries here.
+  function newEntryReasonOf(type: EffectiveType): string | undefined {
+    if (type.entryType.systemKey === 'event') return label('事件請在時間軸新增', 'Add events from the timeline')
+    return undefined
+  }
+
   function deleteReasonOf(type: EffectiveType): string | undefined {
     if (!canDelete(type)) return label('群組類型不能在專案中刪除，請到群組視窗', 'Group types cannot be deleted from a project')
     if (type.entryType.undeletable) return label('系統類型不可刪除', 'System types cannot be deleted')
@@ -107,7 +113,7 @@ export function useTypeMenu() {
   // Rows for one type. Items that do not apply stay in place, disabled, with the reason.
   function itemsFor(type: EffectiveType): MenuRow[] {
     return arrangeMenu([
-      menuItem('newEntry', () => newEntry(type)),
+      menuItem('newEntry', () => newEntry(type), { disabledReason: newEntryReasonOf(type) }),
       menuItem('copyHandle', () => undefined, { disabledReason: label('類型沒有代號', 'Types have no handle') }),
       menuItem('slots', () => openSlots(type)),
       menuItem('switchView', () => switchVersion(type), {

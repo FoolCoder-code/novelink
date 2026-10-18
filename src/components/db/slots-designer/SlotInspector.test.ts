@@ -4,15 +4,16 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { defaultOptions, type Options } from '@/db/slots'
 import { useLanguageStore } from '@/stores/language'
+import { useToastStore } from '@/stores/toast'
 import SlotInspector from './SlotInspector.vue'
 import type { DraftRow } from './useSlotsDraft'
 
 const EditorStub = defineComponent({
   name: 'SlotOptionsEditor',
-  props: ['kind', 'options', 'typeChoices', 'disabled'],
+  props: ['kind', 'options', 'typeChoices', 'disabled', 'lockedFields'],
   emits: ['update:options'],
   render() {
-    return h('div', { class: 'editor-stub', 'data-kind': this.kind, 'data-count': this.typeChoices?.length ?? 0 })
+    return h('div', { class: 'editor-stub', 'data-kind': this.kind, 'data-count': this.typeChoices?.length ?? 0, 'data-locked': this.lockedFields?.join(',') })
   },
 })
 
@@ -30,6 +31,8 @@ const saved: DraftRow = {
   showInList: false,
   options: {},
   origin: 'own',
+  system: false,
+  systemKey: null,
 }
 
 const fresh: DraftRow = {
@@ -41,6 +44,8 @@ const fresh: DraftRow = {
   showInList: true,
   options: defaultOptions('SELECT'),
   origin: 'own',
+  system: false,
+  systemKey: null,
 }
 
 beforeEach(() => {
@@ -76,11 +81,31 @@ describe('SlotInspector', () => {
     expect(wrapper.emitted('update')).toEqual([[{ name: '姓名' }]])
   })
 
-  it('shows a name error with aria-invalid and text', () => {
-    const wrapper = mountInspector({ error: '請輸入欄位名稱' })
-    const input = wrapper.find('input[type="text"]')
-    expect(input.attributes('aria-invalid')).toBe('true')
-    expect(wrapper.find('.nl-help--error').text()).toBe('請輸入欄位名稱')
+  it('marks a name error with aria-invalid and sends the message to the status bar', async () => {
+    const wrapper = mountInspector()
+    await wrapper.setProps({ error: '欄位名稱重複 Field name already in use' })
+    expect(wrapper.find('input[type="text"]').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.find('.nl-help--error').exists()).toBe(false)
+    expect(useToastStore().current).toMatchObject({ text: '欄位名稱重複 Field name already in use', kind: 'error' })
+  })
+
+  it('locks the kind of a system field even before it is saved', () => {
+    const wrapper = mountInspector({ row: { ...fresh, system: true, systemKey: 'when', kind: 'DATE_RANGE' } })
+    expect(wrapper.find('select').attributes('disabled')).toBeDefined()
+  })
+
+  it('disables delete on a system field and says why, with no confirmation', async () => {
+    const wrapper = mountInspector({ row: { ...saved, system: true, systemKey: 'when' } })
+    const remove = wrapper.findAll('button').find((b) => b.text() === '刪除欄位 Delete field')!
+    expect(remove.attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('系統欄位不可刪除 System fields cannot be deleted')
+    expect(remove.attributes('aria-describedby')).toBeDefined()
+    expect(wrapper.emitted('delete')).toBeUndefined()
+  })
+
+  it('passes the locked relation fields of a system field to the options editor', () => {
+    const wrapper = mountInspector({ row: { ...saved, kind: 'RELATION', system: true, systemKey: 'participants' } })
+    expect(wrapper.find('.editor-stub').attributes('data-locked')).toBe('targetTypeId,multiple')
   })
 
   it('lists every kind in the type select', () => {

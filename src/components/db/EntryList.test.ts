@@ -89,6 +89,7 @@ async function setup(
     names?: EntryName[]
     groupStatus?: 'attached' | null
     attach?: boolean
+    types?: EffectiveType[]
   } = {},
 ) {
   const pinia = createPinia()
@@ -103,13 +104,14 @@ async function setup(
     groupFolder: options.groupStatus ? '/g/world' : null,
   }
   vi.mocked(listRegistryProjects).mockResolvedValue([])
-  vi.mocked(listTypes).mockResolvedValue([characters, factions])
+  const types = options.types ?? [characters, factions]
+  vi.mocked(listTypes).mockResolvedValue(types)
   vi.mocked(getTypeCounts).mockResolvedValue([{ typeId: 't-char', count: 24, inherited: 6 }])
   vi.mocked(listSlots).mockResolvedValue(options.slots ?? [titleSlot, hiddenSlot])
   vi.mocked(listEntrySummaries).mockResolvedValue(options.summaries ?? sample)
   vi.mocked(getEntryNames).mockResolvedValue(options.names ?? [])
   const db = useDbStore()
-  db.types = [characters, factions]
+  db.types = types
   db.counts = { 't-char': 24 }
   db.inheritedCounts = { 't-char': 6 }
   const router = makeRouter()
@@ -469,6 +471,37 @@ describe('EntryList create', () => {
     expect(toast.current).toMatchObject({ text: '寫入失敗', kind: 'error' })
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(router.currentRoute.value.path).toBe('/db/t-char')
+  })
+})
+
+const events: EffectiveType = {
+  entryType: { id: 't-event', name: '事件', color: 'entity-event', shape: 'square', sort: 2, systemKey: 'event', undeletable: true },
+  source: 'own',
+}
+
+describe('EntryList event type', () => {
+  const reason = '事件請在時間軸新增 Add events from the timeline'
+  const newEntryButton = (wrapper: VueWrapper) => wrapper.findAll('button').find((b) => b.text().includes('新增條目'))!
+
+  it('keeps New entry visible, focusable and dimmed, with the reason as its tooltip', async () => {
+    const { wrapper } = await setup('/db/t-event', { types: [characters, factions, events] })
+    const create = newEntryButton(wrapper)
+    expect(create.attributes('aria-disabled')).toBe('true')
+    expect(create.attributes('disabled')).toBeUndefined()
+    expect(create.attributes('title')).toBe(reason)
+  })
+
+  it('never creates an entry from the disabled New entry button', async () => {
+    const { wrapper, router } = await setup('/db/t-event', { types: [characters, factions, events] })
+    await button(wrapper, '新增條目').trigger('click')
+    await flushPromises()
+    expect(createEntry).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.path).toBe('/db/t-event')
+  })
+
+  it('leaves New entry enabled for an ordinary type', async () => {
+    const { wrapper } = await setup('/db/t-char', { types: [characters, factions, events] })
+    expect(newEntryButton(wrapper).attributes('aria-disabled')).toBeUndefined()
   })
 })
 
