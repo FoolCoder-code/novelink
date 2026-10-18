@@ -13,22 +13,17 @@ import {
   createRelation,
   deleteRelation,
   deleteRelationAlias,
-  inheritEntryRelations,
   isEntryRelationsInherited,
   listRelationAliases,
   listRelationEnds,
   listRelationKinds,
-  previewRestoreEntryRelations,
   renameRelationAlias,
-  restoreEntryRelations,
   setRelationAliasesEnabled,
   setRelationBidirectional,
   updateRelationKind,
   type RelationAlias,
 } from '@/api/timeline'
-import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
-import { recordSaved } from '@/stores/saveStamp'
 import { useToastStore } from '@/stores/toast'
 import OriginBadge from '@/components/OriginBadge.vue'
 import { aliasMention, buildRelRows, otherOf, type Direction, type RelRow } from './relationRows'
@@ -37,13 +32,13 @@ import { countCounterparts, groupRows } from './relationGroups'
 import { useTargetSearch } from './useTargetSearch'
 import { NEW_KIND, useKindSuggest } from './useKindSuggest'
 import AliasList from './AliasList.vue'
+import RelationInheritActions from './RelationInheritActions.vue'
 
 const props = defineProps<{ entryId: string; handle: string; inheritable?: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
 
 const db = useDbStore()
 const toast = useToastStore()
-const confirm = useConfirmStore()
 const label = useLabel()
 const { entryPath } = useEntryNavigation()
 const uid = useId()
@@ -190,6 +185,11 @@ async function load() {
   }
 }
 
+async function reloadAfterWrite() {
+  await load()
+  emit('changed')
+}
+
 async function mutate(task: () => Promise<unknown>): Promise<boolean> {
   try {
     await task()
@@ -271,42 +271,6 @@ function onKindKey(event: KeyboardEvent, key: string, row: RelRow | null) {
 async function removeRelation(row: RelRow) {
   confirmingId.value = null
   await mutate(() => deleteRelation(row.relation.id))
-}
-
-// Inherit and restore change which group relations the entry holds, so the table reloads.
-async function changeInheritance(write: () => Promise<boolean>) {
-  try {
-    await write()
-  } catch (e) {
-    toast.pushError(e)
-    return
-  }
-  await load()
-  emit('changed')
-}
-
-function inheritRelations() {
-  return changeInheritance(() => recordSaved(inheritEntryRelations(props.entryId)))
-}
-
-async function restoreRelations() {
-  let removed: number
-  try {
-    removed = await previewRestoreEntryRelations(props.entryId)
-  } catch (e) {
-    toast.pushError(e)
-    return
-  }
-  const ok = await confirm.ask({
-    title: label('還原關係與稱呼', 'Restore relations and aliases'),
-    text: label(
-      `還原會丟掉此條目在專案中對關係與稱呼的修改，並移除專案中 ${removed} 條自有的關係，回到群組的內容。`,
-      `Restore drops the project changes to relations and aliases, removes ${removed} project-owned relations, and returns to the group.`,
-    ),
-    confirmLabel: label('還原', 'Restore'),
-    danger: true,
-  })
-  if (ok) await changeInheritance(() => recordSaved(restoreEntryRelations(props.entryId)))
 }
 
 function mentionFor(row: RelRow, alias: RelationAlias, index: number): string | null {
@@ -417,16 +381,12 @@ watch(
   <section class="rt" aria-labelledby="rt-title">
     <div class="rt__head">
       <h2 id="rt-title" class="rt__title">{{ label('關係', 'Relations') }}</h2>
-      <template v-if="inheritable && inherited !== null">
-        <span v-if="inherited" class="nl-tag rt__inherited">{{ label('已繼承', 'Inherited') }}</span>
-        <button v-if="!inherited" type="button" class="nl-btn nl-btn--secondary nl-btn--sm rt__inherit" @click="inheritRelations">
-          {{ label('繼承此條目的關係與稱呼', 'Inherit relations and aliases') }}
-        </button>
-        <button v-else type="button" class="nl-btn nl-btn--secondary nl-btn--sm rt__restore" @click="restoreRelations">
-          {{ label('還原', 'Restore') }}
-        </button>
-        <span v-if="!inherited" class="nl-help">{{ label('稱呼請在群組頁面或繼承後設定', 'Set aliases in the group page or after inheriting') }}</span>
-      </template>
+      <RelationInheritActions
+        v-if="inheritable && inherited !== null"
+        :entry-id="entryId"
+        :inherited="inherited === true"
+        @changed="reloadAfterWrite"
+      />
     </div>
     <ViewBar
       :group-options="groupOptions"
@@ -765,7 +725,7 @@ watch(
   </section>
 </template>
 
-<style scoped>
+<style>
 .rt {
   display: grid;
   gap: var(--space-3);
