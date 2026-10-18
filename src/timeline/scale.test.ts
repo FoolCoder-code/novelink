@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { EventDate } from '@/api/timeline'
-import { ordinal } from './date'
+import { indexAt, ordinal } from './date'
 import {
   clampStart,
+  unitOfDate,
   precisionOf,
   pxPerYear,
   rangeOf,
@@ -20,6 +21,29 @@ const at = (year: number, month: number | null = null, day: number | null = null
   month,
   day,
   hour,
+})
+
+const d = (year: number, month: number | null = null, day: number | null = null, hour: number | null = null): EventDate => ({
+  year,
+  month,
+  day,
+  hour,
+})
+
+describe('unitOfDate', () => {
+  it('counts units of every scale from year 0', () => {
+    expect(unitOfDate(d(417, 3), 'month')).toBe(417 * 12 + 2)
+    expect(unitOfDate(d(417, 5), 'quarter')).toBe(417 * 4 + 1)
+    expect(unitOfDate(d(417, 5, 9, 4), 'year')).toBe(417)
+    expect(unitOfDate(d(417), 'month')).toBe(417 * 12)
+    expect(unitOfDate(d(417, 3, 14, 5), 'day')).toBe(indexAt(d(417, 3, 14), 'day'))
+    expect(unitOfDate(d(417, 3, 14, 5), 'hour')).toBe(indexAt(d(417, 3, 14, 5), 'hour'))
+  })
+
+  it('treats missing day and hour as the first ones', () => {
+    expect(unitOfDate(d(417, 3), 'day')).toBe(indexAt(d(417, 3, 1), 'day'))
+    expect(unitOfDate(d(417, 3, 14), 'hour')).toBe(indexAt(d(417, 3, 14), 'hour'))
+  })
 })
 
 describe('scale zoom', () => {

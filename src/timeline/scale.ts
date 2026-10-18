@@ -51,7 +51,11 @@ export function tickLabel(scale: Scale, date: EventDate): string {
 
 /** Index of the scale unit that contains `position`, counted from year 0. */
 export function unitIndex(position: number, scale: Scale): number {
-  const date = dateAtPosition(position)
+  return unitOfDate(dateAtPosition(position), scale)
+}
+
+/** Index of the scale unit that holds the start of `date`, counted from year 0. Missing fields count as the first unit. */
+export function unitOfDate(date: EventDate, scale: Scale): number {
   if (scale === 'quarter') return Math.floor(indexAt(date, 'month') / 3)
   return indexAt(date, precisionOf(scale))
 }

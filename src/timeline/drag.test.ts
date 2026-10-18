@@ -25,7 +25,6 @@ import {
   shiftDate,
   shiftSpan,
   trackDrag,
-  unitOf,
   unitPx,
   withKeepFine,
   type DragAxis,
@@ -33,7 +32,7 @@ import {
   type Span,
 } from './drag'
 import { draftIssue, toInput, type SavePlan } from './draft'
-import { pxPerYear, ticksPerYear, type Scale } from './scale'
+import { pxPerYear, ticksPerYear, unitOfDate, type Scale } from './scale'
 
 
 const d = (year: number, month: number | null = null, day: number | null = null, hour: number | null = null): EventDate => ({
@@ -84,22 +83,6 @@ describe('unitPx', () => {
   })
 })
 
-describe('unitOf', () => {
-  it('counts units of every scale from year 0', () => {
-    expect(unitOf(d(417, 3), 'month')).toBe(417 * 12 + 2)
-    expect(unitOf(d(417, 5), 'quarter')).toBe(417 * 4 + 1)
-    expect(unitOf(d(417, 5, 9, 4), 'year')).toBe(417)
-    expect(unitOf(d(417), 'month')).toBe(417 * 12)
-    expect(unitOf(d(417, 3, 14, 5), 'day')).toBe(indexAt(d(417, 3, 14), 'day'))
-    expect(unitOf(d(417, 3, 14, 5), 'hour')).toBe(indexAt(d(417, 3, 14, 5), 'hour'))
-  })
-
-  it('treats missing day and hour as the first ones', () => {
-    expect(unitOf(d(417, 3), 'day')).toBe(indexAt(d(417, 3, 1), 'day'))
-    expect(unitOf(d(417, 3, 14), 'hour')).toBe(indexAt(d(417, 3, 14), 'hour'))
-  })
-})
-
 describe('dateAtUnit', () => {
   it('returns a complete date at the start of the unit, filling every finer slot', () => {
     expect(dateAtUnit(417, 'year')).toEqual(d(417, 1, 1, 0))
@@ -130,7 +113,7 @@ describe('dateAtUnit', () => {
 
   it('round-trips every unit of the coarse scales', () => {
     for (const scale of ['month', 'quarter', 'year'] as Scale[]) {
-      for (let unit = -5; unit < 40; unit++) expect(unitOf(dateAtUnit(unit, scale), scale)).toBe(unit)
+      for (let unit = -5; unit < 40; unit++) expect(unitOfDate(dateAtUnit(unit, scale), scale)).toBe(unit)
     }
   })
 
@@ -138,7 +121,7 @@ describe('dateAtUnit', () => {
     expect(dateAtUnit(indexAt(d(417, 2, 6), 'day'), 'day')).toEqual(d(417, 2, 6, 0))
     expect(dateAtUnit(indexAt(d(417, 2, 28), 'day'), 'day')).toEqual(d(417, 2, 28, 0))
     expect(dateAtUnit(indexAt(d(416, 2, 29, 7), 'hour'), 'hour')).toEqual(d(416, 2, 29, 7))
-    expect(unitOf(dateAtUnit(indexAt(d(417, 2, 28, 7), 'hour'), 'hour'), 'hour')).toBe(indexAt(d(417, 2, 28, 7), 'hour'))
+    expect(unitOfDate(dateAtUnit(indexAt(d(417, 2, 28, 7), 'hour'), 'hour'), 'hour')).toBe(indexAt(d(417, 2, 28, 7), 'hour'))
   })
 })
 
@@ -521,8 +504,8 @@ describe('keyed gate', () => {
 
 describe('Feb 29-31 drop zones', () => {
   it('describe the clamped day that is saved, not the pointer day', () => {
-    expect(describeSpan(span(dateAtUnit(unitOf(d(417, 2, 29), 'day'), 'day')), 'day')).toEqual(['Y417-02-28', 'Y417-02-28'])
-    expect(describeSpan(span(dateAtUnit(unitOf(d(416, 2, 29), 'day'), 'day')), 'day')).toEqual(['Y416-02-29', 'Y416-02-29'])
+    expect(describeSpan(span(dateAtUnit(unitOfDate(d(417, 2, 29), 'day'), 'day')), 'day')).toEqual(['Y417-02-28', 'Y417-02-28'])
+    expect(describeSpan(span(dateAtUnit(unitOfDate(d(416, 2, 29), 'day'), 'day')), 'day')).toEqual(['Y416-02-29', 'Y416-02-29'])
   })
 })
 
