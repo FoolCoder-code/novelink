@@ -67,15 +67,22 @@ describe('AppShell', () => {
     expect(wrapper.text()).not.toContain('INSPECTOR_SLOT')
   })
 
-  it('renders only the default slot in focus mode', () => {
-    const wrapper = mountShell({ focus: true })
+  it('hides the chrome in focus mode and keeps the page mounted', async () => {
+    const wrapper = mountShell({ showSidebar: true, inspectorPersistent: true })
+    const main = wrapper.find('main').element
+    expect(wrapper.find('header').element.style.display).toBe('')
+
+    await wrapper.setProps({ focus: true })
+    expect(wrapper.find('header').element.style.display).toBe('none')
+    expect(wrapper.find('footer').element.style.display).toBe('none')
+    expect(wrapper.find('nav').element.style.display).toBe('none')
+    expect(wrapper.find<HTMLElement>('.nl-pane').element.style.display).toBe('none')
+    expect(wrapper.find<HTMLElement>('aside[aria-label^="檢視面板"]').element.style.display).toBe('none')
+    expect(wrapper.find('main').element).toBe(main)
     expect(wrapper.text()).toContain('MAIN_SLOT')
-    expect(wrapper.text()).not.toContain('SIDEBAR_SLOT')
-    expect(wrapper.text()).not.toContain('INSPECTOR_SLOT')
-    expect(wrapper.text()).not.toContain('STATUS_END_SLOT')
-    expect(wrapper.find('header').exists()).toBe(false)
-    expect(wrapper.find('footer').exists()).toBe(false)
-    expect(wrapper.find('nav').exists()).toBe(false)
+
+    await wrapper.setProps({ focus: false })
+    expect(wrapper.find('header').element.style.display).toBe('')
   })
 
   it('re-emits NavRail select as navigate', async () => {

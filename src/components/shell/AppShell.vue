@@ -21,6 +21,7 @@ const props = withDefaults(defineProps<{
   showInspector?: boolean
   /** Keeps the inspector visible even when its slot is empty. */
   inspectorPersistent?: boolean
+  /** Hides the chrome and keeps the page mounted, so the editor does not reload on toggle. */
   focus?: boolean
 }>(), {
   statusItems: () => [],
@@ -53,51 +54,52 @@ function inspectorHasContent(): boolean {
 
 <template>
   <div class="nl nl-shell">
-    <template v-if="props.focus">
+    <TitleBar
+      v-show="!props.focus"
+      :window-kind="props.windowKind"
+      :project-name="props.projectName"
+      @search="emit('search')"
+    />
+    <div class="nl-shell__body">
+      <NavRail
+        v-show="!props.focus"
+        :top="props.navTop"
+        :bottom="props.navBottom"
+        :current="props.current"
+        :tinted="props.windowKind === 'group'"
+        @select="emit('navigate', $event)"
+      />
+      <ResizablePane
+        v-if="props.showSidebar"
+        v-show="!props.focus"
+        v-model="sidebarWidth"
+        :min="220"
+        :max="264"
+        side="right"
+        :label="label('側欄寬度', 'Sidebar width')"
+      >
+        <aside id="shell-sidebar" class="nl-shell__sidebar" :aria-label="label('側欄', 'Sidebar')">
+          <slot name="sidebar" />
+        </aside>
+      </ResizablePane>
       <main class="nl-shell__main">
         <slot />
       </main>
-    </template>
-    <template v-else>
-      <TitleBar :window-kind="props.windowKind" :project-name="props.projectName" @search="emit('search')" />
-      <div class="nl-shell__body">
-        <NavRail
-          :top="props.navTop"
-          :bottom="props.navBottom"
-          :current="props.current"
-          :tinted="props.windowKind === 'group'"
-          @select="emit('navigate', $event)"
-        />
-        <ResizablePane
-          v-if="props.showSidebar"
-          v-model="sidebarWidth"
-          :min="220"
-          :max="264"
-          side="right"
-          :label="label('側欄寬度', 'Sidebar width')"
-        >
-          <aside id="shell-sidebar" class="nl-shell__sidebar" :aria-label="label('側欄', 'Sidebar')">
-            <slot name="sidebar" />
-          </aside>
-        </ResizablePane>
-        <main class="nl-shell__main">
-          <slot />
-        </main>
-        <aside
-          v-if="props.showInspector && (props.inspectorPersistent || inspectorHasContent())"
-          id="shell-inspector"
-          class="nl-shell__inspector"
-          :aria-label="label('檢視面板', 'Inspector')"
-        >
-          <slot name="inspector" />
-        </aside>
-      </div>
-      <StatusBar :saved="props.saved" :items="props.statusItems">
-        <template #end>
-          <slot name="status-end" />
-        </template>
-      </StatusBar>
-    </template>
+      <aside
+        v-if="props.showInspector && (props.inspectorPersistent || inspectorHasContent())"
+        v-show="!props.focus"
+        id="shell-inspector"
+        class="nl-shell__inspector"
+        :aria-label="label('檢視面板', 'Inspector')"
+      >
+        <slot name="inspector" />
+      </aside>
+    </div>
+    <StatusBar v-show="!props.focus" :saved="props.saved" :items="props.statusItems">
+      <template #end>
+        <slot name="status-end" />
+      </template>
+    </StatusBar>
   </div>
 </template>
 

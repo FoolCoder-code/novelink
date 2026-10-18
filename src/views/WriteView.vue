@@ -16,9 +16,11 @@ import {
 } from '@/api/manuscript'
 import SceneAside from '@/components/write/aside/SceneAside.vue'
 import ChapterTree from '@/components/write/ChapterTree.vue'
+import FocusView from '@/components/write/FocusView.vue'
 import SceneEditor from '@/components/write/SceneEditor.vue'
 import ScenePreview from '@/components/write/ScenePreview.vue'
 import WordBar from '@/components/write/WordBar.vue'
+import { useFocusMode } from '@/components/write/useFocusMode'
 import { useLabel } from '@/i18n/label'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
@@ -46,7 +48,6 @@ const liveCount = ref<TextCounts | null>(null)
 const loaded = ref(false)
 const renamingId = ref<string | null>(null)
 const EMPTY_COUNTS: WordCounts = { words: 0, all: 0 }
-const editor = ref<InstanceType<typeof SceneEditor> | null>(null)
 type ViewMode = 'edit' | 'focus' | 'preview'
 
 const sceneId = computed(() => {
@@ -77,6 +78,14 @@ const sceneWords = computed<WordCounts>(() => {
 })
 const chapterWords = computed<WordCounts>(() => (chapter.value && rollups.value[chapter.value.id]) || EMPTY_COUNTS)
 const isEmpty = computed(() => loaded.value && nodes.value.length === 0)
+
+const pageEditor = ref<InstanceType<typeof SceneEditor> | null>(null)
+const overlay = ref<InstanceType<typeof FocusView> | null>(null)
+const { focusing, overlayOpen, pageKey } = useFocusMode({
+  page: pageEditor,
+  overlay,
+  missing: computed(() => loaded.value && scene.value === null),
+})
 
 /** One-based position of the chapter among its siblings. */
 const chapterOrdinal = computed(() => {
@@ -111,7 +120,7 @@ const modes = computed<{ id: ViewMode; name: string }[]>(() => [
 /** Leaving edit first writes the pending edit, so the next mode reads the saved text. */
 async function setMode(next: ViewMode) {
   if (next === mode.value) return
-  if (mode.value === 'edit') await editor.value?.settle()
+  if (mode.value === 'edit') await pageEditor.value?.settle()
   const query = { ...route.query }
   if (next === 'edit') delete query.mode
   else query.mode = next
@@ -154,7 +163,8 @@ async function refresh() {
 }
 
 // Leaving the open scene for another one asks about unsaved changes first.
-onBeforeRouteUpdate(() => dirty.confirmDiscard())
+// A query-only change (such as `?mode=focus`) keeps the same scene, so it does not ask.
+onBeforeRouteUpdate((to, from) => (to.params.sceneId === from.params.sceneId ? true : dirty.confirmDiscard()))
 
 // The editor reports the new scene's count once it has loaded, so the old count must not linger.
 watch(sceneId, () => {
@@ -272,7 +282,15 @@ async function move(id: string, delta: number) {
     <SceneAside :scene-id="sceneId" />
   </Teleport>
 
-  <section class="nl-write" :aria-label="label('寫作', 'Writing')">
+  <FocusView
+    v-if="overlayOpen && scene"
+    ref="overlay"
+    :scene-id="scene.id"
+    :title="scene.title"
+    :closing="!focusing"
+  />
+
+  <section class="nl-write" :inert="focusing" :aria-label="label('寫作', 'Writing')">
     <div v-if="isEmpty" class="nl-write__empty">
       <span class="nl-write__tile" aria-hidden="true"><Pencil /></span>
       <h2 class="nl-write__empty-title">{{ label('從第一個場景開始', 'Start with the first scene') }}</h2>
@@ -316,7 +334,8 @@ async function move(id: string, delta: number) {
         <ScenePreview v-if="mode === 'preview'" :scene-id="scene.id" :title="scene.title" />
         <SceneEditor
           v-else
-          ref="editor"
+          :key="pageKey"
+          ref="pageEditor"
           :scene-id="scene.id"
           :title="scene.title"
           @saved="refresh"
