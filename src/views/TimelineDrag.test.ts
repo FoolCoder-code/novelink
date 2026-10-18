@@ -521,13 +521,13 @@ describe('TimelineView drag edge cases', () => {
     vi.mocked(applyEventOverrides).mockRejectedValueOnce(new Error('group file unavailable'))
     const { wrapper } = await mountView()
     stubBands()
-    const before = evButton(wrapper, '群組戰').element.style.left
+    const before = (evButton(wrapper, '群組戰').element as HTMLElement).style.left
     const reloads = vi.mocked(listEvents).mock.calls.length
     await dragFrom(evButton(wrapper, '群組戰').element, [200, 50], [320, 50])
     expect(applyEventOverrides).toHaveBeenCalledTimes(1)
     expect(useToastStore().current?.kind).toBe('error')
     expect(vi.mocked(listEvents).mock.calls.length).toBe(reloads + 1)
-    expect(evButton(wrapper, '群組戰').element.style.left).toBe(before)
+    expect((evButton(wrapper, '群組戰').element as HTMLElement).style.left).toBe(before)
   })
 
   it('refuses a second drag on an event whose write is still in flight', async () => {
