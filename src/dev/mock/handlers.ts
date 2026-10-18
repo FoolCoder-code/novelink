@@ -1,5 +1,5 @@
 import type { EntryMovePreview } from '@/api/world'
-import type { Event, EventInput, Lane, Relation, RelationAlias, RelationEnds } from '@/api/timeline'
+import type { Event, EventInput, Lane, Relation, RelationEnds } from '@/api/timeline'
 import type { Appearance, FirstAppearance, ManuscriptNode, WordCounts } from '@/api/manuscript'
 import type { EffectiveRuleset, RulesetInput } from '@/api/calendar'
 import type { GraphData, GraphSettingsPatch, GraphSettings } from '@/api/graph'
@@ -12,6 +12,9 @@ import type { IdRef, IdResolution, Resolution } from '@/api/mention'
 import type { EffectiveEntry, EntryType, Slot, TypeHealth } from '@/api/world'
 import { validateDatetime, type DateTimeParts, type Ruleset } from '@/db/calendar'
 import { sceneOrder, type SampleWorld } from './fixtures'
+import { withOverlayReads } from './overlay'
+import { entryRelationsInherit, entryRelationsInherited, entryRelationsRestore, relationAliasAdd, relationAliasDelete, relationAliasRename, relationDelete } from './inherit'
+import { entryNameOverrideClear, entryNameOverrideSet, eventOverridesApply } from './overrides'
 
 export type Args = Record<string, unknown>
 export type Handler = (args: Args, world: SampleWorld) => unknown
@@ -306,7 +309,7 @@ function mergeGraphSettings(current: GraphSettings, patch: GraphSettingsPatch): 
 }
 
 /** Read answers come from the sample world. Writes succeed and return the value they would, without changing the sample. */
-export const HANDLERS: Record<string, Handler> = {
+const BASE_HANDLERS: Record<string, Handler> = {
   session_info: (_args, world) => world.session,
   session_open_group: (_args, world) => world.session,
   session_open_project: (_args, world) => world.session,
@@ -354,12 +357,8 @@ export const HANDLERS: Record<string, Handler> = {
     entry: { ...requireEntry(world, arg<string>(args, 'entryId')), name: arg<string>(args, 'name') },
     warning: null,
   }),
-  entry_name_override_set: (args, world) => ({
-    ...requireEntry(world, arg<string>(args, 'entryId')),
-    name: arg<string>(args, 'name').trim(),
-    source: 'overridden',
-  }),
-  entry_name_override_clear: (args, world) => ({ ...requireEntry(world, arg<string>(args, 'entryId')), source: 'group' }),
+  entry_name_override_set: entryNameOverrideSet,
+  entry_name_override_clear: entryNameOverrideClear,
   entry_handle_sync_set: (args, world) => ({
     entry: { ...requireEntry(world, arg<string>(args, 'entryId')), handleSync: arg<boolean>(args, 'sync') },
     warning: null,
@@ -433,27 +432,17 @@ export const HANDLERS: Record<string, Handler> = {
     ...requireRelation(world, arg<string>(args, 'id')),
     bidirectional: arg<boolean>(args, 'bidirectional'),
   }),
-  relation_delete: () => undefined,
-  relation_alias_add: (args): RelationAlias => ({
-    id: 'ra-new',
-    relationId: arg<string>(args, 'relationId'),
-    text: arg<string>(args, 'text'),
-    sort: 99,
-    side: arg<'source' | 'target'>(args, 'side'),
-  }),
-  relation_alias_rename: (args, world) => {
-    const alias = world.relationAliases.find((candidate) => candidate.id === arg<string>(args, 'id'))
-    if (!alias) throw notFound('relation alias')
-    return { ...alias, text: arg<string>(args, 'text') }
-  },
-  relation_alias_delete: () => undefined,
+  relation_delete: relationDelete,
+  relation_alias_add: relationAliasAdd,
+  relation_alias_rename: relationAliasRename,
+  relation_alias_delete: relationAliasDelete,
   relation_aliases_list: (args, world) =>
     world.relationAliases.filter((alias) => alias.relationId === arg<string>(args, 'relationId')),
   relation_kinds_list: (_args, world) => world.relationKinds,
   relation_ends_for_entry: (args, world) => relationEnds(world, arg<string>(args, 'entryId')),
-  entry_relations_inherit: () => true,
-  entry_relations_restore: () => false,
-  entry_relations_inherited: () => false,
+  entry_relations_inherit: entryRelationsInherit,
+  entry_relations_restore: entryRelationsRestore,
+  entry_relations_inherited: entryRelationsInherited,
   alias_options: (args, world) => world.aliasOptions[arg<string>(args, 'entryId')] ?? [],
   entry_derived_aliases: (args, world) => world.derivedAliases[arg<string>(args, 'entryId')] ?? [],
 
@@ -554,3 +543,9 @@ export const HANDLERS: Record<string, Handler> = {
   project_general_get: () => structuredClone(PROJECT_GENERAL_EMPTY),
   project_general_set: (args) => ({ ...PROJECT_GENERAL_EMPTY, ...arg<ProjectGeneralPatch>(args, 'patch') }),
 }
+
+/** Stateful overlay on top of the base table. `event_overrides_apply` below shadows the stub in the base. */
+export const HANDLERS: Record<string, Handler> = withOverlayReads({
+  ...BASE_HANDLERS,
+  event_overrides_apply: eventOverridesApply,
+})
