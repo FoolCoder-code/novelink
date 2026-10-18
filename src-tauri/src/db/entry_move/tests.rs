@@ -3,6 +3,7 @@ use crate::db::effective_entries::{
     EntrySource, effective_aliases, effective_values, get_effective_entry, set_override,
 };
 use crate::db::entries::{create_entry, set_value};
+use crate::db::event_entries::{EventInput, create_event};
 use crate::db::{create_group, create_project, meta_get, open_project};
 use std::path::PathBuf;
 use tempfile::TempDir;
@@ -22,6 +23,7 @@ fn fixture() -> Fx {
     let gpath = dir.path().join("g.db");
     let group = create_group(&gpath, "G").unwrap();
     let gid = meta_get(&group, "id").unwrap().unwrap();
+    crate::db::types::seed_builtin_types(&group).unwrap();
     group
         .execute_batch(
             "INSERT INTO entry_types (id, name, color, shape, sort) VALUES ('t1', 'Character', '#fff', 'circle', 0);
@@ -154,12 +156,25 @@ fn seed_ann(fx: &Fx) -> Ann {
             "INSERT INTO relations (id, source_entry_id, target_entry_id, kind, created_at, bidirectional)
                VALUES ('r1', '{ann}', '{bob}', 'friend', 1, 1);
              INSERT INTO relation_aliases (id, relation_id, text, sort, side) VALUES
-               ('ra1', 'r1', 'mentor', 0, 'source'), ('ra2', 'r1', 'mentee', 0, 'target');
-             INSERT INTO events (id, title, created_at, updated_at, location_entry_id)
-               VALUES ('ev1', 'Party', 0, 0, '{ann}');
-             INSERT INTO event_participants (event_id, entry_id) VALUES ('ev1', '{ann}');"
+               ('ra1', 'r1', 'mentor', 0, 'source'), ('ra2', 'r1', 'mentee', 0, 'target');"
         ))
         .unwrap();
+    create_event(
+        &fx.group,
+        &EventInput {
+            title: "Party".into(),
+            lane_id: None,
+            start: None,
+            end: None,
+            precision: None,
+            location_entry_id: Some(ann.clone()),
+            scene_id: None,
+            description: None,
+            image: None,
+            participants: vec![ann.clone()],
+        },
+    )
+    .unwrap();
     let cy = create_entry(&fx.project, "t1", Some("Cy")).unwrap().id;
     fx.project
         .execute_batch(&format!(
@@ -282,20 +297,11 @@ fn group_side_is_cleared_and_overrides_are_folded_away() {
     assert_eq!(
         count(
             &fx.group,
-            "SELECT count(*) FROM event_participants WHERE entry_id = ?1",
+            "SELECT count(*) FROM entry_values WHERE value_json LIKE '%' || ?1 || '%'",
             &a.ann
         ),
         0
     );
-    let location: Option<String> = fx
-        .group
-        .query_row(
-            "SELECT location_entry_id FROM events WHERE id = 'ev1'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(location, None);
     assert_eq!(
         count(
             &fx.project,
@@ -335,7 +341,7 @@ fn preview_counts_what_a_group_to_project_move_changes() {
     assert_eq!(p.relations_to_group_entries, 1);
     assert_eq!(p.values, 3);
     assert_eq!(p.aliases, 1);
-    assert_eq!(p.group_event_links, 2);
+    assert_eq!(p.group_event_links, 1);
     assert!(p.affects_group_relations);
     assert_eq!(p.blocked_reason, None);
 }

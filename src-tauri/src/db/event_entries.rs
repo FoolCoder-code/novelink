@@ -1,0 +1,1080 @@
+//! Timeline events are entries of the built-in event type. The title is the entry name, the date is
+//! the `when` value, and the lane is an event placement. A project reads group events with its own
+//! overrides on top, and cannot delete them.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use rusqlite::{params, Connection};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde_json::Value;
+
+use super::date_range::DateRange;
+use super::effective_entries::{
+    effective_values, ensure_group_entry, get_effective_entry, list_effective_entries,
+    list_overrides, EffectiveEntry, EntrySource, GROUP_ONLY, MAX_NAME_CHARS,
+};
+use super::effective_types::{find_system_slot, find_system_type};
+use super::entries::{create_entry_in, delete_entry, set_entry_name_in, touch_entry};
+use super::event_placements::{
+    clear_placement_override, effective_placement, set_placement, set_placement_override,
+};
+use super::events::{date_key, ensure_lane_exists, validate_span, EventDate, Precision};
+use super::handle::normalize_nfc;
+use super::open::{DbError, Result};
+use super::tx::begin_write;
+use super::types::EVENT_SYSTEM_KEY;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EventSource {
+    Own,
+    Group,
+    Overridden,
+}
+
+/// `scene_id` and `image` have no source yet, so they are always null.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Event {
+    pub id: String,
+    pub title: String,
+    pub lane_id: Option<String>,
+    pub start: Option<EventDate>,
+    pub end: Option<EventDate>,
+    pub precision: Option<Precision>,
+    pub location_entry_id: Option<String>,
+    pub scene_id: Option<String>,
+    pub description: Option<String>,
+    pub image: Option<String>,
+    pub participants: Vec<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventInput {
+    pub title: String,
+    pub lane_id: Option<String>,
+    pub start: Option<EventDate>,
+    pub end: Option<EventDate>,
+    pub precision: Option<Precision>,
+    pub location_entry_id: Option<String>,
+    pub scene_id: Option<String>,
+    pub description: Option<String>,
+    pub image: Option<String>,
+    pub participants: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EffectiveEvent {
+    pub event: Event,
+    pub source: EventSource,
+    pub overridden_fields: Vec<String>,
+}
+
+/// Field names of the override API. Start, end and precision are overridden together.
+const OVERRIDABLE: [&str; 8] = [
+    "title",
+    "laneId",
+    "start",
+    "end",
+    "precision",
+    "locationEntryId",
+    "description",
+    "participants",
+];
+const DATE_FIELDS: [&str; 3] = ["start", "end", "precision"];
+const GROUP_EVENT_DELETE: &str =
+    "群組事件不能在專案中刪除 Group events cannot be deleted in a project";
+
+fn invalid(msg: impl Into<String>) -> DbError {
+    DbError::Invalid(msg.into())
+}
+
+fn to_json<T: Serialize>(value: &T) -> Result<String> {
+    serde_json::to_string(value).map_err(|e| invalid(e.to_string()))
+}
+
+fn parse<T: DeserializeOwned>(field: &str, json: &str) -> Result<T> {
+    serde_json::from_str(json).map_err(|e| invalid(format!("{field}: {e}")))
+}
+
+fn validate(input: &EventInput) -> Result<()> {
+    if input.title.trim().is_empty() {
+        return Err(invalid("title must not be empty"));
+    }
+    validate_span(input.start.as_ref(), input.end.as_ref(), input.precision)
+}
+
+fn to_input(event: &Event) -> EventInput {
+    EventInput {
+        title: event.title.clone(),
+        lane_id: event.lane_id.clone(),
+        start: event.start.clone(),
+        end: event.end.clone(),
+        precision: event.precision,
+        location_entry_id: event.location_entry_id.clone(),
+        scene_id: None,
+        description: event.description.clone(),
+        image: None,
+        participants: event.participants.clone(),
+    }
+}
+
+/// Slot ids of the event type's system slots. `None` when the type has no such slot.
+struct Slots {
+    when: Option<String>,
+    participants: Option<String>,
+    place: Option<String>,
+    description: Option<String>,
+}
+
+fn required(slot: &Option<String>) -> Result<&str> {
+    slot.as_deref()
+        .ok_or_else(|| invalid("事件類型缺少系統欄位 The event type lacks a system slot"))
+}
+
+fn event_type_id(conn: &Connection) -> Result<Option<String>> {
+    Ok(find_system_type(conn, EVENT_SYSTEM_KEY)?.map(|t| t.entry_type.id))
+}
+
+fn slots_of(conn: &Connection, type_id: &str) -> Result<Slots> {
+    let slot = |key: &str| -> Result<Option<String>> {
+        Ok(find_system_slot(conn, type_id, key)?.map(|s| s.id.clone()))
+    };
+    Ok(Slots {
+        when: slot("when")?,
+        participants: slot("participants")?,
+        place: slot("place")?,
+        description: slot("description")?,
+    })
+}
+
+fn entry_exists(conn: &Connection, id: &str) -> Result<bool> {
+    match get_effective_entry(conn, id) {
+        Ok(_) => Ok(true),
+        Err(DbError::NotFound(_)) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Drops ids that name no entry, and repeats. A deleted participant leaves a stale id in its value.
+fn existing_ids(conn: &Connection, ids: Vec<String>) -> Result<Vec<String>> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for id in ids {
+        if seen.insert(id.clone()) && entry_exists(conn, &id)? {
+            out.push(id);
+        }
+    }
+    Ok(out)
+}
+
+fn stored<T: DeserializeOwned>(
+    values: &HashMap<String, String>,
+    slot: &Option<String>,
+) -> Option<T> {
+    let json = values.get(slot.as_ref()?)?;
+    serde_json::from_str(json).ok()
+}
+
+fn ids_of(value: Option<Value>) -> Vec<String> {
+    match value {
+        Some(Value::Array(items)) => items
+            .into_iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect(),
+        Some(Value::String(id)) => vec![id],
+        _ => Vec::new(),
+    }
+}
+
+fn has_override_row(conn: &Connection, table: &str, entry_id: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE group_entry_id = ?1)"),
+        [entry_id],
+        |r| r.get(0),
+    )?)
+}
+
+/// The fields a project overrides on a group event, sorted. Own events have none.
+fn overridden_fields(
+    conn: &Connection,
+    entry: &EffectiveEntry,
+    slots: &Slots,
+) -> Result<Vec<String>> {
+    if entry.source == EntrySource::Own {
+        return Ok(Vec::new());
+    }
+    let mut fields = Vec::new();
+    if has_override_row(conn, "main.entry_name_overrides", &entry.id)? {
+        fields.push("title".to_string());
+    }
+    if has_override_row(conn, "main.event_placement_overrides", &entry.id)? {
+        fields.push("laneId".to_string());
+    }
+    for slot in list_overrides(conn, &entry.id)? {
+        let names: &[&str] = if slots.when.as_ref() == Some(&slot) {
+            &DATE_FIELDS
+        } else if slots.participants.as_ref() == Some(&slot) {
+            &["participants"]
+        } else if slots.place.as_ref() == Some(&slot) {
+            &["locationEntryId"]
+        } else if slots.description.as_ref() == Some(&slot) {
+            &["description"]
+        } else {
+            &[]
+        };
+        fields.extend(names.iter().map(|name| name.to_string()));
+    }
+    fields.sort();
+    fields.dedup();
+    Ok(fields)
+}
+
+/// Reads one event entry with its values, placement and overrides.
+fn read_event(conn: &Connection, entry: EffectiveEntry, slots: &Slots) -> Result<EffectiveEvent> {
+    let values: HashMap<String, String> = effective_values(conn, &entry.id)?
+        .into_iter()
+        .map(|v| (v.slot_id, v.value_json))
+        .collect();
+    let range = stored::<DateRange>(&values, &slots.when).unwrap_or(DateRange {
+        start: None,
+        end: None,
+        precision: None,
+        ruleset_id: None,
+    });
+    let place = stored::<Option<String>>(&values, &slots.place).flatten();
+    let place = match place {
+        Some(id) if entry_exists(conn, &id)? => Some(id),
+        _ => None,
+    };
+    let participants = existing_ids(conn, ids_of(stored::<Value>(&values, &slots.participants)))?;
+    let fields = overridden_fields(conn, &entry, slots)?;
+    let source = match (entry.source, fields.is_empty()) {
+        (EntrySource::Own, _) => EventSource::Own,
+        (_, true) => EventSource::Group,
+        (_, false) => EventSource::Overridden,
+    };
+    let event = Event {
+        lane_id: effective_placement(conn, &entry.id)?,
+        start: range.start,
+        end: range.end,
+        precision: range.precision,
+        location_entry_id: place,
+        scene_id: None,
+        description: stored::<Option<String>>(&values, &slots.description).flatten(),
+        image: None,
+        participants,
+        created_at: entry.created_at,
+        updated_at: entry.updated_at,
+        id: entry.id,
+        title: entry.name,
+    };
+    Ok(EffectiveEvent {
+        event,
+        source,
+        overridden_fields: fields,
+    })
+}
+
+/// The event entry with its slots. `NotFound` when the id names no event.
+fn event_entry(conn: &Connection, id: &str) -> Result<(EffectiveEntry, Slots)> {
+    let missing = || DbError::NotFound(format!("event {id}"));
+    let entry = match get_effective_entry(conn, id) {
+        Ok(entry) => entry,
+        Err(DbError::NotFound(_)) => return Err(missing()),
+        Err(e) => return Err(e),
+    };
+    if event_type_id(conn)?.as_deref() != Some(entry.type_id.as_str()) {
+        return Err(missing());
+    }
+    let slots = slots_of(conn, &entry.type_id)?;
+    Ok((entry, slots))
+}
+
+/// Every event the file sees: own events, then the group's.
+fn all_events(conn: &Connection) -> Result<Vec<EffectiveEvent>> {
+    let Some(type_id) = event_type_id(conn)? else {
+        return Ok(Vec::new());
+    };
+    let slots = slots_of(conn, &type_id)?;
+    list_effective_entries(conn, Some(type_id.as_str()))?
+        .into_iter()
+        .map(|entry| read_event(conn, entry, &slots))
+        .collect()
+}
+
+/// Scheduled events by start, then unscheduled ones by `created_at`, then id.
+fn schedule_key(e: &EffectiveEvent) -> (bool, (i64, i64, i64, i64), i64, String) {
+    let event = &e.event;
+    (
+        event.start.is_none(),
+        event.start.as_ref().map_or((0, 0, 0, 0), date_key),
+        event.created_at,
+        event.id.clone(),
+    )
+}
+
+/// Events on `lane_id`, or on every lane when `None`, in schedule order.
+pub fn list_events(conn: &Connection, lane_id: Option<&str>) -> Result<Vec<EffectiveEvent>> {
+    let mut events: Vec<EffectiveEvent> = all_events(conn)?
+        .into_iter()
+        .filter(|e| lane_id.is_none_or(|lane| e.event.lane_id.as_deref() == Some(lane)))
+        .collect();
+    events.sort_by_key(schedule_key);
+    Ok(events)
+}
+
+/// Ids that some event lists as a participant, in own or group events.
+pub fn participant_ids(conn: &Connection) -> Result<HashSet<String>> {
+    Ok(list_events(conn, None)?
+        .into_iter()
+        .flat_map(|e| e.event.participants)
+        .collect())
+}
+
+pub fn list_unscheduled(conn: &Connection) -> Result<Vec<EffectiveEvent>> {
+    let mut events: Vec<EffectiveEvent> = all_events(conn)?
+        .into_iter()
+        .filter(|e| e.event.start.is_none())
+        .collect();
+    events.sort_by_key(|e| (e.event.created_at, e.event.id.clone()));
+    Ok(events)
+}
+
+pub fn get_effective_event(conn: &Connection, id: &str) -> Result<EffectiveEvent> {
+    let (entry, slots) = event_entry(conn, id)?;
+    read_event(conn, entry, &slots)
+}
+
+pub fn get_event(conn: &Connection, id: &str) -> Result<Event> {
+    Ok(get_effective_event(conn, id)?.event)
+}
+
+/// Writes an own value, or removes it with `None`. Caller owns the transaction.
+fn set_own_value(
+    tx: &Connection,
+    entry_id: &str,
+    slot_id: &str,
+    json: Option<String>,
+) -> Result<()> {
+    match json {
+        Some(json) => tx.execute(
+            "INSERT INTO main.entry_values (entry_id, slot_id, value_json) VALUES (?1, ?2, ?3)
+             ON CONFLICT(entry_id, slot_id) DO UPDATE SET value_json = excluded.value_json",
+            params![entry_id, slot_id, json],
+        )?,
+        None => tx.execute(
+            "DELETE FROM main.entry_values WHERE entry_id = ?1 AND slot_id = ?2",
+            params![entry_id, slot_id],
+        )?,
+    };
+    Ok(())
+}
+
+/// Writes every editable field of an own event. Caller owns the transaction.
+fn write_fields(tx: &Connection, entry_id: &str, slots: &Slots, input: &EventInput) -> Result<()> {
+    let range = DateRange {
+        start: input.start.clone(),
+        end: input.end.clone(),
+        precision: input.precision,
+        ruleset_id: None,
+    };
+    set_own_value(tx, entry_id, required(&slots.when)?, Some(to_json(&range)?))?;
+    let mut seen = HashSet::new();
+    let participants: Vec<&String> = input
+        .participants
+        .iter()
+        .filter(|id| seen.insert(id.as_str()))
+        .collect();
+    set_own_value(
+        tx,
+        entry_id,
+        required(&slots.participants)?,
+        Some(to_json(&participants)?),
+    )?;
+    let place = input.location_entry_id.as_ref().map(to_json).transpose()?;
+    set_own_value(tx, entry_id, required(&slots.place)?, place)?;
+    let description = input.description.as_ref().map(to_json).transpose()?;
+    set_own_value(tx, entry_id, required(&slots.description)?, description)?;
+    set_placement(tx, entry_id, input.lane_id.as_deref())
+}
+
+pub fn create_event(conn: &Connection, input: &EventInput) -> Result<Event> {
+    validate(input)?;
+    let tx = begin_write(conn)?;
+    let type_id = event_type_id(&tx)?.ok_or_else(|| DbError::NotFound("event type".into()))?;
+    ensure_lane_exists(&tx, input.lane_id.as_deref())?;
+    let slots = slots_of(&tx, &type_id)?;
+    let entry = create_entry_in(&tx, &type_id, Some(input.title.trim()))?;
+    write_fields(&tx, &entry.id, &slots, input)?;
+    tx.commit()?;
+    get_event(conn, &entry.id)
+}
+
+/// Updates an own event in one transaction. A group event is read-only here.
+pub fn update_event(conn: &Connection, id: &str, input: &EventInput) -> Result<Event> {
+    validate(input)?;
+    let tx = begin_write(conn)?;
+    if get_effective_event(&tx, id)?.source != EventSource::Own {
+        return Err(invalid(GROUP_ONLY));
+    }
+    ensure_lane_exists(&tx, input.lane_id.as_deref())?;
+    let type_id = event_type_id(&tx)?.ok_or_else(|| DbError::NotFound("event type".into()))?;
+    let slots = slots_of(&tx, &type_id)?;
+    set_entry_name_in(&tx, id, &input.title)?;
+    write_fields(&tx, id, &slots, input)?;
+    touch_entry(&tx, id)?;
+    tx.commit()?;
+    get_event(conn, id)
+}
+
+pub fn delete_event(conn: &Connection, id: &str) -> Result<()> {
+    if get_effective_event(conn, id)?.source != EventSource::Own {
+        return Err(invalid(GROUP_EVENT_DELETE));
+    }
+    delete_entry(conn, id)
+}
+
+fn group_event_entry(conn: &Connection, id: &str) -> Result<(EffectiveEntry, Slots)> {
+    ensure_group_entry(conn, id)?;
+    event_entry(conn, id)
+}
+
+fn upsert_value_override(
+    tx: &Connection,
+    group_entry_id: &str,
+    slot_id: &str,
+    json: &str,
+) -> Result<()> {
+    tx.execute(
+        "INSERT INTO main.entry_value_overrides (group_entry_id, slot_id, value_json) VALUES (?1, ?2, ?3)
+         ON CONFLICT(group_entry_id, slot_id) DO UPDATE SET value_json = excluded.value_json",
+        params![group_entry_id, slot_id, json],
+    )?;
+    Ok(())
+}
+
+fn revert_value_override(tx: &Connection, group_entry_id: &str, slot_id: &str) -> Result<()> {
+    tx.execute(
+        "DELETE FROM main.entry_value_overrides WHERE group_entry_id = ?1 AND slot_id = ?2",
+        params![group_entry_id, slot_id],
+    )?;
+    Ok(())
+}
+
+/// Sets one non-date override. Dates are written together by the caller.
+fn set_field(tx: &Connection, id: &str, slots: &Slots, field: &str, json: &str) -> Result<()> {
+    match field {
+        "title" => {
+            let name = normalize_nfc(parse::<String>(field, json)?.trim());
+            if name.is_empty() || name.chars().count() > MAX_NAME_CHARS {
+                return Err(invalid("title: 名稱長度不合法 Name length is out of range"));
+            }
+            tx.execute(
+                "INSERT INTO main.entry_name_overrides (group_entry_id, name) VALUES (?1, ?2)
+                 ON CONFLICT(group_entry_id) DO UPDATE SET name = excluded.name",
+                params![id, name],
+            )?;
+        }
+        "laneId" => {
+            let lane: Option<String> = parse(field, json)?;
+            ensure_lane_exists(tx, lane.as_deref())?;
+            set_placement_override(tx, id, lane.as_deref())?;
+        }
+        "locationEntryId" => {
+            let place: Option<String> = parse(field, json)?;
+            upsert_value_override(tx, id, required(&slots.place)?, &to_json(&place)?)?;
+        }
+        "description" => {
+            let text: Option<String> = parse(field, json)?;
+            upsert_value_override(tx, id, required(&slots.description)?, &to_json(&text)?)?;
+        }
+        "participants" => {
+            let ids: Vec<String> = parse(field, json)?;
+            let mut seen = HashSet::new();
+            let ids: Vec<&String> = ids.iter().filter(|id| seen.insert(id.as_str())).collect();
+            upsert_value_override(tx, id, required(&slots.participants)?, &to_json(&ids)?)?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn clear_field(tx: &Connection, id: &str, slots: &Slots, field: &str) -> Result<()> {
+    match field {
+        "title" => {
+            tx.execute(
+                "DELETE FROM main.entry_name_overrides WHERE group_entry_id = ?1",
+                [id],
+            )?;
+        }
+        "laneId" => clear_placement_override(tx, id)?,
+        "locationEntryId" => revert_value_override(tx, id, required(&slots.place)?)?,
+        "description" => revert_value_override(tx, id, required(&slots.description)?)?,
+        "participants" => revert_value_override(tx, id, required(&slots.participants)?)?,
+        _ => {}
+    }
+    Ok(())
+}
+
+/// Sets and clears overrides of one group event in one transaction. The final event is validated
+/// inside it, so a refused change writes nothing. Start, end and precision are all set or all cleared.
+pub fn apply_event_overrides(
+    conn: &Connection,
+    id: &str,
+    set: &BTreeMap<String, String>,
+    clear: &[String],
+) -> Result<()> {
+    for field in set.keys().chain(clear) {
+        if !OVERRIDABLE.contains(&field.as_str()) {
+            return Err(invalid(format!("unknown event field {field}")));
+        }
+    }
+    if clear.iter().any(|field| set.contains_key(field)) {
+        return Err(invalid("a field cannot be set and cleared in one change"));
+    }
+    let dates_in = |fields: Vec<&String>| {
+        fields
+            .into_iter()
+            .filter(|f| DATE_FIELDS.contains(&f.as_str()))
+            .count()
+    };
+    let set_dates = dates_in(set.keys().collect());
+    let clear_dates = dates_in(clear.iter().collect());
+    let partial = |n: usize| n != 0 && n != DATE_FIELDS.len();
+    if partial(set_dates) || partial(clear_dates) {
+        return Err(invalid("start, end and precision are overridden together"));
+    }
+
+    let tx = begin_write(conn)?;
+    let (_, slots) = group_event_entry(&tx, id)?;
+    for field in clear {
+        clear_field(&tx, id, &slots, field)?;
+    }
+    if clear_dates == DATE_FIELDS.len() {
+        revert_value_override(&tx, id, required(&slots.when)?)?;
+    }
+    if set_dates == DATE_FIELDS.len() {
+        let date = |field: &str| -> Result<Value> {
+            let json = set.get(field).map_or("null", String::as_str);
+            parse(field, json)
+        };
+        let range = DateRange {
+            start: serde_json::from_value(date("start")?)
+                .map_err(|e| invalid(format!("start: {e}")))?,
+            end: serde_json::from_value(date("end")?).map_err(|e| invalid(format!("end: {e}")))?,
+            precision: serde_json::from_value(date("precision")?)
+                .map_err(|e| invalid(format!("precision: {e}")))?,
+            ruleset_id: None,
+        };
+        upsert_value_override(&tx, id, required(&slots.when)?, &to_json(&range)?)?;
+    }
+    for (field, json) in set {
+        set_field(&tx, id, &slots, field, json)?;
+    }
+    let (entry, slots) = event_entry(&tx, id)?;
+    let event = read_event(&tx, entry, &slots)?.event;
+    validate(&to_input(&event))?;
+    tx.commit()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::entries::create_entry;
+    use crate::db::events::{create_lane, delete_lane};
+    use crate::db::open::{create_group, create_project, meta_get, open_group, open_project};
+    use crate::db::types::{list_types, seed_builtin_types};
+    use std::path::{Path, PathBuf};
+    use tempfile::TempDir;
+
+    fn date(year: i64, month: Option<i64>, day: Option<i64>) -> EventDate {
+        EventDate {
+            year,
+            month,
+            day,
+            hour: None,
+        }
+    }
+
+    fn input(title: &str) -> EventInput {
+        EventInput {
+            title: title.to_string(),
+            lane_id: None,
+            start: None,
+            end: None,
+            precision: None,
+            location_entry_id: None,
+            scene_id: None,
+            description: None,
+            image: None,
+            participants: Vec::new(),
+        }
+    }
+
+    fn scheduled(title: &str, start: EventDate) -> EventInput {
+        EventInput {
+            start: Some(start),
+            precision: Some(Precision::Day),
+            ..input(title)
+        }
+    }
+
+    fn character_type(conn: &Connection) -> String {
+        list_types(conn)
+            .unwrap()
+            .into_iter()
+            .find(|t| t.name == "角色")
+            .unwrap()
+            .id
+    }
+
+    fn fresh_group(dir: &Path) -> (Connection, String, PathBuf) {
+        let path = dir.join("g.db");
+        let g = create_group(&path, "G").unwrap();
+        seed_builtin_types(&g).unwrap();
+        let gid = meta_get(&g, "id").unwrap().unwrap();
+        drop(g);
+        (open_group(&path).unwrap(), gid, path)
+    }
+
+    /// Group with two lanes, a character `Ann`, and one event `Battle` on `G1`.
+    struct Fixture {
+        _dir: TempDir,
+        group: Connection,
+        gid: String,
+        gpath: PathBuf,
+        ppath: PathBuf,
+        event: String,
+        ann: String,
+        lane1: String,
+        lane2: String,
+    }
+
+    fn fixture() -> Fixture {
+        let dir = tempfile::tempdir().unwrap();
+        let (group, gid, gpath) = fresh_group(dir.path());
+        let lane1 = create_lane(&group, "G1").unwrap().id;
+        let lane2 = create_lane(&group, "G2").unwrap().id;
+        let ann = create_entry(&group, &character_type(&group), Some("Ann"))
+            .unwrap()
+            .id;
+        let event = create_event(
+            &group,
+            &EventInput {
+                lane_id: Some(lane1.clone()),
+                end: Some(date(1850, Some(6), Some(5))),
+                precision: Some(Precision::Day),
+                participants: vec![ann.clone()],
+                ..scheduled("Battle", date(1850, Some(6), Some(2)))
+            },
+        )
+        .unwrap()
+        .id;
+        let ppath = dir.path().join("p.db");
+        drop(create_project(&ppath, "P", Some((&gid, gpath.to_str().unwrap()))).unwrap());
+        Fixture {
+            _dir: dir,
+            group,
+            gid,
+            gpath,
+            ppath,
+            event,
+            ann,
+            lane1,
+            lane2,
+        }
+    }
+
+    fn attached(f: &Fixture) -> Connection {
+        open_project(&f.ppath).unwrap().0
+    }
+
+    fn set_of(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    fn assert_invalid<T: std::fmt::Debug>(result: Result<T>) {
+        assert!(matches!(result, Err(DbError::Invalid(_))), "{result:?}");
+    }
+
+    #[test]
+    fn own_event_round_trip_keeps_every_field() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _, _) = fresh_group(dir.path());
+        let lane = create_lane(&conn, "Main").unwrap();
+        let ann = create_entry(&conn, &character_type(&conn), Some("Ann"))
+            .unwrap()
+            .id;
+        let place = create_entry(&conn, &character_type(&conn), Some("Hall"))
+            .unwrap()
+            .id;
+        let created = create_event(
+            &conn,
+            &EventInput {
+                lane_id: Some(lane.id.clone()),
+                location_entry_id: Some(place.clone()),
+                description: Some("desc".into()),
+                participants: vec![ann.clone(), ann.clone()],
+                ..scheduled("Battle", date(1850, Some(6), Some(2)))
+            },
+        )
+        .unwrap();
+        let got = get_effective_event(&conn, &created.id).unwrap();
+        assert_eq!(got.source, EventSource::Own);
+        assert!(got.overridden_fields.is_empty());
+        assert_eq!(got.event.title, "Battle");
+        assert_eq!(got.event.lane_id, Some(lane.id));
+        assert_eq!(got.event.start, Some(date(1850, Some(6), Some(2))));
+        assert_eq!(got.event.precision, Some(Precision::Day));
+        assert_eq!(got.event.location_entry_id, Some(place));
+        assert_eq!(got.event.description.as_deref(), Some("desc"));
+        assert_eq!(got.event.participants, vec![ann]);
+        assert_eq!(got.event.scene_id, None);
+        assert_eq!(got.event.image, None);
+    }
+
+    #[test]
+    fn scheduled_events_sort_by_start_then_unscheduled_last() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _, _) = fresh_group(dir.path());
+        let late = create_event(
+            &conn,
+            &scheduled("Late", date(1900, None, None))
+                .clone()
+                .with_precision(Precision::Year),
+        )
+        .unwrap();
+        let none = create_event(&conn, &input("Undated")).unwrap();
+        let early = create_event(
+            &conn,
+            &scheduled("Early", date(1800, None, None)).with_precision(Precision::Year),
+        )
+        .unwrap();
+        let titles = |events: Vec<EffectiveEvent>| -> Vec<String> {
+            events.into_iter().map(|e| e.event.title).collect()
+        };
+        assert_eq!(
+            titles(list_events(&conn, None).unwrap()),
+            ["Early", "Late", "Undated"]
+        );
+        assert_eq!(titles(list_unscheduled(&conn).unwrap()), ["Undated"]);
+        assert_eq!(get_event(&conn, &early.id).unwrap().title, "Early");
+        assert_eq!(get_event(&conn, &late.id).unwrap().title, "Late");
+        assert_eq!(get_event(&conn, &none.id).unwrap().start, None);
+    }
+
+    trait WithPrecision {
+        fn with_precision(self, precision: Precision) -> Self;
+    }
+
+    impl WithPrecision for EventInput {
+        fn with_precision(self, precision: Precision) -> Self {
+            EventInput {
+                precision: Some(precision),
+                ..self
+            }
+        }
+    }
+
+    #[test]
+    fn list_filters_by_lane_and_get_rejects_non_events() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _, _) = fresh_group(dir.path());
+        let lane = create_lane(&conn, "Main").unwrap();
+        create_event(
+            &conn,
+            &EventInput {
+                lane_id: Some(lane.id.clone()),
+                ..input("A")
+            },
+        )
+        .unwrap();
+        create_event(&conn, &input("B")).unwrap();
+        let on_lane = list_events(&conn, Some(&lane.id)).unwrap();
+        assert_eq!(on_lane.len(), 1);
+        assert_eq!(on_lane[0].event.title, "A");
+        let character = create_entry(&conn, &character_type(&conn), Some("Ann")).unwrap();
+        assert!(matches!(
+            get_event(&conn, &character.id),
+            Err(DbError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn update_renames_and_replaces_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _, _) = fresh_group(dir.path());
+        let created = create_event(&conn, &input("Old")).unwrap();
+        let updated = update_event(
+            &conn,
+            &created.id,
+            &EventInput {
+                description: Some("new".into()),
+                ..scheduled("New", date(1200, None, None)).with_precision(Precision::Year)
+            },
+        )
+        .unwrap();
+        assert_eq!(updated.title, "New");
+        assert_eq!(updated.description.as_deref(), Some("new"));
+        assert_eq!(updated.start, Some(date(1200, None, None)));
+        assert_eq!(
+            crate::db::entries::get_entry(&conn, &created.id)
+                .unwrap()
+                .handle,
+            "Old"
+        );
+    }
+
+    #[test]
+    fn delete_removes_the_entry_and_its_lane_placement() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _, _) = fresh_group(dir.path());
+        let lane = create_lane(&conn, "Main").unwrap();
+        let created = create_event(
+            &conn,
+            &EventInput {
+                lane_id: Some(lane.id.clone()),
+                ..input("A")
+            },
+        )
+        .unwrap();
+        delete_event(&conn, &created.id).unwrap();
+        assert!(matches!(
+            get_event(&conn, &created.id),
+            Err(DbError::NotFound(_))
+        ));
+        let left: i64 = conn
+            .query_row("SELECT count(*) FROM event_placements", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn invalid_create_and_update_change_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _, _) = fresh_group(dir.path());
+        let created = create_event(&conn, &input("Kept")).unwrap();
+        assert_invalid(create_event(
+            &conn,
+            &scheduled("", date(1200, Some(2), Some(30))),
+        ));
+        assert_invalid(create_event(
+            &conn,
+            &EventInput {
+                lane_id: Some("missing".into()),
+                ..input("X")
+            },
+        ));
+        assert_invalid(update_event(
+            &conn,
+            &created.id,
+            &EventInput {
+                end: Some(date(1199, None, None)),
+                ..scheduled("Changed", date(1200, None, None)).with_precision(Precision::Year)
+            },
+        ));
+        let after = get_event(&conn, &created.id).unwrap();
+        assert_eq!(after.title, "Kept");
+        assert_eq!(list_events(&conn, None).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn project_reads_group_event_read_only() {
+        let f = fixture();
+        let conn = attached(&f);
+        let got = get_effective_event(&conn, &f.event).unwrap();
+        assert_eq!(got.source, EventSource::Group);
+        assert_eq!(got.event.lane_id.as_deref(), Some(f.lane1.as_str()));
+        assert_eq!(got.event.participants, vec![f.ann.clone()]);
+        assert!(matches!(
+            delete_event(&conn, &f.event),
+            Err(DbError::Invalid(msg)) if msg.contains("群組事件不能在專案中刪除")
+        ));
+        assert_invalid(update_event(&conn, &f.event, &input("Edited")));
+        assert_eq!(get_event(&conn, &f.event).unwrap().title, "Battle");
+    }
+
+    #[test]
+    fn overrides_apply_per_field_and_revert() {
+        let f = fixture();
+        let conn = attached(&f);
+        apply_event_overrides(
+            &conn,
+            &f.event,
+            &set_of(&[
+                ("title", "\"Duel\""),
+                ("laneId", &format!("\"{}\"", f.lane2)),
+                ("start", r#"{"year":1851,"month":1,"day":1,"hour":null}"#),
+                ("end", "null"),
+                ("precision", "\"day\""),
+                ("description", "\"d\""),
+                ("locationEntryId", "null"),
+                ("participants", "[]"),
+            ]),
+            &[],
+        )
+        .unwrap();
+        let got = get_effective_event(&conn, &f.event).unwrap();
+        assert_eq!(got.source, EventSource::Overridden);
+        assert_eq!(
+            got.overridden_fields,
+            [
+                "description",
+                "end",
+                "laneId",
+                "locationEntryId",
+                "participants",
+                "precision",
+                "start",
+                "title"
+            ]
+        );
+        assert_eq!(got.event.title, "Duel");
+        assert_eq!(got.event.lane_id.as_deref(), Some(f.lane2.as_str()));
+        assert_eq!(got.event.start, Some(date(1851, Some(1), Some(1))));
+        assert_eq!(got.event.end, None);
+        assert_eq!(got.event.participants, Vec::<String>::new());
+        assert_eq!(got.event.description.as_deref(), Some("d"));
+
+        apply_event_overrides(
+            &conn,
+            &f.event,
+            &BTreeMap::new(),
+            &[
+                "title",
+                "laneId",
+                "start",
+                "end",
+                "precision",
+                "locationEntryId",
+                "description",
+                "participants",
+            ]
+            .map(String::from),
+        )
+        .unwrap();
+        let back = get_effective_event(&conn, &f.event).unwrap();
+        assert_eq!(back.source, EventSource::Group);
+        assert_eq!(back.event.title, "Battle");
+        assert_eq!(back.event.lane_id.as_deref(), Some(f.lane1.as_str()));
+        assert_eq!(back.event.end, Some(date(1850, Some(6), Some(5))));
+    }
+
+    #[test]
+    fn refused_apply_writes_nothing() {
+        let f = fixture();
+        let conn = attached(&f);
+        assert_invalid(apply_event_overrides(
+            &conn,
+            &f.event,
+            &set_of(&[
+                ("title", "\"Duel\""),
+                ("start", r#"{"year":1851,"month":2,"day":30,"hour":null}"#),
+                ("end", "null"),
+                ("precision", "\"day\""),
+            ]),
+            &[],
+        ));
+        assert_eq!(
+            get_effective_event(&conn, &f.event).unwrap().source,
+            EventSource::Group
+        );
+        assert_eq!(get_event(&conn, &f.event).unwrap().title, "Battle");
+    }
+
+    #[test]
+    fn dates_are_overridden_together_or_not_at_all() {
+        let f = fixture();
+        let conn = attached(&f);
+        assert_invalid(apply_event_overrides(
+            &conn,
+            &f.event,
+            &set_of(&[("start", "null")]),
+            &[],
+        ));
+        assert_invalid(apply_event_overrides(
+            &conn,
+            &f.event,
+            &BTreeMap::new(),
+            &["end".into()],
+        ));
+        assert_invalid(apply_event_overrides(
+            &conn,
+            &f.event,
+            &set_of(&[("sceneId", "null")]),
+            &[],
+        ));
+        assert_invalid(apply_event_overrides(
+            &conn,
+            &f.event,
+            &set_of(&[("title", "\"x\"")]),
+            &["title".into()],
+        ));
+    }
+
+    #[test]
+    fn group_lane_deleted_in_group_reads_as_no_lane() {
+        let f = fixture();
+        let conn = attached(&f);
+        apply_event_overrides(
+            &conn,
+            &f.event,
+            &set_of(&[("laneId", &format!("\"{}\"", f.lane2))]),
+            &[],
+        )
+        .unwrap();
+        delete_lane(&f.group, &f.lane2).unwrap();
+        assert_eq!(get_event(&conn, &f.event).unwrap().lane_id, None);
+    }
+
+    #[test]
+    fn deleting_a_project_lane_moves_its_events_to_no_lane() {
+        let f = fixture();
+        let conn = attached(&f);
+        let own_lane = create_lane(&conn, "Own").unwrap();
+        let own = create_event(
+            &conn,
+            &EventInput {
+                lane_id: Some(own_lane.id.clone()),
+                ..input("Mine")
+            },
+        )
+        .unwrap();
+        apply_event_overrides(
+            &conn,
+            &f.event,
+            &set_of(&[("laneId", &format!("\"{}\"", own_lane.id))]),
+            &[],
+        )
+        .unwrap();
+        delete_lane(&conn, &own_lane.id).unwrap();
+        assert_eq!(get_event(&conn, &own.id).unwrap().lane_id, None);
+        assert_eq!(get_event(&conn, &f.event).unwrap().lane_id, None);
+        let override_row: Option<String> = conn
+            .query_row(
+                "SELECT lane_id FROM event_placement_overrides WHERE group_entry_id = ?1",
+                [&f.event],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(override_row, None);
+        assert!(f.gpath.exists());
+    }
+
+    #[test]
+    fn stale_participant_is_dropped_on_read() {
+        let f = fixture();
+        delete_entry(&f.group, &f.ann).unwrap();
+        let conn = attached(&f);
+        assert!(get_event(&conn, &f.event).unwrap().participants.is_empty());
+    }
+}

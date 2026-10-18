@@ -92,8 +92,8 @@ describe('sample world', () => {
 
   it('checks each event lane exists', () => {
     const laneIds = new Set(ids(world.lanes))
-    for (const event of world.events) {
-      if (event.event.laneId !== null) expect(laneIds.has(event.event.laneId)).toBe(true)
+    for (const event of world.eventEntries) {
+      if (event.laneId !== null) expect(laneIds.has(event.laneId)).toBe(true)
     }
   })
 

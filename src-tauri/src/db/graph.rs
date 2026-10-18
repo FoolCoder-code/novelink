@@ -63,8 +63,24 @@ fn schemas(conn: &Connection) -> Result<Vec<&'static str>> {
     })
 }
 
+/// Ids of event entries in the session's files. Events would flood the graph with isolated nodes,
+/// so nodes and edges leave them out.
+fn event_entry_ids(schemas: &[&str]) -> String {
+    let types: Vec<String> = schemas
+        .iter()
+        .map(|s| format!("SELECT id FROM {s}.entry_types WHERE system_key = 'event'"))
+        .collect();
+    let types = types.join(" UNION ");
+    schemas
+        .iter()
+        .map(|s| format!("SELECT id FROM {s}.entries WHERE type_id IN ({types})"))
+        .collect::<Vec<_>>()
+        .join(" UNION ")
+}
+
 /// One statement for all nodes. A group entry is `overridden` when the project touches it.
 fn node_rows(conn: &Connection, schemas: &[&str]) -> Result<Vec<GraphNode>> {
+    let events = event_entry_ids(schemas);
     let parts: Vec<String> = schemas
         .iter()
         .map(|&s| {
@@ -78,7 +94,7 @@ fn node_rows(conn: &Connection, schemas: &[&str]) -> Result<Vec<GraphNode>> {
             format!(
                 "SELECT e.id AS id, {name} AS name, COALESCE(e.handle, '') AS handle, e.type_id AS type_id,
                         {source} AS source, e.created_at AS created_at
-                 FROM {s}.entries e",
+                 FROM {s}.entries e WHERE e.id NOT IN ({events})",
                 name = name_sql(s)
             )
         })
@@ -108,16 +124,18 @@ fn node_rows(conn: &Connection, schemas: &[&str]) -> Result<Vec<GraphNode>> {
 
 /// One statement for all edges of the session's files.
 fn edge_rows(conn: &Connection, schemas: &[&str]) -> Result<Vec<GraphEdge>> {
+    let events = event_entry_ids(schemas);
+    let keep = format!("WHERE source_entry_id NOT IN ({events}) AND target_entry_id NOT IN ({events})");
     let parts: Vec<String> = schemas
         .iter()
         .map(|s| {
             if *s == "grp" {
                 return format!(
-                    "SELECT id, source_entry_id, target_entry_id, kind, bidirectional, created_at FROM ({GROUP_RELATION_VIEW})"
+                    "SELECT id, source_entry_id, target_entry_id, kind, bidirectional, created_at FROM ({GROUP_RELATION_VIEW}) {keep}"
                 );
             }
             format!(
-                "SELECT id, source_entry_id, target_entry_id, kind, bidirectional, created_at FROM {s}.relations"
+                "SELECT id, source_entry_id, target_entry_id, kind, bidirectional, created_at FROM {s}.relations {keep}"
             )
         })
         .collect();

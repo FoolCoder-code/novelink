@@ -141,6 +141,18 @@ pub fn create_entry(
     type_id: &str,
     primary_alias: Option<&str>,
 ) -> Result<Entry> {
+    let tx = begin_write(conn)?;
+    let entry = create_entry_in(&tx, type_id, primary_alias)?;
+    tx.commit()?;
+    Ok(entry)
+}
+
+/// `create_entry` inside the caller's transaction.
+pub(crate) fn create_entry_in(
+    tx: &Connection,
+    type_id: &str,
+    primary_alias: Option<&str>,
+) -> Result<Entry> {
     let primary = primary_alias.map(clean_alias).transpose()?;
     let now = now_ms();
     let mut entry = Entry {
@@ -150,8 +162,7 @@ pub fn create_entry(
         updated_at: now,
         handle: String::new(),
     };
-    let tx = begin_write(conn)?;
-    let taken = handle_keys_in_use(&tx, None)?;
+    let taken = handle_keys_in_use(tx, None)?;
     let base = match primary {
         Some(text) => sanitize(text, MAX_HANDLE_GRAPHEMES),
         None => String::new(),
@@ -181,7 +192,6 @@ pub fn create_entry(
             params![new_id(), entry.id, text],
         )?;
     }
-    tx.commit()?;
     Ok(entry)
 }
 
@@ -220,7 +230,7 @@ pub fn set_handle(conn: &Connection, entry_id: &str, handle: &str) -> Result<Ent
 }
 
 /// Fails for entries this file does not own (group entries seen from a project).
-fn ensure_own(conn: &Connection, entry_id: &str) -> Result<()> {
+pub(crate) fn ensure_own(conn: &Connection, entry_id: &str) -> Result<()> {
     if get_effective_entry(conn, entry_id)?.source != EntrySource::Own {
         return Err(DbError::Invalid(GROUP_ONLY.into()));
     }
@@ -242,12 +252,22 @@ fn follow_name(conn: &Connection, entry_id: &str, name: &str) -> Result<Option<S
 
 /// Sets the entry name. While the handle follows the name, the handle is re-derived when free.
 pub fn set_entry_name(conn: &Connection, entry_id: &str, name: &str) -> Result<NameResult> {
+    let tx = begin_write(conn)?;
+    let warning = set_entry_name_in(&tx, entry_id, name)?;
+    tx.commit()?;
+    Ok(NameResult {
+        entry: get_effective_entry(conn, entry_id)?,
+        warning,
+    })
+}
+
+/// `set_entry_name` inside the caller's transaction. Returns the handle warning, if any.
+pub(crate) fn set_entry_name_in(tx: &Connection, entry_id: &str, name: &str) -> Result<Option<String>> {
     let name = normalize_nfc(name.trim());
     if name.is_empty() {
         return Err(DbError::Invalid("名稱不可為空 Name is empty".into()));
     }
-    let tx = begin_write(conn)?;
-    ensure_own(&tx, entry_id)?;
+    ensure_own(tx, entry_id)?;
     let synced: bool = tx.query_row(
         "SELECT handle_sync FROM entries WHERE id = ?1",
         [entry_id],
@@ -258,16 +278,12 @@ pub fn set_entry_name(conn: &Connection, entry_id: &str, name: &str) -> Result<N
         params![entry_id, name],
     )?;
     let warning = if synced {
-        follow_name(&tx, entry_id, &name)?
+        follow_name(tx, entry_id, &name)?
     } else {
         None
     };
-    touch_entry(&tx, entry_id)?;
-    tx.commit()?;
-    Ok(NameResult {
-        entry: get_effective_entry(conn, entry_id)?,
-        warning,
-    })
+    touch_entry(tx, entry_id)?;
+    Ok(warning)
 }
 
 /// Turning sync on derives the handle from the name now. Turning it off keeps the handle as is.
@@ -329,7 +345,7 @@ pub fn delete_entry(conn: &Connection, id: &str) -> Result<()> {
         "DELETE FROM relations WHERE source_entry_id = ?1 OR target_entry_id = ?1",
         [id],
     )?;
-    tx.execute("DELETE FROM event_participants WHERE entry_id = ?1", [id])?;
+    tx.execute("DELETE FROM event_placements WHERE entry_id = ?1", [id])?;
     if table_exists(&tx, "mentions")? {
         // Another entry's mention may use one of this entry's aliases; keep that mention, drop the alias.
         tx.execute(
@@ -440,6 +456,21 @@ mod tests {
 
     fn is_invalid<T>(r: Result<T>) -> bool {
         matches!(r, Err(DbError::Invalid(_)))
+    }
+
+    fn event_with_participant(entry_id: &str) -> crate::db::event_entries::EventInput {
+        crate::db::event_entries::EventInput {
+            title: "E".into(),
+            lane_id: None,
+            start: None,
+            end: None,
+            precision: None,
+            location_entry_id: None,
+            scene_id: None,
+            description: None,
+            image: None,
+            participants: vec![entry_id.into()],
+        }
     }
 
     fn is_not_found<T>(r: Result<T>) -> bool {
@@ -685,16 +716,8 @@ mod tests {
         let b = create_entry(&conn, "t1", Some("B")).unwrap().id;
         let rel = crate::db::relations::create_relation(&conn, &a, &b, "knows").unwrap();
         crate::db::relations::add_relation_alias_side(&conn, &rel.id, "source", "Friend").unwrap();
-        conn.execute(
-            "INSERT INTO events (id, title, created_at, updated_at) VALUES ('ev', 'E', 0, 0)",
-            [],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO event_participants (event_id, entry_id) VALUES ('ev', ?1)",
-            [&a],
-        )
-        .unwrap();
+        crate::db::types::seed_builtin_types(&conn).unwrap();
+        let ev = crate::db::event_entries::create_event(&conn, &event_with_participant(&a)).unwrap().id;
         conn.execute(
             "INSERT INTO manuscript_nodes (id, parent_id, kind, title, word_count, sort)
              VALUES ('sc', NULL, 'scene', 'S', 0, 0)",
@@ -711,9 +734,9 @@ mod tests {
         delete_entry(&conn, &a).unwrap();
         assert_eq!(count(&conn, "SELECT count(*) FROM relations"), 0);
         assert_eq!(count(&conn, "SELECT count(*) FROM relation_aliases"), 0);
-        assert_eq!(count(&conn, "SELECT count(*) FROM event_participants"), 0);
+        assert!(crate::db::event_entries::get_event(&conn, &ev).unwrap().participants.is_empty());
         assert_eq!(count(&conn, "SELECT count(*) FROM mentions"), 0);
-        assert_eq!(count(&conn, "SELECT count(*) FROM entries"), 1);
+        assert_eq!(count(&conn, "SELECT count(*) FROM entries"), 2);
         assert!(is_not_found(delete_entry(&conn, &a)));
     }
 
@@ -754,21 +777,13 @@ mod tests {
         let a = create_entry(&conn, "t1", Some("A")).unwrap().id;
         let b = create_entry(&conn, "t1", Some("B")).unwrap().id;
         crate::db::relations::create_relation(&conn, &b, &a, "knows").unwrap();
-        conn.execute(
-            "INSERT INTO events (id, title, created_at, updated_at) VALUES ('ev', 'E', 0, 0)",
-            [],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO event_participants (event_id, entry_id) VALUES ('ev', ?1)",
-            [&a],
-        )
-        .unwrap();
+        crate::db::types::seed_builtin_types(&conn).unwrap();
+        let ev = crate::db::event_entries::create_event(&conn, &event_with_participant(&a)).unwrap().id;
 
         delete_entry(&conn, &a).unwrap();
         assert_eq!(count(&conn, "SELECT count(*) FROM relations"), 0);
-        assert_eq!(count(&conn, "SELECT count(*) FROM event_participants"), 0);
-        assert_eq!(count(&conn, "SELECT count(*) FROM entries"), 1);
+        assert!(crate::db::event_entries::get_event(&conn, &ev).unwrap().participants.is_empty());
+        assert_eq!(count(&conn, "SELECT count(*) FROM entries"), 2);
     }
 
     #[test]

@@ -1,4 +1,13 @@
-import type { DerivedAlias, AliasOption, Lane, EffectiveEvent, Relation, RelationAlias } from '@/api/timeline'
+import type {
+  AliasOption,
+  DerivedAlias,
+  EffectiveEvent,
+  EventDate,
+  Lane,
+  Precision,
+  Relation,
+  RelationAlias,
+} from '@/api/timeline'
 import type { EffectiveRuleset } from '@/api/calendar'
 import type { EntrySummary } from '@/api/summary'
 import type { GraphPosition, GraphSettings } from '@/api/graph'
@@ -21,6 +30,22 @@ import { countWords, encodeBody } from '@/utils/manuscriptText'
 export type WorldScope = 'project' | 'group'
 
 /** Every table the mock answers from. Built once per page load and never written to. */
+/** An event entry: the `when` range, the RELATION values and the description, plus its lane. */
+export interface EventEntry {
+  id: string
+  name: string
+  laneId: string | null
+  when: { start: EventDate | null; end: EventDate | null; precision: Precision | null; rulesetId: string | null }
+  participants: string[]
+  place: string | null
+  description: string | null
+  source: 'own' | 'group'
+  /** Project overrides of a group event, by field name. Absent for own events. */
+  overrides?: Record<string, unknown>
+  createdAt: number
+  updatedAt: number
+}
+
 export interface SampleWorld {
   scope: WorldScope
   session: SessionInfo
@@ -37,6 +62,9 @@ export interface SampleWorld {
   derivedAliases: Record<string, DerivedAlias[]>
   aliasOptions: Record<string, AliasOption[]>
   lanes: Lane[]
+  /** Events as the backend stores them: entries of the event type. */
+  eventEntries: EventEntry[]
+  /** Read model of `eventEntries`. `viewOf` fills it. The sample world leaves it empty. */
   events: EffectiveEvent[]
   manuscript: ManuscriptNode[]
   mentionsByScene: Record<string, { entryId: string; count: number; index: number }[]>
@@ -372,53 +400,53 @@ function lanesFor(scope: WorldScope): Lane[] {
   return scope === 'group' ? lanes.map((lane) => ({ ...lane, origin: 'own' })) : lanes
 }
 
-function eventsFor(scope: WorldScope): EffectiveEvent[] {
+function eventEntriesFor(scope: WorldScope): EventEntry[] {
   const base = (
     id: string,
-    title: string,
+    name: string,
     laneId: string | null,
-    start: EffectiveEvent['event']['start'],
-    extra: Partial<EffectiveEvent['event']> = {},
-  ): EffectiveEvent => ({
-    event: {
-      id,
-      title,
-      laneId,
-      start,
-      end: null,
-      precision: start ? 'day' : null,
-      locationEntryId: null,
-      sceneId: null,
-      description: null,
-      image: null,
-      participants: [],
-      createdAt: NOW - 86_400_000,
-      updatedAt: NOW - 3_600_000,
-      ...extra,
-    },
+    start: EventDate | null,
+    extra: Partial<EventEntry> = {},
+  ): EventEntry => ({
+    id,
+    name,
+    laneId,
+    when: { start, end: null, precision: start ? 'day' : null, rulesetId: null },
+    participants: [],
+    place: null,
+    description: null,
     source: 'own',
-    overriddenFields: [],
+    createdAt: NOW - 86_400_000,
+    updatedAt: NOW - 3_600_000,
+    ...extra,
   })
+  const warehouseDay = { year: 417, month: 3, day: 14, hour: null }
+  const warehouseHour = { year: 417, month: 3, day: 14, hour: 23 }
   return [
     base('ev-siege', '圍城開始', 'ln-main', { year: 417, month: 1, day: 5, hour: null }, {
-      locationEntryId: 'e-harbor',
+      place: 'e-harbor',
       participants: ['e-hgs', 'e-customs'],
     }),
     base('ev-stone', '潮汐石現世', 'ln-main', { year: 417, month: 2, day: 11, hour: null }, {
-      locationEntryId: 'e-harbor',
+      place: 'e-harbor',
       participants: ['e-tidestone', 'e-linmo'],
     }),
-    {
-      ...base('ev-warehouse', '倉庫之夜', 'ln-main', { year: 417, month: 3, day: 14, hour: 23 }, {
-        precision: 'hour',
-        locationEntryId: 'e-harbor',
-        sceneId: 'sc-3-2',
-        participants: ['e-linmo', 'e-shenzhou'],
-        description: '林默在倉庫門口聽見七下敲擊，潮汐石的溫度第一次升高。',
-      }),
-      source: scope === 'group' ? 'own' : 'overridden',
-      overriddenFields: scope === 'group' ? [] : ['start', 'end', 'precision'],
-    },
+    base('ev-warehouse', '倉庫之夜', 'ln-main', scope === 'group' ? warehouseHour : warehouseDay, {
+      when: {
+        start: scope === 'group' ? warehouseHour : warehouseDay,
+        end: null,
+        precision: scope === 'group' ? 'hour' : 'day',
+        rulesetId: null,
+      },
+      place: 'e-harbor',
+      participants: ['e-linmo', 'e-shenzhou'],
+      description: '林默在倉庫門口聽見七下敲擊，潮汐石的溫度第一次升高。',
+      source: scope === 'group' ? 'own' : 'group',
+      overrides:
+        scope === 'group'
+          ? undefined
+          : { start: warehouseHour, end: null, precision: 'hour' },
+    }),
     base('ev-arrive', '抵達灰港', 'ln-tide', { year: 416, month: 11, day: 2, hour: null }, {
       participants: ['e-linmo'],
     }),
@@ -428,16 +456,14 @@ function eventsFor(scope: WorldScope): EffectiveEvent[] {
     base('ev-clash', '與海關署衝突', 'ln-main', { year: 417, month: 3, day: 2, hour: null }, {
       participants: ['e-customs', 'e-hgs'],
     }),
-    {
-      ...base('ev-tariff', '關稅調整', 'ln-main', { year: 417, month: 2, day: 28, hour: null }, {
-        participants: ['e-customs'],
-      }),
+    base('ev-tariff', '關稅調整', 'ln-main', { year: 417, month: 2, day: 28, hour: null }, {
+      participants: ['e-customs'],
       source: scope === 'group' ? 'own' : 'group',
-    },
+    }),
     base('ev-guild', '加入公會', 'ln-group', { year: 417, month: 1, day: 20, hour: null }, {
       participants: ['e-shenzhou'],
     }),
-    base('ev-lamp', '舊燈塔的火', null, null, { locationEntryId: 'e-lighthouse' }),
+    base('ev-lamp', '舊燈塔的火', null, null, { place: 'e-lighthouse' }),
     base('ev-oath', '沈舟的誓言', null, null, { participants: ['e-shenzhou'] }),
   ]
 }
@@ -712,7 +738,8 @@ export function buildSampleWorld(scope: WorldScope, variant: 'full' | 'empty' = 
       ],
     },
     lanes: lanesFor(scope),
-    events: eventsFor(scope),
+    eventEntries: eventEntriesFor(scope),
+    events: [],
     manuscript,
     mentionsByScene,
     rulesets: rulesetsFor(),
@@ -742,6 +769,7 @@ function emptied(world: SampleWorld): SampleWorld {
     relationAliases: [],
     derivedAliases: {},
     lanes: [],
+    eventEntries: [],
     events: [],
     manuscript: [],
     mentionsByScene: {},

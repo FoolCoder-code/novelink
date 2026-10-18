@@ -1,6 +1,6 @@
 import type { EffectiveEvent, Event, Relation, RelationAlias, RelationEnds } from '@/api/timeline'
 import type { EntrySource } from '@/api/world'
-import type { SampleWorld } from './fixtures'
+import type { EventEntry, SampleWorld } from './fixtures'
 import type { Args, Handler, MockIpcError } from './handlers'
 
 export const NOT_INHERITED = '請先繼承此條目 (inherit an end first)'
@@ -25,11 +25,6 @@ export interface Overlay {
   entryNames: Map<string, string | null>
 }
 
-/** The group values under the sample's seeded event override, so clearing the override restores them. */
-const SEEDED_GROUP_BASE: Record<string, Partial<Event>> = {
-  'ev-warehouse': { start: { year: 417, month: 3, day: 14, hour: null }, end: null, precision: 'day' },
-}
-
 const overlays = new WeakMap<SampleWorld, Overlay>()
 
 export function arg<T>(args: Args, key: string): T {
@@ -49,9 +44,8 @@ export function overlayOf(world: SampleWorld): Overlay {
   const known = overlays.get(world)
   if (known) return known
   const eventFields = new Map<string, Record<string, unknown>>()
-  for (const { event, overriddenFields } of world.events) {
-    if (overriddenFields.length === 0) continue
-    eventFields.set(event.id, Object.fromEntries(overriddenFields.map((field) => [field, event[field as keyof Event]])))
+  for (const entry of world.eventEntries) {
+    if (entry.overrides) eventFields.set(entry.id, { ...entry.overrides })
   }
   const overlay: Overlay = {
     inherited: new Set(),
@@ -116,15 +110,28 @@ export function withName<T extends { id: string; name: string; source: EntrySour
   return name === null ? ({ ...row, source: 'group' } as T) : ({ ...row, name, source: 'overridden' } as T)
 }
 
-function effectiveEvent(world: SampleWorld, overlay: Overlay, effective: EffectiveEvent): EffectiveEvent {
-  if (world.scope !== 'project' || effective.source === 'own') return effective
-  const fields = overlay.eventFields.get(effective.event.id) ?? {}
-  const keys = Object.keys(fields)
-  return {
-    event: { ...effective.event, ...SEEDED_GROUP_BASE[effective.event.id], ...fields },
-    source: keys.length > 0 ? 'overridden' : 'group',
-    overriddenFields: keys,
+/** An event entry as the project reads it: group values under the project's overrides, field by field. */
+export function effectiveEvent(world: SampleWorld, overlay: Overlay, entry: EventEntry): EffectiveEvent {
+  const fields = world.scope === 'project' && entry.source === 'group' ? overlay.eventFields.get(entry.id) ?? {} : {}
+  const pick = <T>(field: string, base: T): T => (field in fields ? (fields[field] as T) : base)
+  const overriddenFields = Object.keys(fields)
+  const event: Event = {
+    id: entry.id,
+    title: pick('title', entry.name),
+    laneId: pick('laneId', entry.laneId),
+    start: pick('start', entry.when.start),
+    end: pick('end', entry.when.end),
+    precision: pick('precision', entry.when.precision),
+    locationEntryId: pick('locationEntryId', entry.place),
+    sceneId: null,
+    description: pick('description', entry.description),
+    image: null,
+    participants: pick('participants', entry.participants),
+    createdAt: entry.createdAt,
+    updatedAt: entry.updatedAt,
   }
+  const source = entry.source === 'own' ? 'own' : overriddenFields.length > 0 ? 'overridden' : 'group'
+  return { event, source, overriddenFields }
 }
 
 /** The world as the user sees it now. Read handlers run on this view, so every read reflects the overlay. */
@@ -134,7 +141,7 @@ export function viewOf(world: SampleWorld): SampleWorld {
     ...world,
     entries: world.entries.map((entry) => withName(overlay, entry)),
     summaries: world.summaries.map((row) => withName(overlay, row)),
-    events: world.events.map((event) => effectiveEvent(world, overlay, event)),
+    events: world.eventEntries.map((entry) => effectiveEvent(world, overlay, entry)),
     relations: world.relations.filter((relation) => !overlay.hiddenRelations.has(relation.id)),
     relationAliases: [...world.relationAliases, ...overlay.addedAliases]
       .filter((alias) => !overlay.hiddenAliases.has(alias.id))

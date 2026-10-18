@@ -1,68 +1,32 @@
-//! Timeline event commands, including group event overrides.
+//! Timeline event commands. Events are entries of the event type.
 
 use std::collections::BTreeMap;
 
 use serde_json::Value;
 
 use crate::db::DbError;
-use crate::db::effective_events::{
-    EffectiveEvent, EventSource, apply_event_overrides, get_effective_event, list_effective_events,
-};
-use crate::db::events::{
-    Event, EventInput, create_event, delete_event, get_event, list_events, list_unscheduled,
-    update_event,
+use crate::db::event_entries::{
+    EffectiveEvent, Event, EventInput, apply_event_overrides, create_event, delete_event,
+    get_effective_event, list_events, list_unscheduled, update_event,
 };
 use crate::ipc_error::IpcError;
 use crate::session::Sessions;
 
 use super::reads_group;
 
-fn own_event(event: Event) -> EffectiveEvent {
-    EffectiveEvent {
-        event,
-        source: EventSource::Own,
-        overridden_fields: Vec::new(),
-    }
-}
-
 pub fn events_list_impl(
     sessions: &Sessions,
     label: &str,
     lane_id: Option<&str>,
 ) -> Result<Vec<EffectiveEvent>, IpcError> {
-    sessions.with(label, |s| {
-        if reads_group(s) {
-            Ok(list_effective_events(s.conn(), lane_id)?)
-        } else {
-            Ok(list_events(s.conn(), lane_id)?
-                .into_iter()
-                .map(own_event)
-                .collect())
-        }
-    })
+    sessions.with(label, |s| Ok(list_events(s.conn(), lane_id)?))
 }
 
 pub fn events_unscheduled_impl(
     sessions: &Sessions,
     label: &str,
 ) -> Result<Vec<EffectiveEvent>, IpcError> {
-    sessions.with(label, |s| {
-        if reads_group(s) {
-            let mut out: Vec<EffectiveEvent> = list_effective_events(s.conn(), None)?
-                .into_iter()
-                .filter(|e| e.event.start.is_none())
-                .collect();
-            out.sort_by(|a, b| {
-                (a.event.created_at, &a.event.id).cmp(&(b.event.created_at, &b.event.id))
-            });
-            Ok(out)
-        } else {
-            Ok(list_unscheduled(s.conn())?
-                .into_iter()
-                .map(own_event)
-                .collect())
-        }
-    })
+    sessions.with(label, |s| Ok(list_unscheduled(s.conn())?))
 }
 
 pub fn event_get_impl(
@@ -70,13 +34,7 @@ pub fn event_get_impl(
     label: &str,
     id: &str,
 ) -> Result<EffectiveEvent, IpcError> {
-    sessions.with(label, |s| {
-        if reads_group(s) {
-            Ok(get_effective_event(s.conn(), id)?)
-        } else {
-            Ok(own_event(get_event(s.conn(), id)?))
-        }
-    })
+    sessions.with(label, |s| Ok(get_effective_event(s.conn(), id)?))
 }
 
 pub fn event_create_impl(
@@ -189,10 +147,9 @@ pub fn event_get(
 mod tests {
     use super::*;
     use crate::commands::relations_events::test_support::path_str;
-    use crate::commands::relations_events::*;
-    use crate::commands::session::{session_create_group_impl, session_create_project_impl};
-    use crate::db::events::{EventDate, EventInput, Precision, create_event};
-    use serde_json::json;
+    use crate::commands::session::session_create_group_impl;
+    use crate::db::event_entries::EventInput;
+    use crate::db::events::{EventDate, Precision};
     use tempfile::TempDir;
 
     fn scheduled(title: &str, lane_id: Option<String>, year: i64) -> EventInput {
@@ -215,227 +172,14 @@ mod tests {
         }
     }
 
-    fn unscheduled(title: &str) -> EventInput {
-        EventInput {
-            start: None,
-            precision: None,
-            ..scheduled(title, None, 0)
-        }
-    }
-
     fn add_event(sessions: &Sessions, label: &str, input: EventInput) -> String {
         sessions
             .with(label, |s| Ok(create_event(s.conn(), &input)?.id))
             .unwrap()
     }
 
-    #[test]
-    fn group_events_list_by_lane_and_unscheduled() {
-        let dir = TempDir::new().unwrap();
-        let sessions = Sessions::default();
-        let gpath = path_str(&dir.path().join("g.db"));
-        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
-        let lane = lane_create_impl(&sessions, "g", "主線").unwrap();
-        let e1 = add_event(
-            &sessions,
-            "g",
-            scheduled("開戰", Some(lane.id.clone()), 1990),
-        );
-        let e2 = add_event(&sessions, "g", scheduled("和談", None, 1980));
-        let e3 = add_event(&sessions, "g", unscheduled("未定"));
-
-        let all: Vec<String> = events_list_impl(&sessions, "g", None)
-            .unwrap()
-            .into_iter()
-            .map(|e| e.event.id)
-            .collect();
-        assert_eq!(all, vec![e2.clone(), e1.clone(), e3.clone()]);
-        let in_lane = events_list_impl(&sessions, "g", Some(&lane.id)).unwrap();
-        assert_eq!(in_lane.len(), 1);
-        assert_eq!(in_lane[0].event.id, e1);
-        assert_eq!(in_lane[0].source, EventSource::Own);
-        assert!(in_lane[0].overridden_fields.is_empty());
-
-        let unsched = events_unscheduled_impl(&sessions, "g").unwrap();
-        assert_eq!(unsched.len(), 1);
-        assert_eq!(unsched[0].event.id, e3);
-        assert_eq!(
-            event_get_impl(&sessions, "g", &e1).unwrap().event.title,
-            "開戰"
-        );
-    }
-
-    #[test]
-    fn project_with_group_lists_group_events_as_group_source() {
-        let dir = TempDir::new().unwrap();
-        let sessions = Sessions::default();
-        let gpath = path_str(&dir.path().join("g.db"));
-        let ppath = path_str(&dir.path().join("p.db"));
-        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
-        let group_event = add_event(&sessions, "g", scheduled("群組事件", None, 1990));
-        add_event(&sessions, "g", unscheduled("群組未定"));
-        session_create_project_impl(
-            &sessions,
-            "p",
-            &ppath,
-            "P",
-            Some(&gpath),
-            "blank",
-            true,
-            None,
-        )
-        .unwrap();
-        let own_event = add_event(&sessions, "p", scheduled("自己事件", None, 2000));
-        add_event(&sessions, "p", unscheduled("自己未定"));
-
-        let listed = events_list_impl(&sessions, "p", None).unwrap();
-        assert_eq!(listed.len(), 4);
-        let grp = listed.iter().find(|e| e.event.id == group_event).unwrap();
-        assert_eq!(grp.source, EventSource::Group);
-        let own = listed.iter().find(|e| e.event.id == own_event).unwrap();
-        assert_eq!(own.source, EventSource::Own);
-
-        let unsched = events_unscheduled_impl(&sessions, "p").unwrap();
-        assert_eq!(unsched.len(), 2);
-        assert_eq!(
-            event_get_impl(&sessions, "p", &group_event).unwrap().source,
-            EventSource::Group
-        );
-    }
-
-    #[test]
-    fn project_without_group_wraps_own_events() {
-        let dir = TempDir::new().unwrap();
-        let sessions = Sessions::default();
-        session_create_project_impl(
-            &sessions,
-            "p",
-            &path_str(&dir.path().join("p.db")),
-            "P",
-            None,
-            "blank",
-            true,
-            None,
-        )
-        .unwrap();
-        let id = add_event(&sessions, "p", scheduled("一", None, 1990));
-        let got = event_get_impl(&sessions, "p", &id).unwrap();
-        assert_eq!(got.source, EventSource::Own);
-        assert!(got.overridden_fields.is_empty());
-        assert_eq!(events_list_impl(&sessions, "p", None).unwrap().len(), 1);
-    }
-
-    #[test]
-    fn project_rejects_event_writes_to_group_event() {
-        let dir = TempDir::new().unwrap();
-        let sessions = Sessions::default();
-        let gpath = path_str(&dir.path().join("g.db"));
-        let ppath = path_str(&dir.path().join("p.db"));
-        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
-        let group_event = add_event(&sessions, "g", scheduled("群組", None, 1990));
-        session_create_project_impl(
-            &sessions,
-            "p",
-            &ppath,
-            "P",
-            Some(&gpath),
-            "blank",
-            true,
-            None,
-        )
-        .unwrap();
-
-        let err = event_update_impl(&sessions, "p", &group_event, &scheduled("改", None, 1991))
-            .unwrap_err();
-        assert_eq!(err.code, "notFound");
-        let err = event_delete_impl(&sessions, "p", &group_event).unwrap_err();
-        assert_eq!(err.code, "notFound");
-    }
-
     fn set_of(pairs: &[(&str, Value)]) -> BTreeMap<String, Value> {
-        pairs
-            .iter()
-            .map(|(f, v)| (f.to_string(), v.clone()))
-            .collect()
-    }
-
-    #[test]
-    fn project_applies_group_event_overrides_in_one_call() {
-        let dir = TempDir::new().unwrap();
-        let sessions = Sessions::default();
-        let gpath = path_str(&dir.path().join("g.db"));
-        let ppath = path_str(&dir.path().join("p.db"));
-        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
-        let group_event = add_event(&sessions, "g", scheduled("群組", None, 1990));
-        session_create_project_impl(
-            &sessions,
-            "p",
-            &ppath,
-            "P",
-            Some(&gpath),
-            "blank",
-            true,
-            None,
-        )
-        .unwrap();
-
-        let set = set_of(&[
-            ("start", json!({"year": 1991})),
-            ("end", Value::Null),
-            ("precision", json!("year")),
-            ("title", json!("專案")),
-        ]);
-        event_overrides_apply_impl(&sessions, "p", &group_event, &set, &[]).unwrap();
-        let got = event_get_impl(&sessions, "p", &group_event).unwrap();
-        assert_eq!(got.event.title, "專案");
-        assert_eq!(got.event.start.map(|d| d.year), Some(1991));
-        assert_eq!(
-            got.overridden_fields,
-            ["end", "precision", "start", "title"]
-        );
-
-        let clear = ["start", "end", "precision", "title"].map(String::from);
-        event_overrides_apply_impl(&sessions, "p", &group_event, &BTreeMap::new(), &clear).unwrap();
-        let got = event_get_impl(&sessions, "p", &group_event).unwrap();
-        assert_eq!(got.event.title, "群組");
-        assert_eq!(got.source, EventSource::Group);
-    }
-
-    #[test]
-    fn overrides_apply_refuses_a_bad_change_and_writes_nothing() {
-        let dir = TempDir::new().unwrap();
-        let sessions = Sessions::default();
-        let gpath = path_str(&dir.path().join("g.db"));
-        let ppath = path_str(&dir.path().join("p.db"));
-        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
-        let group_event = add_event(&sessions, "g", scheduled("群組", None, 1990));
-        session_create_project_impl(
-            &sessions,
-            "p",
-            &ppath,
-            "P",
-            Some(&gpath),
-            "blank",
-            true,
-            None,
-        )
-        .unwrap();
-
-        let set = set_of(&[
-            ("title", json!("改")),
-            ("start", json!({"year": 2000})),
-            ("end", json!({"year": 1980})),
-            ("precision", json!("year")),
-        ]);
-        let err = event_overrides_apply_impl(&sessions, "p", &group_event, &set, &[]).unwrap_err();
-        assert_eq!(err.code, "invalid");
-        assert_eq!(
-            event_get_impl(&sessions, "p", &group_event)
-                .unwrap()
-                .event
-                .title,
-            "群組"
-        );
+        pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect()
     }
 
     #[test]
@@ -445,7 +189,7 @@ mod tests {
         let gpath = path_str(&dir.path().join("g.db"));
         session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
         let id = add_event(&sessions, "g", scheduled("群組", None, 1990));
-        let set = set_of(&[("title", json!("改"))]);
+        let set = set_of(&[("title", serde_json::json!("改"))]);
         let err = event_overrides_apply_impl(&sessions, "g", &id, &set, &[]).unwrap_err();
         assert_eq!(err.code, "notFound");
     }

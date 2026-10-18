@@ -62,7 +62,6 @@ fn rules() -> Vec<Rule> {
             "relations",
             format!("{} OR {}", gone("source_entry_id"), gone("target_entry_id")),
         ),
-        delete("event_participants", gone("entry_id")),
         delete("main.graph_positions", gone("entry_id")),
         delete("mentions", gone("entry_id")),
         delete("entry_value_overrides", gone("group_entry_id")),
@@ -92,14 +91,6 @@ fn rules() -> Vec<Rule> {
             table: "main.event_placement_overrides",
             cond: format!("lane_id IS NOT NULL AND {}", lane_gone("lane_id")),
             set: Some("lane_id = NULL"),
-        },
-        Rule {
-            table: "events",
-            cond: format!(
-                "location_entry_id IS NOT NULL AND {}",
-                gone("location_entry_id")
-            ),
-            set: Some("location_entry_id = NULL"),
         },
     ]
 }
@@ -185,11 +176,6 @@ mod tests {
              INSERT INTO relations (id, source_entry_id, target_entry_id, kind, created_at) VALUES ('r2', 'p1', 'g1', 'k', 0);
              INSERT INTO relation_aliases (id, relation_id, text, sort) VALUES ('ra1', 'r1', 'N', 0);
              INSERT INTO manuscript_nodes (id, kind, title) VALUES ('sc1', 'scene', 'S');
-             INSERT INTO events (id, title, location_entry_id, created_at, updated_at) VALUES ('ev1', 'T', 'gone', 0, 0);
-             INSERT INTO events (id, title, location_entry_id, created_at, updated_at) VALUES ('ev2', 'T', 'g1', 0, 0);
-             INSERT INTO event_participants (event_id, entry_id) VALUES ('ev1', 'gone');
-             INSERT INTO event_participants (event_id, entry_id) VALUES ('ev1', 'p1');
-             INSERT INTO event_participants (event_id, entry_id) VALUES ('ev2', 'g1');
              INSERT INTO mentions (id, scene_id, entry_id, alias_id, position) VALUES ('m1', 'sc1', 'gone', NULL, 0);
              INSERT INTO mentions (id, scene_id, entry_id, alias_id, position) VALUES ('m2', 'sc1', 'p1', NULL, 1);
              INSERT INTO mentions (id, scene_id, entry_id, alias_id, position) VALUES ('m3', 'sc1', 'g1', NULL, 2);",
@@ -204,7 +190,7 @@ mod tests {
 
         let changed = prune_orphan_rows(&conn).unwrap();
 
-        assert_eq!(changed, 6);
+        assert_eq!(changed, 4);
         assert_eq!(
             count(
                 &conn,
@@ -251,20 +237,6 @@ mod tests {
         assert_eq!(
             count(
                 &conn,
-                "SELECT count(*) FROM event_participants WHERE entry_id = 'gone'"
-            ),
-            0
-        );
-        assert_eq!(
-            count(
-                &conn,
-                "SELECT count(*) FROM event_participants WHERE entry_id IN ('p1', 'g1')"
-            ),
-            2
-        );
-        assert_eq!(
-            count(
-                &conn,
                 "SELECT count(*) FROM mentions WHERE entry_id = 'gone'"
             ),
             0
@@ -275,20 +247,6 @@ mod tests {
                 "SELECT count(*) FROM mentions WHERE entry_id IN ('p1', 'g1')"
             ),
             2
-        );
-        assert_eq!(
-            count(
-                &conn,
-                "SELECT count(*) FROM events WHERE id = 'ev1' AND location_entry_id IS NULL"
-            ),
-            1
-        );
-        assert_eq!(
-            count(
-                &conn,
-                "SELECT count(*) FROM events WHERE id = 'ev2' AND location_entry_id = 'g1'"
-            ),
-            1
         );
     }
 
