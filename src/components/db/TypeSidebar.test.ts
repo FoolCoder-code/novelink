@@ -355,7 +355,7 @@ describe('TypeSidebar context menu and delete', () => {
       source: 'own',
     }
     const { wrapper } = await setup('/db/t-char', 'project', {}, [characters, factions, events])
-    wrapper.findAll('nav li')[2].trigger('contextmenu', { clientX: 40, clientY: 60 })
+    wrapper.findAll('nav li')[0].trigger('contextmenu', { clientX: 40, clientY: 60 })
     await flushPromises()
     const create = document.querySelector<HTMLElement>('[data-id="newEntry"]')!
     expect(create.getAttribute('aria-disabled')).toBe('true')
@@ -421,5 +421,61 @@ describe('TypeSidebar context menu and delete', () => {
     const link = wrapper.find('a[href="/db/unknown-type"]')
     expect(link.text()).toContain('未知類型')
     expect(link.text()).toContain('3')
+  })
+})
+
+describe('TypeSidebar event type pin', () => {
+  const eventType: EffectiveType = {
+    entryType: { id: 't-event', name: '事件', color: 'entity-item', shape: 'diamond', sort: 2, systemKey: 'event', undeletable: true },
+    source: 'group',
+  }
+
+  function names(wrapper: ReturnType<typeof mount>) {
+    return wrapper.findAll('nav a .dbs__name').map((n) => n.text())
+  }
+
+  function items(wrapper: ReturnType<typeof mount>) {
+    return wrapper.findAll('nav li')
+  }
+
+  it('pins the event type above the other types and keeps their order', async () => {
+    const { wrapper } = await setup('/db/t-char', 'project', {}, [characters, factions, eventType])
+    expect(names(wrapper)).toEqual(['事件 Event', '角色', '勢力'])
+    expect(wrapper.findAll('nav a').map((a) => a.attributes('href'))).toEqual(['/db/t-event', '/db/t-char', '/db/t-fac'])
+  })
+
+  it('draws the divider only on the first type after the pinned event type', async () => {
+    const { wrapper } = await setup('/db/t-char', 'project', {}, [factions, eventType, characters])
+    const divided = items(wrapper).map((li) => li.classes('dbs__item--divided'))
+    expect(divided).toEqual([false, true, false])
+  })
+
+  it('draws no divider when the event type is the only type', async () => {
+    const { wrapper } = await setup('/db/t-event', 'project', {}, [eventType])
+    expect(items(wrapper).map((li) => li.classes('dbs__item--divided'))).toEqual([false])
+  })
+
+  it('draws no divider when there is no event type', async () => {
+    const { wrapper } = await setup()
+    expect(items(wrapper).some((li) => li.classes('dbs__item--divided'))).toBe(false)
+  })
+
+  it('shows the user name of a renamed event type', async () => {
+    const renamed = { ...eventType, entryType: { ...eventType.entryType, name: '時間線事件' } }
+    const { wrapper } = await setup('/db/t-char', 'project', {}, [renamed, characters])
+    expect(names(wrapper)).toEqual(['時間線事件', '角色'])
+  })
+
+  it('keeps the route, the current page and the menu on the pinned event type', async () => {
+    const { wrapper } = await setup('/db/t-event', 'project', {}, [characters, eventType])
+    expect(row(wrapper, 0).attributes('aria-current')).toBe('page')
+    expect(row(wrapper, 0).attributes('href')).toBe('/db/t-event')
+  })
+
+  it('styles the divider with the border token and a spacing token', () => {
+    const sfc = readFileSync(resolve(process.cwd(), 'src/components/db/TypeSidebar.vue'), 'utf8')
+    const rule = sfc.slice(sfc.indexOf('.dbs__item--divided'), sfc.indexOf('}', sfc.indexOf('.dbs__item--divided')))
+    expect(rule).toContain('border-top: 1px solid var(--border)')
+    expect(rule).toMatch(/var\(--space-\d+\)/)
   })
 })
