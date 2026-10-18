@@ -269,12 +269,22 @@ pub fn update_type(
     Ok(updated)
 }
 
-/// Removes the type. Its slots go with it by FK cascade.
+/// Removes the type and its slots. Refuses while entries use it: `entries.type_id` has no FK.
 pub fn delete_type(conn: &Connection, id: &str) -> Result<()> {
-    let changed = conn.execute("DELETE FROM entry_types WHERE id = ?1", [id])?;
-    if changed == 0 {
-        return Err(DbError::NotFound(format!("entry type {id}")));
+    let tx = begin_write(conn)?;
+    get_type(&tx, id)?;
+    let entries: i64 = tx.query_row(
+        "SELECT count(*) FROM entries WHERE type_id = ?1",
+        [id],
+        |r| r.get(0),
+    )?;
+    if entries > 0 {
+        return Err(DbError::Invalid(format!(
+            "entry type {id} still has {entries} entries"
+        )));
     }
+    tx.execute("DELETE FROM entry_types WHERE id = ?1", [id])?;
+    tx.commit()?;
     Ok(())
 }
 
@@ -664,6 +674,37 @@ mod tests {
             .query_row("SELECT count(*) FROM slots", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn delete_type_refuses_while_entries_use_it() {
+        let (_dir, conn) = fresh_group();
+        let t = create_type(&conn, "T", "entity-character", "s").unwrap();
+        create_slot(&conn, &t.id, "a", SlotKind::Text, false, false, None).unwrap();
+        crate::db::entries::create_entry(&conn, &t.id, Some("Ann")).unwrap();
+        crate::db::entries::create_entry(&conn, &t.id, Some("Bo")).unwrap();
+        let err = delete_type(&conn, &t.id).unwrap_err();
+        assert!(matches!(&err, DbError::Invalid(m) if m.contains("2 entries")), "{err:?}");
+        assert_eq!(names(&conn), vec!["T"]);
+        let slots: i64 = conn
+            .query_row("SELECT count(*) FROM slots", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(slots, 1);
+        let entries: i64 = conn
+            .query_row("SELECT count(*) FROM entries", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(entries, 2);
+    }
+
+    #[test]
+    fn delete_type_allows_a_type_with_no_entries_after_its_entries_go() {
+        let (_dir, conn) = fresh_group();
+        let t = create_type(&conn, "角色", "entity-character", "circle").unwrap();
+        let e = crate::db::entries::create_entry(&conn, &t.id, Some("Ann")).unwrap();
+        assert!(is_invalid(delete_type(&conn, &t.id)));
+        crate::db::entries::delete_entry(&conn, &e.id).unwrap();
+        delete_type(&conn, &t.id).unwrap();
+        assert!(names(&conn).is_empty());
     }
 
     #[test]

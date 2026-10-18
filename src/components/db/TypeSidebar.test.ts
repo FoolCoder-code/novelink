@@ -2,18 +2,22 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { listRegistryProjects } from '@/api/registry'
 import { getTypeCounts } from '@/api/summary'
-import { listTypes, type EffectiveType } from '@/api/world'
+import { deleteType, listTypes, type EffectiveType } from '@/api/world'
+import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
+import { useToastStore } from '@/stores/toast'
 import NewTypeDialog from './NewTypeDialog.vue'
 import TypeSidebar from './TypeSidebar.vue'
 import VersionSwitch from './VersionSwitch.vue'
 
 vi.mock('@/api/world')
 vi.mock('@/api/summary')
+vi.mock('@/api/registry')
 
 const characters: EffectiveType = {
   entryType: { id: 't-char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0 },
@@ -303,5 +307,91 @@ describe('TypeSidebar', () => {
     wrapper.findComponent(NewTypeDialog).vm.$emit('created', 't-new')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/db/t-new')
+  })
+})
+
+describe('TypeSidebar context menu and delete', () => {
+  beforeEach(() => {
+    vi.mocked(listRegistryProjects).mockResolvedValue([])
+    vi.mocked(listTypes).mockResolvedValue([characters, factions])
+    vi.mocked(getTypeCounts).mockResolvedValue([])
+  })
+
+  afterEach(() => {
+    document.querySelectorAll('[role="menu"]').forEach((el) => el.remove())
+  })
+
+  // The menu is teleported to the body, so it is read from the document.
+  function menuLabels(): string[] {
+    return Array.from(document.querySelectorAll('[role="menuitem"]')).map((el) => el.textContent?.trim() ?? '')
+  }
+
+  function deleteButton(wrapper: ReturnType<typeof mount>) {
+    return wrapper.findAll('.dbs__foot button').find((b) => b.text() === '刪除類型 Delete type')
+  }
+
+  it('opens the type menu from a right click, with delete last for an own type', async () => {
+    const { wrapper } = await setup('/db/t-char')
+    wrapper.findAll('nav li')[0].trigger('contextmenu', { clientX: 40, clientY: 60 })
+    await flushPromises()
+    expect(menuLabels()).toEqual(['新增條目 New entry', '欄位設計 Slots', '刪除類型 Delete type'])
+    expect(document.querySelectorAll('[role="separator"]')).toHaveLength(2)
+  })
+
+  it('hides delete for a group type seen from a project', async () => {
+    const { wrapper } = await setup('/db/t-char')
+    wrapper.findAll('nav li')[1].trigger('contextmenu', { clientX: 40, clientY: 60 })
+    await flushPromises()
+    expect(menuLabels()).toEqual(['新增條目 New entry', '欄位設計 Slots'])
+  })
+
+  it('opens the same menu from the keyboard with Shift+F10 or the ContextMenu key', async () => {
+    const { wrapper } = await setup('/db/t-char')
+    wrapper.findAll('nav li')[0].trigger('keydown', { key: 'F10', shiftKey: true })
+    await flushPromises()
+    expect(menuLabels()).toHaveLength(3)
+    document.querySelector('[role="menu"]')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    wrapper.findAll('nav li')[1].trigger('keydown', { key: 'ContextMenu' })
+    await flushPromises()
+    expect(menuLabels()).toEqual(['新增條目 New entry', '欄位設計 Slots'])
+    expect(document.activeElement?.textContent?.trim()).toBe('新增條目 New entry')
+  })
+
+  it('lists delete last for an own type in a group window', async () => {
+    const { wrapper } = await setup('/group/db/t-char', 'group')
+    wrapper.findAll('nav li')[0].trigger('contextmenu')
+    await flushPromises()
+    expect(menuLabels()).toEqual(['新增條目 New entry', '欄位設計 Slots', '刪除類型 Delete type'])
+  })
+
+  it('shows the Delete button only for an open own type', async () => {
+    const { wrapper } = await setup('/db/t-char')
+    expect(deleteButton(wrapper)).toBeDefined()
+    const { wrapper: group } = await setup('/db/t-fac')
+    expect(deleteButton(group)).toBeUndefined()
+  })
+
+  it('refuses the Delete button with a status-bar message while entries remain', async () => {
+    const { wrapper } = await setup('/db/t-char')
+    await deleteButton(wrapper)?.trigger('click')
+    await flushPromises()
+    expect(useConfirmStore().request).toBeNull()
+    expect(useToastStore().current?.text).toContain('24')
+    expect(deleteType).not.toHaveBeenCalled()
+  })
+
+  it('deletes an empty open type after confirm and moves to the first remaining type', async () => {
+    const { wrapper, router, db } = await setup('/db/t-char')
+    db.counts = { 't-char': 0, 't-fac': 6 }
+    vi.mocked(deleteType).mockResolvedValue(undefined)
+    await deleteButton(wrapper)?.trigger('click')
+    await flushPromises()
+    const confirm = useConfirmStore()
+    expect(confirm.request?.danger).toBe(true)
+    confirm.answer(true)
+    await flushPromises()
+    expect(deleteType).toHaveBeenCalledWith('t-char')
+    expect(router.currentRoute.value.path).toBe('/db/t-fac')
   })
 })

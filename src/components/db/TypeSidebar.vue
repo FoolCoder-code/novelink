@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ArrowDown, Plus, SlidersHorizontal } from 'lucide-vue-next'
 import EntityShape from '@/components/db/EntityShape.vue'
+import EntryContextMenu from '@/components/db/EntryContextMenu.vue'
 import NewTypeDialog from '@/components/db/NewTypeDialog.vue'
 import VersionSwitch from '@/components/db/VersionSwitch.vue'
 import type { EffectiveType } from '@/api/world'
+import { useTypeMenu, type TypeMenuItemId } from '@/composables/useTypeMenu'
 import { useLabel } from '@/i18n/label'
 import { useDbStore } from '@/stores/db'
 import { useLastEntryStore } from '@/stores/lastEntry'
@@ -21,6 +23,20 @@ const label = useLabel()
 const dialogOpen = ref(false)
 const prefix = computed(() => (session.kind === 'group' ? '/group/db' : '/db'))
 const activeTypeId = computed(() => (typeof route.params.typeId === 'string' ? route.params.typeId : null))
+const activeType = computed(() => db.types.find((t) => t.entryType.id === activeTypeId.value) ?? null)
+const deletable = computed(() => activeType.value !== null && typeMenu.canDelete(activeType.value))
+
+interface OpenMenu {
+  type: EffectiveType
+  x: number
+  y: number
+  /** The row's link, which gets focus back when the menu closes. */
+  returnTo: HTMLElement
+}
+
+const typeMenu = useTypeMenu()
+const menu = ref<OpenMenu | null>(null)
+const menuItems = computed(() => (menu.value ? typeMenu.itemsFor(menu.value.type) : []))
 
 // Keeps the Slots sub-page when switching types; other sub-pages are per-entry.
 const onSlots = computed(() => route.matched.at(-1)?.path.endsWith('/:typeId/slots') ?? false)
@@ -71,6 +87,52 @@ async function onCreated(typeId: string) {
   await db.refresh()
   await router.push(typeBase(typeId))
 }
+
+function openMenu(type: EffectiveType, returnTo: HTMLElement, pointer?: { x: number; y: number }) {
+  if (menu.value?.type.entryType.id === type.entryType.id) return
+  // A keyboard-invoked contextmenu event reports (0, 0); anchor to the row then.
+  const rect = returnTo.getBoundingClientRect()
+  const at = pointer && (pointer.x || pointer.y) ? pointer : { x: rect.left + 16, y: rect.bottom }
+  menu.value = { type, x: at.x, y: at.y, returnTo }
+}
+
+function rowLink(row: EventTarget | null): HTMLElement {
+  const el = row as HTMLElement
+  return el.querySelector<HTMLElement>('a') ?? el
+}
+
+function onRowContext(event: MouseEvent, type: EffectiveType) {
+  event.preventDefault()
+  openMenu(type, rowLink(event.currentTarget), { x: event.clientX, y: event.clientY })
+}
+
+function onRowKey(event: KeyboardEvent, type: EffectiveType) {
+  if (event.key !== 'ContextMenu' && !(event.key === 'F10' && event.shiftKey)) return
+  event.preventDefault()
+  openMenu(type, rowLink(event.currentTarget))
+}
+
+function onMenuDismiss(returnFocus: boolean) {
+  const open = menu.value
+  menu.value = null
+  if (!returnFocus || !open) return
+  void nextTick(() => {
+    if (open.returnTo.isConnected) open.returnTo.focus()
+  })
+}
+
+async function onMenuSelect(id: string) {
+  const open = menu.value
+  menu.value = null
+  if (!open) return
+  await typeMenu.run(id as TypeMenuItemId, open.type)
+  if (open.returnTo.isConnected) open.returnTo.focus()
+}
+
+function deleteActive() {
+  const type = activeType.value
+  if (type) void typeMenu.run('delete', type)
+}
 </script>
 
 <template>
@@ -81,7 +143,12 @@ async function onCreated(typeId: string) {
     </div>
     <nav class="dbs__nav" :aria-label="label('類型', 'Types')">
       <ul class="dbs__list">
-        <li v-for="t in db.types" :key="t.entryType.id">
+        <li
+          v-for="t in db.types"
+          :key="t.entryType.id"
+          @contextmenu="onRowContext($event, t)"
+          @keydown="onRowKey($event, t)"
+        >
           <RouterLink v-slot="{ href, navigate }" :to="typeTo(t.entryType.id)" custom>
             <a
               :href="href"
@@ -137,8 +204,20 @@ async function onCreated(typeId: string) {
         <SlidersHorizontal aria-hidden="true" />
         {{ label('欄位設計', 'Slots') }}
       </button>
+      <button v-if="deletable" type="button" class="nl-btn nl-btn--secondary dbs__danger" @click="deleteActive">
+        {{ label('刪除類型', 'Delete type') }}
+      </button>
     </div>
     <NewTypeDialog :open="dialogOpen" @close="dialogOpen = false" @created="onCreated" />
+    <EntryContextMenu
+      v-if="menu && menuItems.length > 0"
+      :x="menu.x"
+      :y="menu.y"
+      :items="menuItems"
+      :label="label('類型選單', 'Type menu')"
+      @select="onMenuSelect"
+      @dismiss="onMenuDismiss"
+    />
   </div>
 </template>
 
@@ -234,6 +313,7 @@ async function onCreated(typeId: string) {
 }
 .dbs__foot .nl-btn svg { margin-right: 4px; }
 .dbs__foot .nl-btn[aria-pressed='true'] { background: var(--accent-tint); color: var(--accent-text); border-color: var(--accent-text); }
+.dbs__foot .nl-btn.dbs__danger { color: var(--danger); }
 @media (prefers-reduced-motion: reduce) {
   .dbs__row { transition: none; }
 }
