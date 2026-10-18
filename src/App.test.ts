@@ -168,7 +168,7 @@ describe('App keybinds', () => {
 
   it('loads the saved keybinds at startup', async () => {
     await mountAt('/db', projectSession)
-    expect(vi.mocked(getSetting)).toHaveBeenCalledWith('keybinds.linkPicker')
+    expect(vi.mocked(getSetting)).toHaveBeenCalledWith('keybinds')
   })
 
   it('applies a rebinding to the mention picker at once', async () => {
