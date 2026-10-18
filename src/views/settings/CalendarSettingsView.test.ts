@@ -71,8 +71,13 @@ describe('CalendarSettingsView', () => {
     const wrapper = await mountView('group')
     expect(wrapper.find('h1').text()).toBe('群組設定 · 曆法 Group settings · Calendar')
     expect(wrapper.find('.nl-settings-layout__nav-title').text()).toBe('群組設定 Group')
-    expect(wrapper.find('.nl-settings-layout__list a').attributes('href')).toBe('/group/settings')
-    expect(wrapper.findAll('.nl-settings-layout__list a').map((link) => link.text())).toEqual(['曆法 Calendar'])
+    const links = wrapper.findAll('.nl-settings-layout__list a')
+    expect(links.map((link) => link.text())).toEqual(['曆法 Calendar', '一般 General', '成員專案 Members'])
+    expect(links.map((link) => link.attributes('href'))).toEqual([
+      '/group/settings',
+      '/group/settings/general',
+      '/group/settings/members',
+    ])
   })
 
   it('disables Revert and Save until the draft changes', async () => {
