@@ -20,6 +20,7 @@ import {
 } from '@/api/timeline'
 import { getManuscriptTree } from '@/api/manuscript'
 import { listEntries } from '@/api/world'
+import EventPreview from '@/components/timeline/EventPreview.vue'
 import { useConfirmStore } from '@/stores/confirm'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
@@ -66,6 +67,15 @@ const day = (year: number, month: number | null, dayOfMonth: number | null = nul
   hour: null,
 })
 
+/** Selects an event from the timeline, then opens its edit form from the inspector preview. */
+async function openEditor(wrapper: Awaited<ReturnType<typeof mountView>>['wrapper']) {
+  await wrapper.find('.tlv__ev').trigger('click')
+  await flushPromises()
+  await wrapper.findComponent(EventPreview).findAll('button').find((b) => b.text().includes('編輯'))!.trigger('click')
+  await flushPromises()
+}
+
+const mounted: { unmount: () => void }[] = []
 let events: EffectiveEvent[]
 
 async function mountView(kind: 'project' | 'group' = 'project') {
@@ -85,11 +95,14 @@ async function mountView(kind: 'project' | 'group' = 'project') {
   await router.push(kind === 'group' ? '/group/timeline' : '/timeline')
   await router.isReady()
   const wrapper = mount({ render: () => h(RouterView) }, { global: { plugins: [pinia, router] }, attachTo: document.body })
+  mounted.push(wrapper)
   await flushPromises()
   return { wrapper, pushError, push }
 }
 
 beforeEach(() => {
+  mounted.splice(0).forEach((w) => w.unmount())
+  document.body.innerHTML = '<aside id="shell-inspector"></aside>'
   vi.mocked(listLanes).mockResolvedValue([
     { id: 'l1', name: '主線', sort: 0, origin: 'own' },
     { id: 'l2', name: '林默', sort: 1, origin: 'own' },
@@ -179,7 +192,7 @@ describe('TimelineView create flow', () => {
       image: null,
       participants: [],
     })
-    expect(wrapper.find('.tlv__panel .tef__mode').text()).toContain('事件')
+    expect(wrapper.findComponent(EventPreview).find('.ep__title').text()).toBe('倉庫之夜')
   })
 
   it('refuses an empty title on submit, flags the field and reports one toast', async () => {
@@ -291,19 +304,29 @@ describe('TimelineView group rules', () => {
   it('opens an inherited event read-only, with override actions', async () => {
     events = [inherited]
     const { wrapper } = await mountView()
-    await wrapper.find('.tlv__ev').trigger('click')
-    await flushPromises()
+    await openEditor(wrapper)
 
     expect(wrapper.find('.tef .nl-tag').text()).toContain('↓ 群組')
     expect(wrapper.find('.tef input[type="text"]').attributes('disabled')).toBeDefined()
     expect(wrapper.find('button[aria-label^="覆寫標題"]').exists()).toBe(true)
   })
 
-  it('writes one override per field and never calls updateEvent for an inherited event', async () => {
+  it('previews a selected event in the inspector and keeps the form closed until edit', async () => {
     events = [inherited]
     const { wrapper } = await mountView()
     await wrapper.find('.tlv__ev').trigger('click')
     await flushPromises()
+
+    expect(wrapper.findComponent(EventPreview).find('.ep__title').text()).toBe('群組事件')
+    expect(wrapper.findComponent(EventPreview).find('.nl-tag').text()).toContain('↓ 群組')
+    expect(wrapper.find('.tlv__panel').exists()).toBe(false)
+    expect(document.querySelector('#shell-inspector .ep__title')?.textContent).toBe('群組事件')
+  })
+
+  it('writes one override per field and never calls updateEvent for an inherited event', async () => {
+    events = [inherited]
+    const { wrapper } = await mountView()
+    await openEditor(wrapper)
 
     await wrapper.find('button[aria-label^="覆寫標題"]').trigger('click')
     await flushPromises()
@@ -315,8 +338,7 @@ describe('TimelineView group rules', () => {
   it('overrides the date fields together as one action', async () => {
     events = [inherited]
     const { wrapper } = await mountView()
-    await wrapper.find('.tlv__ev').trigger('click')
-    await flushPromises()
+    await openEditor(wrapper)
     await wrapper.find('button[aria-label^="覆寫日期"]').trigger('click')
     await flushPromises()
 
@@ -328,9 +350,7 @@ describe('TimelineView group rules', () => {
   it('saves only the changed overridden field of an inherited event', async () => {
     events = [{ ...inherited, source: 'overridden', overriddenFields: ['title'] }]
     const { wrapper } = await mountView()
-    await wrapper.find('.tlv__ev').trigger('click')
-    await flushPromises()
-    await wrapper.find('.tlv__panel button.nl-btn--secondary').trigger('click')
+    await openEditor(wrapper)
     await wrapper.find('.tef input[type="text"]').setValue('新標題')
     await wrapper.find('.tef').trigger('submit')
     await flushPromises()
@@ -343,8 +363,7 @@ describe('TimelineView group rules', () => {
   it('reverts an overridden field through revertEventOverride', async () => {
     events = [{ ...inherited, source: 'overridden', overriddenFields: ['title'] }]
     const { wrapper } = await mountView()
-    await wrapper.find('.tlv__ev').trigger('click')
-    await flushPromises()
+    await openEditor(wrapper)
     await wrapper.find('button[aria-label^="還原標題"]').trigger('click')
     await flushPromises()
     expect(revertEventOverride).toHaveBeenCalledWith('g1', 'title')
@@ -552,7 +571,7 @@ describe('TimelineView scales, views and lanes', () => {
     const { wrapper } = await mountView()
     const confirm = useConfirmStore()
     await wrapper.find('.tlv__ev').trigger('click')
-    const remove = wrapper.findAll('.tef button').find((b) => b.text().includes('刪除'))!
+    const remove = wrapper.findComponent(EventPreview).findAll('button').find((b) => b.text().includes('刪除'))!
     await remove.trigger('click')
     await flushPromises()
     expect(deleteEvent).not.toHaveBeenCalled()
@@ -565,8 +584,7 @@ describe('TimelineView scales, views and lanes', () => {
     events = [ev('g', '群組事件', day(415, 1), 'l1', 'group')]
     const { wrapper } = await mountView()
     await wrapper.find('.tlv__ev').trigger('click')
-    expect(wrapper.find('.tlv__panel').exists()).toBe(true)
-    expect(wrapper.findAll('.tef button').some((b) => b.text().includes('刪除'))).toBe(false)
+    expect(wrapper.findComponent(EventPreview).findAll('button').some((b) => b.text().includes('刪除'))).toBe(false)
   })
 
   it('opens the event location in the database for the project or the group', async () => {
@@ -574,17 +592,17 @@ describe('TimelineView scales, views and lanes', () => {
     vi.mocked(listEntries).mockResolvedValue([{ id: 'e1', typeId: 't-place', name: '灰港' } as Awaited<ReturnType<typeof listEntries>>[number]])
     const project = await mountView('project')
     await project.wrapper.find('.tlv__ev').trigger('click')
-    expect(project.wrapper.find('a.tlv__open').attributes('href')).toBe('/db/t-place/e1')
+    expect(project.wrapper.findComponent(EventPreview).find('a.ep__open').attributes('href')).toBe('/db/t-place/e1')
     const group = await mountView('group')
     await group.wrapper.find('.tlv__ev').trigger('click')
-    expect(group.wrapper.find('a.tlv__open').attributes('href')).toBe('/group/db/t-place/e1')
+    expect(group.wrapper.findComponent(EventPreview).find('a.ep__open').attributes('href')).toBe('/group/db/t-place/e1')
   })
 
   it('hides the database link when the event has no location entry', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1')]
     const { wrapper } = await mountView()
     await wrapper.find('.tlv__ev').trigger('click')
-    expect(wrapper.find('a.tlv__open').exists()).toBe(false)
+    expect(wrapper.findComponent(EventPreview).find('a.ep__open').exists()).toBe(false)
   })
 
   it('reports the counts and the legend in the page caption', async () => {

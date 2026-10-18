@@ -4,7 +4,7 @@ import type { Lane, Precision } from '@/api/timeline'
 import { useLabel } from '@/i18n/label'
 import type { DateDraft, EventDraft, EventField } from '@/timeline/draft'
 
-export type EventFormMode = 'create' | 'edit' | 'view'
+export type EventFormMode = 'create' | 'edit'
 
 const props = defineProps<{
   draft: EventDraft
@@ -19,15 +19,11 @@ const props = defineProps<{
   overridden: EventField[]
   /** The field the last validation flagged. It gets `aria-invalid` and an error border. */
   invalidField: string | null
-  /** Only events this project owns can be deleted. */
-  deletable: boolean
 }>()
 
 const emit = defineEmits<{
   submit: []
   cancel: []
-  edit: []
-  delete: []
   override: [field: EventField]
   revert: [field: EventField]
 }>()
@@ -73,11 +69,10 @@ const dateParts: DatePart[] = [
   { key: 'hour', zh: '時', en: 'Hour', min: 0, max: 23, fallback: 0 },
 ]
 
-const isView = computed(() => props.mode === 'view')
 const submitLabel = computed(() => (props.mode === 'create' ? label('建立', 'Create') : label('儲存', 'Save')))
 
 function locked(field: EventField): boolean {
-  return isView.value || (props.inherited && !props.overridden.includes(field))
+  return props.inherited && !props.overridden.includes(field)
 }
 
 function fieldName(field: EventField): string {
@@ -144,12 +139,6 @@ function fieldClass(field: EventField) {
       <span v-if="inherited" class="nl-tag">{{ label('↓ 群組', '↓ Group') }}</span>
       <span class="tef__mode">{{ mode === 'create' ? label('新增事件', 'New event') : label('事件', 'Event') }}</span>
       <span v-if="mode === 'create'" class="nl-tag">{{ label('草稿', 'DRAFT') }}</span>
-      <button v-if="isView" type="button" class="nl-btn nl-btn--sm nl-btn--secondary" @click="emit('edit')">
-        {{ label('編輯', 'Edit') }}
-      </button>
-      <button v-if="isView && deletable" type="button" class="nl-btn nl-btn--sm nl-btn--ghost tef__delete" @click="emit('delete')">
-        {{ label('刪除', 'Delete') }}
-      </button>
     </header>
 
     <div class="nl-field" :class="fieldClass('title')">
@@ -192,6 +181,7 @@ function fieldClass(field: EventField) {
             <button
               type="button"
               class="nl-btn nl-btn--xs nl-btn--ghost tef__step"
+              tabindex="-1"
               :aria-label="`${label('減少', 'Decrease')} ${fieldName(side)} ${label(part.zh, part.en)}`"
               :disabled="locked(side)"
               @click="stepDate(draft[side], part, -1)"
@@ -213,6 +203,7 @@ function fieldClass(field: EventField) {
             <button
               type="button"
               class="nl-btn nl-btn--xs nl-btn--ghost tef__step"
+              tabindex="-1"
               :aria-label="`${label('增加', 'Increase')} ${fieldName(side)} ${label(part.zh, part.en)}`"
               :disabled="locked(side)"
               @click="stepDate(draft[side], part, 1)"
@@ -330,7 +321,7 @@ function fieldClass(field: EventField) {
     </div>
 
     <p v-if="mode === 'create'" class="tef__hint">{{ label('Enter 建立 · Esc 取消', 'Enter create · Esc cancel') }}</p>
-    <footer v-if="!isView" class="tef__foot">
+    <footer class="tef__foot">
       <button type="button" class="nl-btn nl-btn--sm nl-btn--secondary" @click="emit('cancel')">
         {{ label('取消', 'Cancel') }}
       </button>
@@ -343,7 +334,6 @@ function fieldClass(field: EventField) {
 .tef { display: grid; gap: var(--space-3); align-content: start; }
 .tef__head { display: flex; align-items: center; gap: var(--space-2); }
 .tef__mode { flex: 1; font-size: 13px; font-weight: 600; color: var(--ink); }
-.tef__delete { color: var(--danger); }
 .tef__dates { display: grid; gap: var(--space-2); margin: 0; padding: 0; border: 0; }
 .tef__range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 .tef__side { display: grid; gap: var(--space-1); align-content: start; min-width: 0; }
