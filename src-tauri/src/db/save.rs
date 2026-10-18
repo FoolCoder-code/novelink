@@ -260,8 +260,10 @@ fn check_date_range_values(conn: &Connection, values: &[ValueChange]) -> Result<
 }
 
 /// A RELATION value is one id (or null) when single, and an id list when multiple.
-/// Every id must name an entry of any type, own or group. A null target type allows all types.
-fn check_relation_values(conn: &Connection, values: &[ValueChange]) -> Result<()> {
+/// Ids already stored in the slot pass, so a deleted target does not block other edits.
+/// A new id must name an entry, of the slot's target type when one is set. A null target allows all.
+fn check_relation_values(conn: &Connection, entry_id: &str, values: &[ValueChange]) -> Result<()> {
+    let stored = effective_values(conn, entry_id)?;
     for change in values {
         let Some(json) = &change.value_json else {
             continue;
@@ -272,29 +274,50 @@ fn check_relation_values(conn: &Connection, values: &[ValueChange]) -> Result<()
         if kind != SlotKind::Relation.as_str() {
             continue;
         }
-        let multiple = options
-            .as_deref()
-            .and_then(|o| serde_json::from_str::<serde_json::Value>(o).ok())
-            .and_then(|o| o["multiple"].as_bool())
-            .unwrap_or(false);
+        let (multiple, target_type) = relation_options(options.as_deref());
         let value: serde_json::Value = serde_json::from_str(json)
             .map_err(|e| DbError::Invalid(format!("value_json: {e}")))?;
-        let ids = match (multiple, &value) {
-            (true, serde_json::Value::Array(items)) => items.iter().map(serde_json::Value::as_str).collect(),
-            (false, serde_json::Value::String(id)) => Some(vec![id.as_str()]),
-            (false, serde_json::Value::Null) => Some(Vec::new()),
-            _ => None,
-        };
-        let ids = ids.ok_or_else(|| DbError::Invalid(format!("{}: not a relation value", change.slot_id)))?;
-        for id in ids {
-            match get_effective_entry(conn, id) {
-                Ok(_) => {}
+        let ids = relation_ids(&value, multiple)
+            .ok_or_else(|| DbError::Invalid(format!("{}: not a relation value", change.slot_id)))?;
+        let known = stored
+            .iter()
+            .find(|v| v.slot_id == change.slot_id)
+            .and_then(|v| serde_json::from_str::<serde_json::Value>(&v.value_json).ok())
+            .and_then(|v| relation_ids(&v, multiple))
+            .unwrap_or_default();
+        for id in ids.iter().filter(|id| !known.contains(*id)) {
+            let target = match get_effective_entry(conn, id) {
+                Ok(target) => target,
                 Err(DbError::NotFound(_)) => return Err(DbError::Invalid(format!("relation: entry {id} not found"))),
                 Err(e) => return Err(e),
+            };
+            if target_type.as_ref().is_some_and(|t| *t != target.type_id) {
+                return Err(DbError::Invalid(format!("relation: entry {id} is not of the target type")));
             }
         }
     }
     Ok(())
+}
+
+/// The multiple flag and target type of a RELATION slot's options.
+fn relation_options(options: Option<&str>) -> (bool, Option<String>) {
+    let parsed: serde_json::Value = options
+        .and_then(|o| serde_json::from_str(o).ok())
+        .unwrap_or_default();
+    (
+        parsed["multiple"].as_bool().unwrap_or(false),
+        parsed["targetTypeId"].as_str().map(str::to_string),
+    )
+}
+
+/// The ids of a RELATION value, or None when its shape does not match `multiple`.
+fn relation_ids(value: &serde_json::Value, multiple: bool) -> Option<Vec<String>> {
+    match (multiple, value) {
+        (true, serde_json::Value::Array(items)) => items.iter().map(|i| i.as_str().map(str::to_string)).collect(),
+        (false, serde_json::Value::String(id)) => Some(vec![id.clone()]),
+        (false, serde_json::Value::Null) => Some(Vec::new()),
+        _ => None,
+    }
 }
 
 /// The kind and options of a slot, from the project or, when attached, the group.
@@ -487,7 +510,7 @@ pub fn save_entry(conn: &Connection, entry_id: &str, changes: &EntryChanges) -> 
     }
 
     check_date_range_values(&tx, &changes.values)?;
-    check_relation_values(&tx, &changes.values)?;
+    check_relation_values(&tx, entry_id, &changes.values)?;
     if own {
         let mut changed = apply_own_values(&tx, entry_id, &changes.values)?;
         if let [alias] = desired.as_deref().unwrap_or_default() {
@@ -516,7 +539,7 @@ mod tests {
     use crate::db::effective_entries::{
         effective_aliases, list_overrides, AliasOrigin, ValueSource,
     };
-    use crate::db::entries::{create_entry, get_entry, set_handle_sync, set_value};
+    use crate::db::entries::{create_entry, delete_entry, get_entry, set_handle_sync, set_value};
     use crate::db::types::{create_slot, create_type};
     use crate::db::{
         create_group, create_project, meta_get, open_group, open_project, GroupStatus,
@@ -1426,5 +1449,64 @@ mod tests {
         let battle = create_entry(&p, &event, Some("Battle")).unwrap().id;
         save_entry(&p, &battle, &changes(vec![value(&participants, Some(&format!(r#"["{who}"]"#)))], None)).unwrap();
         assert!(is_invalid(save_entry(&p, &battle, &changes(vec![value(&participants, Some(r#"["missing"]"#))], None))));
+    }
+
+    #[test]
+    fn stored_relation_ids_pass_and_new_unknown_ids_are_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
+        crate::db::types::seed_builtin_types(&conn).unwrap();
+        let event = event_type(&conn);
+        let character = create_type(&conn, "人物", "entity-character", "s").unwrap().id;
+        let gone = create_entry(&conn, &character, Some("Ann")).unwrap().id;
+        let added = create_entry(&conn, &character, Some("Bob")).unwrap().id;
+        let battle = create_entry(&conn, &event, Some("Battle")).unwrap().id;
+        let participants = list_slots(&conn, &event)
+            .unwrap()
+            .iter()
+            .find(|s| s.system_key.as_deref() == Some("participants"))
+            .unwrap()
+            .id
+            .clone();
+        let save = |json: String| save_entry(&conn, &battle, &changes(vec![value(&participants, Some(&json))], None));
+        save(format!(r#"["{gone}"]"#)).unwrap();
+        delete_entry(&conn, &gone).unwrap();
+        save(format!(r#"["{gone}","{added}"]"#)).unwrap();
+        assert!(is_invalid(save(format!(r#"["{gone}","{added}","missing"]"#))));
+    }
+
+    #[test]
+    fn relation_target_type_applies_to_new_ids_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
+        crate::db::types::seed_builtin_types(&conn).unwrap();
+        let event = event_type(&conn);
+        let character = create_type(&conn, "人物", "entity-character", "s").unwrap().id;
+        let who = create_entry(&conn, &character, Some("Ann")).unwrap().id;
+        let battle = create_entry(&conn, &event, Some("Battle")).unwrap().id;
+        let war = create_entry(&conn, &event, Some("War")).unwrap().id;
+        let typed = |multiple: bool| format!(r#"{{"targetTypeId":"{character}","multiple":{multiple}}}"#);
+        let lead = create_slot(&conn, &event, "主角", SlotKind::Relation, false, false, Some(&typed(false))).unwrap().id;
+        let crew = create_slot(&conn, &event, "隊員", SlotKind::Relation, false, false, Some(&typed(true))).unwrap().id;
+        let any = create_slot(
+            &conn,
+            &event,
+            "任意",
+            SlotKind::Relation,
+            false,
+            false,
+            Some(r#"{"targetTypeId":null,"multiple":false}"#),
+        )
+        .unwrap()
+        .id;
+        let save = |slot: &str, json: String| save_entry(&conn, &battle, &changes(vec![value(slot, Some(&json))], None));
+        save(&lead, format!(r#""{who}""#)).unwrap();
+        save(&lead, "null".into()).unwrap();
+        assert!(is_invalid(save(&lead, format!(r#""{war}""#))));
+        save(&crew, format!(r#"["{who}"]"#)).unwrap();
+        assert!(is_invalid(save(&crew, format!(r#"["{who}","{war}"]"#))));
+        save(&any, format!(r#""{war}""#)).unwrap();
+        set_value(&conn, &battle, &crew, &format!(r#"["{war}"]"#)).unwrap();
+        save(&crew, format!(r#"["{war}","{who}"]"#)).unwrap();
     }
 }
