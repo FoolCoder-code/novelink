@@ -31,6 +31,7 @@ import { recordSaved } from '@/stores/saveStamp'
 import { useToastStore } from '@/stores/toast'
 import OriginBadge from '@/components/OriginBadge.vue'
 import { aliasMention, buildRelRows, otherOf, type Direction, type RelRow } from './relationRows'
+import { editedOnOtherPage, isEditable, isGroupRow, isLocked, isOneWaySource } from './relationRules'
 
 const props = defineProps<{ entryId: string; handle: string; inheritable?: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
@@ -83,11 +84,6 @@ function arrowText(row: RelRow, part: 'lead' | 'tail'): string {
 function directionWord(row: RelRow): string {
   if (row.direction === 'both') return label('雙向', 'Two-way')
   return row.direction === 'in' ? label('被指向', 'Pointed at') : label('指向', 'Points to')
-}
-
-// A value is edited on the other page only when that end holds a side here.
-function editedOnOtherPage(row: RelRow): boolean {
-  return !isGroup(row) && (row.relation.bidirectional || row.relation.sourceEntryId === props.entryId)
 }
 
 const PILL_PREVIEW = 1
@@ -192,10 +188,6 @@ function closeKinds() {
 function reportError(e: unknown) {
   if (isIpcError(e) && e.code === 'notFound') toast.push(label('這是群組的關係，請在群組中修改', 'This relation belongs to the group'))
   else toast.pushError(e)
-}
-
-function isGroup(row: RelRow): boolean {
-  return row.relation.origin === 'group'
 }
 
 function nameOf(id: string): string {
@@ -360,15 +352,6 @@ async function removeRelation(row: RelRow) {
   await mutate(() => deleteRelation(row.relation.id))
 }
 
-// A group relation is editable only when the backend marks an end inherited.
-function isLocked(row: RelRow): boolean {
-  return isGroup(row) && !row.editable
-}
-
-function isEditable(row: RelRow): boolean {
-  return row.ownSide !== null && !isLocked(row)
-}
-
 // Inherit and restore change which group relations the entry holds, so the table reloads.
 async function changeInheritance(write: () => Promise<boolean>) {
   try {
@@ -393,11 +376,6 @@ async function restoreRelations() {
     danger: true,
   })
   if (ok) await changeInheritance(() => recordSaved(restoreEntryRelations(props.entryId)))
-}
-
-// Only a one-way relation from this entry has no own side to edit.
-function isOneWaySource(row: RelRow): boolean {
-  return !row.relation.bidirectional && row.relation.sourceEntryId === props.entryId && !isGroup(row)
 }
 
 function mentionFor(row: RelRow, alias: RelationAlias, index: number): string | null {
@@ -667,7 +645,7 @@ onBeforeUnmount(() => clearTimeout(timer))
               </template>
               <span class="rt__sr">{{ directionWord(row) }}</span>
             </div>
-            <OriginBadge v-if="isGroup(row)" origin="group" class="rt__origin" :title="label('這是群組的關係，請在群組中修改', 'This relation belongs to the group')" />
+            <OriginBadge v-if="isGroupRow(row)"origin="group" class="rt__origin" :title="label('這是群組的關係，請在群組中修改', 'This relation belongs to the group')" />
           </td>
           <td class="rt__two-way">
             <template v-if="!isLocked(row)">
@@ -729,7 +707,7 @@ onBeforeUnmount(() => clearTimeout(timer))
             >
               {{ toggleText(row, 'own', row.ownValues.length) }}
             </button>
-            <span v-if="isOneWaySource(row)" class="nl-help">
+            <span v-if="isOneWaySource(row, entryId)" class="nl-help">
               {{ label('稱呼請在被指向的條目頁面設定', 'Set names on the pointed-at entry') }}
             </span>
             <form v-if="isEditable(row)" class="rt__alias-form" @submit.prevent="addAlias(row)">
@@ -775,7 +753,7 @@ onBeforeUnmount(() => clearTimeout(timer))
               {{ toggleText(row, 'other', row.otherValues.length) }}
             </button>
             <RouterLink
-              v-if="names[row.otherId] && editedOnOtherPage(row)"
+              v-if="names[row.otherId] && editedOnOtherPage(row, entryId)"
               class="rt__hint"
               :to="entryPath(names[row.otherId].typeId, row.otherId)"
             >{{ label('到對方頁面設定', 'Set on their page') }}</RouterLink>
