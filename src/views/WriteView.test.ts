@@ -74,7 +74,9 @@ function bodyText(): string {
 }
 
 function menuItemIds(): string[] {
-  return Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')).map((el) => el.dataset.id!)
+  return Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+    .filter((el) => el.getAttribute('aria-disabled') !== 'true')
+    .map((el) => el.dataset.id!)
 }
 
 beforeEach(() => {

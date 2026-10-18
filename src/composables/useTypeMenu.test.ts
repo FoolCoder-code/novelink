@@ -7,11 +7,12 @@ import { listRegistryProjects, type ProjectRecord } from '@/api/registry'
 import type { SessionInfo } from '@/api/session'
 import { getTypeCounts } from '@/api/summary'
 import { createEntry, deleteType, listTypes, type EffectiveType } from '@/api/world'
+import type { MenuItem, MenuRow } from '@/composables/menuModel'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
-import { useTypeMenu, type TypeMenuRow, type TypeMenuItem } from './useTypeMenu'
+import { useTypeMenu } from './useTypeMenu'
 
 vi.mock('@/api/registry')
 vi.mock('@/api/summary')
@@ -108,13 +109,17 @@ async function setup({ path, info, types, counts = {}, projects = [], groupTypes
 }
 
 // Rows as a compact string: a menu id, or '|' for a divider.
-function shape(rows: TypeMenuRow[]): string[] {
+function shape(rows: MenuRow[]): string[] {
   return rows.map((row) => ('separator' in row ? '|' : row.id))
 }
 
-function itemIds(rows: TypeMenuRow[]): string[] {
-  return rows.filter((row): row is TypeMenuItem => !('separator' in row)).map((row) => row.id)
+function itemOf(rows: MenuRow[], id: MenuItem['id']): MenuItem {
+  const found = rows.find((row): row is MenuItem => !('separator' in row) && row.id === id)
+  if (!found) throw new Error(`no ${id} item`)
+  return found
 }
+
+const SHARED = ['newEntry', '|', 'copyHandle', 'slots', 'switchView', '|', 'rename', 'move', '|', 'delete']
 
 const own = typeOf('own', 'own')
 const groupType = typeOf('grp', 'group')
@@ -124,12 +129,29 @@ beforeEach(() => {
 })
 
 describe('useTypeMenu items', () => {
-  it('lists new entry, slots and delete for an own type, with dividers between non-empty groups only', async () => {
+  it('lists the shared items in the shared order for an own type', async () => {
     const { api } = await setup({ path: '/db/own', info: projectInfo, types: [own] })
-    expect(shape(api.itemsFor(own))).toEqual(['newEntry', '|', 'slots', '|', 'delete'])
+    expect(shape(api.itemsFor(own))).toEqual(SHARED)
   })
 
-  it('hides delete for a group type seen from a project and keeps the switch when the group copy exists', async () => {
+  it('disables copy handle, rename and move for a type, since types have none of them here', async () => {
+    const { api } = await setup({ path: '/db/own', info: projectInfo, types: [own] })
+    const rows = api.itemsFor(own)
+    expect(itemOf(rows, 'copyHandle').disabledReason).toBe('類型沒有代號 Types have no handle')
+    expect(itemOf(rows, 'rename').disabledReason).toBe('目前不能在這裡修改類型名稱 Type names cannot be changed here yet')
+    expect(itemOf(rows, 'move').disabledReason).toBe(
+      '類型不能在專案與群組之間移動 Types cannot be moved between project and group',
+    )
+  })
+
+  it('disables the switch for an own project type, which has no group copy', async () => {
+    const { api } = await setup({ path: '/db/own', info: projectInfo, types: [own], projects: [record('p1')] })
+    expect(itemOf(api.itemsFor(own), 'switchView').disabledReason).toBe(
+      '此類型不在群組中，沒有群組 View This type is not in the group, so it has no group View',
+    )
+  })
+
+  it('enables the switch for a group type with a group copy, and marks delete as blocked', async () => {
     const { api } = await setup({
       path: '/db/grp',
       info: projectInfo,
@@ -137,36 +159,40 @@ describe('useTypeMenu items', () => {
       projects: [record('p1')],
       groupTypes: ['grp'],
     })
-    expect(shape(api.itemsFor(groupType))).toEqual(['newEntry', '|', 'slots', 'switchVersion'])
+    const rows = api.itemsFor(groupType)
+    expect(itemOf(rows, 'switchView').disabledReason).toBeUndefined()
+    expect(itemOf(rows, 'delete').disabledReason).toBe(
+      '群組類型不能在專案中刪除，請到群組視窗 Group types cannot be deleted from a project',
+    )
   })
 
-  it('hides the switch for an own project type, which has no group copy', async () => {
-    const { api } = await setup({ path: '/db/own', info: projectInfo, types: [own], projects: [record('p1')] })
-    expect(itemIds(api.itemsFor(own))).not.toContain('switchVersion')
-  })
-
-  it('hides the switch when the project has no group', async () => {
+  it('disables the switch when the project has no group', async () => {
     const standalone: SessionInfo = { ...projectInfo, groupStatus: null, groupId: null, groupFolder: null }
     const { api } = await setup({ path: '/db/grp', info: standalone, types: [groupType] })
-    expect(itemIds(api.itemsFor(groupType))).not.toContain('switchVersion')
+    expect(itemOf(api.itemsFor(groupType), 'switchView').disabledReason).toBeTruthy()
   })
 
-  it('offers the project version from a group window when a member project exists', async () => {
+  it('labels the switch to project View from a group window when a member project exists', async () => {
     const { api } = await setup({ path: '/group/db/own', info: groupInfo, types: [own], projects: [record('p1')] })
-    expect(api.itemsFor(own).filter((r) => !('separator' in r)).map((r) => (r as TypeMenuItem).label)).toContain(
-      '切換到專案版 Go to project version',
-    )
-    expect(shape(api.itemsFor(own))).toEqual(['newEntry', '|', 'slots', 'switchVersion', '|', 'delete'])
+    const rows = api.itemsFor(own)
+    expect(itemOf(rows, 'switchView').label).toBe('切換到專案 View Switch to project View')
+    expect(itemOf(rows, 'switchView').disabledReason).toBeUndefined()
+    expect(shape(rows)).toEqual(SHARED)
   })
 
-  it('hides the switch from a group window with no member project', async () => {
+  it('disables the switch from a group window with no member project', async () => {
     const { api } = await setup({ path: '/group/db/own', info: groupInfo, types: [own], projects: [] })
-    expect(itemIds(api.itemsFor(own))).not.toContain('switchVersion')
+    expect(itemOf(api.itemsFor(own), 'switchView').disabledReason).toBeTruthy()
   })
 
-  it('puts the destructive item last', async () => {
+  it('keeps delete last', async () => {
     const { api } = await setup({ path: '/group/db/own', info: groupInfo, types: [own], projects: [record('p1')] })
-    expect(itemIds(api.itemsFor(own)).at(-1)).toBe('delete')
+    expect(api.itemsFor(own).at(-1)).toMatchObject({ id: 'delete', danger: true })
+  })
+
+  it('gives a type with entries a delete reason that gives the count', async () => {
+    const { api } = await setup({ path: '/db/own', info: projectInfo, types: [own], counts: { own: 3 } })
+    expect(itemOf(api.itemsFor(own), 'delete').disabledReason).toContain('3')
   })
 })
 
@@ -174,20 +200,27 @@ describe('useTypeMenu run', () => {
   it('creates an entry of the type and opens it', async () => {
     const { api } = await setup({ path: '/db/own', info: projectInfo, types: [own] })
     vi.mocked(createEntry).mockResolvedValue({ id: 'e9' } as never)
-    await api.run('newEntry', own)
+    await itemOf(api.itemsFor(own), 'newEntry').run()
     expect(createEntry).toHaveBeenCalledWith('own', '新條目')
     expect(router.currentRoute.value.path).toBe('/db/own/e9')
   })
 
   it('opens the slots designer of the type in a group window', async () => {
     const { api } = await setup({ path: '/group/db/own', info: groupInfo, types: [own] })
-    await api.run('slots', own)
+    await itemOf(api.itemsFor(own), 'slots').run()
     expect(router.currentRoute.value.path).toBe('/group/db/own/slots')
   })
 
-  it('refuses to delete a type that still has entries and says how many', async () => {
+  it('does not run a disabled item', async () => {
+    const { api, confirm } = await setup({ path: '/db/own', info: projectInfo, types: [own], counts: { own: 3 } })
+    await itemOf(api.itemsFor(own), 'delete').run()
+    expect(confirm.request).toBeNull()
+    expect(deleteType).not.toHaveBeenCalled()
+  })
+
+  it('refuses the Delete button path for a type that still has entries, and says how many', async () => {
     const { api, confirm, toast } = await setup({ path: '/db/own', info: projectInfo, types: [own], counts: { own: 3 } })
-    await api.run('delete', own)
+    await api.removeType(own)
     expect(confirm.request).toBeNull()
     expect(deleteType).not.toHaveBeenCalled()
     expect(toast.current?.text).toContain('3')
@@ -196,7 +229,7 @@ describe('useTypeMenu run', () => {
 
   it('does nothing when the user cancels the confirm', async () => {
     const { api, confirm } = await setup({ path: '/db/own', info: projectInfo, types: [own] })
-    const pending = api.run('delete', own)
+    const pending = api.removeType(own)
     await flushPromises()
     expect(confirm.request?.danger).toBe(true)
     expect(confirm.request?.text).toContain('類型 own')
@@ -208,7 +241,7 @@ describe('useTypeMenu run', () => {
   it('deletes an empty type after the confirm and reloads the list', async () => {
     const { api, confirm, toast } = await setup({ path: '/db/own', info: projectInfo, types: [own] })
     vi.mocked(deleteType).mockResolvedValue(undefined)
-    const pending = api.run('delete', own)
+    const pending = api.removeType(own)
     await flushPromises()
     confirm.answer(true)
     await pending
@@ -222,7 +255,7 @@ describe('useTypeMenu run', () => {
     const { api, confirm } = await setup({ path: '/db/own', info: projectInfo, types: [own, other] })
     vi.mocked(listTypes).mockResolvedValue([other])
     vi.mocked(deleteType).mockResolvedValue(undefined)
-    const pending = api.run('delete', own)
+    const pending = api.removeType(own)
     await flushPromises()
     confirm.answer(true)
     await pending
@@ -233,7 +266,7 @@ describe('useTypeMenu run', () => {
   it('goes to the empty state when the open type was the last one', async () => {
     const { api, confirm } = await setup({ path: '/db/own', info: projectInfo, types: [own] })
     vi.mocked(deleteType).mockResolvedValue(undefined)
-    const pending = api.run('delete', own)
+    const pending = api.removeType(own)
     await flushPromises()
     confirm.answer(true)
     await pending
@@ -243,7 +276,7 @@ describe('useTypeMenu run', () => {
   it('does not delete when the guard blocks the move away from the type', async () => {
     const { api, confirm } = await setup({ path: '/db/own', info: projectInfo, types: [own] })
     const guard = router.beforeEach(() => false)
-    const pending = api.run('delete', own)
+    const pending = api.removeType(own)
     await flushPromises()
     confirm.answer(true)
     await pending
@@ -251,9 +284,9 @@ describe('useTypeMenu run', () => {
     expect(deleteType).not.toHaveBeenCalled()
   })
 
-  it('ignores delete for a group type seen from a project', async () => {
+  it('does not ask or delete a group type seen from a project', async () => {
     const { api, confirm } = await setup({ path: '/db/grp', info: projectInfo, types: [groupType], groupTypes: ['grp'] })
-    await api.run('delete', groupType)
+    await itemOf(api.itemsFor(groupType), 'delete').run()
     expect(confirm.request).toBeNull()
     expect(deleteType).not.toHaveBeenCalled()
   })

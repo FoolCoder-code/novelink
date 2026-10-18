@@ -469,13 +469,17 @@ describe('EntryList context menu', () => {
     return document.body.querySelector<HTMLElement>('[role="menu"]')
   }
 
+  function labelOf(el: Element): string {
+    return el.querySelector('.ecm__label')?.textContent ?? ''
+  }
+
   function menuText(): string {
-    return menuEl()?.textContent ?? ''
+    return Array.from(document.body.querySelectorAll('[role="menuitem"]')).map(labelOf).join(' | ')
   }
 
   function menuItem(text: string): HTMLButtonElement {
     const item = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find((el) =>
-      el.textContent?.includes(text),
+      labelOf(el).includes(text),
     )
     if (!item) throw new Error(`no menu item ${text}`)
     return item
@@ -617,27 +621,35 @@ describe('EntryList context menu', () => {
     expect(remove).toHaveBeenCalledWith('e1')
   })
 
-  it('hides delete for a group entry', async () => {
-    const { wrapper } = await setup('/db/t-char')
+  it('keeps delete for a group entry as a disabled item that explains why and does not delete', async () => {
+    const { wrapper, db } = await setup('/db/t-char')
+    const remove = vi.spyOn(db, 'removeEntry').mockResolvedValue(true)
     contextAt(rowFor(wrapper, '沈舟').element)
     await flushPromises()
-    expect(menuText()).not.toContain('刪除')
+    const item = menuItem('刪除')
+    expect(item.getAttribute('aria-disabled')).toBe('true')
+    expect(document.getElementById(item.getAttribute('aria-describedby')!)?.textContent).toContain('群組條目不能在專案中刪除')
+    item.click()
+    await flushPromises()
+    expect(useConfirmStore().request).toBeNull()
+    expect(remove).not.toHaveBeenCalled()
   })
 
-  it('goes to the group version for a group entry when the group is attached', async () => {
+  it('goes to the group View for a group entry when the group is attached', async () => {
     const { wrapper } = await setup('/db/t-char', { groupStatus: 'attached' })
     const open = vi.spyOn(useSessionStore(), 'openGroup').mockResolvedValue(true)
     contextAt(rowFor(wrapper, '沈舟').element)
     await flushPromises()
-    menuItem('切換到群組版').click()
+    menuItem('切換到群組 View').click()
     await flushPromises()
     expect(open).toHaveBeenCalledWith('/g/world')
   })
 
-  it('hides the group switch for an own entry', async () => {
+  it('disables the group switch for an own entry, with the reason', async () => {
     const { wrapper } = await setup('/db/t-char', { groupStatus: 'attached' })
     contextAt(rowFor(wrapper, '林默').element)
     await flushPromises()
-    expect(menuText()).not.toContain('切換到群組版')
+    expect(menuItem('切換到群組 View').getAttribute('aria-disabled')).toBe('true')
+    expect(menuText()).toContain('切換到群組 View')
   })
 })

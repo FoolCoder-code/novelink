@@ -16,9 +16,9 @@ const rows = computed(() => health.health.missingTypeEntries)
 
 onMounted(() => void health.refresh())
 
-// Uses the entry context menu's delete, so the confirm step and the entry removal match every other entry.
+// Uses the entry menu's remove, so the confirm step and the entry removal match every other entry.
 async function remove(entry: MissingTypeEntry) {
-  await entryMenu.run('delete', { id: entry.entryId, typeId: entry.typeId, handle: '', name: entry.name, source: 'own' })
+  await entryMenu.remove({ id: entry.entryId, typeId: entry.typeId, handle: '', name: entry.name, source: 'own' })
   await health.refresh()
 }
 </script>

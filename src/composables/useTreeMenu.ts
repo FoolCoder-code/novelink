@@ -1,20 +1,6 @@
 import type { ManuscriptNode, NodeKind } from '@/api/manuscript'
+import { arrangeMenu, useMenuItem, type MenuId, type MenuRow } from '@/composables/menuModel'
 import { useLabel } from '@/i18n/label'
-
-export type TreeMenuItemId = 'newVolume' | 'newChapter' | 'newScene' | 'newChild' | 'rename' | 'moveUp' | 'moveDown' | 'delete'
-
-export interface TreeMenuItem {
-  id: TreeMenuItemId
-  label: string
-  danger: boolean
-}
-
-export interface TreeMenuSeparator {
-  id: string
-  separator: true
-}
-
-export type TreeMenuRow = TreeMenuItem | TreeMenuSeparator
 
 export interface CreateTarget {
   parentId: string | null
@@ -26,31 +12,10 @@ export interface MoveState {
   canMoveDown: boolean
 }
 
-// Render order of the node menu groups. Dangerous actions stay in the last group.
-const GROUP_ORDER = ['create', 'rename', 'order', 'danger'] as const
-type TreeMenuGroup = (typeof GROUP_ORDER)[number]
-
-/** Menu actions for the chapter tree. Creation follows the backend parent rules in manuscript.rs. */
+/** Menu items for the chapter tree. `act` runs the chosen item for the node the menu was opened on. Creation follows the backend parent rules in manuscript.rs. */
 export function useTreeMenu() {
   const label = useLabel()
-
-  function text(id: TreeMenuItemId): string {
-    const names: Record<TreeMenuItemId, () => string> = {
-      newVolume: () => label('新增卷', 'New volume'),
-      newChapter: () => label('新增章', 'New chapter'),
-      newScene: () => label('新增場景', 'New scene'),
-      newChild: () => label('新增子項', 'New child'),
-      rename: () => label('重新命名', 'Rename'),
-      moveUp: () => label('上移', 'Move up'),
-      moveDown: () => label('下移', 'Move down'),
-      delete: () => label('刪除', 'Delete'),
-    }
-    return names[id]()
-  }
-
-  function item(id: TreeMenuItemId): TreeMenuItem {
-    return { id, label: text(id), danger: id === 'delete' }
-  }
+  const menuItem = useMenuItem()
 
   function childKindOf(kind: NodeKind): NodeKind | null {
     if (kind === 'volume') return 'chapter'
@@ -59,7 +24,7 @@ export function useTreeMenu() {
   }
 
   /** Where an item creates a node, or null when the item does not create one in this context. */
-  function creationTarget(id: TreeMenuItemId, subject: ManuscriptNode | null): CreateTarget | null {
+  function creationTarget(id: MenuId, subject: ManuscriptNode | null): CreateTarget | null {
     if (id === 'newVolume') return { parentId: null, kind: 'volume' }
     if (id === 'newChapter') return { parentId: subject?.kind === 'volume' ? subject.id : null, kind: 'chapter' }
     if (id === 'newScene') {
@@ -74,31 +39,39 @@ export function useTreeMenu() {
     return null
   }
 
-  /** Creation items for the focused node. A volume is always possible, a scene needs a chapter in context. */
-  function creationRows(focus: ManuscriptNode | null): TreeMenuItem[] {
-    const ids: TreeMenuItemId[] = ['newVolume', 'newChapter', 'newScene']
-    return ids.filter((id) => creationTarget(id, focus) !== null).map(item)
+  /** Toolbar creation items for the focused node. A volume is always possible, a scene needs a chapter in context. */
+  function creationRows(focus: ManuscriptNode | null, act: (id: MenuId) => void): MenuRow[] {
+    const sceneReason = creationTarget('newScene', focus) ? undefined : label('請先選擇一章或一個場景', 'Select a chapter or scene first')
+    return arrangeMenu([
+      menuItem('newVolume', () => act('newVolume')),
+      menuItem('newChapter', () => act('newChapter')),
+      menuItem('newScene', () => act('newScene'), { disabledReason: sceneReason }),
+    ])
   }
 
-  /** Node menu rows in group order. Empty groups are skipped so a divider sits only between non-empty groups. */
-  function nodeRows(node: ManuscriptNode, moves: MoveState): TreeMenuRow[] {
-    const groups: Record<TreeMenuGroup, TreeMenuItem[]> = {
-      create: childKindOf(node.kind) ? [item('newChild')] : [],
-      rename: [item('rename')],
-      order: [
-        ...(moves.canMoveUp ? [item('moveUp')] : []),
-        ...(moves.canMoveDown ? [item('moveDown')] : []),
-      ],
-      danger: [item('delete')],
-    }
-    const rows: TreeMenuRow[] = []
-    for (const group of GROUP_ORDER) {
-      const items = groups[group]
-      if (items.length === 0) continue
-      if (rows.length > 0) rows.push({ id: `separator:${group}`, separator: true })
-      rows.push(...items)
-    }
-    return rows
+  /** Node menu rows in the shared order. Items a node cannot use stay in place, disabled, with the reason. */
+  function nodeRows(node: ManuscriptNode, moves: MoveState, act: (id: MenuId) => void): MenuRow[] {
+    const noView = label('章節不分 View，沒有可切換的 View', 'Manuscript nodes have no View to switch to')
+    return arrangeMenu([
+      menuItem('newChild', () => act('newChild'), {
+        disabledReason: childKindOf(node.kind) ? undefined : label('場景之下不能新增子項', 'Scenes cannot have children'),
+      }),
+      menuItem('copyHandle', () => undefined, {
+        disabledReason: label('卷、章與場景沒有代號', 'Volumes, chapters and scenes have no handle'),
+      }),
+      menuItem('switchView', () => undefined, { disabledReason: noView }),
+      menuItem('rename', () => act('rename')),
+      menuItem('moveUp', () => act('moveUp'), {
+        disabledReason: moves.canMoveUp ? undefined : label('已在最上方', 'Already first'),
+      }),
+      menuItem('moveDown', () => act('moveDown'), {
+        disabledReason: moves.canMoveDown ? undefined : label('已在最下方', 'Already last'),
+      }),
+      menuItem('move', () => undefined, {
+        disabledReason: label('章節不能在專案與群組之間移動', 'Manuscript nodes cannot be moved between project and group'),
+      }),
+      menuItem('delete', () => act('delete')),
+    ])
   }
 
   return { creationRows, creationTarget, nodeRows }

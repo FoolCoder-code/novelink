@@ -2,9 +2,10 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileText, Pencil, Plus, Trash2 } from 'lucide-vue-next'
 import { moveManuscriptNode, type ManuscriptNode, type NodeKind } from '@/api/manuscript'
-import EntryContextMenu from '@/components/db/EntryContextMenu.vue'
+import ContextMenu from '@/components/ContextMenu.vue'
 import { useTreeDrag, type DragRowHit } from '@/composables/useTreeDrag'
-import { useTreeMenu, type MoveState, type TreeMenuItemId, type TreeMenuRow } from '@/composables/useTreeMenu'
+import type { MenuId, MenuItem, MenuRow } from '@/composables/menuModel'
+import { useTreeMenu, type MoveState } from '@/composables/useTreeMenu'
 import { useLabel } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
 import { formatCount } from '@/utils/manuscriptText'
@@ -21,8 +22,7 @@ interface Row {
 
 /** A menu snapshot taken when it opens, so the chosen action acts on the node the user saw. */
 interface OpenMenu {
-  subject: ManuscriptNode | null
-  rows: TreeMenuRow[]
+  rows: MenuRow[]
   x: number
   y: number
   returnTo: HTMLElement
@@ -163,12 +163,16 @@ function anchorOf(el: HTMLElement, at?: { x: number; y: number }): { x: number; 
 
 function openCreateMenu(anchor: HTMLElement) {
   const subject = activeNode.value
-  menu.value = { subject, rows: treeMenu.creationRows(subject), ...anchorOf(anchor), returnTo: anchor }
+  menu.value = { rows: treeMenu.creationRows(subject, (id) => runMenuItem(id, subject)), ...anchorOf(anchor), returnTo: anchor }
 }
 
 function openNodeMenu(node: ManuscriptNode, anchor: HTMLElement, at?: { x: number; y: number }) {
   focusRow(node.id)
-  menu.value = { subject: node, rows: treeMenu.nodeRows(node, moveStateOf(node)), ...anchorOf(anchor, at), returnTo: anchor }
+  menu.value = {
+    rows: treeMenu.nodeRows(node, moveStateOf(node), (id) => runMenuItem(id, node)),
+    ...anchorOf(anchor, at),
+    returnTo: anchor,
+  }
 }
 
 function onRowContext(event: MouseEvent, row: Row) {
@@ -180,7 +184,7 @@ function onCreateClick(event: MouseEvent) {
   openCreateMenu(event.currentTarget as HTMLElement)
 }
 
-function runMenuItem(id: TreeMenuItemId, subject: ManuscriptNode | null) {
+function runMenuItem(id: MenuId, subject: ManuscriptNode | null) {
   const target = treeMenu.creationTarget(id, subject)
   if (target) {
     emit('create', target.parentId, target.kind)
@@ -193,13 +197,13 @@ function runMenuItem(id: TreeMenuItemId, subject: ManuscriptNode | null) {
   else if (id === 'delete') emit('remove', subject.id)
 }
 
-function onMenuSelect(id: string) {
+function onMenuSelect(item: MenuItem) {
   const open = menu.value
   menu.value = null
   if (!open) return
-  runMenuItem(id as TreeMenuItemId, open.subject)
+  void item.run()
   // Rename moves focus to its input, so only the other actions hand focus back.
-  if (id !== 'rename' && open.returnTo.isConnected) open.returnTo.focus()
+  if (item.id !== 'rename' && open.returnTo.isConnected) open.returnTo.focus()
 }
 
 function onMenuDismiss(returnFocus: boolean) {
@@ -523,11 +527,11 @@ function moveAmongSiblings(node: ManuscriptNode, delta: number) {
       </footer>
     </template>
 
-    <EntryContextMenu
+    <ContextMenu
       v-if="menu"
       :x="menu.x"
       :y="menu.y"
-      :items="menu.rows"
+      :rows="menu.rows"
       :label="label('章節選單', 'Chapter menu')"
       @select="onMenuSelect"
       @dismiss="onMenuDismiss"

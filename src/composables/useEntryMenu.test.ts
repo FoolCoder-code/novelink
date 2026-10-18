@@ -15,11 +15,12 @@ import {
   type EffectiveType,
   type EntryMovePreview,
 } from '@/api/world'
+import type { MenuItem, MenuRow } from '@/composables/menuModel'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
-import { useEntryMenu, type EntryMenuEntry, type EntryMenuItem, type EntryMenuRow } from './useEntryMenu'
+import { useEntryMenu, type EntryMenuEntry } from './useEntryMenu'
 
 vi.mock('@/api/registry')
 vi.mock('@/api/summary')
@@ -109,18 +110,24 @@ async function setup(path: string, info: SessionInfo) {
   return { api, session, db, confirm: useConfirmStore(), toast: useToastStore() }
 }
 
-const CANONICAL = ['copyHandle', 'switchVersion', 'move', 'delete']
+const CANONICAL = ['copyHandle', 'switchView', 'rename', 'move', 'delete']
 
-function isItem(row: EntryMenuRow): row is EntryMenuItem {
+function isItem(row: MenuRow): row is MenuItem {
   return !('separator' in row)
 }
 
-function itemsOf(entry: EntryMenuEntry, api: ReturnType<typeof useEntryMenu>): EntryMenuItem[] {
+function itemsOf(entry: EntryMenuEntry, api: ReturnType<typeof useEntryMenu>): MenuItem[] {
   return api.itemsFor(entry).filter(isItem)
 }
 
-function ids(entry: EntryMenuEntry, api: ReturnType<typeof useEntryMenu>): string[] {
-  return itemsOf(entry, api).map((item) => item.id)
+function itemOf(entry: EntryMenuEntry, api: ReturnType<typeof useEntryMenu>, id: MenuItem['id']): MenuItem {
+  const found = itemsOf(entry, api).find((i) => i.id === id)
+  if (!found) throw new Error(`no ${id} item`)
+  return found
+}
+
+function reasonOf(entry: EntryMenuEntry, api: ReturnType<typeof useEntryMenu>, id: MenuItem['id']): string | undefined {
+  return itemOf(entry, api, id).disabledReason
 }
 
 beforeEach(() => {
@@ -129,41 +136,49 @@ beforeEach(() => {
   vi.mocked(getTypeCounts).mockResolvedValue([])
 })
 
-describe('useEntryMenu visibility in a project', () => {
-  it('offers copy and delete for an own entry without a group copy', async () => {
+describe('useEntryMenu items in a project', () => {
+  it('lists the shared items for an own entry, with switch disabled when no group copy exists', async () => {
     const { api } = await setup('/db/char', projectInfo)
-    expect(ids(own, api)).toEqual(['copyHandle', 'move', 'delete'])
+    expect(itemsOf(own, api).map((i) => i.id)).toEqual(CANONICAL)
+    expect(reasonOf(own, api, 'switchView')).toBe('此條目在另一個 View 沒有對應條目 This entry has no counterpart in the other View')
+    expect(reasonOf(own, api, 'copyHandle')).toBeUndefined()
   })
 
-  it('offers copy and go-to-group for a group entry, without delete', async () => {
+  it('enables switch to group View for a group entry, with its label', async () => {
     const { api } = await setup('/db/char', projectInfo)
-    expect(ids(group, api)).toEqual(['copyHandle', 'switchVersion', 'move'])
-    expect(itemsOf(group, api).find((i) => i.id === 'switchVersion')?.label).toBe('切換到群組版 Go to group version')
+    expect(reasonOf(group, api, 'switchView')).toBeUndefined()
+    expect(itemOf(group, api, 'switchView').label).toBe('切換到群組 View Switch to group View')
   })
 
-  it('offers go-to-group for an overridden entry', async () => {
+  it('enables switch to group View for an overridden entry', async () => {
     const { api } = await setup('/db/char', projectInfo)
-    expect(ids(overridden, api)).toEqual(['copyHandle', 'switchVersion'])
+    expect(reasonOf(overridden, api, 'switchView')).toBeUndefined()
   })
 
-  it('hides go-to-group when the group is unavailable', async () => {
+  it('disables switch with the group reason when the group is unavailable', async () => {
     const { api } = await setup('/db/char', { ...projectInfo, groupFolder: null })
-    expect(ids(group, api)).toEqual(['copyHandle'])
+    expect(reasonOf(group, api, 'switchView')).toBeTruthy()
+    expect(reasonOf(group, api, 'switchView')).not.toBe('')
+  })
+
+  it('disables rename with a reason, since names are edited on the entry page', async () => {
+    const { api } = await setup('/db/char', projectInfo)
+    expect(reasonOf(own, api, 'rename')).toBe('請在條目頁的名稱欄修改 Edit the name in the entry page')
   })
 })
 
-describe('useEntryMenu visibility in a group', () => {
-  it('offers delete for an own group entry and go-to-project when a project exists', async () => {
+describe('useEntryMenu items in a group', () => {
+  it('enables switch to project View for an own group entry when a project exists', async () => {
     vi.mocked(listRegistryProjects).mockResolvedValue([record('a')])
     const { api } = await setup('/group/db/char', groupInfo)
     await flushPromises()
-    expect(ids(own, api)).toEqual(['copyHandle', 'switchVersion', 'delete'])
-    expect(itemsOf(own, api).find((i) => i.id === 'switchVersion')?.label).toBe('切換到專案版 Go to project version')
+    expect(reasonOf(own, api, 'switchView')).toBeUndefined()
+    expect(itemOf(own, api, 'switchView').label).toBe('切換到專案 View Switch to project View')
   })
 
-  it('hides go-to-project when no project is attached', async () => {
+  it('disables switch to project View when no project is attached', async () => {
     const { api } = await setup('/group/db/char', groupInfo)
-    expect(ids(own, api)).toEqual(['copyHandle', 'delete'])
+    expect(reasonOf(own, api, 'switchView')).toBeTruthy()
   })
 })
 
@@ -172,7 +187,7 @@ describe('useEntryMenu copy handle', () => {
     const { api, toast } = await setup('/db/char', projectInfo)
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
-    await api.run('copyHandle', own)
+    await itemOf(own, api, 'copyHandle').run()
     expect(writeText).toHaveBeenCalledWith('@own')
     expect(toast.current?.kind).toBe('success')
     expect(toast.current?.text).toContain('@own')
@@ -182,7 +197,8 @@ describe('useEntryMenu copy handle', () => {
     const { api } = await setup('/db/char', projectInfo)
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
-    await api.run('copyHandle', { ...own, handle: '' })
+    const entry = { ...own, handle: '' }
+    await itemOf(entry, api, 'copyHandle').run()
     expect(writeText).toHaveBeenCalledWith('@林默')
   })
 
@@ -192,7 +208,7 @@ describe('useEntryMenu copy handle', () => {
       value: { writeText: vi.fn().mockRejectedValue(new DOMException('denied')) },
       configurable: true,
     })
-    await api.run('copyHandle', own)
+    await itemOf(own, api, 'copyHandle').run()
     expect(toast.current?.kind).toBe('error')
     expect(toast.current?.text).toContain('複製代號失敗，請再試一次。')
   })
@@ -203,7 +219,7 @@ describe('useEntryMenu delete', () => {
     const { api, db, confirm, toast } = await setup('/db/char', projectInfo)
     const ask = vi.spyOn(confirm, 'ask').mockResolvedValue(true)
     const remove = vi.spyOn(db, 'removeEntry').mockResolvedValue(true)
-    await api.run('delete', own)
+    await itemOf(own, api, 'delete').run()
     expect(ask).toHaveBeenCalledWith(expect.objectContaining({ danger: true }))
     expect(remove).toHaveBeenCalledWith('e-own')
     expect(toast.current?.kind).toBe('success')
@@ -214,7 +230,7 @@ describe('useEntryMenu delete', () => {
     const { api, db, confirm } = await setup('/db/char', projectInfo)
     vi.spyOn(confirm, 'ask').mockResolvedValue(false)
     const remove = vi.spyOn(db, 'removeEntry').mockResolvedValue(true)
-    await api.run('delete', own)
+    await itemOf(own, api, 'delete').run()
     expect(remove).not.toHaveBeenCalled()
   })
 
@@ -222,7 +238,7 @@ describe('useEntryMenu delete', () => {
     const { api, db, confirm } = await setup('/db/char/e-own', projectInfo)
     vi.spyOn(confirm, 'ask').mockResolvedValue(true)
     const remove = vi.spyOn(db, 'removeEntry').mockResolvedValue(true)
-    await api.run('delete', own)
+    await itemOf(own, api, 'delete').run()
     expect(router.currentRoute.value.path).toBe('/db/char')
     expect(remove).toHaveBeenCalledWith('e-own')
   })
@@ -232,20 +248,30 @@ describe('useEntryMenu delete', () => {
     vi.spyOn(confirm, 'ask').mockResolvedValue(true)
     const remove = vi.spyOn(db, 'removeEntry').mockResolvedValue(true)
     const unguard = router.beforeEach((to) => (to.path === '/db/char' ? false : true))
-    await api.run('delete', own)
+    await itemOf(own, api, 'delete').run()
     unguard()
     expect(router.currentRoute.value.path).toBe('/db/char/e-own')
     expect(remove).not.toHaveBeenCalled()
   })
 
-  it('does not offer or run delete for a group entry', async () => {
+  it('disables delete for a group entry with the reason, and never asks or runs', async () => {
     const { api, db, confirm } = await setup('/db/char', projectInfo)
     const ask = vi.spyOn(confirm, 'ask').mockResolvedValue(true)
     const remove = vi.spyOn(db, 'removeEntry').mockResolvedValue(true)
-    expect(ids(group, api)).not.toContain('delete')
-    await api.run('delete', group)
+    expect(reasonOf(group, api, 'delete')).toBe(
+      '群組條目不能在專案中刪除，請到群組視窗 Group entries cannot be deleted from a project',
+    )
+    await itemOf(group, api, 'delete').run()
     expect(ask).not.toHaveBeenCalled()
     expect(remove).not.toHaveBeenCalled()
+  })
+
+  it('exposes remove for the unknown-type view, which runs the same confirmed delete', async () => {
+    const { api, db, confirm } = await setup('/db/char', projectInfo)
+    vi.spyOn(confirm, 'ask').mockResolvedValue(true)
+    const remove = vi.spyOn(db, 'removeEntry').mockResolvedValue(true)
+    await api.remove(own)
+    expect(remove).toHaveBeenCalledWith('e-own')
   })
 })
 
@@ -253,16 +279,16 @@ describe('useEntryMenu switch version', () => {
   it('opens the group at the entry page', async () => {
     const { api, session } = await setup('/db/char', projectInfo)
     const open = vi.spyOn(session, 'openGroup').mockResolvedValue(true)
-    await api.run('switchVersion', group)
+    await itemOf(group, api, 'switchView').run()
     await flushPromises()
     expect(open).toHaveBeenCalledWith('/g/world')
     expect(router.currentRoute.value.path).toBe('/group/db/char/e-group')
   })
 
-  it('does nothing for an own entry in a project', async () => {
+  it('does not run for an own entry in a project, because it is disabled', async () => {
     const { api, session } = await setup('/db/char', projectInfo)
     const open = vi.spyOn(session, 'openGroup').mockResolvedValue(true)
-    await api.run('switchVersion', own)
+    await itemOf(own, api, 'switchView').run()
     expect(open).not.toHaveBeenCalled()
   })
 })
@@ -283,39 +309,37 @@ function preview(over: Partial<EntryMovePreview> = {}): EntryMovePreview {
   }
 }
 
-describe('useEntryMenu move visibility', () => {
-  it('offers move to group for an own entry in a project with a group', async () => {
+describe('useEntryMenu move items', () => {
+  it('labels move to group for an own entry and move to project for a group entry', async () => {
     const { api } = await setup('/db/char', projectInfo)
-    expect(itemsOf(own, api).find((i) => i.id === 'move')?.label).toBe('移到群組 Move to group')
+    expect(itemOf(own, api, 'move').label).toBe('移到群組 Move to group')
+    expect(itemOf(group, api, 'move').label).toBe('移到專案 Move to project')
+    expect(reasonOf(own, api, 'move')).toBeUndefined()
+    expect(reasonOf(group, api, 'move')).toBeUndefined()
   })
 
-  it('offers move to project for a group entry in a project', async () => {
+  it('disables move for an overridden entry with the reason', async () => {
     const { api } = await setup('/db/char', projectInfo)
-    expect(itemsOf(group, api).find((i) => i.id === 'move')?.label).toBe('移到專案 Move to project')
+    expect(reasonOf(overridden, api, 'move')).toBe('覆寫的群組條目不能移動 Overridden group entries cannot be moved')
   })
 
-  it('does not offer move for an overridden entry', async () => {
-    const { api } = await setup('/db/char', projectInfo)
-    expect(ids(overridden, api)).not.toContain('move')
-  })
-
-  it('hides move in a group window', async () => {
+  it('disables move in a group window and says to move from the project', async () => {
     vi.mocked(listRegistryProjects).mockResolvedValue([record('a')])
     const { api } = await setup('/group/db/char', groupInfo)
     await flushPromises()
-    expect(ids(own, api)).not.toContain('move')
-    expect(ids(group, api)).not.toContain('move')
+    expect(reasonOf(own, api, 'move')).toBe('請在專案視窗移動條目 Move entries from a project window')
+    expect(reasonOf(group, api, 'move')).toBe('請在專案視窗移動條目 Move entries from a project window')
   })
 
-  it('hides move when no group is attached', async () => {
+  it('disables move when no group is attached', async () => {
     const { api } = await setup('/db/char', { ...projectInfo, groupStatus: 'none', groupId: null, groupFolder: null })
-    expect(ids(own, api)).not.toContain('move')
-    expect(ids(group, api)).not.toContain('move')
+    expect(reasonOf(own, api, 'move')).toBeTruthy()
+    expect(reasonOf(group, api, 'move')).toBeTruthy()
   })
 
-  it('hides move when the group is unavailable', async () => {
+  it('disables move when the group is unavailable', async () => {
     const { api } = await setup('/db/char', { ...projectInfo, groupStatus: 'unavailable' })
-    expect(ids(own, api)).not.toContain('move')
+    expect(reasonOf(own, api, 'move')).toBeTruthy()
   })
 })
 
@@ -331,7 +355,7 @@ describe('useEntryMenu move', () => {
     vi.mocked(previewEntryMove).mockResolvedValue(preview({ blockedReason: reason }))
     const { api, confirm, toast } = await setup('/db/char', projectInfo)
     const ask = vi.spyOn(confirm, 'ask')
-    await api.run('move', own)
+    await itemOf(own, api, 'move').run()
     expect(toast.current).toMatchObject({ kind: 'error', text: reason })
     expect(moveEntryToGroup).not.toHaveBeenCalled()
     expect(ask).not.toHaveBeenCalled()
@@ -341,7 +365,7 @@ describe('useEntryMenu move', () => {
     const { api, db, confirm, toast } = await setup('/db/char', projectInfo)
     const ask = vi.spyOn(confirm, 'ask')
     const refresh = vi.spyOn(db, 'refresh').mockResolvedValue()
-    await api.run('move', own)
+    await itemOf(own, api, 'move').run()
     expect(ask).not.toHaveBeenCalled()
     expect(moveEntryToGroup).toHaveBeenCalledWith('e-own')
     expect(refresh).toHaveBeenCalled()
@@ -351,7 +375,7 @@ describe('useEntryMenu move', () => {
   it('returns to the entry page after moving the open entry', async () => {
     const { api, db } = await setup('/db/char/e-own', projectInfo)
     vi.spyOn(db, 'refresh').mockResolvedValue()
-    await api.run('move', own)
+    await itemOf(own, api, 'move').run()
     expect(moveEntryToGroup).toHaveBeenCalledWith('e-own')
     expect(router.currentRoute.value.path).toBe('/db/char/e-own')
   })
@@ -359,7 +383,7 @@ describe('useEntryMenu move', () => {
   it('does not move the open entry when the unsaved-changes guard blocks leaving', async () => {
     const { api } = await setup('/db/char/e-own', projectInfo)
     const unguard = router.beforeEach((to) => (to.path === '/db/char' ? false : true))
-    await api.run('move', own)
+    await itemOf(own, api, 'move').run()
     unguard()
     expect(moveEntryToGroup).not.toHaveBeenCalled()
     expect(router.currentRoute.value.path).toBe('/db/char/e-own')
@@ -371,7 +395,7 @@ describe('useEntryMenu move', () => {
     )
     const { api, confirm } = await setup('/db/char', projectInfo)
     const ask = vi.spyOn(confirm, 'ask').mockResolvedValue(true)
-    await api.run('move', group)
+    await itemOf(group, api, 'move').run()
     expect(ask).toHaveBeenCalledWith(
       expect.objectContaining({
         confirmLabel: '移到專案 Move',
@@ -387,7 +411,7 @@ describe('useEntryMenu move', () => {
     const { api, db, confirm, toast } = await setup('/db/char', projectInfo)
     const ask = vi.spyOn(confirm, 'ask')
     vi.spyOn(db, 'refresh').mockResolvedValue()
-    await api.run('move', group)
+    await itemOf(group, api, 'move').run()
     expect(ask).not.toHaveBeenCalled()
     expect(moveEntryToProject).toHaveBeenCalledWith('e-group', true)
     expect(toast.current).toMatchObject({ kind: 'success', text: '已移到專案 Moved to project' })
@@ -397,7 +421,7 @@ describe('useEntryMenu move', () => {
     vi.mocked(previewEntryMove).mockResolvedValue(preview({ direction: 'toProject', groupEventLinks: 1 }))
     const { api, confirm } = await setup('/db/char', projectInfo)
     vi.spyOn(confirm, 'ask').mockResolvedValue(false)
-    await api.run('move', group)
+    await itemOf(group, api, 'move').run()
     expect(moveEntryToProject).not.toHaveBeenCalled()
   })
 
@@ -406,22 +430,14 @@ describe('useEntryMenu move', () => {
     vi.mocked(moveEntryToGroup).mockRejectedValue({ code: 'invalid', message })
     const { api, db, toast } = await setup('/db/char/e-own', projectInfo)
     const refresh = vi.spyOn(db, 'refresh').mockResolvedValue()
-    await api.run('move', own)
+    await itemOf(own, api, 'move').run()
     expect(refresh).toHaveBeenCalled()
     expect(toast.current).toMatchObject({ kind: 'error', text: message })
     expect(router.currentRoute.value.path).toBe('/db/char/e-own')
   })
 })
 
-const GROUP_OF: Record<string, string> = { copyHandle: 'copy', switchVersion: 'navigate', move: 'structure', delete: 'danger' }
-
-function isSubsequence(sub: string[], full: string[]): boolean {
-  let at = 0
-  for (const id of full) if (id === sub[at]) at += 1
-  return at === sub.length
-}
-
-describe('useEntryMenu fixed order', () => {
+describe('useEntryMenu shared order', () => {
   const windows = [
     { name: 'project', path: '/db/char', info: projectInfo },
     { name: 'group', path: '/group/db/char', info: groupInfo },
@@ -435,35 +451,37 @@ describe('useEntryMenu fixed order', () => {
   for (const w of windows) {
     for (const e of entries) {
       for (const withGroup of [true, false]) {
-        it(`orders ${e.name} in ${w.name} window, ${withGroup ? 'with' : 'without'} group`, async () => {
+        it(`lists every shared item in order for ${e.name} in ${w.name} window, ${withGroup ? 'with' : 'without'} group`, async () => {
           vi.mocked(listRegistryProjects).mockResolvedValue(withGroup ? [record('p1')] : [])
           const { api } = await setup(w.path, w.info)
           await flushPromises()
           const rows = api.itemsFor(e.entry)
-          const present = rows.filter(isItem).map((i) => i.id)
 
-          expect(isSubsequence(present, CANONICAL)).toBe(true)
-          if (present.includes('delete')) expect(present.at(-1)).toBe('delete')
-          expect(rows.at(0) && !isItem(rows.at(0)!)).toBe(false)
-          expect(rows.at(-1) && !isItem(rows.at(-1)!)).toBe(false)
+          expect(rows.filter(isItem).map((i) => i.id)).toEqual(CANONICAL)
+          expect(isItem(rows[0])).toBe(true)
+          expect(isItem(rows.at(-1)!)).toBe(true)
           rows.forEach((row, i) => {
             if (!isItem(row)) expect(isItem(rows[i + 1])).toBe(true)
           })
-
-          const groups = new Set(present.map((id) => GROUP_OF[id]))
-          const dividers = rows.filter((row) => !isItem(row)).length
-          expect(dividers).toBe(Math.max(0, groups.size - 1))
         })
       }
     }
   }
 
-  it('separates copy, structure and danger groups for an own entry in a project', async () => {
+  it('divides copy and switch, rename and move, then delete for an own entry', async () => {
     vi.mocked(listRegistryProjects).mockResolvedValue([record('p1')])
     const { api } = await setup('/db/char', projectInfo)
     await flushPromises()
     const rows = api.itemsFor(own)
-    expect(rows.map((r) => (isItem(r) ? r.id : 'sep'))).toEqual(['copyHandle', 'sep', 'move', 'sep', 'delete'])
+    expect(rows.map((r) => (isItem(r) ? r.id : 'sep'))).toEqual([
+      'copyHandle',
+      'switchView',
+      'sep',
+      'rename',
+      'move',
+      'sep',
+      'delete',
+    ])
     expect(rows.find((r) => isItem(r) && r.id === 'delete')).toMatchObject({ danger: true })
   })
 })
