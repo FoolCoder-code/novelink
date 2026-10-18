@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
-import { flushPromises, mount, type DOMWrapper } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
@@ -22,6 +22,7 @@ import {
 import { getManuscriptTree } from '@/api/manuscript'
 import { listEntries } from '@/api/world'
 import { useConfirmStore } from '@/stores/confirm'
+import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import TimelineView from './TimelineView.vue'
@@ -90,7 +91,13 @@ async function mountView(kind: 'project' | 'group' = 'project', groupStatus: 'at
   return { wrapper, pushError, push }
 }
 
+/** The panel teleports into the shell inspector, outside the view. */
+function inspector(): DOMWrapper<Element> {
+  return new DOMWrapper(document.querySelector('#shell-inspector') ?? document.body)
+}
+
 beforeEach(() => {
+  document.body.innerHTML = '<aside id="shell-inspector"></aside>'
   vi.mocked(listLanes).mockResolvedValue([
     { id: 'l1', name: '主線', sort: 0, origin: 'own' },
     { id: 'l2', name: '林默', sort: 1, origin: 'own' },
@@ -159,12 +166,12 @@ describe('TimelineView create flow', () => {
     vi.mocked(listEvents).mockImplementation(async () => events)
 
     await wrapper.find('.nl-btn--primary').trigger('click')
-    await wrapper.find('.tef input[type="text"]').setValue('  倉庫之夜 ')
-    const numbers = wrapper.findAll('.tef input[type="number"]')
+    await inspector().find('.tef input[type="text"]').setValue('  倉庫之夜 ')
+    const numbers = inspector().findAll('.tef input[type="number"]')
     await numbers[0].setValue('417')
     await numbers[1].setValue('3')
     await numbers[2].setValue('14')
-    await wrapper.find('.tef').trigger('submit')
+    await inspector().find('.tef').trigger('submit')
     await flushPromises()
 
     expect(createEvent).toHaveBeenCalledWith({
@@ -179,7 +186,7 @@ describe('TimelineView create flow', () => {
       image: null,
       participants: [],
     })
-    expect(wrapper.find('.tlv__panel .tef__mode').text()).toContain('事件')
+    expect(inspector().find('.tef__mode').text()).toContain('事件')
   })
 
   it('opens the selected event in view mode, and Edit switches the same panel to edit', async () => {
@@ -188,24 +195,24 @@ describe('TimelineView create flow', () => {
     await wrapper.find('.tlv__ev').trigger('click')
     await flushPromises()
 
-    expect(wrapper.find('.tlv__panel .tef__mode').text()).toContain('事件')
-    expect(wrapper.find('.tef input[type="text"]').attributes('disabled')).toBeDefined()
-    expect(wrapper.findAll('.tlv__panel .tef__delete')).toHaveLength(1)
-    expect(document.querySelector('#shell-inspector')).toBeNull()
+    expect(inspector().find('.tef__mode').text()).toContain('事件')
+    expect(inspector().find('.tef input[type="text"]').attributes('disabled')).toBeDefined()
+    expect(inspector().findAll('.tef__delete')).toHaveLength(1)
+    expect(wrapper.find('.tef').exists()).toBe(false)
 
-    await wrapper.find('.tlv__panel button.nl-btn--secondary').trigger('click')
+    await inspector().find('button.nl-btn--secondary').trigger('click')
     await flushPromises()
-    expect(wrapper.find('.tef input[type="text"]').attributes('disabled')).toBeUndefined()
+    expect(inspector().find('.tef input[type="text"]').attributes('disabled')).toBeUndefined()
   })
 
   it('refuses an empty title on submit, flags the field and reports one toast', async () => {
     const { wrapper, push } = await mountView()
     await wrapper.find('.nl-btn--primary').trigger('click')
-    await wrapper.find('.tef').trigger('submit')
+    await inspector().find('.tef').trigger('submit')
     await flushPromises()
 
     expect(createEvent).not.toHaveBeenCalled()
-    expect(wrapper.find('.tef input[type="text"]').attributes('aria-invalid')).toBe('true')
+    expect(inspector().find('.tef input[type="text"]').attributes('aria-invalid')).toBe('true')
     expect(push).toHaveBeenCalledWith(expect.stringContaining('標題不可為空'), 'error')
   })
 
@@ -213,19 +220,19 @@ describe('TimelineView create flow', () => {
     vi.mocked(createEvent).mockRejectedValueOnce(new Error('disk full'))
     const { wrapper, pushError } = await mountView()
     await wrapper.find('.nl-btn--primary').trigger('click')
-    await wrapper.find('.tef input[type="text"]').setValue('新事件')
-    await wrapper.find('.tef').trigger('submit')
+    await inspector().find('.tef input[type="text"]').setValue('新事件')
+    await inspector().find('.tef').trigger('submit')
     await flushPromises()
     expect(pushError).toHaveBeenCalled()
   })
 
   it('opens the lane name form from the toolbar, and rejects a blank name with aria-invalid and a toast', async () => {
     const { wrapper, push } = await mountView()
-    expect(wrapper.find('.tlv__lane-add').exists()).toBe(false)
+    expect(inspector().find('.tlv__lane-add').exists()).toBe(false)
     await addLaneButton(wrapper).trigger('click')
-    const input = wrapper.find('.tlv__lane-add input')
+    const input = inspector().find('.tlv__lane-add input')
     expect(input.attributes('aria-invalid')).toBeUndefined()
-    await wrapper.find('.tlv__lane-add').trigger('submit')
+    await inspector().find('.tlv__lane-add').trigger('submit')
     expect(push).toHaveBeenCalledWith(expect.stringContaining('軌道名稱不可為空'), 'error')
     expect(input.attributes('aria-invalid')).toBe('true')
   })
@@ -233,11 +240,11 @@ describe('TimelineView create flow', () => {
   it('creates a lane from the name form and closes it', async () => {
     const { wrapper } = await mountView()
     await addLaneButton(wrapper).trigger('click')
-    await wrapper.find('.tlv__lane-add input').setValue('新軌道')
-    await wrapper.find('.tlv__lane-add').trigger('submit')
+    await inspector().find('.tlv__lane-add input').setValue('新軌道')
+    await inspector().find('.tlv__lane-add').trigger('submit')
     await flushPromises()
     expect(createLane).toHaveBeenCalledWith('新軌道')
-    expect(wrapper.find('.tlv__lane-add').exists()).toBe(false)
+    expect(inspector().find('.tlv__lane-add').exists()).toBe(false)
   })
 
   it('keeps the old inline lane form out of the rails', async () => {
@@ -310,9 +317,9 @@ describe('TimelineView group rules', () => {
     await wrapper.find('.tlv__ev').trigger('click')
     await flushPromises()
 
-    expect(wrapper.find('.tef .ob--group').text()).toContain('群組 Group')
-    expect(wrapper.find('.tef input[type="text"]').attributes('disabled')).toBeDefined()
-    expect(wrapper.find('button[aria-label^="覆寫標題"]').exists()).toBe(true)
+    expect(inspector().find('.tef .ob--group').text()).toContain('群組 Group')
+    expect(inspector().find('.tef input[type="text"]').attributes('disabled')).toBeDefined()
+    expect(inspector().find('button[aria-label^="覆寫標題"]').exists()).toBe(true)
   })
 
   it('overrides a field in one call and never calls updateEvent for an inherited event', async () => {
@@ -321,7 +328,7 @@ describe('TimelineView group rules', () => {
     await wrapper.find('.tlv__ev').trigger('click')
     await flushPromises()
 
-    await wrapper.find('button[aria-label^="覆寫標題"]').trigger('click')
+    await inspector().find('button[aria-label^="覆寫標題"]').trigger('click')
     await flushPromises()
     expect(applyEventOverrides).toHaveBeenCalledTimes(1)
     expect(applyEventOverrides).toHaveBeenCalledWith('g1', { title: '群組事件' }, [])
@@ -333,7 +340,7 @@ describe('TimelineView group rules', () => {
     const { wrapper } = await mountView()
     await wrapper.find('.tlv__ev').trigger('click')
     await flushPromises()
-    await wrapper.find('button[aria-label^="覆寫日期"]').trigger('click')
+    await inspector().find('button[aria-label^="覆寫日期"]').trigger('click')
     await flushPromises()
 
     expect(applyEventOverrides).toHaveBeenCalledTimes(1)
@@ -349,9 +356,9 @@ describe('TimelineView group rules', () => {
     const { wrapper } = await mountView()
     await wrapper.find('.tlv__ev').trigger('click')
     await flushPromises()
-    await wrapper.find('.tlv__panel button.nl-btn--secondary').trigger('click')
-    await wrapper.find('.tef input[type="text"]').setValue('新標題')
-    await wrapper.find('.tef').trigger('submit')
+    await inspector().find('button.nl-btn--secondary').trigger('click')
+    await inspector().find('.tef input[type="text"]').setValue('新標題')
+    await inspector().find('.tef').trigger('submit')
     await flushPromises()
 
     expect(applyEventOverrides).toHaveBeenCalledTimes(1)
@@ -364,7 +371,7 @@ describe('TimelineView group rules', () => {
     const { wrapper } = await mountView()
     await wrapper.find('.tlv__ev').trigger('click')
     await flushPromises()
-    await wrapper.find('button[aria-label^="還原標題"]').trigger('click')
+    await inspector().find('button[aria-label^="還原標題"]').trigger('click')
     await flushPromises()
     expect(applyEventOverrides).toHaveBeenCalledTimes(1)
     expect(applyEventOverrides).toHaveBeenCalledWith('g1', {}, ['title'])
@@ -495,7 +502,7 @@ describe('TimelineView scales, views and lanes', () => {
     await fire(track, 'pointerdown', 240)
     await fire(track, 'pointerup', 240)
     await flushPromises()
-    expect(wrapper.find('.tlv__panel').exists()).toBe(false)
+    expect(inspector().find('.tlv__inspector').exists()).toBe(false)
     expect(createEvent).not.toHaveBeenCalled()
   })
 
@@ -507,8 +514,8 @@ describe('TimelineView scales, views and lanes', () => {
     await fire(track, 'pointerdown', 240)
     await fire(track, 'pointerup', 240)
     await flushPromises()
-    expect(wrapper.find('.tlv__panel .tef__mode').text()).toContain('新增事件')
-    expect(wrapper.find('.tef input[type="number"]').element).toHaveProperty('value', '416')
+    expect(inspector().find('.tef__mode').text()).toContain('新增事件')
+    expect(inspector().find('.tef input[type="number"]').element).toHaveProperty('value', '416')
   })
 
   it('shows a ghost while dragging and creates a range from the snapped span', async () => {
@@ -526,8 +533,8 @@ describe('TimelineView scales, views and lanes', () => {
     const created = ev('new', '長期戰', day(416, null), 'l1', 'own', [], day(419, null)).event
     vi.mocked(createEvent).mockResolvedValueOnce(created)
     events = [...events, ev('new', '長期戰', day(416, null), 'l1', 'own', [], day(419, null))]
-    await wrapper.find('.tef input[type="text"]').setValue('長期戰')
-    await wrapper.find('.tef').trigger('submit')
+    await inspector().find('.tef input[type="text"]').setValue('長期戰')
+    await inspector().find('.tef').trigger('submit')
     await flushPromises()
     expect((wrapper.find('[data-lane-key="l1"] .tlv__ev[aria-pressed="true"]').element as HTMLElement).style.width).toBe(ghostWidth)
     expect(createEvent).toHaveBeenCalledWith(
@@ -559,7 +566,7 @@ describe('TimelineView scales, views and lanes', () => {
         precision: 'year',
       }),
     )
-    expect(wrapper.find('.tlv__panel').exists()).toBe(false)
+    expect(inspector().find('.tlv__inspector').exists()).toBe(false)
   })
 
   it('schedules an inherited unscheduled event by overriding its date and lane', async () => {
@@ -584,7 +591,7 @@ describe('TimelineView scales, views and lanes', () => {
     const { wrapper } = await mountView()
     const confirm = useConfirmStore()
     await wrapper.find('.tlv__ev').trigger('click')
-    const remove = wrapper.findAll('.tef button').find((b) => b.text().includes('刪除'))!
+    const remove = inspector().findAll('.tef button').find((b) => b.text().includes('刪除'))!
     await remove.trigger('click')
     await flushPromises()
     expect(deleteEvent).not.toHaveBeenCalled()
@@ -597,8 +604,8 @@ describe('TimelineView scales, views and lanes', () => {
     events = [ev('g', '群組事件', day(415, 1), 'l1', 'group')]
     const { wrapper } = await mountView()
     await wrapper.find('.tlv__ev').trigger('click')
-    expect(wrapper.find('.tlv__panel').exists()).toBe(true)
-    expect(wrapper.findAll('.tef button').some((b) => b.text().includes('刪除'))).toBe(false)
+    expect(inspector().find('.tlv__inspector').exists()).toBe(true)
+    expect(inspector().findAll('.tef button').some((b) => b.text().includes('刪除'))).toBe(false)
   })
 
   it('opens the event location in the database for the project or the group', async () => {
@@ -606,17 +613,18 @@ describe('TimelineView scales, views and lanes', () => {
     vi.mocked(listEntries).mockResolvedValue([{ id: 'e1', typeId: 't-place', name: '灰港' } as Awaited<ReturnType<typeof listEntries>>[number]])
     const project = await mountView('project')
     await project.wrapper.find('.tlv__ev').trigger('click')
-    expect(project.wrapper.find('a.tlv__open').attributes('href')).toBe('/db/t-place/e1')
+    expect(inspector().find('a.tlv__open').attributes('href')).toBe('/db/t-place/e1')
+    project.wrapper.unmount()
     const group = await mountView('group')
     await group.wrapper.find('.tlv__ev').trigger('click')
-    expect(group.wrapper.find('a.tlv__open').attributes('href')).toBe('/group/db/t-place/e1')
+    expect(inspector().find('a.tlv__open').attributes('href')).toBe('/group/db/t-place/e1')
   })
 
   it('hides the database link when the event has no location entry', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1')]
     const { wrapper } = await mountView()
     await wrapper.find('.tlv__ev').trigger('click')
-    expect(wrapper.find('a.tlv__open').exists()).toBe(false)
+    expect(inspector().find('a.tlv__open').exists()).toBe(false)
   })
 
   it('reports the counts in the page caption', async () => {
@@ -694,14 +702,14 @@ describe('TimelineView draft ghost', () => {
   const ghostLane = (ghost: DOMWrapper<Element>) =>
     ghost.element.parentElement!.querySelector('[data-lane-key]')!.getAttribute('data-lane-key')
   const ghostWidth = (ghost: DOMWrapper<Element>) => parseFloat((ghost.element as HTMLElement).style.width)
-  const numbers = (wrapper: { findAll: (selector: string) => DOMWrapper<Element>[] }) =>
-    wrapper.findAll('.tef input[type="number"]')
+  const numbers = () =>
+    inspector().findAll('.tef input[type="number"]')
   const openCreate = async (wrapper: Awaited<ReturnType<typeof mountView>>['wrapper']) => {
     await wrapper.find('.nl-btn--primary').trigger('click')
     await flushPromises()
   }
-  const openEditor = async (wrapper: Awaited<ReturnType<typeof mountView>>['wrapper']) => {
-    await wrapper.find('.tlv__panel button.nl-btn--secondary').trigger('click')
+  const openEditor = async () => {
+    await inspector().find('button.nl-btn--secondary').trigger('click')
     await flushPromises()
   }
 
@@ -716,11 +724,11 @@ describe('TimelineView draft ghost', () => {
     await openCreate(wrapper)
     expect(ghosts(wrapper)).toHaveLength(0)
 
-    await numbers(wrapper)[0].setValue('417')
+    await numbers()[0].setValue('417')
     expect(ghosts(wrapper)).toHaveLength(1)
     expect(ghosts(wrapper)[0].text()).toContain('新事件')
 
-    await numbers(wrapper)[2].setValue('40')
+    await numbers()[2].setValue('40')
     expect(ghosts(wrapper)).toHaveLength(0)
     expect(pushError).not.toHaveBeenCalled()
   })
@@ -728,28 +736,28 @@ describe('TimelineView draft ghost', () => {
   it('updates live with the title and the end date, and clears when the end is before the start', async () => {
     const { wrapper } = await mountView()
     await openCreate(wrapper)
-    await numbers(wrapper)[0].setValue('417')
-    await wrapper.find('.tef input[type="text"]').setValue('倉庫之夜')
+    await numbers()[0].setValue('417')
+    await inspector().find('.tef input[type="text"]').setValue('倉庫之夜')
     expect(ghosts(wrapper)[0].text()).toBe('倉庫之夜')
     expect(ghosts(wrapper)[0].classes()).toContain('tlv__draft--point')
 
-    await numbers(wrapper)[4].setValue('420')
+    await numbers()[4].setValue('420')
     expect(ghosts(wrapper)[0].classes()).toContain('tlv__draft--range')
     const narrow = ghostWidth(ghosts(wrapper)[0])
-    await numbers(wrapper)[4].setValue('422')
+    await numbers()[4].setValue('422')
     expect(ghostWidth(ghosts(wrapper)[0])).toBeGreaterThan(narrow)
 
-    await numbers(wrapper)[4].setValue('416')
+    await numbers()[4].setValue('416')
     expect(ghosts(wrapper)).toHaveLength(0)
   })
 
   it('draws on the chosen lane, and falls back to the first lane while none is set', async () => {
     const { wrapper } = await mountView()
     await openCreate(wrapper)
-    await numbers(wrapper)[0].setValue('417')
+    await numbers()[0].setValue('417')
     expect(ghostLane(ghosts(wrapper)[0])).toBe('l1')
 
-    await wrapper.findAll('.tef select')[1].setValue('l2')
+    await inspector().findAll('.tef select')[1].setValue('l2')
     expect(ghosts(wrapper)).toHaveLength(1)
     expect(ghostLane(ghosts(wrapper)[0])).toBe('l2')
   })
@@ -757,10 +765,10 @@ describe('TimelineView draft ghost', () => {
   it('follows the precision the form sets, and hides the ghost for one finer than the fields', async () => {
     const { wrapper } = await mountView()
     await openCreate(wrapper)
-    await numbers(wrapper)[0].setValue('417')
-    await wrapper.findAll('.tef select')[0].setValue('hour')
+    await numbers()[0].setValue('417')
+    await inspector().findAll('.tef select')[0].setValue('hour')
     expect(ghosts(wrapper)).toHaveLength(0)
-    await wrapper.findAll('.tef select')[0].setValue('year')
+    await inspector().findAll('.tef select')[0].setValue('year')
     expect(ghosts(wrapper)).toHaveLength(1)
   })
 
@@ -772,17 +780,17 @@ describe('TimelineView draft ghost', () => {
       const transform = (wrapper.find('.tlv__track--axis').element as HTMLElement).style.transform
       await openCreate(wrapper)
 
-      await numbers(wrapper)[0].setValue('430')
+      await numbers()[0].setValue('430')
       expect(wrapper.find('.tlv__draft-edge--right').attributes('aria-label')).toContain('預覽在右側')
       expect(wrapper.find('.tlv__draft-edge--left').exists()).toBe(false)
       expect(ghosts(wrapper)).toHaveLength(1)
 
-      await numbers(wrapper)[0].setValue('400')
+      await numbers()[0].setValue('400')
       expect(wrapper.find('.tlv__draft-edge--left').attributes('aria-label')).toContain('預覽在左側')
       expect(wrapper.find('.tlv__draft-edge--right').exists()).toBe(false)
       expect((wrapper.find('.tlv__track--axis').element as HTMLElement).style.transform).toBe(transform)
 
-      await numbers(wrapper)[0].setValue('416')
+      await numbers()[0].setValue('416')
       expect(wrapper.findAll('.tlv__draft-edge')).toHaveLength(0)
     } finally {
       width.mockRestore()
@@ -797,7 +805,7 @@ describe('TimelineView draft ghost', () => {
     expect(wrapper.find('[data-event-id="a"]').classes()).not.toContain('tlv__ev--ghosted')
     expect(ghosts(wrapper)).toHaveLength(0)
 
-    await openEditor(wrapper)
+    await openEditor()
     expect(wrapper.find('[data-event-id="a"]').classes()).toContain('tlv__ev--ghosted')
     expect(ghosts(wrapper)).toHaveLength(1)
     expect(ghostLane(ghosts(wrapper)[0])).toBe('l1')
@@ -806,7 +814,7 @@ describe('TimelineView draft ghost', () => {
   it('keeps the ghost out of the focus order and the click path', async () => {
     const { wrapper } = await mountView()
     await openCreate(wrapper)
-    await numbers(wrapper)[0].setValue('417')
+    await numbers()[0].setValue('417')
     const ghost = ghosts(wrapper)[0].element as HTMLElement
     expect(ghost.tagName).toBe('DIV')
     expect(ghost.hasAttribute('tabindex')).toBe(false)
@@ -817,3 +825,110 @@ describe('TimelineView draft ghost', () => {
     expect(css).toMatch(/\.tlv__draft-edge \{[^}]*pointer-events: none/)
   })
 })
+
+describe('TimelineView inspector panel', () => {
+  it('mounts the event panel into the shell inspector and removes it on close', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1')]
+    const { wrapper } = await mountView()
+    await wrapper.find('.tlv__ev').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('.tef').exists()).toBe(false)
+    expect(inspector().find('.tef__mode').text()).toContain('事件')
+
+    await inspector().find('.tef').trigger('keydown.esc')
+    await flushPromises()
+    expect(document.querySelector('#shell-inspector .tef')).toBeNull()
+  })
+
+  it('removes the teleported panel when the view unmounts', async () => {
+    const { wrapper } = await mountView()
+    await addNewEvent(wrapper)
+    expect(document.querySelector('#shell-inspector .tef')).not.toBeNull()
+
+    wrapper.unmount()
+    expect(document.querySelector('#shell-inspector .tef')).toBeNull()
+  })
+
+  it('leaves no aside in the page, so the timeline takes the full width', async () => {
+    const { wrapper } = await mountView()
+    await addNewEvent(wrapper)
+    expect(wrapper.find('aside').exists()).toBe(false)
+  })
+
+  it('shows only a name field and save and cancel in lane mode', async () => {
+    const { wrapper } = await mountView()
+    await addLaneButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(inspector().find('.tef').exists()).toBe(false)
+    expect(inspector().findAll('.tlv__lane-add input')).toHaveLength(1)
+    expect(inspector().find('.tlv__lane-field span').text()).toContain('名稱')
+    expect(inspector().findAll('.tlv__lane-actions button').map((b) => b.text().split(' ')[0])).toEqual(['取消', '儲存'])
+  })
+
+  it('switches between the event form and the lane form, one at a time', async () => {
+    const { wrapper } = await mountView()
+    await addNewEvent(wrapper)
+    expect(inspector().find('.tef__mode').text()).toContain('新增事件')
+
+    await addLaneButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(inspector().find('.tef').exists()).toBe(false)
+    expect(inspector().find('.tlv__lane-add').exists()).toBe(true)
+
+    await wrapper.findAll('button').find((b) => b.text().startsWith('新增事件'))!.trigger('click')
+    await flushPromises()
+    expect(inspector().find('.tlv__lane-add').exists()).toBe(false)
+    expect(inspector().find('.tef__mode').text()).toContain('新增事件')
+  })
+
+  it('asks before an unsaved event draft is dropped for the lane form, and keeps it when refused', async () => {
+    const { wrapper } = await mountView()
+    await addNewEvent(wrapper)
+    await inspector().find('.tef input[type="text"]').setValue('草稿')
+    const confirm = vi.spyOn(useDirtyStore(), 'confirmDiscard').mockResolvedValue(false)
+
+    await addLaneButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(inspector().find('.tef input[type="text"]').element).toHaveProperty('value', '草稿')
+    expect(inspector().find('.tlv__lane-add').exists()).toBe(false)
+
+    confirm.mockResolvedValue(true)
+    await addLaneButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(inspector().find('.tlv__lane-add').exists()).toBe(true)
+  })
+
+  it('asks before a typed lane name is dropped for a new event', async () => {
+    const { wrapper } = await mountView()
+    await addLaneButton(wrapper).trigger('click')
+    await inspector().find('.tlv__lane-add input').setValue('未存')
+    const confirm = vi.spyOn(useDirtyStore(), 'confirmDiscard').mockResolvedValue(false)
+
+    await wrapper.findAll('button').find((b) => b.text().startsWith('新增事件'))!.trigger('click')
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(inspector().find('.tlv__lane-add').exists()).toBe(true)
+  })
+
+  it('blocks a lane name that is already taken, before any request', async () => {
+    const { wrapper, push } = await mountView()
+    await addLaneButton(wrapper).trigger('click')
+    const input = inspector().find('.tlv__lane-add input')
+    await input.setValue(' 主線 ')
+    await inspector().find('.tlv__lane-add').trigger('submit')
+    await flushPromises()
+
+    expect(createLane).not.toHaveBeenCalled()
+    expect(push).toHaveBeenCalledWith(expect.stringContaining('軌道名稱已存在'), 'error')
+    expect(input.attributes('aria-invalid')).toBe('true')
+  })
+})
+
+/** Opens the create form from the header button. */
+async function addNewEvent(wrapper: { findAll: (selector: string) => DOMWrapper<Element>[] }) {
+  await wrapper.findAll('button').find((b) => b.text().startsWith('新增事件'))!.trigger('click')
+  await flushPromises()
+}
