@@ -24,7 +24,7 @@ export const eventOverridesApply: Handler = (args, world) => {
   const eventId = arg<string>(args, 'eventId')
   const set = arg<Record<string, unknown>>(args, 'set')
   const clear = arg<string[]>(args, 'clear')
-  const found = world.events.find((candidate) => candidate.event.id === eventId)
+  const found = world.eventEntries.find((candidate) => candidate.id === eventId)
   if (world.scope !== 'project' || !found || found.source === 'own') throw notFound(`group event ${eventId} not found in the sample world`)
   const changed = [...Object.keys(set), ...clear]
   for (const field of changed) {
