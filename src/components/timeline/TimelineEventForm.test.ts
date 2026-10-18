@@ -70,6 +70,25 @@ describe('TimelineEventForm', () => {
     expect(wrapper.find('.tef__part-name').text()).toContain('年')
   })
 
+  it('takes the steppers out of the tab order, so tab runs input to input across both columns', () => {
+    const wrapper = mountForm()
+    const steps = wrapper.findAll('.tef__range button.tef__step')
+    expect(steps).toHaveLength(16)
+    for (const step of steps) expect(step.attributes('tabindex')).toBe('-1')
+    const tabbable = wrapper.findAll('.tef__range button, .tef__range input').filter((el) => el.attributes('tabindex') !== '-1')
+    expect(tabbable.map((el) => el.element.tagName)).toEqual(Array(8).fill('INPUT'))
+    expect(tabbable.map((el) => el.attributes('aria-label'))).toEqual([
+      '開始 Start 年 Year',
+      '開始 Start 月 Month',
+      '開始 Start 日 Day',
+      '開始 Start 時 Hour',
+      '結束 End 年 Year',
+      '結束 End 月 Month',
+      '結束 End 日 Day',
+      '結束 End 時 Hour',
+    ])
+  })
+
   it('steps a part with the stepper buttons and keeps it inside its bounds', async () => {
     const draft = emptyDraft()
     const wrapper = mountForm('create', draft)

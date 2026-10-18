@@ -192,6 +192,7 @@ function fieldClass(field: EventField) {
             <button
               type="button"
               class="nl-btn nl-btn--xs nl-btn--ghost tef__step"
+              tabindex="-1"
               :aria-label="`${label('減少', 'Decrease')} ${fieldName(side)} ${label(part.zh, part.en)}`"
               :disabled="locked(side)"
               @click="stepDate(draft[side], part, -1)"
@@ -213,6 +214,7 @@ function fieldClass(field: EventField) {
             <button
               type="button"
               class="nl-btn nl-btn--xs nl-btn--ghost tef__step"
+              tabindex="-1"
               :aria-label="`${label('增加', 'Increase')} ${fieldName(side)} ${label(part.zh, part.en)}`"
               :disabled="locked(side)"
               @click="stepDate(draft[side], part, 1)"
