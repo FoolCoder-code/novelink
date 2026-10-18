@@ -64,8 +64,8 @@ const switchVersion: PaletteCommand = {
   section: 'actions',
   label: (translate, context) =>
     context.versionMode === 'toProject'
-      ? translate('切換到專案版', 'Switch to project version')
-      : translate('切換到群組版', 'Switch to group version'),
+      ? translate('切換到專案 View', 'Switch to project View')
+      : translate('切換到群組 View', 'Switch to group View'),
   keywords: ['version', 'group', 'project', '版本', '群組', '專案'],
   icon: ArrowLeftRight,
   available: (context) => context.canSwitchVersion,
