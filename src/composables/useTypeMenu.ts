@@ -64,6 +64,7 @@ export function useTypeMenu() {
 
   function deleteReasonOf(type: EffectiveType): string | undefined {
     if (!canDelete(type)) return label('群組類型不能在專案中刪除，請到群組視窗', 'Group types cannot be deleted from a project')
+    if (type.entryType.undeletable) return label('系統類型不可刪除', 'System types cannot be deleted')
     const count = db.counts[type.entryType.id] ?? 0
     if (count > 0) {
       return label(`此類型還有 ${count} 個條目，請先刪除或移動。`, `This type still has ${count} entries. Delete or move them first.`)
@@ -75,12 +76,9 @@ export function useTypeMenu() {
   async function removeType(type: EffectiveType) {
     const id = type.entryType.id
     const name = type.entryType.name
-    const count = db.counts[id] ?? 0
-    if (count > 0) {
-      toast.push(
-        label(`此類型還有 ${count} 個條目，請先刪除或移動。`, `This type still has ${count} entries. Delete or move them first.`),
-        'error',
-      )
+    const blocked = deleteReasonOf(type)
+    if (blocked) {
+      toast.push(blocked, 'error')
       return
     }
     const ok = await confirm.ask({
