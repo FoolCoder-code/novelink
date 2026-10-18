@@ -32,6 +32,7 @@ import { useToastStore } from '@/stores/toast'
 import OriginBadge from '@/components/OriginBadge.vue'
 import { aliasMention, buildRelRows, otherOf, type Direction, type RelRow } from './relationRows'
 import { editedOnOtherPage, isEditable, isGroupRow, isLocked, isOneWaySource } from './relationRules'
+import { countCounterparts, groupRows } from './relationGroups'
 
 const props = defineProps<{ entryId: string; handle: string; inheritable?: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
@@ -199,48 +200,8 @@ function typeOf(id: string) {
   return typeId ? db.typeById(typeId) : undefined
 }
 
-// Target order keeps rows with the same counterpart adjacent: name, then id, then kind.
-function compare(key: string): (a: RelRow, b: RelRow) => number {
-  const byKind = (a: RelRow, b: RelRow) => a.relation.kind.localeCompare(b.relation.kind, 'zh-Hant')
-  const byTarget = (a: RelRow, b: RelRow) =>
-    nameOf(a.otherId).localeCompare(nameOf(b.otherId), 'zh-Hant') || a.otherId.localeCompare(b.otherId) || byKind(a, b)
-  switch (key) {
-    case 'kind':
-      return byKind
-    case 'created':
-      return (a, b) => a.relation.createdAt - b.relation.createdAt
-    default:
-      return byTarget
-  }
-}
-
-interface RowGroup {
-  key: string
-  label: string
-  counterpartId: string | null
-  items: RelRow[]
-}
-
-const groups = computed<RowGroup[]>(() => {
-  const sorted = [...rows.value].sort(compare(sortKey.value))
-  if (groupKey.value === 'none') return [{ key: 'all', label: '', counterpartId: null, items: sorted }]
-  const byKey = new Map<string, RelRow[]>()
-  for (const row of sorted) {
-    const key = groupKey.value === 'target' ? row.otherId : row.relation.kind
-    byKey.set(key, [...(byKey.get(key) ?? []), row])
-  }
-  return [...byKey].map(([key, items]) => {
-    const counterpart = groupKey.value === 'target'
-    return { key, label: counterpart ? '' : key, counterpartId: counterpart ? key : null, items }
-  })
-})
-
-// Rows that share a counterpart show a count, so duplicates read as one pair.
-const counterpartCounts = computed(() => {
-  const counts = new Map<string, number>()
-  for (const row of rows.value) counts.set(row.otherId, (counts.get(row.otherId) ?? 0) + 1)
-  return counts
-})
+const groups = computed(() => groupRows(rows.value, groupKey.value, sortKey.value, nameOf))
+const counterpartCounts = computed(() => countCounterparts(rows.value))
 
 function sameCounterpartCount(row: RelRow): number {
   return counterpartCounts.value.get(row.otherId) ?? 0
