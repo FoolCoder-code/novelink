@@ -1,5 +1,6 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import type { PickItem } from '@/mention/pickItems'
 import MentionPicker from './MentionPicker.vue'
 
@@ -47,5 +48,27 @@ describe('MentionPicker', () => {
     const wrapper = mountPicker()
     await wrapper.findAll('li')[1].trigger('mousedown')
     expect(wrapper.emitted('pick')?.[0]).toEqual([ITEMS[1]])
+  })
+
+  describe('scrolling the active option into view', () => {
+    afterEach(() => {
+      delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView
+    })
+
+    it('brings the newly active option into view', async () => {
+      const scroll = vi.fn()
+      HTMLElement.prototype.scrollIntoView = scroll
+      const wrapper = mountPicker(0)
+      await wrapper.setProps({ active: 1 })
+      await nextTick()
+      expect(scroll).toHaveBeenCalledTimes(1)
+      expect(scroll).toHaveBeenCalledWith({ block: 'nearest' })
+    })
+
+    it('does nothing when the layout has no scrollIntoView', async () => {
+      const wrapper = mountPicker(0)
+      await wrapper.setProps({ active: 1 })
+      expect(wrapper.findAll('li')[1].classes()).toContain('is-active')
+    })
   })
 })

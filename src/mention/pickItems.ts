@@ -81,7 +81,7 @@ export function valueItems(
   if (!alias) return []
   return alias.values.flatMap((v, i): PickItem[] => {
     const idx = i + 1
-    if (!String(idx).startsWith(idxQuery)) return []
+    if (!v.text.trim() || !String(idx).startsWith(idxQuery)) return []
     return [
       {
         key: v.id,

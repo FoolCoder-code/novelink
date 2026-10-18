@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { ref, watch } from 'vue'
 import type { PickItem } from '@/mention/pickItems'
 
-defineProps<{
+const props = defineProps<{
   listId: string
   optionId: (index: number) => string
   items: PickItem[]
@@ -10,10 +11,17 @@ defineProps<{
   placement: Record<string, string>
 }>()
 const emit = defineEmits<{ pick: [item: PickItem] }>()
+
+const root = ref<HTMLElement | null>(null)
+watch(
+  () => [props.active, props.items],
+  () => root.value?.querySelector('.is-active')?.scrollIntoView?.({ block: 'nearest' }),
+  { flush: 'post' },
+)
 </script>
 
 <template>
-  <ul :id="listId" role="listbox" class="mt-picker" :aria-label="label" :style="placement">
+  <ul :id="listId" ref="root" role="listbox" class="mt-picker" :aria-label="label" :style="placement">
     <li
       v-for="(item, i) in items"
       :id="optionId(i)"
