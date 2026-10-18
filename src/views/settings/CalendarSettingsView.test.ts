@@ -62,8 +62,12 @@ describe('CalendarSettingsView', () => {
     expect(wrapper.find('h1').text()).toBe('專案設定 · 曆法 Project settings · Calendar')
     expect(wrapper.find('.nl-settings-layout__nav-title').text()).toBe('專案設定 Project')
     const links = wrapper.findAll('.nl-settings-layout__list a')
-    expect(links.map((link) => link.text())).toEqual(['曆法 Calendar', '中繼資料 Metadata'])
-    expect(links.map((link) => link.attributes('href'))).toEqual(['/settings/project', '/settings/project/metadata'])
+    expect(links.map((link) => link.text())).toEqual(['曆法 Calendar', '中繼資料 Metadata', '一般 General'])
+    expect(links.map((link) => link.attributes('href'))).toEqual([
+      '/settings/project',
+      '/settings/project/metadata',
+      '/settings/project/general',
+    ])
     expect(wrapper.find('#calendar-list-title').exists()).toBe(true)
   })
 

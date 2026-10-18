@@ -19,7 +19,12 @@ const title = computed(() =>
 )
 const items = computed(() => [
   { id: 'calendar', to: isProject.value ? '/settings/project' : '/group/settings', label: label('曆法', 'Calendar') },
-  ...(isProject.value ? [{ id: 'metadata', to: '/settings/project/metadata', label: label('中繼資料', 'Metadata') }] : []),
+  ...(isProject.value
+    ? [
+        { id: 'metadata', to: '/settings/project/metadata', label: label('中繼資料', 'Metadata') },
+        { id: 'general', to: '/settings/project/general', label: label('一般', 'General') },
+      ]
+    : []),
 ])
 </script>
 
