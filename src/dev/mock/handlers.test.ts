@@ -84,6 +84,16 @@ describe('mock invoke', () => {
     expect(merged.display.edgeLabels).toBe(true)
   })
 
+  it('merges group settings patches and keeps the other fields', async () => {
+    const before = (await invoke('group_settings_get')) as { name: string; defaultEventScope: string }
+    const merged = (await invoke('group_settings_set', { patch: { defaultEventScope: 'group' } })) as {
+      name: string
+      defaultEventScope: string
+    }
+    expect(merged.defaultEventScope).toBe('group')
+    expect(merged.name).toBe(before.name)
+  })
+
   it('answers the settings the stores read', async () => {
     expect(await invoke('setting_get', { key: 'handleSyncByDefault' })).toBe('true')
     expect(await invoke('setting_get', { key: 'missing' })).toBeNull()
