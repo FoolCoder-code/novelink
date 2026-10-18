@@ -11,6 +11,7 @@ import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
+import { useTypeHealthStore } from '@/stores/typeHealth'
 import NewTypeDialog from './NewTypeDialog.vue'
 import TypeSidebar from './TypeSidebar.vue'
 import VersionSwitch from './VersionSwitch.vue'
@@ -393,5 +394,15 @@ describe('TypeSidebar context menu and delete', () => {
     await flushPromises()
     expect(deleteType).toHaveBeenCalledWith('t-char')
     expect(router.currentRoute.value.path).toBe('/db/t-fac')
+  })
+
+  it('shows an Unknown type item with the orphan count only while entries have no type', async () => {
+    const { wrapper } = await setup()
+    expect(wrapper.find('a[href="/db/unknown-type"]').exists()).toBe(false)
+    useTypeHealthStore().health = { missingTypeEntries: [{ entryId: 'e1', name: 'Harbor', typeId: 'gone' }], total: 3 }
+    await flushPromises()
+    const link = wrapper.find('a[href="/db/unknown-type"]')
+    expect(link.text()).toContain('未知類型')
+    expect(link.text()).toContain('3')
   })
 })
