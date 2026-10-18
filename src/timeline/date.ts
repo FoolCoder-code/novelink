@@ -11,12 +11,12 @@ export function ordinal(date: EventDate): number {
   return date.year + (indexAt(date, 'hour') - yearStart) / (24 * yearLength(date.year))
 }
 
-/** Index of the unit at `position`, the inverse of `ordinal` at that precision. */
-export function unitAt(position: number, precision: Precision): number {
+/** The hour that `position` falls in, the inverse of `ordinal`. */
+export function dateAtPosition(position: number): EventDate {
   const year = Math.floor(position + EPSILON)
   const yearStart = indexAt({ year, month: 1, day: 1, hour: 0 }, 'hour')
   const hours = Math.floor((position - year) * 24 * yearLength(year) + HOUR_EPSILON)
-  return indexAt(dateAtIndex(yearStart + hours, 'hour'), precision)
+  return dateAtIndex(yearStart + hours, 'hour')
 }
 
 /** Orders dates by year, month, day and hour. Missing fields count as the first unit. */
