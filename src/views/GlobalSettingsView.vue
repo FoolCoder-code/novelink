@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import AboutSettings from '@/components/settings/AboutSettings.vue'
+import AiSettings from '@/components/settings/AiSettings.vue'
 import DeveloperSettings from '@/components/settings/DeveloperSettings.vue'
+import EditorDefaultsSettings from '@/components/settings/EditorDefaultsSettings.vue'
 import EditorFontSizeSwitch from '@/components/settings/EditorFontSizeSwitch.vue'
+import FileUpdatesSettings from '@/components/settings/FileUpdatesSettings.vue'
 import FontSizeSwitch from '@/components/settings/FontSizeSwitch.vue'
 import GeneralSettings from '@/components/settings/GeneralSettings.vue'
 import KeybindSettings from '@/components/settings/KeybindSettings.vue'
@@ -11,7 +15,7 @@ import MentionStyleSwitch from '@/components/settings/MentionStyleSwitch.vue'
 import ThemeSwitch from '@/components/settings/ThemeSwitch.vue'
 import { useLabel } from '@/i18n/label'
 
-type TabKey = 'general' | 'appearance' | 'keybinds' | 'developer'
+type TabKey = 'general' | 'appearance' | 'editor' | 'keybinds' | 'files' | 'developer' | 'about' | 'ai'
 
 const route = useRoute()
 const router = useRouter()
@@ -21,8 +25,12 @@ const tablist = ref<HTMLElement>()
 const tabs = computed<{ key: TabKey; text: string }[]>(() => [
   { key: 'general', text: label('一般', 'General') },
   { key: 'appearance', text: label('外觀', 'Appearance') },
+  { key: 'editor', text: label('編輯器', 'Editor') },
   { key: 'keybinds', text: label('快捷鍵', 'Keybinds') },
+  { key: 'files', text: label('檔案與更新', 'Files & updates') },
   { key: 'developer', text: label('開發', 'Developer') },
+  { key: 'about', text: label('關於', 'About') },
+  { key: 'ai', text: 'AI' },
 ])
 
 const active = computed<TabKey>(() => tabs.value.find((tab) => tab.key === route.query.tab)?.key ?? 'general')
@@ -98,6 +106,15 @@ function onKeydown(event: KeyboardEvent, index: number) {
       <EditorFontSizeSwitch />
     </div>
     <div
+      id="settings-panel-editor"
+      v-show="active === 'editor'"
+      role="tabpanel"
+      tabindex="0"
+      aria-labelledby="settings-tab-editor"
+    >
+      <EditorDefaultsSettings />
+    </div>
+    <div
       id="settings-panel-keybinds"
       v-show="active === 'keybinds'"
       role="tabpanel"
@@ -107,6 +124,15 @@ function onKeydown(event: KeyboardEvent, index: number) {
       <KeybindSettings />
     </div>
     <div
+      id="settings-panel-files"
+      v-show="active === 'files'"
+      role="tabpanel"
+      tabindex="0"
+      aria-labelledby="settings-tab-files"
+    >
+      <FileUpdatesSettings />
+    </div>
+    <div
       id="settings-panel-developer"
       v-show="active === 'developer'"
       role="tabpanel"
@@ -114,6 +140,24 @@ function onKeydown(event: KeyboardEvent, index: number) {
       aria-labelledby="settings-tab-developer"
     >
       <DeveloperSettings />
+    </div>
+    <div
+      id="settings-panel-about"
+      v-show="active === 'about'"
+      role="tabpanel"
+      tabindex="0"
+      aria-labelledby="settings-tab-about"
+    >
+      <AboutSettings />
+    </div>
+    <div
+      id="settings-panel-ai"
+      v-show="active === 'ai'"
+      role="tabpanel"
+      tabindex="0"
+      aria-labelledby="settings-tab-ai"
+    >
+      <AiSettings />
     </div>
     </main>
   </section>

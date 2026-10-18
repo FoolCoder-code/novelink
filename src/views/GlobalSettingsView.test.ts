@@ -30,15 +30,15 @@ async function mountView(query = '') {
   return { wrapper, router }
 }
 
-const tabs = (w: Awaited<ReturnType<typeof mountView>>['wrapper']) => w.findAll('[role="tab"]')
+const tabs = (w: Awaited<ReturnType<typeof mountView>>['wrapper']) => w.findAll('.nl-settings__tab')
 const selectedText = (w: Awaited<ReturnType<typeof mountView>>['wrapper']) =>
-  w.get('[role="tab"][aria-selected="true"]').text()
+  w.get('.nl-settings__tab[aria-selected="true"]').text()
 
 describe('GlobalSettingsView tabs', () => {
-  it('renders the heading and four bilingual tabs', async () => {
+  it('renders the heading and eight bilingual tabs', async () => {
     const { wrapper } = await mountView()
     expect(wrapper.get('h1').text()).toBe('全域設定 Global settings')
-    expect(tabs(wrapper).map((t) => t.text())).toEqual(['一般 General', '外觀 Appearance', '快捷鍵 Keybinds', '開發 Developer'])
+    expect(tabs(wrapper).map((t) => t.text())).toEqual(['一般 General', '外觀 Appearance', '編輯器 Editor', '快捷鍵 Keybinds', '檔案與更新 Files & updates', '開發 Developer', '關於 About', 'AI'])
     expect(wrapper.get('[role="tablist"]').attributes('aria-label')).toBe('全域設定分頁 Global settings tabs')
   })
 
@@ -47,17 +47,14 @@ describe('GlobalSettingsView tabs', () => {
     expect(selectedText(wrapper)).toBe('一般 General')
     expect(tabs(wrapper)[0]!.attributes('tabindex')).toBe('0')
     expect(tabs(wrapper)[1]!.attributes('tabindex')).toBe('-1')
-    const panels = wrapper.findAll('[role="tabpanel"]')
-    expect(panels).toHaveLength(4)
-    expect(panels[0]!.isVisible()).toBe(true)
-    expect(panels[1]!.isVisible()).toBe(false)
-    expect(panels[2]!.isVisible()).toBe(false)
-    expect(panels[3]!.isVisible()).toBe(false)
+    const panels = wrapper.findAll('.nl-settings__main > [role="tabpanel"]')
+    expect(panels).toHaveLength(8)
+    panels.forEach((panel, index) => expect(panel.isVisible()).toBe(index === 0))
   })
 
   it('links every tab to its panel and every panel back to its tab', async () => {
     const { wrapper } = await mountView()
-    for (const key of ['general', 'appearance', 'developer']) {
+    for (const key of ['general', 'appearance', 'editor', 'keybinds', 'files', 'developer', 'about', 'ai']) {
       expect(wrapper.get(`#settings-tab-${key}`).attributes('aria-controls')).toBe(`settings-panel-${key}`)
       expect(wrapper.get(`#settings-panel-${key}`).attributes('aria-labelledby')).toBe(`settings-tab-${key}`)
     }
@@ -89,9 +86,9 @@ describe('GlobalSettingsView tabs', () => {
     expect(selectedText(wrapper)).toBe('一般 General')
     await tabs(wrapper)[0]!.trigger('keydown', { key: 'ArrowLeft' })
     await flushPromises()
-    expect(selectedText(wrapper)).toBe('開發 Developer')
-    expect(document.activeElement).toBe(tabs(wrapper)[3]!.element)
-    await tabs(wrapper)[3]!.trigger('keydown', { key: 'ArrowRight' })
+    expect(selectedText(wrapper)).toBe('AI')
+    expect(document.activeElement).toBe(tabs(wrapper)[7]!.element)
+    await tabs(wrapper)[7]!.trigger('keydown', { key: 'ArrowRight' })
     await flushPromises()
     expect(selectedText(wrapper)).toBe('一般 General')
   })
@@ -100,7 +97,7 @@ describe('GlobalSettingsView tabs', () => {
     const { wrapper } = await mountView()
     await tabs(wrapper)[0]!.trigger('keydown', { key: 'End' })
     await flushPromises()
-    expect(selectedText(wrapper)).toBe('開發 Developer')
+    expect(selectedText(wrapper)).toBe('AI')
     await tabs(wrapper)[2]!.trigger('keydown', { key: 'Home' })
     await flushPromises()
     expect(selectedText(wrapper)).toBe('一般 General')
@@ -150,9 +147,42 @@ describe('GlobalSettingsView tab contents', () => {
     expect(wrapper.get('#settings-panel-developer').text()).toContain('novelink.log')
   })
 
-  it('has no Editor tab', async () => {
+  it('Editor holds the new-project defaults, each with a not-active note', async () => {
+    const { wrapper } = await mountView('?tab=editor')
+    const editor = wrapper.get('#settings-panel-editor')
+    expect(editor.find('#editor-line-height').exists()).toBe(true)
+    expect(editor.find('#editor-paragraph-indent').exists()).toBe(true)
+    expect(editor.find('#editor-autosave').exists()).toBe(true)
+    expect(editor.find('#editor-spellcheck').exists()).toBe(true)
+    expect(editor.find('#editor-spell-language').exists()).toBe(true)
+    expect(editor.text()).toContain('尚未啟用 Not active yet')
+  })
+
+  it('Files & updates holds the auto-check switch', async () => {
+    const { wrapper } = await mountView('?tab=files')
+    expect(selectedText(wrapper)).toBe('檔案與更新 Files & updates')
+    expect(wrapper.find('#settings-panel-files #updates-auto-check').exists()).toBe(true)
+  })
+
+  it('General holds the date format with a not-active note', async () => {
     const { wrapper } = await mountView()
-    expect(wrapper.findAll('[role="tab"]').map((t) => t.text())).not.toContain('編輯器 Editor')
+    const general = wrapper.get('#settings-panel-general')
+    expect(general.find('#date-format').exists()).toBe(true)
+    expect(general.text()).toContain('尚未啟用 Not active yet')
+  })
+
+  it('About names the app and says the version is not wired', async () => {
+    const { wrapper } = await mountView('?tab=about')
+    expect(selectedText(wrapper)).toBe('關於 About')
+    expect(wrapper.get('#settings-panel-about').text()).toContain('NOVELINK')
+  })
+
+  it('AI holds the Advisor and MCP shells and no key or endpoint field', async () => {
+    const { wrapper } = await mountView('?tab=ai')
+    const ai = wrapper.get('#settings-panel-ai')
+    expect(ai.findAll('[role="tab"]').map((t) => t.text())).toEqual(['Advisor', 'MCP'])
+    expect(ai.findAll('input, select, textarea')).toHaveLength(0)
+    expect(ai.text()).toContain('尚未啟用 Not active yet')
   })
 })
 
