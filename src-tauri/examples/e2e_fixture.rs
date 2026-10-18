@@ -14,7 +14,8 @@ use rusqlite::{Connection, params};
 
 use db::effective_entries::{set_name_override, set_override};
 use db::entries::{create_entry, set_value};
-use db::events::{EventDate, EventInput, Precision, create_event, create_lane};
+use db::event_entries::{EventInput, create_event};
+use db::events::{EventDate, Precision, create_lane};
 use db::manuscript::{MentionInput, NodeKind, create_node, replace_mentions, set_body};
 use db::{create_group, create_project, meta_get, open_group, open_project};
 use db::registry::{open_registry, set_stats, upsert_group, upsert_project};

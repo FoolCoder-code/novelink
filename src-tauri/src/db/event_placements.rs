@@ -6,10 +6,9 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use super::effective_entries::group_available;
 use super::open::{DbError, Result};
-use super::tx::begin_write;
 
 /// True when the lane is one of the file's own lanes or, in a project, one of the group's.
-fn lane_exists(conn: &Connection, lane_id: &str) -> Result<bool> {
+pub(crate) fn lane_exists(conn: &Connection, lane_id: &str) -> Result<bool> {
     let own: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM main.lanes WHERE id = ?1)",
         [lane_id],
@@ -25,7 +24,7 @@ fn lane_exists(conn: &Connection, lane_id: &str) -> Result<bool> {
     )?)
 }
 
-fn ensure_lane(conn: &Connection, lane_id: &str) -> Result<()> {
+pub(crate) fn ensure_lane(conn: &Connection, lane_id: &str) -> Result<()> {
     if lane_exists(conn, lane_id)? {
         Ok(())
     } else {
@@ -34,7 +33,7 @@ fn ensure_lane(conn: &Connection, lane_id: &str) -> Result<()> {
 }
 
 /// Only projects have the override table. A group file has no overrides.
-fn has_overrides(conn: &Connection) -> Result<bool> {
+pub(crate) fn has_overrides(conn: &Connection) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'event_placement_overrides')",
         [],
@@ -42,9 +41,8 @@ fn has_overrides(conn: &Connection) -> Result<bool> {
     )?)
 }
 
-/// Sets the lane of an own event entry, or removes its placement with `None`.
-pub fn set_placement(conn: &Connection, entry_id: &str, lane_id: Option<&str>) -> Result<()> {
-    let tx = begin_write(conn)?;
+/// Sets the lane of an own event entry, or removes its placement with `None`. Caller owns the transaction.
+pub fn set_placement(tx: &Connection, entry_id: &str, lane_id: Option<&str>) -> Result<()> {
     let own: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM main.entries WHERE id = ?1)",
         [entry_id],
@@ -55,7 +53,7 @@ pub fn set_placement(conn: &Connection, entry_id: &str, lane_id: Option<&str>) -
     }
     match lane_id {
         Some(lane) => {
-            ensure_lane(&tx, lane)?;
+            ensure_lane(tx, lane)?;
             tx.execute(
                 "INSERT INTO main.event_placements (entry_id, lane_id) VALUES (?1, ?2)
                  ON CONFLICT(entry_id) DO UPDATE SET lane_id = excluded.lane_id",
@@ -66,18 +64,17 @@ pub fn set_placement(conn: &Connection, entry_id: &str, lane_id: Option<&str>) -
             tx.execute("DELETE FROM main.event_placements WHERE entry_id = ?1", [entry_id])?;
         }
     }
-    tx.commit()?;
     Ok(())
 }
 
 /// Sets a project's lane for a group event. `None` puts the event on no lane, even if the group has one.
+/// Caller owns the transaction.
 pub fn set_placement_override(
-    conn: &Connection,
+    tx: &Connection,
     group_entry_id: &str,
     lane_id: Option<&str>,
 ) -> Result<()> {
-    let tx = begin_write(conn)?;
-    let in_group: bool = group_available(&tx)?
+    let in_group: bool = group_available(tx)?
         && tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM grp.entries WHERE id = ?1)",
             [group_entry_id],
@@ -87,25 +84,22 @@ pub fn set_placement_override(
         return Err(DbError::NotFound(format!("group entry {group_entry_id}")));
     }
     if let Some(lane) = lane_id {
-        ensure_lane(&tx, lane)?;
+        ensure_lane(tx, lane)?;
     }
     tx.execute(
         "INSERT INTO main.event_placement_overrides (group_entry_id, lane_id) VALUES (?1, ?2)
          ON CONFLICT(group_entry_id) DO UPDATE SET lane_id = excluded.lane_id",
         params![group_entry_id, lane_id],
     )?;
-    tx.commit()?;
     Ok(())
 }
 
-/// Removes a project's override, so the group's lane applies again.
-pub fn clear_placement_override(conn: &Connection, group_entry_id: &str) -> Result<()> {
-    let tx = begin_write(conn)?;
+/// Removes a project's override, so the group's lane applies again. Caller owns the transaction.
+pub fn clear_placement_override(tx: &Connection, group_entry_id: &str) -> Result<()> {
     tx.execute(
         "DELETE FROM main.event_placement_overrides WHERE group_entry_id = ?1",
         [group_entry_id],
     )?;
-    tx.commit()?;
     Ok(())
 }
 

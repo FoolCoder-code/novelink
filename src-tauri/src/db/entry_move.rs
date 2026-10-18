@@ -497,9 +497,16 @@ fn drop_group_source(group: &Connection, id: &str) -> Result<()> {
         "DELETE FROM relations WHERE source_entry_id = ?1 OR target_entry_id = ?1",
         [id],
     )?;
-    tx.execute("DELETE FROM event_participants WHERE entry_id = ?1", [id])?;
     tx.execute(
-        "UPDATE events SET location_entry_id = NULL WHERE location_entry_id = ?1",
+        "UPDATE entry_values SET value_json = (
+           SELECT json_group_array(j.value) FROM json_each(entry_values.value_json) j WHERE j.value <> ?1)
+         WHERE slot_id IN (SELECT id FROM slots WHERE system_key = 'participants')
+           AND EXISTS (SELECT 1 FROM json_each(entry_values.value_json) j WHERE j.value = ?1)",
+        [id],
+    )?;
+    tx.execute(
+        "UPDATE entry_values SET value_json = 'null'
+         WHERE slot_id IN (SELECT id FROM slots WHERE system_key = 'place') AND value_json = json_quote(?1)",
         [id],
     )?;
     tx.execute("DELETE FROM entry_values WHERE entry_id = ?1", [id])?;
@@ -598,11 +605,9 @@ pub fn preview(conn: &Connection, id: &str) -> Result<MovePreview> {
     )?;
     let events = count(
         conn,
-        "SELECT count(*) FROM grp.event_participants WHERE entry_id = ?1",
-        id,
-    )? + count(
-        conn,
-        "SELECT count(*) FROM grp.events WHERE location_entry_id = ?1",
+        "SELECT count(DISTINCT v.entry_id) FROM grp.entry_values v
+         WHERE v.slot_id IN (SELECT id FROM grp.slots WHERE system_key IN ('participants', 'place'))
+           AND EXISTS (SELECT 1 FROM json_each(v.value_json) j WHERE j.value = ?1)",
         id,
     )?;
     Ok(MovePreview {

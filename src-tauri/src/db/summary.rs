@@ -7,6 +7,7 @@ use rusqlite::{Connection, params_from_iter, types::Value};
 use serde::{Deserialize, Serialize};
 
 use super::effective_entries::{EntrySource, group_available, name_sql};
+use super::event_entries;
 use super::mention_ids::render_value_json;
 use super::open::Result;
 
@@ -404,6 +405,7 @@ pub fn isolated_entries(conn: &Connection) -> Result<Vec<EntryName>> {
          WHERE NOT EXISTS (
            SELECT 1 FROM main.relations r
            WHERE r.source_entry_id = e.id OR r.target_entry_id = e.id)
+           AND e.type_id NOT IN (SELECT id FROM main.entry_types WHERE system_key = 'event')
          ORDER BY e.created_at, e.id",
         name = name_sql("main")
     );
@@ -413,20 +415,19 @@ pub fn isolated_entries(conn: &Connection) -> Result<Vec<EntryName>> {
 /// Own entries of the builtin character color (`entity-character`) that no event lists, in own or
 /// group events. One statement, plus the group check.
 pub fn characters_outside_events(conn: &Connection) -> Result<Vec<EntryName>> {
-    let files = file_set(conn)?;
-    let participants = per_file(&files, |f| {
-        format!("SELECT entry_id FROM {f}.event_participants")
-    });
+    let listed = event_entries::participant_ids(conn)?;
     let sql = format!(
         "SELECT e.id, {name}, COALESCE(e.handle, ''), e.type_id
          FROM main.entries AS e
          JOIN main.entry_types AS t ON t.id = e.type_id
          WHERE t.color = 'entity-character'
-           AND NOT EXISTS (SELECT 1 FROM ({participants}) p WHERE p.entry_id = e.id)
          ORDER BY e.created_at, e.id",
         name = name_sql("main")
     );
-    own_entry_names(conn, &sql)
+    Ok(own_entry_names(conn, &sql)?
+        .into_iter()
+        .filter(|e| !listed.contains(&e.id))
+        .collect())
 }
 
 pub fn overview_attention(conn: &Connection) -> Result<OverviewAttention> {
@@ -472,8 +473,10 @@ mod tests {
     fn overview_counts_relations_once_and_lists_isolated_and_unplaced_characters() {
         let dir = TempDir::new().unwrap();
         let conn = project(&dir);
-        let character = create_type(&conn, "角色", "entity-character", "circle").unwrap().id;
-        let place = create_type(&conn, "地點", "entity-location", "diamond").unwrap().id;
+        crate::db::types::seed_builtin_types(&conn).unwrap();
+        let types = crate::db::types::list_types(&conn).unwrap();
+        let type_named = |name: &str| types.iter().find(|t| t.name == name).unwrap().id.clone();
+        let (character, place) = (type_named("角色"), type_named("地點"));
         let gray = entries::create_entry(&conn, &character, Some("Gray"))
             .unwrap()
             .id;
@@ -488,14 +491,20 @@ mod tests {
             .id;
         create_relation(&conn, &gray, &hal, "師徒").unwrap();
         create_relation(&conn, &gray, &port, "居住").unwrap();
-        conn.execute(
-            "INSERT INTO events (id, title, created_at, updated_at) VALUES ('v1', 'E', 0, 0)",
-            [],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO event_participants (event_id, entry_id) VALUES ('v1', ?1)",
-            [&gray],
+        event_entries::create_event(
+            &conn,
+            &event_entries::EventInput {
+                title: "E".into(),
+                lane_id: None,
+                start: None,
+                end: None,
+                precision: None,
+                location_entry_id: None,
+                scene_id: None,
+                description: None,
+                image: None,
+                participants: vec![gray.clone()],
+            },
         )
         .unwrap();
 

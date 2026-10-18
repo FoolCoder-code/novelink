@@ -17,7 +17,7 @@ use super::schema::GROUP_MIGRATIONS;
 use super::tx::begin_write;
 
 pub const GROUP_ONLY: &str = "group data can only be changed from the group";
-const MAX_NAME_CHARS: usize = 200;
+pub(crate) const MAX_NAME_CHARS: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -226,7 +226,7 @@ pub fn get_effective_entry(conn: &Connection, id: &str) -> Result<EffectiveEntry
     Err(DbError::NotFound(format!("entry {id}")))
 }
 
-fn ensure_group_entry(conn: &Connection, group_entry_id: &str) -> Result<()> {
+pub(crate) fn ensure_group_entry(conn: &Connection, group_entry_id: &str) -> Result<()> {
     let in_group = group_available(conn)? && raw_entry(conn, "grp", group_entry_id)?.is_some();
     if in_group {
         Ok(())
