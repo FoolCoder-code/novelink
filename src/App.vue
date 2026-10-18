@@ -36,6 +36,8 @@ onMounted(() => {
 watch(() => keybinds.keyMap, (map) => setPickerKeyMap(map), { immediate: true })
 
 const sessionlessIds = ['projects', 'global-settings']
+/** Focus hides the shell only on a scene route, where the focus overlay is shown. */
+const focusing = computed(() => route.query.mode === 'focus' && route.path.startsWith('/write/'))
 const nav = computed(() => {
   const full = navigationFor(session.scope)
   if (session.hasSession) return full
@@ -79,6 +81,7 @@ useShortcut('mod+k', openPalette)
     :saved="!dirty.isDirty"
     :window-kind="session.kind ?? undefined"
     :project-name="session.title"
+    :focus="focusing"
     :show-sidebar="route.meta.sidebar === true"
     :inspector-persistent="settings.inspectorPersistent || route.meta.inspector === true"
     :status-items="pageStatus.statusItems"
