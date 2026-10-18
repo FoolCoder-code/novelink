@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, useId, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ArrowLeftRight, X } from 'lucide-vue-next'
+import { ArrowLeftRight } from 'lucide-vue-next'
 import EntityShape from '@/components/db/EntityShape.vue'
 import ViewBar from '@/components/db/ViewBar.vue'
 import { isIpcError } from '@/api/ipc'
@@ -32,6 +32,7 @@ import { countCounterparts, groupRows } from './relationGroups'
 import { useTargetSearch } from './useTargetSearch'
 import { NEW_KIND, useKindSuggest } from './useKindSuggest'
 import AliasList from './AliasList.vue'
+import RelationAliasesCell from './RelationAliasesCell.vue'
 import RelationInheritActions from './RelationInheritActions.vue'
 
 const props = defineProps<{ entryId: string; handle: string; inheritable?: boolean }>()
@@ -514,27 +515,12 @@ watch(
             </template>
             <span v-else-if="row.relation.bidirectional" class="rt__switch-label">{{ label('雙向', 'Two-way') }}</span>
           </td>
-          <td class="rt__aliases-cell">
-            <span
-              v-if="holdsNoAliases(row, entryId)"
-              class="rt__no-aliases"
-              role="img"
-              :aria-label="label('此端沒有稱呼', 'No aliases on this side')"
-              :title="label('此端沒有稱呼', 'No aliases on this side')"
-            >
-              <X :size="14" aria-hidden="true" />
-            </span>
-            <button
-              v-else-if="!isLocked(row)"
-              type="button"
-              role="switch"
-              class="nl-switch__track"
-              data-testid="aliases-switch"
-              :aria-label="`${row.relation.kind} · ${nameOf(row.otherId)} ${label('稱呼', 'Aliases')}`"
-              :aria-checked="row.relation.aliasesEnabled ? 'true' : 'false'"
-              @click="setAliasesEnabled(row)"
-            />
-          </td>
+          <RelationAliasesCell
+            :row="row"
+            :entry-id="entryId"
+            :other-name="nameOf(row.otherId)"
+            @toggle="setAliasesEnabled(row)"
+          />
           <td class="rt__names-cell" :class="{ 'rt__names--off': !row.relation.aliasesEnabled }">
             <span v-if="!row.relation.aliasesEnabled" class="nl-help rt__aliases-off">
               {{ label('稱呼已停用', 'Aliases are off') }}
