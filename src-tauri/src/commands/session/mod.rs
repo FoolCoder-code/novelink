@@ -8,7 +8,7 @@ mod test_support;
 
 pub use create::{session_create_group_impl, session_create_project_impl};
 pub use open::{session_open_group_impl, session_open_project_impl};
-use registry::flush_registry_writes;
+pub(crate) use registry::flush_registry_writes;
 
 use std::path::Path;
 use std::time::Instant;
