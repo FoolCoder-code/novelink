@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import type { EventDate } from '@/api/timeline'
-import { clampDay, compareDates, daysInMonth, finestPrecision, formatDate, ordinal, precisionFits } from './date'
+import {
+  civilFromDays,
+  clampDay,
+  compareDates,
+  dateAtIndex,
+  daysFromCivil,
+  daysInMonth,
+  finestPrecision,
+  formatDate,
+  indexAt,
+  isLeapYear,
+  ordinal,
+  precisionFits,
+} from './date'
 
 const d = (year: number, month: number | null = null, day: number | null = null, hour: number | null = null): EventDate => ({
   year,
@@ -99,5 +112,34 @@ describe('clampDay', () => {
     expect(clampDay(d(417, 3, 31))).toEqual(d(417, 3, 31))
     expect(clampDay(d(417, 3))).toEqual(d(417, 3))
     expect(clampDay(d(417))).toEqual(d(417))
+  })
+})
+
+describe('Gregorian leap years and day indexes', () => {
+  it('follows the Gregorian rule for negative years too', () => {
+    expect([-4, -100, -400, 1600, 1700, 2000].map(isLeapYear)).toEqual([true, false, true, true, false, true])
+    expect(daysInMonth(-4, 2)).toBe(29)
+    expect(daysInMonth(-100, 2)).toBe(28)
+  })
+
+  it('round-trips days through civil dates across the year range', () => {
+    for (const days of [-800_000, -719_468, -1, 0, 10_957, 2_900_000]) {
+      const { year, month, day } = civilFromDays(days)
+      expect(daysFromCivil(year, month, day)).toBe(days)
+    }
+    expect(civilFromDays(daysFromCivil(-5, 3, 1))).toEqual({ year: -5, month: 3, day: 1 })
+    expect(daysFromCivil(1970, 1, 1)).toBe(0)
+  })
+
+  it('places Feb 28 and Mar 1 one day apart only in a common year', () => {
+    expect(daysFromCivil(417, 3, 1) - daysFromCivil(417, 2, 28)).toBe(1)
+    expect(daysFromCivil(416, 3, 1) - daysFromCivil(416, 2, 28)).toBe(2)
+  })
+
+  it('reads an index back as the complete date at its precision', () => {
+    expect(dateAtIndex(indexAt(d(417, 3, 17, 9), 'hour'), 'hour')).toEqual(d(417, 3, 17, 9))
+    expect(dateAtIndex(indexAt(d(-99_999, 12, 31), 'day'), 'day')).toEqual(d(-99_999, 12, 31, 0))
+    expect(dateAtIndex(indexAt(d(417, 5), 'month'), 'month')).toEqual(d(417, 5, 1, 0))
+    expect(dateAtIndex(indexAt(d(417, 5, 9), 'year'), 'year')).toEqual(d(417, 1, 1, 0))
   })
 })
