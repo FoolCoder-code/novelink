@@ -94,7 +94,8 @@ function editedOnOtherPage(row: RelRow): boolean {
   return !isGroup(row) && (row.relation.bidirectional || row.relation.sourceEntryId === props.entryId)
 }
 
-const PILL_PREVIEW = 3
+const PILL_PREVIEW = 1
+const COLLAPSE_MIN = 2
 type ListSide = 'own' | 'other'
 const expandedLists = reactive<Record<string, boolean>>({})
 
@@ -110,8 +111,17 @@ function isListExpanded(row: RelRow, side: ListSide): boolean {
   return expandedLists[listKey(row, side)] === true
 }
 
+function isCollapsible(values: RelationAlias[]): boolean {
+  return values.length >= COLLAPSE_MIN
+}
+
 function shownValues(row: RelRow, side: ListSide, values: RelationAlias[]): RelationAlias[] {
-  return isListExpanded(row, side) ? values : values.slice(0, PILL_PREVIEW)
+  return isCollapsible(values) && !isListExpanded(row, side) ? values.slice(0, PILL_PREVIEW) : values
+}
+
+// Group relations are named on the group page, so an empty block says where to set them.
+function showsGroupNamesHint(row: RelRow, values: RelationAlias[]): boolean {
+  return isGroup(row) && values.length === 0
 }
 
 function toggleList(row: RelRow, side: ListSide) {
@@ -548,11 +558,12 @@ onBeforeUnmount(() => clearTimeout(timer))
       @update:sort="sortKey = $event"
     />
 
+    <div class="rt__scroll">
     <table class="rt__table">
       <thead>
         <tr>
           <th scope="col">{{ label('關係', 'Relation') }}</th>
-          <th scope="col">{{ label('雙向', 'Two-way') }}</th>
+          <th scope="col" class="rt__two-way">{{ label('雙向', 'Two-way') }}</th>
           <th scope="col" class="rt__names-col">{{ label('對方對此條目的稱呼', 'Their names for this') }}</th>
           <th scope="col" class="rt__names-col">{{ label('此條目對對方的稱呼', 'Names here for them') }}</th>
           <th scope="col" class="rt__actions-col"><span class="rt__sr">{{ label('操作', 'Actions') }}</span></th>
@@ -695,7 +706,7 @@ onBeforeUnmount(() => clearTimeout(timer))
               </li>
             </ul>
             <button
-              v-if="row.ownValues.length > PILL_PREVIEW"
+              v-if="isCollapsible(row.ownValues)"
               type="button"
               class="nl-btn nl-btn--ghost nl-btn--xs rt__more"
               :aria-expanded="isListExpanded(row, 'own') ? 'true' : 'false'"
@@ -706,6 +717,9 @@ onBeforeUnmount(() => clearTimeout(timer))
             </button>
             <span v-if="isOneWaySource(row)" class="nl-help">
               {{ label('稱呼請在被指向的條目頁面設定', 'Set names on the pointed-at entry') }}
+            </span>
+            <span v-if="showsGroupNamesHint(row, row.ownValues)" class="nl-help">
+              {{ label('稱呼請在群組頁面或繼承後設定', 'Set aliases in the group page or after inheriting') }}
             </span>
             <form v-if="isEditable(row)" class="rt__alias-form" @submit.prevent="addAlias(row)">
               <input
@@ -740,7 +754,7 @@ onBeforeUnmount(() => clearTimeout(timer))
               </li>
             </ul>
             <button
-              v-if="row.otherValues.length > PILL_PREVIEW"
+              v-if="isCollapsible(row.otherValues)"
               type="button"
               class="nl-btn nl-btn--ghost nl-btn--xs rt__more"
               :aria-expanded="isListExpanded(row, 'other') ? 'true' : 'false'"
@@ -749,6 +763,9 @@ onBeforeUnmount(() => clearTimeout(timer))
             >
               {{ toggleText(row, 'other', row.otherValues.length) }}
             </button>
+            <span v-if="showsGroupNamesHint(row, row.otherValues)" class="nl-help">
+              {{ label('稱呼請在群組頁面或繼承後設定', 'Set aliases in the group page or after inheriting') }}
+            </span>
             <RouterLink
               v-if="names[row.otherId] && editedOnOtherPage(row)"
               class="rt__hint"
@@ -778,6 +795,7 @@ onBeforeUnmount(() => clearTimeout(timer))
       </tbody>
       </template>
     </table>
+    </div>
 
     <form class="rt__form" :aria-label="label('新增關係', 'Add relation')" @submit.prevent="addRelation">
       <button
@@ -913,6 +931,10 @@ onBeforeUnmount(() => clearTimeout(timer))
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+.rt__scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
 .rt__table {
   width: 100%;
   border-collapse: collapse;
@@ -926,11 +948,12 @@ onBeforeUnmount(() => clearTimeout(timer))
   font-weight: 500;
   text-align: left;
   vertical-align: bottom;
+  white-space: nowrap;
 }
 .rt__table td {
   padding: 8px;
   border-bottom: 1px solid var(--border);
-  vertical-align: middle;
+  vertical-align: top;
   color: var(--ink);
 }
 .rt__table th.rt__names-col {
@@ -943,6 +966,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 }
 .rt__two-way {
   width: 1%;
+  min-width: 4em;
   white-space: nowrap;
 }
 .rt__actions-col {
@@ -981,6 +1005,7 @@ onBeforeUnmount(() => clearTimeout(timer))
   align-items: center;
   gap: 6px;
   min-width: 0;
+  white-space: nowrap;
 }
 .rt__party a {
   color: var(--accent-text);
@@ -990,6 +1015,7 @@ onBeforeUnmount(() => clearTimeout(timer))
   align-items: center;
   min-height: var(--control-md);
   color: var(--ink-muted);
+  white-space: nowrap;
 }
 .rt__switch-box {
   display: flex;
@@ -1051,6 +1077,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 }
 .rt__value {
   gap: 6px;
+  white-space: nowrap;
 }
 .rt__hint {
   color: var(--accent-text);
