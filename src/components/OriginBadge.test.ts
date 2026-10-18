@@ -73,6 +73,10 @@ describe('OriginBadge', () => {
     expect(groupEdge).not.toBe(projectEdge)
     expect(contrast(groupEdge, groupFill)).toBeGreaterThanOrEqual(3)
     expect(contrast(projectEdge, projectFill)).toBeGreaterThanOrEqual(3)
+    for (const surface of ['--surface-0', '--surface-1', '--surface-2']) {
+      expect(contrast(groupEdge, vars[surface]), surface).toBeGreaterThanOrEqual(3)
+      expect(contrast(projectEdge, vars[surface]), surface).toBeGreaterThanOrEqual(3)
+    }
   })
 
   it('takes its edge and fill from tokens, not hard-coded colors', () => {
