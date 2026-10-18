@@ -886,6 +886,20 @@ mod tests {
     }
 
     #[test]
+    fn override_rejects_days_the_month_does_not_have() {
+        let f = fixture();
+        let conn = attached(&f);
+        let bad = r#"{"year":2023,"month":2,"day":29}"#;
+        assert_invalid(apply(
+            &conn,
+            &f.event,
+            &[("start", bad), ("end", bad), ("precision", "\"day\"")],
+            &[],
+        ));
+        assert!(list_event_overrides(&conn, &f.event).unwrap().is_empty());
+    }
+
+    #[test]
     fn date_fields_are_overridden_together_or_not_at_all() {
         let f = fixture();
         let conn = attached(&f);

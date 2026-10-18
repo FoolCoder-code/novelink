@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use rusqlite::{Connection, OptionalExtension, Params, Row, params};
 use serde::{Deserialize, Serialize};
 
+use super::calendar::{DateTimeParts, gregorian, validate_datetime};
 use super::effective_events::list_effective_lanes;
 use super::handle::normalize_nfc;
 use super::ids::{new_id, now_ms};
@@ -243,6 +244,17 @@ fn validate_date(d: &EventDate) -> Result<()> {
     }
     if d.day.is_some_and(|x| !(1..=31).contains(&x)) {
         return Err(invalid("day must be 1..=31"));
+    }
+    if d.month.is_some() && d.day.is_some() {
+        let parts = DateTimeParts {
+            year: Some(d.year),
+            month: d.month,
+            day: d.day,
+            ..DateTimeParts::default()
+        };
+        if !validate_datetime(&gregorian(), &parts).is_empty() {
+            return Err(invalid("該月沒有這一天 The month has no such day"));
+        }
     }
     if d.hour.is_some_and(|h| !(0..=23).contains(&h)) {
         return Err(invalid("hour must be 0..=23"));
@@ -735,6 +747,65 @@ mod tests {
             let inp = scheduled("H", date(1, Some(1), Some(1), Some(hour)), Precision::Hour);
             assert_invalid(create_event(&conn, &inp));
         }
+    }
+
+    /// Mirrors `daysInMonth` and `isLeapYear` in `src/timeline/date.ts`.
+    const MONTH_DAY_CASES: [(i64, i64, i64, bool); 16] = [
+        (2023, 2, 28, true),
+        (2023, 2, 29, false),
+        (2024, 2, 29, true),
+        (2024, 2, 30, false),
+        (1900, 2, 29, false),
+        (2000, 2, 29, true),
+        (-4, 2, 29, true),
+        (-1, 2, 29, false),
+        (2023, 4, 30, true),
+        (2023, 4, 31, false),
+        (2023, 6, 30, true),
+        (2023, 9, 31, false),
+        (2023, 11, 31, false),
+        (2023, 12, 31, true),
+        (2023, 1, 31, true),
+        (2023, 8, 31, true),
+    ];
+
+    #[test]
+    fn create_rejects_days_the_month_does_not_have() {
+        let (_dir, conn) = fresh();
+        for (year, month, day, ok) in MONTH_DAY_CASES {
+            let inp = scheduled(
+                "D",
+                date(year, Some(month), Some(day), None),
+                Precision::Day,
+            );
+            let result = create_event(&conn, &inp);
+            assert_eq!(result.is_ok(), ok, "{year}-{month}-{day}");
+        }
+    }
+
+    #[test]
+    fn update_rejects_days_the_month_does_not_have() {
+        let (_dir, conn) = fresh();
+        let created = create_event(&conn, &input("Keep")).unwrap();
+        let bad = scheduled("Bad", date(2023, Some(2), Some(29), None), Precision::Day);
+        assert_invalid(update_event(&conn, &created.id, &bad));
+        assert_eq!(get_event(&conn, &created.id).unwrap(), created);
+    }
+
+    #[test]
+    fn stored_bad_date_still_reads() {
+        let (_dir, conn) = fresh();
+        let created = create_event(&conn, &input("Old")).unwrap();
+        let start = date(2023, Some(2), Some(1), None);
+        let inp = scheduled("Old", start, Precision::Day);
+        update_event(&conn, &created.id, &inp).unwrap();
+        conn.execute(
+            "UPDATE events SET start_day = 30 WHERE id = ?1",
+            [&created.id],
+        )
+        .unwrap();
+        assert!(get_event(&conn, &created.id).is_ok());
+        assert_eq!(list_events(&conn, None).unwrap().len(), 1);
     }
 
     #[test]
