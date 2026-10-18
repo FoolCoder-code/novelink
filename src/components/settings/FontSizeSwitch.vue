@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
 import { useLabel } from '@/i18n/label'
-import { FONT_SCALES, type FontScaleKey, scaleOf, useFontSizeStore } from '@/stores/fontSize'
+import { type FontScaleKey, scaleOf, useFontSizeStore } from '@/stores/fontSize'
 
 const fontSize = useFontSizeStore()
 const group = ref<HTMLElement>()
