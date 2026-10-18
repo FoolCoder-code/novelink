@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -198,6 +200,38 @@ describe('GraphView placement and persistence', () => {
     expect(batch.every((p) => p.pinned === false)).toBe(true)
   })
 })
+
+describe('GraphView overlay layout', () => {
+  it('stacks the filter card and the zoom controls in one dock so they cannot overlap', async () => {
+    const wrapper = mountView()
+    await settle()
+    const dock = wrapper.find('.graph-stage__dock')
+    expect(dock.find('.graph-card').exists()).toBe(true)
+    expect(dock.find('.graph-stage__zoom').exists()).toBe(true)
+    expect(dock.findAll('.graph-stage__zoom button')).toHaveLength(3)
+  })
+
+  it('pins the dock to the top-left and makes the zoom group a non-shrinking flex child', () => {
+    expect(readRule('.graph-stage__dock')).toMatch(/position:\s*absolute/)
+    expect(readRule('.graph-stage__dock')).toMatch(/top:\s*12px/)
+    expect(readRule('.graph-stage__dock')).toMatch(/bottom:\s*12px/)
+    expect(readRule('.graph-stage__dock')).toMatch(/flex-direction:\s*column/)
+    expect(readRule('.graph-stage__dock')).toMatch(/z-index:\s*\d+/)
+    expect(readRule('.graph-stage__zoom')).not.toMatch(/position:\s*absolute/)
+    expect(readRule('.graph-stage__zoom')).toMatch(/flex:\s*none/)
+  })
+
+  it('lets only the dock children take pointer events so the canvas stays usable', () => {
+    expect(readRule('.graph-stage__dock')).toMatch(/pointer-events:\s*none/)
+    expect(readRule('.graph-stage__dock > *')).toMatch(/pointer-events:\s*auto/)
+  })
+})
+
+function readRule(selector: string): string {
+  const css = readFileSync(resolve(process.cwd(), 'src/views/GraphView.vue'), 'utf8')
+  const start = css.indexOf(`${selector} {`)
+  return start < 0 ? '' : css.slice(start, css.indexOf('}', start))
+}
 
 describe('GraphView selection and navigation', () => {
   it('selects through the keyboard list, shows the inspector, and Escape clears it', async () => {

@@ -61,6 +61,30 @@ describe('GraphFilterCard fit', () => {
   })
 })
 
+describe('GraphFilterCard overlay bounds', () => {
+  it('caps its height inside the dock and scrolls its own content', () => {
+    expect(readRule('.graph-card')).toMatch(/max-height:\s*100%/)
+    expect(readRule('.graph-card')).toMatch(/overflow:\s*auto/)
+    expect(readRule('.graph-card')).toMatch(/min-height:\s*0/)
+    expect(readRule('.graph-card')).toMatch(/flex:\s*0 1 auto/)
+  })
+
+  it('is a labeled, focusable scroll region so keyboard users can reach every section', () => {
+    const wrapper = mountCard()
+    const card = wrapper.find('.graph-card')
+    expect(card.attributes('role')).toBe('region')
+    expect(card.attributes('aria-label')).toBeTruthy()
+    expect(card.attributes('tabindex')).toBe('0')
+  })
+
+  it('keeps every section collapsible with a summary', () => {
+    const wrapper = mountCard()
+    const sections = wrapper.findAll('details.graph-card__section')
+    expect(sections).toHaveLength(3)
+    for (const section of sections) expect(section.find(':scope > summary').exists()).toBe(true)
+  })
+})
+
 function readRule(selector: string): string {
   const css = readFileSync(resolve(process.cwd(), 'src/components/graph/GraphFilterCard.vue'), 'utf8')
   const start = css.indexOf(`${selector} {`)
