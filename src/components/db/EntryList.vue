@@ -479,8 +479,9 @@ async function create() {
 .el__row[aria-current='page'] { background: var(--accent-tint); color: var(--accent-text); }
 .el__text { display: grid; flex: 1 1 auto; min-width: 0; }
 .el__name { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.el__name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.el__name-text { align-self: baseline; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .el__handle {
+  align-self: baseline;
   flex: none;
   color: var(--ink-muted);
   font-family: var(--font-mono);

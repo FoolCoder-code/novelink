@@ -310,6 +310,12 @@ describe('EntryList handle', () => {
     expect(handle).toMatch(/color:\s*var\(--ink-muted\)/)
   })
 
+  it('aligns the handle and name on the text baseline', () => {
+    expect(ruleOf('.el__name-text')).toMatch(/align-self:\s*baseline/)
+    expect(ruleOf('.el__handle')).toMatch(/align-self:\s*baseline/)
+    expect(ruleOf('.el__name')).toMatch(/align-items:\s*center/)
+  })
+
   it('keeps name search matching names only', async () => {
     const { wrapper } = await setup('/db/t-char', { summaries: [entry('e1', '林默', { handle: 'lin-mo' })] })
     await wrapper.find('input[type="search"]').setValue('lin-mo')
