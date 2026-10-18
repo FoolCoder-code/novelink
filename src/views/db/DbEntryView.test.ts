@@ -620,7 +620,7 @@ describe('DbEntryView name and handle', () => {
       prepare: () => vi.mocked(getEntry).mockImplementation(async (id) => entryFixture(id, 'group')),
     })
     expect(wrapper.find('.nf__input').attributes('readonly')).toBeDefined()
-    expect(wrapper.find('.nf__head').text()).toContain('覆寫')
+    expect(wrapper.find('.nf__state').text()).toContain('覆寫')
     expect(wrapper.find('.hf__input').attributes('readonly')).toBeDefined()
     expect(wrapper.find('[role="switch"]').attributes('disabled')).toBeDefined()
     await wrapper.find('.nf__input').setValue('Other')
@@ -672,7 +672,7 @@ describe('DbEntryView project fields on a group entry', () => {
 
   it('shows project fields editable with no override control and no group marker', async () => {
     const { wrapper } = await mountGroupEntry()
-    expect(cell(wrapper, 'nick').find('.nl-slot__state').exists()).toBe(false)
+    expect(cell(wrapper, 'nick').find('.nl-slot__state button').exists()).toBe(false)
     expect(cell(wrapper, 'nick').findAll('button').map((b) => b.text())).toEqual([])
     expect(cell(wrapper, 'nick').find('input').attributes('disabled')).toBeUndefined()
     expect(cell(wrapper, 'nick').text()).not.toContain('↓')

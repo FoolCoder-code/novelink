@@ -2,6 +2,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearEntryNameOverride, setEntryName, setEntryNameOverride, type EffectiveEntry } from '@/api/world'
+import type { SessionInfo } from '@/api/session'
+import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import NameField from './NameField.vue'
 
@@ -11,9 +13,10 @@ function entryWith(name: string): EffectiveEntry {
   return { id: 'e1', typeId: 't1', handle: 'Test', name, handleSync: false, source: 'own', createdAt: 1, updatedAt: 2 }
 }
 
-function mountField(props: Record<string, unknown> = {}) {
+function mountField(props: Record<string, unknown> = {}, session?: Partial<SessionInfo>) {
   const pinia = createPinia()
   setActivePinia(pinia)
+  if (session) useSessionStore().info = session as SessionInfo
   const wrapper = mount(NameField, {
     props: { entryId: 'e1', name: '林默', ...props },
     global: { plugins: [pinia] },
@@ -88,6 +91,27 @@ describe('NameField', () => {
     expect(wrapper.findAll('button')).toHaveLength(0)
   })
 
+  it('puts the origin indicator below the label with the button right beside it', () => {
+    const { wrapper } = mountField({ source: 'overridden', name: '別名' })
+    expect(wrapper.find('.nf__head').find('.ob').exists()).toBe(false)
+    const row = wrapper.find('.nf__state')
+    expect(row.element.children[0].classList).toContain('ob')
+    expect(row.element.children[1].tagName).toBe('BUTTON')
+    expect(wrapper.find('.nf__head').element.nextElementSibling).toBe(row.element)
+  })
+
+  it('marks the project view badge current for an own name and the group badge gray for a group name', () => {
+    const { wrapper } = mountField({ source: 'own' })
+    expect(wrapper.find('.ob--project.ob--current .ob__text').text()).toBe('專案 Project')
+    const grayGroup = mountField({ source: 'group' }).wrapper
+    expect(grayGroup.find('.ob--group').classes()).not.toContain('ob--current')
+  })
+
+  it('marks the group view badge current for an own name', () => {
+    const { wrapper } = mountField({ source: 'own' }, { kind: 'group' })
+    expect(wrapper.find('.ob--group.ob--current .ob__text').text()).toBe('群組 Group')
+  })
+
   it('shows the group name read-only with an override button for a group entry', async () => {
     const { wrapper } = mountField({ source: 'group' })
     expect(input(wrapper).attributes('readonly')).toBeDefined()
@@ -123,7 +147,7 @@ describe('NameField', () => {
   it('reverts an overridden name to the group name on click', async () => {
     vi.mocked(clearEntryNameOverride).mockResolvedValue({ ...entryWith('群組名'), source: 'group' })
     const { wrapper } = mountField({ source: 'overridden', name: '別名' })
-    expect(wrapper.find('.nf__mark').text()).toBe('● 已覆寫 Overridden')
+    expect(wrapper.find('.ob--overridden .ob__text').text()).toBe('已覆寫 Overridden')
     await wrapper.find('button').trigger('click')
     await flushPromises()
     expect(clearEntryNameOverride).toHaveBeenCalledWith('e1')

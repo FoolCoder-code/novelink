@@ -66,7 +66,7 @@ describe('SlotField inherited look', () => {
   })
 })
 
-describe('SlotField project tag', () => {
+describe('SlotField origin row', () => {
   const sfc = readFileSync(resolve(process.cwd(), 'src/components/slots/SlotField.vue'), 'utf8')
   const rule = (selector: string) => {
     const start = sfc.indexOf(`\n${selector} {`)
@@ -77,7 +77,8 @@ describe('SlotField project tag', () => {
     expect(rule('.nl-slot__head')).toMatch(/gap:\s*var\(--space-2\)/)
   })
 
-  it('aligns the tag baseline with the title', () => {
-    expect(sfc).toMatch(/\.nl-slot__head > \.nl-tag \{ align-self: baseline; \}/)
+  it('keeps the origin row below the title with the button beside the badge', () => {
+    expect(rule('.nl-slot__state')).toMatch(/display:\s*flex/)
+    expect(rule('.nl-slot__state')).not.toMatch(/space-between/)
   })
 })

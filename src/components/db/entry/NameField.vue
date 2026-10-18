@@ -8,8 +8,9 @@ import {
   type EntrySource,
 } from '@/api/world'
 import { useLabel } from '@/i18n/label'
+import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
-import OriginBadge from '@/components/OriginBadge.vue'
+import OriginBadge, { type Origin } from '@/components/OriginBadge.vue'
 
 const props = withDefaults(defineProps<{ entryId: string; name: string; source?: EntrySource }>(), {
   source: 'own',
@@ -21,6 +22,7 @@ const bilingual = useLabel()
 const genericError = () => bilingual('操作失敗，請再試一次', 'Operation failed, please try again')
 
 const toast = useToastStore()
+const session = useSessionStore()
 const inputId = `${useId()}-name`
 const text = ref(props.name)
 const busy = ref(false)
@@ -29,6 +31,12 @@ const invalid = ref(false)
 // A group entry shows the group's name until the project overrides it.
 const inherited = computed(() => props.source === 'group')
 const overridden = computed(() => props.source === 'overridden')
+const origin = computed<Origin>(() => {
+  if (overridden.value) return 'overridden'
+  if (inherited.value) return 'group'
+  return session.scope === 'group' ? 'group' : 'project'
+})
+const current = computed(() => origin.value === session.scope)
 
 watch(
   () => props.name,
@@ -104,8 +112,9 @@ async function revertOverride() {
   <div class="nf">
     <div class="nf__head">
       <label class="nl-label" :for="inputId">{{ bilingual('名稱', 'Name') }}</label>
-      <OriginBadge v-if="inherited" origin="group" />
-      <span v-else-if="overridden" class="nf__mark">● {{ bilingual('已覆寫', 'Overridden') }}</span>
+    </div>
+    <div class="nf__state">
+      <OriginBadge :origin="origin" :current="current" />
       <button
         v-if="inherited"
         type="button"
@@ -140,19 +149,15 @@ async function revertOverride() {
 <style scoped>
 .nf {
   display: grid;
+  align-content: start;
   gap: var(--space-2);
   min-width: 0;
 }
-.nf__head {
+.nf__state {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-}
-.nf__mark {
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--ink-muted);
 }
 .nf :focus-visible {
   outline: 2px solid var(--focus-ring);

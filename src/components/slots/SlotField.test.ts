@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SlotKind } from '@/api/world'
 import { SLOT_KIND_LABELS } from '@/db/slots'
 import SlotField from './SlotField.vue'
+import { useSessionStore } from '@/stores/session'
+import type { SessionInfo } from '@/api/session'
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -34,7 +36,13 @@ function mountSlot(props: Partial<InstanceType<typeof SlotField>['$props']> = {}
   })
 }
 
+function setScope(kind: 'group' | 'project') {
+  useSessionStore().info = { kind } as SessionInfo
+}
+
 describe('SlotField', () => {
+  beforeEach(() => setScope('project'))
+
   it('points the label at the control', () => {
     const wrapper = mountSlot()
     const control = wrapper.find('input')
@@ -59,18 +67,34 @@ describe('SlotField', () => {
     expect(marker.attributes('aria-hidden')).toBe('true')
   })
 
-  it('shows no state markers or buttons for own or undefined state', () => {
-    const wrapper = mountSlot({ state: 'own' })
-    expect(wrapper.find('.nl-slot__state').exists()).toBe(false)
-    expect(wrapper.find('button').exists()).toBe(false)
-    expect(wrapper.find('input').attributes('disabled')).toBeUndefined()
-    expect(mountSlot().find('.nl-slot__state').exists()).toBe(false)
+  it('puts the origin indicator below the label row, not beside it', () => {
+    const wrapper = mountSlot({ state: 'inherited', groupName: '灰港群組' })
+    const head = wrapper.find('.nl-slot__head')
+    expect(head.find('.ob').exists()).toBe(false)
+    expect(head.find('.nl-slot__type').exists()).toBe(true)
+    const row = wrapper.find('.nl-slot__state')
+    expect(head.element.nextElementSibling).toBe(row.element)
+    expect(row.find('.ob').exists()).toBe(true)
+  })
+
+  it('keeps the override or revert button right beside the indicator', () => {
+    const inherited = mountSlot({ state: 'inherited', groupName: '灰港群組' }).find('.nl-slot__state')
+    expect(inherited.element.children[0].classList).toContain('ob')
+    expect(inherited.element.children[1].tagName).toBe('BUTTON')
+    const overridden = mountSlot({ state: 'overridden' }).find('.nl-slot__state')
+    expect(overridden.element.children[0].classList).toContain('ob')
+    expect(overridden.element.children[1].tagName).toBe('BUTTON')
+  })
+
+  it('offers no button for own fields', () => {
+    expect(mountSlot({ state: 'own' }).findAll('button')).toHaveLength(0)
+    expect(mountSlot().findAll('button')).toHaveLength(0)
   })
 
   it('disables the field and offers Override when inherited', async () => {
     const wrapper = mountSlot({ state: 'inherited', groupName: '灰港群組' })
     expect(wrapper.find('.ob--group .ob__text').text()).toBe('灰港群組')
-    expect(wrapper.find('.ob--group .ob__arrow').exists()).toBe(true)
+    expect(wrapper.find('.ob--group .ob__icon').classes()).toContain('lucide-arrow-down-to-line')
     expect(wrapper.find('input').element.disabled).toBe(true)
     await wrapper.find('button').trigger('click')
     expect(wrapper.find('button').text()).toBe('覆寫 Override')
@@ -84,7 +108,7 @@ describe('SlotField', () => {
 
   it('makes the field editable and offers Revert when overridden', async () => {
     const wrapper = mountSlot({ state: 'overridden' })
-    expect(wrapper.find('.nl-slot__mark').text()).toBe('● 已覆寫 Overridden')
+    expect(wrapper.find('.ob--overridden .ob__text').text()).toBe('已覆寫 Overridden')
     expect(wrapper.find('input').element.disabled).toBe(false)
     await wrapper.find('button').trigger('click')
     expect(wrapper.find('button').text()).toBe('還原 Revert')
@@ -112,22 +136,28 @@ describe('SlotField', () => {
 
   it('tags a project field 專案 and offers no override or revert', () => {
     const wrapper = mountSlot({ project: true, state: 'own' })
-    expect(wrapper.find('.ob--project .ob__text').text()).toBe('專案 Project')
-    expect(wrapper.find('.nl-slot__state').exists()).toBe(false)
+    expect(wrapper.find('.ob--project.ob--current .ob__text').text()).toBe('專案 Project')
     expect(wrapper.findAll('button')).toHaveLength(0)
     expect(wrapper.find('input').attributes('disabled')).toBeUndefined()
   })
 
-  it('tags an overridden definition 欄位已覆寫 Slot overridden next to a project tag and not for others', () => {
-    expect(mountSlot({ state: 'inherited', groupName: '群組', slotOverridden: true }).find('.nl-tag').text()).toBe('欄位已覆寫 Slot overridden')
-    expect(mountSlot({ project: true, slotOverridden: true }).findAll('.nl-tag').map((t) => t.text())).toEqual(['欄位已覆寫 Slot overridden'])
-    expect(mountSlot({ project: true, slotOverridden: true }).find('.ob--project').exists()).toBe(true)
-    expect(mountSlot({ state: 'inherited', groupName: '群組' }).find('.nl-tag').exists()).toBe(false)
+  it('shows the project view badges in accent for own and project fields and gray for group fields', () => {
+    expect(mountSlot({ state: 'own' }).find('.ob--project.ob--current').exists()).toBe(true)
+    expect(mountSlot({ state: 'inherited', groupName: '群組' }).find('.ob--group.ob--current').exists()).toBe(false)
+    expect(mountSlot({ state: 'inherited', groupName: '群組' }).find('.ob--group').exists()).toBe(true)
   })
 
-  it('shows no project tag for a group or own field', () => {
-    expect(mountSlot({ state: 'inherited', groupName: '群組' }).find('.nl-tag').exists()).toBe(false)
-    expect(mountSlot({ state: 'inherited', groupName: '群組' }).find('.ob--project').exists()).toBe(false)
-    expect(mountSlot({ state: 'own' }).find('.nl-tag').exists()).toBe(false)
+  it('shows the group view badge in accent for the group own field', () => {
+    setScope('group')
+    const wrapper = mountSlot({ state: 'own' })
+    expect(wrapper.find('.ob--group.ob--current .ob__text').text()).toBe('群組 Group')
+    expect(wrapper.find('.ob--project').exists()).toBe(false)
+  })
+
+  it('tags an overridden definition 欄位已覆寫 Slot overridden as an overridden badge', () => {
+    const wrapper = mountSlot({ project: true, slotOverridden: true })
+    expect(wrapper.find('.ob--overridden .ob__text').text()).toBe('欄位已覆寫 Slot overridden')
+    expect(wrapper.find('.ob--project').exists()).toBe(false)
+    expect(wrapper.find('.nl-tag').exists()).toBe(false)
   })
 })
