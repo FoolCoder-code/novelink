@@ -16,6 +16,8 @@ const props = defineProps<{
   modelValue: DateDraft
   /** Accessible name of the side, for example `開始 Start`. Each part reads as `name` + part name. */
   name: string
+  /** Id of the year input, so a visible label can point at it. */
+  inputId?: string
   disabled?: boolean
   invalid?: boolean
 }>()
@@ -60,6 +62,7 @@ function step(part: DatePart, delta: number) {
         @click="step(part, -1)"
       >−</button>
       <input
+        :id="part.key === 'year' ? inputId : undefined"
         class="nl-input tef__num"
         type="number"
         inputmode="numeric"
@@ -92,4 +95,5 @@ function step(part: DatePart, delta: number) {
 .tef__step { width: 24px; min-width: 24px; padding: 0; }
 .tef__num { width: 100%; min-width: 0; padding: 0 4px; text-align: center; font-family: var(--font-mono); font-size: 11px; appearance: textfield; -moz-appearance: textfield; }
 .tef__num::-webkit-inner-spin-button, .tef__num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.tef__num[aria-invalid='true'] { border-color: var(--danger); }
 </style>
