@@ -49,7 +49,7 @@ describe('FontSizeSwitch', () => {
       '特大 Extra large',
     ])
     expect(w.get('[role="radiogroup"]').attributes('aria-labelledby')).toBe('settings-font-size')
-    expect(w.get('#settings-font-size').text()).toBe('字型大小 Font size')
+    expect(w.get('#settings-font-size').text()).toBe('介面縮放 Interface scale')
     expect(w.get('[role="radiogroup"]').attributes('aria-describedby')).toBe('settings-font-size-note')
     expect(w.get('#settings-font-size-note').text()).toBe('縮放整個介面 Scales the whole interface')
     expect(radios(w)[1]!.attributes('aria-checked')).toBe('true')
