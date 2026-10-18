@@ -59,6 +59,15 @@ function isMissing(id: string): boolean {
   return props.lookup !== undefined && nameOf(id) === undefined
 }
 
+/** Inherited (disabled) relations stay inert, so their targets are not opened from here. */
+function canOpen(id: string): boolean {
+  return !props.disabled && props.lookup?.open !== undefined && !isMissing(id)
+}
+
+function openEntry(id: string) {
+  props.lookup?.open?.(id)
+}
+
 function remember(entries: EntryRef[]) {
   if (entries.length === 0) return
   const next = { ...seen.value }
@@ -180,7 +189,8 @@ onBeforeUnmount(() => {
         :class="{ 'nl-relation__pill--missing': isMissing(id) }"
         :title="isMissing(id) ? id : undefined"
       >
-        <span>{{ pillText(id) }}</span>
+        <button v-if="canOpen(id)" type="button" class="nl-relation__open" @click="openEntry(id)">{{ pillText(id) }}</button>
+        <span v-else>{{ pillText(id) }}</span>
         <button
           v-if="editable && multiple"
           type="button"
@@ -267,6 +277,16 @@ onBeforeUnmount(() => {
   border-style: dashed;
   color: var(--ink-muted);
 }
+.nl-relation__open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
 .nl-relation__input {
   flex: 1 1 120px;
   min-width: 0;
@@ -286,6 +306,7 @@ onBeforeUnmount(() => {
   color: var(--ink-disabled);
 }
 .nl-relation__input:focus-visible,
+.nl-relation__open:focus-visible,
 .nl-pill__x:focus-visible,
 .nl-relation__option:focus-visible {
   outline: 2px solid var(--focus-ring);

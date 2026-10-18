@@ -239,4 +239,20 @@ describe('RelationField', () => {
     const plain = mountField(null, {}, { lookup: makeLookup() })
     expect(input(plain).attributes('aria-label')).toBeUndefined()
   })
+  it('opens a selected target from its pill when the lookup can open entries', async () => {
+    const open = vi.fn()
+    const wrapper = mountField(['e1', 'e2'], { multiple: true }, { lookup: { ...makeLookup({ e1: '灰港商會', e2: '船工公會' }), open } })
+    const links = wrapper.findAll('.nl-relation__open')
+    expect(links.map((link) => link.text())).toEqual(['灰港商會', '船工公會'])
+    await links[1].trigger('click')
+    expect(open).toHaveBeenCalledWith('e2')
+  })
+
+  it('shows no open control without an open handler, for a missing entry, or on a disabled field', () => {
+    expect(mountField(['e1'], { multiple: true }, { lookup: makeLookup({ e1: '灰港商會' }) }).find('.nl-relation__open').exists()).toBe(false)
+    const open = vi.fn()
+    const lookup = { ...makeLookup({ e1: '灰港商會' }), open }
+    expect(mountField(['ghost'], { multiple: true }, { lookup }).find('.nl-relation__open').exists()).toBe(false)
+    expect(mountField(['e1'], { multiple: true }, { lookup, disabled: true }).find('.nl-relation__open').exists()).toBe(false)
+  })
 })

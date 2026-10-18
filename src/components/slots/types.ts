@@ -12,6 +12,8 @@ export interface EntryRef {
 export interface RelationLookup {
   names: Record<string, string>
   search: (query: string, typeId: string | null) => Promise<EntryRef[]>
+  /** Opens the target entry. Without it, selected relation names are plain text. */
+  open?: (id: string) => void
 }
 
 /** Props shared by every field component in `fields/`. */
