@@ -123,6 +123,17 @@ describe('buildLayout placement', () => {
     expect(rows).toEqual({ a: 0, b: 1, c: 0 })
     expect(layout.lanes[0].rows).toBe(2)
   })
+
+  it('keeps a range ending 12/31 23:00 and one starting 1/1 00:00 in the same row', () => {
+    const endsAtNewYearsEve: EventDate = { year: 4, month: 12, day: 31, hour: 23 }
+    const layout = buildLayout(
+      [ev('test', 'Test', d(4, 1, 1), 'l1', endsAtNewYearsEve), ev('boom', '爆破', d(5, 1, 1), 'l1', d(7, 1, 1))],
+      lanes,
+    )
+    const rows = Object.fromEntries(layout.lanes[0].items.map((p) => [p.event.event.id, p.row]))
+    expect(rows).toEqual({ test: 0, boom: 0 })
+    expect(layout.lanes[0].rows).toBe(1)
+  })
 })
 
 describe('buildLayout scales', () => {
