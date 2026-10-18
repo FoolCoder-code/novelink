@@ -1044,7 +1044,7 @@ onMounted(async () => {
         >{{ label('新增軌道', 'Add lane') }}</button>
         <button
           type="button"
-          class="nl-btn nl-btn--sm"
+          class="nl-btn nl-btn--sm tlv__new"
           :class="panelOpen || laneFormOpen ? 'nl-btn--secondary' : 'nl-btn--primary'"
           @click="openCreate"
         >{{ label('新增事件', 'New event') }}</button>
@@ -1324,16 +1324,22 @@ onMounted(async () => {
         </RouterLink>
       </template>
     </section>
+    <p v-else class="tlv__panel-hint">
+      {{ label('選取一個事件，或按「新增事件」/「新增軌道」', 'Select an event, or use "New event" or "Add lane"') }}
+    </p>
   </Teleport>
 </template>
 
 <style scoped>
 .tlv { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 0; }
 .tlv__head { border-bottom: 1px solid var(--border); }
-.tlv__bar { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
+.tlv__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-3) var(--space-4); }
+.tlv__bar > .nl-btn { flex: none; }
 .tlv__legend { padding: 0 var(--space-4) var(--space-2); }
-.tlv__title { margin: 0; font-size: 16px; font-weight: 600; color: var(--ink); }
-.tlv__spacer { flex: 1; }
+.tlv__title { flex: none; margin: 0; font-size: 16px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.tlv__spacer { flex: 1 1 0; min-width: 0; }
+.tlv__scale, .tlv__zoom { flex: none; }
+.tlv__panel-hint { margin: 0; padding: var(--space-4); color: var(--ink-muted); font-size: 13px; }
 .tlv__zoom { display: inline-flex; align-items: center; gap: 2px; }
 .tlv__zoom-value { min-width: 40px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; text-align: center; font-variant-numeric: tabular-nums; }
 .tlv__scale { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface-0); }

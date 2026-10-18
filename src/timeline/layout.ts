@@ -5,8 +5,13 @@ import { clampStart, pxPerYear, tickLabel, ticksPerYear, unitIndex, unitStart, t
 const MARKER_PX = 28
 const CHAR_PX = 12
 const GAP_PX = 8
-/** A point marker plus its label, which ends 48px below the row top. The row gap is the room below that. */
-const ROW_FOOTPRINT_PX = 48
+/** A point marker plus its label, which ends 48px below the block top. */
+const POINT_FOOTPRINT_PX = 48
+const RANGE_BLOCK_PX = 28
+/** Height of one event block: the taller of a point with its label and a range bar. */
+export const BLOCK_PX = Math.max(POINT_FOOTPRINT_PX, RANGE_BLOCK_PX)
+/** Row pitch before the gap was counted from the block height. Saved gaps convert from it. */
+export const LEGACY_PITCH_PX = 48
 export const DEFAULT_ROW_GAP = 8
 
 export interface PlacedEvent {
@@ -37,7 +42,7 @@ export interface TimelineLayout {
   to: number
   pxPerYear: number
   width: number
-  /** Vertical pitch of one stacking row, footprint plus the row gap. */
+  /** Vertical pitch of one stacking row: block height plus the row gap. */
   rowPx: number
   ticks: TimelineTick[]
   lanes: LaneLayout[]
@@ -51,7 +56,7 @@ export interface TickWindow {
 
 /**
  * Lays out scheduled events on a year axis at the scale and zoom, one row group per lane. Unscheduled events are left
- * out. With a window, only the ticks in it are built, plus the unit on each edge. The row gap sets the stacking pitch.
+ * out. With a window, only the ticks in it are built, plus the unit on each edge. The row gap is the space between blocks.
  */
 export function buildLayout(
   events: EffectiveEvent[],
@@ -79,7 +84,7 @@ export function buildLayout(
   if (unlaned?.length) laneLayouts.push(layoutLane(null, unlaned, from, px))
 
   const ticks = window ? windowTicks(from, to, scale, window) : ticksBetween(from, to, scale)
-  return { from, to, pxPerYear: px, width: (to - from) * px, rowPx: ROW_FOOTPRINT_PX + rowGap, ticks, lanes: laneLayouts }
+  return { from, to, pxPerYear: px, width: (to - from) * px, rowPx: BLOCK_PX + rowGap, ticks, lanes: laneLayouts }
 }
 
 function windowTicks(from: number, to: number, scale: Scale, { start, years }: TickWindow): TimelineTick[] {
