@@ -3,9 +3,9 @@ import type { GraphEdge } from '@/api/graph'
 import { DIMMED_ALPHA, edgeAlpha, litNodeIds, nodeAlpha } from './emphasis'
 
 const edges: GraphEdge[] = [
-  { id: '1', sourceId: 'a', targetId: 'b', kind: 'k', bidirectional: false },
-  { id: '2', sourceId: 'c', targetId: 'a', kind: 'k', bidirectional: true },
-  { id: '3', sourceId: 'c', targetId: 'd', kind: 'k', bidirectional: false },
+  { id: '1', sourceId: 'a', targetId: 'b', kind: 'k', bidirectional: false, aliasesEnabled: true },
+  { id: '2', sourceId: 'c', targetId: 'a', kind: 'k', bidirectional: true, aliasesEnabled: true },
+  { id: '3', sourceId: 'c', targetId: 'd', kind: 'k', bidirectional: false, aliasesEnabled: true },
 ]
 
 describe('selection emphasis', () => {

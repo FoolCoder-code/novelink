@@ -12,7 +12,7 @@ import type { IdRef, IdResolution, Resolution } from '@/api/mention'
 import type { EffectiveEntry, EntryType, Slot, TypeHealth } from '@/api/world'
 import { validateDatetime, type DateTimeParts, type Ruleset } from '@/db/calendar'
 import { sceneOrder, type SampleWorld } from './fixtures'
-import { withOverlayReads } from './overlay'
+import { viewOf, withOverlayReads } from './overlay'
 import { entryRelationsInherit, entryRelationsInherited, entryRelationsRestore, relationAliasAdd, relationAliasDelete, relationAliasRename, relationDelete, relationSetAliasesEnabled } from './inherit'
 import { entryNameOverrideClear, entryNameOverrideSet, eventOverridesApply } from './overrides'
 
@@ -286,12 +286,13 @@ function graphData(world: SampleWorld): GraphData {
       source: entry.source,
       hasImage: entry.id === 'e-linmo',
     })),
-    edges: world.relations.map((relation) => ({
+    edges: viewOf(world).relations.map((relation) => ({
       id: relation.id,
       sourceId: relation.sourceEntryId,
       targetId: relation.targetEntryId,
       kind: relation.kind,
       bidirectional: relation.bidirectional,
+      aliasesEnabled: relation.aliasesEnabled,
     })),
   }
 }

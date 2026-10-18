@@ -49,8 +49,8 @@ const graph: GraphData = {
   version: 'v1',
   nodes: [node('a', 'char', '林默'), node('b', 'loc', '灰港'), node('c', 'char', '沈舟')],
   edges: [
-    { id: 'e1', sourceId: 'a', targetId: 'b', kind: '出身', bidirectional: false },
-    { id: 'e2', sourceId: 'a', targetId: 'c', kind: '同伴', bidirectional: false },
+    { id: 'e1', sourceId: 'a', targetId: 'b', kind: '出身', bidirectional: false, aliasesEnabled: true },
+    { id: 'e2', sourceId: 'a', targetId: 'c', kind: '同伴', bidirectional: false, aliasesEnabled: true },
   ],
 }
 

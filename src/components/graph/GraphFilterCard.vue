@@ -22,10 +22,12 @@ const props = defineProps<{
   settings: GraphSettings
   types: TypeRow[]
   kinds: KindRow[]
+  showAliasesOff: boolean
 }>()
 
 const emit = defineEmits<{
   change: [patch: GraphSettingsPatch]
+  aliasesOff: [shown: boolean]
   relayout: []
   reset: []
 }>()
@@ -126,6 +128,15 @@ function numberOf(event: Event): number {
           @change="setFilter('showOrphans', ($event.target as HTMLInputElement).checked)"
         />
         <span class="graph-card__name">{{ label('顯示孤立條目', 'Show orphans') }}</span>
+      </label>
+      <label class="graph-card__row">
+        <input
+          type="checkbox"
+          data-testid="aliases-off"
+          :checked="showAliasesOff"
+          @change="emit('aliasesOff', ($event.target as HTMLInputElement).checked)"
+        />
+        <span class="graph-card__name">{{ label('顯示停用稱呼的關係', 'Show relations with aliases off') }}</span>
       </label>
     </details>
 

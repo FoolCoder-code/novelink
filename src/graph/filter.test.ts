@@ -12,10 +12,10 @@ const data: GraphData = {
   version: 'v1',
   nodes: [node('a', 'char', '林默'), node('b', 'loc', '灰港'), node('c', 'char', 'Ann'), node('d', 'item', 'Lamp'), node('e', 'char', 'Lonely')],
   edges: [
-    { id: 'e1', sourceId: 'a', targetId: 'b', kind: '出身', bidirectional: false },
-    { id: 'e2', sourceId: 'b', targetId: 'c', kind: '駐地', bidirectional: true },
-    { id: 'e3', sourceId: 'c', targetId: 'd', kind: '持有', bidirectional: false },
-    { id: 'e4', sourceId: 'a', targetId: 'ghost', kind: '同伴', bidirectional: false },
+    { id: 'e1', sourceId: 'a', targetId: 'b', kind: '出身', bidirectional: false, aliasesEnabled: true },
+    { id: 'e2', sourceId: 'b', targetId: 'c', kind: '駐地', bidirectional: true, aliasesEnabled: true },
+    { id: 'e3', sourceId: 'c', targetId: 'd', kind: '持有', bidirectional: false, aliasesEnabled: true },
+    { id: 'e4', sourceId: 'a', targetId: 'ghost', kind: '同伴', bidirectional: false, aliasesEnabled: true },
   ],
 }
 

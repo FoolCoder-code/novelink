@@ -14,7 +14,7 @@ const types = [
 const kinds = [{ kind: '出身', count: 1 }]
 
 function mountCard(current: GraphSettings = settings) {
-  return mount(GraphFilterCard, { props: { settings: current, types, kinds } })
+  return mount(GraphFilterCard, { props: { settings: current, types, kinds, showAliasesOff: false } })
 }
 
 beforeEach(() => setActivePinia(createPinia()))
@@ -33,6 +33,14 @@ describe('GraphFilterCard', () => {
     expect((typeBoxes[1].element as HTMLInputElement).checked).toBe(false)
     await typeBoxes[1].setValue(true)
     expect(wrapper.emitted('change')?.[0]).toEqual([{ filters: { typeIds: [] } }])
+  })
+
+  it('hides aliases-off relations by default and reports the toggle', async () => {
+    const wrapper = mountCard()
+    const toggle = wrapper.find('input[data-testid="aliases-off"]')
+    expect((toggle.element as HTMLInputElement).checked).toBe(false)
+    await toggle.setValue(true)
+    expect(wrapper.emitted('aliasesOff')?.[0]).toEqual([true])
   })
 
   it('emits a force patch from a slider', async () => {

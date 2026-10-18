@@ -17,6 +17,8 @@ export interface GraphEdge {
   targetId: string
   kind: string
   bidirectional: boolean
+  /** False when the relation's alias values are off. The graph hides these edges unless asked. */
+  aliasesEnabled: boolean
 }
 
 /** Equal versions mean the cached nodes and edges are still current. */

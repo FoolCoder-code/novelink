@@ -24,8 +24,8 @@ const nodes: PlanNode[] = [
   { id: 'c', name: '沈舟', shape: 'circle', color: 'entity-character', hasImage: false, x: 0, y: 200 },
 ]
 const edges: PlanEdge[] = [
-  { id: 'e1', sourceId: 'a', targetId: 'b', kind: '出身', bidirectional: false },
-  { id: 'e2', sourceId: 'c', targetId: 'a', kind: '同伴', bidirectional: true },
+  { id: 'e1', sourceId: 'a', targetId: 'b', kind: '出身', bidirectional: false, aliasesEnabled: true },
+  { id: 'e2', sourceId: 'c', targetId: 'a', kind: '同伴', bidirectional: true, aliasesEnabled: true },
 ]
 
 const nodeCmds = (cmds: DrawCommand[]) => cmds.filter((c): c is Extract<DrawCommand, { op: 'node' }> => c.op === 'node')
@@ -40,7 +40,7 @@ describe('buildDrawPlan', () => {
 
   it('dims nodes and edges outside the selection to 0.4', () => {
     const far: PlanNode = { id: 'z', name: 'far', shape: 'hexagon', color: 'entity-faction', hasImage: false, x: -100, y: -100 }
-    const plan = buildDrawPlan({ nodes: [...nodes, far], edges: [...edges, { id: 'e3', sourceId: 'b', targetId: 'z', kind: 'k', bidirectional: false }], selectedId: 'a', display }, view, size)
+    const plan = buildDrawPlan({ nodes: [...nodes, far], edges: [...edges, { id: 'e3', sourceId: 'b', targetId: 'z', kind: 'k', bidirectional: false, aliasesEnabled: true }], selectedId: 'a', display }, view, size)
     expect(nodeCmds(plan).map((c) => c.alpha)).toEqual([1, 1, 1, 0.4])
     expect(edgeCmds(plan).map((c) => c.alpha)).toEqual([1, 1, 0.4])
   })
@@ -112,6 +112,7 @@ describe('parallel edges', () => {
     targetId,
     kind: id,
     bidirectional,
+    aliasesEnabled: true,
   })
   const plan = (edges: PlanEdge[]) => buildDrawPlan({ nodes: pair, edges, selectedId: null, display }, view, size)
   const arcs = (cmds: DrawCommand[]) => cmds.filter((c): c is Extract<DrawCommand, { op: 'edge' }> => c.op === 'edge')
