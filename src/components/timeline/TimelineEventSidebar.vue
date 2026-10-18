@@ -147,10 +147,11 @@ function setSort(value: string) {
 </template>
 
 <style scoped>
-.tls { display: flex; flex-direction: column; gap: var(--space-3); height: 100%; min-height: 0; min-width: 0; }
-.tls__body { display: flex; flex: 1; flex-direction: column; gap: var(--space-3); min-height: 0; overflow: auto; }
+.tls { display: flex; flex-direction: column; gap: var(--space-3); height: 100%; min-height: 0; min-width: 0; padding: var(--space-3); }
+.tls__body { display: flex; flex: 1; flex-direction: column; gap: var(--space-3); min-height: 0; margin: calc(var(--space-1) * -1); padding: var(--space-1); overflow: auto; }
 .tls__title { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink); }
 .tls__filters { display: flex; flex-direction: column; gap: var(--space-2); }
+.tls__filters .nl-input { width: 100%; min-width: 0; box-sizing: border-box; }
 .tls__count { margin: 0; font-size: 12px; color: var(--ink-muted); }
 .tls__group-title { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-2) 0 0; font-size: 12px; font-weight: 600; color: var(--ink-muted); }
 .tls__list { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }

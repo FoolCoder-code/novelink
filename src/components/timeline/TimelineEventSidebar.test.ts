@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -24,6 +26,14 @@ function ev(id: string, title: string, start: EventDate | null, laneId: string |
     updatedAt: 0,
   }
   return { event, source, overriddenFields: [] }
+}
+
+/** The declarations of the first rule whose selector is exactly `selector` in this component's style block. */
+function declarations(selector: string): string {
+  const source = readFileSync(join(process.cwd(), 'src/components/timeline/TimelineEventSidebar.vue'), 'utf8')
+  const styles = source.slice(source.indexOf('<style scoped>'), source.indexOf('</style>'))
+  const escaped = selector.replace(/[.>\s]/g, (c) => `\\${c}`)
+  return styles.match(new RegExp(`(?:^|\\n|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`))?.[1] ?? ''
 }
 
 const lanes: Lane[] = [
@@ -180,5 +190,20 @@ describe('TimelineEventSidebar filters', () => {
     await wrapper.find('select[aria-label^="篩選排程"]').setValue('scheduled')
     expect(titles(wrapper)).toEqual(['alpha', 'Delta', 'Beta'])
     wrapper.unmount()
+  })
+})
+
+describe('TimelineEventSidebar spacing', () => {
+  it('keeps the panel edge inset by space-3 so the title is not flush', () => {
+    expect(declarations('.tls')).toMatch(/padding: var\(--space-3\)/)
+  })
+
+  it('makes every filter control fill the inset width', () => {
+    expect(declarations('.tls__filters .nl-input')).toMatch(/width: 100%/)
+  })
+
+  it('gives the scrolling list room for the 2px focus ring so it is not clipped', () => {
+    expect(declarations('.tls__body')).toMatch(/padding: var\(--space-1\)/)
+    expect(declarations('.tls__body')).toMatch(/margin: calc\(var\(--space-1\) \* -1\)/)
   })
 })
