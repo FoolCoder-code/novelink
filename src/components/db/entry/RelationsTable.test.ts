@@ -17,6 +17,7 @@ import {
   listRelationKinds,
   renameRelationAlias,
   restoreEntryRelations,
+  setRelationAliasesEnabled,
   setRelationBidirectional,
   updateRelationKind,
   type Relation,
@@ -147,6 +148,7 @@ beforeEach(() => {
   vi.mocked(updateRelationKind).mockResolvedValue(relations[0])
   vi.mocked(deleteRelation).mockResolvedValue()
   vi.mocked(setRelationBidirectional).mockResolvedValue(relations[0])
+  vi.mocked(setRelationAliasesEnabled).mockResolvedValue(relations[0])
   vi.mocked(addRelationAlias).mockResolvedValue({ id: 'ra9', relationId: 'r2', text: '新友', sort: 1, side: 'target' })
   vi.mocked(renameRelationAlias).mockResolvedValue({ id: 'ra2t', relationId: 'r2', text: '新稱', sort: 0, side: 'target' })
   vi.mocked(deleteRelationAlias).mockResolvedValue()
@@ -492,6 +494,10 @@ describe('RelationsTable two-way', () => {
     return row!.find('button[role="switch"]')
   }
 
+  function aliasSwitchIn(row: ReturnType<typeof rowFor>) {
+    return row!.find('[data-testid="aliases-switch"]')
+  }
+
   function aliasForm(row: ReturnType<typeof rowFor>) {
     return row!.find('form.rt__alias-form')
   }
@@ -500,6 +506,36 @@ describe('RelationsTable two-way', () => {
     const { wrapper } = await mountTable()
     expect(switchIn(rowFor(wrapper, '隸屬')).attributes('aria-checked')).toBe('false')
     expect(switchIn(rowFor(wrapper, '同伴')).attributes('aria-checked')).toBe('true')
+  })
+
+  it('turns a relation\'s aliases off and reloads', async () => {
+    const { wrapper } = await mountTable()
+    await aliasSwitchIn(rowFor(wrapper, '隸屬')).trigger('click')
+    await flushPromises()
+    expect(setRelationAliasesEnabled).toHaveBeenCalledWith('r1', false)
+    expect(listRelationEnds).toHaveBeenCalledTimes(2)
+  })
+
+  it('dims an alias-off block with a note and keeps its names readable', async () => {
+    vi.mocked(listRelationEnds).mockResolvedValue([
+      endOf({ ...relations[0], aliasesEnabled: false }),
+      endOf(relations[1]),
+    ])
+    const { wrapper } = await mountTable()
+    const row = rowFor(wrapper, '隸屬')!
+    expect(aliasSwitchIn(row).attributes('aria-checked')).toBe('false')
+    expect(row.find('.rt__names--off').exists()).toBe(true)
+    expect(row.text()).toContain('稱呼已停用 Aliases are off')
+    expect(row.text()).toContain('商會信差')
+    expect(rowFor(wrapper, '同伴')!.find('.rt__names--off').exists()).toBe(false)
+  })
+
+  it('shows no alias switch on a locked group relation, only its state', async () => {
+    vi.mocked(listRelationEnds).mockResolvedValue([endOf({ ...relations[0], origin: 'group', aliasesEnabled: false })])
+    const { wrapper } = await mountTable()
+    const row = wrapper.findAll('tbody tr').find((tr) => tr.text().includes('隸屬'))!
+    expect(aliasSwitchIn(row).exists()).toBe(false)
+    expect(row.text()).toContain('稱呼已停用 Aliases are off')
   })
 
   it('turns a relation two-way and reloads', async () => {
