@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const { call } = vi.hoisted(() => ({ call: vi.fn() }))
@@ -81,11 +81,10 @@ const readRepo = (path: string) => readFileSync(`${process.cwd()}/${path}`, 'utf
 const timelineSource = readRepo('src/api/timeline.ts')
 const libSource = readRepo('src-tauri/src/lib.rs')
 
-const rustCommands = [
-  ...readRepo('src-tauri/src/commands/relations_events.rs').matchAll(
-    /#\[tauri::command(?:\([^)]*\))?\]\s*pub\s+(?:async\s+)?fn\s+(\w+)/g,
-  ),
-].map((m) => m[1])
+const relationsEventsDir = 'src-tauri/src/commands/relations_events'
+const rustCommands = readdirSync(`${process.cwd()}/${relationsEventsDir}`).flatMap((file) =>
+  [...readRepo(`${relationsEventsDir}/${file}`).matchAll(/#\[tauri::command(?:\([^)]*\))?\]\s*pub\s+(?:async\s+)?fn\s+(\w+)/g)].map((m) => m[1]),
+)
 const wrapperCommands = [...timelineSource.matchAll(/call<[^>]*>\(\s*'(\w+)'/g)].map((m) => m[1])
 
 it('finds commands on both sides', () => {
