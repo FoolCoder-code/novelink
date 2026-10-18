@@ -23,29 +23,14 @@ import {
   restoreEntryRelations,
   setRelationBidirectional,
   updateRelationKind,
-  type Relation,
   type RelationAlias,
 } from '@/api/timeline'
-import { formatMention } from '@/db/mention'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
 import { recordSaved } from '@/stores/saveStamp'
 import { useToastStore } from '@/stores/toast'
 import OriginBadge from '@/components/OriginBadge.vue'
-
-type Direction = 'out' | 'in' | 'both'
-type AliasSide = RelationAlias['side']
-
-interface RelRow {
-  relation: Relation
-  ownSide: AliasSide | null
-  ownValues: RelationAlias[]
-  otherValues: RelationAlias[]
-  direction: Direction
-  otherId: string
-  editable: boolean
-}
-
+import { aliasMention, buildRelRows, otherOf, type Direction, type RelRow } from './relationRows'
 
 const props = defineProps<{ entryId: string; handle: string; inheritable?: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
@@ -269,16 +254,6 @@ function sameCounterpartCount(row: RelRow): number {
   return counterpartCounts.value.get(row.otherId) ?? 0
 }
 
-function otherOf(relation: Relation, id: string): string {
-  return relation.sourceEntryId === id ? relation.targetEntryId : relation.sourceEntryId
-}
-
-// Legacy 'source' rows on one-way relations are hidden.
-function valuesOn(relation: Relation, aliases: RelationAlias[], side: AliasSide | null): RelationAlias[] {
-  if (side === null) return []
-  return aliases.filter((a) => a.side === side && (relation.bidirectional || a.side !== 'source'))
-}
-
 async function load() {
   const id = props.entryId
   try {
@@ -294,20 +269,7 @@ async function load() {
     if (props.entryId !== id) return
     names.value = Object.fromEntries(found.map((n) => [n.id, n]))
     inherited.value = isInherited === true
-    rows.value = ends.map(({ relation, ownSide, otherSide, editable }, i) => {
-      const out = relation.sourceEntryId === id
-      const aliases = aliasLists[i]
-      const mySide: AliasSide = out ? 'source' : 'target'
-      return {
-        relation,
-        ownSide,
-        ownValues: valuesOn(relation, aliases, ownSide ?? mySide),
-        otherValues: valuesOn(relation, aliases, otherSide),
-        direction: relation.bidirectional ? 'both' : out ? 'out' : 'in',
-        otherId: otherOf(relation, id),
-        editable: editable === true,
-      }
-    })
+    rows.value = buildRelRows(id, ends, aliasLists)
   } catch (e) {
     if (props.entryId === id) toast.pushError(e)
   }
@@ -438,14 +400,8 @@ function isOneWaySource(row: RelRow): boolean {
   return !row.relation.bidirectional && row.relation.sourceEntryId === props.entryId && !isGroup(row)
 }
 
-// A side's values are held by the entry at that side. Index follows the side's sort order.
 function mentionFor(row: RelRow, alias: RelationAlias, index: number): string | null {
-  const otherHandle = names.value[row.otherId]?.handle
-  if (!otherHandle) return null
-  const iAmSource = row.relation.sourceEntryId === props.entryId
-  const heldByMe = (alias.side === 'source') === iAmSource
-  const [holder, other] = heldByMe ? [props.handle, otherHandle] : [otherHandle, props.handle]
-  return formatMention({ handle: holder, head: row.relation.kind, other, idx: index + 1 })
+  return aliasMention(row, alias, index, { entryId: props.entryId, handle: props.handle }, names.value)
 }
 
 async function copyMention(text: string) {
