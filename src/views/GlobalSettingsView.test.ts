@@ -136,6 +136,13 @@ describe('GlobalSettingsView tab contents', () => {
     expect(appearance.find('#inspector-persistent').exists()).toBe(false)
   })
 
+  it('Appearance ends with a timeline card that holds the event row gap', async () => {
+    const { wrapper } = await mountView('?tab=appearance')
+    const card = wrapper.get('#settings-panel-appearance section[aria-labelledby="settings-timeline"]')
+    expect(card.get('#settings-timeline').text()).toBe('時間軸 Timeline')
+    expect(card.findAll('[role="radio"]')).toHaveLength(6)
+  })
+
   it('shows the Appearance title once, in the tab', async () => {
     const { wrapper } = await mountView('?tab=appearance')
     const appearance = wrapper.get('#settings-panel-appearance')
