@@ -9,6 +9,7 @@ import type { EntrySummary } from '@/api/summary'
 import { createEntry, type EntrySource, type Slot } from '@/api/world'
 import { parseOptions, parseValue, summarizeValue, type Options, type Value } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
+import { systemTypeTitle } from '@/db/typeTitle'
 import type { MenuItem } from '@/composables/menuModel'
 import { useEntryMenu } from '@/composables/useEntryMenu'
 import { useEntryNavigation } from '@/composables/useEntryNavigation'
@@ -278,7 +279,7 @@ async function create() {
     <template v-if="type">
       <header class="el__head">
         <div class="el__heading">
-          <h1 class="el__title">{{ type.entryType.name }}</h1>
+          <h1 class="el__title">{{ systemTypeTitle(type.entryType, label) }}</h1>
           <span class="el__count">{{ count }} ENTRIES</span>
           <span
             v-if="typeInherited > 0"
