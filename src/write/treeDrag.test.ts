@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ManuscriptNode, NodeKind } from '@/api/manuscript'
-import { dropTargetAt, isWithin, resolveTarget, rowZone, type DropIndicator } from './treeDrag'
+import { dropTargetAt, isWithin, outdentTarget, resolveTarget, rowZone, type DropIndicator } from './treeDrag'
 
 function node(id: string, kind: NodeKind, parentId: string | null, sort = 0): ManuscriptNode {
   return { id, parentId, kind, title: id, bodyJson: null, wordCount: 0, wordCountAll: 0, sort }
@@ -144,5 +144,20 @@ describe('dropTargetAt', () => {
 
   it('returns null for an unknown row', () => {
     expect(at('c1', 'nope', 20)).toBeNull()
+  })
+})
+
+describe('outdentTarget', () => {
+  it('moves a chapter out of its volume to root, just after the volume', () => {
+    expect(outdentTarget(tree, 'c1')).toEqual({ parentId: null, index: 1, indicator: 'after', rowId: 'v1' })
+  })
+
+  it('refuses a scene, which must stay in its chapter', () => {
+    expect(outdentTarget(tree, 's1')).toBeNull()
+  })
+
+  it('refuses nodes that have no parent', () => {
+    expect(outdentTarget(tree, 'c2')).toBeNull()
+    expect(outdentTarget(tree, 'v1')).toBeNull()
   })
 })

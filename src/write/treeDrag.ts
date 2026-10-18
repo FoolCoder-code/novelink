@@ -99,3 +99,12 @@ export function dropTargetAt(pointer: DropPointer): DropTarget | null {
   const edge = zone === 'middle' ? (offsetY < rowHeight / 2 ? 'before' : 'after') : zone
   return resolveTarget(nodes, draggedId, rowId, edge)
 }
+
+/** Moves a chapter out of its volume to root, just after the volume. Scenes stay in their chapter. */
+export function outdentTarget(nodes: ManuscriptNode[], nodeId: string): DropTarget | null {
+  const node = nodes.find((candidate) => candidate.id === nodeId)
+  const parent = node?.parentId ? nodes.find((candidate) => candidate.id === node.parentId) : undefined
+  if (node?.kind !== 'chapter' || !parent) return null
+  const siblings = siblingsExcluding(nodes, null, nodeId)
+  return { parentId: null, index: siblings.findIndex((sibling) => sibling.id === parent.id) + 1, indicator: 'after', rowId: parent.id }
+}
