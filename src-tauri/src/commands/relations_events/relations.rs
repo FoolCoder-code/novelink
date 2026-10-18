@@ -74,11 +74,12 @@ pub fn relation_update_kind_impl(
 pub fn relation_set_aliases_enabled_impl(
     sessions: &Sessions,
     label: &str,
+    entry_id: &str,
     id: &str,
     enabled: bool,
 ) -> Result<Relation, IpcError> {
     sessions.with(label, |s| {
-        Ok(relation_overlay::set_aliases_enabled(s.conn(), id, enabled)?)
+        Ok(relation_overlay::set_aliases_enabled(s.conn(), entry_id, id, enabled)?)
     })
 }
 
@@ -169,10 +170,11 @@ pub fn relation_set_bidirectional(
 pub fn relation_set_aliases_enabled(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
+    entry_id: String,
     relation_id: String,
     enabled: bool,
 ) -> Result<Relation, IpcError> {
-    relation_set_aliases_enabled_impl(&state, window.label(), &relation_id, enabled)
+    relation_set_aliases_enabled_impl(&state, window.label(), &entry_id, &relation_id, enabled)
 }
 
 #[tauri::command(async)]
@@ -295,9 +297,11 @@ mod tests {
         let a = new_entry(&sessions, "g", "甲");
         let b = new_entry(&sessions, "g", "乙");
         let rel = relation_create_impl(&sessions, "g", &a, &b, "師徒", false).unwrap();
-        let off = relation_set_aliases_enabled_impl(&sessions, "g", &rel.id, false).unwrap();
+        let refused = relation_set_aliases_enabled_impl(&sessions, "g", &a, &rel.id, false);
+        assert_eq!(refused.unwrap_err().code, "invalid");
+        let off = relation_set_aliases_enabled_impl(&sessions, "g", &b, &rel.id, false).unwrap();
         assert!(!off.aliases_enabled);
-        assert!(relation_set_aliases_enabled_impl(&sessions, "g", "nope", false).is_err());
+        assert!(relation_set_aliases_enabled_impl(&sessions, "g", &b, "nope", false).is_err());
     }
 
     #[test]

@@ -427,7 +427,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let f = fixture(dir.path(), true);
         let id = value(&f.conn, &f.ann, "弟子甲");
-        crate::db::relations::set_relation_aliases_enabled(&f.conn, &f.own_rel, false).unwrap();
+        crate::db::relations::set_relation_aliases_enabled(&f.conn, &f.ann, &f.own_rel, false).unwrap();
         let derived = crate::db::relations::list_derived_aliases(&f.conn, &f.ann).unwrap();
         assert!(!derived.is_empty() && derived.iter().all(|a| !a.aliases_enabled));
         let got = one(&f.conn, id_ref(&f.ann, Some(&id)));

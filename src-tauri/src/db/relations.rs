@@ -235,9 +235,15 @@ pub fn set_relation_bidirectional(
 }
 
 /// Shows or hides a relation's alias values. The values stay in the file.
-pub fn set_relation_aliases_enabled(conn: &Connection, id: &str, enabled: bool) -> Result<Relation> {
+/// Only the end that holds aliases may switch them off. The other end is refused.
+pub fn set_relation_aliases_enabled(
+    conn: &Connection,
+    entry_id: &str,
+    id: &str,
+    enabled: bool,
+) -> Result<Relation> {
     let tx = begin_write(conn)?;
-    get_relation(&tx, id)?;
+    ensure_holds_aliases(&get_relation(&tx, id)?, entry_id)?;
     tx.execute(
         "UPDATE relations SET alias_disabled = ?2 WHERE id = ?1",
         params![id, !enabled],
@@ -409,6 +415,16 @@ fn alias_values(
 
 /// The side whose values an entry holds on a relation, or `None` when it holds none.
 /// A one-way relation's target holds values. Both ends of a two-way relation do.
+pub(super) const ONE_WAY_SOURCE: &str =
+    "這一側不可編輯 (this side is read-only for a one-way relation)";
+
+pub(super) fn ensure_holds_aliases(relation: &Relation, entry_id: &str) -> Result<()> {
+    if holding_side(relation, entry_id).is_none() {
+        return Err(DbError::Invalid(ONE_WAY_SOURCE.into()));
+    }
+    Ok(())
+}
+
 pub fn holding_side(relation: &Relation, entry_id: &str) -> Option<&'static str> {
     if relation.target_entry_id == entry_id {
         Some(TARGET)
@@ -713,12 +729,16 @@ mod tests {
         let (_dir, conn) = group();
         let r = create_relation(&conn, "a", "b", "師徒").unwrap();
         add_relation_alias(&conn, &r.id, "師父").unwrap();
-        let off = set_relation_aliases_enabled(&conn, &r.id, false).unwrap();
+        assert!(matches!(
+            set_relation_aliases_enabled(&conn, "a", &r.id, false),
+            Err(DbError::Invalid(_))
+        ));
+        let off = set_relation_aliases_enabled(&conn, "b", &r.id, false).unwrap();
         assert!(!off.aliases_enabled);
         assert_eq!(list_relation_aliases(&conn, &r.id).unwrap().len(), 1);
-        assert!(set_relation_aliases_enabled(&conn, &r.id, true).unwrap().aliases_enabled);
+        assert!(set_relation_aliases_enabled(&conn, "b", &r.id, true).unwrap().aliases_enabled);
         assert!(matches!(
-            set_relation_aliases_enabled(&conn, "nope", false),
+            set_relation_aliases_enabled(&conn, "b", "nope", false),
             Err(DbError::NotFound(_))
         ));
     }
@@ -870,7 +890,7 @@ mod tests {
         let (_dir, conn) = group();
         let rel = create_relation(&conn, "c", "a", "y").unwrap();
         add_relation_alias_side(&conn, &rel.id, "target", "徒弟").unwrap();
-        set_relation_aliases_enabled(&conn, &rel.id, false).unwrap();
+        set_relation_aliases_enabled(&conn, "a", &rel.id, false).unwrap();
         assert!(list_alias_options_for_entry(&conn, "a").unwrap().is_empty());
     }
 
