@@ -11,9 +11,10 @@ import formSource from './TimelineEventForm.vue?raw'
 const tokensSource = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8')
 
 function mountForm(
-  mode: 'create' | 'edit' | 'view' = 'create',
+  mode: 'create' | 'edit' = 'create',
   draft = emptyDraft(),
   entries = [{ id: 'e1', name: '林默' }],
+  inherited = false,
 ) {
   return mount(TimelineEventForm, {
     props: {
@@ -23,10 +24,9 @@ function mountForm(
       entries,
       scenes: [],
       showScene: false,
-      inherited: false,
+      inherited,
       overridden: [],
       invalidField: null,
-      deletable: false,
     },
   })
 }
@@ -136,8 +136,8 @@ describe('TimelineEventForm', () => {
     expect(draft.start.hour).toBe(0)
   })
 
-  it('locks the steppers and inputs of a view-only event', () => {
-    const wrapper = mountForm('view')
+  it('locks the steppers and inputs of an inherited date the event does not override', () => {
+    const wrapper = mountForm('edit', emptyDraft(), undefined, true)
     expect(stepper(wrapper, '增加', '開始', '年').attributes('disabled')).toBeDefined()
     expect(dateInput(wrapper, '結束', '日').attributes('disabled')).toBeDefined()
   })
@@ -191,15 +191,6 @@ describe('TimelineEventForm', () => {
     await wrapper.findAll('.tef__options button')[0].trigger('click')
     expect(draft.participants).toEqual(['e1'])
     expect(wrapper.find('.tef__options').exists()).toBe(false)
-  })
-
-  it('paints the delete button with the danger token', () => {
-    const wrapper = mountForm('view')
-    expect(formSource).toMatch(/\.tef__delete\s*\{\s*color:\s*var\(--danger\)/)
-    const deletable = mount(TimelineEventForm, {
-      props: { ...wrapper.props(), deletable: true },
-    })
-    expect(deletable.find('.tef__delete').exists()).toBe(true)
   })
 
   it('keeps the danger text at 4.5:1 or better on every surface in both themes', () => {

@@ -6,6 +6,7 @@ import { listTypes } from '@/api/world'
 import EntityShape from '@/components/db/EntityShape.vue'
 import { formatToken } from '@/db/mentionToken'
 import EventPreview from './EventPreview.vue'
+import previewSource from './EventPreview.vue?raw'
 
 vi.mock('@/api/world')
 
@@ -120,6 +121,10 @@ describe('EventPreview', () => {
     await remove.trigger('click')
     expect(wrapper.emitted('edit')).toHaveLength(1)
     expect(wrapper.emitted('delete')).toHaveLength(1)
+  })
+
+  it('paints the delete action with the danger token', () => {
+    expect(previewSource).toMatch(/\.ep__delete\s*\{\s*color:\s*var\(--danger\)/)
   })
 
   it('offers edit but no delete for an inherited event', () => {

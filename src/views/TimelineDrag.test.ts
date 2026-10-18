@@ -18,6 +18,7 @@ import { listEntries } from '@/api/world'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import { MAX_YEAR } from '@/timeline/drag'
+import EventPreview from '@/components/timeline/EventPreview.vue'
 import TimelineView from './TimelineView.vue'
 
 // jsdom has no pointer capture, so the drag handlers need a stub.
@@ -59,6 +60,7 @@ function evt(
   return { event, source, overriddenFields: [] }
 }
 
+const mounted: { unmount: () => void }[] = []
 let events: EffectiveEvent[]
 
 async function mountView() {
@@ -74,6 +76,7 @@ async function mountView() {
   await router.push('/timeline')
   await router.isReady()
   const wrapper = mount({ render: () => h(RouterView) }, { global: { plugins: [pinia, router] }, attachTo: document.body })
+  mounted.push(wrapper)
   await flushPromises()
   return { wrapper, push }
 }
@@ -108,6 +111,8 @@ const SCHEDULED = (): EffectiveEvent[] => [
 ]
 
 beforeEach(() => {
+  mounted.splice(0).forEach((w) => w.unmount())
+  document.body.innerHTML = '<aside id="shell-inspector"></aside>'
   vi.mocked(listLanes).mockResolvedValue([
     { id: 'l1', name: '主線', sort: 0, origin: 'own' },
     { id: 'l2', name: '林默', sort: 1, origin: 'own' },
@@ -221,7 +226,7 @@ describe('TimelineView move and lane change', () => {
     await dragFrom(body.element, [200, 50], [202, 52])
     await body.trigger('click')
     expect(updateEvent).not.toHaveBeenCalled()
-    expect(wrapper.find('.tlv__panel').exists()).toBe(true)
+    expect(wrapper.findComponent(EventPreview).find('.ep__title').exists()).toBe(true)
   })
 
   it('cancels with Esc, restoring the axis and writing nothing', async () => {
@@ -257,7 +262,7 @@ describe('TimelineView inherited events and the open form', () => {
     const { wrapper, push } = await mountView()
     stubBands()
     await evButton(wrapper, '長期戰').trigger('click')
-    await wrapper.find('.tef__head button').trigger('click')
+    await wrapper.findComponent(EventPreview).findAll('button').find((b) => b.text().includes('編輯'))!.trigger('click')
     await wrapper.find('.tef input[type="text"]').setValue('改過的標題')
     await dragFrom(evButton(wrapper, '長期戰').element, [200, 50], [440, 50])
     expect(updateEvent).not.toHaveBeenCalled()
