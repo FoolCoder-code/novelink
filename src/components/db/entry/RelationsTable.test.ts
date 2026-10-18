@@ -33,6 +33,7 @@ import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import RelationsTable from './RelationsTable.vue'
 import tableSource from './RelationsTable.vue?raw'
+import aliasListSource from './AliasList.vue?raw'
 
 vi.mock('@/api/summary')
 vi.mock('@/api/timeline')
@@ -977,7 +978,7 @@ describe('RelationsTable group names hint', () => {
 describe('RelationsTable layout', () => {
   function ruleOf(selector: string): string {
     const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    return new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`).exec(tableSource)?.[1] ?? ''
+    return new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`).exec(tableSource + aliasListSource)?.[1] ?? ''
   }
 
   it('spans the section, the table and the add row across the tab width', () => {
@@ -1252,7 +1253,9 @@ describe('RelationsTable name lists', () => {
 })
 
 function readRule(selector: string): string {
-  const css = readFileSync(resolve(process.cwd(), 'src/components/db/entry/RelationsTable.vue'), 'utf8')
+  const css = ['RelationsTable.vue', 'AliasList.vue']
+    .map((file) => readFileSync(resolve(process.cwd(), `src/components/db/entry/${file}`), 'utf8'))
+    .join('\n')
   const start = css.indexOf(`${selector} {`)
   return start < 0 ? '' : css.slice(start, css.indexOf('}', start))
 }

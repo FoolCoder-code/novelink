@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, useId, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ArrowLeftRight, X } from 'lucide-vue-next'
+import { ArrowLeftRight } from 'lucide-vue-next'
 import EntityShape from '@/components/db/EntityShape.vue'
 import ViewBar from '@/components/db/ViewBar.vue'
 import type { EntryRef } from '@/components/slots/types'
@@ -33,6 +33,7 @@ import OriginBadge from '@/components/OriginBadge.vue'
 import { aliasMention, buildRelRows, otherOf, type Direction, type RelRow } from './relationRows'
 import { editedOnOtherPage, isEditable, isGroupRow, isLocked, isOneWaySource } from './relationRules'
 import { countCounterparts, groupRows } from './relationGroups'
+import AliasList from './AliasList.vue'
 
 const props = defineProps<{ entryId: string; handle: string; inheritable?: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
@@ -87,8 +88,6 @@ function directionWord(row: RelRow): string {
   return row.direction === 'in' ? label('被指向', 'Pointed at') : label('指向', 'Points to')
 }
 
-const PILL_PREVIEW = 1
-const COLLAPSE_MIN = 2
 type ListSide = 'own' | 'other'
 const expandedLists = reactive<Record<string, boolean>>({})
 
@@ -104,20 +103,8 @@ function isListExpanded(row: RelRow, side: ListSide): boolean {
   return expandedLists[listKey(row, side)] === true
 }
 
-function isCollapsible(values: RelationAlias[]): boolean {
-  return values.length >= COLLAPSE_MIN
-}
-
-function shownValues(row: RelRow, side: ListSide, values: RelationAlias[]): RelationAlias[] {
-  return isCollapsible(values) && !isListExpanded(row, side) ? values.slice(0, PILL_PREVIEW) : values
-}
-
 function toggleList(row: RelRow, side: ListSide) {
   expandedLists[listKey(row, side)] = !isListExpanded(row, side)
-}
-
-function toggleText(row: RelRow, side: ListSide, total: number): string {
-  return isListExpanded(row, side) ? label('收合', 'Collapse') : `${label('展開', 'Show all')} ${total}`
 }
 
 const NEW_KIND = 'new'
@@ -623,51 +610,18 @@ onBeforeUnmount(() => clearTimeout(timer))
             <span v-else-if="row.relation.bidirectional" class="rt__switch-label">{{ label('雙向', 'Two-way') }}</span>
           </td>
           <td class="rt__names-cell">
-            <ul
-              :id="listDomId(row, 'own')"
-              class="rt__names"
-              :aria-label="label('對方對此條目的稱呼', 'Their names for this')"
-            >
-              <li v-for="(alias, i) in shownValues(row, 'own', row.ownValues)" :key="alias.id" class="rt__name">
-                <input
-                  v-if="isEditable(row)"
-                  type="text"
-                  class="nl-input rt__name-input"
-                  :value="alias.text"
-                  :aria-label="`${label('重新命名', 'Rename')} ${alias.text}`"
-                  @change="renameAlias(alias, $event)"
-                />
-                <span v-else class="rt__name-text" :title="alias.text">{{ alias.text }}</span>
-                <button
-                  v-if="mentionFor(row, alias, i)"
-                  type="button"
-                  class="nl-btn nl-btn--ghost nl-btn--xs"
-                  :aria-label="`${label('複製引用', 'Copy')} ${mentionFor(row, alias, i)}`"
-                  @click="copyMention(mentionFor(row, alias, i)!)"
-                >
-                  {{ label('複製', 'Copy') }}
-                </button>
-                <button
-                  v-if="isEditable(row)"
-                  type="button"
-                  class="nl-btn nl-btn--ghost nl-btn--xs rt__name-remove"
-                  :aria-label="`${label('移除關係別名', 'Remove')} ${alias.text}`"
-                  @click="removeAlias(alias)"
-                >
-                  <X :size="12" aria-hidden="true" />
-                </button>
-              </li>
-            </ul>
-            <button
-              v-if="isCollapsible(row.ownValues)"
-              type="button"
-              class="nl-btn nl-btn--ghost nl-btn--xs rt__more"
-              :aria-expanded="isListExpanded(row, 'own') ? 'true' : 'false'"
-              :aria-controls="listDomId(row, 'own')"
-              @click="toggleList(row, 'own')"
-            >
-              {{ toggleText(row, 'own', row.ownValues.length) }}
-            </button>
+            <AliasList
+              :values="row.ownValues"
+              :expanded="isListExpanded(row, 'own')"
+              :editable="isEditable(row)"
+              :list-id="listDomId(row, 'own')"
+              :list-label="label('對方對此條目的稱呼', 'Their names for this')"
+              :mention-of="(alias, i) => mentionFor(row, alias, i)"
+              @toggle="toggleList(row, 'own')"
+              @rename="renameAlias"
+              @remove="removeAlias"
+              @copy="copyMention"
+            />
             <span v-if="isOneWaySource(row, entryId)" class="nl-help">
               {{ label('稱呼請在被指向的條目頁面設定', 'Set names on the pointed-at entry') }}
             </span>
@@ -685,34 +639,16 @@ onBeforeUnmount(() => clearTimeout(timer))
             </form>
           </td>
           <td class="rt__names-cell">
-            <ul
-              :id="listDomId(row, 'other')"
-              class="rt__names"
-              :aria-label="label('此條目對對方的稱呼', 'Names here for them')"
-            >
-              <li v-for="(alias, i) in shownValues(row, 'other', row.otherValues)" :key="alias.id" class="rt__name">
-                <span class="rt__name-text" :title="alias.text">{{ alias.text }}</span>
-                <button
-                  v-if="mentionFor(row, alias, i)"
-                  type="button"
-                  class="nl-btn nl-btn--ghost nl-btn--xs"
-                  :aria-label="`${label('複製引用', 'Copy')} ${mentionFor(row, alias, i)}`"
-                  @click="copyMention(mentionFor(row, alias, i)!)"
-                >
-                  {{ label('複製', 'Copy') }}
-                </button>
-              </li>
-            </ul>
-            <button
-              v-if="isCollapsible(row.otherValues)"
-              type="button"
-              class="nl-btn nl-btn--ghost nl-btn--xs rt__more"
-              :aria-expanded="isListExpanded(row, 'other') ? 'true' : 'false'"
-              :aria-controls="listDomId(row, 'other')"
-              @click="toggleList(row, 'other')"
-            >
-              {{ toggleText(row, 'other', row.otherValues.length) }}
-            </button>
+            <AliasList
+              :values="row.otherValues"
+              :expanded="isListExpanded(row, 'other')"
+              :editable="false"
+              :list-id="listDomId(row, 'other')"
+              :list-label="label('此條目對對方的稱呼', 'Names here for them')"
+              :mention-of="(alias, i) => mentionFor(row, alias, i)"
+              @toggle="toggleList(row, 'other')"
+              @copy="copyMention"
+            />
             <RouterLink
               v-if="names[row.otherId] && editedOnOtherPage(row, entryId)"
               class="rt__hint"
@@ -1014,46 +950,6 @@ onBeforeUnmount(() => clearTimeout(timer))
 .rt__note {
   flex-basis: 100%;
   margin: 0;
-}
-.rt__names {
-  display: flex;
-  flex-direction: column;
-  max-width: 240px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-.rt__name {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: var(--control-xs);
-  padding: 2px 6px;
-  border-bottom: 1px solid var(--border);
-  white-space: nowrap;
-}
-.rt__name:last-child {
-  border-bottom: 0;
-}
-.rt__name-text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.rt__name-input {
-  flex: 1;
-  min-width: 0;
-  height: var(--control-xs);
-  font-size: 12px;
-}
-.rt__name-remove {
-  flex: none;
-}
-.rt__more {
-  margin-top: 4px;
 }
 .rt__hint {
   color: var(--accent-text);
