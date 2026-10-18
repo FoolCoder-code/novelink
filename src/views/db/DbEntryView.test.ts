@@ -14,6 +14,7 @@ import {
   setEntryHandle,
   setEntryHandleSync,
   setEntryName,
+  setEntryNameOverride,
   type EffectiveType,
   type Slot,
 } from '@/api/world'
@@ -614,17 +615,19 @@ describe('DbEntryView name and handle', () => {
     expect(wrapper.find('.hf__input').attributes('aria-invalid')).toBe('true')
   })
 
-  it('is read-only for a group entry seen from a project', async () => {
+  it('keeps the handle read-only for a group entry seen from a project, and offers a name override', async () => {
     const { wrapper } = await mountAt('/db/t-char/e1', {
       prepare: () => vi.mocked(getEntry).mockImplementation(async (id) => entryFixture(id, 'group')),
     })
     expect(wrapper.find('.nf__input').attributes('readonly')).toBeDefined()
+    expect(wrapper.find('.nf__head').text()).toContain('覆寫')
     expect(wrapper.find('.hf__input').attributes('readonly')).toBeDefined()
     expect(wrapper.find('[role="switch"]').attributes('disabled')).toBeDefined()
     await wrapper.find('.nf__input').setValue('Other')
     await wrapper.find('.nf__input').trigger('blur')
     await flushPromises()
     expect(setEntryName).not.toHaveBeenCalled()
+    expect(setEntryNameOverride).not.toHaveBeenCalled()
   })
 })
 

@@ -51,7 +51,7 @@ function onNameChanged(next: EffectiveEntry, warning: string | null) {
         :key="`name-${entryId}`"
         :entry-id="entryId"
         :name="entry.name"
-        :readonly="identityReadonly"
+        :source="entry.source"
         @changed="onNameChanged"
       />
       <HandleField

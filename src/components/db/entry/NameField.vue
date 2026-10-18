@@ -1,11 +1,17 @@
 <script setup lang="ts">
-import { ref, useId, watch } from 'vue'
-import { setEntryName, type EffectiveEntry } from '@/api/world'
+import { computed, ref, useId, watch } from 'vue'
+import {
+  clearEntryNameOverride,
+  setEntryName,
+  setEntryNameOverride,
+  type EffectiveEntry,
+  type EntrySource,
+} from '@/api/world'
 import { useLabel } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
 
-const props = withDefaults(defineProps<{ entryId: string; name: string; readonly?: boolean }>(), {
-  readonly: false,
+const props = withDefaults(defineProps<{ entryId: string; name: string; source?: EntrySource }>(), {
+  source: 'own',
 })
 // The warning concerns the derived handle; the parent flags the handle field with it.
 const emit = defineEmits<{ changed: [entry: EffectiveEntry, warning: string | null] }>()
@@ -18,6 +24,10 @@ const inputId = `${useId()}-name`
 const text = ref(props.name)
 const busy = ref(false)
 const invalid = ref(false)
+
+// A group entry shows the group's name until the project overrides it.
+const inherited = computed(() => props.source === 'group')
+const overridden = computed(() => props.source === 'overridden')
 
 watch(
   () => props.name,
@@ -32,7 +42,7 @@ function restore() {
 
 // Names may repeat, so an empty or duplicate name is valid; only the handle can be refused.
 async function commit() {
-  if (busy.value || props.readonly) return
+  if (busy.value || inherited.value) return
   const value = text.value.trim().normalize('NFC')
   if (value === props.name) {
     restore()
@@ -40,11 +50,18 @@ async function commit() {
   }
   busy.value = true
   try {
-    const result = await setEntryName(props.entryId, value)
-    invalid.value = false
-    text.value = result.entry.name
-    emit('changed', result.entry, result.warning ?? null)
-    if (result.warning) toast.push(result.warning, 'error')
+    if (props.source === 'own') {
+      const result = await setEntryName(props.entryId, value)
+      invalid.value = false
+      text.value = result.entry.name
+      emit('changed', result.entry, result.warning ?? null)
+      if (result.warning) toast.push(result.warning, 'error')
+    } else {
+      const entry = await setEntryNameOverride(props.entryId, value)
+      invalid.value = false
+      text.value = entry.name
+      emit('changed', entry, null)
+    }
   } catch (e) {
     invalid.value = true
     toast.pushError(e, genericError())
@@ -53,17 +70,62 @@ async function commit() {
     busy.value = false
   }
 }
+
+async function overrideName() {
+  if (busy.value || !inherited.value) return
+  busy.value = true
+  try {
+    emit('changed', await setEntryNameOverride(props.entryId, props.name), null)
+  } catch (e) {
+    toast.pushError(e, genericError())
+  } finally {
+    busy.value = false
+  }
+}
+
+async function revertOverride() {
+  if (busy.value || !overridden.value) return
+  busy.value = true
+  try {
+    const entry = await clearEntryNameOverride(props.entryId)
+    invalid.value = false
+    text.value = entry.name
+    emit('changed', entry, null)
+  } catch (e) {
+    toast.pushError(e, genericError())
+  } finally {
+    busy.value = false
+  }
+}
 </script>
 
 <template>
   <div class="nf">
-    <label class="nl-label" :for="inputId">{{ bilingual('名稱', 'Name') }}</label>
+    <div class="nf__head">
+      <label class="nl-label" :for="inputId">{{ bilingual('名稱', 'Name') }}</label>
+      <span v-if="inherited" class="nf__mark">↓ {{ bilingual('群組', 'Group') }}</span>
+      <span v-else-if="overridden" class="nf__mark">● {{ bilingual('已覆寫', 'Overridden') }}</span>
+      <button
+        v-if="inherited"
+        type="button"
+        class="nl-btn nl-btn--secondary nl-btn--xs"
+        :disabled="busy"
+        @click="overrideName"
+      >{{ bilingual('覆寫', 'Override') }}</button>
+      <button
+        v-else-if="overridden"
+        type="button"
+        class="nl-btn nl-btn--secondary nl-btn--xs"
+        :disabled="busy"
+        @click="revertOverride"
+      >{{ bilingual('還原覆寫', 'Revert override') }}</button>
+    </div>
     <input
       :id="inputId"
       v-model="text"
       type="text"
       class="nl-input nf__input"
-      :readonly="readonly"
+      :readonly="inherited"
       :disabled="busy"
       :aria-invalid="invalid ? 'true' : undefined"
       @input="invalid = false"
@@ -79,6 +141,17 @@ async function commit() {
   display: grid;
   gap: var(--space-2);
   min-width: 0;
+}
+.nf__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.nf__mark {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ink-muted);
 }
 .nf :focus-visible {
   outline: 2px solid var(--focus-ring);
