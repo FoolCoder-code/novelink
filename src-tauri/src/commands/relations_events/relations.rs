@@ -169,10 +169,10 @@ pub fn relation_set_bidirectional(
 pub fn relation_set_aliases_enabled(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
-    id: String,
+    relation_id: String,
     enabled: bool,
 ) -> Result<Relation, IpcError> {
-    relation_set_aliases_enabled_impl(&state, window.label(), &id, enabled)
+    relation_set_aliases_enabled_impl(&state, window.label(), &relation_id, enabled)
 }
 
 #[tauri::command(async)]

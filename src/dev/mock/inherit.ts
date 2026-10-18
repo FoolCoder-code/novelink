@@ -72,7 +72,7 @@ function visibleAlias(world: SampleWorld, id: string): RelationAlias {
 /** A relation's switch as the mock keeps it. Own and group relations both store it in the overlay. */
 export const relationSetAliasesEnabled: Handler = (args, world) => {
   const overlay = overlayOf(world)
-  const relation = requireRelation(world, arg<string>(args, 'id'))
+  const relation = requireRelation(world, arg<string>(args, 'relationId'))
   if (!isEditable(overlay, relation)) throw notFound(`${NOT_INHERITED}: relation ${relation.id}`)
   overlay.aliasSwitches.set(relation.id, arg<boolean>(args, 'enabled'))
   return withAliasSwitch(overlay, relation)

@@ -49,13 +49,13 @@ describe('mock inheritance and relation overlay', () => {
   })
 
   it('refuses to switch aliases of a group relation until one of its ends is inherited', async () => {
-    const error = await rejectionOf(invoke('relation_set_aliases_enabled', { id: GROUP_RELATION, enabled: false }))
+    const error = await rejectionOf(invoke('relation_set_aliases_enabled', { relationId: GROUP_RELATION, enabled: false }))
     expect(error).toEqual({ code: 'notFound', message: `${NOT_INHERITED}: relation ${GROUP_RELATION}` })
   })
 
   it('keeps an alias switch for the group relation across reads once an end is inherited', async () => {
     await invoke('entry_relations_inherit', { entryId: 'e-hgs' })
-    const updated = (await invoke('relation_set_aliases_enabled', { id: GROUP_RELATION, enabled: false })) as { aliasesEnabled: boolean }
+    const updated = (await invoke('relation_set_aliases_enabled', { relationId: GROUP_RELATION, enabled: false })) as { aliasesEnabled: boolean }
     expect(updated.aliasesEnabled).toBe(false)
     const relations = (await invoke('relations_for_entry', { entryId: 'e-hgs' })) as { id: string; aliasesEnabled: boolean }[]
     expect(relations.find((relation) => relation.id === GROUP_RELATION)?.aliasesEnabled).toBe(false)

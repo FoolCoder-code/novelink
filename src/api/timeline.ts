@@ -135,7 +135,7 @@ export async function setRelationBidirectional(id: string, bidirectional: boolea
 }
 
 export async function setRelationAliasesEnabled(id: string, enabled: boolean): Promise<Relation> {
-  return recordSaved(call<Relation>('relation_set_aliases_enabled', { id, enabled }))
+  return recordSaved(call<Relation>('relation_set_aliases_enabled', { relationId: id, enabled }))
 }
 
 export async function updateRelationKind(id: string, kind: string): Promise<Relation> {
