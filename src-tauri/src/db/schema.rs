@@ -1452,14 +1452,12 @@ mod tests {
     }
 
     #[test]
-    fn event_upgrade_leaves_an_empty_file_and_attached_projects_alone() {
+    fn event_upgrade_adds_the_event_type_to_an_empty_existing_file_and_skips_attached_projects() {
         let dir = tempfile::tempdir().unwrap();
         let mut empty = previous_version_file(&dir.path().join("g.db"), Kind::Group);
         migrate(&mut empty, Kind::Group).unwrap();
-        assert_eq!(
-            empty.query_row("SELECT count(*) FROM entry_types", [], |r| r.get::<_, i64>(0)).unwrap(),
-            0
-        );
+        let id = type_id_named(&empty, "事件").expect("event type added to an empty file");
+        assert_eq!(slot_names(&empty, &id), event_system_slots());
 
         let path = dir.path().join("p.db");
         let mut attached = previous_version_file(&path, Kind::Project);

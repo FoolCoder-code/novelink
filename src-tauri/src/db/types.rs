@@ -576,11 +576,15 @@ fn find_event_type(conn: &Connection) -> Result<Option<String>> {
 }
 
 /// Gives the event type of an existing file its system key and system slots. A same-named slot
-/// is renamed to a backup first. A file with no types is left alone: `seed_builtin_types` makes
-/// a new one. If the file has types but no event type, a built-in one is added.
+/// is renamed to a backup first. If no event type is found, a built-in one is added. A new file
+/// has no meta id yet, so it is left alone: `seed_builtin_types` makes its types.
 pub(crate) fn upgrade_event_type(conn: &Connection) -> Result<()> {
-    let count: i64 = conn.query_row("SELECT count(*) FROM entry_types", [], |r| r.get(0))?;
-    if count == 0 {
+    let existing: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM meta WHERE key = 'id')",
+        [],
+        |r| r.get(0),
+    )?;
+    if !existing {
         return Ok(());
     }
     let Some(type_id) = find_event_type(conn)? else {
