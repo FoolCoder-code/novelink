@@ -896,7 +896,10 @@ mod tests {
             lane_id: None,
             ..input("E")
         };
-        assert_eq!(update_event(&conn, &created.id, &cleared).unwrap().lane_id, None);
+        assert_eq!(
+            update_event(&conn, &created.id, &cleared).unwrap().lane_id,
+            None
+        );
     }
 
     #[test]

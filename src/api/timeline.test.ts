@@ -50,9 +50,6 @@ const cases: Array<[string, () => Promise<unknown>, unknown[]]> = [
   ['lane_rename', () => timeline.renameLane('l1', 'P2'), ['lane_rename', { id: 'l1', name: 'P2' }]],
   ['lane_delete', () => timeline.deleteLane('l1'), ['lane_delete', { id: 'l1' }]],
   ['lanes_reorder', () => timeline.reorderLanes(['l2', 'l1']), ['lanes_reorder', { ids: ['l2', 'l1'] }]],
-  ['event_override_set', () => timeline.setEventOverride('g1', 'title', '"Renamed"'), ['event_override_set', { groupEventId: 'g1', field: 'title', valueJson: '"Renamed"' }]],
-  ['event_override_revert', () => timeline.revertEventOverride('g1', 'title'), ['event_override_revert', { groupEventId: 'g1', field: 'title' }]],
-  ['event_overrides_list', () => timeline.listEventOverrides('g1'), ['event_overrides_list', { groupEventId: 'g1' }]],
   [
     'event_overrides_apply',
     () => timeline.applyEventOverrides('g1', { title: 'Renamed', end: null }, ['start']),
