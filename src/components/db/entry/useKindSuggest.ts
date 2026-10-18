@@ -64,3 +64,5 @@ export function useKindSuggest(idPrefix: string, kinds: Ref<string[]>, newKind: 
     moveKindActive,
   }
 }
+
+export type KindSuggest = ReturnType<typeof useKindSuggest>
