@@ -2,41 +2,13 @@ import { onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { createEntry, deleteType, type EffectiveType } from '@/api/world'
 import { useEntryNavigation } from '@/composables/useEntryNavigation'
+import { useMenuItem, arrangeMenu, type MenuRow } from '@/composables/menuModel'
 import { useVersionSwitch } from '@/composables/useVersionSwitch'
 import { useLabel } from '@/i18n/label'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
-
-export type TypeMenuItemId = 'newEntry' | 'slots' | 'switchVersion' | 'delete'
-
-export interface TypeMenuItem {
-  id: TypeMenuItemId
-  label: string
-  danger: boolean
-}
-
-export interface TypeMenuSeparator {
-  id: string
-  separator: true
-}
-
-export type TypeMenuRow = TypeMenuItem | TypeMenuSeparator
-
-// Render order of the groups. Dangerous actions stay in the last group.
-const GROUP_ORDER = ['create', 'navigate', 'danger'] as const
-type TypeMenuGroup = (typeof GROUP_ORDER)[number]
-
-interface TypeMenuDef {
-  id: TypeMenuItemId
-  group: TypeMenuGroup
-  danger: boolean
-  label: (type: EffectiveType) => string
-  /** Hidden items are left out, so keyboard focus never lands on them. */
-  visible: (type: EffectiveType) => boolean
-  run: (type: EffectiveType) => Promise<void>
-}
 
 /** Actions for the type sidebar's context menu and its Delete button. Group types are group-owned, so a project cannot delete them. */
 export function useTypeMenu() {
@@ -48,6 +20,7 @@ export function useTypeMenu() {
   const label = useLabel()
   const versions = useVersionSwitch()
   const { entryPath } = useEntryNavigation()
+  const menuItem = useMenuItem()
 
   function base(typeId: string): string {
     return session.kind === 'group' ? `/group/db/${typeId}` : `/db/${typeId}`
@@ -81,6 +54,24 @@ export function useTypeMenu() {
     await versions.switchTo()
   }
 
+  function switchReasonOf(type: EffectiveType): string | undefined {
+    if (!versions.canSwitch.value) return versions.reason.value ?? label('沒有附加群組', 'No group is attached')
+    if (versions.mode.value === 'toGroup' && !db.isGroupType(type.entryType.id)) {
+      return label('此類型不在群組中，沒有群組 View', 'This type is not in the group, so it has no group View')
+    }
+    return undefined
+  }
+
+  function deleteReasonOf(type: EffectiveType): string | undefined {
+    if (!canDelete(type)) return label('群組類型不能在專案中刪除，請到群組視窗', 'Group types cannot be deleted from a project')
+    const count = db.counts[type.entryType.id] ?? 0
+    if (count > 0) {
+      return label(`此類型還有 ${count} 個條目，請先刪除或移動。`, `This type still has ${count} entries. Delete or move them first.`)
+    }
+    return undefined
+  }
+
+  // Also the Delete button's path, so a blocked delete still says why through the toast.
   async function removeType(type: EffectiveType) {
     const id = type.entryType.id
     const name = type.entryType.name
@@ -115,67 +106,28 @@ export function useTypeMenu() {
     toast.push(label(`已刪除類型：${name}`, `Deleted type: ${name}`), 'success')
   }
 
-  const defs: TypeMenuDef[] = [
-    {
-      id: 'newEntry',
-      group: 'create',
-      danger: false,
-      label: () => label('新增條目', 'New entry'),
-      visible: () => true,
-      run: newEntry,
-    },
-    {
-      id: 'slots',
-      group: 'navigate',
-      danger: false,
-      label: () => label('欄位設計', 'Slots'),
-      visible: () => true,
-      run: openSlots,
-    },
-    {
-      id: 'switchVersion',
-      group: 'navigate',
-      danger: false,
-      label: () =>
-        versions.mode.value === 'toGroup'
-          ? label('切換到群組版', 'Go to group version')
-          : label('切換到專案版', 'Go to project version'),
-      // A project type has a group copy only when the group owns it. From a group, the project copy depends on a loaded member.
-      visible: (type) =>
-        versions.canSwitch.value && (versions.mode.value !== 'toGroup' || db.isGroupType(type.entryType.id)),
-      run: switchVersion,
-    },
-    {
-      id: 'delete',
-      group: 'danger',
-      danger: true,
-      label: () => label('刪除類型', 'Delete type'),
-      visible: canDelete,
-      run: removeType,
-    },
-  ]
-
-  // Empty groups are skipped, so a divider only ever sits between two non-empty groups.
-  function itemsFor(type: EffectiveType): TypeMenuRow[] {
-    const rows: TypeMenuRow[] = []
-    for (const group of GROUP_ORDER) {
-      const items = defs
-        .filter((def) => def.group === group && def.visible(type))
-        .map((def) => ({ id: def.id, label: def.label(type), danger: def.danger }))
-      if (items.length === 0) continue
-      if (rows.length > 0) rows.push({ id: `separator:${group}`, separator: true })
-      rows.push(...items)
-    }
-    return rows
-  }
-
-  async function run(id: TypeMenuItemId, type: EffectiveType) {
-    const def = defs.find((d) => d.id === id)
-    if (def?.visible(type)) await def.run(type)
+  // Rows for one type. Items that do not apply stay in place, disabled, with the reason.
+  function itemsFor(type: EffectiveType): MenuRow[] {
+    return arrangeMenu([
+      menuItem('newEntry', () => newEntry(type)),
+      menuItem('copyHandle', () => undefined, { disabledReason: label('類型沒有代號', 'Types have no handle') }),
+      menuItem('slots', () => openSlots(type)),
+      menuItem('switchView', () => switchVersion(type), {
+        target: versions.mode.value === 'toGroup' ? 'group' : 'project',
+        disabledReason: switchReasonOf(type),
+      }),
+      menuItem('rename', () => undefined, {
+        disabledReason: label('目前不能在這裡修改類型名稱', 'Type names cannot be changed here yet'),
+      }),
+      menuItem('move', () => undefined, {
+        disabledReason: label('類型不能在專案與群組之間移動', 'Types cannot be moved between project and group'),
+      }),
+      menuItem('delete', () => removeType(type), { disabledReason: deleteReasonOf(type) }),
+    ])
   }
 
   onMounted(() => void versions.loadCandidates())
   watch(versions.mode, () => void versions.loadCandidates())
 
-  return { itemsFor, run, canDelete }
+  return { itemsFor, removeType, canDelete }
 }

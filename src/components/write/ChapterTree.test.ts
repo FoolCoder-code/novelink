@@ -62,8 +62,15 @@ async function key(index: number, keyName: string, options: { altKey?: boolean; 
   await rows()[index]!.trigger('keydown', { key: keyName, ...options })
 }
 
-/** Items of the open menu. The menu teleports to body, so the query goes there. */
+/** Items of the open menu that can run. The menu teleports to body, so the query goes there. */
 function menuIds(): string[] {
+  return Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+    .filter((el) => el.getAttribute('aria-disabled') !== 'true')
+    .map((el) => el.dataset.id!)
+}
+
+/** Every item of the open menu, disabled ones included. */
+function allMenuIds(): string[] {
   return Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')).map((el) => el.dataset.id!)
 }
 
@@ -368,6 +375,15 @@ describe('ChapterTree row context menu', () => {
     expect(menuDividers()).toBe(3)
   })
 
+  it('keeps every shared item in place for a volume, dimming the ones it cannot use', async () => {
+    mountTree({ selectedId: null })
+    await rows()[0]!.trigger('contextmenu', { clientX: 40, clientY: 60 })
+    expect(allMenuIds()).toEqual(['newChild', 'copyHandle', 'switchView', 'rename', 'moveUp', 'moveDown', 'move', 'delete'])
+    const copy = document.body.querySelector<HTMLElement>('[data-id="copyHandle"]')!
+    expect(copy.getAttribute('aria-disabled')).toBe('true')
+    expect(document.getElementById(copy.getAttribute('aria-describedby')!)?.textContent).toContain('沒有代號')
+  })
+
   it('hides move up on the first root node and move down on the last', async () => {
     mountTree({ selectedId: null })
     await rows()[4]!.trigger('contextmenu')
@@ -386,7 +402,7 @@ describe('ChapterTree row context menu', () => {
 
     await rows()[2]!.trigger('contextmenu')
     expect(menuIds()).toEqual(['rename', 'moveDown', 'delete'])
-    expect(menuDividers()).toBe(2)
+    expect(menuDividers()).toBe(3)
   })
 
   it('emits rename and move from the menu without taking focus from the input', async () => {
@@ -406,7 +422,9 @@ describe('ChapterTree row context menu', () => {
     await key(2, 'ContextMenu')
     await flushPromises()
     expect(menuIds()).toEqual(['rename', 'moveDown', 'delete'])
-    expect(document.activeElement?.getAttribute('data-id')).toBe('rename')
+    // The first item is the disabled new child, so focus lands on its reason, not on a command.
+    expect(document.activeElement?.getAttribute('data-id')).toBe('newChild')
+    expect(document.activeElement?.getAttribute('aria-disabled')).toBe('true')
     await pick('delete')
     await key(2, 'F10', { shiftKey: true })
     expect(menuIds()).toContain('delete')

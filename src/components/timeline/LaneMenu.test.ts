@@ -61,8 +61,8 @@ describe('LaneMenu', () => {
     const item = (name: string) =>
       wrapper.findAll('.lm__item').find((li) => (li.find('.lm__name').element as HTMLInputElement).value === name)!
     const up = (name: string) => item(name).find(`button[aria-label^="上移 ${name}"]`)
-    expect(item('主線').find('button[aria-label^="上移 主線"]').attributes('disabled')).toBeDefined()
-    expect(item('林默').find('button[aria-label^="下移 林默"]').attributes('disabled')).toBeDefined()
+    expect(item('主線').find('button[aria-label^="上移 主線"]').attributes('aria-disabled')).toBe('true')
+    expect(item('林默').find('button[aria-label^="下移 林默"]').attributes('aria-disabled')).toBe('true')
     await item('主線').find('button[aria-label^="下移 主線"]').trigger('click')
     expect(wrapper.emitted('move')).toEqual([['l1', 1]])
     await up('林默').trigger('click')
@@ -71,11 +71,22 @@ describe('LaneMenu', () => {
     expect(wrapper.emitted('remove')).toEqual([['l2']])
   })
 
-  it('shows no edit controls for group lanes', async () => {
+  it('dims the edit controls of group lanes, says why, and does not emit for them', async () => {
     const wrapper = mountMenu()
     await wrapper.find('.lm__toggle').trigger('click')
     const groupItem = wrapper.findAll('.lm__item')[2]
-    expect(groupItem.findAll('button')).toHaveLength(0)
+    const buttons = groupItem.findAll('button')
+    expect(buttons).toHaveLength(3)
+    for (const button of buttons) {
+      expect(button.attributes('aria-disabled')).toBe('true')
+      expect(button.attributes('disabled')).toBeUndefined()
+      const tip = document.getElementById(button.attributes('aria-describedby')!)
+      expect(tip?.textContent).toContain('群組軌道不能在專案中移動或刪除')
+    }
+    await buttons[0].trigger('click')
+    await buttons[2].trigger('click')
+    expect(wrapper.emitted('move')).toBeUndefined()
+    expect(wrapper.emitted('remove')).toBeUndefined()
     expect(groupItem.text()).toContain('群組 Group')
   })
 })

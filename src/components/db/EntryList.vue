@@ -3,13 +3,14 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ArrowDown, Plus } from 'lucide-vue-next'
 import EntityShape from '@/components/db/EntityShape.vue'
-import EntryContextMenu from '@/components/db/EntryContextMenu.vue'
+import ContextMenu from '@/components/ContextMenu.vue'
 import ViewBar from '@/components/db/ViewBar.vue'
 import type { EntrySummary } from '@/api/summary'
 import { createEntry, type EntrySource, type Slot } from '@/api/world'
 import { parseOptions, parseValue, summarizeValue, type Options, type Value } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
-import { useEntryMenu, type EntryMenuItemId } from '@/composables/useEntryMenu'
+import type { MenuItem } from '@/composables/menuModel'
+import { useEntryMenu } from '@/composables/useEntryMenu'
 import { useEntryNavigation } from '@/composables/useEntryNavigation'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
@@ -222,11 +223,11 @@ function onMenuDismiss(returnFocus: boolean) {
   })
 }
 
-async function onMenuSelect(id: string) {
+async function onMenuSelect(item: MenuItem) {
   const open = menu.value
   menu.value = null
   if (!open) return
-  await entryMenu.run(id as EntryMenuItemId, open.entry)
+  await item.run()
   if (open.returnTo.isConnected) open.returnTo.focus()
 }
 
@@ -392,11 +393,11 @@ async function create() {
           </section>
         </template>
       </div>
-      <EntryContextMenu
+      <ContextMenu
         v-if="menu && menuItems.length > 0"
         :x="menu.x"
         :y="menu.y"
-        :items="menuItems"
+        :rows="menuItems"
         :label="label('條目選單', 'Entry menu')"
         @select="onMenuSelect"
         @dismiss="onMenuDismiss"

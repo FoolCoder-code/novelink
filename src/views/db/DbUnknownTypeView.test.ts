@@ -10,7 +10,7 @@ vi.mock('@/api/world')
 vi.mock('@/log', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
 const { run } = vi.hoisted(() => ({ run: vi.fn() }))
-vi.mock('@/composables/useEntryMenu', () => ({ useEntryMenu: () => ({ run }) }))
+vi.mock('@/composables/useEntryMenu', () => ({ useEntryMenu: () => ({ remove: run }) }))
 
 const stub = { render: () => null }
 
@@ -67,7 +67,7 @@ describe('DbUnknownTypeView', () => {
     vi.mocked(getTypeHealth).mockClear()
     await view.findAll('button')[0]!.trigger('click')
     await flushPromises()
-    expect(run).toHaveBeenCalledWith('delete', { id: 'e1', typeId: 'gone', handle: '', name: 'Harbor', source: 'own' })
+    expect(run).toHaveBeenCalledWith({ id: 'e1', typeId: 'gone', handle: '', name: 'Harbor', source: 'own' })
     expect(getTypeHealth).toHaveBeenCalledTimes(1)
   })
 

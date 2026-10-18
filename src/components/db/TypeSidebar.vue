@@ -3,10 +3,11 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ArrowDown, Plus, SlidersHorizontal } from 'lucide-vue-next'
 import EntityShape from '@/components/db/EntityShape.vue'
-import EntryContextMenu from '@/components/db/EntryContextMenu.vue'
+import ContextMenu from '@/components/ContextMenu.vue'
 import NewTypeDialog from '@/components/db/NewTypeDialog.vue'
 import type { EffectiveType } from '@/api/world'
-import { useTypeMenu, type TypeMenuItemId } from '@/composables/useTypeMenu'
+import type { MenuItem } from '@/composables/menuModel'
+import { useTypeMenu } from '@/composables/useTypeMenu'
 import { useLabel } from '@/i18n/label'
 import { useDbStore } from '@/stores/db'
 import { useLastEntryStore } from '@/stores/lastEntry'
@@ -123,17 +124,17 @@ function onMenuDismiss(returnFocus: boolean) {
   })
 }
 
-async function onMenuSelect(id: string) {
+async function onMenuSelect(item: MenuItem) {
   const open = menu.value
   menu.value = null
   if (!open) return
-  await typeMenu.run(id as TypeMenuItemId, open.type)
+  await item.run()
   if (open.returnTo.isConnected) open.returnTo.focus()
 }
 
 function deleteActive() {
   const type = activeType.value
-  if (type) void typeMenu.run('delete', type)
+  if (type) void typeMenu.removeType(type)
 }
 </script>
 
@@ -225,11 +226,11 @@ function deleteActive() {
       </button>
     </div>
     <NewTypeDialog :open="dialogOpen" @close="dialogOpen = false" @created="onCreated" />
-    <EntryContextMenu
+    <ContextMenu
       v-if="menu && menuItems.length > 0"
       :x="menu.x"
       :y="menu.y"
-      :items="menuItems"
+      :rows="menuItems"
       :label="label('類型選單', 'Type menu')"
       @select="onMenuSelect"
       @dismiss="onMenuDismiss"

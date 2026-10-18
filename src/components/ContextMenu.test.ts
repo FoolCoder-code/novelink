@@ -1,18 +1,23 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import EntryContextMenu, { type ContextMenuItem, type ContextMenuSeparator } from './EntryContextMenu.vue'
+import type { MenuItem, MenuRow } from '@/composables/menuModel'
+import ContextMenu from './ContextMenu.vue'
 
-const items: ContextMenuItem[] = [
-  { id: 'copy', label: '複製代號' },
-  { id: 'switch', label: '切換到群組版' },
-  { id: 'delete', label: '刪除', danger: true },
+function item(id: MenuItem['id'], label: string, extra: Partial<MenuItem> = {}): MenuItem {
+  return { id, label, danger: id === 'delete', run: () => undefined, ...extra }
+}
+
+const rows: MenuRow[] = [
+  item('copyHandle', '複製代號'),
+  item('switchView', '切換到群組 View', { disabledReason: '沒有附加群組' }),
+  item('delete', '刪除', { disabledReason: '群組條目不能在專案中刪除' }),
 ]
 
 let wrapper: VueWrapper | null = null
 
-function open(props: Partial<{ x: number; y: number; items: (ContextMenuItem | ContextMenuSeparator)[] }> = {}) {
-  wrapper = mount(EntryContextMenu, {
-    props: { x: 100, y: 120, items, label: '條目選單', ...props },
+function open(props: Partial<{ x: number; y: number; rows: MenuRow[] }> = {}) {
+  wrapper = mount(ContextMenu, {
+    props: { x: 100, y: 120, rows, label: '條目選單', ...props },
     attachTo: document.body,
   })
   return wrapper
@@ -24,6 +29,15 @@ function menu(): HTMLElement {
 
 function menuItems(): HTMLButtonElement[] {
   return Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+}
+
+function labelOf(el: HTMLElement): string {
+  return el.querySelector('.ecm__label')?.textContent?.trim() ?? ''
+}
+
+function tipOf(el: HTMLElement): HTMLElement {
+  const id = el.getAttribute('aria-describedby')!
+  return document.getElementById(id)!
 }
 
 function key(target: Element, k: string, init: KeyboardEventInit = {}) {
@@ -39,19 +53,19 @@ afterEach(() => {
   wrapper = null
 })
 
-describe('EntryContextMenu rendering', () => {
-  it('teleports a menu with one menuitem per item and the accessible name', async () => {
+describe('ContextMenu rendering', () => {
+  it('teleports a menu with one menuitem per row and the accessible name', async () => {
     open()
     await flushPromises()
     expect(menu().getAttribute('aria-label')).toBe('條目選單')
-    expect(menuItems().map((el) => el.textContent?.trim())).toEqual(['複製代號', '切換到群組版', '刪除'])
+    expect(menuItems().map(labelOf)).toEqual(['複製代號', '切換到群組 View', '刪除'])
   })
 
   it('marks danger items', async () => {
-    open()
+    open({ rows: [item('delete', '刪除', { danger: true }), item('copyHandle', '複製代號')] })
     await flushPromises()
-    expect(menuItems()[2].classList.contains('ecm__item--danger')).toBe(true)
-    expect(menuItems()[0].classList.contains('ecm__item--danger')).toBe(false)
+    expect(menuItems()[0].classList.contains('ecm__item--danger')).toBe(true)
+    expect(menuItems()[1].classList.contains('ecm__item--danger')).toBe(false)
   })
 
   it('places the menu at the cursor when it fits', async () => {
@@ -78,7 +92,7 @@ describe('EntryContextMenu rendering', () => {
   })
 })
 
-describe('EntryContextMenu focus and keys', () => {
+describe('ContextMenu focus and keys', () => {
   it('focuses the first item on open', async () => {
     open()
     await flushPromises()
@@ -106,19 +120,19 @@ describe('EntryContextMenu focus and keys', () => {
     expect(document.activeElement).toBe(menuItems()[0])
   })
 
-  it('selects the focused item on Enter and Space', async () => {
+  it('selects the focused enabled item on Enter and Space', async () => {
     const w = open()
     await flushPromises()
-    key(menuItems()[1], 'Enter')
-    key(menuItems()[2], ' ')
-    expect(w.emitted('select')).toEqual([['switch'], ['delete']])
+    key(menuItems()[0], 'Enter')
+    key(menuItems()[0], ' ')
+    expect(w.emitted('select')?.map((args) => (args[0] as MenuItem).id)).toEqual(['copyHandle', 'copyHandle'])
   })
 
-  it('selects an item on click', async () => {
+  it('selects an enabled item on click', async () => {
     const w = open()
     await flushPromises()
     menuItems()[0].click()
-    expect(w.emitted('select')).toEqual([['copy']])
+    expect(w.emitted('select')).toHaveLength(1)
   })
 
   it('dismisses with focus return on Escape', async () => {
@@ -159,24 +173,96 @@ describe('EntryContextMenu focus and keys', () => {
   })
 })
 
-describe('EntryContextMenu dividers', () => {
-  const grouped: (ContextMenuItem | ContextMenuSeparator)[] = [
-    { id: 'copy', label: '複製代號' },
+describe('ContextMenu disabled items', () => {
+  it('keeps a disabled item in the menu, marked with aria-disabled and not the disabled attribute', async () => {
+    open()
+    await flushPromises()
+    const [, switchView, remove] = menuItems()
+    expect(switchView.getAttribute('aria-disabled')).toBe('true')
+    expect(switchView.hasAttribute('disabled')).toBe(false)
+    expect(remove.getAttribute('aria-disabled')).toBe('true')
+    expect(menuItems()[0].hasAttribute('aria-disabled')).toBe(false)
+  })
+
+  it('does not emit select on click, Enter or Space', async () => {
+    const w = open()
+    await flushPromises()
+    const [, switchView] = menuItems()
+    switchView.click()
+    key(switchView, 'Enter')
+    key(switchView, ' ')
+    expect(w.emitted('select')).toBeUndefined()
+  })
+
+  it('can take focus, so the reason is reachable by keyboard', async () => {
+    open()
+    await flushPromises()
+    key(menu(), 'ArrowDown')
+    expect(document.activeElement).toBe(menuItems()[1])
+    key(menu(), 'ArrowDown')
+    expect(document.activeElement).toBe(menuItems()[2])
+  })
+
+  it('links the reason to the item with aria-describedby', async () => {
+    open()
+    await flushPromises()
+    expect(tipOf(menuItems()[2]).textContent).toBe('群組條目不能在專案中刪除')
+    expect(tipOf(menuItems()[1]).textContent).toBe('沒有附加群組')
+    expect(menuItems()[0].hasAttribute('aria-describedby')).toBe(false)
+  })
+
+  it('shows the reason while the item is focused and hides it when focus leaves', async () => {
+    open()
+    await flushPromises()
+    const tip = tipOf(menuItems()[1])
+    expect(tip.style.display).toBe('none')
+    key(menu(), 'ArrowDown')
+    await flushPromises()
+    expect(tip.style.display).not.toBe('none')
+    key(menu(), 'ArrowDown')
+    await flushPromises()
+    expect(tip.style.display).toBe('none')
+  })
+
+  it('shows the reason under the pointer', async () => {
+    open()
+    await flushPromises()
+    const [, , remove] = menuItems()
+    const tip = tipOf(remove)
+    remove.dispatchEvent(new PointerEvent('pointerenter'))
+    await flushPromises()
+    expect(tip.style.display).not.toBe('none')
+    remove.dispatchEvent(new PointerEvent('pointerleave'))
+    await flushPromises()
+    expect(tip.style.display).toBe('none')
+  })
+
+  it('keeps the reason out of the accessible name', async () => {
+    open()
+    await flushPromises()
+    expect(menuItems()[2].getAttribute('aria-hidden')).toBeNull()
+    expect(tipOf(menuItems()[2]).getAttribute('aria-hidden')).toBe('true')
+  })
+})
+
+describe('ContextMenu dividers', () => {
+  const grouped: MenuRow[] = [
+    item('copyHandle', '複製代號'),
     { id: 'sep:navigate', separator: true },
-    { id: 'switch', label: '切換到群組版' },
+    item('switchView', '切換到群組 View'),
     { id: 'sep:danger', separator: true },
-    { id: 'delete', label: '刪除', danger: true },
+    item('delete', '刪除', { danger: true }),
   ]
 
   it('renders a separator element between groups and not as a menuitem', async () => {
-    open({ items: grouped })
+    open({ rows: grouped })
     await flushPromises()
     expect(document.body.querySelectorAll('[role="separator"]')).toHaveLength(2)
-    expect(menuItems().map((el) => el.dataset.id)).toEqual(['copy', 'switch', 'delete'])
+    expect(menuItems().map((el) => el.dataset.id)).toEqual(['copyHandle', 'switchView', 'delete'])
   })
 
   it('skips separators with arrow keys and wraps across them', async () => {
-    open({ items: grouped })
+    open({ rows: grouped })
     await flushPromises()
     key(menu(), 'ArrowDown')
     expect(document.activeElement).toBe(menuItems()[1])
@@ -189,12 +275,12 @@ describe('EntryContextMenu dividers', () => {
   })
 
   it('keeps the danger item focusable and last', async () => {
-    const w = open({ items: grouped })
+    const w = open({ rows: grouped })
     await flushPromises()
     key(menu(), 'End')
     expect(document.activeElement).toBe(menuItems()[2])
     expect(menuItems()[2].classList).toContain('ecm__item--danger')
     menuItems()[2].click()
-    expect(w.emitted('select')).toEqual([['delete']])
+    expect(w.emitted('select')?.[0][0]).toMatchObject({ id: 'delete' })
   })
 })

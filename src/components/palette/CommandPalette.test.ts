@@ -196,7 +196,7 @@ describe('CommandPalette actions', () => {
 
   it('offers the version switch only when a counterpart exists', async () => {
     await setup({ ...projectInfo, groupStatus: 'attached', groupId: 'g1', groupFolder: '/g/world' })
-    expect(optionTexts().join(' ')).toContain('切換到群組版')
+    expect(optionTexts().join(' ')).toContain('切換到群組 View')
     wrapper!.unmount()
     wrapper = undefined
     document.body.innerHTML = ''

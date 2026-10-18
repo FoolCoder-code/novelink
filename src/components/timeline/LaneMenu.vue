@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { useLabel } from '@/i18n/label'
 import OriginBadge from '@/components/OriginBadge.vue'
 
@@ -36,6 +36,47 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDo
 function onRename(key: string, event: Event) {
   emit('rename', key, (event.target as HTMLInputElement).value)
 }
+
+type LaneAction = 'up' | 'down' | 'delete'
+
+const ACTIONS: LaneAction[] = ['up', 'down', 'delete']
+const GLYPH: Record<LaneAction, string> = { up: '↑', down: '↓', delete: '✕' }
+
+const uid = useId()
+// The control whose reason is showing, under the pointer or keyboard focus.
+const tip = ref<string | null>(null)
+
+function controlId(index: number, action: LaneAction): string {
+  return `${uid}-${index}-${action}`
+}
+
+function nameOf(lane: LaneOption, action: LaneAction): string {
+  if (action === 'up') return label(`上移 ${lane.name}`, `Move ${lane.name} up`)
+  if (action === 'down') return label(`下移 ${lane.name}`, `Move ${lane.name} down`)
+  return label(`刪除 ${lane.name}`, `Delete ${lane.name}`)
+}
+
+function showTip(lane: LaneOption, index: number, action: LaneAction) {
+  tip.value = reasonOf(lane, action) ? controlId(index, action) : null
+}
+
+// Lanes the user cannot change stay visible and say why, so only own lanes act.
+function reasonOf(lane: LaneOption, action: LaneAction): string | undefined {
+  if (lane.origin !== 'own') {
+    return lane.origin === 'none'
+      ? label('沒有軌道的事件不能移動或刪除', 'Events without a lane cannot be moved or deleted')
+      : label('群組軌道不能在專案中移動或刪除，請到群組視窗', 'Group lanes cannot be moved or deleted from a project')
+  }
+  if (action === 'up' && lane.key === ownKeys.value[0]) return label('已在最上方', 'Already first')
+  if (action === 'down' && lane.key === ownKeys.value.at(-1)) return label('已在最下方', 'Already last')
+  return undefined
+}
+
+function act(lane: LaneOption, action: LaneAction) {
+  if (reasonOf(lane, action)) return
+  if (action === 'delete') emit('remove', lane.key)
+  else emit('move', lane.key, action === 'up' ? -1 : 1)
+}
 </script>
 
 <template>
@@ -54,7 +95,7 @@ function onRename(key: string, event: Event) {
 
     <div v-if="open" class="lm__panel" role="group" :aria-label="label('軌道', 'Lanes')">
       <ul class="lm__list">
-        <li v-for="lane in lanes" :key="lane.key" class="lm__item">
+        <li v-for="(lane, index) in lanes" :key="lane.key" class="lm__item">
           <div class="lm__show">
             <input
               type="checkbox"
@@ -73,28 +114,29 @@ function onRename(key: string, event: Event) {
             <span v-else class="lm__text">{{ lane.name }}</span>
           </div>
           <OriginBadge v-if="lane.origin === 'group'" origin="group" />
-          <template v-if="lane.origin === 'own'">
-            <button
-              type="button"
-              class="nl-btn nl-btn--sm nl-btn--ghost"
-              :disabled="lane.key === ownKeys[0]"
-              :aria-label="label(`上移 ${lane.name}`, `Move ${lane.name} up`)"
-              @click="emit('move', lane.key, -1)"
-            >↑</button>
-            <button
-              type="button"
-              class="nl-btn nl-btn--sm nl-btn--ghost"
-              :disabled="lane.key === ownKeys.at(-1)"
-              :aria-label="label(`下移 ${lane.name}`, `Move ${lane.name} down`)"
-              @click="emit('move', lane.key, 1)"
-            >↓</button>
-            <button
-              type="button"
-              class="nl-btn nl-btn--sm nl-btn--ghost"
-              :aria-label="label(`刪除 ${lane.name}`, `Delete ${lane.name}`)"
-              @click="emit('remove', lane.key)"
-            >✕</button>
-          </template>
+          <button
+            v-for="action in ACTIONS"
+            :key="action"
+            type="button"
+            class="nl-btn nl-btn--sm nl-btn--ghost lm__act"
+            :aria-disabled="reasonOf(lane, action) ? 'true' : undefined"
+            :aria-describedby="reasonOf(lane, action) ? controlId(index, action) : undefined"
+            :aria-label="nameOf(lane, action)"
+            @click="act(lane, action)"
+            @pointerenter="showTip(lane, index, action)"
+            @pointerleave="tip = null"
+            @focus="showTip(lane, index, action)"
+            @blur="tip = null"
+          >
+            {{ GLYPH[action] }}
+            <span
+              v-if="reasonOf(lane, action)"
+              :id="controlId(index, action)"
+              v-show="tip === controlId(index, action)"
+              class="lm__tip"
+              aria-hidden="true"
+            >{{ reasonOf(lane, action) }}</span>
+          </button>
         </li>
       </ul>
     </div>
@@ -110,5 +152,8 @@ function onRename(key: string, event: Event) {
 .lm__show { display: flex; flex: 1; align-items: center; gap: var(--space-2); min-width: 0; font-size: 13px; }
 .lm__name { flex: 1; min-width: 0; height: 28px; }
 .lm__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lm__act { position: relative; }
+.lm__act[aria-disabled='true'] { color: var(--ink-disabled); cursor: not-allowed; }
+.lm__tip { position: absolute; right: 100%; top: 50%; z-index: 21; width: max-content; max-width: 240px; margin-right: 6px; padding: 4px 8px; transform: translateY(-50%); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-3); box-shadow: var(--shadow-md); color: var(--ink); font-size: 12px; line-height: 16px; white-space: normal; pointer-events: none; }
 .nl-btn:focus-visible, .lm input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 </style>

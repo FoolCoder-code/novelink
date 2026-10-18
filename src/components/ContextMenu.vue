@@ -1,28 +1,17 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-
-export interface ContextMenuItem {
-  id: string
-  label: string
-  danger?: boolean
-}
-
-/** A divider. Not a menuitem, so arrow keys skip it. */
-export interface ContextMenuSeparator {
-  id: string
-  separator: true
-}
+import { nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import type { MenuItem, MenuRow } from '@/composables/menuModel'
 
 const props = defineProps<{
   x: number
   y: number
-  items: (ContextMenuItem | ContextMenuSeparator)[]
+  rows: MenuRow[]
   /** Accessible name of the menu. */
   label: string
 }>()
 
 const emit = defineEmits<{
-  select: [id: string]
+  select: [item: MenuItem]
   /** `returnFocus` is false when the user moved focus away (outside click or Tab). */
   dismiss: [returnFocus: boolean]
 }>()
@@ -31,6 +20,13 @@ const EDGE = 4
 const rootEl = ref<HTMLElement>()
 const left = ref(props.x)
 const top = ref(props.y)
+const uid = useId()
+// The disabled item whose reason is showing, under the pointer or keyboard focus.
+const tipFor = ref<MenuItem['id'] | null>(null)
+
+function tipId(item: MenuItem): string {
+  return `${uid}-tip-${item.id}`
+}
 
 function itemEls(): HTMLButtonElement[] {
   return Array.from(rootEl.value?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])
@@ -42,6 +38,16 @@ function place() {
   if (!el) return
   left.value = Math.max(EDGE, Math.min(props.x, window.innerWidth - el.offsetWidth - EDGE))
   top.value = Math.max(EDGE, Math.min(props.y, window.innerHeight - el.offsetHeight - EDGE))
+}
+
+// A disabled item is focusable, so its reason can be read, but it never runs.
+function activate(item: MenuItem) {
+  if (item.disabledReason) return
+  emit('select', item)
+}
+
+function showTip(item: MenuItem) {
+  tipFor.value = item.disabledReason ? item.id : null
 }
 
 function step(event: KeyboardEvent, items: HTMLButtonElement[]) {
@@ -94,21 +100,28 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDo
       :style="{ left: `${left}px`, top: `${top}px` }"
       @keydown="onKeydown"
     >
-      <template v-for="item in props.items" :key="item.id">
-        <div v-if="'separator' in item" role="separator" class="ecm__sep" />
+      <template v-for="row in props.rows" :key="row.id">
+        <div v-if="'separator' in row" role="separator" class="ecm__sep" />
         <button
           v-else
           type="button"
           role="menuitem"
           tabindex="-1"
           class="ecm__item"
-          :class="{ 'ecm__item--danger': item.danger }"
-          :data-id="item.id"
-          @click="emit('select', item.id)"
-          @keydown.enter.prevent="emit('select', item.id)"
-          @keydown.space.prevent="emit('select', item.id)"
+          :class="{ 'ecm__item--danger': row.danger }"
+          :aria-disabled="row.disabledReason ? 'true' : undefined"
+          :aria-describedby="row.disabledReason ? tipId(row) : undefined"
+          :data-id="row.id"
+          @click="activate(row)"
+          @keydown.enter.prevent="activate(row)"
+          @keydown.space.prevent="activate(row)"
+          @pointerenter="showTip(row)"
+          @pointerleave="tipFor = null"
+          @focus="showTip(row)"
+          @blur="tipFor = null"
         >
-          {{ item.label }}
+          <span class="ecm__label">{{ row.label }}</span>
+          <span v-if="row.disabledReason" :id="tipId(row)" v-show="tipFor === row.id" class="ecm__tip" aria-hidden="true">{{ row.disabledReason }}</span>
         </button>
       </template>
     </div>
@@ -130,6 +143,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDo
   box-shadow: var(--shadow-md);
 }
 .ecm__item {
+  position: relative;
   display: flex;
   align-items: center;
   height: var(--control-sm);
@@ -148,6 +162,30 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDo
 .ecm__item:focus-visible { background: var(--surface-0); }
 .ecm__item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .ecm__item--danger { color: var(--danger); }
+.ecm__item[aria-disabled='true'] {
+  color: var(--ink-disabled);
+  cursor: not-allowed;
+}
+.ecm__tip {
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  z-index: 41;
+  width: max-content;
+  max-width: 240px;
+  margin-left: 6px;
+  padding: 4px 8px;
+  transform: translateY(-50%);
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: normal;
+  pointer-events: none;
+}
 .ecm__sep {
   height: 1px;
   margin: 2px 4px;

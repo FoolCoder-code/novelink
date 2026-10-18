@@ -318,46 +318,54 @@ describe('TypeSidebar context menu and delete', () => {
 
   // The menu is teleported to the body, so it is read from the document.
   function menuLabels(): string[] {
-    return Array.from(document.querySelectorAll('[role="menuitem"]')).map((el) => el.textContent?.trim() ?? '')
+    return Array.from(document.querySelectorAll('[role="menuitem"]')).map((el) => el.querySelector('.ecm__label')?.textContent ?? '')
+  }
+
+  function menuIds(): (string | undefined)[] {
+    return Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).map((el) => el.dataset.id)
   }
 
   function deleteButton(wrapper: ReturnType<typeof mount>) {
     return wrapper.findAll('.dbs__foot button').find((b) => b.text() === '刪除類型 Delete type')
   }
 
-  it('opens the type menu from a right click, with delete last for an own type', async () => {
+  it('opens the type menu from a right click, with the shared items in order and delete last', async () => {
     const { wrapper } = await setup('/db/t-char')
     wrapper.findAll('nav li')[0].trigger('contextmenu', { clientX: 40, clientY: 60 })
     await flushPromises()
-    expect(menuLabels()).toEqual(['新增條目 New entry', '欄位設計 Slots', '刪除類型 Delete type'])
-    expect(document.querySelectorAll('[role="separator"]')).toHaveLength(2)
+    expect(menuIds()).toEqual(['newEntry', 'copyHandle', 'slots', 'switchView', 'rename', 'move', 'delete'])
+    expect(document.querySelectorAll('[role="separator"]')).toHaveLength(3)
+    expect(menuLabels()).toContain('刪除 Delete')
   })
 
-  it('hides delete for a group type seen from a project', async () => {
+  it('keeps delete for a group type seen from a project as a disabled item', async () => {
     const { wrapper } = await setup('/db/t-char')
     wrapper.findAll('nav li')[1].trigger('contextmenu', { clientX: 40, clientY: 60 })
     await flushPromises()
-    expect(menuLabels()).toEqual(['新增條目 New entry', '欄位設計 Slots'])
+    expect(menuIds()).toEqual(['newEntry', 'copyHandle', 'slots', 'switchView', 'rename', 'move', 'delete'])
+    const remove = document.querySelector<HTMLElement>('[data-id="delete"]')!
+    expect(remove.getAttribute('aria-disabled')).toBe('true')
+    expect(document.getElementById(remove.getAttribute('aria-describedby')!)?.textContent).toContain('群組類型不能在專案中刪除')
   })
 
   it('opens the same menu from the keyboard with Shift+F10 or the ContextMenu key', async () => {
     const { wrapper } = await setup('/db/t-char')
     wrapper.findAll('nav li')[0].trigger('keydown', { key: 'F10', shiftKey: true })
     await flushPromises()
-    expect(menuLabels()).toHaveLength(3)
+    expect(menuIds()).toHaveLength(7)
     document.querySelector('[role="menu"]')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await flushPromises()
     wrapper.findAll('nav li')[1].trigger('keydown', { key: 'ContextMenu' })
     await flushPromises()
-    expect(menuLabels()).toEqual(['新增條目 New entry', '欄位設計 Slots'])
+    expect(menuIds()).toHaveLength(7)
     expect(document.activeElement?.textContent?.trim()).toBe('新增條目 New entry')
   })
 
-  it('lists delete last for an own type in a group window', async () => {
+  it('lists the same items in order for an own type in a group window', async () => {
     const { wrapper } = await setup('/group/db/t-char', 'group')
     wrapper.findAll('nav li')[0].trigger('contextmenu')
     await flushPromises()
-    expect(menuLabels()).toEqual(['新增條目 New entry', '欄位設計 Slots', '刪除類型 Delete type'])
+    expect(menuIds()).toEqual(['newEntry', 'copyHandle', 'slots', 'switchView', 'rename', 'move', 'delete'])
   })
 
   it('shows the Delete button only for an open own type', async () => {

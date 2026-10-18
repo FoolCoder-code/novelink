@@ -9,6 +9,7 @@ import {
   type MoveDirection,
 } from '@/api/world'
 import { useEntryNavigation } from '@/composables/useEntryNavigation'
+import { useMenuItem, arrangeMenu, type MenuRow } from '@/composables/menuModel'
 import { useVersionSwitch } from '@/composables/useVersionSwitch'
 import { useLabel } from '@/i18n/label'
 import { useConfirmStore } from '@/stores/confirm'
@@ -17,36 +18,8 @@ import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 
 export type EntryMenuEntry = Pick<EntrySummary, 'id' | 'typeId' | 'handle' | 'name' | 'source'>
-export type EntryMenuItemId = 'copyHandle' | 'delete' | 'switchVersion' | 'move'
 
-export interface EntryMenuItem {
-  id: EntryMenuItemId
-  label: string
-  danger: boolean
-}
-
-export interface EntryMenuSeparator {
-  id: string
-  separator: true
-}
-
-export type EntryMenuRow = EntryMenuItem | EntryMenuSeparator
-
-// Render order of the groups. Dangerous actions stay in the last group.
-const GROUP_ORDER = ['copy', 'navigate', 'structure', 'danger'] as const
-type EntryMenuGroup = (typeof GROUP_ORDER)[number]
-
-interface EntryMenuDef {
-  id: EntryMenuItemId
-  group: EntryMenuGroup
-  danger: boolean
-  label: (entry: EntryMenuEntry) => string
-  /** Hidden items are left out, so keyboard focus never lands on them. */
-  visible: (entry: EntryMenuEntry) => boolean
-  run: (entry: EntryMenuEntry) => Promise<void>
-}
-
-/** Actions for the entry context menu. A new item goes in its group; the menu orders groups and separates them. */
+/** Actions for the entry context menu. Every entry menu lists the same items in the same order. */
 export function useEntryMenu() {
   const db = useDbStore()
   const session = useSessionStore()
@@ -56,6 +29,7 @@ export function useEntryMenu() {
   const label = useLabel()
   const versions = useVersionSwitch()
   const { entryPath } = useEntryNavigation()
+  const menuItem = useMenuItem()
 
   async function copyHandle(entry: EntryMenuEntry) {
     const text = `@${entry.handle || entry.name}`
@@ -69,7 +43,7 @@ export function useEntryMenu() {
   }
 
   // Mirrors DbEntryLayout's remove(). Leaves the entry page first, so the unsaved-changes guard runs before the delete.
-  async function removeEntry(entry: EntryMenuEntry) {
+  async function remove(entry: EntryMenuEntry) {
     const name = entry.name || label('條目', 'entry')
     const ok = await confirm.ask({
       title: label('刪除條目', 'Delete entry'),
@@ -92,6 +66,30 @@ export function useEntryMenu() {
     if (session.kind !== 'project' || versions.mode.value !== 'toGroup' || !versions.canSwitch.value) return null
     if (entry.source === 'own') return 'toGroup'
     return entry.source === 'group' ? 'toProject' : null
+  }
+
+  function moveReasonOf(entry: EntryMenuEntry): string | undefined {
+    if (moveDirectionOf(entry)) return undefined
+    if (session.kind !== 'project') return label('請在專案視窗移動條目', 'Move entries from a project window')
+    if (!versions.canSwitch.value || versions.mode.value !== 'toGroup') return noGroupReason()
+    return label('覆寫的群組條目不能移動', 'Overridden group entries cannot be moved')
+  }
+
+  function noGroupReason(): string {
+    return versions.reason.value ?? label('沒有附加群組', 'No group is attached')
+  }
+
+  function switchReasonOf(entry: EntryMenuEntry): string | undefined {
+    if (!versions.canSwitch.value) return noGroupReason()
+    if (versions.counterpartOf(entry.typeId, entry.id) === null) {
+      return label('此條目在另一個 View 沒有對應條目', 'This entry has no counterpart in the other View')
+    }
+    return undefined
+  }
+
+  function deleteReasonOf(entry: EntryMenuEntry): string | undefined {
+    if (entry.source === 'own') return undefined
+    return label('群組條目不能在專案中刪除，請到群組視窗', 'Group entries cannot be deleted from a project')
   }
 
   function toProjectWarning(preview: EntryMovePreview): string {
@@ -161,68 +159,28 @@ export function useEntryMenu() {
     )
   }
 
-  const defs: EntryMenuDef[] = [
-    {
-      id: 'copyHandle',
-      group: 'copy',
-      danger: false,
-      label: () => label('複製代號', 'Copy handle'),
-      visible: () => true,
-      run: copyHandle,
-    },
-    {
-      id: 'switchVersion',
-      group: 'navigate',
-      danger: false,
-      label: () =>
-        versions.mode.value === 'toGroup'
-          ? label('切換到群組版', 'Go to group version')
-          : label('切換到專案版', 'Go to project version'),
-      visible: (entry) => versions.canSwitch.value && versions.counterpartOf(entry.typeId, entry.id) !== null,
-      run: (entry) => versions.switchToEntry(entry.typeId, entry.id),
-    },
-    {
-      id: 'move',
-      group: 'structure',
-      danger: false,
-      label: (entry) =>
-        moveDirectionOf(entry) === 'toProject'
-          ? label('移到專案', 'Move to project')
-          : label('移到群組', 'Move to group'),
-      visible: (entry) => moveDirectionOf(entry) !== null,
-      run: moveEntry,
-    },
-    {
-      id: 'delete',
-      group: 'danger',
-      danger: true,
-      label: () => label('刪除', 'Delete'),
-      visible: (entry) => entry.source === 'own',
-      run: removeEntry,
-    },
-  ]
-
-  // Empty groups are skipped, so a divider only ever sits between two non-empty groups.
-  function itemsFor(entry: EntryMenuEntry): EntryMenuRow[] {
-    const rows: EntryMenuRow[] = []
-    for (const group of GROUP_ORDER) {
-      const items = defs
-        .filter((def) => def.group === group && def.visible(entry))
-        .map((def) => ({ id: def.id, label: def.label(entry), danger: def.danger }))
-      if (items.length === 0) continue
-      if (rows.length > 0) rows.push({ id: `separator:${group}`, separator: true })
-      rows.push(...items)
-    }
-    return rows
-  }
-
-  async function run(id: EntryMenuItemId, entry: EntryMenuEntry) {
-    const def = defs.find((d) => d.id === id)
-    if (def?.visible(entry)) await def.run(entry)
+  // Rows for one entry. Items that do not apply stay in place, disabled, with the reason.
+  function itemsFor(entry: EntryMenuEntry): MenuRow[] {
+    const switchTarget = versions.mode.value === 'toGroup' ? 'group' : 'project'
+    return arrangeMenu([
+      menuItem('copyHandle', () => copyHandle(entry)),
+      menuItem('switchView', () => versions.switchToEntry(entry.typeId, entry.id), {
+        target: switchTarget,
+        disabledReason: switchReasonOf(entry),
+      }),
+      menuItem('rename', () => undefined, {
+        disabledReason: label('請在條目頁的名稱欄修改', 'Edit the name in the entry page'),
+      }),
+      menuItem('move', () => moveEntry(entry), {
+        target: entry.source === 'group' ? 'project' : 'group',
+        disabledReason: moveReasonOf(entry),
+      }),
+      menuItem('delete', () => remove(entry), { disabledReason: deleteReasonOf(entry) }),
+    ])
   }
 
   onMounted(() => void versions.loadCandidates())
   watch(versions.mode, () => void versions.loadCandidates())
 
-  return { itemsFor, run }
+  return { itemsFor, remove }
 }
