@@ -20,7 +20,7 @@ const radios = (w: ReturnType<typeof mount>) => w.findAll('[role="radio"]')
 describe('TimelineRowGapSwitch', () => {
   it('renders one radio per gap in a labelled radiogroup, with the default checked', () => {
     const wrapper = mount(TimelineRowGapSwitch)
-    expect(radios(wrapper).map((r) => r.text())).toEqual(['0px', '4px', '8px', '12px', '16px', '24px'])
+    expect(radios(wrapper).map((r) => r.text())).toEqual(['0px', '4px', '8px', '12px', '16px', '24px', '32px'])
     expect(wrapper.get('[role="radiogroup"]').attributes('aria-labelledby')).toBeTruthy()
     expect(radios(wrapper)[2]!.attributes('aria-checked')).toBe('true')
     expect(radios(wrapper)[2]!.attributes('tabindex')).toBe('0')
@@ -31,17 +31,17 @@ describe('TimelineRowGapSwitch', () => {
     const store = useTimelineLayoutStore()
     await radios(wrapper)[5]!.trigger('click')
     expect(store.rowGap).toBe(24)
-    expect(setSetting).toHaveBeenCalledWith('timelineRowGap', '24')
+    expect(setSetting).toHaveBeenCalledWith('timelineRowGapV2', '24')
     expect(radios(wrapper)[5]!.attributes('aria-checked')).toBe('true')
   })
 
   it('arrow keys move the selection and wrap around', async () => {
     const wrapper = mount(TimelineRowGapSwitch)
     const store = useTimelineLayoutStore()
-    await radios(wrapper)[5]!.trigger('keydown', { key: 'ArrowRight' })
+    await radios(wrapper)[6]!.trigger('keydown', { key: 'ArrowRight' })
     expect(store.rowGap).toBe(0)
     await radios(wrapper)[0]!.trigger('keydown', { key: 'ArrowLeft' })
-    expect(store.rowGap).toBe(24)
+    expect(store.rowGap).toBe(32)
   })
 
   it('ignores keys that are not arrows', async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { EffectiveEvent, Event, EventDate, Lane } from '@/api/timeline'
-import { buildLayout } from './layout'
+import { BLOCK_PX, buildLayout, DEFAULT_ROW_GAP } from './layout'
 import { clampStart, pxPerYear, SCALES, ticksPerYear, type Scale } from './scale'
 
 const PX_PER_YEAR = pxPerYear('year')
@@ -231,20 +231,29 @@ describe('buildLayout windowed ticks', () => {
 
 describe('buildLayout row gap', () => {
   it('defaults to the 8px gap, so a row is 56px tall as before', () => {
+    expect(DEFAULT_ROW_GAP).toBe(8)
     expect(buildLayout([], lanes).rowPx).toBe(56)
   })
 
-  it('makes a row the 48px footprint plus the given gap', () => {
-    expect(buildLayout([], lanes, 'year', 1, undefined, 0).rowPx).toBe(48)
-    expect(buildLayout([], lanes, 'year', 1, undefined, 24).rowPx).toBe(72)
+  it('makes a row the block height plus the given gap', () => {
+    expect(BLOCK_PX).toBe(48)
+    expect(buildLayout([], lanes, 'year', 1, undefined, 0).rowPx).toBe(BLOCK_PX)
+    expect(buildLayout([], lanes, 'year', 1, undefined, 24).rowPx).toBe(BLOCK_PX + 24)
+    expect(buildLayout([], lanes, 'year', 1, undefined, 32).rowPx).toBe(BLOCK_PX + 32)
+  })
+
+  it('stacks zero-gap blocks edge to edge', () => {
+    const events = [ev('a', 'A', d(1), 'l1', d(3)), ev('b', 'B', d(2), 'l1', d(4))]
+    expect(buildLayout(events, lanes, 'year', 1, undefined, 0).lanes[0]!.items[1]!.row).toBe(1)
+    expect(buildLayout(events, lanes, 'year', 1, undefined, 0).rowPx).toBe(BLOCK_PX)
   })
 
   it('moves a stacked item down by the row pitch at each gap', () => {
     const events = [ev('a', 'A', d(1), 'l1', d(3)), ev('b', 'B', d(2), 'l1', d(4))]
     const second = (gap: number) => buildLayout(events, lanes, 'year', 1, undefined, gap).lanes[0]!.items.find((i) => i.event.event.id === 'b')!
     expect(second(4).row).toBe(1)
-    expect(buildLayout(events, lanes, 'year', 1, undefined, 4).rowPx).toBe(52)
-    expect(buildLayout(events, lanes, 'year', 1, undefined, 16).rowPx).toBe(64)
+    expect(buildLayout(events, lanes, 'year', 1, undefined, 4).rowPx).toBe(BLOCK_PX + 4)
+    expect(buildLayout(events, lanes, 'year', 1, undefined, 16).rowPx).toBe(BLOCK_PX + 16)
     expect(second(16).row).toBe(1)
   })
 })
