@@ -665,9 +665,9 @@ describe('DbEntryView project fields on a group entry', () => {
   it('renders project fields after group fields with the project tag', async () => {
     const { wrapper } = await mountGroupEntry()
     expect(wrapper.findAll('[data-slot]').map((c) => c.attributes('data-slot'))).toEqual(['name', 'age', 'nick', 'motto'])
-    expect(cell(wrapper, 'nick').find('.nl-tag').text()).toBe('專案 Project')
-    expect(cell(wrapper, 'motto').find('.nl-tag').text()).toBe('專案 Project')
-    expect(cell(wrapper, 'name').find('.nl-tag').exists()).toBe(false)
+    expect(cell(wrapper, 'nick').find('.ob--project').text()).toBe('專案 Project')
+    expect(cell(wrapper, 'motto').find('.ob--project').text()).toBe('專案 Project')
+    expect(cell(wrapper, 'name').find('.ob--project').exists()).toBe(false)
   })
 
   it('shows project fields editable with no override control and no group marker', async () => {
