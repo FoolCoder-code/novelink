@@ -11,6 +11,7 @@ declare module 'vue-router' {
     public?: boolean
     /** Shows the shell sidebar pane. */
     sidebar?: boolean
+    inspector?: boolean
   }
 }
 
@@ -64,7 +65,7 @@ function writeRoutes(): RouteRecordRaw[] {
     {
       path: '/write/:sceneId?',
       component: () => import('@/views/WriteView.vue'),
-      meta: titledMeta(() => useLabel()('寫作', 'Writing'), { sidebar: true }),
+      meta: titledMeta(() => useLabel()('寫作', 'Writing'), { sidebar: true, inspector: true }),
     },
   ]
 }

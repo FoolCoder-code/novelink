@@ -80,7 +80,7 @@ useShortcut('mod+k', openPalette)
     :window-kind="session.kind ?? undefined"
     :project-name="session.title"
     :show-sidebar="route.meta.sidebar === true"
-    :inspector-persistent="settings.inspectorPersistent"
+    :inspector-persistent="settings.inspectorPersistent || route.meta.inspector === true"
     :status-items="pageStatus.statusItems"
     @navigate="navigate"
     @search="openPalette"

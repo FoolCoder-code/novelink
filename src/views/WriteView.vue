@@ -14,6 +14,7 @@ import {
   type NodeKind,
   type WordCounts,
 } from '@/api/manuscript'
+import SceneAside from '@/components/write/aside/SceneAside.vue'
 import ChapterTree from '@/components/write/ChapterTree.vue'
 import SceneEditor from '@/components/write/SceneEditor.vue'
 import WordBar from '@/components/write/WordBar.vue'
@@ -246,7 +247,12 @@ async function move(id: string, delta: number) {
       @cancel-rename="renamingId = null"
       @remove="remove"
       @move="move"
+      @moved="refresh"
     />
+  </Teleport>
+
+  <Teleport defer to="#shell-inspector">
+    <SceneAside :scene-id="sceneId" />
   </Teleport>
 
   <section class="nl-write" :aria-label="label('寫作', 'Writing')">

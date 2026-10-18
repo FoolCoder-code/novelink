@@ -23,6 +23,7 @@ import { encodeBody } from '@/utils/manuscriptText'
 import WriteView from './WriteView.vue'
 
 vi.mock('@/api/manuscript')
+vi.mock('@/components/write/aside/SceneAside.vue', () => ({ default: { name: 'SceneAside', render: () => null } }))
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({ onCloseRequested: async () => () => {} }),
 }))
@@ -69,7 +70,7 @@ function menuItemIds(): string[] {
 }
 
 beforeEach(() => {
-  document.body.innerHTML = '<aside id="shell-sidebar"></aside>'
+  document.body.innerHTML = '<aside id="shell-sidebar"></aside><aside id="shell-inspector"></aside>'
   vi.mocked(getManuscriptTree).mockResolvedValue(tree)
   vi.mocked(getManuscriptWordCounts).mockResolvedValue(
     Object.fromEntries(Object.entries(counts).map(([id, n]) => [id, { words: n, all: n }])),
