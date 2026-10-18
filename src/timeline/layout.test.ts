@@ -228,3 +228,23 @@ describe('buildLayout windowed ticks', () => {
     }
   })
 })
+
+describe('buildLayout row gap', () => {
+  it('defaults to the 8px gap, so a row is 56px tall as before', () => {
+    expect(buildLayout([], lanes).rowPx).toBe(56)
+  })
+
+  it('makes a row the 48px footprint plus the given gap', () => {
+    expect(buildLayout([], lanes, 'year', 1, undefined, 0).rowPx).toBe(48)
+    expect(buildLayout([], lanes, 'year', 1, undefined, 24).rowPx).toBe(72)
+  })
+
+  it('moves a stacked item down by the row pitch at each gap', () => {
+    const events = [ev('a', 'A', d(1), 'l1', d(3)), ev('b', 'B', d(2), 'l1', d(4))]
+    const second = (gap: number) => buildLayout(events, lanes, 'year', 1, undefined, gap).lanes[0]!.items.find((i) => i.event.event.id === 'b')!
+    expect(second(4).row).toBe(1)
+    expect(buildLayout(events, lanes, 'year', 1, undefined, 4).rowPx).toBe(52)
+    expect(buildLayout(events, lanes, 'year', 1, undefined, 16).rowPx).toBe(64)
+    expect(second(16).row).toBe(1)
+  })
+})
