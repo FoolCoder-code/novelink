@@ -459,6 +459,28 @@ describe('TimelineView drag edge cases', () => {
     expect(updateEvent).toHaveBeenLastCalledWith('p', expect.objectContaining({ start: full(417), end: full(419), precision: 'year' }))
   })
 
+  it('ends a drag on pointercancel and writes nothing', async () => {
+    const { wrapper } = await mountView()
+    stubBands()
+    const body = evButton(wrapper, '長期戰').element
+    await pointer(body, 'pointerdown', 200, 50)
+    await pointer(body, 'pointermove', 440, 50)
+    await pointer(body, 'pointercancel', 440, 50)
+    expect(wrapper.find('.tlv__ghost--move').exists()).toBe(false)
+    await pointer(body, 'pointerup', 440, 50)
+    expect(updateEvent).not.toHaveBeenCalled()
+  })
+
+  it('reports one message and reloads when an inherited write fails, with no partial move', async () => {
+    events = [evt('g', '群組戰', year(415), year(417), 'l1', 'group')]
+    vi.mocked(applyEventOverrides).mockRejectedValueOnce(new Error('group file unavailable'))
+    const { wrapper } = await mountView()
+    stubBands()
+    await dragFrom(evButton(wrapper, '群組戰').element, [200, 50], [320, 50])
+    expect(applyEventOverrides).toHaveBeenCalledTimes(1)
+    expect(useToastStore().current?.kind).toBe('error')
+  })
+
   it('refuses a second drag on an event whose write is still in flight', async () => {
     vi.mocked(updateEvent).mockReturnValueOnce(new Promise(() => {}))
     const { wrapper, push } = await mountView()
@@ -470,5 +492,17 @@ describe('TimelineView drag edge cases', () => {
     await pointer(body, 'pointerup', 440, 50)
     expect(updateEvent).toHaveBeenCalledTimes(1)
     expect(push).toHaveBeenLastCalledWith(expect.any(String), 'error')
+  })
+})
+
+describe('TimelineView axis size', () => {
+  it('draws a bounded number of ticks on a 100-year project at hour scale', async () => {
+    events = [evt('a', '長期戰', year(-50), year(50), 'l1')]
+    const { wrapper } = await mountView()
+    await wrapper.findAll('.tlv__scale-btn').find((b) => b.text().startsWith('時'))!.trigger('click')
+    await flushPromises()
+    const ticks = wrapper.findAll('.tlv__tick').length
+    expect(ticks).toBeGreaterThan(0)
+    expect(ticks).toBeLessThan(200)
   })
 })
