@@ -321,7 +321,9 @@ async function create() {
                     <EntityShape :shape="type.entryType.shape" :color="type.entryType.color" />
                     <span class="el__text">
                       <span class="el__name">
-                        {{ s.name }}
+                        <span class="el__name-text">{{ s.name }}</span>
+                        {{ ' ' }}
+                        <span class="el__handle">@{{ s.handle }}</span>
                         <span v-if="marker(s)" class="el__marker">{{ marker(s) }}</span>
                         <span v-if="s.handleConflict" class="el__marker" :title="label('群組有另一個條目使用相同代號', 'Another entry in the group uses this handle')">{{ label('代號衝突', 'Handle conflict') }}</span>
                       </span>
@@ -477,6 +479,14 @@ async function create() {
 .el__row[aria-current='page'] { background: var(--accent-tint); color: var(--accent-text); }
 .el__text { display: grid; flex: 1 1 auto; min-width: 0; }
 .el__name { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.el__name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.el__handle {
+  flex: none;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: nowrap;
+}
 .el__sub { color: var(--ink-muted); font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .el__marker { flex: none; color: var(--ink-muted); font-size: 11px; }
 .el__mentions {
