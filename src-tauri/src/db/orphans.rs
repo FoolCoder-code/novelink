@@ -14,6 +14,11 @@ fn gone(col: &str) -> String {
     )
 }
 
+/// True when `col` names no lane of the project or of the attached group.
+fn lane_gone(col: &str) -> String {
+    format!("{col} NOT IN (SELECT id FROM main.lanes) AND {col} NOT IN (SELECT id FROM grp.lanes)")
+}
+
 /// One orphan rule: the rows of `table` that match `cond`. `set` is an UPDATE assignment, or `None` to delete.
 struct Rule {
     table: &'static str,
@@ -75,6 +80,19 @@ fn rules() -> Vec<Rule> {
             "main.relation_alias_additions",
             "group_relation_id NOT IN (SELECT id FROM grp.relations)".to_string(),
         ),
+        delete(
+            "main.event_placements",
+            format!("{} OR {}", gone("entry_id"), lane_gone("lane_id")),
+        ),
+        delete(
+            "main.event_placement_overrides",
+            "group_entry_id NOT IN (SELECT id FROM grp.entries)".to_string(),
+        ),
+        Rule {
+            table: "main.event_placement_overrides",
+            cond: format!("lane_id IS NOT NULL AND {}", lane_gone("lane_id")),
+            set: Some("lane_id = NULL"),
+        },
         Rule {
             table: "events",
             cond: format!(
@@ -378,6 +396,35 @@ mod tests {
             ),
             1
         );
+    }
+
+    #[test]
+    fn event_placements_of_gone_entries_or_lanes_go_and_gone_lanes_unplace_overrides() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _) = project_with_group(dir.path());
+        conn.execute_batch(
+            "INSERT INTO lanes (id, name, sort) VALUES ('l1', 'L', 0);
+             INSERT INTO event_placements (entry_id, lane_id) VALUES ('p1', 'l1'), ('gone', 'l1'), ('p2', 'missing');
+             INSERT INTO event_placement_overrides (group_entry_id, lane_id) VALUES ('g1', 'missing'), ('g2', NULL), ('gone', 'l1');",
+        )
+        .unwrap();
+        prune_orphan_rows(&conn).unwrap();
+        let placements: Vec<(String, String)> = conn
+            .prepare("SELECT entry_id, lane_id FROM event_placements ORDER BY entry_id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert_eq!(placements, [("p1".to_string(), "l1".to_string())]);
+        let overrides: Vec<(String, Option<String>)> = conn
+            .prepare("SELECT group_entry_id, lane_id FROM event_placement_overrides")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert_eq!(overrides, [("g1".to_string(), None)]);
     }
 
     #[test]

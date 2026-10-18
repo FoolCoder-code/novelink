@@ -1321,7 +1321,7 @@ mod tests {
 
     /// A file at the version before this step: created, rewound, and `user_version` set back.
     fn previous_version_file(path: &Path, kind: Kind) -> Connection {
-        let mut conn = match kind {
+        let conn = match kind {
             Kind::Project => {
                 drop(create_project(path, "P", None).unwrap());
                 open_project(path).unwrap().0

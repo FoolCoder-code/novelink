@@ -8,6 +8,7 @@ pub mod entry_move;
 pub mod calendar;
 pub mod date_range;
 pub mod entries;
+pub mod event_placements;
 pub mod events;
 pub mod graph;
 pub mod graph_settings;
