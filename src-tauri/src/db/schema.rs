@@ -419,6 +419,58 @@ CREATE INDEX relation_alias_additions_relation ON relation_alias_additions(group
 CREATE UNIQUE INDEX relation_alias_additions_unique_text ON relation_alias_additions(group_relation_id, side, text);
 ";
 
+/// Project version 15, group version 9: type flags and system keys, the DATE_RANGE slot kind, and
+/// event placements. The slot table is rebuilt, because SQLite cannot change a CHECK constraint.
+/// Nothing references `slots`, so the rebuild needs no foreign-key switch.
+const V15_SHARED: &str = "
+ALTER TABLE entry_types ADD COLUMN system_key TEXT;
+ALTER TABLE entry_types ADD COLUMN undeletable INTEGER NOT NULL DEFAULT 0 CHECK (undeletable IN (0, 1));
+CREATE UNIQUE INDEX entry_types_system_key ON entry_types(system_key) WHERE system_key IS NOT NULL;
+
+CREATE TABLE slots_v15 (
+  id TEXT PRIMARY KEY NOT NULL,
+  type_id TEXT NOT NULL REFERENCES entry_types(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('TEXT','LONG_TEXT','NUMBER','DATE','SELECT','MULTI_SELECT','TAGS','RELATION','LIST','TABLE','IMAGE','DATE_RANGE')),
+  required INTEGER NOT NULL DEFAULT 0,
+  show_in_list INTEGER NOT NULL DEFAULT 0,
+  options_json TEXT,
+  sort INTEGER NOT NULL DEFAULT 0,
+  system_key TEXT,
+  system INTEGER NOT NULL DEFAULT 0 CHECK (system IN (0, 1))
+) STRICT;
+INSERT INTO slots_v15 (id, type_id, name, kind, required, show_in_list, options_json, sort)
+  SELECT id, type_id, name, kind, required, show_in_list, options_json, sort FROM slots;
+DROP TABLE slots;
+ALTER TABLE slots_v15 RENAME TO slots;
+CREATE INDEX slots_type ON slots(type_id);
+CREATE UNIQUE INDEX slots_system_key ON slots(type_id, system_key) WHERE system_key IS NOT NULL;
+
+CREATE TABLE event_placements (
+  entry_id TEXT PRIMARY KEY NOT NULL,
+  lane_id TEXT NOT NULL
+) STRICT;
+";
+
+/// Project version 15: a project's lane for a group event, where NULL means no lane.
+const V15_PROJECT: &str = "
+CREATE TABLE event_placement_overrides (
+  group_entry_id TEXT PRIMARY KEY NOT NULL,
+  lane_id TEXT
+) STRICT;
+";
+
+fn upgrade_v15_project(tx: &Transaction) -> Result<()> {
+    tx.execute_batch(V15_SHARED)?;
+    tx.execute_batch(V15_PROJECT)?;
+    Ok(())
+}
+
+fn upgrade_v9_group(tx: &Transaction) -> Result<()> {
+    tx.execute_batch(V15_SHARED)?;
+    Ok(())
+}
+
 pub const PROJECT_MIGRATIONS: &[Step] = &[
     Step::Sql(concat!(common_ddl!(), project_ddl!())),
     Step::Sql(concat!(shared_v2_ddl!(), project_v2_ddl!())),
@@ -434,6 +486,7 @@ pub const PROJECT_MIGRATIONS: &[Step] = &[
     Step::Sql(V12_PROJECT),
     Step::Sql(V13_PROJECT),
     Step::Sql(V14_PROJECT),
+    Step::Rust(upgrade_v15_project),
 ];
 
 /// Version 1 = shared DDL plus the group-only tables. Version 2 = unique indexes.
@@ -445,6 +498,7 @@ pub const PROJECT_MIGRATIONS: &[Step] = &[
 /// Version 12 (project) = scene word counts with punctuation.
 /// Version 13 (project) = entry name overrides of group entries.
 /// Version 14 (project) = inherited group entries and their relation overlay.
+/// Version 15 (project) and 9 (group) = type flags, system keys, DATE_RANGE slots, event placements.
 pub const GROUP_MIGRATIONS: &[Step] = &[
     Step::Sql(concat!(common_ddl!(), group_ddl!())),
     Step::Sql(shared_v2_ddl!()),
@@ -454,6 +508,7 @@ pub const GROUP_MIGRATIONS: &[Step] = &[
     Step::Sql(CALENDAR),
     Step::Sql(GRAPH),
     Step::Sql(V8_GROUP),
+    Step::Rust(upgrade_v9_group),
 ];
 
 /// Applies pending steps, one transaction each, bumping `user_version`.
@@ -535,6 +590,7 @@ mod tests {
         "lanes",
         "events",
         "event_participants",
+        "event_placements",
         "calendar_rulesets",
         "calendar_months",
         "graph_positions",
@@ -554,6 +610,7 @@ mod tests {
         "relation_overrides",
         "relation_alias_overrides",
         "relation_alias_additions",
+        "event_placement_overrides",
     ];
     const GROUP_ONLY: &[&str] = &["members"];
 
@@ -599,13 +656,13 @@ mod tests {
     fn fresh_files_reach_current_version_and_migrate_is_noop() {
         let dir = tempfile::tempdir().unwrap();
         let mut g = create_group(&dir.path().join("g.db"), "G").unwrap();
-        assert_eq!(version(&g), 8);
+        assert_eq!(version(&g), 9);
         migrate(&mut g, Kind::Group).unwrap();
-        assert_eq!(version(&g), 8);
+        assert_eq!(version(&g), 9);
         let mut p = create_project(&dir.path().join("p.db"), "P", None).unwrap();
-        assert_eq!(version(&p), 14);
+        assert_eq!(version(&p), 15);
         migrate(&mut p, Kind::Project).unwrap();
-        assert_eq!(version(&p), 14);
+        assert_eq!(version(&p), 15);
     }
 
     #[test]
@@ -839,8 +896,8 @@ mod tests {
                 (a.join().unwrap(), b.join().unwrap())
             });
             let (a, b) = (a.unwrap(), b.unwrap());
-            assert_eq!(version(&a), 14);
-            assert_eq!(version(&b), 14);
+            assert_eq!(version(&a), 15);
+            assert_eq!(version(&b), 15);
             assert_eq!(handles(&a), handles(&b));
         }
     }
@@ -946,8 +1003,8 @@ mod tests {
                 });
                 (a.join().unwrap(), b.join().unwrap())
             });
-            assert_eq!(version(&a.unwrap()), 14);
-            assert_eq!(version(&b.unwrap()), 14);
+            assert_eq!(version(&a.unwrap()), 15);
+            assert_eq!(version(&b.unwrap()), 15);
         }
     }
 
@@ -1047,7 +1104,7 @@ mod tests {
              INSERT INTO project_slot_values (group_entry_id, slot_id, value_json) VALUES ('e1', 'ps1', '\"x\"');
              INSERT INTO entry_values (entry_id, slot_id, value_json) VALUES ('e1', 's1', '\"v\"');
              ALTER TABLE manuscript_nodes DROP COLUMN word_count_all;
-             DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS entry_name_overrides; PRAGMA user_version = 10;",
+             DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key; ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key; ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system; DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS entry_name_overrides; PRAGMA user_version = 10;",
         ))
         .unwrap();
         conn
@@ -1060,7 +1117,7 @@ mod tests {
         let mut conn = v10_project_with_additions(&path);
         migrate(&mut conn, Kind::Project).unwrap();
         assert!(!table_names(&conn).contains("entry_alias_additions"));
-        assert_eq!(version(&conn), 14);
+        assert_eq!(version(&conn), 15);
         let index_exists: i64 = conn
             .query_row(
                 "SELECT count(*) FROM sqlite_master WHERE name LIKE 'entry_alias_additions%'",
@@ -1112,7 +1169,7 @@ mod tests {
         migrate(&mut conn, Kind::Project).unwrap();
         drop(conn);
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 14);
+        assert_eq!(version(&conn), 15);
         assert_eq!(
             conn.query_row("SELECT count(*) FROM entry_aliases", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
@@ -1129,11 +1186,11 @@ mod tests {
         conn.execute_batch(
             "INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort) VALUES ('a0', 'e1', 'Name', 1, 0);
              INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort) VALUES ('a1', 'e1', 'Old', 0, 1);
-             DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS entry_name_overrides; PRAGMA user_version = 7;",
+             DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key; ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key; ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system; DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS entry_name_overrides; PRAGMA user_version = 7;",
         )
         .unwrap();
         migrate(&mut conn, Kind::Group).unwrap();
-        assert_eq!(version(&conn), 8);
+        assert_eq!(version(&conn), 9);
         let texts: Vec<String> = conn
             .prepare("SELECT text FROM entry_aliases")
             .unwrap()
@@ -1143,7 +1200,7 @@ mod tests {
             .collect();
         assert_eq!(texts, vec!["Name".to_string()]);
         migrate(&mut conn, Kind::Group).unwrap();
-        assert_eq!(version(&conn), 8);
+        assert_eq!(version(&conn), 9);
     }
 
     #[test]
@@ -1182,6 +1239,72 @@ mod tests {
             .unwrap();
     }
 
+    /// Drops what version 15 (project) and 9 (group) added, so a file can be rebuilt as an older one.
+    const REWIND_V15: &str = "DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key;
+        ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key;
+        ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system;
+        DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides;";
+
+    fn index_names(conn: &Connection, table: &str) -> BTreeSet<String> {
+        let mut stmt = conn
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = ?1")
+            .unwrap();
+        stmt.query_map([table], |r| r.get::<_, String>(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn version_fifteen_and_nine_rebuild_slots_and_keep_them() {
+        for kind in [Kind::Project, Kind::Group] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("f.db");
+            let mut conn = match kind {
+                Kind::Project => {
+                    drop(create_project(&path, "P", None).unwrap());
+                    open_project(&path).unwrap().0
+                }
+                Kind::Group => {
+                    drop(create_group(&path, "G").unwrap());
+                    open_group(&path).unwrap()
+                }
+            };
+            let old = current(kind) - 1;
+            conn.execute_batch(REWIND_V15).unwrap();
+            conn.execute_batch(&format!(
+                "PRAGMA user_version = {old};
+                 INSERT INTO entry_types (id, name, color, shape, sort) VALUES ('t', '角色', 'entity-character', 'circle', 0);
+                 INSERT INTO slots (id, type_id, name, kind, required, show_in_list, options_json, sort)
+                   VALUES ('s1', 't', '全名', 'TEXT', 1, 1, NULL, 0), ('s2', 't', '年齡', 'NUMBER', 0, 0, '{{}}', 1);"
+            ))
+            .unwrap();
+            migrate(&mut conn, kind).unwrap();
+            assert_eq!(version(&conn), current(kind));
+            let kept: Vec<(String, String, bool, i64)> = conn
+                .prepare("SELECT id, name, required, sort FROM slots ORDER BY sort")
+                .unwrap()
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect();
+            assert_eq!(kept.len(), 2);
+            assert_eq!(kept[0], ("s1".into(), "全名".into(), true, 0));
+            assert_eq!(kept[1], ("s2".into(), "年齡".into(), false, 1));
+            let indexes = index_names(&conn, "slots");
+            assert!(indexes.contains("slots_type") && indexes.contains("slots_system_key"));
+            assert!(index_names(&conn, "entry_types").contains("entry_types_system_key"));
+            let range = conn.execute(
+                "INSERT INTO slots (id, type_id, name, kind, sort) VALUES ('r', 't', '時間', 'DATE_RANGE', 2)",
+                [],
+            );
+            assert!(range.is_ok(), "{range:?}");
+            assert!(table_names(&conn).contains("event_placements"));
+            migrate(&mut conn, kind).unwrap();
+            assert_eq!(version(&conn), current(kind));
+        }
+    }
+
     #[test]
     fn newer_schema_is_rejected_without_downgrade() {
         let dir = tempfile::tempdir().unwrap();
@@ -1194,7 +1317,7 @@ mod tests {
             err,
             DbError::NewerSchema {
                 found: 99,
-                supported: 8
+                supported: 9
             }
         ));
         assert_eq!(version(&conn), 99);
@@ -1208,14 +1331,14 @@ mod tests {
         let conn = open_project(&path).unwrap().0;
         conn.execute_batch(ADDITIONS_DDL).unwrap();
         conn.execute_batch(
-            "DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE calendar_months; DROP TABLE calendar_rulesets; DROP TABLE entry_moves; DROP TABLE project_slot_values; DROP TABLE project_slots; DROP TABLE project_slot_overrides; DROP TABLE graph_positions; DROP TABLE graph_settings; ALTER TABLE manuscript_nodes DROP COLUMN word_count_all; DROP TABLE IF EXISTS entry_name_overrides; PRAGMA user_version = 5",
+            "DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key; ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key; ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system; DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE calendar_months; DROP TABLE calendar_rulesets; DROP TABLE entry_moves; DROP TABLE project_slot_values; DROP TABLE project_slots; DROP TABLE project_slot_overrides; DROP TABLE graph_positions; DROP TABLE graph_settings; ALTER TABLE manuscript_nodes DROP COLUMN word_count_all; DROP TABLE IF EXISTS entry_name_overrides; PRAGMA user_version = 5",
         )
         .unwrap();
         insert_entry(&conn, "e1");
         drop(conn);
 
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 14);
+        assert_eq!(version(&conn), 15);
         let tables = table_names(&conn);
         assert!(tables.contains("project_slots") && tables.contains("project_slot_values"));
         let kept: i64 = conn
@@ -1231,13 +1354,13 @@ mod tests {
         drop(create_project(&path, "P", None).unwrap());
         let conn = open_project(&path).unwrap().0;
         conn.execute_batch(ADDITIONS_DDL).unwrap();
-        conn.execute_batch("DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE project_slot_overrides; ALTER TABLE manuscript_nodes DROP COLUMN word_count_all; DROP TABLE IF EXISTS entry_name_overrides; PRAGMA user_version = 9")
+        conn.execute_batch("DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key; ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key; ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system; DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE project_slot_overrides; ALTER TABLE manuscript_nodes DROP COLUMN word_count_all; DROP TABLE IF EXISTS entry_name_overrides; PRAGMA user_version = 9")
             .unwrap();
         insert_entry(&conn, "e1");
         drop(conn);
 
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 14);
+        assert_eq!(version(&conn), 15);
         assert!(table_names(&conn).contains("project_slot_overrides"));
         let kept: i64 = conn
             .query_row("SELECT count(*) FROM entries", [], |r| r.get(0))
@@ -1268,7 +1391,7 @@ mod tests {
         )
         .unwrap();
         migrate(&mut conn, Kind::Project).unwrap();
-        assert_eq!(version(&conn), 14);
+        assert_eq!(version(&conn), 15);
         let rows: Vec<(String, i64, i64)> = conn
             .prepare("SELECT id, word_count, word_count_all FROM manuscript_nodes ORDER BY id")
             .unwrap()
@@ -1288,30 +1411,30 @@ mod tests {
         let path = dir.path().join("p.db");
         drop(create_project(&path, "P", None).unwrap());
         let conn = open_project(&path).unwrap().0;
-        conn.execute_batch("DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE entry_name_overrides; PRAGMA user_version = 12")
+        conn.execute_batch("DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key; ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key; ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system; DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE entry_name_overrides; PRAGMA user_version = 12")
             .unwrap();
         drop(conn);
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 14);
+        assert_eq!(version(&conn), 15);
         assert!(table_names(&conn).contains("entry_name_overrides"));
     }
 
     #[test]
-    fn version_fourteen_file_is_rejected() {
+    fn version_fifteen_file_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("p.db");
         drop(create_project(&path, "P", None).unwrap());
         let mut conn = open_project(&path).unwrap().0;
-        conn.execute_batch("PRAGMA user_version = 15").unwrap();
+        conn.execute_batch("PRAGMA user_version = 16").unwrap();
         let err = migrate(&mut conn, Kind::Project).unwrap_err();
         assert!(matches!(
             err,
             DbError::NewerSchema {
-                found: 15,
-                supported: 14
+                found: 16,
+                supported: 15
             }
         ));
-        assert_eq!(version(&conn), 15);
+        assert_eq!(version(&conn), 16);
     }
 
     /// A version-4 file: steps 1-4 run by hand, `user_version` = 4.
@@ -1430,14 +1553,14 @@ mod tests {
             conn.execute_batch(
                 "INSERT INTO entries (id, type_id, created_at, updated_at) VALUES ('a', 't', 0, 0), ('b', 't', 0, 0);
                  INSERT INTO relations (id, source_entry_id, target_entry_id, kind, created_at) VALUES ('r1', 'a', 'b', 'k', 0);
-                 DROP TABLE inherited_entries; DROP TABLE relation_overrides;
+                 DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key; ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key; ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system; DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides; DROP TABLE inherited_entries; DROP TABLE relation_overrides;
                  DROP TABLE relation_alias_overrides; DROP TABLE relation_alias_additions;
                  PRAGMA user_version = 13;",
             )
             .unwrap();
         }
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 14);
+        assert_eq!(version(&conn), 15);
         let tables = table_names(&conn);
         for name in ["inherited_entries", "relation_overrides", "relation_alias_overrides", "relation_alias_additions"] {
             assert!(tables.contains(name), "{name}");
