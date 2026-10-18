@@ -167,10 +167,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="rootRef" class="nl-relation">
+  <div ref="rootRef" class="nl-relation" :inert="disabled || undefined">
     <div
       class="nl-slot__box"
       :class="{ 'nl-relation--readonly': !editable, 'nl-relation--invalid': invalid }"
+      :aria-disabled="disabled ? 'true' : undefined"
     >
       <span
         v-for="id in selectedIds"
