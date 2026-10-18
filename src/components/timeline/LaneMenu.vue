@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useLabel } from '@/i18n/label'
+import OriginBadge from '@/components/OriginBadge.vue'
 
 /** `none` is the pseudo lane that holds scheduled events without a known lane. */
 export interface LaneOption {
@@ -71,7 +72,7 @@ function onRename(key: string, event: Event) {
             />
             <span v-else class="lm__text">{{ lane.name }}</span>
           </div>
-          <span v-if="lane.origin === 'group'" class="nl-tag">{{ label('↓ 群組', '↓ Group') }}</span>
+          <OriginBadge v-if="lane.origin === 'group'" origin="group" />
           <template v-if="lane.origin === 'own'">
             <button
               type="button"

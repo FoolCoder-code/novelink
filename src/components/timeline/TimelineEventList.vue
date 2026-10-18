@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import type { EffectiveEvent, Lane, Precision, EventDate } from '@/api/timeline'
 import { useLabel } from '@/i18n/label'
 import { formatDate } from '@/timeline/date'
+import OriginBadge from '@/components/OriginBadge.vue'
 
 const props = defineProps<{
   items: EffectiveEvent[]
@@ -32,7 +33,6 @@ function dateText(date: EventDate | null, precision: Precision | null): string {
 }
 
 function originText(item: EffectiveEvent): string {
-  if (item.source === 'group') return label('↓ 群組', '↓ Group')
   if (item.source === 'overridden') return label('● 已覆寫', '● Overridden')
   return ''
 }
@@ -51,7 +51,8 @@ function originText(item: EffectiveEvent): string {
       >
         <span class="tel__title">{{ item.event.title }}</span>
         <span class="tel__meta">{{ laneName(item.event.laneId) }} · {{ dateText(item.event.start, item.event.precision) }}</span>
-        <span v-if="originText(item)" class="tel__origin">{{ originText(item) }}</span>
+        <OriginBadge v-if="item.source === 'group'" origin="group" class="tel__origin" />
+        <span v-else-if="originText(item)" class="tel__origin">{{ originText(item) }}</span>
       </button>
     </li>
   </ul>
@@ -81,7 +82,7 @@ function originText(item: EffectiveEvent): string {
         <td class="tel__mono">{{ item.event.start ? formatDate(item.event.start, item.event.precision) : '—' }}</td>
         <td class="tel__mono">{{ item.event.end ? formatDate(item.event.end, item.event.precision) : '—' }}</td>
         <td>{{ item.event.precision ? precisionNames[item.event.precision] : '—' }}</td>
-        <td>{{ originText(item) || '—' }}</td>
+        <td><OriginBadge v-if="item.source === 'group'" origin="group" /><template v-else>{{ originText(item) || '—' }}</template></td>
       </tr>
     </tbody>
   </table>

@@ -38,7 +38,7 @@ describe('TimelineEventList', () => {
     expect(rows[0].text()).toContain('舊塔')
     expect(rows[0].text()).toContain('Y415')
     expect(rows[1].text()).toContain('未排程')
-    expect(rows[1].find('.tel__origin').text()).toContain('↓ 群組')
+    expect(rows[1].find('.ob--group').text()).toContain('群組 Group')
   })
 
   it('renders the table with headers, precision and origin columns', () => {
@@ -48,7 +48,7 @@ describe('TimelineEventList', () => {
     const cells = (row: number) => rows[row].findAll('td').map((td) => td.text())
     expect(cells(0)).toEqual(['主線', 'Y415', '—', '年 Year', '—'])
     expect(cells(1)[3]).toBe('—')
-    expect(cells(1)[4]).toContain('↓ 群組')
+    expect(cells(1)[4]).toContain('群組 Group')
     expect(rows[0].find('button').attributes('aria-pressed')).toBe('true')
   })
 

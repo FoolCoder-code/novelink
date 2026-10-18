@@ -76,6 +76,6 @@ describe('LaneMenu', () => {
     await wrapper.find('.lm__toggle').trigger('click')
     const groupItem = wrapper.findAll('.lm__item')[2]
     expect(groupItem.findAll('button')).toHaveLength(0)
-    expect(groupItem.text()).toContain('↓ 群組')
+    expect(groupItem.text()).toContain('群組 Group')
   })
 })
