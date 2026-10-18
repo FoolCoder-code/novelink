@@ -175,6 +175,16 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
         props: { own: 'group' },
         meta: titledMeta(() => useLabel()('群組設定', 'Group settings')),
       },
+      {
+        path: '/group/settings/general',
+        component: () => import('@/views/settings/GroupGeneralSettingsView.vue'),
+        meta: titledMeta(() => useLabel()('群組設定 · 一般', 'Group settings · General')),
+      },
+      {
+        path: '/group/settings/members',
+        component: () => import('@/views/settings/GroupMembersSettingsView.vue'),
+        meta: titledMeta(() => useLabel()('群組設定 · 成員專案', 'Group settings · Members')),
+      },
       ...dbRoutes('/db'),
       ...dbRoutes('/group/db'),
       ...writeRoutes(),

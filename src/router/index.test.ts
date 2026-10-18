@@ -7,6 +7,8 @@ import { useLanguageStore } from '@/stores/language'
 import { navigationFor, type NavScope } from '@/shell/navigation'
 import GlobalSettingsView from '@/views/GlobalSettingsView.vue'
 import CalendarSettingsView from '@/views/settings/CalendarSettingsView.vue'
+import GroupGeneralSettingsView from '@/views/settings/GroupGeneralSettingsView.vue'
+import GroupMembersSettingsView from '@/views/settings/GroupMembersSettingsView.vue'
 import MetadataSettingsView from '@/views/settings/MetadataSettingsView.vue'
 import { createAppRouter } from './index'
 
@@ -215,6 +217,38 @@ describe('app router', () => {
       const load = matched[0]?.components?.default as () => Promise<{ default: unknown }>
       expect((await load()).default).toBe(CalendarSettingsView)
       expect(matched[0]?.props.default).toEqual({ own })
+    }
+  })
+
+  it('routes the group general and members pages under the group settings', async () => {
+    const router = createAppRouter(createMemoryHistory())
+    for (const [path, title, view] of [
+      ['/group/settings/general', '群組設定 · 一般 Group settings · General', GroupGeneralSettingsView],
+      ['/group/settings/members', '群組設定 · 成員專案 Group settings · Members', GroupMembersSettingsView],
+    ] as const) {
+      const matched = router.resolve(path).matched
+      expect(matched).toHaveLength(1)
+      expect(matched[0]?.meta.title).toBe(title)
+      const load = matched[0]?.components?.default as () => Promise<{ default: unknown }>
+      expect((await load()).default).toBe(view)
+    }
+  })
+
+  it('keeps a group session on the group general and members pages', async () => {
+    withSession(groupSession)
+    const router = createAppRouter(createMemoryHistory())
+    for (const path of ['/group/settings/general', '/group/settings/members']) {
+      await router.push(path)
+      expect(router.currentRoute.value.path).toBe(path)
+    }
+  })
+
+  it('sends a project session on the group general and members pages to /overview', async () => {
+    withSession(projectSession)
+    const router = createAppRouter(createMemoryHistory())
+    for (const path of ['/group/settings/general', '/group/settings/members']) {
+      await router.push(path)
+      expect(router.currentRoute.value.path).toBe('/overview')
     }
   })
 
