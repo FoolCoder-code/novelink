@@ -17,6 +17,7 @@ vi.mock('@/api/session')
 vi.mock('@/api/registry', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/registry')>()),
   getSetting: vi.fn(() => Promise.resolve(null)),
+  listRegistryProjects: vi.fn(() => Promise.resolve([])),
   setSetting: vi.fn(() => Promise.resolve()),
 }))
 
@@ -47,6 +48,8 @@ const projectSession: SessionInfo = {
   groupId: null,
   groupFolder: null,
 }
+
+const attachedSession: SessionInfo = { ...projectSession, groupStatus: 'attached', groupId: 'g1', groupFolder: '/g/world' }
 
 const groupSession: SessionInfo = {
   kind: 'group',
@@ -196,6 +199,19 @@ describe('App sidebar and DB store', () => {
     mounted.push(wrapper)
     await flushPromises()
     expect(wrapper.find('#shell-sidebar').exists()).toBe(true)
+  })
+
+  it.each([
+    ['/timeline', attachedSession],
+    ['/graph', attachedSession],
+    ['/group/timeline', groupSession],
+    ['/group/graph', groupSession],
+  ])('puts the version switch above the project button in the sidebar foot on %s', async (path, info) => {
+    const { wrapper } = await mountAt(path, info)
+    const foot = wrapper.get('#shell-sidebar .nl-shell__sidebar-foot').element
+    const vs = foot.querySelector('.vs')!
+    const projects = foot.querySelector('a[href="/projects"]')!
+    expect(vs.compareDocumentPosition(projects) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('resets the DB store when the open session changes', async () => {
