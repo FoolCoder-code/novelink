@@ -17,6 +17,7 @@ import {
 import ChapterTree from '@/components/write/ChapterTree.vue'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
+import { usePageStatusStore } from '@/stores/pageStatus'
 import { useToastStore } from '@/stores/toast'
 import { encodeBody } from '@/utils/manuscriptText'
 import WriteView from './WriteView.vue'
@@ -140,9 +141,9 @@ describe('WriteView page shell', () => {
     expect(crumbs.indexOf('第 1 章')).toBeLessThan(crumbs.indexOf('場景 1.1'))
     expect(document.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('雨從黃昏')
     const bar = document.querySelector('.nl-wordbar')!.textContent ?? ''
-    expect(bar).toContain('4,860')
     expect(bar).toContain('12,480')
     expect(bar).toContain('38,210')
+    expect(bar).not.toContain('4,860')
     expect(bar).not.toContain('今日')
   })
 
@@ -295,6 +296,52 @@ describe('WriteView context menu delete', () => {
     expect(discard).not.toHaveBeenCalled()
     expect(deleteManuscriptNode).not.toHaveBeenCalled()
     expect(router.currentRoute.value.path).toBe('/write/s1')
+  })
+})
+
+describe('WriteView word bar and page status', () => {
+  it('shows the live count of the open scene, with the punctuation figure beside it', async () => {
+    await mountAt('/write/s1')
+    const bar = document.querySelector('.nl-wordbar')!.textContent ?? ''
+    expect(bar).toContain('4')
+    expect(bar).not.toContain('4,860')
+    expect(bar).toContain('12,480')
+    expect(bar).toContain('38,210')
+    expect(bar).toContain('含標點')
+  })
+
+  it('updates the scene figure from the editor and keeps chapter and book from the rollups', async () => {
+    await mountAt('/write/s1')
+    wrapper!.findComponent({ name: 'SceneEditor' }).vm.$emit('count', { withoutPunct: 9, withPunct: 11 })
+    await flushPromises()
+    const bar = document.querySelector('.nl-wordbar')!.textContent ?? ''
+    expect(bar).toContain('9')
+    expect(bar).toContain('11')
+    expect(bar).toContain('12,480')
+  })
+
+  it('sets the page status to the chapter ordinal, the scene title and the live count', async () => {
+    await mountAt('/write/s1')
+    const status = usePageStatusStore()
+    expect(status.items).toHaveLength(1)
+    expect(status.items[0]).toContain('第 1 章')
+    expect(status.items[0]).toContain('場景 1.1')
+    expect(status.items[0]).toContain('4 字')
+  })
+
+  it('clears the page status when the page unmounts', async () => {
+    await mountAt('/write/s1')
+    expect(usePageStatusStore().items).toHaveLength(1)
+    wrapper!.unmount()
+    wrapper = null
+    expect(usePageStatusStore().items).toEqual([])
+  })
+
+  it('clears the page status when no scene is open', async () => {
+    await mountAt('/write/s1')
+    await router.push('/write')
+    await flushPromises()
+    expect(usePageStatusStore().items).toEqual([])
   })
 })
 

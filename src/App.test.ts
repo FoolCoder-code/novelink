@@ -9,6 +9,7 @@ import { useKeybindsStore } from '@/stores/keybinds'
 import { getTypeHealth } from '@/api/world'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
+import { usePageStatusStore } from '@/stores/pageStatus'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 
@@ -138,6 +139,18 @@ describe('App', () => {
     await flushPromises()
     const footer = wrapper.get('footer')
     expect(footer.get('.nl-status-message button').text()).toContain('寫入失敗')
+  })
+
+  it('shows the page status items in the status bar and removes them when cleared', async () => {
+    const { wrapper } = await mountAt('/db', projectSession)
+    usePageStatusStore().setItems(['第 3 章', '4 字'])
+    await flushPromises()
+    const items = wrapper.findAll('.nl-status__item').map((item) => item.text())
+    expect(items[0]).toContain('第 3 章')
+    expect(items[1]).toContain('4 字')
+    usePageStatusStore().clear()
+    await flushPromises()
+    expect(wrapper.findAll('.nl-status__item')).toHaveLength(0)
   })
 
   it('navigates from the reduced navigation with no session', async () => {

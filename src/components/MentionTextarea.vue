@@ -18,6 +18,7 @@ import {
   replaceToken,
   storedParts,
   stripStray,
+  toStored,
   type Anchor,
   type AnchoredText,
   type Edit,
@@ -36,6 +37,8 @@ const props = defineProps<{
   ariaLabel?: string
   disabled?: boolean
   invalid?: boolean
+  /** `prose` drops the field frame and grows with the text. Edits reach the parent as they are typed. */
+  variant?: 'field' | 'prose'
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const label = useLabel()
@@ -183,6 +186,11 @@ function commitStored(next: string) {
   if (next === stored.value) return
   stored.value = next
   emit('update:modelValue', next)
+}
+
+/** Prose reports each edit at once. Literal `@` text stays literal until blur converts it. */
+function syncProse() {
+  if (props.variant === 'prose') commitStored(toStored(model.value.display, model.value.anchors))
 }
 
 /** Fits the height to the longer of the raw text and the rendered text. CSS max-height caps it. */
@@ -582,6 +590,7 @@ function onInput(event: Event) {
   const el = event.target as HTMLTextAreaElement
   if (composing || (event as InputEvent).isComposing) return close()
   const at = applyTyped(el.value, el.selectionStart)
+  syncProse()
   grow()
   void refreshPicker(model.value.display, at)
 }
@@ -595,7 +604,10 @@ function onCompositionStart() {
 function onCompositionEnd() {
   composing = false
   const el = area.value
-  if (el && editing.value) void refreshPicker(model.value.display, applyTyped(el.value, el.selectionStart))
+  if (!el || !editing.value) return
+  const at = applyTyped(el.value, el.selectionStart)
+  syncProse()
+  void refreshPicker(model.value.display, at)
 }
 
 watch(menu, (value) => {
@@ -627,7 +639,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="wrap" class="mt-field" :class="{ 'is-readonly': disabled, 'is-editing': editing }">
+  <div ref="wrap" class="mt-field" :class="{ 'is-readonly': disabled, 'is-editing': editing, 'is-prose': variant === 'prose' }">
     <div ref="mirror" class="mt-mirror" aria-hidden="true" @mousedown="onMirrorDown">
       <template v-for="(seg, i) in spans" :key="i">
         <span
@@ -746,6 +758,23 @@ onBeforeUnmount(() => {
 .nl-input.nl-textarea[readonly] { background: transparent; }
 .nl-input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .nl-input[aria-invalid='true'] { border-color: var(--danger); }
+
+/* Prose: no frame, the serif manuscript size, and bottom room so the empty area below the text still takes clicks. */
+.mt-field.is-prose { min-height: 100%; }
+.mt-field.is-prose .nl-input.nl-textarea,
+.mt-field.is-prose .mt-mirror {
+  min-height: 100%;
+  max-height: none;
+  padding: 0 0 48px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: 17px;
+  line-height: 30px;
+}
+.mt-field.is-prose.is-readonly .mt-mirror { color: var(--ink-disabled); }
 
 .mt-mirror {
   position: absolute;

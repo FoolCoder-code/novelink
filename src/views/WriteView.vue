@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { Pencil } from 'lucide-vue-next'
 import {
@@ -12,14 +12,18 @@ import {
   renameManuscriptNode,
   type ManuscriptNode,
   type NodeKind,
+  type WordCounts,
 } from '@/api/manuscript'
 import ChapterTree from '@/components/write/ChapterTree.vue'
-import SceneEditorPlaceholder from '@/components/write/SceneEditorPlaceholder.vue'
+import SceneEditor from '@/components/write/SceneEditor.vue'
 import WordBar from '@/components/write/WordBar.vue'
 import { useLabel } from '@/i18n/label'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
+import { usePageStatusStore } from '@/stores/pageStatus'
 import { useToastStore } from '@/stores/toast'
+import { formatCount } from '@/utils/manuscriptText'
+import type { TextCounts } from '@/write/wordCount'
 
 const label = useLabel()
 const tree = ref<InstanceType<typeof ChapterTree> | null>(null)
@@ -28,12 +32,18 @@ const router = useRouter()
 const confirm = useConfirmStore()
 const dirty = useDirtyStore()
 const toast = useToastStore()
+const pageStatus = usePageStatusStore()
 
 const nodes = ref<ManuscriptNode[]>([])
 const counts = ref<Record<string, number>>({})
+const rollups = ref<Record<string, WordCounts>>({})
 const bookTotal = ref(0)
+const bookRollup = ref<WordCounts>({ words: 0, all: 0 })
+/** Live counts of the open scene from the editor. Null until the editor reports them. */
+const liveCount = ref<TextCounts | null>(null)
 const loaded = ref(false)
 const renamingId = ref<string | null>(null)
+const EMPTY_COUNTS: WordCounts = { words: 0, all: 0 }
 
 const sceneId = computed(() => {
   const value = route.params.sceneId
@@ -56,9 +66,32 @@ const crumbs = computed(() => {
   return path
 })
 const chapter = computed(() => crumbs.value.find((node) => node.kind === 'chapter') ?? null)
-const sceneCount = computed(() => (scene.value ? (counts.value[scene.value.id] ?? 0) : 0))
-const chapterCount = computed(() => (chapter.value ? (counts.value[chapter.value.id] ?? 0) : 0))
+/** The open scene shows the editor's live count. Other figures come from the rollups. */
+const sceneWords = computed<WordCounts>(() => {
+  if (liveCount.value) return { words: liveCount.value.withoutPunct, all: liveCount.value.withPunct }
+  return (scene.value && rollups.value[scene.value.id]) || EMPTY_COUNTS
+})
+const chapterWords = computed<WordCounts>(() => (chapter.value && rollups.value[chapter.value.id]) || EMPTY_COUNTS)
 const isEmpty = computed(() => loaded.value && nodes.value.length === 0)
+
+/** One-based position of the chapter among its siblings. */
+const chapterOrdinal = computed(() => {
+  const current = chapter.value
+  if (!current) return 0
+  const siblings = nodes.value
+    .filter((node) => node.kind === 'chapter' && node.parentId === current.parentId)
+    .sort((a, b) => a.sort - b.sort)
+  return siblings.findIndex((node) => node.id === current.id) + 1
+})
+
+const statusText = computed<string | null>(() => {
+  const current = scene.value
+  if (!current) return null
+  const words = formatCount(sceneWords.value.words)
+  const chapterPart = chapter.value ? label(`第 ${chapterOrdinal.value} 章`, `Ch. ${chapterOrdinal.value}`) : null
+  const wordsPart = label(`${words} 字`, `${words} words`)
+  return [chapterPart, current.title, wordsPart].filter((part) => part !== null).join(' · ')
+})
 
 const comingSoon = computed(() => label('即將推出', 'Coming soon'))
 const modes = computed(() => [
@@ -91,8 +124,10 @@ async function refresh() {
       getManuscriptBookWordCount(),
     ])
     nodes.value = tree
+    rollups.value = wordCounts
     counts.value = Object.fromEntries(Object.entries(wordCounts).map(([id, c]) => [id, c.words]))
     bookTotal.value = book.words
+    bookRollup.value = book
   } catch (error) {
     toast.pushError(error)
   } finally {
@@ -102,6 +137,22 @@ async function refresh() {
 
 // Leaving the open scene for another one asks about unsaved changes first.
 onBeforeRouteUpdate(() => dirty.confirmDiscard())
+
+// The editor reports the new scene's count once it has loaded, so the old count must not linger.
+watch(sceneId, () => {
+  liveCount.value = null
+})
+
+watch(
+  statusText,
+  (text) => {
+    if (text === null) pageStatus.clear()
+    else pageStatus.setItems([text])
+  },
+  { immediate: true },
+)
+
+onBeforeUnmount(() => pageStatus.clear())
 
 onMounted(() => {
   void refresh()
@@ -240,10 +291,10 @@ async function move(id: string, delta: number) {
       </header>
 
       <div class="nl-write__body">
-        <SceneEditorPlaceholder :scene-id="scene.id" @saved="refresh" />
+        <SceneEditor :scene-id="scene.id" :title="scene.title" @saved="refresh" @count="liveCount = $event" />
       </div>
 
-      <WordBar :scene="sceneCount" :chapter="chapterCount" :book="bookTotal" />
+      <WordBar :scene="sceneWords" :chapter="chapterWords" :book="bookRollup" />
     </template>
 
     <p v-else-if="loaded" class="nl-write__hint">
