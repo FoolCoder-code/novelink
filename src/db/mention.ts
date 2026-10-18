@@ -73,22 +73,28 @@ export function findMentions(text: string): MentionSpan[] {
 }
 
 /**
- * The mention the caret is typing. `handle` is null while typing the handle itself,
- * and set once a colon follows it, when `query` is the alias key typed so far.
+ * The mention the caret is typing, from its `@` (`start`) to the caret (`end`). `entry` is the handle or name
+ * being typed, `key` the `head:other` pair with `query` as typed, `value` the complete key with the index typed.
  */
 export type MentionTrigger =
-  | { start: number; handle: null; query: string }
-  | { start: number; handle: string; query: string }
+  | { start: number; end: number; stage: 'entry'; query: string }
+  | { start: number; end: number; stage: 'key'; handle: string; query: string }
+  | { start: number; end: number; stage: 'value'; handle: string; key: string; idx: string }
 
-/** Null when the caret is not inside a mention being typed, or the alias has too many colons. */
+const SEPARATOR_RE = /[:：]/
+
+/** Null when the caret is not inside a mention being typed, or the text after the handle has too many segments. */
 export function mentionTriggerAt(text: string, caret: number): MentionTrigger | null {
   const m = TRIGGER_RE.exec(text.slice(0, caret))
   if (!m) return null
   const start = caret - m[0].length
-  const [, handle, aliasQuery] = m
-  if (aliasQuery === undefined) return { start, handle: null, query: handle }
-  if (handle === '' || aliasQuery.split(/[:：]/).length > 2) return null
-  return { start, handle, query: aliasQuery }
+  const [, handle, rest] = m
+  if (rest === undefined) return { start, end: caret, stage: 'entry', query: handle }
+  if (handle === '') return null
+  const parts = rest.split(SEPARATOR_RE)
+  if (parts.length <= 2) return { start, end: caret, stage: 'key', handle, query: rest }
+  if (parts.length > 3 || parts[0] === '' || parts[1] === '' || !/^[0-9]*$/.test(parts[2])) return null
+  return { start, end: caret, stage: 'value', handle, key: `${parts[0]}:${parts[1]}`, idx: parts[2] }
 }
 
 /** Replaces the typed trigger (from its `@` up to the caret) and returns the new text and caret. */
