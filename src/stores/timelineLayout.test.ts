@@ -2,8 +2,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getSetting, setSetting } from '@/api/registry'
 import { useToastStore } from '@/stores/toast'
-import { BLOCK_PX, DEFAULT_ROW_GAP } from '@/timeline/layout'
-import { fromLegacyGap, parseLegacyRowGap, parseRowGap, ROW_GAPS, useTimelineLayoutStore } from './timelineLayout'
+import { DEFAULT_ROW_PITCH } from '@/timeline/layout'
+import { fromOldGap, parseOldGap, parseRowPitch, ROW_PITCHES, useTimelineLayoutStore } from './timelineLayout'
 
 vi.mock('@/api/registry')
 
@@ -14,108 +14,121 @@ beforeEach(() => {
   vi.mocked(setSetting).mockResolvedValue(undefined)
 })
 
-describe('row gap options', () => {
-  it('offers space between blocks from 0 to 32px and defaults to the 8px the layout used', () => {
-    expect(ROW_GAPS).toEqual([0, 4, 8, 12, 16, 24, 32])
-    expect(DEFAULT_ROW_GAP).toBe(8)
+describe('row pitch options', () => {
+  it('offers 0 for the tightest rows and the 48 to 80px pitches, with the 56px default', () => {
+    expect(ROW_PITCHES).toEqual([0, 48, 52, 56, 60, 64, 72, 80])
+    expect(DEFAULT_ROW_PITCH).toBe(56)
   })
 
   it.each([
-    ['16', 16],
+    ['56', 56],
     ['0', 0],
-    ['32', 32],
-  ])('reads the saved JSON %j as %d', (raw, gap) => {
-    expect(parseRowGap(raw)).toBe(gap)
+    ['80', 80],
+  ])('reads the saved JSON %j as %d', (raw, pitch) => {
+    expect(parseRowPitch(raw)).toBe(pitch)
   })
 
-  it.each([null, '', 'abc', '5', '1000', '-4', '"16"', 'null', '{', '[16]'])('falls back to the default for %j', (raw) => {
-    expect(parseRowGap(raw)).toBe(DEFAULT_ROW_GAP)
+  it.each([null, '', 'abc', '5', '1000', '-4', '"56"', 'null', '{', '[56]'])('falls back to the default for %j', (raw) => {
+    expect(parseRowPitch(raw)).toBe(DEFAULT_ROW_PITCH)
   })
 })
 
-describe('legacy row gap migration', () => {
-  it('reads the old pitch values 0..24 as the same space between blocks', () => {
-    expect(fromLegacyGap(0)).toBe(0)
-    expect(fromLegacyGap(8)).toBe(8)
-    expect(fromLegacyGap(24)).toBe(24)
+describe('old gap migration', () => {
+  it('keeps every old gap at the row pitch it stood for: the 48px row plus the gap', () => {
+    expect(fromOldGap(0)).toBe(48)
+    expect(fromOldGap(8)).toBe(56)
+    expect(fromOldGap(32)).toBe(80)
   })
 
-  it('converts the old gap to the new space: max(0, 48 + old - block height)', () => {
-    expect(fromLegacyGap(4)).toBe(Math.max(0, 48 + 4 - BLOCK_PX))
+  it('converts each saved value of the v2 key, so no user loses the spacing they chose', () => {
+    const v2 = [0, 4, 8, 12, 16, 24, 32]
+    expect(v2.map((gap) => parseOldGap(String(gap), v2))).toEqual([48, 52, 56, 60, 64, 72, 80])
   })
 
-  it('reads only the old option values and falls back for anything else', () => {
-    expect(parseLegacyRowGap('16')).toBe(16)
-    expect(parseLegacyRowGap('32')).toBe(DEFAULT_ROW_GAP)
-    expect(parseLegacyRowGap('abc')).toBe(DEFAULT_ROW_GAP)
-    expect(parseLegacyRowGap(null)).toBe(DEFAULT_ROW_GAP)
+  it('reads only the option values of each old key and falls back for anything else', () => {
+    const legacy = [0, 4, 8, 12, 16, 24]
+    expect(parseOldGap('16', legacy)).toBe(64)
+    expect(parseOldGap('32', legacy)).toBe(DEFAULT_ROW_PITCH)
+    expect(parseOldGap('abc', legacy)).toBe(DEFAULT_ROW_PITCH)
+    expect(parseOldGap(null, legacy)).toBe(DEFAULT_ROW_PITCH)
   })
 })
 
 describe('useTimelineLayoutStore', () => {
-  it('starts at the default and reads the saved gap from app.db', async () => {
-    vi.mocked(getSetting).mockResolvedValue('16')
+  it('starts at the default and reads the saved pitch from app.db', async () => {
+    vi.mocked(getSetting).mockResolvedValue('64')
     const store = useTimelineLayoutStore()
-    expect(store.rowGap).toBe(8)
+    expect(store.rowPitch).toBe(56)
     await store.load()
-    expect(getSetting).toHaveBeenCalledWith('timelineRowGapV2')
-    expect(store.rowGap).toBe(16)
+    expect(getSetting).toHaveBeenCalledWith('timelineRowPitchV3')
+    expect(store.rowPitch).toBe(64)
   })
 
   it('keeps a saved zero', async () => {
     vi.mocked(getSetting).mockResolvedValue('0')
     const store = useTimelineLayoutStore()
     await store.load()
-    expect(store.rowGap).toBe(0)
+    expect(store.rowPitch).toBe(0)
   })
 
-  it('reads the old key when the new key is missing, and does not write it back', async () => {
-    vi.mocked(getSetting).mockImplementation(async (key) => (key === 'timelineRowGap' ? '12' : null))
+  it('converts the v2 gap when the new key is missing, and does not write it back', async () => {
+    vi.mocked(getSetting).mockImplementation(async (key) => (key === 'timelineRowGapV2' ? '0' : null))
     const store = useTimelineLayoutStore()
     await store.load()
-    expect(store.rowGap).toBe(fromLegacyGap(12))
-    expect(getSetting).toHaveBeenCalledWith('timelineRowGap')
+    expect(store.rowPitch).toBe(48)
+    expect(getSetting).toHaveBeenCalledWith('timelineRowGapV2')
     expect(setSetting).not.toHaveBeenCalled()
   })
 
-  it('prefers the new key over the old one', async () => {
-    vi.mocked(getSetting).mockImplementation(async (key) => (key === 'timelineRowGap' ? '12' : '4'))
+  it('converts the legacy gap when both newer keys are missing', async () => {
+    vi.mocked(getSetting).mockImplementation(async (key) => (key === 'timelineRowGap' ? '12' : null))
     const store = useTimelineLayoutStore()
     await store.load()
-    expect(store.rowGap).toBe(4)
+    expect(store.rowPitch).toBe(60)
+    expect(getSetting).toHaveBeenCalledWith('timelineRowGap')
+  })
+
+  it('prefers the new key, then the v2 key, over the legacy one', async () => {
+    vi.mocked(getSetting).mockImplementation(async (key) => (key === 'timelineRowGap' ? '12' : key === 'timelineRowGapV2' ? '4' : '72'))
+    const store = useTimelineLayoutStore()
+    await store.load()
+    expect(store.rowPitch).toBe(72)
+    vi.mocked(getSetting).mockImplementation(async (key) => (key === 'timelineRowGap' ? '12' : key === 'timelineRowGapV2' ? '4' : null))
+    await store.load()
+    expect(store.rowPitch).toBe(52)
   })
 
   it('stays at the default when the read fails or returns nothing', async () => {
     vi.mocked(getSetting).mockRejectedValue(new Error('ipc down'))
     const store = useTimelineLayoutStore()
     await store.load()
-    expect(store.rowGap).toBe(8)
+    expect(store.rowPitch).toBe(56)
   })
 
-  it('does not let a late read overwrite a gap the user has just chosen', async () => {
+  it('does not let a late read overwrite a pitch the user has just chosen', async () => {
     let finish: (value: string) => void = () => {}
     vi.mocked(getSetting).mockReturnValue(new Promise((resolve) => (finish = resolve)))
     const store = useTimelineLayoutStore()
     const loading = store.load()
-    await store.setRowGap(24)
-    finish('4')
+    await store.setRowPitch(72)
+    finish('48')
     await loading
-    expect(store.rowGap).toBe(24)
+    expect(store.rowPitch).toBe(72)
   })
 
-  it('applies and saves a chosen gap under the new key', async () => {
+  it('applies and saves a chosen pitch under the new key', async () => {
     const store = useTimelineLayoutStore()
-    await store.setRowGap(24)
-    expect(store.rowGap).toBe(24)
-    expect(setSetting).toHaveBeenCalledWith('timelineRowGapV2', '24')
+    await store.setRowPitch(72)
+    expect(store.rowPitch).toBe(72)
+    expect(setSetting).toHaveBeenCalledWith('timelineRowPitchV3', '72')
   })
 
-  it('keeps the chosen gap and reports the failure when saving fails', async () => {
+  it('keeps the chosen pitch and reports the failure when saving fails', async () => {
     vi.mocked(setSetting).mockRejectedValue(new Error('disk full'))
     const pushError = vi.spyOn(useToastStore(), 'pushError')
     const store = useTimelineLayoutStore()
-    await store.setRowGap(12)
-    expect(store.rowGap).toBe(12)
+    await store.setRowPitch(48)
+    expect(store.rowPitch).toBe(48)
     expect(pushError).toHaveBeenCalledTimes(1)
   })
 })
