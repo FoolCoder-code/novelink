@@ -1,7 +1,7 @@
 //! Effective reads and overrides for events (project files with a group).
 //! A field override is a row in `event_overrides`. Its existence overrides the group value.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use rusqlite::{Connection, Row, params};
 use serde::{Deserialize, Serialize};
@@ -10,6 +10,7 @@ use serde_json::Value;
 use super::events::{self, Event, EventDate, EventInput, Lane, LaneOrigin, Precision};
 use super::open::{DbError, Result};
 use super::schema;
+use super::tx::begin_write;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -39,6 +40,9 @@ const FIELDS: &[&str] = &[
     "image",
     "participants",
 ];
+
+/// Fields that carry a date. An override of one of them needs the other two.
+const DATE_FIELDS: &[&str] = &["start", "end", "precision"];
 
 const GROUP_EVENTS: &str =
     "SELECT id, title, lane_id, start_year, start_month, start_day, start_hour,
@@ -326,6 +330,60 @@ pub fn set_event_override(
          ON CONFLICT(group_event_id, field) DO UPDATE SET value_json = excluded.value_json",
         params![group_event_id, field, value_json],
     )?;
+    Ok(())
+}
+
+/// Sets and clears overrides of one group event in one transaction. The final event is validated once.
+/// Start, end and precision must be overridden together, or none of them.
+pub fn apply_event_overrides(
+    conn: &Connection,
+    group_event_id: &str,
+    set: &BTreeMap<String, String>,
+    clear: &[String],
+) -> Result<()> {
+    for field in set.keys().chain(clear) {
+        check_field(field)?;
+    }
+    if clear.iter().any(|field| set.contains_key(field)) {
+        return Err(invalid("a field cannot be set and cleared in one change"));
+    }
+    let tx = begin_write(conn)?;
+    let mut event = load_group_event(&tx, group_event_id)?;
+    let mut rows = override_rows(&tx, Some(group_event_id))?
+        .remove(group_event_id)
+        .unwrap_or_default();
+    rows.retain(|(field, _)| !clear.contains(field) && !set.contains_key(field));
+    rows.extend(set.iter().map(|(f, v)| (f.clone(), v.clone())));
+    rows.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let touches_dates = set
+        .keys()
+        .chain(clear)
+        .any(|f| DATE_FIELDS.contains(&f.as_str()));
+    let dated = rows
+        .iter()
+        .filter(|(f, _)| DATE_FIELDS.contains(&f.as_str()))
+        .count();
+    if touches_dates && dated != 0 && dated != DATE_FIELDS.len() {
+        return Err(invalid("start, end and precision are overridden together"));
+    }
+    apply_all(&mut event, &rows)?;
+    events::validate(&to_input(&event))?;
+
+    for field in clear {
+        tx.execute(
+            "DELETE FROM event_overrides WHERE group_event_id = ?1 AND field = ?2",
+            params![group_event_id, field],
+        )?;
+    }
+    for (field, value_json) in set {
+        tx.execute(
+            "INSERT INTO event_overrides (group_event_id, field, value_json) VALUES (?1, ?2, ?3)
+             ON CONFLICT(group_event_id, field) DO UPDATE SET value_json = excluded.value_json",
+            params![group_event_id, field, value_json],
+        )?;
+    }
+    tx.commit()?;
     Ok(())
 }
 
@@ -719,5 +777,198 @@ mod tests {
             .map(|l| l.name)
             .collect();
         assert_eq!(names, ["P1", "G1", "G2"]);
+    }
+
+    fn apply(conn: &Connection, id: &str, set: &[(&str, &str)], clear: &[&str]) -> Result<()> {
+        let set = set
+            .iter()
+            .map(|(f, v)| (f.to_string(), v.to_string()))
+            .collect::<BTreeMap<_, _>>();
+        let clear: Vec<String> = clear.iter().map(|f| f.to_string()).collect();
+        apply_event_overrides(conn, id, &set, &clear)
+    }
+
+    const DATES: [&str; 3] = [
+        r#"{"year":1850,"month":6,"day":3}"#,
+        r#"{"year":1850,"month":6,"day":10}"#,
+        "\"month\"",
+    ];
+
+    #[test]
+    fn apply_sets_dates_lane_and_title_in_one_write() {
+        let f = fixture();
+        let conn = attached(&f);
+        let lane2 = format!("\"{}\"", f.lane2);
+        apply(
+            &conn,
+            &f.event,
+            &[
+                ("start", DATES[0]),
+                ("end", DATES[1]),
+                ("precision", DATES[2]),
+                ("laneId", &lane2),
+                ("title", "\"Renamed\""),
+            ],
+            &[],
+        )
+        .unwrap();
+        let got = get_effective_event(&conn, &f.event).unwrap();
+        assert_eq!(got.event.start, Some(date(1850, Some(6), Some(3))));
+        assert_eq!(got.event.end, Some(date(1850, Some(6), Some(10))));
+        assert_eq!(got.event.precision, Some(Precision::Month));
+        assert_eq!(got.event.lane_id.as_deref(), Some(f.lane2.as_str()));
+        assert_eq!(got.event.title, "Renamed");
+        assert_eq!(
+            names(&got),
+            ["end", "laneId", "precision", "start", "title"]
+        );
+    }
+
+    #[test]
+    fn apply_mixes_sets_and_clears() {
+        let f = fixture();
+        let conn = attached(&f);
+        apply(
+            &conn,
+            &f.event,
+            &[("title", "\"Renamed\""), ("description", "null")],
+            &[],
+        )
+        .unwrap();
+        apply(
+            &conn,
+            &f.event,
+            &[("image", "\"x.png\"")],
+            &["title", "description"],
+        )
+        .unwrap();
+        let got = get_effective_event(&conn, &f.event).unwrap();
+        assert_eq!(got.event.title, "Battle");
+        assert_eq!(got.event.description.as_deref(), Some("desc"));
+        assert_eq!(got.event.image.as_deref(), Some("x.png"));
+        assert_eq!(names(&got), ["image"]);
+    }
+
+    #[test]
+    fn refused_apply_writes_nothing_even_for_earlier_sets() {
+        let f = fixture();
+        let conn = attached(&f);
+        let before = get_effective_event(&conn, &f.event).unwrap();
+        let result = apply(
+            &conn,
+            &f.event,
+            &[
+                ("title", "\"Renamed\""),
+                ("start", DATES[1]),
+                ("end", r#"{"year":1850,"month":6,"day":5}"#),
+                ("precision", "\"day\""),
+                ("description", "\"new\""),
+            ],
+            &[],
+        );
+        assert_invalid(result);
+        assert!(list_event_overrides(&conn, &f.event).unwrap().is_empty());
+        assert_eq!(get_effective_event(&conn, &f.event).unwrap(), before);
+    }
+
+    #[test]
+    fn refused_apply_keeps_existing_overrides() {
+        let f = fixture();
+        let conn = attached(&f);
+        apply(&conn, &f.event, &[("title", "\"Renamed\"")], &[]).unwrap();
+        assert_invalid(apply(
+            &conn,
+            &f.event,
+            &[("description", "\"x\"")],
+            &["title", "bogus"],
+        ));
+        assert_eq!(list_event_overrides(&conn, &f.event).unwrap(), ["title"]);
+    }
+
+    #[test]
+    fn date_fields_are_overridden_together_or_not_at_all() {
+        let f = fixture();
+        let conn = attached(&f);
+        assert_invalid(apply(&conn, &f.event, &[("end", DATES[1])], &[]));
+        assert_invalid(apply(
+            &conn,
+            &f.event,
+            &[("start", DATES[0]), ("end", DATES[1])],
+            &[],
+        ));
+        assert_invalid(apply(&conn, &f.event, &[("precision", DATES[2])], &[]));
+        assert!(list_event_overrides(&conn, &f.event).unwrap().is_empty());
+
+        apply(
+            &conn,
+            &f.event,
+            &[
+                ("start", DATES[0]),
+                ("end", DATES[1]),
+                ("precision", DATES[2]),
+            ],
+            &[],
+        )
+        .unwrap();
+        apply(&conn, &f.event, &[("end", "null")], &[]).unwrap();
+        assert_invalid(apply(&conn, &f.event, &[], &["start"]));
+        assert_invalid(apply(&conn, &f.event, &[], &["start", "end"]));
+        assert_eq!(list_event_overrides(&conn, &f.event).unwrap().len(), 3);
+
+        apply(&conn, &f.event, &[], &["start", "end", "precision"]).unwrap();
+        let got = get_effective_event(&conn, &f.event).unwrap();
+        assert_eq!(got.event.start, Some(date(1850, Some(6), Some(2))));
+        assert_eq!(got.event.end, Some(date(1850, Some(6), Some(5))));
+        assert_eq!(got.source, EventSource::Group);
+    }
+
+    #[test]
+    fn non_date_change_ignores_a_partial_date_override() {
+        let f = fixture();
+        let conn = attached(&f);
+        set(&conn, &f.event, "end", DATES[1]);
+        apply(&conn, &f.event, &[("title", "\"Renamed\"")], &[]).unwrap();
+        assert_eq!(
+            list_event_overrides(&conn, &f.event).unwrap(),
+            ["end", "title"]
+        );
+    }
+
+    #[test]
+    fn apply_rejects_unknown_and_contradictory_fields() {
+        let f = fixture();
+        let conn = attached(&f);
+        assert_invalid(apply(&conn, &f.event, &[("bogus", "\"x\"")], &[]));
+        assert_invalid(apply(&conn, &f.event, &[], &["bogus"]));
+        assert_invalid(apply(&conn, &f.event, &[("title", "\"x\"")], &["title"]));
+        assert!(list_event_overrides(&conn, &f.event).unwrap().is_empty());
+    }
+
+    #[test]
+    fn apply_is_refused_for_own_and_missing_events() {
+        let f = fixture();
+        let conn = attached(&f);
+        let own = events::create_event(&conn, &input("Own")).unwrap();
+        assert!(matches!(
+            apply(&conn, &own.id, &[("title", "\"x\"")], &[]),
+            Err(DbError::NotFound(_))
+        ));
+        assert!(matches!(
+            apply(&conn, "missing", &[("title", "\"x\"")], &[]),
+            Err(DbError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn apply_without_group_is_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let ppath = dir.path().join("p.db");
+        drop(create_project(&ppath, "P", None).unwrap());
+        let (conn, _) = open_project(&ppath).unwrap();
+        let own = events::create_event(&conn, &input("Own")).unwrap();
+        assert!(matches!(
+            apply(&conn, &own.id, &[("title", "\"x\"")], &[]),
+            Err(DbError::NotFound(_))
+        ));
     }
 }
