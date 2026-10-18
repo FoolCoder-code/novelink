@@ -18,6 +18,8 @@ export interface PlanNode extends Point {
   shape: string
   color: string
   hasImage: boolean
+  /** Pinned nodes stay put while a drag pulls their neighbors. */
+  pinned?: boolean
 }
 
 export interface PlanEdge {
