@@ -1,0 +1,154 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { getSetting, setSetting } from '@/api/registry'
+import { useKeybindsStore } from '@/stores/keybinds'
+import { useToastStore } from '@/stores/toast'
+import KeybindSettings from './KeybindSettings.vue'
+
+vi.mock('@/api/registry')
+
+beforeEach(() => {
+  localStorage.clear()
+  localStorage.setItem('novelink.secondaryLanguage', 'en')
+  setActivePinia(createPinia())
+  vi.clearAllMocks()
+  vi.mocked(getSetting).mockResolvedValue(null)
+  vi.mocked(setSetting).mockResolvedValue(undefined)
+})
+
+function mountCard() {
+  return mount(KeybindSettings, { attachTo: document.body })
+}
+
+const rowButton = (w: ReturnType<typeof mountCard>, index: number) => w.findAll('.nl-keybind__key')[index]!
+const rowValue = (w: ReturnType<typeof mountCard>, index: number) => rowButton(w, index).text()
+const announcement = (w: ReturnType<typeof mountCard>) => w.get('[aria-live="polite"]').text()
+
+function press(element: Element, init: KeyboardEventInit) {
+  element.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }))
+  return flushPromises()
+}
+
+describe('KeybindSettings display', () => {
+  it('renders the Link picker card with three rows showing the defaults', () => {
+    const wrapper = mountCard()
+    expect(wrapper.get('h2').text()).toBe('連結選單 Link picker')
+    const names = wrapper.findAll('.nl-keybind__name').map((n) => n.text())
+    expect(names).toEqual(['向下移動 Move down', '向上移動 Move up', '確認 Confirm'])
+    expect([0, 1, 2].map((i) => rowValue(wrapper, i))).toEqual(['↓', '↑', 'Enter'])
+  })
+
+  it('gives each row a reset button named after the row and one reset-all action', () => {
+    const wrapper = mountCard()
+    const resets = wrapper.findAll('.nl-keybind__reset')
+    expect(resets).toHaveLength(4)
+    expect(resets[0]!.attributes('aria-label')).toBe('向下移動 Move down 還原 Reset')
+    expect(resets[3]!.text()).toBe('全部還原 Reset all')
+  })
+
+})
+
+describe('KeybindSettings key capture', () => {
+  it('enters capture mode on click and announces it', async () => {
+    const wrapper = mountCard()
+    await rowButton(wrapper, 0).trigger('click')
+    expect(rowValue(wrapper, 0)).toContain('Press a key…')
+    expect(rowButton(wrapper, 0).classes()).toContain('is-capturing')
+    expect(announcement(wrapper)).toContain('Press a new key. Esc cancels.')
+  })
+
+  it('binds a captured key and announces the result', async () => {
+    const wrapper = mountCard()
+    await rowButton(wrapper, 0).trigger('click')
+    await press(rowButton(wrapper, 0).element, { key: 'k' })
+    expect(rowValue(wrapper, 0)).toBe('K')
+    expect(announcement(wrapper)).toContain('Set to K.')
+    expect(useKeybindsStore().keyMap.down).toEqual([{ key: 'k', ctrl: false, alt: false, shift: false, meta: false }])
+    expect(setSetting).toHaveBeenCalledTimes(1)
+  })
+
+  it('captures a modifier combo as one binding', async () => {
+    const wrapper = mountCard()
+    await rowButton(wrapper, 1).trigger('click')
+    await press(rowButton(wrapper, 1).element, { key: 'j', ctrlKey: true })
+    expect(rowValue(wrapper, 1)).toBe('Ctrl + J')
+  })
+
+  it('ignores modifier-only presses and keeps waiting', async () => {
+    const wrapper = mountCard()
+    await rowButton(wrapper, 0).trigger('click')
+    await press(rowButton(wrapper, 0).element, { key: 'Control', ctrlKey: true })
+    expect(rowButton(wrapper, 0).classes()).toContain('is-capturing')
+    expect(useKeybindsStore().keyMap.down).toEqual([expect.objectContaining({ key: 'ArrowDown' })])
+  })
+
+  it('ignores IME composition events and keeps waiting', async () => {
+    const wrapper = mountCard()
+    await rowButton(wrapper, 0).trigger('click')
+    await press(rowButton(wrapper, 0).element, { key: 'Enter', isComposing: true })
+    expect(rowButton(wrapper, 0).classes()).toContain('is-capturing')
+    expect(setSetting).not.toHaveBeenCalled()
+  })
+
+  it('Escape cancels capture and keeps the binding', async () => {
+    const wrapper = mountCard()
+    await rowButton(wrapper, 0).trigger('click')
+    await press(rowButton(wrapper, 0).element, { key: 'Escape' })
+    expect(rowValue(wrapper, 0)).toBe('↓')
+    expect(rowButton(wrapper, 0).classes()).not.toContain('is-capturing')
+    expect(announcement(wrapper)).toContain('Cancelled.')
+    expect(setSetting).not.toHaveBeenCalled()
+  })
+
+  it('leaving the button cancels capture', async () => {
+    const wrapper = mountCard()
+    await rowButton(wrapper, 0).trigger('click')
+    await rowButton(wrapper, 0).trigger('blur')
+    expect(rowValue(wrapper, 0)).toBe('↓')
+  })
+
+  it('refuses a key used by another action and marks the row aria-invalid', async () => {
+    const wrapper = mountCard()
+    await rowButton(wrapper, 1).trigger('click')
+    await press(rowButton(wrapper, 1).element, { key: 'ArrowDown' })
+    expect(rowValue(wrapper, 1)).toBe('↑')
+    expect(rowButton(wrapper, 1).attributes('aria-invalid')).toBe('true')
+    expect(rowButton(wrapper, 1).classes()).toContain('is-invalid')
+    expect(useToastStore().current?.kind).toBe('error')
+    expect(setSetting).not.toHaveBeenCalled()
+  })
+
+  it('clears the invalid mark after a successful rebind', async () => {
+    const wrapper = mountCard()
+    await rowButton(wrapper, 1).trigger('click')
+    await press(rowButton(wrapper, 1).element, { key: 'ArrowDown' })
+    await rowButton(wrapper, 1).trigger('click')
+    await press(rowButton(wrapper, 1).element, { key: 'i' })
+    expect(rowButton(wrapper, 1).attributes('aria-invalid')).toBeUndefined()
+  })
+})
+
+describe('KeybindSettings reset', () => {
+  it('a row reset restores that action and announces it', async () => {
+    const wrapper = mountCard()
+    await rowButton(wrapper, 0).trigger('click')
+    await press(rowButton(wrapper, 0).element, { key: 'k' })
+    await wrapper.findAll('.nl-keybind__reset')[0]!.trigger('click')
+    await flushPromises()
+    expect(rowValue(wrapper, 0)).toBe('↓')
+    expect(announcement(wrapper)).toContain('Reset.')
+  })
+
+  it('reset all restores every row', async () => {
+    const wrapper = mountCard()
+    await rowButton(wrapper, 0).trigger('click')
+    await press(rowButton(wrapper, 0).element, { key: 'k' })
+    await rowButton(wrapper, 1).trigger('click')
+    await press(rowButton(wrapper, 1).element, { key: 'i' })
+    await wrapper.findAll('.nl-keybind__reset')[3]!.trigger('click')
+    await flushPromises()
+    expect([0, 1, 2].map((i) => rowValue(wrapper, i))).toEqual(['↓', '↑', 'Enter'])
+    expect(announcement(wrapper)).toContain('All reset.')
+  })
+})
