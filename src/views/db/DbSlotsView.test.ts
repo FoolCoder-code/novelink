@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { getSetting, setSetting } from '@/api/registry'
 import { saveSlots } from '@/api/save'
 import { getTypeCounts } from '@/api/summary'
 import {
@@ -21,10 +22,12 @@ import {
 import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
+import { useSlotPresetsStore, type SlotPreset } from '@/stores/slotPresets'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import DbSlotsView from './DbSlotsView.vue'
 
+vi.mock('@/api/registry')
 vi.mock('@/api/world')
 vi.mock('@/api/save')
 vi.mock('@/api/summary')
@@ -114,6 +117,8 @@ beforeEach(() => {
   vi.mocked(listSlots).mockImplementation(async () => structuredClone(savedSlots))
   vi.mocked(listTypes).mockResolvedValue([characters, factions])
   vi.mocked(getTypeCounts).mockResolvedValue([])
+  vi.mocked(getSetting).mockResolvedValue(null)
+  vi.mocked(setSetting).mockResolvedValue(undefined)
 })
 
 afterEach(() => {
@@ -551,5 +556,55 @@ describe('DbSlotsView language', () => {
     const { wrapper } = await mountAt('/db/t-char/slots')
     expect(wrapper.find('h1').text()).toBe('Slots')
     expect(wrapper.find('nav').attributes('aria-label')).toBe('Breadcrumb')
+  })
+})
+
+describe('DbSlotsView add from preset', () => {
+  const presets: SlotPreset[] = [
+    { id: 'pr1', name: '陣營', kind: 'SELECT', options: ['正派', '反派'] },
+    { id: 'pr2', name: '年齡', kind: 'NUMBER', defaultValue: 18 },
+  ]
+
+  function menuItems(wrapper: VueWrapper) {
+    return wrapper.findAll('[role="menuitem"]')
+  }
+
+  it('disables the menu with a note when no presets exist', async () => {
+    const { wrapper } = await mountAt('/db/t-char/slots')
+    expect(button(wrapper, '從預設新增 Add from preset').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('.sdm__help').text()).toContain('全域設定')
+  })
+
+  it('adds a draft named after the preset with copies of its options', async () => {
+    vi.mocked(getSetting).mockResolvedValue(JSON.stringify(presets))
+    vi.mocked(saveSlots).mockResolvedValue(savedSlots)
+    const { wrapper } = await mountAt('/db/t-char/slots')
+    await button(wrapper, '從預設新增 Add from preset').trigger('click')
+    expect(menuItems(wrapper).map((item) => item.text())).toEqual(['陣營SELECT', '年齡NUMBER'])
+    await menuItems(wrapper)[0]!.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('tbody tr')).toHaveLength(3)
+    await button(wrapper, '儲存 Save').trigger('click')
+    await flushPromises()
+    expect(saveSlots).toHaveBeenCalledWith('t-char', expect.arrayContaining([
+      expect.objectContaining({ id: null, name: '陣營', kind: 'SELECT' }),
+    ]))
+    const saved = vi.mocked(saveSlots).mock.calls[0]![1].find((draft) => draft.name === '陣營')!
+    expect(JSON.parse(saved.optionsJson!).choices.map((choice: { label: string }) => choice.label)).toEqual(['正派', '反派'])
+  })
+
+  it('keeps the copied options when the preset changes later, and the preset when the draft changes', async () => {
+    vi.mocked(getSetting).mockResolvedValue(JSON.stringify(presets))
+    vi.mocked(saveSlots).mockResolvedValue(savedSlots)
+    const { wrapper } = await mountAt('/db/t-char/slots')
+    const store = useSlotPresetsStore()
+    await button(wrapper, '從預設新增 Add from preset').trigger('click')
+    await menuItems(wrapper)[0]!.trigger('click')
+    await store.save({ id: 'pr1', name: '陣營改', kind: 'SELECT', options: ['甲'] })
+    await button(wrapper, '儲存 Save').trigger('click')
+    await flushPromises()
+    const saved = vi.mocked(saveSlots).mock.calls[0]![1].find((draft) => draft.name === '陣營')!
+    expect(JSON.parse(saved.optionsJson!).choices.map((choice: { label: string }) => choice.label)).toEqual(['正派', '反派'])
+    expect(store.presets[0]).toMatchObject({ name: '陣營改', options: ['甲'] })
   })
 })

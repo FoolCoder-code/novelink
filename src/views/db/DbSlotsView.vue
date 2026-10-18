@@ -5,6 +5,7 @@ import { saveSlots } from '@/api/save'
 import { clearProjectSlotOverride, type Slot } from '@/api/world'
 import EntityShape from '@/components/db/EntityShape.vue'
 import SlotInspector from '@/components/db/slots-designer/SlotInspector.vue'
+import SlotPresetMenu from '@/components/db/slots-designer/SlotPresetMenu.vue'
 import SlotTable from '@/components/db/slots-designer/SlotTable.vue'
 import { saveProjectSlots } from '@/components/db/slots-designer/saveProjectSlots'
 import { useSlotsDraft, type DraftPatch } from '@/components/db/slots-designer/useSlotsDraft'
@@ -14,6 +15,7 @@ import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
+import { presetOptions, type SlotPreset } from '@/stores/slotPresets'
 import { useToastStore } from '@/stores/toast'
 
 const label = useLabel()
@@ -179,6 +181,13 @@ function addSlot() {
   selectedKey.value = draft.add('TEXT', projectSlotMode.value ? 'project' : 'own')
 }
 
+/** Copies the preset's kind, name and choices into a new draft. Later edits on either side do not reach the other. */
+function addFromPreset(preset: SlotPreset) {
+  const key = draft.add(preset.kind, projectSlotMode.value ? 'project' : 'own')
+  draft.update(key, { name: preset.name, options: presetOptions(preset) })
+  selectedKey.value = key
+}
+
 function overrideSelected() {
   if (selectedKey.value) overrideRow(selectedKey.value)
 }
@@ -223,6 +232,7 @@ function deleteSelected() {
         </div>
         <div class="dsv__actions">
           <button type="button" class="nl-btn nl-btn--secondary" @click="addSlot">{{ label('新增欄位', 'Add field') }}</button>
+          <SlotPresetMenu @pick="addFromPreset" />
           <button type="button" class="nl-btn nl-btn--primary" :disabled="!canSave" @click="onSave">
             {{ saving ? label('儲存中…', 'Saving…') : label('儲存', 'Save') }}
           </button>
