@@ -23,7 +23,7 @@ const NOW = 1_700_000_000_000
 const MINUTE = 60_000
 
 function type(id: string, name: string, color: string, shape: string) {
-  return { entryType: { id, name, color, shape, sort: 0 }, source: 'own' as const }
+  return { entryType: { id, name, color, shape, sort: 0, systemKey: null, undeletable: false }, source: 'own' as const }
 }
 
 function summary(id: string, name: string, typeId: string, updatedAt: number, source = 'own') {

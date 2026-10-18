@@ -1,6 +1,7 @@
 import type { Component } from 'vue'
 import type { SlotKind } from '@/api/world'
 import DateField from './fields/DateField.vue'
+import DateRangeField from './fields/DateRangeField.vue'
 import ImageField from './fields/ImageField.vue'
 import ListField from './fields/ListField.vue'
 import LongTextField from './fields/LongTextField.vue'
@@ -17,6 +18,7 @@ export const FIELD_COMPONENTS: Record<SlotKind, Component> = {
   LONG_TEXT: LongTextField,
   NUMBER: NumberField,
   DATE: DateField,
+  DATE_RANGE: DateRangeField,
   SELECT: SelectField,
   MULTI_SELECT: MultiSelectField,
   TAGS: TagsField,

@@ -31,30 +31,30 @@ vi.mock('@/api/summary')
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: vi.fn() }))
 
 const characters: EffectiveType = {
-  entryType: { id: 't-char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0 },
+  entryType: { id: 't-char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0, systemKey: null, undeletable: false },
   source: 'own',
 }
 
 const factions: EffectiveType = {
-  entryType: { id: 't-fac', name: '勢力', color: 'entity-faction', shape: 'hexagon', sort: 1 },
+  entryType: { id: 't-fac', name: '勢力', color: 'entity-faction', shape: 'hexagon', sort: 1, systemKey: null, undeletable: false },
   source: 'group',
 }
 
 const ageOptions = '{"integer":true,"min":null,"max":null,"unit":"歲"}'
 
 const savedSlots: Slot[] = [
-  { id: 's1', typeId: 't-char', name: '全名', kind: 'TEXT', required: true, showInList: true, optionsJson: null, sort: 0 },
-  { id: 's2', typeId: 't-char', name: '年齡', kind: 'NUMBER', required: false, showInList: false, optionsJson: ageOptions, sort: 1 },
+  { id: 's1', typeId: 't-char', name: '全名', kind: 'TEXT', required: true, showInList: true, optionsJson: null, sort: 0, systemKey: null, system: false },
+  { id: 's2', typeId: 't-char', name: '年齡', kind: 'NUMBER', required: false, showInList: false, optionsJson: ageOptions, sort: 1, systemKey: null, system: false },
 ]
 
 const groupSlots: Slot[] = [
-  { id: 'g1', typeId: 't-fac', name: '身分', kind: 'TEXT', required: false, showInList: false, optionsJson: null, sort: 0, origin: 'group' },
-  { id: 'g2', typeId: 't-fac', name: '出生地', kind: 'TEXT', required: false, showInList: false, optionsJson: null, sort: 1, origin: 'group' },
+  { id: 'g1', typeId: 't-fac', name: '身分', kind: 'TEXT', required: false, showInList: false, optionsJson: null, sort: 0, origin: 'group', systemKey: null, system: false },
+  { id: 'g2', typeId: 't-fac', name: '出生地', kind: 'TEXT', required: false, showInList: false, optionsJson: null, sort: 1, origin: 'group', systemKey: null, system: false },
 ]
 
 const projectSlots: Slot[] = [
-  { id: 'p1', typeId: 't-fac', name: '外號', kind: 'TEXT', required: false, showInList: false, optionsJson: null, sort: 0, origin: 'project' },
-  { id: 'p2', typeId: 't-fac', name: '座右銘', kind: 'TEXT', required: false, showInList: false, optionsJson: null, sort: 1, origin: 'project' },
+  { id: 'p1', typeId: 't-fac', name: '外號', kind: 'TEXT', required: false, showInList: false, optionsJson: null, sort: 0, origin: 'project', systemKey: null, system: false },
+  { id: 'p2', typeId: 't-fac', name: '座右銘', kind: 'TEXT', required: false, showInList: false, optionsJson: null, sort: 1, origin: 'project', systemKey: null, system: false },
 ]
 
 const EditorStub = defineComponent({

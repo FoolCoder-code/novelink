@@ -41,17 +41,17 @@ vi.mock('@tauri-apps/api/window', () => ({
 }))
 
 const characters: EffectiveType = {
-  entryType: { id: 't-char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0 },
+  entryType: { id: 't-char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0, systemKey: null, undeletable: false },
   source: 'own',
 }
 
 const factions: EffectiveType = {
-  entryType: { id: 't-fac', name: '勢力', color: 'entity-faction', shape: 'hexagon', sort: 1 },
+  entryType: { id: 't-fac', name: '勢力', color: 'entity-faction', shape: 'hexagon', sort: 1, systemKey: null, undeletable: false },
   source: 'own',
 }
 
 function slot(id: string, name: string, kind: Slot['kind'], sort: number, extra: Partial<Slot> = {}): Slot {
-  return { id, typeId: 't-char', name, kind, required: false, showInList: true, optionsJson: null, sort, ...extra }
+  return { id, typeId: 't-char', name, kind, required: false, showInList: true, optionsJson: null, sort, systemKey: null, system: false, ...extra }
 }
 
 const slots: Slot[] = [

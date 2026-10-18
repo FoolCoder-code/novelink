@@ -12,6 +12,8 @@ function slot(id: string, name: string, kind: Slot['kind'], extra: Partial<Slot>
     showInList: true,
     optionsJson: null,
     sort,
+    systemKey: null,
+    system: false,
     ...extra,
   }
 }

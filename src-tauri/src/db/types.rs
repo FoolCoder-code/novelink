@@ -21,6 +21,7 @@ pub enum SlotKind {
     List,
     Table,
     Image,
+    DateRange,
 }
 
 impl SlotKind {
@@ -37,6 +38,7 @@ impl SlotKind {
             SlotKind::List => "LIST",
             SlotKind::Table => "TABLE",
             SlotKind::Image => "IMAGE",
+            SlotKind::DateRange => "DATE_RANGE",
         }
     }
 
@@ -53,6 +55,7 @@ impl SlotKind {
             "LIST" => SlotKind::List,
             "TABLE" => SlotKind::Table,
             "IMAGE" => SlotKind::Image,
+            "DATE_RANGE" => SlotKind::DateRange,
             other => return Err(DbError::Invalid(format!("unknown slot kind {other}"))),
         })
     }
@@ -66,6 +69,8 @@ pub struct EntryType {
     pub color: String,
     pub shape: String,
     pub sort: i64,
+    pub system_key: Option<String>,
+    pub undeletable: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -79,14 +84,20 @@ pub struct Slot {
     pub show_in_list: bool,
     pub options_json: Option<String>,
     pub sort: i64,
+    pub system_key: Option<String>,
+    pub system: bool,
 }
+
+/// The built-in event type: its name, color and shape. Its key marks it as the system event type.
+pub const EVENT_SYSTEM_KEY: &str = "event";
+const EVENT_TYPE: (&str, &str, &str) = ("事件", "entity-event", "rounded-square");
 
 const BUILTIN_TYPES: [(&str, &str, &str); 5] = [
     ("角色", "entity-character", "circle"),
     ("地點", "entity-location", "diamond"),
     ("物品", "entity-item", "triangle"),
     ("勢力", "entity-faction", "hexagon"),
-    ("事件", "entity-event", "rounded-square"),
+    EVENT_TYPE,
 ];
 
 struct BuiltinSlot {
@@ -98,7 +109,7 @@ struct BuiltinSlot {
 }
 
 /// Default slots of the built-in types. Listed per type in `sort` order.
-const BUILTIN_SLOTS: [BuiltinSlot; 7] = [
+const BUILTIN_SLOTS: [BuiltinSlot; 6] = [
     BuiltinSlot {
         type_name: "角色",
         name: "全名",
@@ -141,11 +152,39 @@ const BUILTIN_SLOTS: [BuiltinSlot; 7] = [
         show_in_list: false,
         options_json: None,
     },
-    BuiltinSlot {
-        type_name: "事件",
+];
+
+/// The system slots of the event type. Their keys are what the code finds them by, never their names.
+struct SystemSlot {
+    key: &'static str,
+    name: &'static str,
+    kind: SlotKind,
+    options_json: Option<&'static str>,
+}
+
+const EVENT_SYSTEM_SLOTS: [SystemSlot; 4] = [
+    SystemSlot {
+        key: "when",
+        name: "時間",
+        kind: SlotKind::DateRange,
+        options_json: None,
+    },
+    SystemSlot {
+        key: "participants",
+        name: "參與者",
+        kind: SlotKind::Relation,
+        options_json: Some(r#"{"targetTypeId":null,"multiple":true}"#),
+    },
+    SystemSlot {
+        key: "place",
+        name: "地點",
+        kind: SlotKind::Relation,
+        options_json: Some(r#"{"targetTypeId":null,"multiple":false}"#),
+    },
+    SystemSlot {
+        key: "description",
         name: "簡介",
         kind: SlotKind::LongText,
-        show_in_list: false,
         options_json: None,
     },
 ];
@@ -196,6 +235,8 @@ fn type_from_row(r: &Row) -> rusqlite::Result<EntryType> {
         color: r.get(2)?,
         shape: r.get(3)?,
         sort: r.get(4)?,
+        system_key: r.get(5)?,
+        undeletable: r.get(6)?,
     })
 }
 
@@ -212,6 +253,8 @@ pub(crate) fn slot_from_row(r: &Row) -> rusqlite::Result<Slot> {
         show_in_list: r.get(5)?,
         options_json: r.get(6)?,
         sort: r.get(7)?,
+        system_key: r.get(8)?,
+        system: r.get(9)?,
     })
 }
 
@@ -232,7 +275,7 @@ pub fn create_type(conn: &Connection, name: &str, color: &str, shape: &str) -> R
 
 pub fn get_type(conn: &Connection, id: &str) -> Result<EntryType> {
     conn.query_row(
-        "SELECT id, name, color, shape, sort FROM entry_types WHERE id = ?1",
+        "SELECT id, name, color, shape, sort, system_key, undeletable FROM entry_types WHERE id = ?1",
         [id],
         type_from_row,
     )
@@ -242,7 +285,9 @@ pub fn get_type(conn: &Connection, id: &str) -> Result<EntryType> {
 
 pub fn list_types(conn: &Connection) -> Result<Vec<EntryType>> {
     let mut stmt =
-        conn.prepare("SELECT id, name, color, shape, sort FROM entry_types ORDER BY sort, id")?;
+        conn.prepare(
+            "SELECT id, name, color, shape, sort, system_key, undeletable FROM entry_types ORDER BY sort, id",
+        )?;
     let rows = stmt.query_map([], type_from_row)?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
@@ -272,7 +317,11 @@ pub fn update_type(
 /// Removes the type and its slots. Refuses while entries use it: `entries.type_id` has no FK.
 pub fn delete_type(conn: &Connection, id: &str) -> Result<()> {
     let tx = begin_write(conn)?;
-    get_type(&tx, id)?;
+    if get_type(&tx, id)?.undeletable {
+        return Err(DbError::Invalid(
+            "系統類型不可刪除 System types cannot be deleted".into(),
+        ));
+    }
     let entries: i64 = tx.query_row(
         "SELECT count(*) FROM entries WHERE type_id = ?1",
         [id],
@@ -315,6 +364,11 @@ pub fn create_slot(
 ) -> Result<Slot> {
     let name = clean_name(name)?;
     check_options_json(options_json)?;
+    if kind == SlotKind::DateRange {
+        return Err(DbError::Invalid(
+            "DATE_RANGE slots are system slots only 日期範圍只能是系統欄位".into(),
+        ));
+    }
     let tx = begin_write(conn)?;
     get_type(&tx, type_id)?;
     let id = new_id();
@@ -338,7 +392,7 @@ pub fn create_slot(
 
 pub fn get_slot(conn: &Connection, id: &str) -> Result<Slot> {
     conn.query_row(
-        "SELECT id, type_id, name, kind, required, show_in_list, options_json, sort
+        "SELECT id, type_id, name, kind, required, show_in_list, options_json, sort, system_key, system
          FROM slots WHERE id = ?1",
         [id],
         slot_from_row,
@@ -349,7 +403,7 @@ pub fn get_slot(conn: &Connection, id: &str) -> Result<Slot> {
 
 pub fn list_slots(conn: &Connection, type_id: &str) -> Result<Vec<Slot>> {
     let mut stmt = conn.prepare(
-        "SELECT id, type_id, name, kind, required, show_in_list, options_json, sort
+        "SELECT id, type_id, name, kind, required, show_in_list, options_json, sort, system_key, system
          FROM slots WHERE type_id = ?1 ORDER BY sort, id",
     )?;
     let rows = stmt.query_map([type_id], slot_from_row)?;
@@ -379,10 +433,14 @@ pub fn update_slot(
 }
 
 pub fn delete_slot(conn: &Connection, id: &str) -> Result<()> {
-    let changed = conn.execute("DELETE FROM slots WHERE id = ?1", [id])?;
-    if changed == 0 {
-        return Err(DbError::NotFound(format!("slot {id}")));
+    let tx = begin_write(conn)?;
+    if get_slot(&tx, id)?.system {
+        return Err(DbError::Invalid(
+            "系統欄位不可刪除 System slots cannot be deleted".into(),
+        ));
     }
+    tx.execute("DELETE FROM slots WHERE id = ?1", [id])?;
+    tx.commit()?;
     Ok(())
 }
 
@@ -413,9 +471,19 @@ pub fn seed_builtin_types(conn: &Connection) -> Result<()> {
     let mut type_ids: Vec<(&str, String)> = Vec::with_capacity(BUILTIN_TYPES.len());
     for (index, (name, color, shape)) in BUILTIN_TYPES.iter().enumerate() {
         let id = new_id();
+        let is_event = *name == EVENT_TYPE.0;
         tx.execute(
-            "INSERT INTO entry_types (id, name, color, shape, sort) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![id, name, color, shape, index as i64],
+            "INSERT INTO entry_types (id, name, color, shape, sort, system_key, undeletable)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                id,
+                name,
+                color,
+                shape,
+                index as i64,
+                is_event.then_some(EVENT_SYSTEM_KEY),
+                is_event
+            ],
         )?;
         type_ids.push((name, id));
     }
@@ -439,8 +507,111 @@ pub fn seed_builtin_types(conn: &Connection) -> Result<()> {
             ],
         )?;
     }
+    let event_id = &type_ids
+        .iter()
+        .find(|(name, _)| *name == EVENT_TYPE.0)
+        .expect("builtin event type exists")
+        .1;
+    insert_system_slots(&tx, event_id)?;
     tx.commit()?;
     Ok(())
+}
+
+/// Appends the event type's system slots to `type_id`, after its existing slots.
+fn insert_system_slots(conn: &Connection, type_id: &str) -> Result<()> {
+    for slot in &EVENT_SYSTEM_SLOTS {
+        conn.execute(
+            "INSERT INTO slots (id, type_id, name, kind, required, show_in_list, options_json, sort, system_key, system)
+             VALUES (?1, ?2, ?3, ?4, 0, 0, ?5,
+                     (SELECT COALESCE(MAX(sort), -1) + 1 FROM slots WHERE type_id = ?2), ?6, 1)",
+            params![
+                new_id(),
+                type_id,
+                slot.name,
+                slot.kind.as_str(),
+                slot.options_json,
+                slot.key
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+/// A name for a slot that is moved aside, `name (備份)`, numbered when that is taken too.
+fn free_backup_name(conn: &Connection, type_id: &str, name: &str) -> Result<String> {
+    let mut n = 1;
+    loop {
+        let candidate = if n == 1 {
+            format!("{name} (備份)")
+        } else {
+            format!("{name} (備份 {n})")
+        };
+        let taken: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM slots WHERE type_id = ?1 AND name = ?2)",
+            params![type_id, candidate],
+            |r| r.get(0),
+        )?;
+        if !taken {
+            return Ok(candidate);
+        }
+        n += 1;
+    }
+}
+
+/// The event type of a file: the one named 事件 or Event (any case), preferring the built-in
+/// shape and color. A type with the built-in shape and color counts when no name matches.
+fn find_event_type(conn: &Connection) -> Result<Option<String>> {
+    let mut stmt = conn.prepare("SELECT id, name, shape, color FROM entry_types ORDER BY sort, id")?;
+    let rows: Vec<(String, String, String, String)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let styled = |shape: &str, color: &str| shape == EVENT_TYPE.2 && color == EVENT_TYPE.1;
+    let named = |name: &str| matches!(name.trim().to_lowercase().as_str(), "事件" | "event");
+    let pick = rows
+        .iter()
+        .find(|(_, name, shape, color)| named(name) && styled(shape, color))
+        .or_else(|| rows.iter().find(|(_, name, _, _)| named(name)))
+        .or_else(|| rows.iter().find(|(_, _, shape, color)| styled(shape, color)));
+    Ok(pick.map(|(id, ..)| id.clone()))
+}
+
+/// Gives the event type of an existing file its system key and system slots. A same-named slot
+/// is renamed to a backup first. If no event type is found, a built-in one is added. A new file
+/// has no meta id yet, so it is left alone: `seed_builtin_types` makes its types.
+pub(crate) fn upgrade_event_type(conn: &Connection) -> Result<()> {
+    let existing: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM meta WHERE key = 'id')",
+        [],
+        |r| r.get(0),
+    )?;
+    if !existing {
+        return Ok(());
+    }
+    let Some(type_id) = find_event_type(conn)? else {
+        let id = new_id();
+        conn.execute(
+            "INSERT INTO entry_types (id, name, color, shape, sort, system_key, undeletable)
+             VALUES (?1, ?2, ?3, ?4, (SELECT COALESCE(MAX(sort), -1) + 1 FROM entry_types), ?5, 1)",
+            params![id, EVENT_TYPE.0, EVENT_TYPE.1, EVENT_TYPE.2, EVENT_SYSTEM_KEY],
+        )?;
+        return insert_system_slots(conn, &id);
+    };
+    conn.execute(
+        "UPDATE entry_types SET system_key = ?2, undeletable = 1 WHERE id = ?1",
+        params![type_id, EVENT_SYSTEM_KEY],
+    )?;
+    for slot in &EVENT_SYSTEM_SLOTS {
+        let clashing: Vec<String> = {
+            let mut stmt = conn.prepare("SELECT id FROM slots WHERE type_id = ?1 AND name = ?2")?;
+            let rows = stmt.query_map(params![type_id, slot.name], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        for id in clashing {
+            let backup = free_backup_name(conn, &type_id, slot.name)?;
+            conn.execute("UPDATE slots SET name = ?2 WHERE id = ?1", params![id, backup])?;
+        }
+    }
+    insert_system_slots(conn, &type_id)
 }
 
 #[cfg(test)]
@@ -853,6 +1024,21 @@ mod tests {
             row("地點", "簡介", SlotKind::LongText, false, None),
             row("物品", "簡介", SlotKind::LongText, false, None),
             row("勢力", "簡介", SlotKind::LongText, false, None),
+            row("事件", "時間", SlotKind::DateRange, false, None),
+            row(
+                "事件",
+                "參與者",
+                SlotKind::Relation,
+                false,
+                Some(r#"{"targetTypeId":null,"multiple":true}"#),
+            ),
+            row(
+                "事件",
+                "地點",
+                SlotKind::Relation,
+                false,
+                Some(r#"{"targetTypeId":null,"multiple":false}"#),
+            ),
             row("事件", "簡介", SlotKind::LongText, false, None),
         ]
     }
@@ -931,5 +1117,79 @@ mod tests {
         let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
         seed_builtin_types(&conn).unwrap();
         assert_eq!(seeded_slots(&conn), expected_default_slots());
+    }
+
+    fn system_key_of(conn: &Connection, type_id: &str) -> (Option<String>, bool) {
+        get_type(conn, type_id)
+            .map(|t| (t.system_key, t.undeletable))
+            .unwrap()
+    }
+
+    #[test]
+    fn event_type_is_a_system_type_that_cannot_be_deleted() {
+        let (_dir, conn) = fresh_group();
+        seed_builtin_types(&conn).unwrap();
+        let event = list_types(&conn)
+            .unwrap()
+            .into_iter()
+            .find(|t| t.name == "事件")
+            .unwrap();
+        assert_eq!(system_key_of(&conn, &event.id), (Some("event".into()), true));
+        let err = delete_type(&conn, &event.id).unwrap_err();
+        assert!(matches!(&err, DbError::Invalid(m) if m.contains("系統類型不可刪除")), "{err:?}");
+        assert_eq!(list_types(&conn).unwrap().len(), 5);
+    }
+
+    #[test]
+    fn system_type_can_be_renamed_and_recolored_but_keeps_its_key() {
+        let (_dir, conn) = fresh_group();
+        seed_builtin_types(&conn).unwrap();
+        let event = list_types(&conn)
+            .unwrap()
+            .into_iter()
+            .find(|t| t.name == "事件")
+            .unwrap();
+        let u = update_type(&conn, &event.id, "Lore", "#123456", "circle").unwrap();
+        assert_eq!((u.name.as_str(), u.color.as_str()), ("Lore", "#123456"));
+        assert_eq!(system_key_of(&conn, &event.id), (Some("event".into()), true));
+    }
+
+    #[test]
+    fn system_slots_are_seeded_and_cannot_be_deleted() {
+        let (_dir, conn) = fresh_group();
+        seed_builtin_types(&conn).unwrap();
+        let event = list_types(&conn)
+            .unwrap()
+            .into_iter()
+            .find(|t| t.name == "事件")
+            .unwrap();
+        let slots = list_slots(&conn, &event.id).unwrap();
+        let keys: Vec<Option<&str>> = slots.iter().map(|s| s.system_key.as_deref()).collect();
+        assert_eq!(keys, [Some("when"), Some("participants"), Some("place"), Some("description")]);
+        assert!(slots.iter().all(|s| s.system));
+        assert_eq!(slots[0].kind, SlotKind::DateRange);
+        let err = delete_slot(&conn, &slots[0].id).unwrap_err();
+        assert!(matches!(&err, DbError::Invalid(m) if m.contains("系統欄位不可刪除")), "{err:?}");
+        assert_eq!(list_slots(&conn, &event.id).unwrap().len(), 4);
+        update_slot(&conn, &slots[0].id, "何時", false, true, None).unwrap();
+    }
+
+    #[test]
+    fn user_slots_are_not_system_and_date_range_is_refused() {
+        let (_dir, conn) = fresh_group();
+        let t = create_type(&conn, "T", "entity-character", "s").unwrap();
+        let s = create_slot(&conn, &t.id, "a", SlotKind::Text, false, false, None).unwrap();
+        assert_eq!((s.system_key, s.system), (None, false));
+        assert!(delete_slot(&conn, &s.id).is_ok());
+        let err = create_slot(&conn, &t.id, "r", SlotKind::DateRange, false, false, None).unwrap_err();
+        assert!(matches!(err, DbError::Invalid(_)), "{err:?}");
+    }
+
+    #[test]
+    fn user_types_are_deletable() {
+        let (_dir, conn) = fresh_group();
+        let t = create_type(&conn, "T", "entity-character", "s").unwrap();
+        assert_eq!(system_key_of(&conn, &t.id), (None, false));
+        delete_type(&conn, &t.id).unwrap();
     }
 }

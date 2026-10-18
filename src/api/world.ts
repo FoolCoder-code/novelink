@@ -16,6 +16,7 @@ export type SlotKind =
   | 'LIST'
   | 'TABLE'
   | 'IMAGE'
+  | 'DATE_RANGE'
 
 export type TypeSource = 'own' | 'group'
 
@@ -25,6 +26,10 @@ export interface EntryType {
   color: string
   shape: string
   sort: number
+  /** Set on the built-in system types, such as the event type. Their names and looks can still change. */
+  systemKey: string | null
+  /** System types cannot be deleted. */
+  undeletable: boolean
 }
 
 export interface EffectiveType {
@@ -44,6 +49,9 @@ export interface Slot {
   showInList: boolean
   optionsJson: string | null
   sort: number
+  systemKey: string | null
+  /** System slots cannot be deleted, and their kind is fixed. */
+  system: boolean
   /** Set on `listSlots` results only. */
   origin?: SlotOrigin
 }

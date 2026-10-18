@@ -40,11 +40,11 @@ vi.mock('@/api/timeline')
 vi.mock('@/api/world')
 
 const characterType: EffectiveType = {
-  entryType: { id: 't-char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0 },
+  entryType: { id: 't-char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0, systemKey: null, undeletable: false },
   source: 'own',
 }
 const factionType: EffectiveType = {
-  entryType: { id: 't-fac', name: '勢力', color: 'entity-faction', shape: 'hexagon', sort: 1 },
+  entryType: { id: 't-fac', name: '勢力', color: 'entity-faction', shape: 'hexagon', sort: 1, systemKey: null, undeletable: false },
   source: 'own',
 }
 

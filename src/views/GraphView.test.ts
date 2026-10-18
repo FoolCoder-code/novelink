@@ -55,8 +55,8 @@ const graph: GraphData = {
 }
 
 const types = [
-  { entryType: { id: 'char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0 }, source: 'own' as const },
-  { entryType: { id: 'loc', name: '地點', color: 'entity-location', shape: 'diamond', sort: 1 }, source: 'own' as const },
+  { entryType: { id: 'char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0, systemKey: null, undeletable: false }, source: 'own' as const },
+  { entryType: { id: 'loc', name: '地點', color: 'entity-location', shape: 'diamond', sort: 1, systemKey: null, undeletable: false }, source: 'own' as const },
 ]
 
 function mountView(): VueWrapper {

@@ -6,11 +6,12 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::db::effective_entries::{
-    effective_aliases, effective_values, get_effective_entry, AliasOrigin, EffectiveAlias,
-    EffectiveEntry, EffectiveValue, EntrySource, GROUP_ONLY,
+    effective_aliases, effective_values, get_effective_entry, group_available, AliasOrigin,
+    EffectiveAlias, EffectiveEntry, EffectiveValue, EntrySource, GROUP_ONLY,
 };
 use crate::db::entries::{list_aliases, touch_entry, write_handle, EntryAlias, HANDLE_SYNCED};
 use crate::db::handle::{clean_handle, clean_key, normalize_key, normalize_nfc, KEY_IN_USE};
+use crate::db::date_range::validate_date_range_json;
 use crate::db::project_slots::{is_project_slot, write_group_value};
 use crate::db::tx::begin_write;
 use crate::db::types::{list_slots, Slot, SlotKind};
@@ -86,6 +87,11 @@ pub fn save_slots(conn: &Connection, type_id: &str, slots: &[SlotDraft]) -> Resu
         rows.collect::<rusqlite::Result<_>>()?
     };
 
+    let system: HashSet<String> = {
+        let mut stmt = tx.prepare("SELECT id FROM main.slots WHERE type_id = ?1 AND system = 1")?;
+        let rows = stmt.query_map([type_id], |r| r.get(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
     let mut seen_ids = HashSet::new();
     let mut seen_names = HashSet::new();
     for draft in slots {
@@ -97,6 +103,11 @@ pub fn save_slots(conn: &Connection, type_id: &str, slots: &[SlotDraft]) -> Resu
             return Err(DbError::Invalid(format!("duplicate slot name: {name}")));
         }
         check_json("options_json", draft.options_json.as_deref())?;
+        if draft.id.is_none() && draft.kind == SlotKind::DateRange {
+            return Err(DbError::Invalid(
+                "DATE_RANGE slots are system slots only 日期範圍只能是系統欄位".into(),
+            ));
+        }
         if let Some(id) = &draft.id {
             if !seen_ids.insert(id.as_str()) {
                 return Err(DbError::Invalid(format!("duplicate slot id: {id}")));
@@ -111,6 +122,14 @@ pub fn save_slots(conn: &Connection, type_id: &str, slots: &[SlotDraft]) -> Resu
     }
 
     let kept: HashSet<&str> = slots.iter().filter_map(|d| d.id.as_deref()).collect();
+    if existing
+        .keys()
+        .any(|id| system.contains(id) && !kept.contains(id.as_str()))
+    {
+        return Err(DbError::Invalid(
+            "系統欄位不可刪除 System slots cannot be deleted".into(),
+        ));
+    }
     let has_overrides: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'entry_value_overrides')",
         [],
@@ -226,6 +245,32 @@ fn check_own_aliases(current: &[EntryAlias], desired: &[AliasDraft]) -> Result<(
 }
 
 /// Writes the own values. Returns whether any row changed.
+/// A DATE_RANGE value follows the event date rules. An attached project's events use the group's
+/// event type, so their slots are found in the group as well as in the project.
+fn check_date_range_values(conn: &Connection, values: &[ValueChange]) -> Result<()> {
+    for change in values {
+        let Some(json) = &change.value_json else {
+            continue;
+        };
+        if slot_kind(conn, &change.slot_id)?.as_deref() == Some(SlotKind::DateRange.as_str()) {
+            validate_date_range_json(json)?;
+        }
+    }
+    Ok(())
+}
+
+fn slot_kind(conn: &Connection, slot_id: &str) -> Result<Option<String>> {
+    let own: Option<String> = conn
+        .query_row("SELECT kind FROM main.slots WHERE id = ?1", [slot_id], |r| r.get(0))
+        .optional()?;
+    if own.is_some() || !group_available(conn)? {
+        return Ok(own);
+    }
+    Ok(conn
+        .query_row("SELECT kind FROM grp.slots WHERE id = ?1", [slot_id], |r| r.get(0))
+        .optional()?)
+}
+
 fn apply_own_values(tx: &Connection, entry_id: &str, values: &[ValueChange]) -> Result<bool> {
     let mut changed = false;
     for change in values {
@@ -398,6 +443,7 @@ pub fn save_entry(conn: &Connection, entry_id: &str, changes: &EntryChanges) -> 
         }
     }
 
+    check_date_range_values(&tx, &changes.values)?;
     if own {
         let mut changed = apply_own_values(&tx, entry_id, &changes.values)?;
         if let [alias] = desired.as_deref().unwrap_or_default() {
@@ -1194,5 +1240,98 @@ mod tests {
             assert_eq!(orphans, 0);
             assert!(get_effective_entry(&conn, &entry_id).is_ok());
         }
+    }
+
+    fn event_type(conn: &Connection) -> String {
+        crate::db::types::list_types(conn)
+            .unwrap()
+            .into_iter()
+            .find(|t| t.name == "事件")
+            .unwrap()
+            .id
+    }
+
+    #[test]
+    fn system_slots_cannot_be_deleted_and_date_range_cannot_be_added() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
+        crate::db::types::seed_builtin_types(&conn).unwrap();
+        let t = event_type(&conn);
+        let slots = crate::db::types::list_slots(&conn, &t).unwrap();
+        let mut keep: Vec<SlotDraft> = slots.iter().map(|s| SlotDraft {
+            id: Some(s.id.clone()),
+            name: s.name.clone(),
+            kind: s.kind,
+            required: s.required,
+            show_in_list: s.show_in_list,
+            options_json: s.options_json.clone(),
+        }).collect();
+        keep[0].name = "何時".into();
+        save_slots(&conn, &t, &keep).unwrap();
+        assert_eq!(crate::db::types::list_slots(&conn, &t).unwrap()[0].name, "何時");
+
+        let mut without_when = keep.clone();
+        without_when.remove(0);
+        assert!(is_invalid(save_slots(&conn, &t, &without_when)));
+        let mut range = keep.clone();
+        range.push(SlotDraft {
+            id: None,
+            name: "範圍".into(),
+            kind: SlotKind::DateRange,
+            required: false,
+            show_in_list: false,
+            options_json: None,
+        });
+        assert!(is_invalid(save_slots(&conn, &t, &range)));
+        assert_eq!(crate::db::types::list_slots(&conn, &t).unwrap().len(), 4);
+    }
+
+    #[test]
+    fn attached_project_events_are_checked_against_the_group_date_range() {
+        let dir = tempfile::tempdir().unwrap();
+        let gpath = dir.path().join("group.db");
+        let g = create_group(&gpath, "G").unwrap();
+        let gid = meta_get(&g, "id").unwrap().unwrap();
+        crate::db::types::seed_builtin_types(&g).unwrap();
+        let t = event_type(&g);
+        let when = crate::db::types::list_slots(&g, &t).unwrap()[0].id.clone();
+        drop(g);
+        let p = attached(dir.path(), &gid, &gpath);
+        let e = create_entry(&p, &t, Some("Siege")).unwrap().id;
+        let save = |json: &str| {
+            save_entry(
+                &p,
+                &e,
+                &changes(
+                    vec![ValueChange { slot_id: when.clone(), value_json: Some(json.into()) }],
+                    None,
+                ),
+            )
+        };
+        assert!(is_invalid(save(r#"{"start":{"year":1200,"month":2,"day":30,"hour":null},"end":null,"precision":"day"}"#)));
+        save(r#"{"start":{"year":1200,"month":2,"day":28,"hour":null},"end":null,"precision":"day"}"#).unwrap();
+    }
+
+    #[test]
+    fn date_range_values_follow_the_event_date_rules() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
+        crate::db::types::seed_builtin_types(&conn).unwrap();
+        let t = event_type(&conn);
+        let when = crate::db::types::list_slots(&conn, &t).unwrap()[0].id.clone();
+        let e = create_entry(&conn, &t, Some("Battle")).unwrap().id;
+        let save = |json: &str| {
+            save_entry(
+                &conn,
+                &e,
+                &changes(
+                    vec![ValueChange { slot_id: when.clone(), value_json: Some(json.into()) }],
+                    None,
+                ),
+            )
+        };
+        assert!(is_invalid(save(r#"{"start":{"year":1200,"month":2,"day":30,"hour":null},"end":null,"precision":"day"}"#)));
+        assert!(is_invalid(save(r#"{"start":{"year":1200,"month":null,"day":null,"hour":null},"end":null,"precision":null}"#)));
+        save(r#"{"start":{"year":1200,"month":2,"day":28,"hour":null},"end":{"year":1201,"month":null,"day":null,"hour":null},"precision":"day"}"#).unwrap();
     }
 }

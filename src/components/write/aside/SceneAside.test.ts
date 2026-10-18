@@ -17,8 +17,8 @@ vi.mock('@/api/timeline')
 vi.mock('@/api/world')
 
 const types: EffectiveType[] = [
-  { entryType: { id: 't-char', name: '角色', color: 'ember', shape: 'circle', sort: 0 }, source: 'own' },
-  { entryType: { id: 't-place', name: '地點', color: 'jade', shape: 'diamond', sort: 1 }, source: 'own' },
+  { entryType: { id: 't-char', name: '角色', color: 'ember', shape: 'circle', sort: 0, systemKey: null, undeletable: false }, source: 'own' },
+  { entryType: { id: 't-place', name: '地點', color: 'jade', shape: 'diamond', sort: 1, systemKey: null, undeletable: false }, source: 'own' },
 ]
 
 const summarySlot: Slot = {
@@ -30,6 +30,8 @@ const summarySlot: Slot = {
   showInList: false,
   optionsJson: null,
   sort: 0,
+  systemKey: null,
+  system: false,
 }
 
 function summary(id: string, name: string, mentionCount: number, text: string): EntrySummary {

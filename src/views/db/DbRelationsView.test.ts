@@ -42,7 +42,7 @@ vi.mock('@/components/db/entry/EntryHeader.vue', async () => {
 })
 
 const characterType: EffectiveType = {
-  entryType: { id: 't-char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0 },
+  entryType: { id: 't-char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0, systemKey: null, undeletable: false },
   source: 'own',
 }
 

@@ -45,7 +45,7 @@ describe('DbLayout', () => {
     const pinia = createPinia()
     setActivePinia(pinia)
     const type: EffectiveType = {
-      entryType: { id: 't-char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0 },
+      entryType: { id: 't-char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0, systemKey: null, undeletable: false },
       source: 'own',
     }
     vi.mocked(listTypes).mockResolvedValue([type])

@@ -19,10 +19,10 @@ function setup(open = true) {
 }
 
 function existing(name: string): EffectiveType {
-  return { entryType: { id: name, name, color: 'entity-item', shape: 'circle', sort: 0 }, source: 'own' }
+  return { entryType: { id: name, name, color: 'entity-item', shape: 'circle', sort: 0, systemKey: null, undeletable: false }, source: 'own' }
 }
 
-const createdType: EntryType = { id: 't9', name: '勇者', color: 'entity-event', shape: 'diamond', sort: 0 }
+const createdType: EntryType = { id: 't9', name: '勇者', color: 'entity-event', shape: 'diamond', sort: 0, systemKey: null, undeletable: false }
 const primaryButton = () => document.querySelector<HTMLButtonElement>('.nl-btn--primary')!
 
 beforeEach(() => {

@@ -1,5 +1,7 @@
 import type { SlotKind } from '@/api/world'
+import type { EventDate, Precision } from '@/api/timeline'
 import { labelNow } from '@/i18n/label'
+import { formatDate } from '@/timeline/date'
 
 export type SimpleKind = 'TEXT' | 'NUMBER' | 'DATE' | 'SELECT' | 'RELATION'
 
@@ -64,6 +66,7 @@ export interface OptionsMap {
   LIST: ListOptions
   TABLE: TableOptions
   IMAGE: ImageOptions
+  DATE_RANGE: EmptyOptions
 }
 
 export type OptionsOf<K extends SlotKind> = OptionsMap[K]
@@ -71,7 +74,7 @@ export type OptionsOf<K extends SlotKind> = OptionsMap[K]
 export type Options = OptionsMap[SlotKind]
 
 // Kinds whose options are always `{}`, so they store nothing.
-const EMPTY_OPTION_KINDS: SlotKind[] = ['TEXT', 'LONG_TEXT', 'TAGS']
+const EMPTY_OPTION_KINDS: SlotKind[] = ['TEXT', 'LONG_TEXT', 'TAGS', 'DATE_RANGE']
 
 let choiceCounter = 0
 
@@ -234,7 +237,15 @@ export interface DateValue {
   day: number | null
 }
 
-export type Value = string | number | DateValue | string[] | Record<string, unknown>[] | null
+/** A DATE_RANGE value. Each end is shown to `precision`. `start` is null when the range is not set. */
+export interface DateRangeValue {
+  start: EventDate | null
+  end: EventDate | null
+  precision: Precision | null
+  rulesetId?: string
+}
+
+export type Value = string | number | DateValue | DateRangeValue | string[] | Record<string, unknown>[] | null
 
 export type ValueOf<K extends SlotKind, O = OptionsOf<K>> = K extends 'TEXT' | 'LONG_TEXT'
   ? string
@@ -242,6 +253,8 @@ export type ValueOf<K extends SlotKind, O = OptionsOf<K>> = K extends 'TEXT' | '
     ? number | null
     : K extends 'DATE'
       ? DateValue | null
+      : K extends 'DATE_RANGE'
+        ? DateRangeValue | null
       : K extends 'SELECT'
         ? string | null
         : K extends 'MULTI_SELECT' | 'TAGS'
@@ -281,6 +294,8 @@ function cleanValue(kind: SlotKind, options: Options, raw: unknown): Value {
       return (options as NumberOptions).integer ? Math.trunc(raw) || 0 : raw
     case 'DATE':
       return cleanDate(raw)
+    case 'DATE_RANGE':
+      return cleanDateRange(raw)
     case 'SELECT':
       return typeof raw === 'string' && hasChoice(options, raw) ? raw : null
     case 'MULTI_SELECT':
@@ -335,6 +350,33 @@ function cleanDate(raw: unknown): DateValue | null {
   return { year, month, day }
 }
 
+function cleanEventDate(raw: unknown): EventDate | null {
+  if (!isRecord(raw)) return null
+  const { year } = raw
+  if (typeof year !== 'number' || !Number.isInteger(year)) return null
+  const month = positiveInteger(raw.month)
+  const day = month === null ? null : positiveInteger(raw.day)
+  const hour = day !== null && Number.isInteger(raw.hour) && (raw.hour as number) >= 0 && (raw.hour as number) <= 23 ? (raw.hour as number) : null
+  return { year, month, day, hour }
+}
+
+function cleanDateRange(raw: unknown): DateRangeValue {
+  const record = isRecord(raw) ? raw : {}
+  const start = cleanEventDate(record.start)
+  const precisions: unknown[] = ['year', 'month', 'day', 'hour']
+  const precision = start && precisions.includes(record.precision) ? (record.precision as Precision) : null
+  const value: DateRangeValue = { start, end: start ? cleanEventDate(record.end) : null, precision }
+  if (typeof record.rulesetId === 'string') value.rulesetId = record.rulesetId
+  return value
+}
+
+/** `start – end`, each end shown to the precision. Empty when there is no start. */
+export function formatDateRange(value: DateRangeValue | null | undefined): string {
+  if (!value?.start) return ''
+  const start = formatDate(value.start, value.precision)
+  return value.end ? `${start} – ${formatDate(value.end, value.precision)}` : start
+}
+
 function positiveInteger(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? value : null
 }
@@ -360,7 +402,11 @@ export const SLOT_KIND_LABELS: Record<SlotKind, string> = {
   LIST: 'LIST',
   TABLE: 'TABLE',
   IMAGE: 'IMAGE',
+  DATE_RANGE: 'DATE RANGE',
 }
+
+/** Kinds a user can pick in the slot designer. DATE_RANGE comes only with the event type. */
+export const USER_SLOT_KINDS: SlotKind[] = (Object.keys(SLOT_KIND_LABELS) as SlotKind[]).filter((kind) => kind !== 'DATE_RANGE')
 
 export interface SummaryContext {
   entryNames?: Record<string, string>
@@ -378,6 +424,8 @@ export function summarizeValue(kind: SlotKind, options: Options, value: Value, c
       const unit = (options as NumberOptions).unit
       return unit ? `${value} ${unit}` : `${value}`
     }
+    case 'DATE_RANGE':
+      return formatDateRange(value as DateRangeValue)
     case 'DATE': {
       const date = value as DateValue
       const month = date.month != null ? `-${date.month}` : ''

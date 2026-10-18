@@ -91,6 +91,13 @@ describe('SlotInspector', () => {
     expect(options).toContain('LONG TEXT')
   })
 
+  it('keeps a system DATE_RANGE row selected, though the designer does not offer the kind', () => {
+    const wrapper = mountInspector({ row: { ...saved, id: 's9', kind: 'DATE_RANGE', options: {} } })
+    const select = wrapper.find('select').element as HTMLSelectElement
+    expect(select.value).toBe('DATE_RANGE')
+    expect(select.selectedOptions[0].textContent).toBe('DATE RANGE')
+  })
+
   it('locks the kind select for a saved row and explains it in an info tip', () => {
     const wrapper = mountInspector()
     const select = wrapper.find('select')

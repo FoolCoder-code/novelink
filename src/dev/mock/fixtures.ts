@@ -136,7 +136,7 @@ function slotSeed(
   showInList: boolean,
   optionsJson: string | null,
 ): Omit<Slot, 'typeId' | 'sort'> {
-  return { id, name, kind, required, showInList, optionsJson }
+  return { id, name, kind, required, showInList, optionsJson, systemKey: null, system: false }
 }
 
 function slotsFor(typeId: string, seeds: Omit<Slot, 'typeId' | 'sort'>[], origin: Slot['origin']): Slot[] {
@@ -648,7 +648,15 @@ function summariesFor(entries: EffectiveEntry[], values: Record<string, Effectiv
 /** The sample world from the design boards: 灰港之夜 inside 灰港宇宙. `empty` keeps the registry and drops the content. */
 export function buildSampleWorld(scope: WorldScope, variant: 'full' | 'empty' = 'full'): SampleWorld {
   const types: EffectiveType[] = TYPE_SEED.map((seed, sort) => ({
-    entryType: { id: seed.id, name: seed.name, color: seed.color, shape: seed.shape, sort },
+    entryType: {
+      id: seed.id,
+      name: seed.name,
+      color: seed.color,
+      shape: seed.shape,
+      sort,
+      systemKey: seed.id === 't-event' ? 'event' : null,
+      undeletable: seed.id === 't-event',
+    },
     source: scope === 'group' ? 'own' : seed.source,
   }))
   const slotsByType: Record<string, Slot[]> = {

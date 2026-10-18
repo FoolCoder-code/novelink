@@ -293,26 +293,35 @@ pub(super) fn validate(input: &EventInput) -> Result<()> {
     if input.title.trim().is_empty() {
         return Err(invalid("title must not be empty"));
     }
-    match &input.start {
+    validate_span(input.start.as_ref(), input.end.as_ref(), input.precision)
+}
+
+/// Rules shared by events and DATE_RANGE slot values: a start needs a precision no finer than its
+/// fields, an end needs a start, and the end is not before the start.
+pub(crate) fn validate_span(
+    start: Option<&EventDate>,
+    end: Option<&EventDate>,
+    precision: Option<Precision>,
+) -> Result<()> {
+    match start {
         Some(start) => {
             validate_date(start)?;
-            let precision = input
-                .precision
-                .ok_or_else(|| invalid("precision is required for a scheduled event"))?;
+            let precision =
+                precision.ok_or_else(|| invalid("precision is required for a scheduled event"))?;
             if precision > finest_precision(start) {
                 return Err(invalid("precision is finer than the given fields"));
             }
         }
         None => {
-            if input.end.is_some() {
+            if end.is_some() {
                 return Err(invalid("end requires start"));
             }
-            if input.precision.is_some() {
+            if precision.is_some() {
                 return Err(invalid("unscheduled event has no precision"));
             }
         }
     }
-    if let (Some(start), Some(end)) = (&input.start, &input.end) {
+    if let (Some(start), Some(end)) = (start, end) {
         validate_date(end)?;
         if date_key(end) < date_key(start) {
             return Err(invalid("end is before start"));

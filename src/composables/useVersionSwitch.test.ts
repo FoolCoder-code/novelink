@@ -28,7 +28,7 @@ const summaries: TargetContext['summaries'] = [
 ]
 
 function typeOf(id: string, source: EffectiveType['source']): EffectiveType {
-  return { entryType: { id, name: id, color: 'entity-character', shape: 'circle', sort: 0 }, source }
+  return { entryType: { id, name: id, color: 'entity-character', shape: 'circle', sort: 0, systemKey: null, undeletable: false }, source }
 }
 
 const groupTypes = new Set(['char', 'place'])

@@ -39,7 +39,7 @@ const groupInfo: SessionInfo = {
 }
 
 function typeOf(id: string, source: EffectiveType['source']): EffectiveType {
-  return { entryType: { id, name: `類型 ${id}`, color: 'entity-character', shape: 'circle', sort: 0 }, source }
+  return { entryType: { id, name: `類型 ${id}`, color: 'entity-character', shape: 'circle', sort: 0, systemKey: null, undeletable: false }, source }
 }
 
 function record(id: string): ProjectRecord {
@@ -216,6 +216,16 @@ describe('useTypeMenu run', () => {
     await itemOf(api.itemsFor(own), 'delete').run()
     expect(confirm.request).toBeNull()
     expect(deleteType).not.toHaveBeenCalled()
+  })
+
+  it('disables delete for a system type, says why, and refuses its Delete button path', async () => {
+    const system = { ...own, entryType: { ...own.entryType, systemKey: 'event', undeletable: true } }
+    const { api, confirm, toast } = await setup({ path: '/db/own', info: projectInfo, types: [system] })
+    expect(itemOf(api.itemsFor(system), 'delete').disabledReason).toBe('系統類型不可刪除 System types cannot be deleted')
+    await api.removeType(system)
+    expect(confirm.request).toBeNull()
+    expect(deleteType).not.toHaveBeenCalled()
+    expect(toast.current?.kind).toBe('error')
   })
 
   it('refuses the Delete button path for a type that still has entries, and says how many', async () => {

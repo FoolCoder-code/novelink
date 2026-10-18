@@ -35,9 +35,9 @@ const entries = [
 ] as unknown as EntrySummary[]
 
 const types = [
-  { entryType: { id: 'character', name: '角色', color: 'entity-character', shape: 'circle', sort: 0 }, source: 'own' },
-  { entryType: { id: 'faction', name: '勢力', color: 'entity-faction', shape: 'diamond', sort: 1 }, source: 'own' },
-  { entryType: { id: 'place', name: '地點', color: 'entity-place', shape: 'hexagon', sort: 2 }, source: 'own' },
+  { entryType: { id: 'character', name: '角色', color: 'entity-character', shape: 'circle', sort: 0, systemKey: null, undeletable: false }, source: 'own' },
+  { entryType: { id: 'faction', name: '勢力', color: 'entity-faction', shape: 'diamond', sort: 1, systemKey: null, undeletable: false }, source: 'own' },
+  { entryType: { id: 'place', name: '地點', color: 'entity-place', shape: 'hexagon', sort: 2, systemKey: null, undeletable: false }, source: 'own' },
 ] as const
 
 let wrapper: VueWrapper | undefined

@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { defaultOptions, SLOT_KIND_LABELS } from '@/db/slots'
+import { defaultOptions, SLOT_KIND_LABELS, USER_SLOT_KINDS } from '@/db/slots'
 import { useLanguageStore } from '@/stores/language'
 import SlotTable from './SlotTable.vue'
 import type { DraftRow } from './useSlotsDraft'
@@ -140,7 +140,7 @@ describe('SlotTable', () => {
   it('lists every slot kind as an informational pill', () => {
     const wrapper = mountTable()
     const pills = wrapper.findAll('.st__pill').map((pill) => pill.text())
-    expect(pills).toEqual(Object.values(SLOT_KIND_LABELS))
+    expect(pills).toEqual(USER_SLOT_KINDS.map((kind) => SLOT_KIND_LABELS[kind]))
     expect(wrapper.text()).toContain('可用的欄位類型 Slot types')
   })
 
