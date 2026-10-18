@@ -9,12 +9,12 @@ vi.mock('@/api/world')
 vi.mock('@/api/summary')
 
 const characters: EffectiveType = {
-  entryType: { id: 't-char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0 },
+  entryType: { id: 't-char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0, systemKey: null, undeletable: false },
   source: 'own',
 }
 
 const factions: EffectiveType = {
-  entryType: { id: 't-fac', name: '勢力', color: 'entity-faction', shape: 'hexagon', sort: 1 },
+  entryType: { id: 't-fac', name: '勢力', color: 'entity-faction', shape: 'hexagon', sort: 1, systemKey: null, undeletable: false },
   source: 'group',
 }
 
@@ -27,6 +27,8 @@ const nameSlot: Slot = {
   showInList: true,
   optionsJson: null,
   sort: 0,
+  systemKey: null,
+  system: false,
 }
 
 function summary(id: string, name: string, typeId = 't-char'): EntrySummary {
@@ -631,7 +633,7 @@ describe('db store with a type missing from the list', () => {
   it('loads no slots and reports no error for an entry of that type', async () => {
     vi.mocked(listEntrySummaries).mockResolvedValue([summary('e1', '林默', 't-gone')])
     const db = useDbStore()
-    db.types = [{ entryType: { id: 't-char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0 }, source: 'own' }]
+    db.types = [{ entryType: { id: 't-char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0, systemKey: null, undeletable: false }, source: 'own' }]
     await db.selectType('t-gone')
     expect(listSlots).not.toHaveBeenCalled()
     expect(db.slots['t-gone']).toEqual([])

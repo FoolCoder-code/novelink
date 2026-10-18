@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import type { SlotKind } from '@/api/world'
-import { defaultOptions, SLOT_KIND_LABELS } from '@/db/slots'
+import { defaultOptions, SLOT_KIND_LABELS, USER_SLOT_KINDS } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
 import InfoTip from '@/components/InfoTip.vue'
 import SlotOptionsEditor from '@/components/db/slots-designer/SlotOptionsEditor.vue'
@@ -32,7 +32,7 @@ const kindId = `${uid}-kind`
 const requiredId = `${uid}-required`
 const listId = `${uid}-list`
 
-const kinds = Object.keys(SLOT_KIND_LABELS) as SlotKind[]
+const kinds = USER_SLOT_KINDS
 const confirming = ref(false)
 
 const kindLocked = computed(() => props.row?.id != null)

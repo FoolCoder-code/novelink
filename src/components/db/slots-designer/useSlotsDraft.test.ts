@@ -13,6 +13,8 @@ function slot(id: string, name: string, overrides: Partial<Slot> = {}): Slot {
     showInList: false,
     optionsJson: null,
     sort: 0,
+    systemKey: null,
+    system: false,
     ...overrides,
   }
 }

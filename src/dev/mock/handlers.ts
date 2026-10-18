@@ -245,6 +245,8 @@ function slotFrom(args: Args, id: string, typeId: string, sort: number): Slot {
     optionsJson: arg<string | null>(args, 'optionsJson') ?? null,
     sort,
     origin: 'own',
+    systemKey: null,
+    system: false,
   }
 }
 
@@ -387,6 +389,8 @@ const BASE_HANDLERS: Record<string, Handler> = {
     color: arg<string>(args, 'color'),
     shape: arg<string>(args, 'shape'),
     sort: 99,
+    systemKey: null,
+    undeletable: false,
   }),
   type_update: (args): EntryType => ({
     id: arg<string>(args, 'id'),
@@ -394,6 +398,8 @@ const BASE_HANDLERS: Record<string, Handler> = {
     color: arg<string>(args, 'color'),
     shape: arg<string>(args, 'shape'),
     sort: 0,
+    systemKey: null,
+    undeletable: false,
   }),
   type_delete: () => undefined,
   types_reorder: () => undefined,

@@ -29,12 +29,12 @@ vi.mock('@tauri-apps/api/window', () => ({
 }))
 
 const characters: EffectiveType = {
-  entryType: { id: 't-char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0 },
+  entryType: { id: 't-char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0, systemKey: null, undeletable: false },
   source: 'own',
 }
 
 const slots: Slot[] = [
-  { id: 'name', typeId: 't-char', name: '全名', kind: 'TEXT', required: false, showInList: true, optionsJson: null, sort: 0 },
+  { id: 'name', typeId: 't-char', name: '全名', kind: 'TEXT', required: false, showInList: true, optionsJson: null, sort: 0, systemKey: null, system: false },
 ]
 
 const SlotStub = defineComponent({

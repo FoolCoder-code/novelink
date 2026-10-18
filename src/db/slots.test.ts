@@ -5,6 +5,7 @@ import {
   dateRulesetId,
   defaultOptions,
   defaultValue,
+  formatDateRange,
   isEmptyValue,
   newChoiceId,
   parseOptions,
@@ -14,14 +15,18 @@ import {
   summarizeValue,
   serializeOptions,
   serializeValue,
+  USER_SLOT_KINDS,
   validateSlotName,
+  type DateRangeValue,
   type Options,
   type Value,
 } from './slots'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 const ALL_KINDS: SlotKind[] = [
   'TEXT', 'LONG_TEXT', 'NUMBER', 'DATE', 'SELECT', 'MULTI_SELECT',
-  'TAGS', 'RELATION', 'LIST', 'TABLE', 'IMAGE',
+  'TAGS', 'RELATION', 'LIST', 'TABLE', 'IMAGE', 'DATE_RANGE',
 ]
 
 describe('defaultOptions', () => {
@@ -485,6 +490,7 @@ describe('labels', () => {
       LIST: 'LIST',
       TABLE: 'TABLE',
       IMAGE: 'IMAGE',
+      DATE_RANGE: 'DATE RANGE',
     })
   })
 
@@ -528,5 +534,39 @@ describe('DATE ruleset option', () => {
     expect(dateRulesetId({ rulesetId: 'fantasy' })).toBe('fantasy')
     expect(dateRulesetId({})).toBe('gregorian')
     expect(dateRulesetId(null)).toBe('gregorian')
+  })
+})
+
+describe('DATE_RANGE values', () => {
+  const range = {
+    start: { year: 417, month: 3, day: 2, hour: null },
+    end: { year: 418, month: null, day: null, hour: null },
+    precision: 'day' as const,
+  }
+
+  it('keeps a well-formed range and drops malformed parts', () => {
+    expect(parseValue('DATE_RANGE', {}, JSON.stringify(range))).toEqual(range)
+    expect(parseValue('DATE_RANGE', {}, '"oops"')).toEqual({ start: null, end: null, precision: null })
+    expect((parseValue('DATE_RANGE', {}, JSON.stringify({ ...range, precision: 'week' })) as DateRangeValue).precision).toBeNull()
+  })
+
+  it('shows start and end to the precision, and only the start when there is no end', () => {
+    expect(formatDateRange(range)).toBe('Y417-03-02 – Y418')
+    expect(formatDateRange({ ...range, end: null })).toBe('Y417-03-02')
+    expect(formatDateRange({ start: null, end: null, precision: null })).toBe('')
+    expect(summarizeValue('DATE_RANGE', {}, range, {})).toBe('Y417-03-02 – Y418')
+  })
+
+  it('has a label and a default value, and the designer does not offer it', () => {
+    expect(SLOT_KIND_LABELS.DATE_RANGE).toBe('DATE RANGE')
+    expect(defaultValue('DATE_RANGE', {})).toEqual({ start: null, end: null, precision: null })
+    expect(USER_SLOT_KINDS).not.toContain('DATE_RANGE')
+  })
+
+  it('matches the kinds the Rust SlotKind writes to the database', () => {
+    const rust = readFileSync(join(process.cwd(), 'src-tauri/src/db/types.rs'), 'utf8')
+    const body = rust.slice(rust.indexOf('pub fn as_str'), rust.indexOf('pub fn parse'))
+    const names = [...body.matchAll(/=> "([A-Z_]+)"/g)].map((m) => m[1]).sort()
+    expect(names).toEqual(Object.keys(SLOT_KIND_LABELS).sort())
   })
 })

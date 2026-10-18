@@ -15,7 +15,7 @@ vi.mock('@/api/world')
 const emptyPlan: ProjectSlotPlan = { creates: [], updates: [], deletes: [], overrides: [], order: ['p1', 'p2'], savedOrder: ['p1', 'p2'] }
 
 function created(id: string): Slot {
-  return { id, typeId: 'g-fac', name: '新', kind: 'TEXT', required: false, showInList: false, optionsJson: null, sort: 0, origin: 'project' }
+  return { id, typeId: 'g-fac', name: '新', kind: 'TEXT', required: false, showInList: false, optionsJson: null, sort: 0, origin: 'project', systemKey: null, system: false }
 }
 
 beforeEach(() => {

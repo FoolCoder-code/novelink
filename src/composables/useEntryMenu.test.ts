@@ -71,7 +71,7 @@ function record(id: string): ProjectRecord {
 }
 
 function typeOf(id: string, source: EffectiveType['source']): EffectiveType {
-  return { entryType: { id, name: id, color: 'entity-character', shape: 'circle', sort: 0 }, source }
+  return { entryType: { id, name: id, color: 'entity-character', shape: 'circle', sort: 0, systemKey: null, undeletable: false }, source }
 }
 
 const stub = { render: () => null }

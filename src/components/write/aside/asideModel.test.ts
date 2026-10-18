@@ -5,8 +5,8 @@ import { CLOSE, OPEN } from '@/db/mentionToken'
 import { firstLine, groupAppearances, mostMentioned, plainText, sortRows } from './asideModel'
 
 const types: EffectiveType[] = [
-  { entryType: { id: 't-char', name: '角色', color: 'ember', shape: 'circle', sort: 0 }, source: 'own' },
-  { entryType: { id: 't-place', name: '地點', color: 'jade', shape: 'diamond', sort: 1 }, source: 'own' },
+  { entryType: { id: 't-char', name: '角色', color: 'ember', shape: 'circle', sort: 0, systemKey: null, undeletable: false }, source: 'own' },
+  { entryType: { id: 't-place', name: '地點', color: 'jade', shape: 'diamond', sort: 1, systemKey: null, undeletable: false }, source: 'own' },
 ]
 
 const rows: Appearance[] = [

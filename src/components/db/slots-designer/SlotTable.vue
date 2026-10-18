@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ChevronDown, ChevronUp } from 'lucide-vue-next'
-import type { SlotKind } from '@/api/world'
-import { SLOT_KIND_LABELS } from '@/db/slots'
+import { SLOT_KIND_LABELS, USER_SLOT_KINDS } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
 import { isFixedRow, type DraftRow } from './useSlotsDraft'
 import { describeOptions } from './describeOptions'
@@ -27,7 +26,7 @@ const emit = defineEmits<{
 
 const label = useLabel()
 
-const kinds = Object.keys(SLOT_KIND_LABELS) as SlotKind[]
+const kinds = USER_SLOT_KINDS
 const body = ref<HTMLElement | null>(null)
 const movable = computed(() => props.rows.filter((row) => !isFixedRow(row)))
 
