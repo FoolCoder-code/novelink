@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, useId, watch } from 'vue'
+import { computed, reactive, ref, useId, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { ArrowLeftRight } from 'lucide-vue-next'
 import EntityShape from '@/components/db/EntityShape.vue'
 import ViewBar from '@/components/db/ViewBar.vue'
-import type { EntryRef } from '@/components/slots/types'
 import { isIpcError } from '@/api/ipc'
 import { getEntryNames, type EntryName } from '@/api/summary'
 import { useEntryNavigation } from '@/composables/useEntryNavigation'
@@ -33,12 +32,11 @@ import OriginBadge from '@/components/OriginBadge.vue'
 import { aliasMention, buildRelRows, otherOf, type Direction, type RelRow } from './relationRows'
 import { editedOnOtherPage, isEditable, isGroupRow, isLocked, isOneWaySource } from './relationRules'
 import { countCounterparts, groupRows } from './relationGroups'
+import { useTargetSearch } from './useTargetSearch'
 import AliasList from './AliasList.vue'
 
 const props = defineProps<{ entryId: string; handle: string; inheritable?: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
-
-const DEBOUNCE_MS = 200
 
 const db = useDbStore()
 const toast = useToastStore()
@@ -130,15 +128,15 @@ const preview = computed(() => {
   if (bidirectional.value) return `${selfName.value} ↔${kind}↔ ${target}`
   return selfIsSource.value ? `${selfName.value} —${kind}→ ${target}` : `${target} —${kind}→ ${selfName.value}`
 })
-const query = ref('')
-const picked = ref<EntryRef | null>(null)
-const results = ref<EntryRef[]>([])
-const open = ref(false)
-const activeIndex = ref(-1)
+const { query, picked, results, open, activeIndex, onQuery, pick, clear, optionId, onComboKey } = useTargetSearch({
+  idPrefix: uid,
+  search: (text) => db.lookup.search(text, null),
+  excludeId: () => props.entryId,
+  onEdit: () => (invalid.value = null),
+})
 const listId = `${uid}-list`
 const comboId = `${uid}-target`
 const kindId = `${uid}-kind`
-let timer: ReturnType<typeof setTimeout> | undefined
 
 function kindQuery(key: string): string {
   return key === NEW_KIND ? newKind.value : (kindText[key] ?? '')
@@ -386,47 +384,6 @@ async function removeAlias(alias: RelationAlias) {
   await mutate(() => deleteRelationAlias(alias.id))
 }
 
-function onQuery() {
-  invalid.value = null
-  picked.value = null
-  open.value = true
-  clearTimeout(timer)
-  timer = setTimeout(async () => {
-    const found = await db.lookup.search(query.value, null)
-    results.value = found.filter((entry) => entry.id !== props.entryId)
-    activeIndex.value = results.value.length > 0 ? 0 : -1
-  }, DEBOUNCE_MS)
-}
-
-function pick(entry: EntryRef) {
-  picked.value = entry
-  query.value = entry.name
-  open.value = false
-  activeIndex.value = -1
-}
-
-function optionId(i: number) {
-  return `${uid}-opt-${i}`
-}
-
-function onComboKey(event: KeyboardEvent) {
-  if (event.key === 'Escape') {
-    if (open.value) event.preventDefault()
-    open.value = false
-    return
-  }
-  if (!open.value || results.value.length === 0) return
-  const count = results.value.length
-  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-    event.preventDefault()
-    const step = event.key === 'ArrowDown' ? 1 : -1
-    activeIndex.value = (activeIndex.value + step + count) % count
-  } else if (event.key === 'Enter' && activeIndex.value >= 0) {
-    event.preventDefault()
-    pick(results.value[activeIndex.value])
-  }
-}
-
 async function addRelation() {
   const kind = newKind.value.trim()
   const target = picked.value
@@ -451,8 +408,7 @@ async function addRelation() {
   const ok = await mutate(() => createRelation(source, dest, kind, bidirectional.value))
   if (!ok) return
   newKind.value = ''
-  query.value = ''
-  picked.value = null
+  clear()
 }
 
 watch(
@@ -466,7 +422,6 @@ watch(
   { immediate: true },
 )
 
-onBeforeUnmount(() => clearTimeout(timer))
 </script>
 
 <template>
