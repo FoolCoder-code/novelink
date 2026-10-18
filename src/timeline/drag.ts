@@ -7,10 +7,11 @@ import {
   finestPrecision,
   formatDate,
   indexAt,
+  ordinal,
   precisionFits,
 } from './date'
 import { draftFromEvent, emptyDraft, type EventDraft, type EventField, type SavePlan } from './draft'
-import { precisionOf, ticksPerYear, unitIndex, unitOfDate, unitStart, type Scale } from './scale'
+import { precisionOf, unitIndex, unitOfDate, unitStart, type Scale } from './scale'
 
 /** Pointer travel below this many pixels is a click, not a drag. */
 export const DRAG_THRESHOLD_PX = 4
@@ -64,11 +65,6 @@ export interface DragResult {
   changed: boolean
   /** Whether the drag moved the dates. A lane-only change keeps the origin span as it is stored. */
   datesChanged: boolean
-}
-
-/** Width of one scale unit in pixels, at the current zoom. */
-export function unitPx(axis: DragAxis): number {
-  return axis.pxPerYear / ticksPerYear(axis.scale)
 }
 
 /**
@@ -172,9 +168,24 @@ function spanAt(kind: DragKind, origin: Span, units: number, scale: Scale, keepF
  */
 export function candidateSpan(kind: DragKind, origin: Span, dx: number, axis: DragAxis, keepFine = false): Span {
   const { scale } = axis
-  const units = Math.round(dx / unitPx(axis))
+  const anchor = kind === 'end' && origin.end ? origin.end : origin.start
+  const units = unitsTravelled(anchor, dx, axis)
   const at = (candidate: number) => spanAt(kind, origin, candidate, scale, keepFine)
   return at(clampUnits(units, (candidate) => inYearRange(at(candidate))))
+}
+
+/**
+ * Whole units from the anchor's unit to the pointer, on the exact calendar. The pointer's travel is added to the
+ * anchor's unit start, and the target snaps to the nearer unit start, so a click never moves.
+ */
+function unitsTravelled(anchor: EventDate, dx: number, axis: DragAxis): number {
+  const { scale } = axis
+  const base = unitOfDate(anchor, scale)
+  const target = ordinal(unitStart(base, scale)) + dx / axis.pxPerYear
+  const below = unitIndex(target, scale)
+  const belowDistance = target - ordinal(unitStart(below, scale))
+  const aboveDistance = ordinal(unitStart(below + 1, scale)) - target
+  return (belowDistance <= aboveDistance ? below : below + 1) - base
 }
 
 /** The complete date a scheduled event takes when dropped at `position` on the axis. It matches a drag's date. */

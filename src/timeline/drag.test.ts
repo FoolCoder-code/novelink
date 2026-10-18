@@ -25,7 +25,6 @@ import {
   shiftDate,
   shiftSpan,
   trackDrag,
-  unitPx,
   withKeepFine,
   type DragAxis,
   type DragKind,
@@ -73,15 +72,6 @@ function stored(overrides: Partial<Event>, source: EffectiveEvent['source'] = 'o
   }
   return { event, source, overriddenFields: [] }
 }
-
-describe('unitPx', () => {
-  it('spaces one scale unit TICK_PX times the zoom', () => {
-    expect(unitPx(axis('month'))).toBe(120)
-    expect(unitPx(axis('quarter', 2))).toBe(240)
-    expect(unitPx(axis('year', 0.5))).toBe(60)
-    expect(unitPx(axis('day'))).toBe(120)
-  })
-})
 
 describe('dateAtUnit', () => {
   it('returns a complete date at the start of the unit, filling every finer slot', () => {
@@ -199,12 +189,22 @@ describe('candidateSpan for a move', () => {
   })
 })
 
+describe('candidateSpan follows the exact calendar under the pointer', () => {
+  it('moves to the boundary that is nearest in days, not in average months', () => {
+    expect(candidateSpan('move', span(d(417, 2, 1)), 175, axis('month'))).toEqual(span(d(417, 4, 1, 0)))
+  })
+
+  it('does not move on a click in the middle of a month', () => {
+    expect(candidateSpan('move', span(d(417, 3, 20)), 0, axis('month'))).toEqual(span(d(417, 3, 20, 0)))
+  })
+})
+
 describe('candidateSpan for a border', () => {
   it('snaps the moved start to the unit under the pointer and completes the end', () => {
     const origin = span(d(417, 3), d(419, 1))
     expect(candidateSpan('start', origin, -360, axis('month'))).toEqual(span(d(416, 12, 1, 0), d(419, 1, 1, 0)))
     expect(candidateSpan('start', origin, 240, axis('month'))).toEqual(span(d(417, 5, 1, 0), d(419, 1, 1, 0)))
-    expect(candidateSpan('start', origin, -59, axis('month'))).toEqual(span(d(417, 3, 1, 0), d(419, 1, 1, 0)))
+    expect(candidateSpan('start', origin, -59, axis('month'))).toEqual(span(d(417, 2, 1, 0), d(419, 1, 1, 0)))
     expect(candidateSpan('start', origin, -61, axis('month'))).toEqual(span(d(417, 2, 1, 0), d(419, 1, 1, 0)))
   })
 
