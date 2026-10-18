@@ -1,24 +1,30 @@
+import { type Descriptor, type LinkPickerKeyMap, matchesKeybind } from '@/stores/keybinds'
+
 export type PickerAction = 'down' | 'up' | 'confirm' | 'close'
-export type PickerKeyMap = Readonly<Record<string, PickerAction>>
+
+const plain = (key: string): Descriptor => ({ key, ctrl: false, alt: false, shift: false, meta: false })
 
 /** Tab confirms like Enter, so a picker choice never moves focus away by accident. */
-export const DEFAULT_PICKER_KEY_MAP: PickerKeyMap = {
-  ArrowDown: 'down',
-  ArrowUp: 'up',
-  Enter: 'confirm',
-  Tab: 'confirm',
-  Escape: 'close',
+export const DEFAULT_PICKER_KEY_MAP: LinkPickerKeyMap = {
+  down: [plain('ArrowDown')],
+  up: [plain('ArrowUp')],
+  confirm: [plain('Enter'), plain('Tab')],
 }
 
-let keyMap: PickerKeyMap = DEFAULT_PICKER_KEY_MAP
+let keyMap: LinkPickerKeyMap = DEFAULT_PICKER_KEY_MAP
 
-/** Replaces the whole map. Called without an argument, it restores the defaults. */
-export function setPickerKeyMap(map: PickerKeyMap = DEFAULT_PICKER_KEY_MAP): void {
+/** Replaces the map from useKeybindsStore().keyMap. Called without an argument, it restores the defaults. */
+export function setPickerKeyMap(map: LinkPickerKeyMap = DEFAULT_PICKER_KEY_MAP): void {
   keyMap = map
 }
 
-/** The picker action for a key press, or null. Composition keys never trigger one. */
+/** Escape always closes and is never rebound. IME composition never matches. */
 export function pickerAction(event: KeyboardEvent): PickerAction | null {
   if (event.isComposing) return null
-  return Object.prototype.hasOwnProperty.call(keyMap, event.key) ? keyMap[event.key] : null
+  if (event.key === 'Escape') return 'close'
+  const matches = (descriptors: Descriptor[]) => descriptors.some((d) => matchesKeybind(event, d))
+  if (matches(keyMap.down)) return 'down'
+  if (matches(keyMap.up)) return 'up'
+  if (matches(keyMap.confirm)) return 'confirm'
+  return null
 }

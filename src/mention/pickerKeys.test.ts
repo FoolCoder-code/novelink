@@ -1,9 +1,19 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PICKER_KEY_MAP, pickerAction, setPickerKeyMap } from './pickerKeys'
+import { type Descriptor, useKeybindsStore } from '@/stores/keybinds'
 
-function press(key: string, isComposing = false): KeyboardEvent {
-  return new KeyboardEvent('keydown', { key, isComposing })
+vi.mock('@/api/registry')
+
+function press(key: string, init: KeyboardEventInit = {}): KeyboardEvent {
+  return new KeyboardEvent('keydown', { key, ...init })
 }
+
+function ctrl(key: string): Descriptor {
+  return { key, ctrl: true, alt: false, shift: false, meta: false }
+}
+
+beforeEach(() => setActivePinia(createPinia()))
 
 afterEach(() => setPickerKeyMap())
 
@@ -16,28 +26,66 @@ describe('pickerAction defaults', () => {
     expect(pickerAction(press('Escape'))).toBe('close')
   })
 
-  it('returns null for other keys', () => {
+  it('returns null for other keys and for modified defaults', () => {
     expect(pickerAction(press('a'))).toBeNull()
     expect(pickerAction(press('constructor'))).toBeNull()
+    expect(pickerAction(press('Enter', { shiftKey: true }))).toBeNull()
   })
 
   it('never reports an action during composition', () => {
-    expect(pickerAction(press('Enter', true))).toBeNull()
-    expect(pickerAction(press('ArrowDown', true))).toBeNull()
+    expect(pickerAction(press('Enter', { isComposing: true }))).toBeNull()
+    expect(pickerAction(press('ArrowDown', { isComposing: true }))).toBeNull()
+    expect(pickerAction(press('Escape', { isComposing: true }))).toBeNull()
   })
 })
 
 describe('setPickerKeyMap', () => {
   it('replaces the map, so keys outside it stop acting', () => {
-    setPickerKeyMap({ j: 'down', k: 'up' })
-    expect(pickerAction(press('j'))).toBe('down')
+    setPickerKeyMap({ down: [ctrl('j')], up: [], confirm: [] })
+    expect(pickerAction(press('j', { ctrlKey: true }))).toBe('down')
+    expect(pickerAction(press('ArrowDown'))).toBeNull()
     expect(pickerAction(press('Enter'))).toBeNull()
   })
 
   it('restores the defaults when called without a map', () => {
-    setPickerKeyMap({ j: 'down' })
+    setPickerKeyMap({ down: [ctrl('j')], up: [], confirm: [] })
     setPickerKeyMap()
     expect(pickerAction(press('Enter'))).toBe('confirm')
-    expect(DEFAULT_PICKER_KEY_MAP.Escape).toBe('close')
+    expect(pickerAction(press('j', { ctrlKey: true }))).toBeNull()
+    expect(DEFAULT_PICKER_KEY_MAP.confirm.map((d) => d.key)).toEqual(['Enter', 'Tab'])
+  })
+
+  it('keeps Escape closing even when the map lacks it', () => {
+    setPickerKeyMap({ down: [], up: [], confirm: [] })
+    expect(pickerAction(press('Escape'))).toBe('close')
+  })
+})
+
+describe('pickerAction with store rebinding', () => {
+  it('recognizes the rebound key and drops the old one', async () => {
+    const store = useKeybindsStore()
+    expect(await store.setPrimary('linkPickerDown', ctrl('j'))).toBe(true)
+    setPickerKeyMap(store.keyMap)
+    expect(pickerAction(press('j', { ctrlKey: true }))).toBe('down')
+    expect(pickerAction(press('ArrowDown'))).toBeNull()
+  })
+
+  it('restores the default keys after resetAll', async () => {
+    const store = useKeybindsStore()
+    await store.setPrimary('linkPickerConfirm', ctrl('e'))
+    setPickerKeyMap(store.keyMap)
+    expect(pickerAction(press('e', { ctrlKey: true }))).toBe('confirm')
+    expect(pickerAction(press('Enter'))).toBeNull()
+    await store.resetAll()
+    setPickerKeyMap(store.keyMap)
+    expect(pickerAction(press('Enter'))).toBe('confirm')
+    expect(pickerAction(press('e', { ctrlKey: true }))).toBeNull()
+  })
+
+  it('keeps the Tab secondary confirm after rebinding the primary', async () => {
+    const store = useKeybindsStore()
+    await store.setPrimary('linkPickerConfirm', ctrl('e'))
+    setPickerKeyMap(store.keyMap)
+    expect(pickerAction(press('Tab'))).toBe('confirm')
   })
 })
