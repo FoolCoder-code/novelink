@@ -330,7 +330,7 @@ describe('GraphView live drag physics', () => {
     vi.mocked(setGraphPositions).mockClear()
     const canvas = canvasOf(wrapper)
     canvas.vm.$emit('drag', 'a', 50, 60)
-    canvas.vm.$emit('dragEnd', 'a')
+    canvas.vm.$emit('dragEnd', 'a', true)
     canvas.vm.$emit('followEnd', [
       { id: 'a', x: 99, y: 99 },
       { id: 'c', x: 3, y: 4 },
@@ -340,5 +340,19 @@ describe('GraphView live drag physics', () => {
     const [batch] = vi.mocked(setGraphPositions).mock.calls[0]
     expect(batch.find((p) => p.entryId === 'a')).toEqual({ entryId: 'a', x: 50, y: 60, pinned: true })
     expect(batch.find((p) => p.entryId === 'c')).toEqual({ entryId: 'c', x: 3, y: 4, pinned: false })
+  })
+
+  it('frees a released isolated node so the next follow moves it and saves it unpinned', async () => {
+    vi.mocked(getGraphPositions).mockResolvedValueOnce(storedAt(false))
+    const wrapper = mountView()
+    await settle()
+    vi.mocked(setGraphPositions).mockClear()
+    const canvas = canvasOf(wrapper)
+    canvas.vm.$emit('drag', 'c', 50, 60)
+    canvas.vm.$emit('dragEnd', 'c', false)
+    canvas.vm.$emit('followEnd', [{ id: 'c', x: 99, y: 99 }])
+    await settle(500)
+    const [batch] = vi.mocked(setGraphPositions).mock.calls[0]
+    expect(batch).toEqual([{ entryId: 'c', x: 99, y: 99, pinned: false }])
   })
 })

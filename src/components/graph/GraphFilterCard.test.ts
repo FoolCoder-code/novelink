@@ -78,7 +78,8 @@ describe('GraphFilterCard horizontal containment', () => {
 
   it('lets flex children and sliders shrink below their intrinsic width', () => {
     expect(readRule('.graph-card__name')).toMatch(/min-width:\s*0/)
-    expect(readRule('.graph-card__name')).toMatch(/overflow-wrap:\s*anywhere/)
+    expect(readRule('.graph-card__name')).toMatch(/white-space:\s*nowrap/)
+    expect(readRule('.graph-card__name')).toMatch(/text-overflow:\s*ellipsis/)
     expect(readRule('.graph-card__list li')).toMatch(/min-width:\s*0/)
     expect(readRule('.graph-card__field')).toMatch(/max-width:\s*100%/)
     expect(readRule('.graph-card__field input[type=\'range\']')).toMatch(/min-width:\s*0/)
@@ -88,6 +89,20 @@ describe('GraphFilterCard horizontal containment', () => {
     const wrapper = mountCard()
     expect(wrapper.find('.graph-card__name').attributes('title')).toBe('角色')
     expect(wrapper.findAll('.graph-card__name')[2].attributes('title')).toBe('出身')
+  })
+
+  it('keeps each slider caption on one line with its full text as a tooltip', () => {
+    const wrapper = mountCard()
+    const caption = wrapper.find('.graph-card__caption-label')
+    expect(caption.attributes('title')).toBe(caption.text())
+    expect(readRule('.graph-card__caption-label')).toMatch(/text-overflow:\s*ellipsis/)
+    expect(readRule('.graph-card__caption-label')).toMatch(/white-space:\s*nowrap/)
+  })
+
+  it('keeps checkboxes at their natural size and values right aligned in tabular digits', () => {
+    expect(readRule('.graph-card__row input')).toMatch(/flex:\s*none/)
+    expect(readRule('.graph-card__value')).toMatch(/text-align:\s*right/)
+    expect(readRule('.graph-card__value')).toMatch(/font-variant-numeric:\s*tabular-nums/)
   })
 
   it('has no fixed width wider than the 240px card', () => {

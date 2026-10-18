@@ -1,5 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import GraphInspector, { type InspectorRelation, type InspectorTarget } from './GraphInspector.vue'
 
@@ -63,3 +65,32 @@ describe('GraphInspector', () => {
     expect(wrapper.emitted('update:focus')).toEqual([[true]])
   })
 })
+
+describe('GraphInspector layout', () => {
+  it('keeps the hops label on one line and the select at a width that fits the panel', () => {
+    expect(readRule('.graph-inspector__hops span')).toMatch(/white-space:\s*nowrap/)
+    const width = Number(readRule('.graph-inspector__hops select').match(/width:\s*(\d+)px/)?.[1])
+    expect(width).toBeGreaterThan(0)
+    expect(width).toBeLessThanOrEqual(120)
+  })
+
+  it('truncates long names and relation kinds with an ellipsis and a tooltip', () => {
+    const wrapper = mountWith(relations)
+    expect(readRule('.graph-inspector__title h2')).toMatch(/text-overflow:\s*ellipsis/)
+    expect(wrapper.find('.graph-inspector__title h2').attributes('title')).toBe('林默')
+    expect(readRule('.graph-inspector__kind')).toMatch(/white-space:\s*nowrap/)
+    expect(wrapper.find('.graph-inspector__kind').attributes('title')).toBe('出身')
+  })
+
+  it('scrolls vertically only inside the panel', () => {
+    expect(readRule('.graph-inspector')).toMatch(/overflow-x:\s*hidden/)
+    expect(readRule('.graph-inspector')).toMatch(/overflow-y:\s*auto/)
+  })
+})
+
+function readRule(selector: string): string {
+  const source = readFileSync(resolve(process.cwd(), 'src/components/graph/GraphInspector.vue'), 'utf8')
+  const css = source.slice(source.indexOf('<style scoped>'))
+  const start = css.indexOf(`${selector} {`)
+  return start < 0 ? '' : css.slice(start, css.indexOf('}', start))
+}

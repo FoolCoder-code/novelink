@@ -67,6 +67,46 @@ describe('Simulation drag propagation', () => {
   })
 })
 
+describe('Simulation release of a dragged node', () => {
+  it('keeps moving an isolated node after release', () => {
+    const sim = chainAndStranger(FULL)
+    sim.drag('c', 0, 900)
+    sim.advance(10)
+    sim.release()
+    const released = sim.position('c')!
+    sim.advance(60)
+    expect(displacement(sim, 'c', released)).toBeGreaterThan(1)
+  })
+
+  it('lets an isolated node released next to another push that node', () => {
+    const nodes: SimNode[] = [
+      { id: 'x', x: 0, y: 0, pinned: false },
+      { id: 'y', x: 0, y: 400, pinned: false },
+    ]
+    const sim = settled(nodes, [], NO_CENTER)
+    const neighborBefore = sim.position('x')!
+    sim.drag('y', 0, 60)
+    sim.advance(10)
+    sim.release()
+    sim.advance(60)
+    expect(displacement(sim, 'x', neighborBefore)).toBeGreaterThan(1)
+  })
+
+  it('reports an isolated node as unpinned after release', () => {
+    const sim = chainAndStranger(FULL)
+    sim.drag('c', 0, 900)
+    sim.release()
+    expect(sim.isPinned('c')).toBe(false)
+  })
+
+  it('keeps a linked node pinned after release', () => {
+    const sim = chainAndStranger(FULL)
+    sim.drag('a', -300, 0)
+    sim.release()
+    expect(sim.isPinned('a')).toBe(true)
+  })
+})
+
 describe('Simulation pins and finiteness', () => {
   it('never moves a pinned node', () => {
     const nodes: SimNode[] = [

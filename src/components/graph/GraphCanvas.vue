@@ -17,7 +17,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   select: [id: string | null]
   drag: [id: string, x: number, y: number]
-  dragEnd: [id: string]
+  /** `pinned` is false when the released node was isolated and rejoins the forces. */
+  dragEnd: [id: string, pinned: boolean]
   /** Unpinned nodes that the dragged node pulled along. Sent each frame while they move. */
   follow: [moves: MovedPoint[]]
   /** Final positions of the followers that moved, once the system rests. Persist these. */
@@ -126,9 +127,11 @@ function dragNode(id: string, world: Point) {
   }
 }
 
-function releaseSimulation() {
-  if (!sim) return
+/** Returns whether the released node stays pinned. */
+function releaseSimulation(id: string | null): boolean {
+  if (!sim) return true
   sim.release()
+  const pinned = id === null || sim.isPinned(id)
   if (prefersReducedMotion()) {
     sim.advance(SIM_MAX_FRAMES)
     publish()
@@ -136,6 +139,7 @@ function releaseSimulation() {
   } else {
     requestTick()
   }
+  return pinned
 }
 
 function requestTick() {
@@ -200,16 +204,16 @@ function onPointerUp() {
   if (!gesture) return
   const { id, moved } = gesture
   gesture = null
-  if (id !== null && moved) {
-    emit('dragEnd', id)
-    releaseSimulation()
-  } else if (id !== null) emit('select', id)
+  if (id !== null && moved) emit('dragEnd', id, releaseSimulation(id))
+  else if (id !== null) emit('select', id)
   else if (!moved) emit('select', null)
 }
 
 function onPointerCancel() {
+  const { id = null, moved = false } = gesture ?? {}
   gesture = null
-  releaseSimulation()
+  if (id !== null && moved) emit('dragEnd', id, releaseSimulation(id))
+  else releaseSimulation(null)
 }
 
 function onWheel(event: WheelEvent) {
