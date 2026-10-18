@@ -73,6 +73,8 @@ const typeText = computed(() =>
 <style scoped>
 .nl-slot { min-width: 0; max-width: 100%; }
 .nl-slot__req { color: var(--danger); }
+.nl-slot__head { gap: var(--space-2); }
+.nl-slot__head > .nl-tag { align-self: baseline; }
 .nl-slot__state {
   display: flex;
   align-items: center;
@@ -82,4 +84,10 @@ const typeText = computed(() =>
 .nl-slot__mark { font-size: 12px; line-height: 16px; color: var(--ink-muted); }
 .nl-slot__field { min-width: 0; }
 .nl-slot__field--invalid { border: 1px solid var(--danger); border-radius: var(--radius-md); }
+/* Boxed controls (LIST, TABLE, RELATION) share the inherited look of the text-style inputs. */
+.nl-slot__field :deep(.nl-slot__box[aria-disabled='true']) {
+  background: var(--surface-0);
+  color: var(--ink-disabled);
+  box-shadow: none;
+}
 </style>
