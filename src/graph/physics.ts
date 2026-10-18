@@ -42,11 +42,13 @@ export class Simulation {
   private readonly forces: Float64Array
   private readonly fixed: Uint8Array
   private readonly pairs: Int32Array
+  private readonly linked: Uint8Array
   private readonly repel: RepelOptions
   private readonly springK: number
   private readonly centerK: number
   private readonly restDistance: number
   private dragging = false
+  private held = -1
   private alpha = 1
   private cooled = 0
   private active = true
@@ -62,6 +64,8 @@ export class Simulation {
     this.forces = new Float64Array(2 * n)
     this.fixed = Uint8Array.from(nodes, (node) => (node.pinned ? 1 : 0))
     this.pairs = Int32Array.from(this.linkPairs(links))
+    this.linked = new Uint8Array(n)
+    for (const i of this.pairs) this.linked[i] = 1
     this.repel = {
       strength: forces.repelStrength * REPEL_SCALE,
       cutoff: Math.max(forces.linkDistance * REPEL_RANGE_LINKS, 1),
@@ -77,6 +81,7 @@ export class Simulation {
     const i = this.index.get(id)
     if (i === undefined) return
     this.fixed[i] = 1
+    this.held = i
     this.xs[i] = x
     this.ys[i] = y
     this.vxs[i] = 0
@@ -87,10 +92,12 @@ export class Simulation {
     this.active = true
   }
 
-  /** Stops holding the dragged node. The system then cools until it rests. */
+  /** Stops holding the dragged node. An isolated node is freed and joins the forces. A linked one stays pinned. */
   release() {
     if (!this.dragging) return
     this.dragging = false
+    if (this.held >= 0 && !this.linked[this.held]) this.fixed[this.held] = 0
+    this.held = -1
     this.cooled = 0
     this.active = true
   }
@@ -130,6 +137,11 @@ export class Simulation {
       if (!this.fixed[i]) out.push({ id: this.ids[i], x: this.xs[i], y: this.ys[i] })
     }
     return out
+  }
+
+  isPinned(id: string): boolean {
+    const i = this.index.get(id)
+    return i !== undefined && this.fixed[i] === 1
   }
 
   position(id: string): Point | undefined {
