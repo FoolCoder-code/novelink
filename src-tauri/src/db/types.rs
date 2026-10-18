@@ -21,6 +21,7 @@ pub enum SlotKind {
     List,
     Table,
     Image,
+    DateRange,
 }
 
 impl SlotKind {
@@ -37,6 +38,7 @@ impl SlotKind {
             SlotKind::List => "LIST",
             SlotKind::Table => "TABLE",
             SlotKind::Image => "IMAGE",
+            SlotKind::DateRange => "DATE_RANGE",
         }
     }
 
@@ -53,6 +55,7 @@ impl SlotKind {
             "LIST" => SlotKind::List,
             "TABLE" => SlotKind::Table,
             "IMAGE" => SlotKind::Image,
+            "DATE_RANGE" => SlotKind::DateRange,
             other => return Err(DbError::Invalid(format!("unknown slot kind {other}"))),
         })
     }
