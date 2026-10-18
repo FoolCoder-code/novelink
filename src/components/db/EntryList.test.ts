@@ -5,7 +5,7 @@ import { PRIMARY_KEY, SECONDARY_KEY } from '@/i18n/language'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { listRegistryProjects } from '@/api/registry'
+import { getSetting, listRegistryProjects, setSetting } from '@/api/registry'
 import { getEntryNames, getTypeCounts, listEntrySummaries, type EntryName, type EntrySummary } from '@/api/summary'
 import { createEntry, listSlots, listTypes, type EffectiveType, type Slot } from '@/api/world'
 import { useConfirmStore } from '@/stores/confirm'
@@ -392,6 +392,59 @@ describe('EntryList ViewBar', () => {
     const headers = wrapper.findAll('th').map((th) => th.text())
     expect(headers).toEqual(['名稱 Name', '來源 Source', '提及 Mentions', '稱號'])
     expect(wrapper.findAll('tbody tr')).toHaveLength(4)
+  })
+})
+
+describe('EntryList layout', () => {
+  it('lays the list view out as one column', () => {
+    const sfc = readFileSync(resolve(process.cwd(), 'src/components/db/EntryList.vue'), 'utf8')
+    expect(sfc).toMatch(/\.el__list\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/)
+  })
+
+  it('keeps the grid view at two columns', () => {
+    const sfc = readFileSync(resolve(process.cwd(), 'src/components/db/EntryList.vue'), 'utf8')
+    expect(sfc).toMatch(/\.el__grid\s*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);?\s*\}/)
+  })
+})
+
+describe('EntryList remembered view', () => {
+  it('saves a view change under the project and the type', async () => {
+    const { wrapper } = await setup()
+    await wrapper.find('[role="radio"][aria-label="格狀 Grid"]').trigger('click')
+    expect(setSetting).toHaveBeenCalledWith('dbView.p1.t-char', expect.stringContaining('"view":"grid"'))
+  })
+
+  it('returns to the group, sort and view saved for a type after switching types', async () => {
+    const { wrapper, router } = await setup()
+    await pickMenu(wrapper, '分組', '來源')
+    await pickMenu(wrapper, '排序', '提及次數')
+    await wrapper.find('[role="radio"][aria-label="格狀 Grid"]').trigger('click')
+    await router.push('/db/t-fac')
+    await flushPromises()
+    expect(wrapper.find('.el__grid').exists()).toBe(false)
+    await router.push('/db/t-char')
+    await flushPromises()
+    expect(wrapper.findAll('.el__card')).toHaveLength(4)
+    expect(wrapper.findAll('.el__group-title')).toHaveLength(3)
+    expect(wrapper.find('.el__mentions').text()).toBe('42')
+  })
+
+  it('restores the saved choice when the list opens', async () => {
+    vi.mocked(getSetting).mockImplementation(async (key) =>
+      key === 'dbView.p1.t-char' ? '{"group":"source","sort":"name","view":"table"}' : null,
+    )
+    const { wrapper } = await setup()
+    expect(wrapper.find('table').exists()).toBe(true)
+    expect(wrapper.findAll('.el__group-title')).toHaveLength(3)
+  })
+
+  it('shows the whole list when the saved group slot no longer exists', async () => {
+    vi.mocked(getSetting).mockImplementation(async (key) =>
+      key === 'dbView.p1.t-char' ? '{"group":"gone","sort":"name","view":"list"}' : null,
+    )
+    const { wrapper } = await setup()
+    expect(wrapper.findAll('.el__group-title')).toHaveLength(0)
+    expect(rowNames(wrapper)).toHaveLength(4)
   })
 })
 

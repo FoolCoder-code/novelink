@@ -13,12 +13,10 @@ import type { MenuItem } from '@/composables/menuModel'
 import { useEntryMenu } from '@/composables/useEntryMenu'
 import { useEntryNavigation } from '@/composables/useEntryNavigation'
 import { useDbStore } from '@/stores/db'
+import { useDbViewPrefsStore, type SortKey, type ViewKey, type ViewPrefs } from '@/stores/dbViewPrefs'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import OriginBadge from '@/components/OriginBadge.vue'
-
-type SortKey = 'name' | 'mentions' | 'updated' | 'created'
-type ViewKey = 'list' | 'grid' | 'table'
 
 interface Group {
   key: string
@@ -44,11 +42,9 @@ const route = useRoute()
 const router = useRouter()
 const entryNav = useEntryNavigation()
 const entryMenu = useEntryMenu()
+const viewPrefs = useDbViewPrefsStore()
 
 const query = ref('')
-const groupKey = ref('none')
-const sortKey = ref<SortKey>('name')
-const viewKey = ref<ViewKey>('list')
 const creating = ref(false)
 const menu = ref<OpenMenu | null>(null)
 
@@ -76,9 +72,30 @@ const sortOptions = computed(() => [
 ])
 const viewOptions = computed(() => [
   { value: 'list', label: label('列表', 'List'), icon: 'list' as const },
-  { value: 'grid', label: label('格狀', 'Grid'), icon: 'grid' as const },
+  { value: 'grid', label: label('格狀', 'Grid'), icon: 'columns' as const },
   { value: 'table', label: label('表格', 'Table'), icon: 'table' as const },
 ])
+
+const scopeId = computed(() => session.info?.id ?? '')
+const savedPrefs = computed(() => viewPrefs.prefsFor(scopeId.value, typeId.value))
+
+function savePrefs(patch: Partial<ViewPrefs>) {
+  if (scopeId.value) void viewPrefs.update(scopeId.value, typeId.value, patch)
+}
+
+// A saved group whose slot was deleted reads as no grouping.
+const groupKey = computed({
+  get: () => (groupOptions.value.some((o) => o.value === savedPrefs.value.group) ? savedPrefs.value.group : 'none'),
+  set: (group: string) => savePrefs({ group }),
+})
+const sortKey = computed({
+  get: () => savedPrefs.value.sort,
+  set: (sort: SortKey) => savePrefs({ sort }),
+})
+const viewKey = computed({
+  get: () => savedPrefs.value.view,
+  set: (view: ViewKey) => savePrefs({ view }),
+})
 
 function entryTo(id: string): string {
   return entryNav.entryPath(typeId.value, id)
@@ -184,9 +201,16 @@ watch(relationIds, (ids) => void db.cacheNames(ids), { immediate: true })
 
 watch(typeId, () => {
   query.value = ''
-  groupKey.value = 'none'
   menu.value = null
 })
+
+watch(
+  [scopeId, typeId],
+  ([scope, id]) => {
+    if (scope) void viewPrefs.load(scope, id)
+  },
+  { immediate: true },
+)
 
 const menuItems = computed(() => (menu.value ? entryMenu.itemsFor(menu.value.entry) : []))
 
@@ -466,6 +490,7 @@ async function create() {
 .el__row:focus-visible,
 .el__card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .el__list, .el__grid { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.el__list { grid-template-columns: minmax(0, 1fr); }
 .el__row {
   display: flex;
   align-items: center;
