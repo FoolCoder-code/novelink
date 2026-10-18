@@ -22,6 +22,7 @@ import { useDirtyStore } from '@/stores/dirty'
 import { useToastStore } from '@/stores/toast'
 
 const label = useLabel()
+const tree = ref<InstanceType<typeof ChapterTree> | null>(null)
 const route = useRoute()
 const router = useRouter()
 const confirm = useConfirmStore()
@@ -106,6 +107,11 @@ onMounted(() => {
   void refresh()
 })
 
+// Same creation menu as the tree header, so the empty state offers the same options.
+function openTreeCreate(event: MouseEvent) {
+  tree.value?.openCreateMenu(event.currentTarget as HTMLElement)
+}
+
 function openScene(id: string) {
   void router.push(`/write/${id}`)
 }
@@ -176,6 +182,7 @@ async function move(id: string, delta: number) {
 <template>
   <Teleport defer to="#shell-sidebar">
     <ChapterTree
+      ref="tree"
       :nodes="nodes"
       :counts="counts"
       :total="bookTotal"
@@ -203,7 +210,7 @@ async function move(id: string, delta: number) {
           )
         }}
       </p>
-      <button type="button" class="nl-btn nl-btn--primary" @click="create(null, 'chapter')">
+      <button type="button" class="nl-btn nl-btn--primary" aria-haspopup="menu" @click="openTreeCreate">
         {{ label('新增章節', 'New chapter') }}
       </button>
     </div>

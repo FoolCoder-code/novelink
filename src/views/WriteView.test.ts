@@ -63,6 +63,10 @@ function bodyText(): string {
   return document.body.textContent ?? ''
 }
 
+function menuItemIds(): string[] {
+  return Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')).map((el) => el.dataset.id!)
+}
+
 beforeEach(() => {
   document.body.innerHTML = '<aside id="shell-sidebar"></aside>'
   vi.mocked(getManuscriptTree).mockResolvedValue(tree)
@@ -107,19 +111,24 @@ describe('WriteView empty states', () => {
     expect(bodyText()).not.toContain('新增第一個條目')
   })
 
-  it('creates a root chapter from the primary action', async () => {
+  it('opens the creation menu from the primary action and creates a root chapter from it', async () => {
     await mountAt('/write')
-    await document.querySelector<HTMLButtonElement>('.nl-write .nl-btn--primary')!.click()
+    document.querySelector<HTMLButtonElement>('.nl-write .nl-btn--primary')!.click()
+    await flushPromises()
+    expect(menuItemIds()).toEqual(['newVolume', 'newChapter'])
+    document.querySelector<HTMLButtonElement>('[data-id="newChapter"]')!.click()
     await flushPromises()
     expect(createManuscriptNode).toHaveBeenCalledWith(null, 'chapter', expect.stringContaining('未命名章節'))
   })
 
-  it('creates a root chapter from the left panel action', async () => {
+  it('creates a root volume from the left panel menu', async () => {
     await mountAt('/write')
     const addFirst = Array.from(document.querySelectorAll<HTMLButtonElement>('.nl-chapters__empty button'))[0]!
     addFirst.click()
     await flushPromises()
-    expect(createManuscriptNode).toHaveBeenCalledWith(null, 'chapter', expect.stringContaining('未命名章節'))
+    document.querySelector<HTMLButtonElement>('[data-id="newVolume"]')!.click()
+    await flushPromises()
+    expect(createManuscriptNode).toHaveBeenCalledWith(null, 'volume', expect.stringContaining('未命名卷'))
   })
 })
 
@@ -247,6 +256,45 @@ describe('WriteView tree actions', () => {
     wrapper!.findComponent(ChapterTree).vm.$emit('create', null, 'chapter')
     await flushPromises()
     expect(useToastStore().current?.text).toBe('標題不可為空')
+  })
+})
+
+describe('WriteView context menu delete', () => {
+  function rowOf(title: string): HTMLElement {
+    return Array.from(document.querySelectorAll<HTMLElement>('[role="treeitem"]')).find(
+      (el) => el.querySelector('.nl-chapters__name')?.textContent === title,
+    )!
+  }
+
+  it('confirms, checks unsaved edits and deletes an open scene ancestor from the row menu', async () => {
+    await mountAt('/write/s1')
+    const ask = vi.spyOn(useConfirmStore(), 'ask').mockResolvedValue(true)
+    const discard = vi.spyOn(useDirtyStore(), 'confirmDiscard').mockResolvedValue(true)
+
+    rowOf('第 1 章').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 10 }))
+    await flushPromises()
+    document.querySelector<HTMLButtonElement>('[data-id="delete"]')!.click()
+    await flushPromises()
+
+    expect(ask).toHaveBeenCalledWith(expect.objectContaining({ danger: true }))
+    expect(discard).toHaveBeenCalled()
+    expect(deleteManuscriptNode).toHaveBeenCalledWith('c1')
+    expect(router.currentRoute.value.path).toBe('/write')
+  })
+
+  it('keeps the open scene when the confirm is cancelled from the row menu', async () => {
+    await mountAt('/write/s1')
+    vi.spyOn(useConfirmStore(), 'ask').mockResolvedValue(false)
+    const discard = vi.spyOn(useDirtyStore(), 'confirmDiscard')
+
+    rowOf('第 1 章').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }))
+    await flushPromises()
+    document.querySelector<HTMLButtonElement>('[data-id="delete"]')!.click()
+    await flushPromises()
+
+    expect(discard).not.toHaveBeenCalled()
+    expect(deleteManuscriptNode).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.path).toBe('/write/s1')
   })
 })
 

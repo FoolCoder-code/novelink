@@ -2,6 +2,8 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileText, Pencil, Plus, Trash2 } from 'lucide-vue-next'
 import type { ManuscriptNode, NodeKind } from '@/api/manuscript'
+import EntryContextMenu from '@/components/db/EntryContextMenu.vue'
+import { useTreeMenu, type MoveState, type TreeMenuItemId, type TreeMenuRow } from '@/composables/useTreeMenu'
 import { useLabel } from '@/i18n/label'
 import { formatCount } from '@/utils/manuscriptText'
 
@@ -12,6 +14,15 @@ interface Row {
   expanded: boolean
   setSize: number
   position: number
+}
+
+/** A menu snapshot taken when it opens, so the chosen action acts on the node the user saw. */
+interface OpenMenu {
+  subject: ManuscriptNode | null
+  rows: TreeMenuRow[]
+  x: number
+  y: number
+  returnTo: HTMLElement
 }
 
 const props = defineProps<{
@@ -33,9 +44,11 @@ const emit = defineEmits<{
 }>()
 
 const label = useLabel()
+const treeMenu = useTreeMenu()
 const collapsed = ref(new Set<string>())
 const focusId = ref<string | null>(null)
 const draft = ref('')
+const menu = ref<OpenMenu | null>(null)
 const rowEls = new Map<string, HTMLElement>()
 let renameEl: HTMLInputElement | null = null
 let settled = false
@@ -80,20 +93,12 @@ const activeNode = computed(() => {
   return id ? (byId.value.get(id) ?? null) : null
 })
 
-const addKind = computed<NodeKind | null>(() => {
-  if (activeNode.value?.kind === 'volume') return 'chapter'
-  if (activeNode.value?.kind === 'chapter') return 'scene'
-  return null
-})
-
 const siblingsOfActive = computed(() => {
   const node = activeNode.value
   return node ? (childrenOf.value.get(node.parentId) ?? []) : []
 })
 
 const activeIndex = computed(() => siblingsOfActive.value.findIndex((node) => node.id === activeNode.value?.id))
-
-const addParentId = computed(() => (activeNode.value?.kind === 'volume' ? activeNode.value.id : null))
 
 function countOf(node: ManuscriptNode): number {
   return props.counts[node.id] ?? 0
@@ -135,6 +140,67 @@ function onRowClick(row: Row) {
   activate(row)
 }
 
+function moveStateOf(node: ManuscriptNode): MoveState {
+  const siblings = childrenOf.value.get(node.parentId) ?? []
+  const index = siblings.findIndex((sibling) => sibling.id === node.id)
+  return { canMoveUp: index > 0, canMoveDown: index >= 0 && index < siblings.length - 1 }
+}
+
+function anchorOf(el: HTMLElement, at?: { x: number; y: number }): { x: number; y: number } {
+  if (at && (at.x || at.y)) return at
+  const rect = el.getBoundingClientRect()
+  return { x: rect.left + 16, y: rect.bottom }
+}
+
+function openCreateMenu(anchor: HTMLElement) {
+  const subject = activeNode.value
+  menu.value = { subject, rows: treeMenu.creationRows(subject), ...anchorOf(anchor), returnTo: anchor }
+}
+
+function openNodeMenu(node: ManuscriptNode, anchor: HTMLElement, at?: { x: number; y: number }) {
+  focusRow(node.id)
+  menu.value = { subject: node, rows: treeMenu.nodeRows(node, moveStateOf(node)), ...anchorOf(anchor, at), returnTo: anchor }
+}
+
+function onRowContext(event: MouseEvent, row: Row) {
+  event.preventDefault()
+  openNodeMenu(row.node, event.currentTarget as HTMLElement, { x: event.clientX, y: event.clientY })
+}
+
+function onCreateClick(event: MouseEvent) {
+  openCreateMenu(event.currentTarget as HTMLElement)
+}
+
+function runMenuItem(id: TreeMenuItemId, subject: ManuscriptNode | null) {
+  const target = treeMenu.creationTarget(id, subject)
+  if (target) {
+    emit('create', target.parentId, target.kind)
+    return
+  }
+  if (!subject) return
+  if (id === 'rename') emit('startRename', subject.id)
+  else if (id === 'moveUp') emit('move', subject.id, -1)
+  else if (id === 'moveDown') emit('move', subject.id, 1)
+  else if (id === 'delete') emit('remove', subject.id)
+}
+
+function onMenuSelect(id: string) {
+  const open = menu.value
+  menu.value = null
+  if (!open) return
+  runMenuItem(id as TreeMenuItemId, open.subject)
+  // Rename moves focus to its input, so only the other actions hand focus back.
+  if (id !== 'rename' && open.returnTo.isConnected) open.returnTo.focus()
+}
+
+function onMenuDismiss(returnFocus: boolean) {
+  const returnTo = menu.value?.returnTo
+  menu.value = null
+  if (returnFocus && returnTo?.isConnected) void nextTick(() => returnTo.focus())
+}
+
+defineExpose({ openCreateMenu })
+
 function parentRowIndex(rowsList: Row[], index: number): number {
   const depth = rowsList[index]?.depth ?? 0
   for (let i = index - 1; i >= 0; i--) {
@@ -145,6 +211,11 @@ function parentRowIndex(rowsList: Row[], index: number): number {
 
 function onKeydown(event: KeyboardEvent, row: Row, index: number) {
   if (event.target !== event.currentTarget) return
+  if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+    event.preventDefault()
+    openNodeMenu(row.node, event.currentTarget as HTMLElement)
+    return
+  }
   const list = rows.value
   const go = (target: number) => {
     const next = list[target]
@@ -192,10 +263,22 @@ function onRenameKeydown(event: KeyboardEvent) {
   }
 }
 
+// Expands the ancestors of a node so it is rendered and can take focus.
+function reveal(id: string | null) {
+  let parentId = id ? (byId.value.get(id)?.parentId ?? null) : null
+  const next = new Set(collapsed.value)
+  while (parentId !== null) {
+    next.delete(parentId)
+    parentId = byId.value.get(parentId)?.parentId ?? null
+  }
+  collapsed.value = next
+}
+
 watch(
   () => props.renamingId,
   async (id) => {
     if (id === null) return
+    reveal(id)
     settled = false
     draft.value = titleOf(id)
     await nextTick()
@@ -204,19 +287,7 @@ watch(
   },
 )
 
-// Reveals the open scene by expanding its ancestors.
-watch(
-  () => props.selectedId,
-  (id) => {
-    let parentId = id ? (byId.value.get(id)?.parentId ?? null) : null
-    const next = new Set(collapsed.value)
-    while (parentId !== null) {
-      next.delete(parentId)
-      parentId = byId.value.get(parentId)?.parentId ?? null
-    }
-    collapsed.value = next
-  },
-)
+watch(() => props.selectedId, reveal)
 
 </script>
 
@@ -227,8 +298,9 @@ watch(
       <button
         type="button"
         class="nl-chapters__icon-btn"
-        :aria-label="label('新增章節', 'New chapter')"
-        @click="emit('create', addParentId, 'chapter')"
+        aria-haspopup="menu"
+        :aria-label="label('新增', 'New')"
+        @click="onCreateClick"
       >
         <Plus aria-hidden="true" />
       </button>
@@ -237,7 +309,7 @@ watch(
     <div v-if="nodes.length === 0" class="nl-chapters__empty">
       <span class="nl-chapters__empty-icon" aria-hidden="true"><Pencil /></span>
       <p>{{ label('還沒有章節', 'No chapters yet') }}</p>
-      <button type="button" class="nl-btn nl-btn--secondary nl-btn--sm" @click="emit('create', null, 'chapter')">
+      <button type="button" class="nl-btn nl-btn--secondary nl-btn--sm" aria-haspopup="menu" @click="onCreateClick">
         {{ label('新增第一章', 'Add first chapter') }}
       </button>
     </div>
@@ -259,6 +331,7 @@ watch(
           :aria-selected="row.node.id === selectedId"
           :tabindex="row.node.id === tabStop ? 0 : -1"
           @click="onRowClick(row)"
+          @contextmenu="onRowContext($event, row)"
           @keydown="onKeydown($event, row, index)"
           @focus="focusId = row.node.id"
         >
@@ -290,11 +363,11 @@ watch(
         :aria-label="label('章節操作', 'Chapter actions')"
       >
         <button
-          v-if="addKind"
           type="button"
           class="nl-chapters__icon-btn"
-          :aria-label="label('新增子項', 'New child')"
-          @click="emit('create', activeNode.id, addKind)"
+          aria-haspopup="menu"
+          :aria-label="label('新增', 'New')"
+          @click="onCreateClick"
         >
           <Plus aria-hidden="true" />
         </button>
@@ -339,6 +412,16 @@ watch(
         <span class="nl-chapters__count">{{ formatCount(total) }}</span>
       </footer>
     </template>
+
+    <EntryContextMenu
+      v-if="menu"
+      :x="menu.x"
+      :y="menu.y"
+      :items="menu.rows"
+      :label="label('章節選單', 'Chapter menu')"
+      @select="onMenuSelect"
+      @dismiss="onMenuDismiss"
+    />
   </section>
 </template>
 
