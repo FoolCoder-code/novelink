@@ -67,6 +67,11 @@ describe('prose frame border', () => {
     expect(source).toMatch(/\.nl-input:focus-visible \{ outline: 2px solid var\(--focus-ring\)/)
   })
 
+  it('fades dimmed paragraphs on the base token and turns the fade off for reduced motion', () => {
+    expect(ruleBody('.mt-mirror .is-dim')).toMatch(/color:\s*var\(--ink-muted\);\s*transition:\s*color var\(--dur-base\)/)
+    expect(source).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ \.mt-mirror \.is-dim \{ transition: none; \} \}/)
+  })
+
   it('hard-codes no color in the prose rules', () => {
     const prose = [ruleBody('.mt-field.is-prose'), ruleBody('.mt-field.is-prose .nl-input.nl-textarea')]
     for (const rule of prose) expect(rule).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgb\(/)

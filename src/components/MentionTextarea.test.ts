@@ -448,3 +448,53 @@ describe('MentionTextarea prose variant', () => {
     expect(emittedAt(wrapper)).toBe(`見${T('e:e1')}`)
   })
 })
+
+/** Moves the caret the way the browser does, then reports the selection change. */
+async function moveCaret(wrapper: Wrapper, at: number) {
+  wrapper.find('textarea').element.setSelectionRange(at, at)
+  document.dispatchEvent(new Event('selectionchange'))
+  await flushPromises()
+}
+
+function dimmedTexts(wrapper: Wrapper) {
+  return wrapper.findAll('.mt-mirror .is-dim').map((span) => span.element.textContent)
+}
+
+describe('MentionTextarea focus paragraph dimming', () => {
+  it('dims every paragraph except the one holding the caret while editing', async () => {
+    const wrapper = mountArea({ variant: 'prose', focusParagraph: true, modelValue: 'one\ntwo\nthree' })
+    await focus(wrapper)
+    await moveCaret(wrapper, 5)
+    expect(wrapper.find('.mt-field').classes()).toContain('is-dimming')
+    expect(dimmedTexts(wrapper)).toEqual(['one\n', '\nthree'])
+    expect(wrapper.find('.mt-mirror').element.textContent).toBe('one\ntwo\nthree')
+  })
+
+  it('moves the lit paragraph with the caret', async () => {
+    const wrapper = mountArea({ variant: 'prose', focusParagraph: true, modelValue: 'one\ntwo\nthree' })
+    await focus(wrapper)
+    await moveCaret(wrapper, 10)
+    expect(dimmedTexts(wrapper)).toEqual(['one\ntwo\n'])
+  })
+
+  it('keeps a trailing newline as a glyph in the mirror', async () => {
+    const wrapper = mountArea({ variant: 'prose', focusParagraph: true, modelValue: 'one\n' })
+    await focus(wrapper)
+    await moveCaret(wrapper, 0)
+    expect(wrapper.find('.mt-mirror').element.textContent).toBe('one\n ')
+  })
+
+  it('does not dim before the field has focus', async () => {
+    const wrapper = mountArea({ variant: 'prose', focusParagraph: true, modelValue: 'one\ntwo' })
+    expect(wrapper.find('.mt-field').classes()).not.toContain('is-dimming')
+    expect(dimmedTexts(wrapper)).toEqual([])
+  })
+
+  it('does not dim without the focus paragraph prop', async () => {
+    const wrapper = mountArea({ variant: 'prose', modelValue: 'one\ntwo' })
+    await focus(wrapper)
+    await moveCaret(wrapper, 5)
+    expect(wrapper.find('.mt-field').classes()).not.toContain('is-dimming')
+    expect(dimmedTexts(wrapper)).toEqual([])
+  })
+})

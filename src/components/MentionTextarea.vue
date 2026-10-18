@@ -29,6 +29,7 @@ import {
 import { gapsOf, literalOf, storedOf } from '@/mention/literal'
 import { pickerAction } from '@/mention/pickerKeys'
 import { useToastStore } from '@/stores/toast'
+import { currentParagraphRange } from '@/write/currentParagraph'
 import { useMentionResolution } from './useMentionResolution'
 
 const props = defineProps<{
@@ -39,6 +40,8 @@ const props = defineProps<{
   invalid?: boolean
   /** `prose` drops the field frame and grows with the text. Edits reach the parent as they are typed. */
   variant?: 'field' | 'prose'
+  /** Dims every paragraph but the caret's while editing. Used by focus mode. */
+  focusParagraph?: boolean
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const label = useLabel()
@@ -77,6 +80,7 @@ interface Span {
   end: number
   anchor: boolean
   missing: boolean
+  dim?: boolean
 }
 
 interface TextRange {
@@ -116,7 +120,25 @@ let entrySeq = 0
 let composing = false
 let committing = false
 
+/** Caret offset in the literal text. Kept in step with the textarea by `syncCaret`. */
+const caret = ref(0)
+const dimming = computed(() => props.focusParagraph === true && editing.value)
+
+/** The literal text split around the caret's paragraph: the lit middle, the dim rest. */
+function dimSpans(text: string): Span[] {
+  const lit = currentParagraphRange(text, caret.value)
+  const parts = [
+    { start: 0, end: lit.start, dim: true },
+    { start: lit.start, end: lit.end, dim: false },
+    { start: lit.end, end: text.length, dim: true },
+  ]
+  return parts
+    .filter((part) => part.end > part.start)
+    .map((part) => ({ text: text.slice(part.start, part.end), ...part, anchor: false, missing: false }))
+}
+
 const spans = computed<Span[]>(() => {
+  if (dimming.value) return dimSpans(model.value.display)
   const { display, anchors } = rendered.value
   const out: Span[] = []
   const plain = (start: number, end: number) => ({
@@ -142,7 +164,7 @@ const spans = computed<Span[]>(() => {
   return out
 })
 /** A trailing newline needs a glyph, or the mirror is one line short. */
-const mirrorText = computed(() => (rendered.value.display.endsWith('\n') ? ' ' : ''))
+const mirrorText = computed(() => ((dimming.value ? model.value.display : rendered.value.display).endsWith('\n') ? ' ' : ''))
 
 const listId = computed(() => `${props.inputId}-mentions`)
 const optionId = (i: number) => `${props.inputId}-mention-${i}`
@@ -206,6 +228,10 @@ function syncScroll() {
   if (area.value && mirror.value) mirror.value.scrollTop = area.value.scrollTop
 }
 
+function syncCaret() {
+  if (area.value) caret.value = area.value.selectionStart
+}
+
 /** Rendered offset for a click on the mirror. Plain text maps to its end when the browser cannot say. */
 function caretAt(event: MouseEvent): number {
   const target = (event.target as HTMLElement).closest<HTMLElement>('[data-start]')
@@ -253,6 +279,7 @@ async function beginEdit() {
   baseline = next.model.display
   editing.value = true
   writeArea(next.model.display, next.caret)
+  syncCaret()
   grow()
 }
 
@@ -590,6 +617,7 @@ function onInput(event: Event) {
   const el = event.target as HTMLTextAreaElement
   if (composing || (event as InputEvent).isComposing) return close()
   const at = applyTyped(el.value, el.selectionStart)
+  syncCaret()
   syncProse()
   grow()
   void refreshPicker(model.value.display, at)
@@ -606,6 +634,7 @@ function onCompositionEnd() {
   const el = area.value
   if (!el || !editing.value) return
   const at = applyTyped(el.value, el.selectionStart)
+  syncCaret()
   syncProse()
   void refreshPicker(model.value.display, at)
 }
@@ -631,15 +660,21 @@ watch(editing, () => nextTick(grow))
 onMounted(() => {
   writeArea(rendered.value.display)
   grow()
+  document.addEventListener('selectionchange', syncCaret)
 })
 onBeforeUnmount(() => {
   document.removeEventListener('mousedown', onPressOutside)
+  document.removeEventListener('selectionchange', syncCaret)
   if (editing.value) void onBlur()
 })
 </script>
 
 <template>
-  <div ref="wrap" class="mt-field" :class="{ 'is-readonly': disabled, 'is-editing': editing, 'is-prose': variant === 'prose' }">
+  <div
+    ref="wrap"
+    class="mt-field"
+    :class="{ 'is-readonly': disabled, 'is-editing': editing, 'is-prose': variant === 'prose', 'is-dimming': dimming }"
+  >
     <div ref="mirror" class="mt-mirror" aria-hidden="true" @mousedown="onMirrorDown">
       <template v-for="(seg, i) in spans" :key="i">
         <span
@@ -650,7 +685,7 @@ onBeforeUnmount(() => {
           :data-end="seg.end"
           >{{ seg.text }}</span
         >
-        <span v-else :data-start="seg.start" :data-end="seg.end">{{ seg.text }}</span>
+        <span v-else :class="{ 'is-dim': seg.dim }" :data-start="seg.start" :data-end="seg.end">{{ seg.text }}</span>
       </template>{{ mirrorText }}
     </div>
     <textarea
@@ -780,6 +815,12 @@ onBeforeUnmount(() => {
   line-height: 30px;
 }
 .mt-field.is-prose.is-readonly .mt-mirror { color: var(--ink-disabled); }
+
+/* Focus dimming: the textarea text goes transparent, and the mirror beneath it shows the literal text. */
+.mt-field.is-dimming .nl-input.nl-textarea { color: transparent; }
+.mt-field.is-dimming .mt-mirror { visibility: visible; }
+.mt-mirror .is-dim { color: var(--ink-muted); transition: color var(--dur-base) var(--ease-out); }
+@media (prefers-reduced-motion: reduce) { .mt-mirror .is-dim { transition: none; } }
 
 .mt-mirror {
   position: absolute;
