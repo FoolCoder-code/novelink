@@ -2,7 +2,7 @@ import type { EventDate, Precision } from '@/api/timeline'
 
 const MONTHS = 12
 // Calendar-agnostic: every month spans 31 days for placement, with no length check.
-const DAYS_PER_MONTH = 31
+export const DAYS_PER_MONTH = 31
 const PRECISION_ORDER: Precision[] = ['year', 'month', 'day', 'hour']
 
 /** Position on a continuous year axis. Month and day are placed uniformly, so the axis stays calendar-agnostic. */
@@ -59,4 +59,15 @@ export function daysInMonth(year: number, month: number): number {
 export function clampDay(date: EventDate): EventDate {
   if (date.month === null || date.day === null) return date
   return { ...date, day: Math.min(date.day, daysInMonth(date.year, date.month)) }
+}
+
+/** Drops the fields finer than `precision`, so a date shows only the units its view resolves. */
+export function truncateTo(date: EventDate, precision: Precision): EventDate {
+  const depth = PRECISION_ORDER.indexOf(precision)
+  return {
+    year: date.year,
+    month: depth >= 1 ? date.month : null,
+    day: depth >= 2 ? date.day : null,
+    hour: depth >= 3 ? date.hour : null,
+  }
 }

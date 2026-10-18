@@ -25,6 +25,7 @@ import {
   updateEvent,
   type EffectiveEvent,
   type EventDate,
+  type Precision,
   type Lane,
 } from '@/api/timeline'
 import { getManuscriptTree } from '@/api/manuscript'
@@ -50,6 +51,7 @@ import {
   hitLane,
   keyboardAction,
   keyboardSpan,
+  keptPrecision,
   planDragSave,
   rangeIssue,
   sameSpan,
@@ -255,7 +257,7 @@ const dragPreview = computed(() => {
   const item = state && events.value.find((e) => e.event.id === state.eventId)
   if (!state?.moved || !item) return null
   const result = dragResult(state, dragAxis.value)
-  return { result, title: item.event.title, issue: saveIssue(item, result.span, result.laneId) }
+  return { result, title: item.event.title, issue: saveIssue(item, result.span, result.laneId, precisionOf(scale.value)) }
 })
 const dragTip = computed(() => (dragPreview.value ? label(...describeSpan(dragPreview.value.result.span, scale.value)) : ''))
 
@@ -273,8 +275,8 @@ function laneName(laneId: string | null): string {
 }
 
 /** The reason a span cannot be saved, or null. Range and draft rules both apply. */
-function saveIssue(item: EffectiveEvent, span: Span, laneId: string | null): { zh: string; en: string } | null {
-  return rangeIssue(span) ?? draftIssue(draftForSpan(item.event, span, laneId, scale.value))
+function saveIssue(item: EffectiveEvent, span: Span, laneId: string | null, precision: Precision): { zh: string; en: string } | null {
+  return rangeIssue(span) ?? draftIssue(draftForSpan(item.event, span, laneId, precision))
 }
 
 function spanStyle(span: Span): { left: string; width: string } {
@@ -750,7 +752,7 @@ async function onDragUp() {
   if (!state.moved) return
   dragClickSuppressed.value = true
   const result = dragResult(state, dragAxis.value)
-  if (result.changed) await commitSpan(state.eventId, result.span, result.laneId)
+  if (result.changed) await commitSpan(state.eventId, result.span, result.laneId, precisionOf(scale.value))
 }
 
 function onDragCancel() {
@@ -800,11 +802,13 @@ async function moveByKey(item: EffectiveEvent, action: KeyboardAction) {
   if (start === null) return
   if (action.kind === 'lane') {
     const next = adjacentOwnLane(visibleOwnLaneIds(), laneId, action.delta)
-    if (next !== null && (await commitSpan(item.event.id, { start, end }, next))) await focusEvent(item.event.id)
+    const precision = keptPrecision(item.event.precision, start, scale.value)
+    if (next !== null && (await commitSpan(item.event.id, { start, end }, next, precision))) await focusEvent(item.event.id)
     return
   }
   const span = keyboardSpan(action.kind, { start, end }, action.units, scale.value)
-  if (!sameSpan(span, { start, end }) && (await commitSpan(item.event.id, span, laneId))) await focusEvent(item.event.id)
+  const precision = keptPrecision(item.event.precision, span.start, scale.value)
+  if (!sameSpan(span, { start, end }) && (await commitSpan(item.event.id, span, laneId, precision))) await focusEvent(item.event.id)
 }
 
 function visibleOwnLaneIds(): string[] {
@@ -812,20 +816,20 @@ function visibleOwnLaneIds(): string[] {
 }
 
 /** Validates, writes and reloads. Own events update in place. Inherited events override the changed fields. Resolves true when written. */
-async function commitSpan(id: string, span: Span, laneId: string | null): Promise<boolean> {
+async function commitSpan(id: string, span: Span, laneId: string | null, precision: Precision): Promise<boolean> {
   const item = events.value.find((e) => e.event.id === id)
   if (!item) return false
   if (formBlocks(id)) {
     toast.push(labelNow('請先儲存或捨棄此事件的變更', 'Save or discard this event first'), 'error')
     return false
   }
-  const issue = saveIssue(item, span, laneId)
+  const issue = saveIssue(item, span, laneId, precision)
   if (issue) {
     toast.push(labelNow(issue.zh, issue.en), 'error')
     return false
   }
   try {
-    const input = toInput(draftForSpan(item.event, span, laneId, scale.value))
+    const input = toInput(draftForSpan(item.event, span, laneId, precision))
     const plan = planDragSave(item, input)
     if (plan.kind === 'update') await updateEvent(plan.id, input)
     else for (const o of plan.overrides) await setEventOverride(plan.groupEventId, o.field, o.valueJson)

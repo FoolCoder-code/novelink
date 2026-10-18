@@ -31,6 +31,8 @@ vi.mock('@/api/world')
 const BANDS: Record<string, [number, number]> = { l1: [0, 100], l2: [100, 200], g1: [200, 300] }
 
 const year = (y: number): EventDate => ({ year: y, month: null, day: null, hour: null })
+/** A year-scale drag fills the finer slots with their first values. */
+const full = (y: number): EventDate => ({ year: y, month: 1, day: 1, hour: 0 })
 
 function evt(
   id: string,
@@ -130,7 +132,7 @@ describe('TimelineView border resize', () => {
     stubBands()
     const handle = evButton(wrapper, '長期戰').find('.tlv__handle--end').element
     await dragFrom(handle, [360, 50], [480, 50])
-    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ start: year(415), end: year(418) }))
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ start: full(415), end: full(418) }))
   })
 
   it('drags the start border to change the start and keeps the end', async () => {
@@ -138,7 +140,7 @@ describe('TimelineView border resize', () => {
     stubBands()
     const handle = evButton(wrapper, '長期戰').find('.tlv__handle--start').element
     await dragFrom(handle, [120, 50], [0, 50])
-    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ start: year(414), end: year(417) }))
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ start: full(414), end: full(417) }))
   })
 
   it('writes nothing for a few pixels of border drag that stay in the same unit', async () => {
@@ -171,14 +173,14 @@ describe('TimelineView move and lane change', () => {
     const { wrapper } = await mountView()
     stubBands()
     await dragFrom(evButton(wrapper, '長期戰').element, [200, 50], [440, 50])
-    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ start: year(417), end: year(419), laneId: 'l1' }))
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ start: full(417), end: full(419), laneId: 'l1' }))
   })
 
   it('moves a point by its body, keeping it a point', async () => {
     const { wrapper } = await mountView()
     stubBands()
     await dragFrom(evButton(wrapper, '點').element, [240, 150], [360, 150])
-    expect(updateEvent).toHaveBeenCalledWith('p', expect.objectContaining({ start: year(417), end: null }))
+    expect(updateEvent).toHaveBeenCalledWith('p', expect.objectContaining({ start: full(417), end: null }))
   })
 
   it('moves to the own lane under the pointer and highlights it while dragging', async () => {
@@ -189,7 +191,7 @@ describe('TimelineView move and lane change', () => {
     await pointer(body, 'pointermove', 200, 150)
     expect(wrapper.find('[data-lane-key="l2"]').classes()).toContain('tlv__track--target')
     await pointer(body, 'pointerup', 200, 150)
-    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l2', start: year(415) }))
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l2', start: full(415) }))
   })
 
   it('never targets a group lane, which keeps the origin lane', async () => {
@@ -200,7 +202,7 @@ describe('TimelineView move and lane change', () => {
     await pointer(body, 'pointermove', 320, 250)
     expect(wrapper.find('[data-lane-key="g1"]').classes()).not.toContain('tlv__track--target')
     await pointer(body, 'pointerup', 320, 250)
-    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l1', start: year(416) }))
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l1', start: full(416) }))
   })
 
   it('shows the title in the ghost and the new range beside the pointer while dragging', async () => {
@@ -247,8 +249,8 @@ describe('TimelineView inherited events and the open form', () => {
     stubBands()
     await dragFrom(evButton(wrapper, '群組戰').element, [200, 50], [320, 50])
     expect(updateEvent).not.toHaveBeenCalled()
-    expect(setEventOverride).toHaveBeenCalledWith('g', 'start', JSON.stringify(year(416)))
-    expect(setEventOverride).toHaveBeenCalledWith('g', 'end', JSON.stringify(year(418)))
+    expect(setEventOverride).toHaveBeenCalledWith('g', 'start', JSON.stringify(full(416)))
+    expect(setEventOverride).toHaveBeenCalledWith('g', 'end', JSON.stringify(full(418)))
     expect(setEventOverride).toHaveBeenCalledWith('g', 'precision', JSON.stringify('year'))
     expect(setEventOverride).toHaveBeenCalledTimes(3)
   })
@@ -270,7 +272,7 @@ describe('TimelineView keyboard parity', () => {
     const { wrapper } = await mountView()
     await evButton(wrapper, '長期戰').trigger('keydown', { key: 'ArrowRight', altKey: true })
     await flushPromises()
-    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ start: year(416), end: year(418) }))
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ start: full(416), end: full(418) }))
     expect(wrapper.find('[aria-live="polite"]').text()).toContain('Y416 → Y418')
   })
 
@@ -278,7 +280,7 @@ describe('TimelineView keyboard parity', () => {
     const { wrapper } = await mountView()
     await evButton(wrapper, '長期戰').trigger('keydown', { key: 'ArrowRight', altKey: true, shiftKey: true })
     await flushPromises()
-    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ start: year(415), end: year(418) }))
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ start: full(415), end: full(418) }))
   })
 
   it('refuses an Alt+Shift step that puts the end before the start', async () => {

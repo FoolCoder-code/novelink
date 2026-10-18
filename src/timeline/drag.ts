@@ -1,5 +1,5 @@
 import type { Event, EventDate, EventInput, EffectiveEvent, Precision } from '@/api/timeline'
-import { formatDate, ordinal, precisionFits } from './date'
+import { clampDay, DAYS_PER_MONTH, formatDate, precisionFits, truncateTo } from './date'
 import { draftFromEvent, emptyDraft, type EventDraft, type EventField, type SavePlan } from './draft'
 import { precisionOf, ticksPerYear, type Scale } from './scale'
 
@@ -7,6 +7,8 @@ import { precisionOf, ticksPerYear, type Scale } from './scale'
 export const DRAG_THRESHOLD_PX = 4
 /** Largest year a drag may reach. Matches the year bounds of the event form. */
 export const MAX_YEAR = 99_999
+
+const HOURS_PER_DAY = 24
 
 /** The axis as drawn. `from` is the year at x = 0 and `pxPerYear` the zoomed width of one year. */
 export interface DragAxis {
@@ -45,6 +47,8 @@ export interface DragState {
   laneId: string | null
   moved: boolean
   cancelled: boolean
+  /** Whether the keep-finer modifier is held. A held modifier keeps the origin's finer units. */
+  keepFine: boolean
 }
 
 export interface DragResult {
@@ -58,54 +62,113 @@ export function unitPx(axis: DragAxis): number {
   return axis.pxPerYear / ticksPerYear(axis.scale)
 }
 
-/** Index of the scale unit that holds the date's start. Counted from year 0, like `unitIndex`. */
+/** Index of the scale unit that holds the date's start, counted from year 0. Missing fields count as the first unit. */
 export function unitOf(date: EventDate, scale: Scale): number {
-  const monthsPerUnit = 12 / ticksPerYear(scale)
-  return date.year * ticksPerYear(scale) + Math.floor(((date.month ?? 1) - 1) / monthsPerUnit)
+  const monthIndex = (date.month ?? 1) - 1
+  const dayIndex = monthIndex * DAYS_PER_MONTH + (date.day ?? 1) - 1
+  const indexInYear = {
+    year: 0,
+    quarter: Math.floor(monthIndex / 3),
+    month: monthIndex,
+    day: dayIndex,
+    hour: dayIndex * HOURS_PER_DAY + (date.hour ?? 0),
+  }[scale]
+  return date.year * ticksPerYear(scale) + indexInYear
 }
 
-/** The start of scale unit `unit`, at that scale's precision. */
-export function dateAtUnit(unit: number, scale: Scale): EventDate {
+/**
+ * The start of scale unit `unit` as a complete date. Units finer than the scale take their first value, or the
+ * matching field of `fine` when one is given. The day is clamped to the Gregorian length of its month.
+ */
+export function dateAtUnit(unit: number, scale: Scale, fine: EventDate | null = null): EventDate {
   const per = ticksPerYear(scale)
   const year = Math.floor(unit / per)
   const index = unit - year * per
-  return { year, month: scale === 'year' ? null : index * (12 / per) + 1, day: null, hour: null }
+  let month: number
+  let day: number
+  let hour: number
+  if (scale === 'hour' || scale === 'day') {
+    const dayIndex = scale === 'hour' ? Math.floor(index / HOURS_PER_DAY) : index
+    month = Math.floor(dayIndex / DAYS_PER_MONTH) + 1
+    day = (dayIndex % DAYS_PER_MONTH) + 1
+    hour = scale === 'hour' ? index % HOURS_PER_DAY : (fine?.hour ?? 0)
+  } else {
+    const fineMonthOffset = ((fine?.month ?? 1) - 1) % 3
+    month = { year: fine?.month ?? 1, quarter: index * 3 + 1 + fineMonthOffset, month: index + 1 }[scale]
+    day = fine?.day ?? 1
+    hour = fine?.hour ?? 0
+  }
+  return clampDay({ year, month, day, hour })
 }
 
-/** Moves a date by whole scale units. Finer fields (day, hour) stay as they are. */
-export function shiftDate(date: EventDate, units: number, scale: Scale): EventDate {
-  if (scale === 'year') return { ...date, year: date.year + units }
-  const months = date.year * 12 + (date.month ?? 1) - 1 + units * (12 / ticksPerYear(scale))
-  const year = Math.floor(months / 12)
-  return { ...date, year, month: months - year * 12 + 1 }
+/** The unit `unit` itself, or the nearest unit in direction `step` whose date keeps that unit (skips Feb 29-31 and the like). */
+function validUnit(unit: number, scale: Scale, step: 1 | -1, fine: EventDate | null): number {
+  let next = unit
+  while (unitOf(dateAtUnit(next, scale, fine), scale) !== next) next += step
+  return next
 }
 
-export function shiftSpan(span: Span, units: number, scale: Scale): Span {
-  return { start: shiftDate(span.start, units, scale), end: span.end && shiftDate(span.end, units, scale) }
+/** A date with its finer units filled in. Its own finer values are kept, so only the nulls change. */
+function complete(date: EventDate, scale: Scale): EventDate {
+  return dateAtUnit(unitOf(date, scale), scale, date)
+}
+
+function completeSpan(span: Span, scale: Scale): Span {
+  return { start: complete(span.start, scale), end: span.end && complete(span.end, scale) }
+}
+
+/** Moves a date by whole scale units. Pointer drags fill the finer units unless `keepFine` is set. */
+export function shiftDate(date: EventDate, units: number, scale: Scale, keepFine = false): EventDate {
+  return dateAtUnit(unitOf(date, scale) + units, scale, keepFine ? date : null)
+}
+
+export function shiftSpan(span: Span, units: number, scale: Scale, keepFine = false): Span {
+  return {
+    start: shiftDate(span.start, units, scale, keepFine),
+    end: span.end && shiftDate(span.end, units, scale, keepFine),
+  }
 }
 
 /**
  * The span a pointer offset of `dx` pixels gives. A move shifts both ends by the nearest whole number of units.
  * A border drag snaps its edge to the nearest unit boundary. A point cannot be resized.
  */
-export function candidateSpan(kind: DragKind, origin: Span, dx: number, axis: DragAxis): Span {
-  if (kind === 'move') return shiftSpan(origin, Math.round(dx / unitPx(axis)), axis.scale)
+export function candidateSpan(kind: DragKind, origin: Span, dx: number, axis: DragAxis, keepFine = false): Span {
+  const { scale } = axis
+  const units = Math.round(dx / unitPx(axis))
+  if (kind === 'move') return units === 0 ? completeSpan(origin, scale) : shiftSpan(origin, units, scale, keepFine)
   if (origin.end === null) return origin
   const edge = kind === 'start' ? origin.start : origin.end
-  const units = Math.round((ordinal(edge) + dx / axis.pxPerYear) * ticksPerYear(axis.scale))
-  const snapped = dateAtUnit(units, axis.scale)
-  return kind === 'start' ? { start: snapped, end: origin.end } : { start: origin.start, end: snapped }
+  const target = unitOf(edge, scale) + units
+  if (target === unitOf(edge, scale)) return completeSpan(origin, scale)
+  const snapped = dateAtUnit(target, scale, keepFine ? edge : null)
+  return kind === 'start'
+    ? { start: snapped, end: complete(origin.end, scale) }
+    : { start: complete(origin.start, scale), end: snapped }
 }
 
-/** The span a keyboard step gives. Moves shift by whole units. End steps snap the end to the unit it is in. */
+/** A keyboard step by whole units. Finer units are kept, and steps skip the units that have no valid date. */
+function stepDate(date: EventDate, units: number, scale: Scale): EventDate {
+  const unit = validUnit(unitOf(date, scale) + units, scale, units > 0 ? 1 : -1, date)
+  return dateAtUnit(unit, scale, date)
+}
+
+/** The span a keyboard step gives. Moves shift by whole units. End steps snap the end to the unit it lands in. */
 export function keyboardSpan(kind: 'move' | 'end', origin: Span, units: number, scale: Scale): Span {
-  if (kind === 'move') return shiftSpan(origin, units, scale)
-  if (origin.end === null) return origin
-  return { start: origin.start, end: dateAtUnit(unitOf(origin.end, scale) + units, scale) }
+  if (kind === 'move') return { start: stepDate(origin.start, units, scale), end: origin.end && stepDate(origin.end, units, scale) }
+  if (origin.end === null) return completeSpan(origin, scale)
+  const unit = validUnit(unitOf(origin.end, scale) + units, scale, units > 0 ? 1 : -1, null)
+  return { start: complete(origin.start, scale), end: dateAtUnit(unit, scale) }
 }
 
 export function sameSpan(a: Span, b: Span): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
+}
+
+/** Whether two spans cover the same scale units. Finer fields do not count. */
+function sameUnits(a: Span, b: Span, scale: Scale): boolean {
+  const endUnit = (span: Span) => (span.end ? unitOf(span.end, scale) : null)
+  return unitOf(a.start, scale) === unitOf(b.start, scale) && endUnit(a) === endUnit(b)
 }
 
 /** The lane whose band holds `y`. The top edge is inside a lane, the bottom edge is not. */
@@ -134,7 +197,14 @@ export function beginDrag(
     laneId,
     moved: false,
     cancelled: false,
+    keepFine: false,
   }
+}
+
+/** Records whether the keep-finer modifier is held now. Only a drag that has not been cancelled takes it. */
+export function withKeepFine(state: DragState, held: boolean): DragState {
+  if (state.cancelled || state.keepFine === held) return state
+  return { ...state, keepFine: held }
 }
 
 /** Follows the pointer. A move targets the own lane under it. Any other pointer keeps the origin lane. */
@@ -154,8 +224,8 @@ export function cancelDrag(state: DragState): DragState {
 export function dragResult(state: DragState, axis: DragAxis): DragResult {
   const origin = { span: state.origin, laneId: state.originLaneId, changed: false }
   if (state.cancelled || !state.moved) return origin
-  const span = candidateSpan(state.kind, state.origin, state.x - state.originX, axis)
-  const changed = !sameSpan(span, state.origin) || state.laneId !== state.originLaneId
+  const span = candidateSpan(state.kind, state.origin, state.x - state.originX, axis, state.keepFine)
+  const changed = !sameUnits(span, state.origin, axis.scale) || state.laneId !== state.originLaneId
   return { span, laneId: state.laneId, changed }
 }
 
@@ -168,17 +238,17 @@ export function rangeIssue(span: Span): { zh: string; en: string } | null {
   return null
 }
 
-/** Precision stays when the new start still fits it. Otherwise the scale's precision applies. */
-function precisionFor(current: Precision | null, start: EventDate, scale: Scale): Precision {
+/** The precision an edit keeps: the current one while the start still has its fields, else the scale's. */
+export function keptPrecision(current: Precision | null, start: EventDate, scale: Scale): Precision {
   return current !== null && precisionFits(current, start) ? current : precisionOf(scale)
 }
 
 /** The draft a span would save. The event's title, places and people carry over. Call `draftIssue` on the result. */
-export function draftForSpan(event: Event, span: Span, laneId: string | null, scale: Scale): EventDraft {
+export function draftForSpan(event: Event, span: Span, laneId: string | null, precision: Precision): EventDraft {
   const draft = draftFromEvent(event)
   draft.start = { ...span.start }
   draft.end = span.end ? { ...span.end } : emptyDraft().start
-  draft.precision = precisionFor(event.precision, span.start, scale)
+  draft.precision = precision
   draft.laneId = laneId
   return draft
 }
@@ -223,18 +293,26 @@ export function adjacentOwnLane(ownIds: string[], current: string | null, delta:
   return next < 0 || next >= ownIds.length ? null : ownIds[next]
 }
 
-/** Duration of a span in scale units, as `[zh, en]`. Points have no duration. */
-function durationOf(units: number, scale: Scale): [string, string] {
-  if (scale === 'month') return [`${units} 個月`, `${units} ${units === 1 ? 'month' : 'months'}`]
-  if (scale === 'quarter') return [`${units} 季`, `${units} ${units === 1 ? 'quarter' : 'quarters'}`]
-  return [`${units} 年`, `${units} ${units === 1 ? 'year' : 'years'}`]
+const DURATION_WORDS: Record<Scale, { zh: string; en: [string, string] }> = {
+  hour: { zh: '小時', en: ['hour', 'hours'] },
+  day: { zh: '日', en: ['day', 'days'] },
+  month: { zh: '個月', en: ['month', 'months'] },
+  quarter: { zh: '季', en: ['quarter', 'quarters'] },
+  year: { zh: '年', en: ['year', 'years'] },
 }
 
-/** The tooltip text for a span, as `[zh, en]`, for example 「Y417-03 → Y418-01 · 10 個月」. */
+/** Duration of a span in scale units, as `[zh, en]`. */
+function durationOf(units: number, scale: Scale): [string, string] {
+  const { zh, en } = DURATION_WORDS[scale]
+  return [`${units} ${zh}`, `${units} ${units === 1 ? en[0] : en[1]}`]
+}
+
+/** The tooltip text for a span, as `[zh, en]`, for example 「Y417-03 → Y418-01 · 10 個月」. Points have no duration. */
 export function describeSpan(span: Span, scale: Scale): [string, string] {
-  const from = formatDate(span.start)
+  const shown = (date: EventDate) => formatDate(truncateTo(date, precisionOf(scale)))
+  const from = shown(span.start)
   if (!span.end) return [from, from]
   const [zh, en] = durationOf(unitOf(span.end, scale) - unitOf(span.start, scale), scale)
-  const to = formatDate(span.end)
+  const to = shown(span.end)
   return [`${from} → ${to} · ${zh}`, `${from} → ${to} · ${en}`]
 }
