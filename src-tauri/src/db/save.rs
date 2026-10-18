@@ -6,8 +6,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::db::effective_entries::{
-    effective_aliases, effective_values, get_effective_entry, AliasOrigin, EffectiveAlias,
-    EffectiveEntry, EffectiveValue, EntrySource, GROUP_ONLY,
+    effective_aliases, effective_values, get_effective_entry, group_available, AliasOrigin,
+    EffectiveAlias, EffectiveEntry, EffectiveValue, EntrySource, GROUP_ONLY,
 };
 use crate::db::entries::{list_aliases, touch_entry, write_handle, EntryAlias, HANDLE_SYNCED};
 use crate::db::handle::{clean_handle, clean_key, normalize_key, normalize_nfc, KEY_IN_USE};
@@ -245,25 +245,30 @@ fn check_own_aliases(current: &[EntryAlias], desired: &[AliasDraft]) -> Result<(
 }
 
 /// Writes the own values. Returns whether any row changed.
-/// A DATE_RANGE value follows the event date rules. A group entry's slot is read from the group.
-fn check_date_range_values(conn: &Connection, own: bool, values: &[ValueChange]) -> Result<()> {
-    let table = if own { "main.slots" } else { "grp.slots" };
+/// A DATE_RANGE value follows the event date rules. An attached project's events use the group's
+/// event type, so their slots are found in the group as well as in the project.
+fn check_date_range_values(conn: &Connection, values: &[ValueChange]) -> Result<()> {
     for change in values {
         let Some(json) = &change.value_json else {
             continue;
         };
-        let kind: Option<String> = conn
-            .query_row(
-                &format!("SELECT kind FROM {table} WHERE id = ?1"),
-                [&change.slot_id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if kind.as_deref() == Some(SlotKind::DateRange.as_str()) {
+        if slot_kind(conn, &change.slot_id)?.as_deref() == Some(SlotKind::DateRange.as_str()) {
             validate_date_range_json(json)?;
         }
     }
     Ok(())
+}
+
+fn slot_kind(conn: &Connection, slot_id: &str) -> Result<Option<String>> {
+    let own: Option<String> = conn
+        .query_row("SELECT kind FROM main.slots WHERE id = ?1", [slot_id], |r| r.get(0))
+        .optional()?;
+    if own.is_some() || !group_available(conn)? {
+        return Ok(own);
+    }
+    Ok(conn
+        .query_row("SELECT kind FROM grp.slots WHERE id = ?1", [slot_id], |r| r.get(0))
+        .optional()?)
 }
 
 fn apply_own_values(tx: &Connection, entry_id: &str, values: &[ValueChange]) -> Result<bool> {
@@ -438,7 +443,7 @@ pub fn save_entry(conn: &Connection, entry_id: &str, changes: &EntryChanges) -> 
         }
     }
 
-    check_date_range_values(&tx, own, &changes.values)?;
+    check_date_range_values(&tx, &changes.values)?;
     if own {
         let mut changed = apply_own_values(&tx, entry_id, &changes.values)?;
         if let [alias] = desired.as_deref().unwrap_or_default() {
@@ -1279,6 +1284,32 @@ mod tests {
         });
         assert!(is_invalid(save_slots(&conn, &t, &range)));
         assert_eq!(crate::db::types::list_slots(&conn, &t).unwrap().len(), 4);
+    }
+
+    #[test]
+    fn attached_project_events_are_checked_against_the_group_date_range() {
+        let dir = tempfile::tempdir().unwrap();
+        let gpath = dir.path().join("group.db");
+        let g = create_group(&gpath, "G").unwrap();
+        let gid = meta_get(&g, "id").unwrap().unwrap();
+        crate::db::types::seed_builtin_types(&g).unwrap();
+        let t = event_type(&g);
+        let when = crate::db::types::list_slots(&g, &t).unwrap()[0].id.clone();
+        drop(g);
+        let p = attached(dir.path(), &gid, &gpath);
+        let e = create_entry(&p, &t, Some("Siege")).unwrap().id;
+        let save = |json: &str| {
+            save_entry(
+                &p,
+                &e,
+                &changes(
+                    vec![ValueChange { slot_id: when.clone(), value_json: Some(json.into()) }],
+                    None,
+                ),
+            )
+        };
+        assert!(is_invalid(save(r#"{"start":{"year":1200,"month":2,"day":30,"hour":null},"end":null,"precision":"day"}"#)));
+        save(r#"{"start":{"year":1200,"month":2,"day":28,"hour":null},"end":null,"precision":"day"}"#).unwrap();
     }
 
     #[test]
