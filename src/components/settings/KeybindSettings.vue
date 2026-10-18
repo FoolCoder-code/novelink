@@ -65,33 +65,35 @@ async function resetAll() {
 </script>
 
 <template>
-  <p class="nl-keybind__sr" aria-live="polite">{{ announcement }}</p>
-  <SettingsCard v-for="card in cards" :key="card.heading" :heading-id="card.heading" :title="card.title">
-    <ul class="nl-keybind__list">
-      <li v-for="row in card.rows" :key="row.action" class="nl-keybind__row">
-        <span :id="`keybind-${row.action}-name`" class="nl-keybind__name">{{ row.name }}</span>
-        <button
-          type="button"
-          class="nl-keybind__key"
-          :class="{ 'is-capturing': capturing === row.action, 'is-invalid': keybinds.invalid === row.action }"
-          :aria-invalid="keybinds.invalid === row.action ? 'true' : undefined"
-          :aria-labelledby="`keybind-${row.action}-name keybind-${row.action}-value`"
-          @click="startCapture(row.action)"
-          @keydown="onCaptureKeydown($event, row.action)"
-          @blur="cancelCapture"
-        >
-          <span :id="`keybind-${row.action}-value`" class="nl-keybind__value">
-            {{ capturing === row.action ? label('按下按鍵…', 'Press a key…') : formatKeybind(keybinds.bindings[row.action].primary) }}
-          </span>
-        </button>
-        <button type="button" class="nl-keybind__reset" :aria-label="`${row.name} ${label('還原', 'Reset')}`" @click="reset(row.action)">
-          {{ label('還原', 'Reset') }}
-        </button>
-      </li>
-    </ul>
-  </SettingsCard>
-  <div class="nl-keybind__foot">
-    <button type="button" class="nl-keybind__reset" @click="resetAll">{{ label('全部還原', 'Reset all') }}</button>
+  <div class="nl-keybind">
+    <p class="nl-keybind__sr" aria-live="polite">{{ announcement }}</p>
+    <SettingsCard v-for="card in cards" :key="card.heading" :heading-id="card.heading" :title="card.title">
+      <ul class="nl-keybind__list">
+        <li v-for="row in card.rows" :key="row.action" class="nl-keybind__row">
+          <span :id="`keybind-${row.action}-name`" class="nl-keybind__name">{{ row.name }}</span>
+          <button
+            type="button"
+            class="nl-keybind__key"
+            :class="{ 'is-capturing': capturing === row.action, 'is-invalid': keybinds.invalid === row.action }"
+            :aria-invalid="keybinds.invalid === row.action ? 'true' : undefined"
+            :aria-labelledby="`keybind-${row.action}-name keybind-${row.action}-value`"
+            @click="startCapture(row.action)"
+            @keydown="onCaptureKeydown($event, row.action)"
+            @blur="cancelCapture"
+          >
+            <span :id="`keybind-${row.action}-value`" class="nl-keybind__value">
+              {{ capturing === row.action ? label('按下按鍵…', 'Press a key…') : formatKeybind(keybinds.bindings[row.action].primary) }}
+            </span>
+          </button>
+          <button type="button" class="nl-keybind__reset" :aria-label="`${row.name} ${label('還原', 'Reset')}`" @click="reset(row.action)">
+            {{ label('還原', 'Reset') }}
+          </button>
+        </li>
+      </ul>
+    </SettingsCard>
+    <div class="nl-keybind__foot">
+      <button type="button" class="nl-keybind__reset" @click="resetAll">{{ label('全部還原', 'Reset all') }}</button>
+    </div>
   </div>
 </template>
 
@@ -106,12 +108,18 @@ async function resetAll() {
   white-space: nowrap;
 }
 
+.nl-keybind {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
 .nl-keybind__list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
   margin: 0;
-  padding: 0;
+  padding: var(--space-2) 0 0;
   list-style: none;
 }
 
