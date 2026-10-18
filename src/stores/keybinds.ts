@@ -27,7 +27,7 @@ export interface Descriptor {
 export type KeybindAction = 'linkPickerDown' | 'linkPickerUp' | 'linkPickerConfirm' | 'timeline.dragKeepFine'
 
 /** Held during a pointer drag, it keeps the finer units of the dragged date. */
-export const TIMELINE_KEEP_FINE: KeybindAction = 'timeline.dragKeepFine'
+export const TIMELINE_KEEP_FINE = 'timeline.dragKeepFine' as const
 /** Actions bound to a modifier key pressed alone. */
 const MODIFIER_ONLY_ACTIONS = new Set<KeybindAction>([TIMELINE_KEEP_FINE])
 
@@ -185,7 +185,7 @@ function actionName(action: KeybindAction): string {
 }
 
 /**
- * Link picker keybinds, persisted in the registry settings like the other global settings.
+ * Keybinds for the link picker and the timeline, persisted in one registry setting.
  * Read the picker map with linkPickerKeyMap(); watch useKeybindsStore().keyMap to follow changes.
  */
 export const useKeybindsStore = defineStore('keybinds', () => {
