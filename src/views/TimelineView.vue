@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { ZoomIn, ZoomOut } from 'lucide-vue-next'
 import {
@@ -31,6 +31,28 @@ import { draftFromEvent, draftIssue, emptyDraft, planSave, toInput, type EventDr
 import { buildLayout } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
 import { laneMark, type LaneMark } from '@/timeline/lane'
+import {
+  adjacentOwnLane,
+  beginDrag,
+  describeSpan,
+  DRAG_THRESHOLD_PX,
+  draftForSpan,
+  dragResult,
+  hitLane,
+  keyboardAction,
+  keyboardSpan,
+  planDragSave,
+  rangeIssue,
+  sameSpan,
+  trackDrag,
+  type DragAxis,
+  type DragKind,
+  type DragState,
+  type KeyboardAction,
+  type LaneHit,
+  type LaneRect,
+  type Span,
+} from '@/timeline/drag'
 import { precisionOf, rangeOf, SCALES, snapToUnit, TICK_PX, unitName, ZOOM_LEVELS, type Scale } from '@/timeline/scale'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
@@ -56,8 +78,8 @@ interface ChipDrag {
 }
 
 const ROW_PX = 56
-/** Pointer travel below this many pixels is a click, not a drag. */
-const DRAG_PX = 4
+/** Width of a point marker. A range can never be drawn narrower. */
+const MARKER_PX = 28
 /** Stands for scheduled events whose lane is unknown. */
 const NONE_LANE = '__none'
 /** Date fields are overridden together, so the start always carries its end and precision. */
@@ -95,6 +117,9 @@ const gesture = ref<TrackGesture | null>(null)
 const chipDrag = ref<ChipDrag | null>(null)
 const chipDragged = ref(false)
 const mainEl = ref<HTMLElement | null>(null)
+const drag = ref<DragState | null>(null)
+const dragClickSuppressed = ref(false)
+const announcement = ref('')
 
 const viewOptions = computed<ViewBarOption[]>(() => [
   { value: 'timeline', label: label('時間軸', 'Timeline'), icon: 'columns' },
@@ -181,6 +206,17 @@ const ghost = computed(() => {
   }
 })
 
+const dragAxis = computed<DragAxis>(() => ({ from: layout.value.from, pxPerYear: layout.value.pxPerYear, scale: scale.value }))
+/** What releasing now would save, and why it would not. Null until the pointer passes the threshold. */
+const dragPreview = computed(() => {
+  const state = drag.value
+  const item = state && events.value.find((e) => e.event.id === state.eventId)
+  if (!state?.moved || !item) return null
+  const result = dragResult(state, dragAxis.value)
+  return { result, title: item.event.title, issue: saveIssue(item, result.span, result.laneId) }
+})
+const dragTip = computed(() => (dragPreview.value ? label(...describeSpan(dragPreview.value.result.span, scale.value)) : ''))
+
 const guard = useUnsavedGuard('timeline', {
   save: async () => {
     if (!(await submit())) throw new Error('timeline draft is invalid')
@@ -192,6 +228,41 @@ watch(isDirty, (dirty) => (dirty ? guard.markDirty() : guard.markClean()))
 function laneName(laneId: string | null): string {
   if (laneId === null) return label('未分軌', 'No lane')
   return lanes.value.find((lane) => lane.id === laneId)?.name ?? ''
+}
+
+/** The reason a span cannot be saved, or null. Range and draft rules both apply. */
+function saveIssue(item: EffectiveEvent, span: Span, laneId: string | null): { zh: string; en: string } | null {
+  return rangeIssue(span) ?? draftIssue(draftForSpan(item.event, span, laneId, scale.value))
+}
+
+function spanStyle(span: Span): { left: string; width: string } {
+  const { from, pxPerYear: px } = layout.value
+  const left = (ordinal(span.start) - from) * px
+  const width = span.end ? Math.max(MARKER_PX, (ordinal(span.end) - ordinal(span.start)) * px) : MARKER_PX
+  return { left: `${left}px`, width: `${width}px` }
+}
+
+/** Editing the same event in the open form blocks its drag until the form is saved or discarded. */
+function formBlocks(id: string): boolean {
+  return selectedId.value === id && isDirty.value
+}
+
+function isDragging(id: string): boolean {
+  return drag.value?.moved === true && drag.value.eventId === id
+}
+
+function isDragTarget(laneId: string | null): boolean {
+  const state = drag.value
+  return !!state && laneId !== null && dragPreview.value?.result.laneId === laneId && laneId !== state.originLaneId
+}
+
+function laneHitAt(y: number): LaneHit | null {
+  const rects = Array.from(mainEl.value?.querySelectorAll<HTMLElement>('[data-lane-key]') ?? []).map((el): LaneRect => {
+    const key = el.dataset.laneKey ?? NONE_LANE
+    const { top, bottom } = el.getBoundingClientRect()
+    return { laneId: key, own: lanes.value.some((lane) => lane.id === key && lane.origin === 'own'), top, bottom }
+  })
+  return hitLane(y, rects)
 }
 
 function laneMarkOf(laneId: string | null): LaneMark {
@@ -489,7 +560,7 @@ function onTrackMove(event: PointerEvent) {
   const g = gesture.value
   if (!g) return
   g.x1 = event.clientX - g.left
-  if (Math.abs(g.x1 - g.x0) > DRAG_PX) g.moved = true
+  if (Math.abs(g.x1 - g.x0) > DRAG_THRESHOLD_PX) g.moved = true
 }
 
 function onTrackUp() {
@@ -510,7 +581,7 @@ function onChipDown(event: PointerEvent, item: EffectiveEvent) {
 function onChipMove(event: PointerEvent) {
   const d = chipDrag.value
   if (!d) return
-  if (Math.hypot(event.clientX - d.x, event.clientY - d.y) > DRAG_PX) {
+  if (Math.hypot(event.clientX - d.x, event.clientY - d.y) > DRAG_THRESHOLD_PX) {
     d.moved = true
     chipDragged.value = true
   }
@@ -571,13 +642,146 @@ async function schedule(item: EffectiveEvent, start: EventDate, laneId: string |
   await loadEvents()
 }
 
+/** Starts a drag on an event body or one of its borders. Nothing is written until the pointer passes the threshold. */
+function onEventDown(event: PointerEvent, item: EffectiveEvent, kind: DragKind) {
+  const { start, end } = item.event
+  if (event.button !== 0 || start === null || (kind !== 'move' && end === null)) return
+  dragClickSuppressed.value = false
+  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+  drag.value = beginDrag(item.event.id, kind, { start, end }, item.event.laneId, { x: event.clientX, y: event.clientY })
+  window.addEventListener('keydown', onDragKey, true)
+}
+
+function onDragMove(event: PointerEvent) {
+  const state = drag.value
+  if (!state) return
+  const point = { x: event.clientX, y: event.clientY }
+  const next = trackDrag(state, point, state.kind === 'move' ? laneHitAt(point.y) : null)
+  if (next.moved && !state.moved && formBlocks(state.eventId)) {
+    dragClickSuppressed.value = true
+    endDrag()
+    toast.push(labelNow('請先儲存或捨棄此事件的變更', 'Save or discard this event first'), 'error')
+    return
+  }
+  drag.value = next
+}
+
+async function onDragUp() {
+  const state = drag.value
+  if (!state) return
+  endDrag()
+  if (!state.moved) return
+  dragClickSuppressed.value = true
+  const result = dragResult(state, dragAxis.value)
+  if (result.changed) await commitSpan(state.eventId, result.span, result.laneId)
+}
+
+function onDragCancel() {
+  dragClickSuppressed.value = drag.value?.moved ?? false
+  endDrag()
+}
+
+/** Esc restores the axis. Nothing was written during the drag, so ending it is the whole restore. */
+function onDragKey(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || !drag.value) return
+  event.preventDefault()
+  event.stopPropagation()
+  onDragCancel()
+}
+
+function endDrag() {
+  drag.value = null
+  window.removeEventListener('keydown', onDragKey, true)
+}
+
+function onEventClick(item: EffectiveEvent) {
+  if (dragClickSuppressed.value) {
+    dragClickSuppressed.value = false
+    return
+  }
+  openEvent(item)
+}
+
+function onEventKey(event: KeyboardEvent, item: EffectiveEvent) {
+  const action = keyboardAction(event.key, event.altKey, event.shiftKey)
+  if (!action) return
+  event.preventDefault()
+  void moveByKey(item, action)
+}
+
+/** Keeps keyboard focus on an event after its write re-renders it in another lane or position. */
+async function focusEvent(id: string) {
+  await nextTick()
+  Array.from(mainEl.value?.querySelectorAll<HTMLElement>('[data-event-id]') ?? [])
+    .find((el) => el.dataset.eventId === id)
+    ?.focus()
+}
+
+/** Alt+arrow steps: move, end resize or lane change. The same save path as a drag. */
+async function moveByKey(item: EffectiveEvent, action: KeyboardAction) {
+  const { start, end, laneId } = item.event
+  if (start === null) return
+  if (action.kind === 'lane') {
+    const next = adjacentOwnLane(visibleOwnLaneIds(), laneId, action.delta)
+    if (next !== null && (await commitSpan(item.event.id, { start, end }, next))) await focusEvent(item.event.id)
+    return
+  }
+  const span = keyboardSpan(action.kind, { start, end }, action.units, scale.value)
+  if (!sameSpan(span, { start, end }) && (await commitSpan(item.event.id, span, laneId))) await focusEvent(item.event.id)
+}
+
+function visibleOwnLaneIds(): string[] {
+  return lanes.value.filter((lane) => lane.origin === 'own' && !hiddenLanes.value.includes(lane.id)).map((lane) => lane.id)
+}
+
+/** Validates, writes and reloads. Own events update in place. Inherited events override the changed fields. Resolves true when written. */
+async function commitSpan(id: string, span: Span, laneId: string | null): Promise<boolean> {
+  const item = events.value.find((e) => e.event.id === id)
+  if (!item) return false
+  if (formBlocks(id)) {
+    toast.push(labelNow('請先儲存或捨棄此事件的變更', 'Save or discard this event first'), 'error')
+    return false
+  }
+  const issue = saveIssue(item, span, laneId)
+  if (issue) {
+    toast.push(labelNow(issue.zh, issue.en), 'error')
+    return false
+  }
+  try {
+    const input = toInput(draftForSpan(item.event, span, laneId, scale.value))
+    const plan = planDragSave(item, input)
+    if (plan.kind === 'update') await updateEvent(plan.id, input)
+    else for (const o of plan.overrides) await setEventOverride(plan.groupEventId, o.field, o.valueJson)
+  } catch (e) {
+    toast.pushError(e)
+    await loadEvents()
+    return false
+  }
+  await loadEvents()
+  refreshSelected(id)
+  const [zh, en] = describeSpan(span, scale.value)
+  announcement.value = label(`已更新 ${zh}`, `Updated ${en}`)
+  return true
+}
+
+/** Keeps the open panel on the event after a write, so it shows the stored dates. */
+function refreshSelected(id: string) {
+  if (selectedId.value !== id) return
+  const item = events.value.find((e) => e.event.id === id)
+  if (item) showView(item)
+  else closePanel()
+}
+
+onBeforeUnmount(endDrag)
+
 onMounted(async () => {
   await Promise.all([loadEvents(), loadPeople()])
 })
 </script>
 
 <template>
-  <section class="tlv" :aria-label="pageTitle">
+  <section class="tlv" :class="{ 'tlv--dragging': drag?.moved }" :aria-label="pageTitle">
+    <p class="tlv__sr" aria-live="polite">{{ announcement }}</p>
     <header class="tlv__bar">
       <h1 class="tlv__title">{{ pageTitle }}</h1>
       <div class="tlv__scale" role="radiogroup" :aria-label="label('刻度', 'Scale')">
@@ -669,6 +873,7 @@ onMounted(async () => {
             <div
               class="tlv__track"
               :data-lane-key="laneKeyOf(lane.laneId)"
+              :class="{ 'tlv__track--target': isDragTarget(lane.laneId) }"
               :style="{ width: `${layout.width}px`, height: `${lane.rows * ROW_PX + 8}px`, backgroundSize: `${tickPx}px 100%` }"
               @pointerdown="onTrackDown($event, lane.laneId)"
               @pointermove="onTrackMove"
@@ -680,12 +885,22 @@ onMounted(async () => {
                 class="tlv__ghost"
                 :style="{ left: `${ghost.left}px`, width: `${ghost.width}px` }"
               ><span class="tlv__hint">{{ hintFor(ghost.units) }}</span></div>
+              <div
+                v-if="dragPreview && dragPreview.result.laneId === lane.laneId"
+                class="tlv__ghost tlv__ghost--move"
+                :class="{ 'tlv__ghost--invalid': dragPreview.issue }"
+                :style="spanStyle(dragPreview.result.span)"
+              ><span class="tlv__ghost-title">{{ dragPreview.title }}</span></div>
               <button
                 v-for="item in lane.items"
                 :key="item.event.event.id"
                 type="button"
                 class="nl-ev tlv__ev"
-                :class="{ 'nl-ev--range': item.event.event.end, 'tlv__ev--point': !item.event.event.end }"
+                :class="{
+                  'nl-ev--range': item.event.event.end,
+                  'tlv__ev--point': !item.event.event.end,
+                  'tlv__ev--ghosted': isDragging(item.event.event.id),
+                }"
                 :style="{
                   left: `${item.x}px`,
                   top: `${item.row * ROW_PX + 4}px`,
@@ -693,9 +908,27 @@ onMounted(async () => {
                 }"
                 :aria-pressed="item.event.event.id === selectedId"
                 :title="item.event.event.title"
-                @click="openEvent(item.event)"
+                :data-event-id="item.event.event.id"
+                @pointerdown="onEventDown($event, item.event, 'move')"
+                @pointermove="onDragMove"
+                @pointerup="onDragUp"
+                @pointercancel="onDragCancel"
+                @click="onEventClick(item.event)"
+                @keydown="onEventKey($event, item.event)"
               >
                 <span v-if="!item.event.event.end" class="tlv__mark" aria-hidden="true" />
+                <template v-else>
+                  <span
+                    class="tlv__handle tlv__handle--start"
+                    aria-hidden="true"
+                    @pointerdown.stop="onEventDown($event, item.event, 'start')"
+                  />
+                  <span
+                    class="tlv__handle tlv__handle--end"
+                    aria-hidden="true"
+                    @pointerdown.stop="onEventDown($event, item.event, 'end')"
+                  />
+                </template>
                 <span class="tlv__text">{{ item.event.event.title }}</span>
                 <span v-if="item.event.source !== 'own'" class="tlv__origin" aria-hidden="true">↓</span>
                 <span v-if="item.event.source === 'overridden'" class="tlv__origin" aria-hidden="true">●</span>
@@ -752,6 +985,12 @@ onMounted(async () => {
         </section>
 
         <p class="tlv__caption">{{ caption }}</p>
+        <div
+          v-if="dragPreview && drag"
+          class="tlv__drag-tip"
+          aria-hidden="true"
+          :style="{ left: `${drag.x + 14}px`, top: `${drag.y - 34}px` }"
+        >{{ dragTip }}</div>
       </div>
 
       <aside v-if="panelOpen" class="tlv__panel" :aria-label="label('事件面板', 'Event panel')">
@@ -806,7 +1045,21 @@ onMounted(async () => {
 .tlv__track { position: relative; background-image: linear-gradient(to right, var(--border) 1px, transparent 1px); background-size: 120px 100%; }
 .tlv__track--axis { height: 28px; background-image: none; }
 .tlv__tick { position: absolute; top: 6px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.tlv__ev { position: absolute; max-width: 100%; overflow: hidden; }
+.tlv__ev { position: absolute; max-width: 100%; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; }
+.tlv__ev--ghosted { opacity: 0.4; }
+.tlv__handle { position: absolute; top: 0; bottom: 0; z-index: 1; display: flex; align-items: center; justify-content: center; width: 8px; cursor: ew-resize; opacity: 0; }
+.tlv__handle--start { left: 0; }
+.tlv__handle--end { right: 0; }
+.tlv__handle::after { content: ''; width: 4px; height: 16px; border-radius: 2px; background: var(--accent); }
+.tlv__ghost-title { min-width: 0; padding: 0 6px; overflow: hidden; color: var(--ink); font-size: 12px; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.tlv__ev:hover .tlv__handle, .tlv__ev:focus-visible .tlv__handle, .tlv__ev[aria-pressed="true"] .tlv__handle, .tlv__handle:hover { opacity: 1; }
+.tlv--dragging, .tlv--dragging * { -webkit-user-select: none; user-select: none; cursor: grabbing; }
+.tlv--dragging .tlv__handle, .tlv--dragging .tlv__handle * { cursor: ew-resize; }
+.tlv__track--target { background-color: var(--accent-tint); }
+.tlv__ghost--move { z-index: 2; }
+.tlv__ghost--invalid { border-color: var(--danger); background: transparent; }
+.tlv__drag-tip { position: fixed; z-index: 10; padding: 2px 8px; border-radius: var(--radius-md); background: var(--ink); color: var(--surface-0); font-family: var(--font-mono); font-size: 11px; line-height: 16px; white-space: nowrap; pointer-events: none; }
+.tlv__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .tlv__ev[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .tlv__ghost { position: absolute; top: 2px; bottom: 2px; display: flex; align-items: center; justify-content: center; border: 1.5px dashed var(--accent-text); border-radius: var(--radius-md); background: var(--accent-tint); pointer-events: none; }
 .tlv__hint { color: var(--accent-text); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
@@ -818,7 +1071,6 @@ onMounted(async () => {
 .tlv__ev--point .tlv__origin { position: absolute; top: -4px; right: -6px; }
 .tlv__text { overflow: hidden; text-overflow: ellipsis; }
 .tlv__origin { color: var(--accent-text); }
-.tlv__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .tlv__lane-add { display: flex; gap: var(--space-2); margin-top: var(--space-3); max-width: 360px; }
 .tlv__lane-add .nl-input { flex: 1; min-width: 0; }
 .tlv__tray { margin-top: var(--space-4); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-2); box-shadow: var(--shadow-md); }
@@ -833,6 +1085,6 @@ onMounted(async () => {
 .tlv__caption { margin: var(--space-3) 0 0; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
 .nl-btn:focus-visible, .nl-tag:focus-visible, .tlv__ev:focus-visible, .tlv__scale-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
-  .tlv__ev, .nl-btn { transition: none; }
+  .tlv__ev, .tlv__handle, .nl-btn { transition: none; }
 }
 </style>

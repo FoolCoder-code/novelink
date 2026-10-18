@@ -1,0 +1,327 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises, mount, type DOMWrapper } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { h } from 'vue'
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+import {
+  listEvents,
+  listLanes,
+  setEventOverride,
+  updateEvent,
+  type EffectiveEvent,
+  type Event,
+  type EventDate,
+  type Precision,
+} from '@/api/timeline'
+import { getManuscriptTree } from '@/api/manuscript'
+import { listEntries } from '@/api/world'
+import { useSessionStore } from '@/stores/session'
+import { useToastStore } from '@/stores/toast'
+import { MAX_YEAR } from '@/timeline/drag'
+import TimelineView from './TimelineView.vue'
+
+// jsdom has no pointer capture, so the drag handlers need a stub.
+HTMLElement.prototype.setPointerCapture = vi.fn()
+
+vi.mock('@/api/timeline')
+vi.mock('@/api/manuscript')
+vi.mock('@/api/world')
+
+/** Each lane is a horizontal band, so a pointer's y picks the lane. Track left is 0 and the axis is 120px per year. */
+const BANDS: Record<string, [number, number]> = { l1: [0, 100], l2: [100, 200], g1: [200, 300] }
+
+const year = (y: number): EventDate => ({ year: y, month: null, day: null, hour: null })
+
+function evt(
+  id: string,
+  title: string,
+  start: EventDate | null,
+  end: EventDate | null,
+  laneId: string | null,
+  source: EffectiveEvent['source'] = 'own',
+  precision: Precision | null = start ? 'year' : null,
+): EffectiveEvent {
+  const event: Event = {
+    id,
+    title,
+    laneId,
+    start,
+    end,
+    precision,
+    locationEntryId: null,
+    sceneId: null,
+    description: null,
+    image: null,
+    participants: [],
+    createdAt: 0,
+    updatedAt: 0,
+  }
+  return { event, source, overriddenFields: [] }
+}
+
+let events: EffectiveEvent[]
+
+async function mountView() {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const toast = useToastStore()
+  const push = vi.spyOn(toast, 'push')
+  useSessionStore().info = { kind: 'project', path: '/p', id: 'p1', name: 'N', groupStatus: null, groupId: null, groupFolder: null }
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/timeline', component: TimelineView }],
+  })
+  await router.push('/timeline')
+  await router.isReady()
+  const wrapper = mount({ render: () => h(RouterView) }, { global: { plugins: [pinia, router] }, attachTo: document.body })
+  await flushPromises()
+  return { wrapper, push }
+}
+
+function stubBands() {
+  return vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    const [top, bottom] = BANDS[this.dataset.laneKey ?? ''] ?? [0, 300]
+    return { left: 0, top, bottom, right: 2000, width: 2000, height: bottom - top, x: 0, y: top, toJSON: () => ({}) } as DOMRect
+  })
+}
+
+/** Dispatches a pointer step as a MouseEvent, since jsdom has no PointerEvent to carry `button`. */
+async function pointer(target: DOMWrapper<Element> | Element, type: string, x: number, y = 50) {
+  const el = target instanceof Element ? target : target.element
+  el.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y }))
+  await flushPromises()
+}
+
+async function dragFrom(target: DOMWrapper<Element> | Element, from: [number, number], to: [number, number]) {
+  await pointer(target, 'pointerdown', from[0], from[1])
+  await pointer(target, 'pointermove', to[0], to[1])
+  await pointer(target, 'pointerup', to[0], to[1])
+}
+
+function evButton(wrapper: { findAll: (s: string) => DOMWrapper<Element>[] }, title: string) {
+  return wrapper.findAll('.tlv__ev').find((b) => b.find('.tlv__text').text() === title)!
+}
+
+const SCHEDULED = (): EffectiveEvent[] => [
+  evt('a', '長期戰', year(415), year(417), 'l1'),
+  evt('p', '點', year(416), null, 'l2'),
+]
+
+beforeEach(() => {
+  vi.mocked(listLanes).mockResolvedValue([
+    { id: 'l1', name: '主線', sort: 0, origin: 'own' },
+    { id: 'l2', name: '林默', sort: 1, origin: 'own' },
+    { id: 'g1', name: '群組線', sort: 0, origin: 'group' },
+  ])
+  events = SCHEDULED()
+  vi.mocked(listEvents).mockImplementation(async () => events)
+  vi.mocked(listEntries).mockResolvedValue([])
+  vi.mocked(getManuscriptTree).mockResolvedValue([])
+  vi.mocked(updateEvent).mockResolvedValue(evt('x', 'x', null, null, null).event)
+  vi.mocked(setEventOverride).mockResolvedValue(undefined)
+  HTMLElement.prototype.setPointerCapture = vi.fn()
+})
+
+afterEach(() => vi.restoreAllMocks())
+
+describe('TimelineView border resize', () => {
+  it('drags the end border to change the end, snapped to the unit under the pointer', async () => {
+    const { wrapper } = await mountView()
+    stubBands()
+    const handle = evButton(wrapper, '長期戰').find('.tlv__handle--end').element
+    await dragFrom(handle, [360, 50], [480, 50])
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ start: year(415), end: year(418) }))
+  })
+
+  it('drags the start border to change the start and keeps the end', async () => {
+    const { wrapper } = await mountView()
+    stubBands()
+    const handle = evButton(wrapper, '長期戰').find('.tlv__handle--start').element
+    await dragFrom(handle, [120, 50], [0, 50])
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ start: year(414), end: year(417) }))
+  })
+
+  it('writes nothing for a few pixels of border drag that stay in the same unit', async () => {
+    const { wrapper } = await mountView()
+    stubBands()
+    const handle = evButton(wrapper, '長期戰').find('.tlv__handle--start').element
+    await dragFrom(handle, [120, 50], [114, 50])
+    expect(updateEvent).not.toHaveBeenCalled()
+  })
+
+  it('blocks an end before the start with one message and writes nothing', async () => {
+    const { wrapper, push } = await mountView()
+    stubBands()
+    const handle = evButton(wrapper, '長期戰').find('.tlv__handle--end').element
+    await dragFrom(handle, [360, 50], [0, 50])
+    expect(updateEvent).not.toHaveBeenCalled()
+    expect(push).toHaveBeenCalledTimes(1)
+    expect(push).toHaveBeenCalledWith(expect.stringContaining('結束'), 'error')
+  })
+
+  it('shows no handles on a point', async () => {
+    const { wrapper } = await mountView()
+    expect(wrapper.find('.tlv__ev--point .tlv__handle').exists()).toBe(false)
+    expect(evButton(wrapper, '長期戰').findAll('.tlv__handle')).toHaveLength(2)
+  })
+})
+
+describe('TimelineView move and lane change', () => {
+  it('drags the body to shift the whole range by whole units', async () => {
+    const { wrapper } = await mountView()
+    stubBands()
+    await dragFrom(evButton(wrapper, '長期戰').element, [200, 50], [440, 50])
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ start: year(417), end: year(419), laneId: 'l1' }))
+  })
+
+  it('moves a point by its body, keeping it a point', async () => {
+    const { wrapper } = await mountView()
+    stubBands()
+    await dragFrom(evButton(wrapper, '點').element, [240, 150], [360, 150])
+    expect(updateEvent).toHaveBeenCalledWith('p', expect.objectContaining({ start: year(417), end: null }))
+  })
+
+  it('moves to the own lane under the pointer and highlights it while dragging', async () => {
+    const { wrapper } = await mountView()
+    stubBands()
+    const body = evButton(wrapper, '長期戰').element
+    await pointer(body, 'pointerdown', 200, 50)
+    await pointer(body, 'pointermove', 200, 150)
+    expect(wrapper.find('[data-lane-key="l2"]').classes()).toContain('tlv__track--target')
+    await pointer(body, 'pointerup', 200, 150)
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l2', start: year(415) }))
+  })
+
+  it('never targets a group lane, which keeps the origin lane', async () => {
+    const { wrapper } = await mountView()
+    stubBands()
+    const body = evButton(wrapper, '長期戰').element
+    await pointer(body, 'pointerdown', 200, 50)
+    await pointer(body, 'pointermove', 320, 250)
+    expect(wrapper.find('[data-lane-key="g1"]').classes()).not.toContain('tlv__track--target')
+    await pointer(body, 'pointerup', 320, 250)
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l1', start: year(416) }))
+  })
+
+  it('shows the title in the ghost and the new range beside the pointer while dragging', async () => {
+    const { wrapper } = await mountView()
+    stubBands()
+    const body = evButton(wrapper, '長期戰').element
+    await pointer(body, 'pointerdown', 200, 50)
+    await pointer(body, 'pointermove', 320, 50)
+    expect(wrapper.find('.tlv__ghost-title').text()).toBe('長期戰')
+    expect(wrapper.find('.tlv__drag-tip').text()).toContain('Y416 → Y418 · 2 年')
+    await pointer(body, 'pointerup', 320, 50)
+  })
+
+  it('treats a pointer within the threshold as a click and opens the event', async () => {
+    const { wrapper } = await mountView()
+    stubBands()
+    const body = evButton(wrapper, '長期戰')
+    await dragFrom(body.element, [200, 50], [202, 52])
+    await body.trigger('click')
+    expect(updateEvent).not.toHaveBeenCalled()
+    expect(wrapper.find('.tlv__panel').exists()).toBe(true)
+  })
+
+  it('cancels with Esc, restoring the axis and writing nothing', async () => {
+    const { wrapper } = await mountView()
+    stubBands()
+    const body = evButton(wrapper, '長期戰').element
+    await pointer(body, 'pointerdown', 200, 50)
+    await pointer(body, 'pointermove', 440, 50)
+    expect(wrapper.find('.tlv__ghost--move').exists()).toBe(true)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(wrapper.find('.tlv__ghost--move').exists()).toBe(false)
+    await pointer(body, 'pointerup', 440, 50)
+    await evButton(wrapper, '長期戰').trigger('click')
+    expect(updateEvent).not.toHaveBeenCalled()
+  })
+})
+
+describe('TimelineView inherited events and the open form', () => {
+  it('overrides the date group and the lane of an inherited event, one field at a time', async () => {
+    events = [evt('g', '群組戰', year(415), year(417), 'l1', 'group')]
+    const { wrapper } = await mountView()
+    stubBands()
+    await dragFrom(evButton(wrapper, '群組戰').element, [200, 50], [320, 50])
+    expect(updateEvent).not.toHaveBeenCalled()
+    expect(setEventOverride).toHaveBeenCalledWith('g', 'start', JSON.stringify(year(416)))
+    expect(setEventOverride).toHaveBeenCalledWith('g', 'end', JSON.stringify(year(418)))
+    expect(setEventOverride).toHaveBeenCalledWith('g', 'precision', JSON.stringify('year'))
+    expect(setEventOverride).toHaveBeenCalledTimes(3)
+  })
+
+  it('blocks a drag of the event whose form has unsaved changes, with one message', async () => {
+    const { wrapper, push } = await mountView()
+    stubBands()
+    await evButton(wrapper, '長期戰').trigger('click')
+    await wrapper.find('.tef__head button').trigger('click')
+    await wrapper.find('.tef input[type="text"]').setValue('改過的標題')
+    await dragFrom(evButton(wrapper, '長期戰').element, [200, 50], [440, 50])
+    expect(updateEvent).not.toHaveBeenCalled()
+    expect(push).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('TimelineView keyboard parity', () => {
+  it('moves the focused event by one unit on Alt+ArrowRight and announces the new range', async () => {
+    const { wrapper } = await mountView()
+    await evButton(wrapper, '長期戰').trigger('keydown', { key: 'ArrowRight', altKey: true })
+    await flushPromises()
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ start: year(416), end: year(418) }))
+    expect(wrapper.find('[aria-live="polite"]').text()).toContain('Y416 → Y418')
+  })
+
+  it('resizes the end on Alt+Shift+ArrowRight and leaves the start alone', async () => {
+    const { wrapper } = await mountView()
+    await evButton(wrapper, '長期戰').trigger('keydown', { key: 'ArrowRight', altKey: true, shiftKey: true })
+    await flushPromises()
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ start: year(415), end: year(418) }))
+  })
+
+  it('refuses an Alt+Shift step that puts the end before the start', async () => {
+    events = [evt('q', '同日', year(420), year(420), 'l1')]
+    const { wrapper, push } = await mountView()
+    await evButton(wrapper, '同日').trigger('keydown', { key: 'ArrowLeft', altKey: true, shiftKey: true })
+    await flushPromises()
+    expect(updateEvent).not.toHaveBeenCalled()
+    expect(push).toHaveBeenCalledTimes(1)
+  })
+
+  it('changes lane on Alt+ArrowDown and Alt+ArrowUp, stopping at the last own lane', async () => {
+    const { wrapper } = await mountView()
+    await evButton(wrapper, '點').trigger('keydown', { key: 'ArrowDown', altKey: true })
+    await flushPromises()
+    expect(updateEvent).not.toHaveBeenCalled()
+    await evButton(wrapper, '點').trigger('keydown', { key: 'ArrowUp', altKey: true })
+    await flushPromises()
+    expect(updateEvent).toHaveBeenCalledWith('p', expect.objectContaining({ laneId: 'l1' }))
+  })
+
+  it('keeps keyboard focus on the event across repeated lane changes', async () => {
+    vi.mocked(updateEvent).mockImplementation(async (id, input) => {
+      events = events.map((e) => (e.event.id === id ? { ...e, event: { ...e.event, ...input } } : e))
+      return events.find((e) => e.event.id === id)!.event
+    })
+    const { wrapper } = await mountView()
+    await wrapper.find('[data-event-id="p"]').trigger('keydown', { key: 'ArrowUp', altKey: true })
+    await flushPromises()
+    expect(updateEvent).toHaveBeenLastCalledWith('p', expect.objectContaining({ laneId: 'l1' }))
+    expect(document.activeElement?.getAttribute('data-event-id')).toBe('p')
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }))
+    await flushPromises()
+    expect(updateEvent).toHaveBeenLastCalledWith('p', expect.objectContaining({ laneId: 'l2' }))
+    expect(updateEvent).toHaveBeenCalledTimes(2)
+  })
+
+  it('blocks a step past the representable year with one message', async () => {
+    events = [evt('m', '遠方', year(MAX_YEAR), null, 'l1')]
+    const { wrapper, push } = await mountView()
+    await evButton(wrapper, '遠方').trigger('keydown', { key: 'ArrowRight', altKey: true })
+    await flushPromises()
+    expect(updateEvent).not.toHaveBeenCalled()
+    expect(push).toHaveBeenCalledWith(expect.stringContaining('範圍'), 'error')
+  })
+})
