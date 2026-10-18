@@ -368,6 +368,9 @@ pub fn apply_event_overrides(
         return Err(invalid("start, end and precision are overridden together"));
     }
     apply_all(&mut event, &rows)?;
+    if set.contains_key("laneId") {
+        events::ensure_lane_exists(&tx, event.lane_id.as_deref())?;
+    }
     events::validate(&to_input(&event))?;
 
     for field in clear {
@@ -883,6 +886,23 @@ mod tests {
             &["title", "bogus"],
         ));
         assert_eq!(list_event_overrides(&conn, &f.event).unwrap(), ["title"]);
+    }
+
+    #[test]
+    fn lane_override_must_name_an_existing_lane() {
+        let f = fixture();
+        let conn = attached(&f);
+        let missing = apply(
+            &conn,
+            &f.event,
+            &[("title", "\"Renamed\""), ("laneId", "\"nope\"")],
+            &[],
+        );
+        assert_invalid(missing);
+        assert!(list_event_overrides(&conn, &f.event).unwrap().is_empty());
+        apply(&conn, &f.event, &[("laneId", &format!("\"{}\"", f.lane2))], &[]).unwrap();
+        apply(&conn, &f.event, &[("laneId", "null")], &[]).unwrap();
+        assert_eq!(get_effective_event(&conn, &f.event).unwrap().event.lane_id, None);
     }
 
     #[test]

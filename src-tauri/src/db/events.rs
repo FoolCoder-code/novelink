@@ -430,11 +430,23 @@ fn write_event(conn: &Connection, id: &str, input: &EventInput, now: i64) -> Res
     Ok(())
 }
 
+/// `None` clears the lane and is always allowed. A set lane must be an own or group lane.
+pub(super) fn ensure_lane_exists(conn: &Connection, lane_id: Option<&str>) -> Result<()> {
+    let Some(id) = lane_id else {
+        return Ok(());
+    };
+    if list_effective_lanes(conn)?.iter().any(|lane| lane.id == id) {
+        return Ok(());
+    }
+    Err(invalid("軌道不存在 Lane does not exist"))
+}
+
 pub fn create_event(conn: &Connection, input: &EventInput) -> Result<Event> {
     validate(input)?;
     let id = new_id();
     let now = now_ms();
     let tx = begin_write(conn)?;
+    ensure_lane_exists(&tx, input.lane_id.as_deref())?;
     tx.execute(
         "INSERT INTO events (id, title, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)",
         params![id, input.title.trim(), now],
@@ -456,6 +468,7 @@ pub fn get_event(conn: &Connection, id: &str) -> Result<Event> {
 pub fn update_event(conn: &Connection, id: &str, input: &EventInput) -> Result<Event> {
     validate(input)?;
     let tx = begin_write(conn)?;
+    ensure_lane_exists(&tx, input.lane_id.as_deref())?;
     write_event(&tx, id, input, now_ms())?;
     tx.commit()?;
     get_event(conn, id)
@@ -606,8 +619,9 @@ mod tests {
     #[test]
     fn event_round_trip_with_dates() {
         let (_dir, conn) = fresh();
+        let lane = create_lane(&conn, "Main").unwrap();
         let inp = EventInput {
-            lane_id: Some("lane-x".to_string()),
+            lane_id: Some(lane.id.clone()),
             end: Some(date(1200, Some(3), Some(5), None)),
             location_entry_id: Some("loc".to_string()),
             scene_id: Some("scene".to_string()),
@@ -861,6 +875,28 @@ mod tests {
             ..scheduled("X", start.clone(), Precision::Month)
         };
         assert!(create_event(&conn, &same).is_ok());
+    }
+
+    #[test]
+    fn create_and_update_reject_a_missing_lane() {
+        let (_dir, conn) = fresh();
+        let lane = create_lane(&conn, "Main").unwrap();
+        let missing = EventInput {
+            lane_id: Some("nope".into()),
+            ..input("E")
+        };
+        assert_invalid(create_event(&conn, &missing));
+        let placed = EventInput {
+            lane_id: Some(lane.id.clone()),
+            ..input("E")
+        };
+        let created = create_event(&conn, &placed).unwrap();
+        assert_invalid(update_event(&conn, &created.id, &missing));
+        let cleared = EventInput {
+            lane_id: None,
+            ..input("E")
+        };
+        assert_eq!(update_event(&conn, &created.id, &cleared).unwrap().lane_id, None);
     }
 
     #[test]
