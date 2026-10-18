@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { EffectiveEvent, Event, Precision } from '@/api/timeline'
+import type { EffectiveEvent, EventDate, Event, Lane, Precision } from '@/api/timeline'
+import { MAX_YEAR, rangeIssue } from './drag'
+import { ghostSpan } from './ghost'
 import { draftFromEvent, draftIssue, emptyDraft, isEditable, planSave, toInput, type DateDraft, type EventDraft } from './draft'
 
 function draftWith(patch: Partial<EventDraft>): EventDraft {
@@ -132,9 +134,9 @@ describe('edit routing for inherited events', () => {
 })
 
 /**
- * Shared validation vectors. Each row is the verdict of `events::validate` in src-tauri/src/db/events.rs: `ok` when the
- * backend accepts the input, `reject` when it refuses. Feb 30 and Feb 29 in common years pass both sides, because the
- * backend checks days only against 1..=31. The drag and the ghost clamp such days before they save.
+ * Shared validation vectors. Each verdict was derived by reading `events::validate` in src-tauri/src/db/events.rs,
+ * not by running it. `ok` means the backend accepts. Feb 30 and Feb 29 in common years pass, because the backend
+ * checks days only against 1..=31, and the drag clamps such days before saving. The partial-end row is a TS-only rule.
  */
 const VECTORS: { name: string; start: DateDraft; end?: DateDraft; precision?: Precision; title?: string; verdict: 'ok' | 'reject' }[] = [
   { name: 'Feb 30', start: date(417, 2, 30), precision: 'day', verdict: 'ok' },
@@ -158,15 +160,41 @@ function date(year: number | null, month: number | null = null, day: number | nu
   return { year, month, day, hour }
 }
 
-describe('draftIssue agrees with events::validate on shared vectors', () => {
+function draftOf(vector: (typeof VECTORS)[number]): EventDraft {
+  return {
+    ...emptyDraft('l1'),
+    title: vector.title ?? 'T',
+    start: vector.start,
+    end: vector.end ?? date(null),
+    precision: vector.precision ?? null,
+  }
+}
+
+const verdict = (issue: unknown) => (issue === null ? 'ok' : 'reject')
+const LANES: Lane[] = [{ id: 'l1', name: '主線', sort: 0, origin: 'own' }]
+
+describe('the form, the save path and the ghost agree on shared vectors', () => {
   it.each(VECTORS.map((vector) => [vector.name, vector] as const))('%s', (_name, vector) => {
-    const draft: EventDraft = {
-      ...emptyDraft('l1'),
-      title: vector.title ?? 'T',
-      start: vector.start,
-      end: vector.end ?? date(null),
-      precision: vector.precision ?? null,
+    const draft = draftOf(vector)
+    expect(verdict(draftIssue(draft))).toBe(vector.verdict)
+    if (vector.start.year !== null) {
+      const span = { start: { ...vector.start } as EventDate, end: vector.end?.year != null ? ({ ...vector.end } as EventDate) : null }
+      expect(verdict(rangeIssue(span) ?? draftIssue(draft))).toBe(vector.verdict)
     }
-    expect(draftIssue(draft) === null ? 'ok' : 'reject').toBe(vector.verdict)
+    if (vector.title === undefined) expect(ghostSpan(draft, LANES, 'day', 1, 0, 10) === null ? 'reject' : 'ok').toBe(vector.verdict)
+  })
+})
+
+describe('year bounds are a UI limit, wider than the backend', () => {
+  it('accepts MAX_YEAR in the form and ghost, and the save path accepts it too', () => {
+    const draft = draftOf({ name: 'max', start: date(MAX_YEAR, 3), precision: 'month', verdict: 'ok' })
+    expect(verdict(draftIssue(draft))).toBe('ok')
+    expect(verdict(rangeIssue({ start: { year: MAX_YEAR, month: 3, day: null, hour: null }, end: null }))).toBe('ok')
+  })
+
+  it('rejects MAX_YEAR+1 on the save path only, because the drag clamps there; the backend accepts it', () => {
+    const past = { year: MAX_YEAR + 1, month: null, day: null, hour: null }
+    expect(verdict(draftIssue(draftOf({ name: 'past', start: date(MAX_YEAR + 1), precision: 'year', verdict: 'ok' })))).toBe('ok')
+    expect(rangeIssue({ start: past, end: null })).not.toBeNull()
   })
 })
