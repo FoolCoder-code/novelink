@@ -5,11 +5,35 @@ const display = { nodeSize: 1, linkWidth: 1 }
 
 describe('screenSizes', () => {
   it('keeps the base sizes at zoom 1', () => {
-    expect(screenSizes(1, display)).toEqual({ radius: 22, labelPx: 12, edgeWidth: 1.5, nodeStroke: 2 })
+    expect(screenSizes(1, display)).toEqual({
+      radius: 22,
+      labelPx: 12,
+      edgeWidth: 1.5,
+      nodeStroke: 2,
+      edgeLabelPx: 11,
+      arrowSize: 9,
+    })
   })
 
   it('grows every size with the zoom', () => {
-    expect(screenSizes(2, display)).toEqual({ radius: 44, labelPx: 24, edgeWidth: 3, nodeStroke: 4 })
+    expect(screenSizes(2, display)).toEqual({
+      radius: 44,
+      labelPx: 24,
+      edgeWidth: 3,
+      nodeStroke: 4,
+      edgeLabelPx: 22,
+      arrowSize: 18,
+    })
+  })
+
+  it('scales the edge label and arrowhead, held inside their limits', () => {
+    expect(screenSizes(0.5, display)).toMatchObject({ edgeLabelPx: 7, arrowSize: 4.5 })
+    expect(screenSizes(0.1, display)).toMatchObject({ edgeLabelPx: LIMITS.edgeLabel.min, arrowSize: LIMITS.arrow.min })
+    expect(screenSizes(4, display)).toMatchObject({ edgeLabelPx: LIMITS.edgeLabel.max, arrowSize: LIMITS.arrow.max })
+  })
+
+  it('sizes the arrowhead from the display line width', () => {
+    expect(screenSizes(1, { nodeSize: 1, linkWidth: 2 }).arrowSize).toBe(12)
   })
 
   it('applies the display multipliers before the zoom', () => {
