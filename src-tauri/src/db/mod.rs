@@ -10,6 +10,7 @@ pub mod entries;
 pub mod events;
 pub mod graph;
 pub mod graph_settings;
+pub mod group_settings;
 pub mod handle;
 mod ids;
 pub mod manuscript;
