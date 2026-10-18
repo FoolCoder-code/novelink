@@ -1,5 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { flushPromises, mount, type DOMWrapper } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
@@ -111,7 +111,13 @@ const SCHEDULED = (): EffectiveEvent[] => [
   evt('p', '點', year(416), null, 'l2'),
 ]
 
+/** The panel teleports into the shell inspector, outside the view. */
+function inspector(): DOMWrapper<Element> {
+  return new DOMWrapper(document.querySelector('#shell-inspector') ?? document.body)
+}
+
 beforeEach(() => {
+  document.body.innerHTML = '<aside id="shell-inspector"></aside>'
   vi.mocked(listLanes).mockResolvedValue([
     { id: 'l1', name: '主線', sort: 0, origin: 'own' },
     { id: 'l2', name: '林默', sort: 1, origin: 'own' },
@@ -224,7 +230,7 @@ describe('TimelineView move and lane change', () => {
     await dragFrom(body.element, [200, 50], [202, 52])
     await body.trigger('click')
     expect(updateEvent).not.toHaveBeenCalled()
-    expect(wrapper.find('.tlv__panel').exists()).toBe(true)
+    expect(inspector().find('.tlv__inspector').exists()).toBe(true)
   })
 
   it('cancels with Esc, restoring the axis and writing nothing', async () => {
@@ -284,8 +290,8 @@ describe('TimelineView inherited events and the open form', () => {
     const { wrapper, push } = await mountView()
     stubBands()
     await evButton(wrapper, '長期戰').trigger('click')
-    await wrapper.find('.tef__head button').trigger('click')
-    await wrapper.find('.tef input[type="text"]').setValue('改過的標題')
+    await inspector().find('.tef__head button').trigger('click')
+    await inspector().find('.tef input[type="text"]').setValue('改過的標題')
     await dragFrom(evButton(wrapper, '長期戰').element, [200, 50], [440, 50])
     expect(updateEvent).not.toHaveBeenCalled()
     expect(push).toHaveBeenCalledTimes(1)
@@ -497,8 +503,8 @@ describe('TimelineView drag edge cases', () => {
     await dragFrom(body, [200, 50], [440, 50])
     await evButton(wrapper, '長期戰').trigger('click')
     await evButton(wrapper, '長期戰').trigger('click')
-    await wrapper.findAll('button').find((b) => b.text().startsWith('編輯'))!.trigger('click')
-    await wrapper.find('.tef').trigger('submit')
+    await inspector().findAll('button').find((b) => b.text().startsWith('編輯'))!.trigger('click')
+    await inspector().find('.tef').trigger('submit')
     await flushPromises()
     expect(updateEvent).toHaveBeenCalledTimes(1)
     expect(useToastStore().current?.kind).toBe('error')

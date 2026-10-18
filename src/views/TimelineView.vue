@@ -142,6 +142,7 @@ const snapshot = ref('')
 const invalidField = ref<string | null>(null)
 const newLaneName = ref('')
 const renameInvalidId = ref<string | null>(null)
+/** The lane form and the event panel share the inspector, so at most one is open. */
 const laneFormOpen = ref(false)
 const laneNameInvalid = ref(false)
 /** Visible left edge in axis years. Null opens the axis at its first event. */
@@ -416,10 +417,12 @@ function closePanel() {
   invalidField.value = null
 }
 
-/** Resolves false when the user keeps the draft. Discarding a draft also closes the panel. */
+/** Resolves false when the user keeps a draft, whether the event form's or the lane name. Otherwise both close. */
 async function leavePanel(): Promise<boolean> {
-  if (!isDirty.value) return true
-  return dirtyStore.confirmDiscard()
+  const dirty = isDirty.value || (laneFormOpen.value && newLaneName.value.trim() !== '')
+  if (dirty && !(await dirtyStore.confirmDiscard())) return false
+  closeLaneForm()
+  return true
 }
 
 async function loadEvents(): Promise<void> {
@@ -578,14 +581,20 @@ async function revertField(field: EventField) {
   }
 }
 
-function toggleLaneForm() {
-  laneFormOpen.value = !laneFormOpen.value
-  laneNameInvalid.value = false
+/** Opening the lane form first settles the event panel, so an unsaved event asks before it is dropped. */
+async function openLaneForm() {
+  if (!(await leavePanel())) return
+  laneFormOpen.value = true
+}
+
+async function cancelLaneForm() {
+  await leavePanel()
 }
 
 function closeLaneForm() {
   laneFormOpen.value = false
   laneNameInvalid.value = false
+  newLaneName.value = ''
 }
 
 async function addLane() {
@@ -595,9 +604,13 @@ async function addLane() {
     toast.push(labelNow('軌道名稱不可為空', 'Lane name is required'), 'error')
     return
   }
+  if (isLaneNameTaken(name, lanes.value)) {
+    laneNameInvalid.value = true
+    toast.push(labelNow('軌道名稱已存在', 'Lane name already exists'), 'error')
+    return
+  }
   try {
     await createLane(name)
-    newLaneName.value = ''
     closeLaneForm()
     lanes.value = await listLanes()
   } catch (e) {
@@ -1010,12 +1023,12 @@ onMounted(async () => {
           type="button"
           class="nl-btn nl-btn--sm nl-btn--secondary"
           :aria-expanded="laneFormOpen"
-          @click="toggleLaneForm"
+          @click="openLaneForm"
         >{{ label('新增軌道', 'Add lane') }}</button>
         <button
           type="button"
           class="nl-btn nl-btn--sm"
-          :class="panelOpen ? 'nl-btn--secondary' : 'nl-btn--primary'"
+          :class="panelOpen || laneFormOpen ? 'nl-btn--secondary' : 'nl-btn--primary'"
           @click="openCreate"
         >{{ label('新增事件', 'New event') }}</button>
       </header>
@@ -1024,19 +1037,7 @@ onMounted(async () => {
       </div>
     </div>
 
-    <div class="tlv__body" :class="{ 'tlv__body--panel': panelOpen }">
-      <form v-if="loaded && laneFormOpen" class="tlv__lane-add" @submit.prevent="addLane" @keydown.esc="closeLaneForm">
-        <input
-          v-model="newLaneName"
-          class="nl-input"
-          type="text"
-          :aria-invalid="laneNameInvalid ? 'true' : undefined"
-          :aria-label="label('新軌道名稱', 'New lane name')"
-          :placeholder="label('新軌道名稱', 'New lane name')"
-          @input="laneNameInvalid = false"
-        />
-        <button type="submit" class="nl-btn nl-btn--sm nl-btn--secondary">{{ label('建立', 'Create') }}</button>
-      </form>
+    <div class="tlv__body">
 
       <div ref="mainEl" class="tlv__main">
         <p v-if="loaded && events.length === 0" class="tlv__empty">
@@ -1245,7 +1246,34 @@ onMounted(async () => {
         >{{ dragTip }}</div>
       </div>
 
-      <aside v-if="panelOpen" class="tlv__panel" :aria-label="label('事件面板', 'Event panel')">
+    </div>
+  </section>
+
+  <Teleport defer to="#shell-inspector">
+    <section v-if="panelOpen || laneFormOpen" class="tlv__inspector" :aria-label="label('時間軸面板', 'Timeline panel')">
+      <form
+        v-if="laneFormOpen"
+        class="tlv__lane-add"
+        :aria-label="label('新增軌道', 'Add lane')"
+        @submit.prevent="addLane"
+        @keydown.esc.prevent="cancelLaneForm"
+      >
+        <label class="tlv__lane-field">
+          <span>{{ label('名稱', 'Name') }}</span>
+          <input
+            v-model="newLaneName"
+            class="nl-input"
+            type="text"
+            :aria-invalid="laneNameInvalid ? 'true' : undefined"
+            @input="laneNameInvalid = false"
+          />
+        </label>
+        <div class="tlv__lane-actions">
+          <button type="button" class="nl-btn nl-btn--sm nl-btn--secondary" @click="cancelLaneForm">{{ label('取消', 'Cancel') }}</button>
+          <button type="submit" class="nl-btn nl-btn--sm nl-btn--primary">{{ label('儲存', 'Save') }}</button>
+        </div>
+      </form>
+      <template v-else>
         <TimelineEventForm
           :draft="draft"
           :mode="formMode"
@@ -1267,9 +1295,9 @@ onMounted(async () => {
         <RouterLink v-if="openInDb && formMode === 'view'" class="tlv__open" :to="openInDb">
           {{ isGroup ? label('在群組設定庫開啟', 'Open in group database') : label('在設定庫開啟', 'Open in database') }}
         </RouterLink>
-      </aside>
-    </div>
-  </section>
+      </template>
+    </section>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -1285,9 +1313,8 @@ onMounted(async () => {
 .tlv__scale-btn { height: 28px; padding: 0 10px; border: 0; border-radius: var(--radius-full); background: transparent; color: var(--ink-muted); font: inherit; font-size: 13px; font-weight: 500; }
 .tlv__scale-btn[aria-checked="true"] { background: var(--surface-2); color: var(--ink); box-shadow: var(--shadow-sm); }
 .tlv__body { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }
-.tlv__body--panel { grid-template-columns: minmax(0, 1fr) 320px; }
 .tlv__main { min-width: 0; min-height: 0; overflow: auto; padding: var(--space-3) var(--space-4); }
-.tlv__panel { min-width: 0; padding: var(--space-4); overflow: auto; border-left: 1px solid var(--border); background: var(--surface-2); }
+.tlv__inspector { min-width: 0; padding: var(--space-4); overflow: auto; }
 .tlv__empty { margin: var(--space-4) 0; color: var(--ink-muted); font-size: 13px; }
 .tlv__scroll { min-width: 0; }
 .tlv__row { display: grid; grid-template-columns: 160px minmax(0, 1fr) 96px; align-items: stretch; border-bottom: 1px solid var(--border); }
@@ -1339,9 +1366,11 @@ onMounted(async () => {
 .tlv__ev--point .tlv__origin { position: absolute; top: -4px; right: -6px; }
 .tlv__text { overflow: hidden; text-overflow: ellipsis; }
 .tlv__origin { color: var(--accent-text); }
-.tlv__lane-add { display: flex; gap: var(--space-2); margin-top: var(--space-3); max-width: 360px; }
-.tlv__lane-add .nl-input { flex: 1; min-width: 0; }
-.tlv__lane-add .nl-input[aria-invalid="true"] { border-color: var(--danger); }
+.tlv__lane-add { display: flex; flex-direction: column; gap: var(--space-3); }
+.tlv__lane-field { display: flex; flex-direction: column; gap: var(--space-2); padding-left: var(--space-3); color: var(--ink-muted); font-size: 12px; }
+.tlv__lane-field .nl-input { width: 100%; }
+.tlv__lane-field .nl-input[aria-invalid="true"] { border-color: var(--danger); }
+.tlv__lane-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .tlv__tray { margin-top: var(--space-4); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-2); box-shadow: var(--shadow-md); }
 .tlv__tray-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .tlv__tray-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
