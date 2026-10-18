@@ -74,7 +74,7 @@ function graphRoutes(): RouteRecordRaw[] {
   return graphPaths.map((path) => ({
     path,
     component: () => import('@/views/GraphView.vue'),
-    meta: titledMeta(() => useLabel()('關係圖', 'Graph'), { sidebar: true }),
+    meta: titledMeta(() => useLabel()('關係圖', 'Graph'), { sidebar: true, inspector: true }),
   }))
 }
 

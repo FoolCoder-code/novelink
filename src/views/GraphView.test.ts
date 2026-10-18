@@ -89,6 +89,7 @@ const hiddenListNames = (wrapper: VueWrapper) => wrapper.findAll('.graph-sr li b
 
 beforeEach(() => {
   vi.useFakeTimers()
+  document.body.innerHTML = '<aside id="shell-inspector"></aside>'
   setActivePinia(createPinia())
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
   vi.mocked(getGraphData).mockResolvedValue(graph)
@@ -234,27 +235,52 @@ function readRule(selector: string): string {
   return start < 0 ? '' : css.slice(start, css.indexOf('}', start))
 }
 
+const inspectorPanel = () => document.querySelector<HTMLElement>('#shell-inspector')!
+
 describe('GraphView selection and navigation', () => {
   it('selects through the keyboard list, shows the inspector, and Escape clears it', async () => {
     const wrapper = mountView()
     await settle()
     expect(hiddenListNames(wrapper)).toEqual(['林默', '灰港', '沈舟'])
     await wrapper.findAll('.graph-sr li button')[0].trigger('click')
-    expect(wrapper.find('.graph-inspector h2').text()).toBe('林默')
+    expect(inspectorPanel().querySelector('.graph-inspector h2')?.textContent).toBe('林默')
     expect(wrapper.find('.graph-status').text()).toContain('已選 Selected 林默')
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await flushPromises()
+    expect(inspectorPanel().querySelector('.graph-inspector h2')).toBeNull()
+    expect(inspectorPanel().textContent).toContain('選取一個節點')
+  })
+
+  it('mounts the inspector into the app right panel and keeps it out of the page', async () => {
+    const wrapper = mountView()
+    await settle()
     expect(wrapper.find('.graph-inspector').exists()).toBe(false)
+    expect(inspectorPanel().querySelector('.graph-inspector')).not.toBeNull()
+  })
+
+  it('lists the selected node neighbors and selects and centers one on click', async () => {
+    const wrapper = mountView()
+    await settle()
+    await wrapper.findAll('.graph-sr li button')[0].trigger('click')
+    const rows = inspectorPanel().querySelectorAll<HTMLButtonElement>('.graph-connections__row')
+    expect(Array.from(rows).map((row) => row.querySelector('.graph-connections__name')?.textContent)).toEqual(['沈舟', '灰港'])
+    const exposed = (wrapper.findComponent(GraphCanvas).vm as unknown as { $: { exposed: { centerOn: (id: string) => void } } }).$.exposed
+    const centerOn = vi.fn(exposed.centerOn)
+    exposed.centerOn = centerOn
+    rows[0].click()
+    await flushPromises()
+    expect(inspectorPanel().querySelector('.graph-inspector h2')?.textContent).toBe('沈舟')
+    expect(centerOn).toHaveBeenCalledWith('c')
   })
 
   it('opens the selected entry in the database and adds a relation on its relations tab', async () => {
     const wrapper = mountView()
     await settle()
     await wrapper.findAll('.graph-sr li button')[0].trigger('click')
-    const actions = wrapper.findAll('.graph-inspector__actions button')
-    await actions[0].trigger('click')
+    const actions = inspectorPanel().querySelectorAll<HTMLButtonElement>('.graph-inspector__actions button')
+    actions[0].click()
     expect(push).toHaveBeenLastCalledWith('/db/char/a')
-    await actions[1].trigger('click')
+    actions[1].click()
     expect(push).toHaveBeenLastCalledWith('/db/char/a/relations')
   })
 

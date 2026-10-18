@@ -18,7 +18,8 @@ import {
 import { listTypes, type EntryType } from '@/api/world'
 import GraphCanvas from '@/components/graph/GraphCanvas.vue'
 import GraphFilterCard, { type KindRow, type TypeRow } from '@/components/graph/GraphFilterCard.vue'
-import GraphInspector, { type InspectorRelation, type InspectorTarget } from '@/components/graph/GraphInspector.vue'
+import GraphInspector, { type InspectorTarget } from '@/components/graph/GraphInspector.vue'
+import { type Connection, type ConnectionTarget } from '@/graph/connections'
 import { visibleGraph } from '@/graph/filter'
 import { layoutAll, relax, settleLayout, type LayoutLink, type LayoutNode, type Point } from '@/graph/layout'
 import type { PlanEdge, PlanNode } from '@/graph/drawPlan'
@@ -127,25 +128,33 @@ const kindRows = computed<KindRow[]>(() => {
 
 const selectedNode = computed(() => graph.value?.nodes.find((node) => node.id === selectedId.value) ?? null)
 
-function targetOf(id: string): InspectorTarget | null {
+function targetOf(id: string): (InspectorTarget & ConnectionTarget) | null {
   const node = graph.value?.nodes.find((item) => item.id === id)
   if (!node) return null
   const type = typeOf(node.typeId)
-  return { id: node.id, name: node.name, handle: node.handle, typeName: type.name, shape: type.shape, color: type.color }
+  return {
+    id: node.id,
+    name: node.name,
+    handle: node.handle,
+    typeId: node.typeId,
+    typeName: type.name,
+    shape: type.shape,
+    color: type.color,
+  }
 }
 
 const inspector = computed(() => {
   const node = selectedNode.value
   if (!node) return null
-  const relations: InspectorRelation[] = []
+  const connections: Connection[] = []
   for (const edge of graph.value?.edges ?? []) {
     if (edge.sourceId !== node.id && edge.targetId !== node.id) continue
     const other = targetOf(edge.sourceId === node.id ? edge.targetId : edge.sourceId)
     if (!other) continue
     const direction = edge.bidirectional ? 'both' : edge.sourceId === node.id ? 'out' : 'in'
-    relations.push({ edgeId: edge.id, kind: edge.kind, direction, other })
+    connections.push({ edgeId: edge.id, kind: edge.kind, direction, other })
   }
-  return { target: targetOf(node.id)!, relations }
+  return { target: targetOf(node.id)!, connections }
 })
 
 const caption = computed(() => {
@@ -340,6 +349,12 @@ function resetForces() {
   changeSettings({ forces: { ...GRAPH_SETTINGS_DEFAULTS.forces } })
 }
 
+/** Selects a neighbor from the connection list and pans the canvas to it. */
+function selectNeighbor(id: string) {
+  selectedId.value = id
+  canvas.value?.centerOn(id)
+}
+
 function openEntry() {
   if (selectedNode.value) router.push(entryPath(selectedNode.value.typeId, selectedNode.value.id))
 }
@@ -428,19 +443,21 @@ onBeforeUnmount(() => {
         </ul>
       </div>
 
+    </div>
+
+    <Teleport defer to="#shell-inspector">
       <GraphInspector
-        v-if="inspector"
-        :node="inspector.target"
-        :relations="inspector.relations"
+        :node="inspector?.target ?? null"
+        :connections="inspector?.connections ?? []"
         :focus="focus"
         :hops="hops"
         @open="openEntry"
         @add-relation="addRelation"
-        @select="selectedId = $event"
+        @select="selectNeighbor"
         @update:focus="focus = $event"
         @update:hops="hops = $event"
       />
-    </div>
+    </Teleport>
 
     <footer class="graph-status">
       <span v-if="caption">{{ caption }}</span>

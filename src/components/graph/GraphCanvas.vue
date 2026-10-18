@@ -235,7 +235,15 @@ function fit() {
   )
 }
 
-defineExpose({ zoomBy, fit })
+/** Pans so the node sits at the centre of the canvas. The zoom stays as it is. */
+function centerOn(id: string) {
+  const node = placedNodes().find((item) => item.id === id)
+  if (!node) return
+  const { width, height } = size.value
+  view.value = { ...view.value, panX: width / 2 - node.x * view.value.zoom, panY: height / 2 - node.y * view.value.zoom }
+}
+
+defineExpose({ zoomBy, fit, centerOn })
 
 watch(
   () => [props.nodes, props.edges, props.selectedId, props.display, view.value, size.value],
