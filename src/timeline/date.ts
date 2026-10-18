@@ -1,14 +1,22 @@
 import type { EventDate, Precision } from '@/api/timeline'
 
 const MONTHS = 12
-// Calendar-agnostic: every month spans 31 days for placement, with no length check.
-export const DAYS_PER_MONTH = 31
 const PRECISION_ORDER: Precision[] = ['year', 'month', 'day', 'hour']
+const EPSILON = 1e-9
+const HOUR_EPSILON = 1e-6
 
-/** Position on a continuous year axis. Month and day are placed uniformly, so the axis stays calendar-agnostic. */
+/** Position on a continuous year axis. Each year is its Gregorian length, so 1 January of year N+1 sits at N + 1. */
 export function ordinal(date: EventDate): number {
-  const days = ((date.month ?? 1) - 1) * DAYS_PER_MONTH + ((date.day ?? 1) - 1) + (date.hour ?? 0) / 24
-  return date.year + days / (MONTHS * DAYS_PER_MONTH)
+  const yearStart = indexAt({ year: date.year, month: 1, day: 1, hour: 0 }, 'hour')
+  return date.year + (indexAt(date, 'hour') - yearStart) / (24 * yearLength(date.year))
+}
+
+/** Index of the unit at `position`, the inverse of `ordinal` at that precision. */
+export function unitAt(position: number, precision: Precision): number {
+  const year = Math.floor(position + EPSILON)
+  const yearStart = indexAt({ year, month: 1, day: 1, hour: 0 }, 'hour')
+  const hours = Math.floor((position - year) * 24 * yearLength(year) + HOUR_EPSILON)
+  return indexAt(dateAtIndex(yearStart + hours, 'hour'), precision)
 }
 
 /** Orders dates by year, month, day and hour. Missing fields count as the first unit. */
@@ -48,6 +56,11 @@ export function formatDate(date: EventDate, precision?: Precision | null): strin
 /** Whether `year` is a Gregorian leap year. Negative years follow the same rule. */
 export function isLeapYear(year: number): boolean {
   return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+}
+
+/** Days in a Gregorian year. */
+export function yearLength(year: number): number {
+  return isLeapYear(year) ? 366 : 365
 }
 
 /** Length of a Gregorian month. Used to clamp dates, not to place them. */

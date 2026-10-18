@@ -153,7 +153,8 @@ describe('buildLayout scales', () => {
   it('places a month-precision event at its month on a month axis', () => {
     const layout = buildLayout([ev('a', 'A', d(415, 3), 'l1'), ev('b', 'B', d(415, 5), 'l1')], lanes, 'month')
     const [first, second] = layout.lanes[0].items
-    expect(second.x - first.x).toBeCloseTo(2 * layout.pxPerYear / 12)
+    // 1 March to 1 May 415 is 61 Gregorian days, not two twelfths of a year.
+    expect(second.x - first.x).toBeCloseTo((61 / 365) * layout.pxPerYear)
   })
 
   it('multiplies the axis width by the zoom factor', () => {
@@ -175,6 +176,15 @@ describe('buildLayout without events', () => {
     const layout = buildLayout([], lanes)
     expect(layout.lanes.map((l) => l.laneId)).toEqual(['l1', 'l2', 'l3'])
     expect(layout.lanes.every((l) => l.items.length === 0 && l.rows === 1)).toBe(true)
+  })
+})
+
+describe('buildLayout calendar ticks', () => {
+  it('follows real month lengths, so 28 February is followed by 1 March in a common year', () => {
+    const labels = buildLayout([ev('a', 'A', d(417, 2, 27), 'l1', d(417, 3, 2))], lanes, 'day').ticks.map((t) => t.label)
+    expect(labels[labels.indexOf('Y417-02-28') + 1]).toBe('Y417-03-01')
+    expect(labels).not.toContain('Y417-02-29')
+    expect(labels).toContain('Y416-02-29')
   })
 })
 

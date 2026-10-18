@@ -1,6 +1,6 @@
 import type { EffectiveEvent, EventDate, Lane } from '@/api/timeline'
 import { compareDates, indexAt, ordinal } from './date'
-import { pxPerYear, tickLabel, ticksPerYear, type Scale } from './scale'
+import { pxPerYear, tickLabel, unitIndex, unitStart, type Scale } from './scale'
 
 const MARKER_PX = 28
 const CHAR_PX = 12
@@ -61,11 +61,10 @@ export function buildLayout(events: EffectiveEvent[], lanes: Lane[], scale: Scal
 }
 
 function ticksBetween(from: number, to: number, scale: Scale): TimelineTick[] {
-  const per = ticksPerYear(scale)
-  return Array.from({ length: (to - from) * per + 1 }, (_, i) => {
-    const year = from + Math.floor(i / per)
-    const index = i % per
-    return { position: year + index / per, label: tickLabel(scale, year, index) }
+  const first = unitIndex(from, scale)
+  return Array.from({ length: unitIndex(to, scale) - first + 1 }, (_, i) => {
+    const date = unitStart(first + i, scale)
+    return { position: ordinal(date), label: tickLabel(scale, date) }
   })
 }
 
