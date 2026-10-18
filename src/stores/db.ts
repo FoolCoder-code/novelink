@@ -6,6 +6,7 @@ import { deleteEntry, listSlots, listTypes, type EffectiveType, type Slot } from
 import type { EntryRef, RelationLookup } from '@/components/slots/types'
 import { labelNow } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
+import { useTypeHealthStore } from '@/stores/typeHealth'
 
 const genericError = () => labelNow('操作失敗，請再試一次。', 'Action failed. Try again.')
 const EMPTY_QUERY_LIMIT = 20
@@ -21,6 +22,7 @@ export const useDbStore = defineStore('db', () => {
   const loading = ref(false)
   const error = ref<string | null>(null)
   const toast = useToastStore()
+  const typeHealth = useTypeHealthStore()
 
   // Search results per type; dropped on refresh and reset.
   let searchCache = new Map<string, EntrySummary[]>()
@@ -76,8 +78,9 @@ export const useDbStore = defineStore('db', () => {
     for (const s of list) names.value[s.id] = s.name
   }
 
+  // A type missing from the loaded list has no slots. Its entries open without an error.
   async function fetchSlots(typeId: string, gen: number) {
-    const list = await listSlots(typeId)
+    const list = types.value.length > 0 && !typeById(typeId) ? [] : await listSlots(typeId)
     if (gen === generation) slots.value = { ...slots.value, [typeId]: list }
   }
 
@@ -195,7 +198,7 @@ export const useDbStore = defineStore('db', () => {
     }
     delete names.value[id]
     searchCache = new Map()
-    await refresh()
+    await Promise.all([refresh(), typeHealth.refresh()])
     return true
   }
 
