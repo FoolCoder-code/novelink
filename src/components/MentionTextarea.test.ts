@@ -424,3 +424,27 @@ describe('MentionTextarea edits', () => {
     await vi.waitFor(() => expect(wrapper.find('.mt-token').text()).toBe('沈舟'))
   })
 })
+
+describe('MentionTextarea prose variant', () => {
+  it('marks the field as prose and keeps the frame-less default otherwise', () => {
+    expect(mountArea({ variant: 'prose' }).find('.mt-field').classes()).toContain('is-prose')
+    expect(mountArea().find('.mt-field').classes()).not.toContain('is-prose')
+  })
+
+  it('reports each typed change at once, with mentions still as tokens', async () => {
+    const wrapper = mountArea({ variant: 'prose', modelValue: T('e:e2') })
+    await vi.waitFor(() => expect(wrapper.find('.mt-token').text()).toBe('沈舟'))
+    await focus(wrapper)
+    await type(wrapper, `${text(wrapper)}走`)
+    expect(emittedAt(wrapper)).toBe(`${T('e:e2')}走`)
+  })
+
+  it('keeps a literal @ typed in prose as text until blur converts it', async () => {
+    const wrapper = mountArea({ variant: 'prose' })
+    await focus(wrapper)
+    await type(wrapper, '見@hero')
+    expect(emittedAt(wrapper)).toBe('見@hero')
+    await blur(wrapper)
+    expect(emittedAt(wrapper)).toBe(`見${T('e:e1')}`)
+  })
+})
