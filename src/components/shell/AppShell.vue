@@ -18,8 +18,6 @@ const props = withDefaults(defineProps<{
   projectName?: string
   statusItems?: StatusItem[]
   showSidebar?: boolean
-  /** Narrows the sidebar pane for pages whose sidebar only holds the version switch. */
-  sidebarSlim?: boolean
   showInspector?: boolean
   /** Keeps the inspector visible even when its slot is empty. */
   inspectorPersistent?: boolean
@@ -28,7 +26,6 @@ const props = withDefaults(defineProps<{
 }>(), {
   statusItems: () => [],
   showSidebar: true,
-  sidebarSlim: false,
   showInspector: true,
   inspectorPersistent: false,
   focus: false,
@@ -76,8 +73,8 @@ function inspectorHasContent(): boolean {
         v-if="props.showSidebar"
         v-show="!props.focus"
         v-model="sidebarWidth"
-        :min="props.sidebarSlim ? 180 : 220"
-        :max="props.sidebarSlim ? 200 : 264"
+        :min="220"
+        :max="264"
         side="right"
         :label="label('側欄寬度', 'Sidebar width')"
       >
