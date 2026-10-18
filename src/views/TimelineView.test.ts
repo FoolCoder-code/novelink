@@ -70,13 +70,13 @@ const day = (year: number, month: number | null, dayOfMonth: number | null = nul
 
 let events: EffectiveEvent[]
 
-async function mountView(kind: 'project' | 'group' = 'project') {
+async function mountView(kind: 'project' | 'group' = 'project', groupStatus: 'attached' | null = null) {
   const pinia = createPinia()
   setActivePinia(pinia)
   const toast = useToastStore()
   const pushError = vi.spyOn(toast, 'pushError')
   const push = vi.spyOn(toast, 'push')
-  useSessionStore().info = { kind, path: '/p', id: 'p1', name: 'N', groupStatus: null, groupId: null, groupFolder: null }
+  useSessionStore().info = { kind, path: '/p', id: 'p1', name: 'N', groupStatus, groupId: null, groupFolder: null }
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -554,7 +554,7 @@ describe('TimelineView scales, views and lanes', () => {
     events = [ev('a', 'A', day(415, 1), 'l1'), ev('g', '群組的誓言', null, null, 'group')]
     const { wrapper } = await mountView()
     stubTracks()
-    const chip = wrapper.findAll('.tlv__tray .nl-tag').find((b) => b.text() === '群組的誓言')!
+    const chip = wrapper.findAll('.tlv__tray .nl-tag').find((b) => b.text().startsWith('群組的誓言'))!
     await fire(chip, 'pointerdown', 10)
     await fire(chip, 'pointermove', 300)
     await fire(chip, 'pointerup', 300)
@@ -605,13 +605,73 @@ describe('TimelineView scales, views and lanes', () => {
     expect(wrapper.find('a.tlv__open').exists()).toBe(false)
   })
 
-  it('reports the counts and the legend in the page caption', async () => {
+  it('reports the counts in the page caption', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(416, 1), 'l1', 'group'), ev('u', 'U', null, null)]
-    const { wrapper } = await mountView()
+    const { wrapper } = await mountView('project', 'attached')
     const caption = wrapper.find('.tlv__caption').text()
     expect(caption).toContain('3 事件')
     expect(caption).toContain('1 未排程')
-    expect(caption).toContain('↓ 群組事件')
+    expect(caption).not.toContain('群組事件')
+  })
+})
+
+describe('TimelineView origin icons and legend', () => {
+  const origins = (wrapper: { findAll: (selector: string) => DOMWrapper<Element>[] }) =>
+    wrapper.findAll('.tlv__ev .tlo').map((icon) => icon.find('.tlo__sr').text())
+  const eventIcons = (wrapper: { find: (selector: string) => DOMWrapper<Element> }, id: string) =>
+    wrapper.find(`[data-event-id="${id}"]`).findAll('.tlo')
+  const projectEvents = (): EffectiveEvent[] => [
+    ev('own', '自有', day(415, 1), 'l1'),
+    ev('inh', '繼承', day(416, 1), 'l1', 'group'),
+    ev('ovr', '覆寫', day(417, 1), 'l1', 'overridden', ['title']),
+  ]
+
+  it('places the legend in the header above the rails, with one entry per origin', async () => {
+    events = projectEvents()
+    const { wrapper } = await mountView('project', 'attached')
+    const legend = wrapper.find('.tlv__head .tlv__legend')
+    expect(legend.exists()).toBe(true)
+    expect(legend.element.compareDocumentPosition(wrapper.find('.tlv__body').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(wrapper.findAll('.tll__item').map((item) => item.text())).toEqual(['覆寫 Overridden', '繼承 Inherited', '專案 Project'])
+  })
+
+  it('hides the legend for a project without a group and in a group window', async () => {
+    events = projectEvents()
+    expect((await mountView('project')).wrapper.find('.tlv__legend').exists()).toBe(false)
+    expect((await mountView('group')).wrapper.find('.tlv__legend').exists()).toBe(false)
+  })
+
+  it('shows exactly one icon per event, by priority, in a project with a group', async () => {
+    events = projectEvents()
+    const { wrapper } = await mountView('project', 'attached')
+    expect(eventIcons(wrapper, 'own').map((icon) => icon.find('.tlo__sr').text())).toEqual(['專案 Project'])
+    expect(eventIcons(wrapper, 'inh').map((icon) => icon.find('.tlo__sr').text())).toEqual(['繼承 Inherited'])
+    expect(eventIcons(wrapper, 'ovr').map((icon) => icon.find('.tlo__sr').text())).toEqual(['覆寫 Overridden'])
+    expect(origins(wrapper)).toHaveLength(3)
+  })
+
+  it('shows no origin icon on own events in a group window or in a project without a group', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1')]
+    expect(origins((await mountView('group')).wrapper)).toEqual([])
+    expect(origins((await mountView('project')).wrapper)).toEqual([])
+  })
+
+  it('applies the same single-icon rule in the list and the table', async () => {
+    events = projectEvents()
+    const { wrapper } = await mountView('project', 'attached')
+    const modeButton = (text: string) => wrapper.findAll('button').find((b) => b.attributes('aria-label')?.startsWith(text))!
+    await modeButton('清單').trigger('click')
+    expect(wrapper.findAll('.tel__origin').map((o) => o.find('.tlo__text').text())).toEqual(['專案 Project', '繼承 Inherited', '覆寫 Overridden'])
+    expect(wrapper.findAll('.tel__row').map((row) => row.findAll('.tlo').length)).toEqual([1, 1, 1])
+    await modeButton('表格').trigger('click')
+    expect(wrapper.findAll('.tel__table .tlo')).toHaveLength(3)
+  })
+
+  it('shows the origin icon on unscheduled chips too', async () => {
+    events = [ev('u', 'U', null, null, 'group')]
+    const { wrapper } = await mountView('project', 'attached')
+    expect(wrapper.findAll('.tlv__tray .tlo')).toHaveLength(1)
+    expect(wrapper.find('.tlv__tray .tlo__sr').text()).toBe('繼承 Inherited')
   })
 })
 

@@ -32,6 +32,8 @@ import { getManuscriptTree } from '@/api/manuscript'
 import { listEntries } from '@/api/world'
 import ViewBar, { type ViewBarOption } from '@/components/db/ViewBar.vue'
 import LaneMenu, { type LaneOption } from '@/components/timeline/LaneMenu.vue'
+import TimelineLegend from '@/components/timeline/TimelineLegend.vue'
+import TimelineOrigin from '@/components/timeline/TimelineOrigin.vue'
 import TimelineEventForm, { type EventFormMode } from '@/components/timeline/TimelineEventForm.vue'
 import TimelineEventList from '@/components/timeline/TimelineEventList.vue'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
@@ -42,6 +44,7 @@ import { ghostSpan } from '@/timeline/ghost'
 import { buildLayout } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
 import { laneMark, type LaneMark } from '@/timeline/lane'
+import { legendOrigins, originOf, type TimelineOrigin as Origin } from '@/timeline/origin'
 import {
   adjacentOwnLane,
   beginDrag,
@@ -120,6 +123,9 @@ const dirtyStore = useDirtyStore()
 const confirm = useConfirmStore()
 
 const isGroup = computed(() => session.kind === 'group')
+/** A project with a group attached: its own events are project-owned and inherited events can appear. */
+const projectScope = computed(() => !isGroup.value && session.info?.groupStatus === 'attached')
+const legend = computed(() => legendOrigins(projectScope.value))
 const pageTitle = computed(() => (isGroup.value ? label('群組時間軸', 'Group timeline') : label('時間軸', 'Timeline')))
 
 const events = ref<EffectiveEvent[]>([])
@@ -220,6 +226,9 @@ const listItems = computed(() =>
     sort.value,
   ),
 )
+function originOfItem(item: EffectiveEvent): Origin | null {
+  return originOf(item.source, projectScope.value)
+}
 const caption = computed(() => {
   const parts = [
     label(
@@ -227,9 +236,6 @@ const caption = computed(() => {
       `${events.value.length} events · ${unscheduledAll.value.length} unscheduled`,
     ),
   ]
-  if (!isGroup.value && events.value.some((e) => e.source !== 'own')) {
-    parts.push(label('↓ 群組事件 · ● 本專案覆寫', '↓ Group event · ● Overridden here'))
-  }
   if (selected.value) {
     parts.push(
       label(
@@ -894,69 +900,74 @@ onMounted(async () => {
 <template>
   <section class="tlv" :class="{ 'tlv--dragging': drag?.moved }" :aria-label="pageTitle">
     <p class="tlv__sr" aria-live="polite">{{ announcement }}</p>
+    <div class="tlv__head">
     <header class="tlv__bar">
-      <h1 class="tlv__title">{{ pageTitle }}</h1>
-      <div class="tlv__scale" role="radiogroup" :aria-label="label('刻度', 'Scale')">
+        <h1 class="tlv__title">{{ pageTitle }}</h1>
+        <div class="tlv__scale" role="radiogroup" :aria-label="label('刻度', 'Scale')">
+          <button
+            v-for="s in SCALES"
+            :key="s"
+            type="button"
+            role="radio"
+            class="tlv__scale-btn"
+            :aria-checked="scale === s"
+            :tabindex="scale === s ? 0 : -1"
+            @click="scale = s"
+            @keydown="onScaleKey"
+          >{{ scaleLabel(s) }}</button>
+        </div>
+        <span class="tlv__spacer" />
+        <div class="tlv__zoom" role="group" :aria-label="label('縮放', 'Zoom')">
+          <button
+            type="button"
+            class="nl-btn nl-btn--sm nl-btn--ghost"
+            :disabled="zoomIndex === 0"
+            :aria-label="label('縮小', 'Zoom out')"
+            @click="changeZoom(-1)"
+          ><ZoomOut :size="14" aria-hidden="true" /></button>
+          <span class="tlv__zoom-value">{{ Math.round(zoom * 100) }}%</span>
+          <button
+            type="button"
+            class="nl-btn nl-btn--sm nl-btn--ghost"
+            :disabled="zoomIndex === ZOOM_LEVELS.length - 1"
+            :aria-label="label('放大', 'Zoom in')"
+            @click="changeZoom(1)"
+          ><ZoomIn :size="14" aria-hidden="true" /></button>
+        </div>
+        <ViewBar
+          :sort-options="sortOptions"
+          :sort="sort"
+          :view-options="viewOptions"
+          :view="view"
+          @update:sort="sort = $event as SortKey"
+          @update:view="view = $event as ViewMode"
+        />
+        <LaneMenu
+          v-if="laneOptions.length"
+          :lanes="laneOptions"
+          :hidden="hiddenLanes"
+          @toggle="toggleLane"
+          @rename="renameLaneTo"
+          @remove="removeLane"
+          @move="moveLane"
+        />
         <button
-          v-for="s in SCALES"
-          :key="s"
           type="button"
-          role="radio"
-          class="tlv__scale-btn"
-          :aria-checked="scale === s"
-          :tabindex="scale === s ? 0 : -1"
-          @click="scale = s"
-          @keydown="onScaleKey"
-        >{{ scaleLabel(s) }}</button>
+          class="nl-btn nl-btn--sm nl-btn--secondary"
+          :aria-expanded="laneFormOpen"
+          @click="toggleLaneForm"
+        >{{ label('新增軌道', 'Add lane') }}</button>
+        <button
+          type="button"
+          class="nl-btn nl-btn--sm"
+          :class="panelOpen ? 'nl-btn--secondary' : 'nl-btn--primary'"
+          @click="openCreate"
+        >{{ label('新增事件', 'New event') }}</button>
+      </header>
+      <div v-if="legend.length" class="tlv__legend">
+        <TimelineLegend :origins="legend" />
       </div>
-      <span class="tlv__spacer" />
-      <div class="tlv__zoom" role="group" :aria-label="label('縮放', 'Zoom')">
-        <button
-          type="button"
-          class="nl-btn nl-btn--sm nl-btn--ghost"
-          :disabled="zoomIndex === 0"
-          :aria-label="label('縮小', 'Zoom out')"
-          @click="changeZoom(-1)"
-        ><ZoomOut :size="14" aria-hidden="true" /></button>
-        <span class="tlv__zoom-value">{{ Math.round(zoom * 100) }}%</span>
-        <button
-          type="button"
-          class="nl-btn nl-btn--sm nl-btn--ghost"
-          :disabled="zoomIndex === ZOOM_LEVELS.length - 1"
-          :aria-label="label('放大', 'Zoom in')"
-          @click="changeZoom(1)"
-        ><ZoomIn :size="14" aria-hidden="true" /></button>
-      </div>
-      <ViewBar
-        :sort-options="sortOptions"
-        :sort="sort"
-        :view-options="viewOptions"
-        :view="view"
-        @update:sort="sort = $event as SortKey"
-        @update:view="view = $event as ViewMode"
-      />
-      <LaneMenu
-        v-if="laneOptions.length"
-        :lanes="laneOptions"
-        :hidden="hiddenLanes"
-        @toggle="toggleLane"
-        @rename="renameLaneTo"
-        @remove="removeLane"
-        @move="moveLane"
-      />
-      <button
-        type="button"
-        class="nl-btn nl-btn--sm nl-btn--secondary"
-        :aria-expanded="laneFormOpen"
-        @click="toggleLaneForm"
-      >{{ label('新增軌道', 'Add lane') }}</button>
-      <button
-        type="button"
-        class="nl-btn nl-btn--sm"
-        :class="panelOpen ? 'nl-btn--secondary' : 'nl-btn--primary'"
-        @click="openCreate"
-      >{{ label('新增事件', 'New event') }}</button>
-    </header>
+    </div>
 
     <div class="tlv__body" :class="{ 'tlv__body--panel': panelOpen }">
       <form v-if="loaded && laneFormOpen" class="tlv__lane-add" @submit.prevent="addLane" @keydown.esc="closeLaneForm">
@@ -1109,8 +1120,7 @@ onMounted(async () => {
                   />
                 </template>
                 <span class="tlv__text">{{ item.event.event.title }}</span>
-                <span v-if="item.event.source !== 'own'" class="tlv__origin" aria-hidden="true">↓</span>
-                <span v-if="item.event.source === 'overridden'" class="tlv__origin" aria-hidden="true">●</span>
+                <span v-if="originOfItem(item.event)" class="tlv__origin"><TimelineOrigin :origin="originOfItem(item.event)!" /></span>
                 <span class="tlv__sr">
                   {{ item.event.event.start ? formatDate(item.event.event.start, item.event.event.precision) : '' }}
                 </span>
@@ -1145,6 +1155,7 @@ onMounted(async () => {
           :mode="view === 'table' ? 'table' : 'list'"
           :lanes="lanes"
           :selected-id="selectedId"
+          :project-scope="projectScope"
           @select="openEvent"
         />
 
@@ -1167,7 +1178,7 @@ onMounted(async () => {
                 @pointerup="onChipUp"
                 @pointercancel="chipDrag = null"
                 @click="onChipClick(item)"
-              >{{ item.event.title }}</button>
+              >{{ item.event.title }}<span v-if="originOfItem(item)" class="tlv__origin"><TimelineOrigin :origin="originOfItem(item)!" /></span></button>
             </li>
           </ul>
         </section>
@@ -1210,7 +1221,9 @@ onMounted(async () => {
 
 <style scoped>
 .tlv { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 0; }
-.tlv__bar { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); }
+.tlv__head { border-bottom: 1px solid var(--border); }
+.tlv__bar { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
+.tlv__legend { padding: 0 var(--space-4) var(--space-2); }
 .tlv__title { margin: 0; font-size: 16px; font-weight: 600; color: var(--ink); }
 .tlv__spacer { flex: 1; }
 .tlv__zoom { display: inline-flex; align-items: center; gap: 2px; }
