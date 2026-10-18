@@ -19,7 +19,6 @@ const text = computed(() => (typeof props.modelValue === 'string' ? props.modelV
       :aria-label="ariaLabel"
       :disabled="disabled"
       :invalid="invalid"
-      :lookup="lookup"
       @update:model-value="emit('update:modelValue', $event)"
     />
     <MentionChips v-if="disabled" :text="text" />

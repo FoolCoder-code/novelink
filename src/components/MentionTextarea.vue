@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { listDerivedAliases } from '@/api/timeline'
-import { resolveMention } from '@/api/mention'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { convertLiteralMentions, resolveMention, resolveMentionIds, type IdResolution } from '@/api/mention'
+import { listEntrySummaries } from '@/api/summary'
+import { listDerivedAliases, type DerivedAlias } from '@/api/timeline'
 import './mentionStyle.css'
-import type { RelationLookup } from '@/components/slots/types'
 import { mentionTriggerAt, type MentionTrigger } from '@/db/mention'
 import { labelNow, useLabel } from '@/i18n/label'
 import {
@@ -13,17 +13,20 @@ import {
   fromStored,
   insertMention,
   mapOffset,
+  mentionRefs,
   refKey,
-  relabelAnchors,
-  retargetAnchor,
+  replaceToken,
+  storedParts,
   stripStray,
-  toStored,
+  type Anchor,
   type AnchoredText,
   type Edit,
   type MentionRef,
   type Placeholders,
   type ResolvedMention,
 } from '@/mention/anchors'
+import { gapsOf, literalOf, storedOf } from '@/mention/literal'
+import { pickerAction } from '@/mention/pickerKeys'
 import { useToastStore } from '@/stores/toast'
 import { useMentionResolution } from './useMentionResolution'
 
@@ -33,17 +36,22 @@ const props = defineProps<{
   ariaLabel?: string
   disabled?: boolean
   invalid?: boolean
-  lookup?: RelationLookup
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const label = useLabel()
+
+/** The stage that follows a picked item. Keys come after an entry; values come after a key. */
+type Next = { stage: 'keys'; handle: string; ref: MentionRef } | { stage: 'values'; handle: string; key: string }
 
 interface PickItem {
   key: string
   label: string
   detail: string
-  ref: MentionRef
+  /** Literal text that replaces the trigger. */
   text: string
+  /** Choosing the item without `next` finishes the mention as an anchor on this reference. */
+  ref?: MentionRef
+  next?: Next
 }
 
 interface AnchorOption {
@@ -68,6 +76,18 @@ interface Span {
   missing: boolean
 }
 
+interface TextRange {
+  start: number
+  end: number
+}
+
+interface Literal {
+  /** Null when the reference has no literal form, for example a removed entry. */
+  text: string | null
+  /** Text shown in the rendered view for the reference. */
+  shown: string
+}
+
 const area = ref<HTMLTextAreaElement | null>(null)
 const mirror = ref<HTMLDivElement | null>(null)
 const wrap = ref<HTMLDivElement | null>(null)
@@ -76,16 +96,24 @@ const placeholders = computed<Placeholders>(() => ({
   entryMissing: label('〔已刪除條目〕', '〔Entry removed〕'),
   aliasMissing: label('〔已刪除別名〕', '〔Alias removed〕'),
 }))
-const byKey = useMentionResolution(computed(() => props.modelValue))
 
-/** The display text and its anchors. The textarea value is written from `model.display`, never bound with :value. */
+/** The stored string. Changes from the parent or from our own commit. */
+const stored = ref(props.modelValue)
+const byKey = useMentionResolution(stored)
+const rendered = computed(() => fromStored(stored.value, byKey.value, placeholders.value))
+
+/** While editing, the textarea shows the literal form. `model` is that text with the token ranges as anchors. */
+const editing = ref(false)
 const model = ref<AnchoredText>({ display: '', anchors: [] })
-/** The last stored string this field emitted or loaded. A prop equal to it is our own echo. */
-let emitted: string | null = null
-const focused = ref(false)
+/** Literal text when editing began. A blur with the same text stores nothing. */
+let baseline = ''
+let pendingOffset: number | undefined
+let entrySeq = 0
+let composing = false
+let committing = false
 
 const spans = computed<Span[]>(() => {
-  const { display, anchors } = model.value
+  const { display, anchors } = rendered.value
   const out: Span[] = []
   const plain = (start: number, end: number) => ({
     text: display.slice(start, end),
@@ -110,7 +138,7 @@ const spans = computed<Span[]>(() => {
   return out
 })
 /** A trailing newline needs a glyph, or the mirror is one line short. */
-const mirrorText = computed(() => (model.value.display.endsWith('\n') ? ' ' : ''))
+const mirrorText = computed(() => (rendered.value.display.endsWith('\n') ? ' ' : ''))
 
 const listId = computed(() => `${props.inputId}-mentions`)
 const optionId = (i: number) => `${props.inputId}-mention-${i}`
@@ -122,18 +150,10 @@ const pos = ref({ top: 0, left: 0 })
 const pickerStyle = computed(() => ({ top: `${pos.value.top}px`, left: `${pos.value.left}px` }))
 const activeId = computed(() => (open.value ? optionId(active.value) : undefined))
 
-let trigger: MentionTrigger | null = null
-let composing = false
-let relabelDeferred = false
+/** The `@` to caret range the picker replaces. Null when no picker is open. */
+let pickRange: TextRange | null = null
 let requestSeq = 0
 let menuSeq = 0
-
-/** Loads a stored string. Called when the prop changes from outside this field. */
-function loadStored(stored: string) {
-  model.value = fromStored(stored, byKey.value, placeholders.value)
-  emitted = stored
-  writeArea(model.value.display)
-}
 
 /** Writes display text into the textarea as one minimal range change, so native undo and selection survive. */
 function writeArea(text: string, caret?: number) {
@@ -150,26 +170,18 @@ function writeArea(text: string, caret?: number) {
   else if (edit && document.activeElement === el) el.setSelectionRange(mapOffset(edit, selStart), mapOffset(edit, selEnd))
 }
 
-/** Folds the textarea value into the model and emits the stored string when it changed. Returns the caret in display text. */
+/** Folds the textarea value into the edit model. Returns the caret in model text. */
 function applyTyped(raw: string, caret: number): number {
   model.value = applyEdit(model.value, raw, caret)
   const at = stripStray(raw.slice(0, caret)).length
   if (raw !== model.value.display) writeArea(model.value.display, at)
-  emitStored()
   return at
 }
 
-function emitStored() {
-  const stored = toStored(model.value.display, model.value.anchors)
-  if (stored === emitted) return
-  emitted = stored
-  emit('update:modelValue', stored)
-}
-
-function relabelNow() {
-  model.value = relabelAnchors(model.value, byKey.value, placeholders.value)
-  writeArea(model.value.display)
-  nextTick(grow)
+function commitStored(next: string) {
+  if (next === stored.value) return
+  stored.value = next
+  emit('update:modelValue', next)
 }
 
 /** Fits the height to the longer of the raw text and the rendered text. CSS max-height caps it. */
@@ -177,56 +189,150 @@ function grow() {
   const el = area.value
   if (!el) return
   el.style.height = 'auto'
-  const rendered = mirror.value?.scrollHeight ?? 0
-  el.style.height = `${Math.max(el.scrollHeight, rendered)}px`
+  const shown = editing.value ? 0 : mirror.value?.scrollHeight ?? 0
+  el.style.height = `${Math.max(el.scrollHeight, shown)}px`
 }
 
 function syncScroll() {
   if (area.value && mirror.value) mirror.value.scrollTop = area.value.scrollTop
 }
 
-/** Caret index in the display text for a click on the mirror. Plain text maps to its end when the browser cannot say. */
+/** Rendered offset for a click on the mirror. Plain text maps to its end when the browser cannot say. */
 function caretAt(event: MouseEvent): number {
   const target = (event.target as HTMLElement).closest<HTMLElement>('[data-start]')
-  if (!target) return model.value.display.length
+  if (!target) return rendered.value.display.length
   const start = Number(target.dataset.start)
   const range = document.caretRangeFromPoint?.(event.clientX, event.clientY)
   if (range && target.contains(range.startContainer)) return start + range.startOffset
   return target.classList.contains('mt-token') ? start : Number(target.dataset.end)
 }
 
-/** Unfocused, a click focuses the field at the clicked spot. A click on an anchor opens its alias menu. */
+/** A click on a mention opens its alias menu. A click anywhere else starts editing at that spot. */
 function onMirrorDown(event: MouseEvent) {
-  const el = area.value
-  if (!el || focused.value) return
+  if (props.disabled) return
   event.preventDefault()
   const at = caretAt(event)
-  focused.value = true
-  el.focus()
-  el.setSelectionRange(at, at)
-  const index = anchorAt(model.value, at)
-  if (index >= 0) openMenu(index)
+  const index = anchorAt(rendered.value, at)
+  if (index >= 0) {
+    void openMenu(index)
+    return
+  }
+  pendingOffset = at
+  area.value?.focus()
 }
 
-function onAreaClick() {
-  const el = area.value
-  if (!el || el.selectionStart !== el.selectionEnd) return
-  const index = anchorAt(model.value, el.selectionStart)
-  if (index >= 0) openMenu(index)
-  else closeMenu()
+function onFocus() {
+  void beginEdit()
 }
 
-function onBlur(event: FocusEvent) {
-  const next = event.relatedTarget as Node | null
-  if (menu.value && next && wrap.value?.contains(next)) return
+/** Shows the literal form. Resolves each reference first, so the text names the current handles and keys. */
+async function beginEdit() {
+  if (editing.value || props.disabled) return
+  const seq = ++entrySeq
+  const at = pendingOffset
+  pendingOffset = undefined
+  let next: { model: AnchoredText; caret?: number }
+  try {
+    next = await editModel(at)
+  } catch (e) {
+    useToastStore().pushError(e, labelNow('無法讀取提及', 'Could not load mentions'))
+    next = { model: { display: rendered.value.display, anchors: rendered.value.anchors } }
+  }
+  if (seq !== entrySeq || props.disabled) return
+  model.value = next.model
+  baseline = next.model.display
+  editing.value = true
+  writeArea(next.model.display, next.caret)
+  grow()
+}
+
+/**
+ * The literal form of the stored text, with each token's literal as an anchor. The anchors keep a token exact
+ * on blur, even when text sits next to it: the backend cannot split `@handle` from a CJK word after it.
+ */
+async function editModel(at?: number): Promise<{ model: AnchoredText; caret?: number }> {
+  const source = stored.value
+  const literals = await literalsFor(mentionRefs(source))
+  const shown = rendered.value.anchors
+  const anchors: Anchor[] = []
+  let display = ''
+  let renderedAt = 0
+  let refIndex = 0
+  let caret: number | undefined
+  for (const part of storedParts(source)) {
+    if ('text' in part) {
+      if (caret === undefined && at !== undefined && at >= renderedAt && at <= renderedAt + part.text.length) {
+        caret = display.length + at - renderedAt
+      }
+      display += part.text
+      renderedAt += part.text.length
+      continue
+    }
+    const width = shown[refIndex++]?.length ?? 0
+    const lit = literals.get(refKey(part.ref)) ?? { text: null, shown: '' }
+    const text = lit.text ?? lit.shown
+    if (caret === undefined && at !== undefined && at >= renderedAt && at <= renderedAt + width) {
+      caret = at < renderedAt + width / 2 ? display.length : display.length + text.length
+    }
+    anchors.push({ start: display.length, length: text.length, ref: part.ref, missing: false })
+    display += text
+    renderedAt += width
+  }
+  return { model: { display, anchors }, caret }
+}
+
+async function literalsFor(refs: MentionRef[]): Promise<Map<string, Literal>> {
+  const out = new Map<string, Literal>()
+  if (refs.length === 0) return out
+  const results = await resolveMentionIds(refs)
+  const holders = [...new Set(refs.flatMap((r) => (r.aliasValueId ? [r.entryId] : [])))]
+  const aliases = new Map<string, DerivedAlias[]>()
+  for (const id of holders) aliases.set(id, await listDerivedAliases(id))
+  refs.forEach((ref, i) => out.set(refKey(ref), literalFor(ref, results[i], aliases.get(ref.entryId) ?? [])))
+  return out
+}
+
+function literalFor(ref: MentionRef, r: IdResolution, aliases: DerivedAlias[]): Literal {
+  const p = placeholders.value
+  const shown = r.displayText || (r.status === 'ok' ? r.name || p.pending : r.status === 'entryMissing' ? p.entryMissing : p.aliasMissing)
+  if (r.status !== 'ok' || !r.handle) return { text: null, shown }
+  if (!ref.aliasValueId) return { text: literalOf(r.handle), shown }
+  const id = ref.aliasValueId
+  const alias = aliases.find((a) => a.valueIds.includes(id))
+  if (!alias) return { text: null, shown }
+  const idx = alias.valueIds.indexOf(id) + 1
+  return { text: literalOf(r.handle, { head: alias.head, other: alias.otherHandle, idx }), shown }
+}
+
+/** Stored text for the edited literal. Each run converts on its own, and anchors keep their tokens. */
+async function storeFrom(snapshot: AnchoredText): Promise<string> {
+  const runs = gapsOf(snapshot).map((run) => stripStray(run))
+  try {
+    const converted = runs.some((run) => run.includes('@')) ? await convertLiteralMentions(runs) : runs
+    return storedOf(converted, snapshot.anchors)
+  } catch (e) {
+    useToastStore().pushError(e, labelNow('無法儲存提及', 'Could not save mentions'))
+    return storedOf(runs, snapshot.anchors)
+  }
+}
+
+/** Stores the edit on blur, and returns to the rendered view. Nothing is stored when the text did not change. */
+async function onBlur() {
+  entrySeq++
+  if (!editing.value || committing) return
+  committing = true
   close()
-  closeMenu()
-  focused.value = false
+  const snapshot = model.value
+  if (snapshot.display !== baseline) commitStored(await storeFrom(snapshot))
+  committing = false
+  editing.value = false
+  writeArea(rendered.value.display)
+  if (document.activeElement === area.value) void beginEdit()
 }
 
 function close() {
   open.value = false
-  trigger = null
+  pickRange = null
   requestSeq++
 }
 
@@ -246,75 +352,161 @@ function placePicker(width = 240, height = 240) {
   pos.value = { top, left: Math.min(0, maxLeft) }
 }
 
-async function suggestEntries(query: string): Promise<PickItem[]> {
-  if (!props.lookup) return []
-  const refs = await props.lookup.search(query, null)
-  return refs.flatMap((r) =>
-    r.handle ? [{ key: r.id, label: r.name, detail: `@${r.handle}`, ref: { entryId: r.id }, text: r.name }] : [],
-  )
+async function entryItems(query: string): Promise<PickItem[]> {
+  const q = query.trim().toLowerCase()
+  const list = await listEntrySummaries(null)
+  return list
+    .filter((s) => s.handle && (s.name.toLowerCase().includes(q) || s.handle.toLowerCase().includes(q)))
+    .map(
+      (s): PickItem => ({
+        key: s.id,
+        label: s.name,
+        detail: literalOf(s.handle),
+        text: literalOf(s.handle),
+        ref: { entryId: s.id },
+        next: { stage: 'keys', handle: s.handle, ref: { entryId: s.id } },
+      }),
+    )
 }
 
-async function suggestAliases(handle: string, query: string): Promise<PickItem[]> {
+/** The entry's own handle first, then its alias keys. Empty when the entry has no alias keys. */
+async function keyItems(handle: string, query: string): Promise<PickItem[]> {
   const found = await resolveMention(`@${handle}`)
   if (found.status !== 'resolved') return []
-  const q = query.toLowerCase()
   const aliases = await listDerivedAliases(found.entryId)
-  return aliases.flatMap((a) => {
+  if (aliases.length === 0) return []
+  const q = query.toLowerCase()
+  const keys = aliases.flatMap((a): PickItem[] => {
     const key = `${a.head}:${a.otherHandle}`
-    const first = a.values[0]
-    if (!first || !key.toLowerCase().startsWith(q)) return []
-    const detail = a.values.map((v) => v.text).join('、')
-    const ref = { entryId: found.entryId, aliasValueId: first.id }
-    return [{ key, label: key, detail, ref, text: first.text }]
+    if (!key.toLowerCase().startsWith(q)) return []
+    return [
+      {
+        key,
+        label: key,
+        detail: a.values.map((v) => v.text).join('、'),
+        text: `@${handle}:${key}:`,
+        next: { stage: 'values', handle, key },
+      },
+    ]
+  })
+  const self: PickItem = {
+    key: 'self',
+    label: literalOf(handle),
+    detail: label('主要', 'Primary'),
+    text: literalOf(handle),
+    ref: { entryId: found.entryId },
+  }
+  return [self, ...keys]
+}
+
+/** Every value of the key, each with its one-based position as the index. */
+async function valueItems(handle: string, key: string, idxQuery: string): Promise<PickItem[]> {
+  const found = await resolveMention(`@${handle}`)
+  if (found.status !== 'resolved') return []
+  const aliases = await listDerivedAliases(found.entryId)
+  const alias = aliases.find((a) => `${a.head}:${a.otherHandle}`.toLowerCase() === key.toLowerCase())
+  if (!alias) return []
+  return alias.values.flatMap((v, i): PickItem[] => {
+    const idx = i + 1
+    if (!String(idx).startsWith(idxQuery)) return []
+    return [
+      {
+        key: v.id,
+        label: v.text,
+        detail: String(idx),
+        text: literalOf(handle, { head: alias.head, other: alias.otherHandle, idx }),
+        ref: { entryId: found.entryId, aliasValueId: v.id },
+      },
+    ]
   })
 }
 
-async function refreshPicker(value: string, caret: number) {
-  trigger = mentionTriggerAt(value, caret)
-  if (!trigger) return close()
+function triggerItems(t: MentionTrigger): Promise<PickItem[]> {
+  if (t.stage === 'entry') return entryItems(t.query)
+  if (t.stage === 'key') return keyItems(t.handle, t.query)
+  return valueItems(t.handle, t.key, t.idx)
+}
+
+/** Opens the picker with the items of a load. An empty load runs `onEmpty`, or closes the picker. */
+async function showItems(load: () => Promise<PickItem[]>, onEmpty?: () => void) {
   const seq = ++requestSeq
-  const current = trigger
-  const found =
-    current.handle === null ? await suggestEntries(current.query) : await suggestAliases(current.handle, current.query)
+  const found = await load()
   if (seq !== requestSeq) return
+  if (found.length === 0) {
+    if (onEmpty) onEmpty()
+    else close()
+    return
+  }
   items.value = found
   active.value = 0
-  open.value = found.length > 0
-  if (open.value) placePicker()
+  open.value = true
+  placePicker()
 }
 
-/** Replaces the typed trigger with an anchor for the chosen item. */
-function pick(i: number) {
-  const el = area.value
-  const item = items.value[i]
-  const current = trigger
-  if (!el || !item || !current) return
-  const at = el.selectionStart
+async function refreshPicker(value: string, caret: number) {
+  const t = mentionTriggerAt(value, caret)
+  if (!t) return close()
+  pickRange = { start: t.start, end: t.end }
+  await showItems(() => triggerItems(t))
+}
+
+/** Replaces the range with `text` and returns the caret after it. */
+function replaceRange(range: TextRange, text: string): number {
+  const before = model.value.display
+  const display = before.slice(0, range.start) + text + before.slice(range.end)
+  const caret = range.start + text.length
+  model.value = applyEdit(model.value, display, caret)
+  writeArea(model.value.display, caret)
+  return caret
+}
+
+/** Makes the range a mention anchor on `ref`, and closes the picker. */
+function finishRange(range: TextRange, text: string, ref: MentionRef) {
   close()
-  model.value = insertMention(model.value, { start: current.start, end: at }, item.ref, item.text)
-  writeArea(model.value.display, current.start + item.text.length)
-  emitStored()
-  nextTick(grow)
+  model.value = insertMention(model.value, range, ref, text)
+  writeArea(model.value.display, range.start + text.length)
 }
 
-/** Lists the entry's own name and its relation aliases, one option per value. */
+/** Opens the next stage right after the chosen text. With no items, the entry itself becomes the anchor. */
+async function openStage(next: Next, range: TextRange) {
+  pickRange = range
+  await showItems(
+    () => (next.stage === 'keys' ? keyItems(next.handle, '') : valueItems(next.handle, next.key, '')),
+    () => (next.stage === 'keys' ? finishRange(range, literalOf(next.handle), next.ref) : close()),
+  )
+}
+
+function accept(item: PickItem) {
+  const range = pickRange
+  if (!range) return
+  if (item.next) {
+    close()
+    const caret = replaceRange(range, item.text)
+    void openStage(item.next, { start: range.start, end: caret })
+    return
+  }
+  if (item.ref) finishRange(range, item.text, item.ref)
+  else close()
+}
+
+/** Lists the entry's own name, then one option per value of each relation alias. */
 async function openMenu(index: number) {
-  const a = model.value.anchors[index]
+  const a = rendered.value.anchors[index]
   if (!a) return
   const seq = ++menuSeq
   const holder = a.ref.entryId
   const r: ResolvedMention | undefined = byKey.value[refKey(a.ref)]
-  const name = r?.name || model.value.display.slice(a.start, a.start + a.length)
+  const name = r?.name || rendered.value.display.slice(a.start, a.start + a.length)
   const options: AnchorOption[] = [
     { key: refKey({ entryId: holder }), text: name, detail: label('主要', 'Primary'), ref: { entryId: holder } },
   ]
   try {
     for (const alias of await listDerivedAliases(holder)) {
-      alias.values.forEach((v) => {
+      for (const v of alias.values) {
         const ref = { entryId: holder, aliasValueId: v.id }
         const detail = `${label('關係', 'Relation')}:${alias.otherHandle}`
         options.push({ key: refKey(ref), text: v.text, detail, ref })
-      })
+      }
     }
   } catch (e) {
     useToastStore().pushError(e, labelNow('無法讀取別名', 'Could not load aliases'))
@@ -324,15 +516,23 @@ async function openMenu(index: number) {
   placePicker(260, 240)
 }
 
-/** Points the anchor at the chosen reference and its text. */
+/** Points the token at the chosen reference. Its text shows at once, before the resolution arrives. */
 function choose(option: AnchorOption) {
   const m = menu.value
   if (!m) return
   closeMenu()
-  model.value = retargetAnchor(model.value, m.index, option.ref, option.text)
-  writeArea(model.value.display)
-  emitStored()
-  nextTick(grow)
+  byKey.value = {
+    ...byKey.value,
+    [refKey(option.ref)]: {
+      status: 'ok',
+      displayText: option.text,
+      handle: '',
+      name: '',
+      typeId: '',
+      entryId: option.ref.entryId,
+    },
+  }
+  commitStored(replaceToken(stored.value, m.index, option.ref))
 }
 
 function move(step: number) {
@@ -342,18 +542,14 @@ function move(step: number) {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (event.isComposing) return
-  if (menu.value && event.key === 'Escape') {
-    closeMenu()
-    event.preventDefault()
-    return
-  }
-  if (!open.value) return
-  if (event.key === 'ArrowDown') move(1)
-  else if (event.key === 'ArrowUp') move(-1)
-  else if (event.key === 'Enter' || event.key === 'Tab') pick(active.value)
-  else if (event.key === 'Escape') close()
-  else return
+  const action = pickerAction(event)
+  if (!open.value || !action) return
+  if (action === 'down') move(1)
+  else if (action === 'up') move(-1)
+  else if (action === 'confirm') {
+    const item = items.value[active.value]
+    if (item) accept(item)
+  } else close()
   event.preventDefault()
 }
 
@@ -362,18 +558,16 @@ function onKeydown(event: KeyboardEvent) {
  * restores a dropped anchor's text leaves that text plain (known limit).
  */
 function onInput(event: Event) {
+  if (!editing.value) return
   const el = event.target as HTMLTextAreaElement
-  focused.value = true
   if (composing || (event as InputEvent).isComposing) return close()
-  closeMenu()
   const at = applyTyped(el.value, el.selectionStart)
   grow()
-  refreshPicker(model.value.display, at)
+  void refreshPicker(model.value.display, at)
 }
 
 function onCompositionStart() {
   composing = true
-  focused.value = true
   close()
 }
 
@@ -381,35 +575,34 @@ function onCompositionStart() {
 function onCompositionEnd() {
   composing = false
   const el = area.value
-  if (el) refreshPicker(model.value.display, applyTyped(el.value, el.selectionStart))
-  if (relabelDeferred) {
-    relabelDeferred = false
-    relabelNow()
-  }
+  if (el && editing.value) void refreshPicker(model.value.display, applyTyped(el.value, el.selectionStart))
 }
 
 watch(
   () => props.modelValue,
   (value) => {
-    if (composing || value === emitted) return
-    loadStored(value)
+    if (value !== stored.value) stored.value = value
   },
-  { immediate: true },
 )
-watch(byKey, () => {
-  if (composing) relabelDeferred = true
-  else relabelNow()
-})
-watch(model, () => nextTick(grow))
-watch(focused, () => nextTick(grow))
+watch(
+  () => rendered.value.display,
+  (text) => {
+    if (!editing.value) writeArea(text)
+  },
+)
+watch([rendered, model], () => nextTick(grow))
+watch(editing, () => nextTick(grow))
 onMounted(() => {
-  writeArea(model.value.display)
+  writeArea(rendered.value.display)
   grow()
+})
+onBeforeUnmount(() => {
+  if (editing.value) void onBlur()
 })
 </script>
 
 <template>
-  <div ref="wrap" class="mt-field" :class="{ 'is-readonly': disabled, 'is-rendered': !focused }">
+  <div ref="wrap" class="mt-field" :class="{ 'is-readonly': disabled, 'is-editing': editing }">
     <div ref="mirror" class="mt-mirror" aria-hidden="true" @mousedown="onMirrorDown">
       <template v-for="(seg, i) in spans" :key="i">
         <span
@@ -434,14 +627,13 @@ onMounted(() => {
       :aria-expanded="open ? 'true' : 'false'"
       :aria-controls="open ? listId : undefined"
       :aria-activedescendant="activeId"
-      :readonly="disabled"
+      :readonly="disabled || !editing"
       :aria-disabled="disabled ? 'true' : undefined"
       :aria-invalid="invalid ? 'true' : undefined"
       @input="onInput"
       @keydown="onKeydown"
-      @click="onAreaClick"
       @scroll="syncScroll"
-      @focus="focused = true"
+      @focus="onFocus"
       @blur="onBlur"
       @compositionstart="onCompositionStart"
       @compositionend="onCompositionEnd"
@@ -462,7 +654,7 @@ onMounted(() => {
         class="mt-option"
         :class="{ 'is-active': i === active }"
         :aria-selected="i === active ? 'true' : 'false'"
-        @mousedown.prevent="pick(i)"
+        @mousedown.prevent="accept(item)"
       >
         <span>{{ item.label }}</span>
         <small>{{ item.detail }}</small>
@@ -503,8 +695,10 @@ onMounted(() => {
 
 <style scoped>
 .mt-field { position: relative; }
-.mt-field.is-rendered .nl-input.nl-textarea { pointer-events: none; }
-.mt-field.is-rendered .mt-mirror { pointer-events: auto; overflow-y: auto; cursor: text; }
+.mt-field:not(.is-editing) .nl-input.nl-textarea { pointer-events: none; }
+.mt-field:not(.is-editing) .mt-mirror { pointer-events: auto; overflow-y: auto; cursor: text; }
+.mt-field.is-editing .mt-mirror { visibility: hidden; }
+.mt-field.is-editing .nl-input.nl-textarea { color: var(--ink); }
 .nl-input.nl-textarea {
   position: relative;
   z-index: 1;

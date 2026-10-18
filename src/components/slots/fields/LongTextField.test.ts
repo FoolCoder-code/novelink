@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FieldProps } from '../types'
@@ -22,9 +22,15 @@ describe('LongTextField', () => {
     expect(area.element.value).toBe('第一行\n第二行')
   })
 
-  it('emits the typed string', async () => {
+  it('emits the typed string when editing ends', async () => {
     const wrapper = mountField()
-    await wrapper.find('textarea').setValue('段落')
+    const area = wrapper.find('textarea')
+    await area.trigger('focus')
+    await flushPromises()
+    await area.setValue('段落')
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    await area.trigger('blur')
+    await flushPromises()
     expect(wrapper.emitted('update:modelValue')).toEqual([['段落']])
   })
 
@@ -32,6 +38,8 @@ describe('LongTextField', () => {
     const wrapper = mountField({ modelValue: 'a' })
     const area = wrapper.find('textarea')
     Object.defineProperty(area.element, 'scrollHeight', { configurable: true, value: 120 })
+    await area.trigger('focus')
+    await flushPromises()
     await area.setValue('a\nb\nc\nd\ne')
     expect(area.element.style.height).toBe('120px')
   })

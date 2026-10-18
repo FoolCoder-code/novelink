@@ -84,21 +84,36 @@ describe('mention text helpers', () => {
     expect(findMentions(text)[1]).toEqual({ start: 8, end: 8 + '@ann:title:mira:2'.length, raw: '@ann:title:mira:2' })
   })
 
-  it('reads the trigger for a handle being typed', () => {
-    expect(mentionTriggerAt('見 @he', 5)).toEqual({ start: 2, handle: null, query: 'he' })
-    expect(mentionTriggerAt('見 @', 3)).toEqual({ start: 2, handle: null, query: '' })
-    expect(mentionTriggerAt('見 @he 後', 5)).toEqual({ start: 2, handle: null, query: 'he' })
+  it('reads the entry trigger for a handle or name being typed', () => {
+    expect(mentionTriggerAt('見 @he', 5)).toEqual({ start: 2, end: 5, stage: 'entry', query: 'he' })
+    expect(mentionTriggerAt('見 @', 3)).toEqual({ start: 2, end: 3, stage: 'entry', query: '' })
+    expect(mentionTriggerAt('見 @he 後', 5)).toEqual({ start: 2, end: 5, stage: 'entry', query: 'he' })
     expect(mentionTriggerAt('見 hero', 6)).toBeNull()
   })
 
-  it('reads the alias trigger after the first colon', () => {
-    expect(mentionTriggerAt('@hero:', 6)).toEqual({ start: 0, handle: 'hero', query: '' })
-    expect(mentionTriggerAt('@hero:ti', 8)).toEqual({ start: 0, handle: 'hero', query: 'ti' })
+  it('reads the key trigger after the first colon, up to the key', () => {
+    expect(mentionTriggerAt('@hero:', 6)).toEqual({ start: 0, end: 6, stage: 'key', handle: 'hero', query: '' })
+    expect(mentionTriggerAt('@hero:ti', 8)).toEqual({ start: 0, end: 8, stage: 'key', handle: 'hero', query: 'ti' })
+    expect(mentionTriggerAt('@hero:title:mi', 14)).toEqual({ start: 0, end: 14, stage: 'key', handle: 'hero', query: 'title:mi' })
   })
 
-  it('closes the alias list once an index is being typed', () => {
-    expect(mentionTriggerAt('@hero:title:mira:', 17)).toBeNull()
+  it('reads the value trigger once the key is followed by a colon', () => {
+    expect(mentionTriggerAt('@hero:title:mira:', 17)).toEqual({
+      start: 0,
+      end: 17,
+      stage: 'value',
+      handle: 'hero',
+      key: 'title:mira',
+      idx: '',
+    })
+    expect(mentionTriggerAt('@hero:title:mira:12', 19)).toMatchObject({ stage: 'value', idx: '12' })
+  })
+
+  it('closes the trigger for an empty handle, an empty key part, or a non-digit index', () => {
     expect(mentionTriggerAt('@:title', 7)).toBeNull()
+    expect(mentionTriggerAt('@hero::mira:', 12)).toBeNull()
+    expect(mentionTriggerAt('@hero:title:mira:x', 18)).toBeNull()
+    expect(mentionTriggerAt('@hero:a:b:1:2', 13)).toBeNull()
   })
 
   it('replaces the trigger with the inserted text and moves the caret after it', () => {
