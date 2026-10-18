@@ -168,6 +168,8 @@ onMounted(() => load(props.sceneId))
 onBeforeUnmount(() => {
   autosave.flush()
 })
+
+defineExpose({ settle })
 </script>
 
 <template>

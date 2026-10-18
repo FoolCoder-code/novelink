@@ -17,6 +17,7 @@ import {
 import SceneAside from '@/components/write/aside/SceneAside.vue'
 import ChapterTree from '@/components/write/ChapterTree.vue'
 import SceneEditor from '@/components/write/SceneEditor.vue'
+import ScenePreview from '@/components/write/ScenePreview.vue'
 import WordBar from '@/components/write/WordBar.vue'
 import { useLabel } from '@/i18n/label'
 import { useConfirmStore } from '@/stores/confirm'
@@ -45,6 +46,8 @@ const liveCount = ref<TextCounts | null>(null)
 const loaded = ref(false)
 const renamingId = ref<string | null>(null)
 const EMPTY_COUNTS: WordCounts = { words: 0, all: 0 }
+const editor = ref<InstanceType<typeof SceneEditor> | null>(null)
+type ViewMode = 'edit' | 'focus' | 'preview'
 
 const sceneId = computed(() => {
   const value = route.params.sceneId
@@ -94,12 +97,26 @@ const statusText = computed<string | null>(() => {
   return [chapterPart, current.title, wordsPart].filter((part) => part !== null).join(' · ')
 })
 
-const comingSoon = computed(() => label('即將推出', 'Coming soon'))
-const modes = computed(() => [
-  { id: 'edit', name: label('編輯', 'Edit'), enabled: true },
-  { id: 'focus', name: label('專注', 'Focus'), enabled: false },
-  { id: 'preview', name: label('預覽', 'Preview'), enabled: false },
+/** The page mode lives in the `mode` query. Absent means edit. */
+const mode = computed<ViewMode>(() => {
+  const value = route.query.mode
+  return value === 'focus' || value === 'preview' ? value : 'edit'
+})
+const modes = computed<{ id: ViewMode; name: string }[]>(() => [
+  { id: 'edit', name: label('編輯', 'Edit') },
+  { id: 'focus', name: label('專注', 'Focus') },
+  { id: 'preview', name: label('預覽', 'Preview') },
 ])
+
+/** Leaving edit first writes the pending edit, so the next mode reads the saved text. */
+async function setMode(next: ViewMode) {
+  if (next === mode.value) return
+  if (mode.value === 'edit') await editor.value?.settle()
+  const query = { ...route.query }
+  if (next === 'edit') delete query.mode
+  else query.mode = next
+  await router.replace({ query })
+}
 
 function defaultTitle(kind: NodeKind): string {
   if (kind === 'volume') return label('未命名卷', 'Untitled volume')
@@ -165,7 +182,7 @@ function openTreeCreate(event: MouseEvent) {
 }
 
 function openScene(id: string) {
-  void router.push(`/write/${id}`)
+  void router.push({ path: `/write/${id}`, query: route.query })
 }
 
 async function create(parentId: string | null, kind: NodeKind) {
@@ -282,22 +299,29 @@ async function move(id: string, delta: number) {
         </ol>
         <div class="nl-seg" role="radiogroup" :aria-label="label('檢視模式', 'View mode')">
           <button
-            v-for="mode in modes"
-            :key="mode.id"
+            v-for="option in modes"
+            :key="option.id"
             type="button"
             role="radio"
             class="nl-seg__item"
-            :aria-checked="mode.id === 'edit'"
-            :disabled="!mode.enabled"
-            :aria-label="mode.enabled ? undefined : `${mode.name} (${comingSoon})`"
+            :aria-checked="mode === option.id ? 'true' : 'false'"
+            @click="setMode(option.id)"
           >
-            {{ mode.name }}
+            {{ option.name }}
           </button>
         </div>
       </header>
 
       <div class="nl-write__body">
-        <SceneEditor :scene-id="scene.id" :title="scene.title" @saved="refresh" @count="liveCount = $event" />
+        <ScenePreview v-if="mode === 'preview'" :scene-id="scene.id" :title="scene.title" />
+        <SceneEditor
+          v-else
+          ref="editor"
+          :scene-id="scene.id"
+          :title="scene.title"
+          @saved="refresh"
+          @count="liveCount = $event"
+        />
       </div>
 
       <WordBar :scene="sceneWords" :chapter="chapterWords" :book="bookRollup" />

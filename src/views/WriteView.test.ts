@@ -61,6 +61,14 @@ async function mountAt(path: string) {
   return wrapper
 }
 
+/** The segment control button whose label starts with this text. */
+function segment(name: string): HTMLButtonElement {
+  const found = Array.from(document.querySelectorAll<HTMLButtonElement>('.nl-seg__item')).find(
+    (item) => item.textContent?.trim().startsWith(name),
+  )
+  return found!
+}
+
 function bodyText(): string {
   return document.body.textContent ?? ''
 }
@@ -148,16 +156,63 @@ describe('WriteView page shell', () => {
     expect(bar).not.toContain('今日')
   })
 
-  it('renders all three segments but enables only edit', async () => {
+  it('renders three enabled segments and checks edit when the mode is absent', async () => {
     await mountAt('/write/s1')
     const segments = Array.from(document.querySelectorAll<HTMLButtonElement>('.nl-seg__item'))
     expect(segments).toHaveLength(3)
-    expect(segments[0]!.getAttribute('aria-checked')).toBe('true')
-    expect(segments[0]!.disabled).toBe(false)
-    for (const segment of segments.slice(1)) {
-      expect(segment.disabled).toBe(true)
-      expect(segment.getAttribute('aria-label')).toContain('Coming soon')
-    }
+    expect(segments.map((segment) => segment.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false'])
+    expect(segments.some((segment) => segment.disabled)).toBe(false)
+    expect(document.body.textContent).not.toContain('Coming soon')
+  })
+
+  it('reads the mode from the query and shows the preview', async () => {
+    await mountAt('/write/s1?mode=preview')
+    const checked = document.querySelector('.nl-seg__item[aria-checked="true"]')
+    expect(checked?.textContent?.trim().startsWith('預覽')).toBe(true)
+    expect(document.querySelector('.nl-preview')).not.toBeNull()
+    expect(document.querySelector('textarea')).toBeNull()
+  })
+
+  it('switches to preview through the query and keeps the open scene', async () => {
+    await mountAt('/write/s1')
+    segment('預覽').click()
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/write/s1')
+    expect(router.currentRoute.value.query.mode).toBe('preview')
+    expect(document.querySelector('.nl-preview__title')?.textContent).toBe('場景 1.1')
+  })
+
+  it('drops the mode query when returning to edit', async () => {
+    await mountAt('/write/s1?mode=preview')
+    segment('編輯').click()
+    await flushPromises()
+    expect(router.currentRoute.value.query.mode).toBeUndefined()
+    expect(document.querySelector('textarea')).not.toBeNull()
+  })
+
+  it('writes the pending edit before switching from edit to preview', async () => {
+    await mountAt('/write/s1')
+    const field = document.querySelector<HTMLTextAreaElement>('textarea')!
+    field.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    field.value = '新的文字'
+    field.dispatchEvent(new Event('input'))
+    await flushPromises()
+    segment('預覽').click()
+    await flushPromises()
+    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('新的文字'), expect.any(Number), expect.any(Number))
+    expect(vi.mocked(setManuscriptBody).mock.invocationCallOrder[0]!).toBeLessThan(
+      vi.mocked(getManuscriptTree).mock.invocationCallOrder.at(-1)!,
+    )
+  })
+
+  it('keeps the preview mode when another scene opens', async () => {
+    await mountAt('/write/s1?mode=preview')
+    wrapper!.findComponent(ChapterTree).vm.$emit('select', 's2')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/write/s2')
+    expect(router.currentRoute.value.query.mode).toBe('preview')
+    expect(document.querySelector('.nl-preview__title')?.textContent).toBe('場景 1.2')
   })
 
   it('asks the user to pick a scene when the route names none', async () => {
