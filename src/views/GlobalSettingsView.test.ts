@@ -211,6 +211,12 @@ describe('GlobalSettingsView keybinds tab', () => {
     expect(wrapper.get('#settings-panel-keybinds').isVisible()).toBe(true)
     expect(wrapper.get('#settings-panel-keybinds').text()).toContain('連結選單 Link picker')
   })
+
+  it('shows the timeline create-drag keybind with its Shift default', async () => {
+    const { wrapper } = await mountView('?tab=keybinds')
+    const row = wrapper.get('#settings-panel-keybinds').findAll('.nl-keybind__row').find((r) => r.text().includes('時間軸建立'))
+    expect(row?.text()).toContain('Shift')
+  })
 })
 
 describe('GlobalSettingsView fit', () => {

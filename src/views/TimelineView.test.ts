@@ -558,7 +558,7 @@ describe('TimelineView scales, views and lanes', () => {
     await fire(track, 'pointerdown', 240)
     await fire(track, 'pointermove', 600)
     expect(wrapper.find('.tlv__ghost').exists()).toBe(true)
-    expect(wrapper.find('.tlv__hint').text()).toContain('3')
+    expect(wrapper.find('.tlv__hint').text()).toContain('36')
     const ghostWidth = (wrapper.find('.tlv__ghost').element as HTMLElement).style.width
     await fire(track, 'pointerup', 600)
     await flushPromises()
@@ -573,9 +573,9 @@ describe('TimelineView scales, views and lanes', () => {
       expect.objectContaining({
         title: '長期戰',
         laneId: 'l1',
-        start: { year: 416, month: null, day: null, hour: null },
-        end: { year: 419, month: null, day: null, hour: null },
-        precision: 'year',
+        start: { year: 416, month: 1, day: null, hour: null },
+        end: { year: 419, month: 1, day: null, hour: null },
+        precision: 'month',
       }),
     )
   })

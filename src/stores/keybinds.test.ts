@@ -13,6 +13,7 @@ import {
   isReservedKeybind,
   linkPickerKeyMap,
   matchesKeybind,
+  TIMELINE_CREATE_KEEP_SCALE,
   TIMELINE_KEEP_FINE,
   useKeybindsStore,
 } from './keybinds'
@@ -372,11 +373,17 @@ describe('timeline keep-finer keybind', () => {
     expect(isKeybindHeld(plain('k'), flags({ altKey: true, ctrlKey: true, shiftKey: true, metaKey: true }))).toBe(false)
   })
 
+  it('defaults create-drag to Shift and refuses Shift for keep-finer while it is held by create-drag', async () => {
+    const store = useKeybindsStore()
+    expect(store.bindings[TIMELINE_CREATE_KEEP_SCALE].primary).toEqual(plain('Shift'))
+    expect(await store.setPrimary(TIMELINE_KEEP_FINE, plain('Shift'))).toBe(false)
+  })
+
   it('rebinds to another modifier and persists it under the same registry key', async () => {
     const store = useKeybindsStore()
-    expect(await store.setPrimary(TIMELINE_KEEP_FINE, plain('Shift'))).toBe(true)
-    expect(store.bindings[TIMELINE_KEEP_FINE].primary).toEqual(plain('Shift'))
-    expect(JSON.parse(vi.mocked(setSetting).mock.calls.at(-1)![1])[TIMELINE_KEEP_FINE].primary).toEqual(plain('Shift'))
+    expect(await store.setPrimary(TIMELINE_KEEP_FINE, plain('Control'))).toBe(true)
+    expect(store.bindings[TIMELINE_KEEP_FINE].primary).toEqual(plain('Control'))
+    expect(JSON.parse(vi.mocked(setSetting).mock.calls.at(-1)![1])[TIMELINE_KEEP_FINE].primary).toEqual(plain('Control'))
   })
 
   it('refuses a combo or a plain key, with the invalid mark and an error toast', async () => {
@@ -403,7 +410,7 @@ describe('timeline keep-finer keybind', () => {
     await store.setPrimary(TIMELINE_KEEP_FINE, plain('Meta'))
     expect(await store.resetKeybind(TIMELINE_KEEP_FINE)).toBe(true)
     expect(store.bindings[TIMELINE_KEEP_FINE].primary).toEqual(plain('Alt'))
-    await store.setPrimary(TIMELINE_KEEP_FINE, plain('Shift'))
+    await store.setPrimary(TIMELINE_KEEP_FINE, plain('Control'))
     expect(await store.resetAll()).toBe(true)
     expect(store.bindings[TIMELINE_KEEP_FINE].primary).toEqual(plain('Alt'))
   })
@@ -421,11 +428,11 @@ describe('timeline keep-finer keybind', () => {
 
   it('loads a saved modifier and falls back to defaults when the saved timeline key is not a modifier', async () => {
     const saved = JSON.parse(JSON.stringify(useKeybindsStore().bindings))
-    saved[TIMELINE_KEEP_FINE].primary = plain('Shift')
+    saved[TIMELINE_KEEP_FINE].primary = plain('Control')
     vi.mocked(getSetting).mockResolvedValue(JSON.stringify(saved))
     const store = useKeybindsStore()
     await store.load()
-    expect(store.bindings[TIMELINE_KEEP_FINE].primary).toEqual(plain('Shift'))
+    expect(store.bindings[TIMELINE_KEEP_FINE].primary).toEqual(plain('Control'))
 
     saved[TIMELINE_KEEP_FINE].primary = plain('k')
     vi.mocked(getSetting).mockResolvedValue(JSON.stringify(saved))

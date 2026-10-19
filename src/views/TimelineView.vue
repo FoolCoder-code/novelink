@@ -44,11 +44,12 @@ import { buildLayout } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
 import { laneMark, type LaneMark } from '@/timeline/lane'
 import { legendOrigins, originOf, type TimelineOrigin as Origin } from '@/timeline/origin'
-import { DRAG_THRESHOLD_PX, scheduleDate, type Span } from '@/timeline/drag'
+import { createSnapScale, DRAG_THRESHOLD_PX, scheduleDate, type Span } from '@/timeline/drag'
 import { clampStart, precisionOf, rangeOf, pxPerYear, SCALES, stepStart, ticksPerYear, TICK_PX, unitName, ZOOM_LEVELS, type AxisSpan, type Scale } from '@/timeline/scale'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
 import { useEventLinksStore } from '@/stores/eventLinks'
+import { isKeybindHeld, TIMELINE_CREATE_KEEP_SCALE, useKeybindsStore, type ModifierState } from '@/stores/keybinds'
 import { useSessionStore } from '@/stores/session'
 import { useTimelineLayoutStore } from '@/stores/timelineLayout'
 import { useToastStore } from '@/stores/toast'
@@ -66,6 +67,8 @@ interface TrackGesture {
   x0: number
   x1: number
   moved: boolean
+  /** Whether the keep-scale keybind is held, which snaps the drag to the view's own unit. */
+  keepScale: boolean
 }
 
 interface ChipDrag {
@@ -267,13 +270,15 @@ const caption = computed(() => {
 const ghost = computed(() => {
   const g = gesture.value
   if (!g?.moved) return null
-  const range = rangeOf(positionAt(g.x0), positionAt(g.x1), scale.value)
+  const unit = createSnapScale(scale.value, g.keepScale)
+  const range = rangeOf(positionAt(g.x0), positionAt(g.x1), unit)
   if (range.units === 0) return null
   return {
     laneId: g.laneId,
     left: (ordinal(range.start) - layout.value.from) * layout.value.pxPerYear,
-    width: range.units * tickPx.value,
+    width: (range.units * layout.value.pxPerYear) / ticksPerYear(unit),
     units: range.units,
+    unit,
   }
 })
 
@@ -389,8 +394,8 @@ function scaleLabel(next: Scale): string {
   return label(...unitName(next))
 }
 
-function hintFor(units: number): string {
-  const [zh, en] = unitName(scale.value)
+function hintFor(units: number, unit: Scale): string {
+  const [zh, en] = unitName(unit)
   return label(`${units} ${zh}`, `${units} ${en}`)
 }
 
@@ -596,19 +601,24 @@ async function revertField(field: EventField) {
 }
 
 /** Opens the form with a start (and optional end) from the axis. Range and point creation both come through here. */
-function createAt(start: EventDate, end: EventDate | null, laneId: string | null) {
+function createAt(start: EventDate, end: EventDate | null, laneId: string | null, unit: Scale = scale.value) {
   const next = emptyDraft(laneId)
   next.start = { ...start }
   next.end = end ? { ...end } : emptyDraft().start
-  next.precision = precisionOf(scale.value)
+  next.precision = precisionOf(unit)
   startCreate(next)
+}
+
+/** Whether the keep-scale keybind is held in these modifier flags. */
+function keepsScale(flags: ModifierState): boolean {
+  return isKeybindHeld(useKeybindsStore().bindings[TIMELINE_CREATE_KEEP_SCALE].primary, flags)
 }
 
 function onTrackDown(event: PointerEvent, laneId: string | null) {
   if (event.button !== 0 || laneIsGroup(laneId) || (event.target as HTMLElement).closest('.tlv__ev')) return
   const track = event.currentTarget as HTMLElement
   const left = track.getBoundingClientRect().left
-  gesture.value = { laneId, left, x0: event.clientX - left, x1: event.clientX - left, moved: false }
+  gesture.value = { laneId, left, x0: event.clientX - left, x1: event.clientX - left, moved: false, keepScale: keepsScale(event) }
   track.setPointerCapture(event.pointerId)
 }
 
@@ -616,15 +626,17 @@ function onTrackMove(event: PointerEvent) {
   const g = gesture.value
   if (!g) return
   g.x1 = event.clientX - g.left
+  g.keepScale = keepsScale(event)
   if (Math.abs(g.x1 - g.x0) > DRAG_THRESHOLD_PX) g.moved = true
 }
 
-function onTrackUp() {
+function onTrackUp(event: PointerEvent) {
   const g = gesture.value
   gesture.value = null
   if (!g) return
-  const range = rangeOf(positionAt(g.x0), positionAt(g.moved ? g.x1 : g.x0), scale.value)
-  createAt(range.start, range.end, g.laneId)
+  const unit = g.moved ? createSnapScale(scale.value, keepsScale(event)) : scale.value
+  const range = rangeOf(positionAt(g.x0), positionAt(g.moved ? g.x1 : g.x0), unit)
+  createAt(range.start, range.end, g.laneId, unit)
 }
 
 function onChipDown(event: PointerEvent, item: EffectiveEvent) {
@@ -892,7 +904,7 @@ onMounted(async () => {
                 v-if="ghost && ghost.laneId === lane.laneId"
                 class="tlv__ghost"
                 :style="{ left: `${ghost.left}px`, width: `${ghost.width}px` }"
-              ><span class="tlv__hint">{{ hintFor(ghost.units) }}</span></div>
+              ><span class="tlv__hint">{{ hintFor(ghost.units, ghost.unit) }}</span></div>
               <div
                 v-if="dragPreview && dragPreview.result.laneId === lane.laneId"
                 class="tlv__ghost tlv__ghost--move"

@@ -26,12 +26,14 @@ export interface Descriptor {
   meta: boolean
 }
 
-export type KeybindAction = 'linkPickerDown' | 'linkPickerUp' | 'linkPickerConfirm' | 'timeline.dragKeepFine'
+export type KeybindAction = 'linkPickerDown' | 'linkPickerUp' | 'linkPickerConfirm' | 'timeline.dragKeepFine' | 'timeline.createKeepScale'
 
 /** Held during a pointer drag, it keeps the finer units of the dragged date. */
 export const TIMELINE_KEEP_FINE = 'timeline.dragKeepFine' as const
+/** Held while creating an event by dragging, it snaps to the view's own unit instead of one finer. */
+export const TIMELINE_CREATE_KEEP_SCALE = 'timeline.createKeepScale' as const
 /** Actions bound to a modifier key pressed alone. */
-const MODIFIER_ONLY_ACTIONS = new Set<KeybindAction>([TIMELINE_KEEP_FINE])
+const MODIFIER_ONLY_ACTIONS = new Set<KeybindAction>([TIMELINE_KEEP_FINE, TIMELINE_CREATE_KEEP_SCALE])
 
 /** The primary binding is shown and rebound. Secondary bindings always work and are not rebound. */
 export interface KeybindSet {
@@ -48,7 +50,13 @@ export interface LinkPickerKeyMap {
   confirm: Descriptor[]
 }
 
-export const KEYBIND_ACTIONS: KeybindAction[] = ['linkPickerDown', 'linkPickerUp', 'linkPickerConfirm', TIMELINE_KEEP_FINE]
+export const KEYBIND_ACTIONS: KeybindAction[] = [
+  'linkPickerDown',
+  'linkPickerUp',
+  'linkPickerConfirm',
+  TIMELINE_KEEP_FINE,
+  TIMELINE_CREATE_KEEP_SCALE,
+]
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
@@ -80,13 +88,14 @@ function isModifierOnly(descriptor: Descriptor): boolean {
   return modifierFlagOf(descriptor.key) !== null && !hasModifier(descriptor)
 }
 
-/** Defaults: arrows move, Enter confirms, Tab stays as the confirm secondary, and Alt keeps finer units while dragging. */
+/** Defaults: arrows move, Enter confirms, Tab stays as the confirm secondary, Alt keeps finer units, and Shift keeps the view's unit when creating. */
 export function defaultKeybinds(): KeybindMap {
   return {
     linkPickerDown: { primary: plain('ArrowDown'), secondary: [] },
     linkPickerUp: { primary: plain('ArrowUp'), secondary: [] },
     linkPickerConfirm: { primary: plain('Enter'), secondary: [plain('Tab')] },
     [TIMELINE_KEEP_FINE]: { primary: plain('Alt'), secondary: [] },
+    [TIMELINE_CREATE_KEEP_SCALE]: { primary: plain('Shift'), secondary: [] },
   }
 }
 
@@ -183,6 +192,7 @@ function actionName(action: KeybindAction): string {
   if (action === 'linkPickerDown') return labelNow('向下移動', 'Move down')
   if (action === 'linkPickerUp') return labelNow('向上移動', 'Move up')
   if (action === TIMELINE_KEEP_FINE) return labelNow('時間軸拖曳:保留較細單位', 'Timeline drag: keep finer units')
+  if (action === TIMELINE_CREATE_KEEP_SCALE) return labelNow('時間軸建立:保留目前單位', 'Timeline create: keep current scale')
   return labelNow('確認', 'Confirm')
 }
 

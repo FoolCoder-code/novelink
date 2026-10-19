@@ -40,23 +40,26 @@ describe('KeybindSettings display', () => {
       '向上移動 Move up',
       '確認 Confirm',
       '時間軸拖曳:保留較細單位 Timeline drag: keep finer units',
+      '時間軸建立:保留目前單位 Timeline create: keep current scale',
     ])
     expect([0, 1, 2].map((i) => rowValue(wrapper, i))).toEqual(['↓', '↑', 'Enter'])
   })
 
-  it('renders a Timeline card whose row shows Alt by default', () => {
+  it('renders a Timeline card whose rows show Alt and Shift by default', () => {
     const wrapper = mountCard()
     expect(wrapper.findAll('h2').map((h) => h.text())).toEqual(['連結選單 Link picker', '時間軸 Timeline'])
     expect(rowValue(wrapper, 3)).toBe('Alt')
+    expect(rowValue(wrapper, 4)).toBe('Shift')
   })
 
   it('gives each row a reset button named after the row and one reset-all action', () => {
     const wrapper = mountCard()
     const resets = wrapper.findAll('.nl-keybind__reset')
-    expect(resets).toHaveLength(5)
+    expect(resets).toHaveLength(6)
     expect(resets[0]!.attributes('aria-label')).toBe('向下移動 Move down 還原 Reset')
     expect(resets[3]!.attributes('aria-label')).toBe('時間軸拖曳:保留較細單位 Timeline drag: keep finer units 還原 Reset')
-    expect(resets[4]!.text()).toBe('全部還原 Reset all')
+    expect(resets[4]!.attributes('aria-label')).toBe('時間軸建立:保留目前單位 Timeline create: keep current scale 還原 Reset')
+    expect(resets[5]!.text()).toBe('全部還原 Reset all')
   })
 
 })
@@ -158,7 +161,7 @@ describe('KeybindSettings reset', () => {
     await press(rowButton(wrapper, 0).element, { key: 'k' })
     await rowButton(wrapper, 1).trigger('click')
     await press(rowButton(wrapper, 1).element, { key: 'i' })
-    await wrapper.findAll('.nl-keybind__reset')[4]!.trigger('click')
+    await wrapper.findAll('.nl-keybind__reset')[5]!.trigger('click')
     await flushPromises()
     expect([0, 1, 2].map((i) => rowValue(wrapper, i))).toEqual(['↓', '↑', 'Enter'])
     expect(announcement(wrapper)).toContain('All reset.')

@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
 import { useLabel } from '@/i18n/label'
-import { type KeybindAction, describeCaptureKey, formatKeybind, TIMELINE_KEEP_FINE, useKeybindsStore } from '@/stores/keybinds'
+import { type KeybindAction, describeCaptureKey, formatKeybind, TIMELINE_CREATE_KEEP_SCALE, TIMELINE_KEEP_FINE, useKeybindsStore } from '@/stores/keybinds'
 
 const keybinds = useKeybindsStore()
 const label = useLabel()
@@ -22,7 +22,10 @@ const cards = computed<{ heading: string; title: string; rows: { action: Keybind
   {
     heading: 'settings-keybinds-timeline',
     title: label('時間軸', 'Timeline'),
-    rows: [{ action: TIMELINE_KEEP_FINE, name: label('時間軸拖曳:保留較細單位', 'Timeline drag: keep finer units') }],
+    rows: [
+      { action: TIMELINE_KEEP_FINE, name: label('時間軸拖曳:保留較細單位', 'Timeline drag: keep finer units') },
+      { action: TIMELINE_CREATE_KEEP_SCALE, name: label('時間軸建立:保留目前單位', 'Timeline create: keep current scale') },
+    ],
   },
 ])
 
