@@ -159,7 +159,7 @@ describe('TimelineView rendering', () => {
     ]
     const { wrapper } = await mountView()
     const names = wrapper.findAll('.tlv__name').map((n) => n.text())
-    expect(names).toEqual(['', '主線', '林默'])
+    expect(names).toEqual(['', '主線', '林默', '未分軌 No lane'])
     const lane2 = wrapper.findAll('.tlv__row')[2]
     expect(lane2.findAll('.tlv__ev').map((b) => b.find('.tlv__text').text())).toEqual(['先前', '後來'])
   })
@@ -167,7 +167,25 @@ describe('TimelineView rendering', () => {
   it('shows an empty state with no events, and still renders every rail', async () => {
     const { wrapper } = await mountView()
     expect(wrapper.find('.tlv__empty').exists()).toBe(true)
-    expect(wrapper.findAll('.tlv__row').map((row) => row.find('.tlv__name').text())).toEqual(['', '主線', '林默'])
+    expect(wrapper.findAll('.tlv__row').map((row) => row.find('.tlv__name').text())).toEqual(['', '主線', '林默', '未分軌 No lane'])
+  })
+
+  it.each(['project', 'group'] as const)('keeps the unassigned row last in a %s window, even with no event in it', async (kind) => {
+    events = [ev('a', 'A', day(415, 1), 'l1')]
+    const { wrapper } = await mountView(kind)
+    const last = wrapper.findAll('.tlv__row').at(-1)!
+    expect(last.find('.tlv__name').text()).toBe('未分軌 No lane')
+    expect(last.find('.tlv__track').attributes('data-lane-key')).toBe(NONE_LANE)
+  })
+
+  it.each(['project', 'group'] as const)('shows the links and their arrows in a %s window', async (kind) => {
+    events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(416, 1), 'l2')]
+    vi.mocked(listEventLinks).mockResolvedValue([{ id: 'k', aEntryId: 'a', aSide: 'end', bEntryId: 'b', bSide: 'start' }])
+    const { wrapper } = await mountView(kind)
+    expect(wrapper.find('.tll__link').exists()).toBe(true)
+    await wrapper.find('[data-event-id="a"]').trigger('click')
+    await flushPromises()
+    expect(inspector().find('.tel__row').text()).toContain('B')
   })
 
   it('renders a rail that holds no events as an empty row with its name', async () => {
@@ -327,7 +345,7 @@ describe('TimelineView rails window', () => {
   it('keeps the rails inside the viewport, with no horizontal scroll container', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1')]
     const { wrapper } = await mountView()
-    expect(wrapper.findAll('.tlv__viewport').length).toBe(3)
+    expect(wrapper.findAll('.tlv__viewport').length).toBe(4)
     expect(wrapper.find('.tlv__viewport [data-lane-key="l1"]').exists()).toBe(true)
   })
 
@@ -492,7 +510,7 @@ describe('TimelineView scales, views and lanes', () => {
     await wrapper.find('.lm__toggle').trigger('click')
     await wrapper.find('input[aria-label^="顯示 林默"]').setValue(false)
     expect(wrapper.find('[data-lane-key="l2"]').exists()).toBe(false)
-    expect(wrapper.find('.lm__toggle').text()).toContain('1/2')
+    expect(wrapper.find('.lm__toggle').text()).toContain('2/3')
   })
 
   it('renames, reorders and deletes own lanes through the lane menu', async () => {
@@ -698,6 +716,22 @@ describe('TimelineView scales, views and lanes', () => {
     expect(useToastStore().current?.text).toContain('1 個事件已位移')
     expect(useToastStore().current?.text).toContain('1 個事件未能位移')
     expect(wrapper.find('[data-event-id="b"]').attributes('aria-pressed')).toBe('true')
+  })
+
+  it('marks every blocked event, and clears the marks when the selection moves elsewhere', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(416, 1), 'l1'), ev('c', 'C', day(417, 1), 'l1'), ev('u', '舊塔的火', null, null)]
+    vi.mocked(updateEvent).mockResolvedValueOnce({ ...ev('u', '舊塔的火', day(416, 1), 'l1').event, moved: [], blocked: ['b', 'c'] })
+    const { wrapper } = await mountView()
+    stubTracks()
+    const chip = wrapper.findAll('.tlv__tray .nl-tag').find((b) => b.text() === '舊塔的火')!
+    await fire(chip, 'pointerdown', 10)
+    await fire(chip, 'pointermove', 300)
+    await fire(chip, 'pointerup', 300)
+    await flushPromises()
+    expect(wrapper.findAll('.tlv__ev--blocked').map((el) => el.attributes('data-event-id'))).toEqual(['b', 'c'])
+    await wrapper.find('[data-event-id="a"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.tlv__ev--blocked')).toHaveLength(0)
   })
 
   it('schedules an inherited unscheduled event by overriding its date and lane', async () => {

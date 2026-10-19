@@ -232,20 +232,17 @@ const knownLaneIds = computed(() => new Set(lanes.value.map((lane) => lane.id)))
 function laneKeyOf(laneId: string | null): string {
   return laneId !== null && knownLaneIds.value.has(laneId) ? laneId : NONE_LANE
 }
-/** An empty unassigned rail, for a draft that would be the rail's first event. */
+/** The unassigned rail while no scheduled event sits on it. */
 const EMPTY_NONE_RAIL: LaneLayout = { laneId: null, items: [], rows: 1, rowTops: [0], height: DEFAULT_ROW_PITCH }
 const visibleLanes = computed(() => {
   const rails = [...layout.value.lanes]
-  if (draftGhost.value?.laneId === null && !rails.some((lane) => lane.laneId === null)) rails.push(EMPTY_NONE_RAIL)
+  if (!rails.some((lane) => lane.laneId === null)) rails.push(EMPTY_NONE_RAIL)
   return rails.filter((lane) => !hiddenLanes.value.includes(laneKeyOf(lane.laneId)))
 })
-const laneOptions = computed<LaneOption[]>(() => {
-  const options: LaneOption[] = lanes.value.map((lane) => ({ key: lane.id, name: lane.name, origin: lane.origin }))
-  if (layout.value.lanes.some((lane) => lane.laneId === null)) {
-    options.push({ key: NONE_LANE, name: label('未分軌', 'No lane'), origin: 'none' })
-  }
-  return options
-})
+const laneOptions = computed<LaneOption[]>(() => [
+  ...lanes.value.map((lane) => ({ key: lane.id, name: lane.name, origin: lane.origin })),
+  { key: NONE_LANE, name: label('未分軌', 'No lane'), origin: 'none' },
+])
 const listItems = computed(() =>
   sortEvents(
     events.value.filter((e) => !hiddenLanes.value.includes(laneKeyOf(e.event.laneId))),
@@ -514,6 +511,11 @@ async function cancel() {
 function startEdit() {
   if (selected.value) mode.value = 'edit'
 }
+
+/** Blocked marks stay until the selection moves, except onto the first blocked event that a shift selects. */
+watch(selectedId, (id) => {
+  if (id !== links.blocked[0]) links.clearBlocked()
+})
 
 /** Reports a write's moved and blocked events. The first blocked event becomes the selection. */
 function noteShifts(write: EventWrite) {
@@ -796,7 +798,6 @@ onMounted(async () => {
           @update:view="view = $event as ViewMode"
         />
         <LaneMenu
-          v-if="laneOptions.length"
           :lanes="laneOptions"
           :hidden="hiddenLanes"
           @toggle="toggleLane"
@@ -935,6 +936,7 @@ onMounted(async () => {
                   'tlv__ev--point': !item.event.event.end,
                   'tlv__ev--ghosted': isDragging(item.event.event.id) || isShadowed(item.event.event.id),
                   'tlv__ev--moved': links.moved.includes(item.event.event.id),
+                  'tlv__ev--blocked': links.blocked.includes(item.event.event.id),
                 }"
                 :style="{
                   left: `${item.x}px`,
@@ -1142,6 +1144,7 @@ onMounted(async () => {
 .tlv__ev { position: absolute; display: flex; align-items: center; gap: 6px; max-width: 100%; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; cursor: grab; }
 .tlv__ev--ghosted { opacity: 0.4; }
 @media (prefers-reduced-motion: no-preference) { .tlv__ev--moved { outline: 2px solid var(--accent); outline-offset: 2px; } }
+.tlv__ev--blocked { outline: 2px solid var(--danger); outline-offset: 2px; }
 .tlv__handle { position: absolute; top: 0; bottom: 0; z-index: 1; display: flex; align-items: center; justify-content: center; width: 8px; cursor: ew-resize; opacity: 0; }
 .tlv__handle--start { left: 0; }
 .tlv__handle--end { right: 0; }

@@ -136,6 +136,11 @@ describe('TimelineEventForm', () => {
     expect(draft.start.hour).toBe(0)
   })
 
+  it('offers the no-lane choice first, beside the project lanes', () => {
+    const lane = mountForm().findAll('select').find((s) => s.find('option').text().includes('No lane'))!
+    expect(lane.findAll('option').map((o) => (o.element as HTMLOptionElement).value)).toEqual(['', 'l1'])
+  })
+
   it('locks the steppers and inputs of a view-only event', () => {
     const wrapper = mountForm('view')
     expect(stepper(wrapper, '增加', '開始', '年').attributes('disabled')).toBeDefined()
