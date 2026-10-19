@@ -37,6 +37,8 @@ const bilingual = useLabel()
 const controlId = useId()
 const session = useSessionStore()
 const inherited = computed(() => props.state === 'inherited')
+// Date fields draw their own name and required mark in the collapse toggle.
+const dated = computed(() => props.kind === 'DATE' || props.kind === 'DATE_RANGE')
 // Group or project follows the open view; an overridden field is always its own origin.
 const origin = computed<Origin>(() => {
   if (props.timeline) return 'timeline'
@@ -61,7 +63,7 @@ const typeText = computed(() =>
 <template>
   <div class="nl-slot">
     <div class="nl-slot__head">
-      <label class="nl-slot__label" :for="controlId">{{ label }}<span v-if="required" class="nl-slot__req" aria-hidden="true"> *</span></label>
+      <label v-if="!dated" class="nl-slot__label" :for="controlId">{{ label }}<span v-if="required" class="nl-slot__req" aria-hidden="true"> *</span></label>
       <span class="nl-slot__type">{{ typeText }}</span>
     </div>
     <div class="nl-slot__state">
@@ -78,6 +80,9 @@ const typeText = computed(() =>
         :disabled="inherited"
         :invalid="!!error"
         :lookup="lookup"
+        :field-name="label"
+        :required="required"
+        :locked="timeline"
         @update:model-value="emit('update:modelValue', $event)"
       />
     </div>

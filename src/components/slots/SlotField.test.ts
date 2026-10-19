@@ -14,7 +14,8 @@ beforeEach(() => {
 vi.mock('./index', async () => {
   const { defineComponent, h } = await import('vue')
   const TestInput = defineComponent({
-    props: ['modelValue', 'options', 'inputId', 'disabled', 'invalid', 'lookup'],
+    name: 'TestInput',
+    props: ['modelValue', 'options', 'inputId', 'disabled', 'invalid', 'lookup', 'fieldName', 'required', 'locked'],
     emits: ['update:modelValue'],
     setup(props, { emit }) {
       return () =>
@@ -168,5 +169,19 @@ describe('SlotField time slot', () => {
     const wrapper = mountSlot({ timeline: true, state: 'inherited', groupName: '群組' })
     expect(wrapper.find('.ob--timeline').text()).toBe('時間軸 Timeline')
     expect(wrapper.find('.ob--group').exists()).toBe(false)
+  })
+
+  it('gives a date field its name and drops the label, which would point at nothing', () => {
+    const wrapper = mountSlot({ kind: 'DATE', label: '出生 Born', required: true })
+    expect(wrapper.find('label').exists()).toBe(false)
+    const field = wrapper.findComponent({ name: 'TestInput' })
+    expect(field.props('fieldName')).toBe('出生 Born')
+    expect(field.props('required')).toBe(true)
+  })
+
+  it('locks the time field whatever its inherited or overridden state', () => {
+    const field = mountSlot({ kind: 'DATE_RANGE', timeline: true, state: 'overridden' }).findComponent({ name: 'TestInput' })
+    expect(field.props('locked')).toBe(true)
+    expect(mountSlot({ kind: 'DATE_RANGE' }).findComponent({ name: 'TestInput' }).props('locked')).toBeFalsy()
   })
 })
