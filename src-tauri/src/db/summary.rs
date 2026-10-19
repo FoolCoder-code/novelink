@@ -494,6 +494,7 @@ mod tests {
         event_entries::create_event(
             &conn,
             &event_entries::EventInput {
+                ruleset_id: Some("gregorian".into()),
                 title: "E".into(),
                 lane_id: None,
                 start: None,

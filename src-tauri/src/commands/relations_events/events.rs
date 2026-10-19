@@ -155,6 +155,7 @@ mod tests {
 
     fn scheduled(title: &str, lane_id: Option<String>, year: i64) -> EventInput {
         EventInput {
+            ruleset_id: Some("gregorian".into()),
             title: title.into(),
             lane_id,
             start: Some(EventDate {
@@ -175,6 +176,7 @@ mod tests {
 
     fn unscheduled(title: &str) -> EventInput {
         EventInput {
+            ruleset_id: Some("gregorian".into()),
             start: None,
             precision: None,
             ..scheduled(title, None, 0)

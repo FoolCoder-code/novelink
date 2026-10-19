@@ -87,6 +87,7 @@ fn build(work: &Path, config_dir: &Path) -> Res<()> {
     create_event(
         &gconn,
         &EventInput {
+            ruleset_id: Some("gregorian".into()),
             title: "城市大火".into(),
             lane_id: Some(history.id.clone()),
             start: Some(EventDate { year: 1919, month: Some(7), day: None, hour: None }),
@@ -146,6 +147,7 @@ fn build(work: &Path, config_dir: &Path) -> Res<()> {
         create_event(
             &pconn,
             &EventInput {
+                ruleset_id: Some("gregorian".into()),
                 title: title.into(),
                 lane_id: Some(timeline.id.clone()),
                 start: Some(EventDate { year: 1921, month: Some(10), day: Some(day), hour: None }),

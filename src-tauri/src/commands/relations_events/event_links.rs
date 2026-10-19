@@ -67,6 +67,7 @@ mod tests {
     fn dated(title: &str, hour: i64) -> EventInput {
         let at = |h| EventDate { year: 417, month: Some(3), day: Some(1), hour: Some(h) };
         EventInput {
+            ruleset_id: Some("gregorian".into()),
             title: title.into(),
             lane_id: None,
             start: Some(at(hour)),

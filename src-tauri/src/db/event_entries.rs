@@ -8,7 +8,9 @@ use rusqlite::{params, Connection, OptionalExtension, Params, Row};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 
+use super::calendar::{event_ruleset, GREGORIAN_ID};
 use super::date_range::{normalize_span, DateRange};
+use super::effective_events::list_effective_lanes;
 use super::effective_entries::{
     ensure_group_entry, get_effective_entry, group_available, list_effective_entries,
     EffectiveEntry, EntrySource, GROUP_ONLY, MAX_NAME_CHARS,
@@ -40,6 +42,7 @@ pub struct Event {
     pub id: String,
     pub title: String,
     pub lane_id: Option<String>,
+    pub ruleset_id: Option<String>,
     pub start: Option<EventDate>,
     pub end: Option<EventDate>,
     pub precision: Option<Precision>,
@@ -57,6 +60,8 @@ pub struct Event {
 pub struct EventInput {
     pub title: String,
     pub lane_id: Option<String>,
+    /// Required on create. A stored event with none is Gregorian.
+    pub ruleset_id: Option<String>,
     pub start: Option<EventDate>,
     pub end: Option<EventDate>,
     pub precision: Option<Precision>,
@@ -131,6 +136,7 @@ fn to_input(event: &Event) -> EventInput {
     EventInput {
         title: event.title.clone(),
         lane_id: event.lane_id.clone(),
+        ruleset_id: event.ruleset_id.clone(),
         start: event.start.clone(),
         end: event.end.clone(),
         precision: event.precision,
@@ -446,6 +452,19 @@ fn load_facts(conn: &Connection, entries: &[EffectiveEntry], slots: &Slots) -> R
     Ok(facts)
 }
 
+/// The event's calendar must exist and be visible, and match its lane's calendar when it has a lane.
+pub(crate) fn ensure_event_calendar(conn: &Connection, ruleset_id: Option<&str>, lane_id: Option<&str>) -> Result<()> {
+    event_ruleset(conn, ruleset_id)?;
+    let Some(lane) = lane_id else {
+        return Ok(());
+    };
+    let lane_calendar = list_effective_lanes(conn)?.into_iter().find(|l| l.id == lane).map(|l| l.ruleset_id);
+    if lane_calendar.as_deref() == Some(ruleset_id.unwrap_or(GREGORIAN_ID)) {
+        return Ok(());
+    }
+    Err(invalid("事件的曆法必須與軌道相同 The event calendar must match its lane calendar"))
+}
+
 /// Reads one event entry with its values, placement and overrides.
 fn read_event(conn: &Connection, entry: EffectiveEntry, slots: &Slots) -> Result<EffectiveEvent> {
     let facts = load_facts(conn, std::slice::from_ref(&entry), slots)?;
@@ -472,6 +491,7 @@ fn read_from(facts: &EventFacts, entry: EffectiveEntry, slots: &Slots) -> Effect
     };
     let event = Event {
         lane_id: facts.lanes.get(&entry.id).cloned(),
+        ruleset_id: range.ruleset_id.clone(),
         start: range.start,
         end: range.end,
         precision: range.precision,
@@ -633,7 +653,7 @@ fn write_schedule(tx: &Connection, entry_id: &str, slots: &Slots, input: &EventI
         start: input.start.clone(),
         end: input.end.clone(),
         precision: input.precision,
-        ruleset_id: None,
+        ruleset_id: input.ruleset_id.clone(),
     };
     set_own_value(tx, entry_id, required(&slots.when)?, Some(to_json(&range)?))?;
     set_placement(tx, entry_id, input.lane_id.as_deref())
@@ -665,7 +685,9 @@ pub fn create_event(conn: &Connection, input: &EventInput) -> Result<Event> {
     validate(input)?;
     let tx = begin_write(conn)?;
     let type_id = event_type_id(&tx)?.ok_or_else(|| DbError::NotFound("event type".into()))?;
+    let ruleset_id = input.ruleset_id.as_deref().ok_or_else(|| invalid("event calendar is required 事件需要曆法"))?;
     ensure_lane_exists(&tx, input.lane_id.as_deref())?;
+    ensure_event_calendar(&tx, Some(ruleset_id), input.lane_id.as_deref())?;
     let slots = slots_of(&tx, &type_id)?;
     let entry = create_entry_in(&tx, &type_id, Some(input.title.trim()))?;
     write_fields(&tx, &entry.id, &slots, input)?;
@@ -682,6 +704,7 @@ pub fn update_event(conn: &Connection, id: &str, input: &EventInput) -> Result<E
         return Err(invalid(GROUP_ONLY));
     }
     ensure_lane_exists(&tx, input.lane_id.as_deref())?;
+    ensure_event_calendar(&tx, input.ruleset_id.as_deref(), input.lane_id.as_deref())?;
     let slots = event_entry(&tx, id)?.1;
     let before = event_when(&tx, id)?;
     set_entry_name_in(&tx, id, &input.title)?;
@@ -749,6 +772,8 @@ fn set_field(tx: &Connection, id: &str, slots: &Slots, field: &str, json: &str) 
         "laneId" => {
             let lane: Option<String> = parse(field, json)?;
             ensure_lane_exists(tx, lane.as_deref())?;
+            let calendar = get_effective_event(tx, id)?.event.ruleset_id;
+            ensure_event_calendar(tx, calendar.as_deref(), lane.as_deref())?;
             set_placement_override(tx, id, lane.as_deref())?;
         }
         "locationEntryId" => {
@@ -857,6 +882,7 @@ mod tests {
     use super::*;
     use crate::db::entries::create_entry;
     use crate::db::events::{create_lane, delete_lane};
+    use crate::db::calendar::{create_ruleset, Month, RulesetInput};
     use crate::db::open::{create_group, create_project, meta_get, open_group, open_project, GroupStatus};
     use crate::db::types::{list_types, seed_builtin_types};
     use rusqlite::trace::{TraceEvent, TraceEventCodes};
@@ -884,6 +910,7 @@ mod tests {
 
     fn input(title: &str) -> EventInput {
         EventInput {
+            ruleset_id: Some("gregorian".into()),
             title: title.to_string(),
             lane_id: None,
             start: None,
@@ -899,6 +926,7 @@ mod tests {
 
     fn scheduled(title: &str, start: EventDate) -> EventInput {
         EventInput {
+            ruleset_id: Some("gregorian".into()),
             start: Some(start),
             precision: Some(Precision::Day),
             ..input(title)
@@ -947,6 +975,7 @@ mod tests {
         let event = create_event(
             &group,
             &EventInput {
+                ruleset_id: Some("gregorian".into()),
                 lane_id: Some(lane1.clone()),
                 end: Some(date(1850, Some(6), Some(5))),
                 precision: Some(Precision::Day),
@@ -986,6 +1015,72 @@ mod tests {
         assert!(matches!(result, Err(DbError::Invalid(_))), "{result:?}");
     }
 
+    /// A group calendar of one 10-day month, so its lanes and events differ from Gregorian.
+    fn dune_calendar(conn: &Connection) -> String {
+        create_ruleset(
+            conn,
+            &RulesetInput {
+                name: "Dune".into(),
+                hours_per_day: 24,
+                minutes_per_hour: 60,
+                offset_hours: 0,
+                months: vec![Month { name: "a".into(), days: 10 }],
+            },
+        )
+        .unwrap()
+        .id
+    }
+
+    #[test]
+    fn event_calendar_is_required_and_must_match_its_lane() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _, _) = fresh_group(dir.path());
+        let dune = dune_calendar(&conn);
+        let greg_lane = create_lane(&conn, "G", "circle", None, "gregorian").unwrap().id;
+        let dune_lane = create_lane(&conn, "D", "circle", None, &dune).unwrap().id;
+        let when = date(1200, Some(1), Some(2));
+        assert_invalid(create_event(&conn, &EventInput { ruleset_id: None, ..scheduled("N", when.clone()) }));
+        assert!(matches!(
+            create_event(&conn, &EventInput { ruleset_id: Some("missing".into()), ..scheduled("N", when.clone()) }),
+            Err(DbError::NotFound(_))
+        ));
+        assert_invalid(create_event(&conn, &EventInput { lane_id: Some(dune_lane.clone()), ..scheduled("X", when.clone()) }));
+        let on_lane = create_event(
+            &conn,
+            &EventInput { ruleset_id: Some(dune.clone()), lane_id: Some(dune_lane.clone()), ..scheduled("Y", when.clone()) },
+        )
+        .unwrap();
+        assert_eq!(on_lane.ruleset_id.as_deref(), Some(dune.as_str()));
+        assert_invalid(update_event(
+            &conn,
+            &on_lane.id,
+            &EventInput { ruleset_id: Some("gregorian".into()), lane_id: Some(dune_lane.clone()), ..scheduled("Y", when.clone()) },
+        ));
+        let on_greg = create_event(
+            &conn,
+            &EventInput { lane_id: Some(greg_lane), ..scheduled("Z", when.clone()) },
+        )
+        .unwrap();
+        assert_eq!(on_greg.ruleset_id.as_deref(), Some("gregorian"));
+        let unassigned = create_event(&conn, &EventInput { ruleset_id: Some(dune), ..scheduled("U", when) }).unwrap();
+        assert_eq!(unassigned.lane_id, None);
+    }
+
+    #[test]
+    fn a_lane_override_must_match_the_group_event_calendar() {
+        let f = fixture();
+        let dune = dune_calendar(&f.group);
+        let dune_lane = create_lane(&f.group, "D", "circle", None, &dune).unwrap().id;
+        let project = attached(&f);
+        assert_invalid(apply_event_overrides(
+            &project,
+            &f.event,
+            &set_of(&[("laneId", &serde_json::to_string(&dune_lane).unwrap())]),
+            &[],
+        ));
+        assert_eq!(get_effective_event(&project, &f.event).unwrap().event.lane_id, Some(f.lane1.clone()));
+    }
+
     #[test]
     fn update_keeps_participants_place_and_description() {
         let dir = tempfile::tempdir().unwrap();
@@ -1000,6 +1095,7 @@ mod tests {
         let id = create_event(
             &conn,
             &EventInput {
+                ruleset_id: Some("gregorian".into()),
                 lane_id: Some(lane.id.clone()),
                 location_entry_id: Some(place.clone()),
                 description: Some("desc".into()),
@@ -1013,6 +1109,7 @@ mod tests {
             &conn,
             &id,
             &EventInput {
+                ruleset_id: Some("gregorian".into()),
                 title: "Renamed".into(),
                 ..scheduled("Battle", date(1851, Some(1), Some(1)))
             },
@@ -1039,6 +1136,7 @@ mod tests {
         let created = create_event(
             &conn,
             &EventInput {
+                ruleset_id: Some("gregorian".into()),
                 lane_id: Some(lane.id.clone()),
                 location_entry_id: Some(place.clone()),
                 description: Some("desc".into()),
@@ -1098,6 +1196,7 @@ mod tests {
     impl WithPrecision for EventInput {
         fn with_precision(self, precision: Precision) -> Self {
             EventInput {
+                ruleset_id: Some("gregorian".into()),
                 precision: Some(precision),
                 ..self
             }
@@ -1112,6 +1211,7 @@ mod tests {
         create_event(
             &conn,
             &EventInput {
+                ruleset_id: Some("gregorian".into()),
                 lane_id: Some(lane.id.clone()),
                 ..input("A")
             },
@@ -1157,6 +1257,7 @@ mod tests {
         let created = create_event(
             &conn,
             &EventInput {
+                ruleset_id: Some("gregorian".into()),
                 lane_id: Some(lane.id.clone()),
                 ..input("A")
             },
@@ -1185,6 +1286,7 @@ mod tests {
         assert_invalid(create_event(
             &conn,
             &EventInput {
+                ruleset_id: Some("gregorian".into()),
                 lane_id: Some("missing".into()),
                 ..input("X")
             },
@@ -1193,6 +1295,7 @@ mod tests {
             &conn,
             &created.id,
             &EventInput {
+                ruleset_id: Some("gregorian".into()),
                 end: Some(date(1199, None, None)),
                 ..scheduled("Changed", date(1200, None, None)).with_precision(Precision::Year)
             },
@@ -1348,6 +1451,7 @@ mod tests {
         let own = create_event(
             &conn,
             &EventInput {
+                ruleset_id: Some("gregorian".into()),
                 lane_id: Some(own_lane.id.clone()),
                 ..input("Mine")
             },
@@ -1425,6 +1529,7 @@ mod tests {
         let gap = create_event(
             &conn,
             &EventInput {
+                ruleset_id: Some("gregorian".into()),
                 start: Some(date(1200, None, Some(3))),
                 precision: Some(Precision::Year),
                 ..input("Gap")
@@ -1435,6 +1540,7 @@ mod tests {
         let no_precision = create_event(
             &conn,
             &EventInput {
+                ruleset_id: Some("gregorian".into()),
                 start: Some(year_only.clone()),
                 ..input("NoPrecision")
             },
@@ -1444,6 +1550,7 @@ mod tests {
         assert_invalid(create_event(
             &conn,
             &EventInput {
+                ruleset_id: Some("gregorian".into()),
                 end: Some(year_only.clone()),
                 ..input("EndOnly")
             },
@@ -1451,6 +1558,7 @@ mod tests {
         assert_invalid(create_event(
             &conn,
             &EventInput {
+                ruleset_id: Some("gregorian".into()),
                 precision: Some(Precision::Year),
                 ..input("Unscheduled")
             },
@@ -1458,6 +1566,7 @@ mod tests {
         assert_invalid(create_event(
             &conn,
             &EventInput {
+                ruleset_id: Some("gregorian".into()),
                 start: Some(date(1200, Some(5), None)),
                 end: Some(date(1200, Some(4), None)),
                 precision: Some(Precision::Month),
@@ -1472,6 +1581,7 @@ mod tests {
         let same_day = create_event(
             &conn,
             &EventInput {
+                ruleset_id: Some("gregorian".into()),
                 end: Some(date(1200, Some(1), Some(1))),
                 ..scheduled("Same", date(1200, Some(1), Some(1)))
             },
@@ -1487,6 +1597,7 @@ mod tests {
         let created = create_event(
             &conn,
             &EventInput {
+                ruleset_id: Some("gregorian".into()),
                 lane_id: Some(lane.id.clone()),
                 ..input("Kept")
             },
@@ -1496,6 +1607,7 @@ mod tests {
             &conn,
             &created.id,
             &EventInput {
+                ruleset_id: Some("gregorian".into()),
                 lane_id: Some("missing".into()),
                 ..input("Changed")
             },
@@ -1521,6 +1633,7 @@ mod tests {
         let undated = create_event(
             &conn,
             &EventInput {
+                ruleset_id: Some("gregorian".into()),
                 description: Some("note".into()),
                 ..input("Rumour")
             },
@@ -1544,6 +1657,7 @@ mod tests {
         let created = create_event(
             &conn,
             &EventInput {
+                ruleset_id: Some("gregorian".into()),
                 participants: vec![b.clone(), a.clone(), b.clone()],
                 ..input("E")
             },
@@ -1564,6 +1678,7 @@ mod tests {
         let feast = create_event(
             &conn,
             &EventInput {
+                ruleset_id: Some("gregorian".into()),
                 lane_id: Some(f.lane2.clone()),
                 location_entry_id: Some(place.clone()),
                 participants: vec![f.ann.clone()],
@@ -1901,6 +2016,7 @@ mod tests {
         let own = create_event(
             &f.group,
             &EventInput {
+                ruleset_id: Some("gregorian".into()),
                 lane_id: Some(lane.id.clone()),
                 ..input("Own")
             },
@@ -1921,6 +2037,7 @@ mod tests {
         let feast = create_event(
             &f.group,
             &EventInput {
+                ruleset_id: Some("gregorian".into()),
                 location_entry_id: Some(hall.clone()),
                 ..input("Feast")
             },
@@ -2005,6 +2122,7 @@ mod tests {
         let mut group_events = Vec::new();
         for i in 0..n {
             let event = EventInput {
+                ruleset_id: Some("gregorian".into()),
                 lane_id: Some(glane.clone()),
                 location_entry_id: Some(hall.clone()),
                 description: Some(format!("g{i}")),
@@ -2024,6 +2142,7 @@ mod tests {
         }
         for i in 0..n {
             let event = EventInput {
+                ruleset_id: Some("gregorian".into()),
                 lane_id: Some(plane.clone()),
                 location_entry_id: Some(hall.clone()),
                 participants: vec![ann.clone()],
