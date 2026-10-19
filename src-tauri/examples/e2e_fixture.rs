@@ -83,7 +83,7 @@ fn build(work: &Path, config_dir: &Path) -> Res<()> {
     create_entry(&gconn, &character, Some("陳雨"))?;
     create_entry(&gconn, &location, Some("舊車站"))?;
 
-    let history = create_lane(&gconn, "歷史")?;
+    let history = create_lane(&gconn, "歷史", "circle", None)?;
     create_event(
         &gconn,
         &EventInput {
@@ -141,7 +141,7 @@ fn build(work: &Path, config_dir: &Path) -> Res<()> {
         replace_mentions(&pconn, &scene_ids[i], &[mention])?;
     }
 
-    let timeline = create_lane(&pconn, "主線")?;
+    let timeline = create_lane(&pconn, "主線", "circle", None)?;
     for (title, day, scene) in [("雨夜抵達車站", 3, &scene_ids[0]), ("旅館重逢", 4, &scene_ids[1])] {
         create_event(
             &pconn,
