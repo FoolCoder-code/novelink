@@ -8,6 +8,7 @@ import { pickerAction, setPickerKeyMap } from '@/mention/pickerKeys'
 import { useKeybindsStore } from '@/stores/keybinds'
 import { getTypeHealth } from '@/api/world'
 import { useDbStore } from '@/stores/db'
+import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
 import { usePageStatusStore } from '@/stores/pageStatus'
 import { useSessionStore } from '@/stores/session'
@@ -178,6 +179,56 @@ describe('App keybinds', () => {
     await flushPromises()
     expect(pickerAction(new KeyboardEvent('keydown', { key: 'j', ctrlKey: true }))).toBe('down')
     expect(pickerAction(new KeyboardEvent('keydown', { key: 'ArrowDown' }))).toBeNull()
+  })
+})
+
+function pressCtrl(key: string, target: EventTarget = window) {
+  const event = new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true })
+  target.dispatchEvent(event)
+  return flushPromises()
+}
+
+describe('App page switch keybinds', () => {
+  it('switches to the nav rail page at the pressed position with a session', async () => {
+    const { router } = await mountAt('/overview', projectSession)
+    await pressCtrl('3')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/db'))
+    await pressCtrl('5')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/graph'))
+  })
+
+  it('works while focus is in a text field', async () => {
+    const { router } = await mountAt('/overview', projectSession)
+    const input = document.createElement('input')
+    document.body.append(input)
+    await pressCtrl('2', input)
+    input.remove()
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/write'))
+  })
+
+  it('does nothing with no session, where the nav rail has no pages', async () => {
+    const { router } = await mountAt('/projects', null)
+    await pressCtrl('1')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/projects'))
+  })
+
+  it('uses the group pages, so Ctrl+5 does nothing in a group window', async () => {
+    const { router } = await mountAt('/group/db', groupSession)
+    await pressCtrl('1')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/group/overview'))
+    await pressCtrl('5')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/group/overview'))
+  })
+
+  it('does not switch while a confirmation is open', async () => {
+    const { router } = await mountAt('/overview', projectSession)
+    const asked = useConfirmStore().ask({ title: 'T', text: 'X', confirmLabel: 'OK', danger: false })
+    await pressCtrl('3')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/overview'))
+    useConfirmStore().answer(false)
+    await asked
+    await pressCtrl('3')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/db'))
   })
 })
 

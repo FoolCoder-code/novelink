@@ -1,7 +1,9 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, h } from 'vue'
-import { useShortcut } from './useShortcut'
+import { useKeybindShortcut, useShortcut } from './useShortcut'
+import { PAGE_SWITCH_ACTIONS } from '@/stores/keybinds'
 
 function mountWith(handler: (event: KeyboardEvent) => void) {
   const Host = defineComponent({
@@ -47,6 +49,42 @@ describe('useShortcut', () => {
     const wrapper = mountWith(handler)
     wrapper.unmount()
     press({ key: 'k', ctrlKey: true })
+    expect(handler).not.toHaveBeenCalled()
+  })
+})
+
+describe('useKeybindShortcut', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+
+  function mountKeybind(handler: (action: string, event: KeyboardEvent) => void) {
+    const Host = defineComponent({
+      setup() {
+        useKeybindShortcut(PAGE_SWITCH_ACTIONS, handler)
+        return () => h('div')
+      },
+    })
+    return mount(Host)
+  }
+
+  it('calls the handler with the action whose binding matches the key', () => {
+    const handler = vi.fn()
+    mountKeybind(handler)
+    press({ key: '3', ctrlKey: true })
+    expect(handler).toHaveBeenCalledWith('pageSwitch.3', expect.any(KeyboardEvent))
+  })
+
+  it('ignores keys without the binding modifier', () => {
+    const handler = vi.fn()
+    mountKeybind(handler)
+    press({ key: '3' })
+    expect(handler).not.toHaveBeenCalled()
+  })
+
+  it('skips an event that a handler already prevented', () => {
+    const handler = vi.fn()
+    mountKeybind(handler)
+    window.addEventListener('keydown', (event) => event.preventDefault(), { once: true, capture: true })
+    press({ key: '3', ctrlKey: true })
     expect(handler).not.toHaveBeenCalled()
   })
 })
