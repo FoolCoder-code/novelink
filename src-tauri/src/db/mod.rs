@@ -4,6 +4,7 @@
 pub mod effective_entries;
 pub mod effective_events;
 pub mod event_entries;
+pub mod event_links;
 pub mod effective_types;
 pub mod entry_move;
 pub mod calendar;

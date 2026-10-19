@@ -109,6 +109,22 @@ export interface EventInput {
   participants: string[]
 }
 
+/** An event after an own write. `moved` lists events the write shifted, `blocked` those it could not shift. */
+export interface EventWrite extends Event {
+  moved?: string[]
+  blocked?: string[]
+}
+
+export type EventSide = 'start' | 'end'
+
+export interface EventLink {
+  id: string
+  aEntryId: string
+  aSide: EventSide
+  bEntryId: string
+  bSide: EventSide
+}
+
 export type EventSource = 'own' | 'group' | 'overridden'
 
 export interface EffectiveEvent {
@@ -206,8 +222,25 @@ export async function createEvent(input: EventInput): Promise<Event> {
   return recordSaved(call<Event>('event_create', { input }))
 }
 
-export async function updateEvent(id: string, input: EventInput): Promise<Event> {
-  return recordSaved(call<Event>('event_update', { id, input }))
+export async function updateEvent(id: string, input: EventInput): Promise<EventWrite> {
+  return recordSaved(call<EventWrite>('event_update', { id, input }))
+}
+
+export async function listEventLinks(): Promise<EventLink[]> {
+  return call<EventLink[]>('event_link_list')
+}
+
+export async function createEventLink(
+  aEntryId: string,
+  aSide: EventSide,
+  bEntryId: string,
+  bSide: EventSide,
+): Promise<EventLink> {
+  return recordSaved(call<EventLink>('event_link_create', { aEntryId, aSide, bEntryId, bSide }))
+}
+
+export async function deleteEventLink(id: string): Promise<void> {
+  return recordSaved(call<void>('event_link_delete', { id }))
 }
 
 export async function deleteEvent(id: string): Promise<void> {
