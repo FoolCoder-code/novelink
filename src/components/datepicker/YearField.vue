@@ -20,13 +20,21 @@ const toast = useToastStore()
 const id = useId()
 const captionId = `${id}-caption`
 
-const BACK = [-1000, -100, -10, -1]
-const FORWARD = [1, 10, 100, 1000]
+/** Grid order: plus row, then minus row, so each minus sits under its plus. */
+const STEPS = [1, 10, 100, 1000, -1, -10, -100, -1000]
 const off = computed(() => Boolean(props.disabled || props.locked))
 /** Text being typed. Null when the field shows the value. */
 const draft = ref<string | null>(null)
 const shown = computed(() => draft.value ?? String(props.modelValue ?? 0))
 const flagged = computed(() => Boolean(props.invalid) || (draft.value !== null && parseYear(draft.value) === null))
+
+function stepLabel(delta: number) {
+  const n = Math.abs(delta)
+  const unit = n === 1 ? 'year' : 'years'
+  return delta > 0
+    ? label(`加 ${n} 年`, `Add ${n} ${unit}`)
+    : label(`減 ${n} 年`, `Subtract ${n} ${unit}`)
+}
 
 function jump(delta: number) {
   if (off.value) return
@@ -46,19 +54,9 @@ function commit() {
 </script>
 
 <template>
-  <div class="yf" :class="{ 'is-off': off }">
+  <div class="yf" role="group" :aria-labelledby="captionId" :class="{ 'is-off': off }">
     <span :id="captionId" class="yf__caption">{{ label('年份', 'Year') }}</span>
     <div class="yf__row">
-      <button
-        v-for="n in BACK"
-        :key="n"
-        type="button"
-        class="nl-btn nl-btn--xs nl-btn--ghost yf__step"
-        tabindex="-1"
-        :aria-label="`${label('年份', 'Year')} ${n}`"
-        :disabled="off"
-        @click="jump(n)"
-      >{{ n }}</button>
       <input
         :id="inputId ?? id"
         class="nl-input yf__num"
@@ -75,26 +73,29 @@ function commit() {
         @keydown.esc="draft = null"
         @blur="commit"
       />
-      <button
-        v-for="n in FORWARD"
-        :key="n"
-        type="button"
-        class="nl-btn nl-btn--xs nl-btn--ghost yf__step"
-        tabindex="-1"
-        :aria-label="`${label('年份', 'Year')} +${n}`"
-        :disabled="off"
-        @click="jump(n)"
-      >+{{ n }}</button>
+      <div class="yf__steps">
+        <button
+          v-for="n in STEPS"
+          :key="n"
+          type="button"
+          class="nl-btn nl-btn--xs nl-btn--ghost yf__step"
+          tabindex="-1"
+          :aria-label="stepLabel(n)"
+          :disabled="off"
+          @click="jump(n)"
+        >{{ n > 0 ? `+${n}` : n }}</button>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-.yf { display: grid; justify-items: center; gap: var(--space-1); min-width: 0; }
+.yf { display: grid; justify-items: start; gap: var(--space-1); min-width: 0; }
 .yf__caption { font-size: 11px; line-height: 16px; color: var(--ink-muted); }
-.yf__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-1); }
-.yf__step { min-width: 0; padding: 0 var(--space-2); font-family: var(--font-mono); font-size: 11px; }
-.yf__num { width: 8ch; height: var(--control-lg); padding: 0 var(--space-2); font-family: var(--font-mono); font-size: 22px; text-align: center; font-variant-numeric: tabular-nums; }
+.yf__row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.yf__steps { display: grid; flex: none; grid-template-columns: repeat(4, 40px); gap: var(--space-1); }
+.yf__step { width: 40px; min-width: 0; padding: 0; font-family: var(--font-mono); font-size: 11px; }
+.yf__num { flex: 0 1 8ch; min-width: 0; height: var(--control-lg); padding: 0 var(--space-2); font-family: var(--font-mono); font-size: 22px; text-align: center; font-variant-numeric: tabular-nums; }
 .yf__num.is-dim, .yf.is-off .yf__num { color: var(--ink-disabled); }
 .yf__num[aria-invalid='true'] { border-color: var(--danger); }
 </style>
