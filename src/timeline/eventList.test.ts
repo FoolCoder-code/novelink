@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { EffectiveEvent, Event, EventDate, EventSource, Lane } from '@/api/timeline'
 import {
   arrangeEvents,
+  calendarsOf,
   DEFAULT_QUERY,
   filterEvents,
   groupEvents,
@@ -157,5 +158,32 @@ describe('arrangeEvents', () => {
 
   it('returns an empty list when the filters match nothing', () => {
     expect(arrangeEvents(items, query({ text: 'zzz', group: 'origin' }), lanes, true)).toEqual([])
+  })
+})
+
+describe('calendar filter', () => {
+  const mars = (id: string, title: string, start: EventDate | null, laneId: string | null) => {
+    const item = ev(id, title, start, laneId)
+    item.event.rulesetId = 'mars'
+    return item
+  }
+  const calendarItems = [...items, mars('m1', 'Ares', d(3), 'l4'), mars('m2', 'Phobos', null, null)]
+  const marsLanes: Lane[] = [...lanes, { rulesetId: 'mars', id: 'l4', name: '火星線', sort: 3, shape: 'circle', color: null, origin: 'own' }]
+
+  it('keeps every event by default', () => {
+    expect(ids(filterEvents(calendarItems, query(), marsLanes, true))).toHaveLength(calendarItems.length)
+  })
+
+  it('keeps only the events of the chosen calendar', () => {
+    expect(ids(filterEvents(calendarItems, query({ calendar: 'mars' }), marsLanes, true))).toEqual(['m1', 'm2'])
+  })
+
+  it('counts a null ruleset as Gregorian', () => {
+    expect(ids(filterEvents(calendarItems, query({ calendar: 'gregorian' }), marsLanes, true))).toEqual(['a', 'b', 'c', 'd', 'e', 'f'])
+  })
+
+  it('lists the calendars of lanes and events once each, Gregorian for null rulesets', () => {
+    expect(calendarsOf(calendarItems, marsLanes)).toEqual(['gregorian', 'mars'])
+    expect(calendarsOf([], [])).toEqual([])
   })
 })

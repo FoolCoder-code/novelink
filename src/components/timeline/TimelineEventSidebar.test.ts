@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
-import { mount } from '@vue/test-utils'
+import { mount, type DOMWrapper } from '@vue/test-utils'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { EffectiveEvent, Event, EventDate, EventSource, Lane } from '@/api/timeline'
 import TimelineOrigin from './TimelineOrigin.vue'
@@ -205,5 +205,109 @@ describe('TimelineEventSidebar spacing', () => {
   it('gives the scrolling list room for the 2px focus ring so it is not clipped', () => {
     expect(declarations('.tls__body')).toMatch(/padding: var\(--space-1\)/)
     expect(declarations('.tls__body')).toMatch(/margin: calc\(var\(--space-1\) \* -1\)/)
+  })
+})
+
+describe('TimelineEventSidebar calendars', () => {
+  const onMars = (item: EffectiveEvent, laneId: string | null) => {
+    item.event.rulesetId = 'mars'
+    item.event.laneId = laneId
+    return item
+  }
+  const calendarLanes: Lane[] = [
+    { rulesetId: 'gregorian', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
+    { rulesetId: 'mars', id: 'l4', name: '火星線', sort: 1, shape: 'circle', color: null, origin: 'own' },
+  ]
+  const calendarEvents = [
+    ev('a', 'Beta', d(5), 'l1'),
+    onMars(ev('m1', 'Ares', d(3), 'l4'), 'l4'),
+    onMars(ev('m2', 'Phobos', null, null), null),
+    ev('d', 'Delta', d(2), 'l1'),
+  ]
+  const calendarNames = { mars: '火星 Mars' }
+
+  function mountCalendars(props: { calendarNames?: Record<string, string> } = {}) {
+    return mount(TimelineEventSidebar, {
+      props: { events: calendarEvents, lanes: calendarLanes, projectScope: false, selectedId: null, ...props },
+    })
+  }
+  const calendarSelect = (wrapper: Wrapper) => wrapper.find('select[aria-label^="曆法"]')
+  const laneSelect = (wrapper: Wrapper) => wrapper.find('select[aria-label^="篩選軌道"]')
+  const optionTexts = (select: DOMWrapper<Element>) => select.findAll('option').map((option) => option.text())
+
+  it('puts the calendar select above the lane select', () => {
+    const wrapper = mountCalendars()
+    const selects = wrapper.findAll('select').map((select) => select.attributes('aria-label'))
+    expect(selects[0]).toMatch(/^曆法/)
+    expect(selects[1]).toMatch(/^篩選軌道/)
+    wrapper.unmount()
+  })
+
+  it('lists all calendars and the calendars used by lanes or events, Gregorian included', () => {
+    const wrapper = mountCalendars({ calendarNames })
+    expect(optionTexts(calendarSelect(wrapper))).toEqual(['全部曆法 All calendars', '公曆 Gregorian', '火星 Mars'])
+    wrapper.unmount()
+  })
+
+  it('names a calendar without a lookup entry by its id, and Gregorian by its built-in name', () => {
+    const wrapper = mountCalendars()
+    expect(optionTexts(calendarSelect(wrapper))).toEqual(['全部曆法 All calendars', '公曆 Gregorian', 'mars'])
+    wrapper.unmount()
+  })
+
+  it('shows every event by default', () => {
+    const wrapper = mountCalendars({ calendarNames })
+    expect(titles(wrapper)).toEqual(['Delta', 'Ares', 'Beta', 'Phobos'])
+    expect(wrapper.find('p.tls__count').text()).toContain('4 事件')
+    wrapper.unmount()
+  })
+
+  it('filters the events to the chosen calendar and counts them', async () => {
+    const wrapper = mountCalendars({ calendarNames })
+    await calendarSelect(wrapper).setValue('mars')
+    expect(titles(wrapper)).toEqual(['Ares', 'Phobos'])
+    expect(wrapper.find('p.tls__count').text()).toContain('2 事件')
+    wrapper.unmount()
+  })
+
+  it('counts events with no ruleset as Gregorian', async () => {
+    const wrapper = mountCalendars({ calendarNames })
+    await calendarSelect(wrapper).setValue('gregorian')
+    expect(titles(wrapper)).toEqual(['Delta', 'Beta'])
+    wrapper.unmount()
+  })
+
+  it('restricts the lane select to the chosen calendar lanes and no-lane', async () => {
+    const wrapper = mountCalendars({ calendarNames })
+    await calendarSelect(wrapper).setValue('mars')
+    expect(optionTexts(laneSelect(wrapper))).toEqual(['全部軌道 All lanes', '火星線', '未分軌 No lane'])
+    await calendarSelect(wrapper).setValue('gregorian')
+    expect(optionTexts(laneSelect(wrapper))).toEqual(['全部軌道 All lanes', '主線', '未分軌 No lane'])
+    wrapper.unmount()
+  })
+
+  it('resets the lane to all lanes when the chosen lane is not in the new calendar', async () => {
+    const wrapper = mountCalendars({ calendarNames })
+    await laneSelect(wrapper).setValue('l1')
+    await calendarSelect(wrapper).setValue('mars')
+    expect((laneSelect(wrapper).element as HTMLSelectElement).value).toBe('all')
+    expect(titles(wrapper)).toEqual(['Ares', 'Phobos'])
+    wrapper.unmount()
+  })
+
+  it('keeps the lane when it belongs to the new calendar or is the no-lane choice', async () => {
+    const wrapper = mountCalendars({ calendarNames })
+    await laneSelect(wrapper).setValue('__none')
+    await calendarSelect(wrapper).setValue('mars')
+    expect((laneSelect(wrapper).element as HTMLSelectElement).value).toBe('__none')
+    expect(titles(wrapper)).toEqual(['Phobos'])
+    wrapper.unmount()
+  })
+
+  it('is keyboard operable as a native select with an accessible name', () => {
+    const wrapper = mountCalendars({ calendarNames })
+    expect(calendarSelect(wrapper).element.tagName).toBe('SELECT')
+    expect(calendarSelect(wrapper).attributes('aria-label')).toBe('曆法 Calendar')
+    wrapper.unmount()
   })
 })
