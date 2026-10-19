@@ -1,6 +1,6 @@
 import type { Event, EventDate, EventInput, EffectiveEvent, Precision } from '@/api/timeline'
+import type { Ruleset } from '@/db/calendar'
 import {
-  clampDay,
   compareDates,
   dateAtIndex,
   finerPrecision,
@@ -11,6 +11,7 @@ import {
   precisionFits,
 } from './date'
 import { draftFromEvent, emptyDraft, type EventDraft, type EventField, type PanelField, type SavePlan } from './draft'
+import { daysIn, GREGORIAN } from './rulesetMath'
 import { precisionOf, unitIndex, unitOfDate, unitStart, type Scale } from './scale'
 
 /** Pointer travel below this many pixels is a click, not a drag. */
@@ -70,62 +71,78 @@ export interface DragResult {
 }
 
 /**
- * The start of scale unit `unit` as a complete date. Units finer than the scale take their first value, or the
- * matching field of `fine` when one is given. The day is clamped to the Gregorian length of its month.
+ * The scale that counts units on `ruleset`. Quarter is month unless the year has twelve months, as in scale.ts.
+ * shortcut: a local copy of scale.ts's resolveScale, export that one instead when this file may touch scale.ts.
  */
-export function dateAtUnit(unit: number, scale: Scale, fine: EventDate | null = null): EventDate {
-  const start = unitStart(unit, scale)
+function unitScaleOn(scale: Scale, ruleset: Ruleset): Scale {
+  return scale === 'quarter' && ruleset.months.length !== 12 ? 'month' : scale
+}
+
+/** Lowers a day that its month does not have. A month past the ruleset's last counts as the last month. */
+function clampDayOn(date: EventDate, ruleset: Ruleset): EventDate {
+  if (date.month === null || date.day === null) return date
+  const slot = Math.min(Math.max(date.month - 1, 0), ruleset.months.length - 1)
+  return { ...date, day: Math.min(date.day, daysIn(ruleset, slot, date.year)) }
+}
+
+/**
+ * The start of scale unit `unit` as a complete date. Units finer than the scale take their first value, or the
+ * matching field of `fine` when one is given. The day is clamped to the length of its month on `ruleset`.
+ */
+export function dateAtUnit(unit: number, scale: Scale, fine: EventDate | null = null, ruleset: Ruleset = GREGORIAN): EventDate {
+  const start = unitStart(unit, scale, ruleset)
   const day = fine?.day ?? 1
   const hour = fine?.hour ?? 0
-  if (scale === 'year') return clampDay({ year: start.year, month: fine?.month ?? 1, day, hour })
-  if (scale === 'quarter') {
+  const resolved = unitScaleOn(scale, ruleset)
+  if (scale === 'year') return clampDayOn({ year: start.year, month: fine?.month ?? 1, day, hour }, ruleset)
+  if (resolved === 'quarter') {
     const monthInQuarter = ((fine?.month ?? 1) - 1) % 3
-    return clampDay({ year: start.year, month: (start.month ?? 1) + monthInQuarter, day, hour })
+    return clampDayOn({ year: start.year, month: (start.month ?? 1) + monthInQuarter, day, hour }, ruleset)
   }
-  if (scale === 'month') return clampDay({ year: start.year, month: start.month, day, hour })
-  if (scale === 'day') return { ...start, hour }
+  if (resolved === 'month') return clampDayOn({ year: start.year, month: start.month, day, hour }, ruleset)
+  if (resolved === 'day') return { ...start, hour }
   return start
 }
 
 /** The unit `unit` itself, or the nearest unit in direction `step` whose date keeps that unit (skips Feb 29-31 and the like). */
-function validUnit(unit: number, scale: Scale, step: 1 | -1, fine: EventDate | null): number {
+function validUnit(unit: number, scale: Scale, step: 1 | -1, fine: EventDate | null, ruleset: Ruleset): number {
   let next = unit
-  while (unitOfDate(dateAtUnit(next, scale, fine), scale) !== next) next += step
+  while (unitOfDate(dateAtUnit(next, scale, fine, ruleset), scale, ruleset) !== next) next += step
   return next
 }
 
 /** A date with its finer units filled in. Its own finer values are kept, so only the nulls change. */
-function complete(date: EventDate, scale: Scale): EventDate {
-  return dateAtUnit(unitOfDate(date, scale), scale, date)
+function complete(date: EventDate, scale: Scale, ruleset: Ruleset): EventDate {
+  return dateAtUnit(unitOfDate(date, scale, ruleset), scale, date, ruleset)
 }
 
-function completeSpan(span: Span, scale: Scale): Span {
-  return { start: complete(span.start, scale), end: span.end && complete(span.end, scale) }
+function completeSpan(span: Span, scale: Scale, ruleset: Ruleset): Span {
+  return { start: complete(span.start, scale, ruleset), end: span.end && complete(span.end, scale, ruleset) }
 }
 
 /** Moves a date by whole scale units. Pointer drags fill the finer units unless `keepFine` is set. */
-export function shiftDate(date: EventDate, units: number, scale: Scale, keepFine = false): EventDate {
-  return dateAtUnit(unitOfDate(date, scale) + units, scale, keepFine ? date : null)
+export function shiftDate(date: EventDate, units: number, scale: Scale, keepFine = false, ruleset: Ruleset = GREGORIAN): EventDate {
+  return dateAtUnit(unitOfDate(date, scale, ruleset) + units, scale, keepFine ? date : null, ruleset)
 }
 
 /** The end that keeps `origin`'s duration from `start`. The duration counts in the finer precision of the two dates. */
-export function endAfter(origin: Span, start: EventDate): EventDate | null {
+export function endAfter(origin: Span, start: EventDate, ruleset: Ruleset = GREGORIAN): EventDate | null {
   if (origin.end === null) return null
   const precision = finerPrecision(finestPrecision(origin.start), finestPrecision(origin.end))
-  const duration = indexAt(origin.end, precision) - indexAt(origin.start, precision)
-  return dateAtIndex(indexAt(start, precision) + duration, precision)
+  const duration = indexAt(origin.end, precision, ruleset) - indexAt(origin.start, precision, ruleset)
+  return dateAtIndex(indexAt(start, precision, ruleset) + duration, precision, ruleset)
 }
 
 /** Moves a span by whole scale units. The start moves first, then the end keeps the original duration from it. */
-export function shiftSpan(span: Span, units: number, scale: Scale, keepFine = false): Span {
-  const start = shiftDate(span.start, units, scale, keepFine)
-  return { start, end: endAfter(span, start) }
+export function shiftSpan(span: Span, units: number, scale: Scale, keepFine = false, ruleset: Ruleset = GREGORIAN): Span {
+  const start = shiftDate(span.start, units, scale, keepFine, ruleset)
+  return { start, end: endAfter(span, start, ruleset) }
 }
 
 /** The range a point becomes when its border is dragged: from the point to the pointer's unit, in order. */
-function pointRange(point: EventDate, units: number, scale: Scale, keepFine: boolean): Span {
-  const own = complete(point, scale)
-  const target = dateAtUnit(unitOfDate(point, scale) + units, scale, keepFine ? point : null)
+function pointRange(point: EventDate, units: number, scale: Scale, keepFine: boolean, ruleset: Ruleset): Span {
+  const own = complete(point, scale, ruleset)
+  const target = dateAtUnit(unitOfDate(point, scale, ruleset) + units, scale, keepFine ? point : null, ruleset)
   return compareDates(target, own) < 0 ? { start: target, end: own } : { start: own, end: target }
 }
 
@@ -152,15 +169,15 @@ function clampUnits(units: number, fits: (candidate: number) => boolean): number
 }
 
 /** The span that `units` whole scale units of pointer travel give, before the years are clamped. */
-function spanAt(kind: DragKind, origin: Span, units: number, scale: Scale, keepFine: boolean): Span {
-  if (units === 0) return completeSpan(origin, scale)
-  if (kind === 'move') return shiftSpan(origin, units, scale, keepFine)
-  if (origin.end === null) return pointRange(origin.start, units, scale, keepFine)
+function spanAt(kind: DragKind, origin: Span, units: number, scale: Scale, keepFine: boolean, ruleset: Ruleset): Span {
+  if (units === 0) return completeSpan(origin, scale, ruleset)
+  if (kind === 'move') return shiftSpan(origin, units, scale, keepFine, ruleset)
+  if (origin.end === null) return pointRange(origin.start, units, scale, keepFine, ruleset)
   const edge = kind === 'start' ? origin.start : origin.end
-  const snapped = dateAtUnit(unitOfDate(edge, scale) + units, scale, keepFine ? edge : null)
+  const snapped = dateAtUnit(unitOfDate(edge, scale, ruleset) + units, scale, keepFine ? edge : null, ruleset)
   return kind === 'start'
-    ? { start: snapped, end: complete(origin.end, scale) }
-    : { start: complete(origin.start, scale), end: snapped }
+    ? { start: snapped, end: complete(origin.end, scale, ruleset) }
+    : { start: complete(origin.start, scale, ruleset), end: snapped }
 }
 
 /**
@@ -168,11 +185,18 @@ function spanAt(kind: DragKind, origin: Span, units: number, scale: Scale, keepF
  * keeps the duration. A border drag snaps its edge to the nearest unit boundary. A point's border makes a range.
  * Either way the years stop at MAX_YEAR, so the result is always one the backend stores.
  */
-export function candidateSpan(kind: DragKind, origin: Span, dx: number, axis: DragAxis, keepFine = false): Span {
+export function candidateSpan(
+  kind: DragKind,
+  origin: Span,
+  dx: number,
+  axis: DragAxis,
+  keepFine = false,
+  ruleset: Ruleset = GREGORIAN,
+): Span {
   const { scale } = axis
   const anchor = kind === 'end' && origin.end ? origin.end : origin.start
-  const units = unitsTravelled(anchor, dx, axis)
-  const at = (candidate: number) => spanAt(kind, origin, candidate, scale, keepFine)
+  const units = unitsTravelled(anchor, dx, axis, ruleset)
+  const at = (candidate: number) => spanAt(kind, origin, candidate, scale, keepFine, ruleset)
   return at(clampUnits(units, (candidate) => inYearRange(at(candidate))))
 }
 
@@ -180,13 +204,13 @@ export function candidateSpan(kind: DragKind, origin: Span, dx: number, axis: Dr
  * Whole units from the anchor's unit to the pointer, on the exact calendar. The pointer's travel is added to the
  * anchor's unit start, and the target snaps to the nearer unit start, so a click never moves.
  */
-function unitsTravelled(anchor: EventDate, dx: number, axis: DragAxis): number {
+function unitsTravelled(anchor: EventDate, dx: number, axis: DragAxis, ruleset: Ruleset): number {
   const { scale } = axis
-  const base = unitOfDate(anchor, scale)
-  const target = ordinal(unitStart(base, scale)) + dx / axis.pxPerYear
-  const below = unitIndex(target, scale)
-  const belowDistance = target - ordinal(unitStart(below, scale))
-  const aboveDistance = ordinal(unitStart(below + 1, scale)) - target
+  const base = unitOfDate(anchor, scale, ruleset)
+  const target = ordinal(unitStart(base, scale, ruleset), ruleset) + dx / axis.pxPerYear
+  const below = unitIndex(target, scale, ruleset)
+  const belowDistance = target - ordinal(unitStart(below, scale, ruleset), ruleset)
+  const aboveDistance = ordinal(unitStart(below + 1, scale, ruleset), ruleset) - target
   return (belowDistance <= aboveDistance ? below : below + 1) - base
 }
 
@@ -196,8 +220,8 @@ export function createSnapScale(scale: Scale, keepScale: boolean): Scale {
 }
 
 /** The complete date a scheduled event takes when dropped at `position` on the axis. It matches a drag's date. */
-export function scheduleDate(position: number, scale: Scale): EventDate {
-  return dateAtUnit(unitIndex(position, scale), scale)
+export function scheduleDate(position: number, scale: Scale, ruleset: Ruleset = GREGORIAN): EventDate {
+  return dateAtUnit(unitIndex(position, scale, ruleset), scale, null, ruleset)
 }
 
 /** Keeps a pointer x inside the visible window, so a drag cannot leave the data the window shows. */
@@ -223,20 +247,20 @@ export function createKeyedGate() {
 }
 
 /** A keyboard step by whole units. Finer units are kept, and steps skip the units that have no valid date. */
-function stepDate(date: EventDate, units: number, scale: Scale): EventDate {
-  const unit = validUnit(unitOfDate(date, scale) + units, scale, units > 0 ? 1 : -1, date)
-  return dateAtUnit(unit, scale, date)
+function stepDate(date: EventDate, units: number, scale: Scale, ruleset: Ruleset): EventDate {
+  const unit = validUnit(unitOfDate(date, scale, ruleset) + units, scale, units > 0 ? 1 : -1, date, ruleset)
+  return dateAtUnit(unit, scale, date, ruleset)
 }
 
 /** The span a keyboard step gives. Moves shift by whole units. End steps snap the end to the unit it lands in. */
-export function keyboardSpan(kind: 'move' | 'end', origin: Span, units: number, scale: Scale): Span {
+export function keyboardSpan(kind: 'move' | 'end', origin: Span, units: number, scale: Scale, ruleset: Ruleset = GREGORIAN): Span {
   if (kind === 'move') {
-    const start = stepDate(origin.start, units, scale)
-    return { start, end: endAfter(origin, start) }
+    const start = stepDate(origin.start, units, scale, ruleset)
+    return { start, end: endAfter(origin, start, ruleset) }
   }
-  if (origin.end === null) return completeSpan(origin, scale)
-  const unit = validUnit(unitOfDate(origin.end, scale) + units, scale, units > 0 ? 1 : -1, null)
-  return { start: complete(origin.start, scale), end: dateAtUnit(unit, scale) }
+  if (origin.end === null) return completeSpan(origin, scale, ruleset)
+  const unit = validUnit(unitOfDate(origin.end, scale, ruleset) + units, scale, units > 0 ? 1 : -1, null, ruleset)
+  return { start: complete(origin.start, scale, ruleset), end: dateAtUnit(unit, scale, null, ruleset) }
 }
 
 export function sameSpan(a: Span, b: Span): boolean {
@@ -244,9 +268,9 @@ export function sameSpan(a: Span, b: Span): boolean {
 }
 
 /** Whether two spans cover the same scale units. Finer fields do not count. */
-function sameUnits(a: Span, b: Span, scale: Scale): boolean {
-  const endUnit = (span: Span) => (span.end ? unitOfDate(span.end, scale) : null)
-  return unitOfDate(a.start, scale) === unitOfDate(b.start, scale) && endUnit(a) === endUnit(b)
+function sameUnits(a: Span, b: Span, scale: Scale, ruleset: Ruleset): boolean {
+  const endUnit = (span: Span) => (span.end ? unitOfDate(span.end, scale, ruleset) : null)
+  return unitOfDate(a.start, scale, ruleset) === unitOfDate(b.start, scale, ruleset) && endUnit(a) === endUnit(b)
 }
 
 /** The lane whose band holds `y`. The top edge is inside a lane, the bottom edge is not. */
@@ -299,11 +323,11 @@ export function cancelDrag(state: DragState): DragState {
 }
 
 /** What releasing the pointer would save. A click or a cancelled drag reports the origin, unchanged. */
-export function dragResult(state: DragState, axis: DragAxis): DragResult {
+export function dragResult(state: DragState, axis: DragAxis, ruleset: Ruleset = GREGORIAN): DragResult {
   const origin = { span: state.origin, laneId: state.originLaneId, changed: false, datesChanged: false }
   if (state.cancelled || !state.moved) return origin
-  const dragged = candidateSpan(state.kind, state.origin, state.x - state.originX, axis, state.keepFine)
-  const datesChanged = !sameUnits(dragged, state.origin, axis.scale)
+  const dragged = candidateSpan(state.kind, state.origin, state.x - state.originX, axis, state.keepFine, ruleset)
+  const datesChanged = !sameUnits(dragged, state.origin, axis.scale, ruleset)
   const laneChanged = state.laneId !== state.originLaneId
   return {
     span: datesChanged ? dragged : state.origin,
@@ -395,11 +419,12 @@ function durationOf(units: number, scale: Scale): [string, string] {
 }
 
 /** The tooltip text for a span, as `[zh, en]`, for example 「Y417-03 → Y418-01 · 10 個月」. Points have no duration. */
-export function describeSpan(span: Span, scale: Scale): [string, string] {
+export function describeSpan(span: Span, scale: Scale, ruleset: Ruleset = GREGORIAN): [string, string] {
   const shown = (date: EventDate) => formatDate(date, precisionOf(scale))
   const from = shown(span.start)
   if (!span.end) return [from, from]
-  const [zh, en] = durationOf(unitOfDate(span.end, scale) - unitOfDate(span.start, scale), scale)
+  const units = unitOfDate(span.end, scale, ruleset) - unitOfDate(span.start, scale, ruleset)
+  const [zh, en] = durationOf(units, unitScaleOn(scale, ruleset))
   const to = shown(span.end)
   return [`${from} → ${to} · ${zh}`, `${from} → ${to} · ${en}`]
 }
