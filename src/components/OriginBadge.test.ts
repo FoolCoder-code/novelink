@@ -113,3 +113,12 @@ describe('OriginBadge', () => {
     expect(style).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
   })
 })
+
+describe('OriginBadge timeline', () => {
+  it('shows 時間軸 with the clock icon for the timeline origin', () => {
+    const wrapper = mountBadge({ origin: 'timeline' })
+    expect(wrapper.classes()).toContain('ob--timeline')
+    expect(wrapper.find('.ob__text').text()).toBe('時間軸 Timeline')
+    expect(wrapper.find('.ob__icon').classes()).toContain('lucide-clock')
+  })
+})

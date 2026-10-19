@@ -9,7 +9,7 @@ import SlotField from '@/components/slots/SlotField.vue'
 import type { EffectiveEntry } from '@/api/world'
 import { useLabel } from '@/i18n/label'
 import { useDbStore } from '@/stores/db'
-import type { RelationOptions } from '@/db/slots'
+import { TIME_SYSTEM_KEY, type RelationOptions } from '@/db/slots'
 
 const route = useRoute()
 const db = useDbStore()
@@ -95,6 +95,7 @@ function onNameChanged(next: EffectiveEntry, warning: string | null) {
             :required="f.slot.required"
             :project="f.slot.origin === 'project'"
             :slot-overridden="f.slot.origin === 'overridden'"
+            :timeline="f.slot.systemKey === TIME_SYSTEM_KEY"
             :lookup="entryLookup"
             :relation-target-name="f.slot.kind === 'RELATION' ? targetName(f) : undefined"
             :error="ctx.shownErrors.value[f.slot.id] ?? null"

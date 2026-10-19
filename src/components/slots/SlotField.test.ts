@@ -161,3 +161,12 @@ describe('SlotField', () => {
     expect(wrapper.find('.nl-tag').exists()).toBe(false)
   })
 })
+
+describe('SlotField time slot', () => {
+  it('shows the timeline origin for the time field, even on a project view', () => {
+    setScope('project')
+    const wrapper = mountSlot({ timeline: true, state: 'inherited', groupName: '群組' })
+    expect(wrapper.find('.ob--timeline').text()).toBe('時間軸 Timeline')
+    expect(wrapper.find('.ob--group').exists()).toBe(false)
+  })
+})

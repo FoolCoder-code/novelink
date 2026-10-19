@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ArrowDownToLine, Bookmark, PenLine } from 'lucide-vue-next'
+import { ArrowDownToLine, Bookmark, Clock, PenLine } from 'lucide-vue-next'
 import { useLabel } from '@/i18n/label'
 
-export type Origin = 'group' | 'project' | 'overridden'
+export type Origin = 'group' | 'project' | 'overridden' | 'timeline'
 
 const props = withDefaults(
   defineProps<{
@@ -20,9 +20,10 @@ const label = useLabel()
 const originName = computed(() => {
   if (props.origin === 'group') return label('群組', 'Group')
   if (props.origin === 'project') return label('專案', 'Project')
+  if (props.origin === 'timeline') return label('時間軸', 'Timeline')
   return label('已覆寫', 'Overridden')
 })
-const icon = computed(() => ({ group: ArrowDownToLine, project: Bookmark, overridden: PenLine })[props.origin])
+const icon = computed(() => ({ group: ArrowDownToLine, project: Bookmark, overridden: PenLine, timeline: Clock })[props.origin])
 const shown = computed(() => props.text ?? originName.value)
 </script>
 
@@ -56,7 +57,7 @@ const shown = computed(() => props.text ?? originName.value)
 }
 .ob__icon { flex: none; }
 .ob__text { overflow: hidden; text-overflow: ellipsis; }
-.ob--group, .ob--project { --ob-edge: var(--border-strong); --ob-fill: var(--surface-2); }
+.ob--group, .ob--project, .ob--timeline { --ob-edge: var(--border-strong); --ob-fill: var(--surface-2); }
 .ob--group.ob--current, .ob--project.ob--current { --ob-edge: var(--accent-text); --ob-fill: var(--accent-tint); }
 .ob--overridden { --ob-edge: var(--success); --ob-fill: var(--surface-2); }
 .ob__sr {

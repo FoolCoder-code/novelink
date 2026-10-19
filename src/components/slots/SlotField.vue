@@ -23,6 +23,8 @@ const props = defineProps<{
   project?: boolean
   /** A group field whose definition this project overrides: shows the 欄位已覆寫 tag. */
   slotOverridden?: boolean
+  /** The event time field: shows the 時間軸 tag whatever its owner. */
+  timeline?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -37,6 +39,7 @@ const session = useSessionStore()
 const inherited = computed(() => props.state === 'inherited')
 // Group or project follows the open view; an overridden field is always its own origin.
 const origin = computed<Origin>(() => {
+  if (props.timeline) return 'timeline'
   if (props.state === 'overridden' || props.slotOverridden) return 'overridden'
   if (props.state === 'inherited') return 'group'
   if (props.project) return 'project'

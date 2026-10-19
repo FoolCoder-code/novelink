@@ -120,6 +120,9 @@ export function parseOptions<K extends SlotKind>(kind: K, optionsJson: string | 
   return cleanOptions(kind, parseJson(optionsJson)) as OptionsOf<K>
 }
 
+/** System key of the event type's time slot. Its definition is fixed and it always comes first. */
+export const TIME_SYSTEM_KEY = 'when'
+
 export function serializeOptions<K extends SlotKind>(kind: K, options: OptionsOf<K>): string | null {
   if (EMPTY_OPTION_KINDS.includes(kind)) return null
   const cleaned = cleanOptions(kind, options)
