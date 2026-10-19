@@ -196,7 +196,7 @@ function fieldClass(field: EventField) {
           :disabled="locked('laneId')"
           @change="setSelect('laneId', $event)"
         >
-          <option value="">{{ label('（無軌道）', '(No lane)') }}</option>
+          <option value="">{{ label('未分軌', 'No lane') }}</option>
           <option v-for="lane in lanes" :key="lane.id" :value="lane.id">{{ lane.name }}</option>
         </select>
       </div>
