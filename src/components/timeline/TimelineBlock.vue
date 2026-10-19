@@ -177,6 +177,11 @@ const draftGhost = computed(() =>
       )
     : null,
 )
+/** A lane's height, grown to the draft's rail when the draft packs onto it. */
+function railHeight(laneId: string | null, height: number): number {
+  return draftGhost.value?.laneId === laneId ? draftGhost.value.height : height
+}
+
 const draftTitle = computed(() => props.draft?.title.trim() || label('新事件', 'New event'))
 
 /** The preview's midpoint in years, drawn width included. Null while the draft has no valid date. */
@@ -487,7 +492,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
             class="tlv__track"
             :data-lane-key="laneKeyOf(lanes, lane.laneId)"
             :class="{ 'tlv__track--target': isDragTarget(lane.laneId) }"
-            :style="{ width: `${layout.width}px`, height: `${lane.height + 8}px`, backgroundSize: `${tickPx}px 100%`, transform: trackTransform }"
+            :style="{ width: `${layout.width}px`, height: `${railHeight(lane.laneId, lane.height) + 8}px`, backgroundSize: `${tickPx}px 100%`, transform: trackTransform }"
             @pointerdown="onTrackDown($event, lane.laneId)"
             @pointermove="onTrackMove"
             @pointerup="onTrackUp"

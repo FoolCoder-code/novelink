@@ -122,6 +122,13 @@ describe('TimelineBlock', () => {
     other.unmount()
   })
 
+  it('grows a lane to fit the draft row it packs onto', () => {
+    const draft = { ...emptyDraft('l1', 'gregorian'), title: 'Draft', start: day, precision: 'day' as const }
+    const wrapper = mountBlock({ draft })
+    expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 120px')
+    wrapper.unmount()
+  })
+
   it('moves an event to a lane of another block by keyboard, for the write to refuse', async () => {
     const commitSpan = vi.fn(async () => true)
     const otherLane: Lane = { ...lane, id: 'l2', rulesetId: 'lunar' }
