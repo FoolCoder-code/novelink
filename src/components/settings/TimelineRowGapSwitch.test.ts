@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getSetting, setSetting } from '@/api/registry'
+import { useToastStore } from '@/stores/toast'
 import { useTimelineLayoutStore } from '@/stores/timelineLayout'
 import TimelineRowGapSwitch from './TimelineRowGapSwitch.vue'
 
@@ -16,48 +17,91 @@ beforeEach(() => {
 })
 
 const radios = (w: ReturnType<typeof mount>) => w.findAll('[role="radio"]')
+const number = (w: ReturnType<typeof mount>) => w.get('input[type="number"]')
+const slider = (w: ReturnType<typeof mount>) => w.get('input[type="range"]')
 
 describe('TimelineRowGapSwitch', () => {
-  it('renders one radio per gap in a labelled radiogroup, with the default checked', () => {
+  it('renders the quick buttons in a labelled radiogroup, with the 28px default checked', () => {
     const wrapper = mount(TimelineRowGapSwitch)
-    expect(radios(wrapper).map((r) => r.text())).toEqual(['2px', '48px', '52px', '56px', '60px', '64px', '72px', '80px'])
+    expect(radios(wrapper).map((r) => r.text())).toEqual(['0px', '2px', '16px', '28px', '40px'])
     expect(wrapper.get('[role="radiogroup"]').attributes('aria-labelledby')).toBeTruthy()
     expect(radios(wrapper)[3]!.attributes('aria-checked')).toBe('true')
     expect(radios(wrapper)[3]!.attributes('tabindex')).toBe('0')
   })
 
-  it('selecting an option sets the store and saves it', async () => {
+  it('selecting a quick button sets the store and saves the gap under the new key', async () => {
     const wrapper = mount(TimelineRowGapSwitch)
     const store = useTimelineLayoutStore()
-    await radios(wrapper)[5]!.trigger('click')
-    expect(store.rowPitch).toBe(64)
-    expect(setSetting).toHaveBeenCalledWith('timelineRowPitchV3', '64')
-    expect(radios(wrapper)[5]!.attributes('aria-checked')).toBe('true')
+    await radios(wrapper)[2]!.trigger('click')
+    expect(store.rowGap).toBe(16)
+    expect(setSetting).toHaveBeenCalledWith('timelineRowGapV4', '16')
+    expect(radios(wrapper)[2]!.attributes('aria-checked')).toBe('true')
   })
 
   it('arrow keys move the selection and wrap around', async () => {
     const wrapper = mount(TimelineRowGapSwitch)
     const store = useTimelineLayoutStore()
-    await radios(wrapper)[7]!.trigger('keydown', { key: 'ArrowRight' })
-    expect(store.rowPitch).toBe(30)
+    await radios(wrapper)[4]!.trigger('keydown', { key: 'ArrowRight' })
+    expect(store.rowGap).toBe(0)
     await radios(wrapper)[0]!.trigger('keydown', { key: 'ArrowLeft' })
-    expect(store.rowPitch).toBe(80)
+    expect(store.rowGap).toBe(40)
   })
 
   it('ignores keys that are not arrows', async () => {
     const wrapper = mount(TimelineRowGapSwitch)
     await radios(wrapper)[2]!.trigger('keydown', { key: 'Enter' })
-    expect(useTimelineLayoutStore().rowPitch).toBe(56)
+    expect(useTimelineLayoutStore().rowGap).toBe(28)
   })
 
-  it('shows the explanation and a preview whose spacing follows the choice', async () => {
+  it('commits a typed gap on Enter and keeps the input in step with the setting', async () => {
     const wrapper = mount(TimelineRowGapSwitch)
-    expect(wrapper.get('.nl-row-gap__note').text()).toContain('起點')
+    const store = useTimelineLayoutStore()
+    await number(wrapper).setValue('40')
+    await number(wrapper).trigger('keydown', { key: 'Enter' })
+    expect(store.rowGap).toBe(40)
+    expect(setSetting).toHaveBeenCalledWith('timelineRowGapV4', '40')
+  })
+
+  it('commits a typed gap on blur', async () => {
+    const wrapper = mount(TimelineRowGapSwitch)
+    await number(wrapper).setValue('7')
+    await number(wrapper).trigger('blur')
+    expect(useTimelineLayoutStore().rowGap).toBe(7)
+  })
+
+  it.each(['100', '-3', '2.5', ''])('keeps the old gap for %j, marks the field, and shows one status message', async (text) => {
+    const wrapper = mount(TimelineRowGapSwitch)
+    const store = useTimelineLayoutStore()
+    const toast = useToastStore()
+    await number(wrapper).setValue(text)
+    await number(wrapper).trigger('keydown', { key: 'Enter' })
+    expect(store.rowGap).toBe(28)
+    expect(setSetting).not.toHaveBeenCalled()
+    expect(number(wrapper).attributes('aria-invalid')).toBe('true')
+    expect((number(wrapper).element as HTMLInputElement).value).toBe('28')
+    expect(toast.current?.kind).toBe('error')
+  })
+
+  it('moves the gap with the slider as it changes', async () => {
+    const wrapper = mount(TimelineRowGapSwitch)
+    const store = useTimelineLayoutStore()
+    const input = slider(wrapper)
+    expect(input.attributes('max')).toBe('64')
+    expect((input.element as HTMLInputElement).value).toBe('28')
+    ;(input.element as HTMLInputElement).value = '12'
+    await input.trigger('input')
+    expect(store.rowGap).toBe(12)
+    expect((number(wrapper).element as HTMLInputElement).value).toBe('12')
+  })
+
+  it('shows the explanation and a preview whose spacing follows the gap', async () => {
+    const wrapper = mount(TimelineRowGapSwitch)
+    expect(wrapper.get('.nl-row-gap__note').text()).toContain('between')
     const preview = () => wrapper.get('.nl-row-gap__preview').element as HTMLElement
     expect(preview().style.gap).toBe('28px')
     await radios(wrapper)[0]!.trigger('click')
+    expect(preview().style.gap).toBe('0px')
+    await radios(wrapper)[1]!.trigger('click')
     expect(preview().style.gap).toBe('2px')
-    await radios(wrapper)[5]!.trigger('click')
-    expect(preview().style.gap).toBe('36px')
   })
 })

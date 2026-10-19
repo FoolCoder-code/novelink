@@ -139,7 +139,7 @@ describe('GlobalSettingsView tab contents', () => {
     const { wrapper } = await mountView('?tab=appearance')
     const card = wrapper.get('#settings-panel-appearance section[aria-labelledby="settings-timeline"]')
     expect(card.get('#settings-timeline').text()).toBe('時間軸 Timeline')
-    expect(card.findAll('[role="radio"]')).toHaveLength(8)
+    expect(card.findAll('[role="radio"]')).toHaveLength(5)
   })
 
   it('shows the Appearance title once, in the tab', async () => {
