@@ -160,6 +160,31 @@ describe('TimelineBlock', () => {
       fire(target, 'pointerup', 100 + dx)
     }
 
+    it('takes the no-selection state for a create or ghost gesture, and clears it when the gesture ends', async () => {
+      const removeAllRanges = vi.fn()
+      vi.spyOn(window, 'getSelection').mockReturnValue({ removeAllRanges } as unknown as Selection)
+      const draft = draftWith(at(2024, 3), at(2024, 9))
+      const wrapper = mountBlock({ draft })
+      expect(wrapper.classes()).not.toContain('tlv--dragging')
+
+      const track = wrapper.find('[data-lane-key="l1"]').element
+      fire(track, 'pointerdown', 300)
+      await nextTick()
+      expect(wrapper.classes()).toContain('tlv--dragging')
+      expect(removeAllRanges).toHaveBeenCalled()
+      fire(track, 'pointerup', 300)
+      await nextTick()
+      expect(wrapper.classes()).not.toContain('tlv--dragging')
+
+      fire(wrapper.find('.tlv__draft').element, 'pointerdown', 100)
+      await nextTick()
+      expect(wrapper.classes()).toContain('tlv--dragging')
+      fire(wrapper.find('.tlv__draft').element, 'pointerup', 100)
+      await nextTick()
+      expect(wrapper.classes()).not.toContain('tlv--dragging')
+      wrapper.unmount()
+    })
+
     it('moves the draft dates on the body drag, keeping the length', async () => {
       const draft = draftWith(at(2024), at(2024, 9))
       const wrapper = mountBlock({ draft, editingId: 'a' })

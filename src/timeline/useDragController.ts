@@ -109,6 +109,8 @@ export function useDragController(deps: DragDeps) {
     const draft = deps.draft.value
     const span = draft && draftSpan(draft)
     if (event.button !== 0 || !draft || !span) return
+    event.preventDefault()
+    window.getSelection()?.removeAllRanges()
     startDrag(DRAFT_ID, kind, span, draft.laneId, event)
   }
 

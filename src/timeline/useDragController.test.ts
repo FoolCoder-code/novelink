@@ -38,6 +38,7 @@ function pointer(x: number, y: number, target?: HTMLElement) {
     clientY: y,
     pointerId: 1,
     altKey: false,
+    preventDefault: vi.fn(),
     ctrlKey: false,
     metaKey: false,
     shiftKey: false,

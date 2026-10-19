@@ -20,7 +20,7 @@ import type { LaneNeighbors } from '@/timeline/neighbors'
 import { labelNow, useLabel } from '@/i18n/label'
 import { formatDate, ordinal } from '@/timeline/date'
 import { dateDraft, toInput, type EventDraft } from '@/timeline/draft'
-import { ghostSpan } from '@/timeline/ghost'
+import { DRAFT_ID, ghostSpan } from '@/timeline/ghost'
 import { buildLayout, DEFAULT_ROW_PITCH, type LaneLayout } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
 import type { LaneAppearance } from '@/timeline/lane'
@@ -193,6 +193,9 @@ const ghost = computed(() => {
   }
 })
 
+/** A create gesture or a draft ghost drag. Its block takes the dragging state, so no text gets selected. */
+const gestureActive = computed(() => gesture.value !== null || drag.value?.eventId === DRAFT_ID)
+
 /** The draft as the ghost shows it: where a drag of the ghost would leave its dates, else the form's own. */
 const shownDraft = computed<EventDraft | null>(() => {
   const span = draftDrag.value
@@ -352,6 +355,8 @@ function keepsScale(flags: ModifierState): boolean {
 
 function onTrackDown(event: PointerEvent, laneId: string | null) {
   if (event.button !== 0 || laneIsGroup(laneId) || (event.target as HTMLElement).closest('.tlv__ev')) return
+  event.preventDefault()
+  window.getSelection()?.removeAllRanges()
   const track = event.currentTarget as HTMLElement
   const left = track.getBoundingClientRect().left
   gesture.value = { laneId, left, x0: event.clientX - left, x1: event.clientX - left, moved: false, keepScale: keepsScale(event) }
@@ -435,7 +440,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 </script>
 
 <template>
-  <div ref="root">
+  <div ref="root" :class="{ 'tlv--dragging': gestureActive }">
     <div v-if="timeline" class="tlv__scroll">
       <div class="tlv__row tlv__row--axis">
         <div class="tlv__axis-head">
