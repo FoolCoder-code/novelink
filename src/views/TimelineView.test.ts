@@ -21,7 +21,7 @@ import {
   type Event,
 } from '@/api/timeline'
 import type { EffectiveRuleset } from '@/api/calendar'
-import { getSetting } from '@/api/registry'
+import { getSetting, setSetting } from '@/api/registry'
 import { listEntries } from '@/api/world'
 import { useCalendarStore } from '@/stores/calendar'
 import { useConfirmStore } from '@/stores/confirm'
@@ -571,6 +571,15 @@ describe('TimelineView scales, views and lanes', () => {
     } as DOMRect)
   }
 
+  /** Only the lane track with this key has a box, so a drop lands on that lane and on no other track. */
+  function stubOnlyLane(key: string) {
+    return vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const on = this.dataset.laneKey === key
+      const [l, t] = on ? [0, 0] : [-9999, -9999]
+      return { left: l, top: t, right: on ? 2000 : -9998, bottom: on ? 200 : -9998, width: on ? 2000 : 1, height: on ? 200 : 1, x: l, y: t, toJSON: () => ({}) } as DOMRect
+    })
+  }
+
   /** Dispatches a pointer step as a MouseEvent, since jsdom has no PointerEvent to carry `button`. */
   async function fire(target: DOMWrapper<Element>, type: string, clientX: number, clientY = 10) {
     target.element.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX, clientY }))
@@ -876,7 +885,7 @@ describe('TimelineView scales, views and lanes', () => {
     vi.mocked(listLanes).mockResolvedValue([{ rulesetId: 'rs-dune', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' }])
     events = [ev('u', '舊塔的火', null, null)]
     const { wrapper } = await mountView()
-    stubTracks()
+    stubOnlyLane('l1')
     const chip = wrapper.findAll('.tlv__tray .nl-tag').find((b) => b.text() === '舊塔的火')!
     await fire(chip, 'pointerdown', 10)
     await fire(chip, 'pointermove', 300)
@@ -891,7 +900,7 @@ describe('TimelineView scales, views and lanes', () => {
     vi.mocked(listLanes).mockResolvedValue([{ rulesetId: 'rs-dune', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' }])
     events = [ev('g', '群組的誓言', null, null, 'group')]
     const { wrapper } = await mountView()
-    stubTracks()
+    stubOnlyLane('l1')
     const chip = wrapper.findAll('.tlv__tray .nl-tag').find((b) => b.text().startsWith('群組的誓言'))!
     await fire(chip, 'pointerdown', 10)
     await fire(chip, 'pointermove', 300)
@@ -1474,18 +1483,18 @@ describe('TimelineView on a non-Gregorian calendar', () => {
     })
   })
 
-  it('draws no ghost and no centring for a 13-month draft, and creates it on that calendar', async () => {
+  it('draws the ghost in the 13-month block only, and creates it on that calendar', async () => {
     await noErrors(async () => {
       const { wrapper, pushError } = await mountThirteen()
       await wrapper.find('.nl-btn--primary').trigger('click')
       await flushPromises()
-      const before = (wrapper.find('.tlv__track--axis').element as HTMLElement).style.transform
       await inspector().find('select[id$="-calendar"]').setValue('rs-13')
       await setPart(0, 'year', 417)
       await setPart(0, 'month', 12)
       await setPart(0, 'day', 5)
-      expect(wrapper.find('.tlv__draft').exists()).toBe(false)
-      expect((wrapper.find('.tlv__track--axis').element as HTMLElement).style.transform).toBe(before)
+      const ghost = wrapper.find('.tlv__draft')
+      expect(ghost.exists()).toBe(true)
+      expect(ghost.element.closest('.tlv__scroll')!.querySelector('[data-lane-key="l13"]')).not.toBeNull()
       expect(pushError).not.toHaveBeenCalled()
 
       await inspector().find('.tef input[type="text"]').setValue('新月')
@@ -1517,33 +1526,90 @@ describe('TimelineView on a non-Gregorian calendar', () => {
     })
   })
 
-  it('does not move the event when a drag is aimed at its chip', async () => {
+  it('drags the event on its own calendar, and saves it on that calendar', async () => {
     await noErrors(async () => {
       const { wrapper } = await mountThirteen()
       vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
         left: 0, top: 0, right: 2000, bottom: 200, width: 2000, height: 200, x: 0, y: 0, toJSON: () => ({}),
       } as DOMRect)
-      // A move past the drag threshold but inside one unit completes the event's own month 13 date.
-      for (const x of [246, 600]) {
-        const chip = wrapper.find('[data-lane-key="l13"] .tlv__ev')
-        if (!chip.exists()) break
-        for (const type of ['pointerdown', 'pointermove', 'pointerup'] as const) {
-          chip.element.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX: type === 'pointerdown' ? 240 : x, clientY: 10 }))
-          await flushPromises()
-        }
+      const chip = wrapper.find('[data-lane-key="l13"] .tlv__ev')
+      for (const type of ['pointerdown', 'pointermove', 'pointerup'] as const) {
+        chip.element.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX: type === 'pointermove' ? 600 : 240, clientY: 10 }))
+        await flushPromises()
       }
-      expect(updateEvent).not.toHaveBeenCalled()
-      expect(wrapper.find('.tlv__ghost--move').exists()).toBe(false)
+      expect(updateEvent).toHaveBeenCalledWith('m13', expect.objectContaining({ rulesetId: 'rs-13' }))
     })
   })
 
-  it('does not move the event with Alt+arrow from its chip, and writes nothing', async () => {
+  it('moves the event with Alt+arrow on its own calendar', async () => {
     await noErrors(async () => {
       const { wrapper } = await mountThirteen()
-      const chip = wrapper.find('[data-lane-key="l13"] .tlv__ev')
-      if (chip.exists()) await chip.trigger('keydown', { key: 'ArrowRight', altKey: true })
+      await wrapper.find('[data-lane-key="l13"] .tlv__ev').trigger('keydown', { key: 'ArrowRight', altKey: true })
       await flushPromises()
-      expect(updateEvent).not.toHaveBeenCalled()
+      expect(updateEvent).toHaveBeenCalledWith('m13', expect.objectContaining({ rulesetId: 'rs-13' }))
+    })
+  })
+
+  it('shows one block per calendar with its own footer count and name', async () => {
+    await noErrors(async () => {
+      const { wrapper } = await mountThirteen()
+      expect(wrapper.findAll('.tlv__calendar').map((n) => n.text())).toEqual(['公曆 Gregorian', '十三月 Thirteen Moons'])
+      const [gregorian, lunar] = wrapper.findAll('.tlv__caption').map((n) => n.text())
+      expect(gregorian).toContain('0 事件 · 0 未排程')
+      expect(lunar).toContain('1 事件 · 0 未排程')
+    })
+  })
+
+  it('keeps the sync box checked by default and saves a change for this project', async () => {
+    await noErrors(async () => {
+      const { wrapper } = await mountThirteen()
+      const box = wrapper.find('.tlv__sync input').element as HTMLInputElement
+      expect(box.checked).toBe(true)
+      await wrapper.find('.tlv__sync input').setValue(false)
+      await flushPromises()
+      expect(setSetting).toHaveBeenCalledWith('timelineSync.p1', 'false')
+    })
+  })
+
+  it('pans the other block with sync on, and leaves it alone with sync off', async () => {
+    await noErrors(async () => {
+      events = [ev('g1', '公曆事件', day(415, 1), 'l1'), ...events]
+      const { wrapper } = await mountThirteen()
+      const axes = () => wrapper.findAll('.tlv__track--axis').map((t) => (t.element as HTMLElement).style.transform)
+      const forward = () => wrapper.findAll('button').find((b) => b.attributes('aria-label')?.startsWith('往後 1 年'))!
+      const [gregorianBefore, lunarBefore] = axes()
+      await forward().trigger('click')
+      await flushPromises()
+      const [gregorian, lunar] = axes()
+      expect(gregorian).not.toBe(gregorianBefore)
+      expect(lunar).not.toBe(lunarBefore)
+
+      await wrapper.find('.tlv__sync input').setValue(false)
+      await flushPromises()
+      const synced = axes()
+      await forward().trigger('click')
+      await flushPromises()
+      expect(axes()[1]).toBe(synced[1])
+      expect(axes()[0]).not.toBe(synced[0])
+    })
+  })
+
+  it('refuses a keyboard lane move into another calendar block with one message and no write', async () => {
+    events = [ev('g1', '公曆事件', day(415, 1), 'l1'), { ...events[0]!, event: { ...events[0]!.event, rulesetId: 'rs-13' } }]
+    const { wrapper } = await mountThirteen()
+    const push = vi.spyOn(useToastStore(), 'push')
+    await wrapper.find('[data-event-id="g1"]').trigger('keydown', { key: 'ArrowDown', altKey: true })
+    await flushPromises()
+    expect(updateEvent).not.toHaveBeenCalled()
+    expect(push).toHaveBeenCalledTimes(1)
+    expect(push).toHaveBeenCalledWith(expect.stringContaining('事件的曆法必須與軌道相同'), 'error')
+  })
+
+  it('names each calendar in the sidebar filter', async () => {
+    await noErrors(async () => {
+      await mountThirteen()
+      const option = document.querySelector('#shell-sidebar select[aria-label^="曆法"] option[value="rs-13"]')
+      expect(option?.textContent).toBe('十三月 Thirteen Moons')
     })
   })
 })

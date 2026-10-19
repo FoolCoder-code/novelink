@@ -205,7 +205,7 @@ describe('TimelineView move and lane change', () => {
     expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l2', start: year(415) }))
   })
 
-  it('blocks a drag onto a lane of another calendar with one message and no write', async () => {
+  it('offers a drag only the lanes of its own calendar block, and writes nothing onto another', async () => {
     vi.mocked(listLanes).mockResolvedValue([
       { rulesetId: 'gregorian', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
       { rulesetId: 'rs-dune', id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'own' },
@@ -214,8 +214,7 @@ describe('TimelineView move and lane change', () => {
     stubBands()
     await dragFrom(evButton(wrapper, '長期戰').element, [200, 50], [200, 150])
 
-    expect(updateEvent).not.toHaveBeenCalled()
-    expect(useToastStore().current?.text).toContain('事件的曆法必須與軌道相同')
+    expect(updateEvent).not.toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l2' }))
   })
 
   it('never targets a group lane, which keeps the origin lane', async () => {

@@ -34,22 +34,23 @@ import {
   emptyDraft,
   calendarIssue,
   eventRulesetId,
-  laneRulesetId,
   planSave,
   toInput,
   type EventDraft,
   type EventField,
 } from '@/timeline/draft'
-import { gregorianEvents } from '@/timeline/calendarScope'
-import { laneNeighbors } from '@/timeline/neighbors'
+import { laneNeighbors, type LaneNeighbors } from '@/timeline/neighbors'
 import { legendOrigins } from '@/timeline/origin'
 import { sortEvents, type SortKey } from '@/timeline/list'
 import { precisionOf, SCALES, unitName, ZOOM_LEVELS, type Scale } from '@/timeline/scale'
+import { GREGORIAN } from '@/timeline/rulesetMath'
+import { useCalendarBlocks } from '@/timeline/useCalendarBlocks'
 import { useCalendarStore } from '@/stores/calendar'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
 import { useEventLinksStore } from '@/stores/eventLinks'
 import { useSessionStore } from '@/stores/session'
+import { useTimelineSyncStore } from '@/stores/timelineSync'
 import { useToastStore } from '@/stores/toast'
 import { NONE_LANE } from '@/timeline/useDragController'
 import { useKeyboardMove } from '@/timeline/useKeyboardMove'
@@ -58,6 +59,9 @@ import { useSpanSave, writeOverrides } from '@/timeline/useSpanSave'
 
 type PanelMode = 'idle' | 'create' | 'view' | 'edit'
 type ViewMode = 'timeline' | 'list' | 'table'
+type BlockInstance = InstanceType<typeof TimelineBlock>
+
+const NO_NEIGHBORS: LaneNeighbors = { previous: null, next: null }
 
 /** Date fields are overridden together, so the start always carries its end and precision. */
 const DATE_FIELDS: EventField[] = ['start', 'end', 'precision']
@@ -69,6 +73,7 @@ const dirtyStore = useDirtyStore()
 const confirm = useConfirmStore()
 const calendars = useCalendarStore()
 const links = useEventLinksStore()
+const syncPrefs = useTimelineSyncStore()
 const router = useRouter()
 const { entryPath } = useEntryNavigation()
 
@@ -88,16 +93,17 @@ const mode = ref<PanelMode>('idle')
 const draft = ref<EventDraft>(emptyDraft())
 const snapshot = ref('')
 const invalidField = ref<string | null>(null)
-/** Visible left edge in axis years. Null opens the axis at its first event. */
-const viewStart = ref<number | null>(null)
 const mainEl = ref<HTMLElement | null>(null)
-const block = ref<InstanceType<typeof TimelineBlock> | null>(null)
+/** The mounted blocks by calendar id, which the page reveals events and reads drags through. */
+const blockRefs: Partial<Record<string, BlockInstance>> = {}
 const scale = ref<Scale>('year')
 const zoomIndex = ref(ZOOM_LEVELS.indexOf(1))
 const zoom = computed(() => ZOOM_LEVELS[zoomIndex.value])
 const view = ref<ViewMode>('timeline')
 const sort = ref<SortKey>('date')
 const hiddenLanes = ref<string[]>([])
+const scopeId = computed(() => session.info?.id ?? '')
+const syncOn = computed(() => syncPrefs.enabledFor(scopeId.value))
 
 const viewOptions = computed<ViewBarOption[]>(() => [
   { value: 'timeline', label: label('時間軸', 'Timeline'), icon: 'columns' },
@@ -119,15 +125,25 @@ const formLanes = computed(() => {
   const calendar = eventRulesetId(selected.value.event)
   return lanes.value.filter((lane) => lane.rulesetId === calendar)
 })
-/** The same-lane events either side of the selection. Both are null until an event is selected. */
-const neighbors = computed(() => laneNeighbors(events.value, selectedId.value ?? '', (laneId) => hiddenLanes.value.includes(laneKeyOf(lanes.value, laneId))))
-/** The events the Gregorian timeline block lays out, drags and centres on. Other calendars stay in the event list. */
-const blockEvents = computed(() => gregorianEvents(events.value))
+const { blocks, lanesOf, eventsOf, viewStartOf, zoomOf, pan } = useCalendarBlocks({
+  lanes,
+  events,
+  rulesets: computed(() => calendars.rulesets),
+  scale,
+  zoom,
+  sync: syncOn,
+})
+const calendarNames = computed(() => Object.fromEntries(calendars.rulesets.map((ruleset) => [ruleset.id, ruleset.name])))
+const selectedCalendar = computed(() => (selected.value ? eventRulesetId(selected.value.event) : null))
+/** The same-lane events either side of the selection, on its own calendar. Both are null until an event is selected. */
+const neighbors = computed(() => {
+  const ruleset = blocks.value.find((block) => block.id === selectedCalendar.value)?.ruleset ?? GREGORIAN
+  return laneNeighbors(events.value, selectedId.value ?? '', (laneId) => hiddenLanes.value.includes(laneKeyOf(lanes.value, laneId)), ruleset)
+})
 const showTimeline = computed(() => view.value === 'timeline' && (events.value.length > 0 || lanes.value.length > 0))
 /** The open draft and the event being edited, as the timeline block previews them. */
 const blockDraft = computed(() => (mode.value === 'create' || mode.value === 'edit' ? draft.value : null))
 const editingId = computed(() => (mode.value === 'edit' ? selectedId.value : null))
-const unscheduledAll = computed(() => blockEvents.value.filter((e) => e.event.start === null))
 const panelOpen = computed(() => mode.value !== 'idle')
 const formMode = computed<EventFormMode>(() => (mode.value === 'idle' ? 'view' : mode.value))
 const inherited = computed(() => mode.value !== 'create' && selected.value !== null && selected.value.source !== 'own')
@@ -191,14 +207,11 @@ const listItems = computed(() =>
     sort.value,
   ),
 )
-const caption = computed(() => {
-  const parts = [
-    label(
-      `${events.value.length} 事件 · ${unscheduledAll.value.length} 未排程`,
-      `${events.value.length} events · ${unscheduledAll.value.length} unscheduled`,
-    ),
-  ]
-  if (selected.value) {
+/** A block's footer: its own counts, and the selection when the selected event is on this block. */
+function captionOf(items: EffectiveEvent[]): string {
+  const unscheduled = items.filter((e) => e.event.start === null).length
+  const parts = [label(`${items.length} 事件 · ${unscheduled} 未排程`, `${items.length} events · ${unscheduled} unscheduled`)]
+  if (selected.value && items.some((e) => e.event.id === selectedId.value)) {
     parts.push(
       label(
         `已選 ${selected.value.event.title} · ${unitName(scale.value)[0]}刻度`,
@@ -207,7 +220,7 @@ const caption = computed(() => {
     )
   }
   return parts.join(' · ')
-})
+}
 
 const guard = useUnsavedGuard('timeline', {
   save: async () => {
@@ -306,7 +319,16 @@ function openCreate() {
 
 function selectFromList(item: EffectiveEvent) {
   openEvent(item)
-  block.value?.reveal(item)
+  blockRefs[eventRulesetId(item.event)]?.reveal(item)
+}
+
+function setBlockRef(id: string, el: BlockInstance | null) {
+  if (el) blockRefs[id] = el
+  else delete blockRefs[id]
+}
+
+function setSync(value: boolean) {
+  void syncPrefs.set(scopeId.value, value)
 }
 
 function openEvent(item: EffectiveEvent) {
@@ -441,8 +463,8 @@ async function revertField(field: EventField) {
 }
 
 /** Opens the form with a start (and optional end) from the axis. Range and point creation both come through here. */
-function createAt(start: EventDate, end: EventDate | null, laneId: string | null, unit: Scale = scale.value) {
-  const next = emptyDraft(laneId, laneRulesetId(lanes.value, laneId))
+function createAt(start: EventDate, end: EventDate | null, laneId: string | null, unit: Scale, rulesetId: string) {
+  const next = emptyDraft(laneId, rulesetId)
   next.start = { ...start }
   next.end = end ? { ...end } : emptyDraft().start
   next.precision = precisionOf(unit)
@@ -499,7 +521,7 @@ async function loadCalendars(): Promise<void> {
 }
 
 onMounted(async () => {
-  await Promise.all([loadEvents(), loadPeople(), loadCalendars()])
+  await Promise.all([loadEvents(), loadPeople(), loadCalendars(), syncPrefs.load(scopeId.value)])
 })
 onBeforeUnmount(() => {
   document.body.classList.remove('tlv-resizing')
@@ -507,7 +529,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="tlv" :class="{ 'tlv--dragging': block?.dragging }" :aria-label="pageTitle">
+  <section class="tlv" :class="{ 'tlv--dragging': Object.values(blockRefs).some((b) => b?.dragging) }" :aria-label="pageTitle">
     <p class="tlv__sr" aria-live="polite">{{ announcement }}</p>
     <div class="tlv__head">
     <header class="tlv__bar">
@@ -543,6 +565,10 @@ onBeforeUnmount(() => {
             @click="changeZoom(1)"
           ><ZoomIn :size="14" aria-hidden="true" /></button>
         </div>
+        <label class="tlv__sync">
+          <input type="checkbox" :checked="syncOn" @change="setSync(($event.target as HTMLInputElement).checked)" />
+          {{ label('同步', 'Sync') }}
+        </label>
         <ViewBar
           :sort-options="sortOptions"
           :sort="sort"
@@ -597,29 +623,34 @@ onBeforeUnmount(() => {
         />
 
         <TimelineBlock
-          ref="block"
-          :events="blockEvents"
-          :lanes="lanes"
+          v-for="b in blocks"
+          :key="b.id"
+          :ref="(el) => setBlockRef(b.id, el as BlockInstance | null)"
+          :events="eventsOf(b.id)"
+          :lanes="lanesOf(b.id)"
+          :all-lanes="lanes"
+          :ruleset="b.ruleset"
+          :calendar-name="blocks.length > 1 ? b.name : null"
           :hidden-lanes="hiddenLanes"
           :timeline="showTimeline"
           :selected-id="selectedId"
           :has-selection="selected !== null"
-          :neighbors="neighbors"
+          :neighbors="b.id === selectedCalendar ? neighbors : NO_NEIGHBORS"
           :scale="scale"
-          :zoom-index="zoomIndex"
-          :view-start="viewStart"
+          :zoom="zoomOf(b)"
+          :view-start="viewStartOf(b.id)"
           :sort="sort"
           :project-scope="projectScope"
           :draft="blockDraft"
           :editing-id="editingId"
           :centre-draft="draftCentred && mode === 'create'"
           :scroller="mainEl"
-          :caption="caption"
+          :caption="captionOf(eventsOf(b.id))"
           :span-save="{ waitIfSaving, formBlocks, saveIssue, commitSpan }"
           @update:scale="scale = $event"
-          @update:viewStart="viewStart = $event"
+          @update:viewStart="pan(b.id, $event)"
           @select="openEvent"
-          @create="createAt"
+          @create="(start, end, laneId, unit) => createAt(start, end, laneId, unit, b.id)"
           @schedule="schedule"
         />
       </div>
@@ -631,6 +662,7 @@ onBeforeUnmount(() => {
     <TimelineEventSidebar
       :events="events"
       :lanes="lanes"
+      :calendar-names="calendarNames"
       :project-scope="projectScope"
       :selected-id="selectedId"
       @select="selectFromList"
@@ -707,6 +739,8 @@ onBeforeUnmount(() => {
 .tlv__scale, .tlv__zoom { flex: none; }
 .tlv__panel-hint { margin: 0; padding: var(--space-4); color: var(--ink-muted); font-size: 13px; }
 .tlv__zoom { display: inline-flex; align-items: center; gap: 2px; }
+.tlv__sync { display: inline-flex; flex: none; align-items: center; gap: 6px; color: var(--ink); font-size: 13px; }
+.tlv__sync input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .tlv__zoom-value { min-width: 40px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; text-align: center; font-variant-numeric: tabular-nums; }
 .tlv__scale { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface-0); }
 .tlv__scale-btn { height: 28px; padding: 0 10px; border: 0; border-radius: var(--radius-full); background: transparent; color: var(--ink-muted); font: inherit; font-size: 13px; font-weight: 500; }

@@ -13,10 +13,16 @@ export interface CalendarBlock {
   ruleset: Ruleset
 }
 
-/** Gregorian first, then the other calendars a lane or an event uses, by name. Unknown calendars wait for their ruleset. */
+/**
+ * Gregorian first, then the other calendars a lane or an event uses, by name. A calendar missing from `rulesets` is
+ * laid out as Gregorian under its id until its ruleset loads, so its events stay on the page.
+ */
 export function calendarBlocks(lanes: Lane[], events: EffectiveEvent[], rulesets: Ruleset[]): CalendarBlock[] {
   const used = new Set([...lanes.map((lane) => lane.rulesetId), ...events.map((item) => eventRulesetId(item.event))])
-  const others = rulesets.filter((ruleset) => ruleset.id !== GREGORIAN.id && used.has(ruleset.id)).sort((a, b) => a.name.localeCompare(b.name))
+  used.delete(GREGORIAN.id)
+  const others = [...used]
+    .map((id) => rulesets.find((ruleset) => ruleset.id === id) ?? { ...GREGORIAN, id, name: id })
+    .sort((a, b) => a.name.localeCompare(b.name))
   return [GREGORIAN, ...others].map((ruleset) => ({ id: ruleset.id, name: ruleset.name, ruleset }))
 }
 
