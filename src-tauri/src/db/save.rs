@@ -1515,8 +1515,9 @@ mod tests {
         let save = |json: String| save_entry(&conn, &battle, &changes(vec![value(&participants, Some(&json))], None));
         save(format!(r#"["{gone}"]"#)).unwrap();
         delete_entry(&conn, &gone).unwrap();
-        save(format!(r#"["{gone}","{added}"]"#)).unwrap();
-        assert!(is_invalid(save(format!(r#"["{gone}","{added}","missing"]"#))));
+        save(format!(r#"["{added}"]"#)).unwrap();
+        assert!(is_invalid(save(format!(r#"["{added}","{gone}"]"#))));
+        assert!(is_invalid(save(format!(r#"["{added}","missing"]"#))));
     }
 
     #[test]
