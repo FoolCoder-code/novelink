@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -5,6 +7,9 @@ import YearField from './YearField.vue'
 import { useToastStore } from '@/stores/toast'
 
 beforeEach(() => setActivePinia(createPinia()))
+
+const source = readFileSync(join(process.cwd(), 'src/components/datepicker/YearField.vue'), 'utf8')
+const styles = source.slice(source.indexOf('<style scoped>'), source.indexOf('</style>'))
 
 function mountYear(modelValue: number | null = 417, flags: { disabled?: boolean; locked?: boolean } = {}) {
   return mount(YearField, { props: { modelValue, ...flags } })
@@ -15,16 +20,37 @@ const jump = (w: ReturnType<typeof mountYear>, text: string) =>
   w.findAll('button').find((b) => b.text() === text)!
 
 describe('YearField', () => {
-  it('shows the four back jumps, the year, then the four forward jumps', () => {
+  it('puts the year box first, then a grid with plus on top and minus below', () => {
     const w = mountYear()
-    expect(w.findAll('button').map((b) => b.text())).toEqual(['-1000', '-100', '-10', '-1', '+1', '+10', '+100', '+1000'])
+    const grid = w.get('.yf__steps')
+    expect(input(w).element.nextElementSibling).toBe(grid.element)
+    expect(grid.findAll('button').map((b) => b.text())).toEqual(['+1', '+10', '+100', '+1000', '-1', '-10', '-100', '-1000'])
     expect(input(w).element.value).toBe('417')
   })
 
-  it('captions the year and names the input by the caption', () => {
+  it('keeps each minus under its plus in the same column', () => {
+    const texts = mountYear().findAll('.yf__steps button').map((b) => b.text())
+    expect(texts.slice(0, 4).map((t) => t.slice(1))).toEqual(texts.slice(4).map((t) => t.slice(1)))
+  })
+
+  it('never wraps the grid', () => {
+    expect(styles).not.toMatch(/flex-wrap|text-wrap/)
+    expect(styles).toMatch(/\.yf__steps \{[^}]*grid-template-columns: repeat\(4,/)
+  })
+
+  it('names each jump button by its amount', () => {
+    const w = mountYear()
+    const labels = w.findAll('.yf__steps button').map((b) => b.attributes('aria-label'))
+    expect(labels.slice(0, 2)).toEqual(['加 1 年 Add 1 year', '加 10 年 Add 10 years'])
+    expect(labels.slice(4)).toEqual(['減 1 年 Subtract 1 year', '減 10 年 Subtract 10 years', '減 100 年 Subtract 100 years', '減 1000 年 Subtract 1000 years'])
+  })
+
+  it('captions the year and names the group and the input by the caption', () => {
     const w = mountYear()
     const caption = w.get('.yf__caption')
     expect(caption.text()).toBe('年份 Year')
+    expect(w.attributes('role')).toBe('group')
+    expect(w.attributes('aria-labelledby')).toBe(caption.attributes('id'))
     expect(w.get('input').attributes('aria-labelledby')).toBe(caption.attributes('id'))
   })
 
