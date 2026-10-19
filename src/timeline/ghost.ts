@@ -40,7 +40,18 @@ export function ghostSpan(
   const lane = lanes.find((candidate) => candidate.id === draft.laneId) ?? null
   const input = toInput({ ...draft, title })
   const ghost: EffectiveEvent = {
-    event: { ...input, id: DRAFT_ID, laneId: lane?.id ?? null, createdAt: 0, updatedAt: 0 },
+    event: {
+      ...input,
+      id: DRAFT_ID,
+      laneId: lane?.id ?? null,
+      locationEntryId: null,
+      sceneId: null,
+      description: null,
+      image: null,
+      participants: [],
+      createdAt: 0,
+      updatedAt: 0,
+    },
     source: 'own',
     overriddenFields: [],
   }

@@ -16,6 +16,10 @@ export const OVERRIDABLE_FIELDS = [
 ] as const
 export type EventField = (typeof OVERRIDABLE_FIELDS)[number]
 
+/** The fields the timeline panel sets. Its save leaves every other field of the event as stored. */
+const PANEL_FIELDS = ['title', 'laneId', 'start', 'end', 'precision'] as const
+export type PanelField = (typeof PANEL_FIELDS)[number]
+
 /** A date as typed into the form. A null year means the event is unscheduled. */
 export interface DateDraft {
   year: number | null
@@ -30,11 +34,6 @@ export interface EventDraft {
   end: DateDraft
   precision: Precision | null
   laneId: string | null
-  locationEntryId: string | null
-  sceneId: string | null
-  description: string | null
-  image: string | null
-  participants: string[]
 }
 
 export interface DraftIssue {
@@ -52,11 +51,6 @@ export function emptyDraft(laneId: string | null = null): EventDraft {
     end: { ...EMPTY_DATE },
     precision: null,
     laneId,
-    locationEntryId: null,
-    sceneId: null,
-    description: null,
-    image: null,
-    participants: [],
   }
 }
 
@@ -67,11 +61,6 @@ export function draftFromEvent(event: Event): EventDraft {
     end: dateDraft(event.end),
     precision: event.precision,
     laneId: event.laneId,
-    locationEntryId: event.locationEntryId,
-    sceneId: event.sceneId,
-    description: event.description,
-    image: event.image,
-    participants: [...event.participants],
   }
 }
 
@@ -144,11 +133,6 @@ export function toInput(draft: EventDraft): EventInput {
     start,
     end: start ? toDate(draft.end) : null,
     precision: start ? (draft.precision ?? finestPrecision(start)) : null,
-    locationEntryId: draft.locationEntryId,
-    sceneId: draft.sceneId,
-    description: draft.description || null,
-    image: draft.image,
-    participants: [...draft.participants],
   }
 }
 
@@ -171,7 +155,7 @@ export type SavePlan = { kind: 'update'; id: string; input: EventInput } | Overr
 export function planSave(event: EffectiveEvent, input: EventInput): SavePlan {
   if (event.source === 'own') return { kind: 'update', id: event.event.id, input }
   const set: Partial<Record<EventField, unknown>> = {}
-  for (const field of OVERRIDABLE_FIELDS) {
+  for (const field of PANEL_FIELDS) {
     if (isEditable(event, field) && JSON.stringify(input[field]) !== JSON.stringify(event.event[field])) set[field] = input[field]
   }
   return { kind: 'override', groupEventId: event.event.id, set, clear: [] }

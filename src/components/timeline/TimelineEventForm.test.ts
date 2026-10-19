@@ -13,16 +13,12 @@ const tokensSource = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'
 function mountForm(
   mode: 'create' | 'edit' | 'view' = 'create',
   draft = emptyDraft(),
-  entries = [{ id: 'e1', name: '林默' }],
 ) {
   return mount(TimelineEventForm, {
     props: {
       draft,
       mode,
       lanes: [{ id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' }],
-      entries,
-      scenes: [],
-      showScene: false,
       inherited: false,
       overridden: [],
       invalidField: null,
@@ -175,36 +171,11 @@ describe('TimelineEventForm', () => {
     expect(wrapper.find('.tef__hint').exists()).toBe(false)
   })
 
-  it('puts the participant picker inline with the chips as a dashed add pill', () => {
-    const wrapper = mountForm('create')
-    const picker = wrapper.find('.tef__chips .tef__add')
-    expect(picker.exists()).toBe(true)
-    expect(picker.attributes('aria-label')).toContain('加入參與者')
-  })
-
-  it('lists only entries that are not selected yet, and never the add trigger', async () => {
-    const draft = emptyDraft()
-    draft.participants = ['e1']
-    const wrapper = mountForm('create', draft, [
-      { id: 'e1', name: '林默' },
-      { id: 'e2', name: '沈岳' },
-    ])
-    await wrapper.find('.tef__add').trigger('click')
-    const options = wrapper.findAll('.tef__options button').map((b) => b.text())
-    expect(options).toEqual(['沈岳'])
-    expect(options.some((text) => text.includes('加入'))).toBe(false)
-  })
-
-  it('adds the chosen entry to the draft and closes the list', async () => {
-    const draft = emptyDraft()
-    const wrapper = mountForm('create', draft, [
-      { id: 'e1', name: '林默' },
-      { id: 'e2', name: '沈岳' },
-    ])
-    await wrapper.find('.tef__add').trigger('click')
-    await wrapper.findAll('.tef__options button')[0].trigger('click')
-    expect(draft.participants).toEqual(['e1'])
-    expect(wrapper.find('.tef__options').exists()).toBe(false)
+  it('has no participant, scene or description field', () => {
+    const wrapper = mountForm('edit')
+    expect(wrapper.find('.tef__chips').exists()).toBe(false)
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('對應稿件')
   })
 
   it('paints the delete button with the danger token', () => {
@@ -226,12 +197,5 @@ describe('TimelineEventForm', () => {
         expect(contrastRatio(token('danger'), token(surface))).toBeGreaterThanOrEqual(4.5)
       }
     }
-  })
-
-  it('disables the add trigger when every entry is already selected', () => {
-    const draft = emptyDraft()
-    draft.participants = ['e1']
-    const wrapper = mountForm('create', draft, [{ id: 'e1', name: '林默' }])
-    expect(wrapper.find('.tef__add').attributes('disabled')).toBeDefined()
   })
 })

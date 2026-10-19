@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue'
+import { computed, useId } from 'vue'
 import type { Lane } from '@/api/timeline'
 import DateDraftInput from '@/components/DateDraftInput.vue'
 import LaneMark from '@/components/timeline/LaneMark.vue'
@@ -13,10 +13,6 @@ const props = defineProps<{
   draft: EventDraft
   mode: EventFormMode
   lanes: Lane[]
-  entries: { id: string; name: string }[]
-  scenes: { id: string; title: string }[]
-  /** Scene links are hidden in a group window, where a group has no manuscript. */
-  showScene: boolean
   /** The event comes from a group. Only overridden fields are editable. */
   inherited: boolean
   overridden: EventField[]
@@ -68,13 +64,9 @@ function setTitle(event: Event) {
   props.draft.title = (event.target as HTMLInputElement).value
 }
 
-function setDescription(event: Event) {
-  props.draft.description = (event.target as HTMLTextAreaElement).value || null
-}
-
-function setSelect(field: 'laneId' | 'sceneId' | 'locationEntryId', event: Event) {
+function setLane(event: Event) {
   const value = (event.target as HTMLSelectElement).value
-  props.draft[field] = value === '' ? null : value
+  props.draft.laneId = value === '' ? null : value
 }
 
 /** Precision is internal and hidden. An edited date derives it again from its filled fields. */
@@ -83,22 +75,6 @@ const draftLane = computed(() => props.lanes.find((lane) => lane.id === props.dr
 function setDate(side: 'start' | 'end', value: DateDraft) {
   Object.assign(props.draft[side], value)
   props.draft.precision = null
-}
-
-const pickerOpen = ref(false)
-const candidates = computed(() => props.entries.filter((e) => !props.draft.participants.includes(e.id)))
-
-function addParticipant(id: string) {
-  if (!props.draft.participants.includes(id)) props.draft.participants.push(id)
-  pickerOpen.value = false
-}
-
-function removeParticipant(id: string) {
-  props.draft.participants.splice(props.draft.participants.indexOf(id), 1)
-}
-
-function entryName(id: string): string {
-  return props.entries.find((e) => e.id === id)?.name ?? id
 }
 
 function invalid(field: EventField | 'start' | 'end'): boolean {
@@ -194,74 +170,12 @@ function fieldClass(field: EventField) {
           class="nl-input"
           :value="draft.laneId ?? ''"
           :disabled="locked('laneId')"
-          @change="setSelect('laneId', $event)"
+          @change="setLane($event)"
         >
           <option value="">{{ label('未分軌', 'No lane') }}</option>
           <option v-for="lane in lanes" :key="lane.id" :value="lane.id">{{ lane.name }}</option>
         </select>
       </div>
-    </div>
-
-    <div class="nl-field">
-      <span class="nl-label">{{ fieldName('participants') }}</span>
-      <div class="tef__chips">
-        <span v-for="id in draft.participants" :key="id" class="nl-pill">
-          {{ entryName(id) }}
-          <button
-            v-if="!locked('participants')"
-            type="button"
-            class="nl-btn nl-btn--xs nl-btn--ghost"
-            :aria-label="label(`移除 ${entryName(id)}`, `Remove ${entryName(id)}`)"
-            @click="removeParticipant(id)"
-          >×</button>
-        </span>
-        <div v-if="!locked('participants')" class="tef__picker" @keydown.esc.stop.prevent="pickerOpen = false">
-          <button
-            type="button"
-            class="tef__add"
-            aria-controls="tef-participant-options"
-            :aria-expanded="pickerOpen"
-            :aria-label="label('加入參與者', 'Add participant')"
-            :disabled="candidates.length === 0"
-            @click="pickerOpen = !pickerOpen"
-          >{{ label('+ 加入', '+ Add') }}</button>
-          <div v-if="pickerOpen" id="tef-participant-options" class="tef__options">
-            <button
-              v-for="entry in candidates"
-              :key="entry.id"
-              type="button"
-              class="nl-btn nl-btn--xs nl-btn--ghost"
-              @click="addParticipant(entry.id)"
-            >{{ entry.name }}</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div v-if="showScene" class="nl-field">
-      <label class="nl-label" :for="`${uid}-scene`">{{ fieldName('sceneId') }}</label>
-      <select
-        :id="`${uid}-scene`"
-        class="nl-input"
-        :value="draft.sceneId ?? ''"
-        :disabled="locked('sceneId')"
-        @change="setSelect('sceneId', $event)"
-      >
-        <option value="">{{ label('（未連結）', '(Not linked)') }}</option>
-        <option v-for="scene in scenes" :key="scene.id" :value="scene.id">{{ scene.title }}</option>
-      </select>
-    </div>
-
-    <div class="nl-field">
-      <label class="nl-label" :for="`${uid}-desc`">{{ fieldName('description') }}</label>
-      <textarea
-        :id="`${uid}-desc`"
-        class="nl-input tef__text"
-        rows="4"
-        :value="draft.description ?? ''"
-        :disabled="locked('description')"
-        @input="setDescription($event)"
-      />
     </div>
 
     <p v-if="mode === 'create'" class="tef__hint">{{ label('Enter 建立 · Esc 取消', 'Enter create · Esc cancel') }}</p>
@@ -286,12 +200,6 @@ function fieldClass(field: EventField) {
 .tef__range :deep(.tef__num) { appearance: textfield; -moz-appearance: textfield; }
 .tef__range :deep(.tef__num)::-webkit-inner-spin-button, .tef__range :deep(.tef__num)::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .tef__override { display: flex; justify-content: flex-end; }
-.tef__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.tef__picker { display: grid; gap: 6px; justify-items: start; }
-.tef__add { height: 24px; padding: 0 8px; border: 1px dashed var(--border-strong); border-radius: var(--radius-full); background: transparent; color: var(--ink); font-size: 12px; cursor: pointer; }
-.tef__add:disabled { color: var(--ink-disabled); cursor: default; }
-.tef__options { display: flex; flex-wrap: wrap; gap: 6px; }
-.tef__text { height: auto; padding: 8px 10px; resize: vertical; }
 .tef__hint { margin: 0; color: var(--ink-muted); font-size: 12px; line-height: 16px; }
 .tef__foot { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .tef > .nl-field, .tef__dates .nl-field { width: 100%; }

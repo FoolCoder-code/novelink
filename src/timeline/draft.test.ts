@@ -90,11 +90,6 @@ describe('toInput', () => {
       start: { year: 417, month: 3, day: 14, hour: null },
       end: null,
       precision: 'day',
-      locationEntryId: null,
-      sceneId: null,
-      description: null,
-      image: null,
-      participants: ['p1'],
     })
   })
 })
@@ -116,15 +111,22 @@ describe('edit routing for inherited events', () => {
     expect(planSave(eventOf('own'), input)).toEqual({ kind: 'update', id: 'g1', input })
   })
 
-  it('plans one set holding every changed, editable field of an inherited event', () => {
-    const event = eventOf('overridden', ['title', 'description'])
-    const input = toInput(draftWith({ title: '新標題', description: '新描述', start: { year: 417, month: 3, day: 14, hour: null } }))
-    expect(planSave(event, input)).toEqual({
+  it('plans one set holding every changed, editable panel field of an inherited event', () => {
+    const event = eventOf('overridden', ['title', 'start', 'description'])
+    const start = { year: 418, month: 3, day: 14, hour: null }
+    const input = toInput(draftWith({ title: '新標題', start }))
+    expect(planSave(event, input)).toStrictEqual({
       kind: 'override',
       groupEventId: 'g1',
-      set: { title: '新標題', description: '新描述' },
+      set: { title: '新標題', start },
       clear: [],
     })
+  })
+
+  it('never sets the description or participants of an inherited event from the panel', () => {
+    const event = eventOf('overridden', ['title', 'description', 'participants'])
+    const plan = planSave(event, toInput(draftWith({ title: '改了' })))
+    expect(plan).toStrictEqual({ kind: 'override', groupEventId: 'g1', set: { title: '改了' }, clear: [] })
   })
 
   it('drops changes to fields that are not overridden, so the group value stays', () => {

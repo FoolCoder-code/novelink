@@ -23,7 +23,6 @@ import {
   type EventWrite,
   type Lane,
 } from '@/api/timeline'
-import { getManuscriptTree } from '@/api/manuscript'
 import { listEntries } from '@/api/world'
 import ViewBar, { type ViewBarOption } from '@/components/db/ViewBar.vue'
 import LaneAppearancePicker from '@/components/timeline/LaneAppearancePicker.vue'
@@ -102,7 +101,6 @@ const pageTitle = computed(() => (isGroup.value ? label('群組時間軸', 'Grou
 const events = ref<EffectiveEvent[]>([])
 const lanes = ref<Lane[]>([])
 const entries = ref<{ id: string; name: string; typeId: string }[]>([])
-const scenes = ref<{ id: string; title: string }[]>([])
 const loaded = ref(false)
 
 const selectedId = ref<string | null>(null)
@@ -459,12 +457,8 @@ async function loadEvents(): Promise<void> {
 async function loadPeople(): Promise<void> {
   try {
     entries.value = (await listEntries(null)).map((e) => ({ id: e.id, name: e.name, typeId: e.typeId }))
-    if (!isGroup.value) {
-      const nodes = await getManuscriptTree()
-      scenes.value = nodes.filter((n) => n.kind === 'scene').map((n) => ({ id: n.id, title: n.title }))
-    }
   } catch (e) {
-    toast.pushError(e, labelNow('無法載入條目或稿件。', 'Could not load entries or scenes.'))
+    toast.pushError(e, labelNow('無法載入條目。', 'Could not load entries.'))
   }
 }
 
@@ -1085,9 +1079,6 @@ onMounted(async () => {
           :draft="draft"
           :mode="formMode"
           :lanes="lanes"
-          :entries="entries"
-          :scenes="scenes"
-          :show-scene="!isGroup"
           :inherited="inherited"
           :overridden="overridden"
           :invalid-field="invalidField"

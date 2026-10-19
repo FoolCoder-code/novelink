@@ -20,7 +20,6 @@ import {
   type EffectiveEvent,
   type Event,
 } from '@/api/timeline'
-import { getManuscriptTree } from '@/api/manuscript'
 import { getSetting } from '@/api/registry'
 import { listEntries } from '@/api/world'
 import { useConfirmStore } from '@/stores/confirm'
@@ -111,7 +110,6 @@ beforeEach(() => {
   vi.mocked(listEvents).mockImplementation(async () => events)
   vi.mocked(listEventLinks).mockResolvedValue([])
   vi.mocked(listEntries).mockResolvedValue([])
-  vi.mocked(getManuscriptTree).mockResolvedValue([])
   vi.mocked(createEvent).mockResolvedValue(ev('new', 'x', null, null).event)
   vi.mocked(updateEvent).mockResolvedValue(ev('u', 'x', null, null).event)
   vi.mocked(applyEventOverrides).mockResolvedValue(undefined)
@@ -237,11 +235,6 @@ describe('TimelineView create flow', () => {
       start: { year: 417, month: 3, day: 14, hour: null },
       end: null,
       precision: 'day',
-      locationEntryId: null,
-      sceneId: null,
-      description: null,
-      image: null,
-      participants: [],
     })
     expect(inspector().find('.tef__mode').text()).toContain('事件')
   })
@@ -429,11 +422,12 @@ describe('TimelineView group rules', () => {
     expect(applyEventOverrides).toHaveBeenCalledWith('g1', {}, ['title'])
   })
 
-  it('hides the scene picker in a group window', async () => {
+  it('leaves the scene, participant and description fields out of the panel', async () => {
     const { wrapper } = await mountView('group')
     await wrapper.find('.nl-btn--primary').trigger('click')
-    expect(wrapper.text()).not.toContain('對應稿件')
-    expect(getManuscriptTree).not.toHaveBeenCalled()
+    expect(inspector().text()).not.toContain('對應稿件')
+    expect(inspector().text()).not.toContain('參與者')
+    expect(inspector().find('textarea').exists()).toBe(false)
   })
 })
 

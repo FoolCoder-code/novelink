@@ -100,17 +100,13 @@ export interface Event {
   updatedAt: number
 }
 
+/** The fields the timeline writes. Update keeps participants, place and description; create leaves them empty. */
 export interface EventInput {
   title: string
   laneId: string | null
   start: EventDate | null
   end: EventDate | null
   precision: Precision | null
-  locationEntryId: string | null
-  sceneId: string | null
-  description: string | null
-  image: string | null
-  participants: string[]
 }
 
 /** An event after an own write. `moved` lists events the write shifted, `blocked` those it could not shift. */

@@ -270,10 +270,9 @@ describe('keptPrecision and draftForSpan', () => {
     expect(keptPrecision('day', d(418, 2), 'month')).toBe('month')
   })
 
-  it('saves the precision it is given and keeps the title, participants and links', () => {
+  it('saves the precision it is given and keeps the title', () => {
     const draft = draftForSpan(stored({}).event, span(d(418, 2, 1, 0), d(418, 2, 9, 0)), 'l2', 'month')
     expect(draft.title).toBe('長期戰')
-    expect(draft.participants).toEqual(['p1'])
     expect(draft.start).toEqual(d(418, 2, 1, 0))
     expect(draft.end).toEqual(d(418, 2, 9, 0))
     expect(draft.laneId).toBe('l2')

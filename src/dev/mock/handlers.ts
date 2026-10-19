@@ -220,9 +220,11 @@ function filledSpan(input: EventInput): Pick<EventInput, 'start' | 'end'> {
   return { start, end: input.end ? fill(input.end) : start }
 }
 
-function eventFromInput(id: string, input: EventInput): Event {
+/** The panel sets only `input`. Fields it does not send stay as `stored`, or start empty for a new event. */
+function eventFromInput(id: string, input: EventInput, stored?: Event): Event {
   const now = Date.now()
-  return { id, ...input, ...filledSpan(input), createdAt: now, updatedAt: now }
+  const kept = stored ?? { locationEntryId: null, sceneId: null, description: null, image: null, participants: [] }
+  return { ...kept, id, ...input, ...filledSpan(input), createdAt: now, updatedAt: now }
 }
 
 function laneFrom(id: string, name: string, sort: number, shape: Shape, color: string | null): Lane {
@@ -470,8 +472,8 @@ const BASE_HANDLERS: Record<string, Handler> = {
   entry_derived_aliases: (args, world) => world.derivedAliases[arg<string>(args, 'entryId')] ?? [],
 
   event_create: (args) => eventFromInput('ev-new', arg<EventInput>(args, 'input')),
-  event_update: (args) => ({
-    ...eventFromInput(arg<string>(args, 'id'), arg<EventInput>(args, 'input')),
+  event_update: (args, world) => ({
+    ...eventFromInput(arg<string>(args, 'id'), arg<EventInput>(args, 'input'), requireEvent(world, arg<string>(args, 'id')).event),
     moved: [],
     blocked: [],
   }),
