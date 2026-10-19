@@ -43,9 +43,38 @@ describe('InfoTip', () => {
 
   it('shows on hover and hides when the pointer leaves', async () => {
     const w = mountTip()
-    await w.get('button').trigger('mouseenter')
+    await w.get('.info-tip').trigger('mouseenter')
     expect(isShown(w)).toBe(true)
+    await w.get('.info-tip').trigger('mouseleave')
+    expect(isShown(w)).toBe(false)
+  })
+
+  it('stays open while the pointer moves from the trigger onto the tooltip', async () => {
+    const w = mountTip()
+    await w.get('.info-tip').trigger('mouseenter')
     await w.get('button').trigger('mouseleave')
+    expect(isShown(w)).toBe(true)
+  })
+
+  it('renders a slot in place of the text, with a trigger label', async () => {
+    const w = mount(InfoTip, {
+      props: { triggerLabel: '版本歷程設定' },
+      slots: { default: '<a href="#settings">在設定中調整</a>' },
+    })
+    expect(w.get('button').attributes('aria-label')).toBe('版本歷程設定')
+    expect(tooltipOf(w).find('a').text()).toBe('在設定中調整')
+  })
+
+  it('keeps the tooltip open while focus moves into its link and closes when focus leaves it', async () => {
+    const w = mount(InfoTip, { props: { text: 'x' }, slots: { default: '<a href="#settings">調整</a>' } })
+    const button = w.get('button').element as HTMLButtonElement
+    const link = tooltipOf(w).get('a').element as HTMLAnchorElement
+    await w.get('button').trigger('focus')
+    button.dispatchEvent(new FocusEvent('blur', { relatedTarget: link }))
+    await w.vm.$nextTick()
+    expect(isShown(w)).toBe(true)
+    link.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: document.body }))
+    await w.vm.$nextTick()
     expect(isShown(w)).toBe(false)
   })
 
@@ -60,8 +89,8 @@ describe('InfoTip', () => {
   it('stays open while focused after the pointer leaves', async () => {
     const w = mountTip()
     await w.get('button').trigger('focus')
-    await w.get('button').trigger('mouseenter')
-    await w.get('button').trigger('mouseleave')
+    await w.get('.info-tip').trigger('mouseenter')
+    await w.get('.info-tip').trigger('mouseleave')
     expect(isShown(w)).toBe(true)
   })
 
