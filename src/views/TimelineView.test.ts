@@ -185,9 +185,10 @@ describe('TimelineView rendering', () => {
     expect(lane2.findAll('.tlv__ev').map((b) => b.find('.tlv__text').text())).toEqual(['先前', '後來'])
   })
 
-  it('shows an empty state with no events, and still renders every rail', async () => {
+  it('shows no empty-state text with no events, and still renders every rail', async () => {
     const { wrapper } = await mountView()
-    expect(wrapper.find('.tlv__empty').exists()).toBe(true)
+    expect(wrapper.find('.tlv__empty').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('尚無事件')
     expect(wrapper.findAll('.tlv__row').map((row) => row.find('.tlv__name').text())).toEqual(['', '主線', '林默', '未分軌 No lane'])
   })
 

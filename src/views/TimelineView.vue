@@ -86,7 +86,6 @@ const pageTitle = computed(() => (isGroup.value ? label('群組時間軸', 'Grou
 const events = ref<EffectiveEvent[]>([])
 const lanes = ref<Lane[]>([])
 const entries = ref<{ id: string; name: string; typeId: string }[]>([])
-const loaded = ref(false)
 
 const selectedId = ref<string | null>(null)
 const mode = ref<PanelMode>('idle')
@@ -269,7 +268,6 @@ async function loadEvents(): Promise<void> {
     const [all, laneList] = await Promise.all([listEvents(null), listLanes()])
     events.value = all
     lanes.value = laneList
-    loaded.value = true
     await links.load()
   } catch (e) {
     toast.pushError(e, labelNow('時間軸載入失敗。', 'Could not load the timeline.'))
@@ -608,10 +606,6 @@ onBeforeUnmount(() => {
     <div class="tlv__body">
 
       <div ref="mainEl" class="tlv__main">
-        <p v-if="loaded && events.length === 0" class="tlv__empty">
-          {{ label('尚無事件。按「新增事件」建立第一個事件。', 'No events yet. Use "New event" to add the first one.') }}
-        </p>
-
         <TimelineEventList
           v-if="!showTimeline && events.length"
           :items="listItems"
@@ -748,7 +742,6 @@ onBeforeUnmount(() => {
 .tlv__body { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }
 .tlv__main { min-width: 0; min-height: 0; overflow: auto; padding: var(--space-3) var(--space-4); }
 .tlv__inspector { min-width: 0; padding: var(--space-4); overflow: auto; }
-.tlv__empty { margin: var(--space-4) 0; color: var(--ink-muted); font-size: 13px; }
 .tlv--dragging, .tlv--dragging * { -webkit-user-select: none; user-select: none; cursor: grabbing; }
 .tlv__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .tlv__lane-add { display: flex; flex-direction: column; gap: var(--space-3); }
