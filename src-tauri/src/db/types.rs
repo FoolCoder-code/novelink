@@ -503,6 +503,10 @@ pub fn seed_builtin_types(conn: &Connection) -> Result<()> {
         )?;
     }
     ensure_event_type(&tx)?;
+    tx.execute(
+        "UPDATE entry_types SET sort = (SELECT COALESCE(MAX(sort), -1) + 1 FROM entry_types) WHERE system_key = ?1",
+        [EVENT_SYSTEM_KEY],
+    )?;
     tx.commit()?;
     Ok(())
 }
@@ -626,7 +630,7 @@ pub(crate) fn upgrade_event_type(conn: &Connection) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::open::{create_group, create_project};
+    use crate::db::open::{create_group, create_project, open_project};
 
     fn fresh_group() -> (tempfile::TempDir, Connection) {
         let dir = tempfile::tempdir().unwrap();
@@ -1106,6 +1110,18 @@ mod tests {
             serde_json::json!({"integer": true, "min": null, "max": null, "unit": null})
         );
         assert_eq!(json.as_object().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn seeding_an_unavailable_project_keeps_the_event_type_last() {
+        let dir = tempfile::tempdir().unwrap();
+        let ppath = dir.path().join("p.db");
+        drop(create_project(&ppath, "P", Some(("gid", "/missing/g.db"))).unwrap());
+        let (conn, _) = open_project(&ppath).unwrap();
+        seed_builtin_types(&conn).unwrap();
+        let names: Vec<String> = list_types(&conn).unwrap().into_iter().map(|t| t.name).collect();
+        assert_eq!(names.len(), 5);
+        assert_eq!(names.last().map(String::as_str), Some("事件"));
     }
 
     #[test]
