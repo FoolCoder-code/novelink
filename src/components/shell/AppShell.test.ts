@@ -14,6 +14,7 @@ vi.mock('@tauri-apps/api/window', () => ({
 }))
 
 import AppShell from './AppShell.vue'
+import shellSource from './AppShell.vue?raw'
 
 const Icon = defineComponent({ render: () => h('svg') })
 
@@ -173,5 +174,11 @@ describe('AppShell inspector', () => {
   it('keeps the inspector hidden when showInspector is false, even if persistent', () => {
     const w = mountShell({ showInspector: false, inspectorPersistent: true })
     expect(w.find('#shell-inspector').exists()).toBe(false)
+  })
+})
+
+describe('AppShell close bar', () => {
+  it('pads the close button to the panel gutter, so it lines up with the panel content', () => {
+    expect(shellSource).toMatch(/\.nl-shell__inspector-bar \{[^}]*padding: 4px var\(--space-4\) 0/)
   })
 })

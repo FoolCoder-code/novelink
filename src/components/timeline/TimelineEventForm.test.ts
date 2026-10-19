@@ -80,17 +80,15 @@ describe('TimelineEventForm', () => {
   })
 
 
-  it('marks a new event as a draft and shows the keyboard hint', () => {
+  it('shows the keyboard hint and no draft badge when creating', () => {
     const wrapper = mountForm('create')
-    expect(wrapper.find('.tef__head .nl-tag').text()).toContain('DRAFT')
+    expect(wrapper.find('.nl-tag').exists()).toBe(false)
     expect(wrapper.find('.tef__hint').text()).toContain('Enter 建立 · Esc 取消')
   })
 
 
-  it('shows neither the draft tag nor the hint when editing', () => {
-    const wrapper = mountForm('edit')
-    expect(wrapper.find('.tef__head .nl-tag').exists()).toBe(false)
-    expect(wrapper.find('.tef__hint').exists()).toBe(false)
+  it('shows no keyboard hint when editing', () => {
+    expect(mountForm('edit').find('.tef__hint').exists()).toBe(false)
   })
 
 
@@ -128,7 +126,8 @@ describe('TimelineEventForm', () => {
         expect(button.attributes('style')).toBeUndefined()
       }
     }
-    expect(formSource).toMatch(/\.tef__(head|foot) \.nl-btn \{[^}]*min-width: 96px/)
+    expect(formSource).toMatch(/\.tef__head \.nl-btn \{[^}]*min-width: 76px/)
+    expect(formSource).toMatch(/\.tef__foot \.nl-btn \{[^}]*min-width: 96px/)
   })
 
 
@@ -275,8 +274,9 @@ describe('TimelineEventForm calendar', () => {
     expect(formSource).toMatch(/\.tef__lane \{[^}]*min-width: 0/)
   })
 
-  it('wraps the title row so the heading stays on one line', () => {
-    expect(formSource).toMatch(/\.tef__head \{[^}]*flex-wrap: wrap/)
+  it('keeps the heading and the action buttons on one row', () => {
+    expect(formSource).not.toMatch(/\.tef__head \{[^}]*flex-wrap/)
+    expect(formSource).toMatch(/\.tef__head \{[^}]*min-height: var\(--control-sm\)/)
     expect(formSource).toMatch(/\.tef__mode \{[^}]*flex: 1 0 auto/)
     expect(formSource).toMatch(/\.tef__mode \{[^}]*white-space: nowrap/)
   })

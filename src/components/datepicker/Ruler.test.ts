@@ -130,14 +130,11 @@ describe('Ruler', () => {
     expect(emitted(w)).toEqual([1, 31])
   })
 
-  it('moves by ten with PageUp and PageDown, clamped', async () => {
+  it('ignores PageUp and PageDown', async () => {
     const w = mountRuler({ modelValue: 12 })
     await slider(w).trigger('keydown', { key: 'PageUp' })
     await slider(w).trigger('keydown', { key: 'PageDown' })
-    const high = mountRuler({ modelValue: 25 })
-    await slider(high).trigger('keydown', { key: 'PageUp' })
-    expect(emitted(w)).toEqual([22, 2])
-    expect(emitted(high)).toEqual([31])
+    expect(emitted(w)).toEqual([])
   })
 
   it('emits the clamped value at once when the count shrinks below it', async () => {

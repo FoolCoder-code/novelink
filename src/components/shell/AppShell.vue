@@ -190,7 +190,7 @@ function inspectorHasContent(): boolean {
 .nl-shell__inspector-bar {
   display: flex;
   justify-content: flex-end;
-  padding: 4px 8px 0;
+  padding: 4px var(--space-4) 0;
 }
 
 .nl-shell__inspector-close {
