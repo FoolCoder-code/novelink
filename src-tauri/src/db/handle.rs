@@ -12,8 +12,8 @@ pub const KEY_IN_USE: &str = "鍵已被使用 Key already in use";
 
 /// Reserved for the future @ syntax. Half-width first, then the full-width forms.
 const FORBIDDEN: &[char] = &[
-    '@', '.', ':', '#', '[', ']', '(', ')', '/', '\\', ',', ';', '|', '<', '>', '"', '\'', '＠',
-    '．', '：', '＃', '［', '］', '（', '）', '／', '＼', '，', '；', '｜', '＜', '＞', '＂', '＇',
+    '@', '.', ':', '#', '[', ']', '(', ')', '/', '\\', ',', ';', '|', '<', '>', '"', '\'', '{', '}', '＠',
+    '．', '：', '＃', '［', '］', '（', '）', '／', '＼', '，', '；', '｜', '＜', '＞', '＂', '＇', '｛', '｝',
 ];
 
 /// True when the text holds a reserved or invisible character. Relation kinds use this check.
@@ -81,6 +81,11 @@ fn validate(s: &str, max: usize, label: (&str, &str)) -> Result<()> {
     let (zh, en) = label;
     if s.trim().is_empty() {
         return Err(DbError::Invalid(format!("{zh}不可為空 {en} is empty")));
+    }
+    if s.chars().any(|c| "{}｛｝".contains(c)) {
+        return Err(DbError::Invalid(format!(
+            "{zh}不可含有 {{ }} ｛ ｝ {en} may not contain {{ }} ｛ ｝"
+        )));
     }
     if s.chars().any(|c| is_forbidden(c) || is_invisible(c)) {
         return Err(DbError::Invalid(format!(
@@ -163,7 +168,20 @@ mod tests {
             assert!(is_invalid(validate_key(&s)), "key accepted {c:?}");
             assert_eq!(sanitize(&s, 40), "a-b", "sanitize kept {c:?}");
         }
-        assert_eq!(FORBIDDEN.len(), 34);
+        assert_eq!(FORBIDDEN.len(), 38);
+    }
+
+    #[test]
+    fn mention_brackets_are_refused_with_a_named_message() {
+        for c in ['{', '}', '｛', '｝'] {
+            let s = format!("a{c}b");
+            assert!(is_invalid(validate_handle(&s)), "handle accepted {c:?}");
+            assert_eq!(sanitize(&s, 40), "a-b", "sanitize kept {c:?}");
+        }
+        match validate_handle("a{b") {
+            Err(DbError::Invalid(msg)) => assert!(msg.contains("{ } ｛ ｝"), "{msg}"),
+            other => panic!("unexpected {other:?}"),
+        }
     }
 
     #[test]
