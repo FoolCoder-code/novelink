@@ -260,7 +260,9 @@ describe('TimelineView create flow', () => {
     vi.mocked(listLanes).mockResolvedValue([{ rulesetId: 'rs-dune', id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'own' }])
     events = []
     const { wrapper } = await mountView()
+    useCalendarStore().rulesets = [gregorianCalendar, { ...gregorianCalendar, id: 'rs-dune', name: '沙丘曆' }]
     await wrapper.find('.nl-btn--primary').trigger('click')
+    await inspector().find('select[id$="-calendar"]').setValue('rs-dune')
     await inspector().find('select[id$="-lane"]').setValue('l2')
     await inspector().find('.tef input[type="text"]').setValue('夢')
     await setPart(0, 'year', 417)
@@ -302,7 +304,7 @@ describe('TimelineView create flow', () => {
     expect(laneValues()).toEqual(['', 'l1'])
   })
 
-  it('lists every lane in the form of a new event', async () => {
+  it('lists the lanes of the default calendar in the form of a new event', async () => {
     vi.mocked(listLanes).mockResolvedValue([
       { rulesetId: 'rs-dune', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
       { rulesetId: 'gregorian', id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'own' },
@@ -310,7 +312,7 @@ describe('TimelineView create flow', () => {
     const { wrapper } = await mountView()
     await wrapper.find('.nl-btn--primary').trigger('click')
 
-    expect(inspector().findAll('select[id$="-lane"] option').map((option) => (option.element as HTMLOptionElement).value)).toEqual(['', 'l1', 'l2'])
+    expect(inspector().findAll('select[id$="-lane"] option').map((option) => (option.element as HTMLOptionElement).value)).toEqual(['', 'l2'])
   })
 
   it('opens the selected event in view mode, and Edit switches the same panel to edit', async () => {
@@ -1079,7 +1081,7 @@ describe('TimelineView draft ghost', () => {
     await setPart(0, 'year', '417')
     expect(ghostLane(ghosts(wrapper)[0])).toBe(NONE_LANE)
 
-    await inspector().findAll('.tef select')[0].setValue('l2')
+    await inspector().find('select[id$="-lane"]').setValue('l2')
     expect(ghosts(wrapper)).toHaveLength(1)
     expect(ghostLane(ghosts(wrapper)[0])).toBe('l2')
   })

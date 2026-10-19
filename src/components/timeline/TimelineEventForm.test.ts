@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EffectiveRuleset } from '@/api/calendar'
 import TimelineEventForm from './TimelineEventForm.vue'
+import VisualDateRange from '@/components/datepicker/VisualDateRange.vue'
 import { emptyDraft } from '@/timeline/draft'
 import { useCalendarStore } from '@/stores/calendar'
 import { contrastRatio } from '@/db/entityVisual'
@@ -72,9 +73,9 @@ describe('TimelineEventForm', () => {
   })
 
 
-  it('offers the no-lane choice first, beside the project lanes', () => {
+  it('offers the no-lane choice first, beside the lanes of its calendar', () => {
     const lane = mountForm().findAll('select').find((s) => s.find('option').text().includes('No lane'))!
-    expect(lane.findAll('option').map((o) => (o.element as HTMLOptionElement).value)).toEqual(['', 'l1', 'l2'])
+    expect(lane.findAll('option').map((o) => (o.element as HTMLOptionElement).value)).toEqual(['', 'l1'])
     expect(lane.find('option').text()).toBe('未分軌 No lane')
   })
 
@@ -147,11 +148,11 @@ describe('TimelineEventForm', () => {
     expect(wrapper.findAll('fieldset.vdr__side legend').map((l) => l.text())).toEqual(['開始 Start', '結束 End'])
   })
 
-  it('lists the months of the calendar of the chosen lane', async () => {
+  it('lists the months of the calendar of the event', async () => {
     const draft = emptyDraft()
     const wrapper = mountForm('create', draft)
     expect(wrapper.findAll('svg.mw')[0].findAll('[role="radio"]')).toHaveLength(12)
-    draft.laneId = 'l2'
+    draft.rulesetId = 'moon'
     await wrapper.setProps({ draft: { ...draft } })
     expect(wrapper.findAll('svg.mw')[0].findAll('[role="radio"]')).toHaveLength(2)
   })
@@ -204,4 +205,49 @@ describe('TimelineEventForm', () => {
     expect(wrapper.findAll('fieldset.vdr__side input')[0].attributes('aria-invalid')).not.toBe('true')
   })
 
+})
+
+describe('TimelineEventForm calendar', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    useCalendarStore().rulesets = [gregorian, moon]
+  })
+
+  it('asks for a calendar when creating, prefilled from the draft', () => {
+    const wrapper = mountForm('create', { ...emptyDraft(), rulesetId: 'moon' })
+    const select = wrapper.find('select[id$="-calendar"]')
+    expect((select.element as HTMLSelectElement).value).toBe('moon')
+    expect(select.findAll('option').map((option) => option.text())).toEqual(['公曆 Gregorian', '月曆 Moon'])
+  })
+
+  it('has no calendar select when editing or viewing', () => {
+    expect(mountForm('edit').find('select[id$="-calendar"]').exists()).toBe(false)
+    expect(mountForm('view').find('select[id$="-calendar"]').exists()).toBe(false)
+  })
+
+  it('lists only the lanes of the chosen calendar, plus No lane', () => {
+    const wrapper = mountForm('create', { ...emptyDraft(), rulesetId: 'moon' })
+    const options = wrapper.find('select[id$="-lane"]').findAll('option').map((option) => option.text())
+    expect(options).toEqual(['未分軌 No lane', '月線'])
+  })
+
+  it('moves the lane to No lane when the calendar changes away from it', async () => {
+    const draft = emptyDraft('l1', 'gregorian')
+    const wrapper = mountForm('create', draft)
+    await wrapper.find('select[id$="-calendar"]').setValue('moon')
+    expect(draft.rulesetId).toBe('moon')
+    expect(draft.laneId).toBeNull()
+  })
+
+  it('keeps the lane when the calendar does not change', async () => {
+    const draft = emptyDraft('l1', 'gregorian')
+    const wrapper = mountForm('create', draft)
+    await wrapper.find('select[id$="-calendar"]').setValue('gregorian')
+    expect(draft.laneId).toBe('l1')
+  })
+
+  it('draws the pickers on the event calendar even with no lane', () => {
+    const wrapper = mountForm('edit', emptyDraft(null, 'moon'))
+    expect(wrapper.findComponent(VisualDateRange).props('ruleset').id).toBe('moon')
+  })
 })

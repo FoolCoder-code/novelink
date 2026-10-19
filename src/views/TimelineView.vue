@@ -60,6 +60,7 @@ import type { LaneAppearance } from '@/timeline/lane'
 import { legendOrigins, originOf, type TimelineOrigin as Origin } from '@/timeline/origin'
 import { createSnapScale, DRAG_THRESHOLD_PX, scheduleDate, type Span } from '@/timeline/drag'
 import { clampStart, precisionOf, rangeOf, pxPerYear, SCALES, stepStart, ticksPerYear, TICK_PX, unitName, ZOOM_LEVELS, type AxisSpan, type Scale } from '@/timeline/scale'
+import { useCalendarStore } from '@/stores/calendar'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
 import { useEventLinksStore } from '@/stores/eventLinks'
@@ -103,6 +104,7 @@ const toast = useToastStore()
 const timelineLayout = useTimelineLayoutStore()
 const dirtyStore = useDirtyStore()
 const confirm = useConfirmStore()
+const calendars = useCalendarStore()
 const links = useEventLinksStore()
 const router = useRouter()
 const { entryPath } = useEntryNavigation()
@@ -338,7 +340,7 @@ const draftTitle = computed(() => draft.value.title.trim() || label('新事件',
 /** The preview's midpoint in years, drawn width included. Null while the draft has no valid date. */
 const draftMid = computed(() => {
   if (!draftGhost.value) return null
-  const { start, end } = toInput(draft.value, laneRulesetId(lanes.value, draft.value.laneId))
+  const { start, end } = toInput(draft.value, draft.value.rulesetId)
   if (!start) return null
   const from = ordinal(start)
   const px = layout.value.pxPerYear
@@ -585,7 +587,7 @@ async function submit(): Promise<boolean> {
   }
   invalidField.value = null
   const current = mode.value === 'edit' ? selected.value : null
-  const calendar = current ? eventRulesetId(current.event) : laneRulesetId(lanes.value, draft.value.laneId)
+  const calendar = draft.value.rulesetId
   if (refuseCalendar(draft.value.laneId, calendar)) return false
   const input = toInput(draft.value, calendar)
   try {
@@ -662,7 +664,7 @@ async function revertField(field: EventField) {
 
 /** Opens the form with a start (and optional end) from the axis. Range and point creation both come through here. */
 function createAt(start: EventDate, end: EventDate | null, laneId: string | null, unit: Scale = scale.value) {
-  const next = emptyDraft(laneId)
+  const next = emptyDraft(laneId, laneRulesetId(lanes.value, laneId))
   next.start = { ...start }
   next.end = end ? { ...end } : emptyDraft().start
   next.precision = precisionOf(unit)
@@ -792,8 +794,18 @@ function refreshSelected(id: string) {
   else closePanel()
 }
 
+/** The lane form and the event form pick from these, so they load once the page opens. */
+async function loadCalendars(): Promise<void> {
+  if (calendars.rulesets.length > 0) return
+  try {
+    await calendars.load()
+  } catch (e) {
+    toast.pushError(e)
+  }
+}
+
 onMounted(async () => {
-  await Promise.all([loadEvents(), loadPeople()])
+  await Promise.all([loadEvents(), loadPeople(), loadCalendars()])
 })
 </script>
 

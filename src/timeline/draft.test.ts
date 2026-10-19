@@ -246,3 +246,16 @@ describe('dateRangeIssue', () => {
     expect(dateRangeIssue(blank, { year: 417, month: null, day: null, hour: null }, null)?.field).toBe('end')
   })
 })
+
+describe('calendar on the draft', () => {
+  it('starts on the given calendar, Gregorian by default', () => {
+    expect(emptyDraft().rulesetId).toBe('gregorian')
+    expect(emptyDraft('l1', 'moon').rulesetId).toBe('moon')
+  })
+
+  it('keeps an existing event on its own calendar, even without a lane', () => {
+    const { event } = eventOf('own')
+    expect(draftFromEvent({ ...event, laneId: null, rulesetId: 'moon' }).rulesetId).toBe('moon')
+    expect(draftFromEvent({ ...event, laneId: null, rulesetId: null }).rulesetId).toBe('gregorian')
+  })
+})
