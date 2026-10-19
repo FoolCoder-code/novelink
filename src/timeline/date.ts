@@ -1,24 +1,26 @@
 import type { EventDate, Precision } from '@/api/timeline'
-import { isGregorianLeap } from '@/db/calendar'
+import { isGregorianLeap, type Ruleset } from '@/db/calendar'
 import { GREGORIAN, dateAtIndex as rulesetDateAtIndex, daysIn, indexAt as rulesetIndexAt } from './rulesetMath'
 
-const MONTHS = 12
 const PRECISION_ORDER: Precision[] = ['year', 'month', 'day', 'hour']
 const EPSILON = 1e-9
 const HOUR_EPSILON = 1e-6
 
-/** Position on a continuous year axis. Each year is its Gregorian length, so 1 January of year N+1 sits at N + 1. */
-export function ordinal(date: EventDate): number {
-  const yearStart = indexAt({ year: date.year, month: 1, day: 1, hour: 0 }, 'hour')
-  return date.year + (indexAt(date, 'hour') - yearStart) / (24 * yearLength(date.year))
+/**
+ * Position on a continuous year axis. Each year is its own length on `ruleset`, so 1 January of year N+1 sits at N + 1.
+ * The Gregorian default is the only one with a leap rule.
+ */
+export function ordinal(date: EventDate, ruleset: Ruleset = GREGORIAN): number {
+  const yearStart = rulesetIndexAt(ruleset, { year: date.year, month: 1, day: 1, hour: 0 })
+  return date.year + (rulesetIndexAt(ruleset, date) - yearStart) / (ruleset.hoursPerDay * yearLength(date.year, ruleset))
 }
 
-/** The hour that `position` falls in, the inverse of `ordinal`. */
-export function dateAtPosition(position: number): EventDate {
+/** The hour that `position` falls in on `ruleset`, the inverse of `ordinal`. */
+export function dateAtPosition(position: number, ruleset: Ruleset = GREGORIAN): EventDate {
   const year = Math.floor(position + EPSILON)
-  const yearStart = indexAt({ year, month: 1, day: 1, hour: 0 }, 'hour')
-  const hours = Math.floor((position - year) * 24 * yearLength(year) + HOUR_EPSILON)
-  return dateAtIndex(yearStart + hours, 'hour')
+  const yearStart = rulesetIndexAt(ruleset, { year, month: 1, day: 1, hour: 0 })
+  const hours = Math.floor((position - year) * ruleset.hoursPerDay * yearLength(year, ruleset) + HOUR_EPSILON)
+  return rulesetDateAtIndex(ruleset, yearStart + hours)
 }
 
 /** Orders dates by year, month, day and hour. Missing fields count as the first unit. */
@@ -58,9 +60,9 @@ export function formatDate(date: EventDate, precision?: Precision | null): strin
 /** Whether `year` is a Gregorian leap year. Negative years follow the same rule. */
 export const isLeapYear = isGregorianLeap
 
-/** Days in a Gregorian year. */
-export function yearLength(year: number): number {
-  return isLeapYear(year) ? 366 : 365
+/** Days in a year of `ruleset`, summed over its months. The leap rule applies only where the ruleset has one. */
+export function yearLength(year: number, ruleset: Ruleset = GREGORIAN): number {
+  return ruleset.months.reduce((days, _, month) => days + daysIn(ruleset, month, year), 0)
 }
 
 /** Length of a Gregorian month. Used to clamp dates, not to place them. */
@@ -102,22 +104,23 @@ export function civilFromDays(days: number): { year: number; month: number; day:
 }
 
 /**
- * Position of a date counted in `precision` units from year 0, on the Gregorian calendar. Missing fields count as the
- * first unit, and a day that the month lacks is clamped first.
+ * Position of a date counted in `precision` units from year 0 of `ruleset`. Missing fields count as the first unit, and a
+ * day that the month lacks is clamped first.
  */
-export function indexAt(date: EventDate, precision: Precision): number {
+export function indexAt(date: EventDate, precision: Precision, ruleset: Ruleset = GREGORIAN): number {
   if (precision === 'year') return date.year
-  if (precision === 'month') return date.year * MONTHS + (date.month ?? 1) - 1
-  const hours = rulesetIndexAt(GREGORIAN, precision === 'hour' ? date : { ...date, hour: 0 })
-  return precision === 'day' ? hours / GREGORIAN.hoursPerDay : hours
+  if (precision === 'month') return date.year * ruleset.months.length + (date.month ?? 1) - 1
+  const hours = rulesetIndexAt(ruleset, precision === 'hour' ? date : { ...date, hour: 0 })
+  return precision === 'day' ? hours / ruleset.hoursPerDay : hours
 }
 
 /** The complete date at a position from `indexAt`. Fields finer than `precision` take their first value. */
-export function dateAtIndex(index: number, precision: Precision): EventDate {
+export function dateAtIndex(index: number, precision: Precision, ruleset: Ruleset = GREGORIAN): EventDate {
   if (precision === 'year') return { year: index, month: 1, day: 1, hour: 0 }
   if (precision === 'month') {
-    const year = Math.floor(index / MONTHS)
-    return { year, month: index - year * MONTHS + 1, day: 1, hour: 0 }
+    const months = ruleset.months.length
+    const year = Math.floor(index / months)
+    return { year, month: index - year * months + 1, day: 1, hour: 0 }
   }
-  return rulesetDateAtIndex(GREGORIAN, precision === 'hour' ? index : index * GREGORIAN.hoursPerDay)
+  return rulesetDateAtIndex(ruleset, precision === 'hour' ? index : index * ruleset.hoursPerDay)
 }
