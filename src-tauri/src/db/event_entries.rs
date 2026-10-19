@@ -932,8 +932,8 @@ mod tests {
     fn fixture() -> Fixture {
         let dir = tempfile::tempdir().unwrap();
         let (group, gid, gpath) = fresh_group(dir.path());
-        let lane1 = create_lane(&group, "G1").unwrap().id;
-        let lane2 = create_lane(&group, "G2").unwrap().id;
+        let lane1 = create_lane(&group, "G1", "circle", None).unwrap().id;
+        let lane2 = create_lane(&group, "G2", "circle", None).unwrap().id;
         let ann = create_entry(&group, &character_type(&group), Some("Ann"))
             .unwrap()
             .id;
@@ -983,7 +983,7 @@ mod tests {
     fn own_event_round_trip_keeps_every_field() {
         let dir = tempfile::tempdir().unwrap();
         let (conn, _, _) = fresh_group(dir.path());
-        let lane = create_lane(&conn, "Main").unwrap();
+        let lane = create_lane(&conn, "Main", "circle", None).unwrap();
         let ann = create_entry(&conn, &character_type(&conn), Some("Ann"))
             .unwrap()
             .id;
@@ -1062,7 +1062,7 @@ mod tests {
     fn list_filters_by_lane_and_get_rejects_non_events() {
         let dir = tempfile::tempdir().unwrap();
         let (conn, _, _) = fresh_group(dir.path());
-        let lane = create_lane(&conn, "Main").unwrap();
+        let lane = create_lane(&conn, "Main", "circle", None).unwrap();
         create_event(
             &conn,
             &EventInput {
@@ -1111,7 +1111,7 @@ mod tests {
     fn delete_removes_the_entry_and_its_lane_placement() {
         let dir = tempfile::tempdir().unwrap();
         let (conn, _, _) = fresh_group(dir.path());
-        let lane = create_lane(&conn, "Main").unwrap();
+        let lane = create_lane(&conn, "Main", "circle", None).unwrap();
         let created = create_event(
             &conn,
             &EventInput {
@@ -1302,7 +1302,7 @@ mod tests {
     fn deleting_a_project_lane_moves_its_events_to_no_lane() {
         let f = fixture();
         let conn = attached(&f);
-        let own_lane = create_lane(&conn, "Own").unwrap();
+        let own_lane = create_lane(&conn, "Own", "circle", None).unwrap();
         let own = create_event(
             &conn,
             &EventInput {
@@ -1441,7 +1441,7 @@ mod tests {
     fn update_rejects_a_missing_lane_and_keeps_the_lane() {
         let dir = tempfile::tempdir().unwrap();
         let (conn, _, _) = fresh_group(dir.path());
-        let lane = create_lane(&conn, "Main").unwrap();
+        let lane = create_lane(&conn, "Main", "circle", None).unwrap();
         let created = create_event(
             &conn,
             &EventInput {
@@ -1863,7 +1863,7 @@ mod tests {
             EventSource::Group
         );
 
-        let lane = create_lane(&f.group, "Keep").unwrap();
+        let lane = create_lane(&f.group, "Keep", "circle", None).unwrap();
         let own = create_event(
             &f.group,
             &EventInput {
@@ -1961,7 +1961,7 @@ mod tests {
     fn busy_timeline(n: usize) -> (TempDir, Connection) {
         let dir = tempfile::tempdir().unwrap();
         let (group, gid, gpath) = fresh_group(dir.path());
-        let glane = create_lane(&group, "G1").unwrap().id;
+        let glane = create_lane(&group, "G1", "circle", None).unwrap().id;
         let ann = create_entry(&group, &character_type(&group), Some("Ann"))
             .unwrap()
             .id;
@@ -1982,7 +1982,7 @@ mod tests {
         let ppath = dir.path().join("p.db");
         drop(create_project(&ppath, "P", Some((&gid, gpath.to_str().unwrap()))).unwrap());
         let (project, _) = open_project(&ppath).unwrap();
-        let plane = create_lane(&project, "P1").unwrap().id;
+        let plane = create_lane(&project, "P1", "circle", None).unwrap().id;
         for (i, id) in group_events.iter().enumerate().step_by(5) {
             let note = format!("\"override {i}\"");
             let set = set_of(&[("description", note.as_str())]);

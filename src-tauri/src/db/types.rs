@@ -211,6 +211,16 @@ pub fn normalize_color(color: &str) -> Result<String> {
     )))
 }
 
+/// The entity shapes a lane can take, the same set the UI offers for entry types.
+const SHAPES: [&str; 5] = ["circle", "diamond", "triangle", "hexagon", "rounded-square"];
+
+pub(crate) fn check_shape(shape: &str) -> Result<()> {
+    if SHAPES.contains(&shape) {
+        return Ok(());
+    }
+    Err(DbError::Invalid(format!("shape {shape} is not an entity shape")))
+}
+
 pub(crate) fn clean_name(name: &str) -> Result<&str> {
     let trimmed = name.trim();
     if trimmed.is_empty() {

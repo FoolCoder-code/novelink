@@ -167,7 +167,7 @@ mod tests {
             [&t.id],
         )
         .unwrap();
-        create_lane(&g, "群組軌道").unwrap();
+        create_lane(&g, "群組軌道", "circle", None).unwrap();
         let gl = g.query_row("SELECT id FROM lanes", [], |r| r.get::<_, String>(0)).unwrap();
         g.execute("INSERT INTO event_placements (entry_id, lane_id) VALUES ('g1', ?1)", [&gl])
             .unwrap();
@@ -175,7 +175,7 @@ mod tests {
         let ppath = dir.join("p.db");
         drop(create_project(&ppath, "P", Some((&gid, gpath.to_str().unwrap()))).unwrap());
         let (p, _) = open_project(&ppath).unwrap();
-        let pl = create_lane(&p, "自有軌道").unwrap().id;
+        let pl = create_lane(&p, "自有軌道", "circle", None).unwrap().id;
         p.execute("INSERT INTO entries (id, type_id, created_at, updated_at) VALUES ('p1', ?1, 0, 0)", [&t.id])
             .unwrap();
         set_placement(&p, "p1", Some(&pl)).unwrap();
@@ -193,7 +193,7 @@ mod tests {
         let g = create_group(&dir.path().join("g.db"), "G").unwrap();
         let t = create_type(&g, "事件", "entity-event", "rounded-square").unwrap();
         let e = create_entry(&g, &t.id, Some("E")).unwrap().id;
-        let lane = create_lane(&g, "L").unwrap().id;
+        let lane = create_lane(&g, "L", "circle", None).unwrap().id;
         set_placement(&g, &e, Some(&lane)).unwrap();
         assert_eq!(effective_placement(&g, &e).unwrap(), Some(lane.clone()));
         set_placement(&g, &e, None).unwrap();
@@ -212,7 +212,7 @@ mod tests {
         assert!(group_default.is_some());
         assert_ne!(group_default, own);
 
-        let own_lane = create_lane(&p, "新軌道").unwrap().id;
+        let own_lane = create_lane(&p, "新軌道", "circle", None).unwrap().id;
         set_placement_override(&p, "g1", Some(&own_lane)).unwrap();
         assert_eq!(effective_placement(&p, "g1").unwrap(), Some(own_lane));
         set_placement_override(&p, "g1", None).unwrap();

@@ -3,24 +3,17 @@
 use rusqlite::Connection;
 
 use super::effective_entries::group_available;
-use super::events::{self, Lane, LaneOrigin};
+use super::events::{self, Lane, LaneOrigin, lane_from_row};
 use super::open::Result;
 
-const GROUP_LANES: &str = "SELECT id, name, sort FROM grp.lanes ORDER BY sort, id";
+const GROUP_LANES: &str = "SELECT id, name, sort, shape, color FROM grp.lanes ORDER BY sort, id";
 
 pub fn list_effective_lanes(conn: &Connection) -> Result<Vec<Lane>> {
     let mut lanes = events::list_lanes(conn)?;
     if group_available(conn)? {
         let group = conn
             .prepare(GROUP_LANES)?
-            .query_map([], |r| {
-                Ok(Lane {
-                    id: r.get(0)?,
-                    name: r.get(1)?,
-                    sort: r.get(2)?,
-                    origin: LaneOrigin::Group,
-                })
-            })?
+            .query_map([], |r| lane_from_row(r, LaneOrigin::Group))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         lanes.extend(group);
     }
