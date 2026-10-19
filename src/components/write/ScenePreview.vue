@@ -3,9 +3,10 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { getManuscriptTree } from '@/api/manuscript'
 import { listDerivedAliases } from '@/api/timeline'
 import '@/components/mentionStyle.css'
-import { useMentionResolution } from '@/components/useMentionResolution'
+import { useBrokenLiterals, useMentionResolution } from '@/components/useMentionResolution'
 import { useLabel } from '@/i18n/label'
 import { fromStored, refKey, type AnchoredText, type Placeholders } from '@/mention/anchors'
+import { spansOf } from '@/mention/spans'
 import { useToastStore } from '@/stores/toast'
 import { decodeBody } from '@/utils/manuscriptText'
 
@@ -13,6 +14,8 @@ interface Segment {
   text: string
   /** Index into the anchors of the text. Null for plain text. */
   anchor: number | null
+  /** A broken mention or a broken literal. */
+  missing: boolean
 }
 
 interface MentionOption {
@@ -34,6 +37,7 @@ const toast = useToastStore()
 /** Stored text: the body with mention tokens, as the editor keeps it. */
 const stored = ref('')
 const byKey = useMentionResolution(stored)
+const broken = useBrokenLiterals(stored)
 const placeholders = computed<Placeholders>(() => ({
   pending: label('〔解析中〕', '〔Resolving〕'),
   entryMissing: label('〔已刪除條目〕', '〔Entry removed〕'),
@@ -42,7 +46,7 @@ const placeholders = computed<Placeholders>(() => ({
 const model = computed<AnchoredText>(() => fromStored(stored.value, byKey.value, placeholders.value))
 
 /** One list of segments per line. Each line of the stored text is one paragraph. */
-const paragraphs = computed<Segment[][]>(() => splitLines(model.value))
+const paragraphs = computed<Segment[][]>(() => splitLines(model.value, broken.value))
 
 const opened = ref<OpenMention | null>(null)
 const openedIndex = ref<number | null>(null)
@@ -50,22 +54,19 @@ const cardEl = ref<HTMLElement | null>(null)
 let openSeq = 0
 let loadSeq = 0
 
-function splitLines(text: AnchoredText): Segment[][] {
+function splitLines(text: AnchoredText, broken: ReadonlySet<string>): Segment[][] {
   if (text.display === '') return []
   const lines: Segment[][] = [[]]
-  const add = (part: string, anchor: number | null) => {
-    part.split('\n').forEach((piece, i) => {
+  let index = -1
+  for (const span of spansOf(text.display, text.anchors, broken)) {
+    if (span.anchor) index++
+    span.text.split('\n').forEach((piece, i) => {
       if (i > 0) lines.push([])
-      if (piece !== '') lines[lines.length - 1]!.push({ text: piece, anchor })
+      if (piece !== '') {
+        lines[lines.length - 1]!.push({ text: piece, anchor: span.anchor ? index : null, missing: span.missing })
+      }
     })
   }
-  let cursor = 0
-  text.anchors.forEach((anchor, index) => {
-    add(text.display.slice(cursor, anchor.start), null)
-    add(text.display.slice(anchor.start, anchor.start + anchor.length), index)
-    cursor = anchor.start + anchor.length
-  })
-  add(text.display.slice(cursor), null)
   return lines
 }
 
@@ -164,9 +165,9 @@ onMounted(() => load(props.sceneId))
             @click="openMention(segment.anchor)"
           >{{ segment.text }}</button>
           <span
-            v-else-if="segment.anchor !== null"
+            v-else-if="segment.missing || segment.anchor !== null"
             class="mt-token"
-            :class="{ 'is-missing': model.anchors[segment.anchor]?.missing }"
+            :class="{ 'is-missing': segment.missing }"
           >{{ segment.text }}</span>
           <template v-else>{{ segment.text }}</template>
         </template>

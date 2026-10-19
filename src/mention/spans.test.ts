@@ -41,6 +41,25 @@ describe('spansOf', () => {
   it('returns no spans for empty text', () => {
     expect(spansOf('', [])).toEqual([])
   })
+
+  it('splits a broken literal out as a missing span and leaves a resolved one plain', () => {
+    const spans = spansOf('a {{nobody}} b {{hero}}', [], new Set(['{{nobody}}']))
+    expect(spans.map((s) => [s.text, s.missing])).toEqual([
+      ['a ', false],
+      ['{{nobody}}', true],
+      [' b {{hero}}', false],
+    ])
+  })
+
+  it('marks a broken literal beside an anchor and keeps the anchor', () => {
+    const spans = spansOf('見 林默 {{x}}', [anchor(2, 2)], new Set(['{{x}}']))
+    expect(spans.map((s) => [s.text, s.anchor, s.missing])).toEqual([
+      ['見 ', false, false],
+      ['林默', true, false],
+      [' ', false, false],
+      ['{{x}}', false, true],
+    ])
+  })
 })
 
 describe('mirrorTail', () => {

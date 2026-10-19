@@ -2,14 +2,14 @@ import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getManuscriptTree, type ManuscriptNode } from '@/api/manuscript'
-import { resolveMentionIds } from '@/api/mention'
+import { resolveMentionIds, resolveMentions } from '@/api/mention'
 import { listDerivedAliases } from '@/api/timeline'
 import { useToastStore } from '@/stores/toast'
 import { encodeBody } from '@/utils/manuscriptText'
 import ScenePreview from './ScenePreview.vue'
 
 vi.mock('@/api/manuscript')
-vi.mock('@/api/mention', () => ({ resolveMentionIds: vi.fn() }))
+vi.mock('@/api/mention', () => ({ resolveMentionIds: vi.fn(), resolveMentions: vi.fn() }))
 vi.mock('@/api/timeline', () => ({ listDerivedAliases: vi.fn(async () => []) }))
 
 const O = ''
@@ -21,6 +21,7 @@ const tree: ManuscriptNode[] = [
   { id: 'm1', parentId: 'c1', kind: 'scene', title: '提及', bodyJson: encodeBody(`雨${T('e:e1')}走${T('a:e1:v1')}`), wordCount: 0, wordCountAll: 0, sort: 1 },
   { id: 'broken', parentId: 'c1', kind: 'scene', title: '壞掉', bodyJson: encodeBody(`看${T('e:gone')}`), wordCount: 0, wordCountAll: 0, sort: 2 },
   { id: 'legacy', parentId: 'c1', kind: 'scene', title: '舊場景', bodyJson: '{"text":"舊格式"}', wordCount: 0, wordCountAll: 0, sort: 3 },
+  { id: 'lit', parentId: 'c1', kind: 'scene', title: '字面', bodyJson: encodeBody('看{{nobody}} 與{{hero}}'), wordCount: 0, wordCountAll: 0, sort: 6 },
   { id: 'empty', parentId: 'c1', kind: 'scene', title: '空', bodyJson: null, wordCount: 0, wordCountAll: 0, sort: 4 },
   { id: 'unknown', parentId: 'c1', kind: 'scene', title: '壞格式', bodyJson: '{"v":9,"text":"未知"}', wordCount: 0, wordCountAll: 0, sort: 5 },
 ]
@@ -65,6 +66,13 @@ beforeEach(() => {
           },
     ),
   )
+  vi.mocked(resolveMentions).mockImplementation(async (texts) =>
+    texts.map((text) =>
+      text.includes('nobody')
+        ? ({ status: 'unresolved', reason: { code: 'unknownHandle' } } as const)
+        : ({ status: 'resolved', entryId: 'e1', display: '林默', kind: { type: 'name' } } as const),
+    ),
+  )
   vi.mocked(listDerivedAliases).mockResolvedValue([])
 })
 
@@ -86,6 +94,13 @@ describe('ScenePreview text', () => {
     await mountPreview('s1')
     expect(wrapper!.find('textarea').exists()).toBe(false)
     expect(wrapper!.find('[contenteditable]').exists()).toBe(false)
+  })
+
+  it('marks an unresolved literal as broken and leaves a resolved one plain', async () => {
+    await mountPreview('lit', '字面')
+    await settleMentions()
+    expect(wrapper!.findAll('.is-missing').map((s) => s.text())).toEqual(['{{nobody}}'])
+    expect(paragraphs()).toEqual(['看{{nobody}} 與{{hero}}'])
   })
 
   it('renders a mention as its resolved name in the mention style', async () => {

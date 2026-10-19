@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { convertLiteralMentions, resolveMention, resolveMentionIds, type IdResolution } from '@/api/mention'
+import { convertLiteralMentions, resolveMention, resolveMentionIds, resolveMentions, type IdResolution } from '@/api/mention'
 import { listEntrySummaries } from '@/api/summary'
 import { listDerivedAliases, listRelationEnds, type DerivedAlias } from '@/api/timeline'
 import MentionTextarea from './MentionTextarea.vue'
@@ -9,6 +9,7 @@ import MentionTextarea from './MentionTextarea.vue'
 vi.mock('@/api/mention', () => ({
   resolveMention: vi.fn(),
   resolveMentionIds: vi.fn(),
+  resolveMentions: vi.fn(),
   convertLiteralMentions: vi.fn(),
 }))
 vi.mock('@/api/timeline', () => ({ listDerivedAliases: vi.fn(), listRelationEnds: vi.fn() }))
@@ -128,7 +129,7 @@ beforeEach(() => {
   setActivePinia(createPinia())
   vi.mocked(resolveMentionIds).mockImplementation(async (refs) => resolveIds(refs))
   vi.mocked(resolveMention).mockImplementation(async (value) => {
-    const handle = value.slice(1)
+    const handle = value.replace(/^@|^\{\{|\}\}$/g, '')
     const hit = Object.entries(NAMES).find(([, v]) => v.handle === handle)
     return hit
       ? { status: 'resolved', entryId: hit[0], display: NAMES[hit[0]].name, kind: { type: 'name' } }
@@ -142,6 +143,7 @@ beforeEach(() => {
     { id: 'e1', name: '林默', handle: 'hero' },
     { id: 'e2', name: '沈舟', handle: 'ann' },
   ] as unknown as Awaited<ReturnType<typeof listEntrySummaries>>)
+  vi.mocked(resolveMentions).mockImplementation(async (texts) => Promise.all(texts.map((t) => resolveMention(t))))
   vi.mocked(convertLiteralMentions).mockImplementation(async (texts) => convertFake(texts))
 })
 
@@ -159,6 +161,14 @@ describe('MentionTextarea rendered view', () => {
     expect(text(wrapper)).toBe(GONE_ENTRY)
     await blur(wrapper)
     await vi.waitFor(() => expect(text(wrapper)).toBe(GONE_ENTRY))
+    expect(emittedAt(wrapper)).toBeUndefined()
+  })
+
+  it('marks an unresolved literal as broken unfocused, and leaves a resolved one plain', async () => {
+    const wrapper = mountArea({ modelValue: '{{nobody}} 和 {{hero}}' })
+    await vi.waitFor(() => expect(wrapper.find('.is-missing').exists()).toBe(true))
+    expect(wrapper.findAll('.is-missing').map((s) => s.text())).toEqual(['{{nobody}}'])
+    expect(wrapper.findAll('.mt-token')).toHaveLength(1)
     expect(emittedAt(wrapper)).toBeUndefined()
   })
 

@@ -60,6 +60,7 @@ describe('mock invoke', () => {
       display: '林默',
       kind: { type: 'name' },
     })
+    expect(await invoke('mention_resolve', { text: '{{linmo}}' })).toMatchObject({ status: 'resolved', entryId: 'e-linmo' })
     expect(await invoke('mention_resolve', { text: '@nobody' })).toEqual({
       status: 'unresolved',
       reason: { code: 'unknownHandle' },

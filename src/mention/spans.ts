@@ -1,3 +1,4 @@
+import { findMentions } from '@/db/mention'
 import { currentParagraphRange } from '@/write/currentParagraph'
 import type { Anchor } from './anchors'
 
@@ -23,29 +24,32 @@ export function dimSpans(text: string, caret: number): Span[] {
     .map((part) => ({ text: text.slice(part.start, part.end), ...part, anchor: false, missing: false }))
 }
 
-/** Plain runs between the anchors, and one span per anchor. */
-export function spansOf(display: string, anchors: readonly Anchor[]): Span[] {
+/**
+ * Plain runs between the anchors, and one span per anchor. A literal whose text is in `broken` gets its own
+ * span, marked missing.
+ */
+export function spansOf(display: string, anchors: readonly Anchor[], broken: ReadonlySet<string> = new Set()): Span[] {
+  const literals = findMentions(display).filter((m) => broken.has(m.raw))
   const out: Span[] = []
-  const plain = (start: number, end: number) => ({
-    text: display.slice(start, end),
-    start,
-    end,
-    anchor: false,
-    missing: false,
-  })
+  const push = (start: number, end: number, anchor: boolean, missing: boolean) =>
+    out.push({ text: display.slice(start, end), start, end, anchor, missing })
+  const plain = (start: number, end: number) => {
+    let cursor = start
+    for (const m of literals) {
+      if (m.start < cursor || m.end > end) continue
+      if (m.start > cursor) push(cursor, m.start, false, false)
+      push(m.start, m.end, false, true)
+      cursor = m.end
+    }
+    if (end > cursor) push(cursor, end, false, false)
+  }
   let cursor = 0
   for (const a of anchors) {
-    if (a.start > cursor) out.push(plain(cursor, a.start))
-    out.push({
-      text: display.slice(a.start, a.start + a.length),
-      start: a.start,
-      end: a.start + a.length,
-      anchor: true,
-      missing: a.missing,
-    })
+    if (a.start > cursor) plain(cursor, a.start)
+    push(a.start, a.start + a.length, true, a.missing)
     cursor = a.start + a.length
   }
-  if (cursor < display.length) out.push(plain(cursor, display.length))
+  if (cursor < display.length) plain(cursor, display.length)
   return out
 }
 
