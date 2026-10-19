@@ -405,33 +405,60 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 
 <template>
   <div ref="root">
-    <p v-if="calendarName" class="tlv__calendar">{{ calendarName }}</p>
     <div v-if="timeline" class="tlv__scroll">
       <div class="tlv__row tlv__row--axis">
-        <div class="tlv__name tlv__nav">
-          <button
-            type="button"
-            class="nl-btn nl-btn--sm nl-btn--ghost"
-            :disabled="!canScrollBy(-Infinity)"
-            :aria-label="label('捲到開頭', 'Scroll to start')"
-            @click="scrollBy(-Infinity)"
-          ><ChevronFirst :size="14" aria-hidden="true" /></button>
-          <button
-            type="button"
-            class="nl-btn nl-btn--sm nl-btn--ghost"
-            :disabled="!neighbors.previous"
-            :aria-label="label('上一個同軌事件', 'Previous event on this lane')"
-            :title="laneNavHint || label('上一個同軌事件', 'Previous event on this lane')"
-            @click="neighbors.previous && pick(neighbors.previous)"
-          ><SkipBack :size="14" aria-hidden="true" /></button>
-          <button
-            type="button"
-            class="nl-btn nl-btn--sm nl-btn--ghost"
-            :disabled="!canScrollBy(-1)"
-            :aria-label="label(`往前 1 ${unitName(scale)[0]}`, `Back 1 ${unitName(scale)[1]}`)"
-            @click="scrollBy(-1)"
-          ><ChevronLeft :size="14" aria-hidden="true" /></button>
+        <div class="tlv__axis-head">
+          <p v-if="calendarName" class="tlv__calendar">{{ calendarName }}</p>
+          <div class="tlv__nav">
+            <button
+              type="button"
+              class="nl-btn nl-btn--xs nl-btn--ghost"
+              :disabled="!canScrollBy(-Infinity)"
+              :aria-label="label('捲到開頭', 'Scroll to start')"
+              @click="scrollBy(-Infinity)"
+            ><ChevronFirst :size="12" aria-hidden="true" /></button>
+            <button
+              type="button"
+              class="nl-btn nl-btn--xs nl-btn--ghost"
+              :disabled="!neighbors.previous"
+              :aria-label="label('上一個同軌事件', 'Previous event on this lane')"
+              :title="laneNavHint || label('上一個同軌事件', 'Previous event on this lane')"
+              @click="neighbors.previous && pick(neighbors.previous)"
+            ><SkipBack :size="12" aria-hidden="true" /></button>
+            <button
+              type="button"
+              class="nl-btn nl-btn--xs nl-btn--ghost"
+              :disabled="!canScrollBy(-1)"
+              :aria-label="label(`往前 1 ${unitName(scale)[0]}`, `Back 1 ${unitName(scale)[1]}`)"
+              @click="scrollBy(-1)"
+            ><ChevronLeft :size="12" aria-hidden="true" /></button>
+          </div>
+          <div class="tlv__nav tlv__nav--end">
+            <button
+              type="button"
+              class="nl-btn nl-btn--xs nl-btn--ghost"
+              :disabled="!canScrollBy(1)"
+              :aria-label="label(`往後 1 ${unitName(scale)[0]}`, `Forward 1 ${unitName(scale)[1]}`)"
+              @click="scrollBy(1)"
+            ><ChevronRight :size="12" aria-hidden="true" /></button>
+            <button
+              type="button"
+              class="nl-btn nl-btn--xs nl-btn--ghost"
+              :disabled="!neighbors.next"
+              :aria-label="label('下一個同軌事件', 'Next event on this lane')"
+              :title="laneNavHint || label('下一個同軌事件', 'Next event on this lane')"
+              @click="neighbors.next && pick(neighbors.next)"
+            ><SkipForward :size="12" aria-hidden="true" /></button>
+            <button
+              type="button"
+              class="nl-btn nl-btn--xs nl-btn--ghost"
+              :disabled="!canScrollBy(Infinity)"
+              :aria-label="label('捲到結尾', 'Scroll to end')"
+              @click="scrollBy(Infinity)"
+            ><ChevronLast :size="12" aria-hidden="true" /></button>
+          </div>
         </div>
+        <div class="tlv__name" aria-hidden="true" />
         <div ref="viewportEl" class="tlv__viewport">
           <div class="tlv__track tlv__track--axis" :style="{ width: `${layout.width}px`, transform: trackTransform }">
             <span
@@ -442,31 +469,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
             >{{ t.label }}</span>
           </div>
         </div>
-        <div class="tlv__nav tlv__nav--end">
-          <button
-            type="button"
-            class="nl-btn nl-btn--sm nl-btn--ghost"
-            :disabled="!canScrollBy(1)"
-            :aria-label="label(`往後 1 ${unitName(scale)[0]}`, `Forward 1 ${unitName(scale)[1]}`)"
-            @click="scrollBy(1)"
-          ><ChevronRight :size="14" aria-hidden="true" /></button>
-          <button
-            type="button"
-            class="nl-btn nl-btn--sm nl-btn--ghost"
-            :disabled="!neighbors.next"
-            :aria-label="label('下一個同軌事件', 'Next event on this lane')"
-            :title="laneNavHint || label('下一個同軌事件', 'Next event on this lane')"
-            @click="neighbors.next && pick(neighbors.next)"
-          ><SkipForward :size="14" aria-hidden="true" /></button>
-          <button
-            type="button"
-            class="nl-btn nl-btn--sm nl-btn--ghost"
-            :disabled="!canScrollBy(Infinity)"
-            :aria-label="label('捲到結尾', 'Scroll to end')"
-            @click="scrollBy(Infinity)"
-          ><ChevronLast :size="14" aria-hidden="true" /></button>
-        </div>
-      </div>
+    </div>
 
       <div v-for="lane in visibleLanes" :key="lane.laneId ?? 'none'" class="tlv__row">
         <div class="tlv__name">
@@ -564,6 +567,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
       </div>
       <TimelineLinkLayer :links="links.links" :dragging-id="drag?.moved ? drag.eventId : null" />
     </div>
+    <p v-else-if="calendarName" class="tlv__calendar">{{ calendarName }}</p>
 
     <section v-if="unscheduledAll.length" class="tlv__tray" :aria-label="label('未排程事件', 'Unscheduled events')">
       <div class="tlv__tray-head">
@@ -604,10 +608,9 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__scroll { position: relative; min-width: 0; }
 .tlv__row { display: grid; grid-template-columns: 160px minmax(0, 1fr) 96px; align-items: stretch; border-bottom: 1px solid var(--border); }
 .tlv__viewport { position: relative; min-width: 0; overflow: hidden; }
-.tlv__nav { display: flex; align-items: center; gap: 2px; padding-top: 4px; }
-.tlv__nav--end { padding-left: 0; }
-.tlv__row--axis > .tlv__nav { grid-row: 1; grid-column: 1; padding-top: 0; padding-bottom: var(--space-2); }
-.tlv__row--axis > .tlv__nav--end { grid-row: 1; grid-column: 2 / -1; justify-self: end; padding-right: var(--space-3); }
+.tlv__nav { display: flex; align-items: center; gap: 2px; }
+.tlv__nav--end { margin-left: auto; padding-right: var(--space-3); }
+.tlv__axis-head { grid-row: 1; grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-2); padding-bottom: var(--space-2); }
 .tlv__row--axis > .tlv__viewport { grid-row: 2; grid-column: 2; }
 .tlv__row--axis { border-bottom-color: var(--border-strong); }
 .tlv__name { display: flex; align-items: center; gap: 8px; padding: 8px 12px 0 0; color: var(--ink); font-size: 13px; line-height: 18px; }
@@ -659,7 +662,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__tray-list { display: flex; flex-wrap: wrap; gap: 6px; margin: var(--space-2) 0 0; padding: 0; list-style: none; }
 .tlv__tray-list .nl-tag { touch-action: none; }
 .tlv__tray-list .nl-tag[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.tlv__calendar { margin: 0 0 var(--space-2); color: var(--ink); font-size: 14px; font-weight: 600; }
+.tlv__calendar { margin: 0; color: var(--ink); font-size: 14px; font-weight: 600; line-height: 24px; }
 .tlv__caption { margin: var(--space-3) 0 0; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
 .nl-btn:focus-visible, .nl-tag:focus-visible, .tlv__ev:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {

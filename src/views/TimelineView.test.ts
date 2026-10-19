@@ -1450,7 +1450,7 @@ describe('TimelineView resize cursor', () => {
   })
 
   it('keeps the axis arrows inside the right edge', () => {
-    expect(declarations('.tlv__row--axis > .tlv__nav--end')).toMatch(/padding-right: var\(--space-3\)/)
+    expect(declarations('.tlv__nav--end')).toMatch(/padding-right: var\(--space-3\)/)
   })
 })
 
@@ -1558,6 +1558,16 @@ describe('TimelineView on a non-Gregorian calendar', () => {
       await flushPromises()
       expect(updateEvent).toHaveBeenCalledWith('m13', expect.objectContaining({ rulesetId: 'rs-13' }))
     })
+  })
+
+  it('puts the calendar name on the arrow row, with the left arrows after it and smaller buttons', async () => {
+    const { wrapper } = await mountThirteen()
+    const name = wrapper.find('.tlv__calendar').element
+    expect(name.parentElement!.classList.contains('tlv__axis-head')).toBe(true)
+    expect(name.nextElementSibling!.classList.contains('tlv__nav')).toBe(true)
+    const arrows = wrapper.findAll('.tlv__nav button')
+    expect(arrows).toHaveLength(12)
+    expect(arrows.every((b) => b.classes('nl-btn--xs'))).toBe(true)
   })
 
   it('shows one block per calendar with its own footer count and name', async () => {

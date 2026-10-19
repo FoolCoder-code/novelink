@@ -20,15 +20,16 @@ describe('timeline event block alignment', () => {
 
 describe('timeline axis controls', () => {
   it('keeps the right button group a --space-3 gap from the container edge', () => {
-    expect(declarations('.tlv__row--axis > .tlv__nav--end')).toMatch(/padding-right:\s*var\(--space-3\)/)
+    expect(declarations('.tlv__nav--end')).toMatch(/padding-right:\s*var\(--space-3\)/)
+    expect(declarations('.tlv__nav--end')).toMatch(/margin-left:\s*auto/)
   })
 
-  it('puts both arrow groups on the first axis line, left and right', () => {
-    expect(declarations('.tlv__row--axis > .tlv__nav')).toMatch(/grid-row:\s*1/)
-    expect(declarations('.tlv__row--axis > .tlv__nav')).toMatch(/grid-column:\s*1/)
-    expect(declarations('.tlv__row--axis > .tlv__nav--end')).toMatch(/grid-row:\s*1/)
-    expect(declarations('.tlv__row--axis > .tlv__nav--end')).toMatch(/grid-column:\s*2 \/ -1/)
-    expect(declarations('.tlv__row--axis > .tlv__nav--end')).toMatch(/justify-self:\s*end/)
+  it('puts the calendar name and both arrow groups on one header line', () => {
+    const head = declarations('.tlv__axis-head')
+    expect(head).toMatch(/grid-row:\s*1/)
+    expect(head).toMatch(/grid-column:\s*1 \/ -1/)
+    expect(head).toMatch(/display:\s*flex/)
+    expect(head).toMatch(/align-items:\s*center/)
   })
 
   it('puts the tick line on the second axis line, in the track column', () => {
@@ -38,18 +39,12 @@ describe('timeline axis controls', () => {
   })
 
   it('leaves a space-2 gap between the arrow line and the tick line', () => {
-    const rule = declarations('.tlv__row--axis > .tlv__nav')
-    expect(rule).not.toMatch(/height:\s*28px/)
-    expect(rule).toMatch(/padding-bottom:\s*var\(--space-2\)/)
-  })
-
-  it('draws the arrow buttons at their normal size', () => {
-    expect(declarations('.tlv__row--axis > .tlv__nav .nl-btn')).toBe('')
+    expect(declarations('.tlv__axis-head')).toMatch(/padding-bottom:\s*var\(--space-2\)/)
   })
 
   it('spaces the axis arrow groups with tokens only', () => {
-    for (const selector of ['.tlv__row--axis > .tlv__nav', '.tlv__row--axis > .tlv__nav--end']) {
-      const spacing = [...declarations(selector).matchAll(/(?:padding|margin)[-a-z]*:\s*([^;]+);/g)].map((m) => m[1]!)
+    for (const selector of ['.tlv__axis-head', '.tlv__nav--end']) {
+      const spacing = [...declarations(selector).matchAll(/(?:padding|margin|gap)[-a-z]*:\s*([^;]+);/g)].map((m) => m[1]!)
       expect(spacing.length).toBeGreaterThan(0)
       for (const value of spacing) expect(value).not.toMatch(/\d+px/)
     }
