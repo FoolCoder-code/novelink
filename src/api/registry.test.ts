@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeEach, expect, it, vi } from 'vitest'
 
@@ -87,8 +87,9 @@ it('returns a ScanReport with the camelCase fields from Rust', async () => {
 const readSource = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
 const registryTs = readSource('src/api/registry.ts')
 
-it('wraps every #[tauri::command] in registry.rs', () => {
-  const rust = readSource('src-tauri/src/commands/registry.rs')
+it('wraps every #[tauri::command] in commands/registry', () => {
+  const dir = join(process.cwd(), 'src-tauri/src/commands/registry')
+  const rust = readdirSync(dir).map((file) => readFileSync(join(dir, file), 'utf8')).join('\n')
   const names = [...rust.matchAll(/#\[tauri::command(?:\([^)]*\))?\][\s\S]*?fn (\w+)/g)].map((m) => m[1])
   expect(names).toHaveLength(11)
   for (const name of names) expect(registryTs).toContain(`'${name}'`)
