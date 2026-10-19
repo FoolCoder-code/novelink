@@ -10,8 +10,10 @@ import { getTypeHealth } from '@/api/world'
 import { useDbStore } from '@/stores/db'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
+import { useInspectorStore } from '@/stores/inspector'
 import { usePageStatusStore } from '@/stores/pageStatus'
 import { useSessionStore } from '@/stores/session'
+import { useSettingsStore } from '@/stores/settings'
 import { useToastStore } from '@/stores/toast'
 
 vi.mock('@/api/session')
@@ -229,6 +231,48 @@ describe('App page switch keybinds', () => {
     await asked
     await pressCtrl('3')
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/db'))
+  })
+})
+
+describe('App right panel', () => {
+  const panel = (wrapper: VueWrapper) => wrapper.get<HTMLElement>('#shell-inspector').element
+
+  afterEach(() => {
+    vi.mocked(getSetting).mockImplementation(() => Promise.resolve(null))
+  })
+
+  it('hides the panel on a page without content when the setting is off', async () => {
+    const { wrapper } = await mountAt('/overview', projectSession)
+    expect(panel(wrapper).style.display).toBe('none')
+  })
+
+  it('shows the panel permanently when the setting is on', async () => {
+    vi.mocked(getSetting).mockImplementation((key) => Promise.resolve(key === 'inspectorPersistent' ? 'true' : null))
+    const { wrapper } = await mountAt('/overview', projectSession)
+    expect(panel(wrapper).style.display).toBe('')
+  })
+
+  it('shows the panel while the page has content and closes it through the page', async () => {
+    const { wrapper } = await mountAt('/overview', projectSession)
+    const close = vi.fn()
+    useInspectorStore().report(true, close)
+    await flushPromises()
+    expect(panel(wrapper).style.display).toBe('')
+
+    await wrapper.get('.nl-shell__inspector-close').trigger('click')
+    expect(close).toHaveBeenCalledOnce()
+  })
+
+  it('applies a change of the setting at once', async () => {
+    const { wrapper } = await mountAt('/overview', projectSession)
+    const settings = useSettingsStore()
+    await settings.setInspectorPersistent(true)
+    await flushPromises()
+    expect(panel(wrapper).style.display).toBe('')
+
+    await settings.setInspectorPersistent(false)
+    await flushPromises()
+    expect(panel(wrapper).style.display).toBe('none')
   })
 })
 

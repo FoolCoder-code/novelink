@@ -12,6 +12,7 @@ import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
 import { type KeybindAction, PAGE_SWITCH_ACTIONS, type PageSwitchAction, useKeybindsStore } from '@/stores/keybinds'
 import { useConfirmStore } from '@/stores/confirm'
+import { useInspectorStore } from '@/stores/inspector'
 import { usePageStatusStore } from '@/stores/pageStatus'
 import { usePaletteStore } from '@/stores/palette'
 import { useSessionStore } from '@/stores/session'
@@ -30,6 +31,7 @@ const keybinds = useKeybindsStore()
 const confirm = useConfirmStore()
 const typeHealth = useTypeHealthStore()
 const pageStatus = usePageStatusStore()
+const inspector = useInspectorStore()
 
 onMounted(() => {
   void settings.load()
@@ -97,10 +99,12 @@ useKeybindShortcut(PAGE_SWITCH_ACTIONS, switchPage)
     :project-name="session.title"
     :focus="focusing"
     :show-sidebar="route.meta.sidebar === true"
-    :inspector-persistent="settings.inspectorPersistent || route.meta.inspector === true"
+    :inspector-persistent="settings.inspectorPersistent"
+    :inspector-content="inspector.hasContent"
     :status-items="pageStatus.statusItems"
     @navigate="navigate"
     @search="openPalette"
+    @close-inspector="inspector.close()"
   >
     <RouterView />
     <template v-if="versionSwitchPages.includes(current)" #sidebar-foot>
