@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use super::effective_entries::{EffectiveEntry, list_effective_entries};
 use super::handle::normalize_key;
-use super::mention::parse_mention;
+use super::mention::{CLOSERS, OPENERS, parse_mention};
 use super::mention_token::{CLOSE, OPEN, Segment, TokenRef, segments, strip_stray};
 use super::open::Result as DbResult;
 use super::relations::list_alias_sources;
@@ -234,25 +234,44 @@ fn is_separator(c: char) -> bool {
     matches!(c, ':' | '：')
 }
 
-/// Byte ranges of `@...` literals, with the same boundaries as `findMentions` in the frontend.
+/// Byte ranges of `@...` and `{{...}}` literals, with the same boundaries as `findMentions` in the frontend.
 fn literal_spans(text: &str) -> Vec<(usize, usize)> {
     let mut spans = Vec::new();
     let mut search = 0;
-    while let Some(rel) = text[search..].find('@') {
+    while let Some(rel) = text[search..].find(|c| c == '@' || c == '{' || c == '｛') {
         let at = search + rel;
-        let after_word = text[..at]
-            .chars()
-            .next_back()
-            .is_some_and(|c| c.is_alphanumeric() || c == '_');
-        match (!after_word).then(|| literal_end(text, at)).flatten() {
+        match literal_at(text, at) {
             Some(end) => {
                 spans.push((at, end));
                 search = end;
             }
-            None => search = at + 1,
+            None => search = at + text[at..].chars().next().map_or(1, char::len_utf8),
         }
     }
     spans
+}
+
+fn literal_at(text: &str, at: usize) -> Option<usize> {
+    let rest = &text[at..];
+    if rest.starts_with('@') {
+        let after_word = text[..at]
+            .chars()
+            .next_back()
+            .is_some_and(|c| c.is_alphanumeric() || c == '_');
+        return (!after_word).then(|| literal_end(text, at)).flatten();
+    }
+    let open = OPENERS.iter().find(|o| rest.starts_with(**o))?;
+    braced_end(text, at + open.len())
+}
+
+/// End of a brace literal whose body starts at `start`. The body has no brace or marker, and ends at a closer.
+/// shortcut: any closer pair ends the body, no nesting, so a body that holds a brace is unresolved, upgrade if nesting is needed.
+fn braced_end(text: &str, start: usize) -> Option<usize> {
+    let rest = &text[start..];
+    let i = rest.find(|c: char| matches!(c, '{' | '}' | '｛' | '｝' | OPEN | CLOSE))?;
+    let tail = &rest[i..];
+    let closer = CLOSERS.iter().find(|c| tail.starts_with(**c))?;
+    Some(start + i + closer.len())
 }
 
 /// End of the literal that starts at `at`. Separators count only between non-empty segments.
@@ -304,6 +323,34 @@ mod tests {
             literal_spans("@bob：師徒：ann：2"),
             vec![(0, "@bob：師徒：ann：2".len())]
         );
+    }
+
+    const VECTORS: &str = include_str!("../../../shared/mention-literal-vectors.json");
+
+    /// Shared with `src/db/mention.test.ts`: the matched literal text, in order.
+    #[test]
+    fn shared_literal_vectors_find_the_frontend_literals() {
+        let v: serde_json::Value = serde_json::from_str(VECTORS).unwrap();
+        for case in v["literals"].as_array().unwrap() {
+            let text = case["text"].as_str().unwrap();
+            let found: Vec<&str> = literal_spans(text)
+                .into_iter()
+                .map(|(s, e)| &text[s..e])
+                .collect();
+            let want: Vec<&str> = case["found"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s.as_str().unwrap())
+                .collect();
+            assert_eq!(found, want, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn braced_literal_stops_at_a_brace_that_is_not_its_closer() {
+        assert_eq!(literal_spans("{{a{b}}"), vec![]);
+        assert_eq!(literal_spans("{{a}}{{b}}"), vec![(0, 5), (5, 10)]);
     }
 
     use crate::db::entries::{create_entry, set_entry_name, set_handle, set_handle_sync};
@@ -492,6 +539,37 @@ mod tests {
             convert(&f.conn, "@bob:師徒:ann:1"),
             format_alias(&f.bob, &first)
         );
+    }
+
+    #[test]
+    fn braced_literals_convert_like_legacy_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = fixture(dir.path(), true);
+        let second = value(&f.conn, &f.bob, "徒弟乙");
+        assert_eq!(
+            convert(&f.conn, "見 {{ann}} 與 {{ann:師徒:bob:2}} 與 {{hero}}"),
+            format!(
+                "見 {} 與 {} 與 {}",
+                format_entry(&f.ann),
+                format_alias(&f.bob, &second),
+                format_entry(&f.hero)
+            )
+        );
+    }
+
+    #[test]
+    fn unresolvable_braced_literals_stay_as_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = fixture(dir.path(), true);
+        for text in [
+            "{{nobody}}",
+            "{{ann:師徒:bob:3}}",
+            "{{ann:敵:bob}}",
+            "{{ann:師徒}}",
+            "{{hero}",
+        ] {
+            assert_eq!(convert(&f.conn, text), text, "{text}");
+        }
     }
 
     #[test]

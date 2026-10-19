@@ -1,4 +1,5 @@
-//! Text mentions: `@handle` (the entry's name) and `@handle:head:other[:idx]` (a derived alias value).
+//! Text mentions: `{{handle}}` (the entry's name) and `{{other:head:handle[:idx]}}` (a derived alias value).
+//! The legacy `@handle` and `@handle:head:other[:idx]` forms still parse.
 
 use rusqlite::Connection;
 use serde::Serialize;
@@ -34,24 +35,54 @@ pub enum MentionError {
     IncompleteAlias,
     TooManySegments,
     BadIndex,
+    /// A `{{` or `｛｛` literal without its closing pair.
+    Unclosed,
 }
 
+/// Literal openers and closers. A brace literal may open with one width and close with the other.
+pub const OPENERS: [&str; 2] = ["{{", "｛｛"];
+pub const CLOSERS: [&str; 2] = ["}}", "｝｝"];
+
+/// Reads `@holder:kind:other[:idx]` (legacy) or `{{other:kind:holder[:idx]}}`. The holder is always the handle.
 pub fn parse_mention(text: &str) -> Result<Mention, MentionError> {
-    let body = text.strip_prefix('@').ok_or(MentionError::NoAt)?;
-    let parts: Vec<&str> = body.split(SEPARATORS).collect();
+    if let Some(body) = text.strip_prefix('@') {
+        return mention_of(&split_segments(body), false);
+    }
+    let open = OPENERS
+        .iter()
+        .find(|o| text.starts_with(**o))
+        .ok_or(MentionError::NoAt)?;
+    let closer = CLOSERS
+        .iter()
+        .find(|c| text.len() >= open.len() + c.len() && text.ends_with(**c))
+        .ok_or(MentionError::Unclosed)?;
+    let body = &text[open.len()..text.len() - closer.len()];
+    mention_of(&split_segments(body), true)
+}
+
+fn split_segments(body: &str) -> Vec<&str> {
+    body.split(SEPARATORS).collect()
+}
+
+/// `braced` puts the relation source first and the holder last, the reverse of the legacy `@` order.
+fn mention_of(parts: &[&str], braced: bool) -> Result<Mention, MentionError> {
     if parts.iter().any(|p| p.is_empty()) {
         return Err(MentionError::EmptySegment);
     }
-    match parts.as_slice() {
-        [handle] => Ok(Mention {
-            handle: handle.to_string(),
-            alias: None,
-        }),
-        [handle, head, other] => Ok(alias_mention(handle, head, other, 1)),
-        [handle, head, other, idx] => Ok(alias_mention(handle, head, other, parse_idx(idx)?)),
-        [_, _] => Err(MentionError::IncompleteAlias),
-        _ => Err(MentionError::TooManySegments),
-    }
+    let (first, head, last, idx) = match parts {
+        [handle] => {
+            return Ok(Mention {
+                handle: handle.to_string(),
+                alias: None,
+            });
+        }
+        [_, _] => return Err(MentionError::IncompleteAlias),
+        [first, head, last] => (*first, *head, *last, "1"),
+        [first, head, last, idx] => (*first, *head, *last, *idx),
+        _ => return Err(MentionError::TooManySegments),
+    };
+    let (handle, other) = if braced { (last, first) } else { (first, last) };
+    Ok(alias_mention(handle, head, other, parse_idx(idx)?))
 }
 
 fn alias_mention(handle: &str, head: &str, other: &str, idx: usize) -> Mention {
@@ -482,6 +513,49 @@ mod tests {
         ] {
             assert_eq!(parse_mention(s), Err(MentionError::EmptySegment), "{s}");
         }
+    }
+
+    const VECTORS: &str = include_str!("../../../shared/mention-literal-vectors.json");
+
+    /// Shared with `src/db/mention.test.ts`. Each `parse` case is an error code or the expected mention.
+    #[test]
+    fn shared_parse_vectors() {
+        let v: serde_json::Value = serde_json::from_str(VECTORS).unwrap();
+        for case in v["parse"].as_array().unwrap() {
+            let text = case["text"].as_str().unwrap();
+            let got = parse_mention(text);
+            if case["error"].is_string() {
+                let err = got.expect_err(text);
+                assert_eq!(serde_json::to_value(err).unwrap(), case["error"], "{text}");
+                continue;
+            }
+            let m = got.expect(text);
+            let alias = m.alias.map(|a| serde_json::json!({ "head": a.head, "other": a.other, "idx": a.idx }));
+            let alias = alias.unwrap_or(serde_json::Value::Null);
+            assert_eq!(serde_json::json!({ "handle": m.handle, "alias": alias }), case["ok"], "{text}");
+        }
+    }
+
+    #[test]
+    fn braced_entry_and_alias_read_the_last_handle_as_holder() {
+        assert_eq!(parse_mention("{{hero}}"), Ok(name("hero")));
+        assert_eq!(parse_mention("｛｛hero｝｝"), Ok(name("hero")));
+        assert_eq!(parse_mention("{{ann:師徒:bob:2}}"), Ok(alias("bob", "師徒", "ann", 2)));
+        assert_eq!(parse_mention("{{ann:師徒:bob}}"), Ok(alias("bob", "師徒", "ann", 1)));
+        assert_eq!(parse_mention("｛｛ann：師徒：bob：2｝｝"), Ok(alias("bob", "師徒", "ann", 2)));
+    }
+
+    #[test]
+    fn braced_zero_index_and_unclosed_are_bad() {
+        assert_eq!(parse_mention("{{ann:師徒:bob:0}}"), Err(MentionError::BadIndex));
+        assert_eq!(parse_mention("{{hero}"), Err(MentionError::Unclosed));
+        assert_eq!(parse_mention("{{"), Err(MentionError::Unclosed));
+    }
+
+    #[test]
+    fn legacy_at_forms_still_parse_with_holder_first() {
+        assert_eq!(parse_mention("@bob:師徒:ann:2"), Ok(alias("bob", "師徒", "ann", 2)));
+        assert_eq!(parse_mention("@bob:師徒:ann"), Ok(alias("bob", "師徒", "ann", 1)));
     }
 
     #[test]
