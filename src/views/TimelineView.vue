@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import {
   ChevronFirst,
   ChevronLast,
@@ -35,6 +35,7 @@ import TimelineEventSidebar from '@/components/timeline/TimelineEventSidebar.vue
 import TimelineEventList from '@/components/timeline/TimelineEventList.vue'
 import TimelineEventLinks from '@/components/timeline/TimelineEventLinks.vue'
 import TimelineLinkLayer from '@/components/timeline/TimelineLinkLayer.vue'
+import { useEntryNavigation } from '@/composables/useEntryNavigation'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { labelNow, useLabel } from '@/i18n/label'
 import { formatDate, ordinal } from '@/timeline/date'
@@ -91,6 +92,8 @@ const timelineLayout = useTimelineLayoutStore()
 const dirtyStore = useDirtyStore()
 const confirm = useConfirmStore()
 const links = useEventLinksStore()
+const router = useRouter()
+const { entryPath } = useEntryNavigation()
 
 const isGroup = computed(() => session.kind === 'group')
 /** A project with a group attached: its own events are project-owned and inherited events can appear. */
@@ -163,6 +166,11 @@ const panelOpen = computed(() => mode.value !== 'idle')
 const formMode = computed<EventFormMode>(() => (mode.value === 'idle' ? 'view' : mode.value))
 const inherited = computed(() => mode.value !== 'create' && selected.value !== null && selected.value.source !== 'own')
 /** The event's location is the only database entry it references, so it is what 「在設定庫開啟」 opens. */
+/** The selected event's entry, which shares its id. Null while creating, or before the entries load. */
+const selectedEntryPath = computed(() => {
+  const entry = entries.value.find((e) => e.id === selected.value?.event.id)
+  return entry ? entryPath(entry.typeId, entry.id) : null
+})
 const openInDb = computed(() => {
   const id = selected.value?.event.locationEntryId
   const entry = id ? entries.value.find((e) => e.id === id) : undefined
@@ -462,6 +470,10 @@ async function loadPeople(): Promise<void> {
   }
 }
 
+function openEntry() {
+  if (selectedEntryPath.value) void router.push(selectedEntryPath.value)
+}
+
 /** After a write, reload and keep the selected event. Its draft follows the stored value only while viewing. */
 async function afterWrite(reseed: boolean) {
   const id = selectedId.value
@@ -548,7 +560,7 @@ async function submit(): Promise<boolean> {
   try {
     if (mode.value === 'create') {
       const created = await createEvent(input)
-      await loadEvents()
+      await Promise.all([loadEvents(), loadPeople()])
       const item = events.value.find((e) => e.event.id === created.id)
       if (item) showView(item)
       else closePanel()
@@ -1079,6 +1091,7 @@ onMounted(async () => {
           :draft="draft"
           :mode="formMode"
           :lanes="lanes"
+          :entry-path="selectedEntryPath"
           :inherited="inherited"
           :overridden="overridden"
           :invalid-field="invalidField"
@@ -1087,6 +1100,7 @@ onMounted(async () => {
           @cancel="cancel"
           @edit="startEdit"
           @delete="removeSelected"
+          @entry="openEntry"
           @override="overrideField"
           @revert="revertField"
         />

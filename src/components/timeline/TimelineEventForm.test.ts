@@ -10,14 +10,12 @@ import formSource from './TimelineEventForm.vue?raw'
 
 const tokensSource = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8')
 
-function mountForm(
-  mode: 'create' | 'edit' | 'view' = 'create',
-  draft = emptyDraft(),
-) {
+function mountForm(mode: 'create' | 'edit' | 'view' = 'create', draft = emptyDraft(), entryPath: string | null = null) {
   return mount(TimelineEventForm, {
     props: {
       draft,
       mode,
+      entryPath,
       lanes: [{ id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' }],
       inherited: false,
       overridden: [],
@@ -176,6 +174,21 @@ describe('TimelineEventForm', () => {
     expect(wrapper.find('.tef__chips').exists()).toBe(false)
     expect(wrapper.find('textarea').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('對應稿件')
+  })
+
+  it('opens the event entry from the view and edit panels, by button', async () => {
+    for (const mode of ['view', 'edit'] as const) {
+      const wrapper = mountForm(mode, emptyDraft(), '/db/character/e1')
+      const button = wrapper.find('button[aria-label="前往條目 Go to entry"]')
+      expect(button.text()).toContain('前往條目 Go to entry')
+      await button.trigger('click')
+      expect(wrapper.emitted('entry')).toHaveLength(1)
+    }
+  })
+
+  it('shows no entry button without an entry, or while creating', () => {
+    expect(mountForm('view').find('[aria-label="前往條目 Go to entry"]').exists()).toBe(false)
+    expect(mountForm('create', emptyDraft(), '/db/character/e1').find('[aria-label="前往條目 Go to entry"]').exists()).toBe(false)
   })
 
   it('paints the delete button with the danger token', () => {

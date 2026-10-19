@@ -13,6 +13,8 @@ const props = defineProps<{
   draft: EventDraft
   mode: EventFormMode
   lanes: Lane[]
+  /** The event's entry page. Null when there is none to open, as while creating. */
+  entryPath: string | null
   /** The event comes from a group. Only overridden fields are editable. */
   inherited: boolean
   overridden: EventField[]
@@ -27,6 +29,7 @@ const emit = defineEmits<{
   cancel: []
   edit: []
   delete: []
+  entry: []
   override: [field: EventField]
   revert: [field: EventField]
 }>()
@@ -92,6 +95,15 @@ function fieldClass(field: EventField) {
       <OriginBadge v-if="inherited" origin="group" />
       <span class="tef__mode">{{ mode === 'create' ? label('新增事件', 'New event') : label('事件', 'Event') }}</span>
       <span v-if="mode === 'create'" class="nl-tag">{{ label('草稿', 'DRAFT') }}</span>
+      <button
+        v-if="entryPath && mode !== 'create'"
+        type="button"
+        class="nl-btn nl-btn--sm nl-btn--secondary"
+        :aria-label="label('前往條目', 'Go to entry')"
+        @click="emit('entry')"
+      >
+        {{ label('前往條目', 'Go to entry') }}
+      </button>
       <button v-if="isView" type="button" class="nl-btn nl-btn--sm nl-btn--secondary" @click="emit('edit')">
         {{ label('編輯', 'Edit') }}
       </button>
