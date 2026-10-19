@@ -5,6 +5,7 @@ import { nextTick } from 'vue'
 import type { EffectiveEvent, EventDate, Lane } from '@/api/timeline'
 import type { Ruleset } from '@/db/calendar'
 import { emptyDraft, type EventDraft } from '@/timeline/draft'
+import { useTimelineLayoutStore } from '@/stores/timelineLayout'
 import { pxPerYear } from '@/timeline/scale'
 import { GREGORIAN } from '@/timeline/rulesetMath'
 import TimelineBlock from './TimelineBlock.vue'
@@ -129,6 +130,40 @@ describe('TimelineBlock', () => {
     const wrapper = mountBlock({ draft })
     expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 120px')
     wrapper.unmount()
+  })
+
+  describe('row pitch', () => {
+    const later: EventDate = { year: 2025, month: 3, day: 5, hour: null }
+    const range = (id: string): EffectiveEvent => {
+      const item = ev(id, id, day, 'l1')
+      return { ...item, event: { ...item.event, end: later } }
+    }
+    const threeRanges = [range('a'), range('b'), range('c')]
+    const draftAt = (start: EventDate): EventDraft => ({ ...emptyDraft('l1', 'gregorian'), title: 'Draft', start, precision: 'day' })
+
+    it('makes a full lane exactly as tall as its rows at the chosen pitch', () => {
+      useTimelineLayoutStore().setRowPitch(30)
+      const wrapper = mountBlock({ events: threeRanges })
+      expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 98px')
+      wrapper.unmount()
+    })
+
+    it('packs a draft onto the first free row and grows the lane by that row only', () => {
+      useTimelineLayoutStore().setRowPitch(30)
+      const wrapper = mountBlock({ events: threeRanges, draft: draftAt(day) })
+      expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 146px')
+      expect(wrapper.find('.tlv__draft').attributes('style')).toContain('top: 94px')
+      wrapper.unmount()
+    })
+
+    it('keeps a lane the size of its rows when the draft fits a free row', () => {
+      useTimelineLayoutStore().setRowPitch(30)
+      const free = { ...draftAt({ year: 2030, month: 3, day: 5, hour: null }), end: { year: 2031, month: 3, day: 5, hour: null } }
+      const wrapper = mountBlock({ events: threeRanges, draft: free })
+      expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 98px')
+      expect(wrapper.find('.tlv__draft').attributes('style')).toContain('top: 4px')
+      wrapper.unmount()
+    })
   })
 
   describe('draft ghost drag', () => {

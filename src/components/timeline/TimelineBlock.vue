@@ -214,6 +214,7 @@ const draftGhost = computed(() =>
         axisSpan.value.viewYears,
         props.events.filter((e) => e.event.id !== props.editingId),
         props.ruleset,
+        timelineLayout.rowPitch,
       )
     : null,
 )
