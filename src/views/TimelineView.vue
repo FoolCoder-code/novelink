@@ -232,7 +232,7 @@ const knownLaneIds = computed(() => new Set(lanes.value.map((lane) => lane.id)))
 function laneKeyOf(laneId: string | null): string {
   return laneId !== null && knownLaneIds.value.has(laneId) ? laneId : NONE_LANE
 }
-/** An empty unassigned rail, for a draft that would be the rail's first event. */
+/** The unassigned rail while no scheduled event sits on it. */
 const EMPTY_NONE_RAIL: LaneLayout = { laneId: null, items: [], rows: 1, rowTops: [0], height: DEFAULT_ROW_PITCH }
 const visibleLanes = computed(() => {
   const rails = [...layout.value.lanes]
