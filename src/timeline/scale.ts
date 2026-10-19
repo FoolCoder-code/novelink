@@ -115,6 +115,14 @@ export function unitName(scale: Scale): [string, string] {
   return ['年', 'year']
 }
 
+/** Technical bound of every axis, in years. Navigation never reaches past it. */
+export const AXIS_LIMIT = 100_000
+
+/** The axis span of a window `viewYears` wide, bounded by `AXIS_LIMIT` rather than by the events. */
+export function limitSpan(viewYears: number): AxisSpan {
+  return { from: -AXIS_LIMIT, to: AXIS_LIMIT, viewYears }
+}
+
 /** Keeps the visible left edge `start` inside the axis, so the window never shows past either bound. */
 export function clampStart(start: number, span: AxisSpan): number {
   const latest = Math.max(span.from, span.to - span.viewYears)

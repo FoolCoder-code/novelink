@@ -26,7 +26,7 @@ import { sortEvents, type SortKey } from '@/timeline/list'
 import type { LaneAppearance } from '@/timeline/lane'
 import { originOf } from '@/timeline/origin'
 import { createSnapScale, DRAG_THRESHOLD_PX, scheduleDate, type Span } from '@/timeline/drag'
-import { clampStart, pxPerYear, rangeOf, stepStart, ticksPerYearOn, TICK_PX, unitName, type AxisSpan, type Scale } from '@/timeline/scale'
+import { clampStart, limitSpan, pxPerYear, rangeOf, stepStart, ticksPerYearOn, TICK_PX, unitName, type AxisSpan, type Scale } from '@/timeline/scale'
 import { GREGORIAN } from '@/timeline/rulesetMath'
 import { useDragController } from '@/timeline/useDragController'
 import { useKeyboardMove } from '@/timeline/useKeyboardMove'
@@ -128,12 +128,8 @@ const { waitIfSaving, formBlocks, saveIssue, commitSpan } = props.spanSave
 const layout = computed(() =>
   buildLayout(props.events, props.lanes, scale.value, zoom.value, { start: props.viewStart, years: viewportPx.value / (pxPerYear(scale.value, ruleset.value) * zoom.value) }, timelineLayout.rowPitch, ruleset.value),
 )
-const axisSpan = computed<AxisSpan>(() => ({
-  from: layout.value.from,
-  to: layout.value.to,
-  viewYears: viewportPx.value / layout.value.pxPerYear,
-}))
-const windowStart = computed(() => clampStart(props.viewStart ?? layout.value.from, axisSpan.value))
+const axisSpan = computed<AxisSpan>(() => limitSpan(viewportPx.value / layout.value.pxPerYear))
+const windowStart = computed(() => layout.value.start)
 const trackTransform = computed(() => `translateX(${-(windowStart.value - layout.value.from) * layout.value.pxPerYear}px)`)
 /** Only the ticks near the window are drawn, since a day or hour axis holds far more ticks than fit. */
 const visibleTicks = computed(() => {
@@ -233,9 +229,20 @@ function positionAt(x: number): number {
   return layout.value.from + x / layout.value.pxPerYear
 }
 
-/** Moves the window by scale units. Infinite steps jump to the axis start or end. */
+/** Moves the window by scale units. */
 function scrollBy(units: number) {
   emit('update:viewStart', stepStart(windowStart.value, units, scale.value, axisSpan.value, ruleset.value))
+}
+
+/** Jumps to the block's first event, or to year 0 when it has none. */
+function scrollToStart() {
+  emit('update:viewStart', layout.value.eventFrom ?? 0)
+}
+
+/** Jumps so the block's last event sits at the right edge, or to year 0 when it has none. */
+function scrollToEnd() {
+  const to = layout.value.eventTo
+  emit('update:viewStart', to === null ? 0 : clampStart(to - axisSpan.value.viewYears, axisSpan.value))
 }
 
 function canScrollBy(units: number): boolean {
@@ -413,9 +420,8 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
             <button
               type="button"
               class="nl-btn nl-btn--xs nl-btn--ghost"
-              :disabled="!canScrollBy(-Infinity)"
               :aria-label="label('捲到開頭', 'Scroll to start')"
-              @click="scrollBy(-Infinity)"
+              @click="scrollToStart()"
             ><ChevronFirst :size="12" aria-hidden="true" /></button>
             <button
               type="button"
@@ -452,9 +458,8 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
             <button
               type="button"
               class="nl-btn nl-btn--xs nl-btn--ghost"
-              :disabled="!canScrollBy(Infinity)"
               :aria-label="label('捲到結尾', 'Scroll to end')"
-              @click="scrollBy(Infinity)"
+              @click="scrollToEnd()"
             ><ChevronLast :size="12" aria-hidden="true" /></button>
           </div>
         </div>

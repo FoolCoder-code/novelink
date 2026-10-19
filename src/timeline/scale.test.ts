@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { EventDate } from '@/api/timeline'
 import { indexAt, ordinal } from './date'
 import {
+  AXIS_LIMIT,
   clampStart,
+  limitSpan,
   unitOfDate,
   precisionOf,
   pxPerYear,
@@ -159,6 +161,19 @@ describe('unitName', () => {
   it('names day and hour in both languages', () => {
     expect(unitName('day')).toEqual(['日', 'day'])
     expect(unitName('hour')).toEqual(['時', 'hour'])
+  })
+})
+
+describe('limit span', () => {
+  it('bounds the window at the technical limit, not at the events', () => {
+    expect(limitSpan(3)).toEqual({ from: -AXIS_LIMIT, to: AXIS_LIMIT, viewYears: 3 })
+    expect(clampStart(1e9, limitSpan(3))).toBe(AXIS_LIMIT - 3)
+    expect(clampStart(-1e9, limitSpan(3))).toBe(-AXIS_LIMIT)
+  })
+
+  it('steps past year 0 and past any event, so the arrows keep moving', () => {
+    expect(stepStart(0, -1, 'year', limitSpan(3))).toBe(-1)
+    expect(stepStart(5000, 1, 'year', limitSpan(3))).toBe(5001)
   })
 })
 
