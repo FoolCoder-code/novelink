@@ -5,7 +5,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
 use super::ids::new_id;
-use super::manuscript::{scene_body, write_body};
+use super::manuscript::{mention_rows, scene_body, write_body, write_mentions};
 use super::open::{DbError, Result};
 use super::tx::begin_write;
 
@@ -116,7 +116,12 @@ pub fn get(conn: &Connection, id: &str) -> Result<Stored> {
 }
 
 /// Manual snapshot of the scene's saved body, which must exist. Returns its id.
-pub fn create_manual(conn: &Connection, scene_id: &str, policy: Policy, now: i64) -> Result<String> {
+pub fn create_manual(
+    conn: &Connection,
+    scene_id: &str,
+    policy: Policy,
+    now: i64,
+) -> Result<String> {
     let tx = begin_write(conn)?;
     let (body, words, all) = scene_body(&tx, scene_id)?;
     let body = body.ok_or_else(|| DbError::Invalid("scene has no body".into()))?;
@@ -126,25 +131,45 @@ pub fn create_manual(conn: &Connection, scene_id: &str, policy: Policy, now: i64
     Ok(id)
 }
 
-/// Replaces the scene's body with the snapshot's. The current body is kept first when the latest
-/// snapshot lacks it, and the restored body is recorded as a new snapshot. Returns the body.
+/// Replaces the scene's body and mention rows with the snapshot's. The current body is kept first
+/// when the latest snapshot lacks it, and the restored body is recorded as a new snapshot.
 pub fn restore(conn: &Connection, id: &str, policy: Policy, now: i64) -> Result<String> {
     let tx = begin_write(conn)?;
     let (scene_id, body, words, all) = tx
         .query_row(
             "SELECT scene_id, body, word_count, word_count_all FROM scene_snapshots WHERE id = ?1",
             [id],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?)),
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, i64>(3)?,
+                ))
+            },
         )
         .optional()?
         .ok_or_else(|| DbError::NotFound(format!("snapshot {id}")))?;
     let (current, current_words, current_all) = scene_body(&tx, &scene_id)?;
     if let Some(current) = current {
         if latest_body(&tx, &scene_id)?.as_deref() != Some(current.as_str()) {
-            insert(&tx, &scene_id, now, &current, current_words, current_all, false)?;
+            insert(
+                &tx,
+                &scene_id,
+                now,
+                &current,
+                current_words,
+                current_all,
+                false,
+            )?;
         }
     }
     write_body(&tx, &scene_id, Some(&body), words, all)?;
+    let text = serde_json::from_str::<serde_json::Value>(&body)
+        .ok()
+        .and_then(|v| v["text"].as_str().map(str::to_owned))
+        .unwrap_or_default();
+    write_mentions(&tx, &scene_id, &mention_rows(&text))?;
     insert(&tx, &scene_id, now, &body, words, all, false)?;
     trim(&tx, &scene_id, policy.retention)?;
     tx.commit()?;
@@ -238,8 +263,9 @@ fn trim(conn: &Connection, scene_id: &str, retention: i64) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::manuscript::{NodeKind, create_node, delete_node, get_node, set_body};
     use crate::db::create_project;
+    use crate::db::manuscript::{NodeKind, create_node, delete_node, get_node, set_body};
+    use crate::db::mention_token::{format_alias, format_entry};
     use tempfile::TempDir;
 
     const MIN: i64 = 60_000;
@@ -262,11 +288,16 @@ mod tests {
     }
 
     fn bodies(conn: &Connection, scene: &str) -> Vec<String> {
-        list(conn, scene).unwrap().iter().map(|s| get(conn, &s.id).unwrap().body).collect()
+        list(conn, scene)
+            .unwrap()
+            .iter()
+            .map(|s| get(conn, &s.id).unwrap().body)
+            .collect()
     }
 
     fn count(conn: &Connection) -> i64 {
-        conn.query_row("SELECT count(*) FROM scene_snapshots", [], |r| r.get(0)).unwrap()
+        conn.query_row("SELECT count(*) FROM scene_snapshots", [], |r| r.get(0))
+            .unwrap()
     }
 
     #[test]
@@ -276,7 +307,10 @@ mod tests {
         save(&conn, &scene, "b", 2, 10 * MIN, Policy::default());
         let rows = list(&conn, &scene).unwrap();
         assert_eq!(rows.len(), 1);
-        assert_eq!((rows[0].created_at, rows[0].merged, rows[0].word_count), (0, true, 2));
+        assert_eq!(
+            (rows[0].created_at, rows[0].merged, rows[0].word_count),
+            (0, true, 2)
+        );
         assert_eq!(get(&conn, &rows[0].id).unwrap().body, body("b"));
     }
 
@@ -371,7 +405,14 @@ mod tests {
         assert_eq!(restored, body("x"));
         assert_eq!(count(&conn), 3);
         let node = get_node(&conn, &scene).unwrap();
-        assert_eq!((node.body_json.as_deref(), node.word_count, node.word_count_all), (Some(body("x").as_str()), 1, 2));
+        assert_eq!(
+            (
+                node.body_json.as_deref(),
+                node.word_count,
+                node.word_count_all
+            ),
+            (Some(body("x").as_str()), 1, 2)
+        );
         assert_eq!(bodies(&conn, &scene)[0], body("x"));
     }
 
@@ -385,6 +426,30 @@ mod tests {
         assert_eq!(count(&conn), 4);
         assert!(bodies(&conn, &scene).contains(&body("b")));
         assert_eq!(get_node(&conn, &scene).unwrap().body_json, Some(body("a")));
+    }
+
+    #[test]
+    fn restore_rebuilds_the_mention_rows_of_the_restored_body() {
+        let (_dir, conn, scene) = project();
+        let text = format!("ab{}cd{}", format_entry("e1"), format_alias("h1", "v1"));
+        save(&conn, &scene, &text, 2, 0, Policy::default());
+        let first = list(&conn, &scene).unwrap()[0].id.clone();
+        save(&conn, &scene, "plain", 1, 40 * MIN, Policy::default());
+        restore(&conn, &first, Policy::default(), 80 * MIN).unwrap();
+        let rows: Vec<(String, Option<String>, i64)> = conn
+            .prepare("SELECT entry_id, alias_id, position FROM mentions WHERE scene_id = ?1 ORDER BY position")
+            .unwrap()
+            .query_map([&scene], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                ("e1".to_string(), None, 2),
+                ("h1".to_string(), Some("v1".to_string()), 10),
+            ]
+        );
     }
 
     #[test]
@@ -410,7 +475,11 @@ mod tests {
         save(&conn, &scene, "a", 10, 0, policy);
         save(&conn, &scene, "b", 25, 5 * MIN, policy);
         save(&conn, &scene, "c", 20, 10 * MIN, policy);
-        let deltas: Vec<i64> = list(&conn, &scene).unwrap().iter().map(|s| s.word_count_delta).collect();
+        let deltas: Vec<i64> = list(&conn, &scene)
+            .unwrap()
+            .iter()
+            .map(|s| s.word_count_delta)
+            .collect();
         assert_eq!(deltas, vec![-5, 15, 10]);
     }
 }

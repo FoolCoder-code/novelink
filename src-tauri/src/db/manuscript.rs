@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::effective_entries::{group_available, name_sql};
 use super::ids::new_id;
+use super::mention_token::{CLOSE, OPEN, Segment, TokenRef, segments};
 use super::open::{DbError, Result};
 use super::snapshots::{self, Policy};
 use super::tx::begin_write;
@@ -477,19 +478,50 @@ pub fn replace_mentions(
     mentions: &[MentionInput],
 ) -> Result<()> {
     let tx = begin_write(conn)?;
-    if kind_of(&tx, scene_id)? != NodeKind::Scene {
+    write_mentions(&tx, scene_id, mentions)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Replaces a scene's mention rows. The caller holds the write transaction.
+pub(super) fn write_mentions(conn: &Connection, scene_id: &str, mentions: &[MentionInput]) -> Result<()> {
+    if kind_of(conn, scene_id)? != NodeKind::Scene {
         return Err(DbError::Invalid("mentions belong to scenes".into()));
     }
-    tx.execute("DELETE FROM mentions WHERE scene_id = ?1", [scene_id])?;
+    conn.execute("DELETE FROM mentions WHERE scene_id = ?1", [scene_id])?;
     for m in mentions {
-        tx.execute(
+        conn.execute(
             "INSERT INTO mentions (id, scene_id, entry_id, alias_id, position)
              VALUES (?1, ?2, ?3, ?4, ?5)",
             params![new_id(), scene_id, m.entry_id, m.alias_id, m.position],
         )?;
     }
-    tx.commit()?;
     Ok(())
+}
+
+/// The rows the editor writes for a stored text: one per token, positioned by code point. Stray
+/// markers are not counted, as the editor strips them. Mirrors `mentionRows` in `SceneEditor.vue`.
+pub(super) fn mention_rows(text: &str) -> Vec<MentionInput> {
+    let mut rows = Vec::new();
+    let mut offset = 0;
+    for segment in segments(text) {
+        match segment {
+            Segment::Text(run) => {
+                offset += run.chars().filter(|c| *c != OPEN && *c != CLOSE).count() as i64;
+            }
+            Segment::Token(token) => {
+                let (entry_id, alias_id) = match &token {
+                    TokenRef::Entry { entry_id } => (entry_id.clone(), None),
+                    TokenRef::Alias { holder_id, alias_value_id } => {
+                        (holder_id.clone(), Some(alias_value_id.clone()))
+                    }
+                };
+                rows.push(MentionInput { entry_id, alias_id, position: offset });
+                offset += token.format().chars().count() as i64;
+            }
+        }
+    }
+    rows
 }
 
 /// Names are the effective ones: a group entry shows the project's name override when it has one.

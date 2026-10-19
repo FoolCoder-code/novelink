@@ -36,7 +36,9 @@ pub fn snapshot_restore_impl(
     id: &str,
     policy: Policy,
 ) -> Result<String, IpcError> {
-    with_project(sessions, label, |c| snapshots::restore(c, id, policy, now_ms()))
+    with_project(sessions, label, |c| {
+        snapshots::restore(c, id, policy, now_ms())
+    })
 }
 
 #[tauri::command(async)]
@@ -117,11 +119,30 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let s = project(&dir);
         let chapter = manuscript_node_create_impl(&s, "w", None, NodeKind::Chapter, "c").unwrap();
-        let scene = manuscript_node_create_impl(&s, "w", Some(&chapter.id), NodeKind::Scene, "s").unwrap();
+        let scene =
+            manuscript_node_create_impl(&s, "w", Some(&chapter.id), NodeKind::Scene, "s").unwrap();
         assert!(snapshot_create_impl(&s, "w", &scene.id, Policy::default()).is_err());
-        manuscript_set_body_impl(&s, "w", &scene.id, Some(&body("one")), 1, 2, Policy::default()).unwrap();
+        manuscript_set_body_impl(
+            &s,
+            "w",
+            &scene.id,
+            Some(&body("one")),
+            1,
+            2,
+            Policy::default(),
+        )
+        .unwrap();
         let first = snapshot_create_impl(&s, "w", &scene.id, Policy::default()).unwrap();
-        manuscript_set_body_impl(&s, "w", &scene.id, Some(&body("two")), 3, 4, Policy::default()).unwrap();
+        manuscript_set_body_impl(
+            &s,
+            "w",
+            &scene.id,
+            Some(&body("two")),
+            3,
+            4,
+            Policy::default(),
+        )
+        .unwrap();
 
         let rows = snapshot_list_impl(&s, "w", &scene.id).unwrap();
         assert_eq!(rows.len(), 2);
@@ -129,7 +150,10 @@ mod tests {
         assert_eq!(manual.id, first);
         assert!(rows.iter().any(|r| !r.manual && r.merged));
         let stored = snapshot_get_impl(&s, "w", &first).unwrap();
-        assert_eq!((stored.body.as_str(), stored.word_count), (body("one").as_str(), 1));
+        assert_eq!(
+            (stored.body.as_str(), stored.word_count),
+            (body("one").as_str(), 1)
+        );
 
         let restored = snapshot_restore_impl(&s, "w", &first, Policy::default()).unwrap();
         assert_eq!(restored, body("one"));
@@ -140,7 +164,10 @@ mod tests {
     fn invalid_settings_and_missing_ids_are_rejected() {
         let dir = TempDir::new().unwrap();
         let s = project(&dir);
-        assert_eq!(Policy::new(Some(-1), None).unwrap_err().to_string(), "invalid: merge window is negative");
+        assert_eq!(
+            Policy::new(Some(-1), None).unwrap_err().to_string(),
+            "invalid: merge window is negative"
+        );
         let err = snapshot_get_impl(&s, "w", "missing").unwrap_err();
         assert_eq!(err.code, "notFound");
         let err = snapshot_restore_impl(&s, "w", "missing", Policy::default()).unwrap_err();
@@ -153,7 +180,10 @@ mod tests {
         let s = Sessions::default();
         let path = dir.path().join("g.db");
         session_create_group_impl(&s, "g", path.to_str().unwrap(), "G", true, None).unwrap();
-        assert_eq!(snapshot_list_impl(&s, "g", "x").unwrap_err().code, "invalid");
+        assert_eq!(
+            snapshot_list_impl(&s, "g", "x").unwrap_err().code,
+            "invalid"
+        );
         assert_eq!(snapshot_get_impl(&s, "g", "x").unwrap_err().code, "invalid");
     }
 }
