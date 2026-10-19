@@ -25,6 +25,30 @@ export interface UnitsPerYear {
   hour: number
 }
 
+/** The built-in Gregorian ruleset, mirroring `gregorian()` in src-tauri/src/db/calendar.rs. */
+export const GREGORIAN: Ruleset = {
+  id: 'gregorian',
+  name: '公曆 Gregorian',
+  hoursPerDay: 24,
+  minutesPerHour: 60,
+  months: [
+    { name: '一月', days: 31 },
+    { name: '二月', days: 28 },
+    { name: '三月', days: 31 },
+    { name: '四月', days: 30 },
+    { name: '五月', days: 31 },
+    { name: '六月', days: 30 },
+    { name: '七月', days: 31 },
+    { name: '八月', days: 31 },
+    { name: '九月', days: 30 },
+    { name: '十月', days: 31 },
+    { name: '十一月', days: 30 },
+    { name: '十二月', days: 31 },
+  ],
+  leap: 'gregorian',
+  offsetHours: 0,
+}
+
 const ZERO_PARTS: RulesetParts = { year: 0, month: 1, day: 1, hour: 0 }
 
 /** Days in a month, zero-based. A missing year allows the leap day. */
