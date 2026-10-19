@@ -1575,6 +1575,17 @@ mod tests {
     }
 
     #[test]
+    fn delete_ruleset_is_refused_while_an_event_date_uses_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _, _) = fresh_group(dir.path());
+        let moon = moon_calendar(&conn);
+        let event = create_event(&conn, &on_calendar("Last", &moon, hour_date(1, 13, 28, 19))).unwrap();
+        assert_invalid(crate::db::calendar::delete_ruleset(&conn, &moon));
+        delete_event(&conn, &event.id).unwrap();
+        crate::db::calendar::delete_ruleset(&conn, &moon).unwrap();
+    }
+
+    #[test]
     fn create_rejects_bad_dates_precision_and_end() {
         let dir = tempfile::tempdir().unwrap();
         let (conn, _, _) = fresh_group(dir.path());
