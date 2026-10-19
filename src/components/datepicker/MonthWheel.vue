@@ -41,6 +41,10 @@ const selected = ref(props.modelValue ?? 0)
 const slot = ref(WINDOW / 2)
 /** Degrees the ring is turned away from rest; a slide starts displaced and eases back to 0. */
 const turn = ref(0)
+/** True only while the ring eases back to rest, so the displacement itself is instant. */
+const easing = ref(false)
+/** Id of the latest slide, so a frame from an earlier slide cannot end a newer one. */
+let slide = 0
 
 watch(
   () => props.modelValue,
@@ -85,7 +89,7 @@ const itemId = (month: number) => `${id}-${month}`
 const ringStyle = computed(() => ({
   transform: `rotate(${turn.value}deg)`,
   transformOrigin: `${CENTRE}px ${CENTRE}px`,
-  transition: reducedMotion() ? 'none' : `transform ${SLIDE_MS}ms ease-out`,
+  transition: easing.value ? `transform ${SLIDE_MS}ms ease-out` : 'none',
 }))
 
 function reducedMotion() {
@@ -112,8 +116,16 @@ function step(delta: number) {
   choose(stepMonth(selected.value, delta, n))
   if (edge && !reducedMotion()) {
     // Two frames: the displaced ring must paint before it eases back to rest.
+    const id = ++slide
+    easing.value = false
     turn.value = delta * (360 / WINDOW)
-    requestAnimationFrame(() => requestAnimationFrame(() => (turn.value = 0)))
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (id !== slide) return
+        easing.value = true
+        turn.value = 0
+      }),
+    )
   }
 }
 

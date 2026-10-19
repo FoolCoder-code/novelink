@@ -153,9 +153,11 @@ describe('MonthWheel', () => {
     for (let i = 0; i < 5; i++) await ring(w).trigger('keydown', { key: 'ArrowUp' })
     expect(w.get('.mw__ring').attributes('style')).not.toContain('rotate(30deg)')
     await ring(w).trigger('keydown', { key: 'ArrowUp' })
-    expect(w.get('.mw__ring').attributes('style')).toContain('transition: transform 160ms')
+    // The displacement is instant; only the return to rest eases.
+    expect(w.get('.mw__ring').attributes('style')).toContain('transition: none')
     expect(w.get('.mw__ring').attributes('style')).toContain('rotate(30deg)')
     await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(w.get('.mw__ring').attributes('style')).toContain('transition: transform 160ms')
     expect(w.get('.mw__ring').attributes('style')).toContain('rotate(0deg)')
   })
 
