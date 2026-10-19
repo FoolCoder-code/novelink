@@ -2,6 +2,7 @@
 //! Reads prefer the project's override. Without one, they fall back to the group's value.
 
 use std::cmp::Ordering;
+use std::collections::HashSet;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
@@ -179,6 +180,16 @@ fn group_entry_source(conn: &Connection, group_entry_id: &str) -> Result<EntrySo
     })
 }
 
+/// Group entries with a value or name override. One query for every group entry.
+fn touched_group_entries(conn: &Connection) -> Result<HashSet<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT group_entry_id FROM main.entry_value_overrides
+         UNION SELECT group_entry_id FROM main.entry_name_overrides",
+    )?;
+    let ids = stmt.query_map([], |r| r.get(0))?;
+    Ok(ids.collect::<rusqlite::Result<_>>()?)
+}
+
 fn to_effective(row: (Entry, String, bool), source: EntrySource) -> EffectiveEntry {
     let (entry, name, handle_sync) = row;
     EffectiveEntry {
@@ -203,8 +214,13 @@ pub fn list_effective_entries(
         .map(|e| to_effective(e, EntrySource::Own))
         .collect();
     if group_available(conn)? {
+        let touched = touched_group_entries(conn)?;
         for row in list_raw(conn, "grp", type_id)? {
-            let source = group_entry_source(conn, &row.0.id)?;
+            let source = if touched.contains(&row.0.id) {
+                EntrySource::Overridden
+            } else {
+                EntrySource::Group
+            };
             out.push(to_effective(row, source));
         }
     }
