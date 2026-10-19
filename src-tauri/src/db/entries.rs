@@ -16,6 +16,7 @@ use super::handle::{
 use super::ids::{new_id, now_ms};
 use super::open::{DbError, Result};
 use super::tx::begin_write;
+use super::types::SlotKind;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -345,6 +346,7 @@ pub fn delete_entry(conn: &Connection, id: &str) -> Result<()> {
         "DELETE FROM relations WHERE source_entry_id = ?1 OR target_entry_id = ?1",
         [id],
     )?;
+    remove_id_from_relation_values(&tx, id)?;
     tx.execute("DELETE FROM event_placements WHERE entry_id = ?1", [id])?;
     if table_exists(&tx, "mentions")? {
         // Another entry's mention may use one of this entry's aliases; keep that mention, drop the alias.
@@ -358,6 +360,37 @@ pub fn delete_entry(conn: &Connection, id: &str) -> Result<()> {
     tx.execute("DELETE FROM graph_positions WHERE entry_id = ?1", [id])?;
     tx.execute("DELETE FROM entries WHERE id = ?1", [id])?;
     tx.commit()?;
+    Ok(())
+}
+
+/// Drops the id from RELATION values that hold it. A single value becomes null, a multiple one a list.
+fn remove_id_from_relation_values(tx: &Connection, id: &str) -> Result<()> {
+    let holding: Vec<(String, String, String)> = {
+        let mut stmt = tx.prepare(
+            "SELECT entry_id, slot_id, value_json FROM entry_values WHERE instr(value_json, ?1) > 0",
+        )?;
+        let rows = stmt.query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for (entry_id, slot_id, value_json) in holding {
+        let kind: Option<String> = tx
+            .query_row("SELECT kind FROM slots WHERE id = ?1", [&slot_id], |r| r.get(0))
+            .optional()?;
+        if kind.as_deref() != Some(SlotKind::Relation.as_str()) {
+            continue;
+        }
+        let cleaned = match serde_json::from_str::<serde_json::Value>(&value_json) {
+            Ok(serde_json::Value::String(held)) if held == id => serde_json::Value::Null,
+            Ok(serde_json::Value::Array(items)) => serde_json::Value::Array(
+                items.into_iter().filter(|v| v.as_str() != Some(id)).collect(),
+            ),
+            _ => continue,
+        };
+        tx.execute(
+            "UPDATE entry_values SET value_json = ?3 WHERE entry_id = ?1 AND slot_id = ?2",
+            params![entry_id, slot_id, cleaned.to_string()],
+        )?;
+    }
     Ok(())
 }
 
@@ -784,6 +817,61 @@ mod tests {
         assert_eq!(count(&conn, "SELECT count(*) FROM relations"), 0);
         assert!(crate::db::event_entries::get_event(&conn, &ev).unwrap().participants.is_empty());
         assert_eq!(count(&conn, "SELECT count(*) FROM entries"), 2);
+    }
+
+    fn value_of(conn: &Connection, entry_id: &str, slot_id: &str) -> String {
+        conn.query_row(
+            "SELECT value_json FROM entry_values WHERE entry_id = ?1 AND slot_id = ?2",
+            params![entry_id, slot_id],
+            |r| r.get(0),
+        )
+        .unwrap()
+    }
+
+    /// Relation slots, one single and one multiple, on `type_id`; `b` holds `a` in both.
+    fn relation_values_holding(conn: &Connection, type_id: &str, a: &str, b: &str, c: &str) -> (String, String) {
+        let single = crate::db::types::create_slot(conn, type_id, "師", SlotKind::Relation, false, false, Some(r#"{"targetTypeId":null,"multiple":false}"#)).unwrap().id;
+        let multi = crate::db::types::create_slot(conn, type_id, "隊", SlotKind::Relation, false, false, Some(r#"{"targetTypeId":null,"multiple":true}"#)).unwrap().id;
+        set_value(conn, b, &single, &format!(r#""{a}""#)).unwrap();
+        set_value(conn, b, &multi, &format!(r#"["{a}","{c}"]"#)).unwrap();
+        (single, multi)
+    }
+
+    #[test]
+    fn delete_project_entry_clears_its_id_from_relation_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_project(&dir.path().join("p.db"), "P", None).unwrap();
+        crate::db::types::seed_builtin_types(&conn).unwrap();
+        let t = crate::db::types::create_type(&conn, "人物", "entity-character", "s").unwrap().id;
+        let a = create_entry(&conn, &t, Some("A")).unwrap().id;
+        let b = create_entry(&conn, &t, Some("B")).unwrap().id;
+        let c = create_entry(&conn, &t, Some("C")).unwrap().id;
+        let (single, multi) = relation_values_holding(&conn, &t, &a, &b, &c);
+        let ev = crate::db::event_entries::create_event(&conn, &event_with_participant(&a)).unwrap().id;
+
+        delete_entry(&conn, &a).unwrap();
+        assert_eq!(value_of(&conn, &b, &single), "null");
+        assert_eq!(value_of(&conn, &b, &multi), format!(r#"["{c}"]"#));
+        assert_eq!(count(&conn, &format!("SELECT count(*) FROM entry_values WHERE instr(value_json, '{a}') > 0")), 0);
+        assert!(crate::db::event_entries::get_event(&conn, &ev).unwrap().participants.is_empty());
+    }
+
+    #[test]
+    fn delete_group_entry_clears_its_id_from_relation_values() {
+        let (_dir, conn) = group();
+        crate::db::types::seed_builtin_types(&conn).unwrap();
+        let t = crate::db::types::create_type(&conn, "人物", "entity-character", "s").unwrap().id;
+        let a = create_entry(&conn, &t, Some("A")).unwrap().id;
+        let b = create_entry(&conn, &t, Some("B")).unwrap().id;
+        let c = create_entry(&conn, &t, Some("C")).unwrap().id;
+        let (single, multi) = relation_values_holding(&conn, &t, &a, &b, &c);
+        let ev = crate::db::event_entries::create_event(&conn, &event_with_participant(&a)).unwrap().id;
+
+        delete_entry(&conn, &a).unwrap();
+        assert_eq!(value_of(&conn, &b, &single), "null");
+        assert_eq!(value_of(&conn, &b, &multi), format!(r#"["{c}"]"#));
+        assert_eq!(count(&conn, &format!("SELECT count(*) FROM entry_values WHERE instr(value_json, '{a}') > 0")), 0);
+        assert!(crate::db::event_entries::get_event(&conn, &ev).unwrap().participants.is_empty());
     }
 
     #[test]
