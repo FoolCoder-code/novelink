@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import Ruler from './Ruler.vue'
+import rulerSource from './Ruler.vue?raw'
 
 type Props = { count: number; first: number; modelValue: number | null; caption: string; disabled?: boolean; locked?: boolean }
 
@@ -167,5 +168,27 @@ describe('Ruler', () => {
     await slider(w).trigger('keydown', { key: 'End' })
     expect(emitted(w)).toEqual([])
     expect(slider(w).attributes('inert')).toBeDefined()
+  })
+
+  it('fills the width of its panel and keeps its value inside', () => {
+    expect(rulerSource).toMatch(/\.ruler \{[^}]*width: 100%/)
+    expect(rulerSource).toMatch(/\.ruler \{[^}]*grid-template-columns: minmax\(0, 1fr\)/)
+    expect(rulerSource).toMatch(/\.ruler__track \{[^}]*width: 100%/)
+    expect(rulerSource).toMatch(/\.ruler__read \{[^}]*white-space: nowrap/)
+  })
+
+  it('labels fewer numbers when the track is narrower than the labels need', async () => {
+    let notify: ResizeObserverCallback = () => {}
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) { notify = callback }
+      observe() {}
+      disconnect() {}
+    })
+    const w = mountRuler({ count: 31, first: 1 })
+    notify([{ contentRect: { width: 120 } } as ResizeObserverEntry], {} as ResizeObserver)
+    await w.vm.$nextTick()
+    const labels = w.findAll('.ruler__num').map((n) => n.text()).filter(Boolean)
+    expect(labels).toEqual(['1', '11', '21', '31'])
+    vi.unstubAllGlobals()
   })
 })
