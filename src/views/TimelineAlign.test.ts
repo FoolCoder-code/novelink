@@ -23,9 +23,35 @@ describe('timeline axis controls', () => {
     expect(declarations('.tlv__row--axis > .tlv__nav--end')).toMatch(/padding-right:\s*var\(--space-3\)/)
   })
 
-  it('leaves space below both arrow groups instead of a fixed 28px height', () => {
+  it('puts both arrow groups on the first axis line, left and right', () => {
+    expect(declarations('.tlv__row--axis > .tlv__nav')).toMatch(/grid-row:\s*1/)
+    expect(declarations('.tlv__row--axis > .tlv__nav')).toMatch(/grid-column:\s*1/)
+    expect(declarations('.tlv__row--axis > .tlv__nav--end')).toMatch(/grid-row:\s*1/)
+    expect(declarations('.tlv__row--axis > .tlv__nav--end')).toMatch(/grid-column:\s*2 \/ -1/)
+    expect(declarations('.tlv__row--axis > .tlv__nav--end')).toMatch(/justify-self:\s*end/)
+  })
+
+  it('puts the tick line on the second axis line, in the track column', () => {
+    const ticks = declarations('.tlv__row--axis > .tlv__viewport')
+    expect(ticks).toMatch(/grid-row:\s*2/)
+    expect(ticks).toMatch(/grid-column:\s*2/)
+  })
+
+  it('leaves a space-2 gap between the arrow line and the tick line', () => {
     const rule = declarations('.tlv__row--axis > .tlv__nav')
     expect(rule).not.toMatch(/height:\s*28px/)
     expect(rule).toMatch(/padding-bottom:\s*var\(--space-2\)/)
+  })
+
+  it('draws the arrow buttons at their normal size', () => {
+    expect(declarations('.tlv__row--axis > .tlv__nav .nl-btn')).toBe('')
+  })
+
+  it('spaces the axis arrow groups with tokens only', () => {
+    for (const selector of ['.tlv__row--axis > .tlv__nav', '.tlv__row--axis > .tlv__nav--end']) {
+      const spacing = [...declarations(selector).matchAll(/(?:padding|margin)[-a-z]*:\s*([^;]+);/g)].map((m) => m[1]!)
+      expect(spacing.length).toBeGreaterThan(0)
+      for (const value of spacing) expect(value).not.toMatch(/\d+px/)
+    }
   })
 })
