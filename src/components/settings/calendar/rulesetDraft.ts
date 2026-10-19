@@ -10,6 +10,7 @@ export interface RulesetDraft {
   name: string
   hoursPerDay: number | null
   minutesPerHour: number | null
+  offsetHours: number
   months: MonthDraft[]
 }
 
@@ -17,7 +18,7 @@ export interface RulesetDraft {
 export type DraftErrors = Set<string>
 
 export function blankDraft(): RulesetDraft {
-  return { name: '', hoursPerDay: 24, minutesPerHour: 60, months: [] }
+  return { name: '', hoursPerDay: 24, minutesPerHour: 60, offsetHours: 0, months: [] }
 }
 
 export function draftFrom(ruleset: EffectiveRuleset): RulesetDraft {
@@ -25,6 +26,7 @@ export function draftFrom(ruleset: EffectiveRuleset): RulesetDraft {
     name: ruleset.name,
     hoursPerDay: ruleset.hoursPerDay,
     minutesPerHour: ruleset.minutesPerHour,
+    offsetHours: ruleset.offsetHours,
     months: ruleset.months.map((month) => ({ name: month.name, days: month.days })),
   }
 }
@@ -61,6 +63,7 @@ export function toInput(draft: RulesetDraft): RulesetInput | null {
     name: draft.name.trim(),
     hoursPerDay,
     minutesPerHour,
+    offsetHours: draft.offsetHours,
     months: draft.months.map((month) => ({ name: month.name.trim(), days: month.days ?? 0 })),
   }
 }

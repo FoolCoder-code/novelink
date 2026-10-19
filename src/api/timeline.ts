@@ -73,6 +73,8 @@ export interface Lane {
   color: string | null
   /** `group` lanes come from the project's group and are read-only here. */
   origin: 'own' | 'group'
+  /** The calendar the lane was created with. It cannot change. */
+  rulesetId: string
 }
 
 export type Precision = 'year' | 'month' | 'day' | 'hour'
@@ -88,6 +90,7 @@ export interface Event {
   id: string
   title: string
   laneId: string | null
+  rulesetId: string | null
   start: EventDate | null
   end: EventDate | null
   precision: Precision | null
@@ -104,6 +107,8 @@ export interface Event {
 export interface EventInput {
   title: string
   laneId: string | null
+  /** Required on create. Null on update keeps a stored event on Gregorian. */
+  rulesetId?: string | null
   start: EventDate | null
   end: EventDate | null
   precision: Precision | null
@@ -263,12 +268,12 @@ export async function listLanes(): Promise<Lane[]> {
   return call<Lane[]>('lanes_list')
 }
 
-export async function createLane(name: string, shape: Shape, color: string | null): Promise<Lane> {
-  return recordSaved(call<Lane>('lane_create', { name, shape, color }))
+export async function createLane(name: string, shape: Shape, color: string | null, rulesetId: string): Promise<Lane> {
+  return recordSaved(call<Lane>('lane_create', { name, shape, color, rulesetId }))
 }
 
-export async function updateLane(id: string, name: string, shape: Shape, color: string | null): Promise<Lane> {
-  return recordSaved(call<Lane>('lane_update', { id, name, shape, color }))
+export async function updateLane(id: string, name: string, shape: Shape, color: string | null, rulesetId: string): Promise<Lane> {
+  return recordSaved(call<Lane>('lane_update', { id, name, shape, color, rulesetId }))
 }
 
 export async function deleteLane(id: string): Promise<void> {

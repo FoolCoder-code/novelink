@@ -8,7 +8,7 @@ const year = (y: number): EventDate => ({ year: y, month: null, day: null, hour:
 
 function evt(laneId: string | null): EffectiveEvent {
   return {
-    event: {
+    event: { rulesetId: null,
       id: 'a',
       title: 'A',
       laneId,
@@ -29,8 +29,8 @@ function evt(laneId: string | null): EffectiveEvent {
 }
 
 const LANES: Lane[] = [
-  { id: 'l1', name: 'One', sort: 0, shape: 'circle', color: null, origin: 'own' },
-  { id: 'l2', name: 'Two', sort: 1, shape: 'circle', color: null, origin: 'own' },
+  { rulesetId: 'gregorian', id: 'l1', name: 'One', sort: 0, shape: 'circle', color: null, origin: 'own' },
+  { rulesetId: 'gregorian', id: 'l2', name: 'Two', sort: 1, shape: 'circle', color: null, origin: 'own' },
 ]
 
 function key(k: string, alt = false, shift = false) {

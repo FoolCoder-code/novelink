@@ -48,7 +48,7 @@ function evt(
   source: EffectiveEvent['source'] = 'own',
   precision: Precision | null = start ? 'year' : null,
 ): EffectiveEvent {
-  const event: Event = {
+  const event: Event = { rulesetId: null,
     id,
     title,
     laneId,
@@ -122,9 +122,9 @@ function inspector(): DOMWrapper<Element> {
 beforeEach(() => {
   document.body.innerHTML = '<aside id="shell-sidebar"></aside><aside id="shell-inspector"></aside>'
   vi.mocked(listLanes).mockResolvedValue([
-    { id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
-    { id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'own' },
-    { id: 'g1', name: '群組線', sort: 0, shape: 'circle', color: null, origin: 'group' },
+    { rulesetId: 'gregorian', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
+    { rulesetId: 'gregorian', id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'own' },
+    { rulesetId: 'gregorian', id: 'g1', name: '群組線', sort: 0, shape: 'circle', color: null, origin: 'group' },
   ])
   events = SCHEDULED()
   vi.mocked(listEvents).mockImplementation(async () => events)

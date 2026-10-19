@@ -8,7 +8,7 @@ import { useToastStore } from '@/stores/toast'
 import type { FieldProps } from '../types'
 import DateRangeField from './DateRangeField.vue'
 
-const gregorian: EffectiveRuleset = {
+const gregorian: EffectiveRuleset = { offsetHours: 0, yearHours: 0,
   id: 'gregorian',
   name: '公曆 Gregorian',
   hoursPerDay: 24,

@@ -5,7 +5,7 @@ import { laneNeighbors } from './neighbors'
 const day = (year: number, month: number, dayOfMonth: number): EventDate => ({ year, month, day: dayOfMonth, hour: null })
 
 function ev(id: string, start: EventDate | null, laneId: string | null, source: EffectiveEvent['source'] = 'own'): EffectiveEvent {
-  const event = {
+  const event = { rulesetId: null,
     id,
     title: id,
     laneId,

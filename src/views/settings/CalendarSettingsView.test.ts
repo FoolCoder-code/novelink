@@ -7,7 +7,7 @@ import CalendarSettingsView from './CalendarSettingsView.vue'
 
 vi.mock('@/api/calendar')
 
-const gregorian: EffectiveRuleset = {
+const gregorian: EffectiveRuleset = { offsetHours: 0, yearHours: 0,
   id: 'gregorian',
   name: 'Gregorian',
   hoursPerDay: 24,
@@ -110,6 +110,7 @@ describe('CalendarSettingsView', () => {
     await flushPromises()
     expect(createRuleset).toHaveBeenCalledWith({
       name: 'Surge',
+      offsetHours: 0,
       hoursPerDay: 18,
       minutesPerHour: 40,
       months: [{ name: 'Tide', days: 29 }],

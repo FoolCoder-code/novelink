@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { EffectiveRuleset } from '@/api/calendar'
 import { blankDraft, draftFrom, parseCount, toInput, validateDraft, type RulesetDraft } from './rulesetDraft'
 
-const valid: RulesetDraft = {
+const valid: RulesetDraft = { offsetHours: 0,
   name: ' Tide ',
   hoursPerDay: 20,
   minutesPerHour: 50,
@@ -35,6 +35,7 @@ describe('toInput', () => {
   it('trims names and returns the backend input', () => {
     expect(toInput(valid)).toEqual({
       name: 'Tide',
+      offsetHours: 0,
       hoursPerDay: 20,
       minutesPerHour: 50,
       months: [{ name: 'Ebb', days: 30 }],
@@ -49,7 +50,7 @@ describe('toInput', () => {
 
 describe('draftFrom', () => {
   it('copies a ruleset without sharing month objects', () => {
-    const ruleset: EffectiveRuleset = {
+    const ruleset: EffectiveRuleset = { offsetHours: 0, yearHours: 0,
       id: 'r1',
       name: 'Tide',
       hoursPerDay: 20,

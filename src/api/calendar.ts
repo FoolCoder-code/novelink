@@ -7,12 +7,15 @@ export type RulesetOrigin = 'builtin' | 'group' | 'project'
 
 export interface EffectiveRuleset extends Ruleset {
   origin: RulesetOrigin
+  /** Derived by the server: the hours in a common year. Custom calendars have no leap years. */
+  yearHours: number
 }
 
 export interface RulesetInput {
   name: string
   hoursPerDay: number
   minutesPerHour: number
+  offsetHours: number
   months: { name: string; days: number }[]
 }
 
@@ -20,12 +23,12 @@ export function listRulesets(): Promise<EffectiveRuleset[]> {
   return call<EffectiveRuleset[]>('calendar_rulesets_list')
 }
 
-export function createRuleset(input: RulesetInput): Promise<Ruleset> {
-  return call<Ruleset>('calendar_ruleset_create', { input })
+export function createRuleset(input: RulesetInput): Promise<EffectiveRuleset> {
+  return call<EffectiveRuleset>('calendar_ruleset_create', { input })
 }
 
-export function updateRuleset(id: string, input: RulesetInput): Promise<Ruleset> {
-  return call<Ruleset>('calendar_ruleset_update', { id, input })
+export function updateRuleset(id: string, input: RulesetInput): Promise<EffectiveRuleset> {
+  return call<EffectiveRuleset>('calendar_ruleset_update', { id, input })
 }
 
 export function deleteRuleset(id: string): Promise<void> {

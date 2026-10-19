@@ -47,7 +47,7 @@ function ev(
   overridden: string[] = [],
   end: Event['end'] = null,
 ): EffectiveEvent {
-  const event: Event = {
+  const event: Event = { rulesetId: null,
     id,
     title,
     laneId,
@@ -105,8 +105,8 @@ function inspector(): DOMWrapper<Element> {
 beforeEach(() => {
   document.body.innerHTML = '<aside id="shell-sidebar"></aside><aside id="shell-inspector"></aside>'
   vi.mocked(listLanes).mockResolvedValue([
-    { id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
-    { id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'own' },
+    { rulesetId: 'gregorian', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
+    { rulesetId: 'gregorian', id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'own' },
   ])
   events = []
   vi.mocked(listEvents).mockImplementation(async () => events)
@@ -295,7 +295,7 @@ describe('TimelineView create flow', () => {
     await inspector().find('.tlv__lane-add input').setValue('新軌道')
     await inspector().find('.tlv__lane-add').trigger('submit')
     await flushPromises()
-    expect(createLane).toHaveBeenCalledWith('新軌道', 'circle', null)
+    expect(createLane).toHaveBeenCalledWith('新軌道', 'circle', null, 'gregorian')
     expect(inspector().find('.tlv__lane-add').exists()).toBe(false)
   })
 
@@ -535,7 +535,7 @@ describe('TimelineView scales, views and lanes', () => {
     await inspector().find('.lap__option[aria-checked="false"]').trigger('click')
     await inspector().find('.tlv__lane-add').trigger('submit')
     await flushPromises()
-    expect(updateLane).toHaveBeenCalledWith('l1', '主線', 'diamond', null)
+    expect(updateLane).toHaveBeenCalledWith('l1', '主線', 'diamond', null, 'gregorian')
     expect(createLane).not.toHaveBeenCalled()
   })
 
@@ -545,7 +545,7 @@ describe('TimelineView scales, views and lanes', () => {
     const confirm = useConfirmStore()
     await wrapper.find('.lm__toggle').trigger('click')
     await wrapper.find('input.lm__name').setValue('卷一')
-    expect(updateLane).toHaveBeenCalledWith('l1', '卷一', 'circle', null)
+    expect(updateLane).toHaveBeenCalledWith('l1', '卷一', 'circle', null, 'gregorian')
     await wrapper.find('button[aria-label^="下移 主線"]').trigger('click')
     expect(reorderLanes).toHaveBeenCalledWith(['l2', 'l1'])
     await wrapper.find('button[aria-label^="刪除 林默"]').trigger('click')
@@ -568,8 +568,8 @@ describe('TimelineView scales, views and lanes', () => {
 
   it('marks group lanes read-only, with no edit controls and no creation on them', async () => {
     vi.mocked(listLanes).mockResolvedValue([
-      { id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
-      { id: 'g1', name: '群組線', sort: 0, shape: 'circle', color: null, origin: 'group' },
+      { rulesetId: 'gregorian', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
+      { rulesetId: 'gregorian', id: 'g1', name: '群組線', sort: 0, shape: 'circle', color: null, origin: 'group' },
     ])
     events = [ev('a', 'A', day(415, 1), 'l1')]
     const { wrapper } = await mountView()

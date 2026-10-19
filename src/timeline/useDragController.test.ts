@@ -8,7 +8,7 @@ const year = (y: number): EventDate => ({ year: y, month: null, day: null, hour:
 
 function evt(): EffectiveEvent {
   return {
-    event: {
+    event: { rulesetId: null,
       id: 'a',
       title: 'A',
       laneId: 'l1',

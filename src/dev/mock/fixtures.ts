@@ -393,9 +393,9 @@ function mentionsFor(nodes: ManuscriptNode[]): SampleWorld['mentionsByScene'] {
 
 function lanesFor(scope: WorldScope): Lane[] {
   const lanes: Lane[] = [
-    { id: 'ln-main', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
-    { id: 'ln-tide', name: '潮汐', sort: 1, shape: 'circle', color: null, origin: 'own' },
-    { id: 'ln-group', name: '群組共用', sort: 2, shape: 'circle', color: null, origin: 'group' },
+    { rulesetId: 'gregorian', id: 'ln-main', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
+    { rulesetId: 'gregorian', id: 'ln-tide', name: '潮汐', sort: 1, shape: 'circle', color: null, origin: 'own' },
+    { rulesetId: 'gregorian', id: 'ln-group', name: '群組共用', sort: 2, shape: 'circle', color: null, origin: 'group' },
   ]
   return scope === 'group' ? lanes.map((lane) => ({ ...lane, origin: 'own' })) : lanes
 }
@@ -513,6 +513,8 @@ function rulesetsFor(): EffectiveRuleset[] {
   }))
   return [
     {
+      offsetHours: 0,
+      yearHours: 8760,
       id: 'rs-gregorian',
       name: '格里曆',
       hoursPerDay: 24,
@@ -522,6 +524,8 @@ function rulesetsFor(): EffectiveRuleset[] {
       origin: 'builtin',
     },
     {
+      offsetHours: 0,
+      yearHours: 2880,
       id: 'rs-harbor',
       name: '灰港曆',
       hoursPerDay: 24,

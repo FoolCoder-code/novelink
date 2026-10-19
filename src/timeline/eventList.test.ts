@@ -14,7 +14,7 @@ import {
 const d = (year: number, month: number | null = null): EventDate => ({ year, month, day: null, hour: null })
 
 function ev(id: string, title: string, start: EventDate | null, laneId: string | null, source: EventSource = 'own', createdAt = 0): EffectiveEvent {
-  const event: Event = {
+  const event: Event = { rulesetId: null,
     id,
     title,
     laneId,
@@ -33,9 +33,9 @@ function ev(id: string, title: string, start: EventDate | null, laneId: string |
 }
 
 const lanes: Lane[] = [
-  { id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
-  { id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'group' },
-  { id: 'l3', name: '空軌道', sort: 2, shape: 'circle', color: null, origin: 'own' },
+  { rulesetId: 'gregorian', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
+  { rulesetId: 'gregorian', id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'group' },
+  { rulesetId: 'gregorian', id: 'l3', name: '空軌道', sort: 2, shape: 'circle', color: null, origin: 'own' },
 ]
 
 const items = [

@@ -14,7 +14,7 @@ import { call } from './ipc'
 
 vi.mock('./ipc', () => ({ call: vi.fn() }))
 
-const input: RulesetInput = {
+const input: RulesetInput = { offsetHours: 0,
   name: 'Fantasy',
   hoursPerDay: 20,
   minutesPerHour: 50,

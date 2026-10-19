@@ -3,7 +3,7 @@ import type { EffectiveEvent, Event, EventDate } from '@/api/timeline'
 import { sortEvents } from './list'
 
 function item(id: string, title: string, createdAt: number, start: EventDate | null): EffectiveEvent {
-  const event: Event = {
+  const event: Event = { rulesetId: null,
     id,
     title,
     laneId: null,

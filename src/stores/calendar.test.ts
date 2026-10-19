@@ -12,8 +12,8 @@ import { useCalendarStore } from './calendar'
 
 vi.mock('@/api/calendar')
 
-const input = { name: 'Tide', hoursPerDay: 20, minutesPerHour: 50, months: [{ name: 'M1', days: 30 }] }
-const saved: EffectiveRuleset = { id: 'r1', ...input, leap: 'none', origin: 'project' }
+const input = { name: 'Tide', hoursPerDay: 20, minutesPerHour: 50, offsetHours: 0, months: [{ name: 'M1', days: 30 }] }
+const saved: EffectiveRuleset = { yearHours: 0, id: 'r1', ...input, leap: 'none', origin: 'project' }
 
 beforeEach(() => {
   setActivePinia(createPinia())

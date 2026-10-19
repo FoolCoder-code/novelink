@@ -7,7 +7,7 @@ import { useToastStore } from '@/stores/toast'
 import DateOptionsEditor from './DateOptionsEditor.vue'
 
 function ruleset(id: string, name: string, origin: EffectiveRuleset['origin']): EffectiveRuleset {
-  return { id, name, origin, hoursPerDay: 24, minutesPerHour: 60, leap: 'none', months: [{ name: 'M1', days: 30 }] }
+  return { offsetHours: 0, yearHours: 0, id, name, origin, hoursPerDay: 24, minutesPerHour: 60, leap: 'none', months: [{ name: 'M1', days: 30 }] }
 }
 
 const rulesets = [

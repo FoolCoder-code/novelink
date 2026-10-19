@@ -3,8 +3,8 @@ import type { Lane } from '@/api/timeline'
 import { isLaneNameTaken, laneMark } from './lane'
 
 const lanes: Lane[] = [
-  { id: 'a', name: 'Alpha', sort: 0, shape: 'circle', color: null, origin: 'own' },
-  { id: 'g', name: '群組線', sort: 1, shape: 'circle', color: null, origin: 'group' },
+  { rulesetId: 'gregorian', id: 'a', name: 'Alpha', sort: 0, shape: 'circle', color: null, origin: 'own' },
+  { rulesetId: 'gregorian', id: 'g', name: '群組線', sort: 1, shape: 'circle', color: null, origin: 'group' },
 ]
 
 describe('laneMark', () => {
@@ -52,7 +52,7 @@ describe('isLaneNameTaken', () => {
   })
 
   it('treats composed and decomposed forms as the same name', () => {
-    expect(isLaneNameTaken('caf\u00e9', [{ id: 'c', name: 'cafe\u0301', sort: 0, shape: 'circle', color: null, origin: 'own' }])).toBe(true)
+    expect(isLaneNameTaken('caf\u00e9', [{ rulesetId: 'gregorian', id: 'c', name: 'cafe\u0301', sort: 0, shape: 'circle', color: null, origin: 'own' }])).toBe(true)
   })
 
   it('ignores surrounding spaces', () => {

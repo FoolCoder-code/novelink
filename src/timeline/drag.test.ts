@@ -58,6 +58,7 @@ function stored(overrides: Partial<Event>, source: EffectiveEvent['source'] = 'o
     id: 'e1',
     title: '長期戰',
     laneId: 'l1',
+    rulesetId: 'gregorian',
     start: d(417, 3, 14),
     end: null,
     precision: 'day',
