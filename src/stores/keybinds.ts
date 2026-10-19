@@ -28,8 +28,9 @@ export interface Descriptor {
 
 /** Ctrl+1 to Ctrl+5 switch to the page at that position in the nav rail. */
 export const PAGE_SWITCH_ACTIONS = ['pageSwitch.1', 'pageSwitch.2', 'pageSwitch.3', 'pageSwitch.4', 'pageSwitch.5'] as const
+export type PageSwitchAction = (typeof PAGE_SWITCH_ACTIONS)[number]
 
-export type KeybindAction = 'linkPickerDown' | 'linkPickerUp' | 'linkPickerConfirm' | 'timeline.dragKeepFine' | 'timeline.createKeepScale' | (typeof PAGE_SWITCH_ACTIONS)[number]
+export type KeybindAction = 'linkPickerDown' | 'linkPickerUp' | 'linkPickerConfirm' | 'timeline.dragKeepFine' | 'timeline.createKeepScale' | PageSwitchAction
 
 /** Held during a pointer drag, it keeps the finer units of the dragged date. */
 export const TIMELINE_KEEP_FINE = 'timeline.dragKeepFine' as const
@@ -215,8 +216,8 @@ function actionName(action: KeybindAction): string {
   if (action === 'linkPickerUp') return labelNow('向上移動', 'Move up')
   if (action === TIMELINE_KEEP_FINE) return labelNow('時間軸拖曳:保留較細單位', 'Timeline drag: keep finer units')
   if (action === TIMELINE_CREATE_KEEP_SCALE) return labelNow('時間軸建立:保留目前單位', 'Timeline create: keep current scale')
-  if (PAGE_SWITCH_ACTIONS.includes(action as (typeof PAGE_SWITCH_ACTIONS)[number])) {
-    const position = PAGE_SWITCH_ACTIONS.indexOf(action as (typeof PAGE_SWITCH_ACTIONS)[number]) + 1
+  if (PAGE_SWITCH_ACTIONS.includes(action as PageSwitchAction)) {
+    const position = PAGE_SWITCH_ACTIONS.indexOf(action as PageSwitchAction) + 1
     return labelNow(`切換到第 ${position} 頁`, `Switch to page ${position}`)
   }
   return labelNow('確認', 'Confirm')
