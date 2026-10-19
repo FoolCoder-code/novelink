@@ -26,6 +26,7 @@ import TimelineEventSidebar from '@/components/timeline/TimelineEventSidebar.vue
 import TimelineEventList from '@/components/timeline/TimelineEventList.vue'
 import TimelineEventLinks from '@/components/timeline/TimelineEventLinks.vue'
 import { useEntryNavigation } from '@/composables/useEntryNavigation'
+import { useInspectorPanel } from '@/composables/useInspectorPanel'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { labelNow, useLabel } from '@/i18n/label'
 import {
@@ -197,6 +198,10 @@ const {
   removeLane,
   moveLane,
 } = useLaneEditor({ lanes, hiddenLanes, leavePanel, reload: loadEvents })
+useInspectorPanel(
+  computed(() => panelOpen.value || laneFormOpen.value),
+  dismissPanel,
+)
 
 const laneOptions = computed<LaneOption[]>(() => [
   ...lanes.value.map((lane) => ({ key: lane.id, name: lane.name, origin: lane.origin, shape: lane.shape, color: lane.color })),
@@ -337,6 +342,11 @@ function openEvent(item: EffectiveEvent) {
     if (!(await leavePanel())) return
     showView(item)
   })()
+}
+
+/** The panel close asks first, as leaving does, so a refused discard keeps the draft and the panel. */
+async function dismissPanel() {
+  if (await leavePanel()) closePanel()
 }
 
 async function cancel() {

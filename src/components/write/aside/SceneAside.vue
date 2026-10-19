@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { getEntryFirstAppearance, getSceneAppearances, type Appearance } from '@/api/manuscript'
 import { listEntrySummaries, type EntrySummary } from '@/api/summary'
@@ -7,6 +7,7 @@ import { listDerivedAliases } from '@/api/timeline'
 import { listSlots, listTypes, type EffectiveType, type Slot } from '@/api/world'
 import { parseOptions, parseValue } from '@/db/slots'
 import { useEntryNavigation } from '@/composables/useEntryNavigation'
+import { useInspectorPanel } from '@/composables/useInspectorPanel'
 import { useLabel } from '@/i18n/label'
 import { lastSavedAt } from '@/stores/saveStamp'
 import { useToastStore } from '@/stores/toast'
@@ -26,6 +27,10 @@ const types = ref<EffectiveType[]>([])
 const selectedId = ref<string | null>(null)
 const preview = ref<EntryPreview | null>(null)
 const previewOpen = ref(true)
+useInspectorPanel(
+  computed(() => preview.value !== null && previewOpen.value),
+  () => (previewOpen.value = false),
+)
 // Each load takes a number; a response only lands if no newer load started since.
 let sceneSeq = 0
 let previewSeq = 0

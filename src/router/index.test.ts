@@ -108,14 +108,6 @@ describe('app router', () => {
     }
   })
 
-  it('opens the inspector on the timeline pages in both windows', () => {
-    const router = createAppRouter(createMemoryHistory())
-    for (const path of ['/timeline', '/group/timeline']) {
-      const route = router.options.routes.find((r) => r.path === path)
-      expect(route?.meta?.inspector, path).toBe(true)
-    }
-  })
-
   it('registers the DB layout for both prefixes with children', () => {
     const router = createAppRouter(createMemoryHistory())
     for (const prefix of ['/db', '/group/db']) {

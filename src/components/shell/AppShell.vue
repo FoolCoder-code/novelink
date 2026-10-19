@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Comment, Fragment, Text, ref, useSlots } from 'vue'
 import type { VNode } from 'vue'
+import { X } from 'lucide-vue-next'
 import { useLabel } from '@/i18n/label'
 import NavRail from './NavRail.vue'
 import type { NavItem } from './NavRail.vue'
@@ -21,6 +22,8 @@ const props = withDefaults(defineProps<{
   showInspector?: boolean
   /** Keeps the inspector visible even when its slot is empty. */
   inspectorPersistent?: boolean
+  /** The active page's panel has something to show, set through the inspector store. */
+  inspectorContent?: boolean
   /** Hides the chrome and keeps the page mounted, so the editor does not reload on toggle. */
   focus?: boolean
 }>(), {
@@ -28,10 +31,11 @@ const props = withDefaults(defineProps<{
   showSidebar: true,
   showInspector: true,
   inspectorPersistent: false,
+  inspectorContent: false,
   focus: false,
 })
 
-const emit = defineEmits<{ navigate: [id: string]; search: [] }>()
+const emit = defineEmits<{ navigate: [id: string]; search: []; 'close-inspector': [] }>()
 
 const slots = useSlots()
 const label = useLabel()
@@ -90,13 +94,24 @@ function inspectorHasContent(): boolean {
       <main class="nl-shell__main">
         <slot />
       </main>
+      <!-- Stays mounted when hidden, so pages can teleport into it. -->
       <aside
-        v-if="props.showInspector && (props.inspectorPersistent || inspectorHasContent())"
-        v-show="!props.focus"
+        v-if="props.showInspector"
+        v-show="!props.focus && (props.inspectorPersistent || props.inspectorContent || inspectorHasContent())"
         id="shell-inspector"
         class="nl-shell__inspector"
         :aria-label="label('檢視面板', 'Inspector')"
       >
+        <div v-if="props.inspectorContent && !props.inspectorPersistent" class="nl-shell__inspector-bar">
+          <button
+            type="button"
+            class="nl-shell__inspector-close"
+            :aria-label="label('關閉面板', 'Close panel')"
+            @click="emit('close-inspector')"
+          >
+            <X />
+          </button>
+        </div>
         <slot name="inspector" />
       </aside>
     </div>
@@ -170,5 +185,34 @@ function inspectorHasContent(): boolean {
   overflow: auto;
   background: var(--surface-2);
   border-left: 1px solid var(--border);
+}
+
+.nl-shell__inspector-bar {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 8px 0;
+}
+
+.nl-shell__inspector-close {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.nl-shell__inspector-close svg {
+  width: 14px;
+  height: 14px;
+}
+
+.nl-shell__inspector-close:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 </style>

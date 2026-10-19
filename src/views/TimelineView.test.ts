@@ -26,6 +26,7 @@ import { listEntries } from '@/api/world'
 import { useCalendarStore } from '@/stores/calendar'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
+import { useInspectorStore } from '@/stores/inspector'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import { sliceCount, stepsBetween } from '@/components/datepicker/logic'
@@ -247,6 +248,50 @@ describe('TimelineView rendering', () => {
     expect(pushError).toHaveBeenCalled()
     expect(wrapper.find('.tlv__empty').exists()).toBe(false)
     expect(wrapper.find('.tlv__scroll').exists()).toBe(false)
+  })
+})
+
+describe('TimelineView right panel', () => {
+  beforeEach(() => {
+    events = []
+  })
+
+  it('reports panel content only while the event form or the lane form is open', async () => {
+    const { wrapper } = await mountView()
+    expect(useInspectorStore().hasContent).toBe(false)
+    await addNewEvent(wrapper)
+    expect(useInspectorStore().hasContent).toBe(true)
+    await addLaneButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(useInspectorStore().hasContent).toBe(true)
+    useInspectorStore().close()
+    await flushPromises()
+    expect(inspector().find('.tlv__lane-add').exists()).toBe(false)
+    expect(useInspectorStore().hasContent).toBe(false)
+  })
+
+  it('closes the form through the panel close and drops the docked month wheel with it', async () => {
+    const { wrapper } = await mountView()
+    await addNewEvent(wrapper)
+    expect(document.querySelector('svg.mw.is-docked')).not.toBeNull()
+    useInspectorStore().close()
+    await flushPromises()
+    expect(inspector().find('.tef').exists()).toBe(false)
+    expect(document.querySelector('svg.mw.is-docked')).toBeNull()
+    expect(useInspectorStore().hasContent).toBe(false)
+  })
+
+  it('keeps an unsaved draft when the panel close is refused', async () => {
+    const { wrapper } = await mountView()
+    await addNewEvent(wrapper)
+    await inspector().find('.tef input[type="text"]').setValue('草稿')
+    const confirm = vi.spyOn(useDirtyStore(), 'confirmDiscard').mockResolvedValue(false)
+
+    useInspectorStore().close()
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(inspector().find('.tef input[type="text"]').element).toHaveProperty('value', '草稿')
+    expect(useInspectorStore().hasContent).toBe(true)
   })
 })
 
