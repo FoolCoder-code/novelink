@@ -68,6 +68,10 @@ export function forgetRegistryGroup(id: string): Promise<void> {
   return call<void>('registry_forget_group', { id })
 }
 
+export function deleteRegistryGroup(id: string): Promise<void> {
+  return call<void>('registry_delete_group', { id })
+}
+
 export function listSettings(): Promise<SettingEntry[]> {
   return call<SettingEntry[]>('settings_list')
 }

@@ -331,6 +331,7 @@ const BASE_HANDLERS: Record<string, Handler> = {
   registry_archive: () => undefined,
   registry_forget_project: () => undefined,
   registry_forget_group: () => undefined,
+  registry_delete_group: () => undefined,
   settings_list: (_args, world) => settingsList(world),
   setting_get: (args, world) => world.settings[arg<string>(args, 'key')] ?? null,
   setting_set: () => undefined,

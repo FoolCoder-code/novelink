@@ -1,9 +1,11 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { isIpcError } from '@/api/ipc'
+import { labelNow } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
 import {
   archiveRegistryProject,
+  deleteRegistryGroup,
   forgetRegistryGroup,
   forgetRegistryProject,
   listRegistryGroups,
@@ -14,6 +16,24 @@ import {
 
 export function messageOf(e: unknown): string {
   return isIpcError(e) ? e.message : String(e)
+}
+
+/** Why the backend refused a group delete, in the current language. Other errors keep their text. */
+function deleteRefusal(e: unknown): string {
+  if (!isIpcError(e)) return messageOf(e)
+  if (e.code === 'groupHasData') {
+    return labelNow(
+      `這些專案仍有只屬於群組的資料，請先移回專案：${e.message}`,
+      `These projects still hold group-only data. Move it to the project first: ${e.message}`,
+    )
+  }
+  if (e.code === 'groupFolderNested') {
+    return labelNow('群組資料夾內還有其他專案，為保護資料不刪除。', 'The group folder holds other projects, so it is not deleted.')
+  }
+  if (e.code === 'notGroup') {
+    return labelNow('群組資料夾無法開啟、不是群組資料庫，或是符號連結。', 'The group folder cannot be opened, is not a group database, or is a symlink.')
+  }
+  return e.message
 }
 
 export const useRegistryStore = defineStore('registry', () => {
@@ -60,5 +80,17 @@ export const useRegistryStore = defineStore('registry', () => {
     return mutate(() => forgetRegistryGroup(id))
   }
 
-  return { projects, groups, loading, error, load, archive, forgetProject, forgetGroup }
+  /** A refused delete shows one toast that says why. */
+  async function deleteGroup(id: string) {
+    try {
+      await deleteRegistryGroup(id)
+    } catch (e) {
+      error.value = messageOf(e)
+      useToastStore().push(deleteRefusal(e), 'error')
+      return
+    }
+    await load()
+  }
+
+  return { projects, groups, loading, error, load, archive, forgetProject, forgetGroup, deleteGroup }
 })

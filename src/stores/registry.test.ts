@@ -2,6 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   archiveRegistryProject,
+  deleteRegistryGroup,
   forgetRegistryGroup,
   forgetRegistryProject,
   listRegistryGroups,
@@ -82,6 +83,24 @@ describe('registry store', () => {
     await store.forgetGroup('g1')
     expect(forgetRegistryGroup).toHaveBeenCalledWith('g1')
     expect(listRegistryProjects).toHaveBeenCalledTimes(1)
+  })
+
+  it('deletes a group and reloads', async () => {
+    vi.mocked(deleteRegistryGroup).mockResolvedValue()
+    const store = useRegistryStore()
+    await store.deleteGroup('g1')
+    expect(deleteRegistryGroup).toHaveBeenCalledWith('g1')
+    expect(listRegistryGroups).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows a refused group delete as one toast that names the projects', async () => {
+    vi.mocked(deleteRegistryGroup).mockRejectedValue({ code: 'groupHasData', message: '灰港之夜' })
+    const store = useRegistryStore()
+    await store.deleteGroup('g1')
+    expect(useToastStore().current).toMatchObject({ kind: 'error' })
+    expect(useToastStore().current?.text).toContain('灰港之夜')
+    expect(listRegistryGroups).not.toHaveBeenCalled()
+    useToastStore().clear()
   })
 
   it('keeps the error and skips reload when a mutation fails', async () => {
