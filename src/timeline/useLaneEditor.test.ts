@@ -170,3 +170,26 @@ describe('useLaneEditor', () => {
     expect(updateLane).toHaveBeenCalledWith('a', 'Alpha', 'circle', null, 'gregorian')
   })
 })
+
+describe('useLaneEditor calendar', () => {
+  it('creates a lane on the calendar chosen in the form, which starts on Gregorian', async () => {
+    const { editor } = setup()
+    await editor.openLaneForm()
+    expect(editor.newLaneRulesetId.value).toBe('gregorian')
+
+    editor.newLaneRulesetId.value = 'rs-harbor'
+    expect(editor.laneFormDirty.value).toBe(true)
+    editor.newLaneName.value = 'Gamma'
+    await editor.saveLane()
+    expect(createLane).toHaveBeenCalledWith('Gamma', 'circle', null, 'rs-harbor')
+  })
+
+  it('edits a lane without changing its calendar', async () => {
+    const { editor } = setup([...OWN, { rulesetId: 'rs-harbor', id: 'h', name: 'Harbor', sort: 2, shape: 'circle', color: null, origin: 'own' }])
+    await editor.openLaneEdit('h')
+    expect(editor.newLaneRulesetId.value).toBe('rs-harbor')
+    editor.newLaneName.value = 'Harbour'
+    await editor.saveLane()
+    expect(updateLane).toHaveBeenCalledWith('h', 'Harbour', 'circle', null, 'rs-harbor')
+  })
+})

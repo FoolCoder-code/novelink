@@ -40,7 +40,12 @@ describe('RulesetCard', () => {
     const wrapper = mountCard()
     expect(wrapper.find('h3').text()).toBe('Tide')
     expect(wrapper.find('.nl-tag').text()).toBe('專案 Project')
-    expect(wrapper.find('.nl-ruleset-card__meta').text()).toBe('2 個月 months · 20 時/日 h/day · 50 分/時 min/h')
+    expect(wrapper.find('.nl-ruleset-card__meta').text()).toBe('2 個月 months · 20 時/日 h/day · 50 分/時 min/h · 0 時/年 h/year')
+  })
+
+  it('shows the hours per year of a built-in ruleset too', () => {
+    const wrapper = mountCard({ ruleset: { ...ruleset, origin: 'builtin', yearHours: 8760 }, editable: false })
+    expect(wrapper.find('.nl-ruleset-card__meta').text()).toContain('8760 時/年 h/year')
   })
 
   it('tags a built-in ruleset as read-only with no edit controls', () => {

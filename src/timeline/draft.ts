@@ -35,6 +35,8 @@ export interface EventDraft {
   end: DateDraft
   precision: Precision | null
   laneId: string | null
+  /** The event's calendar, which equals its lane's calendar. */
+  rulesetId: string
 }
 
 export interface DraftIssue {
@@ -45,13 +47,14 @@ export interface DraftIssue {
 
 const EMPTY_DATE: DateDraft = { year: null, month: null, day: null, hour: null }
 
-export function emptyDraft(laneId: string | null = null): EventDraft {
+export function emptyDraft(laneId: string | null = null, rulesetId: string = DEFAULT_RULESET_ID): EventDraft {
   return {
     title: '',
     start: { ...EMPTY_DATE },
     end: { ...EMPTY_DATE },
     precision: null,
     laneId,
+    rulesetId,
   }
 }
 
@@ -62,6 +65,7 @@ export function draftFromEvent(event: Event): EventDraft {
     end: dateDraft(event.end),
     precision: event.precision,
     laneId: event.laneId,
+    rulesetId: eventRulesetId(event),
   }
 }
 

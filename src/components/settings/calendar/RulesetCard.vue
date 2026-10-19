@@ -24,11 +24,12 @@ const label = useLabel()
 
 const tag = computed(() => originText(props.ruleset.origin, label))
 const summary = computed(() => {
-  const { months, hoursPerDay, minutesPerHour } = props.ruleset
+  const { months, hoursPerDay, minutesPerHour, yearHours } = props.ruleset
   return [
     `${months.length} ${label('個月', 'months')}`,
     `${hoursPerDay} ${label('時/日', 'h/day')}`,
     `${minutesPerHour} ${label('分/時', 'min/h')}`,
+    `${yearHours} ${label('時/年', 'h/year')}`,
   ].join(' · ')
 })
 </script>

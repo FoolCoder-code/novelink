@@ -19,9 +19,10 @@ interface LaneDraft {
   name: string
   shape: Shape
   color: string | null
+  rulesetId: string
 }
 
-const BLANK_LANE: LaneDraft = { name: '', shape: 'circle', color: null }
+const BLANK_LANE: LaneDraft = { name: '', shape: 'circle', color: null, rulesetId: DEFAULT_RULESET_ID }
 
 /** The lane form and the lane list actions: add, edit, hide, delete and reorder. */
 export function useLaneEditor(deps: LaneEditorDeps) {
@@ -33,6 +34,8 @@ export function useLaneEditor(deps: LaneEditorDeps) {
   const newLaneName = ref('')
   const newLaneShape = ref<Shape>('circle')
   const newLaneColor = ref<string | null>(null)
+  /** The calendar a new lane uses. An existing lane keeps its own, shown disabled in the form. */
+  const newLaneRulesetId = ref(DEFAULT_RULESET_ID)
   /** The lane being edited, or null while the form adds one. */
   const editingLaneId = ref<string | null>(null)
   const renameInvalidId = ref<string | null>(null)
@@ -42,7 +45,8 @@ export function useLaneEditor(deps: LaneEditorDeps) {
       laneFormOpen.value &&
       (newLaneName.value.trim() !== opened.name.trim() ||
         newLaneShape.value !== opened.shape ||
-        newLaneColor.value !== opened.color),
+        newLaneColor.value !== opened.color ||
+        newLaneRulesetId.value !== opened.rulesetId),
   )
 
   function laneName(laneId: string | null): string {
@@ -55,6 +59,7 @@ export function useLaneEditor(deps: LaneEditorDeps) {
     newLaneName.value = draft.name
     newLaneShape.value = draft.shape
     newLaneColor.value = draft.color
+    newLaneRulesetId.value = draft.rulesetId
     editingLaneId.value = editingId
     laneFormOpen.value = true
   }
@@ -69,7 +74,7 @@ export function useLaneEditor(deps: LaneEditorDeps) {
   async function openLaneEdit(id: string) {
     const lane = deps.lanes.value.find((candidate) => candidate.id === id && candidate.origin === 'own')
     if (!lane || !(await deps.leavePanel())) return
-    fillLaneForm({ name: lane.name, shape: lane.shape, color: lane.color }, id)
+    fillLaneForm({ name: lane.name, shape: lane.shape, color: lane.color, rulesetId: lane.rulesetId }, id)
   }
 
   async function cancelLaneForm() {
@@ -87,6 +92,7 @@ export function useLaneEditor(deps: LaneEditorDeps) {
     const name = newLaneName.value.trim()
     const shape = newLaneShape.value
     const color = newLaneColor.value
+    const rulesetId = newLaneRulesetId.value
     if (!name) {
       laneNameInvalid.value = true
       toast.push(labelNow('軌道名稱不可為空', 'Lane name is required'), 'error')
@@ -98,10 +104,8 @@ export function useLaneEditor(deps: LaneEditorDeps) {
       return
     }
     try {
-      if (editingLaneId.value) {
-        const current = deps.lanes.value.find((lane) => lane.id === editingLaneId.value)
-        await updateLane(editingLaneId.value, name, shape, color, current?.rulesetId ?? DEFAULT_RULESET_ID)
-      } else await createLane(name, shape, color, DEFAULT_RULESET_ID)
+      if (editingLaneId.value) await updateLane(editingLaneId.value, name, shape, color, rulesetId)
+      else await createLane(name, shape, color, rulesetId)
       closeLaneForm()
       deps.lanes.value = await listLanes()
     } catch (e) {
@@ -178,6 +182,7 @@ export function useLaneEditor(deps: LaneEditorDeps) {
     newLaneName,
     newLaneShape,
     newLaneColor,
+    newLaneRulesetId,
     editingLaneId,
     renameInvalidId,
     laneName,

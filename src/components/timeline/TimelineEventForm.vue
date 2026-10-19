@@ -2,6 +2,7 @@
 import { computed, onMounted, useId } from 'vue'
 import type { Lane } from '@/api/timeline'
 import VisualDateRange from '@/components/datepicker/VisualDateRange.vue'
+import CalendarSelect from '@/components/timeline/CalendarSelect.vue'
 import LaneMark from '@/components/timeline/LaneMark.vue'
 import OriginBadge from '@/components/OriginBadge.vue'
 import { DEFAULT_RULESET_ID, type DateRangeValue } from '@/db/slots'
@@ -78,11 +79,20 @@ function setLane(event: Event) {
 /** Precision is internal and hidden. An edited date derives it again from its filled fields. */
 const draftLane = computed(() => props.lanes.find((lane) => lane.id === props.draft.laneId) ?? null)
 
-/** The calendar of the chosen lane. Without a lane, Gregorian. */
+/** The lanes a draft on this calendar can use. Lanes of other calendars stay hidden. */
+const calendarLanes = computed(() => props.lanes.filter((lane) => lane.rulesetId === props.draft.rulesetId))
+
+/** The draft's calendar, which is the event's own. Falls back to Gregorian when it is not loaded. */
 const ruleset = computed(() => {
-  const id = laneRulesetId(props.lanes, props.draft.laneId)
+  const id = props.draft.rulesetId
   return calendar.rulesets.find((r) => r.id === id) ?? calendar.rulesets.find((r) => r.id === DEFAULT_RULESET_ID)
 })
+
+/** Changing the calendar moves the lane to No lane when the lane uses another calendar. */
+function setCalendar(rulesetId: string) {
+  props.draft.rulesetId = rulesetId
+  if (laneRulesetId(props.lanes, props.draft.laneId) !== rulesetId) props.draft.laneId = null
+}
 
 const range = computed<DateRangeValue>(() => ({ start: toDate(props.draft.start), end: toDate(props.draft.end), precision: null }))
 
@@ -196,6 +206,11 @@ function fieldClass(field: EventField) {
       </div>
     </fieldset>
 
+    <div v-if="mode === 'create'" class="nl-field">
+      <label class="nl-label" :for="`${uid}-calendar`">{{ label('曆法', 'Calendar') }}</label>
+      <CalendarSelect :id="`${uid}-calendar`" :model-value="draft.rulesetId" @update:model-value="setCalendar" />
+    </div>
+
     <div class="nl-field">
       <label class="nl-label" :for="`${uid}-lane`">{{ fieldName('laneId') }}</label>
       <div class="tef__lane">
@@ -208,7 +223,7 @@ function fieldClass(field: EventField) {
           @change="setLane($event)"
         >
           <option value="">{{ label('未分軌', 'No lane') }}</option>
-          <option v-for="lane in lanes" :key="lane.id" :value="lane.id">{{ lane.name }}</option>
+          <option v-for="lane in calendarLanes" :key="lane.id" :value="lane.id">{{ lane.name }}</option>
         </select>
       </div>
     </div>

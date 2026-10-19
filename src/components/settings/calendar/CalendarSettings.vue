@@ -37,6 +37,7 @@ const dirty = computed(() => draft.value !== null && JSON.stringify(draft.value)
 const errors = computed<DraftErrors>(() => (attempted.value && draft.value ? validateDraft(draft.value) : new Set()))
 const owned = computed(() => calendar.rulesets.filter((ruleset) => isOwn(ruleset)))
 const selected = computed(() => calendar.rulesets.find((ruleset) => ruleset.id === selectedId.value) ?? null)
+const editing = computed(() => calendar.rulesets.find((ruleset) => ruleset.id === editingId.value) ?? null)
 const editorTitle = computed(() =>
   editingId.value ? label('編輯曆法', 'Edit ruleset') : label('新增曆法', 'New ruleset'),
 )
@@ -201,7 +202,7 @@ defineExpose({ save, revert, dirty, saving })
           :title="editorTitle"
           :subtitle="label('名稱、每日時數、每時分數與月份順序。', 'Name, hours per day, minutes per hour and the month order.')"
         >
-          <RulesetEditor v-model="draft" :errors="errors" />
+          <RulesetEditor v-model="draft" :errors="errors" :year-hours="editing?.yearHours ?? null" />
         </SettingsCard>
 
         <SettingsCard

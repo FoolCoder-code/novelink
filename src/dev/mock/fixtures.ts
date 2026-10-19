@@ -515,7 +515,7 @@ function rulesetsFor(): EffectiveRuleset[] {
     {
       offsetHours: 0,
       yearHours: 8760,
-      id: 'rs-gregorian',
+      id: 'gregorian',
       name: '格里曆',
       hoursPerDay: 24,
       minutesPerHour: 60,
