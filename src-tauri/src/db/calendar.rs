@@ -5,6 +5,7 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
 use super::effective_entries::group_available;
+use super::events::{EventDate, Precision};
 use super::ids::new_id;
 use super::open::{DbError, Result};
 use super::tx::begin_write;
@@ -142,6 +143,124 @@ fn days_in(ruleset: &Ruleset, index: usize, year: Option<i64>) -> i64 {
     if leap_month && leap { base + 1 } else { base }
 }
 
+/// Leap years in `[0, year)`, counted only by the Gregorian rule. Works for negative years too.
+fn leap_years_before(ruleset: &Ruleset, year: i64) -> i64 {
+    if ruleset.leap == LeapRule::None {
+        return 0;
+    }
+    let count = |y: i64| y.div_euclid(4) - y.div_euclid(100) + y.div_euclid(400);
+    count(year - 1) + 1
+}
+
+/// Days from year 0 to the first day of `year`.
+fn year_start(ruleset: &Ruleset, year: i64) -> i64 {
+    let length: i64 = ruleset.months.iter().map(|m| m.days).sum();
+    year * length + leap_years_before(ruleset, year)
+}
+
+/// Days from 1970-01-01 to a day, counted on the ruleset's calendar. Negative before that day.
+fn epoch_days(ruleset: &Ruleset, year: i64, month_slot: usize, day: i64) -> i64 {
+    let before_month: i64 = (0..month_slot).map(|i| days_in(ruleset, i, Some(year))).sum();
+    year_start(ruleset, year) - year_start(ruleset, 1970) + before_month + day - 1
+}
+
+/// The inverse of `epoch_days`: the year, the zero-based month slot and the day.
+fn civil_from_epoch_days(ruleset: &Ruleset, days: i64) -> (i64, usize, i64) {
+    let absolute = days + year_start(ruleset, 1970);
+    let length: i64 = ruleset.months.iter().map(|m| m.days).sum::<i64>().max(1);
+    let mut year = match ruleset.leap {
+        LeapRule::Gregorian => (absolute * 400).div_euclid(146_097),
+        LeapRule::None => absolute.div_euclid(length),
+    };
+    while year_start(ruleset, year) > absolute {
+        year -= 1;
+    }
+    while year_start(ruleset, year + 1) <= absolute {
+        year += 1;
+    }
+    let mut rest = absolute - year_start(ruleset, year);
+    let last = ruleset.months.len() - 1;
+    for slot in 0..last {
+        let len = days_in(ruleset, slot, Some(year));
+        if rest < len {
+            return (year, slot, rest + 1);
+        }
+        rest -= len;
+    }
+    (year, last, rest + 1)
+}
+
+/// The 1-based month as a slot in the ruleset's months. Out-of-range months clamp to the nearest.
+fn month_slot(ruleset: &Ruleset, month: i64) -> usize {
+    (month - 1).clamp(0, ruleset.months.len() as i64 - 1) as usize
+}
+
+/// Lowers a day past the end of its month. Dates without a month or day keep the first unit.
+fn clamped_day(ruleset: &Ruleset, date: &EventDate) -> i64 {
+    match (date.month, date.day) {
+        (Some(month), Some(day)) => {
+            day.min(days_in(ruleset, month_slot(ruleset, month), Some(date.year)))
+        }
+        _ => date.day.unwrap_or(1),
+    }
+}
+
+/// Position of a date in `precision` units on the ruleset's calendar, from 1970-01-01 for days and
+/// from year 0 for years and months. Missing fields count as the first unit, and a day the month lacks is clamped.
+pub fn index_at(ruleset: &Ruleset, date: &EventDate, precision: Precision) -> i64 {
+    let month = date.month.unwrap_or(1);
+    let months = ruleset.months.len() as i64;
+    match precision {
+        Precision::Year => date.year,
+        Precision::Month => date.year * months + month - 1,
+        Precision::Day | Precision::Hour => {
+            let days = epoch_days(
+                ruleset,
+                date.year,
+                month_slot(ruleset, month),
+                clamped_day(ruleset, date),
+            );
+            match precision {
+                Precision::Hour => days * ruleset.hours_per_day + date.hour.unwrap_or(0),
+                _ => days,
+            }
+        }
+    }
+}
+
+/// The complete date at an index from `index_at`. Fields finer than `precision` take their first value.
+pub fn date_at_index(ruleset: &Ruleset, index: i64, precision: Precision) -> EventDate {
+    let months = ruleset.months.len() as i64;
+    match precision {
+        Precision::Year => EventDate {
+            year: index,
+            month: Some(1),
+            day: Some(1),
+            hour: Some(0),
+        },
+        Precision::Month => {
+            let year = index.div_euclid(months);
+            EventDate {
+                year,
+                month: Some(index - year * months + 1),
+                day: Some(1),
+                hour: Some(0),
+            }
+        }
+        Precision::Day | Precision::Hour => {
+            let hours = if precision == Precision::Hour { ruleset.hours_per_day } else { 1 };
+            let days = index.div_euclid(hours);
+            let (year, slot, day) = civil_from_epoch_days(ruleset, days);
+            EventDate {
+                year,
+                month: Some(slot as i64 + 1),
+                day: Some(day),
+                hour: Some(index - days * hours),
+            }
+        }
+    }
+}
+
 /// Checks each present part in order: month, day, hour, minute. The year is never out of range.
 /// A day is checked only against a valid month, and a month that is out of range is reported once.
 pub fn validate_datetime(ruleset: &Ruleset, parts: &DateTimeParts) -> Vec<Violation> {
@@ -240,6 +359,14 @@ pub fn get_ruleset(conn: &Connection, id: &str, own: Origin) -> Result<Effective
         .into_iter()
         .find(|r| r.ruleset.id == id)
         .ok_or_else(|| DbError::NotFound(format!("calendar ruleset {id}")))
+}
+
+/// The ruleset that counts an event's date. A missing id is the built-in Gregorian ruleset.
+pub fn event_ruleset(conn: &Connection, ruleset_id: Option<&str>) -> Result<Ruleset> {
+    match ruleset_id {
+        None => Ok(gregorian()),
+        Some(id) => Ok(get_ruleset(conn, id, Origin::Project)?.ruleset),
+    }
 }
 
 fn clean_input(input: &RulesetInput) -> Result<RulesetInput> {
@@ -607,28 +734,28 @@ mod tests {
     #[test]
     fn tables_arrive_on_both_files_and_keep_data() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(GROUP_MIGRATIONS.len(), 11);
-        assert_eq!(PROJECT_MIGRATIONS.len(), 17);
+        assert_eq!(GROUP_MIGRATIONS.len(), 12);
+        assert_eq!(PROJECT_MIGRATIONS.len(), 18);
         let group_path = dir.path().join("g.db");
         let g = create_group(&group_path, "G").unwrap();
         drop(create_ruleset(&g, &input("Old", vec![month("a", 1)])).unwrap());
-        g.execute_batch("DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key; ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key; ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system; ALTER TABLE relations DROP COLUMN alias_disabled; DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE calendar_months; DROP TABLE calendar_rulesets; DROP TABLE graph_positions; DROP TABLE graph_settings; PRAGMA user_version = 5")
+        g.execute_batch("DROP TABLE IF EXISTS event_links; DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key; ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key; ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system; ALTER TABLE relations DROP COLUMN alias_disabled; DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE calendar_months; DROP TABLE calendar_rulesets; DROP TABLE graph_positions; DROP TABLE graph_settings; PRAGMA user_version = 5")
             .unwrap();
         drop(g);
         let g = crate::db::open::open_group(&group_path).unwrap();
         assert_eq!(list_rulesets(&g, Origin::Group).unwrap().len(), 1);
         let version: i64 = g.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 11);
+        assert_eq!(version, 12);
         let p = create_project(&dir.path().join("p.db"), "P", None).unwrap();
         p.execute_batch("CREATE TABLE entry_alias_additions (id TEXT PRIMARY KEY NOT NULL, group_entry_id TEXT NOT NULL, text TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0, key TEXT) STRICT;")
             .unwrap();
-        p.execute_batch("DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key; ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key; ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system; ALTER TABLE relations DROP COLUMN alias_disabled; DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE calendar_months; DROP TABLE calendar_rulesets; DROP TABLE graph_positions; DROP TABLE graph_settings; DROP TABLE project_slot_overrides; DROP TABLE entry_name_overrides; ALTER TABLE manuscript_nodes DROP COLUMN word_count_all; PRAGMA user_version = 7")
+        p.execute_batch("DROP TABLE IF EXISTS event_links; DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key; ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key; ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system; ALTER TABLE relations DROP COLUMN alias_disabled; DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE calendar_months; DROP TABLE calendar_rulesets; DROP TABLE graph_positions; DROP TABLE graph_settings; DROP TABLE project_slot_overrides; DROP TABLE entry_name_overrides; ALTER TABLE manuscript_nodes DROP COLUMN word_count_all; PRAGMA user_version = 7")
             .unwrap();
         drop(p);
         let (p, _) = open_project(&dir.path().join("p.db")).unwrap();
         assert_eq!(list_rulesets(&p, Origin::Project).unwrap().len(), 1);
         let version: i64 = p.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 17);
+        assert_eq!(version, 18);
     }
 
     #[test]
@@ -646,5 +773,90 @@ mod tests {
             validate_datetime(&fantasy, &parts(Some(2024), Some(2), Some(29))),
             [Violation { part: Part::Day, code: ViolationCode::OutOfRange }]
         );
+    }
+
+    fn at(year: i64, month: i64, day: i64, hour: i64) -> EventDate {
+        EventDate { year, month: Some(month), day: Some(day), hour: Some(hour) }
+    }
+
+    fn calendar(leap: LeapRule, days: &[i64]) -> Ruleset {
+        Ruleset {
+            id: "test".into(),
+            name: "test".into(),
+            hours_per_day: 10,
+            minutes_per_hour: 60,
+            months: days
+                .iter()
+                .enumerate()
+                .map(|(i, &days)| Month { name: format!("m{i}"), days })
+                .collect(),
+            leap,
+        }
+    }
+
+    #[test]
+    fn gregorian_index_mirrors_the_timeline_date_rules() {
+        let g = gregorian();
+        assert_eq!(index_at(&g, &at(1970, 1, 1, 0), Precision::Day), 0);
+        assert_eq!(index_at(&g, &at(1970, 1, 1, 23), Precision::Hour), 23);
+        assert_eq!(index_at(&g, &at(417, 3, 1, 0), Precision::Day) - index_at(&g, &at(417, 2, 28, 0), Precision::Day), 1);
+        assert_eq!(index_at(&g, &at(416, 3, 1, 0), Precision::Day) - index_at(&g, &at(416, 2, 28, 0), Precision::Day), 2);
+        assert_eq!(index_at(&g, &at(417, 5, 9, 0), Precision::Year), 417);
+        let may = EventDate { year: 417, month: Some(5), day: None, hour: None };
+        assert_eq!(index_at(&g, &may, Precision::Month), 417 * 12 + 4);
+    }
+
+    #[test]
+    fn index_clamps_a_day_the_month_lacks() {
+        let g = gregorian();
+        assert_eq!(index_at(&g, &at(417, 2, 31, 9), Precision::Hour), index_at(&g, &at(417, 2, 28, 9), Precision::Hour));
+        assert_eq!(index_at(&g, &at(416, 2, 31, 0), Precision::Day), index_at(&g, &at(416, 2, 29, 0), Precision::Day));
+    }
+
+    #[test]
+    fn gregorian_index_reads_back_at_its_precision() {
+        let g = gregorian();
+        let hour = date_at_index(&g, index_at(&g, &at(417, 3, 17, 9), Precision::Hour), Precision::Hour);
+        assert_eq!(hour, at(417, 3, 17, 9));
+        let day = date_at_index(&g, index_at(&g, &at(-99_999, 12, 31, 0), Precision::Day), Precision::Day);
+        assert_eq!(day, at(-99_999, 12, 31, 0));
+        let month = EventDate { year: 417, month: Some(5), day: None, hour: None };
+        assert_eq!(date_at_index(&g, index_at(&g, &month, Precision::Month), Precision::Month), at(417, 5, 1, 0));
+        let year = EventDate { year: 417, month: Some(5), day: Some(9), hour: None };
+        assert_eq!(date_at_index(&g, index_at(&g, &year, Precision::Year), Precision::Year), at(417, 1, 1, 0));
+        for days in [-800_000, -719_468, -1, 0, 10_957, 2_900_000] {
+            let date = date_at_index(&g, days, Precision::Day);
+            assert_eq!(index_at(&g, &date, Precision::Day), days);
+        }
+        for days in (-100_000..100_000).step_by(997) {
+            let date = date_at_index(&g, days, Precision::Day);
+            assert_eq!(index_at(&g, &date, Precision::Day), days);
+        }
+    }
+
+    #[test]
+    fn custom_year_length_comes_from_the_month_list() {
+        let c = calendar(LeapRule::None, &[10, 20, 30, 40]);
+        assert_eq!(index_at(&c, &at(1, 1, 1, 0), Precision::Hour) - index_at(&c, &at(0, 1, 1, 0), Precision::Hour), 1000);
+        let third = EventDate { year: 1, month: Some(3), day: None, hour: None };
+        assert_eq!(index_at(&c, &third, Precision::Month), 6);
+        assert_eq!(date_at_index(&c, index_at(&c, &at(1, 1, 1, 0), Precision::Hour), Precision::Hour), at(1, 1, 1, 0));
+        for hours in [-15, 0, 9, 1005, 12_345] {
+            let date = date_at_index(&c, hours, Precision::Hour);
+            assert_eq!(index_at(&c, &date, Precision::Hour), hours);
+        }
+    }
+
+    #[test]
+    fn custom_leap_rule_adds_a_day_to_the_second_month_in_gregorian_leap_years() {
+        let c = calendar(LeapRule::Gregorian, &[31, 28, 31]);
+        assert_eq!(index_at(&c, &at(4, 1, 1, 0), Precision::Day) - index_at(&c, &at(3, 1, 1, 0), Precision::Day), 90);
+        assert_eq!(index_at(&c, &at(5, 1, 1, 0), Precision::Day) - index_at(&c, &at(4, 1, 1, 0), Precision::Day), 91);
+        assert_eq!(index_at(&c, &at(4, 2, 29, 0), Precision::Day) - index_at(&c, &at(4, 2, 28, 0), Precision::Day), 1);
+        assert_eq!(index_at(&c, &at(3, 2, 29, 0), Precision::Day), index_at(&c, &at(3, 2, 28, 0), Precision::Day));
+        for days in (-400..400).step_by(37) {
+            let date = date_at_index(&c, days, Precision::Day);
+            assert_eq!(index_at(&c, &date, Precision::Day), days);
+        }
     }
 }
