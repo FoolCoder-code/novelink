@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
 import { useLabel } from '@/i18n/label'
-import { type KeybindAction, describeCaptureKey, formatKeybind, TIMELINE_CREATE_KEEP_SCALE, TIMELINE_KEEP_FINE, useKeybindsStore } from '@/stores/keybinds'
+import { type KeybindAction, describeCaptureKey, formatKeybind, PAGE_SWITCH_ACTIONS, TIMELINE_CREATE_KEEP_SCALE, TIMELINE_KEEP_FINE, useKeybindsStore } from '@/stores/keybinds'
 
 const keybinds = useKeybindsStore()
 const label = useLabel()
@@ -26,6 +26,11 @@ const cards = computed<{ heading: string; title: string; rows: { action: Keybind
       { action: TIMELINE_KEEP_FINE, name: label('時間軸拖曳:保留較細單位', 'Timeline drag: keep finer units') },
       { action: TIMELINE_CREATE_KEEP_SCALE, name: label('時間軸建立:保留目前單位', 'Timeline create: keep current scale') },
     ],
+  },
+  {
+    heading: 'settings-keybinds-pages',
+    title: label('頁面切換', 'Page switch'),
+    rows: PAGE_SWITCH_ACTIONS.map((action, i) => ({ action, name: label(`切換到第 ${i + 1} 頁`, `Switch to page ${i + 1}`) })),
   },
 ])
 

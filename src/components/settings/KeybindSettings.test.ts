@@ -41,25 +41,43 @@ describe('KeybindSettings display', () => {
       '確認 Confirm',
       '時間軸拖曳:保留較細單位 Timeline drag: keep finer units',
       '時間軸建立:保留目前單位 Timeline create: keep current scale',
+      '切換到第 1 頁 Switch to page 1',
+      '切換到第 2 頁 Switch to page 2',
+      '切換到第 3 頁 Switch to page 3',
+      '切換到第 4 頁 Switch to page 4',
+      '切換到第 5 頁 Switch to page 5',
     ])
     expect([0, 1, 2].map((i) => rowValue(wrapper, i))).toEqual(['↓', '↑', 'Enter'])
   })
 
   it('renders a Timeline card whose rows show Alt and Shift by default', () => {
     const wrapper = mountCard()
-    expect(wrapper.findAll('h2').map((h) => h.text())).toEqual(['連結選單 Link picker', '時間軸 Timeline'])
+    expect(wrapper.findAll('h2').map((h) => h.text())).toEqual(['連結選單 Link picker', '時間軸 Timeline', '頁面切換 Page switch'])
     expect(rowValue(wrapper, 3)).toBe('Alt')
     expect(rowValue(wrapper, 4)).toBe('Shift')
+  })
+
+  it('renders a Page switch card whose rows show Ctrl+1 to Ctrl+5', () => {
+    const wrapper = mountCard()
+    expect([5, 6, 7, 8, 9].map((i) => rowValue(wrapper, i))).toEqual(['Ctrl + 1', 'Ctrl + 2', 'Ctrl + 3', 'Ctrl + 4', 'Ctrl + 5'])
+  })
+
+  it('rebinds a page switch row from the captured key', async () => {
+    const wrapper = mountCard()
+    await rowButton(wrapper, 9).trigger('click')
+    await press(rowButton(wrapper, 9).element, { key: 'g', ctrlKey: true, altKey: true })
+    expect(rowValue(wrapper, 9)).toBe('Ctrl + Alt + G')
+    expect(useKeybindsStore().bindings['pageSwitch.5'].primary).toEqual({ key: 'g', ctrl: true, alt: true, shift: false, meta: false })
   })
 
   it('gives each row a reset button named after the row and one reset-all action', () => {
     const wrapper = mountCard()
     const resets = wrapper.findAll('.nl-keybind__reset')
-    expect(resets).toHaveLength(6)
+    expect(resets).toHaveLength(11)
     expect(resets[0]!.attributes('aria-label')).toBe('向下移動 Move down 還原 Reset')
     expect(resets[3]!.attributes('aria-label')).toBe('時間軸拖曳:保留較細單位 Timeline drag: keep finer units 還原 Reset')
     expect(resets[4]!.attributes('aria-label')).toBe('時間軸建立:保留目前單位 Timeline create: keep current scale 還原 Reset')
-    expect(resets[5]!.text()).toBe('全部還原 Reset all')
+    expect(resets[10]!.text()).toBe('全部還原 Reset all')
   })
 
 })
@@ -161,7 +179,7 @@ describe('KeybindSettings reset', () => {
     await press(rowButton(wrapper, 0).element, { key: 'k' })
     await rowButton(wrapper, 1).trigger('click')
     await press(rowButton(wrapper, 1).element, { key: 'i' })
-    await wrapper.findAll('.nl-keybind__reset')[5]!.trigger('click')
+    await wrapper.findAll('.nl-keybind__reset')[10]!.trigger('click')
     await flushPromises()
     expect([0, 1, 2].map((i) => rowValue(wrapper, i))).toEqual(['↓', '↑', 'Enter'])
     expect(announcement(wrapper)).toContain('All reset.')
