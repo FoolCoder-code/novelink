@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { EffectiveEvent, Event, EventDate, Lane } from '@/api/timeline'
 import { buildLayout, DEFAULT_ROW_PITCH, POINT_FOOTPRINT_PX, RANGE_BLOCK_PX } from './layout'
+import { GREGORIAN } from './rulesetMath'
 import { clampStart, limitSpan, pxPerYear, SCALES, ticksBetween, ticksPerYear, type Scale } from './scale'
 
 const PX_PER_YEAR = pxPerYear('year')
@@ -122,6 +123,21 @@ describe('buildLayout placement', () => {
     const rows = Object.fromEntries(layout.lanes[0].items.map((p) => [p.event.event.id, p.row]))
     expect(rows).toEqual({ a: 0, b: 1, c: 0 })
     expect(layout.lanes[0].rows).toBe(2)
+  })
+
+  it('packs a pending draft after the saved events, so a draft that starts earlier leaves their rows alone', () => {
+    const range = ev('range', 'R', d(418), 'l1', d(420))
+    const point = ev('point', 'P', d(419), 'l1')
+    const draft = ev('draft', 'D', d(416), 'l1', d(421))
+    const layout = buildLayout([range, point], lanes, 'year', 1, { start: 400, years: 100 }, DEFAULT_ROW_PITCH, GREGORIAN, draft)
+    const rows = Object.fromEntries(layout.lanes[0].items.map((p) => [p.event.event.id, p.row]))
+    expect(rows).toEqual({ range: 0, point: 1, draft: 2 })
+  })
+
+  it('packs a real range that contains a real point onto the next row, whatever the order', () => {
+    const layout = buildLayout([ev('point', 'P', d(418), 'l1'), ev('range', 'R', d(417), 'l1', d(420))], lanes)
+    const rows = Object.fromEntries(layout.lanes[0].items.map((p) => [p.event.event.id, p.row]))
+    expect(rows).toEqual({ range: 0, point: 1 })
   })
 
   it('keeps a range ending 12/31 23:00 and one starting 1/1 00:00 in the same row', () => {

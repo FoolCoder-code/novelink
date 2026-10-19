@@ -62,8 +62,7 @@ export function ghostSpan(
     source: 'own',
     overriddenFields: [],
   }
-  const packed = [...others, ghost]
-  const layout = buildLayout(packed, lanes, scale, zoom, { start: windowStart, years: viewYears }, DEFAULT_ROW_PITCH, ruleset)
+  const layout = buildLayout(others, lanes, scale, zoom, { start: windowStart, years: viewYears }, DEFAULT_ROW_PITCH, ruleset, ghost)
   const rail = layout.lanes.find((candidate) => candidate.laneId === (lane?.id ?? null))!
   const item = rail.items.find((placed) => placed.event.event.id === DRAFT_ID)!
   const px = layout.pxPerYear
