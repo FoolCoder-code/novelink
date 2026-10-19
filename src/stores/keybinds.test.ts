@@ -4,6 +4,7 @@ import { getSetting, setSetting } from '@/api/registry'
 import { useToastStore } from '@/stores/toast'
 import {
   type Descriptor,
+  type KeybindAction,
   describeCaptureKey,
   describeKeyEvent,
   defaultKeybinds,
@@ -43,6 +44,19 @@ describe('keybinds defaults', () => {
     expect(map.down).toEqual([plain('ArrowDown')])
     expect(map.up).toEqual([plain('ArrowUp')])
     expect(map.confirm).toEqual([plain('Enter'), plain('Tab')])
+  })
+
+  it('binds Ctrl+1 to Ctrl+5 to the five page switches in nav order', () => {
+    const map = defaultKeybinds()
+    for (const position of [1, 2, 3, 4, 5]) {
+      expect(map[`pageSwitch.${position}` as KeybindAction].primary).toEqual({ ...plain(String(position)), ctrl: true })
+    }
+  })
+
+  it('refuses a page switch key already used by a link picker action', async () => {
+    const store = useKeybindsStore()
+    expect(await store.setPrimary('linkPickerDown', { ...plain('1'), ctrl: true })).toBe(false)
+    expect(store.bindings.linkPickerDown.primary).toEqual(plain('ArrowDown'))
   })
 
   it('linkPickerKeyMap() returns the same shape as the store keyMap', () => {

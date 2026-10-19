@@ -26,7 +26,10 @@ export interface Descriptor {
   meta: boolean
 }
 
-export type KeybindAction = 'linkPickerDown' | 'linkPickerUp' | 'linkPickerConfirm' | 'timeline.dragKeepFine' | 'timeline.createKeepScale'
+/** Ctrl+1 to Ctrl+5 switch to the page at that position in the nav rail. */
+export const PAGE_SWITCH_ACTIONS = ['pageSwitch.1', 'pageSwitch.2', 'pageSwitch.3', 'pageSwitch.4', 'pageSwitch.5'] as const
+
+export type KeybindAction = 'linkPickerDown' | 'linkPickerUp' | 'linkPickerConfirm' | 'timeline.dragKeepFine' | 'timeline.createKeepScale' | (typeof PAGE_SWITCH_ACTIONS)[number]
 
 /** Held during a pointer drag, it keeps the finer units of the dragged date. */
 export const TIMELINE_KEEP_FINE = 'timeline.dragKeepFine' as const
@@ -56,6 +59,7 @@ export const KEYBIND_ACTIONS: KeybindAction[] = [
   'linkPickerConfirm',
   TIMELINE_KEEP_FINE,
   TIMELINE_CREATE_KEEP_SCALE,
+  ...PAGE_SWITCH_ACTIONS,
 ]
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -96,6 +100,11 @@ export function defaultKeybinds(): KeybindMap {
     linkPickerConfirm: { primary: plain('Enter'), secondary: [plain('Tab')] },
     [TIMELINE_KEEP_FINE]: { primary: plain('Alt'), secondary: [] },
     [TIMELINE_CREATE_KEEP_SCALE]: { primary: plain('Shift'), secondary: [] },
+    'pageSwitch.1': { primary: { ...plain('1'), ctrl: true }, secondary: [] },
+    'pageSwitch.2': { primary: { ...plain('2'), ctrl: true }, secondary: [] },
+    'pageSwitch.3': { primary: { ...plain('3'), ctrl: true }, secondary: [] },
+    'pageSwitch.4': { primary: { ...plain('4'), ctrl: true }, secondary: [] },
+    'pageSwitch.5': { primary: { ...plain('5'), ctrl: true }, secondary: [] },
   }
 }
 
@@ -206,6 +215,10 @@ function actionName(action: KeybindAction): string {
   if (action === 'linkPickerUp') return labelNow('向上移動', 'Move up')
   if (action === TIMELINE_KEEP_FINE) return labelNow('時間軸拖曳:保留較細單位', 'Timeline drag: keep finer units')
   if (action === TIMELINE_CREATE_KEEP_SCALE) return labelNow('時間軸建立:保留目前單位', 'Timeline create: keep current scale')
+  if (PAGE_SWITCH_ACTIONS.includes(action as (typeof PAGE_SWITCH_ACTIONS)[number])) {
+    const position = PAGE_SWITCH_ACTIONS.indexOf(action as (typeof PAGE_SWITCH_ACTIONS)[number]) + 1
+    return labelNow(`切換到第 ${position} 頁`, `Switch to page ${position}`)
+  }
   return labelNow('確認', 'Confirm')
 }
 
