@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, useId } from 'vue'
+import { computed, onMounted, useId } from 'vue'
 import type { Lane } from '@/api/timeline'
-import DateDraftInput from '@/components/DateDraftInput.vue'
+import VisualDateRange from '@/components/datepicker/VisualDateRange.vue'
 import LaneMark from '@/components/timeline/LaneMark.vue'
 import OriginBadge from '@/components/OriginBadge.vue'
+import { DEFAULT_RULESET_ID, type DateRangeValue } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
-import type { DateDraft, EventDraft, EventField } from '@/timeline/draft'
+import { useCalendarStore } from '@/stores/calendar'
+import { useToastStore } from '@/stores/toast'
+import { dateDraft, laneRulesetId, toDate, type EventDraft, type EventField } from '@/timeline/draft'
 
 export type EventFormMode = 'create' | 'edit' | 'view'
 
@@ -36,6 +39,8 @@ const emit = defineEmits<{
 
 const label = useLabel()
 const uid = useId()
+const calendar = useCalendarStore()
+const toast = useToastStore()
 
 const names: Record<EventField, [string, string]> = {
   title: ['標題', 'Title'],
@@ -49,8 +54,6 @@ const names: Record<EventField, [string, string]> = {
   image: ['圖片', 'Image'],
   participants: ['參與者', 'Participants'],
 }
-
-const dateSides = ['start', 'end'] as const
 
 const isView = computed(() => props.mode === 'view')
 const submitLabel = computed(() => (props.mode === 'create' ? label('建立', 'Create') : label('儲存', 'Save')))
@@ -75,9 +78,31 @@ function setLane(event: Event) {
 /** Precision is internal and hidden. An edited date derives it again from its filled fields. */
 const draftLane = computed(() => props.lanes.find((lane) => lane.id === props.draft.laneId) ?? null)
 
-function setDate(side: 'start' | 'end', value: DateDraft) {
-  Object.assign(props.draft[side], value)
+/** The calendar of the chosen lane. Without a lane, Gregorian. */
+const ruleset = computed(() => {
+  const id = laneRulesetId(props.lanes, props.draft.laneId)
+  return calendar.rulesets.find((r) => r.id === id) ?? calendar.rulesets.find((r) => r.id === DEFAULT_RULESET_ID)
+})
+
+const range = computed<DateRangeValue>(() => ({ start: toDate(props.draft.start), end: toDate(props.draft.end), precision: null }))
+
+/** Writes the picked range into the draft in place, so the timeline's preview and ghost follow it. */
+function setRange(value: DateRangeValue) {
+  Object.assign(props.draft.start, dateDraft(value.start))
+  Object.assign(props.draft.end, dateDraft(value.end))
   props.draft.precision = null
+}
+
+onMounted(() => {
+  if (calendar.rulesets.length === 0) void loadRulesets()
+})
+
+async function loadRulesets() {
+  try {
+    await calendar.load()
+  } catch (error) {
+    toast.pushError(error)
+  }
 }
 
 function invalid(field: EventField | 'start' | 'end'): boolean {
@@ -144,17 +169,15 @@ function fieldClass(field: EventField) {
 
     <fieldset class="tef__dates" :class="{ 'nl-field--error': invalid('start') || invalid('end') }">
       <legend class="nl-label">{{ fieldName('start') }} / {{ fieldName('end') }}</legend>
-      <div class="tef__range">
-        <DateDraftInput
-          v-for="side in dateSides"
-          :key="side"
-          :model-value="draft[side]"
-          :name="fieldName(side)"
-          :disabled="locked(side)"
-          :invalid="invalid(side)"
-          @update:model-value="setDate(side, $event)"
-        />
-      </div>
+      <VisualDateRange
+        v-if="ruleset"
+        :model-value="range"
+        :ruleset="ruleset"
+        :disabled="locked('start')"
+        :invalid-start="invalid('start')"
+        :invalid-end="invalid('end')"
+        @update:model-value="setRange"
+      />
       <div class="tef__override">
         <button
           v-if="inherited && !overridden.includes('start')"
@@ -208,9 +231,6 @@ function fieldClass(field: EventField) {
 .tef__mode { flex: 1; font-size: 13px; font-weight: 600; color: var(--ink); }
 .tef__delete { color: var(--danger); }
 .tef__dates { display: grid; gap: var(--space-2); margin: 0; padding: 0; border: 0; }
-.tef__range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
-.tef__range :deep(.tef__num) { appearance: textfield; -moz-appearance: textfield; }
-.tef__range :deep(.tef__num)::-webkit-inner-spin-button, .tef__range :deep(.tef__num)::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .tef__override { display: flex; justify-content: flex-end; }
 .tef__hint { margin: 0; color: var(--ink-muted); font-size: 12px; line-height: 16px; }
 .tef__foot { display: flex; justify-content: flex-end; gap: var(--space-2); }

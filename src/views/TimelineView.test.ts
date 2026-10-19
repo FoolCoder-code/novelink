@@ -20,8 +20,10 @@ import {
   type EffectiveEvent,
   type Event,
 } from '@/api/timeline'
+import type { EffectiveRuleset } from '@/api/calendar'
 import { getSetting } from '@/api/registry'
 import { listEntries } from '@/api/world'
+import { useCalendarStore } from '@/stores/calendar'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
@@ -74,9 +76,22 @@ const day = (year: number, month: number | null, dayOfMonth: number | null = nul
 
 let events: EffectiveEvent[]
 
+const gregorianCalendar: EffectiveRuleset = {
+  id: 'gregorian',
+  name: '公曆 Gregorian',
+  hoursPerDay: 24,
+  minutesPerHour: 60,
+  leap: 'gregorian',
+  origin: 'builtin',
+  offsetHours: 0,
+  yearHours: 8766,
+  months: [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31].map((days, i) => ({ name: `${i + 1}月`, days })),
+}
+
 async function mountView(kind: 'project' | 'group' = 'project', groupStatus: 'attached' | null = null) {
   const pinia = createPinia()
   setActivePinia(pinia)
+  useCalendarStore().rulesets = [gregorianCalendar]
   const toast = useToastStore()
   const pushError = vi.spyOn(toast, 'pushError')
   const push = vi.spyOn(toast, 'push')
@@ -224,10 +239,9 @@ describe('TimelineView create flow', () => {
 
     await wrapper.find('.nl-btn--primary').trigger('click')
     await inspector().find('.tef input[type="text"]').setValue('  倉庫之夜 ')
-    const numbers = inspector().findAll('.tef input[type="number"]')
-    await numbers[0].setValue('417')
-    await numbers[1].setValue('3')
-    await numbers[2].setValue('14')
+    await setPart(0, 'year', 417)
+    await setPart(0, 'month', 3)
+    await setPart(0, 'day', 14)
     await inspector().find('.tef').trigger('submit')
     await flushPromises()
 
@@ -249,10 +263,9 @@ describe('TimelineView create flow', () => {
     await wrapper.find('.nl-btn--primary').trigger('click')
     await inspector().find('select[id$="-lane"]').setValue('l2')
     await inspector().find('.tef input[type="text"]').setValue('夢')
-    const numbers = inspector().findAll('.tef input[type="number"]')
-    await numbers[0].setValue('417')
-    await numbers[1].setValue('3')
-    await numbers[2].setValue('14')
+    await setPart(0, 'year', 417)
+    await setPart(0, 'month', 3)
+    await setPart(0, 'day', 14)
     await inspector().find('.tef').trigger('submit')
     await flushPromises()
 
@@ -366,6 +379,40 @@ describe('TimelineView create flow', () => {
 })
 
 /** The toolbar's add-lane button. */
+/** Date parts of the form's pickers in DOM order: the start's year, month, day and hour, then the end's. */
+const PART_ORDER = ['year', 'month', 'day', 'hour'] as const
+
+/** Presses an arrow key `times` times on a ruler or the month wheel. */
+async function press(el: Pick<DOMWrapper<Element>, 'trigger'>, key: 'ArrowRight' | 'ArrowLeft', times: number) {
+  for (let i = 0; i < times; i++) await el.trigger('keydown', { key })
+}
+
+/** Sets one part of one side of the form's picker, as a user does: a typed year, then the wheel or a ruler by keyboard. */
+async function setPart(side: 0 | 1, part: (typeof PART_ORDER)[number], text: number | string) {
+  const value = Number(text)
+  const picker = inspector().findAll('fieldset.vdr__side')[side]
+  if (part === 'year') {
+    const year = picker.get('input')
+    await year.setValue(String(value))
+    await year.trigger('keydown', { key: 'Enter' })
+  } else if (part === 'month') {
+    const wheel = picker.get('svg.mw')
+    const current = Number(wheel.attributes('aria-activedescendant')!.split('-').pop())
+    const count = picker.findAll('[role="radio"]').length
+    const forward = (value - 1 - current + count) % count
+    await press(wheel, 'ArrowRight', forward || count)
+  } else {
+    const ruler = picker.get(`[role="slider"][aria-label="${part === 'day' ? '日 Day' : '時 Hour'}"]`)
+    let current = Number(ruler.attributes('aria-valuenow'))
+    if (ruler.find('.ruler__mark').classes().includes('is-dim')) {
+      await press(ruler, 'ArrowRight', 1)
+      current = (part === 'day' ? 1 : 0) + 1
+    }
+    await press(ruler, value >= current ? 'ArrowRight' : 'ArrowLeft', Math.abs(value - current))
+  }
+  await flushPromises()
+}
+
 function addLaneButton(wrapper: { findAll: (selector: string) => DOMWrapper<Element>[] }): DOMWrapper<Element> {
   return wrapper.findAll('button').find((b) => b.text().startsWith('新增軌道'))!
 }
@@ -652,7 +699,7 @@ describe('TimelineView scales, views and lanes', () => {
     await fire(track, 'pointerup', 240)
     await flushPromises()
     expect(inspector().find('.tef__mode').text()).toContain('新增事件')
-    expect(inspector().find('.tef input[type="number"]').element).toHaveProperty('value', '416')
+    expect(inspector().find('fieldset.vdr__side input').element).toHaveProperty('value', '416')
   })
 
   it('shows a ghost while dragging and creates a range from the snapped span', async () => {
@@ -692,12 +739,10 @@ describe('TimelineView scales, views and lanes', () => {
       const ghost = wrapper.find('.tlv__draft').element as HTMLElement
       return parseFloat(ghost.style.left) + parseFloat(ghost.style.width) / 2
     }
-    const setDate = async (year: string, month = '3', dayOfMonth = '14') => {
-      const numbers = inspector().findAll('.tef input[type="number"]')
-      await numbers[0].setValue(year)
-      await numbers[1].setValue(month)
-      await numbers[2].setValue(dayOfMonth)
-      await flushPromises()
+    const setDate = async (year: string, month = 3, dayOfMonth = 14) => {
+      await setPart(0, 'year', Number(year))
+      await setPart(0, 'month', month)
+      await setPart(0, 'day', dayOfMonth)
     }
     it('centres the preview as its date becomes complete, and re-centres on each date change', async () => {
       const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(600)
@@ -982,8 +1027,6 @@ describe('TimelineView draft ghost', () => {
   const ghostLane = (ghost: DOMWrapper<Element>) =>
     ghost.element.parentElement!.querySelector('[data-lane-key]')!.getAttribute('data-lane-key')
   const ghostWidth = (ghost: DOMWrapper<Element>) => parseFloat((ghost.element as HTMLElement).style.width)
-  const numbers = () =>
-    inspector().findAll('.tef input[type="number"]')
   const openCreate = async (wrapper: Awaited<ReturnType<typeof mountView>>['wrapper']) => {
     await wrapper.find('.nl-btn--primary').trigger('click')
     await flushPromises()
@@ -1004,37 +1047,36 @@ describe('TimelineView draft ghost', () => {
     await openCreate(wrapper)
     expect(ghosts(wrapper)).toHaveLength(0)
 
-    await numbers()[0].setValue('417')
+    await setPart(0, 'year', '417')
     expect(ghosts(wrapper)).toHaveLength(1)
     expect(ghosts(wrapper)[0].text()).toContain('新事件')
 
-    await numbers()[2].setValue('40')
-    expect(ghosts(wrapper)).toHaveLength(0)
+    expect(ghosts(wrapper)).toHaveLength(1)
     expect(pushError).not.toHaveBeenCalled()
   })
 
   it('updates live with the title and the end date, and clears when the end is before the start', async () => {
     const { wrapper } = await mountView()
     await openCreate(wrapper)
-    await numbers()[0].setValue('417')
+    await setPart(0, 'year', '417')
     await inspector().find('.tef input[type="text"]').setValue('倉庫之夜')
     expect(ghosts(wrapper)[0].text()).toBe('倉庫之夜')
     expect(ghosts(wrapper)[0].classes()).toContain('tlv__draft--point')
 
-    await numbers()[4].setValue('420')
+    await setPart(1, 'year', '420')
     expect(ghosts(wrapper)[0].classes()).toContain('tlv__draft--range')
     const narrow = ghostWidth(ghosts(wrapper)[0])
-    await numbers()[4].setValue('422')
+    await setPart(1, 'year', '422')
     expect(ghostWidth(ghosts(wrapper)[0])).toBeGreaterThan(narrow)
 
-    await numbers()[4].setValue('416')
+    await setPart(1, 'year', '416')
     expect(ghosts(wrapper)).toHaveLength(0)
   })
 
   it('draws on the chosen lane, and on the unassigned rail while none is set', async () => {
     const { wrapper } = await mountView()
     await openCreate(wrapper)
-    await numbers()[0].setValue('417')
+    await setPart(0, 'year', '417')
     expect(ghostLane(ghosts(wrapper)[0])).toBe(NONE_LANE)
 
     await inspector().findAll('.tef select')[0].setValue('l2')
@@ -1046,9 +1088,9 @@ describe('TimelineView draft ghost', () => {
     events = [ev('a', 'A', day(417, 3, 14), null)]
     const { wrapper } = await mountView()
     await openCreate(wrapper)
-    await numbers()[0].setValue('417')
-    await numbers()[1].setValue('3')
-    await numbers()[2].setValue('14')
+    await setPart(0, 'year', '417')
+    await setPart(0, 'month', '3')
+    await setPart(0, 'day', '14')
     expect((ghosts(wrapper)[0].element as HTMLElement).style.top).toBe(`${DEFAULT_ROW_PITCH + 4}px`)
   })
 
@@ -1057,7 +1099,7 @@ describe('TimelineView draft ghost', () => {
     await openCreate(wrapper)
     const optionValues = inspector().findAll('select option').map((option) => option.attributes('value'))
     expect(optionValues).not.toContain('hour')
-    await numbers()[0].setValue('417')
+    await setPart(0, 'year', '417')
     expect(ghosts(wrapper)).toHaveLength(1)
   })
 
@@ -1069,17 +1111,17 @@ describe('TimelineView draft ghost', () => {
       const transform = (wrapper.find('.tlv__track--axis').element as HTMLElement).style.transform
       await openCreate(wrapper)
 
-      await numbers()[0].setValue('430')
+      await setPart(0, 'year', '430')
       expect(wrapper.find('.tlv__draft-edge--right').attributes('aria-label')).toContain('預覽在右側')
       expect(wrapper.find('.tlv__draft-edge--left').exists()).toBe(false)
       expect(ghosts(wrapper)).toHaveLength(1)
 
-      await numbers()[0].setValue('400')
+      await setPart(0, 'year', '400')
       expect(wrapper.find('.tlv__draft-edge--left').attributes('aria-label')).toContain('預覽在左側')
       expect(wrapper.find('.tlv__draft-edge--right').exists()).toBe(false)
       expect((wrapper.find('.tlv__track--axis').element as HTMLElement).style.transform).toBe(transform)
 
-      await numbers()[0].setValue('416')
+      await setPart(0, 'year', '416')
       expect(wrapper.findAll('.tlv__draft-edge')).toHaveLength(0)
     } finally {
       width.mockRestore()
@@ -1121,7 +1163,7 @@ describe('TimelineView draft ghost', () => {
   it('keeps the ghost out of the focus order and the click path', async () => {
     const { wrapper } = await mountView()
     await openCreate(wrapper)
-    await numbers()[0].setValue('417')
+    await setPart(0, 'year', '417')
     const ghost = ghosts(wrapper)[0].element as HTMLElement
     expect(ghost.tagName).toBe('DIV')
     expect(ghost.hasAttribute('tabindex')).toBe(false)

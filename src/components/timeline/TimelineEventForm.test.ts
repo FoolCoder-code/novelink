@@ -1,8 +1,10 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { EffectiveRuleset } from '@/api/calendar'
 import TimelineEventForm from './TimelineEventForm.vue'
 import { emptyDraft } from '@/timeline/draft'
+import { useCalendarStore } from '@/stores/calendar'
 import { contrastRatio } from '@/db/entityVisual'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -10,13 +12,38 @@ import formSource from './TimelineEventForm.vue?raw'
 
 const tokensSource = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8')
 
+const gregorian: EffectiveRuleset = {
+  offsetHours: 0,
+  yearHours: 0,
+  id: 'gregorian',
+  name: '公曆 Gregorian',
+  hoursPerDay: 24,
+  minutesPerHour: 60,
+  leap: 'gregorian',
+  origin: 'builtin',
+  months: [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31].map((days, i) => ({ name: `${i + 1}月`, days })),
+}
+
+const moon: EffectiveRuleset = {
+  ...gregorian,
+  id: 'moon',
+  name: '月曆 Moon',
+  hoursPerDay: 20,
+  leap: 'none',
+  origin: 'project',
+  months: [{ name: 'Moon', days: 30 }, { name: 'Sun', days: 10 }],
+}
+
 function mountForm(mode: 'create' | 'edit' | 'view' = 'create', draft = emptyDraft(), entryPath: string | null = null) {
   return mount(TimelineEventForm, {
     props: {
       draft,
       mode,
       entryPath,
-      lanes: [{ rulesetId: 'gregorian', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' }],
+      lanes: [
+        { rulesetId: 'gregorian', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
+        { rulesetId: 'moon', id: 'l2', name: '月線', sort: 1, shape: 'circle', color: null, origin: 'own' },
+      ],
       inherited: false,
       overridden: [],
       invalidField: null,
@@ -25,25 +52,16 @@ function mountForm(mode: 'create' | 'edit' | 'view' = 'create', draft = emptyDra
   })
 }
 
-type Side = '開始' | '結束'
-
-/** Finds a stepper by direction, side and part name (zh), since the label pairs zh with en. */
-function stepper(wrapper: ReturnType<typeof mountForm>, dir: '增加' | '減少', side: Side, part: string) {
-  return wrapper.findAll('button.tef__step').find((b) => {
-    const text = b.attributes('aria-label') ?? ''
-    return text.includes(dir) && text.includes(side) && text.includes(part)
-  })!
-}
-
-function dateInput(wrapper: ReturnType<typeof mountForm>, side: Side, part: string) {
-  return wrapper.findAll('input.tef__num').find((i) => {
-    const text = i.attributes('aria-label') ?? ''
-    return text.includes(side) && text.includes(part)
-  })!
+/** The year stepper of a side: the first button of its year field is the back-1000 jump, the last forward-1000. */
+function yearJump(wrapper: ReturnType<typeof mountForm>, side: 0 | 1, text: string) {
+  return wrapper.findAll('fieldset.vdr__side')[side].findAll('button').find((b) => b.text() === text)!
 }
 
 describe('TimelineEventForm', () => {
-  beforeEach(() => setActivePinia(createPinia()))
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    useCalendarStore().rulesets = [gregorian, moon]
+  })
 
   it('shows the marker of the chosen lane beside the lane select', async () => {
     expect(mountForm('edit').find('.tef__lane svg').exists()).toBe(false)
@@ -53,109 +71,13 @@ describe('TimelineEventForm', () => {
     expect(wrapper.find('.tef__lane polygon').exists()).toBe(true)
   })
 
-  it('stacks the start and end parts as one column each, every part on its own row', () => {
-    const wrapper = mountForm()
-    const sides = wrapper.findAll('.tef__range > .tef__side')
-    expect(sides).toHaveLength(2)
-    for (const side of sides) {
-      expect(side.findAll('.tef__part')).toHaveLength(4)
-      expect(side.findAll('input')).toHaveLength(4)
-      expect(side.findAll('.tef__step')).toHaveLength(8)
-    }
-  })
-
-  it('gives every part a stepper pair, a visible name and an aria-label', () => {
-    const wrapper = mountForm()
-    expect(stepper(wrapper, '減少', '開始', '時').exists()).toBe(true)
-    expect(stepper(wrapper, '增加', '結束', '年').exists()).toBe(true)
-    expect(dateInput(wrapper, '開始', '月').exists()).toBe(true)
-    expect(wrapper.find('.tef__part-name').text()).toContain('年')
-  })
-
-  it('takes the steppers out of the tab order, so tab runs input to input across both columns', () => {
-    const wrapper = mountForm()
-    const steps = wrapper.findAll('.tef__range button.tef__step')
-    expect(steps).toHaveLength(16)
-    for (const step of steps) expect(step.attributes('tabindex')).toBe('-1')
-    const tabbable = wrapper.findAll('.tef__range button, .tef__range input').filter((el) => el.attributes('tabindex') !== '-1')
-    expect(tabbable.map((el) => el.element.tagName)).toEqual(Array(8).fill('INPUT'))
-    expect(tabbable.map((el) => el.attributes('aria-label'))).toEqual([
-      '開始 Start 年 Year',
-      '開始 Start 月 Month',
-      '開始 Start 日 Day',
-      '開始 Start 時 Hour',
-      '結束 End 年 Year',
-      '結束 End 月 Month',
-      '結束 End 日 Day',
-      '結束 End 時 Hour',
-    ])
-  })
-
-  it('steps a part with the stepper buttons and keeps it inside its bounds', async () => {
-    const draft = emptyDraft()
-    const wrapper = mountForm('create', draft)
-    await stepper(wrapper, '增加', '開始', '月').trigger('click')
-    expect(draft.start.month).toBe(1)
-    await stepper(wrapper, '減少', '開始', '月').trigger('click')
-    expect(draft.start.month).toBe(1)
-    draft.start.month = 12
-    await stepper(wrapper, '增加', '開始', '月').trigger('click')
-    expect(draft.start.month).toBe(12)
-    draft.start.hour = 23
-    await stepper(wrapper, '增加', '開始', '時').trigger('click')
-    expect(draft.start.hour).toBe(23)
-    draft.end.day = 31
-    await stepper(wrapper, '增加', '結束', '日').trigger('click')
-    expect(draft.end.day).toBe(31)
-  })
-
-  it('lets the year go negative and up to five digits', async () => {
-    const draft = emptyDraft()
-    draft.start.year = 0
-    const wrapper = mountForm('create', draft)
-    await stepper(wrapper, '減少', '開始', '年').trigger('click')
-    expect(draft.start.year).toBe(-1)
-    draft.start.year = 99999
-    await stepper(wrapper, '增加', '開始', '年').trigger('click')
-    expect(draft.start.year).toBe(99999)
-    const year = dateInput(wrapper, '開始', '年')
-    expect(year.attributes('min')).toBe('-99999')
-    expect(year.attributes('max')).toBe('99999')
-  })
-
-  it('steps with ArrowUp and ArrowDown and stops at the bounds', async () => {
-    const draft = emptyDraft()
-    draft.start.hour = 5
-    const wrapper = mountForm('create', draft)
-    const hour = dateInput(wrapper, '開始', '時')
-    await hour.trigger('keydown', { key: 'ArrowUp' })
-    expect(draft.start.hour).toBe(6)
-    await hour.trigger('keydown', { key: 'ArrowDown' })
-    await hour.trigger('keydown', { key: 'ArrowDown' })
-    expect(draft.start.hour).toBe(4)
-    draft.start.hour = 0
-    await hour.trigger('keydown', { key: 'ArrowDown' })
-    expect(draft.start.hour).toBe(0)
-  })
 
   it('offers the no-lane choice first, beside the project lanes', () => {
     const lane = mountForm().findAll('select').find((s) => s.find('option').text().includes('No lane'))!
-    expect(lane.findAll('option').map((o) => (o.element as HTMLOptionElement).value)).toEqual(['', 'l1'])
+    expect(lane.findAll('option').map((o) => (o.element as HTMLOptionElement).value)).toEqual(['', 'l1', 'l2'])
     expect(lane.find('option').text()).toBe('未分軌 No lane')
   })
 
-  it('locks the steppers and inputs of a view-only event', () => {
-    const wrapper = mountForm('view')
-    expect(stepper(wrapper, '增加', '開始', '年').attributes('disabled')).toBeDefined()
-    expect(dateInput(wrapper, '結束', '日').attributes('disabled')).toBeDefined()
-  })
-
-  it('hides the browser spinner arrows in the date inputs', () => {
-    expect(formSource).toMatch(/appearance:\s*textfield/)
-    expect(formSource).toMatch(/::-webkit-inner-spin-button/)
-    expect(formSource).toMatch(/::-webkit-outer-spin-button/)
-    expect(formSource).not.toContain('.tef__row')
-  })
 
   it('marks a new event as a draft and shows the keyboard hint', () => {
     const wrapper = mountForm('create')
@@ -163,11 +85,13 @@ describe('TimelineEventForm', () => {
     expect(wrapper.find('.tef__hint').text()).toContain('Enter 建立 · Esc 取消')
   })
 
+
   it('shows neither the draft tag nor the hint when editing', () => {
     const wrapper = mountForm('edit')
     expect(wrapper.find('.tef__head .nl-tag').exists()).toBe(false)
     expect(wrapper.find('.tef__hint').exists()).toBe(false)
   })
+
 
   it('has no participant, scene or description field', () => {
     const wrapper = mountForm('edit')
@@ -175,6 +99,7 @@ describe('TimelineEventForm', () => {
     expect(wrapper.find('textarea').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('對應稿件')
   })
+
 
   it('opens the event entry from the view and edit panels, by button', async () => {
     for (const mode of ['view', 'edit'] as const) {
@@ -186,10 +111,12 @@ describe('TimelineEventForm', () => {
     }
   })
 
+
   it('shows no entry button without an entry, or while creating', () => {
     expect(mountForm('view').find('[aria-label="前往條目 Go to entry"]').exists()).toBe(false)
     expect(mountForm('create', emptyDraft(), '/db/character/e1').find('[aria-label="前往條目 Go to entry"]').exists()).toBe(false)
   })
+
 
   it('paints the delete button with the danger token', () => {
     const wrapper = mountForm('view')
@@ -199,6 +126,7 @@ describe('TimelineEventForm', () => {
     })
     expect(deletable.find('.tef__delete').exists()).toBe(true)
   })
+
 
   it('keeps the danger text at 4.5:1 or better on every surface in both themes', () => {
     const block = (selector: RegExp) => tokensSource.match(selector)?.[1] ?? ''
@@ -211,4 +139,69 @@ describe('TimelineEventForm', () => {
       }
     }
   })
+
+  it('shows the start and end pickers of the lane calendar, each side named', () => {
+    const wrapper = mountForm()
+    expect(wrapper.findAll('fieldset.vdr__side')).toHaveLength(2)
+    expect(wrapper.findAll('.tef__dates legend').map((l) => l.text())).toContain('開始 Start / 結束 End')
+    expect(wrapper.findAll('fieldset.vdr__side legend').map((l) => l.text())).toEqual(['開始 Start', '結束 End'])
+  })
+
+  it('lists the months of the calendar of the chosen lane', async () => {
+    const draft = emptyDraft()
+    const wrapper = mountForm('create', draft)
+    expect(wrapper.findAll('svg.mw')[0].findAll('[role="radio"]')).toHaveLength(12)
+    draft.laneId = 'l2'
+    await wrapper.setProps({ draft: { ...draft } })
+    expect(wrapper.findAll('svg.mw')[0].findAll('[role="radio"]')).toHaveLength(2)
+  })
+
+  it('writes a picked date into the draft in place and clears the precision', async () => {
+    const draft = emptyDraft()
+    draft.precision = 'day'
+    const start = draft.start
+    const wrapper = mountForm('create', draft)
+    await yearJump(wrapper, 0, '+10').trigger('click')
+    expect(draft.start).toBe(start)
+    expect(draft.start.year).toBe(10)
+    expect(draft.precision).toBeNull()
+  })
+
+  it('shows a stored date in the pickers', () => {
+    const draft = emptyDraft()
+    draft.start = { year: 417, month: 3, day: 2, hour: 0 }
+    const wrapper = mountForm('edit', draft)
+    expect(wrapper.findAll('fieldset.vdr__side')[0].get('input').element.value).toBe('417')
+  })
+
+  it('takes the steppers out of the tab order, leaving four stops per side once both are scheduled', () => {
+    const draft = emptyDraft()
+    draft.start = { year: 417, month: 3, day: 2, hour: 0 }
+    draft.end = { year: 417, month: 3, day: 9, hour: 0 }
+    const wrapper = mountForm('create', draft)
+    for (const button of wrapper.findAll('.tef__dates button')) expect(button.attributes('tabindex')).toBe('-1')
+    expect(wrapper.findAll('.tef__dates input:not([disabled]), .tef__dates [tabindex="0"]')).toHaveLength(8)
+  })
+
+  it('locks the pickers of a view-only event', () => {
+    const wrapper = mountForm('view')
+    expect(yearJump(wrapper, 0, '+1').attributes('disabled')).toBeDefined()
+    expect(wrapper.findAll('.tef__dates input').every((i) => i.attributes('disabled') !== undefined)).toBe(true)
+  })
+
+  it('loads the calendars on mount when none are loaded', () => {
+    const store = useCalendarStore()
+    store.rulesets = []
+    const load = vi.spyOn(store, 'load').mockResolvedValue()
+    mountForm()
+    expect(load).toHaveBeenCalledOnce()
+  })
+
+  it('shows an end that is not valid as invalid, from the submit check', async () => {
+    const wrapper = mountForm()
+    await wrapper.setProps({ invalidField: 'end' })
+    expect(wrapper.findAll('fieldset.vdr__side input')[1].attributes('aria-invalid')).toBe('true')
+    expect(wrapper.findAll('fieldset.vdr__side input')[0].attributes('aria-invalid')).not.toBe('true')
+  })
+
 })
