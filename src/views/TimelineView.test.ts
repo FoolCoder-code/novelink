@@ -237,8 +237,67 @@ describe('TimelineView create flow', () => {
       start: { year: 417, month: 3, day: 14, hour: null },
       end: null,
       precision: 'day',
+      rulesetId: 'gregorian',
     })
     expect(inspector().find('.tef__mode').text()).toContain('事件')
+  })
+
+  it('creates on a chosen lane with that lane\'s calendar', async () => {
+    vi.mocked(listLanes).mockResolvedValue([{ rulesetId: 'rs-dune', id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'own' }])
+    events = []
+    const { wrapper } = await mountView()
+    await wrapper.find('.nl-btn--primary').trigger('click')
+    await inspector().find('select[id$="-lane"]').setValue('l2')
+    await inspector().find('.tef input[type="text"]').setValue('夢')
+    const numbers = inspector().findAll('.tef input[type="number"]')
+    await numbers[0].setValue('417')
+    await numbers[1].setValue('3')
+    await numbers[2].setValue('14')
+    await inspector().find('.tef').trigger('submit')
+    await flushPromises()
+
+    expect(createEvent).toHaveBeenCalledWith(expect.objectContaining({ laneId: 'l2', rulesetId: 'rs-dune' }))
+  })
+
+  it('updates an existing event with its own calendar', async () => {
+    vi.mocked(listLanes).mockResolvedValue([{ rulesetId: 'rs-dune', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' }])
+    const item = ev('a', 'A', day(415, null), 'l1')
+    events = [{ ...item, event: { ...item.event, rulesetId: 'rs-dune', precision: 'year' } }]
+    const { wrapper } = await mountView()
+    await wrapper.find('.tlv__ev').trigger('click')
+    await flushPromises()
+    await inspector().find('button.nl-btn--secondary').trigger('click')
+    await inspector().find('.tef input[type="text"]').setValue('A2')
+    await inspector().find('.tef').trigger('submit')
+    await flushPromises()
+
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l1', rulesetId: 'rs-dune' }))
+  })
+
+  it('lists only the lanes of an existing event calendar in its form', async () => {
+    vi.mocked(listLanes).mockResolvedValue([
+      { rulesetId: 'rs-dune', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
+      { rulesetId: 'gregorian', id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'own' },
+    ])
+    const laneValues = () => inspector().findAll('select[id$="-lane"] option').map((option) => (option.element as HTMLOptionElement).value)
+    const item = ev('a', 'A', day(415, null), 'l1')
+    events = [{ ...item, event: { ...item.event, rulesetId: 'rs-dune', precision: 'year' } }]
+    const { wrapper } = await mountView()
+    await wrapper.find('.tlv__ev').trigger('click')
+    await flushPromises()
+    await inspector().find('button.nl-btn--secondary').trigger('click')
+    expect(laneValues()).toEqual(['', 'l1'])
+  })
+
+  it('lists every lane in the form of a new event', async () => {
+    vi.mocked(listLanes).mockResolvedValue([
+      { rulesetId: 'rs-dune', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
+      { rulesetId: 'gregorian', id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'own' },
+    ])
+    const { wrapper } = await mountView()
+    await wrapper.find('.nl-btn--primary').trigger('click')
+
+    expect(inspector().findAll('select[id$="-lane"] option').map((option) => (option.element as HTMLOptionElement).value)).toEqual(['', 'l1', 'l2'])
   })
 
   it('opens the selected event in view mode, and Edit switches the same panel to edit', async () => {
@@ -758,6 +817,36 @@ describe('TimelineView scales, views and lanes', () => {
     await wrapper.find('[data-event-id="a"]').trigger('click')
     await flushPromises()
     expect(wrapper.findAll('.tlv__ev--blocked')).toHaveLength(0)
+  })
+
+  it('refuses to drop an unscheduled event on a lane of another calendar, with one message and no write', async () => {
+    vi.mocked(listLanes).mockResolvedValue([{ rulesetId: 'rs-dune', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' }])
+    events = [ev('u', '舊塔的火', null, null)]
+    const { wrapper } = await mountView()
+    stubTracks()
+    const chip = wrapper.findAll('.tlv__tray .nl-tag').find((b) => b.text() === '舊塔的火')!
+    await fire(chip, 'pointerdown', 10)
+    await fire(chip, 'pointermove', 300)
+    await fire(chip, 'pointerup', 300)
+    await flushPromises()
+
+    expect(updateEvent).not.toHaveBeenCalled()
+    expect(useToastStore().current?.text).toContain('事件的曆法必須與軌道相同')
+  })
+
+  it('refuses to override an inherited unscheduled event onto a lane of another calendar', async () => {
+    vi.mocked(listLanes).mockResolvedValue([{ rulesetId: 'rs-dune', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' }])
+    events = [ev('g', '群組的誓言', null, null, 'group')]
+    const { wrapper } = await mountView()
+    stubTracks()
+    const chip = wrapper.findAll('.tlv__tray .nl-tag').find((b) => b.text().startsWith('群組的誓言'))!
+    await fire(chip, 'pointerdown', 10)
+    await fire(chip, 'pointermove', 300)
+    await fire(chip, 'pointerup', 300)
+    await flushPromises()
+
+    expect(applyEventOverrides).not.toHaveBeenCalled()
+    expect(useToastStore().current?.text).toContain('事件的曆法必須與軌道相同')
   })
 
   it('schedules an inherited unscheduled event by overriding its date and lane', async () => {

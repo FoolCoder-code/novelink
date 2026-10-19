@@ -1,13 +1,14 @@
 import { ref, type Ref } from 'vue'
-import { applyEventOverrides, updateEvent, type EffectiveEvent, type EventWrite, type Precision } from '@/api/timeline'
+import { applyEventOverrides, updateEvent, type EffectiveEvent, type EventWrite, type Lane, type Precision } from '@/api/timeline'
 import { useLabel, labelNow } from '@/i18n/label'
-import { draftIssue, toInput, type OverridePlan } from '@/timeline/draft'
+import { calendarIssue, draftIssue, eventRulesetId, toInput, type OverridePlan } from '@/timeline/draft'
 import { createKeyedGate, describeSpan, draftForSpan, planDragSave, rangeIssue, type Span } from '@/timeline/drag'
 import type { Scale } from '@/timeline/scale'
 import { useToastStore } from '@/stores/toast'
 
 export interface SpanSaveDeps {
   events: Ref<EffectiveEvent[]>
+  lanes: Ref<Lane[]>
   selectedId: Ref<string | null>
   dirty: Ref<boolean>
   scale: Ref<Scale>
@@ -44,7 +45,11 @@ export function useSpanSave(deps: SpanSaveDeps) {
 
   /** The reason a span cannot be saved, or null. Range and draft rules both apply. */
   function saveIssue(item: EffectiveEvent, span: Span, laneId: string | null, precision: Precision): { zh: string; en: string } | null {
-    return rangeIssue(span) ?? draftIssue(draftForSpan(item.event, span, laneId, precision))
+    return (
+      rangeIssue(span) ??
+      draftIssue(draftForSpan(item.event, span, laneId, precision)) ??
+      calendarIssue(deps.lanes.value, laneId, eventRulesetId(item.event))
+    )
   }
 
   /** Validates, writes and reloads. Own events update in place. Inherited events override the changed fields. Resolves true when written. */
@@ -67,7 +72,7 @@ export function useSpanSave(deps: SpanSaveDeps) {
     }
     let write: EventWrite | undefined
     try {
-      const input = toInput(draftForSpan(item.event, span, laneId, precision))
+      const input = toInput(draftForSpan(item.event, span, laneId, precision), eventRulesetId(item.event))
       const plan = planDragSave(item, input)
       if (plan.kind === 'update') write = await updateEvent(plan.id, input)
       else await writeOverrides(plan)

@@ -1,5 +1,5 @@
 import type { EffectiveEvent, Lane } from '@/api/timeline'
-import { draftIssue, toInput, type EventDraft } from './draft'
+import { draftIssue, laneRulesetId, toInput, type EventDraft } from './draft'
 import { buildLayout } from './layout'
 import type { Scale } from './scale'
 
@@ -38,7 +38,7 @@ export function ghostSpan(
   if (draftIssue({ ...draft, title }) !== null) return null
 
   const lane = lanes.find((candidate) => candidate.id === draft.laneId) ?? null
-  const input = toInput({ ...draft, title })
+  const input = toInput({ ...draft, title }, laneRulesetId(lanes, draft.laneId))
   const ghost: EffectiveEvent = {
     event: {
       ...input,

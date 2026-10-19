@@ -1,4 +1,5 @@
-import type { EffectiveEvent, Event, EventDate, EventInput, Precision } from '@/api/timeline'
+import type { EffectiveEvent, Event, EventDate, EventInput, Lane, Precision } from '@/api/timeline'
+import { DEFAULT_RULESET_ID } from '@/db/slots'
 import { compareDates, finestPrecision, precisionFits } from './date'
 
 /** Fields a group event can carry an override for. Same names as the backend's override list. */
@@ -124,12 +125,32 @@ export function draftIssue(draft: EventDraft): DraftIssue | null {
   return null
 }
 
+/** The calendar a lane's events use. Gregorian without a lane. */
+export function laneRulesetId(lanes: Lane[], laneId: string | null): string {
+  return lanes.find((lane) => lane.id === laneId)?.rulesetId ?? DEFAULT_RULESET_ID
+}
+
+/** The calendar an event keeps. A null calendar is Gregorian. */
+export function eventRulesetId(event: Event): string {
+  return event.rulesetId ?? DEFAULT_RULESET_ID
+}
+
+/** Shown when an event would move onto a lane of another calendar. */
+export const CALENDAR_MISMATCH = { zh: '事件的曆法必須與軌道相同', en: 'The event calendar must match its lane calendar' }
+
+/** The issue when the lane uses another calendar than the event keeps, or null. No lane never mismatches. */
+export function calendarIssue(lanes: Lane[], laneId: string | null, rulesetId: string): { zh: string; en: string } | null {
+  const lane = lanes.find((candidate) => candidate.id === laneId)
+  return lane && lane.rulesetId !== rulesetId ? CALENDAR_MISMATCH : null
+}
+
 /** The payload for a valid draft. Call `draftIssue` first. */
-export function toInput(draft: EventDraft): EventInput {
+export function toInput(draft: EventDraft, rulesetId: string): EventInput {
   const start = toDate(draft.start)
   return {
     title: draft.title.trim(),
     laneId: draft.laneId,
+    rulesetId,
     start,
     end: start ? toDate(draft.end) : null,
     precision: start ? (draft.precision ?? finestPrecision(start)) : null,

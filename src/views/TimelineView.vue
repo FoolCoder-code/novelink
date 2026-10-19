@@ -39,7 +39,18 @@ import { useEntryNavigation } from '@/composables/useEntryNavigation'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { labelNow, useLabel } from '@/i18n/label'
 import { formatDate, ordinal } from '@/timeline/date'
-import { draftFromEvent, draftIssue, emptyDraft, planSave, toInput, type EventDraft, type EventField } from '@/timeline/draft'
+import {
+  draftFromEvent,
+  draftIssue,
+  emptyDraft,
+  calendarIssue,
+  eventRulesetId,
+  laneRulesetId,
+  planSave,
+  toInput,
+  type EventDraft,
+  type EventField,
+} from '@/timeline/draft'
 import { ghostSpan } from '@/timeline/ghost'
 import { laneNeighbors } from '@/timeline/neighbors'
 import { buildLayout, DEFAULT_ROW_PITCH, type LaneLayout } from '@/timeline/layout'
@@ -140,6 +151,13 @@ const sortOptions = computed<ViewBarOption[]>(() => [
 ])
 
 const selected = computed(() => events.value.find((e) => e.event.id === selectedId.value) ?? null)
+
+/** An existing event's form lists only lanes of its calendar, so the lane picker cannot move it across calendars. */
+const formLanes = computed(() => {
+  if (mode.value === 'create' || !selected.value) return lanes.value
+  const calendar = eventRulesetId(selected.value.event)
+  return lanes.value.filter((lane) => lane.rulesetId === calendar)
+})
 /** The same-lane events either side of the selection. Both are null until an event is selected. */
 const neighbors = computed(() => laneNeighbors(events.value, selectedId.value ?? '', (laneId) => hiddenLanes.value.includes(laneKeyOf(laneId))))
 const laneNavHint = computed(() => (selected.value ? '' : labelNow('先選取一個事件', 'Select an event first')))
@@ -185,6 +203,7 @@ const isDirty = computed(
 
 const { writes, announcement, waitIfSaving, formBlocks, saveIssue, commitSpan } = useSpanSave({
   events,
+  lanes,
   selectedId,
   dirty: isDirty,
   scale,
@@ -317,7 +336,7 @@ const draftTitle = computed(() => draft.value.title.trim() || label('新事件',
 /** The preview's midpoint in years, drawn width included. Null while the draft has no valid date. */
 const draftMid = computed(() => {
   if (!draftGhost.value) return null
-  const { start, end } = toInput(draft.value)
+  const { start, end } = toInput(draft.value, laneRulesetId(lanes.value, draft.value.laneId))
   if (!start) return null
   const from = ordinal(start)
   const px = layout.value.pxPerYear
@@ -546,6 +565,13 @@ function onShift(write: EventWrite) {
   void nextTick(() => mainEl.value?.querySelector<HTMLElement>(`[data-event-id="${first}"]`)?.focus())
 }
 
+/** Reports a lane of another calendar and returns true when the event cannot move there. */
+function refuseCalendar(laneId: string | null, rulesetId: string): boolean {
+  const issue = calendarIssue(lanes.value, laneId, rulesetId)
+  if (issue) toast.push(labelNow(issue.zh, issue.en), 'error')
+  return issue !== null
+}
+
 /** Validates, then writes. Resolves false when nothing was saved. */
 async function submit(): Promise<boolean> {
   if (waitIfSaving(selectedId.value)) return false
@@ -556,7 +582,10 @@ async function submit(): Promise<boolean> {
     return false
   }
   invalidField.value = null
-  const input = toInput(draft.value)
+  const current = mode.value === 'edit' ? selected.value : null
+  const calendar = current ? eventRulesetId(current.event) : laneRulesetId(lanes.value, draft.value.laneId)
+  if (refuseCalendar(draft.value.laneId, calendar)) return false
+  const input = toInput(draft.value, calendar)
   try {
     if (mode.value === 'create') {
       const created = await createEvent(input)
@@ -566,7 +595,6 @@ async function submit(): Promise<boolean> {
       else closePanel()
       return true
     }
-    const current = selected.value
     if (mode.value === 'edit' && current) {
       const plan = planSave(current, input)
       if (plan.kind === 'update') noteShifts(await updateEvent(plan.id, input))
@@ -722,6 +750,7 @@ async function schedule(item: EffectiveEvent, start: EventDate, laneId: string |
 }
 
 async function writeSchedule(item: EffectiveEvent, start: EventDate, laneId: string | null) {
+  if (refuseCalendar(laneId, eventRulesetId(item.event))) return
   let write: EventWrite | undefined
   try {
     if (item.source === 'own') {
@@ -730,7 +759,7 @@ async function writeSchedule(item: EffectiveEvent, start: EventDate, laneId: str
       next.end = emptyDraft().start
       next.precision = precisionOf(scale.value)
       next.laneId = laneId
-      write = await updateEvent(item.event.id, toInput(next))
+      write = await updateEvent(item.event.id, toInput(next, eventRulesetId(item.event)))
     } else {
       await applyEventOverrides(
         item.event.id,
@@ -1090,7 +1119,7 @@ onMounted(async () => {
         <TimelineEventForm
           :draft="draft"
           :mode="formMode"
-          :lanes="lanes"
+          :lanes="formLanes"
           :entry-path="selectedEntryPath"
           :inherited="inherited"
           :overridden="overridden"

@@ -1,7 +1,8 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { applyEventOverrides, updateEvent, type EffectiveEvent, type EventDate, type EventWrite } from '@/api/timeline'
+import { applyEventOverrides, updateEvent, type EffectiveEvent, type EventDate, type EventWrite, type Lane } from '@/api/timeline'
+import { useToastStore } from '@/stores/toast'
 import { useSpanSave, writeOverrides } from './useSpanSave'
 
 vi.mock('@/api/timeline', async (importOriginal) => ({
@@ -12,9 +13,15 @@ vi.mock('@/api/timeline', async (importOriginal) => ({
 
 const year = (y: number): EventDate => ({ year: y, month: null, day: null, hour: null })
 
-function evt(source: EffectiveEvent['source']): EffectiveEvent {
+const lanes: Lane[] = [
+  { id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own', rulesetId: 'gregorian' },
+  { id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'own', rulesetId: 'gregorian' },
+  { id: 'l3', name: '沙丘', sort: 2, shape: 'circle', color: null, origin: 'own', rulesetId: 'rs-dune' },
+]
+
+function evt(source: EffectiveEvent['source'], rulesetId: string | null = null): EffectiveEvent {
   return {
-    event: { rulesetId: null,
+    event: { rulesetId,
       id: 'a',
       title: 'A',
       laneId: 'l1',
@@ -40,6 +47,7 @@ function setup(item: EffectiveEvent, onShift?: (write: EventWrite) => void) {
     selectedId: ref<string | null>(null),
     dirty: ref(false),
     scale: ref<'year'>('year'),
+    lanes: ref(lanes),
     reload: vi.fn(async () => {}),
     refreshSelected: vi.fn(),
     onShift,
@@ -59,7 +67,7 @@ describe('useSpanSave', () => {
     const ok = await save.commitSpan('a', { start: year(6), end: null }, 'l2', 'year')
 
     expect(ok).toBe(true)
-    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l2' }))
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l2', rulesetId: 'gregorian' }))
     expect(applyEventOverrides).not.toHaveBeenCalled()
     expect(deps.reload).toHaveBeenCalledOnce()
     expect(deps.refreshSelected).toHaveBeenCalledWith('a')
@@ -80,6 +88,30 @@ describe('useSpanSave', () => {
 
     expect(onShift).toHaveBeenCalledWith(write)
     expect(order).toEqual(['reload', 'shift', 'refresh'])
+  })
+
+  it('keeps the stored calendar of an own event on update', async () => {
+    const { save } = setup(evt('own', 'rs-dune'))
+    await save.commitSpan('a', { start: year(6), end: null }, 'l3', 'year')
+
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l3', rulesetId: 'rs-dune' }))
+  })
+
+  it('refuses a lane of another calendar with one message and no write', async () => {
+    const { save } = setup(evt('own'))
+    const ok = await save.commitSpan('a', { start: year(6), end: null }, 'l3', 'year')
+
+    expect(ok).toBe(false)
+    expect(updateEvent).not.toHaveBeenCalled()
+    expect(applyEventOverrides).not.toHaveBeenCalled()
+    expect(useToastStore().current?.text).toContain('事件的曆法必須與軌道相同')
+  })
+
+  it('sends Gregorian when the span has no lane', async () => {
+    const { save } = setup(evt('own'))
+    await save.commitSpan('a', { start: year(6), end: null }, null, 'year')
+
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: null, rulesetId: 'gregorian' }))
   })
 
   it('writes an inherited event as overrides of the changed fields', async () => {

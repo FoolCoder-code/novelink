@@ -205,6 +205,19 @@ describe('TimelineView move and lane change', () => {
     expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l2', start: year(415) }))
   })
 
+  it('blocks a drag onto a lane of another calendar with one message and no write', async () => {
+    vi.mocked(listLanes).mockResolvedValue([
+      { rulesetId: 'gregorian', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
+      { rulesetId: 'rs-dune', id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'own' },
+    ])
+    const { wrapper } = await mountView()
+    stubBands()
+    await dragFrom(evButton(wrapper, '長期戰').element, [200, 50], [200, 150])
+
+    expect(updateEvent).not.toHaveBeenCalled()
+    expect(useToastStore().current?.text).toContain('事件的曆法必須與軌道相同')
+  })
+
   it('never targets a group lane, which keeps the origin lane', async () => {
     const { wrapper } = await mountView()
     stubBands()
@@ -337,6 +350,20 @@ describe('TimelineView keyboard parity', () => {
     expect(updateEvent).toHaveBeenCalledWith('p', expect.objectContaining({ laneId: 'l1' }))
   })
 
+  it('blocks an Alt+ArrowUp lane change to another calendar with one message and no write', async () => {
+    vi.mocked(listLanes).mockResolvedValue([
+      { rulesetId: 'rs-dune', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
+      { rulesetId: 'gregorian', id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'own' },
+    ])
+    const { wrapper } = await mountView()
+    await evButton(wrapper, '點').trigger('keydown', { key: 'ArrowUp', altKey: true })
+    await flushPromises()
+
+    expect(updateEvent).not.toHaveBeenCalled()
+    expect(useToastStore().current).toMatchObject({ kind: 'error' })
+    expect(useToastStore().current?.text).toContain('事件的曆法必須與軌道相同')
+  })
+
   it('keeps keyboard focus on the event across repeated lane changes', async () => {
     vi.mocked(updateEvent).mockImplementation(async (id, input) => {
       events = events.map((e) => (e.event.id === id ? { ...e, event: { ...e.event, ...input } } : e))
@@ -361,6 +388,18 @@ describe('TimelineView keyboard parity', () => {
     expect(updateEvent).not.toHaveBeenCalled()
     expect(push).toHaveBeenCalledWith(expect.stringContaining('範圍'), 'error')
   })
+  it('keeps the event calendar when Alt+ArrowUp moves it to a lane of the same calendar', async () => {
+    vi.mocked(listLanes).mockResolvedValue([
+      { rulesetId: 'rs-dune', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
+      { rulesetId: 'rs-dune', id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'own' },
+    ])
+    events = events.map((e) => (e.event.id === 'p' ? { ...e, event: { ...e.event, rulesetId: 'rs-dune' } } : e))
+    const { wrapper } = await mountView()
+    await evButton(wrapper, '點').trigger('keydown', { key: 'ArrowUp', altKey: true })
+    await flushPromises()
+    expect(updateEvent).toHaveBeenCalledWith('p', expect.objectContaining({ laneId: 'l1', rulesetId: 'rs-dune' }))
+  })
+
 })
 
 describe('TimelineView keep-finer drag', () => {
@@ -483,6 +522,15 @@ describe('TimelineView drag-create snaps one scale finer', () => {
     await flushPromises()
     return vi.mocked(createEvent).mock.lastCall?.[0]
   }
+
+  it('sends the lane calendar on a drag-create', async () => {
+    vi.mocked(listLanes).mockResolvedValue([
+      { rulesetId: 'rs-dune', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
+      { rulesetId: 'gregorian', id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'own' },
+    ])
+    const created = await createByDrag('year', 416.125, 419.5)
+    expect(created).toEqual(expect.objectContaining({ laneId: 'l1', rulesetId: 'rs-dune' }))
+  })
 
   it.each([
     { scale: 'year', from: 416.125, to: 419.5, finer: 'month' },
