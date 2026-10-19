@@ -1,6 +1,8 @@
 import type { EffectiveEvent, Lane } from '@/api/timeline'
+import type { Ruleset } from '@/db/calendar'
 import { draftIssue, toInput, type EventDraft } from './draft'
-import { buildLayout } from './layout'
+import { buildLayout, DEFAULT_ROW_PITCH } from './layout'
+import { GREGORIAN } from './rulesetMath'
 import type { Scale } from './scale'
 
 export interface GhostSpan {
@@ -22,7 +24,7 @@ const PLACEHOLDER_TITLE = '新事件'
 /**
  * Where the form's draft would draw on the rails. A draft without a valid schedule draws nothing. A lane that is unset
  * or unknown means the unassigned rail, which packs the draft with `others`, the events that would share it. Other
- * lanes ignore `others`. `windowStart` and `viewYears` describe the visible axis window.
+ * lanes ignore `others`. `windowStart` and `viewYears` describe the visible axis window, laid out on `ruleset`.
  */
 export function ghostSpan(
   draft: EventDraft,
@@ -32,10 +34,11 @@ export function ghostSpan(
   windowStart: number,
   viewYears: number,
   others: EffectiveEvent[] = [],
+  ruleset: Ruleset = GREGORIAN,
 ): GhostSpan | null {
   if (draft.start.year === null) return null
   const title = draft.title.trim() || PLACEHOLDER_TITLE
-  if (draftIssue({ ...draft, title }) !== null) return null
+  if (draftIssue({ ...draft, title }, ruleset) !== null) return null
 
   const lane = lanes.find((candidate) => candidate.id === draft.laneId) ?? null
   const input = toInput({ ...draft, title }, draft.rulesetId)
@@ -57,7 +60,7 @@ export function ghostSpan(
     overriddenFields: [],
   }
   const packed = lane ? [ghost] : [...others, ghost]
-  const layout = buildLayout(packed, lanes, scale, zoom, { start: windowStart, years: viewYears })
+  const layout = buildLayout(packed, lanes, scale, zoom, { start: windowStart, years: viewYears }, DEFAULT_ROW_PITCH, ruleset)
   const rail = layout.lanes.find((candidate) => candidate.laneId === (lane?.id ?? null))!
   const item = rail.items.find((placed) => placed.event.event.id === DRAFT_ID)!
   const px = layout.pxPerYear
