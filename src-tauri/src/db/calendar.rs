@@ -16,6 +16,8 @@ const GREGORIAN_NAME: &str = "公曆 Gregorian";
 const MAX_MONTHS: usize = 99;
 /// Matches the CHECK bounds in the migration.
 const MAX_UNITS: i64 = 999;
+/// About 114 million years of 24 hours. Keeps `absolute_hours` far from i64 overflow.
+pub const MAX_OFFSET_HOURS: i64 = 1_000_000_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -60,6 +62,15 @@ pub struct EffectiveRuleset {
     #[serde(flatten)]
     pub ruleset: Ruleset,
     pub origin: Origin,
+    /// Derived on read: the hours in a common year. Custom calendars have no leap years.
+    pub year_hours: i64,
+}
+
+impl EffectiveRuleset {
+    pub fn new(ruleset: Ruleset, origin: Origin) -> Self {
+        let year_hours = ruleset.months.iter().map(|m| m.days).sum::<i64>() * ruleset.hours_per_day;
+        Self { ruleset, origin, year_hours }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,6 +80,7 @@ pub struct RulesetInput {
     pub hours_per_day: i64,
     pub minutes_per_hour: i64,
     pub months: Vec<Month>,
+    pub offset_hours: i64,
 }
 
 /// Every part is optional. Numbers are signed so that bad input becomes a violation, not a parse error.
@@ -371,12 +383,9 @@ fn names_in(conn: &Connection, schema: &str) -> Result<Vec<(String, String)>> {
 
 /// The built-in first, then the group's (project windows only), then `own`. `own` is `Group` or `Project`.
 pub fn list_rulesets(conn: &Connection, own: Origin) -> Result<Vec<EffectiveRuleset>> {
-    let mut out = vec![EffectiveRuleset {
-        ruleset: gregorian(),
-        origin: Origin::Builtin,
-    }];
+    let mut out = vec![EffectiveRuleset::new(gregorian(), Origin::Builtin)];
     let mut push = |rulesets: Vec<Ruleset>, origin| {
-        out.extend(rulesets.into_iter().map(|ruleset| EffectiveRuleset { ruleset, origin }));
+        out.extend(rulesets.into_iter().map(|ruleset| EffectiveRuleset::new(ruleset, origin)));
     };
     if group_available(conn)? {
         push(load_rulesets(conn, "grp", None)?, Origin::Group);
@@ -404,6 +413,9 @@ fn clean_input(input: &RulesetInput) -> Result<RulesetInput> {
     let name = clean_name(&input.name)?.to_string();
     check_units("hours per day", input.hours_per_day)?;
     check_units("minutes per hour", input.minutes_per_hour)?;
+    if !(-MAX_OFFSET_HOURS..=MAX_OFFSET_HOURS).contains(&input.offset_hours) {
+        return Err(DbError::Invalid(format!("offset hours must be -{MAX_OFFSET_HOURS} to {MAX_OFFSET_HOURS}")));
+    }
     if input.months.is_empty() || input.months.len() > MAX_MONTHS {
         return Err(DbError::Invalid(format!("months must be 1 to {MAX_MONTHS}")));
     }
@@ -422,6 +434,7 @@ fn clean_input(input: &RulesetInput) -> Result<RulesetInput> {
         name,
         hours_per_day: input.hours_per_day,
         minutes_per_hour: input.minutes_per_hour,
+        offset_hours: input.offset_hours,
         months,
     })
 }
@@ -491,9 +504,9 @@ pub fn create_ruleset(conn: &Connection, input: &RulesetInput) -> Result<Ruleset
     ensure_name_free(&tx, &input.name, None)?;
     let id = new_id();
     tx.execute(
-        "INSERT INTO calendar_rulesets (id, name, hours_per_day, minutes_per_hour, sort)
-         VALUES (?1, ?2, ?3, ?4, (SELECT COALESCE(MAX(sort), -1) + 1 FROM calendar_rulesets))",
-        params![id, input.name, input.hours_per_day, input.minutes_per_hour],
+        "INSERT INTO calendar_rulesets (id, name, hours_per_day, minutes_per_hour, offset_hours, sort)
+         VALUES (?1, ?2, ?3, ?4, ?5, (SELECT COALESCE(MAX(sort), -1) + 1 FROM calendar_rulesets))",
+        params![id, input.name, input.hours_per_day, input.minutes_per_hour, input.offset_hours],
     )?;
     insert_months(&tx, &id, &input.months)?;
     let created = own_ruleset(&tx, &id)?;
@@ -508,8 +521,8 @@ pub fn update_ruleset(conn: &Connection, id: &str, input: &RulesetInput) -> Resu
     let input = clean_input(input)?;
     ensure_name_free(&tx, &input.name, Some(id))?;
     tx.execute(
-        "UPDATE calendar_rulesets SET name = ?2, hours_per_day = ?3, minutes_per_hour = ?4 WHERE id = ?1",
-        params![id, input.name, input.hours_per_day, input.minutes_per_hour],
+        "UPDATE calendar_rulesets SET name = ?2, hours_per_day = ?3, minutes_per_hour = ?4, offset_hours = ?5 WHERE id = ?1",
+        params![id, input.name, input.hours_per_day, input.minutes_per_hour, input.offset_hours],
     )?;
     tx.execute("DELETE FROM calendar_months WHERE ruleset_id = ?1", [id])?;
     insert_months(&tx, id, &input.months)?;
@@ -578,6 +591,7 @@ mod tests {
             name: name.into(),
             hours_per_day: 24,
             minutes_per_hour: 60,
+            offset_hours: 0,
             months,
         }
     }
@@ -679,6 +693,7 @@ mod tests {
                 name: "  Alpha Two ".into(),
                 hours_per_day: 20,
                 minutes_per_hour: 50,
+                offset_hours: -40,
                 months: vec![month("only", 5), month("two", 6)],
             },
         )
@@ -689,6 +704,39 @@ mod tests {
         delete_ruleset(&conn, &b.id).unwrap();
         assert_eq!(list_rulesets(&conn, Origin::Group).unwrap().len(), 2);
         assert!(matches!(delete_ruleset(&conn, &b.id), Err(DbError::NotFound(_))));
+    }
+
+    #[test]
+    fn offset_and_year_hours_are_stored_and_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
+        let mut shifted = input("Shifted", vec![month("a", 10), month("b", 20)]);
+        shifted.offset_hours = -5000;
+        shifted.hours_per_day = 10;
+        let created = create_ruleset(&conn, &shifted).unwrap();
+        assert_eq!(created.offset_hours, -5000);
+        let listed = list_rulesets(&conn, Origin::Group).unwrap();
+        assert_eq!(listed[0].ruleset.offset_hours, 0);
+        assert_eq!(listed[0].year_hours, 365 * 24);
+        assert_eq!(listed[1].year_hours, 300);
+        let mut max = shifted.clone();
+        max.offset_hours = MAX_OFFSET_HOURS;
+        update_ruleset(&conn, &created.id, &max).unwrap();
+        assert_eq!(get_ruleset(&conn, &created.id, Origin::Group).unwrap().ruleset.offset_hours, MAX_OFFSET_HOURS);
+    }
+
+    #[test]
+    fn offset_is_bounded_to_a_trillion_hours() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
+        for bad in [MAX_OFFSET_HOURS + 1, -MAX_OFFSET_HOURS - 1, i64::MAX] {
+            let mut out = input("Far", vec![month("a", 1)]);
+            out.offset_hours = bad;
+            invalid(create_ruleset(&conn, &out));
+        }
+        let mut edge = input("Edge", vec![month("a", 1)]);
+        edge.offset_hours = -MAX_OFFSET_HOURS;
+        create_ruleset(&conn, &edge).unwrap();
     }
 
     #[test]

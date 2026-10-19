@@ -1,7 +1,7 @@
 //! Calendar ruleset commands. Logic lives in `db::calendar`; `*_impl` resolves the session and its origin.
 
 use crate::db::calendar::{
-    DateTimeParts, EffectiveRuleset, Origin, Ruleset, RulesetInput, Violation, create_ruleset,
+    DateTimeParts, EffectiveRuleset, Origin, RulesetInput, Violation, create_ruleset,
     delete_ruleset, get_ruleset, list_rulesets, reorder_rulesets, update_ruleset, validate_datetime,
 };
 use crate::ipc_error::IpcError;
@@ -26,8 +26,8 @@ pub fn calendar_ruleset_create_impl(
     sessions: &Sessions,
     label: &str,
     input: &RulesetInput,
-) -> Result<Ruleset, IpcError> {
-    sessions.with(label, |s| Ok(create_ruleset(s.conn(), input)?))
+) -> Result<EffectiveRuleset, IpcError> {
+    sessions.with(label, |s| Ok(EffectiveRuleset::new(create_ruleset(s.conn(), input)?, own_origin(s))))
 }
 
 pub fn calendar_ruleset_update_impl(
@@ -35,8 +35,8 @@ pub fn calendar_ruleset_update_impl(
     label: &str,
     id: &str,
     input: &RulesetInput,
-) -> Result<Ruleset, IpcError> {
-    sessions.with(label, |s| Ok(update_ruleset(s.conn(), id, input)?))
+) -> Result<EffectiveRuleset, IpcError> {
+    sessions.with(label, |s| Ok(EffectiveRuleset::new(update_ruleset(s.conn(), id, input)?, own_origin(s))))
 }
 
 pub fn calendar_ruleset_delete_impl(
@@ -80,7 +80,7 @@ pub fn calendar_ruleset_create(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
     input: RulesetInput,
-) -> Result<Ruleset, IpcError> {
+) -> Result<EffectiveRuleset, IpcError> {
     calendar_ruleset_create_impl(&state, window.label(), &input)
 }
 
@@ -90,7 +90,7 @@ pub fn calendar_ruleset_update(
     state: tauri::State<'_, Sessions>,
     id: String,
     input: RulesetInput,
-) -> Result<Ruleset, IpcError> {
+) -> Result<EffectiveRuleset, IpcError> {
     calendar_ruleset_update_impl(&state, window.label(), &id, &input)
 }
 
