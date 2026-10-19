@@ -178,7 +178,6 @@ function fieldClass(field: EventField) {
     </div>
 
     <fieldset class="tef__dates" :class="{ 'nl-field--error': invalid('start') || invalid('end') }">
-      <legend class="nl-label">{{ fieldName('start') }} / {{ fieldName('end') }}</legend>
       <VisualDateRange
         v-if="ruleset"
         :model-value="range"

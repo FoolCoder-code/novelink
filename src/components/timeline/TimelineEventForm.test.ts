@@ -55,7 +55,7 @@ function mountForm(mode: 'create' | 'edit' | 'view' = 'create', draft = emptyDra
 
 /** The year stepper of a side: the first button of its year field is the back-1000 jump, the last forward-1000. */
 function yearJump(wrapper: ReturnType<typeof mountForm>, side: 0 | 1, text: string) {
-  return wrapper.findAll('fieldset.vdr__side')[side].findAll('button').find((b) => b.text() === text)!
+  return wrapper.findAll('.vdr__side')[side].findAll('button').find((b) => b.text() === text)!
 }
 
 describe('TimelineEventForm', () => {
@@ -143,9 +143,9 @@ describe('TimelineEventForm', () => {
 
   it('shows the start and end pickers of the lane calendar, each side named', () => {
     const wrapper = mountForm()
-    expect(wrapper.findAll('fieldset.vdr__side')).toHaveLength(2)
-    expect(wrapper.findAll('.tef__dates legend').map((l) => l.text())).toContain('開始 Start / 結束 End')
-    expect(wrapper.findAll('fieldset.vdr__side legend').map((l) => l.text())).toEqual(['開始 Start', '結束 End'])
+    expect(wrapper.findAll('.vdr__side')).toHaveLength(2)
+    expect(wrapper.findAll('.tef__dates legend')).toHaveLength(0)
+    expect(wrapper.findAll('[role="tab"]').map((t) => t.text())).toEqual(['開始 Start', '結束 End'])
   })
 
   it('lists the months of the calendar of the event', async () => {
@@ -172,7 +172,7 @@ describe('TimelineEventForm', () => {
     const draft = emptyDraft()
     draft.start = { year: 417, month: 3, day: 2, hour: 0 }
     const wrapper = mountForm('edit', draft)
-    expect(wrapper.findAll('fieldset.vdr__side')[0].get('input').element.value).toBe('417')
+    expect(wrapper.findAll('.vdr__side')[0].get('input').element.value).toBe('417')
   })
 
   it('takes the steppers out of the tab order, leaving four stops per side once both are scheduled', () => {
@@ -180,8 +180,9 @@ describe('TimelineEventForm', () => {
     draft.start = { year: 417, month: 3, day: 2, hour: 0 }
     draft.end = { year: 417, month: 3, day: 9, hour: 0 }
     const wrapper = mountForm('create', draft)
-    for (const button of wrapper.findAll('.tef__dates button')) expect(button.attributes('tabindex')).toBe('-1')
-    expect(wrapper.findAll('.tef__dates input:not([disabled]), .tef__dates [tabindex="0"]')).toHaveLength(8)
+    for (const button of wrapper.findAll('.vdr__side button')) expect(button.attributes('tabindex')).toBe('-1')
+    const stops = wrapper.findAll('.tef__dates [role="tab"], .tef__dates input:not([disabled]), .tef__dates [tabindex="0"]')
+    expect(stops.filter((el) => el.isVisible())).toHaveLength(6)
   })
 
   it('locks the pickers of a view-only event', () => {
@@ -201,8 +202,8 @@ describe('TimelineEventForm', () => {
   it('shows an end that is not valid as invalid, from the submit check', async () => {
     const wrapper = mountForm()
     await wrapper.setProps({ invalidField: 'end' })
-    expect(wrapper.findAll('fieldset.vdr__side input')[1].attributes('aria-invalid')).toBe('true')
-    expect(wrapper.findAll('fieldset.vdr__side input')[0].attributes('aria-invalid')).not.toBe('true')
+    expect(wrapper.findAll('.vdr__side input')[1].attributes('aria-invalid')).toBe('true')
+    expect(wrapper.findAll('.vdr__side input')[0].attributes('aria-invalid')).not.toBe('true')
   })
 
 })

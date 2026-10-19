@@ -413,7 +413,8 @@ async function press(el: Pick<DOMWrapper<Element>, 'trigger'>, key: 'ArrowRight'
 /** Sets one part of one side of the form's picker, as a user does: a typed year, then the wheel or a ruler by keyboard. */
 async function setPart(side: 0 | 1, part: (typeof PART_ORDER)[number], text: number | string) {
   const value = Number(text)
-  const picker = inspector().findAll('fieldset.vdr__side')[side]
+  if (side === 1) await inspector().findAll('[role="tab"]')[1].trigger('click')
+  const picker = inspector().findAll('.vdr__side')[side]
   if (part === 'year') {
     const year = picker.get('input')
     await year.setValue(String(value))
@@ -726,7 +727,7 @@ describe('TimelineView scales, views and lanes', () => {
     await fire(track, 'pointerup', 240)
     await flushPromises()
     expect(inspector().find('.tef__mode').text()).toContain('新增事件')
-    expect(inspector().find('fieldset.vdr__side input').element).toHaveProperty('value', '416')
+    expect(inspector().find('.vdr__side input').element).toHaveProperty('value', '416')
   })
 
   it('shows a ghost while dragging and creates a range from the snapped span', async () => {
