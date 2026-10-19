@@ -1,5 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { mount } from '@vue/test-utils'
+import { mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EffectiveRuleset } from '@/api/calendar'
 import type { DateValue } from '@/db/slots'
@@ -33,8 +33,16 @@ beforeEach(() => {
   useCalendarStore().rulesets = [gregorian, fantasy]
 })
 
-function mountField(props: Partial<FieldProps> = {}) {
+type Wrapper = VueWrapper<InstanceType<typeof DateField>>
+
+function mountField(props: Partial<FieldProps> = {}): Wrapper {
   return mount(DateField, { props: { modelValue: null, options: {}, inputId: 'd-1', ...props } })
+}
+
+/** Expands the collapse, so the picker is in the DOM. */
+async function expand(wrapper: Wrapper): Promise<Wrapper> {
+  await wrapper.get('.dc__toggle').trigger('click')
+  return wrapper
 }
 
 const OFF = '不合曆法 Off calendar'
@@ -44,131 +52,95 @@ function mountWith(rulesetId: string, modelValue: DateValue) {
   return mountField({ options: { rulesetId }, modelValue })
 }
 
-function tagTexts(wrapper: ReturnType<typeof mountField>): string[] {
+function tagTexts(wrapper: Wrapper): string[] {
   return wrapper.findAll('.nl-date__tags .nl-tag').map((tag) => tag.text())
 }
 
-function inputs(wrapper: ReturnType<typeof mountField>) {
-  const [year, month, day] = wrapper.findAll('input')
-  return { year, month, day }
+function yearInput(wrapper: Wrapper): DOMWrapper<HTMLInputElement> {
+  return wrapper.get('input#d-1') as DOMWrapper<HTMLInputElement>
+}
+
+function emitted(wrapper: Wrapper): unknown[] {
+  return (wrapper.emitted('update:modelValue') ?? []).map((args) => args[0])
+}
+
+function summary(wrapper: Wrapper): string {
+  return wrapper.get('.dc__summary').text()
 }
 
 describe('DateField', () => {
-  it('renders year, month and day from the value', () => {
-    const value: DateValue = { year: 1999, month: 3, day: 7 }
-    const { year, month, day } = inputs(mountField({ modelValue: value }))
-    expect(year.element.value).toBe('1999')
-    expect(month.element.value).toBe('3')
-    expect(day.element.value).toBe('7')
+  it('starts collapsed, with the value in the toggle summary', () => {
+    const wrapper = mountField({ modelValue: { year: 1999, month: 3, day: 7 } })
+    expect(wrapper.get('.dc__toggle').attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('.vdr').exists()).toBe(false)
+    expect(summary(wrapper)).toBe('Y1999 · 3月 · 7日 Day 7')
   })
 
-  it('shows empty parts for a null value and the placeholders', () => {
-    const { year, month, day } = inputs(mountField())
-    expect(year.element.value).toBe('')
-    expect(year.attributes('placeholder')).toBe('年 Y')
-    expect(month.attributes('placeholder')).toBe('月 M')
-    expect(day.attributes('placeholder')).toBe('日 D')
+  it('shows 未設定 Not set when the value is null', () => {
+    expect(summary(mountField())).toBe('未設定 Not set')
   })
 
-  it('emits a full date', async () => {
-    const wrapper = mountField()
-    const { year, month, day } = inputs(wrapper)
-    await year.setValue('2020')
-    await month.setValue('5')
-    await day.setValue('1')
-    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([{ year: 2020, month: 5, day: 1 }])
+  it('shows one picker with no tabs and no end', async () => {
+    const wrapper = await expand(mountField())
+    expect(wrapper.findAll('[role="tab"]')).toHaveLength(0)
+    expect(wrapper.findAll('.vdr__side')).toHaveLength(1)
+  })
+
+  it('shows the stored year in the year input', async () => {
+    const wrapper = await expand(mountField({ modelValue: { year: 1999, month: 3, day: 7 } }))
+    expect(yearInput(wrapper).element.value).toBe('1999')
+  })
+
+  it('shows the minimum year, dimmed, when the value is null', async () => {
+    const wrapper = await expand(mountField())
+    expect(yearInput(wrapper).element.value).toBe('0')
+    expect(yearInput(wrapper).classes()).toContain('is-dim')
+  })
+
+  it('emits a full date as the year, month and day, with no hour', async () => {
+    const wrapper = await expand(mountField({ modelValue: { year: 2020, month: null, day: null } }))
+    await wrapper.get('.vdr__side svg.mw').trigger('wheel', { deltaY: 1 })
+    expect(emitted(wrapper).at(-1)).toEqual({ year: 2020, month: 2, day: null })
+    await wrapper.setProps({ modelValue: emitted(wrapper).at(-1) as DateValue })
+    await wrapper.get('[role="slider"][aria-label="日 Day"]').trigger('keydown', { key: 'ArrowRight' })
+    expect(emitted(wrapper).at(-1)).toEqual({ year: 2020, month: 2, day: 2 })
   })
 
   it('emits a year-only date with null month and day', async () => {
-    const wrapper = mountField()
-    await inputs(wrapper).year.setValue('1850')
-    expect(wrapper.emitted('update:modelValue')).toEqual([[{ year: 1850, month: null, day: null }]])
+    const wrapper = await expand(mountField())
+    await yearInput(wrapper).setValue('1850')
+    await yearInput(wrapper).trigger('keydown', { key: 'Enter' })
+    expect(emitted(wrapper)).toEqual([{ year: 1850, month: null, day: null }])
   })
 
-  it('emits null when the year is cleared', async () => {
-    const wrapper = mountField({ modelValue: { year: 2000, month: null, day: null } })
-    await inputs(wrapper).year.setValue('')
-    expect(wrapper.emitted('update:modelValue')).toEqual([[null]])
-  })
-
-  it('marks a day without a month as invalid and emits nothing', async () => {
-    const wrapper = mountField()
-    const { year, day } = inputs(wrapper)
-    await year.setValue('2020')
-    await day.setValue('4')
-    expect(wrapper.emitted('update:modelValue')).toEqual([[{ year: 2020, month: null, day: null }]])
-    expect(day.attributes('aria-invalid')).toBe('true')
-  })
-
-  it('tags an out-of-range month and still emits it', async () => {
-    const wrapper = mountField()
-    const { year, month } = inputs(wrapper)
-    await year.setValue('2020')
-    await month.setValue('13')
-    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([{ year: 2020, month: 13, day: null }])
-    expect(month.attributes('aria-invalid')).toBe('true')
-    expect(tagTexts(wrapper)).toEqual([OFF])
-  })
-
-  it('tags an out-of-range day as invalid and still emits it', async () => {
-    const wrapper = mountField()
-    const { year, month, day } = inputs(wrapper)
-    await year.setValue('2020')
-    await month.setValue('2')
-    await day.setValue('32')
-    expect(day.attributes('aria-invalid')).toBe('true')
-    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([{ year: 2020, month: 2, day: 32 }])
-  })
-
-  it('marks the year invalid when a month is entered without a year', async () => {
-    const wrapper = mountField()
-    const { year, month } = inputs(wrapper)
-    await month.setValue('5')
-    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
-    expect(year.attributes('aria-invalid')).toBe('true')
-  })
-
-  it('marks a non-numeric year invalid and emits nothing', async () => {
-    const wrapper = mountField()
-    const year = inputs(wrapper).year
-    await year.setValue('二零')
-    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
-    expect(year.attributes('aria-invalid')).toBe('true')
-  })
-
-  it('resyncs the parts when the model changes from outside', async () => {
+  it('shows a value that the parent changes to from outside', async () => {
     const wrapper = mountField({ modelValue: { year: 1999, month: 3, day: 7 } })
     await wrapper.setProps({ modelValue: { year: 2001, month: null, day: null } })
-    const { year, month, day } = inputs(wrapper)
-    expect(year.element.value).toBe('2001')
-    expect(month.element.value).toBe('')
-    expect(day.element.value).toBe('')
+    expect(summary(wrapper)).toBe('Y2001')
+    await expand(wrapper)
+    expect(yearInput(wrapper).element.value).toBe('2001')
   })
 
-  it('wires the year to inputId and the others to suffixed ids with labels', () => {
-    const { year, month, day } = inputs(mountField())
-    expect(year.attributes('id')).toBe('d-1')
-    expect(month.attributes('id')).toBe('d-1-month')
-    expect(day.attributes('id')).toBe('d-1-day')
-    expect(year.attributes('aria-label')).toBe('年 Year')
-    expect(month.attributes('aria-label')).toBe('月 Month')
-    expect(day.attributes('aria-label')).toBe('日 Day')
+  it('wires the year input to inputId', async () => {
+    const wrapper = await expand(mountField())
+    expect(yearInput(wrapper).attributes('aria-label')).toBeUndefined()
+    expect(yearInput(wrapper).attributes('id')).toBe('d-1')
   })
 
-  it('is readonly when disabled and marks all parts when invalid', () => {
-    const { year, month, day } = inputs(mountField({ disabled: true, invalid: true }))
-    for (const part of [year, month, day]) {
-      expect(part.element.readOnly).toBe(true)
-      expect(part.attributes('aria-disabled')).toBe('true')
-      expect(part.attributes('aria-invalid')).toBe('true')
-    }
+  it('takes the year input and its wheel out of reach when disabled, and keeps the toggle', async () => {
+    const wrapper = await expand(mountField({ disabled: true, modelValue: { year: 1, month: 1, day: 1 } }))
+    expect(yearInput(wrapper).attributes('disabled')).toBeDefined()
+    expect(wrapper.get('.dc__toggle').attributes('disabled')).toBeUndefined()
   })
 
-  it('derives the part labels from ariaLabel when provided', () => {
-    const { year, month, day } = inputs(mountField({ ariaLabel: '出生 Born' }))
-    expect(year.attributes('aria-label')).toBe('出生 Born 年 Year')
-    expect(month.attributes('aria-label')).toBe('出生 Born 月 Month')
-    expect(day.attributes('aria-label')).toBe('出生 Born 日 Day')
+  it('marks the year invalid when the parent says so', async () => {
+    const wrapper = await expand(mountField({ invalid: true }))
+    expect(yearInput(wrapper).attributes('aria-invalid')).toBe('true')
+  })
+
+  it('names the field in the toggle from its field name, or its aria label in a cell', () => {
+    expect(mountField({ fieldName: '出生 Born' }).get('.dc__name').text()).toBe('出生 Born')
+    expect(mountField({ ariaLabel: '出生 Born' }).get('.dc__name').text()).toBe('出生 Born')
   })
 })
 
@@ -186,38 +158,29 @@ describe('DateField ruleset limits', () => {
     expect(tagTexts(mountWith('fantasy', { year: 1, month: 14, day: 1 }))).toEqual([OFF])
   })
 
-  it('offers the ruleset month names and the day limit for the chosen month', () => {
-    const wrapper = mountWith('fantasy', { year: 1, month: 13, day: 1 })
-    const names = wrapper.findAll('datalist option').map((option) => option.text())
-    expect(names).toHaveLength(13)
-    expect(names[12]).toBe('M13')
-    expect(wrapper.find('#d-1-day').attributes('aria-description')).toBe('最多 28 日 Up to 28 days')
+  it('names the ruleset month in the summary', () => {
+    expect(summary(mountWith('fantasy', { year: 1, month: 13, day: 1 }))).toBe('Y1 · M13 · 1日 Day 1')
   })
 
-  it('uses the leap-aware day limit for February', () => {
-    const wrapper = mountWith('gregorian', { year: 2024, month: 2, day: 1 })
-    expect(wrapper.find('#d-1-day').attributes('aria-description')).toBe('最多 29 日 Up to 29 days')
-  })
-
-  it('tags a value on load, not only after an input', () => {
-    const wrapper = mountWith('fantasy', { year: 1, month: 14, day: 1 })
-    expect(wrapper.find('#d-1-month').attributes('aria-invalid')).toBe('true')
+  it('tags a value on load, not only after a change', async () => {
+    const wrapper = await expand(mountWith('fantasy', { year: 1, month: 14, day: 1 }))
+    expect(yearInput(wrapper).attributes('aria-invalid')).toBe('true')
   })
 
   it('checks the value on every change', async () => {
     const wrapper = mountWith('fantasy', { year: 1, month: 13, day: 28 })
-    await wrapper.find('#d-1-day').setValue('29')
+    await wrapper.setProps({ modelValue: { year: 1, month: 13, day: 29 } })
     expect(tagTexts(wrapper)).toEqual([OFF])
-    await wrapper.find('#d-1-day').setValue('28')
+    await wrapper.setProps({ modelValue: { year: 1, month: 13, day: 28 } })
     expect(tagTexts(wrapper)).toEqual([])
   })
 
   it('puts the violation details in the tag title and aria-description', async () => {
-    const wrapper = mountWith('fantasy', { year: 1, month: 13, day: 29 })
+    const wrapper = await expand(mountWith('fantasy', { year: 1, month: 13, day: 29 }))
     const tag = wrapper.find('.nl-date__tag--off')
     expect(tag.attributes('title')).toBe('日超出此月天數 Day beyond this month')
     expect(tag.attributes('aria-description')).toBe('日超出此月天數 Day beyond this month')
-    expect(wrapper.find('#d-1-day').attributes('aria-invalid')).toBe('true')
+    expect(yearInput(wrapper).attributes('aria-invalid')).toBe('true')
   })
 
   it('does not add an inline error element for a violation', () => {
@@ -226,11 +189,11 @@ describe('DateField ruleset limits', () => {
     expect(wrapper.find('.nl-field__error, .nl-help--error').exists()).toBe(false)
   })
 
-  it('falls back to Gregorian and tags a missing ruleset', () => {
-    const wrapper = mountWith('deleted-group-ruleset', { year: 2023, month: 2, day: 29 })
+  it('falls back to Gregorian and tags a missing ruleset', async () => {
+    const wrapper = await expand(mountWith('deleted-group-ruleset', { year: 2023, month: 2, day: 29 }))
     expect(tagTexts(wrapper)).toEqual([MISSING])
     expect(wrapper.find('.nl-date__tag--missing').exists()).toBe(true)
-    expect(wrapper.find('#d-1-day').attributes('aria-invalid')).toBe('true')
+    expect(yearInput(wrapper).attributes('aria-invalid')).toBe('true')
   })
 
   it('treats an absent ruleset id as Gregorian without a tag', () => {
