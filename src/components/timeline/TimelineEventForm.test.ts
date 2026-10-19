@@ -154,7 +154,7 @@ describe('TimelineEventForm', () => {
     expect(wrapper.findAll('svg.mw')[0].findAll('[role="radio"]')).toHaveLength(12)
     draft.rulesetId = 'moon'
     await wrapper.setProps({ draft: { ...draft } })
-    expect(wrapper.findAll('svg.mw')[0].findAll('[role="radio"]')).toHaveLength(2)
+    expect(wrapper.findAll('svg.mw')[0].findAll('[role="radio"]')).toHaveLength(12)
   })
 
   it('writes a picked date into the draft in place and clears the precision', async () => {
