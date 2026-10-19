@@ -151,12 +151,12 @@ async function add() {
 </template>
 
 <style scoped>
-.tel { display: grid; gap: var(--space-2); }
+.tel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); min-width: 0; }
 .tel__title { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
 .tel__empty { margin: 0; font-size: 12px; color: var(--ink-muted); }
 .tel__list { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
-.tel__row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: var(--space-2); font-size: 12px; }
-.tel__name { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tel__row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-2); font-size: 12px; }
+.tel__name { min-width: 0; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tel__sides { color: var(--ink-muted); white-space: nowrap; }
 .tel__add { display: grid; gap: var(--space-2); }
 .tel__label { font-size: 12px; color: var(--ink-muted); }

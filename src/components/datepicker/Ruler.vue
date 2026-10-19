@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 const props = defineProps<{
   count: number
@@ -14,15 +14,20 @@ const emit = defineEmits<{ 'update:modelValue': [value: number] }>()
 
 const KEY_STEPS: Record<string, number> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10 }
 const MAX_LABELS = 16
+/** Room one number label needs, in px. Used once the track is measured. */
+const LABEL_WIDTH = 24
 
 const track = ref<HTMLElement | null>(null)
+const width = ref(0)
 let dragging = false
+let observer: ResizeObserver | undefined
 
 const last = computed(() => props.first + props.count - 1)
 const shown = computed(() => props.modelValue ?? props.first)
 const index = computed(() => Math.min(Math.max(shown.value - props.first, 0), props.count - 1))
 const off = computed(() => Boolean(props.disabled || props.locked))
-const labelStep = computed(() => [1, 2, 5, 10].find((step) => props.count / step <= MAX_LABELS) ?? 10)
+const capacity = computed(() => (width.value ? Math.floor(width.value / LABEL_WIDTH) : MAX_LABELS))
+const labelStep = computed(() => [1, 2, 5, 10, 20, 50].find((step) => props.count / step <= capacity.value) ?? 100)
 const ticks = computed(() => Array.from({ length: props.count }, (_, k) => k))
 const numbers = computed(() => ticks.value.map((k) => (k % labelStep.value === 0 ? String(props.first + k) : '')))
 
@@ -34,6 +39,16 @@ function select(value: number) {
   const next = clamp(value)
   if (!off.value && next !== props.modelValue) emit('update:modelValue', next)
 }
+
+onMounted(() => {
+  if (typeof ResizeObserver === 'undefined') return
+  observer = new ResizeObserver(([entry]) => {
+    width.value = entry.contentRect.width
+  })
+  observer.observe(track.value!)
+})
+
+onBeforeUnmount(() => observer?.disconnect())
 
 /** A count that shrinks below the value pulls the value in at once. */
 watch(last, (end) => {
@@ -116,7 +131,9 @@ function onKeydown(event: KeyboardEvent) {
 <style scoped>
 .ruler {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
+  width: 100%;
   min-width: 0;
   font-family: var(--font-sans);
   user-select: none;
@@ -138,6 +155,7 @@ function onKeydown(event: KeyboardEvent) {
   line-height: 16px;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .ruler__read.is-dim {
@@ -147,6 +165,8 @@ function onKeydown(event: KeyboardEvent) {
 .ruler__track {
   position: relative;
   display: flex;
+  width: 100%;
+  box-sizing: border-box;
   height: 28px;
   background: var(--surface-0);
   border: 1px solid var(--border);
@@ -196,6 +216,7 @@ function onKeydown(event: KeyboardEvent) {
 
 .ruler__nums {
   display: flex;
+  width: 100%;
 }
 
 .ruler__num {
