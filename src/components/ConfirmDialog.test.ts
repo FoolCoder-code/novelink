@@ -159,6 +159,42 @@ describe('ConfirmDialog request mode', () => {
     wrapper.unmount()
   })
 
+  it('keeps confirm disabled until the required text is typed, and clears it per request', async () => {
+    const wrapper = mount(ConfirmDialog, { attachTo: document.body })
+    const confirm = useConfirmStore()
+    const typedRequest = { ...request, confirmLabel: '刪除群組 Delete group', requireText: '灰港宇宙' }
+    const first = confirm.ask(typedRequest)
+    await flushPromises()
+    const confirmButton = () => wrapper.findAll('button')[1]
+    expect(confirmButton().attributes('disabled')).toBeDefined()
+    await wrapper.get('input').setValue('灰港')
+    expect(confirmButton().attributes('disabled')).toBeDefined()
+    await wrapper.get('input').setValue('灰港宇宙')
+    expect(confirmButton().attributes('disabled')).toBeUndefined()
+    await confirmButton().trigger('click')
+    await expect(first).resolves.toBe(true)
+    await flushPromises()
+
+    const second = confirm.ask(typedRequest)
+    await flushPromises()
+    expect(wrapper.get('input').element.value).toBe('')
+    expect(confirmButton().attributes('disabled')).toBeDefined()
+    confirm.answer(false)
+    await expect(second).resolves.toBe(false)
+    wrapper.unmount()
+  })
+
+  it('has no text field for a request without required text', async () => {
+    const wrapper = mount(ConfirmDialog, { attachTo: document.body })
+    const result = useConfirmStore().ask(request)
+    await flushPromises()
+    expect(wrapper.find('input').exists()).toBe(false)
+    expect(wrapper.findAll('button')[1].attributes('disabled')).toBeUndefined()
+    useConfirmStore().answer(false)
+    await result
+    wrapper.unmount()
+  })
+
   it('lets dialog action buttons wrap inside the dialog instead of overflowing it', () => {
     expect(readRule('.nl-confirm__actions .nl-btn')).toMatch(/max-width:\s*100%/)
     expect(readRule('.nl-confirm__actions .nl-btn')).toMatch(/white-space:\s*normal/)

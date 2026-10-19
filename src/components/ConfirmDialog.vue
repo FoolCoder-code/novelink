@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useConfirmStore } from '@/stores/confirm'
 import { useLabel } from '@/i18n/label'
 import { useDirtyStore } from '@/stores/dirty'
@@ -13,7 +13,19 @@ const dirty = useDirtyStore()
 const confirm = useConfirmStore()
 const dialogEl = ref<HTMLElement | null>(null)
 const cancelBtn = ref<HTMLButtonElement | null>(null)
+const typed = ref('')
+const confirmBlocked = computed(() => {
+  const required = confirm.request?.requireText
+  return required !== undefined && typed.value !== required
+})
 let returnFocus: HTMLElement | null = null
+
+watch(
+  () => confirm.request,
+  () => {
+    typed.value = ''
+  },
+)
 
 watch(
   () => dirty.confirmOpen || confirm.request !== null,
@@ -89,6 +101,10 @@ function trapTab(e: KeyboardEvent) {
     >
       <h2 :id="TITLE_ID" class="nl-confirm__title">{{ confirm.request.title }}</h2>
       <p :id="TEXT_ID" class="nl-confirm__text">{{ confirm.request.text }}</p>
+      <label v-if="confirm.request.requireText !== undefined" class="nl-confirm__field">
+        <span>{{ label('輸入名稱以確認', 'Type the name to confirm') }}</span>
+        <input v-model="typed" class="nl-input" type="text" autocomplete="off" />
+      </label>
 
       <footer class="nl-confirm__actions">
         <button ref="cancelBtn" type="button" class="nl-btn nl-btn--secondary" @click="confirm.answer(false)">
@@ -98,6 +114,7 @@ function trapTab(e: KeyboardEvent) {
           type="button"
           class="nl-btn nl-btn--secondary"
           :class="{ 'nl-confirm__danger': confirm.request.danger }"
+          :disabled="confirmBlocked"
           @click="confirm.answer(true)"
         >
           {{ confirm.request.confirmLabel }}
@@ -150,6 +167,13 @@ function trapTab(e: KeyboardEvent) {
 .nl-confirm__text {
   margin: 0;
   color: var(--ink-muted);
+}
+
+.nl-confirm__field {
+  display: grid;
+  gap: 6px;
+  color: var(--ink-muted);
+  font-size: 13px;
 }
 
 .nl-confirm__actions {
