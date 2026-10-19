@@ -29,6 +29,7 @@ const GREGORIAN: Ruleset = {
   minutesPerHour: 60,
   months: [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31].map((days, i) => ({ name: `${i + 1}月`, days })),
   leap: 'gregorian',
+  offsetHours: 0,
 }
 const LUNAR: Ruleset = {
   id: 'lunar13',
@@ -37,6 +38,7 @@ const LUNAR: Ruleset = {
   minutesPerHour: 60,
   months: [25, 24, 26, 25, 24, 26, 25, 24, 26, 25, 24, 26, 20].map((days, i) => ({ name: `第${i + 1}月`, days })),
   leap: 'none',
+  offsetHours: 0,
 }
 
 /** Hours from the Unix epoch on the real Gregorian calendar, used as an independent oracle. */
