@@ -90,6 +90,9 @@ pub struct Slot {
 
 /// The built-in event type: its name, color and shape. Its key marks it as the system event type.
 pub const EVENT_SYSTEM_KEY: &str = "event";
+/// System key of the time slot. Its name, flags and options are fixed, and it always comes first.
+pub(crate) const TIME_SYSTEM_KEY: &str = "when";
+pub(crate) const TIME_SLOT_FIXED: &str = "時間欄位不可變更 The time slot is fixed";
 const EVENT_TYPE: (&str, &str, &str) = ("事件", "entity-event", "rounded-square");
 
 const BUILTIN_TYPES: [(&str, &str, &str); 4] = [
@@ -163,7 +166,7 @@ struct SystemSlot {
 
 const EVENT_SYSTEM_SLOTS: [SystemSlot; 4] = [
     SystemSlot {
-        key: "when",
+        key: TIME_SYSTEM_KEY,
         name: "時間",
         kind: SlotKind::DateRange,
         options_json: None,
@@ -413,10 +416,57 @@ pub fn get_slot(conn: &Connection, id: &str) -> Result<Slot> {
 pub fn list_slots(conn: &Connection, type_id: &str) -> Result<Vec<Slot>> {
     let mut stmt = conn.prepare(
         "SELECT id, type_id, name, kind, required, show_in_list, options_json, sort, system_key, system
-         FROM slots WHERE type_id = ?1 ORDER BY sort, id",
+         FROM slots WHERE type_id = ?1 ORDER BY (system_key IS 'when') DESC, sort, id",
     )?;
     let rows = stmt.query_map([type_id], slot_from_row)?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// The id of the time slot of `type_id`, if the type has one.
+pub(crate) fn time_slot_id(conn: &Connection, type_id: &str) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT id FROM slots WHERE type_id = ?1 AND system_key = ?2",
+            params![type_id, TIME_SYSTEM_KEY],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// Refuses a name, required, show-in-list or options value that differs from the stored time slot's.
+/// Any other slot passes.
+pub(crate) fn ensure_time_slot_unchanged(
+    conn: &Connection,
+    id: &str,
+    name: &str,
+    required: bool,
+    show_in_list: bool,
+    options_json: Option<&str>,
+) -> Result<()> {
+    let stored = conn
+        .query_row(
+            "SELECT name, required, show_in_list, options_json, system_key IS ?2 FROM slots WHERE id = ?1",
+            params![id, TIME_SYSTEM_KEY],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, bool>(1)?,
+                    r.get::<_, bool>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, bool>(4)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((stored_name, stored_required, stored_show, stored_options, is_time)) = stored else {
+        return Ok(());
+    };
+    let same = (stored_name.as_str(), stored_required, stored_show, stored_options.as_deref())
+        == (name, required, show_in_list, options_json);
+    if is_time && !same {
+        return Err(DbError::Invalid(TIME_SLOT_FIXED.into()));
+    }
+    Ok(())
 }
 
 /// `kind` is not changeable and has no parameter here.
@@ -430,7 +480,9 @@ pub fn update_slot(
 ) -> Result<Slot> {
     let name = clean_name(name)?;
     check_options_json(options_json)?;
-    let changed = conn.execute(
+    let tx = begin_write(conn)?;
+    ensure_time_slot_unchanged(&tx, id, &name, required, show_in_list, options_json)?;
+    let changed = tx.execute(
         "UPDATE slots SET name = ?2, required = ?3, show_in_list = ?4, options_json = ?5
          WHERE id = ?1",
         params![id, name, required, show_in_list, options_json],
@@ -438,7 +490,9 @@ pub fn update_slot(
     if changed == 0 {
         return Err(DbError::NotFound(format!("slot {id}")));
     }
-    get_slot(conn, id)
+    let slot = get_slot(&tx, id)?;
+    tx.commit()?;
+    Ok(slot)
 }
 
 pub fn delete_slot(conn: &Connection, id: &str) -> Result<()> {
@@ -457,6 +511,11 @@ pub fn delete_slot(conn: &Connection, id: &str) -> Result<()> {
 pub fn reorder_slots(conn: &Connection, type_id: &str, ids_in_order: &[String]) -> Result<()> {
     let tx = begin_write(conn)?;
     get_type(&tx, type_id)?;
+    if let (Some(time), Some(first)) = (time_slot_id(&tx, type_id)?, ids_in_order.first()) {
+        if *first != time {
+            return Err(DbError::Invalid(TIME_SLOT_FIXED.into()));
+        }
+    }
     for (index, id) in ids_in_order.iter().enumerate() {
         let changed = tx.execute(
             "UPDATE slots SET sort = ?1 WHERE id = ?2 AND type_id = ?3",
@@ -1206,7 +1265,51 @@ mod tests {
         let err = delete_slot(&conn, &slots[0].id).unwrap_err();
         assert!(matches!(&err, DbError::Invalid(m) if m.contains("系統欄位不可刪除")), "{err:?}");
         assert_eq!(list_slots(&conn, &event.id).unwrap().len(), 4);
-        update_slot(&conn, &slots[0].id, "何時", false, true, None).unwrap();
+        update_slot(&conn, &slots[1].id, "同行", true, true, slots[1].options_json.as_deref()).unwrap();
+    }
+
+    /// The event type of a seeded group, with its slots in order. The time slot is first.
+    fn seeded_event(conn: &Connection) -> (String, Vec<Slot>) {
+        seed_builtin_types(conn).unwrap();
+        let t = list_types(conn).unwrap().into_iter().find(|t| t.name == "事件").unwrap().id;
+        let slots = list_slots(conn, &t).unwrap();
+        (t, slots)
+    }
+
+    #[test]
+    fn time_slot_refuses_name_flag_and_option_changes() {
+        let (_dir, conn) = fresh_group();
+        let (_, slots) = seeded_event(&conn);
+        let when = &slots[0];
+        assert!(is_invalid(update_slot(&conn, &when.id, "何時", false, false, None)));
+        assert!(is_invalid(update_slot(&conn, &when.id, &when.name, true, false, None)));
+        assert!(is_invalid(update_slot(&conn, &when.id, &when.name, false, true, None)));
+        assert!(is_invalid(update_slot(&conn, &when.id, &when.name, false, false, Some("{}"))));
+        assert_eq!(get_slot(&conn, &when.id).unwrap(), *when);
+        update_slot(&conn, &when.id, &when.name, false, false, None).unwrap();
+    }
+
+    #[test]
+    fn time_slot_stays_first_on_reorder() {
+        let (_dir, conn) = fresh_group();
+        let (t, slots) = seeded_event(&conn);
+        let reversed: Vec<String> = slots.iter().rev().map(|s| s.id.clone()).collect();
+        assert!(is_invalid(reorder_slots(&conn, &t, &reversed)));
+        assert!(is_invalid(reorder_slots(&conn, &t, &[slots[1].id.clone()])));
+        assert_eq!(list_slots(&conn, &t).unwrap(), slots);
+        let mut kept_first = vec![slots[0].id.clone()];
+        kept_first.extend(slots[1..].iter().rev().map(|s| s.id.clone()));
+        reorder_slots(&conn, &t, &kept_first).unwrap();
+        assert_eq!(list_slots(&conn, &t).unwrap()[0].system_key.as_deref(), Some("when"));
+    }
+
+    #[test]
+    fn time_slot_lists_first_when_appended_after_user_slots() {
+        let (_dir, conn) = fresh_group();
+        let t = create_type(&conn, "事件", "entity-event", "rounded-square").unwrap();
+        create_slot(&conn, &t.id, "甲", SlotKind::Text, false, false, None).unwrap();
+        insert_system_slots(&conn, &t.id).unwrap();
+        assert_eq!(list_slots(&conn, &t.id).unwrap()[0].system_key.as_deref(), Some("when"));
     }
 
     #[test]

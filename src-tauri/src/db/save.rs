@@ -16,7 +16,7 @@ use crate::db::handle::{clean_handle, clean_key, normalize_key, normalize_nfc, K
 use crate::db::date_range::normalize_date_range_json;
 use crate::db::project_slots::{is_project_slot, write_group_value};
 use crate::db::tx::begin_write;
-use crate::db::types::{list_slots, Slot, SlotKind};
+use crate::db::types::{ensure_time_slot_unchanged, list_slots, time_slot_id, Slot, SlotKind, TIME_SLOT_FIXED};
 use crate::db::{new_id, DbError, Result};
 
 /// Frees alias texts mid-batch, so renames and primary swaps do not hit the unique indexes.
@@ -125,6 +125,23 @@ pub fn save_slots(conn: &Connection, type_id: &str, slots: &[SlotDraft]) -> Resu
         }
     }
 
+    if let Some(time) = time_slot_id(&tx, type_id)? {
+        if slots.first().and_then(|d| d.id.as_deref()) != Some(time.as_str()) {
+            return Err(DbError::Invalid(TIME_SLOT_FIXED.into()));
+        }
+    }
+    for draft in slots {
+        if let Some(id) = &draft.id {
+            ensure_time_slot_unchanged(
+                &tx,
+                id,
+                draft.name.trim(),
+                draft.required,
+                draft.show_in_list,
+                draft.options_json.as_deref(),
+            )?;
+        }
+    }
     let kept: HashSet<&str> = slots.iter().filter_map(|d| d.id.as_deref()).collect();
     if existing
         .keys()
@@ -1347,7 +1364,7 @@ mod tests {
         crate::db::types::seed_builtin_types(&conn).unwrap();
         let t = event_type(&conn);
         let slots = crate::db::types::list_slots(&conn, &t).unwrap();
-        let mut keep: Vec<SlotDraft> = slots.iter().map(|s| SlotDraft {
+        let keep: Vec<SlotDraft> = slots.iter().map(|s| SlotDraft {
             id: Some(s.id.clone()),
             name: s.name.clone(),
             kind: s.kind,
@@ -1355,9 +1372,7 @@ mod tests {
             show_in_list: s.show_in_list,
             options_json: s.options_json.clone(),
         }).collect();
-        keep[0].name = "何時".into();
         save_slots(&conn, &t, &keep).unwrap();
-        assert_eq!(crate::db::types::list_slots(&conn, &t).unwrap()[0].name, "何時");
 
         let mut without_when = keep.clone();
         without_when.remove(0);
@@ -1373,6 +1388,40 @@ mod tests {
         });
         assert!(is_invalid(save_slots(&conn, &t, &range)));
         assert_eq!(crate::db::types::list_slots(&conn, &t).unwrap().len(), 4);
+    }
+
+    #[test]
+    fn time_slot_refuses_rename_flag_option_and_move_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = group(dir.path());
+        crate::db::types::seed_builtin_types(&conn).unwrap();
+        let t = event_type(&conn);
+        let slots = crate::db::types::list_slots(&conn, &t).unwrap();
+        let drafts: Vec<SlotDraft> = slots
+            .iter()
+            .map(|s| SlotDraft {
+                id: Some(s.id.clone()),
+                name: s.name.clone(),
+                kind: s.kind,
+                required: s.required,
+                show_in_list: s.show_in_list,
+                options_json: s.options_json.clone(),
+            })
+            .collect();
+        let changed = |edit: fn(&mut SlotDraft)| {
+            let mut next = drafts.clone();
+            edit(&mut next[0]);
+            save_slots(&conn, &t, &next)
+        };
+        assert!(is_invalid(changed(|d| d.name = "何時".into())));
+        assert!(is_invalid(changed(|d| d.required = true)));
+        assert!(is_invalid(changed(|d| d.show_in_list = true)));
+        assert!(is_invalid(changed(|d| d.options_json = Some("{}".into()))));
+        let mut moved = drafts.clone();
+        moved.swap(0, 1);
+        assert!(is_invalid(save_slots(&conn, &t, &moved)));
+        assert_eq!(crate::db::types::list_slots(&conn, &t).unwrap(), slots);
+        save_slots(&conn, &t, &drafts).unwrap();
     }
 
     #[test]
