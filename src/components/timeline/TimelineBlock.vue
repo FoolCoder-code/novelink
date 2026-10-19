@@ -659,7 +659,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__tray-list { display: flex; flex-wrap: wrap; gap: 6px; margin: var(--space-2) 0 0; padding: 0; list-style: none; }
 .tlv__tray-list .nl-tag { touch-action: none; }
 .tlv__tray-list .nl-tag[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.tlv__calendar { margin: 0 0 var(--space-2); color: var(--ink); font-size: 12px; font-weight: 600; }
+.tlv__calendar { margin: 0 0 var(--space-2); color: var(--ink); font-size: 14px; font-weight: 600; }
 .tlv__caption { margin: var(--space-3) 0 0; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
 .nl-btn:focus-visible, .nl-tag:focus-visible, .tlv__ev:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {

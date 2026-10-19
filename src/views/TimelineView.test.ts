@@ -146,6 +146,15 @@ function declarations(selector: string): string {
   return styles.match(new RegExp(`(?:^|\\n|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`))?.[1] ?? ''
 }
 
+describe('TimelineView calendar name', () => {
+  const fontSize = (selector: string) => Number(declarations(selector).match(/font-size:\s*(\d+)px/)?.[1])
+
+  it('sets the calendar name one size above the lane title, in bold', () => {
+    expect(fontSize('.tlv__calendar')).toBeGreaterThan(fontSize('.tlv__name'))
+    expect(declarations('.tlv__calendar')).toMatch(/font-weight:\s*600/)
+  })
+})
+
 describe('TimelineView header', () => {
   it('keeps the title on one line and lets the toolbar wrap instead of squeezing', () => {
     expect(declarations('.tlv__bar')).toMatch(/flex-wrap: wrap/)
