@@ -1,6 +1,6 @@
 import type { EffectiveEvent, EventDate, Lane } from '@/api/timeline'
 import { compareDates, indexAt, ordinal } from './date'
-import { clampStart, pxPerYear, tickLabel, ticksPerYear, unitIndex, unitStart, type Scale } from './scale'
+import { clampStart, pxPerYear, ticksBetween, ticksPerYear, type Scale } from './scale'
 
 const MARKER_PX = 28
 const CHAR_PX = 12
@@ -91,14 +91,6 @@ function windowTicks(from: number, to: number, scale: Scale, { start, years }: T
   const edge = 1 / ticksPerYear(scale)
   const left = clampStart(start ?? from, { from, to, viewYears: years })
   return ticksBetween(Math.max(from, left - edge), Math.min(to, left + years + edge), scale)
-}
-
-function ticksBetween(from: number, to: number, scale: Scale): TimelineTick[] {
-  const first = unitIndex(from, scale)
-  return Array.from({ length: unitIndex(to, scale) - first + 1 }, (_, i) => {
-    const date = unitStart(first + i, scale)
-    return { position: ordinal(date), label: tickLabel(scale, date) }
-  })
 }
 
 function dateSpan(start: EventDate | null, end: EventDate | null): number[] {
