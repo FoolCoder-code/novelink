@@ -703,8 +703,14 @@ mod tests {
             },
         );
 
-        assert!(types_list_impl(&sessions, "p").unwrap().is_empty());
+        let listed: Vec<String> = types_list_impl(&sessions, "p")
+            .unwrap()
+            .into_iter()
+            .map(|t| t.entry_type.name)
+            .collect();
+        assert_eq!(listed, ["事件"]);
         types_seed_builtin_impl(&sessions, "p").unwrap();
+        assert_eq!(types_list_impl(&sessions, "p").unwrap().len(), 5);
         let tid = types_list_impl(&sessions, "p").unwrap()[0]
             .entry_type
             .id

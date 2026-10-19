@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension};
 
+use super::types::ensure_event_type;
 use super::{ids, schema};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,6 +114,7 @@ pub fn create_project(path: &Path, name: &str, group: Option<(&str, &str)>) -> R
     if let Some((group_id, group_path)) = group {
         meta_set(&conn, "group_id", group_id)?;
         meta_set(&conn, "group_path", group_path)?;
+        ensure_event_type(&conn)?;
     }
     Ok(conn)
 }
@@ -294,7 +296,7 @@ mod tests {
         let g = create_group(&dir.path().join("g.db"), "G").unwrap();
         let p = create_project(&dir.path().join("p.db"), "P", None).unwrap();
         assert_eq!(version(&g), 12);
-        assert_eq!(version(&p), 18);
+        assert_eq!(version(&p), 19);
     }
 
     #[test]

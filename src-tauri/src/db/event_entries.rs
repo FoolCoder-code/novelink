@@ -829,7 +829,7 @@ mod tests {
     use super::*;
     use crate::db::entries::create_entry;
     use crate::db::events::{create_lane, delete_lane};
-    use crate::db::open::{create_group, create_project, meta_get, open_group, open_project};
+    use crate::db::open::{create_group, create_project, meta_get, open_group, open_project, GroupStatus};
     use crate::db::types::{list_types, seed_builtin_types};
     use rusqlite::trace::{TraceEvent, TraceEventCodes};
     use std::path::{Path, PathBuf};
@@ -1749,6 +1749,21 @@ mod tests {
             apply_event_overrides(&conn, "missing", &set_of(&[("title", "\"x\"")]), &[]),
             Err(DbError::NotFound(_))
         ));
+    }
+
+    #[test]
+    fn events_are_created_and_listed_while_the_group_is_unavailable() {
+        let dir = tempfile::tempdir().unwrap();
+        let ppath = dir.path().join("p.db");
+        let gone = dir.path().join("gone.db");
+        drop(create_project(&ppath, "P", Some(("gid", gone.to_str().unwrap()))).unwrap());
+        let (conn, status) = open_project(&ppath).unwrap();
+        assert_eq!(status, GroupStatus::Unavailable);
+        let own = create_event(&conn, &input("Own")).unwrap();
+        let listed = list_events(&conn, None).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].event, own);
+        assert_eq!(listed[0].source, EventSource::Own);
     }
 
     #[test]

@@ -324,7 +324,7 @@ mod tests {
     }
 
     #[test]
-    fn project_with_group_has_no_own_types() {
+    fn project_with_group_has_only_its_event_type() {
         let dir = TempDir::new().unwrap();
         let sessions = Sessions::default();
         let gpath = path_str(&dir.path().join("g"));
@@ -340,7 +340,7 @@ mod tests {
             None,
         )
         .unwrap();
-        assert_eq!(own_type_count(&sessions, "p"), 0);
+        assert_eq!(own_type_count(&sessions, "p"), 1);
     }
 
     #[test]

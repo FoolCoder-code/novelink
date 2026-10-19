@@ -92,12 +92,11 @@ pub struct Slot {
 pub const EVENT_SYSTEM_KEY: &str = "event";
 const EVENT_TYPE: (&str, &str, &str) = ("事件", "entity-event", "rounded-square");
 
-const BUILTIN_TYPES: [(&str, &str, &str); 5] = [
+const BUILTIN_TYPES: [(&str, &str, &str); 4] = [
     ("角色", "entity-character", "circle"),
     ("地點", "entity-location", "diamond"),
     ("物品", "entity-item", "triangle"),
     ("勢力", "entity-faction", "hexagon"),
-    EVENT_TYPE,
 ];
 
 struct BuiltinSlot {
@@ -461,29 +460,25 @@ pub fn reorder_slots(conn: &Connection, type_id: &str, ids_in_order: &[String]) 
     Ok(())
 }
 
-/// Inserts the five built-in types and their default slots, only when `entry_types` is empty.
+/// Inserts the built-in types and their default slots, and the event type, unless a project or
+/// group already has a type of its own. The event type is added last, so it sorts last.
 pub fn seed_builtin_types(conn: &Connection) -> Result<()> {
     let tx = begin_write(conn)?;
-    let count: i64 = tx.query_row("SELECT count(*) FROM entry_types", [], |r| r.get(0))?;
+    let count: i64 = tx.query_row(
+        "SELECT count(*) FROM entry_types WHERE system_key IS NULL",
+        [],
+        |r| r.get(0),
+    )?;
     if count > 0 {
         return Ok(());
     }
     let mut type_ids: Vec<(&str, String)> = Vec::with_capacity(BUILTIN_TYPES.len());
-    for (index, (name, color, shape)) in BUILTIN_TYPES.iter().enumerate() {
+    for &(name, color, shape) in BUILTIN_TYPES.iter() {
         let id = new_id();
-        let is_event = *name == EVENT_TYPE.0;
         tx.execute(
-            "INSERT INTO entry_types (id, name, color, shape, sort, system_key, undeletable)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
-                id,
-                name,
-                color,
-                shape,
-                index as i64,
-                is_event.then_some(EVENT_SYSTEM_KEY),
-                is_event
-            ],
+            "INSERT INTO entry_types (id, name, color, shape, sort)
+             VALUES (?1, ?2, ?3, ?4, (SELECT COALESCE(MAX(sort), -1) + 1 FROM entry_types))",
+            params![id, name, color, shape],
         )?;
         type_ids.push((name, id));
     }
@@ -507,12 +502,7 @@ pub fn seed_builtin_types(conn: &Connection) -> Result<()> {
             ],
         )?;
     }
-    let event_id = &type_ids
-        .iter()
-        .find(|(name, _)| *name == EVENT_TYPE.0)
-        .expect("builtin event type exists")
-        .1;
-    insert_system_slots(&tx, event_id)?;
+    ensure_event_type(&tx)?;
     tx.commit()?;
     Ok(())
 }
@@ -575,6 +565,31 @@ fn find_event_type(conn: &Connection) -> Result<Option<String>> {
     Ok(pick.map(|(id, ..)| id.clone()))
 }
 
+/// Adds the built-in event type with its system slots. Never claims an existing type.
+fn add_event_type(conn: &Connection) -> Result<()> {
+    let id = new_id();
+    conn.execute(
+        "INSERT INTO entry_types (id, name, color, shape, sort, system_key, undeletable)
+         VALUES (?1, ?2, ?3, ?4, (SELECT COALESCE(MAX(sort), -1) + 1 FROM entry_types), ?5, 1)",
+        params![id, EVENT_TYPE.0, EVENT_TYPE.1, EVENT_TYPE.2, EVENT_SYSTEM_KEY],
+    )?;
+    insert_system_slots(conn, &id)
+}
+
+/// Gives a project its own event type when it has none. Used by an attached project, which
+/// otherwise has no event type while its group is unavailable.
+pub(crate) fn ensure_event_type(conn: &Connection) -> Result<()> {
+    let has: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM entry_types WHERE system_key = ?1)",
+        [EVENT_SYSTEM_KEY],
+        |r| r.get(0),
+    )?;
+    if has {
+        return Ok(());
+    }
+    add_event_type(conn)
+}
+
 /// Gives the event type of an existing file its system key and system slots. A same-named slot
 /// is renamed to a backup first. If no event type is found, a built-in one is added. A new file
 /// has no meta id yet, so it is left alone: `seed_builtin_types` makes its types.
@@ -588,13 +603,7 @@ pub(crate) fn upgrade_event_type(conn: &Connection) -> Result<()> {
         return Ok(());
     }
     let Some(type_id) = find_event_type(conn)? else {
-        let id = new_id();
-        conn.execute(
-            "INSERT INTO entry_types (id, name, color, shape, sort, system_key, undeletable)
-             VALUES (?1, ?2, ?3, ?4, (SELECT COALESCE(MAX(sort), -1) + 1 FROM entry_types), ?5, 1)",
-            params![id, EVENT_TYPE.0, EVENT_TYPE.1, EVENT_TYPE.2, EVENT_SYSTEM_KEY],
-        )?;
-        return insert_system_slots(conn, &id);
+        return add_event_type(conn);
     };
     conn.execute(
         "UPDATE entry_types SET system_key = ?2, undeletable = 1 WHERE id = ?1",
