@@ -1,6 +1,7 @@
 import { onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import type { EntrySummary } from '@/api/summary'
+import { formatMention } from '@/db/mention'
 import {
   moveEntryToGroup,
   moveEntryToProject,
@@ -32,7 +33,7 @@ export function useEntryMenu() {
   const menuItem = useMenuItem()
 
   async function copyHandle(entry: EntryMenuEntry) {
-    const text = `@${entry.handle || entry.name}`
+    const text = formatMention({ handle: entry.handle || entry.name })
     try {
       await navigator.clipboard.writeText(text)
     } catch {
