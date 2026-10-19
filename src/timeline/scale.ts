@@ -36,8 +36,8 @@ export function ticksPerYear(scale: Scale): number {
   return ticksPerYearOn(scale, GREGORIAN)
 }
 
-export function pxPerYear(scale: Scale): number {
-  return TICK_PX * ticksPerYear(scale)
+export function pxPerYear(scale: Scale, ruleset: Ruleset = GREGORIAN): number {
+  return TICK_PX * ticksPerYearOn(scale, ruleset)
 }
 
 /** Label of the tick that starts at `date`, which is a unit start from `unitStart`. */
