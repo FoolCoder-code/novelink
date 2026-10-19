@@ -236,16 +236,13 @@ function laneKeyOf(laneId: string | null): string {
 const EMPTY_NONE_RAIL: LaneLayout = { laneId: null, items: [], rows: 1, rowTops: [0], height: DEFAULT_ROW_PITCH }
 const visibleLanes = computed(() => {
   const rails = [...layout.value.lanes]
-  if (draftGhost.value?.laneId === null && !rails.some((lane) => lane.laneId === null)) rails.push(EMPTY_NONE_RAIL)
+  if (!rails.some((lane) => lane.laneId === null)) rails.push(EMPTY_NONE_RAIL)
   return rails.filter((lane) => !hiddenLanes.value.includes(laneKeyOf(lane.laneId)))
 })
-const laneOptions = computed<LaneOption[]>(() => {
-  const options: LaneOption[] = lanes.value.map((lane) => ({ key: lane.id, name: lane.name, origin: lane.origin }))
-  if (layout.value.lanes.some((lane) => lane.laneId === null)) {
-    options.push({ key: NONE_LANE, name: label('未分軌', 'No lane'), origin: 'none' })
-  }
-  return options
-})
+const laneOptions = computed<LaneOption[]>(() => [
+  ...lanes.value.map((lane) => ({ key: lane.id, name: lane.name, origin: lane.origin })),
+  { key: NONE_LANE, name: label('未分軌', 'No lane'), origin: 'none' },
+])
 const listItems = computed(() =>
   sortEvents(
     events.value.filter((e) => !hiddenLanes.value.includes(laneKeyOf(e.event.laneId))),
@@ -801,7 +798,6 @@ onMounted(async () => {
           @update:view="view = $event as ViewMode"
         />
         <LaneMenu
-          v-if="laneOptions.length"
           :lanes="laneOptions"
           :hidden="hiddenLanes"
           @toggle="toggleLane"
