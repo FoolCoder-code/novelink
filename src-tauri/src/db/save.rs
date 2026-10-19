@@ -13,7 +13,7 @@ use crate::db::effective_entries::{
 };
 use crate::db::entries::{list_aliases, touch_entry, write_handle, EntryAlias, HANDLE_SYNCED};
 use crate::db::handle::{clean_handle, clean_key, normalize_key, normalize_nfc, KEY_IN_USE};
-use crate::db::date_range::validate_date_range_json;
+use crate::db::date_range::normalize_date_range_json;
 use crate::db::project_slots::{is_project_slot, write_group_value};
 use crate::db::tx::begin_write;
 use crate::db::types::{list_slots, Slot, SlotKind};
@@ -248,19 +248,19 @@ fn check_own_aliases(current: &[EntryAlias], desired: &[AliasDraft]) -> Result<(
     Ok(())
 }
 
-/// Writes the own values. Returns whether any row changed.
-/// A DATE_RANGE value follows the event date rules. An attached project's events use the group's
-/// event type, so their slots are found in the group as well as in the project.
-fn check_date_range_values(conn: &Connection, values: &[ValueChange]) -> Result<()> {
-    for change in values {
+/// A DATE_RANGE value follows the event date rules and is returned with its empty parts filled.
+/// An attached project's events use the group's event type, so their slots are found in the group as well as in the project.
+fn normalize_date_range_values(conn: &Connection, values: &[ValueChange]) -> Result<Vec<ValueChange>> {
+    let mut values = values.to_vec();
+    for change in &mut values {
         let Some(json) = &change.value_json else {
             continue;
         };
         if slot_row(conn, &change.slot_id)?.is_some_and(|(kind, _)| kind == SlotKind::DateRange.as_str()) {
-            validate_date_range_json(json)?;
+            change.value_json = Some(normalize_date_range_json(json)?);
         }
     }
-    Ok(())
+    Ok(values)
 }
 
 /// A RELATION value is one id (or null) when single, and an id list when multiple.
@@ -341,6 +341,7 @@ fn slot_row(conn: &Connection, slot_id: &str) -> Result<Option<(String, Option<S
         .optional()?)
 }
 
+/// Writes the own values. Returns whether any row changed.
 fn apply_own_values(tx: &Connection, entry_id: &str, values: &[ValueChange]) -> Result<bool> {
     let mut changed = false;
     for change in values {
@@ -513,7 +514,7 @@ pub fn save_entry(conn: &Connection, entry_id: &str, changes: &EntryChanges) -> 
         }
     }
 
-    check_date_range_values(&tx, &changes.values)?;
+    let values = normalize_date_range_values(&tx, &changes.values)?;
     check_relation_values(&tx, entry_id, &changes.values)?;
     let when_slot = when_slot_of(&tx, entry_id)?;
     let touches_when = |c: &ValueChange| Some(c.slot_id.as_str()) == when_slot.as_deref();
@@ -525,7 +526,7 @@ pub fn save_entry(conn: &Connection, entry_id: &str, changes: &EntryChanges) -> 
     let before = if moves_when { Some(event_when(&tx, entry_id)?) } else { None };
     let mut propagation = Propagation::default();
     if own {
-        let mut changed = apply_own_values(&tx, entry_id, &changes.values)?;
+        let mut changed = apply_own_values(&tx, entry_id, &values)?;
         if let [alias] = desired.as_deref().unwrap_or_default() {
             changed |= apply_own_alias(&tx, entry_id, &own_current, alias)?;
         }
@@ -555,6 +556,8 @@ pub fn save_entry(conn: &Connection, entry_id: &str, changes: &EntryChanges) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::date_range::DateRange;
+    use crate::db::events::EventDate;
     use crate::db::effective_entries::{
         effective_aliases, list_overrides, AliasOrigin, ValueSource,
     };
@@ -1417,8 +1420,30 @@ mod tests {
             )
         };
         assert!(is_invalid(save(r#"{"start":{"year":1200,"month":2,"day":30,"hour":null},"end":null,"precision":"day"}"#)));
-        assert!(is_invalid(save(r#"{"start":{"year":1200,"month":null,"day":null,"hour":null},"end":null,"precision":null}"#)));
+        assert!(is_invalid(save(r#"{"start":null,"end":{"year":1200,"month":null,"day":null,"hour":null},"precision":null}"#)));
+        save(r#"{"start":{"year":1200,"month":null,"day":null,"hour":null},"end":null,"precision":null}"#).unwrap();
+        let stored = crate::db::event_entries::event_when(&conn, &e).unwrap();
+        assert_eq!(stored.start.as_ref().and_then(|d| d.month), Some(1));
+        assert_eq!(stored.end, stored.start);
         save(r#"{"start":{"year":1200,"month":2,"day":28,"hour":null},"end":{"year":1201,"month":null,"day":null,"hour":null},"precision":"day"}"#).unwrap();
+    }
+
+    #[test]
+    fn legacy_nulls_stay_when_a_write_leaves_the_date_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
+        crate::db::types::seed_builtin_types(&conn).unwrap();
+        let t = event_type(&conn);
+        let e = create_entry(&conn, &t, Some("Old")).unwrap().id;
+        let legacy = DateRange {
+            start: Some(EventDate { year: 1200, month: None, day: None, hour: None }),
+            end: None,
+            precision: None,
+            ruleset_id: None,
+        };
+        crate::db::event_entries::write_when(&conn, &e, &legacy).unwrap();
+        save_entry(&conn, &e, &changes(vec![], None)).unwrap();
+        assert_eq!(crate::db::event_entries::event_when(&conn, &e).unwrap(), legacy);
     }
 
     #[test]
