@@ -699,7 +699,7 @@ describe('randomized drags', () => {
       const drop = dropPlan(item, scale, kind, dx, next() < 0.5)
       if (!drop) continue
       if (drop.issue) {
-        expect(drop.issue, JSON.stringify(drop.result.span)).toMatchObject({ en: 'End cannot be before start' })
+        expect(drop.issue, JSON.stringify(drop.result.span)).toMatchObject({ en: 'End is before start' })
         continue
       }
       written++

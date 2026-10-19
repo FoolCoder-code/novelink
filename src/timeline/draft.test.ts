@@ -4,6 +4,7 @@ import { MAX_YEAR, rangeIssue } from './drag'
 import { ghostSpan } from './ghost'
 import {
   draftFromEvent,
+  dateRangeIssue,
   draftIssue,
   emptyDraft,
   eventRulesetId,
@@ -74,7 +75,7 @@ describe('draftIssue', () => {
 
   it('checks the end date: needs a start, a valid range, and not before the start', () => {
     const end = { year: 416, month: null, day: null, hour: null }
-    expect(draftIssue(draftWith({ end }))).toEqual(expect.objectContaining({ field: 'end', zh: '結束不能早於開始' }))
+    expect(draftIssue(draftWith({ end }))).toEqual(expect.objectContaining({ field: 'end', zh: '結束早於開始', en: 'End is before start' }))
     expect(draftIssue(draftWith({ start: { year: null, month: null, day: null, hour: null }, end }))?.field).toBe('end')
     expect(draftIssue(draftWith({ end: { year: 418, month: 13, day: null, hour: null } }))?.zh).toBe('月份須介於 1 到 12')
     expect(draftIssue(draftWith({ end: { year: 417, month: 3, day: 14, hour: null } }))).toBeNull()
@@ -228,5 +229,20 @@ describe('laneRulesetId and eventRulesetId', () => {
   it('keeps the stored calendar of an event, Gregorian when it has none', () => {
     expect(eventRulesetId(eventOf('own').event)).toBe('gregorian')
     expect(eventRulesetId({ ...eventOf('own').event, rulesetId: 'rs-dune' })).toBe('rs-dune')
+  })
+})
+
+describe('dateRangeIssue', () => {
+  const blank = { year: null, month: null, day: null, hour: null }
+
+  it('reports an end before the start without a title', () => {
+    const start = { year: 417, month: 3, day: 14, hour: null }
+    expect(dateRangeIssue(start, { year: 416, month: null, day: null, hour: null }, 'day')).toEqual({
+      field: 'end',
+      zh: '結束早於開始',
+      en: 'End is before start',
+    })
+    expect(dateRangeIssue(start, { year: 417, month: 3, day: 14, hour: null }, 'day')).toBeNull()
+    expect(dateRangeIssue(blank, { year: 417, month: null, day: null, hour: null }, null)?.field).toBe('end')
   })
 })
