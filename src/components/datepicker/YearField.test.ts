@@ -147,4 +147,8 @@ describe('YearField', () => {
     const w = mount(YearField, { props: { modelValue: 417, invalid: true } })
     expect(input(w).attributes('aria-invalid')).toBe('true')
   })
+
+  it('takes the width of its panel as one column', () => {
+    expect(styles).toMatch(/\.yf \{[^}]*grid-template-columns: minmax\(0, 1fr\)/)
+  })
 })

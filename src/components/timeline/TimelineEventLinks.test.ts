@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -109,5 +111,13 @@ describe('TimelineEventLinks', () => {
     expect(control.attributes('aria-disabled')).toBe('true')
     expect(control.attributes('inert')).toBeDefined()
     expect(control.attributes('title')).toContain('Group events cannot be linked')
+  })
+
+  it('keeps the link rows inside the panel and lets the event name shrink', () => {
+    const css = readFileSync(join(process.cwd(), 'src/components/timeline/TimelineEventLinks.vue'), 'utf8')
+    expect(css).toMatch(/\.tel \{[^}]*grid-template-columns: minmax\(0, 1fr\)/)
+    expect(css).toMatch(/\.tel \{[^}]*min-width: 0/)
+    expect(css).toMatch(/\.tel__row \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto auto/)
+    expect(css).toMatch(/\.tel__name \{[^}]*min-width: 0/)
   })
 })
