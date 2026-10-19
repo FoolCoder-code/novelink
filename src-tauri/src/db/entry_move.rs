@@ -24,6 +24,11 @@ pub const SLOT_UNKNOWN: &str = "有值的欄位不在群組類型中，也不是
 pub const RELATION_COLLIDES: &str = "專案已有同樣的關係 The project already has the same relation";
 pub const IN_PROGRESS: &str = "條目正在移動中 The entry is already being moved";
 
+/// Event links cannot cross files, so an event with links cannot move until they are removed.
+pub fn links_block(count: i64) -> String {
+    format!("條目有 {count} 條事件連結，請先移除 The entry has {count} event links; remove them first")
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Direction {
@@ -269,6 +274,21 @@ fn check_to_group(conn: &Connection, id: &str) -> Result<()> {
     if stray > 0 {
         return Err(DbError::Invalid(SLOT_UNKNOWN.into()));
     }
+    check_no_links(conn, "main", id)
+}
+
+/// Refuses a move while the event has links, since its other end stays in the file it leaves.
+fn check_no_links(conn: &Connection, schema: &str, id: &str) -> Result<()> {
+    let links = count(
+        conn,
+        &format!(
+            "SELECT count(*) FROM {schema}.event_links WHERE a_entry_id = ?1 OR b_entry_id = ?1"
+        ),
+        id,
+    )?;
+    if links > 0 {
+        return Err(DbError::Invalid(links_block(links)));
+    }
     Ok(())
 }
 
@@ -297,7 +317,7 @@ fn check_to_project(conn: &Connection, id: &str) -> Result<()> {
             return Err(DbError::Invalid(RELATION_COLLIDES.into()));
         }
     }
-    Ok(())
+    check_no_links(conn, "grp", id)
 }
 
 fn exists_relation_clash(conn: &Connection, relation: &RelationRow) -> Result<bool> {

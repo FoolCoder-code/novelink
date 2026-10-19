@@ -4,6 +4,8 @@ use crate::db::effective_entries::{
 };
 use crate::db::entries::{create_entry, set_value};
 use crate::db::event_entries::{EventInput, create_event};
+use crate::db::event_links::{Side, create_link, delete_link, list_links};
+use crate::db::events::{EventDate, Precision};
 use crate::db::{create_group, create_project, meta_get, open_project};
 use std::path::PathBuf;
 use tempfile::TempDir;
@@ -870,4 +872,91 @@ fn graph_positions_survive_a_move_to_project_and_group_copy_is_dropped() {
     crate::db::graph::positions_set(&fx.group, std::slice::from_ref(&pos)).unwrap();
     move_to_project(&fx.project, &fx.group, &a.ann).unwrap();
     assert!(crate::db::graph::positions_all(&fx.group).unwrap().is_empty());
+}
+
+// --- event links: a link cannot cross files, so a move with links is refused ---
+
+/// A one-hour event on day `day` of March 417, created in the file that `conn` writes.
+fn timed_event(conn: &Connection, title: &str, day: i64) -> String {
+    let at = |d: i64| EventDate {
+        year: 417,
+        month: Some(3),
+        day: Some(d),
+        hour: Some(0),
+    };
+    let input = EventInput {
+        title: title.into(),
+        lane_id: None,
+        start: Some(at(day)),
+        end: Some(at(day + 1)),
+        precision: Some(Precision::Hour),
+        location_entry_id: None,
+        scene_id: None,
+        description: None,
+        image: None,
+        participants: Vec::new(),
+    };
+    create_event(conn, &input).unwrap().id
+}
+
+#[test]
+fn project_event_with_links_is_refused_before_any_copy_and_keeps_its_links() {
+    let fx = fixture();
+    let a = timed_event(&fx.project, "A", 1);
+    let b = timed_event(&fx.project, "B", 5);
+    let c = timed_event(&fx.project, "C", 9);
+    create_link(&fx.project, &a, Side::Start, &b, Side::Start).unwrap();
+    create_link(&fx.project, &a, Side::End, &c, Side::Start).unwrap();
+    let links = list_links(&fx.project).unwrap();
+
+    let err = move_to_group(&fx.project, &fx.group, &a).unwrap_err();
+    assert!(matches!(err, DbError::Invalid(ref m) if *m == links_block(2)), "{err:?}");
+    assert_eq!(preview(&fx.project, &a).unwrap().blocked_reason, Some(links_block(2)));
+    assert!(in_main(&fx.project, &a));
+    assert!(!in_file(&fx.group, &a));
+    assert_eq!(markers(&fx.project), 0);
+    assert_eq!(list_links(&fx.project).unwrap(), links);
+
+    for link in &links {
+        delete_link(&fx.project, &link.id).unwrap();
+    }
+    move_to_group(&fx.project, &fx.group, &a).unwrap();
+    assert!(in_file(&fx.group, &a));
+    assert!(!in_main(&fx.project, &a));
+}
+
+#[test]
+fn group_event_with_links_is_refused_before_any_copy_and_keeps_its_links() {
+    let fx = fixture();
+    let g1 = timed_event(&fx.group, "G1", 1);
+    let g2 = timed_event(&fx.group, "G2", 5);
+    create_link(&fx.group, &g1, Side::Start, &g2, Side::End).unwrap();
+    let links = list_links(&fx.group).unwrap();
+
+    let err = move_to_project(&fx.project, &fx.group, &g1).unwrap_err();
+    assert!(matches!(err, DbError::Invalid(ref m) if *m == links_block(1)), "{err:?}");
+    assert_eq!(preview(&fx.project, &g1).unwrap().blocked_reason, Some(links_block(1)));
+    assert!(in_file(&fx.group, &g1));
+    assert!(!in_main(&fx.project, &g1));
+    assert_eq!(markers(&fx.project), 0);
+    assert_eq!(list_links(&fx.group).unwrap(), links);
+
+    for link in &links {
+        delete_link(&fx.group, &link.id).unwrap();
+    }
+    move_to_project(&fx.project, &fx.group, &g1).unwrap();
+    assert!(in_main(&fx.project, &g1));
+    assert!(!in_file(&fx.group, &g1));
+}
+
+#[test]
+fn events_without_links_move_in_both_directions_as_before() {
+    let fx = fixture();
+    let own = timed_event(&fx.project, "Own", 1);
+    let grp = timed_event(&fx.group, "Grp", 5);
+    move_to_group(&fx.project, &fx.group, &own).unwrap();
+    move_to_project(&fx.project, &fx.group, &grp).unwrap();
+    assert!(in_file(&fx.group, &own));
+    assert!(in_main(&fx.project, &grp));
+    assert!(list_links(&fx.project).unwrap().is_empty());
 }
