@@ -8,7 +8,7 @@ use rusqlite::{params, Connection, OptionalExtension, Params, Row};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 
-use super::date_range::DateRange;
+use super::date_range::{normalize_span, DateRange};
 use super::effective_entries::{
     ensure_group_entry, get_effective_entry, group_available, list_effective_entries,
     EffectiveEntry, EntrySource, GROUP_ONLY, MAX_NAME_CHARS,
@@ -118,6 +118,12 @@ fn validate(input: &EventInput) -> Result<()> {
         return Err(invalid("title must not be empty"));
     }
     validate_span(input.start.as_ref(), input.end.as_ref(), input.precision)
+}
+
+/// Fills the empty date parts of a new or changed event. Runs before `validate`.
+fn fill_span(input: &EventInput) -> Result<EventInput> {
+    let (start, end) = normalize_span(input.start.clone(), input.end.clone())?;
+    Ok(EventInput { start, end, ..input.clone() })
 }
 
 fn to_input(event: &Event) -> EventInput {
@@ -627,6 +633,7 @@ fn write_fields(tx: &Connection, entry_id: &str, slots: &Slots, input: &EventInp
 }
 
 pub fn create_event(conn: &Connection, input: &EventInput) -> Result<Event> {
+    let input = &fill_span(input)?;
     validate(input)?;
     let tx = begin_write(conn)?;
     let type_id = event_type_id(&tx)?.ok_or_else(|| DbError::NotFound("event type".into()))?;
@@ -640,6 +647,7 @@ pub fn create_event(conn: &Connection, input: &EventInput) -> Result<Event> {
 
 /// Updates an own event in one transaction. A group event is read-only here.
 pub fn update_event(conn: &Connection, id: &str, input: &EventInput) -> Result<EventWrite> {
+    let input = &fill_span(input)?;
     validate(input)?;
     let tx = begin_write(conn)?;
     if get_effective_event(&tx, id)?.source != EventSource::Own {
@@ -827,6 +835,16 @@ mod tests {
     use std::path::{Path, PathBuf};
     use tempfile::TempDir;
 
+    /// The stored form of `date`: empty month, day and hour are filled with the first units.
+    fn filled(year: i64, month: Option<i64>, day: Option<i64>) -> EventDate {
+        EventDate {
+            year,
+            month: month.or(Some(1)),
+            day: day.or(Some(1)),
+            hour: Some(0),
+        }
+    }
+
     fn date(year: i64, month: Option<i64>, day: Option<i64>) -> EventDate {
         EventDate {
             year,
@@ -967,7 +985,7 @@ mod tests {
         assert!(got.overridden_fields.is_empty());
         assert_eq!(got.event.title, "Battle");
         assert_eq!(got.event.lane_id, Some(lane.id));
-        assert_eq!(got.event.start, Some(date(1850, Some(6), Some(2))));
+        assert_eq!(got.event.start, Some(filled(1850, Some(6), Some(2))));
         assert_eq!(got.event.precision, Some(Precision::Day));
         assert_eq!(got.event.location_entry_id, Some(place));
         assert_eq!(got.event.description.as_deref(), Some("desc"));
@@ -1059,7 +1077,7 @@ mod tests {
         .unwrap();
         assert_eq!(updated.event.title, "New");
         assert_eq!(updated.event.description.as_deref(), Some("new"));
-        assert_eq!(updated.event.start, Some(date(1200, None, None)));
+        assert_eq!(updated.event.start, Some(filled(1200, None, None)));
         assert_eq!(
             crate::db::entries::get_entry(&conn, &created.id)
                 .unwrap()
@@ -1189,7 +1207,7 @@ mod tests {
         assert_eq!(back.source, EventSource::Group);
         assert_eq!(back.event.title, "Battle");
         assert_eq!(back.event.lane_id.as_deref(), Some(f.lane1.as_str()));
-        assert_eq!(back.event.end, Some(date(1850, Some(6), Some(5))));
+        assert_eq!(back.event.end, Some(filled(1850, Some(6), Some(5))));
     }
 
     #[test]
@@ -1333,7 +1351,7 @@ mod tests {
         ));
         let after = get_event(&conn, &created.id).unwrap();
         assert_eq!(after.title, "Kept");
-        assert_eq!(after.start, Some(date(1200, Some(2), Some(2))));
+        assert_eq!(after.start, Some(filled(1200, Some(2), Some(2))));
     }
 
     #[test]
@@ -1341,29 +1359,25 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (conn, _, _) = fresh_group(dir.path());
         let year_only = date(1200, None, None);
-        assert_invalid(create_event(
+        let gap = create_event(
             &conn,
             &EventInput {
                 start: Some(date(1200, None, Some(3))),
                 precision: Some(Precision::Year),
                 ..input("Gap")
             },
-        ));
-        assert_invalid(create_event(
-            &conn,
-            &EventInput {
-                start: Some(year_only.clone()),
-                precision: Some(Precision::Month),
-                ..input("Finer")
-            },
-        ));
-        assert_invalid(create_event(
+        )
+        .unwrap();
+        assert_eq!(gap.start, Some(filled(1200, None, Some(3))));
+        let no_precision = create_event(
             &conn,
             &EventInput {
                 start: Some(year_only.clone()),
                 ..input("NoPrecision")
             },
-        ));
+        )
+        .unwrap();
+        assert_eq!(no_precision.precision, None);
         assert_invalid(create_event(
             &conn,
             &EventInput {
@@ -1391,7 +1405,7 @@ mod tests {
             &conn,
             &scheduled("Hour", hour_date(1200, 1, 1, 24)).with_precision(Precision::Hour),
         ));
-        assert!(list_events(&conn, None).unwrap().is_empty());
+        assert_eq!(list_events(&conn, None).unwrap().len(), 2);
         let same_day = create_event(
             &conn,
             &EventInput {
@@ -1439,7 +1453,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             get_event(&conn, &ancient.id).unwrap().start,
-            Some(date(-500, None, None))
+            Some(filled(-500, None, None))
         );
         let undated = create_event(
             &conn,
@@ -1636,8 +1650,8 @@ mod tests {
         ));
         let got = get_effective_event(&conn, &f.event).unwrap();
         assert_eq!(got.source, EventSource::Group);
-        assert_eq!(got.event.start, Some(date(1850, Some(6), Some(2))));
-        assert_eq!(got.event.end, Some(date(1850, Some(6), Some(5))));
+        assert_eq!(got.event.start, Some(filled(1850, Some(6), Some(2))));
+        assert_eq!(got.event.end, Some(filled(1850, Some(6), Some(5))));
     }
 
     #[test]
@@ -1860,7 +1874,7 @@ mod tests {
         assert_eq!(back.source, EventSource::Own);
         assert_eq!(back.event.title, "Battle");
         assert_eq!(back.event.participants, vec![f.ann.clone()]);
-        assert_eq!(back.event.start, Some(date(1850, Some(6), Some(2))));
+        assert_eq!(back.event.start, Some(filled(1850, Some(6), Some(2))));
     }
 
     thread_local! {

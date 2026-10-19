@@ -236,7 +236,7 @@ pub(crate) fn date_key(d: &EventDate) -> (i64, i64, i64, i64) {
         d.hour.unwrap_or(0),
     )
 }
-/// Rules shared by events and DATE_RANGE slot values: a start needs a precision no finer than its
+/// Rules shared by events and DATE_RANGE slot values: a set precision is no finer than the start's
 /// fields, an end needs a start, and the end is not before the start.
 pub(crate) fn validate_span(
     start: Option<&EventDate>,
@@ -246,9 +246,7 @@ pub(crate) fn validate_span(
     match start {
         Some(start) => {
             validate_date(start)?;
-            let precision =
-                precision.ok_or_else(|| invalid("precision is required for a scheduled event"))?;
-            if precision > finest_precision(start) {
+            if precision.is_some_and(|p| p > finest_precision(start)) {
                 return Err(invalid("precision is finer than the given fields"));
             }
         }

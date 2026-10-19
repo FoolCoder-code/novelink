@@ -121,6 +121,26 @@ describe('mock invoke', () => {
     expect(rows[1]!.displayText).toBe('商會信差')
   })
 
+  it('fills empty event date parts the way the backend does', async () => {
+    const created = (await invoke('event_create', {
+      input: {
+        title: '建立',
+        laneId: null,
+        start: { year: 417, month: null, day: null, hour: null },
+        end: null,
+        precision: 'year',
+        locationEntryId: null,
+        sceneId: null,
+        description: null,
+        image: null,
+        participants: [],
+      },
+    })) as { start: unknown; end: unknown; precision: string }
+    expect(created.start).toEqual({ year: 417, month: 1, day: 1, hour: 0 })
+    expect(created.end).toEqual(created.start)
+    expect(created.precision).toBe('year')
+  })
+
   it('returns mention literals unchanged', async () => {
     expect(await invoke('mention_convert_literals', { texts: ['@linmo', 'plain'] })).toEqual(['@linmo', 'plain'])
   })

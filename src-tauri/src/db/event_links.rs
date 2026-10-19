@@ -308,6 +308,12 @@ mod tests {
         }
     }
 
+    /// Stores a `when` past the normalize step that `create_event` runs, as legacy rows are stored.
+    fn store_legacy_when(g: &Connection, id: &str, start: EventDate, end: Option<EventDate>) {
+        let range = DateRange { start: Some(start), end, precision: Some(Precision::Month), ruleset_id: None };
+        write_when(g, id, &range).unwrap();
+    }
+
     fn group_with_events(dir: &TempDir) -> (Connection, String, String) {
         let path = dir.path().join("g.db");
         let g = create_group(&path, "G").unwrap();
@@ -345,6 +351,7 @@ mod tests {
             ..scheduled("P", EventDate { year: 417, month: Some(3), day: None, hour: None }, None)
         };
         let partial = create_event(&g, &month_only).unwrap();
+        store_legacy_when(&g, &partial.id, EventDate { year: 417, month: Some(3), day: None, hour: None }, None);
         assert!(matches!(
             create_link(&g, &partial.id, Side::Start, &b, Side::Start),
             Err(DbError::Invalid(_))
@@ -459,6 +466,7 @@ mod tests {
             ..scheduled("P", at(0, 6, 1), Some(EventDate { year: 417, month: Some(7), day: None, hour: None }))
         };
         let p = create_event(&g, &partial).unwrap().id;
+        store_legacy_when(&g, &p, at(0, 6, 1), Some(EventDate { year: 417, month: Some(7), day: None, hour: None }));
         create_link(&g, &a, Side::Start, &p, Side::Start).unwrap();
         let moved = crate::db::event_entries::update_event(&g, &a, &span("A", at(2, 3, 1), at(2, 3, 2))).unwrap();
         assert!(moved.moved.is_empty());

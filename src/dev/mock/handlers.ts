@@ -1,5 +1,5 @@
 import type { EntryMovePreview } from '@/api/world'
-import type { Event, EventInput, Lane, Relation, RelationEnds } from '@/api/timeline'
+import type { Event, EventDate, EventInput, Lane, Relation, RelationEnds } from '@/api/timeline'
 import type { Appearance, FirstAppearance, ManuscriptNode, WordCounts } from '@/api/manuscript'
 import type { EffectiveRuleset, RulesetInput } from '@/api/calendar'
 import type { GraphData, GraphSettingsPatch, GraphSettings } from '@/api/graph'
@@ -211,9 +211,17 @@ function summaryRows(world: SampleWorld, typeId: string | null): EntrySummary[] 
   return world.summaries.filter((summary) => typeId === null || summary.typeId === typeId)
 }
 
+/** Mirrors the backend fill: empty month, day and hour take the first units, and an empty end takes the start. */
+function filledSpan(input: EventInput): Pick<EventInput, 'start' | 'end'> {
+  const fill = (date: EventDate): EventDate => ({ year: date.year, month: date.month ?? 1, day: date.day ?? 1, hour: date.hour ?? 0 })
+  if (!input.start) return { start: null, end: input.end }
+  const start = fill(input.start)
+  return { start, end: input.end ? fill(input.end) : start }
+}
+
 function eventFromInput(id: string, input: EventInput): Event {
   const now = Date.now()
-  return { id, ...input, createdAt: now, updatedAt: now }
+  return { id, ...input, ...filledSpan(input), createdAt: now, updatedAt: now }
 }
 
 function laneFrom(id: string, name: string, sort: number): Lane {
