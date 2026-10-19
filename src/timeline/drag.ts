@@ -10,7 +10,7 @@ import {
   ordinal,
   precisionFits,
 } from './date'
-import { draftFromEvent, emptyDraft, type EventDraft, type EventField, type PanelField, type SavePlan } from './draft'
+import { draftFromEvent, emptyDraft, toDate, type EventDraft, type EventField, type PanelField, type SavePlan } from './draft'
 import { daysIn, GREGORIAN } from './rulesetMath'
 import { precisionOf, unitIndex, unitOfDate, unitStart, type Scale } from './scale'
 
@@ -335,6 +335,27 @@ export function dragResult(state: DragState, axis: DragAxis, ruleset: Ruleset = 
     changed: datesChanged || laneChanged,
     datesChanged,
   }
+}
+
+/** The span a draft holds, or null while its start is unscheduled. */
+export function draftSpan(draft: EventDraft): Span | null {
+  const start = toDate(draft.start)
+  return start && { start, end: toDate(draft.end) }
+}
+
+/** A range whose end falls before its start ends at the start, as the date picker does. */
+export function clampDraftSpan(span: Span): Span {
+  return span.end && compareDates(span.end, span.start) < 0 ? { start: span.start, end: { ...span.start } } : span
+}
+
+/** What a draft drag would leave. It snaps one unit finer than the view, or to the view's unit while `keepFine` is held. */
+export function draftDragResult(state: DragState, axis: DragAxis, ruleset: Ruleset = GREGORIAN): DragResult {
+  const origin = { span: state.origin, laneId: state.originLaneId, changed: false, datesChanged: false }
+  if (state.cancelled || !state.moved) return origin
+  const snap = { ...axis, scale: createSnapScale(axis.scale, state.keepFine) }
+  const dragged = clampDraftSpan(candidateSpan(state.kind, state.origin, state.x - state.originX, snap, false, ruleset))
+  const datesChanged = !sameUnits(dragged, state.origin, snap.scale, ruleset)
+  return { span: datesChanged ? dragged : state.origin, laneId: state.originLaneId, changed: datesChanged, datesChanged }
 }
 
 /** Whether a span has a year the stored value can hold. Returns the message, or null. */
