@@ -531,10 +531,33 @@ pub fn update_ruleset(conn: &Connection, id: &str, input: &RulesetInput) -> Resu
     Ok(updated)
 }
 
-/// The group's rulesets may still be used by projects. Deleting one here is allowed, with no integration yet.
+/// Refuses while a lane or a stored event date in this file, or in the attached group file, names the ruleset.
+fn ensure_unused(conn: &Connection, id: &str) -> Result<()> {
+    let mut schemas = vec!["main"];
+    if group_available(conn)? {
+        schemas.push("grp");
+    }
+    for schema in schemas {
+        let used: bool = conn.query_row(
+            &format!(
+                "SELECT EXISTS (SELECT 1 FROM {schema}.lanes WHERE ruleset_id = ?1)
+                 OR EXISTS (SELECT 1 FROM {schema}.entry_values WHERE json_extract(value_json, '$.rulesetId') = ?1)"
+            ),
+            [id],
+            |r| r.get(0),
+        )?;
+        if used {
+            return Err(DbError::Invalid("曆法仍被軌道或事件使用，不能刪除 Calendar is used by a lane or event and cannot be deleted".into()));
+        }
+    }
+    Ok(())
+}
+
+/// Deletes an own ruleset that no lane or event uses. A group calendar used by a project is not visible from the group file.
 pub fn delete_ruleset(conn: &Connection, id: &str) -> Result<()> {
     let tx = begin_write(conn)?;
     ensure_own(&tx, id)?;
+    ensure_unused(&tx, id)?;
     tx.execute("DELETE FROM calendar_rulesets WHERE id = ?1", [id])?;
     tx.commit()?;
     Ok(())
@@ -704,6 +727,43 @@ mod tests {
         delete_ruleset(&conn, &b.id).unwrap();
         assert_eq!(list_rulesets(&conn, Origin::Group).unwrap().len(), 2);
         assert!(matches!(delete_ruleset(&conn, &b.id), Err(DbError::NotFound(_))));
+    }
+
+    #[test]
+    fn delete_is_refused_while_a_lane_uses_the_ruleset() {
+        use crate::db::events::{create_lane, delete_lane};
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
+        let id = create_ruleset(&conn, &input("Used", vec![month("a", 1)])).unwrap().id;
+        let lane = create_lane(&conn, "L", "circle", None, &id).unwrap();
+        invalid(delete_ruleset(&conn, &id));
+        delete_lane(&conn, &lane.id).unwrap();
+        delete_ruleset(&conn, &id).unwrap();
+    }
+
+    const MATH_VECTORS: &str = include_str!("../../../shared/calendar-math-vectors.json");
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct MathVector {
+        ruleset: Ruleset,
+        offset_hours: i64,
+        parts: EventDate,
+        absolute_hours: i64,
+    }
+
+    #[test]
+    fn shared_math_vectors_match_absolute_hours() {
+        let vectors: Vec<MathVector> = serde_json::from_str(MATH_VECTORS).unwrap();
+        assert!(!vectors.is_empty());
+        for v in vectors {
+            let ruleset = Ruleset { offset_hours: v.offset_hours, ..v.ruleset };
+            assert_eq!(absolute_hours(&ruleset, &v.parts), v.absolute_hours, "{:?}", v.parts);
+            // Some vector dates overflow their month, so the round trip is checked in hours, as the TypeScript test does.
+            let back = date_at_absolute(&ruleset, v.absolute_hours);
+            let date = EventDate { year: back.year.unwrap(), month: back.month, day: back.day, hour: back.hour };
+            assert_eq!(absolute_hours(&ruleset, &date), v.absolute_hours, "{:?}", v.parts);
+        }
     }
 
     #[test]

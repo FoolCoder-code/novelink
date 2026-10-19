@@ -119,11 +119,13 @@ fn parse<T: DeserializeOwned>(field: &str, json: &str) -> Result<T> {
     serde_json::from_str(json).map_err(|e| invalid(format!("{field}: {e}")))
 }
 
-fn validate(input: &EventInput) -> Result<()> {
+/// Checks the title and the dates on the event's own calendar, read inside the caller's transaction.
+fn validate(conn: &Connection, input: &EventInput) -> Result<()> {
     if input.title.trim().is_empty() {
         return Err(invalid("title must not be empty"));
     }
-    validate_span(input.start.as_ref(), input.end.as_ref(), input.precision)
+    let ruleset = event_ruleset(conn, input.ruleset_id.as_deref())?;
+    validate_span(&ruleset, input.start.as_ref(), input.end.as_ref(), input.precision)
 }
 
 /// Fills the empty date parts of a new or changed event. Runs before `validate`.
@@ -682,12 +684,12 @@ fn write_fields(tx: &Connection, entry_id: &str, slots: &Slots, input: &EventInp
 
 pub fn create_event(conn: &Connection, input: &EventInput) -> Result<Event> {
     let input = &fill_span(input)?;
-    validate(input)?;
     let tx = begin_write(conn)?;
     let type_id = event_type_id(&tx)?.ok_or_else(|| DbError::NotFound("event type".into()))?;
     let ruleset_id = input.ruleset_id.as_deref().ok_or_else(|| invalid("event calendar is required 事件需要曆法"))?;
     ensure_lane_exists(&tx, input.lane_id.as_deref())?;
     ensure_event_calendar(&tx, Some(ruleset_id), input.lane_id.as_deref())?;
+    validate(&tx, input)?;
     let slots = slots_of(&tx, &type_id)?;
     let entry = create_entry_in(&tx, &type_id, Some(input.title.trim()))?;
     write_fields(&tx, &entry.id, &slots, input)?;
@@ -698,13 +700,13 @@ pub fn create_event(conn: &Connection, input: &EventInput) -> Result<Event> {
 /// Updates an own event in one transaction. A group event is read-only here.
 pub fn update_event(conn: &Connection, id: &str, input: &EventInput) -> Result<EventWrite> {
     let input = &fill_span(input)?;
-    validate(input)?;
     let tx = begin_write(conn)?;
     if get_effective_event(&tx, id)?.source != EventSource::Own {
         return Err(invalid(GROUP_ONLY));
     }
     ensure_lane_exists(&tx, input.lane_id.as_deref())?;
     ensure_event_calendar(&tx, input.ruleset_id.as_deref(), input.lane_id.as_deref())?;
+    validate(&tx, input)?;
     let slots = event_entry(&tx, id)?.1;
     let before = event_when(&tx, id)?;
     set_entry_name_in(&tx, id, &input.title)?;
@@ -872,7 +874,7 @@ pub fn apply_event_overrides(
     }
     let (entry, slots) = event_entry(&tx, id)?;
     let event = read_event(&tx, entry, &slots)?.event;
-    validate(&to_input(&event))?;
+    validate(&tx, &to_input(&event))?;
     tx.commit()?;
     Ok(())
 }
@@ -1519,6 +1521,68 @@ mod tests {
         let after = get_event(&conn, &created.id).unwrap();
         assert_eq!(after.title, "Kept");
         assert_eq!(after.start, Some(filled(1200, Some(2), Some(2))));
+    }
+
+    /// A 13-month calendar of 28-day months with 20-hour days.
+    fn moon_calendar(conn: &Connection) -> String {
+        create_ruleset(
+            conn,
+            &RulesetInput {
+                name: "Moon".into(),
+                hours_per_day: 20,
+                minutes_per_hour: 60,
+                offset_hours: 0,
+                months: (1..=13).map(|i| Month { name: format!("M{i}"), days: 28 }).collect(),
+            },
+        )
+        .unwrap()
+        .id
+    }
+
+    fn on_calendar(title: &str, ruleset: &str, start: EventDate) -> EventInput {
+        EventInput {
+            ruleset_id: Some(ruleset.into()),
+            start: Some(start),
+            precision: Some(Precision::Hour),
+            ..input(title)
+        }
+    }
+
+    #[test]
+    fn custom_calendar_dates_are_stored_and_checked_by_its_months_and_hours() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _, _) = fresh_group(dir.path());
+        let moon = moon_calendar(&conn);
+        let last = create_event(&conn, &on_calendar("Last", &moon, hour_date(1, 13, 28, 19))).unwrap();
+        let stored = get_event(&conn, &last.id).unwrap();
+        assert_eq!((stored.start, stored.ruleset_id), (Some(hour_date(1, 13, 28, 19)), Some(moon.clone())));
+        assert_invalid(create_event(&conn, &on_calendar("Month", &moon, hour_date(1, 14, 1, 0))));
+        assert_invalid(create_event(&conn, &on_calendar("Day", &moon, hour_date(1, 2, 29, 0))));
+        assert_invalid(create_event(&conn, &on_calendar("Hour", &moon, hour_date(1, 1, 1, 20))));
+        assert_invalid(update_event(&conn, &last.id, &on_calendar("Hour", &moon, hour_date(1, 1, 1, 20))));
+        assert_eq!(get_event(&conn, &last.id).unwrap().start, Some(hour_date(1, 13, 28, 19)));
+    }
+
+    #[test]
+    fn gregorian_leap_days_and_month_lengths_are_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _, _) = fresh_group(dir.path());
+        create_event(&conn, &on_calendar("Leap", "gregorian", hour_date(1200, 2, 29, 23))).unwrap();
+        create_event(&conn, &on_calendar("Long", "gregorian", hour_date(1200, 1, 31, 0))).unwrap();
+        assert_invalid(create_event(&conn, &on_calendar("Common", "gregorian", hour_date(1201, 2, 29, 0))));
+        assert_invalid(create_event(&conn, &on_calendar("April", "gregorian", hour_date(1200, 4, 31, 0))));
+        assert_invalid(create_event(&conn, &on_calendar("Hour", "gregorian", hour_date(1200, 1, 1, 24))));
+    }
+
+    #[test]
+    fn delete_ruleset_is_refused_while_an_event_date_uses_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _, _) = fresh_group(dir.path());
+        let moon = moon_calendar(&conn);
+        let event = create_event(&conn, &on_calendar("Last", &moon, hour_date(1, 13, 28, 19))).unwrap();
+        assert_invalid(crate::db::calendar::delete_ruleset(&conn, &moon));
+        delete_event(&conn, &event.id).unwrap();
+        crate::db::calendar::delete_ruleset(&conn, &moon).unwrap();
     }
 
     #[test]
