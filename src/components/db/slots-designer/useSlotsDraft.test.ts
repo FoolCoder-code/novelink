@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Slot } from '@/api/world'
 import { defaultOptions, serializeOptions } from '@/db/slots'
-import { useSlotsDraft } from './useSlotsDraft'
+import { isFixedRow, useSlotsDraft } from './useSlotsDraft'
 
 function slot(id: string, name: string, overrides: Partial<Slot> = {}): Slot {
   return {
@@ -358,13 +358,16 @@ describe('useSlotsDraft on system fields', () => {
     expect(draft.dirty.value).toBe(false)
   })
 
-  it('still renames and moves a system row', () => {
-    const draft = useSlotsDraft([when, participants])
+  it('keeps the time row fixed and still renames and moves the other system rows', () => {
+    const place = slot('pl', '地點', { system: true, systemKey: 'place', kind: 'RELATION' })
+    const draft = useSlotsDraft([when, participants, place])
     draft.update('w', { name: '何時' })
-    draft.move('w', 1)
+    draft.update('pa', { name: '同行' })
+    draft.move('pa', 1)
     expect(draft.rows.value.map((r) => [r.key, r.name])).toEqual([
-      ['pa', '參與者'],
-      ['w', '何時'],
+      ['w', '時間'],
+      ['pl', '地點'],
+      ['pa', '同行'],
     ])
   })
 
@@ -386,5 +389,38 @@ describe('useSlotsDraft on system fields', () => {
     const draft = useSlotsDraft([groupWhen, slot('p1', '外號', { origin: 'project', sort: 1 })])
     draft.update('p1', { name: '時間' })
     expect(draft.errors()).toEqual({ p1: '欄位名稱重複 Field name already in use' })
+  })
+})
+
+describe('useSlotsDraft time slot', () => {
+  const time = slot('w', '時間', { kind: 'DATE_RANGE', system: true, systemKey: 'when' })
+  const keys = (draft: ReturnType<typeof useSlotsDraft>) => draft.rows.value.map((r) => r.key)
+
+  it('stays first: moves in either direction leave it in place', () => {
+    const draft = useSlotsDraft([time, slot('p', '參與者'), slot('q', '地點')])
+    draft.move('w', 1)
+    draft.move('p', -1)
+    expect(keys(draft)).toEqual(['w', 'p', 'q'])
+    draft.move('q', -1)
+    expect(keys(draft)).toEqual(['w', 'q', 'p'])
+  })
+
+  it('ignores updates and removal of the time slot', () => {
+    const draft = useSlotsDraft([time, slot('p', '參與者')])
+    draft.update('w', { name: '何時', required: true, showInList: true })
+    draft.remove('w')
+    expect(draft.rows.value[0]).toMatchObject({ key: 'w', name: '時間', required: false, showInList: false })
+    expect(draft.dirty.value).toBe(false)
+  })
+
+  it('cannot be overridden even when the group owns it', () => {
+    const draft = useSlotsDraft([slot('w', '時間', { kind: 'DATE_RANGE', system: true, systemKey: 'when', origin: 'group' })])
+    draft.override('w')
+    expect(draft.rows.value[0].origin).toBe('group')
+  })
+
+  it('is a fixed row', () => {
+    const draft = useSlotsDraft([time])
+    expect(isFixedRow(draft.rows.value[0])).toBe(true)
   })
 })

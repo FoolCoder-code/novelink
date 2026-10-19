@@ -52,7 +52,7 @@ beforeEach(() => {
   setActivePinia(createPinia())
 })
 
-function mountInspector(props: Partial<{ row: DraftRow | null; error: string; disabled: boolean }> = {}) {
+function mountInspector(props: Partial<{ row: DraftRow | null; error: string; disabled: boolean; canOverride: boolean }> = {}) {
   return mount(SlotInspector, {
     props: { row: saved, typeChoices, ...props },
     global: { stubs: { SlotOptionsEditor: EditorStub } },
@@ -268,5 +268,38 @@ describe('SlotInspector overrides', () => {
     const revert = wrapper.findAll('button').find((b) => b.text() === '還原為群組 Revert to group')
     await revert?.trigger('click')
     expect(wrapper.emitted('revert')).toHaveLength(1)
+  })
+})
+
+describe('SlotInspector time slot', () => {
+  const time: DraftRow = { ...saved, id: 'w', key: 'w', name: '時間', kind: 'DATE_RANGE', system: true, systemKey: 'when' }
+
+  it('locks the inspector with the locked mechanism: dimmed, aria-disabled and inert', () => {
+    const wrapper = mountInspector({ row: time })
+    const aside = wrapper.find('aside')
+    expect(aside.classes()).toContain('nl-locked')
+    expect(aside.attributes('aria-disabled')).toBe('true')
+    expect(aside.attributes('inert')).toBeDefined()
+  })
+
+  it('disables the name, kind, options, switches and delete controls', () => {
+    const wrapper = mountInspector({ row: time })
+    expect(wrapper.find('input[type="text"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('select').attributes('disabled')).toBeDefined()
+    for (const sw of wrapper.findAll('[role="switch"]')) expect(sw.attributes('disabled')).toBeDefined()
+    expect(wrapper.findComponent(EditorStub).props('disabled')).toBe(true)
+    expect(wrapper.findAll('button').find((b) => b.text() === '刪除欄位 Delete field')!.attributes('disabled')).toBeDefined()
+  })
+
+  it('offers no override on a group-owned time slot', () => {
+    const wrapper = mountInspector({ row: { ...time, origin: 'group' }, canOverride: true })
+    expect(wrapper.findAll('button').map((b) => b.text())).not.toContain('覆寫 Override')
+  })
+
+  it('leaves an ordinary row unlocked', () => {
+    const wrapper = mountInspector()
+    expect(wrapper.find('aside').classes()).not.toContain('nl-locked')
+    expect(wrapper.find('aside').attributes('inert')).toBeUndefined()
+    expect(wrapper.find('input[type="text"]').attributes('disabled')).toBeUndefined()
   })
 })

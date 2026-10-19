@@ -8,7 +8,7 @@ use super::effective_types::{EffectiveSlot, effective_group_slot};
 use super::open::{DbError, Result};
 use super::project_slots::ensure_unique_name;
 use super::tx::begin_write;
-use super::types::{check_options_json, clean_name};
+use super::types::{TIME_SLOT_FIXED, TIME_SYSTEM_KEY, check_options_json, clean_name};
 
 /// Errors unless a group is attached and `group_slot_id` is one of its slots. Returns the slot's type id.
 fn group_slot_type(conn: &Connection, group_slot_id: &str) -> Result<String> {
@@ -43,6 +43,14 @@ pub fn set_slot_override(
     check_options_json(options_json)?;
     let tx = begin_write(conn)?;
     let group_type_id = group_slot_type(&tx, group_slot_id)?;
+    let is_time: bool = tx.query_row(
+        "SELECT system_key IS ?2 FROM grp.slots WHERE id = ?1",
+        params![group_slot_id, TIME_SYSTEM_KEY],
+        |r| r.get(0),
+    )?;
+    if is_time {
+        return Err(DbError::Invalid(TIME_SLOT_FIXED.into()));
+    }
     ensure_unique_name(&tx, &group_type_id, name, Some(group_slot_id))?;
     tx.execute(
         "INSERT INTO main.project_slot_overrides
@@ -87,9 +95,10 @@ mod tests {
     use crate::db::orphans::prune_orphan_rows;
     use crate::db::project_slots::create_project_slot;
     use crate::db::summary::entries_summary;
-    use crate::db::types::{SlotKind, create_slot, create_type, delete_slot, delete_type};
+    use crate::db::types::{SlotKind, create_slot, create_type, delete_slot, delete_type, list_slots};
     use crate::db::{
-        GroupStatus, create_group, create_project, meta_get, open_group, open_project,
+        GroupStatus, create_group, create_project, list_types, meta_get, open_group, open_project,
+        seed_builtin_types,
     };
     use std::path::{Path, PathBuf};
 
@@ -350,5 +359,23 @@ mod tests {
             .map(|r| r.unwrap())
             .collect();
         assert_eq!(left, [nick]);
+    }
+
+    #[test]
+    fn time_slot_cannot_be_overridden() {
+        let dir = tempfile::tempdir().unwrap();
+        let gpath = dir.path().join("group.db");
+        let g = create_group(&gpath, "G").unwrap();
+        let gid = meta_get(&g, "id").unwrap().unwrap();
+        seed_builtin_types(&g).unwrap();
+        let event = list_types(&g).unwrap().into_iter().find(|t| t.name == "事件").unwrap();
+        let when = list_slots(&g, &event.id).unwrap()[0].id.clone();
+        drop(g);
+        let ppath = dir.path().join("project.db");
+        drop(create_project(&ppath, "P", Some((&gid, gpath.to_str().unwrap()))).unwrap());
+        let (conn, _) = open_project(&ppath).unwrap();
+        let err = set_slot_override(&conn, &when, "何時", false, false, None).unwrap_err();
+        assert!(matches!(err, DbError::Invalid(_)), "{err:?}");
+        assert_eq!(list_effective_slots(&conn, &event.id).unwrap()[0].origin, SlotOrigin::Group);
     }
 }

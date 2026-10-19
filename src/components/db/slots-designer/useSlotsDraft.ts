@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue'
 import type { SlotDraft } from '@/api/save'
 import type { Slot, SlotKind, SlotOrigin } from '@/api/world'
-import { defaultOptions, parseOptions, serializeOptions, validateSlotName, type Options, type RelationOptions } from '@/db/slots'
+import { defaultOptions, parseOptions, serializeOptions, TIME_SYSTEM_KEY, validateSlotName, type Options, type RelationOptions } from '@/db/slots'
 
 export interface DraftRow {
   key: string
@@ -83,9 +83,14 @@ function snapshot(rows: DraftRow[]): string {
   return JSON.stringify(rows.map(fields))
 }
 
-/** Group rows, overridden or not, keep their place in the group order. */
+/** The time slot of the event type: fixed, and always first. */
+export function isTimelineRow(row: DraftRow): boolean {
+  return row.systemKey === TIME_SYSTEM_KEY
+}
+
+/** Group rows, overridden or not, keep their place in the group order. The time slot keeps its place too. */
 export function isFixedRow(row: DraftRow): boolean {
-  return row.origin === 'group' || row.origin === 'overridden'
+  return row.origin === 'group' || row.origin === 'overridden' || isTimelineRow(row)
 }
 
 function isSavedProject(row: DraftRow): row is DraftRow & { id: string } {
@@ -103,13 +108,13 @@ export function useSlotsDraft(slots: Slot[] = []) {
 
   function editable(key: string): DraftRow | undefined {
     const row = rows.value[indexOf(key)]
-    return row && row.origin !== 'group' ? row : undefined
+    return row && row.origin !== 'group' && !isTimelineRow(row) ? row : undefined
   }
 
   // Overriding keeps the group's values, so the row opens editable with them.
   function override(key: string) {
     const row = rows.value[indexOf(key)]
-    if (row?.origin === 'group') row.origin = 'overridden'
+    if (row?.origin === 'group' && !isTimelineRow(row)) row.origin = 'overridden'
   }
 
   function add(kind: SlotKind = 'TEXT', origin: SlotOrigin = 'own'): string {

@@ -252,3 +252,30 @@ describe('SlotTable overrides', () => {
     expect(wrapper.emitted('revert')).toEqual([['g2']])
   })
 })
+
+describe('SlotTable time slot', () => {
+  const time = row('w', { name: '時間', kind: 'DATE_RANGE', system: true, systemKey: 'when' })
+
+  it('shows the timeline origin instead of the group or project origin', () => {
+    const wrapper = mountTable({ rows: [time, rows[0]], canOverride: true })
+    const timeRow = wrapper.findAll('tbody tr')[0]
+    expect(timeRow.find('.ob--timeline').text()).toBe('時間軸 Timeline')
+    expect(timeRow.find('.ob--group').exists()).toBe(false)
+    expect(timeRow.find('.ob--project').exists()).toBe(false)
+  })
+
+  it('shows the timeline origin on a group-owned time slot with no override or move controls', () => {
+    const wrapper = mountTable({ rows: [{ ...time, origin: 'group' }], canOverride: true })
+    const timeRow = wrapper.find('tbody tr')
+    expect(timeRow.find('.ob--timeline').text()).toBe('時間軸 Timeline')
+    expect(timeRow.findAll('button').map((b) => b.text())).toEqual(['時間'])
+  })
+
+  it('has no move controls on the time slot but keeps them on other rows', () => {
+    const wrapper = mountTable({ rows: [time, rows[0]] })
+    const [timeRow, other] = wrapper.findAll('tbody tr')
+    expect(timeRow.findAll('button').map((b) => b.attributes('aria-label'))).toEqual([undefined])
+    expect(other.find('[aria-label="上移 Move up"]').attributes('disabled')).toBeDefined()
+    expect(other.find('[aria-label="下移 Move down"]').attributes('disabled')).toBeDefined()
+  })
+})

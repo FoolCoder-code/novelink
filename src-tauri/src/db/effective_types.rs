@@ -169,7 +169,7 @@ pub fn find_system_slot(conn: &Connection, type_id: &str, key: &str) -> Result<O
 fn raw_slots(conn: &Connection, schema: &str, type_id: &str) -> Result<Vec<Slot>> {
     let sql = format!(
         "SELECT id, type_id, name, kind, required, show_in_list, options_json, sort, system_key, system
-         FROM {schema}.slots WHERE type_id = ?1 ORDER BY sort, id"
+         FROM {schema}.slots WHERE type_id = ?1 ORDER BY (system_key IS 'when') DESC, sort, id"
     );
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map([type_id], slot_row)?;
@@ -209,7 +209,7 @@ fn group_slot_row(r: &Row) -> rusqlite::Result<EffectiveSlot> {
 
 /// A group type's group slots with the project's overrides applied, in group order.
 fn group_slots_effective(conn: &Connection, type_id: &str) -> Result<Vec<EffectiveSlot>> {
-    let sql = format!("{GROUP_SLOT_SQL} WHERE g.type_id = ?1 ORDER BY g.sort, g.id");
+    let sql = format!("{GROUP_SLOT_SQL} WHERE g.type_id = ?1 ORDER BY (g.system_key IS 'when') DESC, g.sort, g.id");
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map([type_id], group_slot_row)?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
