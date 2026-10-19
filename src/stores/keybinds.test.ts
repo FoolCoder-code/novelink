@@ -65,6 +65,7 @@ describe('keybinds defaults', () => {
       down: [plain('ArrowDown')],
       up: [plain('ArrowUp')],
       confirm: [plain('Enter'), plain('Tab')],
+      insert: [{ ...plain('j'), ctrl: true }],
     })
   })
 })
@@ -72,7 +73,7 @@ describe('keybinds defaults', () => {
 describe('rebinding', () => {
   it('replaces the primary binding and keeps the map in sync', async () => {
     const store = useKeybindsStore()
-    const ctrlJ: Descriptor = { ...plain('j'), ctrl: true }
+    const ctrlJ: Descriptor = { ...plain('k'), ctrl: true }
     expect(await store.setPrimary('linkPickerDown', ctrlJ)).toBe(true)
     expect(store.keyMap.down).toEqual([ctrlJ])
     expect(linkPickerKeyMap().down).toEqual([ctrlJ])
@@ -126,7 +127,7 @@ describe('conflict refusal', () => {
 
   it('refuses a reset that would collide with a key another action now uses', async () => {
     const store = useKeybindsStore()
-    await store.setPrimary('linkPickerConfirm', { ...plain('j'), ctrl: true })
+    await store.setPrimary('linkPickerConfirm', { ...plain('k'), ctrl: true })
     await store.setPrimary('linkPickerDown', plain('Enter'))
     expect(await store.resetKeybind('linkPickerConfirm')).toBe(false)
     expect(store.invalid).toBe('linkPickerConfirm')
@@ -144,7 +145,7 @@ describe('conflict refusal', () => {
 describe('reset', () => {
   it('resets one action to its default primary and secondary', async () => {
     const store = useKeybindsStore()
-    await store.setPrimary('linkPickerConfirm', { ...plain('j'), ctrl: true })
+    await store.setPrimary('linkPickerConfirm', { ...plain('k'), ctrl: true })
     expect(await store.resetKeybind('linkPickerConfirm')).toBe(true)
     expect(store.keyMap.confirm).toEqual([plain('Enter'), plain('Tab')])
   })
@@ -167,6 +168,7 @@ describe('reset', () => {
       down: [plain('ArrowDown')],
       up: [plain('ArrowUp')],
       confirm: [plain('Enter'), plain('Tab')],
+      insert: [{ ...plain('j'), ctrl: true }],
     })
     expect(JSON.parse(vi.mocked(setSetting).mock.calls.at(-1)![1])).toEqual(store.bindings)
   })
@@ -181,12 +183,12 @@ describe('persistence', () => {
 
   it('loads a saved map', async () => {
     const saved = { ...JSON.parse(JSON.stringify(useKeybindsStore().bindings)) }
-    saved.linkPickerDown.primary = { ...plain('j'), ctrl: true }
+    saved.linkPickerDown.primary = { ...plain('k'), ctrl: true }
     vi.mocked(getSetting).mockResolvedValue(JSON.stringify(saved))
     const store = useKeybindsStore()
     await store.load()
     expect(getSetting).toHaveBeenCalledWith('keybinds')
-    expect(store.keyMap.down).toEqual([{ ...plain('j'), ctrl: true }])
+    expect(store.keyMap.down).toEqual([{ ...plain('k'), ctrl: true }])
   })
 
   it('falls back to defaults for corrupt JSON', async () => {
@@ -215,24 +217,24 @@ describe('persistence', () => {
   it('resets only the conflicting action and keeps the other saved bindings', async () => {
     const saved = JSON.parse(JSON.stringify(defaultKeybinds()))
     saved[TIMELINE_KEEP_FINE].primary = plain('Shift')
-    saved.linkPickerDown.primary = { ...plain('j'), ctrl: true }
+    saved.linkPickerDown.primary = { ...plain('k'), ctrl: true }
     vi.mocked(getSetting).mockResolvedValue(JSON.stringify(saved))
     const store = useKeybindsStore()
     await store.load()
     expect(store.bindings[TIMELINE_KEEP_FINE].primary).toEqual(plain('Alt'))
     expect(store.bindings[TIMELINE_CREATE_KEEP_SCALE].primary).toEqual(plain('Shift'))
-    expect(store.bindings.linkPickerDown.primary).toEqual({ ...plain('j'), ctrl: true })
+    expect(store.bindings.linkPickerDown.primary).toEqual({ ...plain('k'), ctrl: true })
   })
 
   it('resets only the action holding a reserved key', async () => {
     const saved = JSON.parse(JSON.stringify(defaultKeybinds()))
     saved.linkPickerUp.primary = plain('Tab')
-    saved.linkPickerDown.primary = { ...plain('j'), ctrl: true }
+    saved.linkPickerDown.primary = { ...plain('k'), ctrl: true }
     vi.mocked(getSetting).mockResolvedValue(JSON.stringify(saved))
     const store = useKeybindsStore()
     await store.load()
     expect(store.bindings.linkPickerUp.primary).toEqual(plain('ArrowUp'))
-    expect(store.bindings.linkPickerDown.primary).toEqual({ ...plain('j'), ctrl: true })
+    expect(store.bindings.linkPickerDown.primary).toEqual({ ...plain('k'), ctrl: true })
   })
 
   it('ignores malformed descriptors and keeps the default for that action', async () => {
@@ -244,7 +246,7 @@ describe('persistence', () => {
 })
 
 describe('legacy keybinds.linkPicker migration', () => {
-  const ctrlJ = { ...plain('j'), ctrl: true }
+  const ctrlJ = { ...plain('k'), ctrl: true }
   const legacyJson = JSON.stringify({ linkPickerDown: { primary: ctrlJ, secondary: [] } })
   const stored = (values: Record<string, string>) =>
     vi.mocked(getSetting).mockImplementation(async (key: string) => values[key] ?? null)
@@ -328,10 +330,10 @@ describe('describeKeyEvent and matchesKeybind', () => {
   })
 
   it('matches a modifier combo exactly', () => {
-    const ctrlJ = { ...plain('j'), ctrl: true }
-    expect(matchesKeybind(keyEvent('j', { ctrlKey: true }), ctrlJ)).toBe(true)
-    expect(matchesKeybind(keyEvent('J', { ctrlKey: true, shiftKey: true }), ctrlJ)).toBe(false)
-    expect(matchesKeybind(keyEvent('j'), ctrlJ)).toBe(false)
+    const ctrlJ = { ...plain('k'), ctrl: true }
+    expect(matchesKeybind(keyEvent('k', { ctrlKey: true }), ctrlJ)).toBe(true)
+    expect(matchesKeybind(keyEvent('K', { ctrlKey: true, shiftKey: true }), ctrlJ)).toBe(false)
+    expect(matchesKeybind(keyEvent('k'), ctrlJ)).toBe(false)
   })
 
   it('treats letters case-insensitively with Shift as a flag', () => {

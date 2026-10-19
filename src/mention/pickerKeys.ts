@@ -1,6 +1,6 @@
 import { type Descriptor, type LinkPickerKeyMap, matchesKeybind } from '@/stores/keybinds'
 
-export type PickerAction = 'down' | 'up' | 'confirm' | 'close'
+export type PickerAction = 'down' | 'up' | 'confirm' | 'close' | 'insert'
 
 const plain = (key: string): Descriptor => ({ key, ctrl: false, alt: false, shift: false, meta: false })
 
@@ -9,6 +9,7 @@ export const DEFAULT_PICKER_KEY_MAP: LinkPickerKeyMap = {
   down: [plain('ArrowDown')],
   up: [plain('ArrowUp')],
   confirm: [plain('Enter'), plain('Tab')],
+  insert: [{ ...plain('j'), ctrl: true }],
 }
 
 let keyMap: LinkPickerKeyMap = DEFAULT_PICKER_KEY_MAP
@@ -26,5 +27,6 @@ export function pickerAction(event: KeyboardEvent): PickerAction | null {
   if (matches(keyMap.down)) return 'down'
   if (matches(keyMap.up)) return 'up'
   if (matches(keyMap.confirm)) return 'confirm'
+  if (matches(keyMap.insert)) return 'insert'
   return null
 }

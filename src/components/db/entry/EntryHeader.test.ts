@@ -71,7 +71,7 @@ describe('EntryHeader', () => {
     const wrapper = await mountAt('/db/t1/e1')
     expect(wrapper.find('.eh__crumb').text()).toBe('角色 / 林默')
     expect(wrapper.find('h1').text()).toBe('林默')
-    expect(wrapper.find('.eh__mention').text()).toBe('@林默')
+    expect(wrapper.find('.eh__mention').text()).toBe('{{林默}}')
     expect(wrapper.find('.nl-tag').text()).toContain('角色')
   })
 
@@ -87,7 +87,7 @@ describe('EntryHeader', () => {
     const copy = wrapper.findAll('button').find((b) => b.text() === '複製引用 Copy @')!
     await copy.trigger('click')
     await flushPromises()
-    expect(writeText).toHaveBeenCalledWith('@林默')
+    expect(writeText).toHaveBeenCalledWith('{{林默}}')
     expect(wrapper.find('[role="status"]').text()).toBe('已複製 Copied')
     vi.advanceTimersByTime(2000)
     await flushPromises()
@@ -150,7 +150,7 @@ describe('EntryHeader', () => {
 describe('EntryHeader handle', () => {
   it('shows the handle as the mention when given', async () => {
     const wrapper = await mountAt('/db/t1/e1', { handle: 'Test' })
-    expect(wrapper.find('.eh__mention').text()).toBe('@Test')
+    expect(wrapper.find('.eh__mention').text()).toBe('{{Test}}')
   })
 
   it('copies the handle mention', async () => {
@@ -158,7 +158,7 @@ describe('EntryHeader handle', () => {
     const copy = wrapper.findAll('button').find((b) => b.text() === '複製引用 Copy @')!
     await copy.trigger('click')
     await flushPromises()
-    expect(writeText).toHaveBeenCalledWith('@Test')
+    expect(writeText).toHaveBeenCalledWith('{{Test}}')
   })
 
   it('shows the conflict marker only when the handle conflicts', async () => {

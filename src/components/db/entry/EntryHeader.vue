@@ -5,6 +5,7 @@ import type { EntrySource } from '@/api/world'
 import EntityShape from '@/components/db/EntityShape.vue'
 import { useLabel } from '@/i18n/label'
 import OriginBadge from '@/components/OriginBadge.vue'
+import { formatMention } from '@/db/mention'
 
 export type EntryTab = 'profile' | 'relations' | 'appearances'
 
@@ -41,7 +42,7 @@ const tabs = computed(() => [
   { key: 'relations' as const, label: bilingual('關係與別名', 'Relations & aliases'), to: `${base.value}/relations` },
   { key: 'appearances' as const, label: bilingual('出現章節', 'Appearances'), to: `${base.value}/appearances` },
 ])
-const mention = computed(() => `@${props.handle || props.entryName}`)
+const mention = computed(() => formatMention({ handle: props.handle || props.entryName }))
 const sourceMark = computed(() => {
   if (props.source === 'overridden') return `● ${bilingual('覆寫', 'Overridden')}`
   return ''

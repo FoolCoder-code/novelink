@@ -32,6 +32,11 @@ const cards = computed<{ heading: string; title: string; rows: { action: Keybind
     title: label('頁面切換', 'Page switch'),
     rows: PAGE_SWITCH_ACTIONS.map((action, i) => ({ action, name: label(`切換到第 ${i + 1} 頁`, `Switch to page ${i + 1}`) })),
   },
+  {
+    heading: 'settings-keybinds-mention',
+    title: label('提及', 'Mention'),
+    rows: [{ action: 'mentionInsert', name: label('插入提及', 'Insert mention') }],
+  },
 ])
 
 function startCapture(action: KeybindAction) {

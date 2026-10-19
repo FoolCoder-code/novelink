@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { convertLiteralMentions, resolveMention, resolveMentionIds, type IdResolution } from '@/api/mention'
 import { listEntrySummaries } from '@/api/summary'
-import { listDerivedAliases, type DerivedAlias } from '@/api/timeline'
+import { listDerivedAliases, listRelationEnds, type DerivedAlias } from '@/api/timeline'
 import MentionTextarea from './MentionTextarea.vue'
 
 vi.mock('@/api/mention', () => ({
@@ -11,7 +11,7 @@ vi.mock('@/api/mention', () => ({
   resolveMentionIds: vi.fn(),
   convertLiteralMentions: vi.fn(),
 }))
-vi.mock('@/api/timeline', () => ({ listDerivedAliases: vi.fn() }))
+vi.mock('@/api/timeline', () => ({ listDerivedAliases: vi.fn(), listRelationEnds: vi.fn() }))
 vi.mock('@/api/summary', () => ({ listEntrySummaries: vi.fn() }))
 
 const O = ''
@@ -20,7 +20,7 @@ const T = (body: string) => `${O}${body}${C}`
 const GONE_ENTRY = '〔已刪除條目〕 〔Entry removed〕'
 const mounted: { unmount: () => void }[] = []
 
-/** Entry e1 is 林默 (@hero). Its values v1 and v2 sit under the key 師徒:ann. */
+/** Entry e1 is 林默 (hero). It holds values v1 and v2 under the key 師徒:ann, so `{{ann:師徒:hero:2}}` names v2. */
 const NAMES: Record<string, { name: string; handle: string }> = {
   e1: { name: '林默', handle: 'hero' },
   e2: { name: '沈舟', handle: 'ann' },
@@ -58,13 +58,13 @@ function resolveIds(refs: { entryId: string; aliasValueId?: string }[]): IdResol
   })
 }
 
-/** Like the backend, a handle runs on through letters, digits and CJK, so `@hero後` is not a mention. */
+/** Like the backend, a legacy `@` handle runs on through letters, digits and CJK, so `@hero後` is not a mention. */
 function convertFake(texts: string[]): string[] {
   return texts.map((t) =>
     t
-      .replace(/@hero:師徒:ann:([12])/gu, (_, i: string) => T(`a:e1:v${i}`))
-      .replace(/@hero(?![\p{L}\p{N}_:：])/gu, T('e:e1'))
-      .replace(/@ann(?![\p{L}\p{N}_])/gu, T('e:e2')),
+      .replace(/(?:@hero:師徒:ann:([12])|\{\{ann:師徒:hero:([12])\}\})/gu, (_, a: string, b: string) => T(`a:e1:v${a ?? b}`))
+      .replace(/(?:@hero(?![\p{L}\p{N}_:：])|\{\{hero\}\})/gu, T('e:e1'))
+      .replace(/(?:@ann(?![\p{L}\p{N}_])|\{\{ann\}\})/gu, T('e:e2')),
   )
 }
 
@@ -135,6 +135,9 @@ beforeEach(() => {
       : { status: 'unresolved', reason: { code: 'unknownHandle' } }
   })
   vi.mocked(listDerivedAliases).mockImplementation(async (id) => (id === 'e1' ? HERO_ALIASES : []))
+  vi.mocked(listRelationEnds).mockImplementation(async (id) =>
+    id === 'e2' ? [{ relation: { id: 'r1', sourceEntryId: 'e2', targetEntryId: 'e1', kind: '師徒' } }] as never : [],
+  )
   vi.mocked(listEntrySummaries).mockResolvedValue([
     { id: 'e1', name: '林默', handle: 'hero' },
     { id: 'e2', name: '沈舟', handle: 'ann' },
@@ -175,14 +178,14 @@ describe('MentionTextarea focus and blur', () => {
   it('shows the literal form while focused', async () => {
     const wrapper = mountArea({ modelValue: `見 ${T('e:e1')} 後` })
     await focus(wrapper)
-    expect(text(wrapper)).toBe('見 @hero 後')
+    expect(text(wrapper)).toBe('見 {{hero}} 後')
     expect(wrapper.find('.mt-field').classes()).toContain('is-editing')
   })
 
   it('shows the alias literal with its index while focused', async () => {
     const wrapper = mountArea({ modelValue: T('a:e1:v2') })
     await focus(wrapper)
-    expect(text(wrapper)).toBe('@hero:師徒:ann:2')
+    expect(text(wrapper)).toBe('{{ann:師徒:hero:2}}')
   })
 
   it('renders again on blur', async () => {
@@ -205,8 +208,8 @@ describe('MentionTextarea focus and blur', () => {
     const stored = `見${T('e:e1')}後${T('a:e1:v2')}末${T('e:e2')}`
     const wrapper = mountArea({ modelValue: stored })
     await focus(wrapper)
-    expect(text(wrapper)).toBe('見@hero後@hero:師徒:ann:2末@ann')
-    await type(wrapper, '見@hero後@hero:師徒:ann:2末@ann好')
+    expect(text(wrapper)).toBe('見{{hero}}後{{ann:師徒:hero:2}}末{{ann}}')
+    await type(wrapper, '見{{hero}}後{{ann:師徒:hero:2}}末{{ann}}好')
     await blur(wrapper)
     expect(emittedAt(wrapper)).toBe(`${stored}好`)
   })
@@ -219,23 +222,31 @@ describe('MentionTextarea focus and blur', () => {
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 
-  it('turns a token followed by typed colon-index into one alias token on blur', async () => {
+  it('keeps a braced token followed by a colon as one token and the colon as text', async () => {
     const wrapper = mountArea({ modelValue: T('e:e1') })
     await focus(wrapper)
-    await type(wrapper, '@hero:師徒:ann:2')
+    await type(wrapper, '{{hero}}:師徒')
     await blur(wrapper)
-    expect(emittedAt(wrapper)).toBe(T('a:e1:v2'))
+    expect(emittedAt(wrapper)).toBe(`${T('e:e1')}:師徒`)
   })
 
   it('converts a literal typed on blur into a token', async () => {
     const wrapper = mountArea()
     await focus(wrapper)
-    await type(wrapper, '見 @hero 後')
+    await type(wrapper, '見 {{hero}} 後')
     await blur(wrapper)
     expect(emittedAt(wrapper)).toBe(`見 ${T('e:e1')} 後`)
   })
 
   it('converts a typed alias literal with its index on blur', async () => {
+    const wrapper = mountArea()
+    await focus(wrapper)
+    await type(wrapper, '{{ann:師徒:hero:2}}')
+    await blur(wrapper)
+    expect(emittedAt(wrapper)).toBe(T('a:e1:v2'))
+  })
+
+  it('still converts a legacy @ alias literal typed on blur', async () => {
     const wrapper = mountArea()
     await focus(wrapper)
     await type(wrapper, '@hero:師徒:ann:2')
@@ -246,15 +257,15 @@ describe('MentionTextarea focus and blur', () => {
   it('keeps an unresolved literal as plain text', async () => {
     const wrapper = mountArea()
     await focus(wrapper)
-    await type(wrapper, '@nobody 好')
+    await type(wrapper, '{{nobody}} 好')
     await blur(wrapper)
-    expect(emittedAt(wrapper)).toBe('@nobody 好')
+    expect(emittedAt(wrapper)).toBe('{{nobody}} 好')
   })
 
   it('drops the anchor of a token whose text was edited, and converts the new text', async () => {
     const wrapper = mountArea({ modelValue: T('e:e1') })
     await focus(wrapper)
-    await type(wrapper, '@ann')
+    await type(wrapper, '{{ann}}')
     await blur(wrapper)
     expect(emittedAt(wrapper)).toBe(T('e:e2'))
   })
@@ -262,7 +273,7 @@ describe('MentionTextarea focus and blur', () => {
   it('keeps a token typed-around when text is added after it', async () => {
     const wrapper = mountArea({ modelValue: T('e:e1') })
     await focus(wrapper)
-    await type(wrapper, '@hero很好')
+    await type(wrapper, '{{hero}}很好')
     await blur(wrapper)
     expect(emittedAt(wrapper)).toBe(`${T('e:e1')}很好`)
   })
@@ -313,49 +324,77 @@ describe('MentionTextarea alias menu', () => {
     await vi.waitFor(() => expect(wrapper.find('.mt-token').text()).toBe('林默'))
     await wrapper.find('.mt-mirror span:not(.mt-token)').trigger('mousedown')
     await flushPromises()
-    expect(text(wrapper)).toBe('@hero後')
+    expect(text(wrapper)).toBe('{{hero}}後')
   })
 })
 
 describe('MentionTextarea picker', () => {
-  it('lists every entry matching the name or the handle', async () => {
+  it('offers a plain @ or the braced mention after a typed @', async () => {
     const wrapper = mountArea()
     await focus(wrapper)
-    await type(wrapper, '@h')
-    expect(optionTexts(wrapper)).toEqual(['林默'])
-    await type(wrapper, '@n')
-    expect(optionTexts(wrapper)).toEqual(['沈舟'])
     await type(wrapper, '@')
+    expect(optionTexts(wrapper)).toEqual(['@', '{{…}}'])
+  })
+
+  it('lists every entry matching the name or the handle after {{', async () => {
+    const wrapper = mountArea()
+    await focus(wrapper)
+    await type(wrapper, '{{h')
+    expect(optionTexts(wrapper)).toEqual(['林默'])
+    await type(wrapper, '{{n')
+    expect(optionTexts(wrapper)).toEqual(['沈舟'])
+    await type(wrapper, '{{')
     expect(optionTexts(wrapper)).toEqual(['林默', '沈舟'])
   })
 
-  it('continues with the entry\'s alias keys after an entry is chosen, the plain entry first', async () => {
+  it('turns a typed @ into braces with the caret inside, then lists the entries', async () => {
     const wrapper = mountArea()
     await focus(wrapper)
-    await type(wrapper, '@h')
-    await press(wrapper, 'Enter')
-    expect(text(wrapper)).toBe('@hero')
-    expect(optionTexts(wrapper)).toEqual(['@hero', '師徒:ann'])
-    await press(wrapper, 'Enter')
-    expect(text(wrapper)).toBe('@hero')
-    expect(wrapper.find('.mt-picker').exists()).toBe(false)
-    await blur(wrapper)
-    expect(emittedAt(wrapper)).toBe(T('e:e1'))
-  })
-
-  it('lists every value of the chosen key with its position, and inserts the index', async () => {
-    const wrapper = mountArea()
-    await focus(wrapper)
-    await type(wrapper, '@hero:')
-    expect(optionTexts(wrapper)).toEqual(['@hero', '師徒:ann'])
+    await type(wrapper, '見 @')
     await press(wrapper, 'ArrowDown')
     await press(wrapper, 'Enter')
-    expect(text(wrapper)).toBe('@hero:師徒:ann:')
+    expect(text(wrapper)).toBe('見 {{}}')
+    expect(wrapper.find('textarea').element.selectionStart).toBe(4)
+    expect(optionTexts(wrapper)).toEqual(['林默', '沈舟'])
+  })
+
+  it('opens the entries at the caret with Ctrl+J, inside new braces', async () => {
+    const wrapper = mountArea({ modelValue: '好' })
+    await focus(wrapper)
+    await wrapper.find('textarea').trigger('keydown', { key: 'j', ctrlKey: true })
+    await flushPromises()
+    expect(text(wrapper)).toBe('{{}}好')
+    expect(wrapper.find('textarea').element.selectionStart).toBe(2)
+    expect(optionTexts(wrapper)).toEqual(['林默', '沈舟'])
+  })
+
+  it('continues with the relation kinds after an entry is chosen, the plain entry first', async () => {
+    const wrapper = mountArea()
+    await focus(wrapper)
+    await type(wrapper, '{{a')
+    await press(wrapper, 'Enter')
+    expect(text(wrapper)).toBe('{{ann:}}')
+    expect(optionTexts(wrapper)).toEqual(['{{ann}}', '師徒:hero'])
+    await press(wrapper, 'Enter')
+    expect(text(wrapper)).toBe('{{ann}}')
+    expect(wrapper.find('.mt-picker').exists()).toBe(false)
+    await blur(wrapper)
+    expect(emittedAt(wrapper)).toBe(T('e:e2'))
+  })
+
+  it('lists every value of the chosen kind with its position, and inserts the index', async () => {
+    const wrapper = mountArea()
+    await focus(wrapper)
+    await type(wrapper, '{{a')
+    await press(wrapper, 'Enter')
+    await press(wrapper, 'ArrowDown')
+    await press(wrapper, 'Enter')
+    expect(text(wrapper)).toBe('{{ann:師徒:hero:}}')
     expect(optionTexts(wrapper)).toEqual(['師父', '徒弟'])
     expect(wrapper.findAll('.mt-option small').map((s) => s.text())).toEqual(['1', '2'])
     await press(wrapper, 'ArrowDown')
     await press(wrapper, 'Enter')
-    expect(text(wrapper)).toBe('@hero:師徒:ann:2')
+    expect(text(wrapper)).toBe('{{ann:師徒:hero:2}}')
     await blur(wrapper)
     expect(emittedAt(wrapper)).toBe(T('a:e1:v2'))
   })
@@ -363,7 +402,7 @@ describe('MentionTextarea picker', () => {
   it('filters values by a typed index', async () => {
     const wrapper = mountArea()
     await focus(wrapper)
-    await type(wrapper, '@hero:師徒:ann:2')
+    await type(wrapper, '{{ann:師徒:hero:2')
     expect(optionTexts(wrapper)).toEqual(['徒弟'])
     await press(wrapper, 'Enter')
     await blur(wrapper)
@@ -384,18 +423,18 @@ describe('MentionTextarea picker', () => {
     const wrapper = mountArea()
     await focus(wrapper)
     await wrapper.find('textarea').trigger('compositionstart')
-    await type(wrapper, '@h', 2, true)
+    await type(wrapper, '{{h', 3, true)
     expect(wrapper.find('.mt-picker').exists()).toBe(false)
-    expect(text(wrapper)).toBe('@h')
+    expect(text(wrapper)).toBe('{{h')
   })
 
   it('does not advance the open picker on Enter during composition', async () => {
     const wrapper = mountArea()
     await focus(wrapper)
-    await type(wrapper, '@h')
+    await type(wrapper, '{{h')
     await wrapper.find('textarea').trigger('keydown', { key: 'Enter', isComposing: true })
     await flushPromises()
-    expect(text(wrapper)).toBe('@h')
+    expect(text(wrapper)).toBe('{{h')
     expect(wrapper.find('.mt-picker').exists()).toBe(true)
   })
 
@@ -403,7 +442,7 @@ describe('MentionTextarea picker', () => {
     const wrapper = mountArea()
     await focus(wrapper)
     await wrapper.find('textarea').trigger('compositionstart')
-    await type(wrapper, '@hero:師徒:ann:', undefined, true)
+    await type(wrapper, '{{ann:師徒:hero:', undefined, true)
     expect(wrapper.find('.mt-picker').exists()).toBe(false)
   })
 })

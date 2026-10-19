@@ -25,6 +25,7 @@ import {
 import { editModelOf, gapsOf, literalFor, storedOf, unanchorBeforeColon, type Literal } from '@/mention/literal'
 import { useToastStore } from '@/stores/toast'
 import { dimSpans, mirrorTail, spansOf, type Span } from '@/mention/spans'
+import { pickerAction } from '@/mention/pickerKeys'
 import MentionPicker from './MentionPicker.vue'
 import { useMentionPicker, type TextRange } from './useMentionPicker'
 import { useMentionResolution } from './useMentionResolution'
@@ -42,6 +43,8 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const label = useLabel()
+/** Text that may hold a literal: a legacy `@`, or a braced opener. Only these runs go to the backend on blur. */
+const LITERAL_START = /@|[{｛]{2}/
 
 interface AnchorOption {
   key: string
@@ -95,7 +98,7 @@ const listId = computed(() => `${props.inputId}-mentions`)
 const optionId = (i: number) => `${props.inputId}-mention-${i}`
 const menu = ref<AnchorMenu | null>(null)
 const picker = useMentionPicker({ field: wrap, replaceRange, anchorRange })
-const { open, items, active, pickerStyle, close, placePicker, refresh, accept, onKeydown } = picker
+const { open, items, active, pickerStyle, close, placePicker, refresh, accept, openBraces } = picker
 const activeId = computed(() => (open.value ? optionId(active.value) : undefined))
 
 let menuSeq = 0
@@ -229,7 +232,7 @@ async function storeFrom(snapshot: AnchoredText): Promise<string> {
   const edited = unanchorBeforeColon(snapshot)
   const runs = gapsOf(edited).map((run) => stripStray(run))
   try {
-    const converted = runs.some((run) => run.includes('@')) ? await convertLiteralMentions(runs) : runs
+    const converted = runs.some((run) => LITERAL_START.test(run)) ? await convertLiteralMentions(runs) : runs
     return storedOf(converted, edited.anchors)
   } catch (e) {
     useToastStore().pushError(e, labelNow('無法儲存提及', 'Could not save mentions'))
@@ -256,11 +259,11 @@ function closeMenu() {
   menuSeq++
 }
 
-/** Replaces the range with `text` and returns the caret after it. */
-function replaceRange(range: TextRange, text: string): number {
+/** Replaces the range with `text` and puts the caret at `at` in it. Returns the caret. */
+function replaceRange(range: TextRange, text: string, at = text.length): number {
   const before = model.value.display
   const display = before.slice(0, range.start) + text + before.slice(range.end)
-  const caret = range.start + text.length
+  const caret = range.start + at
   model.value = applyEdit(model.value, display, caret)
   writeArea(model.value.display, caret)
   return caret
@@ -322,6 +325,16 @@ function choose(option: AnchorOption) {
     },
   }
   commitStored(replaceToken(stored.value, m.index, option.ref))
+}
+
+/** Ctrl+J inserts a braced mention at the caret, also while the picker is closed. Other keys go to the picker. */
+function onKeydown(event: KeyboardEvent) {
+  if (pickerAction(event) === 'insert' && editing.value && area.value) {
+    event.preventDefault()
+    openBraces({ start: area.value.selectionStart, end: area.value.selectionEnd })
+    return
+  }
+  picker.onKeydown(event)
 }
 
 /**
