@@ -1,5 +1,5 @@
 import type { EntryMovePreview } from '@/api/world'
-import type { Event, EventInput, EventSide, Lane, Relation, RelationEnds } from '@/api/timeline'
+import type { Event, EventInput, Lane, Relation, RelationEnds } from '@/api/timeline'
 import type { Appearance, FirstAppearance, ManuscriptNode, WordCounts } from '@/api/manuscript'
 import type { EffectiveRuleset, RulesetInput } from '@/api/calendar'
 import type { GraphData, GraphSettingsPatch, GraphSettings } from '@/api/graph'
@@ -15,6 +15,7 @@ import { sceneOrder, type SampleWorld } from './fixtures'
 import { viewOf, withOverlayReads } from './overlay'
 import { entryRelationsInherit, entryRelationsInherited, entryRelationsRestore, entryRelationsRestorePreview, relationAliasAdd, relationAliasDelete, relationAliasRename, relationDelete, relationSetAliasesEnabled } from './inherit'
 import { entryNameOverrideClear, entryNameOverrideSet, eventOverridesApply } from './overrides'
+import { eventLinkCreate, eventLinkDelete, eventLinkList } from './eventLinks'
 
 export type Args = Record<string, unknown>
 export type Handler = (args: Args, world: SampleWorld) => unknown
@@ -465,15 +466,6 @@ const BASE_HANDLERS: Record<string, Handler> = {
     blocked: [],
   }),
   event_delete: () => undefined,
-  event_link_list: () => [],
-  event_link_create: (args) => ({
-    id: 'ln-new',
-    aEntryId: arg<string>(args, 'aEntryId'),
-    aSide: arg<EventSide>(args, 'aSide'),
-    bEntryId: arg<string>(args, 'bEntryId'),
-    bSide: arg<EventSide>(args, 'bSide'),
-  }),
-  event_link_delete: () => undefined,
   event_get: (args, world) => requireEvent(world, arg<string>(args, 'id')),
   events_list: (args, world) => {
     const laneId = arg<string | null>(args, 'laneId') ?? null
@@ -569,4 +561,7 @@ const BASE_HANDLERS: Record<string, Handler> = {
 export const HANDLERS: Record<string, Handler> = withOverlayReads({
   ...BASE_HANDLERS,
   event_overrides_apply: eventOverridesApply,
+  event_link_list: eventLinkList,
+  event_link_create: eventLinkCreate,
+  event_link_delete: eventLinkDelete,
 })

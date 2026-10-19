@@ -1,5 +1,5 @@
 import { ref, type Ref } from 'vue'
-import { applyEventOverrides, updateEvent, type EffectiveEvent, type Precision } from '@/api/timeline'
+import { applyEventOverrides, updateEvent, type EffectiveEvent, type EventWrite, type Precision } from '@/api/timeline'
 import { useLabel, labelNow } from '@/i18n/label'
 import { draftIssue, toInput, type OverridePlan } from '@/timeline/draft'
 import { createKeyedGate, describeSpan, draftForSpan, planDragSave, rangeIssue, type Span } from '@/timeline/drag'
@@ -13,6 +13,8 @@ export interface SpanSaveDeps {
   scale: Ref<Scale>
   reload: () => Promise<void>
   refreshSelected: (id: string) => void
+  /** Receives an own write's moved and blocked events, after the reload. */
+  onShift?: (write: EventWrite) => void
 }
 
 /** Saves an inherited event's plan in one call. A plan with nothing to set or clear writes nothing. */
@@ -63,10 +65,11 @@ export function useSpanSave(deps: SpanSaveDeps) {
       toast.push(labelNow(issue.zh, issue.en), 'error')
       return false
     }
+    let write: EventWrite | undefined
     try {
       const input = toInput(draftForSpan(item.event, span, laneId, precision))
       const plan = planDragSave(item, input)
-      if (plan.kind === 'update') await updateEvent(plan.id, input)
+      if (plan.kind === 'update') write = await updateEvent(plan.id, input)
       else await writeOverrides(plan)
     } catch (e) {
       toast.pushError(e)
@@ -74,6 +77,7 @@ export function useSpanSave(deps: SpanSaveDeps) {
       return false
     }
     await deps.reload()
+    if (write) deps.onShift?.(write)
     deps.refreshSelected(id)
     const [zh, en] = describeSpan(span, deps.scale.value)
     announcement.value = label(`已更新 ${zh}`, `Updated ${en}`)

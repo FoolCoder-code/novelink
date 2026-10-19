@@ -1,0 +1,97 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { EventLink } from '@/api/timeline'
+import TimelineLinkLayer from './TimelineLinkLayer.vue'
+
+type Box = { left: number; top: number; right: number; bottom: number }
+
+/** Rects come from a `data-box` attribute, so each test lays out its own timeline. */
+function boxOf(el: Element): Box {
+  const raw = el.getAttribute('data-box')
+  const [left, top, right, bottom] = raw ? raw.split(',').map(Number) : [0, 0, 0, 0]
+  return { left, top, right, bottom }
+}
+
+function rect(el: Element) {
+  const box = boxOf(el)
+  return { ...box, x: box.left, y: box.top, width: box.right - box.left, height: box.bottom - box.top, toJSON() {} }
+}
+
+function chip(id: string, box: string): HTMLElement {
+  const el = document.createElement('button')
+  el.className = 'nl-ev tlv__ev'
+  el.dataset.eventId = id
+  el.setAttribute('data-box', box)
+  return el
+}
+
+const link: EventLink = { id: 'l1', aEntryId: 'a', aSide: 'end', bEntryId: 'b', bSide: 'start' }
+
+let host: HTMLElement
+let viewport: HTMLElement
+
+beforeEach(() => {
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    return rect(this)
+  })
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+/** Mounts the layer inside a scroll area holding a viewport and chips, as the timeline does. */
+async function mountLayer(links: EventLink[], draggingId: string | null = null, chips: HTMLElement[] = []) {
+  const wrapper = mount(TimelineLinkLayer, { props: { links, draggingId } })
+  host = wrapper.element.parentElement as HTMLElement
+  viewport = document.createElement('div')
+  viewport.className = 'tlv__viewport'
+  viewport.setAttribute('data-box', '100,0,500,300')
+  host.append(viewport, ...chips)
+  await wrapper.setProps({ links: [...links] })
+  await flushPromises()
+  return wrapper
+}
+
+describe('TimelineLinkLayer', () => {
+  it('draws a curve from the end of one event to the start of the other', async () => {
+    const wrapper = await mountLayer([link], null, [chip('a', '150,20,200,40'), chip('b', '300,120,360,140')])
+    expect(wrapper.findAll('.tll__link').map((p) => p.attributes('d'))).toEqual([
+      'M 100 30 C 150 30, 150 130, 200 130',
+    ])
+  })
+
+  it('sizes itself to the viewport so nothing draws outside it', async () => {
+    const wrapper = await mountLayer([link], null, [chip('a', '150,20,200,40'), chip('b', '300,120,360,140')])
+    expect(wrapper.element.style.width).toBe('400px')
+  })
+
+  it('hides a link while either event is off screen', async () => {
+    const wrapper = await mountLayer([link], null, [chip('a', '150,20,200,40'), chip('b', '600,120,660,140')])
+    expect(wrapper.findAll('.tll__link')).toHaveLength(0)
+  })
+
+  it('hides a link when an event is filtered out of the view', async () => {
+    const wrapper = await mountLayer([link], null, [chip('a', '150,20,200,40')])
+    expect(wrapper.findAll('.tll__link')).toHaveLength(0)
+  })
+
+  it('anchors a dragged event to its drag ghost', async () => {
+    const ghost = document.createElement('div')
+    ghost.className = 'tlv__ghost tlv__ghost--move'
+    ghost.setAttribute('data-box', '250,220,310,240')
+    const wrapper = await mountLayer([link], 'b', [chip('a', '150,20,200,40'), chip('b', '300,120,360,140'), ghost])
+    expect(wrapper.findAll('.tll__link').map((p) => p.attributes('d'))).toEqual([
+      'M 100 30 C 125 30, 125 230, 150 230',
+    ])
+  })
+
+  it('redraws when a chip moves', async () => {
+    const wrapper = await mountLayer([link], null, [chip('a', '150,20,200,40'), chip('b', '300,120,360,140')])
+    const moved = host.querySelector<HTMLElement>('[data-event-id="b"]')!
+    moved.setAttribute('data-box', '600,120,660,140')
+    moved.setAttribute('style', 'left: 500px')
+    await flushPromises()
+    expect(wrapper.findAll('.tll__link')).toHaveLength(0)
+  })
+})

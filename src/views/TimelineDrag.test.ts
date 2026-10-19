@@ -5,6 +5,7 @@ import { h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import {
   applyEventOverrides,
+  listEventLinks,
   listEvents,
   listLanes,
   updateEvent,
@@ -125,6 +126,7 @@ beforeEach(() => {
   ])
   events = SCHEDULED()
   vi.mocked(listEvents).mockImplementation(async () => events)
+  vi.mocked(listEventLinks).mockResolvedValue([])
   vi.mocked(listEntries).mockResolvedValue([])
   vi.mocked(getManuscriptTree).mockResolvedValue([])
   vi.mocked(updateEvent).mockResolvedValue(evt('x', 'x', null, null, null).event)

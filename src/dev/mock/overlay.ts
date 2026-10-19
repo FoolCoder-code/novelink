@@ -1,4 +1,4 @@
-import type { EffectiveEvent, Event, Relation, RelationAlias, RelationEnds } from '@/api/timeline'
+import type { EffectiveEvent, Event, EventLink, Relation, RelationAlias, RelationEnds } from '@/api/timeline'
 import type { EntrySource } from '@/api/world'
 import type { EventEntry, SampleWorld } from './fixtures'
 import type { Args, Handler, MockIpcError } from './handlers'
@@ -25,6 +25,8 @@ export interface Overlay {
   entryNames: Map<string, string | null>
   /** Alias switch per relation, set by `relation_set_aliases_enabled`. Absent means the sample value. */
   aliasSwitches: Map<string, boolean>
+  /** Event links of the sample project, in creation order. */
+  eventLinks: EventLink[]
 }
 
 const overlays = new WeakMap<SampleWorld, Overlay>()
@@ -59,6 +61,7 @@ export function overlayOf(world: SampleWorld): Overlay {
     eventFields,
     entryNames: new Map(),
     aliasSwitches: new Map(),
+    eventLinks: [],
   }
   overlays.set(world, overlay)
   return overlay
