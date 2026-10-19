@@ -1583,12 +1583,27 @@ mod tests {
             .unwrap();
         assert_eq!((key.as_deref(), undeletable), (Some("event"), 1));
         assert_eq!(slot_names(&conn, &id), event_system_slots());
+        conn.execute_batch("PRAGMA user_version = 18").unwrap();
         migrate(&mut conn, Kind::Project).unwrap();
+        assert_eq!(type_id_named(&conn, "事件").as_deref(), Some(id.as_str()));
         assert_eq!(slot_names(&conn, &id), event_system_slots());
         assert_eq!(
             conn.query_row("SELECT count(*) FROM entry_types WHERE system_key IS NOT NULL", [], |r| r.get::<_, i64>(0)).unwrap(),
             1
         );
+    }
+
+    #[test]
+    fn version_nineteen_keeps_the_event_type_of_a_project_without_a_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = create_project(&dir.path().join("p.db"), "P", None).unwrap();
+        crate::db::types::seed_builtin_types(&conn).unwrap();
+        let id = type_id_named(&conn, "事件").expect("event type seeded");
+        conn.execute_batch("PRAGMA user_version = 18").unwrap();
+        migrate(&mut conn, Kind::Project).unwrap();
+        assert_eq!(type_id_named(&conn, "事件").as_deref(), Some(id.as_str()));
+        assert_eq!(slot_names(&conn, &id), event_system_slots());
+        assert_eq!(list_types_count(&conn), 5);
     }
 
     #[test]
