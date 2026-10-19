@@ -117,7 +117,7 @@ function setup(sync: boolean, extra: EffectiveEvent[] = [item('x', 'lunar')]) {
     lanes: ref<Lane[]>([lane('g1', 'gregorian'), lane('l1', 'lunar')]),
     events: ref<EffectiveEvent[]>([item('a', null, 'g1'), ...extra]),
     rulesets: ref<Ruleset[]>([GREGORIAN, LUNAR]),
-    scale: ref<'year' | 'month' | 'day' | 'hour' | 'quarter'>('year'),
+    scale: ref<'year' | 'month' | 'day' | 'hour'>('year'),
     zoom: ref(1),
     sync: ref(sync),
   }

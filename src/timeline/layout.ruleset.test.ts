@@ -59,10 +59,6 @@ describe('buildLayout on a 13-month, 20-hour calendar', () => {
     expect(ticks[25].position).toBeCloseTo(360 / 388, 12)
   })
 
-  it('ticks at quarter scale fall back to month', () => {
-    expect(layoutOn([point], 'quarter').ticks).toEqual(layoutOn([point], 'month').ticks)
-  })
-
   it('ticks at day scale mark each of the 388 days a year', () => {
     const { ticks } = layoutOn([point], 'day')
     expect(ticks).toHaveLength(3 * 388 + 1)

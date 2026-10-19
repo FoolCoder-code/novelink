@@ -156,12 +156,8 @@ describe('buildLayout scales', () => {
   it('zooms the axis with the scale and keeps ticks the same distance apart', () => {
     const events = [ev('a', 'A', d(415, 1), 'l1'), ev('b', 'B', d(416, 1), 'l1')]
     const year = buildLayout(events, lanes, 'year')
-    const quarter = buildLayout(events, lanes, 'quarter')
     const month = buildLayout(events, lanes, 'month')
-    expect(quarter.pxPerYear).toBe(4 * year.pxPerYear)
     expect(month.pxPerYear).toBe(12 * year.pxPerYear)
-    expect(quarter.ticks[1].position - quarter.ticks[0].position).toBeCloseTo(0.25)
-    expect(quarter.ticks[1].label).toBe('Y414 Q2')
     expect(month.ticks[1].label).toBe('Y414-02')
     expect(year.ticks.map((t) => t.label)).toEqual(['Y414', 'Y415', 'Y416', 'Y417'])
   })

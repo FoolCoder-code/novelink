@@ -105,7 +105,7 @@ describe('Gregorian ruleset', () => {
 describe('13-month ruleset with 20-hour days', () => {
   it('has 320 days and 6400 hours in a common year', () => {
     expect(yearHours(LUNAR)).toBe(6400)
-    expect(unitsPerYear(LUNAR)).toEqual({ year: 1, quarter: 4, month: 13, day: 320, hour: 6400 })
+    expect(unitsPerYear(LUNAR)).toEqual({ year: 1, month: 13, day: 320, hour: 6400 })
   })
 
   it('ignores the leap rule and uses the listed days', () => {

@@ -83,7 +83,6 @@ function stored(overrides: Partial<Event>, source: EffectiveEvent['source'] = 'o
 describe('dateAtUnit', () => {
   it('returns a complete date at the start of the unit, filling every finer slot', () => {
     expect(dateAtUnit(417, 'year')).toEqual(d(417, 1, 1, 0))
-    expect(dateAtUnit(417 * 4 + 2, 'quarter')).toEqual(d(417, 7, 1, 0))
     expect(dateAtUnit(417 * 12 + 11, 'month')).toEqual(d(417, 12, 1, 0))
     expect(dateAtUnit(indexAt(d(417, 3, 14), 'day'), 'day')).toEqual(d(417, 3, 14, 0))
     expect(dateAtUnit(indexAt(d(417, 3, 14, 5), 'hour'), 'hour')).toEqual(d(417, 3, 14, 5))
@@ -95,12 +94,6 @@ describe('dateAtUnit', () => {
     expect(dateAtUnit(indexAt(d(417, 4, 1), 'day'), 'day', d(417, 1, 1, 9))).toEqual(d(417, 4, 1, 9))
   })
 
-  it('keeps the offset of the month inside a quarter when the quarter is kept', () => {
-    expect(dateAtUnit(417 * 4 + 1, 'quarter', d(417, 3, 17, 9))).toEqual(d(417, 6, 17, 9))
-    expect(dateAtUnit(417 * 4 + 1, 'quarter', d(417, 1, 17, 9))).toEqual(d(417, 4, 17, 9))
-    expect(dateAtUnit(417 * 4 + 1, 'quarter', d(417, 2))).toEqual(d(417, 5, 1, 0))
-  })
-
   it('clamps a kept day to the length of the target month', () => {
     expect(dateAtUnit(416 * 12 + 1, 'month', d(416, 1, 31, 9))).toEqual(d(416, 2, 29, 9))
     expect(dateAtUnit(417 * 12 + 1, 'month', d(417, 1, 31, 9))).toEqual(d(417, 2, 28, 9))
@@ -109,7 +102,7 @@ describe('dateAtUnit', () => {
   })
 
   it('round-trips every unit of the coarse scales', () => {
-    for (const scale of ['month', 'quarter', 'year'] as Scale[]) {
+    for (const scale of ['month', 'year'] as Scale[]) {
       for (let unit = -5; unit < 40; unit++) expect(unitOfDate(dateAtUnit(unit, scale), scale)).toBe(unit)
     }
   })
@@ -128,7 +121,6 @@ describe('shiftDate and shiftSpan', () => {
     expect(shiftDate(from, 1, 'hour')).toEqual(d(417, 3, 17, 10))
     expect(shiftDate(from, 1, 'day')).toEqual(d(417, 3, 18, 0))
     expect(shiftDate(from, 1, 'month')).toEqual(d(417, 4, 1, 0))
-    expect(shiftDate(from, 1, 'quarter')).toEqual(d(417, 4, 1, 0))
     expect(shiftDate(from, 1, 'year')).toEqual(d(418, 1, 1, 0))
   })
 
@@ -137,7 +129,6 @@ describe('shiftDate and shiftSpan', () => {
     expect(shiftDate(from, 1, 'hour', true)).toEqual(d(417, 3, 17, 10))
     expect(shiftDate(from, 1, 'day', true)).toEqual(d(417, 3, 18, 9))
     expect(shiftDate(from, 1, 'month', true)).toEqual(d(417, 4, 17, 9))
-    expect(shiftDate(from, 1, 'quarter', true)).toEqual(d(417, 6, 17, 9))
     expect(shiftDate(from, 1, 'year', true)).toEqual(d(418, 3, 17, 9))
   })
 
@@ -181,7 +172,6 @@ describe('candidateSpan for a move', () => {
     const start = span(d(417, 3, 17, 9))
     expect(candidateSpan('move', start, 120, axis('hour'))).toEqual(span(d(417, 3, 17, 10)))
     expect(candidateSpan('move', start, 120, axis('day'))).toEqual(span(d(417, 3, 18, 0)))
-    expect(candidateSpan('move', start, 120, axis('quarter'), true)).toEqual(span(d(417, 6, 17, 9)))
     expect(candidateSpan('move', start, 120, axis('year'))).toEqual(span(d(418, 1, 1, 0)))
   })
 
@@ -619,9 +609,9 @@ describe('describeSpan', () => {
     expect(describeSpan(span(d(417, 3, 14, 0), d(418, 1, 1, 0)), 'month')[0]).toBe('Y417-03 → Y418-01 · 10 個月')
   })
 
-  it('uses the scale word for quarters and years and the singular for one unit', () => {
+  it('uses the scale word and the singular for one unit', () => {
     expect(describeSpan(span(d(417), d(419)), 'year')[0]).toBe('Y417 → Y419 · 2 年')
-    expect(describeSpan(span(d(417, 1), d(417, 4)), 'quarter')[1]).toBe('Y417-01 → Y417-04 · 1 quarter')
+    expect(describeSpan(span(d(417), d(418)), 'year')[1]).toBe('Y417 → Y418 · 1 year')
   })
 
   it('describes days and hours, and shows only the fields the scale resolves', () => {
@@ -660,7 +650,7 @@ function dropPlan(item: EffectiveEvent, scale: Scale, kind: DragKind, dx: number
   return { result, issue: rangeIssue(result.span) ?? draftIssue(draft), plan: planDragSave(item, toInput(draft, 'gregorian')) }
 }
 
-const DRAG_SCALES: Scale[] = ['hour', 'day', 'month', 'quarter', 'year']
+const DRAG_SCALES: Scale[] = ['hour', 'day', 'month', 'year']
 
 describe('planDragSave is one write', () => {
   it('moves an inherited range past its stored end in one valid set', () => {

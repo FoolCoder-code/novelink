@@ -18,8 +18,8 @@ import { precisionOf, unitIndex, unitOfDate, unitStart, type Scale } from './sca
 export const DRAG_THRESHOLD_PX = 4
 /** Largest year a drag may reach. Matches the year bounds of the event form. */
 export const MAX_YEAR = 99_999
-/** The scale a create drag snaps to. Quarter falls to month, and hour stays hour. */
-const FINER_SCALE: Record<Scale, Scale> = { year: 'month', quarter: 'month', month: 'day', day: 'hour', hour: 'hour' }
+/** The scale a create drag snaps to. Hour stays hour. */
+const FINER_SCALE: Record<Scale, Scale> = { year: 'month', month: 'day', day: 'hour', hour: 'hour' }
 
 /** The axis as drawn. `from` is the year at x = 0 and `pxPerYear` the zoomed width of one year. */
 export interface DragAxis {
@@ -70,14 +70,6 @@ export interface DragResult {
   datesChanged: boolean
 }
 
-/**
- * The scale that counts units on `ruleset`. Quarter is month unless the year has twelve months, as in scale.ts.
- * shortcut: a local copy of scale.ts's resolveScale, export that one instead when this file may touch scale.ts.
- */
-function unitScaleOn(scale: Scale, ruleset: Ruleset): Scale {
-  return scale === 'quarter' && ruleset.months.length !== 12 ? 'month' : scale
-}
-
 /** Lowers a day that its month does not have. A month past the ruleset's last counts as the last month. */
 function clampDayOn(date: EventDate, ruleset: Ruleset): EventDate {
   if (date.month === null || date.day === null) return date
@@ -93,14 +85,9 @@ export function dateAtUnit(unit: number, scale: Scale, fine: EventDate | null = 
   const start = unitStart(unit, scale, ruleset)
   const day = fine?.day ?? 1
   const hour = fine?.hour ?? 0
-  const resolved = unitScaleOn(scale, ruleset)
   if (scale === 'year') return clampDayOn({ year: start.year, month: fine?.month ?? 1, day, hour }, ruleset)
-  if (resolved === 'quarter') {
-    const monthInQuarter = ((fine?.month ?? 1) - 1) % 3
-    return clampDayOn({ year: start.year, month: (start.month ?? 1) + monthInQuarter, day, hour }, ruleset)
-  }
-  if (resolved === 'month') return clampDayOn({ year: start.year, month: start.month, day, hour }, ruleset)
-  if (resolved === 'day') return { ...start, hour }
+  if (scale === 'month') return clampDayOn({ year: start.year, month: start.month, day, hour }, ruleset)
+  if (scale === 'day') return { ...start, hour }
   return start
 }
 
@@ -429,7 +416,6 @@ const DURATION_WORDS: Record<Scale, { zh: string; en: [string, string] }> = {
   hour: { zh: '小時', en: ['hour', 'hours'] },
   day: { zh: '日', en: ['day', 'days'] },
   month: { zh: '個月', en: ['month', 'months'] },
-  quarter: { zh: '季', en: ['quarter', 'quarters'] },
   year: { zh: '年', en: ['year', 'years'] },
 }
 
@@ -445,7 +431,7 @@ export function describeSpan(span: Span, scale: Scale, ruleset: Ruleset = GREGOR
   const from = shown(span.start)
   if (!span.end) return [from, from]
   const units = unitOfDate(span.end, scale, ruleset) - unitOfDate(span.start, scale, ruleset)
-  const [zh, en] = durationOf(units, unitScaleOn(scale, ruleset))
+  const [zh, en] = durationOf(units, scale)
   const to = shown(span.end)
   return [`${from} → ${to} · ${zh}`, `${from} → ${to} · ${en}`]
 }

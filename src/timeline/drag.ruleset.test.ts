@@ -26,10 +26,6 @@ describe('dateAtUnit on a 13-month calendar', () => {
   it('keeps a day that month 2 of this calendar has, since its months are 30 days', () => {
     expect(dateAtUnit(1, 'month', at(0, 2, 30, 0), CAL)).toEqual(at(0, 2, 30, 0))
   })
-
-  it('treats quarter as month, since the year has thirteen months', () => {
-    expect(dateAtUnit(2, 'quarter', at(0, 2, 5, 0), CAL)).toEqual(at(0, 3, 5, 0))
-  })
 })
 
 describe('drag snapping on a 13-month calendar', () => {
@@ -51,10 +47,6 @@ describe('drag snapping on a 13-month calendar', () => {
 
   it('steps a keyboard move from day 30 of month 12 into a clamped day of month 13', () => {
     expect(keyboardSpan('move', point(at(0, 12, 30, 0)), 1, 'month', CAL)).toEqual({ start: at(0, 13, 28, 0), end: null })
-  })
-
-  it('steps a keyboard quarter move on thirteen months as a month move, and ends', () => {
-    expect(keyboardSpan('move', point(at(0, 2, 5, 0)), 1, 'quarter', CAL).start).toEqual(at(0, 3, 5, 0))
   })
 
   it('keeps a moved range duration counted in the calendar', () => {

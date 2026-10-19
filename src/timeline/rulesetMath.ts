@@ -19,7 +19,6 @@ export interface RulesetDate {
 /** Ticks per year for each timeline scale. Leap years are averaged in. */
 export interface UnitsPerYear {
   year: number
-  quarter: number
   month: number
   day: number
   hour: number
@@ -91,10 +90,10 @@ export function partsAtAbsolute(ruleset: Ruleset, offsetHours: number, hours: nu
   return dateAtIndex(ruleset, hours - offsetHours + indexAt(ruleset, ZERO_PARTS))
 }
 
-/** Ticks per year for each scale. A quarter is a quarter of the year, as in `scale.ts`. */
+/** Ticks per year for each scale. */
 export function unitsPerYear(ruleset: Ruleset): UnitsPerYear {
   const days = commonYearDays(ruleset) + (ruleset.leap === 'gregorian' ? 97 / 400 : 0)
-  return { year: 1, quarter: 4, month: ruleset.months.length, day: days, hour: days * ruleset.hoursPerDay }
+  return { year: 1, month: ruleset.months.length, day: days, hour: days * ruleset.hoursPerDay }
 }
 
 function commonYearDays(ruleset: Ruleset): number {
