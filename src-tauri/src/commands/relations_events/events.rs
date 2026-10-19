@@ -249,7 +249,7 @@ mod tests {
             None,
         )
         .unwrap();
-        let lane = lane_create_impl(&sessions, "g", "主線", "circle", None).unwrap();
+        let lane = lane_create_impl(&sessions, "g", "主線", "circle", None, "gregorian").unwrap();
         let e1 = add_event(
             &sessions,
             "g",
