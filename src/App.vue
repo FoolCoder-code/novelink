@@ -6,11 +6,12 @@ import CommandPalette from '@/components/palette/CommandPalette.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import SidebarFoot from '@/components/shell/SidebarFoot.vue'
 import StatusMessage from '@/components/StatusMessage.vue'
-import { useShortcut } from '@/composables/useShortcut'
+import { useKeybindShortcut, useShortcut } from '@/composables/useShortcut'
 import { setPickerKeyMap } from '@/mention/pickerKeys'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
-import { useKeybindsStore } from '@/stores/keybinds'
+import { type KeybindAction, PAGE_SWITCH_ACTIONS, type PageSwitchAction, useKeybindsStore } from '@/stores/keybinds'
+import { useConfirmStore } from '@/stores/confirm'
 import { usePageStatusStore } from '@/stores/pageStatus'
 import { usePaletteStore } from '@/stores/palette'
 import { useSessionStore } from '@/stores/session'
@@ -26,6 +27,7 @@ const db = useDbStore()
 const settings = useSettingsStore()
 const palette = usePaletteStore()
 const keybinds = useKeybindsStore()
+const confirm = useConfirmStore()
 const typeHealth = useTypeHealthStore()
 const pageStatus = usePageStatusStore()
 
@@ -73,7 +75,16 @@ function navigate(id: string) {
   if (item) void router.push(item.to)
 }
 
+/** Ctrl+1 to Ctrl+5 follow the nav rail; a confirmation keeps its own keys. */
+function switchPage(action: KeybindAction, event: KeyboardEvent) {
+  const item = nav.value.top[PAGE_SWITCH_ACTIONS.indexOf(action as PageSwitchAction)]
+  if (!item || dirty.confirmOpen || confirm.request) return
+  event.preventDefault()
+  navigate(item.id)
+}
+
 useShortcut('mod+k', openPalette)
+useKeybindShortcut(PAGE_SWITCH_ACTIONS, switchPage)
 </script>
 
 <template>
