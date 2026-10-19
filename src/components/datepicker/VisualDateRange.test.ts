@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -262,5 +264,13 @@ describe('VisualDateRange', () => {
     await yearInput(wrapper, 0).setValue('417')
     await yearInput(wrapper, 0).trigger('keydown', { key: 'Enter' })
     expect(emitted(wrapper).at(-1)).toMatchObject({ start: { year: 417 }, end: null })
+  })
+
+  it('splits the start and end tabs into two equal columns inside the panel', () => {
+    const css = readFileSync(join(process.cwd(), 'src/components/datepicker/VisualDateRange.vue'), 'utf8')
+    expect(css).toMatch(/\.vdr__tabs \{[^}]*display: grid/)
+    expect(css).toMatch(/\.vdr__tabs \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/)
+    expect(css).toMatch(/\.vdr \{[^}]*grid-template-columns: minmax\(0, 1fr\)/)
+    expect(css).toMatch(/\.vdr__side \{[^}]*grid-template-columns: minmax\(0, 1fr\)/)
   })
 })

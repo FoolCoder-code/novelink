@@ -191,12 +191,12 @@ const SIDES: { which: Side; zh: string; en: string }[] = [
 </template>
 
 <style scoped>
-.vdr { display: grid; gap: var(--space-3); min-width: 0; }
-.vdr__tabs { display: flex; gap: var(--space-1); }
-.vdr__tab { flex: 1 1 0; padding: var(--space-1) var(--space-2); color: var(--ink-muted); background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
+.vdr { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; }
+.vdr__tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1); min-width: 0; }
+.vdr__tab { min-width: 0; padding: var(--space-1) var(--space-2); color: var(--ink-muted); background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
 .vdr__tab[aria-selected='true'] { color: var(--ink); border-color: var(--border-strong); }
 .vdr__tab[aria-invalid='true'] { border-color: var(--danger); }
-.vdr__side { display: grid; gap: var(--space-2); align-content: start; min-width: 0; padding: var(--space-2); border: 1px solid transparent; border-radius: var(--radius-md); }
+.vdr__side { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); align-content: start; min-width: 0; padding: var(--space-2); border: 1px solid transparent; border-radius: var(--radius-md); }
 .vdr__side.is-invalid { border-color: var(--danger); }
 .vdr__dials { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .vdr__rules { display: grid; flex: 1 1 200px; gap: var(--space-2); min-width: 0; }
