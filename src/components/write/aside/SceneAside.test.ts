@@ -7,6 +7,7 @@ import { listEntrySummaries, type EntrySummary } from '@/api/summary'
 import { listDerivedAliases, type DerivedAlias } from '@/api/timeline'
 import { listSlots, listTypes, type EffectiveType, type Slot } from '@/api/world'
 import { CLOSE, OPEN } from '@/db/mentionToken'
+import { useInspectorStore } from '@/stores/inspector'
 import { lastSavedAt } from '@/stores/saveStamp'
 import { useToastStore } from '@/stores/toast'
 import SceneAside from './SceneAside.vue'
@@ -267,5 +268,47 @@ describe('SceneAside refresh and states', () => {
     await flushPromises()
     expect(getSceneAppearances).not.toHaveBeenCalled()
     expect(w.find('.nl-aside').exists()).toBe(false)
+  })
+})
+
+describe('SceneAside right panel', () => {
+  it('reports the open entry preview as panel content', async () => {
+    mountAside()
+    await flushPromises()
+    expect(useInspectorStore(pinia).hasContent).toBe(true)
+  })
+
+  it('reports no content for a scene with no entries', async () => {
+    vi.mocked(getSceneAppearances).mockResolvedValue([])
+    mountAside()
+    await flushPromises()
+    expect(useInspectorStore(pinia).hasContent).toBe(false)
+  })
+
+  it('closes the preview through the panel close and reports no content', async () => {
+    const w = mountAside()
+    await flushPromises()
+    useInspectorStore(pinia).close()
+    await flushPromises()
+    expect(w.find('.nl-aside__card').exists()).toBe(false)
+    expect(useInspectorStore(pinia).hasContent).toBe(false)
+  })
+
+  it('reports content again on the next row click', async () => {
+    const w = mountAside()
+    await flushPromises()
+    useInspectorStore(pinia).close()
+    await flushPromises()
+    await w.findAll('.nl-aside__row')[0].trigger('click')
+    await flushPromises()
+    expect(useInspectorStore(pinia).hasContent).toBe(true)
+  })
+
+  it('reports no content once the scene is left', async () => {
+    const w = mountAside()
+    await flushPromises()
+    w.unmount()
+    wrapper = null
+    expect(useInspectorStore(pinia).hasContent).toBe(false)
   })
 })
