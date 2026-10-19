@@ -40,7 +40,7 @@ import { formatDate, ordinal } from '@/timeline/date'
 import { draftFromEvent, draftIssue, emptyDraft, planSave, toInput, type EventDraft, type EventField } from '@/timeline/draft'
 import { ghostSpan } from '@/timeline/ghost'
 import { laneNeighbors } from '@/timeline/neighbors'
-import { buildLayout } from '@/timeline/layout'
+import { buildLayout, DEFAULT_ROW_PITCH, type LaneLayout } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
 import { laneMark, type LaneMark } from '@/timeline/lane'
 import { legendOrigins, originOf, type TimelineOrigin as Origin } from '@/timeline/origin'
@@ -232,7 +232,13 @@ const knownLaneIds = computed(() => new Set(lanes.value.map((lane) => lane.id)))
 function laneKeyOf(laneId: string | null): string {
   return laneId !== null && knownLaneIds.value.has(laneId) ? laneId : NONE_LANE
 }
-const visibleLanes = computed(() => layout.value.lanes.filter((lane) => !hiddenLanes.value.includes(laneKeyOf(lane.laneId))))
+/** An empty unassigned rail, for a draft that would be the rail's first event. */
+const EMPTY_NONE_RAIL: LaneLayout = { laneId: null, items: [], rows: 1, rowTops: [0], height: DEFAULT_ROW_PITCH }
+const visibleLanes = computed(() => {
+  const rails = [...layout.value.lanes]
+  if (draftGhost.value?.laneId === null && !rails.some((lane) => lane.laneId === null)) rails.push(EMPTY_NONE_RAIL)
+  return rails.filter((lane) => !hiddenLanes.value.includes(laneKeyOf(lane.laneId)))
+})
 const laneOptions = computed<LaneOption[]>(() => {
   const options: LaneOption[] = lanes.value.map((lane) => ({ key: lane.id, name: lane.name, origin: lane.origin }))
   if (layout.value.lanes.some((lane) => lane.laneId === null)) {
@@ -285,7 +291,15 @@ const ghost = computed(() => {
 /** The open form's draft, drawn on its lane. Null unless an event is being created or edited, or its schedule is not yet valid. */
 const draftGhost = computed(() =>
   mode.value === 'create' || mode.value === 'edit'
-    ? ghostSpan(draft.value, lanes.value, scale.value, zoom.value, windowStart.value, axisSpan.value.viewYears)
+    ? ghostSpan(
+        draft.value,
+        lanes.value,
+        scale.value,
+        zoom.value,
+        windowStart.value,
+        axisSpan.value.viewYears,
+        events.value.filter((e) => mode.value !== 'edit' || e.event.id !== selectedId.value),
+      )
     : null,
 )
 const draftTitle = computed(() => draft.value.title.trim() || label('新事件', 'New event'))
@@ -959,7 +973,7 @@ onMounted(async () => {
                 v-if="draftGhost && draftGhost.laneId === lane.laneId"
                 class="tlv__draft"
                 :class="`tlv__draft--${draftGhost.kind}`"
-                :style="{ left: `${draftGhost.left}px`, width: `${draftGhost.width}px` }"
+                :style="{ left: `${draftGhost.left}px`, width: `${draftGhost.width}px`, top: `${draftGhost.rowTop + 4}px` }"
               ><span class="tlv__draft-title">{{ draftTitle }}</span></div>
               <span
                 v-if="draftGhost && draftGhost.laneId === lane.laneId && draftGhost.outside === 'left'"
