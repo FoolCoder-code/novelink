@@ -226,3 +226,60 @@ describe('ghostSpan row on the unassigned rail', () => {
     expect(span(draftWith({ laneId: null }), 'year', 1, 400, 100, others)!.rowTop).toBe(2 * DEFAULT_ROW_PITCH)
   })
 })
+
+describe('ghostSpan packs against every overlap shape', () => {
+  const savedRange = (id: string, start: EventDate, end: EventDate): EffectiveEvent => {
+    const event = saved(id, 'l1', start).event
+    return { event: { ...event, end }, source: 'own', overriddenFields: [] }
+  }
+  const draftAt = (start: DateDraft, end: DateDraft | null = null) => draftWith({ laneId: 'l1', start, end: end ?? at(null) })
+  const rowOf = (ghost: ReturnType<typeof span>) => ghost!.rowTop / DEFAULT_ROW_PITCH
+
+  it('moves a ranged ghost that contains a point event onto a new row', () => {
+    const event = saved('p', 'l1', { year: 418, month: null, day: null, hour: null })
+    expect(rowOf(span(draftAt(at(417, 3, 14), at(420)), 'year', 1, 400, 100, [event]))).toBe(1)
+  })
+
+  it('moves a point ghost that sits inside a ranged event onto a new row', () => {
+    const event = savedRange('r', { year: 416, month: null, day: null, hour: null }, { year: 420, month: null, day: null, hour: null })
+    expect(rowOf(span(draftAt(at(418)), 'year', 1, 400, 100, [event]))).toBe(1)
+  })
+
+  it('moves a ranged ghost that contains a ranged event onto a new row', () => {
+    const event = savedRange('r', { year: 418, month: null, day: null, hour: null }, { year: 419, month: null, day: null, hour: null })
+    expect(rowOf(span(draftAt(at(417), at(420)), 'year', 1, 400, 100, [event]))).toBe(1)
+  })
+
+  it('moves a ranged ghost that partly overlaps an event at its start', () => {
+    const event = savedRange('r', { year: 417, month: null, day: null, hour: null }, { year: 420, month: null, day: null, hour: null })
+    expect(rowOf(span(draftAt(at(416), at(418)), 'year', 1, 400, 100, [event]))).toBe(1)
+  })
+
+  it('moves a ranged ghost that partly overlaps an event at its end', () => {
+    const event = savedRange('r', { year: 416, month: null, day: null, hour: null }, { year: 419, month: null, day: null, hour: null })
+    expect(rowOf(span(draftAt(at(418), at(421)), 'year', 1, 400, 100, [event]))).toBe(1)
+  })
+
+  it('moves a ranged ghost that matches an identical event span', () => {
+    const event = savedRange('r', { year: 417, month: null, day: null, hour: null }, { year: 419, month: null, day: null, hour: null })
+    expect(rowOf(span(draftAt(at(417), at(419)), 'year', 1, 400, 100, [event]))).toBe(1)
+  })
+
+  it('keeps a ghost on row 0 when a range only touches an event end to start', () => {
+    const event = savedRange('r', { year: 417, month: 3, day: 14, hour: null }, { year: 419, month: null, day: null, hour: null })
+    expect(rowOf(span(draftAt(at(416), at(417, 3, 14)), 'year', 1, 400, 100, [event]))).toBe(0)
+  })
+
+  it('moves a point ghost off a range it touches at the end, as a saved point would', () => {
+    const event = savedRange('r', { year: 416, month: null, day: null, hour: null }, { year: 417, month: 3, day: 14, hour: null })
+    expect(rowOf(span(draftAt(at(417, 3, 14)), 'year', 1, 400, 100, [event]))).toBe(1)
+  })
+
+  it('stacks a ghost below every event it contains, at the first row free for it', () => {
+    const others = [
+      savedRange('a', { year: 416, month: null, day: null, hour: null }, { year: 419, month: null, day: null, hour: null }),
+      saved('b', 'l1', { year: 417, month: null, day: null, hour: null }),
+    ]
+    expect(rowOf(span(draftAt(at(415), at(425)), 'year', 1, 400, 100, others))).toBe(2)
+  })
+})

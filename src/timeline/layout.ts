@@ -65,7 +65,8 @@ export interface TickWindow {
 /**
  * Lays out scheduled events on a year axis at the scale and zoom, one row group per lane. Unscheduled events are left
  * out. With a window, only the ticks in it are built, plus the unit on each edge. The row pitch is the distance between
- * the starts of stacked rows, never less than the rows' content needs.
+ * the starts of stacked rows, never less than the rows' content needs. `pending` packs after the saved events on its
+ * rail, so the saved rows stay where the real chips draw them.
  */
 export function buildLayout(
   events: EffectiveEvent[],
@@ -75,6 +76,7 @@ export function buildLayout(
   window?: TickWindow,
   rowPitch = DEFAULT_ROW_PITCH,
   ruleset: Ruleset = GREGORIAN,
+  pending: EffectiveEvent | null = null,
 ): TimelineLayout {
   const px = TICK_PX * ticksPerYearOn(scale, ruleset) * zoom
   const scheduled = events.filter((e) => e.event.start !== null)
@@ -86,15 +88,21 @@ export function buildLayout(
   const to = window ? Math.ceil(start + window.years) + 1 : (eventTo ?? 1)
 
   const knownLanes = new Set(lanes.map((lane) => lane.id))
+  const laneKey = (e: EffectiveEvent) => (e.event.laneId !== null && knownLanes.has(e.event.laneId) ? e.event.laneId : null)
   const byLane = new Map<string | null, EffectiveEvent[]>()
   for (const e of scheduled) {
-    const key = e.event.laneId !== null && knownLanes.has(e.event.laneId) ? e.event.laneId : null
+    const key = laneKey(e)
     byLane.set(key, [...(byLane.get(key) ?? []), e])
   }
+  const pendingLane = pending ? laneKey(pending) : undefined
 
-  const laneLayouts = lanes.map((lane) => layoutLane(lane.id, byLane.get(lane.id) ?? [], from, px, rowPitch, ruleset))
+  const laneLayouts = lanes.map((lane) =>
+    layoutLane(lane.id, byLane.get(lane.id) ?? [], from, px, rowPitch, ruleset, pendingLane === lane.id ? pending : null),
+  )
   const unlaned = byLane.get(null)
-  if (unlaned?.length) laneLayouts.push(layoutLane(null, unlaned, from, px, rowPitch, ruleset))
+  if (unlaned?.length || pendingLane === null) {
+    laneLayouts.push(layoutLane(null, unlaned ?? [], from, px, rowPitch, ruleset, pendingLane === null ? pending : null))
+  }
 
   const ticks = window ? windowTicks(start, window.years, scale, ruleset) : ticksBetween(from, to, scale, ruleset)
   return { from, to, start, eventFrom, eventTo, pxPerYear: px, width: (to - from) * px, ticks, lanes: laneLayouts }
@@ -137,10 +145,12 @@ function layoutLane(
   px: number,
   rowPitch: number,
   ruleset: Ruleset,
+  pending: EffectiveEvent | null,
 ): LaneLayout {
   const sorted = [...events].sort((a, b) => compareDates(a.event.start!, b.event.start!))
+  const ordered = pending ? [...sorted, pending] : sorted
   const rows: (PlacedEvent & { occupancy: Occupancy })[][] = []
-  const items = sorted.map((event) => {
+  const items = ordered.map((event) => {
     const { x, width, span } = measure(event, from, px, ruleset)
     const item = { event, x, width, span, row: 0, occupancy: occupancyOf(event, ruleset) }
     item.row = rows.findIndex((row) => row.every((other) => !clashes(item, other)))
