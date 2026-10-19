@@ -390,14 +390,14 @@ describe('TimelineView keyboard parity', () => {
   })
   it('keeps the event calendar when Alt+ArrowUp moves it to a lane of the same calendar', async () => {
     vi.mocked(listLanes).mockResolvedValue([
-      { rulesetId: 'rs-dune', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
-      { rulesetId: 'rs-dune', id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'own' },
+      { rulesetId: 'gregorian', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
+      { rulesetId: 'gregorian', id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'own' },
     ])
-    events = events.map((e) => (e.event.id === 'p' ? { ...e, event: { ...e.event, rulesetId: 'rs-dune' } } : e))
+    events = events.map((e) => (e.event.id === 'p' ? { ...e, event: { ...e.event, rulesetId: 'gregorian' } } : e))
     const { wrapper } = await mountView()
     await evButton(wrapper, '點').trigger('keydown', { key: 'ArrowUp', altKey: true })
     await flushPromises()
-    expect(updateEvent).toHaveBeenCalledWith('p', expect.objectContaining({ laneId: 'l1', rulesetId: 'rs-dune' }))
+    expect(updateEvent).toHaveBeenCalledWith('p', expect.objectContaining({ laneId: 'l1', rulesetId: 'gregorian' }))
   })
 
 })

@@ -52,6 +52,7 @@ import {
   type EventDraft,
   type EventField,
 } from '@/timeline/draft'
+import { gregorianEvents, isGregorianCalendar } from '@/timeline/calendarScope'
 import { ghostSpan } from '@/timeline/ghost'
 import { laneNeighbors } from '@/timeline/neighbors'
 import { buildLayout, DEFAULT_ROW_PITCH, type LaneLayout } from '@/timeline/layout'
@@ -164,8 +165,10 @@ const formLanes = computed(() => {
 /** The same-lane events either side of the selection. Both are null until an event is selected. */
 const neighbors = computed(() => laneNeighbors(events.value, selectedId.value ?? '', (laneId) => hiddenLanes.value.includes(laneKeyOf(laneId))))
 const laneNavHint = computed(() => (selected.value ? '' : labelNow('先選取一個事件', 'Select an event first')))
+/** The events the Gregorian timeline block lays out, drags and centres on. Other calendars stay in the event list. */
+const blockEvents = computed(() => gregorianEvents(events.value))
 const layout = computed(() =>
-  buildLayout(events.value, lanes.value, scale.value, zoom.value, { start: viewStart.value, years: viewportPx.value / (pxPerYear(scale.value) * zoom.value) }, timelineLayout.rowPitch),
+  buildLayout(blockEvents.value, lanes.value, scale.value, zoom.value, { start: viewStart.value, years: viewportPx.value / (pxPerYear(scale.value) * zoom.value) }, timelineLayout.rowPitch),
 )
 const axisSpan = computed<AxisSpan>(() => ({
   from: layout.value.from,
@@ -181,7 +184,7 @@ const visibleTicks = computed(() => {
   const hi = windowStart.value + axisSpan.value.viewYears + edge
   return layout.value.ticks.filter((t) => t.position >= lo && t.position <= hi)
 })
-const unscheduledAll = computed(() => events.value.filter((e) => e.event.start === null))
+const unscheduledAll = computed(() => blockEvents.value.filter((e) => e.event.start === null))
 const unscheduled = computed(() => sortEvents(unscheduledAll.value, sort.value))
 const panelOpen = computed(() => mode.value !== 'idle')
 const formMode = computed<EventFormMode>(() => (mode.value === 'idle' ? 'view' : mode.value))
@@ -226,7 +229,7 @@ const {
   onDragUp,
   onDragCancel,
 } = useDragController({
-  events,
+  events: blockEvents,
   lanes,
   layout,
   scale,
@@ -323,7 +326,7 @@ const ghost = computed(() => {
 
 /** The open form's draft, drawn on its lane. Null unless an event is being created or edited, or its schedule is not yet valid. */
 const draftGhost = computed(() =>
-  mode.value === 'create' || mode.value === 'edit'
+  (mode.value === 'create' || mode.value === 'edit') && isGregorianCalendar(draft.value.rulesetId)
     ? ghostSpan(
         draft.value,
         lanes.value,
@@ -331,7 +334,7 @@ const draftGhost = computed(() =>
         zoom.value,
         windowStart.value,
         axisSpan.value.viewYears,
-        events.value.filter((e) => mode.value !== 'edit' || e.event.id !== selectedId.value),
+        blockEvents.value.filter((e) => mode.value !== 'edit' || e.event.id !== selectedId.value),
       )
     : null,
 )
@@ -397,7 +400,7 @@ function scrollBy(units: number) {
 
 /** Scrolls the window so a scheduled event sits near its centre. Unscheduled events have no place on the axis. */
 function revealEvent(item: EffectiveEvent) {
-  if (item.event.start === null) return
+  if (item.event.start === null || !isGregorianCalendar(item.event.rulesetId)) return
   const target = ordinal(item.event.start) - axisSpan.value.viewYears / 2
   scrollBy(Math.round((target - windowStart.value) * ticksPerYear(scale.value)))
 }
