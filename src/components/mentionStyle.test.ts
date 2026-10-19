@@ -23,36 +23,39 @@ function tokenHex(theme: 'light' | 'dark', name: string): string {
   return match[1]!
 }
 
-describe('mention style rules', () => {
-  it('underline keeps the text colour and adds only a dotted line', () => {
-    const rule = readRule("[data-mention-style='underline']")
-    expect(rule).toMatch(/--mention-bg:\s*transparent/)
-    expect(rule).toMatch(/--mention-fg:\s*currentColor/)
-    expect(rule).toMatch(/--mention-deco:\s*underline dotted currentColor/)
+describe('mention switch rules', () => {
+  it('underline on adds a dotted line in the text colour, off removes it', () => {
+    expect(readRule("[data-mention-underline='on']")).toMatch(
+      /--mention-deco:\s*underline dotted currentColor/,
+    )
+    expect(readRule("[data-mention-underline='off']")).toMatch(/--mention-deco:\s*none/)
   })
 
-  it('tint uses the accent tint background, accent text and a dotted line', () => {
-    const rule = readRule("[data-mention-style='tint']")
-    expect(rule).toMatch(/--mention-bg:\s*var\(--accent-tint\)/)
-    expect(rule).toMatch(/--mention-fg:\s*var\(--accent-text\)/)
-    expect(rule).toMatch(/--mention-deco:\s*underline dotted var\(--accent-text\)/)
+  it('tint on uses the accent tint background, off uses none', () => {
+    expect(readRule("[data-mention-tint='on']")).toMatch(/--mention-bg:\s*var\(--accent-tint\)/)
+    expect(readRule("[data-mention-tint='off']")).toMatch(/--mention-bg:\s*transparent/)
   })
 
-  it('accent uses accent text with no background and no underline', () => {
-    const rule = readRule("[data-mention-style='accent']")
-    expect(rule).toMatch(/--mention-bg:\s*transparent/)
-    expect(rule).toMatch(/--mention-fg:\s*var\(--accent-text\)/)
-    expect(rule).toMatch(/--mention-deco:\s*none/)
+  it('accent on uses accent text, off keeps the text colour', () => {
+    expect(readRule("[data-mention-accent='on']")).toMatch(/--mention-fg:\s*var\(--accent-text\)/)
+    expect(readRule("[data-mention-accent='off']")).toMatch(/--mention-fg:\s*currentColor/)
   })
 
-  it('every style is read through the same token rule', () => {
+  it('each switch sets only its own variable, so the effects combine freely', () => {
+    expect(readRule("[data-mention-underline='on']")).not.toMatch(/--mention-(bg|fg):/)
+    expect(readRule("[data-mention-tint='on']")).not.toMatch(/--mention-(fg|deco):/)
+    expect(readRule("[data-mention-accent='on']")).not.toMatch(/--mention-(bg|deco):/)
+    expect(css).not.toMatch(/data-mention-\w+='(on|off)'\]\s*\[data-mention/)
+  })
+
+  it('every mention reads all three variables through the same token rule', () => {
     const token = readRule('.mt-token')
     expect(token).toMatch(/background:\s*var\(--mention-bg/)
     expect(token).toMatch(/color:\s*var\(--mention-fg/)
     expect(token).toMatch(/text-decoration:\s*var\(--mention-deco/)
   })
 
-  it('unresolved mentions keep the dashed danger underline in every style', () => {
+  it('unresolved mentions keep the dashed danger underline whatever the switches', () => {
     const missing = readRule('.mt-token.is-missing')
     expect(missing).toMatch(/color:\s*var\(--danger\)/)
     expect(missing).toMatch(/text-decoration:\s*underline dashed var\(--danger\)/)

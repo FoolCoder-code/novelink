@@ -1,29 +1,32 @@
-/* Text @mentions. The nearest data-mention-style sets the variables, so previews can carry their own style. */
-[data-mention-style='underline'] {
-  --mention-bg: transparent;
-  --mention-fg: currentColor;
+/* Text @mentions. Each switch is a data attribute on <html> or on a preview, and sets only its own variable. */
+[data-mention-underline='on'] {
   --mention-deco: underline dotted currentColor;
 }
-[data-mention-style='tint'] {
-  --mention-bg: var(--accent-tint);
-  --mention-fg: var(--accent-text);
-  --mention-deco: underline dotted var(--accent-text);
-}
-[data-mention-style='accent'] {
-  --mention-bg: transparent;
-  --mention-fg: var(--accent-text);
+[data-mention-underline='off'] {
   --mention-deco: none;
+}
+[data-mention-tint='on'] {
+  --mention-bg: var(--accent-tint);
+}
+[data-mention-tint='off'] {
+  --mention-bg: transparent;
+}
+[data-mention-accent='on'] {
+  --mention-fg: var(--accent-text);
+}
+[data-mention-accent='off'] {
+  --mention-fg: currentColor;
 }
 
 .mt-token {
   background: var(--mention-bg, transparent);
   color: var(--mention-fg, inherit);
-  text-decoration: var(--mention-deco, underline dotted currentColor);
+  text-decoration: var(--mention-deco, none);
   text-underline-offset: 3px;
   border-radius: 3px;
 }
 
-/* Unresolved mentions keep the dashed danger signal in every style. */
+/* Unresolved mentions keep the dashed danger signal whatever the switches. */
 .mt-token.is-missing {
   background: transparent;
   color: var(--danger);

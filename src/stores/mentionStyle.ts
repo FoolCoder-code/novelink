@@ -1,25 +1,44 @@
 import { defineStore } from 'pinia'
-import { ref, watch } from 'vue'
+import { reactive, watch } from 'vue'
 
-export const MENTION_STYLES = ['underline', 'tint', 'accent'] as const
+export type MentionEffects = { underline: boolean; tint: boolean; accent: boolean }
 
-export type MentionStyle = (typeof MENTION_STYLES)[number]
+const KEYS: Record<keyof MentionEffects, string> = {
+  underline: 'novelink.mentionUnderline',
+  tint: 'novelink.mentionTint',
+  accent: 'novelink.mentionAccent',
+}
+const LEGACY_KEY = 'novelink.mentionStyle'
+const DEFAULT_EFFECTS: MentionEffects = { underline: true, tint: false, accent: false }
+// The old single choice, as the equivalent switches.
+const LEGACY_EFFECTS = new Map<string, MentionEffects>([
+  ['underline', DEFAULT_EFFECTS],
+  ['tint', { underline: true, tint: true, accent: true }],
+  ['accent', { underline: false, tint: false, accent: true }],
+])
 
-const KEY = 'novelink.mentionStyle'
-const DEFAULT_STYLE: MentionStyle = 'underline'
-
-function isMentionStyle(value: unknown): value is MentionStyle {
-  return typeof value === 'string' && (MENTION_STYLES as readonly string[]).includes(value)
+function load(): MentionEffects {
+  const effects = { ...(LEGACY_EFFECTS.get(localStorage.getItem(LEGACY_KEY) ?? '') ?? DEFAULT_EFFECTS) }
+  for (const effect of Object.keys(KEYS) as (keyof MentionEffects)[]) {
+    const saved = localStorage.getItem(KEYS[effect])
+    if (saved !== null) effects[effect] = saved === 'true'
+  }
+  return effects
 }
 
 export const useMentionStyleStore = defineStore('mentionStyle', () => {
-  const saved = localStorage.getItem(KEY)
-  const choice = ref<MentionStyle>(isMentionStyle(saved) ? saved : DEFAULT_STYLE)
+  const effects = reactive<MentionEffects>(load())
 
   function apply() {
-    document.documentElement.dataset.mentionStyle = choice.value
+    const dataset = document.documentElement.dataset
+    dataset.mentionUnderline = effects.underline ? 'on' : 'off'
+    dataset.mentionTint = effects.tint ? 'on' : 'off'
+    dataset.mentionAccent = effects.accent ? 'on' : 'off'
+    for (const effect of Object.keys(KEYS) as (keyof MentionEffects)[]) {
+      localStorage.setItem(KEYS[effect], String(effects[effect]))
+    }
   }
-  watch(choice, (value) => { localStorage.setItem(KEY, value); apply() }, { immediate: true })
+  watch(effects, apply, { immediate: true })
 
-  return { choice }
+  return { effects }
 })
