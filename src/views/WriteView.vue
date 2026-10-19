@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
-import { Pencil } from 'lucide-vue-next'
+import { History, Pencil } from 'lucide-vue-next'
 import {
   createManuscriptNode,
   deleteManuscriptNode,
@@ -125,6 +125,14 @@ async function setMode(next: ViewMode) {
   if (next === 'edit') delete query.mode
   else query.mode = next
   await router.replace({ query })
+}
+
+/** Writes the pending edit first, so the history opens on the text as saved. */
+async function openHistory() {
+  const id = scene.value?.id
+  if (!id) return
+  await pageEditor.value?.settle()
+  await router.push(`/write/${id}/history`)
 }
 
 function defaultTitle(kind: NodeKind): string {
@@ -315,18 +323,24 @@ async function move(id: string, delta: number) {
             {{ crumb.title }}
           </li>
         </ol>
-        <div class="nl-seg" role="radiogroup" :aria-label="label('檢視模式', 'View mode')">
-          <button
-            v-for="option in modes"
-            :key="option.id"
-            type="button"
-            role="radio"
-            class="nl-seg__item"
-            :aria-checked="mode === option.id ? 'true' : 'false'"
-            @click="setMode(option.id)"
-          >
-            {{ option.name }}
+        <div class="nl-write__tools">
+          <button type="button" class="nl-btn nl-btn--secondary nl-btn--sm" @click="openHistory">
+            <History :size="14" aria-hidden="true" />
+            {{ label('版本歷程', 'History') }}
           </button>
+          <div class="nl-seg" role="radiogroup" :aria-label="label('檢視模式', 'View mode')">
+            <button
+              v-for="option in modes"
+              :key="option.id"
+              type="button"
+              role="radio"
+              class="nl-seg__item"
+              :aria-checked="mode === option.id ? 'true' : 'false'"
+              @click="setMode(option.id)"
+            >
+              {{ option.name }}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -393,6 +407,12 @@ async function move(id: string, delta: number) {
 
 .nl-write__crumbs li:last-child {
   color: var(--ink);
+}
+
+.nl-write__tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .nl-write__body {

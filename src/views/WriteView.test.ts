@@ -48,6 +48,7 @@ async function mountAt(path: string) {
     history: createMemoryHistory(),
     routes: [
       { path: '/write/:sceneId?', component: WriteView },
+      { path: '/write/:sceneId/history', component: { render: () => h('p') } },
       { path: '/elsewhere', component: { render: () => h('p') } },
     ],
   })
@@ -59,6 +60,13 @@ async function mountAt(path: string) {
   })
   await flushPromises()
   return wrapper
+}
+
+/** The version history entry button of the open scene. */
+function historyButton(): HTMLButtonElement {
+  return Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((item) =>
+    item.textContent?.trim().startsWith('版本歷程'),
+  )!
 }
 
 /** The segment control button whose label starts with this text. */
@@ -206,6 +214,31 @@ describe('WriteView page shell', () => {
     expect(vi.mocked(setManuscriptBody).mock.invocationCallOrder[0]!).toBeLessThan(
       vi.mocked(getManuscriptTree).mock.invocationCallOrder.at(-1)!,
     )
+  })
+
+  it('opens the version history of the open scene from the entry button', async () => {
+    await mountAt('/write/s1')
+    historyButton().click()
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/write/s1/history')
+  })
+
+  it('writes the pending edit before opening the version history', async () => {
+    await mountAt('/write/s1')
+    const field = document.querySelector<HTMLTextAreaElement>('textarea')!
+    field.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    field.value = '新的文字'
+    field.dispatchEvent(new Event('input'))
+    await flushPromises()
+    let pathWhenSaved = ''
+    vi.mocked(setManuscriptBody).mockImplementationOnce(async () => {
+      pathWhenSaved = router.currentRoute.value.path
+    })
+    historyButton().click()
+    await flushPromises()
+    expect(pathWhenSaved).toBe('/write/s1')
+    expect(router.currentRoute.value.path).toBe('/write/s1/history')
   })
 
   it('keeps the preview mode when another scene opens', async () => {
