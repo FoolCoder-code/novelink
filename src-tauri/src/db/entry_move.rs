@@ -11,6 +11,7 @@ use super::effective_entries::{effective_values, group_available};
 use super::relation_overlay::GROUP_RELATION_VIEW;
 use super::handle::{HANDLE_IN_USE, normalize_key};
 use super::ids::now_ms;
+use super::event_entries::{event_when, when_slot_of};
 use super::open::{DbError, Result, meta_get, open_group};
 use super::tx::begin_write;
 
@@ -19,6 +20,7 @@ pub const NOT_OWN: &str = "只能移到群組的條目是專案自有 Only proje
 pub const NOT_GROUP: &str =
     "只能移到專案的條目是群組條目 Only group entries can move to the project";
 pub const TYPE_ONLY_IN_PROJECT: &str = "類型只存在於此專案 The type exists only in this project";
+const CALENDAR_ONLY_IN_PROJECT: &str = "曆法只存在於此專案 The calendar exists only in this project";
 pub const ALREADY_IN_GROUP: &str = "條目已在群組中 The entry is already in the group";
 pub const SLOT_UNKNOWN: &str = "有值的欄位不在群組類型中，也不是專案欄位 A value's slot is neither in the group type nor a project slot";
 pub const RELATION_COLLIDES: &str = "專案已有同樣的關係 The project already has the same relation";
@@ -554,9 +556,29 @@ fn clear_marker(conn: &Connection, id: &str) -> Result<()> {
     Ok(())
 }
 
+/// A group cannot count the dates of an event on a calendar that only this project has.
+fn ensure_calendar_in_group(conn: &Connection, id: &str) -> Result<()> {
+    if when_slot_of(conn, id)?.is_none() {
+        return Ok(());
+    }
+    let Some(ruleset) = event_when(conn, id)?.ruleset_id else {
+        return Ok(());
+    };
+    let own: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM main.calendar_rulesets WHERE id = ?1)",
+        [&ruleset],
+        |r| r.get(0),
+    )?;
+    if own {
+        return Err(DbError::Invalid(CALENDAR_ONLY_IN_PROJECT.into()));
+    }
+    Ok(())
+}
+
 /// Moves an own entry into the group. `group` is a writable connection to the project's group file.
 pub fn move_to_group(conn: &Connection, group: &Connection, id: &str) -> Result<()> {
     require_group(conn)?;
+    ensure_calendar_in_group(conn, id)?;
     mark(conn, id, Direction::ToGroup)?;
     if let Err(e) = copy_to_group(conn, group, id) {
         let _ = clear_marker(conn, id);
