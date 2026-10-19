@@ -5,6 +5,8 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
+use crate::db::event_entries::{event_when, when_slot_of, INHERITED_TIME};
+use crate::db::event_links::{propagate_when, Propagation};
 use crate::db::effective_entries::{
     effective_aliases, effective_values, get_effective_entry, group_available, AliasOrigin,
     EffectiveAlias, EffectiveEntry, EffectiveValue, EntrySource, GROUP_ONLY,
@@ -49,6 +51,8 @@ pub struct EntrySaved {
     pub entry: EffectiveEntry,
     pub values: Vec<EffectiveValue>,
     pub aliases: Vec<EffectiveAlias>,
+    pub moved: Vec<String>,
+    pub blocked: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -511,6 +515,15 @@ pub fn save_entry(conn: &Connection, entry_id: &str, changes: &EntryChanges) -> 
 
     check_date_range_values(&tx, &changes.values)?;
     check_relation_values(&tx, entry_id, &changes.values)?;
+    let when_slot = when_slot_of(&tx, entry_id)?;
+    let touches_when = |c: &ValueChange| Some(c.slot_id.as_str()) == when_slot.as_deref();
+    let sets_when = changes.values.iter().any(|c| touches_when(c) && c.value_json.is_some());
+    if !own && sets_when {
+        return Err(DbError::Invalid(INHERITED_TIME.into()));
+    }
+    let moves_when = own && changes.values.iter().any(touches_when);
+    let before = if moves_when { Some(event_when(&tx, entry_id)?) } else { None };
+    let mut propagation = Propagation::default();
     if own {
         let mut changed = apply_own_values(&tx, entry_id, &changes.values)?;
         if let [alias] = desired.as_deref().unwrap_or_default() {
@@ -522,6 +535,10 @@ pub fn save_entry(conn: &Connection, entry_id: &str, changes: &EntryChanges) -> 
         if changed {
             touch_entry(&tx, entry_id)?;
         }
+        if let Some(before) = before {
+            let after = event_when(&tx, entry_id)?;
+            propagation = propagate_when(&tx, entry_id, &before, &after)?;
+        }
     } else {
         apply_overrides(&tx, entry_id, &changes.values)?;
     }
@@ -530,6 +547,8 @@ pub fn save_entry(conn: &Connection, entry_id: &str, changes: &EntryChanges) -> 
         entry: get_effective_entry(conn, entry_id)?,
         values: effective_values(conn, entry_id)?,
         aliases: effective_aliases(conn, entry_id)?,
+        moved: propagation.moved,
+        blocked: propagation.blocked,
     })
 }
 

@@ -15,6 +15,7 @@ use super::effective_entries::{
 };
 use super::effective_types::{find_system_slot, find_system_type};
 use super::entries::{create_entry_in, delete_entry, set_entry_name_in, touch_entry};
+use super::event_links::{propagate_when, Propagation};
 use super::event_placements::{
     clear_placement_override, has_overrides, set_placement, set_placement_override,
 };
@@ -74,6 +75,16 @@ pub struct EffectiveEvent {
     pub overridden_fields: Vec<String>,
 }
 
+/// An own event after a write, with the events the write moved and the ones it could not move.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventWrite {
+    #[serde(flatten)]
+    pub event: Event,
+    pub moved: Vec<String>,
+    pub blocked: Vec<String>,
+}
+
 /// Field names of the override API. Start, end and precision are overridden together.
 const OVERRIDABLE: [&str; 8] = [
     "title",
@@ -86,6 +97,7 @@ const OVERRIDABLE: [&str; 8] = [
     "participants",
 ];
 const DATE_FIELDS: [&str; 3] = ["start", "end", "precision"];
+pub(crate) const INHERITED_TIME: &str = "群組事件的時間不能在專案中改變 A group event's time cannot change in a project";
 const GROUP_EVENT_DELETE: &str =
     "群組事件不能在專案中刪除 Group events cannot be deleted in a project";
 
@@ -525,6 +537,19 @@ pub fn get_event(conn: &Connection, id: &str) -> Result<Event> {
     Ok(get_effective_event(conn, id)?.event)
 }
 
+/// The `when` slot of an event, or `None` for any other entry. Own and group events both count.
+pub(crate) fn when_slot_of(conn: &Connection, entry_id: &str) -> Result<Option<String>> {
+    let entry = match get_effective_entry(conn, entry_id) {
+        Ok(entry) => entry,
+        Err(DbError::NotFound(_)) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    if event_type_id(conn)?.as_deref() != Some(entry.type_id.as_str()) {
+        return Ok(None);
+    }
+    Ok(slots_of(conn, &entry.type_id)?.when)
+}
+
 /// The stored `when` value of an own event, with empty fields when none is stored.
 pub fn event_when(conn: &Connection, id: &str) -> Result<DateRange> {
     let (_, slots) = event_entry(conn, id)?;
@@ -544,6 +569,12 @@ pub fn event_when(conn: &Connection, id: &str) -> Result<DateRange> {
             ruleset_id: None,
         }),
     }
+}
+
+/// Writes the `when` value of an own event. Caller owns the transaction.
+pub(crate) fn write_when(tx: &Connection, entry_id: &str, range: &DateRange) -> Result<()> {
+    let (_, slots) = event_entry(tx, entry_id)?;
+    set_own_value(tx, entry_id, required(&slots.when)?, Some(to_json(range)?))
 }
 
 /// Writes an own value, or removes it with `None`. Caller owns the transaction.
@@ -608,7 +639,7 @@ pub fn create_event(conn: &Connection, input: &EventInput) -> Result<Event> {
 }
 
 /// Updates an own event in one transaction. A group event is read-only here.
-pub fn update_event(conn: &Connection, id: &str, input: &EventInput) -> Result<Event> {
+pub fn update_event(conn: &Connection, id: &str, input: &EventInput) -> Result<EventWrite> {
     validate(input)?;
     let tx = begin_write(conn)?;
     if get_effective_event(&tx, id)?.source != EventSource::Own {
@@ -617,11 +648,18 @@ pub fn update_event(conn: &Connection, id: &str, input: &EventInput) -> Result<E
     ensure_lane_exists(&tx, input.lane_id.as_deref())?;
     let type_id = event_type_id(&tx)?.ok_or_else(|| DbError::NotFound("event type".into()))?;
     let slots = slots_of(&tx, &type_id)?;
+    let before = event_when(&tx, id)?;
     set_entry_name_in(&tx, id, &input.title)?;
     write_fields(&tx, id, &slots, input)?;
     touch_entry(&tx, id)?;
+    let after = event_when(&tx, id)?;
+    let Propagation { moved, blocked } = propagate_when(&tx, id, &before, &after)?;
     tx.commit()?;
-    get_event(conn, id)
+    Ok(EventWrite {
+        event: get_event(conn, id)?,
+        moved,
+        blocked,
+    })
 }
 
 pub fn delete_event(conn: &Connection, id: &str) -> Result<()> {
@@ -740,6 +778,9 @@ pub fn apply_event_overrides(
     let partial = |n: usize| n != 0 && n != DATE_FIELDS.len();
     if partial(set_dates) || partial(clear_dates) {
         return Err(invalid("start, end and precision are overridden together"));
+    }
+    if set_dates == DATE_FIELDS.len() {
+        return Err(invalid(INHERITED_TIME));
     }
 
     let tx = begin_write(conn)?;
@@ -1016,9 +1057,9 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(updated.title, "New");
-        assert_eq!(updated.description.as_deref(), Some("new"));
-        assert_eq!(updated.start, Some(date(1200, None, None)));
+        assert_eq!(updated.event.title, "New");
+        assert_eq!(updated.event.description.as_deref(), Some("new"));
+        assert_eq!(updated.event.start, Some(date(1200, None, None)));
         assert_eq!(
             crate::db::entries::get_entry(&conn, &created.id)
                 .unwrap()
@@ -1106,9 +1147,6 @@ mod tests {
             &set_of(&[
                 ("title", "\"Duel\""),
                 ("laneId", &format!("\"{}\"", f.lane2)),
-                ("start", r#"{"year":1851,"month":1,"day":1,"hour":null}"#),
-                ("end", "null"),
-                ("precision", "\"day\""),
                 ("description", "\"d\""),
                 ("locationEntryId", "null"),
                 ("participants", "[]"),
@@ -1122,19 +1160,14 @@ mod tests {
             got.overridden_fields,
             [
                 "description",
-                "end",
                 "laneId",
                 "locationEntryId",
                 "participants",
-                "precision",
-                "start",
                 "title"
             ]
         );
         assert_eq!(got.event.title, "Duel");
         assert_eq!(got.event.lane_id.as_deref(), Some(f.lane2.as_str()));
-        assert_eq!(got.event.start, Some(date(1851, Some(1), Some(1))));
-        assert_eq!(got.event.end, None);
         assert_eq!(got.event.participants, Vec::<String>::new());
         assert_eq!(got.event.description.as_deref(), Some("d"));
 
@@ -1145,9 +1178,6 @@ mod tests {
             &[
                 "title",
                 "laneId",
-                "start",
-                "end",
-                "precision",
                 "locationEntryId",
                 "description",
                 "participants",
@@ -1452,7 +1482,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(updated.participants, vec![a]);
+        assert_eq!(updated.event.participants, vec![a]);
     }
 
     #[test]

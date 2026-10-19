@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::db::DbError;
 use crate::db::event_entries::{
-    EffectiveEvent, Event, EventInput, apply_event_overrides, create_event, delete_event,
+    EffectiveEvent, Event, EventInput, EventWrite, apply_event_overrides, create_event, delete_event,
     get_effective_event, list_events, list_unscheduled, update_event,
 };
 use crate::ipc_error::IpcError;
@@ -50,7 +50,7 @@ pub fn event_update_impl(
     label: &str,
     id: &str,
     input: &EventInput,
-) -> Result<Event, IpcError> {
+) -> Result<EventWrite, IpcError> {
     sessions.with(label, |s| Ok(update_event(s.conn(), id, input)?))
 }
 
@@ -93,7 +93,7 @@ pub fn event_update(
     state: tauri::State<'_, Sessions>,
     id: String,
     input: EventInput,
-) -> Result<Event, IpcError> {
+) -> Result<EventWrite, IpcError> {
     event_update_impl(&state, window.label(), &id, &input)
 }
 
@@ -219,7 +219,7 @@ mod tests {
         let created = event_create_impl(&sessions, "g", &scheduled("一", None, 1990)).unwrap();
         let updated =
             event_update_impl(&sessions, "g", &created.id, &scheduled("二", None, 1991)).unwrap();
-        assert_eq!(updated.title, "二");
+        assert_eq!(updated.event.title, "二");
         event_delete_impl(&sessions, "g", &created.id).unwrap();
         assert_eq!(
             event_get_impl(&sessions, "g", &created.id)
@@ -358,25 +358,65 @@ mod tests {
         );
 
         let set = set_of(&[
-            ("start", serde_json::json!({"year": 1991})),
-            ("end", Value::Null),
-            ("precision", serde_json::json!("year")),
             ("title", serde_json::json!("專案")),
+            ("description", serde_json::json!("說明")),
         ]);
         event_overrides_apply_impl(&sessions, "p", &group_event, &set, &[]).unwrap();
         let got = event_get_impl(&sessions, "p", &group_event).unwrap();
         assert_eq!(got.event.title, "專案");
-        assert_eq!(got.event.start.map(|d| d.year), Some(1991));
         assert_eq!(
             got.overridden_fields,
-            ["end", "precision", "start", "title"]
+            ["description", "title"]
         );
 
-        let clear = ["start", "end", "precision", "title"].map(String::from);
+        let clear = ["description", "title"].map(String::from);
         event_overrides_apply_impl(&sessions, "p", &group_event, &BTreeMap::new(), &clear).unwrap();
         let got = event_get_impl(&sessions, "p", &group_event).unwrap();
         assert_eq!(got.event.title, "群組");
         assert_eq!(got.source, crate::db::event_entries::EventSource::Group);
+    }
+
+    #[test]
+    fn project_refuses_time_overrides_of_group_events_but_allows_clearing() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
+        let group_event = add_event(&sessions, "g", scheduled("群組", None, 1990));
+        create_project_on(&sessions, "p", &path_str(&dir.path().join("p.db")), Some(&gpath));
+        let set = set_of(&[
+            ("start", serde_json::json!({"year": 1991, "month": null, "day": null, "hour": null})),
+            ("end", Value::Null),
+            ("precision", serde_json::json!("year")),
+        ]);
+        let err = event_overrides_apply_impl(&sessions, "p", &group_event, &set, &[]).unwrap_err();
+        assert_eq!(err.code, "invalid");
+        let clear = ["start", "end", "precision"].map(String::from);
+        event_overrides_apply_impl(&sessions, "p", &group_event, &BTreeMap::new(), &clear).unwrap();
+    }
+
+    #[test]
+    fn project_entry_save_refuses_a_time_override_of_a_group_event() {
+        let dir = TempDir::new().unwrap();
+        let sessions = Sessions::default();
+        let gpath = path_str(&dir.path().join("g.db"));
+        session_create_group_impl(&sessions, "g", &gpath, "G", true, None).unwrap();
+        let group_event = add_event(&sessions, "g", scheduled("群組", None, 1990));
+        create_project_on(&sessions, "p", &path_str(&dir.path().join("p.db")), Some(&gpath));
+        let when = sessions
+            .with("p", |s| Ok(crate::db::event_entries::when_slot_of(s.conn(), &group_event)?))
+            .unwrap()
+            .unwrap();
+        let changes = crate::db::save::EntryChanges {
+            values: vec![crate::db::save::ValueChange {
+                slot_id: when,
+                value_json: Some(r#"{"start":null,"end":null,"precision":null,"rulesetId":null}"#.into()),
+            }],
+            aliases: None,
+            handle: None,
+        };
+        let err = crate::commands::save::entry_save_impl(&sessions, "p", &group_event, &changes).unwrap_err();
+        assert_eq!(err.code, "invalid");
     }
 
     #[test]
