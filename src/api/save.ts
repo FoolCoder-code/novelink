@@ -28,6 +28,9 @@ export interface EntrySaved {
   entry: EffectiveEntry
   values: EffectiveValue[]
   aliases: EffectiveAlias[]
+  /** Event ids that a `when` change moved, and ids it could not move. Empty for other entries. */
+  moved?: string[]
+  blocked?: string[]
 }
 
 export interface SlotDraft {

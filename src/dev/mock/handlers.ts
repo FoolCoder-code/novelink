@@ -1,5 +1,5 @@
 import type { EntryMovePreview } from '@/api/world'
-import type { Event, EventInput, Lane, Relation, RelationEnds } from '@/api/timeline'
+import type { Event, EventInput, EventSide, Lane, Relation, RelationEnds } from '@/api/timeline'
 import type { Appearance, FirstAppearance, ManuscriptNode, WordCounts } from '@/api/manuscript'
 import type { EffectiveRuleset, RulesetInput } from '@/api/calendar'
 import type { GraphData, GraphSettingsPatch, GraphSettings } from '@/api/graph'
@@ -340,6 +340,8 @@ const BASE_HANDLERS: Record<string, Handler> = {
       entry,
       values: world.valuesByEntry[entry.id] ?? [],
       aliases: world.aliasesByEntry[entry.id] ?? [],
+      moved: [],
+      blocked: [],
     }
   },
   slots_save: (args, world) => world.slotsByType[arg<string>(args, 'typeId')] ?? [],
@@ -457,8 +459,21 @@ const BASE_HANDLERS: Record<string, Handler> = {
   entry_derived_aliases: (args, world) => world.derivedAliases[arg<string>(args, 'entryId')] ?? [],
 
   event_create: (args) => eventFromInput('ev-new', arg<EventInput>(args, 'input')),
-  event_update: (args) => eventFromInput(arg<string>(args, 'id'), arg<EventInput>(args, 'input')),
+  event_update: (args) => ({
+    ...eventFromInput(arg<string>(args, 'id'), arg<EventInput>(args, 'input')),
+    moved: [],
+    blocked: [],
+  }),
   event_delete: () => undefined,
+  event_link_list: () => [],
+  event_link_create: (args) => ({
+    id: 'ln-new',
+    aEntryId: arg<string>(args, 'aEntryId'),
+    aSide: arg<EventSide>(args, 'aSide'),
+    bEntryId: arg<string>(args, 'bEntryId'),
+    bSide: arg<EventSide>(args, 'bSide'),
+  }),
+  event_link_delete: () => undefined,
   event_get: (args, world) => requireEvent(world, arg<string>(args, 'id')),
   events_list: (args, world) => {
     const laneId = arg<string | null>(args, 'laneId') ?? null
