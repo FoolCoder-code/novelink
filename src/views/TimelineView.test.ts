@@ -88,10 +88,14 @@ const gregorianCalendar: EffectiveRuleset = {
   months: [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31].map((days, i) => ({ name: `${i + 1}月`, days })),
 }
 
-async function mountView(kind: 'project' | 'group' = 'project', groupStatus: 'attached' | null = null) {
+async function mountView(
+  kind: 'project' | 'group' = 'project',
+  groupStatus: 'attached' | null = null,
+  rulesets: EffectiveRuleset[] = [gregorianCalendar],
+) {
   const pinia = createPinia()
   setActivePinia(pinia)
-  useCalendarStore().rulesets = [gregorianCalendar]
+  useCalendarStore().rulesets = rulesets
   const toast = useToastStore()
   const pushError = vi.spyOn(toast, 'pushError')
   const push = vi.spyOn(toast, 'push')
@@ -278,8 +282,8 @@ describe('TimelineView create flow', () => {
     vi.mocked(listLanes).mockResolvedValue([{ rulesetId: 'rs-dune', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' }])
     const item = ev('a', 'A', day(415, null), 'l1')
     events = [{ ...item, event: { ...item.event, rulesetId: 'rs-dune', precision: 'year' } }]
-    const { wrapper } = await mountView()
-    await wrapper.find('.tlv__ev').trigger('click')
+    await mountView()
+    document.querySelector<HTMLElement>('#shell-sidebar .tls__row')!.click()
     await flushPromises()
     await inspector().find('button.nl-btn--secondary').trigger('click')
     await inspector().find('.tef input[type="text"]').setValue('A2')
@@ -297,8 +301,8 @@ describe('TimelineView create flow', () => {
     const laneValues = () => inspector().findAll('select[id$="-lane"] option').map((option) => (option.element as HTMLOptionElement).value)
     const item = ev('a', 'A', day(415, null), 'l1')
     events = [{ ...item, event: { ...item.event, rulesetId: 'rs-dune', precision: 'year' } }]
-    const { wrapper } = await mountView()
-    await wrapper.find('.tlv__ev').trigger('click')
+    await mountView()
+    document.querySelector<HTMLElement>('#shell-sidebar .tls__row')!.click()
     await flushPromises()
     await inspector().find('button.nl-btn--secondary').trigger('click')
     expect(laneValues()).toEqual(['', 'l1'])
@@ -1426,5 +1430,118 @@ describe('TimelineView resize cursor', () => {
 
   it('keeps the axis arrows inside the right edge', () => {
     expect(declarations('.tlv__row--axis > .tlv__nav--end')).toMatch(/padding-right: var\(--space-3\)/)
+  })
+})
+
+describe('TimelineView on a non-Gregorian calendar', () => {
+  const thirteenMonths: EffectiveRuleset = {
+    id: 'rs-13',
+    name: '十三月 Thirteen Moons',
+    hoursPerDay: 20,
+    minutesPerHour: 60,
+    leap: 'none',
+    origin: 'project',
+    offsetHours: 0,
+    yearHours: 13 * 28 * 20,
+    months: Array.from({ length: 13 }, (_, i) => ({ name: `${i + 1}月`, days: 28 })),
+  }
+  const moonLane = { rulesetId: 'rs-13', id: 'l13', name: '月軌', sort: 2, shape: 'circle' as const, color: null, origin: 'own' as const }
+  const mountThirteen = () => mountView('project', null, [gregorianCalendar, thirteenMonths])
+
+  /** A render or handler error that Vue only logs still fails the test, as does one that throws. */
+  async function noErrors(run: () => Promise<void>) {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      await run()
+      expect(logged).not.toHaveBeenCalled()
+    } finally {
+      logged.mockRestore()
+    }
+  }
+
+  beforeEach(() => {
+    vi.mocked(listLanes).mockResolvedValue([{ rulesetId: 'gregorian', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' }, moonLane])
+    const moon = ev('m13', '第十三月', day(417, 13, 5), 'l13')
+    events = [{ ...moon, event: { ...moon.event, rulesetId: 'rs-13' } }]
+  })
+
+  it('lays out and renders the view without an error', async () => {
+    await noErrors(async () => {
+      const { wrapper } = await mountThirteen()
+      expect(wrapper.find('[data-lane-key="l13"]').exists()).toBe(true)
+    })
+  })
+
+  it('draws no ghost and no centring for a 13-month draft, and creates it on that calendar', async () => {
+    await noErrors(async () => {
+      const { wrapper, pushError } = await mountThirteen()
+      await wrapper.find('.nl-btn--primary').trigger('click')
+      await flushPromises()
+      const before = (wrapper.find('.tlv__track--axis').element as HTMLElement).style.transform
+      await inspector().find('select[id$="-calendar"]').setValue('rs-13')
+      await setPart(0, 'year', 417)
+      await setPart(0, 'month', 12)
+      await setPart(0, 'day', 5)
+      expect(wrapper.find('.tlv__draft').exists()).toBe(false)
+      expect((wrapper.find('.tlv__track--axis').element as HTMLElement).style.transform).toBe(before)
+      expect(pushError).not.toHaveBeenCalled()
+
+      await inspector().find('.tef input[type="text"]').setValue('新月')
+      await inspector().find('.tef').trigger('submit')
+      await flushPromises()
+      expect(createEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ title: '新月', rulesetId: 'rs-13', start: { year: 417, month: 12, day: 5, hour: null } }),
+      )
+    })
+  })
+
+  it('keeps the event in the sidebar list, filters it by calendar, and opens it', async () => {
+    await noErrors(async () => {
+      const { wrapper } = await mountThirteen()
+      const rows = () => document.querySelectorAll('#shell-sidebar .tls__row')
+      expect(rows()).toHaveLength(1)
+      const calendarFilter = document.querySelector<HTMLSelectElement>('#shell-sidebar select[aria-label^="曆法"]')!
+      calendarFilter.value = 'gregorian'
+      calendarFilter.dispatchEvent(new Event('change'))
+      await flushPromises()
+      expect(rows()).toHaveLength(0)
+      calendarFilter.value = 'rs-13'
+      calendarFilter.dispatchEvent(new Event('change'))
+      await flushPromises()
+      rows()[0]!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await flushPromises()
+      expect(inspector().find('.tef').exists()).toBe(true)
+      wrapper.unmount()
+    })
+  })
+
+  it('does not move the event when a drag is aimed at its chip', async () => {
+    await noErrors(async () => {
+      const { wrapper } = await mountThirteen()
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+        left: 0, top: 0, right: 2000, bottom: 200, width: 2000, height: 200, x: 0, y: 0, toJSON: () => ({}),
+      } as DOMRect)
+      // A move past the drag threshold but inside one unit completes the event's own month 13 date.
+      for (const x of [246, 600]) {
+        const chip = wrapper.find('[data-lane-key="l13"] .tlv__ev')
+        if (!chip.exists()) break
+        for (const type of ['pointerdown', 'pointermove', 'pointerup'] as const) {
+          chip.element.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX: type === 'pointerdown' ? 240 : x, clientY: 10 }))
+          await flushPromises()
+        }
+      }
+      expect(updateEvent).not.toHaveBeenCalled()
+      expect(wrapper.find('.tlv__ghost--move').exists()).toBe(false)
+    })
+  })
+
+  it('does not move the event with Alt+arrow from its chip, and writes nothing', async () => {
+    await noErrors(async () => {
+      const { wrapper } = await mountThirteen()
+      const chip = wrapper.find('[data-lane-key="l13"] .tlv__ev')
+      if (chip.exists()) await chip.trigger('keydown', { key: 'ArrowRight', altKey: true })
+      await flushPromises()
+      expect(updateEvent).not.toHaveBeenCalled()
+    })
   })
 })
