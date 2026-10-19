@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
-use super::calendar::{DateTimeParts, Origin, get_ruleset, gregorian, validate_datetime};
+use super::calendar::{DateTimeParts, Origin, Part, Ruleset, ViolationCode, get_ruleset, validate_datetime};
 use super::effective_events::list_effective_lanes;
 use super::event_placements::has_overrides;
 use super::handle::normalize_nfc;
@@ -213,26 +213,21 @@ pub fn reorder_lanes(conn: &Connection, ids_in_order: &[&str]) -> Result<()> {
     Ok(())
 }
 
-fn validate_date(d: &EventDate) -> Result<()> {
-    if d.month.is_some_and(|m| !(1..=12).contains(&m)) {
-        return Err(invalid("month must be 1..=12"));
-    }
-    if d.day.is_some_and(|x| !(1..=31).contains(&x)) {
-        return Err(invalid("day must be 1..=31"));
-    }
-    if d.month.is_some() && d.day.is_some() {
-        let parts = DateTimeParts {
-            year: Some(d.year),
-            month: d.month,
-            day: d.day,
-            ..DateTimeParts::default()
-        };
-        if !validate_datetime(&gregorian(), &parts).is_empty() {
-            return Err(invalid("該月沒有這一天 The month has no such day"));
-        }
-    }
-    if d.hour.is_some_and(|h| !(0..=23).contains(&h)) {
-        return Err(invalid("hour must be 0..=23"));
+fn validate_date(ruleset: &Ruleset, d: &EventDate) -> Result<()> {
+    let parts = DateTimeParts {
+        year: Some(d.year),
+        month: d.month,
+        day: d.day,
+        hour: d.hour,
+        minute: None,
+    };
+    if let Some(violation) = validate_datetime(ruleset, &parts).first() {
+        return Err(invalid(match violation.part {
+            Part::Month => "month is not in the calendar 月份不在曆法中",
+            Part::Day if violation.code == ViolationCode::NeedsMonth => "month is required when day or hour is set",
+            Part::Day => "該月沒有這一天 The month has no such day",
+            _ => "hour is not in the calendar 時數不在曆法中",
+        }));
     }
     if d.month.is_none() && (d.day.is_some() || d.hour.is_some()) {
         return Err(invalid("month is required when day or hour is set"));
@@ -264,15 +259,16 @@ pub(crate) fn date_key(d: &EventDate) -> (i64, i64, i64, i64) {
     )
 }
 /// Rules shared by events and DATE_RANGE slot values: a set precision is no finer than the start's
-/// fields, an end needs a start, and the end is not before the start.
+/// fields, an end needs a start, and the end is not before the start. Dates are checked on `ruleset`.
 pub(crate) fn validate_span(
+    ruleset: &Ruleset,
     start: Option<&EventDate>,
     end: Option<&EventDate>,
     precision: Option<Precision>,
 ) -> Result<()> {
     match start {
         Some(start) => {
-            validate_date(start)?;
+            validate_date(ruleset, start)?;
             if precision.is_some_and(|p| p > finest_precision(start)) {
                 return Err(invalid("precision is finer than the given fields"));
             }
@@ -287,7 +283,7 @@ pub(crate) fn validate_span(
         }
     }
     if let (Some(start), Some(end)) = (start, end) {
-        validate_date(end)?;
+        validate_date(ruleset, end)?;
         if date_key(end) < date_key(start) {
             return Err(invalid("end is before start"));
         }

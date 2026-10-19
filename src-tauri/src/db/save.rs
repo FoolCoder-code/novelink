@@ -274,7 +274,7 @@ fn normalize_date_range_values(conn: &Connection, values: &[ValueChange]) -> Res
             continue;
         };
         if slot_row(conn, &change.slot_id)?.is_some_and(|(kind, _)| kind == SlotKind::DateRange.as_str()) {
-            change.value_json = Some(normalize_date_range_json(json)?);
+            change.value_json = Some(normalize_date_range_json(conn, json)?);
         }
     }
     Ok(values)
