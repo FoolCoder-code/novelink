@@ -9,7 +9,7 @@ use super::handle::{
     MAX_HANDLE_GRAPHEMES, fallback_handle, normalize_key, sanitize, unique_handle,
 };
 use super::open::{DbError, Kind, Result};
-use super::types::upgrade_event_type;
+use super::types::{ensure_event_type, upgrade_event_type};
 
 macro_rules! common_ddl {
     () => {
@@ -518,6 +518,21 @@ fn upgrade_v15_project(tx: &Transaction) -> Result<()> {
     Ok(())
 }
 
+/// Project version 19: the project's own event type. An attached project has none otherwise, and
+/// needs one while its group is unavailable. A new file has no meta id: `create_project` and
+/// `seed_builtin_types` add its types.
+fn upgrade_v19_project(tx: &Transaction) -> Result<()> {
+    let existing: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM meta WHERE key = 'id')",
+        [],
+        |r| r.get(0),
+    )?;
+    if !existing {
+        return Ok(());
+    }
+    ensure_event_type(tx)
+}
+
 fn upgrade_v9_group(tx: &Transaction) -> Result<()> {
     tx.execute_batch(V15_SHARED)?;
     upgrade_event_type(tx)
@@ -542,6 +557,7 @@ pub const PROJECT_MIGRATIONS: &[Step] = &[
     Step::Sql(V16_PROJECT),
     Step::Sql(V17_PROJECT),
     Step::Sql(EVENT_LINKS),
+    Step::Rust(upgrade_v19_project),
 ];
 
 /// Version 1 = shared DDL plus the group-only tables. Version 2 = unique indexes.
@@ -556,6 +572,7 @@ pub const PROJECT_MIGRATIONS: &[Step] = &[
 /// Version 15 (project) and 9 (group) = type flags, system keys, DATE_RANGE slots, event placements.
 /// Version 17 (project) and 11 (group) = relation alias switch.
 /// Version 18 (project) and 12 (group) = event links.
+/// Version 19 (project) = the project's own event type.
 pub const GROUP_MIGRATIONS: &[Step] = &[
     Step::Sql(concat!(common_ddl!(), group_ddl!())),
     Step::Sql(shared_v2_ddl!()),
@@ -718,9 +735,9 @@ mod tests {
         migrate(&mut g, Kind::Group).unwrap();
         assert_eq!(version(&g), 12);
         let mut p = create_project(&dir.path().join("p.db"), "P", None).unwrap();
-        assert_eq!(version(&p), 18);
+        assert_eq!(version(&p), 19);
         migrate(&mut p, Kind::Project).unwrap();
-        assert_eq!(version(&p), 18);
+        assert_eq!(version(&p), 19);
     }
 
     #[test]
@@ -954,8 +971,8 @@ mod tests {
                 (a.join().unwrap(), b.join().unwrap())
             });
             let (a, b) = (a.unwrap(), b.unwrap());
-            assert_eq!(version(&a), 18);
-            assert_eq!(version(&b), 18);
+            assert_eq!(version(&a), 19);
+            assert_eq!(version(&b), 19);
             assert_eq!(handles(&a), handles(&b));
         }
     }
@@ -1061,8 +1078,8 @@ mod tests {
                 });
                 (a.join().unwrap(), b.join().unwrap())
             });
-            assert_eq!(version(&a.unwrap()), 18);
-            assert_eq!(version(&b.unwrap()), 18);
+            assert_eq!(version(&a.unwrap()), 19);
+            assert_eq!(version(&b.unwrap()), 19);
         }
     }
 
@@ -1175,7 +1192,7 @@ mod tests {
         let mut conn = v10_project_with_additions(&path);
         migrate(&mut conn, Kind::Project).unwrap();
         assert!(!table_names(&conn).contains("entry_alias_additions"));
-        assert_eq!(version(&conn), 18);
+        assert_eq!(version(&conn), 19);
         let index_exists: i64 = conn
             .query_row(
                 "SELECT count(*) FROM sqlite_master WHERE name LIKE 'entry_alias_additions%'",
@@ -1227,7 +1244,7 @@ mod tests {
         migrate(&mut conn, Kind::Project).unwrap();
         drop(conn);
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 18);
+        assert_eq!(version(&conn), 19);
         assert_eq!(
             conn.query_row("SELECT count(*) FROM entry_aliases", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
@@ -1530,11 +1547,95 @@ mod tests {
             )
             .unwrap();
         migrate(&mut attached, Kind::Project).unwrap();
-        assert_eq!(type_id_named(&attached, "事件"), None);
+        assert!(type_id_named(&attached, "事件").is_some());
         assert_eq!(
             attached.query_row("SELECT count(*) FROM entry_types WHERE system_key IS NOT NULL", [], |r| r.get::<_, i64>(0)).unwrap(),
-            0
+            1
         );
+    }
+
+    /// A project at version 18 with no system event type, attached to `gid` (the group is not opened).
+    fn attached_v18_without_event_type(path: &Path) -> Connection {
+        drop(create_project(path, "P", Some(("gid", "/missing/g.db"))).unwrap());
+        let conn = open_project(path).unwrap().0;
+        conn.execute_batch(
+            "DELETE FROM slots WHERE system_key IS NOT NULL;
+             DELETE FROM entry_types WHERE system_key IS NOT NULL;
+             PRAGMA user_version = 18;",
+        )
+        .unwrap();
+        conn
+    }
+
+    #[test]
+    fn version_nineteen_seeds_the_project_event_type_of_an_attached_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = attached_v18_without_event_type(&dir.path().join("p.db"));
+        migrate(&mut conn, Kind::Project).unwrap();
+        assert_eq!(version(&conn), 19);
+        let id = type_id_named(&conn, "事件").expect("event type seeded");
+        let (key, undeletable): (Option<String>, i64) = conn
+            .query_row(
+                "SELECT system_key, undeletable FROM entry_types WHERE id = ?1",
+                [&id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((key.as_deref(), undeletable), (Some("event"), 1));
+        assert_eq!(slot_names(&conn, &id), event_system_slots());
+        conn.execute_batch("PRAGMA user_version = 18").unwrap();
+        migrate(&mut conn, Kind::Project).unwrap();
+        assert_eq!(type_id_named(&conn, "事件").as_deref(), Some(id.as_str()));
+        assert_eq!(slot_names(&conn, &id), event_system_slots());
+        assert_eq!(
+            conn.query_row("SELECT count(*) FROM entry_types WHERE system_key IS NOT NULL", [], |r| r.get::<_, i64>(0)).unwrap(),
+            1
+        );
+    }
+
+    #[test]
+    fn version_nineteen_keeps_the_event_type_of_a_project_without_a_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = create_project(&dir.path().join("p.db"), "P", None).unwrap();
+        crate::db::types::seed_builtin_types(&conn).unwrap();
+        let id = type_id_named(&conn, "事件").expect("event type seeded");
+        conn.execute_batch("PRAGMA user_version = 18").unwrap();
+        migrate(&mut conn, Kind::Project).unwrap();
+        assert_eq!(type_id_named(&conn, "事件").as_deref(), Some(id.as_str()));
+        assert_eq!(slot_names(&conn, &id), event_system_slots());
+        assert_eq!(list_types_count(&conn), 5);
+    }
+
+    #[test]
+    fn version_nineteen_keeps_a_user_type_named_event_and_adds_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = attached_v18_without_event_type(&dir.path().join("p.db"));
+        conn.execute_batch(
+            "INSERT INTO entry_types (id, name, color, shape, sort) VALUES ('u1', '事件', 'entity-event', 'rounded-square', 0);",
+        )
+        .unwrap();
+        migrate(&mut conn, Kind::Project).unwrap();
+        let (key, undeletable): (Option<String>, i64) = conn
+            .query_row("SELECT system_key, undeletable FROM entry_types WHERE id = 'u1'", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap();
+        assert_eq!((key, undeletable), (None, 0));
+        let seeded = conn
+            .query_row("SELECT id FROM entry_types WHERE system_key = 'event'", [], |r| r.get::<_, String>(0))
+            .unwrap();
+        assert_ne!(seeded, "u1");
+    }
+
+    #[test]
+    fn new_project_files_leave_the_event_type_to_their_creator() {
+        let dir = tempfile::tempdir().unwrap();
+        let plain = create_project(&dir.path().join("p.db"), "P", None).unwrap();
+        assert_eq!(list_types_count(&plain), 0);
+        let attached = create_project(&dir.path().join("a.db"), "P", Some(("gid", "/missing/g.db"))).unwrap();
+        assert_eq!(list_types_count(&attached), 1);
+    }
+
+    fn list_types_count(conn: &Connection) -> i64 {
+        conn.query_row("SELECT count(*) FROM entry_types", [], |r| r.get(0)).unwrap()
     }
 
     #[test]
@@ -1570,7 +1671,7 @@ mod tests {
         drop(conn);
 
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 18);
+        assert_eq!(version(&conn), 19);
         let tables = table_names(&conn);
         assert!(tables.contains("project_slots") && tables.contains("project_slot_values"));
         let kept: i64 = conn
@@ -1592,7 +1693,7 @@ mod tests {
         drop(conn);
 
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 18);
+        assert_eq!(version(&conn), 19);
         assert!(table_names(&conn).contains("project_slot_overrides"));
         let kept: i64 = conn
             .query_row("SELECT count(*) FROM entries", [], |r| r.get(0))
@@ -1623,7 +1724,7 @@ mod tests {
         )
         .unwrap();
         migrate(&mut conn, Kind::Project).unwrap();
-        assert_eq!(version(&conn), 18);
+        assert_eq!(version(&conn), 19);
         let rows: Vec<(String, i64, i64)> = conn
             .prepare("SELECT id, word_count, word_count_all FROM manuscript_nodes ORDER BY id")
             .unwrap()
@@ -1647,7 +1748,7 @@ mod tests {
             .unwrap();
         drop(conn);
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 18);
+        assert_eq!(version(&conn), 19);
         assert!(table_names(&conn).contains("entry_name_overrides"));
     }
 
@@ -1680,21 +1781,21 @@ mod tests {
     }
 
     #[test]
-    fn version_nineteen_file_is_rejected() {
+    fn version_twenty_file_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("p.db");
         drop(create_project(&path, "P", None).unwrap());
         let mut conn = open_project(&path).unwrap().0;
-        conn.execute_batch("PRAGMA user_version = 19").unwrap();
+        conn.execute_batch("PRAGMA user_version = 20").unwrap();
         let err = migrate(&mut conn, Kind::Project).unwrap_err();
         assert!(matches!(
             err,
             DbError::NewerSchema {
-                found: 19,
-                supported: 18
+                found: 20,
+                supported: 19
             }
         ));
-        assert_eq!(version(&conn), 19);
+        assert_eq!(version(&conn), 20);
     }
 
     #[test]
@@ -1847,7 +1948,7 @@ mod tests {
             .unwrap();
         }
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 18);
+        assert_eq!(version(&conn), 19);
         let tables = table_names(&conn);
         for name in ["inherited_entries", "relation_overrides", "relation_alias_overrides", "relation_alias_additions"] {
             assert!(tables.contains(name), "{name}");
@@ -1878,7 +1979,7 @@ mod tests {
         )
         .unwrap();
         migrate(&mut conn, Kind::Project).unwrap();
-        assert_eq!(version(&conn), 18);
+        assert_eq!(version(&conn), 19);
         let disabled: i64 = conn
             .query_row("SELECT alias_disabled FROM relations WHERE id = 'r1'", [], |r| r.get(0))
             .unwrap();
@@ -1893,7 +1994,7 @@ mod tests {
         assert_eq!((kind.as_str(), switch), ("rival", None));
         drop(conn);
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 18);
+        assert_eq!(version(&conn), 19);
     }
 
     #[test]

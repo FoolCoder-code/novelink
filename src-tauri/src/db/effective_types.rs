@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::effective_entries::group_available;
 use super::open::{DbError, Result};
 use super::project_slots::list_project_slots;
-use super::types::{EntryType, Slot, SlotKind};
+use super::types::{EVENT_SYSTEM_KEY, EntryType, Slot, SlotKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -97,9 +97,15 @@ fn tag(types: Vec<EntryType>, source: TypeSource) -> Vec<EffectiveType> {
         .collect()
 }
 
+/// With the group reachable, its event type stands in for the project's own one.
 pub fn list_effective_types(conn: &Connection) -> Result<Vec<EffectiveType>> {
-    let mut out = tag(raw_types(conn, "main")?, TypeSource::Own);
-    if group_available(conn)? {
+    let group = group_available(conn)?;
+    let mut own = raw_types(conn, "main")?;
+    if group {
+        own.retain(|t| t.system_key.as_deref() != Some(EVENT_SYSTEM_KEY));
+    }
+    let mut out = tag(own, TypeSource::Own);
+    if group {
         out.extend(tag(raw_types(conn, "grp")?, TypeSource::Group));
     }
     Ok(out)
@@ -386,8 +392,11 @@ mod tests {
 
         let own = create_type(&conn, "我的", "entity-character", "s").unwrap();
         let listed = list_effective_types(&conn).unwrap();
-        assert_eq!(names(&listed), [own.name.as_str()]);
-        assert_eq!(listed[0].source, TypeSource::Own);
+        assert_eq!(names(&listed), ["事件", own.name.as_str()]);
+        assert!(listed.iter().all(|t| t.source == TypeSource::Own));
+        let system = find_system_type(&conn, "event").unwrap().unwrap();
+        assert_eq!(system.source, TypeSource::Own);
+        assert_eq!(system.entry_type.name, "事件");
         assert!(matches!(
             get_effective_type(&conn, "g-id"),
             Err(DbError::NotFound(_))
@@ -421,12 +430,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (gpath, gid) = seeded_group(dir.path());
         let p = attached_project(dir.path(), &gid, &gpath);
-        let own = create_type(&p, "Own", "entity-event", "rounded-square").unwrap();
-        p.execute("UPDATE entry_types SET system_key = 'event' WHERE id = ?1", [&own.id])
+        let own: String = p
+            .query_row("SELECT id FROM main.entry_types WHERE system_key = 'event'", [], |r| r.get(0))
             .unwrap();
         let found = find_system_type(&p, "event").unwrap().unwrap();
         assert_eq!(found.source, TypeSource::Group);
-        assert_ne!(found.entry_type.id, own.id);
+        assert_ne!(found.entry_type.id, own);
         let when = find_system_slot(&p, &found.entry_type.id, "when").unwrap().unwrap();
         assert_eq!(when.kind, SlotKind::DateRange);
         assert!(when.system);

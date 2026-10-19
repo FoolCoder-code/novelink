@@ -735,7 +735,7 @@ mod tests {
     fn tables_arrive_on_both_files_and_keep_data() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(GROUP_MIGRATIONS.len(), 12);
-        assert_eq!(PROJECT_MIGRATIONS.len(), 18);
+        assert_eq!(PROJECT_MIGRATIONS.len(), 19);
         let group_path = dir.path().join("g.db");
         let g = create_group(&group_path, "G").unwrap();
         drop(create_ruleset(&g, &input("Old", vec![month("a", 1)])).unwrap());
@@ -755,7 +755,7 @@ mod tests {
         let (p, _) = open_project(&dir.path().join("p.db")).unwrap();
         assert_eq!(list_rulesets(&p, Origin::Project).unwrap().len(), 1);
         let version: i64 = p.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 18);
+        assert_eq!(version, 19);
     }
 
     #[test]

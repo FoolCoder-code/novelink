@@ -13,7 +13,7 @@ use super::effective_entries::{
     ensure_group_entry, get_effective_entry, group_available, list_effective_entries,
     EffectiveEntry, EntrySource, GROUP_ONLY, MAX_NAME_CHARS,
 };
-use super::effective_types::{find_system_slot, find_system_type};
+use super::effective_types::{find_system_slot, find_system_type, get_effective_type};
 use super::entries::{create_entry_in, delete_entry, set_entry_name_in, touch_entry};
 use super::event_links::{propagate_when, Propagation};
 use super::event_placements::{
@@ -154,8 +154,32 @@ fn required(slot: &Option<String>) -> Result<&str> {
         .ok_or_else(|| invalid("事件類型缺少系統欄位 The event type lacks a system slot"))
 }
 
+/// The type that creates events: the group's when reachable, else the project's own.
 fn event_type_id(conn: &Connection) -> Result<Option<String>> {
     Ok(find_system_type(conn, EVENT_SYSTEM_KEY)?.map(|t| t.entry_type.id))
+}
+
+/// Every event type the file reads: the reachable group's, then the project's own. Events made
+/// in the own type stay visible when the group comes back.
+fn event_type_ids(conn: &Connection) -> Result<Vec<String>> {
+    let mut ids: Vec<String> = event_type_id(conn)?.into_iter().collect();
+    let own: Option<String> = conn
+        .query_row(
+            "SELECT id FROM main.entry_types WHERE system_key = ?1",
+            [EVENT_SYSTEM_KEY],
+            |r| r.get(0),
+        )
+        .optional()?;
+    ids.extend(own.filter(|id| !ids.contains(id)));
+    Ok(ids)
+}
+
+fn is_event_type(conn: &Connection, type_id: &str) -> Result<bool> {
+    match get_effective_type(conn, type_id) {
+        Ok(t) => Ok(t.entry_type.system_key.as_deref() == Some(EVENT_SYSTEM_KEY)),
+        Err(DbError::NotFound(_)) => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
 fn slots_of(conn: &Connection, type_id: &str) -> Result<Slots> {
@@ -475,25 +499,23 @@ fn event_entry(conn: &Connection, id: &str) -> Result<(EffectiveEntry, Slots)> {
         Err(DbError::NotFound(_)) => return Err(missing()),
         Err(e) => return Err(e),
     };
-    if event_type_id(conn)?.as_deref() != Some(entry.type_id.as_str()) {
+    if !is_event_type(conn, &entry.type_id)? {
         return Err(missing());
     }
     let slots = slots_of(conn, &entry.type_id)?;
     Ok((entry, slots))
 }
 
-/// Every event the file sees: own events, then the group's.
+/// Every event the file sees, of each event type it reads.
 fn all_events(conn: &Connection) -> Result<Vec<EffectiveEvent>> {
-    let Some(type_id) = event_type_id(conn)? else {
-        return Ok(Vec::new());
-    };
-    let slots = slots_of(conn, &type_id)?;
-    let entries = list_effective_entries(conn, Some(type_id.as_str()))?;
-    let facts = load_facts(conn, &entries, &slots)?;
-    Ok(entries
-        .into_iter()
-        .map(|entry| read_from(&facts, entry, &slots))
-        .collect())
+    let mut events = Vec::new();
+    for type_id in event_type_ids(conn)? {
+        let slots = slots_of(conn, &type_id)?;
+        let entries = list_effective_entries(conn, Some(type_id.as_str()))?;
+        let facts = load_facts(conn, &entries, &slots)?;
+        events.extend(entries.into_iter().map(|entry| read_from(&facts, entry, &slots)));
+    }
+    Ok(events)
 }
 
 /// Scheduled events by start, then unscheduled ones by `created_at`, then id.
@@ -550,7 +572,7 @@ pub(crate) fn when_slot_of(conn: &Connection, entry_id: &str) -> Result<Option<S
         Err(DbError::NotFound(_)) => return Ok(None),
         Err(e) => return Err(e),
     };
-    if event_type_id(conn)?.as_deref() != Some(entry.type_id.as_str()) {
+    if !is_event_type(conn, &entry.type_id)? {
         return Ok(None);
     }
     Ok(slots_of(conn, &entry.type_id)?.when)
@@ -654,8 +676,7 @@ pub fn update_event(conn: &Connection, id: &str, input: &EventInput) -> Result<E
         return Err(invalid(GROUP_ONLY));
     }
     ensure_lane_exists(&tx, input.lane_id.as_deref())?;
-    let type_id = event_type_id(&tx)?.ok_or_else(|| DbError::NotFound("event type".into()))?;
-    let slots = slots_of(&tx, &type_id)?;
+    let slots = event_entry(&tx, id)?.1;
     let before = event_when(&tx, id)?;
     set_entry_name_in(&tx, id, &input.title)?;
     write_fields(&tx, id, &slots, input)?;
@@ -829,7 +850,7 @@ mod tests {
     use super::*;
     use crate::db::entries::create_entry;
     use crate::db::events::{create_lane, delete_lane};
-    use crate::db::open::{create_group, create_project, meta_get, open_group, open_project};
+    use crate::db::open::{create_group, create_project, meta_get, open_group, open_project, GroupStatus};
     use crate::db::types::{list_types, seed_builtin_types};
     use rusqlite::trace::{TraceEvent, TraceEventCodes};
     use std::path::{Path, PathBuf};
@@ -1749,6 +1770,45 @@ mod tests {
             apply_event_overrides(&conn, "missing", &set_of(&[("title", "\"x\"")]), &[]),
             Err(DbError::NotFound(_))
         ));
+    }
+
+    #[test]
+    fn events_made_while_the_group_is_unavailable_return_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (group, gid, gpath) = fresh_group(dir.path());
+        drop(group);
+        let ppath = dir.path().join("p.db");
+        drop(create_project(&ppath, "P", Some((&gid, gpath.to_str().unwrap()))).unwrap());
+        let away = dir.path().join("away.db");
+        std::fs::rename(&gpath, &away).unwrap();
+        let (conn, status) = open_project(&ppath).unwrap();
+        assert_eq!(status, GroupStatus::Unavailable);
+        let own = create_event(&conn, &input("Own")).unwrap();
+        drop(conn);
+        std::fs::rename(&away, &gpath).unwrap();
+
+        let (conn, status) = open_project(&ppath).unwrap();
+        assert_eq!(status, GroupStatus::Attached);
+        assert_eq!(get_effective_event(&conn, &own.id).unwrap().event.title, "Own");
+        let listed = list_events(&conn, None).unwrap();
+        assert!(listed.iter().any(|e| e.event.id == own.id && e.source == EventSource::Own));
+        let renamed = update_event(&conn, &own.id, &input("Renamed")).unwrap();
+        assert_eq!(renamed.event.title, "Renamed");
+    }
+
+    #[test]
+    fn events_are_created_and_listed_while_the_group_is_unavailable() {
+        let dir = tempfile::tempdir().unwrap();
+        let ppath = dir.path().join("p.db");
+        let gone = dir.path().join("gone.db");
+        drop(create_project(&ppath, "P", Some(("gid", gone.to_str().unwrap()))).unwrap());
+        let (conn, status) = open_project(&ppath).unwrap();
+        assert_eq!(status, GroupStatus::Unavailable);
+        let own = create_event(&conn, &input("Own")).unwrap();
+        let listed = list_events(&conn, None).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].event, own);
+        assert_eq!(listed[0].source, EventSource::Own);
     }
 
     #[test]
