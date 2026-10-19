@@ -25,6 +25,7 @@ import {
 } from '@/api/timeline'
 import { listEntries } from '@/api/world'
 import ViewBar, { type ViewBarOption } from '@/components/db/ViewBar.vue'
+import CalendarSelect from '@/components/timeline/CalendarSelect.vue'
 import LaneAppearancePicker from '@/components/timeline/LaneAppearancePicker.vue'
 import LaneMark from '@/components/timeline/LaneMark.vue'
 import LaneMenu, { type LaneOption } from '@/components/timeline/LaneMenu.vue'
@@ -245,6 +246,7 @@ const {
   newLaneName,
   newLaneShape,
   newLaneColor,
+  newLaneRulesetId,
   editingLaneId,
   renameInvalidId,
   laneName,
@@ -1108,6 +1110,10 @@ onMounted(async () => {
             :aria-invalid="laneNameInvalid ? 'true' : undefined"
             @input="laneNameInvalid = false"
           />
+        </label>
+        <label class="tlv__lane-field">
+          <span>{{ label('曆法', 'Calendar') }}</span>
+          <CalendarSelect v-model="newLaneRulesetId" :disabled="editingLaneId !== null" />
         </label>
         <LaneAppearancePicker v-model:shape="newLaneShape" v-model:color="newLaneColor" />
         <div class="tlv__lane-actions">
