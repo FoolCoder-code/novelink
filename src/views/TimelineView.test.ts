@@ -1138,4 +1138,11 @@ describe('TimelineView resize cursor', () => {
     expect(css).toMatch(/:global\(body\.tlv-resizing \*\)\s*\{[^}]*cursor: ew-resize/)
     expect(declarations('.tlv__ev')).toMatch(/cursor: grab/)
   })
+
+  it('keeps the axis arrows inside the right edge and clear of the line below', () => {
+    expect(declarations('.tlv__row--axis > .tlv__nav--end')).toMatch(/padding-right: var\(--space-3\)/)
+    const button = declarations('.tlv__row--axis > .tlv__nav .nl-btn')
+    expect(button).toMatch(/min-height: var\(--control-xs\)/)
+    expect(button).toMatch(/padding: 0 var\(--space-1\)/)
+  })
 })
