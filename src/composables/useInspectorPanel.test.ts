@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, nextTick, ref } from 'vue'
+import { defineComponent, h, nextTick, ref, type Ref } from 'vue'
 import { useInspectorStore } from '@/stores/inspector'
 import { useInspectorPanel } from './useInspectorPanel'
 
@@ -12,7 +12,7 @@ beforeEach(() => {
   setActivePinia(pinia)
 })
 
-function mountWith(hasContent: ReturnType<typeof ref<boolean>>, close: () => void) {
+function mountWith(hasContent: Ref<boolean>, close: () => void) {
   const Page = defineComponent({
     setup() {
       useInspectorPanel(hasContent, close)
