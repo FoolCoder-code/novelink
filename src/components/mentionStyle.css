@@ -6,13 +6,13 @@
   --mention-deco: none;
 }
 [data-mention-tint='on'] {
-  --mention-bg: var(--accent-tint);
+  --mention-bg: var(--mention-tint);
 }
 [data-mention-tint='off'] {
   --mention-bg: transparent;
 }
 [data-mention-accent='on'] {
-  --mention-fg: var(--accent-text);
+  --mention-fg: var(--mention-accent);
 }
 [data-mention-accent='off'] {
   --mention-fg: currentColor;

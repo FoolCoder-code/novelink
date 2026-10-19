@@ -13,6 +13,8 @@ const switches = computed<{ key: keyof MentionEffects; name: string }[]>(() => [
   { key: 'accent', name: label('強調色', 'Accent') },
 ])
 
+const allOff = computed(() => Object.values(mentionStyle.effects).every((on) => !on))
+
 const previewAttrs = computed(() => ({
   'data-mention-underline': mentionStyle.effects.underline ? 'on' : 'off',
   'data-mention-tint': mentionStyle.effects.tint ? 'on' : 'off',
@@ -26,6 +28,7 @@ const previewAttrs = computed(() => ({
     <span class="nl-mention-style__sample" v-bind="previewAttrs">
       <span class="mt-token">林默</span>把外套拉到下巴，<span class="mt-token">默</span>沒有回頭，<span class="mt-token is-missing">沈舟</span>還在碼頭等他。
     </span>
+    <p v-if="allOff" class="nl-mention-style__notice">{{ label('提及將無法區分', 'Mentions become indistinguishable') }}</p>
     <div v-for="item in switches" :key="item.key" class="nl-switch">
       <span>{{ item.name }}</span>
       <button
@@ -53,6 +56,12 @@ const previewAttrs = computed(() => ({
   font-size: 14px;
   font-weight: 600;
   color: var(--ink);
+}
+
+.nl-mention-style__notice {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-muted);
 }
 
 .nl-mention-style__sample {

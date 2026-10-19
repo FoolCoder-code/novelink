@@ -32,12 +32,12 @@ describe('mention switch rules', () => {
   })
 
   it('tint on uses the accent tint background, off uses none', () => {
-    expect(readRule("[data-mention-tint='on']")).toMatch(/--mention-bg:\s*var\(--accent-tint\)/)
+    expect(readRule("[data-mention-tint='on']")).toMatch(/--mention-bg:\s*var\(--mention-tint\)/)
     expect(readRule("[data-mention-tint='off']")).toMatch(/--mention-bg:\s*transparent/)
   })
 
   it('accent on uses accent text, off keeps the text colour', () => {
-    expect(readRule("[data-mention-accent='on']")).toMatch(/--mention-fg:\s*var\(--accent-text\)/)
+    expect(readRule("[data-mention-accent='on']")).toMatch(/--mention-fg:\s*var\(--mention-accent\)/)
     expect(readRule("[data-mention-accent='off']")).toMatch(/--mention-fg:\s*currentColor/)
   })
 
@@ -70,8 +70,8 @@ describe('mention switch rules', () => {
 
 describe.each(['light', 'dark'] as const)('contrast in %s theme', (theme) => {
   const ink = tokenHex(theme, 'ink')
-  const accentText = tokenHex(theme, 'accent-text')
-  const accentTint = tokenHex(theme, 'accent-tint')
+  const mentionTint = tokenHex(theme, 'mention-tint')
+  const mentionAccent = tokenHex(theme, 'mention-accent')
   const danger = tokenHex(theme, 'danger')
   const surfaces = [tokenHex(theme, 'surface-0'), tokenHex(theme, 'surface-3')]
 
@@ -79,12 +79,21 @@ describe.each(['light', 'dark'] as const)('contrast in %s theme', (theme) => {
     for (const surface of surfaces) expect(contrastRatio(ink, surface)).toBeGreaterThanOrEqual(4.5)
   })
 
-  it('tint text reaches 4.5:1 on its accent tint background', () => {
-    expect(contrastRatio(accentText, accentTint)).toBeGreaterThanOrEqual(4.5)
+  it('tint alone is visible: at least 1.5:1 against every field surface', () => {
+    for (const surface of surfaces) expect(contrastRatio(mentionTint, surface)).toBeGreaterThanOrEqual(1.5)
+  })
+
+  it('text on the tint reaches 4.5:1, in ink and in accent', () => {
+    expect(contrastRatio(ink, mentionTint)).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(mentionAccent, mentionTint)).toBeGreaterThanOrEqual(4.5)
   })
 
   it('accent text reaches 4.5:1 on every field surface', () => {
-    for (const surface of surfaces) expect(contrastRatio(accentText, surface)).toBeGreaterThanOrEqual(4.5)
+    for (const surface of surfaces) expect(contrastRatio(mentionAccent, surface)).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it('accent text is clearly distinct from ink: at least 1.5:1 between the two', () => {
+    expect(contrastRatio(mentionAccent, ink)).toBeGreaterThanOrEqual(1.5)
   })
 
   it('unresolved text reaches 4.5:1 on every field surface', () => {

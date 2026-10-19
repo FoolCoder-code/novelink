@@ -14,6 +14,9 @@
   --accent-hover: #e08a6e;
   --accent-tint: #fbf3ef;
   --accent-text: #b04a2c;
+  /* Mention colours: the light accent text is darkened so it reads 4.5:1 on the tint. */
+  --mention-tint: #ecbbab;
+  --mention-accent: #7d331c;
   --on-accent: #20201e;
   --focus-ring: #b04a2c;
   --success: #1d6f5c;
@@ -44,6 +47,9 @@
   --accent-hover: #e58e72;
   --accent-tint: #35261f;
   --accent-text: #d97757;
+  /* Mention colours: a 28% accent tint and a lighter accent text for dark surfaces. */
+  --mention-tint: #5a3e34;
+  --mention-accent: #ffa085;
   --on-accent: #20201e;
   --focus-ring: #e58e72;
   --success: #5fc2a6;

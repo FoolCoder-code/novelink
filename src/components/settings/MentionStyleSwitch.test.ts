@@ -59,4 +59,20 @@ describe('MentionStyleSwitch', () => {
     expect(sample.findAll('.mt-token')).toHaveLength(3)
     expect(sample.findAll('.mt-token.is-missing')).toHaveLength(1)
   })
+
+  it('shows a plain notice only when all three switches are off, and keeps the switches usable', async () => {
+    const w = mount(MentionStyleSwitch)
+    expect(w.find('.nl-mention-style__notice').exists()).toBe(false)
+    await switches(w)[0]!.trigger('click')
+    expect(w.get('.nl-mention-style__notice').text()).toBe('提及將無法區分 Mentions become indistinguishable')
+    await switches(w)[1]!.trigger('click')
+    expect(w.find('.nl-mention-style__notice').exists()).toBe(false)
+    expect(switches(w)[1]!.attributes('aria-checked')).toBe('true')
+  })
+
+  it('keeps the broken mention underline when all switches are off', async () => {
+    const w = mount(MentionStyleSwitch)
+    await switches(w)[0]!.trigger('click')
+    expect(w.find('.mt-token.is-missing').exists()).toBe(true)
+  })
 })
