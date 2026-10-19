@@ -1,0 +1,655 @@
+<script lang="ts">
+import type { Lane } from '@/api/timeline'
+import { NONE_LANE } from '@/timeline/useDragController'
+
+/** The lane key a scheduled event lands on. Unknown lanes fall into the none lane, as the layout does. */
+export function laneKeyOf(lanes: Lane[], laneId: string | null): string {
+  return laneId !== null && lanes.some((lane) => lane.id === laneId) ? laneId : NONE_LANE
+}
+</script>
+
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, SkipBack, SkipForward } from 'lucide-vue-next'
+import type { EffectiveEvent, EventDate } from '@/api/timeline'
+import LaneMark from '@/components/timeline/LaneMark.vue'
+import TimelineLinkLayer from '@/components/timeline/TimelineLinkLayer.vue'
+import TimelineOrigin from '@/components/timeline/TimelineOrigin.vue'
+import type { LaneNeighbors } from '@/timeline/neighbors'
+import { labelNow, useLabel } from '@/i18n/label'
+import { formatDate, ordinal } from '@/timeline/date'
+import { toInput, type EventDraft } from '@/timeline/draft'
+import { ghostSpan } from '@/timeline/ghost'
+import { isGregorianCalendar } from '@/timeline/calendarScope'
+import { buildLayout, DEFAULT_ROW_PITCH, type LaneLayout } from '@/timeline/layout'
+import { sortEvents, type SortKey } from '@/timeline/list'
+import type { LaneAppearance } from '@/timeline/lane'
+import { originOf } from '@/timeline/origin'
+import { createSnapScale, DRAG_THRESHOLD_PX, scheduleDate, type Span } from '@/timeline/drag'
+import { clampStart, pxPerYear, rangeOf, stepStart, ticksPerYear, TICK_PX, unitName, ZOOM_LEVELS, type AxisSpan, type Scale } from '@/timeline/scale'
+import { useDragController } from '@/timeline/useDragController'
+import { useKeyboardMove } from '@/timeline/useKeyboardMove'
+import type { useSpanSave } from '@/timeline/useSpanSave'
+import { useEventLinksStore } from '@/stores/eventLinks'
+import { isKeybindHeld, TIMELINE_CREATE_KEEP_SCALE, useKeybindsStore, type ModifierState } from '@/stores/keybinds'
+import { useTimelineLayoutStore } from '@/stores/timelineLayout'
+import { useToastStore } from '@/stores/toast'
+
+interface TrackGesture {
+  laneId: string | null
+  left: number
+  x0: number
+  x1: number
+  moved: boolean
+  /** Whether the keep-scale keybind is held, which snaps the drag to the view's own unit. */
+  keepScale: boolean
+}
+
+interface ChipDrag {
+  item: EffectiveEvent
+  x: number
+  y: number
+  moved: boolean
+}
+
+type SpanSave = Pick<ReturnType<typeof useSpanSave>, 'waitIfSaving' | 'formBlocks' | 'saveIssue' | 'commitSpan'>
+
+/** Width of a point marker. A range can never be drawn narrower. */
+const MARKER_PX = 28
+/** Lane rail shown while no scheduled event sits on the none lane. */
+const EMPTY_NONE_RAIL: LaneLayout = { laneId: null, items: [], rows: 1, rowTops: [0], height: DEFAULT_ROW_PITCH }
+
+const props = defineProps<{
+  /** The events of this block's calendar. */
+  events: EffectiveEvent[]
+  lanes: Lane[]
+  hiddenLanes: string[]
+  /** Whether the axis and lane rows show. Otherwise only the tray and caption do. */
+  timeline: boolean
+  selectedId: string | null
+  hasSelection: boolean
+  neighbors: LaneNeighbors
+  scale: Scale
+  zoomIndex: number
+  /** Visible left edge in axis years. Null opens the axis at its first event. */
+  viewStart: number | null
+  sort: SortKey
+  projectScope: boolean
+  /** The open draft to preview, or null when no event is being created or edited. */
+  draft: EventDraft | null
+  /** The event being edited, whose chip dims while its ghost shows. */
+  editingId: string | null
+  /** Whether a created draft's preview centres on its dates. */
+  centreDraft: boolean
+  /** The page's scroll container, which the lane reveal scrolls. */
+  scroller: HTMLElement | null
+  caption: string
+  spanSave: SpanSave
+}>()
+
+const emit = defineEmits<{
+  'update:scale': [scale: Scale]
+  'update:viewStart': [start: number]
+  select: [item: EffectiveEvent]
+  create: [start: EventDate, end: EventDate | null, laneId: string | null, unit: Scale]
+  schedule: [item: EffectiveEvent, start: EventDate, laneId: string | null]
+}>()
+
+const label = useLabel()
+const links = useEventLinksStore()
+const timelineLayout = useTimelineLayoutStore()
+const toast = useToastStore()
+const root = ref<HTMLElement | null>(null)
+const viewportEl = ref<HTMLElement | null>(null)
+const viewportPx = ref(0)
+const gesture = ref<TrackGesture | null>(null)
+const chipDrag = ref<ChipDrag | null>(null)
+const chipDragged = ref(false)
+
+const zoom = computed(() => ZOOM_LEVELS[props.zoomIndex])
+const tickPx = computed(() => TICK_PX * zoom.value)
+const scale = computed({ get: () => props.scale, set: (next: Scale) => emit('update:scale', next) })
+const events = computed(() => props.events)
+const lanes = computed(() => props.lanes)
+const hiddenLanes = computed(() => props.hiddenLanes)
+const viewStart = computed(() => props.viewStart)
+const zoomIndex = computed(() => props.zoomIndex)
+const { waitIfSaving, formBlocks, saveIssue, commitSpan } = props.spanSave
+
+const layout = computed(() =>
+  buildLayout(props.events, props.lanes, scale.value, zoom.value, { start: props.viewStart, years: viewportPx.value / (pxPerYear(scale.value) * zoom.value) }, timelineLayout.rowPitch),
+)
+const axisSpan = computed<AxisSpan>(() => ({
+  from: layout.value.from,
+  to: layout.value.to,
+  viewYears: viewportPx.value / layout.value.pxPerYear,
+}))
+const windowStart = computed(() => clampStart(props.viewStart ?? layout.value.from, axisSpan.value))
+const trackTransform = computed(() => `translateX(${-(windowStart.value - layout.value.from) * layout.value.pxPerYear}px)`)
+/** Only the ticks near the window are drawn, since a day or hour axis holds far more ticks than fit. */
+const visibleTicks = computed(() => {
+  const edge = 1 / ticksPerYear(scale.value)
+  const lo = windowStart.value - edge
+  const hi = windowStart.value + axisSpan.value.viewYears + edge
+  return layout.value.ticks.filter((t) => t.position >= lo && t.position <= hi)
+})
+const unscheduledAll = computed(() => props.events.filter((e) => e.event.start === null))
+const unscheduled = computed(() => sortEvents(unscheduledAll.value, props.sort))
+const laneNavHint = computed(() => (props.hasSelection ? '' : labelNow('先選取一個事件', 'Select an event first')))
+const visibleLanes = computed(() => {
+  const rails = [...layout.value.lanes]
+  if (!rails.some((lane) => lane.laneId === null)) rails.push(EMPTY_NONE_RAIL)
+  return rails.filter((lane) => !props.hiddenLanes.includes(laneKeyOf(props.lanes, lane.laneId)))
+})
+
+const ghost = computed(() => {
+  const g = gesture.value
+  if (!g?.moved) return null
+  const unit = createSnapScale(scale.value, g.keepScale)
+  const range = rangeOf(positionAt(g.x0), positionAt(g.x1), unit)
+  if (range.units === 0) return null
+  return {
+    laneId: g.laneId,
+    left: (ordinal(range.start) - layout.value.from) * layout.value.pxPerYear,
+    width: (range.units * layout.value.pxPerYear) / ticksPerYear(unit),
+    units: range.units,
+    unit,
+  }
+})
+
+/** The open draft, drawn on its lane. Null unless its calendar is Gregorian. */
+const draftGhost = computed(() =>
+  props.draft && isGregorianCalendar(props.draft.rulesetId)
+    ? ghostSpan(
+        props.draft,
+        props.lanes,
+        scale.value,
+        zoom.value,
+        windowStart.value,
+        axisSpan.value.viewYears,
+        props.events.filter((e) => e.event.id !== props.editingId),
+      )
+    : null,
+)
+const draftTitle = computed(() => props.draft?.title.trim() || label('新事件', 'New event'))
+
+/** The preview's midpoint in years, drawn width included. Null while the draft has no valid date. */
+const draftMid = computed(() => {
+  if (!draftGhost.value || !props.draft) return null
+  const { start, end } = toInput(props.draft, props.draft.rulesetId)
+  if (!start) return null
+  const from = ordinal(start)
+  const px = layout.value.pxPerYear
+  const widthPx = end ? Math.max(MARKER_PX, (ordinal(end) - from) * px) : MARKER_PX
+  return from + widthPx / px / 2
+})
+watch(draftMid, (mid) => {
+  if (mid === null || !props.centreDraft) return
+  emit('update:viewStart', clampStart(mid - axisSpan.value.viewYears / 2, axisSpan.value))
+  revealLane(props.draft?.laneId ?? null)
+})
+
+function spanStyle(span: Span): { left: string; width: string } {
+  const { from, pxPerYear: px } = layout.value
+  const left = (ordinal(span.start) - from) * px
+  const width = span.end ? Math.max(MARKER_PX, (ordinal(span.end) - ordinal(span.start)) * px) : MARKER_PX
+  return { left: `${left}px`, width: `${width}px` }
+}
+
+/** While an event is edited, its ghost stands in for the chip, so the chip dims. */
+function isShadowed(id: string): boolean {
+  return draftGhost.value !== null && props.editingId === id
+}
+
+function laneAppearanceOf(laneId: string | null): LaneAppearance {
+  const lane = props.lanes.find((candidate) => candidate.id === laneId)
+  return lane ? { origin: lane.origin, shape: lane.shape, color: lane.color } : { origin: 'none', shape: 'circle', color: null }
+}
+
+function laneIsGroup(laneId: string | null): boolean {
+  return laneId !== null && props.lanes.find((lane) => lane.id === laneId)?.origin === 'group'
+}
+
+function laneName(laneId: string | null): string {
+  if (laneId === null) return label('未分軌', 'No lane')
+  return props.lanes.find((lane) => lane.id === laneId)?.name ?? ''
+}
+
+function originOfItem(item: EffectiveEvent) {
+  return originOf(item.source, props.projectScope)
+}
+
+function positionAt(x: number): number {
+  return layout.value.from + x / layout.value.pxPerYear
+}
+
+/** Moves the window by scale units. Infinite steps jump to the axis start or end. */
+function scrollBy(units: number) {
+  emit('update:viewStart', stepStart(windowStart.value, units, scale.value, axisSpan.value))
+}
+
+function canScrollBy(units: number): boolean {
+  return stepStart(windowStart.value, units, scale.value, axisSpan.value) !== windowStart.value
+}
+
+/** Scrolls the window so a scheduled event sits near its centre. Unscheduled events have no place on the axis. */
+function revealEvent(item: EffectiveEvent) {
+  if (item.event.start === null || !isGregorianCalendar(item.event.rulesetId)) return
+  const target = ordinal(item.event.start) - axisSpan.value.viewYears / 2
+  scrollBy(Math.round((target - windowStart.value) * ticksPerYear(scale.value)))
+}
+
+/** Scrolls the lane row into view if it is off-screen. */
+function revealLane(laneId: string | null) {
+  void nextTick(() => {
+    const main = props.scroller
+    const row = main?.querySelector<HTMLElement>(`[data-lane-key="${laneKeyOf(props.lanes, laneId)}"]`)
+    if (!main || !row) return
+    const box = main.getBoundingClientRect()
+    const r = row.getBoundingClientRect()
+    if (r.top >= box.top && r.bottom <= box.bottom) return
+    const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+    const top = main.scrollTop + (r.top < box.top ? r.top - box.top : r.bottom - box.bottom)
+    main.scrollTo({ top, behavior: reduce ? 'auto' : 'smooth' })
+  })
+}
+
+function pick(item: EffectiveEvent) {
+  emit('select', item)
+  revealEvent(item)
+}
+
+let viewportObserver: ResizeObserver | null = null
+watch(viewportEl, (el) => {
+  viewportObserver?.disconnect()
+  viewportObserver = null
+  if (!el) return
+  viewportPx.value = el.clientWidth
+  if (typeof ResizeObserver === 'undefined') return
+  viewportObserver = new ResizeObserver(() => {
+    viewportPx.value = el.clientWidth
+  })
+  viewportObserver.observe(el)
+})
+onBeforeUnmount(() => viewportObserver?.disconnect())
+
+function hintFor(units: number, unit: Scale): string {
+  const [zh, en] = unitName(unit)
+  return label(`${units} ${zh}`, `${units} ${en}`)
+}
+
+function keepsScale(flags: ModifierState): boolean {
+  return isKeybindHeld(useKeybindsStore().bindings[TIMELINE_CREATE_KEEP_SCALE].primary, flags)
+}
+
+function onTrackDown(event: PointerEvent, laneId: string | null) {
+  if (event.button !== 0 || laneIsGroup(laneId) || (event.target as HTMLElement).closest('.tlv__ev')) return
+  const track = event.currentTarget as HTMLElement
+  const left = track.getBoundingClientRect().left
+  gesture.value = { laneId, left, x0: event.clientX - left, x1: event.clientX - left, moved: false, keepScale: keepsScale(event) }
+  track.setPointerCapture(event.pointerId)
+}
+
+function onTrackMove(event: PointerEvent) {
+  const g = gesture.value
+  if (!g) return
+  g.x1 = event.clientX - g.left
+  g.keepScale = keepsScale(event)
+  if (Math.abs(g.x1 - g.x0) > DRAG_THRESHOLD_PX) g.moved = true
+}
+
+function onTrackUp(event: PointerEvent) {
+  const g = gesture.value
+  gesture.value = null
+  if (!g) return
+  const unit = g.moved ? createSnapScale(scale.value, keepsScale(event)) : scale.value
+  const range = rangeOf(positionAt(g.x0), positionAt(g.moved ? g.x1 : g.x0), unit)
+  emit('create', range.start, range.end, g.laneId, unit)
+}
+
+function onChipDown(event: PointerEvent, item: EffectiveEvent) {
+  chipDragged.value = false
+  if (event.button !== 0) return
+  chipDrag.value = { item, x: event.clientX, y: event.clientY, moved: false }
+  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+}
+
+function onChipMove(event: PointerEvent) {
+  const d = chipDrag.value
+  if (!d) return
+  if (Math.hypot(event.clientX - d.x, event.clientY - d.y) > DRAG_THRESHOLD_PX) {
+    d.moved = true
+    chipDragged.value = true
+  }
+}
+
+function onChipUp(event: PointerEvent) {
+  const d = chipDrag.value
+  chipDrag.value = null
+  if (d?.moved) dropOnTrack(d.item, event.clientX, event.clientY)
+}
+
+function onChipClick(item: EffectiveEvent) {
+  if (chipDragged.value) {
+    chipDragged.value = false
+    return
+  }
+  emit('select', item)
+}
+
+/** Emits a schedule for an unscheduled event on the lane and position under the pointer. Group lanes refuse. */
+function dropOnTrack(item: EffectiveEvent, clientX: number, clientY: number) {
+  const hit = Array.from(root.value?.querySelectorAll<HTMLElement>('[data-lane-key]') ?? []).find((track) => {
+    const r = track.getBoundingClientRect()
+    return clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom
+  })
+  if (!hit) return
+  const laneId = hit.dataset.laneKey === NONE_LANE ? null : (hit.dataset.laneKey ?? null)
+  if (laneIsGroup(laneId)) {
+    toast.push(labelNow('群組軌道唯讀', 'Group lanes are read-only'), 'error')
+    return
+  }
+  const start = scheduleDate(positionAt(clientX - hit.getBoundingClientRect().left), scale.value)
+  emit('schedule', item, start, laneId)
+}
+
+function onEventClick(item: EffectiveEvent) {
+  if (dragClickSuppressed.value) {
+    dragClickSuppressed.value = false
+    return
+  }
+  emit('select', item)
+}
+
+const {
+  drag,
+  dragClickSuppressed,
+  dragPreview,
+  dragTip,
+  isDragging,
+  isDragTarget,
+  onEventDown,
+  onDragMove,
+  onDragUp,
+  onDragCancel,
+} = useDragController({
+  events,
+  lanes,
+  layout,
+  scale,
+  zoomIndex,
+  viewStart,
+  viewportEl,
+  mainEl: root,
+  laneIsGroup,
+  waitIfSaving,
+  formBlocks,
+  saveIssue,
+  commitSpan,
+})
+const { onEventKey } = useKeyboardMove({ lanes, hiddenLanes, mainEl: root, scale, commitSpan })
+
+defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved) })
+</script>
+
+<template>
+  <div ref="root">
+    <div v-if="timeline" class="tlv__scroll">
+      <div class="tlv__row tlv__row--axis">
+        <div class="tlv__name tlv__nav">
+          <button
+            type="button"
+            class="nl-btn nl-btn--sm nl-btn--ghost"
+            :disabled="!canScrollBy(-Infinity)"
+            :aria-label="label('捲到開頭', 'Scroll to start')"
+            @click="scrollBy(-Infinity)"
+          ><ChevronFirst :size="14" aria-hidden="true" /></button>
+          <button
+            type="button"
+            class="nl-btn nl-btn--sm nl-btn--ghost"
+            :disabled="!neighbors.previous"
+            :aria-label="label('上一個同軌事件', 'Previous event on this lane')"
+            :title="laneNavHint || label('上一個同軌事件', 'Previous event on this lane')"
+            @click="neighbors.previous && pick(neighbors.previous)"
+          ><SkipBack :size="14" aria-hidden="true" /></button>
+          <button
+            type="button"
+            class="nl-btn nl-btn--sm nl-btn--ghost"
+            :disabled="!canScrollBy(-1)"
+            :aria-label="label(`往前 1 ${unitName(scale)[0]}`, `Back 1 ${unitName(scale)[1]}`)"
+            @click="scrollBy(-1)"
+          ><ChevronLeft :size="14" aria-hidden="true" /></button>
+        </div>
+        <div ref="viewportEl" class="tlv__viewport">
+          <div class="tlv__track tlv__track--axis" :style="{ width: `${layout.width}px`, transform: trackTransform }">
+            <span
+              v-for="t in visibleTicks"
+              :key="t.label"
+              class="tlv__tick"
+              :style="{ left: `${(t.position - layout.from) * layout.pxPerYear}px` }"
+            >{{ t.label }}</span>
+          </div>
+        </div>
+        <div class="tlv__nav tlv__nav--end">
+          <button
+            type="button"
+            class="nl-btn nl-btn--sm nl-btn--ghost"
+            :disabled="!canScrollBy(1)"
+            :aria-label="label(`往後 1 ${unitName(scale)[0]}`, `Forward 1 ${unitName(scale)[1]}`)"
+            @click="scrollBy(1)"
+          ><ChevronRight :size="14" aria-hidden="true" /></button>
+          <button
+            type="button"
+            class="nl-btn nl-btn--sm nl-btn--ghost"
+            :disabled="!neighbors.next"
+            :aria-label="label('下一個同軌事件', 'Next event on this lane')"
+            :title="laneNavHint || label('下一個同軌事件', 'Next event on this lane')"
+            @click="neighbors.next && pick(neighbors.next)"
+          ><SkipForward :size="14" aria-hidden="true" /></button>
+          <button
+            type="button"
+            class="nl-btn nl-btn--sm nl-btn--ghost"
+            :disabled="!canScrollBy(Infinity)"
+            :aria-label="label('捲到結尾', 'Scroll to end')"
+            @click="scrollBy(Infinity)"
+          ><ChevronLast :size="14" aria-hidden="true" /></button>
+        </div>
+      </div>
+
+      <div v-for="lane in visibleLanes" :key="lane.laneId ?? 'none'" class="tlv__row">
+        <div class="tlv__name">
+          <LaneMark :lane="laneAppearanceOf(lane.laneId)" />
+          {{ laneName(lane.laneId) }}
+          <span v-if="laneIsGroup(lane.laneId)" class="tlv__origin">{{ label('↓ 群組', '↓ Group') }}</span>
+        </div>
+        <div class="tlv__viewport">
+          <div
+            class="tlv__track"
+            :data-lane-key="laneKeyOf(lanes, lane.laneId)"
+            :class="{ 'tlv__track--target': isDragTarget(lane.laneId) }"
+            :style="{ width: `${layout.width}px`, height: `${lane.height + 8}px`, backgroundSize: `${tickPx}px 100%`, transform: trackTransform }"
+            @pointerdown="onTrackDown($event, lane.laneId)"
+            @pointermove="onTrackMove"
+            @pointerup="onTrackUp"
+            @pointercancel="gesture = null"
+          >
+            <div
+              v-if="ghost && ghost.laneId === lane.laneId"
+              class="tlv__ghost"
+              :style="{ left: `${ghost.left}px`, width: `${ghost.width}px` }"
+            ><span class="tlv__hint">{{ hintFor(ghost.units, ghost.unit) }}</span></div>
+            <div
+              v-if="dragPreview && dragPreview.result.laneId === lane.laneId"
+              class="tlv__ghost tlv__ghost--move"
+              :class="{ 'tlv__ghost--invalid': dragPreview.issue }"
+              :style="spanStyle(dragPreview.result.span)"
+            ><span class="tlv__ghost-title">{{ dragPreview.title }}</span></div>
+            <button
+              v-for="item in lane.items"
+              :key="item.event.event.id"
+              type="button"
+              class="nl-ev tlv__ev"
+              :class="{
+                'nl-ev--range': item.event.event.end,
+                'tlv__ev--point': !item.event.event.end,
+                'tlv__ev--ghosted': isDragging(item.event.event.id) || isShadowed(item.event.event.id),
+                'tlv__ev--moved': links.moved.includes(item.event.event.id),
+                'tlv__ev--blocked': links.blocked.includes(item.event.event.id),
+              }"
+              :style="{
+                left: `${item.x}px`,
+                top: `${lane.rowTops[item.row]! + 4}px`,
+                width: item.event.event.end ? `${item.width}px` : undefined,
+              }"
+              :aria-pressed="item.event.event.id === selectedId"
+              :title="item.event.event.title"
+              :data-event-id="item.event.event.id"
+              @pointerdown="onEventDown($event, item.event, 'move')"
+              @pointermove="onDragMove"
+              @pointerup="onDragUp"
+              @pointercancel="onDragCancel"
+              @click="onEventClick(item.event)"
+              @keydown="onEventKey($event, item.event)"
+            >
+              <span v-if="!item.event.event.end" class="tlv__mark" aria-hidden="true" />
+              <span
+                class="tlv__handle tlv__handle--start"
+                aria-hidden="true"
+                @pointerdown.stop="onEventDown($event, item.event, 'start')"
+              />
+              <span
+                class="tlv__handle tlv__handle--end"
+                aria-hidden="true"
+                @pointerdown.stop="onEventDown($event, item.event, 'end')"
+              />
+              <span class="tlv__text">{{ item.event.event.title }}</span>
+              <span v-if="originOfItem(item.event)" class="tlv__origin"><TimelineOrigin :origin="originOfItem(item.event)!" /></span>
+              <span class="tlv__sr">
+                {{ item.event.event.start ? formatDate(item.event.event.start, item.event.event.precision) : '' }}
+              </span>
+            </button>
+          </div>
+          <div
+            v-if="draftGhost && draftGhost.laneId === lane.laneId"
+            class="tlv__draft"
+            :class="`tlv__draft--${draftGhost.kind}`"
+            :style="{ left: `${draftGhost.left}px`, width: `${draftGhost.width}px`, top: `${draftGhost.rowTop + 4}px` }"
+          ><span class="tlv__draft-title">{{ draftTitle }}</span></div>
+          <span
+            v-if="draftGhost && draftGhost.laneId === lane.laneId && draftGhost.outside === 'left'"
+            class="tlv__draft-edge tlv__draft-edge--left"
+            role="img"
+            :aria-label="label('預覽在左側', 'Preview on the left')"
+          ><ChevronLeft :size="14" aria-hidden="true" /></span>
+          <span
+            v-if="draftGhost && draftGhost.laneId === lane.laneId && draftGhost.outside === 'right'"
+            class="tlv__draft-edge tlv__draft-edge--right"
+            role="img"
+            :aria-label="label('預覽在右側', 'Preview on the right')"
+          ><ChevronRight :size="14" aria-hidden="true" /></span>
+        </div>
+        <div class="tlv__pad" aria-hidden="true" />
+      </div>
+      <TimelineLinkLayer :links="links.links" :dragging-id="drag?.moved ? drag.eventId : null" />
+    </div>
+
+    <section v-if="unscheduledAll.length" class="tlv__tray" :aria-label="label('未排程事件', 'Unscheduled events')">
+      <div class="tlv__tray-head">
+        <h2 class="tlv__tray-title">
+          {{ label('未排程事件', 'Unscheduled') }}
+          <span class="tlv__count">{{ unscheduledAll.length }}</span>
+        </h2>
+        <span class="tlv__tray-hint">{{ label('拖到軌道上即可排程', 'Drag onto a lane to schedule') }}</span>
+      </div>
+      <ul class="tlv__tray-list">
+        <li v-for="item in unscheduled" :key="item.event.id">
+          <button
+            type="button"
+            class="nl-tag"
+            :aria-pressed="item.event.id === selectedId"
+            @pointerdown="onChipDown($event, item)"
+            @pointermove="onChipMove"
+            @pointerup="onChipUp"
+            @pointercancel="chipDrag = null"
+            @click="onChipClick(item)"
+          >{{ item.event.title }}<span v-if="originOfItem(item)" class="tlv__origin"><TimelineOrigin :origin="originOfItem(item)!" /></span></button>
+        </li>
+      </ul>
+    </section>
+
+    <p class="tlv__caption">{{ caption }}</p>
+    <div
+      v-if="dragPreview && drag"
+      class="tlv__drag-tip"
+      aria-hidden="true"
+      :style="{ left: `${drag.x + 14}px`, top: `${drag.y - 34}px` }"
+    >{{ dragTip }}</div>
+  </div>
+</template>
+
+<style scoped>
+.tlv__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.tlv__scroll { position: relative; min-width: 0; }
+.tlv__row { display: grid; grid-template-columns: 160px minmax(0, 1fr) 96px; align-items: stretch; border-bottom: 1px solid var(--border); }
+.tlv__viewport { position: relative; min-width: 0; overflow: hidden; }
+.tlv__nav { display: flex; align-items: center; gap: 2px; padding-top: 4px; }
+.tlv__nav--end { padding-left: 0; }
+.tlv__row--axis > .tlv__nav { grid-row: 1; grid-column: 1; padding-top: 0; padding-bottom: var(--space-2); }
+.tlv__row--axis > .tlv__nav--end { grid-row: 1; grid-column: 2 / -1; justify-self: end; padding-right: var(--space-3); }
+.tlv__row--axis > .tlv__viewport { grid-row: 2; grid-column: 2; }
+.tlv__row--axis { border-bottom-color: var(--border-strong); }
+.tlv__name { display: flex; align-items: center; gap: 8px; padding: 8px 12px 0 0; color: var(--ink); font-size: 13px; line-height: 18px; }
+.tlv__track { position: relative; background-image: linear-gradient(to right, var(--border) 1px, transparent 1px); background-size: 120px 100%; }
+.tlv__track--axis { height: 28px; background-image: none; }
+.tlv__tick { position: absolute; top: 6px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tlv__ev { position: absolute; display: flex; align-items: center; gap: 6px; max-width: 100%; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; cursor: grab; }
+.tlv__ev--ghosted { opacity: 0.4; }
+@media (prefers-reduced-motion: no-preference) { .tlv__ev--moved { outline: 2px solid var(--accent); outline-offset: 2px; } }
+.tlv__ev--blocked { outline: 2px solid var(--danger); outline-offset: 2px; }
+.tlv__handle { position: absolute; top: 0; bottom: 0; z-index: 1; display: flex; align-items: center; justify-content: center; width: 8px; cursor: ew-resize; opacity: 0; }
+.tlv__handle--start { left: 0; }
+.tlv__handle--end { right: 0; }
+.tlv__handle::after { content: ''; width: 4px; height: 16px; border-radius: 2px; background: var(--accent); }
+.tlv__ghost-title { min-width: 0; padding: 0 6px; overflow: hidden; color: var(--ink); font-size: 12px; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.tlv__ev:hover .tlv__handle, .tlv__ev:focus-visible .tlv__handle, .tlv__ev[aria-pressed="true"] .tlv__handle, .tlv__handle:hover { opacity: 1; }
+.tlv--dragging * { -webkit-user-select: none; user-select: none; cursor: grabbing; }
+.tlv--dragging .tlv__handle, .tlv--dragging .tlv__handle * { cursor: ew-resize; }
+:global(body.tlv-resizing *) { cursor: ew-resize !important; }
+.tlv__track--target { background-color: var(--accent-tint); }
+.tlv__ghost--move { z-index: 2; }
+.tlv__ghost--invalid { border-color: var(--danger); background: transparent; }
+.tlv__draft { position: absolute; top: 4px; height: 28px; box-sizing: border-box; border: 1.5px dashed var(--entity-event); border-radius: var(--radius-md); opacity: 0.7; pointer-events: none; }
+.tlv__draft--point { width: 28px; }
+.tlv__draft--range { overflow: hidden; }
+.tlv__draft-title { display: block; color: var(--ink); font-size: 12px; line-height: 16px; white-space: nowrap; }
+.tlv__draft--range .tlv__draft-title { padding: 0 6px; overflow: hidden; text-overflow: ellipsis; }
+.tlv__draft--point .tlv__draft-title { position: absolute; top: 32px; left: 50%; transform: translateX(-50%); }
+.tlv__draft-edge { position: absolute; top: 0; bottom: 0; z-index: 3; display: flex; align-items: center; justify-content: center; width: 16px; color: var(--accent-text); background: var(--accent-tint); pointer-events: none; }
+.tlv__draft-edge--left { left: 0; }
+.tlv__draft-edge--right { right: 0; }
+.tlv__drag-tip { position: fixed; z-index: 10; padding: 2px 8px; border-radius: var(--radius-md); background: var(--ink); color: var(--surface-0); font-family: var(--font-mono); font-size: 11px; line-height: 16px; white-space: nowrap; pointer-events: none; }
+.tlv__ev[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.tlv__ghost { position: absolute; top: 2px; bottom: 2px; display: flex; align-items: center; justify-content: center; border: 1.5px dashed var(--accent-text); border-radius: var(--radius-md); background: var(--accent-tint); pointer-events: none; }
+.tlv__hint { color: var(--accent-text); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
+.tlv__mark { display: inline-block; width: 8px; height: 8px; background: var(--entity-event); }
+.tlv__ev.tlv__ev--point { width: 28px; height: 28px; padding: 0; border: 0; background: transparent; box-shadow: none; overflow: visible; justify-content: center; }
+.tlv__ev--point .tlv__mark { box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 1.5px solid var(--entity-event); border-radius: var(--radius-md); background: var(--surface-3); }
+.tlv__ev--point .tlv__mark::after { content: ''; width: 8px; height: 8px; background: var(--entity-event); }
+.tlv__ev--point .tlv__text { position: absolute; top: 32px; left: 50%; transform: translateX(-50%); max-width: none; color: var(--ink); font-size: 12px; line-height: 16px; white-space: nowrap; overflow: visible; }
+.tlv__ev--point .tlv__origin { position: absolute; top: -4px; right: -6px; }
+.tlv__text { overflow: hidden; text-overflow: ellipsis; }
+.tlv__origin { color: var(--accent-text); }
+.tlv__tray { margin-top: var(--space-4); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-2); box-shadow: var(--shadow-md); }
+.tlv__tray-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.tlv__tray-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
+.tlv__tray-hint { color: var(--ink-muted); font-size: 12px; }
+.tlv__count { margin-left: 4px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; }
+.tlv__tray-list { display: flex; flex-wrap: wrap; gap: 6px; margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+.tlv__tray-list .nl-tag { touch-action: none; }
+.tlv__tray-list .nl-tag[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.tlv__caption { margin: var(--space-3) 0 0; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
+.nl-btn:focus-visible, .nl-tag:focus-visible, .tlv__ev:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .tlv__ev, .tlv__handle, .nl-btn { transition: none; }
+}
+</style>
