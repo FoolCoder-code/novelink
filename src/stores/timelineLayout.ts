@@ -1,81 +1,95 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { getSetting, setSetting } from '@/api/registry'
 import { useToastStore } from '@/stores/toast'
 import { DEFAULT_ROW_PITCH, RANGE_BLOCK_PX } from '@/timeline/layout'
 
-/**
- * Distance between the starts of two stacked rows, in px. A row never pitches closer than its content. The first option
- * is the range row height plus a 2px gap, the tightest spacing a range row shows.
- */
-export const ROW_PITCHES = [RANGE_BLOCK_PX + 2, 48, 52, 56, 60, 64, 72, 80] as const
+export const MIN_ROW_GAP = 0
+export const MAX_ROW_GAP = 64
+/** The gap that keeps the 56px pitch the layout has always used. */
+export const DEFAULT_ROW_GAP = DEFAULT_ROW_PITCH - RANGE_BLOCK_PX
 
-export type RowPitch = (typeof ROW_PITCHES)[number]
-
-const KEY = 'timelineRowPitchV3'
-/** Saved by the builds before this one. Their rows were a 48px footprint plus the saved gap. */
+const KEY = 'timelineRowGapV4'
+/** Saved by the builds before this one as a row pitch. */
+const PITCH_KEY = 'timelineRowPitchV3'
+/** Saved by the builds before that. Their rows were a 48px footprint plus the saved gap. */
 const GAP_KEY = 'timelineRowGapV2'
 const LEGACY_KEY = 'timelineRowGap'
 const GAP_OPTIONS_V2 = [0, 4, 8, 12, 16, 24, 32] as const
 const GAP_OPTIONS_LEGACY = [0, 4, 8, 12, 16, 24] as const
 const OLD_ROW_PX = 48
 
-function isRowPitch(value: unknown): value is RowPitch {
-  return typeof value === 'number' && (ROW_PITCHES as readonly number[]).includes(value)
+export function isRowGap(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= MIN_ROW_GAP && value <= MAX_ROW_GAP
 }
 
-/** Saved values are JSON text. Anything that is not a known pitch reads as the default. A saved 0 is the old tightest option. */
-export function parseRowPitch(raw: string | null): RowPitch {
+/** Saved values are JSON text. Anything that is not a whole gap in range reads as the default. */
+export function parseRowGap(raw: string | null): number {
   try {
     const value: unknown = JSON.parse(raw ?? 'null')
-    if (value === 0) return ROW_PITCHES[0]
-    return isRowPitch(value) ? value : DEFAULT_ROW_PITCH
+    return isRowGap(value) ? value : DEFAULT_ROW_GAP
   } catch {
-    return DEFAULT_ROW_PITCH
+    return DEFAULT_ROW_GAP
+  }
+}
+
+/** Turns a saved row pitch into the gap it stood for. */
+export function gapFromPitch(pitch: number): number {
+  return Math.min(MAX_ROW_GAP, Math.max(MIN_ROW_GAP, pitch - RANGE_BLOCK_PX))
+}
+
+/** Reads a pitch saved under the V3 key. */
+function parsePitch(raw: string): number {
+  try {
+    const value: unknown = JSON.parse(raw)
+    return typeof value === 'number' ? gapFromPitch(value) : DEFAULT_ROW_GAP
+  } catch {
+    return DEFAULT_ROW_GAP
   }
 }
 
 /** Reads a gap saved under an old key. Only its option values count, and each keeps the row pitch it had. */
-export function parseOldGap(raw: string | null, options: readonly number[]): RowPitch {
+export function parseOldGap(raw: string | null, options: readonly number[]): number {
   try {
     const value: unknown = JSON.parse(raw ?? 'null')
-    return typeof value === 'number' && options.includes(value) ? fromOldGap(value) : DEFAULT_ROW_PITCH
+    return typeof value === 'number' && options.includes(value) ? fromOldGap(value) : DEFAULT_ROW_GAP
   } catch {
-    return DEFAULT_ROW_PITCH
+    return DEFAULT_ROW_GAP
   }
 }
 
-/** Converts an old gap to the row pitch it stood for: the 48px row plus the gap. */
-export function fromOldGap(gap: number): RowPitch {
-  const pitch = OLD_ROW_PX + gap
-  return isRowPitch(pitch) ? pitch : DEFAULT_ROW_PITCH
+/** Converts an old gap to the row gap it stood for: the 48px row plus the gap, less the range row. */
+export function fromOldGap(gap: number): number {
+  return gapFromPitch(OLD_ROW_PX + gap)
 }
 
 /** Vertical space between stacked timeline rows, in px. Saved in app.db like the other global settings. */
 export const useTimelineLayoutStore = defineStore('timelineLayout', () => {
   const toast = useToastStore()
-  const rowPitch = ref<RowPitch>(DEFAULT_ROW_PITCH)
+  const rowGap = ref(DEFAULT_ROW_GAP)
+  const rowPitch = computed(() => RANGE_BLOCK_PX + rowGap.value)
   let chosen = false
 
-  /** A read that finishes after the user chose a pitch leaves that pitch in place. Old keys are read, never rewritten. */
+  /** Reads the newest key that is saved. A read that finishes after the user chose a gap leaves that gap in place. Old keys are read, never rewritten. */
   async function load() {
-    let saved: RowPitch = DEFAULT_ROW_PITCH
+    let saved = DEFAULT_ROW_GAP
     try {
       const current = await getSetting(KEY)
-      if (current !== null) saved = parseRowPitch(current)
-      else {
-        const gap = await getSetting(GAP_KEY)
-        saved = gap !== null ? parseOldGap(gap, GAP_OPTIONS_V2) : parseOldGap(await getSetting(LEGACY_KEY), GAP_OPTIONS_LEGACY)
-      }
+      const pitch = current === null ? await getSetting(PITCH_KEY) : null
+      const gap = current === null && pitch === null ? await getSetting(GAP_KEY) : null
+      if (current !== null) saved = parseRowGap(current)
+      else if (pitch !== null) saved = parsePitch(pitch)
+      else if (gap !== null) saved = parseOldGap(gap, GAP_OPTIONS_V2)
+      else saved = parseOldGap(await getSetting(LEGACY_KEY), GAP_OPTIONS_LEGACY)
     } catch {
-      saved = DEFAULT_ROW_PITCH
+      saved = DEFAULT_ROW_GAP
     }
-    if (!chosen) rowPitch.value = saved
+    if (!chosen) rowGap.value = saved
   }
 
-  async function setRowPitch(value: RowPitch) {
+  async function setRowGap(value: number) {
     chosen = true
-    rowPitch.value = value
+    rowGap.value = value
     try {
       await setSetting(KEY, JSON.stringify(value))
     } catch (error) {
@@ -85,5 +99,5 @@ export const useTimelineLayoutStore = defineStore('timelineLayout', () => {
 
   void load()
 
-  return { rowPitch, load, setRowPitch }
+  return { rowGap, rowPitch, load, setRowGap }
 })

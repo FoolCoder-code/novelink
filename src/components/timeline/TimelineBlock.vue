@@ -21,7 +21,7 @@ import { labelNow, useLabel } from '@/i18n/label'
 import { formatDate, ordinal } from '@/timeline/date'
 import { dateDraft, toInput, type EventDraft } from '@/timeline/draft'
 import { DRAFT_ID, ghostSpan } from '@/timeline/ghost'
-import { buildLayout, DEFAULT_ROW_PITCH, type LaneLayout } from '@/timeline/layout'
+import { buildLayout, emptyLane, type LaneLayout } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
 import type { LaneAppearance } from '@/timeline/lane'
 import { originOf } from '@/timeline/origin'
@@ -57,8 +57,6 @@ type SpanSave = Pick<ReturnType<typeof useSpanSave>, 'waitIfSaving' | 'formBlock
 
 /** Width of a point marker. A range can never be drawn narrower. */
 const MARKER_PX = 28
-/** Lane rail shown while no scheduled event sits on the none lane. */
-const EMPTY_NONE_RAIL: LaneLayout = { laneId: null, items: [], rows: 1, rowTops: [0], height: DEFAULT_ROW_PITCH }
 
 const props = withDefaults(defineProps<{
   /** The events of this block's calendar. */
@@ -143,7 +141,7 @@ const unscheduled = computed(() => sortEvents(unscheduledAll.value, props.sort))
 const laneNavHint = computed(() => (props.hasSelection ? '' : labelNow('先選取一個事件', 'Select an event first')))
 const visibleLanes = computed(() => {
   const rails = [...layout.value.lanes]
-  if (!rails.some((lane) => lane.laneId === null)) rails.push(EMPTY_NONE_RAIL)
+  if (!rails.some((lane) => lane.laneId === null)) rails.push(emptyLane(null, timelineLayout.rowPitch))
   return rails.filter((lane) => !props.hiddenLanes.includes(laneKeyOf(props.lanes, lane.laneId)))
 })
 

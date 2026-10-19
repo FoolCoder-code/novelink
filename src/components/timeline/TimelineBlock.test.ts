@@ -142,14 +142,28 @@ describe('TimelineBlock', () => {
     const draftAt = (start: EventDate): EventDraft => ({ ...emptyDraft('l1', 'gregorian'), title: 'Draft', start, precision: 'day' })
 
     it('makes a full lane exactly as tall as its rows at the chosen pitch', () => {
-      useTimelineLayoutStore().setRowPitch(30)
+      useTimelineLayoutStore().setRowGap(2)
       const wrapper = mountBlock({ events: threeRanges })
       expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 98px')
       wrapper.unmount()
     })
 
+    it('sizes the empty unassigned rail at the pitch, as an empty lane is', () => {
+      useTimelineLayoutStore().setRowGap(2)
+      const wrapper = mountBlock({ events: threeRanges })
+      expect(wrapper.find('.tlv__track[data-lane-key="__none"]').attributes('style')).toContain('height: 56px')
+      wrapper.unmount()
+    })
+
+    it('keeps the unassigned rail at the pitch while a draft is open on the lane', () => {
+      useTimelineLayoutStore().setRowGap(2)
+      const wrapper = mountBlock({ events: threeRanges, draft: draftAt(day) })
+      expect(wrapper.find('.tlv__track[data-lane-key="__none"]').attributes('style')).toContain('height: 56px')
+      wrapper.unmount()
+    })
+
     it('packs a draft onto the first free row and grows the lane by that row only', () => {
-      useTimelineLayoutStore().setRowPitch(30)
+      useTimelineLayoutStore().setRowGap(2)
       const wrapper = mountBlock({ events: threeRanges, draft: draftAt(day) })
       expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 146px')
       expect(wrapper.find('.tlv__draft').attributes('style')).toContain('top: 94px')
@@ -157,7 +171,7 @@ describe('TimelineBlock', () => {
     })
 
     it('keeps a lane the size of its rows when the draft fits a free row', () => {
-      useTimelineLayoutStore().setRowPitch(30)
+      useTimelineLayoutStore().setRowGap(2)
       const free = { ...draftAt({ year: 2030, month: 3, day: 5, hour: null }), end: { year: 2031, month: 3, day: 5, hour: null } }
       const wrapper = mountBlock({ events: threeRanges, draft: free })
       expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 98px')
@@ -174,7 +188,7 @@ describe('TimelineBlock', () => {
     afterEach(() => vi.restoreAllMocks())
 
     it('keeps the preview of a moved event one row tall, on the row the event holds', async () => {
-      useTimelineLayoutStore().setRowPitch(30)
+      useTimelineLayoutStore().setRowGap(2)
       const end: EventDate = { year: 2025, month: 3, day: 5, hour: null }
       const range = (id: string): EffectiveEvent => ({ ...ev(id, id, day, 'l1'), event: { ...ev(id, id, day, 'l1').event, end } })
       const wrapper = mountBlock({ events: [range('a'), range('b'), range('c')] })
