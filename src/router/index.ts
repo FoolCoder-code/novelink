@@ -66,6 +66,11 @@ function writeRoutes(): RouteRecordRaw[] {
       component: () => import('@/views/WriteView.vue'),
       meta: titledMeta(() => useLabel()('寫作', 'Writing'), { sidebar: true }),
     },
+    {
+      path: '/write/:sceneId/history',
+      component: () => import('@/views/WriteHistoryView.vue'),
+      meta: titledMeta(() => useLabel()('版本歷程', 'Version history')),
+    },
   ]
 }
 

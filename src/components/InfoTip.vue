@@ -3,7 +3,7 @@ import { computed, nextTick, ref, useId, watch } from 'vue'
 import { Info } from 'lucide-vue-next'
 import { useLabel } from '@/i18n/label'
 
-defineProps<{ text: string }>()
+defineProps<{ text?: string; triggerLabel?: string }>()
 
 const label = useLabel()
 
@@ -14,6 +14,7 @@ const dismissed = ref(false)
 const visible = computed(() => !dismissed.value && (hovered.value || focused.value))
 const tipId = `${useId()}-tip`
 
+const root = ref<HTMLElement | null>(null)
 const trigger = ref<HTMLButtonElement | null>(null)
 const tip = ref<HTMLElement | null>(null)
 const alignEnd = ref(false)
@@ -30,6 +31,11 @@ watch(visible, async (show) => {
   placeAbove.value = anchor.bottom + GAP + bubble.height > window.innerHeight
 })
 
+// Focus that moves into the tooltip's own link keeps it open.
+function leaveFocus(event: FocusEvent) {
+  focused.value = root.value?.contains(event.relatedTarget as Node | null) ?? false
+}
+
 function onEscape(event: KeyboardEvent) {
   if (!visible.value) return
   event.stopPropagation()
@@ -38,18 +44,22 @@ function onEscape(event: KeyboardEvent) {
 </script>
 
 <template>
-  <span class="info-tip">
+  <span
+    ref="root"
+    class="info-tip"
+    @mouseenter="hovered = true; dismissed = false"
+    @mouseleave="hovered = false"
+    @focusout="leaveFocus"
+    @keydown.esc="onEscape"
+  >
     <button
       ref="trigger"
       type="button"
       class="info-tip__trigger"
-      :aria-label="label('說明', 'Info')"
+      :aria-label="triggerLabel ?? label('說明', 'Info')"
       :aria-describedby="tipId"
-      @mouseenter="hovered = true; dismissed = false"
-      @mouseleave="hovered = false"
       @focus="focused = true; dismissed = false"
-      @blur="focused = false"
-      @keydown.esc="onEscape"
+      @blur="leaveFocus"
     >
       <Info :size="14" aria-hidden="true" />
     </button>
@@ -61,7 +71,7 @@ function onEscape(event: KeyboardEvent) {
       :class="{ 'info-tip__tip--end': alignEnd, 'info-tip__tip--above': placeAbove }"
       v-show="visible"
     >
-      {{ text }}
+      <slot>{{ text }}</slot>
     </span>
   </span>
 </template>
@@ -125,6 +135,21 @@ function onEscape(event: KeyboardEvent) {
 .info-tip__tip--above {
   top: auto;
   bottom: calc(100% + 6px);
+}
+
+/* Bridges the gap to the trigger, so the pointer can reach the link without leaving the tooltip. */
+.info-tip__tip::before {
+  content: "";
+  position: absolute;
+  top: -6px;
+  left: 0;
+  right: 0;
+  height: 6px;
+}
+
+.info-tip__tip--above::before {
+  top: auto;
+  bottom: -6px;
 }
 
 @keyframes info-tip-in {
