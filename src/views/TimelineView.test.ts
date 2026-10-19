@@ -28,6 +28,7 @@ import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
+import { sliceCount, stepsBetween } from '@/components/datepicker/logic'
 import { DEFAULT_ROW_PITCH } from '@/timeline/layout'
 import { NONE_LANE } from '@/timeline/useDragController'
 import TimelineView from './TimelineView.vue'
@@ -250,6 +251,18 @@ describe('TimelineView rendering', () => {
 })
 
 describe('TimelineView create flow', () => {
+  it('docks the month wheel to the side panel only while the event form is open', async () => {
+    events = []
+    const { wrapper } = await mountView()
+    expect(document.querySelector('svg.mw.is-docked')).toBeNull()
+    await wrapper.find('.nl-btn--primary').trigger('click')
+    await flushPromises()
+    expect(document.querySelector('svg.mw.is-docked')).not.toBeNull()
+    await inspector().find('.tef').trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(document.querySelector('svg.mw.is-docked')).toBeNull()
+  })
+
   it('creates a scheduled event from the form and selects it', async () => {
     const created = ev('new', '倉庫之夜', day(417, 3, 14), null).event
     vi.mocked(createEvent).mockResolvedValueOnce(created)
@@ -405,13 +418,26 @@ describe('TimelineView create flow', () => {
 /** Date parts of the form's pickers in DOM order: the start's year, month, day and hour, then the end's. */
 const PART_ORDER = ['year', 'month', 'day', 'hour'] as const
 
-/** Presses an arrow key `times` times on a ruler or the month wheel. */
+/** Presses an arrow key `times` times on a ruler. */
 async function press(el: Pick<DOMWrapper<Element>, 'trigger'>, key: 'ArrowRight' | 'ArrowLeft', times: number) {
   for (let i = 0; i < times; i++) await el.trigger('keydown', { key })
 }
 
+/** Clicks the wheel slice `offset` steps from the selection, at the slice's centre angle. jsdom has no layout, so the wheel gets a 220px box. */
+function clickSlice(wheel: Element, offset: number, slices: number) {
+  wheel.getBoundingClientRect = () => ({ left: 0, top: 0, width: 220, height: 220, right: 220, bottom: 220 }) as DOMRect
+  const angle = Math.PI - offset * ((2 * Math.PI) / slices)
+  wheel.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 110 + 90 * Math.cos(angle), clientY: 110 + 90 * Math.sin(angle) }))
+}
+
+/** The month wheel of a side. A docked wheel is teleported out of the picker, so the active side looks on the page root. */
+function wheelOf(picker: DOMWrapper<Element>): Element {
+  // Earlier tests may leave their discs mounted, so the newest docked disc is the last one.
+  return picker.find('svg.mw').exists() ? picker.get('svg.mw').element : [...document.querySelectorAll('svg.mw.is-docked')].at(-1)!
+}
+
 /** Sets one part of one side of the form's picker, as a user does: a typed year, then the wheel or a ruler by keyboard. */
-async function setPart(side: 0 | 1, part: (typeof PART_ORDER)[number], text: number | string) {
+async function setPart(side: 0 | 1, part: (typeof PART_ORDER)[number], text: number | string, monthCount = 12) {
   const value = Number(text)
   if (side === 1) await inspector().findAll('[role="tab"]')[1].trigger('click')
   const picker = inspector().findAll('.vdr__side')[side]
@@ -420,11 +446,15 @@ async function setPart(side: 0 | 1, part: (typeof PART_ORDER)[number], text: num
     await year.setValue(String(value))
     await year.trigger('keydown', { key: 'Enter' })
   } else if (part === 'month') {
-    const wheel = picker.get('svg.mw')
-    const current = Number(wheel.attributes('aria-activedescendant')!.split('-').pop())
-    const count = picker.findAll('[role="radio"]').length
-    const forward = (value - 1 - current + count) % count
-    await press(wheel, 'ArrowRight', forward || count)
+    // A month beyond the visible five-back, six-forward window is reached in two clicks.
+    for (let guard = 0; guard < 3; guard++) {
+      const wheel = wheelOf(picker)
+      const current = Number(wheel.querySelector('[aria-checked="true"]')!.getAttribute('aria-label')!.replace('月', '')) - 1
+      const d = stepsBetween(current, value - 1, monthCount)
+      if (d === 0) break
+      clickSlice(wheel, Math.max(-5, Math.min(6, d)), sliceCount(monthCount))
+      await flushPromises()
+    }
   } else {
     const ruler = picker.get(`[role="slider"][aria-label="${part === 'day' ? '日 Day' : '時 Hour'}"]`)
     let current = Number(ruler.attributes('aria-valuenow'))
@@ -1494,7 +1524,7 @@ describe('TimelineView on a non-Gregorian calendar', () => {
       await flushPromises()
       await inspector().find('select[id$="-calendar"]').setValue('rs-13')
       await setPart(0, 'year', 417)
-      await setPart(0, 'month', 12)
+      await setPart(0, 'month', 12, 13)
       await setPart(0, 'day', 5)
       const ghost = wrapper.find('.tlv__draft')
       expect(ghost.exists()).toBe(true)

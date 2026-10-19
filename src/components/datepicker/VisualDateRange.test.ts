@@ -142,7 +142,7 @@ describe('VisualDateRange', () => {
     expect(wrapper.findAll('svg.mw')[0].findAll('[role="radio"]').length).toBe(12)
     const short: Ruleset = { ...gregorian, months: [{ name: 'Moon', days: 30 }, { name: 'Sun', days: 10 }] }
     const wheels = mountRange({ start: start417, end: null, precision: 'hour' }, {}, short).findAll('svg.mw')
-    expect(wheels[0].findAll('[role="radio"]')).toHaveLength(12)
+    expect(wheels[0].findAll('[role="radio"]')).toHaveLength(2)
   })
 
   it('sizes the day ruler by the month and the year, and the hour ruler by the ruleset', () => {
@@ -162,13 +162,13 @@ describe('VisualDateRange', () => {
 
   it('emits the month as its 1-based number when the wheel moves', async () => {
     const wrapper = mountRange({ start: start417, end: null, precision: 'hour' })
-    await wheel(wrapper, 0).trigger('keydown', { key: 'ArrowRight' })
+    await wheel(wrapper, 0).trigger('wheel', { deltaY: 1 })
     expect(emitted(wrapper).at(-1)?.start).toMatchObject({ year: 417, month: 4 })
   })
 
   it('clamps the day to the last day of a shorter month', async () => {
     const wrapper = mountRange({ start: { year: 417, month: 1, day: 31, hour: null }, end: null, precision: 'day' })
-    await wheel(wrapper, 0).trigger('keydown', { key: 'ArrowRight' })
+    await wheel(wrapper, 0).trigger('wheel', { deltaY: 1 })
     expect(emitted(wrapper).at(-1)?.start).toMatchObject({ month: 2, day: 28 })
   })
 
@@ -234,11 +234,11 @@ describe('VisualDateRange', () => {
     expect(slider(wrapper, 0, '日 Day').attributes('aria-disabled')).toBe('true')
   })
 
-  it('takes the steppers and the rulers out of the tab order, leaving the two tabs and four stops of the shown picker', () => {
+  it('takes the steppers and the rulers out of the tab order, leaving the two tabs, the year and the two rulers of the shown picker', () => {
     const wrapper = mountRange(range(start417, start417))
     for (const button of wrapper.findAll('.vdr__side button')) expect(button.attributes('tabindex')).toBe('-1')
     const stops = wrapper.findAll('[role="tab"], input, [tabindex="0"]').filter((el) => el.isVisible())
-    expect(stops).toHaveLength(6)
+    expect(stops).toHaveLength(5)
   })
 
   it('disables every control of a disabled side and of a disabled picker', () => {
