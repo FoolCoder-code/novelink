@@ -119,6 +119,19 @@ describe('TimelineEventForm', () => {
   })
 
 
+  it('gives every action button in the head and foot rows one size and no inline width', () => {
+    for (const mode of ['create', 'edit', 'view'] as const) {
+      const buttons = mountForm(mode, emptyDraft(), '/db/character/e1').findAll('.tef__head button, .tef__foot button')
+      expect(buttons.length).toBeGreaterThan(0)
+      for (const button of buttons) {
+        expect(button.classes()).toContain('nl-btn--sm')
+        expect(button.attributes('style')).toBeUndefined()
+      }
+    }
+    expect(formSource).toMatch(/\.tef__(head|foot) \.nl-btn \{[^}]*min-width: 96px/)
+  })
+
+
   it('paints the delete button with the danger token', () => {
     const wrapper = mountForm('view')
     expect(formSource).toMatch(/\.tef__delete\s*\{\s*color:\s*var\(--danger\)/)

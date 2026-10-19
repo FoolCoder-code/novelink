@@ -38,6 +38,14 @@ describe('YearField', () => {
     expect(styles).toMatch(/\.yf__steps \{[^}]*grid-template-columns: repeat\(4,/)
   })
 
+  it('lets the row shrink inside the panel with no fixed total width', () => {
+    expect(styles).not.toMatch(/\.yf(__row|__steps|__step)? \{[^}]*(^|[;\s{])width: \d+px/)
+    expect(styles).toMatch(/\.yf__row \{[^}]*width: 100%/)
+    expect(styles).toMatch(/\.yf__steps \{[^}]*min-width: 0/)
+    expect(styles).toMatch(/\.yf__steps \{[^}]*repeat\(4, minmax\(0, 1fr\)\)/)
+    expect(styles).toMatch(/\.yf__num \{[^}]*min-width: 0/)
+  })
+
   it('names each jump button by its amount', () => {
     const w = mountYear()
     const labels = w.findAll('.yf__steps button').map((b) => b.attributes('aria-label'))

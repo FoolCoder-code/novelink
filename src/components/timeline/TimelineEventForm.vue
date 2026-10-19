@@ -248,6 +248,7 @@ function fieldClass(field: EventField) {
 .tef__override { display: flex; justify-content: flex-end; }
 .tef__hint { margin: 0; color: var(--ink-muted); font-size: 12px; line-height: 16px; }
 .tef__foot { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.tef__head .nl-btn, .tef__foot .nl-btn { min-width: 96px; }
 .tef > .nl-field, .tef__dates .nl-field { width: 100%; }
 .tef .nl-input { width: 100%; }
 </style>
