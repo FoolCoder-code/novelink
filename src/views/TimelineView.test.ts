@@ -27,6 +27,8 @@ import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
+import { DEFAULT_ROW_PITCH } from '@/timeline/layout'
+import { NONE_LANE } from '@/timeline/useDragController'
 import TimelineView from './TimelineView.vue'
 
 // jsdom has no pointer capture, so the track and chip gestures need a stub.
@@ -880,15 +882,25 @@ describe('TimelineView draft ghost', () => {
     expect(ghosts(wrapper)).toHaveLength(0)
   })
 
-  it('draws on the chosen lane, and falls back to the first lane while none is set', async () => {
+  it('draws on the chosen lane, and on the unassigned rail while none is set', async () => {
     const { wrapper } = await mountView()
     await openCreate(wrapper)
     await numbers()[0].setValue('417')
-    expect(ghostLane(ghosts(wrapper)[0])).toBe('l1')
+    expect(ghostLane(ghosts(wrapper)[0])).toBe(NONE_LANE)
 
     await inspector().findAll('.tef select')[0].setValue('l2')
     expect(ghosts(wrapper)).toHaveLength(1)
     expect(ghostLane(ghosts(wrapper)[0])).toBe('l2')
+  })
+
+  it('sits on the row under an unassigned event it clashes with', async () => {
+    events = [ev('a', 'A', day(417, 3, 14), null)]
+    const { wrapper } = await mountView()
+    await openCreate(wrapper)
+    await numbers()[0].setValue('417')
+    await numbers()[1].setValue('3')
+    await numbers()[2].setValue('14')
+    expect((ghosts(wrapper)[0].element as HTMLElement).style.top).toBe(`${DEFAULT_ROW_PITCH + 4}px`)
   })
 
   it('has no precision control, and the ghost follows the typed year alone', async () => {

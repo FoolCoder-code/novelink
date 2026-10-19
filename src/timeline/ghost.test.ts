@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { EventDate, Lane } from '@/api/timeline'
+import type { EffectiveEvent, EventDate, Lane } from '@/api/timeline'
 import { ordinal } from './date'
 import { emptyDraft, type DateDraft, type EventDraft } from './draft'
 import { ghostSpan } from './ghost'
+import { DEFAULT_ROW_PITCH } from './layout'
 import { pxPerYear, type Scale } from './scale'
 
 const LANES: Lane[] = [
@@ -23,8 +24,13 @@ function draftWith(patch: Partial<EventDraft> = {}): EventDraft {
   return { ...emptyDraft('l1'), title: '倉庫之夜', start: at(417, 3, 14), ...patch }
 }
 
-function span(draft: EventDraft, scale: Scale = 'year', zoom = 1, windowStart = 400, viewYears = 100) {
-  return ghostSpan(draft, LANES, scale, zoom, windowStart, viewYears)
+function span(draft: EventDraft, scale: Scale = 'year', zoom = 1, windowStart = 400, viewYears = 100, others: EffectiveEvent[] = []) {
+  return ghostSpan(draft, LANES, scale, zoom, windowStart, viewYears, others)
+}
+
+function saved(id: string, laneId: string | null, start: EventDate): EffectiveEvent {
+  const event = { id, title: id, laneId, start, end: null, precision: 'day' as const, locationEntryId: null, sceneId: null, description: null, image: null, participants: [], createdAt: 0, updatedAt: 0 }
+  return { event, source: 'own', overriddenFields: [] }
 }
 
 describe('ghostSpan presence', () => {
@@ -63,8 +69,8 @@ describe('ghostSpan presence', () => {
     expect(span(draftWith({ start: at(417, 3), precision: 'day' }))).toBeNull()
   })
 
-  it('draws nothing when there are no lanes', () => {
-    expect(ghostSpan(draftWith(), [], 'year', 1, 400, 100)).toBeNull()
+  it('draws on the unassigned rail when there are no lanes', () => {
+    expect(ghostSpan(draftWith({ laneId: null }), [], 'year', 1, 400, 100)!.laneId).toBeNull()
   })
 
   it('still draws with an empty title, since only the dates are checked', () => {
@@ -129,9 +135,9 @@ describe('ghostSpan live updates', () => {
     expect(span(draftWith({ laneId: 'l2' }))!.laneId).toBe('l2')
   })
 
-  it('falls back to the first lane when no lane is set or the lane is unknown', () => {
-    expect(span(draftWith({ laneId: null }))!.laneId).toBe('l1')
-    expect(span(draftWith({ laneId: 'gone' }))!.laneId).toBe('l1')
+  it('draws on the unassigned rail when no lane is set or the lane is unknown', () => {
+    expect(span(draftWith({ laneId: null }))!.laneId).toBeNull()
+    expect(span(draftWith({ laneId: 'gone' }))!.laneId).toBeNull()
   })
 
   it('follows the precision the form sets, and rejects one finer than the fields', () => {
@@ -172,5 +178,31 @@ describe('ghostSpan outside the window', () => {
 
   it('does not depend on the window width for placement', () => {
     expect(span(draftWith(), 'year', 1, 400, 1000)!.left).toBe(span(draftWith(), 'year', 1, 400, 1)!.left)
+  })
+})
+
+describe('ghostSpan row on the unassigned rail', () => {
+  const START_EVENT: EventDate = START
+  const FAR: EventDate = { year: 100, month: null, day: null, hour: null }
+
+  it('keeps a lane draft on the top row, whatever overlaps it', () => {
+    expect(span(draftWith({ laneId: 'l1' }), 'year', 1, 400, 100, [saved('a', 'l1', START_EVENT)])!.rowTop).toBe(0)
+  })
+
+  it('ignores lane events when packing an unassigned draft', () => {
+    expect(span(draftWith({ laneId: null }), 'year', 1, 400, 100, [saved('a', 'l1', START_EVENT)])!.rowTop).toBe(0)
+  })
+
+  it('takes row 0 when no unassigned event is in its way', () => {
+    expect(span(draftWith({ laneId: null }), 'year', 1, 400, 100, [saved('a', null, FAR)])!.rowTop).toBe(0)
+  })
+
+  it('sits under an unassigned event it clashes with at the same time', () => {
+    expect(span(draftWith({ laneId: null }), 'year', 1, 400, 100, [saved('a', null, START_EVENT)])!.rowTop).toBe(DEFAULT_ROW_PITCH)
+  })
+
+  it('takes the first row free at its own time', () => {
+    const others = [saved('a', null, START_EVENT), saved('b', null, START_EVENT), saved('c', null, FAR)]
+    expect(span(draftWith({ laneId: null }), 'year', 1, 400, 100, others)!.rowTop).toBe(2 * DEFAULT_ROW_PITCH)
   })
 })
