@@ -35,7 +35,6 @@ const d = (year: number, month: number | null = null, day: number | null = null,
 describe('unitOfDate', () => {
   it('counts units of every scale from year 0', () => {
     expect(unitOfDate(d(417, 3), 'month')).toBe(417 * 12 + 2)
-    expect(unitOfDate(d(417, 5), 'quarter')).toBe(417 * 4 + 1)
     expect(unitOfDate(d(417, 5, 9, 4), 'year')).toBe(417)
     expect(unitOfDate(d(417), 'month')).toBe(417 * 12)
     expect(unitOfDate(d(417, 3, 14, 5), 'day')).toBe(indexAt(d(417, 3, 14), 'day'))
@@ -51,24 +50,22 @@ describe('unitOfDate', () => {
 describe('scale zoom', () => {
   it('spaces every scale tick TICK_PX apart', () => {
     expect(pxPerYear('year')).toBe(TICK_PX)
-    expect(pxPerYear('quarter')).toBe(4 * TICK_PX)
     expect(pxPerYear('month')).toBe(12 * TICK_PX)
     expect(pxPerYear('day')).toBeCloseTo(365.2425 * TICK_PX)
     expect(pxPerYear('hour')).toBeCloseTo(365.2425 * 24 * TICK_PX)
   })
 
-  it('offers all five scales, coarse on the right', () => {
-    expect(SCALES).toEqual(['hour', 'day', 'month', 'quarter', 'year'])
+  it('offers four scales, coarse on the right', () => {
+    expect(SCALES).toEqual(['hour', 'day', 'month', 'year'])
     expect(ticksPerYear('hour')).toBeCloseTo(365.2425 * 24)
     expect(ticksPerYear('day')).toBeCloseTo(365.2425)
-    expect(SCALES.slice(2).map(ticksPerYear)).toEqual([12, 4, 1])
+    expect(SCALES.slice(2).map(ticksPerYear)).toEqual([12, 1])
   })
 })
 
 describe('tickLabel', () => {
-  it('labels years, quarters and months', () => {
+  it('labels years and months', () => {
     expect(tickLabel('year', at(417, 1, 1, 0))).toBe('Y417')
-    expect(tickLabel('quarter', at(417, 7, 1, 0))).toBe('Y417 Q3')
     expect(tickLabel('month', at(417, 9, 1, 0))).toBe('Y417-09')
   })
 
@@ -84,9 +81,8 @@ describe('tickLabel', () => {
 })
 
 describe('snapToUnit', () => {
-  it('snaps to the start of the year, quarter or month that holds the position', () => {
+  it('snaps to the start of the year or month that holds the position', () => {
     expect(snapToUnit(417.6, 'year')).toEqual({ year: 417, month: null, day: null, hour: null })
-    expect(snapToUnit(417.6, 'quarter')).toEqual({ year: 417, month: 7, day: null, hour: null })
     expect(snapToUnit(417.6, 'month')).toEqual({ year: 417, month: 8, day: null, hour: null })
   })
 
@@ -105,7 +101,6 @@ describe('snapToUnit', () => {
 
   it('keeps a position on a unit boundary in that unit despite float error', () => {
     expect(snapToUnit(ordinal(at(417, 5, 1)), 'month').month).toBe(5)
-    expect(snapToUnit(ordinal(at(417, 4, 1)), 'quarter').month).toBe(4)
     expect(snapToUnit(ordinal(at(417, 2, 1)), 'day')).toEqual({ year: 417, month: 2, day: 1, hour: null })
     expect(snapToUnit(ordinal(at(417, 1, 2, 0)), 'hour')).toEqual({ year: 417, month: 1, day: 2, hour: 0 })
   })
@@ -116,7 +111,6 @@ describe('snapToUnit', () => {
 
   it('reports the precision a snapped date carries', () => {
     expect(precisionOf('year')).toBe('year')
-    expect(precisionOf('quarter')).toBe('month')
     expect(precisionOf('month')).toBe('month')
     expect(precisionOf('day')).toBe('day')
     expect(precisionOf('hour')).toBe('hour')
@@ -153,7 +147,6 @@ describe('rangeOf', () => {
 
   it('counts the boundaries a range crosses, matching the width the layout draws', () => {
     expect(rangeOf(416.1, 419.9, 'year').units).toBe(3)
-    expect(rangeOf(417, 418, 'quarter').units).toBe(4)
   })
 })
 

@@ -51,7 +51,6 @@ describe('Gregorian results match the platform calendar', () => {
     const { year, month, day, hour } = date as { year: number; month: number; day: number; hour: number }
     expect(unitOfDate(date, 'year')).toBe(year)
     expect(unitOfDate(date, 'month')).toBe(year * 12 + month - 1)
-    expect(unitOfDate(date, 'quarter')).toBe(Math.floor((year * 12 + month - 1) / 3))
     expect(unitOfDate(date, 'day')).toBe(hoursOf(year, month, day, 0) / 24)
     expect(unitOfDate(date, 'hour')).toBe(hoursOf(year, month, day, hour))
   })
@@ -61,6 +60,5 @@ describe('Gregorian results match the platform calendar', () => {
     expect(pxPerYear('hour')).toBe(TICK_PX * (146097 / 400) * 24)
     const span: AxisSpan = { from: 410, to: 420, viewYears: 3 }
     expect(stepStart(412, 3, 'day', span)).toBe(clampStart(412 + 3 / (146097 / 400), span))
-    expect(stepStart(412, -2, 'quarter', span)).toBe(clampStart(412 - 2 / 4, span))
   })
 })

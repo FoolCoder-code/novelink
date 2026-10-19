@@ -547,7 +547,7 @@ describe('TimelineView rails window', () => {
   it('offers day and hour scales with their own tick labels', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1')]
     const { wrapper } = await mountView()
-    expect(wrapper.findAll('.tlv__scale-btn')).toHaveLength(5)
+    expect(wrapper.findAll('.tlv__scale-btn')).toHaveLength(4)
     await wrapper.findAll('.tlv__scale-btn').find((b) => b.text().startsWith('日'))!.trigger('click')
     expect(wrapper.findAll('.tlv__tick')[0].text()).toBe('Y414-01-01')
     await wrapper.findAll('.tlv__scale-btn').find((b) => b.text().startsWith('時'))!.trigger('click')
@@ -678,10 +678,10 @@ describe('TimelineView scales, views and lanes', () => {
     events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(416, 1), 'l1')]
     const { wrapper } = await mountView()
     expect(wrapper.findAll('.tlv__tick').map((t) => t.text().replace(/\s+/g, ' ').trim())[0]).toContain('Y413')
-    const quarter = wrapper.findAll('.tlv__scale-btn').find((b) => b.text().includes('季'))!
-    await quarter.trigger('click')
-    expect(quarter.attributes('aria-checked')).toBe('true')
-    expect(wrapper.findAll('.tlv__tick').map((t) => t.text())).toContain('Y414 Q2')
+    const month = wrapper.findAll('.tlv__scale-btn').find((b) => b.text().includes('月'))!
+    await month.trigger('click')
+    expect(month.attributes('aria-checked')).toBe('true')
+    expect(wrapper.findAll('.tlv__tick').map((t) => t.text())).toContain('Y414-01')
   })
 
   it('zooms the axis, keeps the grid on the tick spacing, and stops at both ends', async () => {

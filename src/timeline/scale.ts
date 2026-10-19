@@ -7,9 +7,9 @@ import { GREGORIAN, unitsPerYear } from './rulesetMath'
  * Scale units, coarse to fine. Every scale spaces its ticks `TICK_PX` apart, so the grid keeps one size and the
  * scale only sets zoom. Each function takes the calendar's ruleset and defaults to Gregorian, where the per-year counts are averages.
  */
-export type Scale = 'hour' | 'day' | 'month' | 'quarter' | 'year'
+export type Scale = 'hour' | 'day' | 'month' | 'year'
 
-export const SCALES: readonly Scale[] = ['hour', 'day', 'month', 'quarter', 'year']
+export const SCALES: readonly Scale[] = ['hour', 'day', 'month', 'year']
 
 export const TICK_PX = 120
 
@@ -23,13 +23,8 @@ export interface AxisSpan {
   viewYears: number
 }
 
-/** A quarter is three months, so a calendar whose year has another month count gets month units at that scale. */
-function resolveScale(scale: Scale, ruleset: Ruleset): Scale {
-  return scale === 'quarter' && ruleset.months.length !== 12 ? 'month' : scale
-}
-
 export function ticksPerYearOn(scale: Scale, ruleset: Ruleset): number {
-  return unitsPerYear(ruleset)[resolveScale(scale, ruleset)]
+  return unitsPerYear(ruleset)[scale]
 }
 
 export function ticksPerYear(scale: Scale): number {
@@ -41,8 +36,7 @@ export function pxPerYear(scale: Scale, ruleset: Ruleset = GREGORIAN): number {
 }
 
 /** Label of the tick that starts at `date`, which is a unit start from `unitStart`. */
-export function tickLabel(scale: Scale, date: EventDate, ruleset: Ruleset = GREGORIAN): string {
-  if (resolveScale(scale, ruleset) === 'quarter') return `Y${date.year} Q${Math.floor(((date.month ?? 1) - 1) / 3) + 1}`
+export function tickLabel(scale: Scale, date: EventDate): string {
   return formatDate(date, precisionOf(scale))
 }
 
@@ -53,16 +47,13 @@ export function unitIndex(position: number, scale: Scale, ruleset: Ruleset = GRE
 
 /** Index of the scale unit that holds the start of `date`, counted from year 0. Missing fields count as the first unit. */
 export function unitOfDate(date: EventDate, scale: Scale, ruleset: Ruleset = GREGORIAN): number {
-  const resolved = resolveScale(scale, ruleset)
-  if (resolved === 'quarter') return Math.floor(indexAt(date, 'month', ruleset) / 3)
-  return indexAt(date, precisionOf(resolved), ruleset)
+  return indexAt(date, precisionOf(scale), ruleset)
 }
 
 /** Start of the scale unit with `index` from `unitIndex`, as a date at that unit's precision. */
 export function unitStart(index: number, scale: Scale, ruleset: Ruleset = GREGORIAN): EventDate {
-  const resolved = resolveScale(scale, ruleset)
-  const precision = precisionOf(resolved)
-  return truncateTo(dateAtIndex(resolved === 'quarter' ? index * 3 : index, precision, ruleset), precision)
+  const precision = precisionOf(scale)
+  return truncateTo(dateAtIndex(index, precision, ruleset), precision)
 }
 
 /** Start of the scale unit that contains `position`, as a date at that unit's precision. */
@@ -80,7 +71,7 @@ export function ticksBetween(
   const first = unitIndex(from, scale, ruleset)
   return Array.from({ length: unitIndex(to, scale, ruleset) - first + 1 }, (_, i) => {
     const date = unitStart(first + i, scale, ruleset)
-    return { position: ordinal(date, ruleset), label: tickLabel(scale, date, ruleset) }
+    return { position: ordinal(date, ruleset), label: tickLabel(scale, date) }
   })
 }
 
@@ -111,7 +102,6 @@ export function unitName(scale: Scale): [string, string] {
   if (scale === 'hour') return ['時', 'hour']
   if (scale === 'day') return ['日', 'day']
   if (scale === 'month') return ['月', 'month']
-  if (scale === 'quarter') return ['季', 'quarter']
   return ['年', 'year']
 }
 

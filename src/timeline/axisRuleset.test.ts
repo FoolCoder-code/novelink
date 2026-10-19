@@ -3,7 +3,7 @@ import type { EventDate } from '@/api/timeline'
 import type { Ruleset } from '@/db/calendar'
 import { dateAtPosition, ordinal, yearLength } from './date'
 import { GREGORIAN } from './rulesetMath'
-import { snapToUnit, stepStart, ticksBetween, ticksPerYearOn, unitStart, type AxisSpan } from './scale'
+import { stepStart, ticksBetween, ticksPerYearOn, type AxisSpan } from './scale'
 
 function calendar(id: string, hoursPerDay: number, days: number[], leap: Ruleset['leap'] = 'none'): Ruleset {
   return {
@@ -82,14 +82,6 @@ describe('scale ticks on a custom ruleset', () => {
     expect(ticksPerYearOn('hour', LUNAR)).toBe(6400)
     expect(ticksPerYearOn('month', TWELVE)).toBe(12)
     expect(ticksPerYearOn('hour', TWELVE)).toBe(356 * 24)
-  })
-
-  it('falls back to month ticks for quarters when the year does not have 12 months', () => {
-    expect(ticksPerYearOn('quarter', LUNAR)).toBe(13)
-    expect(ticksPerYearOn('quarter', TWELVE)).toBe(4)
-    expect(ticksBetween(0, 1, 'quarter', LUNAR)).toEqual(ticksBetween(0, 1, 'month', LUNAR))
-    expect(snapToUnit(0.5, 'quarter', LUNAR)).toEqual(snapToUnit(0.5, 'month', LUNAR))
-    expect(unitStart(66, 'quarter', LUNAR)).toEqual(unitStart(66, 'month', LUNAR))
   })
 
   it('places one month tick per month, at its own length', () => {

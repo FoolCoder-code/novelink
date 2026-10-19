@@ -501,7 +501,7 @@ describe('TimelineView keep-finer drag', () => {
 describe('TimelineView drag-create snaps one scale finer', () => {
   /** Left edge of the axis in years: the fixtures start one year before their first event. */
   const AXIS_FROM = 414
-  const LABEL: Record<Scale, string> = { hour: '時', day: '日', month: '月', quarter: '季', year: '年' }
+  const LABEL: Record<Scale, string> = { hour: '時', day: '日', month: '月', year: '年' }
 
   /** Switches to `scale`, drags a new range on lane l1 from `from` to `to` years, and saves it. Returns the createEvent input. */
   async function createByDrag(scale: Scale, from: number, to: number, shiftKey = false) {
