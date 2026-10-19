@@ -15,6 +15,7 @@ import {
 } from '@/api/graph'
 import { listTypes } from '@/api/world'
 import GraphCanvas from '@/components/graph/GraphCanvas.vue'
+import { useInspectorStore } from '@/stores/inspector'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import GraphView from './GraphView.vue'
@@ -262,6 +263,26 @@ function readRule(selector: string): string {
 }
 
 const inspectorPanel = () => document.querySelector<HTMLElement>('#shell-inspector')!
+
+describe('GraphView right panel', () => {
+  it('reports the panel content only while a node is selected', async () => {
+    const wrapper = mountView()
+    await settle()
+    expect(useInspectorStore().hasContent).toBe(false)
+    await wrapper.findAll('.graph-sr li button')[0].trigger('click')
+    expect(useInspectorStore().hasContent).toBe(true)
+  })
+
+  it('clears the selection when the panel is closed', async () => {
+    const wrapper = mountView()
+    await settle()
+    await wrapper.findAll('.graph-sr li button')[0].trigger('click')
+    useInspectorStore().close()
+    await flushPromises()
+    expect(wrapper.find('.graph-status').text()).not.toContain('已選 Selected')
+    expect(useInspectorStore().hasContent).toBe(false)
+  })
+})
 
 describe('GraphView selection and navigation', () => {
   it('selects through the keyboard list, shows the inspector, and Escape clears it', async () => {

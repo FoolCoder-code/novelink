@@ -26,6 +26,7 @@ import { layoutAll, relax, settleLayout, type LayoutLink, type LayoutNode, type 
 import type { PlanEdge, PlanNode } from '@/graph/drawPlan'
 import type { MovedPoint } from '@/graph/physics'
 import { useEntryNavigation } from '@/composables/useEntryNavigation'
+import { useInspectorPanel } from '@/composables/useInspectorPanel'
 import { useLabel } from '@/i18n/label'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
@@ -129,6 +130,10 @@ const kindRows = computed<KindRow[]>(() => {
 })
 
 const selectedNode = computed(() => graph.value?.nodes.find((node) => node.id === selectedId.value) ?? null)
+useInspectorPanel(
+  computed(() => selectedNode.value !== null),
+  () => (selectedId.value = null),
+)
 
 function targetOf(id: string): (InspectorTarget & ConnectionTarget) | null {
   const node = graph.value?.nodes.find((item) => item.id === id)
