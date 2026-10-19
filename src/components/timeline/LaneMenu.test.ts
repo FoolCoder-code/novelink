@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import LaneMenu, { type LaneOption } from './LaneMenu.vue'
 
 const lanes: LaneOption[] = [
-  { key: 'l1', name: '主線', origin: 'own' },
-  { key: 'l2', name: '林默', origin: 'own' },
-  { key: 'g1', name: '群組線', origin: 'group' },
+  { key: 'l1', name: '主線', origin: 'own', shape: 'circle', color: null },
+  { key: 'l2', name: '林默', origin: 'own', shape: 'hexagon', color: 'entity-faction' },
+  { key: 'g1', name: '群組線', origin: 'group', shape: 'diamond', color: 'entity-item' },
 ]
 
 function mountMenu(hidden: string[] = []) {
@@ -88,5 +88,22 @@ describe('LaneMenu', () => {
     expect(wrapper.emitted('move')).toBeUndefined()
     expect(wrapper.emitted('remove')).toBeUndefined()
     expect(groupItem.text()).toContain('群組 Group')
+  })
+
+  it('draws each lane with its own shape and color', async () => {
+    const wrapper = mountMenu()
+    await wrapper.find('.lm__toggle').trigger('click')
+    const marks = wrapper.findAll('.lm__show svg, .lm__show .lane-mark')
+    expect(marks).toHaveLength(3)
+    expect(marks[1].find('polygon').exists()).toBe(true)
+    expect(marks[2].find('polygon').exists()).toBe(true)
+  })
+
+  it('offers edit for own lanes only and emits its key', async () => {
+    const wrapper = mountMenu()
+    await wrapper.find('.lm__toggle').trigger('click')
+    await wrapper.find('[aria-label^="編輯 林默"]').trigger('click')
+    expect(wrapper.emitted('edit')).toEqual([['l2']])
+    expect(wrapper.find('[aria-label^="編輯 群組線"]').exists()).toBe(false)
   })
 })

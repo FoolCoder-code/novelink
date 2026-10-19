@@ -29,8 +29,8 @@ function evt(laneId: string | null): EffectiveEvent {
 }
 
 const LANES: Lane[] = [
-  { id: 'l1', name: 'One', sort: 0, origin: 'own' },
-  { id: 'l2', name: 'Two', sort: 1, origin: 'own' },
+  { id: 'l1', name: 'One', sort: 0, shape: 'circle', color: null, origin: 'own' },
+  { id: 'l2', name: 'Two', sort: 1, shape: 'circle', color: null, origin: 'own' },
 ]
 
 function key(k: string, alt = false, shift = false) {

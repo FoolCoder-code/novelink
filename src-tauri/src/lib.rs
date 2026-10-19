@@ -109,7 +109,7 @@ pub fn run() {
             commands::relations_events::event_link_delete,
             commands::relations_events::lanes_list,
             commands::relations_events::lane_create,
-            commands::relations_events::lane_rename,
+            commands::relations_events::lane_update,
             commands::relations_events::lane_delete,
             commands::relations_events::lanes_reorder,
             commands::manuscript::manuscript_set_body,

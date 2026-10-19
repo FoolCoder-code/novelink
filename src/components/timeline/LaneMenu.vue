@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { useLabel } from '@/i18n/label'
+import LaneMark from '@/components/timeline/LaneMark.vue'
 import OriginBadge from '@/components/OriginBadge.vue'
+import type { LaneAppearance } from '@/timeline/lane'
 
 /** `none` is the pseudo lane that holds scheduled events without a known lane. */
-export interface LaneOption {
+export interface LaneOption extends LaneAppearance {
   key: string
   name: string
-  origin: 'own' | 'group' | 'none'
 }
 
 const props = withDefaults(defineProps<{ lanes: LaneOption[]; hidden: string[]; invalidKey?: string | null }>(), {
@@ -19,6 +20,7 @@ const emit = defineEmits<{
   rename: [key: string, name: string]
   remove: [key: string]
   move: [key: string, delta: -1 | 1]
+  edit: [key: string]
 }>()
 
 const label = useLabel()
@@ -105,6 +107,7 @@ function act(lane: LaneOption, action: LaneAction) {
               :aria-label="label(`顯示 ${lane.name}`, `Show ${lane.name}`)"
               @change="emit('toggle', lane.key)"
             />
+            <LaneMark :lane="lane" />
             <input
               v-if="lane.origin === 'own'"
               class="nl-input lm__name"
@@ -118,6 +121,13 @@ function act(lane: LaneOption, action: LaneAction) {
             <span v-else class="lm__text">{{ lane.name }}</span>
           </div>
           <OriginBadge v-if="lane.origin === 'group'" origin="group" />
+          <button
+            v-if="lane.origin === 'own'"
+            type="button"
+            class="nl-btn nl-btn--sm nl-btn--ghost lm__act"
+            :aria-label="label(`編輯 ${lane.name}`, `Edit ${lane.name}`)"
+            @click="emit('edit', lane.key)"
+          >{{ label('編輯', 'Edit') }}</button>
           <button
             v-for="action in ACTIONS"
             :key="action"

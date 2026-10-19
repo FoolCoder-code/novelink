@@ -19,7 +19,7 @@ function mountForm(
     props: {
       draft,
       mode,
-      lanes: [{ id: 'l1', name: '主線', sort: 0, origin: 'own' }],
+      lanes: [{ id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' }],
       entries,
       scenes: [],
       showScene: false,
@@ -50,6 +50,14 @@ function dateInput(wrapper: ReturnType<typeof mountForm>, side: Side, part: stri
 
 describe('TimelineEventForm', () => {
   beforeEach(() => setActivePinia(createPinia()))
+
+  it('shows the marker of the chosen lane beside the lane select', async () => {
+    expect(mountForm('edit').find('.tef__lane svg').exists()).toBe(false)
+    const wrapper = mountForm('edit', { ...emptyDraft(), laneId: 'l1' })
+    expect(wrapper.find('.tef__lane circle').exists()).toBe(true)
+    await wrapper.setProps({ lanes: [{ id: 'l1', name: '主線', sort: 0, shape: 'hexagon', color: '#a1b2c3', origin: 'own' }] })
+    expect(wrapper.find('.tef__lane polygon').exists()).toBe(true)
+  })
 
   it('stacks the start and end parts as one column each, every part on its own row', () => {
     const wrapper = mountForm()

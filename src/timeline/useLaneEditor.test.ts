@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { createLane, deleteLane, listLanes, renameLane, reorderLanes, type Lane } from '@/api/timeline'
+import { createLane, deleteLane, listLanes, reorderLanes, updateLane, type Lane } from '@/api/timeline'
 import { useConfirmStore } from '@/stores/confirm'
 import { useLaneEditor } from './useLaneEditor'
 
@@ -10,13 +10,13 @@ vi.mock('@/api/timeline', async (importOriginal) => ({
   createLane: vi.fn(),
   deleteLane: vi.fn(),
   listLanes: vi.fn(),
-  renameLane: vi.fn(),
+  updateLane: vi.fn(),
   reorderLanes: vi.fn(),
 }))
 
 const OWN: Lane[] = [
-  { id: 'a', name: 'Alpha', sort: 0, origin: 'own' },
-  { id: 'b', name: 'Beta', sort: 1, origin: 'own' },
+  { id: 'a', name: 'Alpha', sort: 0, shape: 'circle', color: null, origin: 'own' },
+  { id: 'b', name: 'Beta', sort: 1, shape: 'hexagon', color: 'entity-faction', origin: 'own' },
 ]
 
 function setup(lanes: Lane[] = OWN) {
@@ -34,7 +34,7 @@ beforeEach(() => {
   vi.mocked(createLane).mockReset().mockResolvedValue(undefined as never)
   vi.mocked(deleteLane).mockReset().mockResolvedValue(undefined as never)
   vi.mocked(listLanes).mockReset()
-  vi.mocked(renameLane).mockReset().mockResolvedValue(undefined as never)
+  vi.mocked(updateLane).mockReset().mockResolvedValue(undefined as never)
   vi.mocked(reorderLanes).mockReset().mockResolvedValue(undefined as never)
 })
 
@@ -52,7 +52,7 @@ describe('useLaneEditor', () => {
   it('rejects an empty lane name without creating it', async () => {
     const { editor } = setup()
     editor.newLaneName.value = '   '
-    await editor.addLane()
+    await editor.saveLane()
 
     expect(editor.laneNameInvalid.value).toBe(true)
     expect(createLane).not.toHaveBeenCalled()
@@ -61,7 +61,7 @@ describe('useLaneEditor', () => {
   it('rejects a name another lane already uses, ignoring case', async () => {
     const { editor } = setup()
     editor.newLaneName.value = ' alpha '
-    await editor.addLane()
+    await editor.saveLane()
 
     expect(editor.laneNameInvalid.value).toBe(true)
     expect(createLane).not.toHaveBeenCalled()
@@ -69,13 +69,13 @@ describe('useLaneEditor', () => {
 
   it('creates a lane, closes the form and reloads the lane list', async () => {
     const { editor } = setup()
-    const next = [...OWN, { id: 'c', name: 'Gamma', sort: 2, origin: 'own' as const }]
+    const next = [...OWN, { id: 'c', name: 'Gamma', sort: 2, shape: 'circle' as const, color: null, origin: 'own' as const }]
     vi.mocked(listLanes).mockResolvedValueOnce(next)
     await editor.openLaneForm()
     editor.newLaneName.value = 'Gamma'
-    await editor.addLane()
+    await editor.saveLane()
 
-    expect(createLane).toHaveBeenCalledWith('Gamma')
+    expect(createLane).toHaveBeenCalledWith('Gamma', 'circle', null)
     expect(editor.laneFormOpen.value).toBe(false)
     expect(editor.newLaneName.value).toBe('')
   })
@@ -109,14 +109,14 @@ describe('useLaneEditor', () => {
     await editor.renameLaneTo('a', 'Beta')
 
     expect(editor.renameInvalidId.value).toBe('a')
-    expect(renameLane).not.toHaveBeenCalled()
+    expect(updateLane).not.toHaveBeenCalled()
   })
 
   it('renames a lane to a free name', async () => {
     const { deps, editor } = setup()
     await editor.renameLaneTo('a', ' Delta ')
 
-    expect(renameLane).toHaveBeenCalledWith('a', 'Delta')
+    expect(updateLane).toHaveBeenCalledWith('a', 'Delta', 'circle', null)
     expect(deps.reload).toHaveBeenCalledOnce()
   })
 
@@ -136,5 +136,36 @@ describe('useLaneEditor', () => {
     await editor.removeLane('a')
 
     expect(deleteLane).not.toHaveBeenCalled()
+  })
+
+  it('edits an own lane in the form and keeps its appearance', async () => {
+    const { editor } = setup()
+    await editor.openLaneEdit('b')
+    expect(editor.editingLaneId.value).toBe('b')
+    expect(editor.newLaneShape.value).toBe('hexagon')
+    expect(editor.laneFormDirty.value).toBe(false)
+
+    editor.newLaneShape.value = 'diamond'
+    expect(editor.laneFormDirty.value).toBe(true)
+    await editor.saveLane()
+    expect(updateLane).toHaveBeenCalledWith('b', 'Beta', 'diamond', 'entity-faction')
+    expect(createLane).not.toHaveBeenCalled()
+  })
+
+  it('creates a lane with the chosen shape and color', async () => {
+    const { editor } = setup()
+    await editor.openLaneForm()
+    editor.newLaneName.value = 'Gamma'
+    editor.newLaneShape.value = 'triangle'
+    editor.newLaneColor.value = '#123456'
+    await editor.saveLane()
+    expect(createLane).toHaveBeenCalledWith('Gamma', 'triangle', '#123456')
+  })
+
+  it('does not refuse an edit that keeps its own name', async () => {
+    const { editor } = setup()
+    await editor.openLaneEdit('a')
+    await editor.saveLane()
+    expect(updateLane).toHaveBeenCalledWith('a', 'Alpha', 'circle', null)
   })
 })

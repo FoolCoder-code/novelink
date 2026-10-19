@@ -1,4 +1,5 @@
 import type { EntryMovePreview } from '@/api/world'
+import type { Shape } from '@/db/entityVisual'
 import type { Event, EventDate, EventInput, Lane, Relation, RelationEnds } from '@/api/timeline'
 import type { Appearance, FirstAppearance, ManuscriptNode, WordCounts } from '@/api/manuscript'
 import type { EffectiveRuleset, RulesetInput } from '@/api/calendar'
@@ -224,8 +225,8 @@ function eventFromInput(id: string, input: EventInput): Event {
   return { id, ...input, ...filledSpan(input), createdAt: now, updatedAt: now }
 }
 
-function laneFrom(id: string, name: string, sort: number): Lane {
-  return { id, name, sort, origin: 'own' }
+function laneFrom(id: string, name: string, sort: number, shape: Shape, color: string | null): Lane {
+  return { id, name, sort, shape, color, origin: 'own' }
 }
 
 function emptyMovePreview(entryId: string): EntryMovePreview {
@@ -482,11 +483,17 @@ const BASE_HANDLERS: Record<string, Handler> = {
   },
   events_unscheduled: (_args, world) => world.events.filter((event) => event.event.start === null),
   lanes_list: (_args, world) => world.lanes,
-  lane_create: (args) => laneFrom('ln-new', arg<string>(args, 'name'), 99),
-  lane_rename: (args, world) => {
+  lane_create: (args) =>
+    laneFrom('ln-new', arg<string>(args, 'name'), 99, arg<Shape>(args, 'shape'), arg<string | null>(args, 'color')),
+  lane_update: (args, world) => {
     const lane = world.lanes.find((candidate) => candidate.id === arg<string>(args, 'id'))
     if (!lane) throw notFound('lane')
-    return { ...lane, name: arg<string>(args, 'name') }
+    return {
+      ...lane,
+      name: arg<string>(args, 'name'),
+      shape: arg<Shape>(args, 'shape'),
+      color: arg<string | null>(args, 'color'),
+    }
   },
   lane_delete: () => undefined,
   lanes_reorder: () => undefined,

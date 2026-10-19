@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
 use super::calendar::{DateTimeParts, gregorian, validate_datetime};
@@ -12,6 +12,7 @@ use super::handle::normalize_nfc;
 use super::ids::new_id;
 use super::open::{DbError, Result};
 use super::tx::begin_write;
+use super::types::{check_shape, normalize_color};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -26,6 +27,9 @@ pub struct Lane {
     pub id: String,
     pub name: String,
     pub sort: i64,
+    pub shape: String,
+    /// NULL is the neutral mark that lanes had before colors.
+    pub color: Option<String>,
     pub origin: LaneOrigin,
 }
 
@@ -67,24 +71,35 @@ pub struct EventDate {
     pub day: Option<i64>,
     pub hour: Option<i64>,
 }
-const GET_LANE: &str = "SELECT id, name, sort FROM lanes WHERE id = ?1";
-const LIST_LANES: &str = "SELECT id, name, sort FROM lanes ORDER BY sort, id";
+const GET_LANE: &str = "SELECT id, name, sort, shape, color FROM lanes WHERE id = ?1";
+const LIST_LANES: &str = "SELECT id, name, sort, shape, color FROM lanes ORDER BY sort, id";
 
 fn invalid(msg: &str) -> DbError {
     DbError::Invalid(msg.to_string())
 }
 
-fn get_lane(conn: &Connection, id: &str) -> Result<Lane> {
-    conn.query_row(GET_LANE, [id], |r| {
-        Ok(Lane {
-            id: r.get(0)?,
-            name: r.get(1)?,
-            sort: r.get(2)?,
-            origin: LaneOrigin::Own,
-        })
+pub(crate) fn lane_from_row(r: &Row, origin: LaneOrigin) -> rusqlite::Result<Lane> {
+    Ok(Lane {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        sort: r.get(2)?,
+        shape: r.get(3)?,
+        color: r.get(4)?,
+        origin,
     })
-    .optional()?
-    .ok_or_else(|| DbError::NotFound(format!("lane {id}")))
+}
+
+fn get_lane(conn: &Connection, id: &str) -> Result<Lane> {
+    conn.query_row(GET_LANE, [id], |r| lane_from_row(r, LaneOrigin::Own))
+        .optional()?
+        .ok_or_else(|| DbError::NotFound(format!("lane {id}")))
+}
+
+/// Checks the shape and color a lane is written with. A NULL color is the neutral mark.
+fn lane_appearance(shape: &str, color: Option<&str>) -> Result<(String, Option<String>)> {
+    check_shape(shape)?;
+    let color = color.map(normalize_color).transpose()?;
+    Ok((shape.to_owned(), color))
 }
 
 /// Lane names compare trimmed, NFC-normalised and case-folded.
@@ -104,14 +119,15 @@ fn ensure_lane_name_free(conn: &Connection, name: &str, except_id: Option<&str>)
     Ok(())
 }
 
-pub fn create_lane(conn: &Connection, name: &str) -> Result<Lane> {
+pub fn create_lane(conn: &Connection, name: &str, shape: &str, color: Option<&str>) -> Result<Lane> {
     let tx = begin_write(conn)?;
     ensure_lane_name_free(&tx, name, None)?;
+    let (shape, color) = lane_appearance(shape, color)?;
     let id = new_id();
     tx.execute(
-        "INSERT INTO lanes (id, name, sort)
-         VALUES (?1, ?2, (SELECT COALESCE(MAX(sort) + 1, 0) FROM lanes))",
-        params![id, name],
+        "INSERT INTO lanes (id, name, sort, shape, color)
+         VALUES (?1, ?2, (SELECT COALESCE(MAX(sort) + 1, 0) FROM lanes), ?3, ?4)",
+        params![id, name, shape, color],
     )?;
     tx.commit()?;
     get_lane(conn, &id)
@@ -120,22 +136,25 @@ pub fn create_lane(conn: &Connection, name: &str) -> Result<Lane> {
 pub fn list_lanes(conn: &Connection) -> Result<Vec<Lane>> {
     let mut stmt = conn.prepare(LIST_LANES)?;
     let lanes = stmt
-        .query_map([], |r| {
-            Ok(Lane {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                sort: r.get(2)?,
-                origin: LaneOrigin::Own,
-            })
-        })?
+        .query_map([], |r| lane_from_row(r, LaneOrigin::Own))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(lanes)
 }
 
-pub fn rename_lane(conn: &Connection, id: &str, name: &str) -> Result<Lane> {
+pub fn update_lane(
+    conn: &Connection,
+    id: &str,
+    name: &str,
+    shape: &str,
+    color: Option<&str>,
+) -> Result<Lane> {
     let tx = begin_write(conn)?;
     ensure_lane_name_free(&tx, name, Some(id))?;
-    let n = tx.execute("UPDATE lanes SET name = ?1 WHERE id = ?2", params![name, id])?;
+    let (shape, color) = lane_appearance(shape, color)?;
+    let n = tx.execute(
+        "UPDATE lanes SET name = ?1, shape = ?2, color = ?3 WHERE id = ?4",
+        params![name, shape, color, id],
+    )?;
     if n == 0 {
         return Err(DbError::NotFound(format!("lane {id}")));
     }
@@ -293,12 +312,12 @@ mod tests {
     #[test]
     fn lane_crud() {
         let (_dir, conn) = fresh();
-        let a = create_lane(&conn, "Main").unwrap();
-        let b = create_lane(&conn, "Side").unwrap();
+        let a = create_lane(&conn, "Main", "circle", None).unwrap();
+        let b = create_lane(&conn, "Side", "circle", None).unwrap();
         assert_eq!((a.sort, b.sort), (0, 1));
         assert_eq!(list_lanes(&conn).unwrap(), vec![a.clone(), b.clone()]);
 
-        let renamed = rename_lane(&conn, &a.id, "Plot").unwrap();
+        let renamed = update_lane(&conn, &a.id, "Plot", "circle", None).unwrap();
         assert_eq!(renamed.name, "Plot");
         delete_lane(&conn, &b.id).unwrap();
         assert_eq!(list_lanes(&conn).unwrap(), vec![renamed]);
@@ -309,7 +328,7 @@ mod tests {
             Err(DbError::NotFound(_))
         ));
         assert!(matches!(
-            rename_lane(&conn, "missing", "x"),
+            update_lane(&conn, "missing", "x", "circle", None),
             Err(DbError::NotFound(_))
         ));
     }
@@ -317,9 +336,9 @@ mod tests {
     #[test]
     fn reorder_lanes_checks_its_input() {
         let (_dir, conn) = fresh();
-        let a = create_lane(&conn, "A").unwrap();
-        let b = create_lane(&conn, "B").unwrap();
-        let c = create_lane(&conn, "C").unwrap();
+        let a = create_lane(&conn, "A", "circle", None).unwrap();
+        let b = create_lane(&conn, "B", "circle", None).unwrap();
+        let c = create_lane(&conn, "C", "circle", None).unwrap();
         let names = |conn: &Connection| -> Vec<String> {
             list_lanes(conn)
                 .unwrap()
@@ -354,43 +373,68 @@ mod tests {
     #[test]
     fn create_rejects_an_exact_duplicate() {
         let (_dir, conn) = fresh();
-        create_lane(&conn, "主線").unwrap();
-        assert!(is_duplicate(create_lane(&conn, "主線")));
+        create_lane(&conn, "主線", "circle", None).unwrap();
+        assert!(is_duplicate(create_lane(&conn, "主線", "circle", None)));
     }
 
     #[test]
     fn names_match_regardless_of_case() {
         let (_dir, conn) = fresh();
-        create_lane(&conn, "Alpha").unwrap();
-        assert!(is_duplicate(create_lane(&conn, "ALPHA")));
+        create_lane(&conn, "Alpha", "circle", None).unwrap();
+        assert!(is_duplicate(create_lane(&conn, "ALPHA", "circle", None)));
     }
 
     #[test]
     fn names_match_after_nfc_normalisation() {
         let (_dir, conn) = fresh();
-        create_lane(&conn, "caf\u{e9}").unwrap();
-        assert!(is_duplicate(create_lane(&conn, "cafe\u{301}")));
+        create_lane(&conn, "caf\u{e9}", "circle", None).unwrap();
+        assert!(is_duplicate(create_lane(&conn, "cafe\u{301}", "circle", None)));
     }
 
     #[test]
     fn names_match_ignoring_surrounding_spaces() {
         let (_dir, conn) = fresh();
-        create_lane(&conn, "Beta").unwrap();
-        assert!(is_duplicate(create_lane(&conn, "  Beta \t")));
+        create_lane(&conn, "Beta", "circle", None).unwrap();
+        assert!(is_duplicate(create_lane(&conn, "  Beta \t", "circle", None)));
     }
 
     #[test]
     fn rename_to_the_lanes_own_name_is_allowed() {
         let (_dir, conn) = fresh();
-        let lane = create_lane(&conn, "Gamma").unwrap();
-        assert_eq!(rename_lane(&conn, &lane.id, " gamma ").unwrap().name, " gamma ");
+        let lane = create_lane(&conn, "Gamma", "circle", None).unwrap();
+        assert_eq!(update_lane(&conn, &lane.id, " gamma ", "circle", None).unwrap().name, " gamma ");
     }
 
     #[test]
     fn rename_rejects_another_lanes_name() {
         let (_dir, conn) = fresh();
-        create_lane(&conn, "Delta").unwrap();
-        let other = create_lane(&conn, "Epsilon").unwrap();
-        assert!(is_duplicate(rename_lane(&conn, &other.id, "DELTA")));
+        create_lane(&conn, "Delta", "circle", None).unwrap();
+        let other = create_lane(&conn, "Epsilon", "circle", None).unwrap();
+        assert!(is_duplicate(update_lane(&conn, &other.id, "DELTA", "circle", None)));
+    }
+
+    fn is_invalid<T: std::fmt::Debug>(result: Result<T>) -> bool {
+        matches!(result, Err(DbError::Invalid(_)))
+    }
+
+    #[test]
+    fn lane_appearance_is_validated_and_stored() {
+        let (_dir, conn) = fresh();
+        let a = create_lane(&conn, "A", "hexagon", Some("#A1B2C3")).unwrap();
+        assert_eq!((a.shape.as_str(), a.color.as_deref()), ("hexagon", Some("#a1b2c3")));
+        let plain = create_lane(&conn, "B", "circle", None).unwrap();
+        assert_eq!(plain.color, None);
+        assert!(is_invalid(create_lane(&conn, "C", "square", None)));
+        assert!(is_invalid(create_lane(&conn, "C", "circle", Some("red"))));
+        assert!(is_invalid(update_lane(&conn, &a.id, "A", "", None)));
+        assert!(is_invalid(update_lane(&conn, &a.id, "A", "circle", Some("#12345"))));
+        let updated = update_lane(&conn, &a.id, "A", "rounded-square", Some("entity-event")).unwrap();
+        assert_eq!(
+            (updated.shape.as_str(), updated.color.as_deref()),
+            ("rounded-square", Some("entity-event"))
+        );
+        let cleared = update_lane(&conn, &a.id, "A", "circle", None).unwrap();
+        assert_eq!(cleared.color, None);
+        assert_eq!(list_lanes(&conn).unwrap(), vec![cleared, plain]);
     }
 }

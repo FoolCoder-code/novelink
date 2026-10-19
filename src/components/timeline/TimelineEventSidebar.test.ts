@@ -37,8 +37,8 @@ function declarations(selector: string): string {
 }
 
 const lanes: Lane[] = [
-  { id: 'l1', name: '主線', sort: 0, origin: 'own' },
-  { id: 'l2', name: '林默', sort: 1, origin: 'group' },
+  { id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
+  { id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'group' },
 ]
 
 const events = [

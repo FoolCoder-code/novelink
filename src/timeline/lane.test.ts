@@ -3,18 +3,41 @@ import type { Lane } from '@/api/timeline'
 import { isLaneNameTaken, laneMark } from './lane'
 
 const lanes: Lane[] = [
-  { id: 'a', name: 'Alpha', sort: 0, origin: 'own' },
-  { id: 'g', name: '群組線', sort: 1, origin: 'group' },
+  { id: 'a', name: 'Alpha', sort: 0, shape: 'circle', color: null, origin: 'own' },
+  { id: 'g', name: '群組線', sort: 1, shape: 'circle', color: null, origin: 'group' },
 ]
 
 describe('laneMark', () => {
-  it('gives every own lane the same neutral dot', () => {
-    expect(laneMark('own')).toEqual({ shape: 'dot', token: 'var(--ink-muted)' })
-    expect(laneMark('own')).toEqual(laneMark('own'))
+  it('draws an own lane with its shape and color', () => {
+    expect(laneMark({ origin: 'own', shape: 'hexagon', color: '#a1b2c3' })).toEqual({
+      folder: false,
+      shape: 'hexagon',
+      color: '#a1b2c3',
+    })
   })
 
-  it('marks group lanes as read-only folders', () => {
-    expect(laneMark('group')).toEqual({ shape: 'folder', token: 'var(--ink-muted)' })
+  it('keeps the neutral dot for a lane with no color', () => {
+    expect(laneMark({ origin: 'own', shape: 'circle', color: null })).toEqual({
+      folder: false,
+      shape: 'circle',
+      color: 'var(--ink-muted)',
+    })
+  })
+
+  it('shows a group lane with the group appearance', () => {
+    expect(laneMark({ origin: 'group', shape: 'diamond', color: 'entity-item' })).toEqual({
+      folder: false,
+      shape: 'diamond',
+      color: 'entity-item',
+    })
+  })
+
+  it('keeps the folder outline for a group lane with no color', () => {
+    expect(laneMark({ origin: 'group', shape: 'circle', color: null })).toEqual({
+      folder: true,
+      shape: 'circle',
+      color: 'var(--ink-muted)',
+    })
   })
 })
 
@@ -29,7 +52,7 @@ describe('isLaneNameTaken', () => {
   })
 
   it('treats composed and decomposed forms as the same name', () => {
-    expect(isLaneNameTaken('caf\u00e9', [{ id: 'c', name: 'cafe\u0301', sort: 0, origin: 'own' }])).toBe(true)
+    expect(isLaneNameTaken('caf\u00e9', [{ id: 'c', name: 'cafe\u0301', sort: 0, shape: 'circle', color: null, origin: 'own' }])).toBe(true)
   })
 
   it('ignores surrounding spaces', () => {
