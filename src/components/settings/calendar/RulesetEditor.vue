@@ -1,16 +1,23 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-vue-next'
 import { useLabel } from '@/i18n/label'
 import { parseCount, type DraftErrors, type RulesetDraft } from './rulesetDraft'
 
 const model = defineModel<RulesetDraft>({ required: true })
-defineProps<{ errors: DraftErrors }>()
+const props = defineProps<{
+  errors: DraftErrors
+  /** Read from the saved ruleset. Null for a new one, which has none yet. */
+  yearHours?: number | null
+}>()
 
 const label = useLabel()
 
 function readCount(event: Event): number | null {
   return parseCount((event.target as HTMLInputElement).value)
 }
+
+const yearHoursText = computed(() => (props.yearHours == null ? '—' : String(props.yearHours)))
 
 function addMonth() {
   model.value.months.push({ name: '', days: null })
@@ -40,6 +47,25 @@ function moveMonth(index: number, delta: -1 | 1) {
         type="text"
         :aria-invalid="errors.has('name')"
       />
+    </div>
+
+    <div class="nl-ruleset-editor__counts">
+      <div class="nl-field nl-ruleset-editor__field">
+        <label class="nl-label" for="ruleset-offset">{{ label('偏移(小時)', 'Offset (hours)') }}</label>
+        <input
+          id="ruleset-offset"
+          class="nl-input"
+          type="number"
+          step="1"
+          :value="model.offsetHours ?? ''"
+          :aria-invalid="errors.has('offsetHours')"
+          @input="model.offsetHours = readCount($event)"
+        />
+      </div>
+      <div class="nl-field nl-ruleset-editor__field">
+        <span id="ruleset-year-hours" class="nl-label">{{ label('每年總時數', 'Hours per year') }}</span>
+        <output class="nl-ruleset-editor__year" aria-labelledby="ruleset-year-hours">{{ yearHoursText }}</output>
+      </div>
     </div>
 
     <div class="nl-ruleset-editor__counts">
@@ -186,6 +212,13 @@ function moveMonth(index: number, delta: -1 | 1) {
 .nl-ruleset-editor__days {
   font-family: var(--font-mono);
   font-size: 11px;
+}
+
+.nl-ruleset-editor__year {
+  min-height: var(--control-md);
+  display: flex;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .nl-ruleset-editor .nl-input[aria-invalid='true'] {

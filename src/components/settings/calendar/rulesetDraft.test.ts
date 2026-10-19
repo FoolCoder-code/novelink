@@ -74,3 +74,20 @@ describe('parseCount', () => {
     expect(parseCount('abc')).toBeNull()
   })
 })
+
+describe('offset validation', () => {
+  it('flags an offset that is empty, fractional or beyond a trillion hours', () => {
+    expect([...validateDraft({ ...valid, offsetHours: null })]).toEqual(['offsetHours'])
+    expect([...validateDraft({ ...valid, offsetHours: 1.5 })]).toEqual(['offsetHours'])
+    expect([...validateDraft({ ...valid, offsetHours: 1_000_000_000_001 })]).toEqual(['offsetHours'])
+  })
+
+  it('accepts a negative offset up to a trillion hours in either direction', () => {
+    expect([...validateDraft({ ...valid, offsetHours: -1_000_000_000_000 })]).toEqual([])
+    expect(toInput({ ...valid, offsetHours: -40 })?.offsetHours).toBe(-40)
+  })
+
+  it('returns null from toInput while the offset is empty', () => {
+    expect(toInput({ ...valid, offsetHours: null })).toBeNull()
+  })
+})

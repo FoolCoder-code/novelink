@@ -60,6 +60,23 @@ describe('RulesetEditor', () => {
     expect(value.hoursPerDay).toBeNull()
   })
 
+  it('reads the offset in hours and shows the derived hours per year', async () => {
+    const value = draft()
+    const wrapper = mountEditor(value)
+    await wrapper.find('#ruleset-offset').setValue('-40')
+    expect(value.offsetHours).toBe(-40)
+    expect(wrapper.find('output').text()).toBe('—')
+    expect(wrapper.find('#ruleset-offset').attributes('aria-invalid')).toBe('false')
+  })
+
+  it('shows the saved hours per year from the response', () => {
+    const wrapper = mount(RulesetEditor, {
+      props: { modelValue: draft(), errors: new Set<string>(), yearHours: 9600, 'onUpdate:modelValue': () => {} },
+    })
+    expect(wrapper.find('output').text()).toBe('9600')
+    expect(wrapper.text()).toContain('Hours per year')
+  })
+
   it('adds an empty month at the end', async () => {
     const value = draft()
     const wrapper = mountEditor(value)
