@@ -741,6 +741,31 @@ mod tests {
         delete_ruleset(&conn, &id).unwrap();
     }
 
+    const MATH_VECTORS: &str = include_str!("../../../shared/calendar-math-vectors.json");
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct MathVector {
+        ruleset: Ruleset,
+        offset_hours: i64,
+        parts: EventDate,
+        absolute_hours: i64,
+    }
+
+    #[test]
+    fn shared_math_vectors_match_absolute_hours() {
+        let vectors: Vec<MathVector> = serde_json::from_str(MATH_VECTORS).unwrap();
+        assert!(!vectors.is_empty());
+        for v in vectors {
+            let ruleset = Ruleset { offset_hours: v.offset_hours, ..v.ruleset };
+            assert_eq!(absolute_hours(&ruleset, &v.parts), v.absolute_hours, "{:?}", v.parts);
+            // Some vector dates overflow their month, so the round trip is checked in hours, as the TypeScript test does.
+            let back = date_at_absolute(&ruleset, v.absolute_hours);
+            let date = EventDate { year: back.year.unwrap(), month: back.month, day: back.day, hour: back.hour };
+            assert_eq!(absolute_hours(&ruleset, &date), v.absolute_hours, "{:?}", v.parts);
+        }
+    }
+
     #[test]
     fn offset_and_year_hours_are_stored_and_listed() {
         let dir = tempfile::tempdir().unwrap();
