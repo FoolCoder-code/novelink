@@ -1128,9 +1128,9 @@ onMounted(async () => {
 .tlv__viewport { position: relative; min-width: 0; overflow: hidden; }
 .tlv__nav { display: flex; align-items: center; gap: 2px; padding-top: 4px; }
 .tlv__nav--end { padding-left: 0; }
-.tlv__row--axis > .tlv__nav { padding-top: 0; padding-bottom: var(--space-2); }
-.tlv__row--axis > .tlv__nav .nl-btn { min-height: var(--control-xs); padding: 0 var(--space-1); }
-.tlv__row--axis > .tlv__nav--end { padding-right: var(--space-3); }
+.tlv__row--axis > .tlv__nav { grid-row: 1; grid-column: 1; padding-top: 0; padding-bottom: var(--space-2); }
+.tlv__row--axis > .tlv__nav--end { grid-row: 1; grid-column: 2 / -1; justify-self: end; padding-right: var(--space-3); }
+.tlv__row--axis > .tlv__viewport { grid-row: 2; grid-column: 2; }
 .tlv__row--axis { border-bottom-color: var(--border-strong); }
 .tlv__name { display: flex; align-items: center; gap: 8px; padding: 8px 12px 0 0; color: var(--ink); font-size: 13px; line-height: 18px; }
 .tlv__lane-mark { flex: none; width: 12px; height: 12px; background: var(--lane-token); }
