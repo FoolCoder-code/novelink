@@ -35,7 +35,7 @@ const start = computed(() => dateDraft(props.modelValue.start))
 const end = computed(() => dateDraft(props.modelValue.end))
 const startHours = computed(() => hoursOf(start.value))
 const endHours = computed(() => hoursOf(end.value))
-const endBeforeStart = computed(() => dateRangeIssue(start.value, end.value, null)?.field === 'end')
+const endBeforeStart = computed(() => dateRangeIssue(start.value, end.value, null, props.ruleset)?.field === 'end')
 
 /** Hours from the shared origin, or null while the year is empty. */
 function hoursOf(parts: DateDraft): number | null {
@@ -99,7 +99,7 @@ function pick(which: Side, patch: Partial<DateDraft>) {
   } else {
     nextEnd = next
   }
-  const issue = dateRangeIssue(nextStart, nextEnd, null)
+  const issue = dateRangeIssue(nextStart, nextEnd, null, props.ruleset)
   if (issue?.field === 'end') toast.push(label(issue.zh, issue.en))
   emit('update:modelValue', valueOf(nextStart, nextEnd))
 }
