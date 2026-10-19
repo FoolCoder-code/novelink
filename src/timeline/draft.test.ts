@@ -290,6 +290,41 @@ describe('dateRangeIssue on a custom calendar', () => {
   })
 })
 
+describe('range messages state the calendar numbers', () => {
+  it('names the 13 months, the 28 days of the month and the 19 hours of a 20-hour calendar', () => {
+    expect(dateRangeIssue(at(417, 14, 1, null), NO_DATE, null, CUSTOM)).toEqual({
+      field: 'start',
+      zh: '月份須介於 1 到 13',
+      en: 'Month must be 1 to 13',
+    })
+    expect(dateRangeIssue(at(417, 13, 29, null), NO_DATE, null, CUSTOM)).toEqual({
+      field: 'start',
+      zh: '日須介於 1 到 28',
+      en: 'Day must be 1 to 28',
+    })
+    expect(dateRangeIssue(at(417, 13, 28, 20), NO_DATE, null, CUSTOM)).toEqual({
+      field: 'start',
+      zh: '時須介於 0 到 19',
+      en: 'Hour must be 0 to 19',
+    })
+  })
+
+  it('names the length of the chosen Gregorian month in the day message', () => {
+    expect(dateRangeIssue(at(417, 2, 29, null), NO_DATE, null, GREGORIAN)?.zh).toBe('日須介於 1 到 28')
+    expect(dateRangeIssue(at(416, 2, 30, null), NO_DATE, null, GREGORIAN)?.zh).toBe('日須介於 1 到 29')
+    expect(dateRangeIssue(at(417, 4, 31, null), NO_DATE, null, GREGORIAN)).toEqual({
+      field: 'start',
+      zh: '日須介於 1 到 30',
+      en: 'Day must be 1 to 30',
+    })
+    expect(dateRangeIssue(at(417, 4, 30, 24), NO_DATE, null, GREGORIAN)).toEqual({
+      field: 'start',
+      zh: '時須介於 0 到 23',
+      en: 'Hour must be 0 to 23',
+    })
+  })
+})
+
 describe('dateRangeIssue on Gregorian', () => {
   it('keeps leap days, 31-day months and hours 0 to 23', () => {
     expect(dateRangeIssue(at(416, 2, 29, null), NO_DATE, null, GREGORIAN)).toBeNull()

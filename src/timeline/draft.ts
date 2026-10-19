@@ -91,14 +91,17 @@ function dateIssue(date: DateDraft, field: 'start' | 'end', ruleset: Ruleset): D
   }
   if (!Number.isInteger(date.year)) return { field, zh: '年份必須為整數', en: 'Year must be a whole number' }
   const { month, day, hour } = date
-  if (month !== null && (!Number.isInteger(month) || month < 1 || month > ruleset.months.length)) {
-    return { field, zh: '月份須介於 1 到 12', en: 'Month must be 1 to 12' }
+  const monthMax = ruleset.months.length
+  if (month !== null && (!Number.isInteger(month) || month < 1 || month > monthMax)) {
+    return { field, zh: `月份須介於 1 到 ${monthMax}`, en: `Month must be 1 to ${monthMax}` }
   }
-  if (day !== null && (!Number.isInteger(day) || day < 1 || day > (month === null ? 31 : daysIn(ruleset, month - 1, date.year)))) {
-    return { field, zh: '日須介於 1 到 31', en: 'Day must be 1 to 31' }
+  const dayMax = month === null ? 31 : daysIn(ruleset, month - 1, date.year)
+  if (day !== null && (!Number.isInteger(day) || day < 1 || day > dayMax)) {
+    return { field, zh: `日須介於 1 到 ${dayMax}`, en: `Day must be 1 to ${dayMax}` }
   }
-  if (hour !== null && (!Number.isInteger(hour) || hour < 0 || hour >= ruleset.hoursPerDay)) {
-    return { field, zh: '時須介於 0 到 23', en: 'Hour must be 0 to 23' }
+  const hourMax = ruleset.hoursPerDay - 1
+  if (hour !== null && (!Number.isInteger(hour) || hour < 0 || hour > hourMax)) {
+    return { field, zh: `時須介於 0 到 ${hourMax}`, en: `Hour must be 0 to ${hourMax}` }
   }
   if (date.day !== null && date.month === null) {
     return { field, zh: '填日之前須先填月', en: 'Fill in the month before the day' }
