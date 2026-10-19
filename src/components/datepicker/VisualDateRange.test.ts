@@ -83,7 +83,7 @@ describe('VisualDateRange', () => {
     expect(wrapper.findAll('svg.mw')[0].findAll('[role="radio"]').length).toBe(12)
     const short: Ruleset = { ...gregorian, months: [{ name: 'Moon', days: 30 }, { name: 'Sun', days: 10 }] }
     const wheels = mountRange({ start: start417, end: null, precision: 'hour' }, {}, short).findAll('svg.mw')
-    expect(wheels[0].findAll('[role="radio"]')).toHaveLength(2)
+    expect(wheels[0].findAll('[role="radio"]')).toHaveLength(12)
   })
 
   it('sizes the day ruler by the month and the year, and the hour ruler by the ruleset', () => {

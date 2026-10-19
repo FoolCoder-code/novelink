@@ -1,4 +1,4 @@
-/** Ring slots shown at once. Calendars with more months slide a window over them. */
+/** Ring slots, always 12. A calendar with fewer months repeats its list to fill them. */
 export const WINDOW = 12
 /** Maximum outward growth of the selected sector, px. */
 export const FISH_MAX = 10
@@ -18,35 +18,33 @@ export interface MonthSpec {
   days: number
 }
 
-/** Month indices in ring order. The selection sits at `selectedSlot`; a list of 12 or fewer is shown whole. */
-export function wheelWindow(count: number, selected: number, selectedSlot: number): number[] {
-  if (count <= WINDOW) return Array.from({ length: count }, (_, i) => i)
-  const start = wrap(selected - selectedSlot, count)
-  return Array.from({ length: WINDOW }, (_, k) => wrap(start + k, count))
+/** Month shown in a slot. The window starts at `windowStart` and runs forward through the month list. */
+export function slotMonth(count: number, windowStart: number, slot: number): number {
+  return (windowStart + slot) % count
 }
 
-/** Slot after a step. Past the first or last slot the slot stays and the window slides. */
-export function moveSlot(count: number, slot: number, delta: number): number {
-  if (count <= WINDOW) return stepMonth(slot, delta, count)
-  return Math.min(WINDOW - 1, Math.max(0, slot + delta))
+/** One step through the ring. The window moves forward only, past the last slot of a list longer than the ring. */
+export function stepSlot(count: number, windowStart: number, slot: number, delta: number): { windowStart: number; slot: number } {
+  if (delta < 0) return { windowStart, slot: slot > 0 ? slot - 1 : WINDOW - 1 }
+  if (slot < WINDOW - 1) return { windowStart, slot: slot + 1 }
+  return count > WINDOW ? { windowStart: (windowStart + 1) % count, slot } : { windowStart, slot: 0 }
 }
 
-/** Start and end of each sector as fractions of a full turn, sized by days. */
-export function sectorSpans(days: number[]): { from: number; to: number }[] {
-  const total = days.reduce((sum, d) => sum + d, 0)
-  let acc = 0
-  return days.map((d) => {
-    const from = acc / total
-    acc += d
-    return { from, to: acc / total }
-  })
+/** Window and slot that show a month. The window stays put when the month is already in it. */
+export function placeMonth(count: number, windowStart: number, month: number): { windowStart: number; slot: number } {
+  const offset = wrap(month - windowStart, count)
+  return offset < WINDOW ? { windowStart, slot: offset } : { windowStart: month, slot: 0 }
 }
 
-/** Distance between two slots on the ring. The ring wraps, so the seam is no distance at all. */
-export function slotDistance(count: number, a: number, b: number): number {
-  const length = Math.min(count, WINDOW)
+/** +1 or -1 for the shorter way round the ring from one slot to another. */
+export function slotDirection(from: number, to: number): number {
+  return wrap(to - from, WINDOW) <= WINDOW / 2 ? 1 : -1
+}
+
+/** Cyclic distance between two slots. The seam is no distance at all. */
+export function slotDistance(a: number, b: number): number {
   const d = Math.abs(a - b)
-  return Math.min(d, length - d)
+  return Math.min(d, WINDOW - d)
 }
 
 /** Extra outward growth of a sector at a given distance from the selection. */
@@ -63,10 +61,9 @@ export function ringFraction(dx: number, dy: number): number {
   return wrap((Math.atan2(dy, dx) + Math.PI / 2) / (2 * Math.PI), 1)
 }
 
-/** Index of the sector that holds a fraction. Falls back to the last sector. */
-export function slotAt(spans: { from: number; to: number }[], fraction: number): number {
-  const hit = spans.findIndex((s) => fraction >= s.from && fraction < s.to)
-  return hit === -1 ? spans.length - 1 : hit
+/** Slot under a fraction of a full turn. Every slot spans the same 360 / 12 degrees. */
+export function slotAt(fraction: number): number {
+  return Math.min(WINDOW - 1, Math.floor(fraction * WINDOW))
 }
 
 export function clampDay(day: number, daysInMonth: number): number {

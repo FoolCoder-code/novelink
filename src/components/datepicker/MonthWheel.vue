@@ -5,14 +5,14 @@ import {
   WINDOW,
   fisheyeGrowth,
   labelOpacity,
-  moveSlot,
+  placeMonth,
   type MonthSpec,
   ringFraction,
-  sectorSpans,
   slotAt,
+  slotDirection,
   slotDistance,
-  stepMonth,
-  wheelWindow,
+  slotMonth,
+  stepSlot,
 } from './logic'
 
 const props = defineProps<{
@@ -37,8 +37,10 @@ const KEY_STEP: Record<string, number> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft:
 
 const count = computed(() => props.months.length)
 const off = computed(() => Boolean(props.disabled || props.locked))
-const selected = ref(props.modelValue ?? 0)
-const slot = ref(WINDOW / 2)
+/** First month in the window, and the slot the selection sits in. */
+const windowStart = ref(0)
+const slot = ref(0)
+const month = computed(() => slotMonth(count.value, windowStart.value, slot.value))
 /** Degrees the ring is turned away from rest; a slide starts displaced and eases back to 0. */
 const turn = ref(0)
 /** True only while the ring eases back to rest, so the displacement itself is instant. */
@@ -49,24 +51,23 @@ let slide = 0
 watch(
   () => props.modelValue,
   (value) => {
-    selected.value = value ?? 0
+    const next = value ?? 0
+    if (next === month.value) return
+    const place = placeMonth(count.value, windowStart.value, next)
+    windowStart.value = place.windowStart
+    slot.value = place.slot
   },
+  { immediate: true },
 )
 
-const ring = computed(() => wheelWindow(count.value, selected.value, slot.value))
-const selectedSlot = computed(() => ring.value.indexOf(selected.value))
-const spans = computed(() => sectorSpans(ring.value.map((i) => props.months[i].days)))
-
 const sectors = computed(() =>
-  ring.value
-    .map((month, k) => {
-      const dist = slotDistance(count.value, k, selectedSlot.value)
-      const { from, to } = spans.value[k]
-      const a0 = -Math.PI / 2 + from * 2 * Math.PI
-      const a1 = -Math.PI / 2 + to * 2 * Math.PI
-      const outer = R_OUTER + fisheyeGrowth(dist)
-      return { k, month, dist, opacity: labelOpacity(dist), ...sectorGeometry(a0, a1, outer) }
-    })
+  Array.from({ length: WINDOW }, (_, k) => {
+    const dist = slotDistance(k, slot.value)
+    const a0 = -Math.PI / 2 + (k / WINDOW) * 2 * Math.PI
+    const a1 = -Math.PI / 2 + ((k + 1) / WINDOW) * 2 * Math.PI
+    const outer = R_OUTER + fisheyeGrowth(dist)
+    return { k, name: props.months[slotMonth(count.value, windowStart.value, k)].name, dist, opacity: labelOpacity(dist), ...sectorGeometry(a0, a1, outer) }
+  })
     // The selected sector is drawn last so its outline is complete.
     .sort((a, b) => b.dist - a.dist),
 )
@@ -84,7 +85,7 @@ function sectorGeometry(a0: number, a1: number, outer: number) {
   }
 }
 
-const itemId = (month: number) => `${id}-${month}`
+const itemId = (k: number) => `${id}-${k}`
 
 const ringStyle = computed(() => ({
   transform: `rotate(${turn.value}deg)`,
@@ -96,25 +97,20 @@ function reducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-function choose(month: number) {
-  selected.value = month
-  emit('update:modelValue', month)
-}
-
-/** Selects the month in a visible slot. The slot stays where it is. */
+/** Selects the month in a slot. The slot stays where it is. */
 function pick(k: number) {
-  const month = ring.value[k]
   slot.value = k
-  choose(month)
+  emit('update:modelValue', month.value)
 }
 
 function step(delta: number) {
   if (off.value) return
-  const n = count.value
-  const edge = n > WINDOW && (slot.value + delta < 0 || slot.value + delta >= WINDOW)
-  slot.value = moveSlot(n, selectedSlot.value, delta)
-  choose(stepMonth(selected.value, delta, n))
-  if (edge && !reducedMotion()) {
+  const next = stepSlot(count.value, windowStart.value, slot.value, delta)
+  const slid = next.windowStart !== windowStart.value
+  windowStart.value = next.windowStart
+  slot.value = next.slot
+  emit('update:modelValue', month.value)
+  if (slid && !reducedMotion()) {
     // Two frames: the displaced ring must paint before it eases back to rest.
     const id = ++slide
     easing.value = false
@@ -131,12 +127,12 @@ function step(delta: number) {
 
 let dragging = false
 let notches = 0
-/** Slot the pointer last was over. A drag across the seam slides the window instead of picking. */
+/** Slot the pointer last was over. A drag steps the selection once per move toward it. */
 let hit = -1
 
 function slotUnder(e: PointerEvent) {
   const r = (e.currentTarget as SVGSVGElement).getBoundingClientRect()
-  return slotAt(spans.value, ringFraction(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2))
+  return slotAt(ringFraction(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2))
 }
 
 function onDown(e: PointerEvent) {
@@ -152,10 +148,7 @@ function onMove(e: PointerEvent) {
   if (!dragging) return
   const k = slotUnder(e)
   if (k === hit) return
-  const seam = count.value > WINDOW
-  if (seam && hit === WINDOW - 1 && k === 0) step(1)
-  else if (seam && hit === 0 && k === WINDOW - 1) step(-1)
-  else pick(k)
+  step(slotDirection(hit, k))
   hit = k
 }
 
@@ -190,7 +183,7 @@ function onWheel(e: WheelEvent) {
     role="radiogroup"
     :aria-label="label('月', 'Month')"
     :aria-disabled="off"
-    :aria-activedescendant="itemId(selected)"
+    :aria-activedescendant="itemId(slot)"
     :tabindex="off ? -1 : 0"
     @pointerdown="onDown"
     @pointermove="onMove"
@@ -202,17 +195,17 @@ function onWheel(e: WheelEvent) {
     <g class="mw__ring" :style="ringStyle">
       <g
         v-for="s in sectors"
-        :id="itemId(s.month)"
+        :id="itemId(s.k)"
         :key="s.k"
         class="mw__sector"
         role="radio"
-        :aria-checked="s.month === selected"
-        :aria-label="months[s.month].name"
+        :aria-checked="s.k === slot"
+        :aria-label="s.name"
         :data-slot="s.k"
-        :class="{ 'is-on': s.k === selectedSlot, 'is-dim': s.k === selectedSlot && modelValue === null }"
+        :class="{ 'is-on': s.k === slot, 'is-dim': s.k === slot && modelValue === null }"
       >
         <path :d="s.d" />
-        <text :x="s.x" :y="s.y" :font-size="11 + Math.max(0, 2 - s.dist)" :opacity="s.opacity">{{ months[s.month].name }}</text>
+        <text :x="s.x" :y="s.y" :font-size="11 + Math.max(0, 2 - s.dist)" :opacity="s.opacity">{{ s.name }}</text>
       </g>
     </g>
   </svg>

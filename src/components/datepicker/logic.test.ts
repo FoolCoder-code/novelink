@@ -2,82 +2,84 @@ import { describe, expect, it } from 'vitest'
 import {
   FADE_MIN,
   FISH_MAX,
+  WINDOW,
   clampDay,
   clampYear,
   jumpYear,
   labelOpacity,
   parseYear,
   fisheyeGrowth,
-  moveSlot,
+  placeMonth,
   ringFraction,
-  sectorSpans,
   slotAt,
+  slotDirection,
   slotDistance,
+  slotMonth,
   stepMonth,
-  wheelWindow,
+  stepSlot,
 } from './logic'
 
-describe('wheelWindow', () => {
-  it('shows every month in order when there are 12 or fewer', () => {
-    expect(wheelWindow(5, 2, 0)).toEqual([0, 1, 2, 3, 4])
-    expect(wheelWindow(12, 7, 3)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+describe('slotMonth', () => {
+  it('shows the months in order when there are 12', () => {
+    expect(Array.from({ length: WINDOW }, (_, k) => slotMonth(12, 0, k))).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
   })
 
-  it('keeps the selected month in its slot while the window slides', () => {
-    for (let slot = 0; slot < 12; slot++) {
-      expect(wheelWindow(13, 7, slot)[slot]).toBe(7)
-    }
+  it('repeats a list of fewer than 12 months cyclically to fill 12 slots', () => {
+    expect(Array.from({ length: WINDOW }, (_, k) => slotMonth(5, 0, k))).toEqual([0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 0, 1])
+    expect(Array.from({ length: WINDOW }, (_, k) => slotMonth(7, 0, k))).toEqual([0, 1, 2, 3, 4, 5, 6, 0, 1, 2, 3, 4])
   })
 
-  it('wraps the window over the end of a 13-month list', () => {
-    expect(wheelWindow(13, 5, 3)).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0])
-    expect(wheelWindow(13, 12, 0)).toEqual([12, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+  it('shows the 12 consecutive months from the window start on a longer list', () => {
+    expect(Array.from({ length: WINDOW }, (_, k) => slotMonth(13, 0, k))).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+    expect(Array.from({ length: WINDOW }, (_, k) => slotMonth(13, 1, k))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
   })
 })
 
-describe('moveSlot', () => {
-  it('moves one slot inside the ring', () => {
-    expect(moveSlot(13, 5, 1)).toBe(6)
-    expect(moveSlot(13, 6, -1)).toBe(5)
+describe('stepSlot', () => {
+  it('moves one slot forward and back inside the ring', () => {
+    expect(stepSlot(13, 0, 3, 1)).toEqual({ windowStart: 0, slot: 4 })
+    expect(stepSlot(13, 0, 3, -1)).toEqual({ windowStart: 0, slot: 2 })
   })
 
-  it('stays on the edge slot past the first or last visible slot', () => {
-    expect(moveSlot(13, 11, 1)).toBe(11)
-    expect(moveSlot(13, 0, -1)).toBe(0)
+  it('moves the window forward by one month past the last slot of a longer list', () => {
+    expect(stepSlot(13, 0, 11, 1)).toEqual({ windowStart: 1, slot: 11 })
+    expect(stepSlot(13, 12, 11, 1)).toEqual({ windowStart: 0, slot: 11 })
   })
 
-  it('cycles the slot over a list of 12 or fewer months', () => {
-    expect(moveSlot(5, 4, 1)).toBe(0)
-    expect(moveSlot(5, 0, -1)).toBe(4)
+  it('wraps the slot past the last slot when the list has 12 or fewer months', () => {
+    expect(stepSlot(12, 0, 11, 1)).toEqual({ windowStart: 0, slot: 0 })
+    expect(stepSlot(5, 0, 11, 1)).toEqual({ windowStart: 0, slot: 0 })
+  })
+
+  it('wraps back from slot 0 to slot 11 without moving the window', () => {
+    expect(stepSlot(13, 3, 0, -1)).toEqual({ windowStart: 3, slot: 11 })
+    expect(stepSlot(5, 0, 0, -1)).toEqual({ windowStart: 0, slot: 11 })
   })
 })
 
-describe('sectorSpans', () => {
-  it('splits the full turn in proportion to the days', () => {
-    const spans = sectorSpans([1, 1, 2])
-    expect(spans[0].from).toBe(0)
-    expect(spans[0].to).toBeCloseTo(0.25)
-    expect(spans[1].to).toBeCloseTo(0.5)
-    expect(spans[2].to).toBe(1)
+describe('placeMonth', () => {
+  it('keeps the window when the month is in it', () => {
+    expect(placeMonth(13, 0, 5)).toEqual({ windowStart: 0, slot: 5 })
   })
 
-  it('normalises the visible days to one full turn', () => {
-    const days = [28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28]
-    const visible = wheelWindow(13, 0, 0).map((i) => days[i])
-    const spans = sectorSpans(visible)
-    expect(spans.at(-1)!.to).toBe(1)
-    expect(spans[3].to - spans[3].from).toBeCloseTo(1 / 12)
+  it('starts a new window at the month when it is outside the ring', () => {
+    expect(placeMonth(13, 0, 12)).toEqual({ windowStart: 12, slot: 0 })
+  })
+})
+
+describe('slotDirection', () => {
+  it('gives the shorter way round the ring', () => {
+    expect(slotDirection(0, 1)).toBe(1)
+    expect(slotDirection(11, 0)).toBe(1)
+    expect(slotDirection(0, 11)).toBe(-1)
+    expect(slotDirection(5, 0)).toBe(-1)
   })
 })
 
 describe('slotDistance', () => {
-  it('measures the cyclic distance over a full ring', () => {
-    expect(slotDistance(5, 0, 4)).toBe(1)
-  })
-
-  it('wraps over the window too, so the slots either side of the seam are adjacent', () => {
-    expect(slotDistance(13, 1, 10)).toBe(3)
-    expect(slotDistance(13, 0, 11)).toBe(1)
+  it('measures the cyclic distance over the ring, so the seam is no distance at all', () => {
+    expect(slotDistance(1, 10)).toBe(3)
+    expect(slotDistance(0, 11)).toBe(1)
   })
 })
 
@@ -96,10 +98,6 @@ describe('fisheye', () => {
     }
   })
 
-  it('keeps the slot across the seam next to the selection', () => {
-    expect(labelOpacity(slotDistance(13, 0, 11))).toBe(labelOpacity(1))
-  })
-
   it('reaches no growth at FISH_REACH months away', () => {
     expect(fisheyeGrowth(3)).toBe(0)
   })
@@ -113,11 +111,11 @@ describe('ringFraction and slotAt', () => {
     expect(ringFraction(-1, 0)).toBeCloseTo(0.75)
   })
 
-  it('finds the slot whose span holds the fraction', () => {
-    const spans = sectorSpans([1, 1, 2])
-    expect(slotAt(spans, 0)).toBe(0)
-    expect(slotAt(spans, 0.3)).toBe(1)
-    expect(slotAt(spans, 0.99)).toBe(2)
+  it('gives every slot the same 30 degrees, from its start to the next', () => {
+    for (let k = 0; k < WINDOW; k++) {
+      expect(slotAt(k / WINDOW + 0.001)).toBe(k)
+      expect(slotAt((k + 1) / WINDOW - 0.001)).toBe(k)
+    }
   })
 })
 

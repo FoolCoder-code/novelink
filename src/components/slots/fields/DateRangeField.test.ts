@@ -97,7 +97,7 @@ describe('DateRangeField', () => {
 
   it('draws the months of the stored calendar', () => {
     const wrapper = mountField({ start: { year: 417, month: 1, day: null, hour: null }, end: null, precision: 'month', rulesetId: 'moon' })
-    expect(wheel(wrapper, 'start').findAll('[role="radio"]')).toHaveLength(2)
+    expect(wheel(wrapper, 'start').findAll('[role="radio"]')).toHaveLength(12)
   })
 
   it('clamps the day to a shorter month and emits the clamped range', async () => {
