@@ -39,6 +39,11 @@ export interface FieldProps {
   disabled?: boolean
   invalid?: boolean
   lookup?: RelationLookup
+  /** Visible field name and required mark. Date fields draw them in their collapse toggle. */
+  fieldName?: string
+  required?: boolean
+  /** Inert, but its tabs still switch sides. Date fields only. */
+  locked?: boolean
 }
 
 export type FieldState = 'own' | 'inherited' | 'overridden'

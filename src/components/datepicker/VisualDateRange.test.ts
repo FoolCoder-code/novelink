@@ -248,4 +248,19 @@ describe('VisualDateRange', () => {
     }
     expect(slider(wrapper, 0, '日 Day').attributes('aria-disabled')).toBe('true')
   })
+
+  it('shows one picker with no tabs, end or hour ruler when single', () => {
+    const wrapper = mountRange(EMPTY, { single: true })
+    expect(wrapper.findAll('[role="tab"]')).toHaveLength(0)
+    expect(wrapper.findAll('.vdr__side')).toHaveLength(1)
+    expect(side(wrapper, 0).findAll('[role="slider"]')).toHaveLength(1)
+    expect(side(wrapper, 0).attributes('role')).toBe('group')
+  })
+
+  it('emits only the start as a range when single', async () => {
+    const wrapper = mountRange(EMPTY, { single: true })
+    await yearInput(wrapper, 0).setValue('417')
+    await yearInput(wrapper, 0).trigger('keydown', { key: 'Enter' })
+    expect(emitted(wrapper).at(-1)).toMatchObject({ start: { year: 417 }, end: null })
+  })
 })

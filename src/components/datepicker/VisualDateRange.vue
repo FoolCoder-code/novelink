@@ -24,6 +24,8 @@ const props = defineProps<{
   invalidEnd?: boolean
   disabled?: boolean
   locked?: boolean
+  /** One picker for a single date: no tabs, no end, no hour ruler. */
+  single?: boolean
   /** Element the active side's month wheel docks to. Unset draws the wheels in place. */
   dockTo?: HTMLElement | null
 }>()
@@ -33,6 +35,7 @@ const label = useLabel()
 const toast = useToastStore()
 const uid = useId()
 const active = ref<Side>('start')
+const shownSides = computed(() => (props.single ? SIDES.slice(0, 1) : SIDES))
 
 const start = computed(() => dateDraft(props.modelValue.start))
 const end = computed(() => dateDraft(props.modelValue.end))
@@ -118,7 +121,7 @@ const SIDES: { which: Side; zh: string; en: string }[] = [
 
 <template>
   <div class="vdr" :class="{ 'is-off': disabled || locked }">
-    <div class="vdr__tabs" role="tablist" :aria-label="label('開始 / 結束', 'Start / End')">
+    <div v-if="!single" class="vdr__tabs" role="tablist" :aria-label="label('開始 / 結束', 'Start / End')">
       <button
         v-for="side in SIDES"
         :id="`${uid}-${side.which}-tab`"
@@ -135,14 +138,14 @@ const SIDES: { which: Side; zh: string; en: string }[] = [
       >{{ label(side.zh, side.en) }}</button>
     </div>
     <div
-      v-for="side in SIDES"
+      v-for="side in shownSides"
       :id="`${uid}-${side.which}-panel`"
       :key="side.which"
       v-show="active === side.which"
-      role="tabpanel"
+      :role="single ? 'group' : 'tabpanel'"
       class="vdr__side"
       :class="{ 'is-invalid': side.which === 'end' && flagged('end') }"
-      :aria-labelledby="`${uid}-${side.which}-tab`"
+      :aria-labelledby="single ? undefined : `${uid}-${side.which}-tab`"
     >
       <YearField
         :model-value="date(side.which).year"
@@ -172,6 +175,7 @@ const SIDES: { which: Side; zh: string; en: string }[] = [
             @update:model-value="pick(side.which, { day: $event })"
           />
           <Ruler
+            v-if="!single"
             :caption="label('時', 'Hour')"
             :first="0"
             :count="ruleset.hoursPerDay"
