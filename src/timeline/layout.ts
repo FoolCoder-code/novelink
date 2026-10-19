@@ -171,6 +171,11 @@ function layoutLane(
   return { laneId, items: items.map(({ occupancy: _, ...placed }) => placed), rows: stacked.length, rowTops, height }
 }
 
+/** A rail with no events: one empty row, sized as the layout sizes it. */
+export function emptyLane(laneId: string | null, rowPitch = DEFAULT_ROW_PITCH): LaneLayout {
+  return { laneId, items: [], rows: 1, rowTops: [0], height: rowHeight([], rowPitch) }
+}
+
 /** A row is at least as tall as its content: a range bar, or a point with its label. Empty rows count as points. */
 function rowHeight(row: (PlacedEvent & { occupancy: Occupancy })[], rowPitch: number): number {
   const needsPoint = row.length === 0 || row.some((item) => item.occupancy.point)

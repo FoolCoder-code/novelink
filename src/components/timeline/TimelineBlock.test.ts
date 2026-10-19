@@ -148,6 +148,20 @@ describe('TimelineBlock', () => {
       wrapper.unmount()
     })
 
+    it('sizes the empty unassigned rail at the pitch, as an empty lane is', () => {
+      useTimelineLayoutStore().setRowPitch(30)
+      const wrapper = mountBlock({ events: threeRanges })
+      expect(wrapper.find('.tlv__track[data-lane-key="__none"]').attributes('style')).toContain('height: 56px')
+      wrapper.unmount()
+    })
+
+    it('keeps the unassigned rail at the pitch while a draft is open on the lane', () => {
+      useTimelineLayoutStore().setRowPitch(30)
+      const wrapper = mountBlock({ events: threeRanges, draft: draftAt(day) })
+      expect(wrapper.find('.tlv__track[data-lane-key="__none"]').attributes('style')).toContain('height: 56px')
+      wrapper.unmount()
+    })
+
     it('packs a draft onto the first free row and grows the lane by that row only', () => {
       useTimelineLayoutStore().setRowPitch(30)
       const wrapper = mountBlock({ events: threeRanges, draft: draftAt(day) })
