@@ -1,4 +1,6 @@
 import type { EventDate, Precision } from '@/api/timeline'
+import { isGregorianLeap } from '@/db/calendar'
+import { GREGORIAN, dateAtIndex as rulesetDateAtIndex, daysIn, indexAt as rulesetIndexAt } from './rulesetMath'
 
 const MONTHS = 12
 const PRECISION_ORDER: Precision[] = ['year', 'month', 'day', 'hour']
@@ -54,9 +56,7 @@ export function formatDate(date: EventDate, precision?: Precision | null): strin
 }
 
 /** Whether `year` is a Gregorian leap year. Negative years follow the same rule. */
-export function isLeapYear(year: number): boolean {
-  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
-}
+export const isLeapYear = isGregorianLeap
 
 /** Days in a Gregorian year. */
 export function yearLength(year: number): number {
@@ -65,8 +65,7 @@ export function yearLength(year: number): number {
 
 /** Length of a Gregorian month. Used to clamp dates, not to place them. */
 export function daysInMonth(year: number, month: number): number {
-  if (month === 2) return isLeapYear(year) ? 29 : 28
-  return [4, 6, 9, 11].includes(month) ? 30 : 31
+  return daysIn(GREGORIAN, month - 1, year)
 }
 
 /** Lowers a day that the month does not have to its last day. Dates without a month or day pass through. */
@@ -93,26 +92,13 @@ export function finerPrecision(a: Precision, b: Precision): Precision {
 
 /** Days from 1970-01-01 to a proleptic Gregorian date. Negative before that day, so every year works. */
 export function daysFromCivil(year: number, month: number, day: number): number {
-  const shifted = month <= 2 ? year - 1 : year
-  const era = Math.floor(shifted / 400)
-  const yearOfEra = shifted - era * 400
-  const monthFromMarch = (month + 9) % 12
-  const dayOfYear = Math.floor((153 * monthFromMarch + 2) / 5) + day - 1
-  const dayOfEra = yearOfEra * 365 + Math.floor(yearOfEra / 4) - Math.floor(yearOfEra / 100) + dayOfYear
-  return era * 146097 + dayOfEra - 719468
+  return rulesetIndexAt(GREGORIAN, { year, month, day, hour: 0 }) / GREGORIAN.hoursPerDay
 }
 
 /** The inverse of `daysFromCivil`. */
 export function civilFromDays(days: number): { year: number; month: number; day: number } {
-  const shifted = days + 719468
-  const era = Math.floor(shifted / 146097)
-  const dayOfEra = shifted - era * 146097
-  const yearOfEra = Math.floor((dayOfEra - Math.floor(dayOfEra / 1460) + Math.floor(dayOfEra / 36524) - Math.floor(dayOfEra / 146096)) / 365)
-  const dayOfYear = dayOfEra - (365 * yearOfEra + Math.floor(yearOfEra / 4) - Math.floor(yearOfEra / 100))
-  const monthFromMarch = Math.floor((5 * dayOfYear + 2) / 153)
-  const day = dayOfYear - Math.floor((153 * monthFromMarch + 2) / 5) + 1
-  const month = monthFromMarch < 10 ? monthFromMarch + 3 : monthFromMarch - 9
-  return { year: yearOfEra + era * 400 + (month <= 2 ? 1 : 0), month, day }
+  const { year, month, day } = rulesetDateAtIndex(GREGORIAN, days * GREGORIAN.hoursPerDay)
+  return { year, month, day }
 }
 
 /**
@@ -120,12 +106,10 @@ export function civilFromDays(days: number): { year: number; month: number; day:
  * first unit, and a day that the month lacks is clamped first.
  */
 export function indexAt(date: EventDate, precision: Precision): number {
-  const clamped = clampDay(date)
-  const month = clamped.month ?? 1
-  if (precision === 'year') return clamped.year
-  if (precision === 'month') return clamped.year * MONTHS + month - 1
-  const days = daysFromCivil(clamped.year, month, clamped.day ?? 1)
-  return precision === 'day' ? days : days * 24 + (clamped.hour ?? 0)
+  if (precision === 'year') return date.year
+  if (precision === 'month') return date.year * MONTHS + (date.month ?? 1) - 1
+  const hours = rulesetIndexAt(GREGORIAN, precision === 'hour' ? date : { ...date, hour: 0 })
+  return precision === 'day' ? hours / GREGORIAN.hoursPerDay : hours
 }
 
 /** The complete date at a position from `indexAt`. Fields finer than `precision` take their first value. */
@@ -135,7 +119,5 @@ export function dateAtIndex(index: number, precision: Precision): EventDate {
     const year = Math.floor(index / MONTHS)
     return { year, month: index - year * MONTHS + 1, day: 1, hour: 0 }
   }
-  const days = precision === 'hour' ? Math.floor(index / 24) : index
-  const { year, month, day } = civilFromDays(days)
-  return { year, month, day, hour: precision === 'hour' ? index - days * 24 : 0 }
+  return rulesetDateAtIndex(GREGORIAN, precision === 'hour' ? index : index * GREGORIAN.hoursPerDay)
 }
