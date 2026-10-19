@@ -3,7 +3,8 @@ use std::collections::HashMap;
 
 use rusqlite::Connection;
 
-use crate::db::DbError;
+use crate::db::snapshots::Policy;
+use crate::db::{DbError, now_ms};
 use crate::db::manuscript::{
     self, Appearance, FirstAppearance, MentionInput, Node, NodeKind, WordCounts,
 };
@@ -12,7 +13,7 @@ use crate::session::{Session, Sessions};
 
 const PROJECT_ONLY: &str = "the manuscript exists only in project files";
 
-fn with_project<T>(
+pub(super) fn with_project<T>(
     sessions: &Sessions,
     label: &str,
     f: impl FnOnce(&Connection) -> Result<T, DbError>,
@@ -86,9 +87,10 @@ pub fn manuscript_set_body_impl(
     body_json: Option<&str>,
     word_count: i64,
     word_count_all: i64,
+    policy: Policy,
 ) -> Result<(), IpcError> {
     with_project(sessions, label, |c| {
-        manuscript::set_body(c, scene_id, body_json, word_count, word_count_all)
+        manuscript::set_body(c, scene_id, body_json, word_count, word_count_all, policy, now_ms())
     })
 }
 
@@ -170,7 +172,10 @@ pub fn manuscript_set_body(
     body_json: Option<String>,
     word_count: i64,
     word_count_all: i64,
+    merge_window_minutes: Option<i64>,
+    retention: Option<i64>,
 ) -> Result<(), IpcError> {
+    let policy = Policy::new(merge_window_minutes, retention)?;
     manuscript_set_body_impl(
         &state,
         window.label(),
@@ -178,6 +183,7 @@ pub fn manuscript_set_body(
         body_json.as_deref(),
         word_count,
         word_count_all,
+        policy,
     )
 }
 
@@ -415,7 +421,7 @@ mod tests {
             manuscript_node_rename_impl(s, label, "x", "t").err(),
             manuscript_node_delete_impl(s, label, "x").err(),
             manuscript_node_move_impl(s, label, "x", None, 0).err(),
-            manuscript_set_body_impl(s, label, "x", None, 0, 0).err(),
+            manuscript_set_body_impl(s, label, "x", None, 0, 0, Policy::default()).err(),
             manuscript_word_count_impl(s, label, "x").err(),
             manuscript_book_word_count_impl(s, label).err(),
             manuscript_word_counts_impl(s, label).err(),
@@ -467,10 +473,10 @@ mod tests {
         let s2 = create(&s, Some(&c1), NodeKind::Scene, "s2");
         let s3 = create(&s, Some(&c2), NodeKind::Scene, "s3");
         let s4 = create(&s, Some(&loose), NodeKind::Scene, "s4");
-        manuscript_set_body_impl(&s, "w", &s1.id, Some(r#"{"type":"doc"}"#), 10, 12).unwrap();
-        manuscript_set_body_impl(&s, "w", &s2.id, None, 5, 5).unwrap();
-        manuscript_set_body_impl(&s, "w", &s3.id, None, 7, 9).unwrap();
-        manuscript_set_body_impl(&s, "w", &s4.id, None, 3, 4).unwrap();
+        manuscript_set_body_impl(&s, "w", &s1.id, Some(r#"{"type":"doc"}"#), 10, 12, Policy::default()).unwrap();
+        manuscript_set_body_impl(&s, "w", &s2.id, None, 5, 5, Policy::default()).unwrap();
+        manuscript_set_body_impl(&s, "w", &s3.id, None, 7, 9, Policy::default()).unwrap();
+        manuscript_set_body_impl(&s, "w", &s4.id, None, 3, 4, Policy::default()).unwrap();
 
         let count = |id: &str| manuscript_word_count_impl(&s, "w", id).unwrap();
         assert_eq!(count(&s1.id), wc(10, 12));
@@ -501,22 +507,22 @@ mod tests {
         let c = create(&s, None, NodeKind::Chapter, "c");
         let sc = create(&s, Some(&c), NodeKind::Scene, "s");
 
-        let err = manuscript_set_body_impl(&s, "w", &c.id, Some("{}"), 0, 0).unwrap_err();
+        let err = manuscript_set_body_impl(&s, "w", &c.id, Some("{}"), 0, 0, Policy::default()).unwrap_err();
         assert_eq!(err.code, "invalid");
-        let err = manuscript_set_body_impl(&s, "w", &sc.id, Some("{not json"), 0, 0).unwrap_err();
+        let err = manuscript_set_body_impl(&s, "w", &sc.id, Some("{not json"), 0, 0, Policy::default()).unwrap_err();
         assert_eq!(err.code, "invalid");
-        let err = manuscript_set_body_impl(&s, "w", &sc.id, Some("{}"), -1, 0).unwrap_err();
+        let err = manuscript_set_body_impl(&s, "w", &sc.id, Some("{}"), -1, 0, Policy::default()).unwrap_err();
         assert_eq!(err.code, "invalid");
-        let err = manuscript_set_body_impl(&s, "w", &sc.id, Some("{}"), 5, 4).unwrap_err();
+        let err = manuscript_set_body_impl(&s, "w", &sc.id, Some("{}"), 5, 4, Policy::default()).unwrap_err();
         assert_eq!(err.code, "invalid");
-        let err = manuscript_set_body_impl(&s, "w", "missing", None, 0, 0).unwrap_err();
+        let err = manuscript_set_body_impl(&s, "w", "missing", None, 0, 0, Policy::default()).unwrap_err();
         assert_eq!(err.code, "notFound");
         let err = manuscript_word_count_impl(&s, "w", "missing").unwrap_err();
         assert_eq!(err.code, "notFound");
 
-        manuscript_set_body_impl(&s, "w", &sc.id, Some("{}"), 4, 6).unwrap();
+        manuscript_set_body_impl(&s, "w", &sc.id, Some("{}"), 4, 6, Policy::default()).unwrap();
         assert_eq!(manuscript_book_word_count_impl(&s, "w").unwrap(), wc(4, 6));
-        manuscript_set_body_impl(&s, "w", &sc.id, None, 0, 0).unwrap();
+        manuscript_set_body_impl(&s, "w", &sc.id, None, 0, 0, Policy::default()).unwrap();
         let tree = manuscript_tree_impl(&s, "w").unwrap();
         assert_eq!(tree[1].body_json, None);
         assert_eq!(manuscript_book_word_count_impl(&s, "w").unwrap(), wc(0, 0));

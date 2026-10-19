@@ -1,5 +1,6 @@
 import { call } from './ipc'
 import { recordSaved } from '@/stores/saveStamp'
+import type { SnapshotSettings } from './snapshots'
 
 export type NodeKind = 'volume' | 'chapter' | 'scene'
 
@@ -81,9 +82,10 @@ export function setManuscriptBody(
   bodyJson: string | null,
   wordCount: number,
   wordCountAll: number,
+  settings: SnapshotSettings = {},
 ): Promise<void> {
   return recordSaved(
-    call<void>('manuscript_set_body', { sceneId, bodyJson, wordCount, wordCountAll }),
+    call<void>('manuscript_set_body', { sceneId, bodyJson, wordCount, wordCountAll, ...settings }),
   )
 }
 

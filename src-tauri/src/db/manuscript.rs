@@ -7,7 +7,9 @@ use serde::{Deserialize, Serialize};
 
 use super::effective_entries::{group_available, name_sql};
 use super::ids::new_id;
+use super::mention_token::{CLOSE, OPEN, Segment, TokenRef, segments};
 use super::open::{DbError, Result};
+use super::snapshots::{self, Policy};
 use super::tx::begin_write;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -342,14 +344,16 @@ pub fn move_node(
     Ok(())
 }
 
-/// Sets a scene's body and both counts. The caller computes them, and `word_count` must not
-/// exceed `word_count_all`.
+/// Sets a scene's body and both counts, and records an autosave snapshot. The caller computes the
+/// counts, and `word_count` must not exceed `word_count_all`.
 pub fn set_body(
     conn: &Connection,
     scene_id: &str,
     body_json: Option<&str>,
     word_count: i64,
     word_count_all: i64,
+    policy: Policy,
+    now: i64,
 ) -> Result<()> {
     if word_count < 0 {
         return Err(DbError::Invalid("word count is negative".into()));
@@ -364,16 +368,43 @@ pub fn set_body(
             .map_err(|e| DbError::Invalid(format!("body is not valid JSON: {e}")))?;
     }
     let tx = begin_write(conn)?;
-    if kind_of(&tx, scene_id)? != NodeKind::Scene {
+    write_body(&tx, scene_id, body_json, word_count, word_count_all)?;
+    if let Some(body) = body_json {
+        snapshots::autosave(&tx, scene_id, body, word_count, word_count_all, policy, now)?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// Writes a scene's body and counts. The caller holds the write transaction.
+pub(super) fn write_body(
+    conn: &Connection,
+    scene_id: &str,
+    body_json: Option<&str>,
+    word_count: i64,
+    word_count_all: i64,
+) -> Result<()> {
+    if kind_of(conn, scene_id)? != NodeKind::Scene {
         return Err(DbError::Invalid("only scenes have a body".into()));
     }
-    let changed = tx.execute(
+    let changed = conn.execute(
         "UPDATE manuscript_nodes SET body_json = ?2, word_count = ?3, word_count_all = ?4
          WHERE id = ?1",
         params![scene_id, body_json, word_count, word_count_all],
     )?;
-    tx.commit()?;
     expect_one(changed, scene_id)
+}
+
+/// A scene's stored body and both counts. Errors unless `scene_id` is a scene.
+pub(super) fn scene_body(conn: &Connection, scene_id: &str) -> Result<(Option<String>, i64, i64)> {
+    if kind_of(conn, scene_id)? != NodeKind::Scene {
+        return Err(DbError::Invalid("only scenes have a body".into()));
+    }
+    Ok(conn.query_row(
+        "SELECT body_json, word_count, word_count_all FROM manuscript_nodes WHERE id = ?1",
+        [scene_id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?)
 }
 
 /// A scene's own counts, or the sum over the scenes under a chapter or volume.
@@ -447,19 +478,50 @@ pub fn replace_mentions(
     mentions: &[MentionInput],
 ) -> Result<()> {
     let tx = begin_write(conn)?;
-    if kind_of(&tx, scene_id)? != NodeKind::Scene {
+    write_mentions(&tx, scene_id, mentions)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Replaces a scene's mention rows. The caller holds the write transaction.
+pub(super) fn write_mentions(conn: &Connection, scene_id: &str, mentions: &[MentionInput]) -> Result<()> {
+    if kind_of(conn, scene_id)? != NodeKind::Scene {
         return Err(DbError::Invalid("mentions belong to scenes".into()));
     }
-    tx.execute("DELETE FROM mentions WHERE scene_id = ?1", [scene_id])?;
+    conn.execute("DELETE FROM mentions WHERE scene_id = ?1", [scene_id])?;
     for m in mentions {
-        tx.execute(
+        conn.execute(
             "INSERT INTO mentions (id, scene_id, entry_id, alias_id, position)
              VALUES (?1, ?2, ?3, ?4, ?5)",
             params![new_id(), scene_id, m.entry_id, m.alias_id, m.position],
         )?;
     }
-    tx.commit()?;
     Ok(())
+}
+
+/// The rows the editor writes for a stored text: one per token, positioned by code point. Stray
+/// markers are not counted, as the editor strips them. Mirrors `mentionRows` in `SceneEditor.vue`.
+pub(super) fn mention_rows(text: &str) -> Vec<MentionInput> {
+    let mut rows = Vec::new();
+    let mut offset = 0;
+    for segment in segments(text) {
+        match segment {
+            Segment::Text(run) => {
+                offset += run.chars().filter(|c| *c != OPEN && *c != CLOSE).count() as i64;
+            }
+            Segment::Token(token) => {
+                let (entry_id, alias_id) = match &token {
+                    TokenRef::Entry { entry_id } => (entry_id.clone(), None),
+                    TokenRef::Alias { holder_id, alias_value_id } => {
+                        (holder_id.clone(), Some(alias_value_id.clone()))
+                    }
+                };
+                rows.push(MentionInput { entry_id, alias_id, position: offset });
+                offset += token.format().chars().count() as i64;
+            }
+        }
+    }
+    rows
 }
 
 /// Names are the effective ones: a group entry shows the project's name override when it has one.
@@ -776,17 +838,17 @@ mod tests {
         let c = create_node(&conn, None, NodeKind::Chapter, "c").unwrap();
         let s = create_node(&conn, Some(&c.id), NodeKind::Scene, "s").unwrap();
 
-        invalid(set_body(&conn, &c.id, Some("{}"), 0, 0));
-        invalid(set_body(&conn, &s.id, Some("{not json"), 0, 0));
-        invalid(set_body(&conn, &s.id, Some("{}"), -1, 0));
-        invalid(set_body(&conn, &s.id, Some("{}"), 5, 4));
-        not_found(set_body(&conn, "missing", None, 0, 0));
+        invalid(set_body(&conn, &c.id, Some("{}"), 0, 0, Policy::default(), 0));
+        invalid(set_body(&conn, &s.id, Some("{not json"), 0, 0, Policy::default(), 0));
+        invalid(set_body(&conn, &s.id, Some("{}"), -1, 0, Policy::default(), 0));
+        invalid(set_body(&conn, &s.id, Some("{}"), 5, 4, Policy::default(), 0));
+        not_found(set_body(&conn, "missing", None, 0, 0, Policy::default(), 0));
 
-        set_body(&conn, &s.id, Some(r#"{"type":"doc"}"#), 42, 50).unwrap();
+        set_body(&conn, &s.id, Some(r#"{"type":"doc"}"#), 42, 50, Policy::default(), 0).unwrap();
         let got = get_node(&conn, &s.id).unwrap();
         assert_eq!(got.body_json.as_deref(), Some(r#"{"type":"doc"}"#));
         assert_eq!((got.word_count, got.word_count_all), (42, 50));
-        set_body(&conn, &s.id, None, 0, 0).unwrap();
+        set_body(&conn, &s.id, None, 0, 0, Policy::default(), 0).unwrap();
         assert_eq!(get_node(&conn, &s.id).unwrap().body_json, None);
     }
 
@@ -807,10 +869,10 @@ mod tests {
         let s2 = create_node(&conn, Some(&c1.id), NodeKind::Scene, "s2").unwrap();
         let s3 = create_node(&conn, Some(&c2.id), NodeKind::Scene, "s3").unwrap();
         let s4 = create_node(&conn, Some(&loose.id), NodeKind::Scene, "s4").unwrap();
-        set_body(&conn, &s1.id, None, 10, 12).unwrap();
-        set_body(&conn, &s2.id, None, 5, 5).unwrap();
-        set_body(&conn, &s3.id, None, 7, 9).unwrap();
-        set_body(&conn, &s4.id, None, 3, 4).unwrap();
+        set_body(&conn, &s1.id, None, 10, 12, Policy::default(), 0).unwrap();
+        set_body(&conn, &s2.id, None, 5, 5, Policy::default(), 0).unwrap();
+        set_body(&conn, &s3.id, None, 7, 9, Policy::default(), 0).unwrap();
+        set_body(&conn, &s4.id, None, 3, 4, Policy::default(), 0).unwrap();
 
         assert_eq!(node_word_count(&conn, &s1.id).unwrap(), wc(10, 12));
         assert_eq!(node_word_count(&conn, &c1.id).unwrap(), wc(15, 17));

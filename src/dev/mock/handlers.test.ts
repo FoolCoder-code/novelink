@@ -169,3 +169,15 @@ describe('mock event links', () => {
     expect(error.code).toBe('invalid')
   })
 })
+
+describe('mock snapshots', () => {
+  it('keeps snapshots in memory per world: create, list newest first, restore adds one', async () => {
+    const own = buildSampleWorld('project')
+    const call = createInvoke(HANDLERS, own, UNSUPPORTED)
+    const id = await call('snapshot_create', { sceneId: 'sc-1-1' })
+    expect(await call('snapshot_list', { sceneId: 'sc-1-1' })).toMatchObject([{ id, manual: true, merged: false }])
+    await call('snapshot_restore', { id })
+    expect(await call('snapshot_list', { sceneId: 'sc-1-1' })).toHaveLength(2)
+    expect(await call('snapshot_list', { sceneId: 'sc-3-1' })).toEqual([])
+  })
+})
