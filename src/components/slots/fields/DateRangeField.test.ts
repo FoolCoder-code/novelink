@@ -49,14 +49,14 @@ function status(): string {
 }
 
 describe('DateRangeField', () => {
-  it('edits both ends and the precision as inputs', () => {
+  it('edits both ends as inputs, with no precision control', () => {
     const wrapper = mountField()
     expect(wrapper.findAll('input.tef__num')).toHaveLength(8)
-    expect(wrapper.find('select').exists()).toBe(true)
+    expect(wrapper.find('select').exists()).toBe(false)
     expect(wrapper.get('input#when').element.tagName).toBe('INPUT')
   })
 
-  it('shows a stored range in its parts and precision', () => {
+  it('shows a stored range in its parts', () => {
     const wrapper = mountField({
       start: { year: 417, month: 3, day: 2, hour: null },
       end: { year: 418, month: null, day: null, hour: null },
@@ -66,7 +66,6 @@ describe('DateRangeField', () => {
     expect(part(wrapper, 'start', 'day').element.value).toBe('2')
     expect(part(wrapper, 'end', 'year').element.value).toBe('418')
     expect(part(wrapper, 'end', 'month').element.value).toBe('')
-    expect((wrapper.get('select').element as HTMLSelectElement).value).toBe('day')
   })
 
   it('emits the range with the finest precision when precision follows the fields', async () => {
@@ -81,11 +80,10 @@ describe('DateRangeField', () => {
     })
   })
 
-  it('emits the precision the user picked', async () => {
-    const wrapper = mountField()
-    await type(wrapper, 'start', 'year', '417')
-    await wrapper.get('select').setValue('year')
-    expect(emitted(wrapper).at(-1)).toMatchObject({ precision: 'year' })
+  it('derives the precision from the filled fields again after an edit', async () => {
+    const wrapper = mountField({ start: { year: 417, month: null, day: null, hour: null }, end: null, precision: 'year' })
+    await type(wrapper, 'start', 'month', '3')
+    expect(emitted(wrapper).at(-1)).toMatchObject({ precision: 'month' })
   })
 
   it('keeps the stored ruleset id when the range is edited', async () => {
@@ -122,13 +120,6 @@ describe('DateRangeField', () => {
     expect(status()).toContain('結束不能早於開始')
   })
 
-  it('flags a precision finer than the filled fields', async () => {
-    const wrapper = mountField({ start: { year: 417, month: null, day: null, hour: null }, end: null, precision: 'year' })
-    await wrapper.get('select').setValue('day')
-    expect(wrapper.get('select').attributes('aria-invalid')).toBe('true')
-    expect(status()).toContain('精度不能細於已填的日期欄位')
-  })
-
   it('flags a day beyond the calendar month and emits nothing', async () => {
     const wrapper = mountField({ start: { year: 417, month: null, day: null, hour: null }, end: null, precision: 'year' })
     await type(wrapper, 'start', 'month', '2')
@@ -154,13 +145,12 @@ describe('DateRangeField', () => {
     expect(part(wrapper, 'start', 'year').element.value).toBe('500')
   })
 
-  it('disables every input and the precision for an inherited range', () => {
+  it('disables every input for an inherited range', () => {
     const wrapper = mountField(
       { start: { year: 417, month: null, day: null, hour: null }, end: null, precision: 'year' },
       { disabled: true },
     )
     for (const input of wrapper.findAll('input')) expect(input.attributes('disabled')).toBeDefined()
-    expect(wrapper.get('select').attributes('disabled')).toBeDefined()
   })
 
   it('shows empty parts when the range is not set', () => {

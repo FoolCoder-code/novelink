@@ -805,18 +805,17 @@ describe('TimelineView draft ghost', () => {
     await numbers()[0].setValue('417')
     expect(ghostLane(ghosts(wrapper)[0])).toBe('l1')
 
-    await inspector().findAll('.tef select')[1].setValue('l2')
+    await inspector().findAll('.tef select')[0].setValue('l2')
     expect(ghosts(wrapper)).toHaveLength(1)
     expect(ghostLane(ghosts(wrapper)[0])).toBe('l2')
   })
 
-  it('follows the precision the form sets, and hides the ghost for one finer than the fields', async () => {
+  it('has no precision control, and the ghost follows the typed year alone', async () => {
     const { wrapper } = await mountView()
     await openCreate(wrapper)
+    const optionValues = inspector().findAll('select option').map((option) => option.attributes('value'))
+    expect(optionValues).not.toContain('hour')
     await numbers()[0].setValue('417')
-    await inspector().findAll('.tef select')[0].setValue('hour')
-    expect(ghosts(wrapper)).toHaveLength(0)
-    await inspector().findAll('.tef select')[0].setValue('year')
     expect(ghosts(wrapper)).toHaveLength(1)
   })
 

@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue'
-import type { Lane, Precision } from '@/api/timeline'
+import type { Lane } from '@/api/timeline'
 import DateDraftInput from '@/components/DateDraftInput.vue'
-import { PRECISION_CHOICES } from '@/components/dateChoices'
 import OriginBadge from '@/components/OriginBadge.vue'
 import { useLabel } from '@/i18n/label'
-import type { EventDraft, EventField } from '@/timeline/draft'
+import type { DateDraft, EventDraft, EventField } from '@/timeline/draft'
 
 export type EventFormMode = 'create' | 'edit' | 'view'
 
@@ -77,9 +76,10 @@ function setSelect(field: 'laneId' | 'sceneId' | 'locationEntryId', event: Event
   props.draft[field] = value === '' ? null : value
 }
 
-function setPrecision(event: Event) {
-  const value = (event.target as HTMLSelectElement).value
-  props.draft.precision = value === '' ? null : (value as Precision)
+/** Precision is internal and hidden. An edited date derives it again from its filled fields. */
+function setDate(side: 'start' | 'end', value: DateDraft) {
+  Object.assign(props.draft[side], value)
+  props.draft.precision = null
 }
 
 const pickerOpen = ref(false)
@@ -161,7 +161,7 @@ function fieldClass(field: EventField) {
           :name="fieldName(side)"
           :disabled="locked(side)"
           :invalid="invalid(side)"
-          @update:model-value="Object.assign(draft[side], $event)"
+          @update:model-value="setDate(side, $event)"
         />
       </div>
       <div class="tef__override">
@@ -181,21 +181,6 @@ function fieldClass(field: EventField) {
         >{{ label('還原', 'Revert') }}</button>
       </div>
     </fieldset>
-
-    <div class="nl-field" :class="fieldClass('precision')">
-      <label class="nl-label" :for="`${uid}-precision`">{{ fieldName('precision') }}</label>
-      <select
-        :id="`${uid}-precision`"
-        class="nl-input"
-        :value="draft.precision ?? ''"
-        :disabled="locked('precision')"
-        :aria-invalid="invalid('precision')"
-        @change="setPrecision($event)"
-      >
-        <option value="">{{ label('依已填欄位', 'From filled fields') }}</option>
-        <option v-for="p in PRECISION_CHOICES" :key="p.value" :value="p.value">{{ label(p.zh, p.en) }}</option>
-      </select>
-    </div>
 
     <div class="nl-field">
       <label class="nl-label" :for="`${uid}-lane`">{{ fieldName('laneId') }}</label>

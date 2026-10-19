@@ -2,7 +2,6 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import type { EventDate, Precision } from '@/api/timeline'
 import DateDraftInput from '@/components/DateDraftInput.vue'
-import { PRECISION_CHOICES } from '@/components/dateChoices'
 import { validateDatetime, type Violation } from '@/db/calendar'
 import { DEFAULT_RULESET_ID, type DateRangeValue } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
@@ -62,7 +61,6 @@ const startViolations = computed(() => calendarViolations(start.value))
 const endViolations = computed(() => calendarViolations(end.value))
 const startInvalid = computed(() => props.invalid || issue.value?.field === 'start' || startViolations.value.length > 0)
 const endInvalid = computed(() => props.invalid || issue.value?.field === 'end' || endViolations.value.length > 0)
-const precisionInvalid = computed(() => props.invalid || issue.value?.field === 'precision')
 
 function violationText(violation: Violation): string {
   if (violation.code === 'needs_month') return bilingual('需先填月', 'Month needed')
@@ -100,19 +98,16 @@ function commit() {
   if (next) emit('update:modelValue', next)
 }
 
+/** Precision is internal and hidden. An edited date derives it again from its filled fields. */
 function setStart(value: DateDraft) {
   start.value = value
+  precision.value = null
   commit()
 }
 
 function setEnd(value: DateDraft) {
   end.value = value
-  commit()
-}
-
-function setPrecision(event: Event) {
-  const value = (event.target as HTMLSelectElement).value
-  precision.value = value === '' ? null : (value as Precision)
+  precision.value = null
   commit()
 }
 
@@ -153,21 +148,6 @@ load(stored.value)
       :invalid="endInvalid"
       @update:model-value="setEnd"
     />
-    <label class="nl-date-range__precision">
-      <span class="nl-label">{{ bilingual('精度', 'Precision') }}</span>
-      <select
-        class="nl-input"
-        :value="precision ?? ''"
-        :disabled="disabled"
-        :aria-invalid="precisionInvalid ? 'true' : undefined"
-        @change="setPrecision"
-      >
-        <option value="">{{ bilingual('依已填欄位', 'From filled fields') }}</option>
-        <option v-for="choice in PRECISION_CHOICES" :key="choice.value" :value="choice.value">
-          {{ bilingual(choice.zh, choice.en) }}
-        </option>
-      </select>
-    </label>
   </div>
 </template>
 
@@ -175,8 +155,5 @@ load(stored.value)
 .nl-date-range { display: grid; gap: var(--space-3); min-width: 0; }
 @media (min-width: 480px) {
   .nl-date-range { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .nl-date-range__precision { grid-column: 1 / -1; }
 }
-.nl-date-range__precision { display: grid; gap: var(--space-1); }
-.nl-date-range select[aria-invalid='true'] { border-color: var(--danger); }
 </style>
