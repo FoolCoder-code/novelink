@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { applyEventOverrides, updateEvent, type EffectiveEvent, type EventDate } from '@/api/timeline'
+import { applyEventOverrides, updateEvent, type EffectiveEvent, type EventDate, type EventWrite } from '@/api/timeline'
 import { useSpanSave, writeOverrides } from './useSpanSave'
 
 vi.mock('@/api/timeline', async (importOriginal) => ({
@@ -34,7 +34,7 @@ function evt(source: EffectiveEvent['source']): EffectiveEvent {
   }
 }
 
-function setup(item: EffectiveEvent) {
+function setup(item: EffectiveEvent, onShift?: (write: EventWrite) => void) {
   const deps = {
     events: ref([item]),
     selectedId: ref<string | null>(null),
@@ -42,6 +42,7 @@ function setup(item: EffectiveEvent) {
     scale: ref<'year'>('year'),
     reload: vi.fn(async () => {}),
     refreshSelected: vi.fn(),
+    onShift,
   }
   return { deps, save: useSpanSave(deps) }
 }
@@ -63,6 +64,22 @@ describe('useSpanSave', () => {
     expect(deps.reload).toHaveBeenCalledOnce()
     expect(deps.refreshSelected).toHaveBeenCalledWith('a')
     expect(save.announcement.value).toContain('已更新')
+  })
+
+  it('passes an own write to onShift after the reload, before the selection refresh', async () => {
+    const write = { ...evt('own').event, moved: ['b'], blocked: [] } as EventWrite
+    vi.mocked(updateEvent).mockResolvedValueOnce(write)
+    const order: string[] = []
+    const onShift = vi.fn(() => order.push('shift'))
+    const { deps, save } = setup(evt('own'), onShift)
+    deps.reload.mockImplementation(async () => {
+      order.push('reload')
+    })
+    deps.refreshSelected.mockImplementation(() => order.push('refresh'))
+    await save.commitSpan('a', { start: year(6), end: null }, 'l1', 'year')
+
+    expect(onShift).toHaveBeenCalledWith(write)
+    expect(order).toEqual(['reload', 'shift', 'refresh'])
   })
 
   it('writes an inherited event as overrides of the changed fields', async () => {
