@@ -2,6 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyEventOverrides, updateEvent, type EffectiveEvent, type EventDate, type EventWrite, type Lane } from '@/api/timeline'
+import { useToastStore } from '@/stores/toast'
 import { useSpanSave, writeOverrides } from './useSpanSave'
 
 vi.mock('@/api/timeline', async (importOriginal) => ({
@@ -94,6 +95,16 @@ describe('useSpanSave', () => {
     await save.commitSpan('a', { start: year(6), end: null }, 'l3', 'year')
 
     expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l3', rulesetId: 'rs-dune' }))
+  })
+
+  it('refuses a lane of another calendar with one message and no write', async () => {
+    const { save } = setup(evt('own'))
+    const ok = await save.commitSpan('a', { start: year(6), end: null }, 'l3', 'year')
+
+    expect(ok).toBe(false)
+    expect(updateEvent).not.toHaveBeenCalled()
+    expect(applyEventOverrides).not.toHaveBeenCalled()
+    expect(useToastStore().current?.text).toContain('事件的曆法必須與軌道相同')
   })
 
   it('sends Gregorian when the span has no lane', async () => {

@@ -793,6 +793,55 @@ describe('TimelineView scales, views and lanes', () => {
     expect(wrapper.findAll('.tlv__ev--blocked')).toHaveLength(0)
   })
 
+  it('refuses to drop an unscheduled event on a lane of another calendar, with one message and no write', async () => {
+    vi.mocked(listLanes).mockResolvedValue([{ rulesetId: 'rs-dune', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' }])
+    events = [ev('u', '舊塔的火', null, null)]
+    const { wrapper } = await mountView()
+    stubTracks()
+    const chip = wrapper.findAll('.tlv__tray .nl-tag').find((b) => b.text() === '舊塔的火')!
+    await fire(chip, 'pointerdown', 10)
+    await fire(chip, 'pointermove', 300)
+    await fire(chip, 'pointerup', 300)
+    await flushPromises()
+
+    expect(updateEvent).not.toHaveBeenCalled()
+    expect(useToastStore().current?.text).toContain('事件的曆法必須與軌道相同')
+  })
+
+  it('refuses to override an inherited unscheduled event onto a lane of another calendar', async () => {
+    vi.mocked(listLanes).mockResolvedValue([{ rulesetId: 'rs-dune', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' }])
+    events = [ev('g', '群組的誓言', null, null, 'group')]
+    const { wrapper } = await mountView()
+    stubTracks()
+    const chip = wrapper.findAll('.tlv__tray .nl-tag').find((b) => b.text().startsWith('群組的誓言'))!
+    await fire(chip, 'pointerdown', 10)
+    await fire(chip, 'pointermove', 300)
+    await fire(chip, 'pointerup', 300)
+    await flushPromises()
+
+    expect(applyEventOverrides).not.toHaveBeenCalled()
+    expect(useToastStore().current?.text).toContain('事件的曆法必須與軌道相同')
+  })
+
+  it('refuses to save an edit that moves an event onto a lane of another calendar, with no write', async () => {
+    vi.mocked(listLanes).mockResolvedValue([
+      { rulesetId: 'rs-dune', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
+      { rulesetId: 'gregorian', id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'own' },
+    ])
+    const item = ev('a', 'A', day(415, null), 'l1')
+    events = [{ ...item, event: { ...item.event, rulesetId: 'rs-dune', precision: 'year' } }]
+    const { wrapper } = await mountView()
+    await wrapper.find('.tlv__ev').trigger('click')
+    await flushPromises()
+    await inspector().find('button.nl-btn--secondary').trigger('click')
+    await inspector().find('select[id$="-lane"]').setValue('l2')
+    await inspector().find('.tef').trigger('submit')
+    await flushPromises()
+
+    expect(updateEvent).not.toHaveBeenCalled()
+    expect(useToastStore().current?.text).toContain('事件的曆法必須與軌道相同')
+  })
+
   it('schedules an inherited unscheduled event by overriding its date and lane', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1'), ev('g', '群組的誓言', null, null, 'group')]
     const { wrapper } = await mountView()

@@ -43,6 +43,7 @@ import {
   draftFromEvent,
   draftIssue,
   emptyDraft,
+  calendarIssue,
   eventRulesetId,
   laneRulesetId,
   planSave,
@@ -557,6 +558,13 @@ function onShift(write: EventWrite) {
   void nextTick(() => mainEl.value?.querySelector<HTMLElement>(`[data-event-id="${first}"]`)?.focus())
 }
 
+/** Reports a lane of another calendar and returns true when the event cannot move there. */
+function refuseCalendar(laneId: string | null, rulesetId: string): boolean {
+  const issue = calendarIssue(lanes.value, laneId, rulesetId)
+  if (issue) toast.push(labelNow(issue.zh, issue.en), 'error')
+  return issue !== null
+}
+
 /** Validates, then writes. Resolves false when nothing was saved. */
 async function submit(): Promise<boolean> {
   if (waitIfSaving(selectedId.value)) return false
@@ -569,6 +577,7 @@ async function submit(): Promise<boolean> {
   invalidField.value = null
   const current = mode.value === 'edit' ? selected.value : null
   const calendar = current ? eventRulesetId(current.event) : laneRulesetId(lanes.value, draft.value.laneId)
+  if (refuseCalendar(draft.value.laneId, calendar)) return false
   const input = toInput(draft.value, calendar)
   try {
     if (mode.value === 'create') {
@@ -734,6 +743,7 @@ async function schedule(item: EffectiveEvent, start: EventDate, laneId: string |
 }
 
 async function writeSchedule(item: EffectiveEvent, start: EventDate, laneId: string | null) {
+  if (refuseCalendar(laneId, eventRulesetId(item.event))) return
   let write: EventWrite | undefined
   try {
     if (item.source === 'own') {
