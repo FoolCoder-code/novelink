@@ -125,3 +125,20 @@ describe('mock invoke', () => {
     expect(await invoke('mention_convert_literals', { texts: ['@linmo', 'plain'] })).toEqual(['@linmo', 'plain'])
   })
 })
+
+describe('mock event links', () => {
+  it('keeps links between own events and removes them on delete', async () => {
+    const [a, b] = world.eventEntries.filter((e) => e.source === 'own')
+    const link = (await invoke('event_link_create', { aEntryId: a.id, aSide: 'end', bEntryId: b.id, bSide: 'start' })) as { id: string }
+    expect(await invoke('event_link_list')).toEqual([{ id: link.id, aEntryId: a.id, aSide: 'end', bEntryId: b.id, bSide: 'start' }])
+    await invoke('event_link_delete', { id: link.id })
+    expect(await invoke('event_link_list')).toEqual([])
+  })
+
+  it('refuses a link to a group event, as the backend does', async () => {
+    const [own] = world.eventEntries.filter((e) => e.source === 'own')
+    const group = world.eventEntries.find((e) => e.source !== 'own')!
+    const error = await rejectionOf(invoke('event_link_create', { aEntryId: own.id, aSide: 'start', bEntryId: group.id, bSide: 'start' }))
+    expect(error.code).toBe('invalid')
+  })
+})
