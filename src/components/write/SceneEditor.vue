@@ -12,6 +12,7 @@ import {
   type Placeholders,
   type ResolvedMap,
 } from '@/mention/anchors'
+import { useSnapshotSettingsStore } from '@/stores/snapshotSettings'
 import { useToastStore } from '@/stores/toast'
 import { debounce } from '@/utils/debounce'
 import { decodeBody, encodeBody } from '@/utils/manuscriptText'
@@ -26,6 +27,7 @@ const emit = defineEmits<{ saved: []; count: [counts: TextCounts] }>()
 
 const label = useLabel()
 const toast = useToastStore()
+const snapshots = useSnapshotSettingsStore()
 const loadedId = ref<string | null>(null)
 /** Stored text: the body with mention tokens. The field shows its literal or rendered form. */
 const stored = ref('')
@@ -102,7 +104,7 @@ async function persist() {
   }
   const counts = live.value
   try {
-    await setManuscriptBody(id, encodeBody(text), counts.withoutPunct, counts.withPunct)
+    await setManuscriptBody(id, encodeBody(text), counts.withoutPunct, counts.withPunct, snapshots.settings)
     await replaceMentions(id, mentionRows(text))
   } catch (error) {
     toast.pushError(error)

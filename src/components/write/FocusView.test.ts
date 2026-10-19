@@ -137,7 +137,7 @@ describe('FocusView', () => {
     field().dispatchEvent(new Event('input'))
     await (wrapper!.vm as unknown as { settle: () => Promise<void> }).settle()
     expect(setManuscriptBody).toHaveBeenCalledTimes(1)
-    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('雨停了'), 3, 3)
+    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('雨停了'), 3, 3, { mergeWindowMinutes: 30, retention: 200 })
   })
 
   it('returns focus to the element that was focused before it opened', async () => {

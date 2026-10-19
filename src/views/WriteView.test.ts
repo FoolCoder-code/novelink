@@ -202,7 +202,7 @@ describe('WriteView page shell', () => {
     await flushPromises()
     segment('預覽').click()
     await flushPromises()
-    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('新的文字'), expect.any(Number), expect.any(Number))
+    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('新的文字'), expect.any(Number), expect.any(Number), { mergeWindowMinutes: 30, retention: 200 })
     expect(vi.mocked(setManuscriptBody).mock.invocationCallOrder[0]!).toBeLessThan(
       vi.mocked(getManuscriptTree).mock.invocationCallOrder.at(-1)!,
     )
