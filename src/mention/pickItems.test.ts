@@ -32,7 +32,8 @@ describe('entryItems', () => {
     const [item] = entryItems(list, 'hero')
     expect(item).toMatchObject({
       label: '林默',
-      text: '@hero',
+      text: '{{hero:}}',
+      detail: '{{hero}}',
       ref: { entryId: 'e1' },
       next: { stage: 'keys', handle: 'hero', ref: { entryId: 'e1' } },
     })
@@ -44,36 +45,32 @@ describe('entryItems', () => {
 })
 
 describe('keyItems', () => {
-  it('leaves out keys whose relation has its aliases off', () => {
-    const friend = { ...ALIAS, head: '朋友', aliasesEnabled: true }
-    const items = keyItems('e1', 'hero', [{ ...ALIAS, aliasesEnabled: false }, friend], '', '主要')
-    expect(items.map((item) => item.key)).toEqual(['self', '朋友:ann'])
-  })
+  const LINK = { holder: 'bob', alias: ALIAS }
 
   it('lists the entry itself first, with the primary detail', () => {
-    const [self] = keyItems('e1', 'hero', [ALIAS], '', '主要')
-    expect(self).toEqual({ key: 'self', label: '@hero', detail: '主要', text: '@hero', ref: { entryId: 'e1' } })
+    const [self] = keyItems('e1', 'ann', [LINK], '', '主要')
+    expect(self).toEqual({ key: 'self', label: '{{ann}}', detail: '主要', text: '{{ann}}', ref: { entryId: 'e1' } })
   })
 
-  it('lists alias keys that start with the query, each with its values as detail', () => {
-    const keys = keyItems('e1', 'hero', [ALIAS], '師', '主要').slice(1)
+  it('lists kind and holder keys that start with the query, each with its values as detail', () => {
+    const keys = keyItems('e1', 'ann', [LINK], '師', '主要').slice(1)
     expect(keys).toEqual([
       {
-        key: '師徒:ann',
-        label: '師徒:ann',
+        key: '師徒:bob',
+        label: '師徒:bob',
         detail: '師父、徒弟',
-        text: '@hero:師徒:ann:',
-        next: { stage: 'values', handle: 'hero', key: '師徒:ann' },
+        text: '{{ann:師徒:bob:}}',
+        next: { stage: 'values', handle: 'bob', key: '師徒:ann' },
       },
     ])
   })
 
-  it('lists nothing when the entry has no alias keys', () => {
-    expect(keyItems('e1', 'hero', [], '', '主要')).toEqual([])
+  it('lists nothing when the entry has no relation links', () => {
+    expect(keyItems('e1', 'ann', [], '', '主要')).toEqual([])
   })
 
-  it('drops alias keys that do not match the query', () => {
-    expect(keyItems('e1', 'hero', [ALIAS], 'x', '主要')).toHaveLength(1)
+  it('drops keys that do not match the query', () => {
+    expect(keyItems('e1', 'ann', [LINK], 'x', '主要')).toHaveLength(1)
   })
 })
 
@@ -81,8 +78,8 @@ describe('valueItems', () => {
   it('numbers the values from one', () => {
     const items = valueItems('e1', 'hero', ALIAS, '')
     expect(items.map((i) => [i.detail, i.text])).toEqual([
-      ['1', '@hero:師徒:ann:1'],
-      ['2', '@hero:師徒:ann:2'],
+      ['1', '{{ann:師徒:hero:1}}'],
+      ['2', '{{ann:師徒:hero:2}}'],
     ])
     expect(items[1].ref).toEqual({ entryId: 'e1', aliasValueId: 'v2' })
   })

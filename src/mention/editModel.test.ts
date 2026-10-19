@@ -22,12 +22,12 @@ const ok = { status: 'ok', displayText: null, handle: 'hero', name: '林默', ty
 
 describe('literalFor', () => {
   it('writes the handle for an entry and shows its name', () => {
-    expect(literalFor({ entryId: 'e1' }, ok, [], P)).toEqual({ text: '@hero', shown: '林默' })
+    expect(literalFor({ entryId: 'e1' }, ok, [], P)).toEqual({ text: '{{hero}}', shown: '林默' })
   })
 
   it('writes the indexed literal for an alias value', () => {
     const got = literalFor({ entryId: 'e1', aliasValueId: 'v2' }, ok, [ALIAS], P)
-    expect(got).toEqual({ text: '@hero:師徒:ann:2', shown: '林默' })
+    expect(got).toEqual({ text: '{{ann:師徒:hero:2}}', shown: '林默' })
   })
 
   it('has no literal when the alias value is unknown', () => {

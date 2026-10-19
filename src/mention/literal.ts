@@ -17,9 +17,9 @@ export interface Literal {
   shown: string
 }
 
-/** Literal text of a mention. The index is always written, so the text names one alias value. */
+/** Braced literal of a mention. The index is always written, and the source comes first, the holder last. */
 export function literalOf(handle: string, alias?: LiteralAlias): string {
-  return alias ? `@${handle}:${alias.head}:${alias.other}:${alias.idx}` : `@${handle}`
+  return alias ? `{{${alias.other}:${alias.head}:${handle}:${alias.idx}}}` : `{{${handle}}}`
 }
 
 /** The literal of one resolved reference, with the text its rendered view shows. */

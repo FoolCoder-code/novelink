@@ -104,8 +104,8 @@ describe('KeybindSettings key capture', () => {
   it('captures a modifier combo as one binding', async () => {
     const wrapper = mountCard()
     await rowButton(wrapper, 1).trigger('click')
-    await press(rowButton(wrapper, 1).element, { key: 'j', ctrlKey: true })
-    expect(rowValue(wrapper, 1)).toBe('Ctrl + J')
+    await press(rowButton(wrapper, 1).element, { key: 'k', ctrlKey: true })
+    expect(rowValue(wrapper, 1)).toBe('Ctrl + K')
   })
 
   it('ignores modifier-only presses and keeps waiting', async () => {

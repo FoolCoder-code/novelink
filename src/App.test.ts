@@ -174,10 +174,10 @@ describe('App keybinds', () => {
 
   it('applies a rebinding to the mention picker at once', async () => {
     await mountAt('/db', projectSession)
-    const ctrlJ = { key: 'j', ctrl: true, alt: false, shift: false, meta: false }
+    const ctrlJ = { key: 'k', ctrl: true, alt: false, shift: false, meta: false }
     expect(await useKeybindsStore().setPrimary('linkPickerDown', ctrlJ)).toBe(true)
     await flushPromises()
-    expect(pickerAction(new KeyboardEvent('keydown', { key: 'j', ctrlKey: true }))).toBe('down')
+    expect(pickerAction(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))).toBe('down')
     expect(pickerAction(new KeyboardEvent('keydown', { key: 'ArrowDown' }))).toBeNull()
   })
 })

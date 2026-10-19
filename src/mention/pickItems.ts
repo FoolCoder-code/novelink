@@ -3,18 +3,28 @@ import type { DerivedAlias } from '@/api/timeline'
 import type { MentionRef } from './anchors'
 import { literalOf } from './literal'
 
-/** The stage that follows a picked item. Keys come after an entry; values come after a key. */
-export type Next = { stage: 'keys'; handle: string; ref: MentionRef } | { stage: 'values'; handle: string; key: string }
+/** The stage that follows a picked item. Keys come after the source entry; values come after a key. */
+export type Next =
+  | { stage: 'entries' }
+  | { stage: 'keys'; handle: string; ref: MentionRef }
+  | { stage: 'values'; handle: string; key: string }
 
 export interface PickItem {
   key: string
   label: string
   detail: string
-  /** Literal text that replaces the trigger. */
+  /** Literal text that replaces the trigger. An item with `next` is open: its text ends before the closing pair. */
   text: string
   /** Choosing the item without `next` finishes the mention as an anchor on this reference. */
   ref?: MentionRef
   next?: Next
+}
+
+/** A relation that names its source entry: `{{source:kind:holder:idx}}`, held as an alias by `holder`. */
+export interface KindLink {
+  /** Handle of the holder, the entry that carries the alias values. */
+  holder: string
+  alias: DerivedAlias
 }
 
 /** The relation key `head:otherHandle` that names an alias. */
@@ -37,34 +47,33 @@ export function entryItems(list: readonly EntrySummary[], query: string): PickIt
         key: s.id,
         label: s.name,
         detail: literalOf(s.handle),
-        text: literalOf(s.handle),
+        text: `{{${s.handle}:}}`,
         ref: { entryId: s.id },
         next: { stage: 'keys', handle: s.handle, ref: { entryId: s.id } },
       }),
     )
 }
 
-/** Stage two: the entry's own handle first, then its alias keys that start with the query. */
+/** Stage two: the entry itself first, then each relation kind and holder whose key starts with the query. */
 export function keyItems(
   entryId: string,
   handle: string,
-  aliases: readonly DerivedAlias[],
+  links: readonly KindLink[],
   query: string,
   primary: string,
 ): PickItem[] {
-  const live = aliases.filter((a) => a.aliasesEnabled)
-  if (live.length === 0) return []
+  if (links.length === 0) return []
   const q = query.toLowerCase()
-  const keys = live.flatMap((a): PickItem[] => {
-    const key = aliasKey(a)
+  const keys = links.flatMap((link): PickItem[] => {
+    const key = `${link.alias.head}:${link.holder}`
     if (!key.toLowerCase().startsWith(q)) return []
     return [
       {
         key,
         label: key,
-        detail: a.values.map((v) => v.text).join('、'),
-        text: `@${handle}:${key}:`,
-        next: { stage: 'values', handle, key },
+        detail: link.alias.values.map((v) => v.text).join('、'),
+        text: `{{${handle}:${key}:}}`,
+        next: { stage: 'values', handle: link.holder, key: aliasKey(link.alias) },
       },
     ]
   })

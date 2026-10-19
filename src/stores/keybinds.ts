@@ -30,7 +30,14 @@ export interface Descriptor {
 export const PAGE_SWITCH_ACTIONS = ['pageSwitch.1', 'pageSwitch.2', 'pageSwitch.3', 'pageSwitch.4', 'pageSwitch.5'] as const
 export type PageSwitchAction = (typeof PAGE_SWITCH_ACTIONS)[number]
 
-export type KeybindAction = 'linkPickerDown' | 'linkPickerUp' | 'linkPickerConfirm' | 'timeline.dragKeepFine' | 'timeline.createKeepScale' | PageSwitchAction
+export type KeybindAction =
+  | 'linkPickerDown'
+  | 'linkPickerUp'
+  | 'linkPickerConfirm'
+  | 'mentionInsert'
+  | 'timeline.dragKeepFine'
+  | 'timeline.createKeepScale'
+  | PageSwitchAction
 
 /** Held during a pointer drag, it keeps the finer units of the dragged date. */
 export const TIMELINE_KEEP_FINE = 'timeline.dragKeepFine' as const
@@ -47,17 +54,19 @@ export interface KeybindSet {
 
 export type KeybindMap = Record<KeybindAction, KeybindSet>
 
-/** Shape read by the mention picker: each list holds the primary binding first. */
+/** Shape read by the mention picker: each list holds the primary binding first. `insert` works with the picker closed. */
 export interface LinkPickerKeyMap {
   down: Descriptor[]
   up: Descriptor[]
   confirm: Descriptor[]
+  insert: Descriptor[]
 }
 
 export const KEYBIND_ACTIONS: KeybindAction[] = [
   'linkPickerDown',
   'linkPickerUp',
   'linkPickerConfirm',
+  'mentionInsert',
   TIMELINE_KEEP_FINE,
   TIMELINE_CREATE_KEEP_SCALE,
   ...PAGE_SWITCH_ACTIONS,
@@ -99,6 +108,7 @@ export function defaultKeybinds(): KeybindMap {
     linkPickerDown: { primary: plain('ArrowDown'), secondary: [] },
     linkPickerUp: { primary: plain('ArrowUp'), secondary: [] },
     linkPickerConfirm: { primary: plain('Enter'), secondary: [plain('Tab')] },
+    mentionInsert: { primary: { ...plain('j'), ctrl: true }, secondary: [] },
     [TIMELINE_KEEP_FINE]: { primary: plain('Alt'), secondary: [] },
     [TIMELINE_CREATE_KEEP_SCALE]: { primary: plain('Shift'), secondary: [] },
     'pageSwitch.1': { primary: { ...plain('1'), ctrl: true }, secondary: [] },
@@ -214,6 +224,7 @@ function parseKeybinds(raw: unknown): KeybindMap {
 function actionName(action: KeybindAction): string {
   if (action === 'linkPickerDown') return labelNow('向下移動', 'Move down')
   if (action === 'linkPickerUp') return labelNow('向上移動', 'Move up')
+  if (action === 'mentionInsert') return labelNow('插入提及', 'Insert mention')
   if (action === TIMELINE_KEEP_FINE) return labelNow('時間軸拖曳:保留較細單位', 'Timeline drag: keep finer units')
   if (action === TIMELINE_CREATE_KEEP_SCALE) return labelNow('時間軸建立:保留目前單位', 'Timeline create: keep current scale')
   if (PAGE_SWITCH_ACTIONS.includes(action as PageSwitchAction)) {
@@ -234,7 +245,7 @@ export const useKeybindsStore = defineStore('keybinds', () => {
 
   const keyMap = computed<LinkPickerKeyMap>(() => {
     const list = (action: KeybindAction) => [bindings.value[action].primary, ...bindings.value[action].secondary].map((d) => ({ ...d }))
-    return { down: list('linkPickerDown'), up: list('linkPickerUp'), confirm: list('linkPickerConfirm') }
+    return { down: list('linkPickerDown'), up: list('linkPickerUp'), confirm: list('linkPickerConfirm'), insert: list('mentionInsert') }
   })
 
   async function commit(next: KeybindMap): Promise<boolean> {

@@ -823,16 +823,16 @@ describe('RelationsTable group relations', () => {
 describe('RelationsTable copy mention', () => {
   it('names the entry at the side as holder: own values on this entry, other values on the other', async () => {
     const { wrapper } = await mountTable()
-    expect(wrapper.find('button[aria-label="複製引用 Copy @mo:同伴:e3"]').exists()).toBe(true)
-    expect(wrapper.find('button[aria-label="複製引用 Copy @e3:同伴:mo"]').exists()).toBe(true)
-    expect(wrapper.find('button[aria-label="複製引用 Copy @e2:隸屬:mo"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="複製引用 Copy {{e3:同伴:mo}}"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="複製引用 Copy {{mo:同伴:e3}}"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="複製引用 Copy {{mo:隸屬:e2}}"]').exists()).toBe(true)
   })
 
   it('uses the index among the side values', async () => {
     const { wrapper } = await mountTable()
     await rowFor(wrapper, '隸屬')!.findAll('td.rt__names-cell')[1].find('button.rt__more').trigger('click')
-    expect(wrapper.find('button[aria-label="複製引用 Copy @e2:隸屬:mo"]').exists()).toBe(true)
-    expect(wrapper.find('button[aria-label="複製引用 Copy @e2:隸屬:mo:2"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="複製引用 Copy {{mo:隸屬:e2}}"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="複製引用 Copy {{mo:隸屬:e2:2}}"]').exists()).toBe(true)
   })
 
   it('gives two different copy texts when both sides hold the same text', async () => {
@@ -849,7 +849,7 @@ describe('RelationsTable copy mention', () => {
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '同伴')!
     const copies = row.findAll('button').filter((b) => b.text() === '複製 Copy').map((b) => b.attributes('aria-label'))
-    expect(copies).toEqual(['複製引用 Copy @mo:同伴:e3', '複製引用 Copy @e3:同伴:mo'])
+    expect(copies).toEqual(['複製引用 Copy {{e3:同伴:mo}}', '複製引用 Copy {{mo:同伴:e3}}'])
   })
 
   it('writes the mention to the clipboard', async () => {
@@ -857,16 +857,16 @@ describe('RelationsTable copy mention', () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     const { wrapper } = await mountTable()
     await rowFor(wrapper, '隸屬')!.findAll('td.rt__names-cell')[1].find('button.rt__more').trigger('click')
-    await wrapper.find('button[aria-label="複製引用 Copy @e2:隸屬:mo:2"]').trigger('click')
+    await wrapper.find('button[aria-label="複製引用 Copy {{mo:隸屬:e2:2}}"]').trigger('click')
     await flushPromises()
-    expect(writeText).toHaveBeenCalledWith('@e2:隸屬:mo:2')
+    expect(writeText).toHaveBeenCalledWith('{{mo:隸屬:e2:2}}')
   })
 
   it('reports a clipboard failure through the toast', async () => {
     const writeText = vi.fn().mockRejectedValue(new Error('denied'))
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     const { wrapper, pushError } = await mountTable()
-    await wrapper.find('button[aria-label="複製引用 Copy @e2:隸屬:mo"]').trigger('click')
+    await wrapper.find('button[aria-label="複製引用 Copy {{mo:隸屬:e2}}"]').trigger('click')
     await flushPromises()
     expect(pushError).toHaveBeenCalled()
   })

@@ -6,13 +6,13 @@ const O = '\uE000'
 const C = '\uE001'
 
 describe('literalOf', () => {
-  it('writes the handle alone for an entry', () => {
-    expect(literalOf('hero')).toBe('@hero')
+  it('writes the handle in braces for an entry', () => {
+    expect(literalOf('hero')).toBe('{{hero}}')
   })
 
-  it('always writes the index for an alias value', () => {
-    expect(literalOf('hero', { head: '師徒', other: 'ann', idx: 1 })).toBe('@hero:師徒:ann:1')
-    expect(literalOf('hero', { head: 'title', other: 'mira', idx: 12 })).toBe('@hero:title:mira:12')
+  it('always writes the index, with the source first and the holder last', () => {
+    expect(literalOf('bob', { head: '師徒', other: 'ann', idx: 1 })).toBe('{{ann:師徒:bob:1}}')
+    expect(literalOf('mira', { head: 'title', other: 'hero', idx: 12 })).toBe('{{hero:title:mira:12}}')
   })
 })
 

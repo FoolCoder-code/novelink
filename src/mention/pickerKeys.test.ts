@@ -18,6 +18,11 @@ beforeEach(() => setActivePinia(createPinia()))
 afterEach(() => setPickerKeyMap())
 
 describe('pickerAction defaults', () => {
+  it('maps Ctrl+J to insert, the one action that works with the picker closed', () => {
+    expect(pickerAction(press('j', { ctrlKey: true }))).toBe('insert')
+    expect(pickerAction(press('j'))).toBeNull()
+  })
+
   it('maps the arrows, Enter and Tab, and Escape', () => {
     expect(pickerAction(press('ArrowDown'))).toBe('down')
     expect(pickerAction(press('ArrowUp'))).toBe('up')
@@ -41,22 +46,22 @@ describe('pickerAction defaults', () => {
 
 describe('setPickerKeyMap', () => {
   it('replaces the map, so keys outside it stop acting', () => {
-    setPickerKeyMap({ down: [ctrl('j')], up: [], confirm: [] })
+    setPickerKeyMap({ down: [ctrl('j')], up: [], confirm: [], insert: [] })
     expect(pickerAction(press('j', { ctrlKey: true }))).toBe('down')
     expect(pickerAction(press('ArrowDown'))).toBeNull()
     expect(pickerAction(press('Enter'))).toBeNull()
   })
 
   it('restores the defaults when called without a map', () => {
-    setPickerKeyMap({ down: [ctrl('j')], up: [], confirm: [] })
+    setPickerKeyMap({ down: [ctrl('j')], up: [], confirm: [], insert: [] })
     setPickerKeyMap()
     expect(pickerAction(press('Enter'))).toBe('confirm')
-    expect(pickerAction(press('j', { ctrlKey: true }))).toBeNull()
+    expect(pickerAction(press('j', { ctrlKey: true }))).toBe('insert')
     expect(DEFAULT_PICKER_KEY_MAP.confirm.map((d) => d.key)).toEqual(['Enter', 'Tab'])
   })
 
   it('keeps Escape closing even when the map lacks it', () => {
-    setPickerKeyMap({ down: [], up: [], confirm: [] })
+    setPickerKeyMap({ down: [], up: [], confirm: [], insert: [] })
     expect(pickerAction(press('Escape'))).toBe('close')
   })
 })
@@ -64,9 +69,9 @@ describe('setPickerKeyMap', () => {
 describe('pickerAction with store rebinding', () => {
   it('recognizes the rebound key and drops the old one', async () => {
     const store = useKeybindsStore()
-    expect(await store.setPrimary('linkPickerDown', ctrl('j'))).toBe(true)
+    expect(await store.setPrimary('linkPickerDown', ctrl('k'))).toBe(true)
     setPickerKeyMap(store.keyMap)
-    expect(pickerAction(press('j', { ctrlKey: true }))).toBe('down')
+    expect(pickerAction(press('k', { ctrlKey: true }))).toBe('down')
     expect(pickerAction(press('ArrowDown'))).toBeNull()
   })
 
