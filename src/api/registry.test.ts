@@ -8,6 +8,7 @@ vi.mock('./ipc', () => ({ call }))
 import {
   archiveRegistryProject,
   checkFolder,
+  deleteRegistryGroup,
   deleteSetting,
   forgetRegistryGroup,
   forgetRegistryProject,
@@ -39,6 +40,7 @@ it.each([
   ],
   ['forgets a project', () => forgetRegistryProject('p1'), 'registry_forget_project', { id: 'p1' }],
   ['forgets a group', () => forgetRegistryGroup('g1'), 'registry_forget_group', { id: 'g1' }],
+  ['deletes a group', () => deleteRegistryGroup('g1'), 'registry_delete_group', { id: 'g1' }],
   ['lists settings', () => listSettings(), 'settings_list', undefined],
   ['gets a setting', () => getSetting('theme'), 'setting_get', { key: 'theme' }],
   [
@@ -91,7 +93,7 @@ it('wraps every #[tauri::command] in commands/registry', () => {
   const dir = join(process.cwd(), 'src-tauri/src/commands/registry')
   const rust = readdirSync(dir).map((file) => readFileSync(join(dir, file), 'utf8')).join('\n')
   const names = [...rust.matchAll(/#\[tauri::command(?:\([^)]*\))?\][\s\S]*?fn (\w+)/g)].map((m) => m[1])
-  expect(names).toHaveLength(11)
+  expect(names).toHaveLength(12)
   for (const name of names) expect(registryTs).toContain(`'${name}'`)
 })
 
@@ -102,6 +104,7 @@ it('registers every command the wrappers call in lib.rs', async () => {
   await archiveRegistryProject('', false)
   await forgetRegistryProject('')
   await forgetRegistryGroup('')
+  await deleteRegistryGroup('')
   await listSettings()
   await getSetting('')
   await setSetting('', '')
@@ -110,6 +113,6 @@ it('registers every command the wrappers call in lib.rs', async () => {
   await scanFolder('')
   const lib = readSource('src-tauri/src/lib.rs')
   const used = call.mock.calls.map((c) => c[0] as string)
-  expect(used).toHaveLength(11)
+  expect(used).toHaveLength(12)
   for (const name of used) expect(lib).toContain(`commands::registry::${name}`)
 })

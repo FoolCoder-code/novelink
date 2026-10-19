@@ -10,6 +10,7 @@ const emit = defineEmits<{
   navigate: [target: 'db' | 'timeline' | 'settings']
   locate: [group: GroupRecord]
   forget: [group: GroupRecord]
+  delete: [group: GroupRecord]
 }>()
 const label = useLabel()
 
@@ -69,6 +70,16 @@ function fromMenu(action: () => void) {
         </button>
         <div v-if="menuOpen" class="gh__menu" role="menu" @keydown.esc="menuOpen = false">
           <button type="button" role="menuitem" @click="fromMenu(() => emit('forget', group))">{{ removeText() }}</button>
+          <button
+            v-if="!group.missing"
+            type="button"
+            role="menuitem"
+            class="gh__menu-danger"
+            :disabled="open"
+            @click="fromMenu(() => emit('delete', group))"
+          >
+            {{ label('刪除群組', 'Delete group') }}
+          </button>
         </div>
       </div>
     </nav>
@@ -139,4 +150,6 @@ function fromMenu(action: () => void) {
 }
 
 .gh__menu button:hover { background: var(--surface-0); }
+.gh__menu .gh__menu-danger { color: var(--danger); }
+.gh__menu button:disabled { color: var(--ink-muted); cursor: not-allowed; }
 </style>

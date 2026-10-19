@@ -68,6 +68,31 @@ describe('GroupHeader', () => {
     expect(wrapper.find('[role="menu"]').exists()).toBe(false)
   })
 
+  it('offers deleting a healthy group after removing it from the list, and emits delete', async () => {
+    const wrapper = mount(GroupHeader, { props: { group, count: 2 } })
+    await wrapper.get('[aria-label="更多動作 More actions"]').trigger('click')
+    const items = wrapper.findAll('[role="menuitem"]')
+    expect(items.map((b) => b.text())).toEqual([
+      '從清單移除（資料夾與專案保留） Remove from list (folder and projects kept)',
+      '刪除群組 Delete group',
+    ])
+    await items[1].trigger('click')
+    expect(wrapper.emitted('delete')).toEqual([[group]])
+    expect(wrapper.emitted('forget')).toBeUndefined()
+  })
+
+  it('disables deleting while the group is in use, and hides it when the folder is missing', async () => {
+    const busy = mount(GroupHeader, { props: { group, count: 2, open: true } })
+    await busy.get('[aria-label="更多動作 More actions"]').trigger('click')
+    expect(busy.findAll('[role="menuitem"]')[1].attributes('disabled')).toBeDefined()
+
+    const gone = mount(GroupHeader, { props: { group: { ...group, missing: true }, count: 2 } })
+    await gone.get('[aria-label="更多動作 More actions"]').trigger('click')
+    expect(gone.findAll('[role="menuitem"]').map((b) => b.text())).toEqual([
+      '從清單移除（資料夾與專案保留） Remove from list (folder and projects kept)',
+    ])
+  })
+
   it('closes the more-actions menu on Escape', async () => {
     const wrapper = mount(GroupHeader, { props: { group, count: 2 } })
     await wrapper.get('[aria-label="更多動作 More actions"]').trigger('click')

@@ -8,11 +8,13 @@ import ProjectCard from '@/components/projects/ProjectCard.vue'
 import { pickFolder } from '@/api/dialog'
 import { checkFolder, scanFolder, type GroupRecord, type ProjectRecord, type ScanReport } from '@/api/registry'
 import { useLabel } from '@/i18n/label'
+import { useConfirmStore } from '@/stores/confirm'
 import { useRegistryStore } from '@/stores/registry'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 
 const registry = useRegistryStore()
+const confirm = useConfirmStore()
 const session = useSessionStore()
 const toast = useToastStore()
 const router = useRouter()
@@ -157,6 +159,20 @@ async function locateGroup(group: GroupRecord) {
 async function forgetGroup(group: GroupRecord) {
   await registry.forgetGroup(group.id)
   reportRegistryError()
+}
+
+async function deleteGroup(group: GroupRecord) {
+  const confirmed = await confirm.ask({
+    title: label('刪除群組', 'Delete group'),
+    text: label(
+      `群組資料夾會被刪除，成員專案保留並變成未分組。請輸入群組名稱「${group.name}」確認。`,
+      `The group folder will be deleted. Member projects are kept and become ungrouped. Type the group name "${group.name}" to confirm.`,
+    ),
+    confirmLabel: label('刪除群組', 'Delete group'),
+    danger: true,
+    requireText: group.name,
+  })
+  if (confirmed) await registry.deleteGroup(group.id)
 }
 
 async function onCreated() {
@@ -317,6 +333,7 @@ function isGroupCurrent(group: GroupRecord): boolean {
             @navigate="(target) => openGroup(s.group, target)"
             @locate="locateGroup"
             @forget="forgetGroup"
+            @delete="deleteGroup"
           />
           <ul class="pv__list" :class="viewMode">
             <li v-for="p in s.projects" :key="p.id">

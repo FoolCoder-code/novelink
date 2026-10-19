@@ -9,6 +9,9 @@ export type IpcErrorCode =
   | 'sqlite'
   | 'noSession'
   | 'confirmRequired'
+  | 'notGroup'
+  | 'groupFolderNested'
+  | 'groupHasData'
 
 export interface IpcError {
   code: IpcErrorCode

@@ -290,6 +290,75 @@ pub fn forget_group(conn: &Connection, id: &str) -> Result<()> {
     Ok(())
 }
 
+/// Tables of a project that hold data of its group, with the group column and the group table it
+/// points at. Rows keyed by a group id are lost when the group goes.
+const GROUP_ROWS: &[(&str, &str, &str)] = &[
+    ("main.inherited_entries", "group_entry_id", "grp.entries"),
+    (
+        "main.entry_value_overrides",
+        "group_entry_id",
+        "grp.entries",
+    ),
+    ("main.entry_name_overrides", "group_entry_id", "grp.entries"),
+    ("main.project_slot_values", "group_entry_id", "grp.entries"),
+    (
+        "main.event_placement_overrides",
+        "group_entry_id",
+        "grp.entries",
+    ),
+    (
+        "main.relation_overrides",
+        "group_relation_id",
+        "grp.relations",
+    ),
+    (
+        "main.relation_alias_overrides",
+        "group_alias_id",
+        "grp.relation_aliases",
+    ),
+    (
+        "main.relation_alias_additions",
+        "group_relation_id",
+        "grp.relations",
+    ),
+    ("main.project_slot_overrides", "group_slot_id", "grp.slots"),
+    ("main.relations", "source_entry_id", "grp.entries"),
+    ("main.relations", "target_entry_id", "grp.entries"),
+    ("main.mentions", "entry_id", "grp.entries"),
+    ("main.graph_positions", "entry_id", "grp.entries"),
+    ("main.event_placements", "entry_id", "grp.entries"),
+    ("main.entries", "type_id", "grp.entry_types"),
+];
+
+/// Counts a project's rows that point at its attached group. Needs the group attached as `grp`.
+pub fn group_only_rows(conn: &Connection) -> Result<i64> {
+    let sum = GROUP_ROWS
+        .iter()
+        .map(|(table, column, source)| {
+            format!("(SELECT count(*) FROM {table} WHERE {column} IN (SELECT id FROM {source}))")
+        })
+        .collect::<Vec<_>>()
+        .join(" + ");
+    Ok(conn.query_row(&format!("SELECT {sum}"), [], |r| r.get(0))?)
+}
+
+/// Clears the group link of a project opened with its group attached. Refuses inside the write
+/// transaction while the project still holds group-only rows.
+pub fn ungroup_project(conn: &Connection) -> Result<()> {
+    let tx = begin_write(conn)?;
+    if group_only_rows(&tx)? > 0 {
+        return Err(DbError::Invalid(
+            "project still holds group-only data".into(),
+        ));
+    }
+    tx.execute(
+        "DELETE FROM meta WHERE key IN ('group_id', 'group_path')",
+        [],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
 fn affected(n: usize, kind: &str, id: &str) -> Result<()> {
     if n == 0 {
         Err(DbError::NotFound(format!("{kind} {id}")))

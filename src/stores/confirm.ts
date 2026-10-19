@@ -6,6 +6,8 @@ export interface ConfirmRequest {
   text: string
   confirmLabel: string
   danger: boolean
+  /** When set, confirm stays disabled until the user types exactly this text. */
+  requireText?: string
 }
 
 /** A yes/no question shown by ConfirmDialog. Resolves true only when confirmed. */
