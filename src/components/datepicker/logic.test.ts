@@ -75,8 +75,9 @@ describe('slotDistance', () => {
     expect(slotDistance(5, 0, 4)).toBe(1)
   })
 
-  it('measures the plain distance over a window', () => {
-    expect(slotDistance(13, 1, 10)).toBe(9)
+  it('wraps over the window too, so the slots either side of the seam are adjacent', () => {
+    expect(slotDistance(13, 1, 10)).toBe(3)
+    expect(slotDistance(13, 0, 11)).toBe(1)
   })
 })
 
@@ -93,6 +94,10 @@ describe('fisheye', () => {
       expect(labelOpacity(d)).toBeGreaterThanOrEqual(FADE_MIN)
       expect(labelOpacity(d)).toBeLessThanOrEqual(1)
     }
+  })
+
+  it('keeps the slot across the seam next to the selection', () => {
+    expect(labelOpacity(slotDistance(13, 0, 11))).toBe(labelOpacity(1))
   })
 
   it('reaches no growth at FISH_REACH months away', () => {

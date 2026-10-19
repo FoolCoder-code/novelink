@@ -42,10 +42,11 @@ export function sectorSpans(days: number[]): { from: number; to: number }[] {
   })
 }
 
-/** Distance between two slots. Over a full ring it wraps. */
+/** Distance between two slots on the ring. The ring wraps, so the seam is no distance at all. */
 export function slotDistance(count: number, a: number, b: number): number {
+  const length = Math.min(count, WINDOW)
   const d = Math.abs(a - b)
-  return count <= WINDOW ? Math.min(d, count - d) : d
+  return Math.min(d, length - d)
 }
 
 /** Extra outward growth of a sector at a given distance from the selection. */
