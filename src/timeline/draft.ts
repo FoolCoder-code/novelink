@@ -125,13 +125,23 @@ export function draftIssue(draft: EventDraft): DraftIssue | null {
   return null
 }
 
-/** The payload for a valid draft. Call `draftIssue` first. The event takes its lane's calendar. */
-export function toInput(draft: EventDraft, lanes: Lane[]): EventInput {
+/** The calendar a lane's events use. Gregorian without a lane. */
+export function laneRulesetId(lanes: Lane[], laneId: string | null): string {
+  return lanes.find((lane) => lane.id === laneId)?.rulesetId ?? DEFAULT_RULESET_ID
+}
+
+/** The calendar an event keeps. A null calendar is Gregorian. */
+export function eventRulesetId(event: Event): string {
+  return event.rulesetId ?? DEFAULT_RULESET_ID
+}
+
+/** The payload for a valid draft. Call `draftIssue` first. */
+export function toInput(draft: EventDraft, rulesetId: string): EventInput {
   const start = toDate(draft.start)
   return {
     title: draft.title.trim(),
     laneId: draft.laneId,
-    rulesetId: lanes.find((lane) => lane.id === draft.laneId)?.rulesetId ?? DEFAULT_RULESET_ID,
+    rulesetId,
     start,
     end: start ? toDate(draft.end) : null,
     precision: start ? (draft.precision ?? finestPrecision(start)) : null,

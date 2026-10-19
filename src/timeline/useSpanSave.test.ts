@@ -14,12 +14,13 @@ const year = (y: number): EventDate => ({ year: y, month: null, day: null, hour:
 
 const lanes: Lane[] = [
   { id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own', rulesetId: 'gregorian' },
-  { id: 'l2', name: '沙丘', sort: 1, shape: 'circle', color: null, origin: 'own', rulesetId: 'rs-dune' },
+  { id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'own', rulesetId: 'gregorian' },
+  { id: 'l3', name: '沙丘', sort: 2, shape: 'circle', color: null, origin: 'own', rulesetId: 'rs-dune' },
 ]
 
-function evt(source: EffectiveEvent['source']): EffectiveEvent {
+function evt(source: EffectiveEvent['source'], rulesetId: string | null = null): EffectiveEvent {
   return {
-    event: { rulesetId: null,
+    event: { rulesetId,
       id: 'a',
       title: 'A',
       laneId: 'l1',
@@ -65,7 +66,7 @@ describe('useSpanSave', () => {
     const ok = await save.commitSpan('a', { start: year(6), end: null }, 'l2', 'year')
 
     expect(ok).toBe(true)
-    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l2', rulesetId: 'rs-dune' }))
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l2', rulesetId: 'gregorian' }))
     expect(applyEventOverrides).not.toHaveBeenCalled()
     expect(deps.reload).toHaveBeenCalledOnce()
     expect(deps.refreshSelected).toHaveBeenCalledWith('a')
@@ -86,6 +87,13 @@ describe('useSpanSave', () => {
 
     expect(onShift).toHaveBeenCalledWith(write)
     expect(order).toEqual(['reload', 'shift', 'refresh'])
+  })
+
+  it('keeps the stored calendar of an own event on update', async () => {
+    const { save } = setup(evt('own', 'rs-dune'))
+    await save.commitSpan('a', { start: year(6), end: null }, 'l3', 'year')
+
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l3', rulesetId: 'rs-dune' }))
   })
 
   it('sends Gregorian when the span has no lane', async () => {

@@ -39,7 +39,17 @@ import { useEntryNavigation } from '@/composables/useEntryNavigation'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { labelNow, useLabel } from '@/i18n/label'
 import { formatDate, ordinal } from '@/timeline/date'
-import { draftFromEvent, draftIssue, emptyDraft, planSave, toInput, type EventDraft, type EventField } from '@/timeline/draft'
+import {
+  draftFromEvent,
+  draftIssue,
+  emptyDraft,
+  eventRulesetId,
+  laneRulesetId,
+  planSave,
+  toInput,
+  type EventDraft,
+  type EventField,
+} from '@/timeline/draft'
 import { ghostSpan } from '@/timeline/ghost'
 import { laneNeighbors } from '@/timeline/neighbors'
 import { buildLayout, DEFAULT_ROW_PITCH, type LaneLayout } from '@/timeline/layout'
@@ -318,7 +328,7 @@ const draftTitle = computed(() => draft.value.title.trim() || label('新事件',
 /** The preview's midpoint in years, drawn width included. Null while the draft has no valid date. */
 const draftMid = computed(() => {
   if (!draftGhost.value) return null
-  const { start, end } = toInput(draft.value, lanes.value)
+  const { start, end } = toInput(draft.value, laneRulesetId(lanes.value, draft.value.laneId))
   if (!start) return null
   const from = ordinal(start)
   const px = layout.value.pxPerYear
@@ -557,7 +567,9 @@ async function submit(): Promise<boolean> {
     return false
   }
   invalidField.value = null
-  const input = toInput(draft.value, lanes.value)
+  const current = mode.value === 'edit' ? selected.value : null
+  const calendar = current ? eventRulesetId(current.event) : laneRulesetId(lanes.value, draft.value.laneId)
+  const input = toInput(draft.value, calendar)
   try {
     if (mode.value === 'create') {
       const created = await createEvent(input)
@@ -567,7 +579,6 @@ async function submit(): Promise<boolean> {
       else closePanel()
       return true
     }
-    const current = selected.value
     if (mode.value === 'edit' && current) {
       const plan = planSave(current, input)
       if (plan.kind === 'update') noteShifts(await updateEvent(plan.id, input))
@@ -731,7 +742,7 @@ async function writeSchedule(item: EffectiveEvent, start: EventDate, laneId: str
       next.end = emptyDraft().start
       next.precision = precisionOf(scale.value)
       next.laneId = laneId
-      write = await updateEvent(item.event.id, toInput(next, lanes.value))
+      write = await updateEvent(item.event.id, toInput(next, eventRulesetId(item.event)))
     } else {
       await applyEventOverrides(
         item.event.id,

@@ -259,6 +259,21 @@ describe('TimelineView create flow', () => {
     expect(createEvent).toHaveBeenCalledWith(expect.objectContaining({ laneId: 'l2', rulesetId: 'rs-dune' }))
   })
 
+  it('updates an existing event with its own calendar', async () => {
+    vi.mocked(listLanes).mockResolvedValue([{ rulesetId: 'rs-dune', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' }])
+    const item = ev('a', 'A', day(415, null), 'l1')
+    events = [{ ...item, event: { ...item.event, rulesetId: 'rs-dune', precision: 'year' } }]
+    const { wrapper } = await mountView()
+    await wrapper.find('.tlv__ev').trigger('click')
+    await flushPromises()
+    await inspector().find('button.nl-btn--secondary').trigger('click')
+    await inspector().find('.tef input[type="text"]').setValue('A2')
+    await inspector().find('.tef').trigger('submit')
+    await flushPromises()
+
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l1', rulesetId: 'rs-dune' }))
+  })
+
   it('opens the selected event in view mode, and Edit switches the same panel to edit', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1')]
     const { wrapper } = await mountView()

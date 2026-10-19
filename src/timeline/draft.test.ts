@@ -2,13 +2,22 @@ import { describe, expect, it } from 'vitest'
 import type { EffectiveEvent, EventDate, Event, Lane, Precision } from '@/api/timeline'
 import { MAX_YEAR, rangeIssue } from './drag'
 import { ghostSpan } from './ghost'
-import { draftFromEvent, draftIssue, emptyDraft, isEditable, planSave, toInput, type DateDraft, type EventDraft } from './draft'
+import {
+  draftFromEvent,
+  draftIssue,
+  emptyDraft,
+  eventRulesetId,
+  isEditable,
+  laneRulesetId,
+  planSave,
+  toInput,
+  type DateDraft,
+  type EventDraft,
+} from './draft'
 
 function draftWith(patch: Partial<EventDraft>): EventDraft {
   return { ...emptyDraft('l1'), title: '倉庫之夜', start: { year: 417, month: 3, day: 14, hour: null }, precision: 'day', ...patch }
 }
-
-const lanes: Lane[] = [{ id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own', rulesetId: 'gregorian' }]
 
 function eventOf(source: EffectiveEvent['source'], overridden: string[] = []): EffectiveEvent {
   const event: Event = { rulesetId: null,
@@ -73,26 +82,24 @@ describe('draftIssue', () => {
 })
 
 describe('toInput', () => {
-  it('sends the calendar of the chosen lane, Gregorian without one', () => {
-    const dune = { ...lanes[0], id: 'l2', rulesetId: 'rs-dune' }
-    expect(toInput(draftWith({ laneId: 'l2' }), [...lanes, dune]).rulesetId).toBe('rs-dune')
-    expect(toInput(draftWith({ laneId: null }), lanes).rulesetId).toBe('gregorian')
+  it('takes the calendar it is given', () => {
+    expect(toInput(draftWith({}), 'rs-dune').rulesetId).toBe('rs-dune')
   })
 
   it('trims the title and defaults precision to the finest filled field', () => {
-    const input = toInput(draftWith({ title: '  倉庫  ', precision: null }), lanes)
+    const input = toInput(draftWith({ title: '  倉庫  ', precision: null }), 'gregorian')
     expect(input.title).toBe('倉庫')
     expect(input.precision).toBe('day')
   })
 
   it('drops date-only fields for an unscheduled event', () => {
-    const input = toInput(draftWith({ start: { year: null, month: null, day: null, hour: null }, precision: 'day' }), lanes)
+    const input = toInput(draftWith({ start: { year: null, month: null, day: null, hour: null }, precision: 'day' }), 'gregorian')
     expect(input).toMatchObject({ start: null, end: null, precision: null })
   })
 
   it('round-trips an existing event through draftFromEvent', () => {
     const { event } = eventOf('own')
-    expect(toInput(draftFromEvent(event), lanes)).toEqual({
+    expect(toInput(draftFromEvent(event), 'gregorian')).toEqual({
       title: '群組標題',
       laneId: 'l1',
       start: { year: 417, month: 3, day: 14, hour: null },
@@ -116,14 +123,14 @@ describe('edit routing for inherited events', () => {
   })
 
   it('plans an update for an own event', () => {
-    const input = toInput(draftWith({}), lanes)
+    const input = toInput(draftWith({}), 'gregorian')
     expect(planSave(eventOf('own'), input)).toEqual({ kind: 'update', id: 'g1', input })
   })
 
   it('plans one set holding every changed, editable panel field of an inherited event', () => {
     const event = eventOf('overridden', ['title', 'start', 'description'])
     const start = { year: 418, month: 3, day: 14, hour: null }
-    const input = toInput(draftWith({ title: '新標題', start }), lanes)
+    const input = toInput(draftWith({ title: '新標題', start }), 'gregorian')
     expect(planSave(event, input)).toStrictEqual({
       kind: 'override',
       groupEventId: 'g1',
@@ -134,12 +141,12 @@ describe('edit routing for inherited events', () => {
 
   it('never sets the description or participants of an inherited event from the panel', () => {
     const event = eventOf('overridden', ['title', 'description', 'participants'])
-    const plan = planSave(event, toInput(draftWith({ title: '改了' }), lanes))
+    const plan = planSave(event, toInput(draftWith({ title: '改了' }), 'gregorian'))
     expect(plan).toStrictEqual({ kind: 'override', groupEventId: 'g1', set: { title: '改了' }, clear: [] })
   })
 
   it('drops changes to fields that are not overridden, so the group value stays', () => {
-    const plan = planSave(eventOf('group'), toInput(draftWith({ title: '改了' }), lanes))
+    const plan = planSave(eventOf('group'), toInput(draftWith({ title: '改了' }), 'gregorian'))
     expect(plan).toEqual({ kind: 'override', groupEventId: 'g1', set: {}, clear: [] })
   })
 })
@@ -207,5 +214,19 @@ describe('year bounds are a UI limit, wider than the backend', () => {
     const past = { year: MAX_YEAR + 1, month: null, day: null, hour: null }
     expect(verdict(draftIssue(draftOf({ name: 'past', start: date(MAX_YEAR + 1), precision: 'year', verdict: 'ok' })))).toBe('ok')
     expect(rangeIssue({ start: past, end: null })).not.toBeNull()
+  })
+})
+
+describe('laneRulesetId and eventRulesetId', () => {
+  const lanes: Lane[] = [{ id: 'l1', name: '沙丘', sort: 0, shape: 'circle', color: null, origin: 'own', rulesetId: 'rs-dune' }]
+
+  it('reads the calendar of the lane, Gregorian without a lane', () => {
+    expect(laneRulesetId(lanes, 'l1')).toBe('rs-dune')
+    expect(laneRulesetId(lanes, null)).toBe('gregorian')
+  })
+
+  it('keeps the stored calendar of an event, Gregorian when it has none', () => {
+    expect(eventRulesetId(eventOf('own').event)).toBe('gregorian')
+    expect(eventRulesetId({ ...eventOf('own').event, rulesetId: 'rs-dune' })).toBe('rs-dune')
   })
 })
