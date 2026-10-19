@@ -14,6 +14,7 @@ import LanguageSwitch from '@/components/settings/LanguageSwitch.vue'
 import MentionStyleSwitch from '@/components/settings/MentionStyleSwitch.vue'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
 import SlotPresetsSettings from '@/components/settings/SlotPresetsSettings.vue'
+import SnapshotSettings from '@/components/settings/SnapshotSettings.vue'
 import TimelineRowGapSwitch from '@/components/settings/TimelineRowGapSwitch.vue'
 import ThemeSwitch from '@/components/settings/ThemeSwitch.vue'
 import { useLabel } from '@/i18n/label'
@@ -120,6 +121,7 @@ function onKeydown(event: KeyboardEvent, index: number) {
       aria-labelledby="settings-tab-editor"
     >
       <EditorDefaultsSettings />
+      <SnapshotSettings />
     </div>
     <div
       id="settings-panel-presets"
