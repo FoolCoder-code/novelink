@@ -17,6 +17,7 @@ import { viewOf, withOverlayReads } from './overlay'
 import { entryRelationsInherit, entryRelationsInherited, entryRelationsRestore, entryRelationsRestorePreview, relationAliasAdd, relationAliasDelete, relationAliasRename, relationDelete, relationSetAliasesEnabled } from './inherit'
 import { entryNameOverrideClear, entryNameOverrideSet, eventOverridesApply } from './overrides'
 import { eventLinkCreate, eventLinkDelete, eventLinkList } from './eventLinks'
+import { snapshotCreate, snapshotGet, snapshotList, snapshotRestore } from './snapshots'
 
 export type Args = Record<string, unknown>
 export type Handler = (args: Args, world: SampleWorld) => unknown
@@ -535,6 +536,10 @@ const BASE_HANDLERS: Record<string, Handler> = {
   manuscript_node_delete: () => undefined,
   manuscript_node_move: () => undefined,
   mentions_replace: () => undefined,
+  snapshot_list: snapshotList,
+  snapshot_get: snapshotGet,
+  snapshot_create: snapshotCreate,
+  snapshot_restore: snapshotRestore,
   scene_appearances: (args, world): Appearance[] =>
     (world.mentionsByScene[arg<string>(args, 'sceneId')] ?? []).map((row) => {
       const entry = world.entries.find((candidate) => candidate.id === row.entryId)

@@ -1,5 +1,6 @@
 import type { EffectiveEvent, Event, EventLink, Relation, RelationAlias, RelationEnds } from '@/api/timeline'
 import type { EntrySource } from '@/api/world'
+import type { MockSnapshot } from './snapshots'
 import type { EventEntry, SampleWorld } from './fixtures'
 import type { Args, Handler, MockIpcError } from './handlers'
 
@@ -27,6 +28,8 @@ export interface Overlay {
   aliasSwitches: Map<string, boolean>
   /** Event links of the sample project, in creation order. */
   eventLinks: EventLink[]
+  /** Snapshots of scenes, in creation order. */
+  snapshots: MockSnapshot[]
 }
 
 const overlays = new WeakMap<SampleWorld, Overlay>()
@@ -62,6 +65,7 @@ export function overlayOf(world: SampleWorld): Overlay {
     entryNames: new Map(),
     aliasSwitches: new Map(),
     eventLinks: [],
+    snapshots: [],
   }
   overlays.set(world, overlay)
   return overlay
