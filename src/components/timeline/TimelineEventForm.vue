@@ -2,6 +2,7 @@
 import { computed, ref, useId } from 'vue'
 import type { Lane } from '@/api/timeline'
 import DateDraftInput from '@/components/DateDraftInput.vue'
+import LaneMark from '@/components/timeline/LaneMark.vue'
 import OriginBadge from '@/components/OriginBadge.vue'
 import { useLabel } from '@/i18n/label'
 import type { DateDraft, EventDraft, EventField } from '@/timeline/draft'
@@ -77,6 +78,8 @@ function setSelect(field: 'laneId' | 'sceneId' | 'locationEntryId', event: Event
 }
 
 /** Precision is internal and hidden. An edited date derives it again from its filled fields. */
+const draftLane = computed(() => props.lanes.find((lane) => lane.id === props.draft.laneId) ?? null)
+
 function setDate(side: 'start' | 'end', value: DateDraft) {
   Object.assign(props.draft[side], value)
   props.draft.precision = null
@@ -184,16 +187,19 @@ function fieldClass(field: EventField) {
 
     <div class="nl-field">
       <label class="nl-label" :for="`${uid}-lane`">{{ fieldName('laneId') }}</label>
-      <select
-        :id="`${uid}-lane`"
-        class="nl-input"
-        :value="draft.laneId ?? ''"
-        :disabled="locked('laneId')"
-        @change="setSelect('laneId', $event)"
-      >
-        <option value="">{{ label('（無軌道）', '(No lane)') }}</option>
-        <option v-for="lane in lanes" :key="lane.id" :value="lane.id">{{ lane.name }}</option>
-      </select>
+      <div class="tef__lane">
+        <LaneMark v-if="draftLane" :lane="draftLane" />
+        <select
+          :id="`${uid}-lane`"
+          class="nl-input"
+          :value="draft.laneId ?? ''"
+          :disabled="locked('laneId')"
+          @change="setSelect('laneId', $event)"
+        >
+          <option value="">{{ label('（無軌道）', '(No lane)') }}</option>
+          <option v-for="lane in lanes" :key="lane.id" :value="lane.id">{{ lane.name }}</option>
+        </select>
+      </div>
     </div>
 
     <div class="nl-field">
@@ -270,6 +276,8 @@ function fieldClass(field: EventField) {
 
 <style scoped>
 .tef { display: grid; gap: var(--space-3); align-content: start; }
+.tef__lane { display: flex; align-items: center; gap: var(--space-2); }
+.tef__lane .nl-input { flex: 1; min-width: 0; }
 .tef__head { display: flex; align-items: center; gap: var(--space-2); }
 .tef__mode { flex: 1; font-size: 13px; font-weight: 600; color: var(--ink); }
 .tef__delete { color: var(--danger); }

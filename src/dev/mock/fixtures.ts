@@ -393,9 +393,9 @@ function mentionsFor(nodes: ManuscriptNode[]): SampleWorld['mentionsByScene'] {
 
 function lanesFor(scope: WorldScope): Lane[] {
   const lanes: Lane[] = [
-    { id: 'ln-main', name: '主線', sort: 0, origin: 'own' },
-    { id: 'ln-tide', name: '潮汐', sort: 1, origin: 'own' },
-    { id: 'ln-group', name: '群組共用', sort: 2, origin: 'group' },
+    { id: 'ln-main', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
+    { id: 'ln-tide', name: '潮汐', sort: 1, shape: 'circle', color: null, origin: 'own' },
+    { id: 'ln-group', name: '群組共用', sort: 2, shape: 'circle', color: null, origin: 'group' },
   ]
   return scope === 'group' ? lanes.map((lane) => ({ ...lane, origin: 'own' })) : lanes
 }

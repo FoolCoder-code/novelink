@@ -26,6 +26,8 @@ import {
 import { getManuscriptTree } from '@/api/manuscript'
 import { listEntries } from '@/api/world'
 import ViewBar, { type ViewBarOption } from '@/components/db/ViewBar.vue'
+import LaneAppearancePicker from '@/components/timeline/LaneAppearancePicker.vue'
+import LaneMark from '@/components/timeline/LaneMark.vue'
 import LaneMenu, { type LaneOption } from '@/components/timeline/LaneMenu.vue'
 import TimelineLegend from '@/components/timeline/TimelineLegend.vue'
 import TimelineOrigin from '@/components/timeline/TimelineOrigin.vue'
@@ -42,7 +44,7 @@ import { ghostSpan } from '@/timeline/ghost'
 import { laneNeighbors } from '@/timeline/neighbors'
 import { buildLayout, DEFAULT_ROW_PITCH, type LaneLayout } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
-import { laneMark, type LaneMark } from '@/timeline/lane'
+import type { LaneAppearance } from '@/timeline/lane'
 import { legendOrigins, originOf, type TimelineOrigin as Origin } from '@/timeline/origin'
 import { createSnapScale, DRAG_THRESHOLD_PX, scheduleDate, type Span } from '@/timeline/drag'
 import { clampStart, precisionOf, rangeOf, pxPerYear, SCALES, stepStart, ticksPerYear, TICK_PX, unitName, ZOOM_LEVELS, type AxisSpan, type Scale } from '@/timeline/scale'
@@ -213,14 +215,19 @@ const {
 const { onScaleKey, onEventKey } = useKeyboardMove({ lanes, hiddenLanes, mainEl, scale, commitSpan })
 const {
   laneFormOpen,
+  laneFormDirty,
   laneNameInvalid,
   newLaneName,
+  newLaneShape,
+  newLaneColor,
+  editingLaneId,
   renameInvalidId,
   laneName,
   openLaneForm,
+  openLaneEdit,
   cancelLaneForm,
   closeLaneForm,
-  addLane,
+  saveLane,
   toggleLane,
   renameLaneTo,
   removeLane,
@@ -240,8 +247,8 @@ const visibleLanes = computed(() => {
   return rails.filter((lane) => !hiddenLanes.value.includes(laneKeyOf(lane.laneId)))
 })
 const laneOptions = computed<LaneOption[]>(() => [
-  ...lanes.value.map((lane) => ({ key: lane.id, name: lane.name, origin: lane.origin })),
-  { key: NONE_LANE, name: label('未分軌', 'No lane'), origin: 'none' },
+  ...lanes.value.map((lane) => ({ key: lane.id, name: lane.name, origin: lane.origin, shape: lane.shape, color: lane.color })),
+  { key: NONE_LANE, name: label('未分軌', 'No lane'), origin: 'none', shape: 'circle', color: null },
 ])
 const listItems = computed(() =>
   sortEvents(
@@ -337,8 +344,9 @@ function isShadowed(id: string): boolean {
   return draftGhost.value !== null && mode.value === 'edit' && selectedId.value === id
 }
 
-function laneMarkOf(laneId: string | null): LaneMark {
-  return laneMark(laneIsGroup(laneId) ? 'group' : 'own')
+function laneAppearanceOf(laneId: string | null): LaneAppearance {
+  const lane = lanes.value.find((candidate) => candidate.id === laneId)
+  return lane ? { origin: lane.origin, shape: lane.shape, color: lane.color } : { origin: 'none', shape: 'circle', color: null }
 }
 
 function laneIsGroup(laneId: string | null): boolean {
@@ -430,7 +438,7 @@ function closePanel() {
 
 /** Resolves false when the user keeps a draft, whether the event form's or the lane name. Otherwise both close. */
 async function leavePanel(): Promise<boolean> {
-  const dirty = isDirty.value || (laneFormOpen.value && newLaneName.value.trim() !== '')
+  const dirty = isDirty.value || laneFormDirty.value
   if (dirty && !(await dirtyStore.confirmDiscard())) return false
   closeLaneForm()
   return true
@@ -803,6 +811,7 @@ onMounted(async () => {
           @toggle="toggleLane"
           :invalid-key="renameInvalidId"
           @rename="renameLaneTo"
+          @edit="openLaneEdit"
           @remove="removeLane"
           @move="moveLane"
         />
@@ -895,12 +904,7 @@ onMounted(async () => {
 
           <div v-for="lane in visibleLanes" :key="lane.laneId ?? 'none'" class="tlv__row">
             <div class="tlv__name">
-              <span
-                class="tlv__lane-mark"
-                :class="`tlv__lane-mark--${laneMarkOf(lane.laneId).shape}`"
-                :style="{ '--lane-token': laneMarkOf(lane.laneId).token }"
-                aria-hidden="true"
-              />
+              <LaneMark :lane="laneAppearanceOf(lane.laneId)" />
               {{ laneName(lane.laneId) }}
               <span v-if="laneIsGroup(lane.laneId)" class="tlv__origin">{{ label('↓ 群組', '↓ Group') }}</span>
             </div>
@@ -1056,8 +1060,8 @@ onMounted(async () => {
       <form
         v-if="laneFormOpen"
         class="tlv__lane-add"
-        :aria-label="label('新增軌道', 'Add lane')"
-        @submit.prevent="addLane"
+        :aria-label="editingLaneId ? label('編輯軌道', 'Edit lane') : label('新增軌道', 'Add lane')"
+        @submit.prevent="saveLane"
         @keydown.esc.prevent="cancelLaneForm"
       >
         <label class="tlv__lane-field">
@@ -1070,6 +1074,7 @@ onMounted(async () => {
             @input="laneNameInvalid = false"
           />
         </label>
+        <LaneAppearancePicker v-model:shape="newLaneShape" v-model:color="newLaneColor" />
         <div class="tlv__lane-actions">
           <button type="button" class="nl-btn nl-btn--sm nl-btn--secondary" @click="cancelLaneForm">{{ label('取消', 'Cancel') }}</button>
           <button type="submit" class="nl-btn nl-btn--sm nl-btn--primary">{{ label('儲存', 'Save') }}</button>
@@ -1135,9 +1140,6 @@ onMounted(async () => {
 .tlv__row--axis > .tlv__viewport { grid-row: 2; grid-column: 2; }
 .tlv__row--axis { border-bottom-color: var(--border-strong); }
 .tlv__name { display: flex; align-items: center; gap: 8px; padding: 8px 12px 0 0; color: var(--ink); font-size: 13px; line-height: 18px; }
-.tlv__lane-mark { flex: none; width: 12px; height: 12px; background: var(--lane-token); }
-.tlv__lane-mark--dot { border-radius: 50%; }
-.tlv__lane-mark--folder { background: transparent; border: 1.5px solid var(--lane-token); border-radius: 2px; }
 .tlv__track { position: relative; background-image: linear-gradient(to right, var(--border) 1px, transparent 1px); background-size: 120px 100%; }
 .tlv__track--axis { height: 28px; background-image: none; }
 .tlv__tick { position: absolute; top: 6px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }

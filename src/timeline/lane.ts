@@ -1,19 +1,25 @@
 import type { Lane } from '@/api/timeline'
+import type { Shape } from '@/db/entityVisual'
 
-export type LaneShape = 'dot' | 'folder'
+/** Lanes with no color draw in the muted ink, as they did before lanes had colors. */
+export const NEUTRAL_LANE_COLOR = 'var(--ink-muted)'
 
 export interface LaneMark {
-  shape: LaneShape
-  token: string
+  /** A group lane with no color keeps the folder outline. */
+  folder: boolean
+  shape: Shape
+  color: string
 }
 
-/** Lanes carry no entity type, so every own lane gets the same neutral dot. Shapes only encode entity types. */
-const OWN_MARK: LaneMark = { shape: 'dot', token: 'var(--ink-muted)' }
+/** What a marker needs from a lane. `none` is the pseudo lane of unlaned events. */
+export type LaneAppearance = Pick<Lane, 'shape' | 'color'> & { origin: Lane['origin'] | 'none' }
 
-const GROUP_MARK: LaneMark = { shape: 'folder', token: 'var(--ink-muted)' }
-
-export function laneMark(origin: 'own' | 'group'): LaneMark {
-  return origin === 'group' ? GROUP_MARK : OWN_MARK
+export function laneMark(lane: LaneAppearance): LaneMark {
+  return {
+    folder: lane.origin === 'group' && lane.color === null,
+    shape: lane.shape,
+    color: lane.color ?? NEUTRAL_LANE_COLOR,
+  }
 }
 
 /** Names compare trimmed, NFC-normalised and case-folded, the same rule the backend applies. */

@@ -1,5 +1,6 @@
-import { ref, type Ref } from 'vue'
-import { createLane, deleteLane, listLanes, renameLane, reorderLanes, type Lane } from '@/api/timeline'
+import { computed, ref, type Ref } from 'vue'
+import { createLane, deleteLane, listLanes, reorderLanes, updateLane, type Lane } from '@/api/timeline'
+import type { Shape } from '@/db/entityVisual'
 import { labelNow, useLabel } from '@/i18n/label'
 import { isLaneNameTaken } from '@/timeline/lane'
 import { useConfirmStore } from '@/stores/confirm'
@@ -13,7 +14,15 @@ export interface LaneEditorDeps {
   reload: () => Promise<void>
 }
 
-/** The lane form and the lane list actions: add, rename, hide, delete and reorder. */
+interface LaneDraft {
+  name: string
+  shape: Shape
+  color: string | null
+}
+
+const BLANK_LANE: LaneDraft = { name: '', shape: 'circle', color: null }
+
+/** The lane form and the lane list actions: add, edit, hide, delete and reorder. */
 export function useLaneEditor(deps: LaneEditorDeps) {
   const label = useLabel()
   const toast = useToastStore()
@@ -21,17 +30,45 @@ export function useLaneEditor(deps: LaneEditorDeps) {
   const laneFormOpen = ref(false)
   const laneNameInvalid = ref(false)
   const newLaneName = ref('')
+  const newLaneShape = ref<Shape>('circle')
+  const newLaneColor = ref<string | null>(null)
+  /** The lane being edited, or null while the form adds one. */
+  const editingLaneId = ref<string | null>(null)
   const renameInvalidId = ref<string | null>(null)
+  let opened: LaneDraft = BLANK_LANE
+  const laneFormDirty = computed(
+    () =>
+      laneFormOpen.value &&
+      (newLaneName.value.trim() !== opened.name.trim() ||
+        newLaneShape.value !== opened.shape ||
+        newLaneColor.value !== opened.color),
+  )
 
   function laneName(laneId: string | null): string {
     if (laneId === null) return label('未分軌', 'No lane')
     return deps.lanes.value.find((lane) => lane.id === laneId)?.name ?? ''
   }
 
+  function fillLaneForm(draft: LaneDraft, editingId: string | null) {
+    opened = draft
+    newLaneName.value = draft.name
+    newLaneShape.value = draft.shape
+    newLaneColor.value = draft.color
+    editingLaneId.value = editingId
+    laneFormOpen.value = true
+  }
+
   /** Opening the lane form first settles the event panel, so an unsaved event asks before it is dropped. */
   async function openLaneForm() {
     if (!(await deps.leavePanel())) return
-    laneFormOpen.value = true
+    fillLaneForm(BLANK_LANE, null)
+  }
+
+  /** Edits an own lane in the same form. Group lanes are read-only here. */
+  async function openLaneEdit(id: string) {
+    const lane = deps.lanes.value.find((candidate) => candidate.id === id && candidate.origin === 'own')
+    if (!lane || !(await deps.leavePanel())) return
+    fillLaneForm({ name: lane.name, shape: lane.shape, color: lane.color }, id)
   }
 
   async function cancelLaneForm() {
@@ -42,22 +79,26 @@ export function useLaneEditor(deps: LaneEditorDeps) {
     laneFormOpen.value = false
     laneNameInvalid.value = false
     newLaneName.value = ''
+    editingLaneId.value = null
   }
 
-  async function addLane() {
+  async function saveLane() {
     const name = newLaneName.value.trim()
+    const shape = newLaneShape.value
+    const color = newLaneColor.value
     if (!name) {
       laneNameInvalid.value = true
       toast.push(labelNow('軌道名稱不可為空', 'Lane name is required'), 'error')
       return
     }
-    if (isLaneNameTaken(name, deps.lanes.value)) {
+    if (isLaneNameTaken(name, deps.lanes.value, editingLaneId.value)) {
       laneNameInvalid.value = true
       toast.push(labelNow('軌道名稱已存在', 'Lane name already exists'), 'error')
       return
     }
     try {
-      await createLane(name)
+      if (editingLaneId.value) await updateLane(editingLaneId.value, name, shape, color)
+      else await createLane(name, shape, color)
       closeLaneForm()
       deps.lanes.value = await listLanes()
     } catch (e) {
@@ -73,6 +114,7 @@ export function useLaneEditor(deps: LaneEditorDeps) {
 
   async function renameLaneTo(id: string, name: string) {
     const next = name.trim()
+    const lane = deps.lanes.value.find((candidate) => candidate.id === id)
     renameInvalidId.value = null
     if (isLaneNameTaken(next, deps.lanes.value, id)) {
       renameInvalidId.value = id
@@ -85,7 +127,7 @@ export function useLaneEditor(deps: LaneEditorDeps) {
       return
     }
     try {
-      await renameLane(id, next)
+      if (lane) await updateLane(id, next, lane.shape, lane.color)
       await deps.reload()
     } catch (e) {
       toast.pushError(e)
@@ -128,14 +170,19 @@ export function useLaneEditor(deps: LaneEditorDeps) {
 
   return {
     laneFormOpen,
+    laneFormDirty,
     laneNameInvalid,
     newLaneName,
+    newLaneShape,
+    newLaneColor,
+    editingLaneId,
     renameInvalidId,
     laneName,
     openLaneForm,
+    openLaneEdit,
     cancelLaneForm,
     closeLaneForm,
-    addLane,
+    saveLane,
     toggleLane,
     renameLaneTo,
     removeLane,

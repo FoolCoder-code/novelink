@@ -13,8 +13,8 @@ import {
   listEventLinks,
   listEvents,
   listLanes,
-  renameLane,
   reorderLanes,
+  updateLane,
   applyEventOverrides,
   updateEvent,
   type EffectiveEvent,
@@ -104,8 +104,8 @@ function inspector(): DOMWrapper<Element> {
 beforeEach(() => {
   document.body.innerHTML = '<aside id="shell-sidebar"></aside><aside id="shell-inspector"></aside>'
   vi.mocked(listLanes).mockResolvedValue([
-    { id: 'l1', name: '主線', sort: 0, origin: 'own' },
-    { id: 'l2', name: '林默', sort: 1, origin: 'own' },
+    { id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
+    { id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'own' },
   ])
   events = []
   vi.mocked(listEvents).mockImplementation(async () => events)
@@ -193,7 +193,7 @@ describe('TimelineView rendering', () => {
     const { wrapper } = await mountView()
     const rail = wrapper.findAll('.tlv__row')[2]
     expect(rail.find('.tlv__name').text()).toBe('林默')
-    expect(rail.find('.tlv__lane-mark').exists()).toBe(true)
+    expect(rail.find('svg').exists()).toBe(true)
     expect(rail.findAll('.tlv__ev')).toHaveLength(0)
   })
 
@@ -300,7 +300,7 @@ describe('TimelineView create flow', () => {
     await inspector().find('.tlv__lane-add input').setValue('新軌道')
     await inspector().find('.tlv__lane-add').trigger('submit')
     await flushPromises()
-    expect(createLane).toHaveBeenCalledWith('新軌道')
+    expect(createLane).toHaveBeenCalledWith('新軌道', 'circle', null)
     expect(inspector().find('.tlv__lane-add').exists()).toBe(false)
   })
 
@@ -513,13 +513,27 @@ describe('TimelineView scales, views and lanes', () => {
     expect(wrapper.find('.lm__toggle').text()).toContain('2/3')
   })
 
+  it('edits an own lane shape and color in the lane form', async () => {
+    events = []
+    const { wrapper } = await mountView()
+    await wrapper.find('.lm__toggle').trigger('click')
+    await wrapper.find('button[aria-label^="編輯 主線"]').trigger('click')
+    await flushPromises()
+    expect(inspector().find('.tlv__lane-add').attributes('aria-label')).toContain('編輯軌道')
+    await inspector().find('.lap__option[aria-checked="false"]').trigger('click')
+    await inspector().find('.tlv__lane-add').trigger('submit')
+    await flushPromises()
+    expect(updateLane).toHaveBeenCalledWith('l1', '主線', 'diamond', null)
+    expect(createLane).not.toHaveBeenCalled()
+  })
+
   it('renames, reorders and deletes own lanes through the lane menu', async () => {
     events = []
     const { wrapper } = await mountView()
     const confirm = useConfirmStore()
     await wrapper.find('.lm__toggle').trigger('click')
     await wrapper.find('input.lm__name').setValue('卷一')
-    expect(renameLane).toHaveBeenCalledWith('l1', '卷一')
+    expect(updateLane).toHaveBeenCalledWith('l1', '卷一', 'circle', null)
     await wrapper.find('button[aria-label^="下移 主線"]').trigger('click')
     expect(reorderLanes).toHaveBeenCalledWith(['l2', 'l1'])
     await wrapper.find('button[aria-label^="刪除 林默"]').trigger('click')
@@ -536,14 +550,14 @@ describe('TimelineView scales, views and lanes', () => {
     await wrapper.find('.lm__toggle').trigger('click')
     await wrapper.find('input.lm__name').setValue('林默')
     await flushPromises()
-    expect(renameLane).not.toHaveBeenCalled()
+    expect(updateLane).not.toHaveBeenCalled()
     expect(wrapper.find('input.lm__name').attributes('aria-invalid')).toBe('true')
   })
 
   it('marks group lanes read-only, with no edit controls and no creation on them', async () => {
     vi.mocked(listLanes).mockResolvedValue([
-      { id: 'l1', name: '主線', sort: 0, origin: 'own' },
-      { id: 'g1', name: '群組線', sort: 0, origin: 'group' },
+      { id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
+      { id: 'g1', name: '群組線', sort: 0, shape: 'circle', color: null, origin: 'group' },
     ])
     events = [ev('a', 'A', day(415, 1), 'l1')]
     const { wrapper } = await mountView()
@@ -1054,7 +1068,7 @@ describe('TimelineView inspector panel', () => {
     await flushPromises()
 
     expect(inspector().find('.tef').exists()).toBe(false)
-    expect(inspector().findAll('.tlv__lane-add input')).toHaveLength(1)
+    expect(inspector().findAll('.tlv__lane-field input')).toHaveLength(1)
     expect(inspector().find('.tlv__lane-field span').text()).toContain('名稱')
     expect(inspector().findAll('.tlv__lane-actions button').map((b) => b.text().split(' ')[0])).toEqual(['取消', '儲存'])
   })

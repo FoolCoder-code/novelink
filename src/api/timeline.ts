@@ -1,5 +1,6 @@
 import { call } from './ipc'
 import { recordSaved } from '@/stores/saveStamp'
+import type { Shape } from '@/db/entityVisual'
 
 export interface Relation {
   id: string
@@ -67,6 +68,9 @@ export interface Lane {
   id: string
   name: string
   sort: number
+  shape: Shape
+  /** A palette token or `#rrggbb`. Null is the neutral mark lanes had before colors. */
+  color: string | null
   /** `group` lanes come from the project's group and are read-only here. */
   origin: 'own' | 'group'
 }
@@ -263,12 +267,12 @@ export async function listLanes(): Promise<Lane[]> {
   return call<Lane[]>('lanes_list')
 }
 
-export async function createLane(name: string): Promise<Lane> {
-  return recordSaved(call<Lane>('lane_create', { name }))
+export async function createLane(name: string, shape: Shape, color: string | null): Promise<Lane> {
+  return recordSaved(call<Lane>('lane_create', { name, shape, color }))
 }
 
-export async function renameLane(id: string, name: string): Promise<Lane> {
-  return recordSaved(call<Lane>('lane_rename', { id, name }))
+export async function updateLane(id: string, name: string, shape: Shape, color: string | null): Promise<Lane> {
+  return recordSaved(call<Lane>('lane_update', { id, name, shape, color }))
 }
 
 export async function deleteLane(id: string): Promise<void> {

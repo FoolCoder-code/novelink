@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import type { EffectiveEvent, Event, EventDate, Lane } from '@/api/timeline'
 import TimelineEventList from './TimelineEventList.vue'
 
-const lanes: Lane[] = [{ id: 'l1', name: '主線', sort: 0, origin: 'own' }]
+const lanes: Lane[] = [{ id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' }]
 
 function item(id: string, title: string, start: EventDate | null, source: EffectiveEvent['source'] = 'own'): EffectiveEvent {
   const event: Event = {

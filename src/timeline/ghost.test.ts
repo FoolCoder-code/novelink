@@ -7,8 +7,8 @@ import { DEFAULT_ROW_PITCH } from './layout'
 import { pxPerYear, type Scale } from './scale'
 
 const LANES: Lane[] = [
-  { id: 'l1', name: '主線', sort: 0, origin: 'own' },
-  { id: 'l2', name: '林默', sort: 1, origin: 'own' },
+  { id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
+  { id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'own' },
 ]
 const YEAR_PX = pxPerYear('year')
 const START: EventDate = { year: 417, month: 3, day: 14, hour: null }
