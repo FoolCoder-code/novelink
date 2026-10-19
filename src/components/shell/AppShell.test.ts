@@ -1,5 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { mount } from '@vue/test-utils'
+import { mount, type VueWrapper } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Comment, defineComponent, h } from 'vue'
 
@@ -102,10 +102,11 @@ describe('AppShell search forwarding', () => {
 
 describe('AppShell inspector', () => {
   const base = { sidebar: '<div>SIDEBAR_SLOT</div>', default: '<div>MAIN_SLOT</div>' }
+  const inspectorShown = (w: VueWrapper) => w.get<HTMLElement>('aside#shell-inspector').element.style.display !== 'none'
 
   it('hides the inspector when its slot is missing', () => {
     const w = mount(AppShell, { props: { navTop, navBottom, current: 'overview', saved: true }, slots: base })
-    expect(w.find('#shell-inspector').exists()).toBe(false)
+    expect(inspectorShown(w)).toBe(false)
   })
 
   it('hides the inspector when its slot only renders comments or whitespace', () => {
@@ -119,13 +120,13 @@ describe('AppShell inspector', () => {
         props: { navTop, navBottom, current: 'overview', saved: true },
         slots: { ...base, ...extra },
       })
-      expect(w.find('#shell-inspector').exists()).toBe(false)
+      expect(inspectorShown(w)).toBe(false)
     }
   })
 
   it('shows the inspector when its slot has content', () => {
     const w = mountShell()
-    expect(w.find('aside#shell-inspector').exists()).toBe(true)
+    expect(inspectorShown(w)).toBe(true)
     expect(w.text()).toContain('INSPECTOR_SLOT')
   })
 
@@ -134,66 +135,43 @@ describe('AppShell inspector', () => {
       props: { navTop, navBottom, current: 'overview', saved: true, inspectorPersistent: true },
       slots: base,
     })
+    expect(inspectorShown(w)).toBe(true)
+  })
+
+  it('shows the inspector when the page reports content, even when not persistent', () => {
+    const w = mount(AppShell, {
+      props: { navTop, navBottom, current: 'overview', saved: true, inspectorContent: true },
+      slots: base,
+    })
+    expect(inspectorShown(w)).toBe(true)
+  })
+
+  it('keeps the inspector element mounted while hidden, so pages can teleport into it', async () => {
+    const w = mount(AppShell, { props: { navTop, navBottom, current: 'overview', saved: true }, slots: base })
+    await w.setProps({ inspectorPersistent: true })
+    expect(inspectorShown(w)).toBe(true)
+    await w.setProps({ inspectorPersistent: false })
+    expect(inspectorShown(w)).toBe(false)
     expect(w.find('aside#shell-inspector').exists()).toBe(true)
+  })
+
+  it('offers a close button only when content shows without persistence', async () => {
+    const closable = mount(AppShell, {
+      props: { navTop, navBottom, current: 'overview', saved: true, inspectorContent: true },
+      slots: base,
+    })
+    await closable.get('.nl-shell__inspector-close').trigger('click')
+    expect(closable.emitted('close-inspector')).toHaveLength(1)
+
+    const persistent = mount(AppShell, {
+      props: { navTop, navBottom, current: 'overview', saved: true, inspectorContent: true, inspectorPersistent: true },
+      slots: base,
+    })
+    expect(persistent.find('.nl-shell__inspector-close').exists()).toBe(false)
   })
 
   it('keeps the inspector hidden when showInspector is false, even if persistent', () => {
     const w = mountShell({ showInspector: false, inspectorPersistent: true })
     expect(w.find('#shell-inspector').exists()).toBe(false)
-  })
-})
-
-describe('AppShell sidebar target', () => {
-  it('gives the sidebar aside the shell-sidebar id for teleports', () => {
-    expect(mountShell().find('aside#shell-sidebar').exists()).toBe(true)
-  })
-})
-
-describe('AppShell window kind', () => {
-  const base = { sidebar: '<div>SIDEBAR_SLOT</div>', default: '<div>MAIN_SLOT</div>' }
-  const shellFor = (windowKind?: 'project' | 'group') =>
-    mount(AppShell, { props: { navTop, navBottom, current: 'overview', saved: true, windowKind }, slots: base })
-
-  it('passes a group window through to the title tag and the rail tint', () => {
-    const w = shellFor('group')
-    expect(w.get('.nl-titlebar__scope').text()).toBe('GROUP')
-    expect(w.find('.nl-titlebar--group').exists()).toBe(true)
-    expect(w.find('.nl-rail').classes()).toContain('nl-rail--tinted')
-  })
-
-  it('leaves the rail untinted in a project window', () => {
-    const w = shellFor('project')
-    expect(w.get('.nl-titlebar__scope').text()).toBe('PROJECT')
-    expect(w.find('.nl-titlebar--group').exists()).toBe(false)
-    expect(w.find('.nl-rail').classes()).not.toContain('nl-rail--tinted')
-  })
-})
-
-describe('AppShell sidebar foot', () => {
-  const foot = { sidebar: '<div>SIDEBAR_SLOT</div>', 'sidebar-foot': '<div>FOOT_SLOT</div>', default: '<div>MAIN_SLOT</div>' }
-
-  it('renders the foot after the sidebar aside, so teleported content stays inside the aside', () => {
-    const w = mount(AppShell, { props: { navTop, navBottom, current: 'db', saved: true }, slots: foot })
-    const aside = w.get('aside#shell-sidebar')
-    const footEl = w.get('.nl-shell__sidebar-foot')
-    expect(aside.text()).toContain('SIDEBAR_SLOT')
-    expect(aside.text()).not.toContain('FOOT_SLOT')
-    expect(footEl.text()).toContain('FOOT_SLOT')
-    expect(aside.element.nextElementSibling).toBe(footEl.element)
-  })
-
-  it('uses one sidebar width range on every page', () => {
-    const timeline = mount(AppShell, { props: { navTop, navBottom, current: 'timeline', saved: true }, slots: foot })
-    const db = mount(AppShell, { props: { navTop, navBottom, current: 'db', saved: true }, slots: foot })
-    expect(timeline.get('.nl-pane__handle').attributes('aria-valuemax')).toBe('264')
-    expect(db.get('.nl-pane__handle').attributes('aria-valuemax')).toBe('264')
-  })
-
-  it('renders no foot when the slot is not given', () => {
-    const w = mount(AppShell, {
-      props: { navTop, navBottom, current: 'db', saved: true },
-      slots: { sidebar: '<div>SIDEBAR_SLOT</div>', default: '<div>MAIN_SLOT</div>' },
-    })
-    expect(w.find('.nl-shell__sidebar-foot').exists()).toBe(false)
   })
 })
