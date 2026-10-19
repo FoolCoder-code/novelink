@@ -119,6 +119,8 @@ function step(delta: number) {
 
 let dragging = false
 let notches = 0
+/** Slot the pointer last was over. A drag across the seam slides the window instead of picking. */
+let hit = -1
 
 function slotUnder(e: PointerEvent) {
   const r = (e.currentTarget as SVGSVGElement).getBoundingClientRect()
@@ -130,13 +132,19 @@ function onDown(e: PointerEvent) {
   dragging = true
   ;(e.currentTarget as SVGSVGElement).setPointerCapture(e.pointerId)
   ;(e.currentTarget as SVGSVGElement).focus()
-  pick(slotUnder(e))
+  hit = slotUnder(e)
+  pick(hit)
 }
 
 function onMove(e: PointerEvent) {
   if (!dragging) return
   const k = slotUnder(e)
-  if (k !== selectedSlot.value) pick(k)
+  if (k === hit) return
+  const seam = count.value > WINDOW
+  if (seam && hit === WINDOW - 1 && k === 0) step(1)
+  else if (seam && hit === 0 && k === WINDOW - 1) step(-1)
+  else pick(k)
+  hit = k
 }
 
 function onUp(e: PointerEvent) {

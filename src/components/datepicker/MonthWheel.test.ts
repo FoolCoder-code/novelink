@@ -84,6 +84,26 @@ describe('MonthWheel', () => {
     expect(slotNames(w)).toEqual(before)
   })
 
+  it('slides the window when a drag crosses the seam, and holds while it stays in the edge slot', async () => {
+    const w = mountWheel({ modelValue: 6 })
+    await pointer(w, 'pointerdown', slotMid(11))
+    await pointer(w, 'pointermove', slotMid(0))
+    expect(w.emitted('update:modelValue')?.at(-1)).toEqual([12])
+    expect(checked(w).attributes('data-slot')).toBe('11')
+    expect(slotNames(w)[0]).toBe('M2')
+    await pointer(w, 'pointermove', slotMid(0) + 0.01)
+    expect(w.emitted('update:modelValue')).toHaveLength(2)
+  })
+
+  it('slides back when a drag crosses the seam the other way', async () => {
+    const w = mountWheel({ modelValue: 6 })
+    await pointer(w, 'pointerdown', slotMid(0))
+    await pointer(w, 'pointermove', slotMid(11))
+    expect(w.emitted('update:modelValue')?.at(-1)).toEqual([12])
+    expect(checked(w).attributes('data-slot')).toBe('0')
+    expect(slotNames(w)[0]).toBe('M13')
+  })
+
   it('ignores the pointer when disabled or locked', async () => {
     for (const flag of [{ disabled: true }, { locked: true }]) {
       const w = mountWheel(flag)
