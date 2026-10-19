@@ -285,6 +285,22 @@ const draftGhost = computed(() =>
 )
 const draftTitle = computed(() => draft.value.title.trim() || label('新事件', 'New event'))
 
+/** The preview's midpoint in years, drawn width included. Null while the draft has no valid date. */
+const draftMid = computed(() => {
+  if (!draftGhost.value) return null
+  const { start, end } = toInput(draft.value)
+  if (!start) return null
+  const from = ordinal(start)
+  const px = layout.value.pxPerYear
+  const widthPx = end ? Math.max(MARKER_PX, (ordinal(end) - from) * px) : MARKER_PX
+  return from + widthPx / px / 2
+})
+watch(draftMid, (mid) => {
+  if (mid === null || !draftCentred || mode.value !== 'create') return
+  viewStart.value = clampStart(mid - axisSpan.value.viewYears / 2, axisSpan.value)
+  revealLane(draft.value.laneId)
+})
+
 const guard = useUnsavedGuard('timeline', {
   save: async () => {
     if (!(await submit())) throw new Error('timeline draft is invalid')
@@ -331,6 +347,21 @@ function revealEvent(item: EffectiveEvent) {
   if (item.event.start === null) return
   const target = ordinal(item.event.start) - axisSpan.value.viewYears / 2
   scrollBy(Math.round((target - windowStart.value) * ticksPerYear(scale.value)))
+}
+
+/** Scrolls the lane row into view if it is off-screen. */
+function revealLane(laneId: string | null) {
+  void nextTick(() => {
+    const main = mainEl.value
+    const row = main?.querySelector<HTMLElement>(`[data-lane-key="${laneKeyOf(laneId)}"]`)
+    if (!main || !row) return
+    const box = main.getBoundingClientRect()
+    const r = row.getBoundingClientRect()
+    if (r.top >= box.top && r.bottom <= box.bottom) return
+    const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+    const top = main.scrollTop + (r.top < box.top ? r.top - box.top : r.bottom - box.bottom)
+    main.scrollTo({ top, behavior: reduce ? 'auto' : 'smooth' })
+  })
 }
 
 function canScrollBy(units: number): boolean {
@@ -425,17 +456,21 @@ async function afterWrite(reseed: boolean) {
   if (reseed || mode.value === 'view') showView(item)
 }
 
-function startCreate(next: EventDraft) {
+/** The create form's preview follows the author's dates only when the form was opened from the + menu. */
+let draftCentred = false
+
+function startCreate(next: EventDraft, centre = false) {
   void (async () => {
     if (!(await leavePanel())) return
     selectedId.value = null
     mode.value = 'create'
+    draftCentred = centre
     setDraft(next)
   })()
 }
 
 function openCreate() {
-  startCreate(emptyDraft())
+  startCreate(emptyDraft(), true)
 }
 
 function selectFromList(item: EffectiveEvent) {

@@ -580,6 +580,87 @@ describe('TimelineView scales, views and lanes', () => {
     )
   })
 
+  describe('create preview centring', () => {
+    const axisShift = (wrapper: { find: (selector: string) => DOMWrapper<Element> }) =>
+      (wrapper.find('.tlv__track--axis').element as HTMLElement).style.transform
+    const previewCentre = (wrapper: { find: (selector: string) => DOMWrapper<Element> }) => {
+      const ghost = wrapper.find('.tlv__draft').element as HTMLElement
+      return parseFloat(ghost.style.left) + parseFloat(ghost.style.width) / 2
+    }
+    const setDate = async (year: string, month = '3', dayOfMonth = '14') => {
+      const numbers = inspector().findAll('.tef input[type="number"]')
+      await numbers[0].setValue(year)
+      await numbers[1].setValue(month)
+      await numbers[2].setValue(dayOfMonth)
+      await flushPromises()
+    }
+    it('centres the preview as its date becomes complete, and re-centres on each date change', async () => {
+      const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(600)
+      try {
+        events = [ev('a', 'A', day(300, 1), 'l1'), ev('z', 'Z', day(600, 1), 'l1')]
+        const { wrapper } = await mountView()
+        const before = axisShift(wrapper)
+        await wrapper.find('.nl-btn--primary').trigger('click')
+        await flushPromises()
+        expect(axisShift(wrapper)).toBe(before)
+
+        await setDate('450')
+        expect(previewCentre(wrapper)).toBeCloseTo(300, 0)
+        const moved = axisShift(wrapper)
+        expect(moved).not.toBe(before)
+
+        await setDate('480')
+        expect(previewCentre(wrapper)).toBeCloseTo(300, 0)
+        expect(axisShift(wrapper)).not.toBe(moved)
+        wrapper.unmount()
+      } finally {
+        width.mockRestore()
+      }
+    })
+
+    it('does not move the window when a drag creates an event', async () => {
+      const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(600)
+      try {
+        events = [ev('a', 'A', day(300, 1), 'l1'), ev('z', 'Z', day(600, 1), 'l1')]
+        const { wrapper } = await mountView()
+        stubTracks()
+        const before = axisShift(wrapper)
+        const track = wrapper.find('[data-lane-key="l1"]')
+        await fire(track, 'pointerdown', 240)
+        await fire(track, 'pointermove', 600)
+        await fire(track, 'pointerup', 600)
+        await flushPromises()
+        expect(inspector().find('.tef').exists()).toBe(true)
+        expect(axisShift(wrapper)).toBe(before)
+        wrapper.unmount()
+      } finally {
+        width.mockRestore()
+      }
+    })
+
+    it('does not move the window again when the event is saved', async () => {
+      const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(600)
+      try {
+        const created = ev('new', '倉庫之夜', day(450, 3, 14), 'l1')
+        vi.mocked(createEvent).mockResolvedValueOnce(created.event)
+        events = [ev('a', 'A', day(300, 1), 'l1'), ev('z', 'Z', day(600, 1), 'l1')]
+        const { wrapper } = await mountView()
+        await wrapper.find('.nl-btn--primary').trigger('click')
+        await inspector().find('.tef input[type="text"]').setValue('倉庫之夜')
+        await setDate('450')
+        const before = axisShift(wrapper)
+        events = [...events, created]
+        await inspector().find('.tef').trigger('submit')
+        await flushPromises()
+        expect(createEvent).toHaveBeenCalled()
+        expect(axisShift(wrapper)).toBe(before)
+        wrapper.unmount()
+      } finally {
+        width.mockRestore()
+      }
+    })
+  })
+
   it('schedules an unscheduled event by dropping its chip on a lane', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1'), ev('u', '舊塔的火', null, null)]
     const { wrapper } = await mountView()
