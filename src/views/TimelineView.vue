@@ -285,6 +285,22 @@ const draftGhost = computed(() =>
 )
 const draftTitle = computed(() => draft.value.title.trim() || label('新事件', 'New event'))
 
+/** The preview's midpoint in years, drawn width included. Null while the draft has no valid date. */
+const draftMid = computed(() => {
+  if (!draftGhost.value) return null
+  const { start, end } = toInput(draft.value)
+  if (!start) return null
+  const from = ordinal(start)
+  const px = layout.value.pxPerYear
+  const widthPx = end ? Math.max(MARKER_PX, (ordinal(end) - from) * px) : MARKER_PX
+  return from + widthPx / px / 2
+})
+watch(draftMid, (mid) => {
+  if (mid === null || !draftCentred || mode.value !== 'create') return
+  viewStart.value = clampStart(mid - axisSpan.value.viewYears / 2, axisSpan.value)
+  revealLane(draft.value.laneId)
+})
+
 const guard = useUnsavedGuard('timeline', {
   save: async () => {
     if (!(await submit())) throw new Error('timeline draft is invalid')
@@ -329,16 +345,15 @@ function scrollBy(units: number) {
 /** Scrolls the window so a scheduled event sits near its centre. Unscheduled events have no place on the axis. */
 function revealEvent(item: EffectiveEvent) {
   if (item.event.start === null) return
-  const target = (ordinal(item.event.start) + ordinal(item.event.end ?? item.event.start)) / 2 - axisSpan.value.viewYears / 2
-  scrollBy((target - windowStart.value) * ticksPerYear(scale.value))
+  const target = ordinal(item.event.start) - axisSpan.value.viewYears / 2
+  scrollBy(Math.round((target - windowStart.value) * ticksPerYear(scale.value)))
 }
 
-/** Centres a new event on the axis, then scrolls its lane row into view if it is off-screen. */
-function revealCreated(item: EffectiveEvent) {
-  revealEvent(item)
+/** Scrolls the lane row into view if it is off-screen. */
+function revealLane(laneId: string | null) {
   void nextTick(() => {
     const main = mainEl.value
-    const row = main?.querySelector<HTMLElement>(`[data-lane-key="${laneKeyOf(item.event.laneId)}"]`)
+    const row = main?.querySelector<HTMLElement>(`[data-lane-key="${laneKeyOf(laneId)}"]`)
     if (!main || !row) return
     const box = main.getBoundingClientRect()
     const r = row.getBoundingClientRect()
@@ -441,17 +456,21 @@ async function afterWrite(reseed: boolean) {
   if (reseed || mode.value === 'view') showView(item)
 }
 
-function startCreate(next: EventDraft) {
+/** The create form's preview follows the author's dates only when the form was opened from the + menu. */
+let draftCentred = false
+
+function startCreate(next: EventDraft, centre = false) {
   void (async () => {
     if (!(await leavePanel())) return
     selectedId.value = null
     mode.value = 'create'
+    draftCentred = centre
     setDraft(next)
   })()
 }
 
 function openCreate() {
-  startCreate(emptyDraft())
+  startCreate(emptyDraft(), true)
 }
 
 function selectFromList(item: EffectiveEvent) {
@@ -508,10 +527,8 @@ async function submit(): Promise<boolean> {
       const created = await createEvent(input)
       await loadEvents()
       const item = events.value.find((e) => e.event.id === created.id)
-      if (item) {
-        showView(item)
-        revealCreated(item)
-      } else closePanel()
+      if (item) showView(item)
+      else closePanel()
       return true
     }
     const current = selected.value
