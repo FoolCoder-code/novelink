@@ -64,10 +64,17 @@ describe('validateHandle', () => {
   })
 
   it('rejects every forbidden character in handles and keys', () => {
-    expect(FORBIDDEN).toHaveLength(34)
+    expect(FORBIDDEN).toHaveLength(38)
     for (const c of FORBIDDEN) {
       expect(validateHandle(`a${c}b`), `handle accepted ${c}`).not.toBeNull()
       expect(validateKey(`a${c}b`), `key accepted ${c}`).not.toBeNull()
+    }
+  })
+
+  it('refuses mention brackets with a message that names them', () => {
+    for (const c of ['{', '}', '｛', '｝']) {
+      expect(validateHandle(`a${c}b`), `handle accepted ${c}`).toContain('{ } ｛ ｝')
+      expect(sanitize(`a${c}b`, 40), `sanitize kept ${c}`).toBe('a-b')
     }
   })
 

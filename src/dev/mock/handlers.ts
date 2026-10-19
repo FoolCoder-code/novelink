@@ -135,7 +135,7 @@ function relationEnds(world: SampleWorld, entryId: string): RelationEnds[] {
 }
 
 function resolveMention(world: SampleWorld, text: string): Resolution {
-  const match = /^@([^:]+)/.exec(text.trim())
+  const match = /^(?:@|\{\{)([^:}]+)/.exec(text.trim())
   if (!match) return { status: 'unresolved', reason: { code: 'unknownHandle' } }
   const token = match[1]!
   const entry = world.entries.find((candidate) => candidate.handle === token || candidate.name === token)

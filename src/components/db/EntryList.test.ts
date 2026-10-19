@@ -692,7 +692,7 @@ describe('EntryList context menu', () => {
     await flushPromises()
     menuItem('複製代號').click()
     await flushPromises()
-    expect(writeText).toHaveBeenCalledWith('@e1')
+    expect(writeText).toHaveBeenCalledWith('{{e1}}')
     expect(useToastStore().current?.kind).toBe('success')
     expect(menuEl()).toBeNull()
   })

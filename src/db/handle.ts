@@ -7,8 +7,8 @@ export const MAX_KEY_GRAPHEMES = 20
 
 /** Reserved for the future @ syntax. Half-width first, then the full-width forms. */
 export const FORBIDDEN = [
-  '@', '.', ':', '#', '[', ']', '(', ')', '/', '\\', ',', ';', '|', '<', '>', '"', "'",
-  '＠', '．', '：', '＃', '［', '］', '（', '）', '／', '＼', '，', '；', '｜', '＜', '＞', '＂', '＇',
+  '@', '.', ':', '#', '[', ']', '(', ')', '/', '\\', ',', ';', '|', '<', '>', '"', "'", '{', '}',
+  '＠', '．', '：', '＃', '［', '］', '（', '）', '／', '＼', '，', '；', '｜', '＜', '＞', '＂', '＇', '｛', '｝',
 ]
 
 // Same explicit ranges as Rust is_invisible. ZWJ, ZWNJ and variation selectors are allowed.
@@ -62,6 +62,7 @@ export function sanitize(input: string, max: number): string {
 function validate(s: string, max: number, zh: string, en: string): string | null {
   if (s.trim() === '') return labelNow(`${zh}不可為空`, `${en} is empty`)
   const chars = [...s]
+  if (chars.some((ch) => '{}｛｝'.includes(ch))) return labelNow(`${zh}不可含有 { } ｛ ｝`, `${en} may not contain { } ｛ ｝`)
   if (chars.some(isForbidden)) return labelNow(`${zh}含有不允許的字元`, `${en} has a forbidden character`)
   if (chars.some(isInvisible)) return labelNow(`${zh}含有看不見的字元`, `${en} has an invisible character`)
   if (graphemeCount(s) > max) return labelNow(`${zh}過長`, `${en} is too long`)

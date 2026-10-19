@@ -183,14 +183,14 @@ describe('useEntryMenu items in a group', () => {
 })
 
 describe('useEntryMenu copy handle', () => {
-  it('copies the @handle and confirms in the status bar', async () => {
+  it('copies the braced mention and confirms in the status bar', async () => {
     const { api, toast } = await setup('/db/char', projectInfo)
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     await itemOf(own, api, 'copyHandle').run()
-    expect(writeText).toHaveBeenCalledWith('@own')
+    expect(writeText).toHaveBeenCalledWith('{{own}}')
     expect(toast.current?.kind).toBe('success')
-    expect(toast.current?.text).toContain('@own')
+    expect(toast.current?.text).toContain('{{own}}')
   })
 
   it('falls back to the name when the handle is empty', async () => {
@@ -199,7 +199,7 @@ describe('useEntryMenu copy handle', () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     const entry = { ...own, handle: '' }
     await itemOf(entry, api, 'copyHandle').run()
-    expect(writeText).toHaveBeenCalledWith('@林默')
+    expect(writeText).toHaveBeenCalledWith('{{林默}}')
   })
 
   it('reports a clipboard failure through the toast', async () => {

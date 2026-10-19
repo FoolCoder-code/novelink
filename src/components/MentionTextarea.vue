@@ -28,7 +28,7 @@ import { dimSpans, mirrorTail, spansOf, type Span } from '@/mention/spans'
 import { pickerAction } from '@/mention/pickerKeys'
 import MentionPicker from './MentionPicker.vue'
 import { useMentionPicker, type TextRange } from './useMentionPicker'
-import { useMentionResolution } from './useMentionResolution'
+import { useBrokenLiterals, useMentionResolution } from './useMentionResolution'
 
 const props = defineProps<{
   modelValue: string
@@ -73,6 +73,7 @@ const placeholders = computed<Placeholders>(() => ({
 /** The stored string. Changes from the parent or from our own commit. */
 const stored = ref(props.modelValue)
 const byKey = useMentionResolution(stored)
+const broken = useBrokenLiterals(stored)
 const rendered = computed(() => fromStored(stored.value, byKey.value, placeholders.value))
 
 /** While editing, the textarea shows the literal form. `model` is that text with the token ranges as anchors. */
@@ -90,7 +91,9 @@ const caret = ref(0)
 const dimming = computed(() => props.focusParagraph === true && editing.value)
 
 const spans = computed<Span[]>(() =>
-  dimming.value ? dimSpans(model.value.display, caret.value) : spansOf(rendered.value.display, rendered.value.anchors),
+  dimming.value
+    ? dimSpans(model.value.display, caret.value)
+    : spansOf(rendered.value.display, rendered.value.anchors, broken.value),
 )
 const mirrorText = computed(() => mirrorTail(dimming.value ? model.value.display : rendered.value.display))
 
@@ -407,7 +410,7 @@ onBeforeUnmount(() => {
     <div ref="mirror" class="mt-mirror" aria-hidden="true" @mousedown="onMirrorDown">
       <template v-for="(seg, i) in spans" :key="i">
         <span
-          v-if="seg.anchor"
+          v-if="seg.anchor || seg.missing"
           class="mt-token"
           :class="{ 'is-missing': seg.missing }"
           :data-start="seg.start"
