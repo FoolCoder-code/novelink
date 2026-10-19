@@ -4,7 +4,8 @@ import type { EffectiveEvent, EventDate, Lane } from '@/api/timeline'
 import { ordinal } from './date'
 import { emptyDraft, type DateDraft, type EventDraft } from './draft'
 import { ghostSpan } from './ghost'
-import { DEFAULT_ROW_PITCH } from './layout'
+import { DEFAULT_ROW_PITCH, POINT_FOOTPRINT_PX, RANGE_BLOCK_PX } from './layout'
+import { GREGORIAN } from './rulesetMath'
 import { pxPerYear, type Scale } from './scale'
 
 setActivePinia(createPinia())
@@ -281,5 +282,15 @@ describe('ghostSpan packs against every overlap shape', () => {
       saved('b', 'l1', { year: 417, month: null, day: null, hour: null }),
     ]
     expect(rowOf(span(draftAt(at(415), at(425)), 'year', 1, 400, 100, others))).toBe(2)
+  })
+})
+
+describe('ghostSpan at the lane row pitch', () => {
+  it('packs the draft at the lane pitch, so the rail is as tall as its rows and no taller', () => {
+    const range = (id: string): EffectiveEvent => ({ ...saved(id, 'l1', START), event: { ...saved(id, 'l1', START).event, end: { year: 420, month: null, day: null, hour: null } } })
+    const others = [range('r0'), range('r1'), range('r2')]
+    const pitch = RANGE_BLOCK_PX + 2
+    const ghost = ghostSpan(draftWith({ laneId: 'l1' }), LANES, 'year', 1, 400, 100, others, GREGORIAN, pitch)
+    expect(ghost).toMatchObject({ rowTop: 3 * pitch, height: 3 * pitch + POINT_FOOTPRINT_PX })
   })
 })

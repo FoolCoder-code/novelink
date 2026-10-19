@@ -2,10 +2,13 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { getSetting, setSetting } from '@/api/registry'
 import { useToastStore } from '@/stores/toast'
-import { DEFAULT_ROW_PITCH } from '@/timeline/layout'
+import { DEFAULT_ROW_PITCH, RANGE_BLOCK_PX } from '@/timeline/layout'
 
-/** Distance between the starts of two stacked rows, in px. A row never pitches closer than its content. */
-export const ROW_PITCHES = [0, 48, 52, 56, 60, 64, 72, 80] as const
+/**
+ * Distance between the starts of two stacked rows, in px. A row never pitches closer than its content. The first option
+ * is the range row height plus a 2px gap, the tightest spacing a range row shows.
+ */
+export const ROW_PITCHES = [RANGE_BLOCK_PX + 2, 48, 52, 56, 60, 64, 72, 80] as const
 
 export type RowPitch = (typeof ROW_PITCHES)[number]
 
@@ -21,10 +24,11 @@ function isRowPitch(value: unknown): value is RowPitch {
   return typeof value === 'number' && (ROW_PITCHES as readonly number[]).includes(value)
 }
 
-/** Saved values are JSON text. Anything that is not a known pitch reads as the default. */
+/** Saved values are JSON text. Anything that is not a known pitch reads as the default. A saved 0 is the old tightest option. */
 export function parseRowPitch(raw: string | null): RowPitch {
   try {
     const value: unknown = JSON.parse(raw ?? 'null')
+    if (value === 0) return ROW_PITCHES[0]
     return isRowPitch(value) ? value : DEFAULT_ROW_PITCH
   } catch {
     return DEFAULT_ROW_PITCH

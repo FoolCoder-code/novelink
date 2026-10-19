@@ -48,7 +48,7 @@ function onKeydown(e: KeyboardEvent, index: number) {
         :tabindex="layout.rowPitch === pitch ? 0 : -1"
         @click="layout.setRowPitch(pitch)"
         @keydown="onKeydown($event, index)"
-      >{{ pitch }}px</button>
+      >{{ pitch === ROW_PITCHES[0] ? '2px' : `${pitch}px` }}</button>
     </div>
     <div class="nl-row-gap__preview" :style="{ gap: `${Math.max(0, layout.rowPitch - RANGE_BLOCK_PX)}px` }" aria-hidden="true">
       <span class="nl-row-gap__ev" />

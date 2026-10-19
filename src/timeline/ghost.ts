@@ -26,8 +26,8 @@ const PLACEHOLDER_TITLE = '新事件'
 
 /**
  * Where the form's draft would draw on the rails. A draft without a valid schedule draws nothing. The draft packs with
- * the `others` on its rail, so it takes the first row free at its time. A lane that is unset or unknown is the
- * unassigned rail. `windowStart` and `viewYears` describe the visible axis window, laid out on `ruleset`.
+ * the `others` on its rail at the lane's `rowPitch`, so it takes the first row free at its time. A lane that is unset or
+ * unknown is the unassigned rail. `windowStart` and `viewYears` describe the visible axis window, laid out on `ruleset`.
  */
 export function ghostSpan(
   draft: EventDraft,
@@ -38,6 +38,7 @@ export function ghostSpan(
   viewYears: number,
   others: EffectiveEvent[] = [],
   ruleset: Ruleset = GREGORIAN,
+  rowPitch = DEFAULT_ROW_PITCH,
 ): GhostSpan | null {
   if (draft.start.year === null) return null
   const title = draft.title.trim() || PLACEHOLDER_TITLE
@@ -62,7 +63,7 @@ export function ghostSpan(
     source: 'own',
     overriddenFields: [],
   }
-  const layout = buildLayout(others, lanes, scale, zoom, { start: windowStart, years: viewYears }, DEFAULT_ROW_PITCH, ruleset, ghost)
+  const layout = buildLayout(others, lanes, scale, zoom, { start: windowStart, years: viewYears }, rowPitch, ruleset, ghost)
   const rail = layout.lanes.find((candidate) => candidate.laneId === (lane?.id ?? null))!
   const item = rail.items.find((placed) => placed.event.event.id === DRAFT_ID)!
   const px = layout.pxPerYear
