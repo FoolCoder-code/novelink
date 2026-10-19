@@ -1,14 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, useId } from 'vue'
 import type { Ruleset } from '@/db/calendar'
 import type { DateRangeValue } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
 import { compareDates, finestPrecision } from '@/timeline/date'
 import { dateDraft, dateRangeIssue, toDate, type DateDraft } from '@/timeline/draft'
-import { absoluteHours, daysIn } from '@/timeline/rulesetMath'
+import { daysIn } from '@/timeline/rulesetMath'
 import MonthWheel from './MonthWheel.vue'
-import RangeBar from './RangeBar.vue'
 import Ruler from './Ruler.vue'
 import YearField from './YearField.vue'
 import { clampDay } from './logic'
@@ -30,17 +29,12 @@ const props = defineProps<{
 const emit = defineEmits<{ 'update:modelValue': [value: DateRangeValue] }>()
 const label = useLabel()
 const toast = useToastStore()
+const uid = useId()
+const active = ref<Side>('start')
 
 const start = computed(() => dateDraft(props.modelValue.start))
 const end = computed(() => dateDraft(props.modelValue.end))
-const startHours = computed(() => hoursOf(start.value))
-const endHours = computed(() => hoursOf(end.value))
 const endBeforeStart = computed(() => dateRangeIssue(start.value, end.value, null, props.ruleset)?.field === 'end')
-
-/** Hours from the shared origin, or null while the year is empty. */
-function hoursOf(parts: DateDraft): number | null {
-  return parts.year === null ? null : absoluteHours(props.ruleset, props.ruleset.offsetHours, { ...parts, year: parts.year })
-}
 
 function date(which: Side): DateDraft {
   return which === 'start' ? start.value : end.value
@@ -87,6 +81,16 @@ function flagged(which: Side): boolean {
   return which === 'start' ? Boolean(props.invalidStart) : Boolean(props.invalidEnd) || endBeforeStart.value
 }
 
+/** Arrow keys move to the other tab and focus it. */
+function onTabKey(event: KeyboardEvent) {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+  event.preventDefault()
+  const tab = event.currentTarget as HTMLElement
+  const other = (tab.nextElementSibling ?? tab.previousElementSibling) as HTMLElement
+  active.value = other.dataset.side as Side
+  other.focus()
+}
+
 /** Applies one pick to a side. Clamps the day, moves the end when the start passes it, and says so when the end is before the start. */
 function pick(which: Side, patch: Partial<DateDraft>) {
   const next = fillCoarser({ ...date(which), ...patch })
@@ -112,56 +116,81 @@ const SIDES: { which: Side; zh: string; en: string }[] = [
 
 <template>
   <div class="vdr" :class="{ 'is-off': disabled || locked }">
-    <div class="vdr__sides">
-      <fieldset v-for="side in SIDES" :key="side.which" class="vdr__side">
-        <legend class="nl-label">{{ label(side.zh, side.en) }}</legend>
-        <YearField
-          :model-value="date(side.which).year"
-          :input-id="side.which === 'start' ? inputId : undefined"
-          :invalid="flagged(side.which)"
-          :disabled="sideOff(side.which)"
+    <div class="vdr__tabs" role="tablist" :aria-label="label('開始 / 結束', 'Start / End')">
+      <button
+        v-for="side in SIDES"
+        :id="`${uid}-${side.which}-tab`"
+        :key="side.which"
+        type="button"
+        role="tab"
+        class="vdr__tab"
+        :data-side="side.which"
+        :aria-selected="active === side.which"
+        :aria-controls="`${uid}-${side.which}-panel`"
+        :aria-invalid="side.which === 'end' && flagged('end') ? 'true' : undefined"
+        @click="active = side.which"
+        @keydown="onTabKey"
+      >{{ label(side.zh, side.en) }}</button>
+    </div>
+    <div
+      v-for="side in SIDES"
+      :id="`${uid}-${side.which}-panel`"
+      :key="side.which"
+      v-show="active === side.which"
+      role="tabpanel"
+      class="vdr__side"
+      :class="{ 'is-invalid': side.which === 'end' && flagged('end') }"
+      :aria-labelledby="`${uid}-${side.which}-tab`"
+    >
+      <YearField
+        :model-value="date(side.which).year"
+        :input-id="side.which === 'start' ? inputId : undefined"
+        :invalid="flagged(side.which)"
+        :disabled="sideOff(side.which)"
+        :locked="locked"
+        @update:model-value="pick(side.which, { year: $event })"
+      />
+      <div class="vdr__dials">
+        <MonthWheel
+          :months="ruleset.months"
+          :model-value="date(side.which).month === null ? null : monthIndex(date(side.which).month)"
+          :disabled="partsOff(side.which)"
           :locked="locked"
-          @update:model-value="pick(side.which, { year: $event })"
+          @update:model-value="pick(side.which, { month: $event + 1 })"
         />
-        <div class="vdr__dials">
-          <MonthWheel
-            :months="ruleset.months"
-            :model-value="date(side.which).month === null ? null : monthIndex(date(side.which).month)"
+        <div class="vdr__rules">
+          <Ruler
+            :caption="label('日', 'Day')"
+            :first="1"
+            :count="dayCount(date(side.which))"
+            :model-value="date(side.which).day"
             :disabled="partsOff(side.which)"
             :locked="locked"
-            @update:model-value="pick(side.which, { month: $event + 1 })"
+            @update:model-value="pick(side.which, { day: $event })"
           />
-          <div class="vdr__rules">
-            <Ruler
-              :caption="label('日', 'Day')"
-              :first="1"
-              :count="dayCount(date(side.which))"
-              :model-value="date(side.which).day"
-              :disabled="partsOff(side.which)"
-              :locked="locked"
-              @update:model-value="pick(side.which, { day: $event })"
-            />
-            <Ruler
-              :caption="label('時', 'Hour')"
-              :first="0"
-              :count="ruleset.hoursPerDay"
-              :model-value="date(side.which).hour"
-              :disabled="partsOff(side.which)"
-              :locked="locked"
-              @update:model-value="pick(side.which, { hour: $event })"
-            />
-          </div>
+          <Ruler
+            :caption="label('時', 'Hour')"
+            :first="0"
+            :count="ruleset.hoursPerDay"
+            :model-value="date(side.which).hour"
+            :disabled="partsOff(side.which)"
+            :locked="locked"
+            @update:model-value="pick(side.which, { hour: $event })"
+          />
         </div>
-      </fieldset>
+      </div>
     </div>
-    <RangeBar :start-hours="startHours" :end-hours="endHours" :invalid="flagged('end')" />
   </div>
 </template>
 
 <style scoped>
 .vdr { display: grid; gap: var(--space-3); min-width: 0; }
-.vdr__sides { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
-.vdr__side { display: grid; gap: var(--space-2); align-content: start; min-width: 0; margin: 0; padding: 0; border: 0; }
+.vdr__tabs { display: flex; gap: var(--space-1); }
+.vdr__tab { flex: 1 1 0; padding: var(--space-1) var(--space-2); color: var(--ink-muted); background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
+.vdr__tab[aria-selected='true'] { color: var(--ink); border-color: var(--border-strong); }
+.vdr__tab[aria-invalid='true'] { border-color: var(--danger); }
+.vdr__side { display: grid; gap: var(--space-2); align-content: start; min-width: 0; padding: var(--space-2); border: 1px solid transparent; border-radius: var(--radius-md); }
+.vdr__side.is-invalid { border-color: var(--danger); }
 .vdr__dials { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .vdr__rules { display: grid; flex: 1 1 200px; gap: var(--space-2); min-width: 0; }
 </style>

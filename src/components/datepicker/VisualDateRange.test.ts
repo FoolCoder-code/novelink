@@ -37,7 +37,17 @@ const range = (start: DateRangeValue['start'], end: DateRangeValue['end'] = null
 
 /** Index of the start side (0) or end side (1) in the DOM. */
 function side(wrapper: Wrapper, index: 0 | 1) {
-  return wrapper.findAll('fieldset.vdr__side')[index]
+  return wrapper.findAll('.vdr__side')[index]
+}
+
+/** The start tab (0) or end tab (1). */
+function tab(wrapper: Wrapper, index: 0 | 1) {
+  return wrapper.findAll('[role="tab"]')[index]
+}
+
+/** The picker that is shown: the one whose tab is selected. */
+function visibleSides(wrapper: Wrapper) {
+  return wrapper.findAll('.vdr__side').filter((el) => el.isVisible()).map((el) => el.element)
 }
 
 function yearInput(wrapper: Wrapper, index: 0 | 1) {
@@ -67,15 +77,64 @@ function status(): string {
 }
 
 describe('VisualDateRange', () => {
-  it('shows a start and an end side, each with a year, a month wheel, a day ruler and an hour ruler', () => {
+  it('shows a start and an end side as two tabs, each side with a year, a month wheel, a day ruler and an hour ruler', () => {
     const wrapper = mountRange()
-    expect(wrapper.findAll('fieldset.vdr__side')).toHaveLength(2)
-    expect(wrapper.findAll('fieldset legend').map((l) => l.text())).toEqual(['開始 Start', '結束 End'])
+    expect(wrapper.findAll('[role="tab"]').map((t) => t.text())).toEqual(['開始 Start', '結束 End'])
+    expect(wrapper.findAll('[role="tabpanel"]')).toHaveLength(2)
     for (const i of [0, 1] as const) {
       expect(side(wrapper, i).findAll('input')).toHaveLength(1)
       expect(side(wrapper, i).findAll('svg.mw')).toHaveLength(1)
       expect(side(wrapper, i).findAll('[role="slider"]')).toHaveLength(2)
     }
+  })
+
+  it('selects the start tab by default and shows only its picker', () => {
+    const wrapper = mountRange()
+    expect(tab(wrapper, 0).attributes('aria-selected')).toBe('true')
+    expect(tab(wrapper, 1).attributes('aria-selected')).toBe('false')
+    expect(visibleSides(wrapper)).toEqual([side(wrapper, 0).element])
+  })
+
+  it('shows the end picker when the end tab is clicked, and hides the start picker', async () => {
+    const wrapper = mountRange()
+    await tab(wrapper, 1).trigger('click')
+    expect(tab(wrapper, 1).attributes('aria-selected')).toBe('true')
+    expect(visibleSides(wrapper)).toEqual([side(wrapper, 1).element])
+  })
+
+  it('switches tabs with the arrow keys and moves focus to the tab', async () => {
+    const wrapper = mount(VisualDateRange, { props: { modelValue: EMPTY, ruleset: gregorian }, attachTo: document.body })
+    const first = tab(wrapper, 0).element as HTMLElement
+    first.focus()
+    await tab(wrapper, 0).trigger('keydown', { key: 'ArrowRight' })
+    expect(tab(wrapper, 1).attributes('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(tab(wrapper, 1).element)
+    await tab(wrapper, 1).trigger('keydown', { key: 'ArrowLeft' })
+    expect(tab(wrapper, 0).attributes('aria-selected')).toBe('true')
+    wrapper.unmount()
+  })
+
+  it('keeps the state of the hidden picker when the tabs switch', async () => {
+    const wrapper = mountRange()
+    await yearInput(wrapper, 1).setValue('41')
+    await tab(wrapper, 1).trigger('click')
+    await tab(wrapper, 0).trigger('click')
+    await tab(wrapper, 1).trigger('click')
+    expect(yearInput(wrapper, 1).element.value).toBe('41')
+  })
+
+  it('marks the end tab and the end picker invalid when the end is before the start', () => {
+    const wrapper = mountRange(range(start417, { ...start417, year: 416 }))
+    expect(tab(wrapper, 1).attributes('aria-invalid')).toBe('true')
+    expect(tab(wrapper, 0).attributes('aria-invalid')).toBeUndefined()
+    expect(side(wrapper, 1).classes()).toContain('is-invalid')
+    expect(side(wrapper, 0).classes()).not.toContain('is-invalid')
+  })
+
+  it('draws no range bar', () => {
+    const wrapper = mountRange(range(start417, { ...start417, month: 3, day: 3 }))
+    expect(wrapper.find('.range-bar').exists()).toBe(false)
+    expect(wrapper.find('[role="img"]').exists()).toBe(false)
   })
 
   it('lists the months of the ruleset on the wheel', () => {
@@ -143,16 +202,19 @@ describe('VisualDateRange', () => {
 
   it('keeps an end before the start invalid, emits it, and sets one status message', async () => {
     const wrapper = mountRange(range(start417, { ...start417 }))
+    await tab(wrapper, 1).trigger('click')
     await yearInput(wrapper, 1).setValue('416')
     await yearInput(wrapper, 1).trigger('keydown', { key: 'Enter' })
     expect(emitted(wrapper).at(-1)?.end).toMatchObject({ year: 416 })
     expect(status()).toBe('結束早於開始 End is before start')
   })
 
-  it('marks the end year invalid when the parent says so, and never the start', () => {
+  it('marks the end year and the end tab invalid when the parent says so, and never the start', () => {
     const wrapper = mountRange(range(start417, start417), { invalidEnd: true })
     expect(yearInput(wrapper, 1).attributes('aria-invalid')).toBe('true')
+    expect(tab(wrapper, 1).attributes('aria-invalid')).toBe('true')
     expect(yearInput(wrapper, 0).attributes('aria-invalid')).not.toBe('true')
+    expect(tab(wrapper, 0).attributes('aria-invalid')).toBeUndefined()
   })
 
   it('takes the start year id from the caller', () => {
@@ -172,22 +234,16 @@ describe('VisualDateRange', () => {
     expect(slider(wrapper, 0, '日 Day').attributes('aria-disabled')).toBe('true')
   })
 
-  it('places the start and end in the range bar, as hours from the ruleset origin', () => {
-    const wrapper = mountRange(range(start417, { year: 417, month: 3, day: 3, hour: 0 }))
-    expect(wrapper.get('.range-bar').attributes('aria-label')).toContain('24 hours')
-    expect(mountRange(EMPTY).get('.range-bar').attributes('aria-label')).toContain('no range set')
-  })
-
-  it('takes the steppers and the rulers out of the tab order, leaving four stops per side', () => {
+  it('takes the steppers and the rulers out of the tab order, leaving the two tabs and four stops of the shown picker', () => {
     const wrapper = mountRange(range(start417, start417))
-    for (const button of wrapper.findAll('button')) expect(button.attributes('tabindex')).toBe('-1')
-    const stops = wrapper.findAll('input, [tabindex="0"]')
-    expect(stops).toHaveLength(8)
+    for (const button of wrapper.findAll('.vdr__side button')) expect(button.attributes('tabindex')).toBe('-1')
+    const stops = wrapper.findAll('[role="tab"], input, [tabindex="0"]').filter((el) => el.isVisible())
+    expect(stops).toHaveLength(6)
   })
 
   it('disables every control of a disabled side and of a disabled picker', () => {
     const wrapper = mountRange(range(start417, start417), { disabled: true })
-    for (const el of [...wrapper.findAll('input'), ...wrapper.findAll('button')]) {
+    for (const el of [...wrapper.findAll('.vdr__side input'), ...wrapper.findAll('.vdr__side button')]) {
       expect(el.attributes('disabled')).toBeDefined()
     }
     expect(slider(wrapper, 0, '日 Day').attributes('aria-disabled')).toBe('true')

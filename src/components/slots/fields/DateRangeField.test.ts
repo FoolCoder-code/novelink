@@ -42,7 +42,7 @@ function mountField(modelValue: DateRangeValue | null = null, props: Partial<Fie
 
 /** The year input of a side: start first, then end. */
 function yearInput(wrapper: Wrapper, side: 'start' | 'end'): DOMWrapper<HTMLInputElement> {
-  return wrapper.findAll('fieldset.vdr__side input')[side === 'start' ? 0 : 1] as DOMWrapper<HTMLInputElement>
+  return wrapper.findAll('.vdr__side input')[side === 'start' ? 0 : 1] as DOMWrapper<HTMLInputElement>
 }
 
 /** The month wheel of a side: start first, then end. */
@@ -66,7 +66,7 @@ function status(): string {
 describe('DateRangeField', () => {
   it('edits both ends with the composed picker, with no precision control', () => {
     const wrapper = mountField()
-    expect(wrapper.findAll('fieldset.vdr__side')).toHaveLength(2)
+    expect(wrapper.findAll('.vdr__side')).toHaveLength(2)
     expect(wrapper.find('select').exists()).toBe(false)
     expect(wrapper.get('input#when').element.tagName).toBe('INPUT')
   })
@@ -133,7 +133,7 @@ describe('DateRangeField', () => {
   it('disables every control for an inherited range', () => {
     const wrapper = mountField({ start: { year: 417, month: null, day: null, hour: null }, end: null, precision: 'year' }, { disabled: true })
     for (const input of wrapper.findAll('input')) expect(input.attributes('disabled')).toBeDefined()
-    for (const button of wrapper.findAll('button')) expect(button.attributes('disabled')).toBeDefined()
+    for (const button of wrapper.findAll('.vdr__side button')) expect(button.attributes('disabled')).toBeDefined()
   })
 
   it('shows the minimum year, dimmed, when the range is not set', () => {
