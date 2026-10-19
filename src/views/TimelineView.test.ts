@@ -10,6 +10,7 @@ import {
   createLane,
   deleteEvent,
   deleteLane,
+  listEventLinks,
   listEvents,
   listLanes,
   renameLane,
@@ -106,6 +107,7 @@ beforeEach(() => {
   ])
   events = []
   vi.mocked(listEvents).mockImplementation(async () => events)
+  vi.mocked(listEventLinks).mockResolvedValue([])
   vi.mocked(listEntries).mockResolvedValue([])
   vi.mocked(getManuscriptTree).mockResolvedValue([])
   vi.mocked(createEvent).mockResolvedValue(ev('new', 'x', null, null).event)
@@ -597,6 +599,22 @@ describe('TimelineView scales, views and lanes', () => {
       }),
     )
     expect(inspector().find('.tlv__inspector').exists()).toBe(false)
+  })
+
+  it('reports a drop\'s shifts in one notice and selects the first blocked event', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(416, 1), 'l1'), ev('u', '舊塔的火', null, null)]
+    vi.mocked(updateEvent).mockResolvedValueOnce({ ...ev('u', '舊塔的火', day(416, 1), 'l1').event, moved: ['a'], blocked: ['b'] })
+    const { wrapper } = await mountView()
+    stubTracks()
+    const chip = wrapper.findAll('.tlv__tray .nl-tag').find((b) => b.text() === '舊塔的火')!
+    await fire(chip, 'pointerdown', 10)
+    await fire(chip, 'pointermove', 300)
+    await fire(chip, 'pointerup', 300)
+    await flushPromises()
+    expect(useToastStore().current).toMatchObject({ kind: 'error' })
+    expect(useToastStore().current?.text).toContain('1 個事件已位移')
+    expect(useToastStore().current?.text).toContain('1 個事件未能位移')
+    expect(wrapper.find('[data-event-id="b"]').attributes('aria-pressed')).toBe('true')
   })
 
   it('schedules an inherited unscheduled event by overriding its date and lane', async () => {

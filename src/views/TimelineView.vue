@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import {
   ChevronFirst,
@@ -20,6 +20,7 @@ import {
   updateEvent,
   type EffectiveEvent,
   type EventDate,
+  type EventWrite,
   type Lane,
 } from '@/api/timeline'
 import { getManuscriptTree } from '@/api/manuscript'
@@ -31,6 +32,8 @@ import TimelineOrigin from '@/components/timeline/TimelineOrigin.vue'
 import TimelineEventForm, { type EventFormMode } from '@/components/timeline/TimelineEventForm.vue'
 import TimelineEventSidebar from '@/components/timeline/TimelineEventSidebar.vue'
 import TimelineEventList from '@/components/timeline/TimelineEventList.vue'
+import TimelineEventLinks from '@/components/timeline/TimelineEventLinks.vue'
+import TimelineLinkLayer from '@/components/timeline/TimelineLinkLayer.vue'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { labelNow, useLabel } from '@/i18n/label'
 import { formatDate, ordinal } from '@/timeline/date'
@@ -45,6 +48,7 @@ import { DRAG_THRESHOLD_PX, scheduleDate, type Span } from '@/timeline/drag'
 import { clampStart, precisionOf, rangeOf, pxPerYear, SCALES, stepStart, ticksPerYear, TICK_PX, unitName, ZOOM_LEVELS, type AxisSpan, type Scale } from '@/timeline/scale'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
+import { useEventLinksStore } from '@/stores/eventLinks'
 import { useSessionStore } from '@/stores/session'
 import { useTimelineLayoutStore } from '@/stores/timelineLayout'
 import { useToastStore } from '@/stores/toast'
@@ -82,6 +86,7 @@ const toast = useToastStore()
 const timelineLayout = useTimelineLayoutStore()
 const dirtyStore = useDirtyStore()
 const confirm = useConfirmStore()
+const links = useEventLinksStore()
 
 const isGroup = computed(() => session.kind === 'group')
 /** A project with a group attached: its own events are project-owned and inherited events can appear. */
@@ -174,6 +179,7 @@ const { writes, announcement, waitIfSaving, formBlocks, saveIssue, commitSpan } 
   scale,
   reload: loadEvents,
   refreshSelected,
+  onShift,
 })
 const {
   drag,
@@ -389,6 +395,7 @@ async function loadEvents(): Promise<void> {
     events.value = all
     lanes.value = laneList
     loaded.value = true
+    await links.load()
   } catch (e) {
     toast.pushError(e, labelNow('時間軸載入失敗。', 'Could not load the timeline.'))
   }
@@ -454,6 +461,21 @@ function startEdit() {
   if (selected.value) mode.value = 'edit'
 }
 
+/** Reports a write's moved and blocked events. The first blocked event becomes the selection. */
+function noteShifts(write: EventWrite) {
+  const [first] = links.reportShift(write)
+  if (first) selectedId.value = first
+}
+
+/** After a drag or keyboard write, opens the first blocked event and focuses it. */
+function onShift(write: EventWrite) {
+  const [first] = links.reportShift(write)
+  const item = first ? events.value.find((e) => e.event.id === first) : undefined
+  if (!item) return
+  openEvent(item)
+  void nextTick(() => mainEl.value?.querySelector<HTMLElement>(`[data-event-id="${first}"]`)?.focus())
+}
+
 /** Validates, then writes. Resolves false when nothing was saved. */
 async function submit(): Promise<boolean> {
   if (waitIfSaving(selectedId.value)) return false
@@ -477,7 +499,7 @@ async function submit(): Promise<boolean> {
     const current = selected.value
     if (mode.value === 'edit' && current) {
       const plan = planSave(current, input)
-      if (plan.kind === 'update') await updateEvent(plan.id, input)
+      if (plan.kind === 'update') noteShifts(await updateEvent(plan.id, input))
       else await writeOverrides(plan)
       await afterWrite(true)
     }
@@ -623,6 +645,7 @@ async function schedule(item: EffectiveEvent, start: EventDate, laneId: string |
 }
 
 async function writeSchedule(item: EffectiveEvent, start: EventDate, laneId: string | null) {
+  let write: EventWrite | undefined
   try {
     if (item.source === 'own') {
       const next = draftFromEvent(item.event)
@@ -630,7 +653,7 @@ async function writeSchedule(item: EffectiveEvent, start: EventDate, laneId: str
       next.end = emptyDraft().start
       next.precision = precisionOf(scale.value)
       next.laneId = laneId
-      await updateEvent(item.event.id, toInput(next))
+      write = await updateEvent(item.event.id, toInput(next))
     } else {
       await applyEventOverrides(
         item.event.id,
@@ -642,6 +665,7 @@ async function writeSchedule(item: EffectiveEvent, start: EventDate, laneId: str
     toast.pushError(e)
   }
   await loadEvents()
+  if (write) onShift(write)
 }
 
 function onEventClick(item: EffectiveEvent) {
@@ -849,6 +873,7 @@ onMounted(async () => {
                   'nl-ev--range': item.event.event.end,
                   'tlv__ev--point': !item.event.event.end,
                   'tlv__ev--ghosted': isDragging(item.event.event.id) || isShadowed(item.event.event.id),
+                  'tlv__ev--moved': links.moved.includes(item.event.event.id),
                 }"
                 :style="{
                   left: `${item.x}px`,
@@ -904,6 +929,7 @@ onMounted(async () => {
             </div>
             <div class="tlv__pad" aria-hidden="true" />
           </div>
+          <TimelineLinkLayer :links="links.links" :dragging-id="drag?.moved ? drag.eventId : null" />
         </div>
 
         <TimelineEventList
@@ -1005,6 +1031,7 @@ onMounted(async () => {
           @override="overrideField"
           @revert="revertField"
         />
+        <TimelineEventLinks v-if="selected && mode !== 'create'" :event="selected" :events="events" :links="links.links" />
         <RouterLink v-if="openInDb && formMode === 'view'" class="tlv__open" :to="openInDb">
           {{ isGroup ? label('在群組設定庫開啟', 'Open in group database') : label('在設定庫開啟', 'Open in database') }}
         </RouterLink>
@@ -1035,7 +1062,7 @@ onMounted(async () => {
 .tlv__main { min-width: 0; min-height: 0; overflow: auto; padding: var(--space-3) var(--space-4); }
 .tlv__inspector { min-width: 0; padding: var(--space-4); overflow: auto; }
 .tlv__empty { margin: var(--space-4) 0; color: var(--ink-muted); font-size: 13px; }
-.tlv__scroll { min-width: 0; }
+.tlv__scroll { position: relative; min-width: 0; }
 .tlv__row { display: grid; grid-template-columns: 160px minmax(0, 1fr) 96px; align-items: stretch; border-bottom: 1px solid var(--border); }
 .tlv__viewport { position: relative; min-width: 0; overflow: hidden; }
 .tlv__nav { display: flex; align-items: center; gap: 2px; padding-top: 4px; }
@@ -1052,6 +1079,7 @@ onMounted(async () => {
 .tlv__tick { position: absolute; top: 6px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tlv__ev { position: absolute; display: flex; align-items: center; gap: 6px; max-width: 100%; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; cursor: grab; }
 .tlv__ev--ghosted { opacity: 0.4; }
+@media (prefers-reduced-motion: no-preference) { .tlv__ev--moved { outline: 2px solid var(--accent); outline-offset: 2px; } }
 .tlv__handle { position: absolute; top: 0; bottom: 0; z-index: 1; display: flex; align-items: center; justify-content: center; width: 8px; cursor: ew-resize; opacity: 0; }
 .tlv__handle--start { left: 0; }
 .tlv__handle--end { right: 0; }
