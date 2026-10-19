@@ -65,6 +65,21 @@ describe('event links store', () => {
     expect(listEventLinks).toHaveBeenCalled()
   })
 
+  it('marks every blocked event, and a later shift report replaces the marks', () => {
+    const store = useEventLinksStore()
+    store.reportShift({ moved: [], blocked: ['b', 'c'] })
+    expect(store.blocked).toEqual(['b', 'c'])
+    store.reportShift({ moved: ['d'], blocked: [] })
+    expect(store.blocked).toEqual([])
+  })
+
+  it('clears the blocked marks on demand', () => {
+    const store = useEventLinksStore()
+    store.reportShift({ moved: [], blocked: ['b'] })
+    store.clearBlocked()
+    expect(store.blocked).toEqual([])
+  })
+
   it('shows no notice and returns no blocked events for a write that moved nothing', () => {
     const store = useEventLinksStore()
     expect(store.reportShift({ moved: [], blocked: [] })).toEqual([])

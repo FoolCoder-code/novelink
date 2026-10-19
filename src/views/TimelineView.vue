@@ -515,6 +515,11 @@ function startEdit() {
   if (selected.value) mode.value = 'edit'
 }
 
+/** Blocked marks stay until the selection moves, except onto the first blocked event that a shift selects. */
+watch(selectedId, (id) => {
+  if (id !== links.blocked[0]) links.clearBlocked()
+})
+
 /** Reports a write's moved and blocked events. The first blocked event becomes the selection. */
 function noteShifts(write: EventWrite) {
   const [first] = links.reportShift(write)
@@ -935,6 +940,7 @@ onMounted(async () => {
                   'tlv__ev--point': !item.event.event.end,
                   'tlv__ev--ghosted': isDragging(item.event.event.id) || isShadowed(item.event.event.id),
                   'tlv__ev--moved': links.moved.includes(item.event.event.id),
+                  'tlv__ev--blocked': links.blocked.includes(item.event.event.id),
                 }"
                 :style="{
                   left: `${item.x}px`,
@@ -1142,6 +1148,7 @@ onMounted(async () => {
 .tlv__ev { position: absolute; display: flex; align-items: center; gap: 6px; max-width: 100%; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; cursor: grab; }
 .tlv__ev--ghosted { opacity: 0.4; }
 @media (prefers-reduced-motion: no-preference) { .tlv__ev--moved { outline: 2px solid var(--accent); outline-offset: 2px; } }
+.tlv__ev--blocked { outline: 2px solid var(--danger); outline-offset: 2px; }
 .tlv__handle { position: absolute; top: 0; bottom: 0; z-index: 1; display: flex; align-items: center; justify-content: center; width: 8px; cursor: ew-resize; opacity: 0; }
 .tlv__handle--start { left: 0; }
 .tlv__handle--end { right: 0; }

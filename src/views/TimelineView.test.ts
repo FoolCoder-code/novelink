@@ -700,6 +700,22 @@ describe('TimelineView scales, views and lanes', () => {
     expect(wrapper.find('[data-event-id="b"]').attributes('aria-pressed')).toBe('true')
   })
 
+  it('marks every blocked event, and clears the marks when the selection moves elsewhere', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(416, 1), 'l1'), ev('c', 'C', day(417, 1), 'l1'), ev('u', '舊塔的火', null, null)]
+    vi.mocked(updateEvent).mockResolvedValueOnce({ ...ev('u', '舊塔的火', day(416, 1), 'l1').event, moved: [], blocked: ['b', 'c'] })
+    const { wrapper } = await mountView()
+    stubTracks()
+    const chip = wrapper.findAll('.tlv__tray .nl-tag').find((b) => b.text() === '舊塔的火')!
+    await fire(chip, 'pointerdown', 10)
+    await fire(chip, 'pointermove', 300)
+    await fire(chip, 'pointerup', 300)
+    await flushPromises()
+    expect(wrapper.findAll('.tlv__ev--blocked').map((el) => el.attributes('data-event-id'))).toEqual(['b', 'c'])
+    await wrapper.find('[data-event-id="a"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.tlv__ev--blocked')).toHaveLength(0)
+  })
+
   it('schedules an inherited unscheduled event by overriding its date and lane', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1'), ev('g', '群組的誓言', null, null, 'group')]
     const { wrapper } = await mountView()
