@@ -3,8 +3,10 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getManuscriptTree, replaceMentions, setManuscriptBody, type ManuscriptNode } from '@/api/manuscript'
 import { resolveMentionIds } from '@/api/mention'
+import { getSetting, setSetting } from '@/api/registry'
 import MentionTextarea from '@/components/MentionTextarea.vue'
 import { useDirtyStore } from '@/stores/dirty'
+import { useSnapshotSettingsStore } from '@/stores/snapshotSettings'
 import { useToastStore } from '@/stores/toast'
 import { encodeBody } from '@/utils/manuscriptText'
 import SceneEditor from './SceneEditor.vue'
@@ -15,6 +17,7 @@ vi.mock('@/api/mention', () => ({
   resolveMentionIds: vi.fn(),
   convertLiteralMentions: vi.fn(async (texts: string[]) => texts),
 }))
+vi.mock('@/api/registry')
 vi.mock('@/api/timeline', () => ({ listDerivedAliases: vi.fn(async () => []) }))
 vi.mock('@/api/summary', () => ({ listEntrySummaries: vi.fn(async () => []) }))
 vi.mock('@tauri-apps/api/window', () => ({
@@ -24,6 +27,7 @@ vi.mock('@tauri-apps/api/window', () => ({
 const O = '\uE000'
 const C = '\uE001'
 const T = (body: string) => `${O}${body}${C}`
+const DEFAULT_SETTINGS = { mergeWindowMinutes: 30, retention: 200 }
 
 const tree: ManuscriptNode[] = [
   { id: 's1', parentId: 'c1', kind: 'scene', title: '場景 1.1', bodyJson: encodeBody('雨從黃昏'), wordCount: 4, wordCountAll: 4, sort: 0 },
@@ -82,6 +86,8 @@ beforeEach(() => {
   vi.mocked(getManuscriptTree).mockResolvedValue(tree)
   vi.mocked(setManuscriptBody).mockResolvedValue(undefined)
   vi.mocked(replaceMentions).mockResolvedValue(undefined)
+  vi.mocked(getSetting).mockResolvedValue(null)
+  vi.mocked(setSetting).mockResolvedValue(undefined)
   vi.mocked(resolveMentionIds).mockImplementation(async (refs) =>
     refs.map((ref) => ({
       status: 'ok',
@@ -161,9 +167,18 @@ describe('SceneEditor autosave', () => {
     await flushPromises()
 
     expect(setManuscriptBody).toHaveBeenCalledTimes(1)
-    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('雨從黃昏，倉庫'), 6, 7)
+    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('雨從黃昏，倉庫'), 6, 7, DEFAULT_SETTINGS)
     expect(useDirtyStore().isDirty).toBe(false)
     expect(wrapper!.emitted('saved')).toHaveLength(1)
+  })
+
+  it('forwards the version history settings from the store on each save', async () => {
+    await mountEditor('s1')
+    await useSnapshotSettingsStore().setMergeWindowMinutes(45)
+    await type('雨從黃昏，倉庫')
+    vi.advanceTimersByTime(800)
+    await flushPromises()
+    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('雨從黃昏，倉庫'), 6, 7, { mergeWindowMinutes: 45, retention: 200 })
   })
 
   it('restarts the delay on each keystroke and saves only the latest text', async () => {
@@ -176,7 +191,7 @@ describe('SceneEditor autosave', () => {
     vi.advanceTimersByTime(300)
     await flushPromises()
     expect(setManuscriptBody).toHaveBeenCalledTimes(1)
-    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('雨從'), 2, 2)
+    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('雨從'), 2, 2, DEFAULT_SETTINGS)
   })
 
   it('saves at once when focus leaves the scene, and does not save again when the timer fires', async () => {
@@ -184,7 +199,7 @@ describe('SceneEditor autosave', () => {
     await type('雨從黃昏，')
     await textarea().trigger('focusout')
     await flushPromises()
-    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('雨從黃昏，'), 4, 5)
+    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('雨從黃昏，'), 4, 5, DEFAULT_SETTINGS)
     vi.advanceTimersByTime(2000)
     await flushPromises()
     expect(setManuscriptBody).toHaveBeenCalledTimes(1)
@@ -232,7 +247,7 @@ describe('SceneEditor save payload', () => {
     reportStored(`${encodeBodyText()}！`)
     vi.advanceTimersByTime(800)
     await flushPromises()
-    expect(setManuscriptBody).toHaveBeenCalledWith('mentions', encodeBody(`雨${T('e:e1')}走${T('a:e1:v1')}！`), 6, 7)
+    expect(setManuscriptBody).toHaveBeenCalledWith('mentions', encodeBody(`雨${T('e:e1')}走${T('a:e1:v1')}！`), 6, 7, DEFAULT_SETTINGS)
     expect(replaceMentions).toHaveBeenCalledWith('mentions', [
       { entryId: 'e1', aliasId: null, position: 1 },
       { entryId: 'e1', aliasId: 'v1', position: 8 },
@@ -271,7 +286,7 @@ describe('SceneEditor unsaved guard', () => {
     const answered = dirty.confirmDiscard()
     dirty.answer('save')
     await expect(answered).resolves.toBe(true)
-    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('雨從黃昏，倉庫'), 6, 7)
+    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('雨從黃昏，倉庫'), 6, 7, DEFAULT_SETTINGS)
   })
 
   it('discards a focused edit for good: a later blur does not write it back', async () => {
@@ -321,7 +336,7 @@ describe('SceneEditor scene switch', () => {
     await wrapper!.setProps({ sceneId: 's2' })
     await flushPromises()
     expect(setManuscriptBody).toHaveBeenCalledTimes(1)
-    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('雨從黃昏，倉庫'), 6, 7)
+    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('雨從黃昏，倉庫'), 6, 7, DEFAULT_SETTINGS)
     expect(textarea().element.value).toBe('')
   })
 
@@ -335,7 +350,7 @@ describe('SceneEditor scene switch', () => {
     vi.advanceTimersByTime(2000)
     await flushPromises()
     expect(setManuscriptBody).toHaveBeenCalledTimes(1)
-    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('雨從黃昏，倉庫'), 6, 7)
+    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody('雨從黃昏，倉庫'), 6, 7, DEFAULT_SETTINGS)
     expect(textarea().element.value).toBe('')
   })
 
@@ -344,7 +359,7 @@ describe('SceneEditor scene switch', () => {
     await type('舊格式，改')
     await textarea().trigger('focusout')
     await flushPromises()
-    expect(lastSave()).toEqual(['legacy', encodeBody('舊格式，改'), 4, 5])
+    expect(lastSave()).toEqual(['legacy', encodeBody('舊格式，改'), 4, 5, DEFAULT_SETTINGS])
     expect(lastSave()![1]).toBe('{"v":1,"text":"舊格式，改"}')
   })
 })
