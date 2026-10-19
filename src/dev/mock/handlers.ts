@@ -224,11 +224,11 @@ function filledSpan(input: EventInput): Pick<EventInput, 'start' | 'end'> {
 function eventFromInput(id: string, input: EventInput, stored?: Event): Event {
   const now = Date.now()
   const kept = stored ?? { locationEntryId: null, sceneId: null, description: null, image: null, participants: [] }
-  return { ...kept, id, ...input, ...filledSpan(input), createdAt: now, updatedAt: now }
+  return { ...kept, id, ...input, rulesetId: input.rulesetId ?? stored?.rulesetId ?? null, ...filledSpan(input), createdAt: now, updatedAt: now }
 }
 
-function laneFrom(id: string, name: string, sort: number, shape: Shape, color: string | null): Lane {
-  return { id, name, sort, shape, color, origin: 'own' }
+function laneFrom(id: string, name: string, sort: number, shape: Shape, color: string | null, rulesetId: string): Lane {
+  return { id, name, sort, shape, color, origin: 'own', rulesetId }
 }
 
 function emptyMovePreview(entryId: string): EntryMovePreview {
@@ -270,7 +270,14 @@ function rulesetFrom(id: string, input: RulesetInput): Ruleset {
     minutesPerHour: input.minutesPerHour,
     months: input.months,
     leap: 'none',
+    offsetHours: input.offsetHours,
   }
+}
+
+/** The list entry the server returns for a ruleset it just wrote. */
+function effectiveRulesetFrom(ruleset: Ruleset): EffectiveRuleset {
+  const yearHours = ruleset.months.reduce((sum, month) => sum + month.days, 0) * ruleset.hoursPerDay
+  return { ...ruleset, origin: 'project', yearHours }
 }
 
 function settingsList(world: SampleWorld): SettingEntry[] {
@@ -486,7 +493,7 @@ const BASE_HANDLERS: Record<string, Handler> = {
   events_unscheduled: (_args, world) => world.events.filter((event) => event.event.start === null),
   lanes_list: (_args, world) => world.lanes,
   lane_create: (args) =>
-    laneFrom('ln-new', arg<string>(args, 'name'), 99, arg<Shape>(args, 'shape'), arg<string | null>(args, 'color')),
+    laneFrom('ln-new', arg<string>(args, 'name'), 99, arg<Shape>(args, 'shape'), arg<string | null>(args, 'color'), arg<string>(args, 'rulesetId')),
   lane_update: (args, world) => {
     const lane = world.lanes.find((candidate) => candidate.id === arg<string>(args, 'id'))
     if (!lane) throw notFound('lane')
@@ -551,8 +558,9 @@ const BASE_HANDLERS: Record<string, Handler> = {
   mention_convert_literals: (args) => arg<string[]>(args, 'texts'),
 
   calendar_rulesets_list: (_args, world) => world.rulesets,
-  calendar_ruleset_create: (args) => rulesetFrom('rs-new', arg<RulesetInput>(args, 'input')),
-  calendar_ruleset_update: (args) => rulesetFrom(arg<string>(args, 'id'), arg<RulesetInput>(args, 'input')),
+  calendar_ruleset_create: (args) => effectiveRulesetFrom(rulesetFrom('rs-new', arg<RulesetInput>(args, 'input'))),
+  calendar_ruleset_update: (args) =>
+    effectiveRulesetFrom(rulesetFrom(arg<string>(args, 'id'), arg<RulesetInput>(args, 'input'))),
   calendar_ruleset_delete: () => undefined,
   calendar_rulesets_reorder: () => undefined,
   calendar_validate: (args, world) =>

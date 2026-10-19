@@ -295,6 +295,7 @@ mod tests {
 
     fn scheduled(title: &str, start: EventDate, end: Option<EventDate>) -> EventInput {
         EventInput {
+            ruleset_id: Some("gregorian".into()),
             title: title.to_string(),
             lane_id: None,
             start: Some(start),
@@ -347,6 +348,7 @@ mod tests {
         let (g, a, b) = group_with_events(&dir);
         assert!(matches!(create_link(&g, &a, Side::Start, &a, Side::End), Err(DbError::Invalid(_))));
         let month_only = EventInput {
+            ruleset_id: Some("gregorian".into()),
             precision: Some(Precision::Month),
             ..scheduled("P", EventDate { year: 417, month: Some(3), day: None, hour: None }, None)
         };
@@ -462,6 +464,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (g, a, b) = walk_fixture(&dir);
         let partial = EventInput {
+            ruleset_id: Some("gregorian".into()),
             precision: Some(Precision::Month),
             ..scheduled("P", at(0, 6, 1), Some(EventDate { year: 417, month: Some(7), day: None, hour: None }))
         };

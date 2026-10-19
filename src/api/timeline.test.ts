@@ -46,8 +46,8 @@ const cases: Array<[string, () => Promise<unknown>, unknown[]]> = [
   ['events_list (all)', () => timeline.listEvents(null), ['events_list', { laneId: null }]],
   ['events_unscheduled', () => timeline.listUnscheduledEvents(), ['events_unscheduled']],
   ['lanes_list', () => timeline.listLanes(), ['lanes_list']],
-  ['lane_create', () => timeline.createLane('P1', 'diamond', '#a1b2c3'), ['lane_create', { name: 'P1', shape: 'diamond', color: '#a1b2c3' }]],
-  ['lane_update', () => timeline.updateLane('l1', 'P2', 'circle', null), ['lane_update', { id: 'l1', name: 'P2', shape: 'circle', color: null }]],
+  ['lane_create', () => timeline.createLane('P1', 'diamond', '#a1b2c3', 'gregorian'), ['lane_create', { name: 'P1', shape: 'diamond', color: '#a1b2c3', rulesetId: 'gregorian' }]],
+  ['lane_update', () => timeline.updateLane('l1', 'P2', 'circle', null, 'gregorian'), ['lane_update', { id: 'l1', name: 'P2', shape: 'circle', color: null, rulesetId: 'gregorian' }]],
   ['lane_delete', () => timeline.deleteLane('l1'), ['lane_delete', { id: 'l1' }]],
   ['lanes_reorder', () => timeline.reorderLanes(['l2', 'l1']), ['lanes_reorder', { ids: ['l2', 'l1'] }]],
   [

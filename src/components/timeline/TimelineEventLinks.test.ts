@@ -8,7 +8,7 @@ import TimelineEventLinks from './TimelineEventLinks.vue'
 const d = (year: number): EventDate => ({ year, month: null, day: null, hour: null })
 
 function ev(id: string, title: string, start: EventDate | null, source: EventSource = 'own'): EffectiveEvent {
-  const event = {
+  const event = { rulesetId: null,
     id,
     title,
     laneId: null,

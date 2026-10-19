@@ -16,6 +16,8 @@ const GREGORIAN_NAME: &str = "公曆 Gregorian";
 const MAX_MONTHS: usize = 99;
 /// Matches the CHECK bounds in the migration.
 const MAX_UNITS: i64 = 999;
+/// About 114 million years of 24 hours. Keeps `absolute_hours` far from i64 overflow.
+pub const MAX_OFFSET_HOURS: i64 = 1_000_000_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -41,6 +43,9 @@ pub struct Ruleset {
     pub minutes_per_hour: i64,
     pub months: Vec<Month>,
     pub leap: LeapRule,
+    /// Hours from the Gregorian origin to this calendar's year 0. The built-in one is 0.
+    #[serde(default)]
+    pub offset_hours: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,6 +62,15 @@ pub struct EffectiveRuleset {
     #[serde(flatten)]
     pub ruleset: Ruleset,
     pub origin: Origin,
+    /// Derived on read: the hours in a common year. Custom calendars have no leap years.
+    pub year_hours: i64,
+}
+
+impl EffectiveRuleset {
+    pub fn new(ruleset: Ruleset, origin: Origin) -> Self {
+        let year_hours = ruleset.months.iter().map(|m| m.days).sum::<i64>() * ruleset.hours_per_day;
+        Self { ruleset, origin, year_hours }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,6 +80,7 @@ pub struct RulesetInput {
     pub hours_per_day: i64,
     pub minutes_per_hour: i64,
     pub months: Vec<Month>,
+    pub offset_hours: i64,
 }
 
 /// Every part is optional. Numbers are signed so that bad input becomes a violation, not a parse error.
@@ -127,6 +142,7 @@ pub fn gregorian() -> Ruleset {
             })
             .collect(),
         leap: LeapRule::Gregorian,
+        offset_hours: 0,
     }
 }
 
@@ -261,6 +277,32 @@ pub fn date_at_index(ruleset: &Ruleset, index: i64, precision: Precision) -> Eve
     }
 }
 
+/// Hours from the Gregorian origin (year 0, month 1, day 1, hour 0) to `date`. Each calendar's year 0 sits at its offset.
+pub fn absolute_hours(ruleset: &Ruleset, date: &EventDate) -> i64 {
+    ruleset.offset_hours + index_at(ruleset, date, Precision::Hour) - origin_index(ruleset)
+}
+
+/// The inverse of `absolute_hours`. The minute is always 0, since hours are the finest unit.
+pub fn date_at_absolute(ruleset: &Ruleset, hours: i64) -> DateTimeParts {
+    let date = date_at_index(
+        ruleset,
+        hours - ruleset.offset_hours + origin_index(ruleset),
+        Precision::Hour,
+    );
+    DateTimeParts {
+        year: Some(date.year),
+        month: date.month,
+        day: date.day,
+        hour: date.hour,
+        minute: Some(0),
+    }
+}
+
+/// The `index_at` of this calendar's year 0, month 1, day 1, hour 0. `index_at` counts from 1970.
+fn origin_index(ruleset: &Ruleset) -> i64 {
+    index_at(ruleset, &EventDate { year: 0, month: Some(1), day: Some(1), hour: Some(0) }, Precision::Hour)
+}
+
 /// Checks each present part in order: month, day, hour, minute. The year is never out of range.
 /// A day is checked only against a valid month, and a month that is out of range is reported once.
 pub fn validate_datetime(ruleset: &Ruleset, parts: &DateTimeParts) -> Vec<Violation> {
@@ -291,13 +333,13 @@ pub fn validate_datetime(ruleset: &Ruleset, parts: &DateTimeParts) -> Vec<Violat
     out
 }
 
-fn head_rows(conn: &Connection, schema: &str, id: Option<&str>) -> Result<Vec<(String, String, i64, i64)>> {
+fn head_rows(conn: &Connection, schema: &str, id: Option<&str>) -> Result<Vec<(String, String, i64, i64, i64)>> {
     let sql = format!(
-        "SELECT id, name, hours_per_day, minutes_per_hour FROM {schema}.calendar_rulesets
+        "SELECT id, name, hours_per_day, minutes_per_hour, offset_hours FROM {schema}.calendar_rulesets
          WHERE ?1 IS NULL OR id = ?1 ORDER BY sort, id"
     );
     let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+    let rows = stmt.query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -317,7 +359,7 @@ fn months_of(conn: &Connection, schema: &str, ruleset_id: &str) -> Result<Vec<Mo
 fn load_rulesets(conn: &Connection, schema: &str, id: Option<&str>) -> Result<Vec<Ruleset>> {
     head_rows(conn, schema, id)?
         .into_iter()
-        .map(|(id, name, hours_per_day, minutes_per_hour)| -> Result<Ruleset> {
+        .map(|(id, name, hours_per_day, minutes_per_hour, offset_hours)| -> Result<Ruleset> {
             let months = months_of(conn, schema, &id)?;
             Ok(Ruleset {
                 id,
@@ -326,6 +368,7 @@ fn load_rulesets(conn: &Connection, schema: &str, id: Option<&str>) -> Result<Ve
                 minutes_per_hour,
                 months,
                 leap: LeapRule::None,
+                offset_hours,
             })
         })
         .collect()
@@ -340,12 +383,9 @@ fn names_in(conn: &Connection, schema: &str) -> Result<Vec<(String, String)>> {
 
 /// The built-in first, then the group's (project windows only), then `own`. `own` is `Group` or `Project`.
 pub fn list_rulesets(conn: &Connection, own: Origin) -> Result<Vec<EffectiveRuleset>> {
-    let mut out = vec![EffectiveRuleset {
-        ruleset: gregorian(),
-        origin: Origin::Builtin,
-    }];
+    let mut out = vec![EffectiveRuleset::new(gregorian(), Origin::Builtin)];
     let mut push = |rulesets: Vec<Ruleset>, origin| {
-        out.extend(rulesets.into_iter().map(|ruleset| EffectiveRuleset { ruleset, origin }));
+        out.extend(rulesets.into_iter().map(|ruleset| EffectiveRuleset::new(ruleset, origin)));
     };
     if group_available(conn)? {
         push(load_rulesets(conn, "grp", None)?, Origin::Group);
@@ -373,6 +413,9 @@ fn clean_input(input: &RulesetInput) -> Result<RulesetInput> {
     let name = clean_name(&input.name)?.to_string();
     check_units("hours per day", input.hours_per_day)?;
     check_units("minutes per hour", input.minutes_per_hour)?;
+    if !(-MAX_OFFSET_HOURS..=MAX_OFFSET_HOURS).contains(&input.offset_hours) {
+        return Err(DbError::Invalid(format!("offset hours must be -{MAX_OFFSET_HOURS} to {MAX_OFFSET_HOURS}")));
+    }
     if input.months.is_empty() || input.months.len() > MAX_MONTHS {
         return Err(DbError::Invalid(format!("months must be 1 to {MAX_MONTHS}")));
     }
@@ -391,6 +434,7 @@ fn clean_input(input: &RulesetInput) -> Result<RulesetInput> {
         name,
         hours_per_day: input.hours_per_day,
         minutes_per_hour: input.minutes_per_hour,
+        offset_hours: input.offset_hours,
         months,
     })
 }
@@ -460,9 +504,9 @@ pub fn create_ruleset(conn: &Connection, input: &RulesetInput) -> Result<Ruleset
     ensure_name_free(&tx, &input.name, None)?;
     let id = new_id();
     tx.execute(
-        "INSERT INTO calendar_rulesets (id, name, hours_per_day, minutes_per_hour, sort)
-         VALUES (?1, ?2, ?3, ?4, (SELECT COALESCE(MAX(sort), -1) + 1 FROM calendar_rulesets))",
-        params![id, input.name, input.hours_per_day, input.minutes_per_hour],
+        "INSERT INTO calendar_rulesets (id, name, hours_per_day, minutes_per_hour, offset_hours, sort)
+         VALUES (?1, ?2, ?3, ?4, ?5, (SELECT COALESCE(MAX(sort), -1) + 1 FROM calendar_rulesets))",
+        params![id, input.name, input.hours_per_day, input.minutes_per_hour, input.offset_hours],
     )?;
     insert_months(&tx, &id, &input.months)?;
     let created = own_ruleset(&tx, &id)?;
@@ -477,8 +521,8 @@ pub fn update_ruleset(conn: &Connection, id: &str, input: &RulesetInput) -> Resu
     let input = clean_input(input)?;
     ensure_name_free(&tx, &input.name, Some(id))?;
     tx.execute(
-        "UPDATE calendar_rulesets SET name = ?2, hours_per_day = ?3, minutes_per_hour = ?4 WHERE id = ?1",
-        params![id, input.name, input.hours_per_day, input.minutes_per_hour],
+        "UPDATE calendar_rulesets SET name = ?2, hours_per_day = ?3, minutes_per_hour = ?4, offset_hours = ?5 WHERE id = ?1",
+        params![id, input.name, input.hours_per_day, input.minutes_per_hour, input.offset_hours],
     )?;
     tx.execute("DELETE FROM calendar_months WHERE ruleset_id = ?1", [id])?;
     insert_months(&tx, id, &input.months)?;
@@ -547,6 +591,7 @@ mod tests {
             name: name.into(),
             hours_per_day: 24,
             minutes_per_hour: 60,
+            offset_hours: 0,
             months,
         }
     }
@@ -648,6 +693,7 @@ mod tests {
                 name: "  Alpha Two ".into(),
                 hours_per_day: 20,
                 minutes_per_hour: 50,
+                offset_hours: -40,
                 months: vec![month("only", 5), month("two", 6)],
             },
         )
@@ -658,6 +704,39 @@ mod tests {
         delete_ruleset(&conn, &b.id).unwrap();
         assert_eq!(list_rulesets(&conn, Origin::Group).unwrap().len(), 2);
         assert!(matches!(delete_ruleset(&conn, &b.id), Err(DbError::NotFound(_))));
+    }
+
+    #[test]
+    fn offset_and_year_hours_are_stored_and_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
+        let mut shifted = input("Shifted", vec![month("a", 10), month("b", 20)]);
+        shifted.offset_hours = -5000;
+        shifted.hours_per_day = 10;
+        let created = create_ruleset(&conn, &shifted).unwrap();
+        assert_eq!(created.offset_hours, -5000);
+        let listed = list_rulesets(&conn, Origin::Group).unwrap();
+        assert_eq!(listed[0].ruleset.offset_hours, 0);
+        assert_eq!(listed[0].year_hours, 365 * 24);
+        assert_eq!(listed[1].year_hours, 300);
+        let mut max = shifted.clone();
+        max.offset_hours = MAX_OFFSET_HOURS;
+        update_ruleset(&conn, &created.id, &max).unwrap();
+        assert_eq!(get_ruleset(&conn, &created.id, Origin::Group).unwrap().ruleset.offset_hours, MAX_OFFSET_HOURS);
+    }
+
+    #[test]
+    fn offset_is_bounded_to_a_trillion_hours() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
+        for bad in [MAX_OFFSET_HOURS + 1, -MAX_OFFSET_HOURS - 1, i64::MAX] {
+            let mut out = input("Far", vec![month("a", 1)]);
+            out.offset_hours = bad;
+            invalid(create_ruleset(&conn, &out));
+        }
+        let mut edge = input("Edge", vec![month("a", 1)]);
+        edge.offset_hours = -MAX_OFFSET_HOURS;
+        create_ruleset(&conn, &edge).unwrap();
     }
 
     #[test]
@@ -734,28 +813,28 @@ mod tests {
     #[test]
     fn tables_arrive_on_both_files_and_keep_data() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(GROUP_MIGRATIONS.len(), 13);
-        assert_eq!(PROJECT_MIGRATIONS.len(), 20);
+        assert_eq!(GROUP_MIGRATIONS.len(), 14);
+        assert_eq!(PROJECT_MIGRATIONS.len(), 21);
         let group_path = dir.path().join("g.db");
         let g = create_group(&group_path, "G").unwrap();
         drop(create_ruleset(&g, &input("Old", vec![month("a", 1)])).unwrap());
-        g.execute_batch("ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; DROP TABLE IF EXISTS event_links; DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key; ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key; ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system; ALTER TABLE relations DROP COLUMN alias_disabled; DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE calendar_months; DROP TABLE calendar_rulesets; DROP TABLE graph_positions; DROP TABLE graph_settings; PRAGMA user_version = 5")
+        g.execute_batch("ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; DROP TABLE IF EXISTS event_links; DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key; ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key; ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system; ALTER TABLE relations DROP COLUMN alias_disabled; DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE calendar_months; DROP TABLE calendar_rulesets; DROP TABLE graph_positions; DROP TABLE graph_settings; PRAGMA user_version = 5")
             .unwrap();
         drop(g);
         let g = crate::db::open::open_group(&group_path).unwrap();
         assert_eq!(list_rulesets(&g, Origin::Group).unwrap().len(), 1);
         let version: i64 = g.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 13);
+        assert_eq!(version, 14);
         let p = create_project(&dir.path().join("p.db"), "P", None).unwrap();
         p.execute_batch("CREATE TABLE entry_alias_additions (id TEXT PRIMARY KEY NOT NULL, group_entry_id TEXT NOT NULL, text TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0, key TEXT) STRICT;")
             .unwrap();
-        p.execute_batch("ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; DROP TABLE IF EXISTS event_links; DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key; ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key; ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system; ALTER TABLE relations DROP COLUMN alias_disabled; DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE calendar_months; DROP TABLE calendar_rulesets; DROP TABLE graph_positions; DROP TABLE graph_settings; DROP TABLE project_slot_overrides; DROP TABLE entry_name_overrides; ALTER TABLE manuscript_nodes DROP COLUMN word_count_all; PRAGMA user_version = 7")
+        p.execute_batch("ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; DROP TABLE IF EXISTS event_links; DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key; ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key; ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system; ALTER TABLE relations DROP COLUMN alias_disabled; DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE calendar_months; DROP TABLE calendar_rulesets; DROP TABLE graph_positions; DROP TABLE graph_settings; DROP TABLE project_slot_overrides; DROP TABLE entry_name_overrides; ALTER TABLE manuscript_nodes DROP COLUMN word_count_all; PRAGMA user_version = 7")
             .unwrap();
         drop(p);
         let (p, _) = open_project(&dir.path().join("p.db")).unwrap();
         assert_eq!(list_rulesets(&p, Origin::Project).unwrap().len(), 1);
         let version: i64 = p.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 20);
+        assert_eq!(version, 21);
     }
 
     #[test]
@@ -767,6 +846,7 @@ mod tests {
             minutes_per_hour: 60,
             months: fantasy_months(),
             leap: LeapRule::None,
+            offset_hours: 0,
         };
         assert!(validate_datetime(&fantasy, &parts(Some(2024), Some(13), Some(30))).is_empty());
         assert_eq!(
@@ -791,6 +871,7 @@ mod tests {
                 .map(|(i, &days)| Month { name: format!("m{i}"), days })
                 .collect(),
             leap,
+            offset_hours: 0,
         }
     }
 
@@ -845,6 +926,57 @@ mod tests {
             let date = date_at_index(&c, hours, Precision::Hour);
             assert_eq!(index_at(&c, &date, Precision::Hour), hours);
         }
+    }
+
+    fn parts_of(date: &EventDate) -> DateTimeParts {
+        DateTimeParts {
+            year: Some(date.year),
+            month: date.month,
+            day: date.day,
+            hour: date.hour,
+            minute: Some(0),
+        }
+    }
+
+    #[test]
+    fn gregorian_absolute_hours_match_the_day_count_and_round_trip() {
+        let g = gregorian();
+        assert_eq!(absolute_hours(&g, &at(0, 1, 1, 0)), 0);
+        let origin = absolute_hours(&g, &at(1970, 1, 1, 0));
+        assert_eq!(absolute_hours(&g, &at(2000, 1, 1, 0)) - origin, 10_957 * 24);
+        assert_eq!(absolute_hours(&g, &at(2024, 3, 1, 0)) - absolute_hours(&g, &at(2024, 2, 29, 0)), 24);
+        assert_eq!(absolute_hours(&g, &at(1900, 3, 1, 0)) - absolute_hours(&g, &at(1900, 2, 28, 0)), 24);
+        for date in [at(2024, 2, 29, 23), at(1900, 12, 31, 5), at(-4, 2, 29, 0), at(0, 1, 1, 0), at(-100, 3, 1, 0)] {
+            let hours = absolute_hours(&g, &date);
+            assert_eq!(date_at_absolute(&g, hours), parts_of(&date), "{date:?}");
+        }
+        for hours in (-3_000_000..3_000_000).step_by(99_991) {
+            assert_eq!(absolute_hours(&g, &date_at_absolute_event(&g, hours)), hours);
+        }
+    }
+
+    /// Test-only: the `EventDate` a `date_at_absolute` value names, to check the inverse both ways.
+    fn date_at_absolute_event(ruleset: &Ruleset, hours: i64) -> EventDate {
+        let parts = date_at_absolute(ruleset, hours);
+        EventDate { year: parts.year.unwrap(), month: parts.month, day: parts.day, hour: parts.hour }
+    }
+
+    #[test]
+    fn custom_absolute_hours_follow_the_offset_and_negative_years() {
+        let mut shifted = calendar(LeapRule::None, &[10, 20, 30, 40]);
+        shifted.offset_hours = -250;
+        let plain = calendar(LeapRule::None, &[10, 20, 30, 40]);
+        let date = at(-3, 2, 5, 7);
+        assert_eq!(absolute_hours(&shifted, &date) - absolute_hours(&plain, &date), -250);
+        assert_eq!(absolute_hours(&plain, &at(1, 1, 1, 0)) - absolute_hours(&plain, &at(0, 1, 1, 0)), 1000);
+        for hours in [-123_457, -1000, -1, 0, 1, 5_005, 98_765] {
+            let parts = date_at_absolute(&shifted, hours);
+            let back = date_at_absolute_event(&shifted, hours);
+            assert_eq!(absolute_hours(&shifted, &back), hours, "{parts:?}");
+        }
+        assert_eq!(absolute_hours(&shifted, &at(0, 1, 1, 0)), -250);
+        let year_zero = absolute_hours(&shifted, &at(0, 1, 1, 0));
+        assert_eq!(date_at_absolute(&shifted, year_zero), parts_of(&at(0, 1, 1, 0)));
     }
 
     #[test]

@@ -16,7 +16,7 @@ function mountForm(mode: 'create' | 'edit' | 'view' = 'create', draft = emptyDra
       draft,
       mode,
       entryPath,
-      lanes: [{ id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' }],
+      lanes: [{ rulesetId: 'gregorian', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' }],
       inherited: false,
       overridden: [],
       invalidField: null,
@@ -49,7 +49,7 @@ describe('TimelineEventForm', () => {
     expect(mountForm('edit').find('.tef__lane svg').exists()).toBe(false)
     const wrapper = mountForm('edit', { ...emptyDraft(), laneId: 'l1' })
     expect(wrapper.find('.tef__lane circle').exists()).toBe(true)
-    await wrapper.setProps({ lanes: [{ id: 'l1', name: '主線', sort: 0, shape: 'hexagon', color: '#a1b2c3', origin: 'own' }] })
+    await wrapper.setProps({ lanes: [{ rulesetId: 'gregorian', id: 'l1', name: '主線', sort: 0, shape: 'hexagon', color: '#a1b2c3', origin: 'own' }] })
     expect(wrapper.find('.tef__lane polygon').exists()).toBe(true)
   })
 

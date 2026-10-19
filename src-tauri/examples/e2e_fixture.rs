@@ -83,10 +83,11 @@ fn build(work: &Path, config_dir: &Path) -> Res<()> {
     create_entry(&gconn, &character, Some("陳雨"))?;
     create_entry(&gconn, &location, Some("舊車站"))?;
 
-    let history = create_lane(&gconn, "歷史", "circle", None)?;
+    let history = create_lane(&gconn, "歷史", "circle", None, "gregorian")?;
     create_event(
         &gconn,
         &EventInput {
+            ruleset_id: Some("gregorian".into()),
             title: "城市大火".into(),
             lane_id: Some(history.id.clone()),
             start: Some(EventDate { year: 1919, month: Some(7), day: None, hour: None }),
@@ -141,11 +142,12 @@ fn build(work: &Path, config_dir: &Path) -> Res<()> {
         replace_mentions(&pconn, &scene_ids[i], &[mention])?;
     }
 
-    let timeline = create_lane(&pconn, "主線", "circle", None)?;
+    let timeline = create_lane(&pconn, "主線", "circle", None, "gregorian")?;
     for (title, day, scene) in [("雨夜抵達車站", 3, &scene_ids[0]), ("旅館重逢", 4, &scene_ids[1])] {
         create_event(
             &pconn,
             &EventInput {
+                ruleset_id: Some("gregorian".into()),
                 title: title.into(),
                 lane_id: Some(timeline.id.clone()),
                 start: Some(EventDate { year: 1921, month: Some(10), day: Some(day), hour: None }),

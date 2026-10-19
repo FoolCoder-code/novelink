@@ -11,7 +11,7 @@ beforeEach(() => {
 })
 
 function draft(): RulesetDraft {
-  return {
+  return { offsetHours: 0,
     name: 'Tide',
     hoursPerDay: 20,
     minutesPerHour: 50,

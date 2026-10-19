@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
-use super::calendar::{DateTimeParts, gregorian, validate_datetime};
+use super::calendar::{DateTimeParts, Origin, get_ruleset, gregorian, validate_datetime};
 use super::effective_events::list_effective_lanes;
 use super::event_placements::has_overrides;
 use super::handle::normalize_nfc;
@@ -30,6 +30,8 @@ pub struct Lane {
     pub shape: String,
     /// NULL is the neutral mark that lanes had before colors.
     pub color: Option<String>,
+    /// The calendar the lane was created with. It cannot change.
+    pub ruleset_id: String,
     pub origin: LaneOrigin,
 }
 
@@ -71,8 +73,8 @@ pub struct EventDate {
     pub day: Option<i64>,
     pub hour: Option<i64>,
 }
-const GET_LANE: &str = "SELECT id, name, sort, shape, color FROM lanes WHERE id = ?1";
-const LIST_LANES: &str = "SELECT id, name, sort, shape, color FROM lanes ORDER BY sort, id";
+const GET_LANE: &str = "SELECT id, name, sort, shape, color, ruleset_id FROM lanes WHERE id = ?1";
+const LIST_LANES: &str = "SELECT id, name, sort, shape, color, ruleset_id FROM lanes ORDER BY sort, id";
 
 fn invalid(msg: &str) -> DbError {
     DbError::Invalid(msg.to_string())
@@ -85,6 +87,7 @@ pub(crate) fn lane_from_row(r: &Row, origin: LaneOrigin) -> rusqlite::Result<Lan
         sort: r.get(2)?,
         shape: r.get(3)?,
         color: r.get(4)?,
+        ruleset_id: r.get(5)?,
         origin,
     })
 }
@@ -119,15 +122,16 @@ fn ensure_lane_name_free(conn: &Connection, name: &str, except_id: Option<&str>)
     Ok(())
 }
 
-pub fn create_lane(conn: &Connection, name: &str, shape: &str, color: Option<&str>) -> Result<Lane> {
+pub fn create_lane(conn: &Connection, name: &str, shape: &str, color: Option<&str>, ruleset_id: &str) -> Result<Lane> {
     let tx = begin_write(conn)?;
     ensure_lane_name_free(&tx, name, None)?;
     let (shape, color) = lane_appearance(shape, color)?;
+    get_ruleset(&tx, ruleset_id, Origin::Project)?;
     let id = new_id();
     tx.execute(
-        "INSERT INTO lanes (id, name, sort, shape, color)
-         VALUES (?1, ?2, (SELECT COALESCE(MAX(sort) + 1, 0) FROM lanes), ?3, ?4)",
-        params![id, name, shape, color],
+        "INSERT INTO lanes (id, name, sort, shape, color, ruleset_id)
+         VALUES (?1, ?2, (SELECT COALESCE(MAX(sort) + 1, 0) FROM lanes), ?3, ?4, ?5)",
+        params![id, name, shape, color, ruleset_id],
     )?;
     tx.commit()?;
     get_lane(conn, &id)
@@ -147,8 +151,12 @@ pub fn update_lane(
     name: &str,
     shape: &str,
     color: Option<&str>,
+    ruleset_id: &str,
 ) -> Result<Lane> {
     let tx = begin_write(conn)?;
+    if get_lane(&tx, id)?.ruleset_id != ruleset_id {
+        return Err(invalid("軌道的曆法不能更改 A lane's calendar cannot change"));
+    }
     ensure_lane_name_free(&tx, name, Some(id))?;
     let (shape, color) = lane_appearance(shape, color)?;
     let n = tx.execute(
@@ -312,12 +320,12 @@ mod tests {
     #[test]
     fn lane_crud() {
         let (_dir, conn) = fresh();
-        let a = create_lane(&conn, "Main", "circle", None).unwrap();
-        let b = create_lane(&conn, "Side", "circle", None).unwrap();
+        let a = create_lane(&conn, "Main", "circle", None, "gregorian").unwrap();
+        let b = create_lane(&conn, "Side", "circle", None, "gregorian").unwrap();
         assert_eq!((a.sort, b.sort), (0, 1));
         assert_eq!(list_lanes(&conn).unwrap(), vec![a.clone(), b.clone()]);
 
-        let renamed = update_lane(&conn, &a.id, "Plot", "circle", None).unwrap();
+        let renamed = update_lane(&conn, &a.id, "Plot", "circle", None, "gregorian").unwrap();
         assert_eq!(renamed.name, "Plot");
         delete_lane(&conn, &b.id).unwrap();
         assert_eq!(list_lanes(&conn).unwrap(), vec![renamed]);
@@ -328,7 +336,7 @@ mod tests {
             Err(DbError::NotFound(_))
         ));
         assert!(matches!(
-            update_lane(&conn, "missing", "x", "circle", None),
+            update_lane(&conn, "missing", "x", "circle", None, "gregorian"),
             Err(DbError::NotFound(_))
         ));
     }
@@ -336,9 +344,9 @@ mod tests {
     #[test]
     fn reorder_lanes_checks_its_input() {
         let (_dir, conn) = fresh();
-        let a = create_lane(&conn, "A", "circle", None).unwrap();
-        let b = create_lane(&conn, "B", "circle", None).unwrap();
-        let c = create_lane(&conn, "C", "circle", None).unwrap();
+        let a = create_lane(&conn, "A", "circle", None, "gregorian").unwrap();
+        let b = create_lane(&conn, "B", "circle", None, "gregorian").unwrap();
+        let c = create_lane(&conn, "C", "circle", None, "gregorian").unwrap();
         let names = |conn: &Connection| -> Vec<String> {
             list_lanes(conn)
                 .unwrap()
@@ -366,6 +374,35 @@ mod tests {
     }
 
 
+    #[test]
+    fn lane_calendar_is_checked_on_create_and_fixed_after() {
+        use crate::db::calendar::{Month, RulesetInput, create_ruleset};
+        let (_dir, conn) = fresh();
+        let dune = create_ruleset(
+            &conn,
+            &RulesetInput {
+                name: "Dune".into(),
+                hours_per_day: 24,
+                minutes_per_hour: 60,
+                offset_hours: 0,
+                months: vec![Month { name: "a".into(), days: 10 }],
+            },
+        )
+        .unwrap();
+        assert!(matches!(
+            create_lane(&conn, "Far", "circle", None, "missing"),
+            Err(DbError::NotFound(_))
+        ));
+        let lane = create_lane(&conn, "Dune lane", "circle", None, &dune.id).unwrap();
+        assert_eq!(lane.ruleset_id, dune.id);
+        assert_eq!(create_lane(&conn, "Plain", "circle", None, "gregorian").unwrap().ruleset_id, "gregorian");
+        assert!(is_invalid(update_lane(&conn, &lane.id, "Dune lane", "circle", None, "gregorian")));
+        assert_eq!(
+            update_lane(&conn, &lane.id, "Renamed", "circle", None, &dune.id).unwrap().ruleset_id,
+            dune.id
+        );
+    }
+
     fn is_duplicate<T: std::fmt::Debug>(result: Result<T>) -> bool {
         matches!(result, Err(DbError::Invalid(msg)) if msg.contains("軌道名稱已存在"))
     }
@@ -373,44 +410,44 @@ mod tests {
     #[test]
     fn create_rejects_an_exact_duplicate() {
         let (_dir, conn) = fresh();
-        create_lane(&conn, "主線", "circle", None).unwrap();
-        assert!(is_duplicate(create_lane(&conn, "主線", "circle", None)));
+        create_lane(&conn, "主線", "circle", None, "gregorian").unwrap();
+        assert!(is_duplicate(create_lane(&conn, "主線", "circle", None, "gregorian")));
     }
 
     #[test]
     fn names_match_regardless_of_case() {
         let (_dir, conn) = fresh();
-        create_lane(&conn, "Alpha", "circle", None).unwrap();
-        assert!(is_duplicate(create_lane(&conn, "ALPHA", "circle", None)));
+        create_lane(&conn, "Alpha", "circle", None, "gregorian").unwrap();
+        assert!(is_duplicate(create_lane(&conn, "ALPHA", "circle", None, "gregorian")));
     }
 
     #[test]
     fn names_match_after_nfc_normalisation() {
         let (_dir, conn) = fresh();
-        create_lane(&conn, "caf\u{e9}", "circle", None).unwrap();
-        assert!(is_duplicate(create_lane(&conn, "cafe\u{301}", "circle", None)));
+        create_lane(&conn, "caf\u{e9}", "circle", None, "gregorian").unwrap();
+        assert!(is_duplicate(create_lane(&conn, "cafe\u{301}", "circle", None, "gregorian")));
     }
 
     #[test]
     fn names_match_ignoring_surrounding_spaces() {
         let (_dir, conn) = fresh();
-        create_lane(&conn, "Beta", "circle", None).unwrap();
-        assert!(is_duplicate(create_lane(&conn, "  Beta \t", "circle", None)));
+        create_lane(&conn, "Beta", "circle", None, "gregorian").unwrap();
+        assert!(is_duplicate(create_lane(&conn, "  Beta \t", "circle", None, "gregorian")));
     }
 
     #[test]
     fn rename_to_the_lanes_own_name_is_allowed() {
         let (_dir, conn) = fresh();
-        let lane = create_lane(&conn, "Gamma", "circle", None).unwrap();
-        assert_eq!(update_lane(&conn, &lane.id, " gamma ", "circle", None).unwrap().name, " gamma ");
+        let lane = create_lane(&conn, "Gamma", "circle", None, "gregorian").unwrap();
+        assert_eq!(update_lane(&conn, &lane.id, " gamma ", "circle", None, "gregorian").unwrap().name, " gamma ");
     }
 
     #[test]
     fn rename_rejects_another_lanes_name() {
         let (_dir, conn) = fresh();
-        create_lane(&conn, "Delta", "circle", None).unwrap();
-        let other = create_lane(&conn, "Epsilon", "circle", None).unwrap();
-        assert!(is_duplicate(update_lane(&conn, &other.id, "DELTA", "circle", None)));
+        create_lane(&conn, "Delta", "circle", None, "gregorian").unwrap();
+        let other = create_lane(&conn, "Epsilon", "circle", None, "gregorian").unwrap();
+        assert!(is_duplicate(update_lane(&conn, &other.id, "DELTA", "circle", None, "gregorian")));
     }
 
     fn is_invalid<T: std::fmt::Debug>(result: Result<T>) -> bool {
@@ -420,20 +457,20 @@ mod tests {
     #[test]
     fn lane_appearance_is_validated_and_stored() {
         let (_dir, conn) = fresh();
-        let a = create_lane(&conn, "A", "hexagon", Some("#A1B2C3")).unwrap();
+        let a = create_lane(&conn, "A", "hexagon", Some("#A1B2C3"), "gregorian").unwrap();
         assert_eq!((a.shape.as_str(), a.color.as_deref()), ("hexagon", Some("#a1b2c3")));
-        let plain = create_lane(&conn, "B", "circle", None).unwrap();
+        let plain = create_lane(&conn, "B", "circle", None, "gregorian").unwrap();
         assert_eq!(plain.color, None);
-        assert!(is_invalid(create_lane(&conn, "C", "square", None)));
-        assert!(is_invalid(create_lane(&conn, "C", "circle", Some("red"))));
-        assert!(is_invalid(update_lane(&conn, &a.id, "A", "", None)));
-        assert!(is_invalid(update_lane(&conn, &a.id, "A", "circle", Some("#12345"))));
-        let updated = update_lane(&conn, &a.id, "A", "rounded-square", Some("entity-event")).unwrap();
+        assert!(is_invalid(create_lane(&conn, "C", "square", None, "gregorian")));
+        assert!(is_invalid(create_lane(&conn, "C", "circle", Some("red"), "gregorian")));
+        assert!(is_invalid(update_lane(&conn, &a.id, "A", "", None, "gregorian")));
+        assert!(is_invalid(update_lane(&conn, &a.id, "A", "circle", Some("#12345"), "gregorian")));
+        let updated = update_lane(&conn, &a.id, "A", "rounded-square", Some("entity-event"), "gregorian").unwrap();
         assert_eq!(
             (updated.shape.as_str(), updated.color.as_deref()),
             ("rounded-square", Some("entity-event"))
         );
-        let cleared = update_lane(&conn, &a.id, "A", "circle", None).unwrap();
+        let cleared = update_lane(&conn, &a.id, "A", "circle", None, "gregorian").unwrap();
         assert_eq!(cleared.color, None);
         assert_eq!(list_lanes(&conn).unwrap(), vec![cleared, plain]);
     }

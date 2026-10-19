@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-use crate::db::event_entries::{event_when, when_slot_of, INHERITED_TIME};
+use crate::db::event_entries::{ensure_event_calendar, event_when, get_effective_event, when_slot_of, INHERITED_TIME};
 use crate::db::event_links::{propagate_when, Propagation};
 use crate::db::effective_entries::{
     effective_aliases, effective_values, get_effective_entry, group_available, AliasOrigin,
@@ -555,6 +555,8 @@ pub fn save_entry(conn: &Connection, entry_id: &str, changes: &EntryChanges) -> 
         }
         if let Some(before) = before {
             let after = event_when(&tx, entry_id)?;
+            let lane = get_effective_event(&tx, entry_id)?.event.lane_id;
+            ensure_event_calendar(&tx, after.ruleset_id.as_deref(), lane.as_deref())?;
             propagation = propagate_when(&tx, entry_id, &before, &after)?;
         }
     } else {
@@ -1448,6 +1450,54 @@ mod tests {
         };
         assert!(is_invalid(save(r#"{"start":{"year":1200,"month":2,"day":30,"hour":null},"end":null,"precision":"day"}"#)));
         save(r#"{"start":{"year":1200,"month":2,"day":28,"hour":null},"end":null,"precision":"day"}"#).unwrap();
+    }
+
+    #[test]
+    fn a_when_value_cannot_change_calendar_away_from_its_lane() {
+        use crate::db::calendar::{create_ruleset, Month, RulesetInput};
+        use crate::db::event_entries::{create_event, EventInput};
+        use crate::db::events::{create_lane, EventDate, Precision};
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
+        crate::db::types::seed_builtin_types(&conn).unwrap();
+        let t = event_type(&conn);
+        let when = crate::db::types::list_slots(&conn, &t).unwrap()[0].id.clone();
+        let dune = create_ruleset(
+            &conn,
+            &RulesetInput {
+                name: "Dune".into(),
+                hours_per_day: 24,
+                minutes_per_hour: 60,
+                offset_hours: 0,
+                months: vec![Month { name: "a".into(), days: 10 }],
+            },
+        )
+        .unwrap()
+        .id;
+        let lane = create_lane(&conn, "G", "circle", None, "gregorian").unwrap().id;
+        let e = create_event(
+            &conn,
+            &EventInput {
+                title: "Battle".into(),
+                lane_id: Some(lane),
+                start: Some(EventDate { year: 1200, month: Some(1), day: Some(2), hour: None }),
+                end: None,
+                precision: Some(Precision::Day),
+                location_entry_id: None,
+                scene_id: None,
+                description: None,
+                image: None,
+                participants: Vec::new(),
+                ruleset_id: Some("gregorian".into()),
+            },
+        )
+        .unwrap()
+        .id;
+        let save = |json: String| {
+            save_entry(&conn, &e, &changes(vec![ValueChange { slot_id: when.clone(), value_json: Some(json) }], None))
+        };
+        assert!(is_invalid(save(format!(r#"{{"start":{{"year":1200,"month":1,"day":2,"hour":null}},"end":null,"precision":"day","rulesetId":"{dune}"}}"#))));
+        save(r#"{"start":{"year":1200,"month":1,"day":2,"hour":null},"end":null,"precision":"day","rulesetId":"gregorian"}"#.into()).unwrap();
     }
 
     #[test]

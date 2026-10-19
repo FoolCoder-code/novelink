@@ -8,7 +8,7 @@ import { useToastStore } from '@/stores/toast'
 import type { FieldProps } from '../types'
 import DateField from './DateField.vue'
 
-const gregorian: EffectiveRuleset = {
+const gregorian: EffectiveRuleset = { offsetHours: 0, yearHours: 0,
   id: 'gregorian',
   name: '公曆 Gregorian',
   hoursPerDay: 24,
@@ -18,7 +18,7 @@ const gregorian: EffectiveRuleset = {
   months: [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31].map((days, i) => ({ name: `${i + 1}月`, days })),
 }
 
-const fantasy: EffectiveRuleset = {
+const fantasy: EffectiveRuleset = { offsetHours: 0, yearHours: 0,
   id: 'fantasy',
   name: 'Fantasy',
   hoursPerDay: 20,

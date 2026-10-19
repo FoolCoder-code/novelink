@@ -10,7 +10,7 @@ beforeEach(() => {
   setActivePinia(createPinia())
 })
 
-const ruleset: EffectiveRuleset = {
+const ruleset: EffectiveRuleset = { offsetHours: 0, yearHours: 0,
   id: 'r1',
   name: 'Tide',
   hoursPerDay: 20,

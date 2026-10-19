@@ -6,7 +6,7 @@ use super::effective_entries::group_available;
 use super::events::{self, Lane, LaneOrigin, lane_from_row};
 use super::open::Result;
 
-const GROUP_LANES: &str = "SELECT id, name, sort, shape, color FROM grp.lanes ORDER BY sort, id";
+const GROUP_LANES: &str = "SELECT id, name, sort, shape, color, ruleset_id FROM grp.lanes ORDER BY sort, id";
 
 pub fn list_effective_lanes(conn: &Connection) -> Result<Vec<Lane>> {
     let mut lanes = events::list_lanes(conn)?;

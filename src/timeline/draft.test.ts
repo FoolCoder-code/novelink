@@ -9,7 +9,7 @@ function draftWith(patch: Partial<EventDraft>): EventDraft {
 }
 
 function eventOf(source: EffectiveEvent['source'], overridden: string[] = []): EffectiveEvent {
-  const event: Event = {
+  const event: Event = { rulesetId: null,
     id: 'g1',
     title: '群組標題',
     laneId: 'l1',
@@ -173,7 +173,7 @@ function draftOf(vector: (typeof VECTORS)[number]): EventDraft {
 }
 
 const verdict = (issue: unknown) => (issue === null ? 'ok' : 'reject')
-const LANES: Lane[] = [{ id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' }]
+const LANES: Lane[] = [{ rulesetId: 'gregorian', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' }]
 
 describe('the form, the save path and the ghost agree on shared vectors', () => {
   it.each(VECTORS.map((vector) => [vector.name, vector] as const))('%s', (_name, vector) => {

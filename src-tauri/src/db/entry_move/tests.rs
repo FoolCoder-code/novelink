@@ -164,6 +164,7 @@ fn seed_ann(fx: &Fx) -> Ann {
     create_event(
         &fx.group,
         &EventInput {
+            ruleset_id: Some("gregorian".into()),
             title: "Party".into(),
             lane_id: None,
             start: None,
@@ -539,6 +540,45 @@ fn project_only_type_blocks_move_to_group() {
 }
 
 #[test]
+fn event_on_a_project_only_calendar_cannot_move_to_group() {
+    let fx = fixture();
+    let ruleset = crate::db::calendar::create_ruleset(
+        &fx.project,
+        &crate::db::calendar::RulesetInput {
+            name: "Own".into(),
+            hours_per_day: 24,
+            minutes_per_hour: 60,
+            offset_hours: 0,
+            months: vec![crate::db::calendar::Month { name: "a".into(), days: 10 }],
+        },
+    )
+    .unwrap()
+    .id;
+    let event = create_event(
+        &fx.project,
+        &EventInput {
+            ruleset_id: Some(ruleset),
+            title: "Own event".into(),
+            lane_id: None,
+            start: Some(EventDate { year: 417, month: Some(1), day: Some(2), hour: None }),
+            end: None,
+            precision: Some(Precision::Day),
+            location_entry_id: None,
+            scene_id: None,
+            description: None,
+            image: None,
+            participants: Vec::new(),
+        },
+    )
+    .unwrap()
+    .id;
+    let err = move_to_group(&fx.project, &fx.group, &event).unwrap_err();
+    assert!(matches!(err, DbError::Invalid(_)));
+    assert!(in_main(&fx.project, &event));
+    assert_eq!(markers(&fx.project), 0);
+}
+
+#[test]
 fn value_of_a_slot_that_exists_nowhere_blocks_the_move() {
     let fx = fixture();
     let d = seed_dee(&fx);
@@ -885,6 +925,7 @@ fn timed_event(conn: &Connection, title: &str, day: i64) -> String {
         hour: Some(0),
     };
     let input = EventInput {
+        ruleset_id: Some("gregorian".into()),
         title: title.into(),
         lane_id: None,
         start: Some(at(day)),

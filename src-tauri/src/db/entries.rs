@@ -493,6 +493,7 @@ mod tests {
 
     fn event_with_participant(entry_id: &str) -> crate::db::event_entries::EventInput {
         crate::db::event_entries::EventInput {
+            ruleset_id: Some("gregorian".into()),
             title: "E".into(),
             lane_id: None,
             start: None,

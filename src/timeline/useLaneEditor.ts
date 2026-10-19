@@ -1,6 +1,7 @@
 import { computed, ref, type Ref } from 'vue'
 import { createLane, deleteLane, listLanes, reorderLanes, updateLane, type Lane } from '@/api/timeline'
 import type { Shape } from '@/db/entityVisual'
+import { DEFAULT_RULESET_ID } from '@/db/slots'
 import { labelNow, useLabel } from '@/i18n/label'
 import { isLaneNameTaken } from '@/timeline/lane'
 import { useConfirmStore } from '@/stores/confirm'
@@ -97,8 +98,10 @@ export function useLaneEditor(deps: LaneEditorDeps) {
       return
     }
     try {
-      if (editingLaneId.value) await updateLane(editingLaneId.value, name, shape, color)
-      else await createLane(name, shape, color)
+      if (editingLaneId.value) {
+        const current = deps.lanes.value.find((lane) => lane.id === editingLaneId.value)
+        await updateLane(editingLaneId.value, name, shape, color, current?.rulesetId ?? DEFAULT_RULESET_ID)
+      } else await createLane(name, shape, color, DEFAULT_RULESET_ID)
       closeLaneForm()
       deps.lanes.value = await listLanes()
     } catch (e) {
@@ -127,7 +130,7 @@ export function useLaneEditor(deps: LaneEditorDeps) {
       return
     }
     try {
-      if (lane) await updateLane(id, next, lane.shape, lane.color)
+      if (lane) await updateLane(id, next, lane.shape, lane.color, lane.rulesetId)
       await deps.reload()
     } catch (e) {
       toast.pushError(e)

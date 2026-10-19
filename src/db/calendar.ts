@@ -14,6 +14,8 @@ export interface Ruleset {
   minutesPerHour: number
   months: Month[]
   leap: LeapRule
+  /** Hours from the Gregorian origin to this calendar's year 0. The built-in one is 0. */
+  offsetHours: number
 }
 
 /** Missing parts are left out or null. Every part is optional. */

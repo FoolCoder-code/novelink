@@ -250,7 +250,7 @@ describe('SlotOptionsEditor DATE', () => {
     const pinia = createPinia()
     setActivePinia(pinia)
     useCalendarStore().rulesets = [
-      { id: 'gregorian', name: '公曆 Gregorian', origin: 'builtin', hoursPerDay: 24, minutesPerHour: 60, leap: 'gregorian', months: [] },
+      { yearHours: 0, offsetHours: 0, id: 'gregorian', name: '公曆 Gregorian', origin: 'builtin', hoursPerDay: 24, minutesPerHour: 60, leap: 'gregorian', months: [] },
     ]
     const wrapper = mount(SlotOptionsEditor, {
       props: { kind: 'DATE' as SlotKind, options: { rulesetId: 'gregorian' } },

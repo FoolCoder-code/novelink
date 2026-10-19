@@ -44,6 +44,7 @@ export function ghostSpan(
       ...input,
       id: DRAFT_ID,
       laneId: lane?.id ?? null,
+    rulesetId: input.rulesetId ?? null,
       locationEntryId: null,
       sceneId: null,
       description: null,

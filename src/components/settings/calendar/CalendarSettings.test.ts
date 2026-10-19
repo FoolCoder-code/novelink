@@ -18,7 +18,7 @@ import CalendarSettings from './CalendarSettings.vue'
 
 vi.mock('@/api/calendar')
 
-const gregorian: EffectiveRuleset = {
+const gregorian: EffectiveRuleset = { offsetHours: 0, yearHours: 0,
   id: 'gregorian',
   name: 'Gregorian',
   hoursPerDay: 24,
@@ -28,7 +28,7 @@ const gregorian: EffectiveRuleset = {
   origin: 'builtin',
 }
 const groupRule: EffectiveRuleset = { ...gregorian, id: 'g1', name: 'Shared', leap: 'none', origin: 'group' }
-const tide: EffectiveRuleset = {
+const tide: EffectiveRuleset = { offsetHours: 0, yearHours: 0,
   id: 'p1',
   name: 'Tide',
   hoursPerDay: 20,
@@ -94,6 +94,7 @@ describe('CalendarSettings in a project', () => {
     await (wrapper.vm as unknown as { save: () => Promise<void> }).save()
     expect(createRuleset).toHaveBeenCalledWith({
       name: 'Surge',
+      offsetHours: 0,
       hoursPerDay: 18,
       minutesPerHour: 40,
       months: [{ name: 'Tide', days: 29 }],
