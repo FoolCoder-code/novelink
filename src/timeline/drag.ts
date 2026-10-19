@@ -10,7 +10,7 @@ import {
   ordinal,
   precisionFits,
 } from './date'
-import { draftFromEvent, emptyDraft, type EventDraft, type EventField, type SavePlan } from './draft'
+import { draftFromEvent, emptyDraft, type EventDraft, type EventField, type PanelField, type SavePlan } from './draft'
 import { precisionOf, unitIndex, unitOfDate, unitStart, type Scale } from './scale'
 
 /** Pointer travel below this many pixels is a click, not a drag. */
@@ -332,7 +332,7 @@ export function savePrecision(result: DragResult, current: Precision | null, sca
   return result.datesChanged ? precisionOf(scale) : keptPrecision(current, result.span.start, scale)
 }
 
-/** The draft a span would save. The event's title, places and people carry over. Call `draftIssue` on the result. */
+/** The draft a span would save. The event's title carries over. Call `draftIssue` on the result. */
 export function draftForSpan(event: Event, span: Span, laneId: string | null, precision: Precision): EventDraft {
   const draft = draftFromEvent(event)
   draft.start = { ...span.start }
@@ -342,13 +342,13 @@ export function draftForSpan(event: Event, span: Span, laneId: string | null, pr
   return draft
 }
 
-const DATE_FIELDS: EventField[] = ['start', 'end', 'precision']
+const DATE_FIELDS: PanelField[] = ['start', 'end', 'precision']
 
 /** Own events update in place. Inherited events set the dates when either changed, and the lane when it changed, in one plan. */
 export function planDragSave(event: EffectiveEvent, input: EventInput): SavePlan {
   if (event.source === 'own') return { kind: 'update', id: event.event.id, input }
-  const changed = (field: EventField) => JSON.stringify(input[field]) !== JSON.stringify(event.event[field])
-  const fields: EventField[] = DATE_FIELDS.some(changed) ? [...DATE_FIELDS] : []
+  const changed = (field: PanelField) => JSON.stringify(input[field]) !== JSON.stringify(event.event[field])
+  const fields: PanelField[] = DATE_FIELDS.some(changed) ? [...DATE_FIELDS] : []
   if (changed('laneId')) fields.push('laneId')
   const set: Partial<Record<EventField, unknown>> = {}
   for (const field of fields) set[field] = input[field]

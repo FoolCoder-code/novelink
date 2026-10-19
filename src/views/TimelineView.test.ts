@@ -20,7 +20,6 @@ import {
   type EffectiveEvent,
   type Event,
 } from '@/api/timeline'
-import { getManuscriptTree } from '@/api/manuscript'
 import { getSetting } from '@/api/registry'
 import { listEntries } from '@/api/world'
 import { useConfirmStore } from '@/stores/confirm'
@@ -87,13 +86,15 @@ async function mountView(kind: 'project' | 'group' = 'project', groupStatus: 'at
     routes: [
       { path: '/timeline', component: TimelineView },
       { path: '/group/timeline', component: TimelineView },
+      { path: '/db/:typeId/:entryId', component: { render: () => null } },
+      { path: '/group/db/:typeId/:entryId', component: { render: () => null } },
     ],
   })
   await router.push(kind === 'group' ? '/group/timeline' : '/timeline')
   await router.isReady()
   const wrapper = mount({ render: () => h(RouterView) }, { global: { plugins: [pinia, router] }, attachTo: document.body })
   await flushPromises()
-  return { wrapper, pushError, push }
+  return { wrapper, pushError, push, router }
 }
 
 /** The panel teleports into the shell inspector, outside the view. */
@@ -111,7 +112,6 @@ beforeEach(() => {
   vi.mocked(listEvents).mockImplementation(async () => events)
   vi.mocked(listEventLinks).mockResolvedValue([])
   vi.mocked(listEntries).mockResolvedValue([])
-  vi.mocked(getManuscriptTree).mockResolvedValue([])
   vi.mocked(createEvent).mockResolvedValue(ev('new', 'x', null, null).event)
   vi.mocked(updateEvent).mockResolvedValue(ev('u', 'x', null, null).event)
   vi.mocked(applyEventOverrides).mockResolvedValue(undefined)
@@ -237,11 +237,6 @@ describe('TimelineView create flow', () => {
       start: { year: 417, month: 3, day: 14, hour: null },
       end: null,
       precision: 'day',
-      locationEntryId: null,
-      sceneId: null,
-      description: null,
-      image: null,
-      participants: [],
     })
     expect(inspector().find('.tef__mode').text()).toContain('事件')
   })
@@ -429,11 +424,28 @@ describe('TimelineView group rules', () => {
     expect(applyEventOverrides).toHaveBeenCalledWith('g1', {}, ['title'])
   })
 
-  it('hides the scene picker in a group window', async () => {
+  it('leaves the scene, participant and description fields out of the panel', async () => {
     const { wrapper } = await mountView('group')
     await wrapper.find('.nl-btn--primary').trigger('click')
-    expect(wrapper.text()).not.toContain('對應稿件')
-    expect(getManuscriptTree).not.toHaveBeenCalled()
+    expect(inspector().text()).not.toContain('對應稿件')
+    expect(inspector().text()).not.toContain('參與者')
+    expect(inspector().find('textarea').exists()).toBe(false)
+  })
+
+  it('opens the selected event entry from the panel, in the project or the group database', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1')]
+    vi.mocked(listEntries).mockResolvedValue([{ id: 'a', typeId: 't-event', name: 'A' } as Awaited<ReturnType<typeof listEntries>>[number]])
+    const project = await mountView('project')
+    await project.wrapper.find('.tlv__ev').trigger('click')
+    await inspector().find('button[aria-label="前往條目 Go to entry"]').trigger('click')
+    await flushPromises()
+    expect(project.router.currentRoute.value.fullPath).toBe('/db/t-event/a')
+    project.wrapper.unmount()
+    const group = await mountView('group')
+    await group.wrapper.find('.tlv__ev').trigger('click')
+    await inspector().find('button[aria-label="前往條目 Go to entry"]').trigger('click')
+    await flushPromises()
+    expect(group.router.currentRoute.value.fullPath).toBe('/group/db/t-event/a')
   })
 })
 

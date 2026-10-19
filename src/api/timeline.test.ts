@@ -13,11 +13,6 @@ const input: EventInput = {
   start: { year: 1849, month: 3, day: null, hour: null },
   end: null,
   precision: 'month',
-  locationEntryId: 'loc1',
-  sceneId: null,
-  description: 'desc',
-  image: null,
-  participants: ['p1'],
 }
 
 const cases: Array<[string, () => Promise<unknown>, unknown[]]> = [
