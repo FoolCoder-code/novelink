@@ -51,11 +51,22 @@ describe('write routes', () => {
     expect(router.currentRoute.value.params.sceneId).toBeUndefined()
   })
 
-  it('has one writing route, with no leftover stub for /write', () => {
+  it('has the writing route and its history route, with no leftover stub for /write', () => {
     openSession(projectSession)
     const router = createAppRouter(createMemoryHistory())
     const writeRoutes = router.getRoutes().filter((route) => route.path.startsWith('/write'))
-    expect(writeRoutes.map((route) => route.path)).toEqual(['/write/:sceneId?'])
+    expect(writeRoutes.map((route) => route.path).sort()).toEqual(['/write/:sceneId/history', '/write/:sceneId?'])
+  })
+
+  it('serves the version history of a scene without the sidebar', async () => {
+    openSession(projectSession)
+    const router = createAppRouter(createMemoryHistory())
+
+    await router.push('/write/s1/history')
+    const matched = router.currentRoute.value.matched
+    expect(router.currentRoute.value.params.sceneId).toBe('s1')
+    expect(matched.at(-1)?.path).toBe('/write/:sceneId/history')
+    expect(matched.at(-1)?.meta.sidebar).toBeUndefined()
   })
 
   it('redirects a group window away from the manuscript to its overview', async () => {
