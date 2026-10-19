@@ -131,7 +131,6 @@ function fieldClass(field: EventField) {
     <header class="tef__head">
       <OriginBadge v-if="inherited" origin="group" />
       <span class="tef__mode">{{ mode === 'create' ? label('新增事件', 'New event') : label('事件', 'Event') }}</span>
-      <span v-if="mode === 'create'" class="nl-tag">{{ label('草稿', 'DRAFT') }}</span>
       <button
         v-if="entryPath && mode !== 'create'"
         type="button"

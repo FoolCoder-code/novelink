@@ -80,17 +80,15 @@ describe('TimelineEventForm', () => {
   })
 
 
-  it('marks a new event as a draft and shows the keyboard hint', () => {
+  it('shows the keyboard hint and no draft badge when creating', () => {
     const wrapper = mountForm('create')
-    expect(wrapper.find('.tef__head .nl-tag').text()).toContain('DRAFT')
+    expect(wrapper.find('.nl-tag').exists()).toBe(false)
     expect(wrapper.find('.tef__hint').text()).toContain('Enter 建立 · Esc 取消')
   })
 
 
-  it('shows neither the draft tag nor the hint when editing', () => {
-    const wrapper = mountForm('edit')
-    expect(wrapper.find('.tef__head .nl-tag').exists()).toBe(false)
-    expect(wrapper.find('.tef__hint').exists()).toBe(false)
+  it('shows no keyboard hint when editing', () => {
+    expect(mountForm('edit').find('.tef__hint').exists()).toBe(false)
   })
 
 
