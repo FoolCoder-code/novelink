@@ -126,7 +126,8 @@ describe('TimelineEventForm', () => {
         expect(button.attributes('style')).toBeUndefined()
       }
     }
-    expect(formSource).toMatch(/\.tef__(head|foot) \.nl-btn \{[^}]*min-width: 96px/)
+    expect(formSource).toMatch(/\.tef__head \.nl-btn \{[^}]*min-width: 76px/)
+    expect(formSource).toMatch(/\.tef__foot \.nl-btn \{[^}]*min-width: 96px/)
   })
 
 
@@ -273,8 +274,9 @@ describe('TimelineEventForm calendar', () => {
     expect(formSource).toMatch(/\.tef__lane \{[^}]*min-width: 0/)
   })
 
-  it('wraps the title row so the heading stays on one line', () => {
-    expect(formSource).toMatch(/\.tef__head \{[^}]*flex-wrap: wrap/)
+  it('keeps the heading and the action buttons on one row', () => {
+    expect(formSource).not.toMatch(/\.tef__head \{[^}]*flex-wrap/)
+    expect(formSource).toMatch(/\.tef__head \{[^}]*min-height: var\(--control-sm\)/)
     expect(formSource).toMatch(/\.tef__mode \{[^}]*flex: 1 0 auto/)
     expect(formSource).toMatch(/\.tef__mode \{[^}]*white-space: nowrap/)
   })

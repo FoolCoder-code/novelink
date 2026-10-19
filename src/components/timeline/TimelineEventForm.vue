@@ -244,14 +244,15 @@ function fieldClass(field: EventField) {
 .tef > * { max-width: 100%; min-width: 0; box-sizing: border-box; }
 .tef__lane { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .tef__lane .nl-input { flex: 1; min-width: 0; }
-.tef__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.tef__head { display: flex; align-items: center; gap: var(--space-1); min-height: var(--control-sm); }
 .tef__mode { flex: 1 0 auto; font-size: 13px; font-weight: 600; color: var(--ink); white-space: nowrap; }
 .tef__delete { color: var(--danger); }
 .tef__dates { display: grid; gap: var(--space-2); min-width: 0; margin: 0; padding: 0; border: 0; }
 .tef__override { display: flex; justify-content: flex-end; }
 .tef__hint { margin: 0; color: var(--ink-muted); font-size: 12px; line-height: 16px; }
 .tef__foot { display: flex; justify-content: flex-end; gap: var(--space-2); }
-.tef__head .nl-btn, .tef__foot .nl-btn { min-width: 96px; }
+.tef__head .nl-btn { min-width: 76px; }
+.tef__foot .nl-btn { min-width: 96px; }
 .tef > .nl-field, .tef__dates .nl-field { width: 100%; }
 .tef .nl-input { width: 100%; box-sizing: border-box; }
 </style>
