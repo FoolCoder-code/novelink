@@ -19,6 +19,7 @@ use db::events::{EventDate, Precision, create_lane};
 use db::manuscript::{MentionInput, NodeKind, create_node, replace_mentions, set_body};
 use db::{create_group, create_project, meta_get, open_group, open_project};
 use db::registry::{open_registry, set_stats, upsert_group, upsert_project};
+use db::snapshots::Policy;
 use db::relations::{add_relation_alias, create_relation};
 use db::types::{list_slots, list_types};
 
@@ -128,7 +129,7 @@ fn build(work: &Path, config_dir: &Path) -> Res<()> {
         let scene = create_node(&pconn, Some(parents[i]), NodeKind::Scene, title)?;
         let words = text.chars().filter(|c| !c.is_whitespace()).count() as i64;
         let body = serde_json::json!({ "v": 1, "text": text }).to_string();
-        set_body(&pconn, &scene.id, Some(&body), words, words)?;
+        set_body(&pconn, &scene.id, Some(&body), words, words, Policy::default(), db::now_ms())?;
         scene_ids.push(scene.id);
     }
     let mut mentions = Vec::new();
