@@ -250,6 +250,12 @@ watch(draftMid, (mid) => {
   revealLane(props.draft?.laneId ?? null)
 })
 
+/** The move preview keeps the row its event holds in this lane. An event dragged from another lane starts on row 0. */
+function previewTop(lane: LaneLayout): number {
+  const placed = lane.items.find((item) => item.event.event.id === drag.value?.eventId)
+  return (placed ? lane.rowTops[placed.row]! : 0) + 4
+}
+
 function spanStyle(span: Span): { left: string; width: string } {
   const { from, pxPerYear: px } = layout.value
   const left = (ordinal(span.start, ruleset.value) - from) * px
@@ -532,7 +538,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
               v-if="dragPreview && dragPreview.result.laneId === lane.laneId"
               class="tlv__ghost tlv__ghost--move"
               :class="{ 'tlv__ghost--invalid': dragPreview.issue }"
-              :style="spanStyle(dragPreview.result.span)"
+              :style="{ ...spanStyle(dragPreview.result.span), top: `${previewTop(lane)}px` }"
             ><span class="tlv__ghost-title">{{ dragPreview.title }}</span></div>
             <button
               v-for="item in lane.items"
@@ -673,7 +679,6 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv--dragging * { -webkit-user-select: none; user-select: none; cursor: grabbing; }
 .tlv--dragging .tlv__handle, .tlv--dragging .tlv__handle * { cursor: ew-resize; }
 :global(body.tlv-resizing *) { cursor: ew-resize !important; }
-.tlv__track--target { background-color: var(--accent-tint); }
 .tlv__ghost--move { z-index: 2; }
 .tlv__ghost--invalid { border-color: var(--danger); background: transparent; }
 .tlv__draft { position: absolute; top: 4px; height: 28px; box-sizing: border-box; border: 1.5px dashed var(--entity-event); border-radius: var(--radius-md); opacity: 0.7; cursor: grab; touch-action: none; }
@@ -688,7 +693,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__draft-edge--right { right: 0; }
 .tlv__drag-tip { position: fixed; z-index: 10; padding: 2px 8px; border-radius: var(--radius-md); background: var(--ink); color: var(--surface-0); font-family: var(--font-mono); font-size: 11px; line-height: 16px; white-space: nowrap; pointer-events: none; }
 .tlv__ev[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.tlv__ghost { position: absolute; top: 2px; bottom: 2px; display: flex; align-items: center; justify-content: center; border: 1.5px dashed var(--accent-text); border-radius: var(--radius-md); background: var(--accent-tint); pointer-events: none; }
+.tlv__ghost { position: absolute; top: 4px; height: 28px; display: flex; align-items: center; justify-content: center; border: 1.5px dashed var(--accent-text); border-radius: var(--radius-md); background: var(--accent-tint); pointer-events: none; }
 .tlv__hint { color: var(--accent-text); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
 .tlv__mark { display: inline-block; width: 8px; height: 8px; background: var(--entity-event); }
 .tlv__ev.tlv__ev--point { width: 28px; height: 28px; padding: 0; border: 0; background: transparent; box-shadow: none; overflow: visible; justify-content: center; }

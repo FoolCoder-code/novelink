@@ -166,6 +166,27 @@ describe('TimelineBlock', () => {
     })
   })
 
+  describe('drag preview', () => {
+    beforeEach(() => {
+      HTMLElement.prototype.setPointerCapture = vi.fn()
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 5000, top: 0, bottom: 5000, x: 0, y: 0, width: 5000, height: 5000, toJSON: () => ({}) } as DOMRect)
+    })
+    afterEach(() => vi.restoreAllMocks())
+
+    it('keeps the preview of a moved event one row tall, on the row the event holds', async () => {
+      useTimelineLayoutStore().setRowPitch(30)
+      const end: EventDate = { year: 2025, month: 3, day: 5, hour: null }
+      const range = (id: string): EffectiveEvent => ({ ...ev(id, id, day, 'l1'), event: { ...ev(id, id, day, 'l1').event, end } })
+      const wrapper = mountBlock({ events: [range('a'), range('b'), range('c')] })
+      const chip = wrapper.find('[data-event-id="b"]').element
+      chip.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: 100, clientY: 10 }))
+      chip.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, cancelable: true, button: 0, clientX: 140, clientY: 10 }))
+      await nextTick()
+      expect(wrapper.find('.tlv__ghost--move').attributes('style')).toContain('top: 34px')
+      wrapper.unmount()
+    })
+  })
+
   describe('draft ghost drag', () => {
     const YEAR_PX = pxPerYear('year', GREGORIAN)
     const at = (year: number, month: number | null = null): EventDate => ({ year, month, day: null, hour: null })
