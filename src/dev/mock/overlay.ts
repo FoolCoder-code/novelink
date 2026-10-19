@@ -126,7 +126,7 @@ export function effectiveEvent(world: SampleWorld, overlay: Overlay, entry: Even
   const fields = world.scope === 'project' && entry.source === 'group' ? overlay.eventFields.get(entry.id) ?? {} : {}
   const pick = <T>(field: string, base: T): T => (field in fields ? (fields[field] as T) : base)
   const overriddenFields = Object.keys(fields)
-  const event: Event = { rulesetId: null,
+  const event: Event = { rulesetId: 'gregorian',
     id: entry.id,
     title: pick('title', entry.name),
     laneId: pick('laneId', entry.laneId),

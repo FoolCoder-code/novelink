@@ -121,11 +121,18 @@ describe('mock invoke', () => {
     expect(rows[1]!.displayText).toBe('商會信差')
   })
 
+  it('rejects an event without a calendar, as the backend does', async () => {
+    await expect(
+      invoke('event_create', { input: { title: '無曆法', laneId: null, start: null, end: null, precision: null } }),
+    ).rejects.toMatchObject({ code: 'invalid', message: 'event calendar is required 事件需要曆法' })
+  })
+
   it('fills empty event date parts the way the backend does', async () => {
     const created = (await invoke('event_create', {
       input: {
         title: '建立',
         laneId: null,
+        rulesetId: 'gregorian',
         start: { year: 417, month: null, day: null, hour: null },
         end: null,
         precision: 'year',

@@ -478,7 +478,11 @@ const BASE_HANDLERS: Record<string, Handler> = {
   alias_options: (args, world) => world.aliasOptions[arg<string>(args, 'entryId')] ?? [],
   entry_derived_aliases: (args, world) => world.derivedAliases[arg<string>(args, 'entryId')] ?? [],
 
-  event_create: (args) => eventFromInput('ev-new', arg<EventInput>(args, 'input')),
+  event_create: (args) => {
+    const input = arg<EventInput>(args, 'input')
+    if (!input.rulesetId) throw { code: 'invalid', message: 'event calendar is required 事件需要曆法' } satisfies MockIpcError
+    return eventFromInput('ev-new', input)
+  },
   event_update: (args, world) => ({
     ...eventFromInput(arg<string>(args, 'id'), arg<EventInput>(args, 'input'), requireEvent(world, arg<string>(args, 'id')).event),
     moved: [],
