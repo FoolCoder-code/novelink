@@ -30,6 +30,7 @@ pub fn run() {
             commands::registry::registry_archive,
             commands::registry::registry_forget_project,
             commands::registry::registry_forget_group,
+            commands::registry::registry_delete_group,
             commands::registry::settings_list,
             commands::registry::setting_get,
             commands::registry::setting_set,
