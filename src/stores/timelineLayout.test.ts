@@ -15,17 +15,20 @@ beforeEach(() => {
 })
 
 describe('row pitch options', () => {
-  it('offers 0 for the tightest rows and the 48 to 80px pitches, with the 56px default', () => {
-    expect(ROW_PITCHES).toEqual([0, 48, 52, 56, 60, 64, 72, 80])
+  it('offers a 2px gap on range rows as the tightest rows, then the 48 to 80px pitches, with the 56px default', () => {
+    expect(ROW_PITCHES).toEqual([30, 48, 52, 56, 60, 64, 72, 80])
     expect(DEFAULT_ROW_PITCH).toBe(56)
   })
 
   it.each([
     ['56', 56],
-    ['0', 0],
     ['80', 80],
   ])('reads the saved JSON %j as %d', (raw, pitch) => {
     expect(parseRowPitch(raw)).toBe(pitch)
+  })
+
+  it('migrates a saved 0, the old tightest option, to the new 2px option', () => {
+    expect(parseRowPitch('0')).toBe(30)
   })
 
   it.each([null, '', 'abc', '5', '1000', '-4', '"56"', 'null', '{', '[56]'])('falls back to the default for %j', (raw) => {
@@ -64,11 +67,11 @@ describe('useTimelineLayoutStore', () => {
     expect(store.rowPitch).toBe(64)
   })
 
-  it('keeps a saved zero', async () => {
+  it('migrates a saved zero to the 2px option when loaded', async () => {
     vi.mocked(getSetting).mockResolvedValue('0')
     const store = useTimelineLayoutStore()
     await store.load()
-    expect(store.rowPitch).toBe(0)
+    expect(store.rowPitch).toBe(30)
   })
 
   it('converts the v2 gap when the new key is missing, and does not write it back', async () => {

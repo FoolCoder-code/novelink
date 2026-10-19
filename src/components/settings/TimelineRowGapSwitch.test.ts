@@ -20,7 +20,7 @@ const radios = (w: ReturnType<typeof mount>) => w.findAll('[role="radio"]')
 describe('TimelineRowGapSwitch', () => {
   it('renders one radio per gap in a labelled radiogroup, with the default checked', () => {
     const wrapper = mount(TimelineRowGapSwitch)
-    expect(radios(wrapper).map((r) => r.text())).toEqual(['0px', '48px', '52px', '56px', '60px', '64px', '72px', '80px'])
+    expect(radios(wrapper).map((r) => r.text())).toEqual(['2px', '48px', '52px', '56px', '60px', '64px', '72px', '80px'])
     expect(wrapper.get('[role="radiogroup"]').attributes('aria-labelledby')).toBeTruthy()
     expect(radios(wrapper)[3]!.attributes('aria-checked')).toBe('true')
     expect(radios(wrapper)[3]!.attributes('tabindex')).toBe('0')
@@ -39,7 +39,7 @@ describe('TimelineRowGapSwitch', () => {
     const wrapper = mount(TimelineRowGapSwitch)
     const store = useTimelineLayoutStore()
     await radios(wrapper)[7]!.trigger('keydown', { key: 'ArrowRight' })
-    expect(store.rowPitch).toBe(0)
+    expect(store.rowPitch).toBe(30)
     await radios(wrapper)[0]!.trigger('keydown', { key: 'ArrowLeft' })
     expect(store.rowPitch).toBe(80)
   })
@@ -56,7 +56,7 @@ describe('TimelineRowGapSwitch', () => {
     const preview = () => wrapper.get('.nl-row-gap__preview').element as HTMLElement
     expect(preview().style.gap).toBe('28px')
     await radios(wrapper)[0]!.trigger('click')
-    expect(preview().style.gap).toBe('0px')
+    expect(preview().style.gap).toBe('2px')
     await radios(wrapper)[5]!.trigger('click')
     expect(preview().style.gap).toBe('36px')
   })
