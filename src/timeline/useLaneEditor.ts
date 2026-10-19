@@ -139,7 +139,7 @@ export function useLaneEditor(deps: LaneEditorDeps) {
     const name = laneName(id)
     const ok = await confirm.ask({
       title: labelNow('刪除軌道', 'Delete lane'),
-      text: labelNow(`刪除「${name}」？軌道上的事件會變成未分軌。`, `Delete "${name}"? Its events become unlaned.`),
+      text: labelNow(`刪除「${name}」？軌道上的事件會變成未分軌。`, `Delete "${name}"? Its events become No lane.`),
       confirmLabel: labelNow('刪除', 'Delete'),
       danger: true,
     })

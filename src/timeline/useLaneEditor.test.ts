@@ -123,9 +123,10 @@ describe('useLaneEditor', () => {
   it('deletes a confirmed lane and unhides it', async () => {
     const { deps, editor } = setup()
     deps.hiddenLanes.value = ['a', 'b']
-    vi.spyOn(useConfirmStore(), 'ask').mockResolvedValue(true)
+    const ask = vi.spyOn(useConfirmStore(), 'ask').mockResolvedValue(true)
     await editor.removeLane('a')
 
+    expect(ask.mock.calls[0][0].text).toContain('Its events become No lane.')
     expect(deleteLane).toHaveBeenCalledWith('a')
     expect(deps.hiddenLanes.value).toEqual(['b'])
   })
