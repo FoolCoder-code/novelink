@@ -64,6 +64,7 @@ pub struct EventInput {
     pub scene_id: Option<String>,
     pub description: Option<String>,
     pub image: Option<String>,
+    #[serde(default)]
     pub participants: Vec<String>,
 }
 
@@ -626,8 +627,8 @@ fn set_own_value(
     Ok(())
 }
 
-/// Writes every editable field of an own event. Caller owns the transaction.
-fn write_fields(tx: &Connection, entry_id: &str, slots: &Slots, input: &EventInput) -> Result<()> {
+/// Writes the schedule and lane of an own event. Caller owns the transaction.
+fn write_schedule(tx: &Connection, entry_id: &str, slots: &Slots, input: &EventInput) -> Result<()> {
     let range = DateRange {
         start: input.start.clone(),
         end: input.end.clone(),
@@ -635,6 +636,12 @@ fn write_fields(tx: &Connection, entry_id: &str, slots: &Slots, input: &EventInp
         ruleset_id: None,
     };
     set_own_value(tx, entry_id, required(&slots.when)?, Some(to_json(&range)?))?;
+    set_placement(tx, entry_id, input.lane_id.as_deref())
+}
+
+/// Writes every field of a new own event. Caller owns the transaction.
+fn write_fields(tx: &Connection, entry_id: &str, slots: &Slots, input: &EventInput) -> Result<()> {
+    write_schedule(tx, entry_id, slots, input)?;
     let mut seen = HashSet::new();
     let participants: Vec<&String> = input
         .participants
@@ -650,8 +657,7 @@ fn write_fields(tx: &Connection, entry_id: &str, slots: &Slots, input: &EventInp
     let place = input.location_entry_id.as_ref().map(to_json).transpose()?;
     set_own_value(tx, entry_id, required(&slots.place)?, place)?;
     let description = input.description.as_ref().map(to_json).transpose()?;
-    set_own_value(tx, entry_id, required(&slots.description)?, description)?;
-    set_placement(tx, entry_id, input.lane_id.as_deref())
+    set_own_value(tx, entry_id, required(&slots.description)?, description)
 }
 
 pub fn create_event(conn: &Connection, input: &EventInput) -> Result<Event> {
@@ -679,7 +685,8 @@ pub fn update_event(conn: &Connection, id: &str, input: &EventInput) -> Result<E
     let slots = event_entry(&tx, id)?.1;
     let before = event_when(&tx, id)?;
     set_entry_name_in(&tx, id, &input.title)?;
-    write_fields(&tx, id, &slots, input)?;
+    // The timeline panel sends no participants, place or description, so they stay as stored.
+    write_schedule(&tx, id, &slots, input)?;
     touch_entry(&tx, id)?;
     let after = event_when(&tx, id)?;
     let Propagation { moved, blocked } = propagate_when(&tx, id, &before, &after)?;
@@ -980,6 +987,45 @@ mod tests {
     }
 
     #[test]
+    fn update_keeps_participants_place_and_description() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _, _) = fresh_group(dir.path());
+        let lane = create_lane(&conn, "Main", "circle", None).unwrap();
+        let ann = create_entry(&conn, &character_type(&conn), Some("Ann"))
+            .unwrap()
+            .id;
+        let place = create_entry(&conn, &character_type(&conn), Some("Hall"))
+            .unwrap()
+            .id;
+        let id = create_event(
+            &conn,
+            &EventInput {
+                lane_id: Some(lane.id.clone()),
+                location_entry_id: Some(place.clone()),
+                description: Some("desc".into()),
+                participants: vec![ann.clone()],
+                ..scheduled("Battle", date(1850, Some(6), Some(2)))
+            },
+        )
+        .unwrap()
+        .id;
+        update_event(
+            &conn,
+            &id,
+            &EventInput {
+                title: "Renamed".into(),
+                ..scheduled("Battle", date(1851, Some(1), Some(1)))
+            },
+        )
+        .unwrap();
+        let kept = get_event(&conn, &id).unwrap();
+        assert_eq!(kept.title, "Renamed");
+        assert_eq!(kept.participants, [ann]);
+        assert_eq!(kept.location_entry_id, Some(place));
+        assert_eq!(kept.description.as_deref(), Some("desc"));
+    }
+
+    #[test]
     fn own_event_round_trip_keeps_every_field() {
         let dir = tempfile::tempdir().unwrap();
         let (conn, _, _) = fresh_group(dir.path());
@@ -1083,21 +1129,17 @@ mod tests {
     }
 
     #[test]
-    fn update_renames_and_replaces_fields() {
+    fn update_renames_and_reschedules() {
         let dir = tempfile::tempdir().unwrap();
         let (conn, _, _) = fresh_group(dir.path());
         let created = create_event(&conn, &input("Old")).unwrap();
         let updated = update_event(
             &conn,
             &created.id,
-            &EventInput {
-                description: Some("new".into()),
-                ..scheduled("New", date(1200, None, None)).with_precision(Precision::Year)
-            },
+            &scheduled("New", date(1200, None, None)).with_precision(Precision::Year),
         )
         .unwrap();
         assert_eq!(updated.event.title, "New");
-        assert_eq!(updated.event.description.as_deref(), Some("new"));
         assert_eq!(updated.event.start, Some(filled(1200, None, None)));
         assert_eq!(
             crate::db::entries::get_entry(&conn, &created.id)
@@ -1490,7 +1532,7 @@ mod tests {
     }
 
     #[test]
-    fn participants_keep_first_occurrence_order_and_replace_on_update() {
+    fn participants_keep_first_occurrence_order_and_survive_update() {
         let dir = tempfile::tempdir().unwrap();
         let (conn, _, _) = fresh_group(dir.path());
         let a = create_entry(&conn, &character_type(&conn), Some("A"))
@@ -1508,16 +1550,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(created.participants, vec![b.clone(), a.clone()]);
-        let updated = update_event(
-            &conn,
-            &created.id,
-            &EventInput {
-                participants: vec![a.clone(), a.clone()],
-                ..input("E")
-            },
-        )
-        .unwrap();
-        assert_eq!(updated.event.participants, vec![a]);
+        let updated = update_event(&conn, &created.id, &input("E")).unwrap();
+        assert_eq!(updated.event.participants, vec![b, a]);
     }
 
     #[test]
