@@ -8,7 +8,9 @@ import { useToastStore } from '@/stores/toast'
 import type { FieldProps } from '../types'
 import DateRangeField from './DateRangeField.vue'
 
-const gregorian: EffectiveRuleset = { offsetHours: 0, yearHours: 0,
+const gregorian: EffectiveRuleset = {
+  offsetHours: 0,
+  yearHours: 0,
   id: 'gregorian',
   name: '公曆 Gregorian',
   hoursPerDay: 24,
@@ -18,9 +20,18 @@ const gregorian: EffectiveRuleset = { offsetHours: 0, yearHours: 0,
   months: [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31].map((days, i) => ({ name: `${i + 1}月`, days })),
 }
 
+const moon: EffectiveRuleset = {
+  ...gregorian,
+  id: 'moon',
+  name: '月曆 Moon',
+  leap: 'none',
+  origin: 'project',
+  months: [{ name: 'Moon', days: 30 }, { name: 'Sun', days: 10 }],
+}
+
 beforeEach(() => {
   setActivePinia(createPinia())
-  useCalendarStore().rulesets = [gregorian]
+  useCalendarStore().rulesets = [gregorian, moon]
 })
 
 type Wrapper = VueWrapper<InstanceType<typeof DateRangeField>>
@@ -29,15 +40,19 @@ function mountField(modelValue: DateRangeValue | null = null, props: Partial<Fie
   return mount(DateRangeField, { props: { modelValue, options: {}, inputId: 'when', ...props } })
 }
 
-const PARTS = { year: 0, month: 1, day: 2, hour: 3 } as const
-
-/** A date part input. Start parts come first in the DOM, then end parts. */
-function part(wrapper: Wrapper, side: 'start' | 'end', name: keyof typeof PARTS): DOMWrapper<HTMLInputElement> {
-  return wrapper.findAll('input.tef__num')[(side === 'start' ? 0 : 4) + PARTS[name]] as DOMWrapper<HTMLInputElement>
+/** The year input of a side: start first, then end. */
+function yearInput(wrapper: Wrapper, side: 'start' | 'end'): DOMWrapper<HTMLInputElement> {
+  return wrapper.findAll('fieldset.vdr__side input')[side === 'start' ? 0 : 1] as DOMWrapper<HTMLInputElement>
 }
 
-async function type(wrapper: Wrapper, side: 'start' | 'end', name: keyof typeof PARTS, text: string) {
-  await part(wrapper, side, name).setValue(text)
+/** The month wheel of a side: start first, then end. */
+function wheel(wrapper: Wrapper, side: 'start' | 'end'): DOMWrapper<SVGElement> {
+  return wrapper.findAll('svg.mw')[side === 'start' ? 0 : 1] as DOMWrapper<SVGElement>
+}
+
+async function typeYear(wrapper: Wrapper, side: 'start' | 'end', text: string) {
+  await yearInput(wrapper, side).setValue(text)
+  await yearInput(wrapper, side).trigger('keydown', { key: 'Enter' })
 }
 
 function emitted(wrapper: Wrapper): unknown[] {
@@ -49,9 +64,9 @@ function status(): string {
 }
 
 describe('DateRangeField', () => {
-  it('edits both ends as inputs, with no precision control', () => {
+  it('edits both ends with the composed picker, with no precision control', () => {
     const wrapper = mountField()
-    expect(wrapper.findAll('input.tef__num')).toHaveLength(8)
+    expect(wrapper.findAll('fieldset.vdr__side')).toHaveLength(2)
     expect(wrapper.find('select').exists()).toBe(false)
     expect(wrapper.get('input#when').element.tagName).toBe('INPUT')
   })
@@ -62,99 +77,68 @@ describe('DateRangeField', () => {
       end: { year: 418, month: null, day: null, hour: null },
       precision: 'day',
     })
-    expect(part(wrapper, 'start', 'year').element.value).toBe('417')
-    expect(part(wrapper, 'start', 'day').element.value).toBe('2')
-    expect(part(wrapper, 'end', 'year').element.value).toBe('418')
-    expect(part(wrapper, 'end', 'month').element.value).toBe('')
+    expect(yearInput(wrapper, 'start').element.value).toBe('417')
+    expect(yearInput(wrapper, 'end').element.value).toBe('418')
   })
 
-  it('emits the range with the finest precision when precision follows the fields', async () => {
+  it('emits the range with the finest precision as the fields fill', async () => {
     const wrapper = mountField()
-    await type(wrapper, 'start', 'year', '417')
-    await type(wrapper, 'start', 'month', '3')
-    await type(wrapper, 'start', 'day', '2')
-    expect(emitted(wrapper).at(-1)).toEqual({
-      start: { year: 417, month: 3, day: 2, hour: null },
-      end: null,
-      precision: 'day',
-    })
-  })
-
-  it('derives the precision from the filled fields again after an edit', async () => {
-    const wrapper = mountField({ start: { year: 417, month: null, day: null, hour: null }, end: null, precision: 'year' })
-    await type(wrapper, 'start', 'month', '3')
-    expect(emitted(wrapper).at(-1)).toMatchObject({ precision: 'month' })
+    await typeYear(wrapper, 'start', '417')
+    expect(emitted(wrapper).at(-1)).toEqual({ start: { year: 417, month: null, day: null, hour: null }, end: null, precision: 'year' })
+    await wheel(wrapper, 'start').trigger('keydown', { key: 'ArrowRight' })
+    expect(emitted(wrapper).at(-1)).toMatchObject({ start: { year: 417, month: 2 }, precision: 'month' })
   })
 
   it('keeps the stored ruleset id when the range is edited', async () => {
-    const wrapper = mountField({
-      start: { year: 417, month: null, day: null, hour: null },
-      end: null,
-      precision: 'year',
-      rulesetId: 'gregorian',
-    })
-    await type(wrapper, 'start', 'year', '418')
+    const wrapper = mountField({ start: { year: 417, month: null, day: null, hour: null }, end: null, precision: 'year', rulesetId: 'gregorian' })
+    await typeYear(wrapper, 'start', '418')
     expect(emitted(wrapper).at(-1)).toMatchObject({ rulesetId: 'gregorian', start: { year: 418 } })
   })
 
-  it('emits an empty range when the start is cleared', async () => {
-    const wrapper = mountField({
-      start: { year: 417, month: null, day: null, hour: null },
-      end: null,
-      precision: 'year',
-    })
-    await type(wrapper, 'start', 'year', '')
-    expect(emitted(wrapper).at(-1)).toEqual({ start: null, end: null, precision: null })
+  it('draws the months of the stored calendar', () => {
+    const wrapper = mountField({ start: { year: 417, month: 1, day: null, hour: null }, end: null, precision: 'month', rulesetId: 'moon' })
+    expect(wheel(wrapper, 'start').findAll('[role="radio"]')).toHaveLength(2)
   })
 
-  it('flags an end before the start, shows the message in the status bar, and emits nothing', async () => {
-    const wrapper = mountField({
-      start: { year: 417, month: 3, day: 2, hour: null },
-      end: null,
-      precision: 'day',
-    })
+  it('clamps the day to a shorter month and emits the clamped range', async () => {
+    const wrapper = mountField({ start: { year: 417, month: 1, day: 31, hour: null }, end: null, precision: 'day' })
+    await wheel(wrapper, 'start').trigger('keydown', { key: 'ArrowRight' })
+    expect(emitted(wrapper).at(-1)).toMatchObject({ start: { month: 2, day: 28 } })
+  })
+
+  it('keeps an end before the start on screen, emits nothing, and sets one status message', async () => {
+    const wrapper = mountField({ start: { year: 417, month: 3, day: 2, hour: null }, end: null, precision: 'day' })
     const before = emitted(wrapper).length
-    await type(wrapper, 'end', 'year', '416')
-    expect(part(wrapper, 'end', 'year').attributes('aria-invalid')).toBe('true')
+    await typeYear(wrapper, 'end', '416')
+    expect(yearInput(wrapper, 'end').attributes('aria-invalid')).toBe('true')
+    expect(yearInput(wrapper, 'end').element.value).toBe('416')
     expect(emitted(wrapper)).toHaveLength(before)
-    expect(status()).toContain('結束不能早於開始')
+    expect(status()).toBe('結束早於開始 End is before start')
   })
 
-  it('flags a day beyond the calendar month and emits nothing', async () => {
-    const wrapper = mountField({ start: { year: 417, month: null, day: null, hour: null }, end: null, precision: 'year' })
-    await type(wrapper, 'start', 'month', '2')
-    const before = emitted(wrapper).length
-    await type(wrapper, 'start', 'day', '30')
-    expect(part(wrapper, 'start', 'day').attributes('aria-invalid')).toBe('true')
-    expect(emitted(wrapper)).toHaveLength(before)
-    expect(status()).toContain('日超出此月天數')
-  })
-
-  it('clears the flag and emits again once the value is valid', async () => {
-    const wrapper = mountField({ start: { year: 417, month: null, day: null, hour: null }, end: null, precision: 'year' })
-    await type(wrapper, 'start', 'month', '2')
-    await type(wrapper, 'start', 'day', '30')
-    await type(wrapper, 'start', 'day', '28')
-    expect(part(wrapper, 'start', 'day').attributes('aria-invalid')).not.toBe('true')
-    expect(emitted(wrapper).at(-1)).toMatchObject({ start: { year: 417, month: 2, day: 28 } })
+  it('stores the range again once the end is no longer before the start', async () => {
+    const wrapper = mountField({ start: { year: 417, month: 3, day: 2, hour: null }, end: null, precision: 'day' })
+    await typeYear(wrapper, 'end', '416')
+    await typeYear(wrapper, 'end', '418')
+    expect(yearInput(wrapper, 'end').attributes('aria-invalid')).not.toBe('true')
+    expect(emitted(wrapper).at(-1)).toMatchObject({ end: { year: 418 } })
   })
 
   it('shows a range that the value changes to from outside', async () => {
     const wrapper = mountField()
     await wrapper.setProps({ modelValue: { start: { year: 500, month: null, day: null, hour: null }, end: null, precision: 'year' } })
-    expect(part(wrapper, 'start', 'year').element.value).toBe('500')
+    expect(yearInput(wrapper, 'start').element.value).toBe('500')
   })
 
-  it('disables every input for an inherited range', () => {
-    const wrapper = mountField(
-      { start: { year: 417, month: null, day: null, hour: null }, end: null, precision: 'year' },
-      { disabled: true },
-    )
+  it('disables every control for an inherited range', () => {
+    const wrapper = mountField({ start: { year: 417, month: null, day: null, hour: null }, end: null, precision: 'year' }, { disabled: true })
     for (const input of wrapper.findAll('input')) expect(input.attributes('disabled')).toBeDefined()
+    for (const button of wrapper.findAll('button')) expect(button.attributes('disabled')).toBeDefined()
   })
 
-  it('shows empty parts when the range is not set', () => {
+  it('shows the minimum year, dimmed, when the range is not set', () => {
     const wrapper = mountField(null)
-    for (const input of wrapper.findAll<HTMLInputElement>('input.tef__num')) expect(input.element.value).toBe('')
+    expect(yearInput(wrapper, 'start').element.value).toBe('0')
+    expect(yearInput(wrapper, 'start').classes()).toContain('is-dim')
   })
 })

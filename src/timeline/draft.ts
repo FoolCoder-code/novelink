@@ -65,11 +65,11 @@ export function draftFromEvent(event: Event): EventDraft {
   }
 }
 
-function dateDraft(date: EventDate | null): DateDraft {
+export function dateDraft(date: EventDate | null): DateDraft {
   return date ? { ...date } : { ...EMPTY_DATE }
 }
 
-function toDate(draft: DateDraft): EventDate | null {
+export function toDate(draft: DateDraft): EventDate | null {
   if (draft.year === null) return null
   return { year: draft.year, month: draft.month, day: draft.day, hour: draft.hour }
 }
@@ -105,22 +105,27 @@ function dateIssue(date: DateDraft, field: 'start' | 'end'): DraftIssue | null {
 /** The first problem in a draft, in form order. Mirrors the backend rules in `events::validate`. */
 export function draftIssue(draft: EventDraft): DraftIssue | null {
   if (draft.title.trim() === '') return { field: 'title', zh: '標題不可為空', en: 'Title is required' }
-  const unscheduled = draft.start.year === null
-  if (unscheduled && draft.end.year !== null) {
+  return dateRangeIssue(draft.start, draft.end, draft.precision)
+}
+
+/** The first problem in a start, end and precision, in form order. Used by the date pickers too. */
+export function dateRangeIssue(start: DateDraft, end: DateDraft, precision: Precision | null): DraftIssue | null {
+  const unscheduled = start.year === null
+  if (unscheduled && end.year !== null) {
     return { field: 'end', zh: '未排程事件不能有結束日期', en: 'An unscheduled event has no end date' }
   }
-  const startIssue = dateIssue(draft.start, 'start')
+  const startIssue = dateIssue(start, 'start')
   if (startIssue) return startIssue
   if (unscheduled) return null
-  const start = toDate(draft.start)!
-  if (draft.precision !== null && !precisionFits(draft.precision, start)) {
+  const startDate = toDate(start)!
+  if (precision !== null && !precisionFits(precision, startDate)) {
     return { field: 'precision', zh: '精度不能細於已填的日期欄位', en: 'Precision cannot be finer than the date fields' }
   }
-  const endIssue = dateIssue(draft.end, 'end')
+  const endIssue = dateIssue(end, 'end')
   if (endIssue) return endIssue
-  if (draft.end.year === null) return null
-  if (compareDates(toDate(draft.end)!, start) < 0) {
-    return { field: 'end', zh: '結束不能早於開始', en: 'End cannot be before start' }
+  if (end.year === null) return null
+  if (compareDates(toDate(end)!, startDate) < 0) {
+    return { field: 'end', zh: '結束早於開始', en: 'End is before start' }
   }
   return null
 }

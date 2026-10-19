@@ -1,0 +1,167 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import type { Ruleset } from '@/db/calendar'
+import type { DateRangeValue } from '@/db/slots'
+import { useLabel } from '@/i18n/label'
+import { useToastStore } from '@/stores/toast'
+import { compareDates, finestPrecision } from '@/timeline/date'
+import { dateDraft, dateRangeIssue, toDate, type DateDraft } from '@/timeline/draft'
+import { absoluteHours, daysIn } from '@/timeline/rulesetMath'
+import MonthWheel from './MonthWheel.vue'
+import RangeBar from './RangeBar.vue'
+import Ruler from './Ruler.vue'
+import YearField from './YearField.vue'
+import { clampDay } from './logic'
+
+type Side = 'start' | 'end'
+
+const props = defineProps<{
+  modelValue: DateRangeValue
+  /** The event's calendar. Its months, day counts and hours bound the pickers. */
+  ruleset: Ruleset
+  /** Id of the start year input, so a visible label can point at it. */
+  inputId?: string
+  invalidStart?: boolean
+  invalidEnd?: boolean
+  disabled?: boolean
+  locked?: boolean
+}>()
+
+const emit = defineEmits<{ 'update:modelValue': [value: DateRangeValue] }>()
+const label = useLabel()
+const toast = useToastStore()
+
+const start = computed(() => dateDraft(props.modelValue.start))
+const end = computed(() => dateDraft(props.modelValue.end))
+const startHours = computed(() => hoursOf(start.value))
+const endHours = computed(() => hoursOf(end.value))
+const endBeforeStart = computed(() => dateRangeIssue(start.value, end.value, null)?.field === 'end')
+
+/** Hours from the shared origin, or null while the year is empty. */
+function hoursOf(parts: DateDraft): number | null {
+  return parts.year === null ? null : absoluteHours(props.ruleset, props.ruleset.offsetHours, { ...parts, year: parts.year })
+}
+
+function date(which: Side): DateDraft {
+  return which === 'start' ? start.value : end.value
+}
+
+/** Zero-based month index, kept inside the ruleset. An empty month reads as the first. */
+function monthIndex(month: number | null): number {
+  return Math.min(Math.max((month ?? 1) - 1, 0), props.ruleset.months.length - 1)
+}
+
+function dayCount(parts: DateDraft): number {
+  return daysIn(props.ruleset, monthIndex(parts.month), parts.year)
+}
+
+/** Parts after a pick on a finer one: the empty coarser parts take their shown minimum. */
+function fillCoarser(parts: DateDraft): DateDraft {
+  const day = parts.day ?? (parts.hour !== null ? 1 : null)
+  const month = parts.month ?? (day !== null ? 1 : null)
+  return { year: parts.year, month, day, hour: parts.hour }
+}
+
+function valueOf(startParts: DateDraft, endParts: DateDraft): DateRangeValue {
+  const startDate = toDate(startParts)
+  const value: DateRangeValue = {
+    start: startDate,
+    end: toDate(endParts),
+    precision: startDate ? finestPrecision(startDate) : null,
+  }
+  if (props.modelValue.rulesetId !== undefined) value.rulesetId = props.modelValue.rulesetId
+  return value
+}
+
+/** A side is inert while the start is unscheduled, and the end follows that rule. */
+function sideOff(which: Side): boolean {
+  return Boolean(props.disabled) || (which === 'end' && start.value.year === null)
+}
+
+/** The parts of a side are inert until its year is set. */
+function partsOff(which: Side): boolean {
+  return sideOff(which) || date(which).year === null
+}
+
+function flagged(which: Side): boolean {
+  return which === 'start' ? Boolean(props.invalidStart) : Boolean(props.invalidEnd) || endBeforeStart.value
+}
+
+/** Applies one pick to a side. Clamps the day, moves the end when the start passes it, and says so when the end is before the start. */
+function pick(which: Side, patch: Partial<DateDraft>) {
+  const next = fillCoarser({ ...date(which), ...patch })
+  if (next.day !== null) next.day = clampDay(next.day, dayCount(next))
+  let nextStart = start.value
+  let nextEnd = end.value
+  if (which === 'start') {
+    nextStart = next
+    if (end.value.year !== null && compareDates(toDate(next)!, toDate(end.value)!) > 0) nextEnd = { ...next }
+  } else {
+    nextEnd = next
+  }
+  const issue = dateRangeIssue(nextStart, nextEnd, null)
+  if (issue?.field === 'end') toast.push(label(issue.zh, issue.en))
+  emit('update:modelValue', valueOf(nextStart, nextEnd))
+}
+
+const SIDES: { which: Side; zh: string; en: string }[] = [
+  { which: 'start', zh: '開始', en: 'Start' },
+  { which: 'end', zh: '結束', en: 'End' },
+]
+</script>
+
+<template>
+  <div class="vdr" :class="{ 'is-off': disabled || locked }">
+    <div class="vdr__sides">
+      <fieldset v-for="side in SIDES" :key="side.which" class="vdr__side">
+        <legend class="nl-label">{{ label(side.zh, side.en) }}</legend>
+        <YearField
+          :model-value="date(side.which).year"
+          :input-id="side.which === 'start' ? inputId : undefined"
+          :invalid="flagged(side.which)"
+          :disabled="sideOff(side.which)"
+          :locked="locked"
+          @update:model-value="pick(side.which, { year: $event })"
+        />
+        <div class="vdr__dials">
+          <MonthWheel
+            :months="ruleset.months"
+            :model-value="date(side.which).month === null ? null : monthIndex(date(side.which).month)"
+            :disabled="partsOff(side.which)"
+            :locked="locked"
+            @update:model-value="pick(side.which, { month: $event + 1 })"
+          />
+          <div class="vdr__rules">
+            <Ruler
+              :caption="label('日', 'Day')"
+              :first="1"
+              :count="dayCount(date(side.which))"
+              :model-value="date(side.which).day"
+              :disabled="partsOff(side.which)"
+              :locked="locked"
+              @update:model-value="pick(side.which, { day: $event })"
+            />
+            <Ruler
+              :caption="label('時', 'Hour')"
+              :first="0"
+              :count="ruleset.hoursPerDay"
+              :model-value="date(side.which).hour"
+              :disabled="partsOff(side.which)"
+              :locked="locked"
+              @update:model-value="pick(side.which, { hour: $event })"
+            />
+          </div>
+        </div>
+      </fieldset>
+    </div>
+    <RangeBar :start-hours="startHours" :end-hours="endHours" :invalid="flagged('end')" />
+  </div>
+</template>
+
+<style scoped>
+.vdr { display: grid; gap: var(--space-3); min-width: 0; }
+.vdr__sides { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
+.vdr__side { display: grid; gap: var(--space-2); align-content: start; min-width: 0; margin: 0; padding: 0; border: 0; }
+.vdr__dials { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.vdr__rules { display: grid; flex: 1 1 200px; gap: var(--space-2); min-width: 0; }
+</style>
