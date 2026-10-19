@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
 import type { EffectiveEvent, EventDate, Event, Lane, Precision } from '@/api/timeline'
+import type { Ruleset } from '@/db/calendar'
+import { useCalendarStore } from '@/stores/calendar'
 import { MAX_YEAR, rangeIssue } from './drag'
 import { ghostSpan } from './ghost'
+import { GREGORIAN } from './rulesetMath'
 import {
   draftFromEvent,
   dateRangeIssue,
@@ -38,6 +42,8 @@ function eventOf(source: EffectiveEvent['source'], overridden: string[] = []): E
   }
   return { event, source, overriddenFields: overridden as EffectiveEvent['overriddenFields'] }
 }
+
+setActivePinia(createPinia())
 
 describe('draftIssue', () => {
   it('accepts a valid scheduled draft', () => {
@@ -154,12 +160,12 @@ describe('edit routing for inherited events', () => {
 
 /**
  * Shared validation vectors. Each verdict was derived by reading `events::validate` in src-tauri/src/db/events.rs,
- * not by running it. `ok` means the backend accepts. Feb 30 and Feb 29 in common years pass, because the backend
- * checks days only against 1..=31, and the drag clamps such days before saving. The partial-end row is a TS-only rule.
+ * not by running it. `ok` means the backend accepts. Days are checked against their month's length, so Feb 30 and
+ * Feb 29 in a common year are refused. The partial-end row is a TS-only rule.
  */
 const VECTORS: { name: string; start: DateDraft; end?: DateDraft; precision?: Precision; title?: string; verdict: 'ok' | 'reject' }[] = [
-  { name: 'Feb 30', start: date(417, 2, 30), precision: 'day', verdict: 'ok' },
-  { name: 'Feb 29 in a common year', start: date(417, 2, 29), precision: 'day', verdict: 'ok' },
+  { name: 'Feb 30', start: date(417, 2, 30), precision: 'day', verdict: 'reject' },
+  { name: 'Feb 29 in a common year', start: date(417, 2, 29), precision: 'day', verdict: 'reject' },
   { name: 'Feb 29 in a leap year', start: date(416, 2, 29), precision: 'day', verdict: 'ok' },
   { name: 'negative year', start: date(-5, 6, 1), precision: 'month', verdict: 'ok' },
   { name: 'hour 24', start: date(417, 1, 1, 24), precision: 'hour', verdict: 'reject' },
@@ -257,5 +263,53 @@ describe('calendar on the draft', () => {
     const { event } = eventOf('own')
     expect(draftFromEvent({ ...event, laneId: null, rulesetId: 'moon' }).rulesetId).toBe('moon')
     expect(draftFromEvent({ ...event, laneId: null, rulesetId: null }).rulesetId).toBe('gregorian')
+  })
+})
+
+const CUSTOM: Ruleset = {
+  id: 'rs-20',
+  name: '二十時曆',
+  hoursPerDay: 20,
+  minutesPerHour: 60,
+  months: Array.from({ length: 13 }, (_, i) => ({ name: `${i + 1}月`, days: 28 })),
+  leap: 'none',
+  offsetHours: 0,
+}
+const NO_DATE: DateDraft = { year: null, month: null, day: null, hour: null }
+const at = (year: number, month: number | null, day: number | null, hour: number | null): DateDraft => ({ year, month, day, hour })
+
+describe('dateRangeIssue on a custom calendar', () => {
+  it('accepts month 13, day 28 of a 28-day month and hour 19', () => {
+    expect(dateRangeIssue(at(417, 13, 28, 19), NO_DATE, null, CUSTOM)).toBeNull()
+  })
+
+  it('refuses month 14, day 29 of a 28-day month and hour 20', () => {
+    expect(dateRangeIssue(at(417, 14, 1, null), NO_DATE, null, CUSTOM)?.field).toBe('start')
+    expect(dateRangeIssue(at(417, 13, 29, null), NO_DATE, null, CUSTOM)?.field).toBe('start')
+    expect(dateRangeIssue(at(417, 13, 28, 20), NO_DATE, null, CUSTOM)?.field).toBe('start')
+  })
+})
+
+describe('dateRangeIssue on Gregorian', () => {
+  it('keeps leap days, 31-day months and hours 0 to 23', () => {
+    expect(dateRangeIssue(at(416, 2, 29, null), NO_DATE, null, GREGORIAN)).toBeNull()
+    expect(dateRangeIssue(at(417, 2, 29, null), NO_DATE, null, GREGORIAN)?.field).toBe('start')
+    expect(dateRangeIssue(at(417, 4, 31, null), NO_DATE, null, GREGORIAN)?.field).toBe('start')
+    expect(dateRangeIssue(at(417, 4, 30, 23), NO_DATE, null, GREGORIAN)).toBeNull()
+    expect(dateRangeIssue(at(417, 4, 30, 24), NO_DATE, null, GREGORIAN)?.field).toBe('start')
+  })
+
+  it('refuses month 13 and treats a missing ruleset as Gregorian', () => {
+    expect(dateRangeIssue(at(417, 13, null, null), NO_DATE, null)?.zh).toBe('月份須介於 1 到 12')
+    expect(dateRangeIssue(at(417, 13, null, null), NO_DATE, null, GREGORIAN)?.zh).toBe('月份須介於 1 到 12')
+  })
+})
+
+describe('draftIssue reads the draft calendar from the store', () => {
+  it('uses the stored calendar of the draft', () => {
+    useCalendarStore().rulesets = [{ ...CUSTOM, origin: 'project', yearHours: 560 }]
+    expect(draftIssue(draftWith({ rulesetId: 'rs-20', start: at(417, 13, 28, 19) }))).toBeNull()
+    expect(draftIssue(draftWith({ rulesetId: 'rs-20', start: at(417, 14, null, null) }))?.field).toBe('start')
+    expect(draftIssue(draftWith({ start: at(417, 13, null, null) }))?.field).toBe('start')
   })
 })
