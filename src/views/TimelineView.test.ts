@@ -1701,4 +1701,11 @@ describe('TimelineView on a non-Gregorian calendar', () => {
       expect(option?.textContent).toBe('十三月 Thirteen Moons')
     })
   })
+
+  it('keeps the timeline panel from scrolling sideways and its blocks inside it', () => {
+    const css = readFileSync(join(process.cwd(), 'src/views/TimelineView.vue'), 'utf8')
+    expect(css).toMatch(/\.tlv__inspector \{[^}]*overflow-x: hidden/)
+    expect(css).toMatch(/\.tlv__inspector \{[^}]*min-width: 0/)
+    expect(css).toMatch(/\.tlv__inspector > \* \{[^}]*max-width: 100%[^}]*min-width: 0[^}]*box-sizing: border-box/)
+  })
 })

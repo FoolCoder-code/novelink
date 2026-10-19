@@ -754,7 +754,8 @@ onBeforeUnmount(() => {
 .tlv__scale-btn[aria-checked="true"] { background: var(--surface-2); color: var(--ink); box-shadow: var(--shadow-sm); }
 .tlv__body { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }
 .tlv__main { min-width: 0; min-height: 0; overflow: auto; padding: var(--space-3) var(--space-4); }
-.tlv__inspector { min-width: 0; padding: var(--space-4); overflow: auto; }
+.tlv__inspector { min-width: 0; padding: var(--space-4); overflow: auto; overflow-x: hidden; }
+.tlv__inspector > * { max-width: 100%; min-width: 0; box-sizing: border-box; }
 .tlv--dragging, .tlv--dragging * { -webkit-user-select: none; user-select: none; cursor: grabbing; }
 .tlv__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .tlv__lane-add { display: flex; flex-direction: column; gap: var(--space-3); }

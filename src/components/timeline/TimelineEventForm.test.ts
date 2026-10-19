@@ -264,4 +264,15 @@ describe('TimelineEventForm calendar', () => {
     const wrapper = mountForm('edit', emptyDraft(null, 'moon'))
     expect(wrapper.findComponent(VisualDateRange).props('ruleset').id).toBe('moon')
   })
+
+  it('keeps the form and every block inside the panel width', () => {
+    expect(formSource).toMatch(/\.tef \{[^}]*overflow-x: hidden/)
+    expect(formSource).toMatch(/\.tef \{[^}]*min-width: 0/)
+    expect(formSource).toMatch(/\.tef \{[^}]*grid-template-columns: minmax\(0, 1fr\)/)
+    expect(formSource).toMatch(/\.tef > \* \{[^}]*max-width: 100%[^}]*min-width: 0[^}]*box-sizing: border-box/)
+    expect(formSource).toMatch(/\.tef__dates \{[^}]*min-width: 0/)
+    expect(formSource).toMatch(/\.tef \.nl-input \{[^}]*box-sizing: border-box/)
+    expect(formSource).toMatch(/\.tef__lane \{[^}]*min-width: 0/)
+  })
+
 })
