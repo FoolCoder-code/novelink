@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
 import type { EffectiveEvent, EventDate, Lane } from '@/api/timeline'
 import { ordinal } from './date'
 import { emptyDraft, type DateDraft, type EventDraft } from './draft'
 import { ghostSpan } from './ghost'
 import { DEFAULT_ROW_PITCH } from './layout'
 import { pxPerYear, type Scale } from './scale'
+
+setActivePinia(createPinia())
 
 const LANES: Lane[] = [
   { rulesetId: 'gregorian', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },

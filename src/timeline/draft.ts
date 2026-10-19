@@ -1,6 +1,9 @@
 import type { EffectiveEvent, Event, EventDate, EventInput, Lane, Precision } from '@/api/timeline'
+import type { Ruleset } from '@/db/calendar'
 import { DEFAULT_RULESET_ID } from '@/db/slots'
+import { useCalendarStore } from '@/stores/calendar'
 import { compareDates, finestPrecision, precisionFits } from './date'
+import { daysIn, GREGORIAN } from './rulesetMath'
 
 /** Fields a group event can carry an override for. Same names as the backend's override list. */
 export const OVERRIDABLE_FIELDS = [
@@ -78,14 +81,8 @@ export function toDate(draft: DateDraft): EventDate | null {
   return { year: draft.year, month: draft.month, day: draft.day, hour: draft.hour }
 }
 
-const RANGES: [keyof Omit<DateDraft, 'year'>, number, number, string, string][] = [
-  ['month', 1, 12, '月份須介於 1 到 12', 'Month must be 1 to 12'],
-  ['day', 1, 31, '日須介於 1 到 31', 'Day must be 1 to 31'],
-  ['hour', 0, 23, '時須介於 0 到 23', 'Hour must be 0 to 23'],
-]
-
-/** First problem in a typed date, or null. `field` tags which form field to mark. */
-function dateIssue(date: DateDraft, field: 'start' | 'end'): DraftIssue | null {
+/** First problem in a typed date on the given calendar, or null. `field` tags which form field to mark. */
+function dateIssue(date: DateDraft, field: 'start' | 'end', ruleset: Ruleset): DraftIssue | null {
   if (date.year === null) {
     if (date.month !== null || date.day !== null || date.hour !== null) {
       return { field, zh: '未填年份時不能填月、日或時', en: 'Fill in a year before the month, day or hour' }
@@ -93,9 +90,18 @@ function dateIssue(date: DateDraft, field: 'start' | 'end'): DraftIssue | null {
     return null
   }
   if (!Number.isInteger(date.year)) return { field, zh: '年份必須為整數', en: 'Year must be a whole number' }
-  for (const [key, min, max, zh, en] of RANGES) {
-    const value = date[key]
-    if (value !== null && (!Number.isInteger(value) || value < min || value > max)) return { field, zh, en }
+  const { month, day, hour } = date
+  const monthMax = ruleset.months.length
+  if (month !== null && (!Number.isInteger(month) || month < 1 || month > monthMax)) {
+    return { field, zh: `月份須介於 1 到 ${monthMax}`, en: `Month must be 1 to ${monthMax}` }
+  }
+  const dayMax = month === null ? 31 : daysIn(ruleset, month - 1, date.year)
+  if (day !== null && (!Number.isInteger(day) || day < 1 || day > dayMax)) {
+    return { field, zh: `日須介於 1 到 ${dayMax}`, en: `Day must be 1 to ${dayMax}` }
+  }
+  const hourMax = ruleset.hoursPerDay - 1
+  if (hour !== null && (!Number.isInteger(hour) || hour < 0 || hour > hourMax)) {
+    return { field, zh: `時須介於 0 到 ${hourMax}`, en: `Hour must be 0 to ${hourMax}` }
   }
   if (date.day !== null && date.month === null) {
     return { field, zh: '填日之前須先填月', en: 'Fill in the month before the day' }
@@ -106,26 +112,36 @@ function dateIssue(date: DateDraft, field: 'start' | 'end'): DraftIssue | null {
   return null
 }
 
-/** The first problem in a draft, in form order. Mirrors the backend rules in `events::validate`. */
-export function draftIssue(draft: EventDraft): DraftIssue | null {
-  if (draft.title.trim() === '') return { field: 'title', zh: '標題不可為空', en: 'Title is required' }
-  return dateRangeIssue(draft.start, draft.end, draft.precision)
+/** The draft's calendar from the store. Undefined until it loads, which reads as Gregorian. */
+function storedRuleset(rulesetId: string): Ruleset | undefined {
+  return useCalendarStore().rulesets.find((ruleset) => ruleset.id === rulesetId)
 }
 
-/** The first problem in a start, end and precision, in form order. Used by the date pickers too. */
-export function dateRangeIssue(start: DateDraft, end: DateDraft, precision: Precision | null): DraftIssue | null {
+/** The first problem in a draft, in form order. Mirrors the backend rules in `events::validate`. */
+export function draftIssue(draft: EventDraft, ruleset = storedRuleset(draft.rulesetId)): DraftIssue | null {
+  if (draft.title.trim() === '') return { field: 'title', zh: '標題不可為空', en: 'Title is required' }
+  return dateRangeIssue(draft.start, draft.end, draft.precision, ruleset)
+}
+
+/** The first problem in a start, end and precision, in form order. Used by the date pickers too. Null ruleset is Gregorian. */
+export function dateRangeIssue(
+  start: DateDraft,
+  end: DateDraft,
+  precision: Precision | null,
+  ruleset: Ruleset = GREGORIAN,
+): DraftIssue | null {
   const unscheduled = start.year === null
   if (unscheduled && end.year !== null) {
     return { field: 'end', zh: '未排程事件不能有結束日期', en: 'An unscheduled event has no end date' }
   }
-  const startIssue = dateIssue(start, 'start')
+  const startIssue = dateIssue(start, 'start', ruleset)
   if (startIssue) return startIssue
   if (unscheduled) return null
   const startDate = toDate(start)!
   if (precision !== null && !precisionFits(precision, startDate)) {
     return { field: 'precision', zh: '精度不能細於已填的日期欄位', en: 'Precision cannot be finer than the date fields' }
   }
-  const endIssue = dateIssue(end, 'end')
+  const endIssue = dateIssue(end, 'end', ruleset)
   if (endIssue) return endIssue
   if (end.year === null) return null
   if (compareDates(toDate(end)!, startDate) < 0) {

@@ -27,7 +27,7 @@ const ruleset = computed(() => {
 /** Stores a range only when its end is not before its start. The picker shows the problem. */
 function onChange(value: DateRangeValue) {
   shown.value = value
-  if (dateRangeIssue(value.start ?? NO_DATE, value.end ?? NO_DATE, value.precision)) return
+  if (dateRangeIssue(value.start ?? NO_DATE, value.end ?? NO_DATE, value.precision, ruleset.value)) return
   emit('update:modelValue', value)
 }
 

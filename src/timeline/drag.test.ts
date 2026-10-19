@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
 import type { EffectiveEvent, Event, EventDate, Precision } from '@/api/timeline'
 import { compareDates, indexAt, precisionFits } from './date'
 import {
@@ -32,6 +33,8 @@ import {
 } from './drag'
 import { draftIssue, toInput, type SavePlan } from './draft'
 import { pxPerYear, ticksPerYear, unitOfDate, type Scale } from './scale'
+
+setActivePinia(createPinia())
 
 
 const d = (year: number, month: number | null = null, day: number | null = null, hour: number | null = null): EventDate => ({
