@@ -23,10 +23,9 @@ describe('timeline axis controls', () => {
     expect(declarations('.tlv__row--axis > .tlv__nav--end')).toMatch(/padding-right:\s*var\(--space-3\)/)
   })
 
-  it('centres both arrow groups on the tick label line and leaves space below', () => {
+  it('leaves space below both arrow groups instead of a fixed 28px height', () => {
     const rule = declarations('.tlv__row--axis > .tlv__nav')
-    expect(rule).toMatch(/padding-top:\s*4px/)
-    expect(rule).toMatch(/height:\s*28px/)
+    expect(rule).not.toMatch(/height:\s*28px/)
     expect(rule).toMatch(/padding-bottom:\s*var\(--space-2\)/)
   })
 })
