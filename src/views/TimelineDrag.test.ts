@@ -5,6 +5,7 @@ import { h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import {
   applyEventOverrides,
+  createEvent,
   listEventLinks,
   listEvents,
   listLanes,
@@ -19,7 +20,8 @@ import { listEntries } from '@/api/world'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import { MAX_YEAR } from '@/timeline/drag'
-import { compareDates } from '@/timeline/date'
+import { compareDates, dateAtPosition, truncateTo } from '@/timeline/date'
+import { pxPerYear, type Scale } from '@/timeline/scale'
 import { TIMELINE_KEEP_FINE, useKeybindsStore } from '@/stores/keybinds'
 import TimelineView from './TimelineView.vue'
 
@@ -455,6 +457,72 @@ describe('TimelineView keep-finer drag', () => {
     evButton(wrapper, '長期戰').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true }))
     await flushPromises()
     expect(updateEvent).toHaveBeenLastCalledWith('a', expect.objectContaining({ start: { year: 417, month: 4, day: 17, hour: 9 }, precision: 'hour' }))
+  })
+})
+
+describe('TimelineView drag-create snaps one scale finer', () => {
+  /** Left edge of the axis in years: the fixtures start one year before their first event. */
+  const AXIS_FROM = 414
+  const LABEL: Record<Scale, string> = { hour: '時', day: '日', month: '月', quarter: '季', year: '年' }
+
+  /** Switches to `scale`, drags a new range on lane l1 from `from` to `to` years, and saves it. Returns the createEvent input. */
+  async function createByDrag(scale: Scale, from: number, to: number, shiftKey = false) {
+    const { wrapper } = await mountView()
+    stubBands()
+    await wrapper.findAll('.tlv__scale-btn').find((b) => b.text().startsWith(LABEL[scale]))!.trigger('click')
+    await flushPromises()
+    const track = wrapper.find('[data-lane-key="l1"]').element
+    const px = pxPerYear(scale)
+    for (const [type, position] of [['pointerdown', from], ['pointermove', to], ['pointerup', to]] as const) {
+      track.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX: (position - AXIS_FROM) * px, clientY: 50, shiftKey }))
+      await flushPromises()
+    }
+    vi.mocked(createEvent).mockResolvedValueOnce(evt('new', '新', year(417), null, 'l1').event)
+    await inspector().find('.tef input[type="text"]').setValue('新')
+    await inspector().find('.tef').trigger('submit')
+    await flushPromises()
+    return vi.mocked(createEvent).mock.lastCall?.[0]
+  }
+
+  it.each([
+    { scale: 'year', from: 416.125, to: 419.5, finer: 'month' },
+    { scale: 'month', from: 417.1, to: 417.6, finer: 'day' },
+    { scale: 'day', from: 417.3, to: 417.35, finer: 'hour' },
+  ] as const)('snaps the created range to the next finer unit in $scale view', async ({ scale, from, to, finer }) => {
+    const created = await createByDrag(scale, from, to)
+    expect(createEvent).toHaveBeenCalledTimes(1)
+    expect(created).toEqual(
+      expect.objectContaining({
+        start: truncateTo(dateAtPosition(from), finer),
+        end: truncateTo(dateAtPosition(to), finer),
+        precision: finer,
+      }),
+    )
+  })
+
+  it.each([
+    { scale: 'year', from: 416.125, to: 419.5, unit: 'year' },
+    { scale: 'month', from: 417.1, to: 417.6, unit: 'month' },
+    { scale: 'day', from: 417.3, to: 417.35, unit: 'day' },
+  ] as const)('snaps to the current $scale unit while Shift is held', async ({ scale, from, to, unit }) => {
+    const created = await createByDrag(scale, from, to, true)
+    expect(created).toEqual(
+      expect.objectContaining({ start: truncateTo(dateAtPosition(from), unit), end: truncateTo(dateAtPosition(to), unit), precision: unit }),
+    )
+  })
+
+  it('leaves the hour view unchanged without Shift', async () => {
+    const created = await createByDrag('hour', 417.3, 417.35)
+    expect(created).toEqual(
+      expect.objectContaining({ start: truncateTo(dateAtPosition(417.3), 'hour'), end: truncateTo(dateAtPosition(417.35), 'hour'), precision: 'hour' }),
+    )
+  })
+
+  it('leaves the hour view unchanged with Shift held', async () => {
+    const created = await createByDrag('hour', 417.3, 417.35, true)
+    expect(created).toEqual(
+      expect.objectContaining({ start: truncateTo(dateAtPosition(417.3), 'hour'), end: truncateTo(dateAtPosition(417.35), 'hour'), precision: 'hour' }),
+    )
   })
 })
 

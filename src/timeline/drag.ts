@@ -17,6 +17,8 @@ import { precisionOf, unitIndex, unitOfDate, unitStart, type Scale } from './sca
 export const DRAG_THRESHOLD_PX = 4
 /** Largest year a drag may reach. Matches the year bounds of the event form. */
 export const MAX_YEAR = 99_999
+/** The scale a create drag snaps to. Quarter falls to month, and hour stays hour. */
+const FINER_SCALE: Record<Scale, Scale> = { year: 'month', quarter: 'month', month: 'day', day: 'hour', hour: 'hour' }
 
 /** The axis as drawn. `from` is the year at x = 0 and `pxPerYear` the zoomed width of one year. */
 export interface DragAxis {
@@ -186,6 +188,11 @@ function unitsTravelled(anchor: EventDate, dx: number, axis: DragAxis): number {
   const belowDistance = target - ordinal(unitStart(below, scale))
   const aboveDistance = ordinal(unitStart(below + 1, scale)) - target
   return (belowDistance <= aboveDistance ? below : below + 1) - base
+}
+
+/** The unit a new event snaps to when created by dragging: one scale finer, or the view's own while `keepScale` is held. */
+export function createSnapScale(scale: Scale, keepScale: boolean): Scale {
+  return keepScale ? scale : FINER_SCALE[scale]
 }
 
 /** The complete date a scheduled event takes when dropped at `position` on the axis. It matches a drag's date. */
