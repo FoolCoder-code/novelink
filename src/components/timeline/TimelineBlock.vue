@@ -9,7 +9,7 @@ export function laneKeyOf(lanes: Lane[], laneId: string | null): string {
 </script>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, toRef, watch } from 'vue'
 import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, SkipBack, SkipForward } from 'lucide-vue-next'
 import type { EffectiveEvent, EventDate } from '@/api/timeline'
 import type { Ruleset } from '@/db/calendar'
@@ -19,14 +19,14 @@ import TimelineOrigin from '@/components/timeline/TimelineOrigin.vue'
 import type { LaneNeighbors } from '@/timeline/neighbors'
 import { labelNow, useLabel } from '@/i18n/label'
 import { formatDate, ordinal } from '@/timeline/date'
-import { toInput, type EventDraft } from '@/timeline/draft'
+import { dateDraft, toInput, type EventDraft } from '@/timeline/draft'
 import { ghostSpan } from '@/timeline/ghost'
 import { buildLayout, DEFAULT_ROW_PITCH, type LaneLayout } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
 import type { LaneAppearance } from '@/timeline/lane'
 import { originOf } from '@/timeline/origin'
 import { createSnapScale, DRAG_THRESHOLD_PX, scheduleDate, type Span } from '@/timeline/drag'
-import { clampStart, limitSpan, pxPerYear, rangeOf, stepStart, ticksPerYearOn, TICK_PX, unitName, type AxisSpan, type Scale } from '@/timeline/scale'
+import { clampStart, limitSpan, precisionOf, pxPerYear, rangeOf, stepStart, ticksPerYearOn, TICK_PX, unitName, type AxisSpan, type Scale } from '@/timeline/scale'
 import { GREGORIAN } from '@/timeline/rulesetMath'
 import { useDragController } from '@/timeline/useDragController'
 import { useKeyboardMove } from '@/timeline/useKeyboardMove'
@@ -147,6 +147,37 @@ const visibleLanes = computed(() => {
   return rails.filter((lane) => !props.hiddenLanes.includes(laneKeyOf(props.lanes, lane.laneId)))
 })
 
+const {
+  drag,
+  dragClickSuppressed,
+  dragPreview,
+  dragTip,
+  draftDrag,
+  isDragging,
+  isDragTarget,
+  onEventDown,
+  onGhostDown,
+  onDragMove,
+  onDragUp,
+  onDragCancel,
+} = useDragController({
+  events,
+  draft: toRef(props, 'draft'),
+  commitDraft,
+  lanes,
+  layout,
+  scale,
+  zoom,
+  ruleset,
+  viewStart,
+  viewportEl,
+  mainEl: root,
+  laneIsGroup,
+  waitIfSaving,
+  formBlocks,
+  saveIssue,
+  commitSpan,
+})
 const ghost = computed(() => {
   const g = gesture.value
   if (!g?.moved) return null
@@ -162,11 +193,17 @@ const ghost = computed(() => {
   }
 })
 
+/** The draft as the ghost shows it: where a drag of the ghost would leave its dates, else the form's own. */
+const shownDraft = computed<EventDraft | null>(() => {
+  const span = draftDrag.value
+  return props.draft && span ? { ...props.draft, start: dateDraft(span.start), end: dateDraft(span.end) } : props.draft
+})
+
 /** The open draft, drawn on its lane. Null unless its calendar is this block's. */
 const draftGhost = computed(() =>
-  props.draft && props.draft.rulesetId === props.ruleset.id
+  shownDraft.value && shownDraft.value.rulesetId === props.ruleset.id
     ? ghostSpan(
-        props.draft,
+        shownDraft.value,
         props.lanes,
         scale.value,
         zoom.value,
@@ -183,6 +220,15 @@ function railHeight(laneId: string | null, height: number): number {
 }
 
 const draftTitle = computed(() => props.draft?.title.trim() || label('新事件', 'New event'))
+
+/** Writes a dragged span into the open draft in place, as the form's pickers do. The form saves it. */
+function commitDraft(span: Span) {
+  const draft = props.draft
+  if (!draft) return
+  Object.assign(draft.start, dateDraft(span.start))
+  Object.assign(draft.end, dateDraft(span.end))
+  draft.precision = precisionOf(scale.value)
+}
 
 /** The preview's midpoint in years, drawn width included. Null while the draft has no valid date. */
 const draftMid = computed(() => {
@@ -383,33 +429,6 @@ function onEventClick(item: EffectiveEvent) {
   emit('select', item)
 }
 
-const {
-  drag,
-  dragClickSuppressed,
-  dragPreview,
-  dragTip,
-  isDragging,
-  isDragTarget,
-  onEventDown,
-  onDragMove,
-  onDragUp,
-  onDragCancel,
-} = useDragController({
-  events,
-  lanes,
-  layout,
-  scale,
-  zoom,
-  ruleset,
-  viewStart,
-  viewportEl,
-  mainEl: root,
-  laneIsGroup,
-  waitIfSaving,
-  formBlocks,
-  saveIssue,
-  commitSpan,
-})
 const { onEventKey } = useKeyboardMove({ lanes: computed(() => props.allLanes ?? props.lanes), hiddenLanes, mainEl: root, scale, commitSpan, ruleset })
 
 defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved) })
@@ -559,7 +578,15 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
             class="tlv__draft"
             :class="`tlv__draft--${draftGhost.kind}`"
             :style="{ left: `${draftGhost.left}px`, width: `${draftGhost.width}px`, top: `${draftGhost.rowTop + 4}px` }"
-          ><span class="tlv__draft-title">{{ draftTitle }}</span></div>
+            @pointerdown="onGhostDown($event, 'move')"
+            @pointermove="onDragMove"
+            @pointerup="onDragUp"
+            @pointercancel="onDragCancel"
+          >
+            <span class="tlv__handle tlv__handle--start" aria-hidden="true" @pointerdown.stop="onGhostDown($event, 'start')" />
+            <span class="tlv__handle tlv__handle--end" aria-hidden="true" @pointerdown.stop="onGhostDown($event, 'end')" />
+            <span class="tlv__draft-title">{{ draftTitle }}</span>
+          </div>
           <span
             v-if="draftGhost && draftGhost.laneId === lane.laneId && draftGhost.outside === 'left'"
             class="tlv__draft-edge tlv__draft-edge--left"
@@ -605,7 +632,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 
     <p class="tlv__caption">{{ caption }}</p>
     <div
-      v-if="dragPreview && drag"
+      v-if="dragTip && drag"
       class="tlv__drag-tip"
       aria-hidden="true"
       :style="{ left: `${drag.x + 14}px`, top: `${drag.y - 34}px` }"
@@ -643,7 +670,8 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__track--target { background-color: var(--accent-tint); }
 .tlv__ghost--move { z-index: 2; }
 .tlv__ghost--invalid { border-color: var(--danger); background: transparent; }
-.tlv__draft { position: absolute; top: 4px; height: 28px; box-sizing: border-box; border: 1.5px dashed var(--entity-event); border-radius: var(--radius-md); opacity: 0.7; pointer-events: none; }
+.tlv__draft { position: absolute; top: 4px; height: 28px; box-sizing: border-box; border: 1.5px dashed var(--entity-event); border-radius: var(--radius-md); opacity: 0.7; cursor: grab; touch-action: none; }
+.tlv__draft:hover .tlv__handle { opacity: 1; }
 .tlv__draft--point { width: 28px; }
 .tlv__draft--range { overflow: hidden; }
 .tlv__draft-title { display: block; color: var(--ink); font-size: 12px; line-height: 16px; white-space: nowrap; }

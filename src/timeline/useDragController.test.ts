@@ -2,6 +2,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { computed, effectScope, nextTick, ref, type EffectScope } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EffectiveEvent, EventDate } from '@/api/timeline'
+import { emptyDraft, type EventDraft } from './draft'
+import { DRAFT_ID } from './ghost'
 import { useDragController, type DragDeps } from './useDragController'
 
 const year = (y: number): EventDate => ({ year: y, month: null, day: null, hour: null })
@@ -43,6 +45,12 @@ function pointer(x: number, y: number, target?: HTMLElement) {
   } as unknown as PointerEvent
 }
 
+/** A draft from 2 to 5 years, a range with year fields. Its span is the start and end years. */
+function draftRange(start = 5, end = 8): EventDraft {
+  const at = (year: number | null) => ({ year, month: null, day: null, hour: null })
+  return { ...emptyDraft('l1'), title: 'Draft', start: at(start), end: at(end) }
+}
+
 let scope: EffectScope | null = null
 
 function setup(overrides: Partial<DragDeps> = {}) {
@@ -60,6 +68,8 @@ function setup(overrides: Partial<DragDeps> = {}) {
     formBlocks: () => false,
     saveIssue: () => null,
     commitSpan: vi.fn(async () => true),
+    draft: ref<EventDraft | null>(draftRange()),
+    commitDraft: vi.fn(),
     ...overrides,
   }
   scope = effectScope()
@@ -169,5 +179,59 @@ describe('useDragController', () => {
     await nextTick()
 
     expect(document.body.classList.contains('tlv-resizing')).toBe(true)
+  })
+
+  it('moves the open draft by the pointer and writes its dates on release', async () => {
+    const { deps, drag } = setup()
+    drag.onGhostDown(pointer(0, 0), 'move')
+    drag.onDragMove(pointer(100, 0))
+    expect(drag.draftDrag.value?.start.year).toBe(6)
+    await drag.onDragUp(pointer(100, 0))
+
+    expect(deps.commitDraft).toHaveBeenCalledOnce()
+    const span = vi.mocked(deps.commitDraft).mock.calls[0][0]
+    expect(span.start.year).toBe(6)
+    expect(span.end?.year).toBe(9)
+    expect(deps.commitSpan).not.toHaveBeenCalled()
+  })
+
+  it('clamps a draft end dragged before its start and marks the body while resized', async () => {
+    const { deps, drag } = setup()
+    drag.onGhostDown(pointer(0, 0), 'end')
+    drag.onDragMove(pointer(-500, 0))
+    await nextTick()
+    expect(document.body.classList.contains('tlv-resizing')).toBe(true)
+    await drag.onDragUp(pointer(-500, 0))
+
+    const span = vi.mocked(deps.commitDraft).mock.calls[0][0]
+    expect(span.end).toEqual(span.start)
+    expect(document.body.classList.contains('tlv-resizing')).toBe(false)
+  })
+
+  it('writes nothing when a draft drag is cancelled or released unmoved', async () => {
+    const { deps, drag } = setup()
+    drag.onGhostDown(pointer(0, 0), 'start')
+    drag.onDragMove(pointer(100, 0))
+    drag.onDragCancel()
+    await drag.onDragUp(pointer(100, 0))
+    drag.onGhostDown(pointer(0, 0), 'move')
+    await drag.onDragUp(pointer(0, 0))
+
+    expect(deps.commitDraft).not.toHaveBeenCalled()
+  })
+
+  it('does not start a draft drag when no draft is open', () => {
+    const { drag } = setup({ draft: ref(null) })
+    drag.onGhostDown(pointer(0, 0), 'move')
+    expect(drag.drag.value).toBeNull()
+  })
+
+  it('keeps a draft drag off the saved events', () => {
+    const { deps, drag } = setup()
+    drag.onGhostDown(pointer(0, 0), 'move')
+    expect(drag.drag.value?.eventId).toBe(DRAFT_ID)
+    drag.onDragMove(pointer(100, 0))
+    expect(deps.events.value.length).toBe(1)
+    expect(drag.dragPreview.value).toBeNull()
   })
 })

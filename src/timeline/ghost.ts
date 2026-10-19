@@ -20,7 +20,8 @@ export interface GhostSpan {
   height: number
 }
 
-const DRAFT_ID = '__draft__'
+/** The id a draft's drag carries, which no saved event uses. */
+export const DRAFT_ID = '__draft__'
 const PLACEHOLDER_TITLE = '新事件'
 
 /**

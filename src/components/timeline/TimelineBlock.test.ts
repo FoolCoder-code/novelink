@@ -1,9 +1,11 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import type { EffectiveEvent, EventDate, Lane } from '@/api/timeline'
 import type { Ruleset } from '@/db/calendar'
-import { emptyDraft } from '@/timeline/draft'
+import { emptyDraft, type EventDraft } from '@/timeline/draft'
+import { pxPerYear } from '@/timeline/scale'
 import { GREGORIAN } from '@/timeline/rulesetMath'
 import TimelineBlock from './TimelineBlock.vue'
 
@@ -127,6 +129,89 @@ describe('TimelineBlock', () => {
     const wrapper = mountBlock({ draft })
     expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 120px')
     wrapper.unmount()
+  })
+
+  describe('draft ghost drag', () => {
+    const YEAR_PX = pxPerYear('year', GREGORIAN)
+    const at = (year: number, month: number | null = null): EventDate => ({ year, month, day: null, hour: null })
+    const draftWith = (start: EventDate, end: EventDate | null, rulesetId = 'gregorian'): EventDraft => ({
+      ...emptyDraft('l1', rulesetId),
+      title: 'Draft',
+      start: { ...start, day: 5, hour: null, month: start.month ?? 3 },
+      end: end ? { ...end, day: 5, hour: null, month: end.month ?? 9 } : { year: null, month: null, day: null, hour: null },
+      precision: 'day',
+    })
+
+    beforeEach(() => {
+      HTMLElement.prototype.setPointerCapture = vi.fn()
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 5000, top: 0, bottom: 5000, x: 0, y: 0, width: 5000, height: 5000, toJSON: () => ({}) } as DOMRect)
+    })
+    afterEach(() => vi.restoreAllMocks())
+
+    /** jsdom has no PointerEvent, so the pointer types go out as mouse events the handlers read the same way. */
+    function fire(el: Element, type: string, x: number) {
+      el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: 10 }))
+    }
+
+    function drag(wrapper: ReturnType<typeof mountBlock>, selector: string, dx: number) {
+      const target = wrapper.find(selector).element
+      fire(target, 'pointerdown', 100)
+      fire(wrapper.find('.tlv__draft').element, 'pointermove', 100 + dx)
+      fire(target, 'pointerup', 100 + dx)
+    }
+
+    it('moves the draft dates on the body drag, keeping the length', async () => {
+      const draft = draftWith(at(2024), at(2024, 9))
+      const wrapper = mountBlock({ draft, editingId: 'a' })
+      drag(wrapper, '.tlv__draft', YEAR_PX)
+      await nextTick()
+      expect(draft.start).toMatchObject({ year: 2025, month: 3 })
+      expect(draft.end).toMatchObject({ year: 2025, month: 9 })
+      wrapper.unmount()
+    })
+
+    it('changes the end on an end-edge drag and marks the body while resizing', async () => {
+      const draft = draftWith(at(2024, 3), at(2024, 9))
+      const wrapper = mountBlock({ draft })
+      drag(wrapper, '.tlv__draft .tlv__handle--end', YEAR_PX)
+      expect(document.body.classList.contains('tlv-resizing')).toBe(false)
+      await nextTick()
+      expect(draft.end).toMatchObject({ year: 2025, month: 9 })
+      expect(draft.start).toMatchObject({ year: 2024, month: 3 })
+      wrapper.unmount()
+    })
+
+    it('moves the end to the start when the start edge passes it', async () => {
+      const draft = draftWith(at(2024, 3), at(2024, 9))
+      const wrapper = mountBlock({ draft })
+      drag(wrapper, '.tlv__draft .tlv__handle--start', 2 * YEAR_PX)
+      await nextTick()
+      expect(draft.start).toMatchObject({ year: 2026, month: 3 })
+      expect(draft.end).toMatchObject({ year: 2026, month: 3 })
+      wrapper.unmount()
+    })
+
+    it('clamps an end dragged before the start to the start', async () => {
+      const draft = draftWith(at(2024, 3), at(2024, 9))
+      const wrapper = mountBlock({ draft })
+      drag(wrapper, '.tlv__draft .tlv__handle--end', -2 * YEAR_PX)
+      await nextTick()
+      expect(draft.end).toMatchObject({ year: 2024, month: 3 })
+      wrapper.unmount()
+    })
+
+    it('drags the draft on a custom calendar block and keeps the dates on that calendar', async () => {
+      const lunarLane: Lane = { ...lane, rulesetId: 'lunar' }
+      const draft = draftWith(at(2024, 3), null, 'lunar')
+      const wrapper = mountBlock({ draft, lanes: [lunarLane], ruleset: LUNAR })
+      drag(wrapper, '.tlv__draft', pxPerYear('year', LUNAR))
+      await nextTick()
+      expect(draft.start.year).toBe(2025)
+      expect(draft.start.month).toBeGreaterThanOrEqual(1)
+      expect(draft.start.month).toBeLessThanOrEqual(LUNAR.months.length)
+      expect(wrapper.find('.tlv__draft').exists()).toBe(true)
+      wrapper.unmount()
+    })
   })
 
   it('moves an event to a lane of another block by keyboard, for the write to refuse', async () => {
