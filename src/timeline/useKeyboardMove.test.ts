@@ -1,6 +1,9 @@
 import { ref, nextTick } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 import type { EffectiveEvent, EventDate, Lane } from '@/api/timeline'
+import type { Ruleset } from '@/db/calendar'
+import { keyboardSpan } from '@/timeline/drag'
+import { GREGORIAN } from '@/timeline/rulesetMath'
 import type { Scale } from '@/timeline/scale'
 import { useKeyboardMove, type KeyboardMoveDeps } from './useKeyboardMove'
 
@@ -66,6 +69,36 @@ describe('useKeyboardMove', () => {
 
     expect(deps.scale.value).toBe('day')
     expect(event.defaultPrevented).toBe(false)
+  })
+
+  it('steps the span on the calendar the block shows', async () => {
+    const LUNAR: Ruleset = {
+      id: 'lunar',
+      name: 'Lunar',
+      hoursPerDay: 24,
+      minutesPerHour: 60,
+      months: Array.from({ length: 13 }, (_, i) => ({ name: `M${i + 1}`, days: 28 })),
+      leap: 'none',
+      offsetHours: 0,
+    }
+    const deps = {
+      lanes: ref(LANES),
+      hiddenLanes: ref<string[]>([]),
+      mainEl: ref<HTMLElement | null>(null),
+      scale: ref<Scale>('day'),
+      ruleset: ref(LUNAR),
+      commitSpan: vi.fn<KeyboardMoveDeps['commitSpan']>(async () => true),
+    }
+    const keys = useKeyboardMove(deps)
+    const start: EventDate = { year: 5, month: 1, day: 28, hour: null }
+    const moved = { ...evt('l1') }
+    moved.event = { ...moved.event, start, precision: 'day' }
+    keys.onEventKey(key('ArrowRight', true), moved)
+    await nextTick()
+
+    const [, span] = vi.mocked(deps.commitSpan).mock.calls[0]
+    expect(span).toEqual(keyboardSpan('move', { start, end: null }, 1, 'day', LUNAR))
+    expect(span).not.toEqual(keyboardSpan('move', { start, end: null }, 1, 'day', GREGORIAN))
   })
 
   it('moves an event one unit with Alt+ArrowRight through commitSpan', async () => {

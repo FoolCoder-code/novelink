@@ -19,6 +19,8 @@ import {
   type Span,
 } from '@/timeline/drag'
 import type { Scale } from '@/timeline/scale'
+import type { Ruleset } from '@/db/calendar'
+import { GREGORIAN } from '@/timeline/rulesetMath'
 
 /** Stands for scheduled events whose lane is unknown. */
 export const NONE_LANE = '__none'
@@ -28,7 +30,10 @@ export interface DragDeps {
   lanes: Ref<Lane[]>
   layout: ComputedRef<{ from: number; pxPerYear: number }>
   scale: Ref<Scale>
-  zoomIndex: Ref<number>
+  /** The calendar's zoom. Changing it cancels a drag, as the scale does. */
+  zoom: Ref<number>
+  /** The calendar the drag is laid out on. Gregorian when omitted. */
+  ruleset?: Ref<Ruleset>
   viewStart: Ref<number | null>
   viewportEl: Ref<HTMLElement | null>
   mainEl: Ref<HTMLElement | null>
@@ -46,16 +51,17 @@ export function useDragController(deps: DragDeps) {
   const drag = ref<DragState | null>(null)
   const dragClickSuppressed = ref(false)
 
+  const ruleset = deps.ruleset ?? ref(GREGORIAN)
   const dragAxis = computed(() => ({ from: deps.layout.value.from, pxPerYear: deps.layout.value.pxPerYear, scale: deps.scale.value }))
   /** What releasing now would save, and why it would not. Null until the pointer passes the threshold. */
   const dragPreview = computed(() => {
     const state = drag.value
     const item = state && deps.events.value.find((e) => e.event.id === state.eventId)
     if (!state?.moved || !item) return null
-    const result = dragResult(state, dragAxis.value)
+    const result = dragResult(state, dragAxis.value, ruleset.value)
     return { result, title: item.event.title, issue: deps.saveIssue(item, result.span, result.laneId, savePrecision(result, item.event.precision, deps.scale.value)) }
   })
-  const dragTip = computed(() => (dragPreview.value ? label(...describeSpan(dragPreview.value.result.span, deps.scale.value)) : ''))
+  const dragTip = computed(() => (dragPreview.value ? label(...describeSpan(dragPreview.value.result.span, deps.scale.value, ruleset.value)) : ''))
 
   function isDragging(id: string): boolean {
     return drag.value?.moved === true && drag.value.eventId === id
@@ -125,7 +131,7 @@ export function useDragController(deps: DragDeps) {
     if (state.kind === 'move' && hit && deps.laneIsGroup(hit.laneId)) {
       toast.push(labelNow('群組軌道唯讀，事件留在原軌道', 'Group lanes are read-only, the event stays in its lane'), 'info')
     }
-    const result = dragResult(state, dragAxis.value)
+    const result = dragResult(state, dragAxis.value, ruleset.value)
     const eventPrecision = deps.events.value.find((e) => e.event.id === state.eventId)?.event.precision ?? null
     if (result.changed) await deps.commitSpan(state.eventId, result.span, result.laneId, savePrecision(result, eventPrecision, deps.scale.value))
   }
@@ -163,7 +169,7 @@ export function useDragController(deps: DragDeps) {
   onBeforeUnmount(endDrag)
 
   /** Changing the scale, the zoom or the window mid-drag cancels it. The preview no longer matches the axis, so nothing is written. */
-  watch([deps.scale, deps.zoomIndex, deps.viewStart], () => {
+  watch([deps.scale, deps.zoom, deps.viewStart], () => {
     if (!drag.value) return
     dragClickSuppressed.value = drag.value.moved
     endDrag()

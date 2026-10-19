@@ -51,7 +51,7 @@ function setup(overrides: Partial<DragDeps> = {}) {
     lanes: ref([]),
     layout: computed(() => ({ from: 0, pxPerYear: 100 })),
     scale: ref('year'),
-    zoomIndex: ref(0),
+    zoom: ref(1),
     viewStart: ref<number | null>(null),
     viewportEl: ref<HTMLElement | null>(null),
     mainEl: ref<HTMLElement | null>(null),
