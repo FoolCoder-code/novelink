@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive } from 'vue'
+import { computed, reactive, watch } from 'vue'
 import type { EffectiveEvent, Lane } from '@/api/timeline'
 import ViewBar, { type ViewBarOption } from '@/components/db/ViewBar.vue'
 import TimelineOrigin from '@/components/timeline/TimelineOrigin.vue'
@@ -7,6 +7,7 @@ import { useLabel } from '@/i18n/label'
 import { formatDate } from '@/timeline/date'
 import {
   arrangeEvents,
+  calendarsOf,
   DEFAULT_QUERY,
   NO_LANE,
   type ListGroup,
@@ -16,13 +17,16 @@ import {
   type SourceFilter,
 } from '@/timeline/eventList'
 import { originOf, type TimelineOrigin as Origin } from '@/timeline/origin'
+import { GREGORIAN } from '@/timeline/rulesetMath'
 
-const props = defineProps<{
+/** `calendarNames` maps a ruleset id to its display name. Missing ids show the id, Gregorian its built-in name. */
+const props = withDefaults(defineProps<{
   events: EffectiveEvent[]
   lanes: Lane[]
   projectScope: boolean
   selectedId: string | null
-}>()
+  calendarNames?: Record<string, string>
+}>(), { calendarNames: () => ({}) })
 const emit = defineEmits<{ select: [item: EffectiveEvent] }>()
 
 const label = useLabel()
@@ -40,9 +44,15 @@ const sortOptions = computed<ViewBarOption[]>(() => [
   { value: 'title', label: label('標題', 'Title') },
   { value: 'lane', label: label('軌道', 'Lane') },
 ])
+const calendarOptions = computed(() => [
+  { value: 'all', name: label('全部曆法', 'All calendars') },
+  ...calendarsOf(props.events, props.lanes).map((id) => ({ value: id, name: calendarName(id) })),
+])
 const laneOptions = computed(() => [
   { value: 'all', name: label('全部軌道', 'All lanes') },
-  ...props.lanes.map((lane) => ({ value: lane.id, name: lane.name })),
+  ...props.lanes
+    .filter((lane) => query.calendar === 'all' || lane.rulesetId === query.calendar)
+    .map((lane) => ({ value: lane.id, name: lane.name })),
   { value: NO_LANE, name: label('未分軌', 'No lane') },
 ])
 const originNames = computed<Record<Origin | 'plain', string>>(() => ({
@@ -60,6 +70,14 @@ const scheduleOptions = computed<{ value: ScheduleFilter; name: string }[]>(() =
   { value: 'scheduled', name: label('已排程', 'Scheduled') },
   { value: 'unscheduled', name: label('未排程', 'Unscheduled') },
 ])
+
+function calendarName(id: string): string {
+  return props.calendarNames[id] ?? (id === GREGORIAN.id ? GREGORIAN.name : id)
+}
+
+watch(() => query.calendar, () => {
+  if (!laneOptions.value.some((option) => option.value === query.lane)) query.lane = 'all'
+})
 
 function laneName(laneId: string | null): string {
   return props.lanes.find((lane) => lane.id === laneId)?.name ?? label('未分軌', 'No lane')
@@ -102,6 +120,9 @@ function setSort(value: string) {
       @update:sort="setSort"
     />
     <div class="tls__filters">
+      <select v-model="query.calendar" class="nl-input" :aria-label="label('曆法', 'Calendar')">
+        <option v-for="option in calendarOptions" :key="option.value" :value="option.value">{{ option.name }}</option>
+      </select>
       <select v-model="query.lane" class="nl-input" :aria-label="label('篩選軌道', 'Filter by lane')">
         <option v-for="option in laneOptions" :key="option.value" :value="option.value">{{ option.name }}</option>
       </select>
