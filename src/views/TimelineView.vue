@@ -185,6 +185,7 @@ const isDirty = computed(
 
 const { writes, announcement, waitIfSaving, formBlocks, saveIssue, commitSpan } = useSpanSave({
   events,
+  lanes,
   selectedId,
   dirty: isDirty,
   scale,
@@ -317,7 +318,7 @@ const draftTitle = computed(() => draft.value.title.trim() || label('新事件',
 /** The preview's midpoint in years, drawn width included. Null while the draft has no valid date. */
 const draftMid = computed(() => {
   if (!draftGhost.value) return null
-  const { start, end } = toInput(draft.value)
+  const { start, end } = toInput(draft.value, lanes.value)
   if (!start) return null
   const from = ordinal(start)
   const px = layout.value.pxPerYear
@@ -556,7 +557,7 @@ async function submit(): Promise<boolean> {
     return false
   }
   invalidField.value = null
-  const input = toInput(draft.value)
+  const input = toInput(draft.value, lanes.value)
   try {
     if (mode.value === 'create') {
       const created = await createEvent(input)
@@ -730,7 +731,7 @@ async function writeSchedule(item: EffectiveEvent, start: EventDate, laneId: str
       next.end = emptyDraft().start
       next.precision = precisionOf(scale.value)
       next.laneId = laneId
-      write = await updateEvent(item.event.id, toInput(next))
+      write = await updateEvent(item.event.id, toInput(next, lanes.value))
     } else {
       await applyEventOverrides(
         item.event.id,

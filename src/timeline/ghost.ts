@@ -38,7 +38,7 @@ export function ghostSpan(
   if (draftIssue({ ...draft, title }) !== null) return null
 
   const lane = lanes.find((candidate) => candidate.id === draft.laneId) ?? null
-  const input = toInput({ ...draft, title })
+  const input = toInput({ ...draft, title }, lanes)
   const ghost: EffectiveEvent = {
     event: {
       ...input,

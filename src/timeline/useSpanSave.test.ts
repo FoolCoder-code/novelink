@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { applyEventOverrides, updateEvent, type EffectiveEvent, type EventDate, type EventWrite } from '@/api/timeline'
+import { applyEventOverrides, updateEvent, type EffectiveEvent, type EventDate, type EventWrite, type Lane } from '@/api/timeline'
 import { useSpanSave, writeOverrides } from './useSpanSave'
 
 vi.mock('@/api/timeline', async (importOriginal) => ({
@@ -11,6 +11,11 @@ vi.mock('@/api/timeline', async (importOriginal) => ({
 }))
 
 const year = (y: number): EventDate => ({ year: y, month: null, day: null, hour: null })
+
+const lanes: Lane[] = [
+  { id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own', rulesetId: 'gregorian' },
+  { id: 'l2', name: '沙丘', sort: 1, shape: 'circle', color: null, origin: 'own', rulesetId: 'rs-dune' },
+]
 
 function evt(source: EffectiveEvent['source']): EffectiveEvent {
   return {
@@ -40,6 +45,7 @@ function setup(item: EffectiveEvent, onShift?: (write: EventWrite) => void) {
     selectedId: ref<string | null>(null),
     dirty: ref(false),
     scale: ref<'year'>('year'),
+    lanes: ref(lanes),
     reload: vi.fn(async () => {}),
     refreshSelected: vi.fn(),
     onShift,
@@ -59,7 +65,7 @@ describe('useSpanSave', () => {
     const ok = await save.commitSpan('a', { start: year(6), end: null }, 'l2', 'year')
 
     expect(ok).toBe(true)
-    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l2' }))
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: 'l2', rulesetId: 'rs-dune' }))
     expect(applyEventOverrides).not.toHaveBeenCalled()
     expect(deps.reload).toHaveBeenCalledOnce()
     expect(deps.refreshSelected).toHaveBeenCalledWith('a')
@@ -80,6 +86,13 @@ describe('useSpanSave', () => {
 
     expect(onShift).toHaveBeenCalledWith(write)
     expect(order).toEqual(['reload', 'shift', 'refresh'])
+  })
+
+  it('sends Gregorian when the span has no lane', async () => {
+    const { save } = setup(evt('own'))
+    await save.commitSpan('a', { start: year(6), end: null }, null, 'year')
+
+    expect(updateEvent).toHaveBeenCalledWith('a', expect.objectContaining({ laneId: null, rulesetId: 'gregorian' }))
   })
 
   it('writes an inherited event as overrides of the changed fields', async () => {

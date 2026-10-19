@@ -1,5 +1,5 @@
 import { ref, type Ref } from 'vue'
-import { applyEventOverrides, updateEvent, type EffectiveEvent, type EventWrite, type Precision } from '@/api/timeline'
+import { applyEventOverrides, updateEvent, type EffectiveEvent, type EventWrite, type Lane, type Precision } from '@/api/timeline'
 import { useLabel, labelNow } from '@/i18n/label'
 import { draftIssue, toInput, type OverridePlan } from '@/timeline/draft'
 import { createKeyedGate, describeSpan, draftForSpan, planDragSave, rangeIssue, type Span } from '@/timeline/drag'
@@ -8,6 +8,7 @@ import { useToastStore } from '@/stores/toast'
 
 export interface SpanSaveDeps {
   events: Ref<EffectiveEvent[]>
+  lanes: Ref<Lane[]>
   selectedId: Ref<string | null>
   dirty: Ref<boolean>
   scale: Ref<Scale>
@@ -67,7 +68,7 @@ export function useSpanSave(deps: SpanSaveDeps) {
     }
     let write: EventWrite | undefined
     try {
-      const input = toInput(draftForSpan(item.event, span, laneId, precision))
+      const input = toInput(draftForSpan(item.event, span, laneId, precision), deps.lanes.value)
       const plan = planDragSave(item, input)
       if (plan.kind === 'update') write = await updateEvent(plan.id, input)
       else await writeOverrides(plan)

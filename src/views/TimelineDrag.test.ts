@@ -361,6 +361,27 @@ describe('TimelineView keyboard parity', () => {
     expect(updateEvent).not.toHaveBeenCalled()
     expect(push).toHaveBeenCalledWith(expect.stringContaining('範圍'), 'error')
   })
+  it('sends the destination lane calendar when Alt+ArrowUp moves an event to another calendar lane', async () => {
+    vi.mocked(listLanes).mockResolvedValue([
+      { rulesetId: 'rs-dune', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
+      { rulesetId: 'gregorian', id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'own' },
+    ])
+    const { wrapper } = await mountView()
+    await evButton(wrapper, '點').trigger('keydown', { key: 'ArrowUp', altKey: true })
+    await flushPromises()
+    expect(updateEvent).toHaveBeenCalledWith('p', expect.objectContaining({ laneId: 'l1', rulesetId: 'rs-dune' }))
+  })
+
+  it('shows the backend message once when a lane change crosses calendars', async () => {
+    const message = '事件的曆法必須與軌道相同 The event calendar must match its lane calendar'
+    vi.mocked(updateEvent).mockRejectedValueOnce({ code: 'invalid', message })
+    const { wrapper } = await mountView()
+    const toast = useToastStore()
+    await evButton(wrapper, '點').trigger('keydown', { key: 'ArrowUp', altKey: true })
+    await flushPromises()
+    expect(toast.current).toMatchObject({ text: message, kind: 'error' })
+  })
+
 })
 
 describe('TimelineView keep-finer drag', () => {
@@ -483,6 +504,15 @@ describe('TimelineView drag-create snaps one scale finer', () => {
     await flushPromises()
     return vi.mocked(createEvent).mock.lastCall?.[0]
   }
+
+  it('sends the lane calendar on a drag-create', async () => {
+    vi.mocked(listLanes).mockResolvedValue([
+      { rulesetId: 'rs-dune', id: 'l1', name: '主線', sort: 0, shape: 'circle', color: null, origin: 'own' },
+      { rulesetId: 'gregorian', id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'own' },
+    ])
+    const created = await createByDrag('year', 416.125, 419.5)
+    expect(created).toEqual(expect.objectContaining({ laneId: 'l1', rulesetId: 'rs-dune' }))
+  })
 
   it.each([
     { scale: 'year', from: 416.125, to: 419.5, finer: 'month' },

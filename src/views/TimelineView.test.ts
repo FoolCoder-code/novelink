@@ -237,8 +237,26 @@ describe('TimelineView create flow', () => {
       start: { year: 417, month: 3, day: 14, hour: null },
       end: null,
       precision: 'day',
+      rulesetId: 'gregorian',
     })
     expect(inspector().find('.tef__mode').text()).toContain('事件')
+  })
+
+  it('creates on a chosen lane with that lane\'s calendar', async () => {
+    vi.mocked(listLanes).mockResolvedValue([{ rulesetId: 'rs-dune', id: 'l2', name: '林默', sort: 1, shape: 'circle', color: null, origin: 'own' }])
+    events = []
+    const { wrapper } = await mountView()
+    await wrapper.find('.nl-btn--primary').trigger('click')
+    await inspector().find('select[id$="-lane"]').setValue('l2')
+    await inspector().find('.tef input[type="text"]').setValue('夢')
+    const numbers = inspector().findAll('.tef input[type="number"]')
+    await numbers[0].setValue('417')
+    await numbers[1].setValue('3')
+    await numbers[2].setValue('14')
+    await inspector().find('.tef').trigger('submit')
+    await flushPromises()
+
+    expect(createEvent).toHaveBeenCalledWith(expect.objectContaining({ laneId: 'l2', rulesetId: 'rs-dune' }))
   })
 
   it('opens the selected event in view mode, and Edit switches the same panel to edit', async () => {

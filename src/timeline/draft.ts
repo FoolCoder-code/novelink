@@ -1,4 +1,5 @@
-import type { EffectiveEvent, Event, EventDate, EventInput, Precision } from '@/api/timeline'
+import type { EffectiveEvent, Event, EventDate, EventInput, Lane, Precision } from '@/api/timeline'
+import { DEFAULT_RULESET_ID } from '@/db/slots'
 import { compareDates, finestPrecision, precisionFits } from './date'
 
 /** Fields a group event can carry an override for. Same names as the backend's override list. */
@@ -124,12 +125,13 @@ export function draftIssue(draft: EventDraft): DraftIssue | null {
   return null
 }
 
-/** The payload for a valid draft. Call `draftIssue` first. */
-export function toInput(draft: EventDraft): EventInput {
+/** The payload for a valid draft. Call `draftIssue` first. The event takes its lane's calendar. */
+export function toInput(draft: EventDraft, lanes: Lane[]): EventInput {
   const start = toDate(draft.start)
   return {
     title: draft.title.trim(),
     laneId: draft.laneId,
+    rulesetId: lanes.find((lane) => lane.id === draft.laneId)?.rulesetId ?? DEFAULT_RULESET_ID,
     start,
     end: start ? toDate(draft.end) : null,
     precision: start ? (draft.precision ?? finestPrecision(start)) : null,

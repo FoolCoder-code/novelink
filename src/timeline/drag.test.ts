@@ -283,7 +283,7 @@ describe('keptPrecision and draftForSpan', () => {
   it('clears the end for a point and keeps the draft valid to save', () => {
     const draft = draftForSpan(stored({ precision: 'year' }).event, span(d(418, 1, 1, 0)), 'l1', 'year')
     expect(draft.end.year).toBeNull()
-    expect(toInput(draft).end).toBeNull()
+    expect(toInput(draft, []).end).toBeNull()
     expect(draftIssue(draft)).toBeNull()
   })
 
@@ -522,7 +522,7 @@ describe('rangeIssue', () => {
 })
 
 describe('planDragSave', () => {
-  const input = (overrides: Partial<ReturnType<typeof toInput>>) => ({ ...toInput(draftForSpan(stored({}).event, span(d(418, 2)), 'l1', 'month')), ...overrides })
+  const input = (overrides: Partial<ReturnType<typeof toInput>>) => ({ ...toInput(draftForSpan(stored({}).event, span(d(418, 2)), 'l1', 'month'), []), ...overrides })
 
   it('updates an own event in place', () => {
     const plan = planDragSave(stored({}), input({}))
@@ -542,7 +542,7 @@ describe('planDragSave', () => {
 
   it('sets only the lane when an inherited event changes lane alone', () => {
     const base = stored({}, 'group')
-    const sameDates = { ...toInput(draftForSpan(base.event, span(d(417, 3, 14)), 'l1', 'day')), laneId: 'l9' }
+    const sameDates = { ...toInput(draftForSpan(base.event, span(d(417, 3, 14)), 'l1', 'day'), []), laneId: 'l9' }
     expect(planDragSave(base, sameDates)).toEqual({ kind: 'override', groupEventId: 'e1', set: { laneId: 'l9' }, clear: [] })
   })
 
@@ -554,7 +554,7 @@ describe('planDragSave', () => {
 
   it('sets nothing when an inherited event is dropped where it was', () => {
     const base = stored({}, 'group')
-    expect(planDragSave(base, toInput(draftForSpan(base.event, span(d(417, 3, 14)), 'l1', 'day')))).toEqual({
+    expect(planDragSave(base, toInput(draftForSpan(base.event, span(d(417, 3, 14)), 'l1', 'day'), []))).toEqual({
       kind: 'override',
       groupEventId: 'e1',
       set: {},
@@ -651,7 +651,7 @@ function dropPlan(item: EffectiveEvent, scale: Scale, kind: DragKind, dx: number
   const result = dragResult(state, axis)
   if (!result.changed) return null
   const draft = draftForSpan(item.event, result.span, result.laneId, savePrecision(result, item.event.precision, scale))
-  return { result, issue: rangeIssue(result.span) ?? draftIssue(draft), plan: planDragSave(item, toInput(draft)) }
+  return { result, issue: rangeIssue(result.span) ?? draftIssue(draft), plan: planDragSave(item, toInput(draft, [])) }
 }
 
 const DRAG_SCALES: Scale[] = ['hour', 'day', 'month', 'quarter', 'year']
