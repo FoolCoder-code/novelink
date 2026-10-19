@@ -1,6 +1,7 @@
 import type { EffectiveEvent, Lane } from '@/api/timeline'
 import { sortEvents } from './list'
 import { originOf, type TimelineOrigin } from './origin'
+import { GREGORIAN } from './rulesetMath'
 
 export type ListGroup = 'none' | 'lane' | 'origin'
 export type ListSort = 'date' | 'title' | 'lane'
@@ -11,6 +12,8 @@ export type SourceFilter = 'all' | TimelineOrigin | 'plain'
 export interface ListQuery {
   /** `all`, a lane id, or `NO_LANE`. */
   lane: string
+  /** `all`, or a ruleset id. */
+  calendar: string
   source: SourceFilter
   text: string
   schedule: ScheduleFilter
@@ -24,13 +27,23 @@ export interface ListBucket {
 }
 
 export const NO_LANE = '__none'
-export const DEFAULT_QUERY: ListQuery = { lane: 'all', source: 'all', text: '', schedule: 'all', sort: 'date', group: 'none' }
+export const DEFAULT_QUERY: ListQuery = { lane: 'all', calendar: 'all', source: 'all', text: '', schedule: 'all', sort: 'date', group: 'none' }
 
 const ORIGIN_ORDER: (TimelineOrigin | 'plain')[] = ['overridden', 'inherited', 'project', 'plain']
 
 /** The lane an event is listed under: its id when the lane exists, otherwise the none lane. */
 export function laneKeyOf(laneId: string | null, lanes: Lane[]): string {
   return laneId !== null && lanes.some((lane) => lane.id === laneId) ? laneId : NO_LANE
+}
+
+/** The calendar an event is written in. A null ruleset is Gregorian. */
+export function calendarOf(item: EffectiveEvent): string {
+  return item.event.rulesetId ?? GREGORIAN.id
+}
+
+/** The calendars used by the lanes and the events, each once. */
+export function calendarsOf(items: EffectiveEvent[], lanes: Lane[]): string[] {
+  return [...new Set([...lanes.map((lane) => lane.rulesetId), ...items.map(calendarOf)])]
 }
 
 function originKeyOf(item: EffectiveEvent, projectScope: boolean): TimelineOrigin | 'plain' {
@@ -40,12 +53,13 @@ function originKeyOf(item: EffectiveEvent, projectScope: boolean): TimelineOrigi
 /** Keeps the events that pass every filter. Text matches the title, ignoring case and outer spaces. */
 export function filterEvents(
   items: EffectiveEvent[],
-  query: Pick<ListQuery, 'lane' | 'source' | 'text' | 'schedule'>,
+  query: Pick<ListQuery, 'lane' | 'calendar' | 'source' | 'text' | 'schedule'>,
   lanes: Lane[],
   projectScope: boolean,
 ): EffectiveEvent[] {
   const text = query.text.trim().toLowerCase()
   return items.filter((item) => {
+    if (query.calendar !== 'all' && calendarOf(item) !== query.calendar) return false
     if (query.lane !== 'all' && laneKeyOf(item.event.laneId, lanes) !== query.lane) return false
     if (query.source !== 'all' && originKeyOf(item, projectScope) !== query.source) return false
     if (query.schedule === 'scheduled' && item.event.start === null) return false
