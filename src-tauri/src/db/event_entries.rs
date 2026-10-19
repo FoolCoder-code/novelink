@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use rusqlite::{params, Connection, Params, Row};
+use rusqlite::{params, Connection, OptionalExtension, Params, Row};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 
@@ -523,6 +523,27 @@ pub fn get_effective_event(conn: &Connection, id: &str) -> Result<EffectiveEvent
 
 pub fn get_event(conn: &Connection, id: &str) -> Result<Event> {
     Ok(get_effective_event(conn, id)?.event)
+}
+
+/// The stored `when` value of an own event, with empty fields when none is stored.
+pub fn event_when(conn: &Connection, id: &str) -> Result<DateRange> {
+    let (_, slots) = event_entry(conn, id)?;
+    let json: Option<String> = conn
+        .query_row(
+            "SELECT value_json FROM main.entry_values WHERE entry_id = ?1 AND slot_id = ?2",
+            params![id, required(&slots.when)?],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match json {
+        Some(json) => parse("when", &json),
+        None => Ok(DateRange {
+            start: None,
+            end: None,
+            precision: None,
+            ruleset_id: None,
+        }),
+    }
 }
 
 /// Writes an own value, or removes it with `None`. Caller owns the transaction.
