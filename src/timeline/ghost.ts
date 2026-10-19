@@ -16,15 +16,17 @@ export interface GhostSpan {
   outside: 'left' | 'right' | null
   /** Px from the top of its rail to the row it would take, matching the saved event's packing. */
   rowTop: number
+  /** Height of its whole rail with the draft in it, so the lane grows to fit the draft. */
+  height: number
 }
 
 const DRAFT_ID = '__draft__'
 const PLACEHOLDER_TITLE = '新事件'
 
 /**
- * Where the form's draft would draw on the rails. A draft without a valid schedule draws nothing. A lane that is unset
- * or unknown means the unassigned rail, which packs the draft with `others`, the events that would share it. Other
- * lanes ignore `others`. `windowStart` and `viewYears` describe the visible axis window, laid out on `ruleset`.
+ * Where the form's draft would draw on the rails. A draft without a valid schedule draws nothing. The draft packs with
+ * the `others` on its rail, so it takes the first row free at its time. A lane that is unset or unknown is the
+ * unassigned rail. `windowStart` and `viewYears` describe the visible axis window, laid out on `ruleset`.
  */
 export function ghostSpan(
   draft: EventDraft,
@@ -59,7 +61,7 @@ export function ghostSpan(
     source: 'own',
     overriddenFields: [],
   }
-  const packed = lane ? [ghost] : [...others, ghost]
+  const packed = [...others, ghost]
   const layout = buildLayout(packed, lanes, scale, zoom, { start: windowStart, years: viewYears }, DEFAULT_ROW_PITCH, ruleset)
   const rail = layout.lanes.find((candidate) => candidate.laneId === (lane?.id ?? null))!
   const item = rail.items.find((placed) => placed.event.event.id === DRAFT_ID)!
@@ -74,6 +76,7 @@ export function ghostSpan(
     kind: input.end ? 'range' : 'point',
     outside: outsideOf(left, item.width, viewWidth),
     rowTop: rail.rowTops[item.row]!,
+    height: rail.height,
   }
 }
 
