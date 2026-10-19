@@ -7,6 +7,9 @@ import { jumpYear, parseYear } from './logic'
 const props = defineProps<{
   /** Null shows 0, dimmed. */
   modelValue: number | null
+  /** Id of the year input, so a visible label can point at it. */
+  inputId?: string
+  invalid?: boolean
   disabled?: boolean
   locked?: boolean
 }>()
@@ -23,7 +26,7 @@ const off = computed(() => Boolean(props.disabled || props.locked))
 /** Text being typed. Null when the field shows the value. */
 const draft = ref<string | null>(null)
 const shown = computed(() => draft.value ?? String(props.modelValue ?? 0))
-const invalid = computed(() => draft.value !== null && parseYear(draft.value) === null)
+const flagged = computed(() => Boolean(props.invalid) || (draft.value !== null && parseYear(draft.value) === null))
 
 function jump(delta: number) {
   if (off.value) return
@@ -51,19 +54,20 @@ function commit() {
         :key="n"
         type="button"
         class="nl-btn nl-btn--xs nl-btn--ghost yf__step"
+        tabindex="-1"
         :aria-label="`${label('年份', 'Year')} ${n}`"
         :disabled="off"
         @click="jump(n)"
       >{{ n }}</button>
       <input
-        :id="id"
+        :id="inputId ?? id"
         class="nl-input yf__num"
         :class="{ 'is-dim': draft === null && modelValue === null }"
         type="text"
         inputmode="numeric"
         autocomplete="off"
         :aria-labelledby="captionId"
-        :aria-invalid="invalid"
+        :aria-invalid="flagged"
         :value="shown"
         :disabled="off"
         @input="draft = ($event.target as HTMLInputElement).value"
@@ -76,6 +80,7 @@ function commit() {
         :key="n"
         type="button"
         class="nl-btn nl-btn--xs nl-btn--ghost yf__step"
+        tabindex="-1"
         :aria-label="`${label('年份', 'Year')} +${n}`"
         :disabled="off"
         @click="jump(n)"

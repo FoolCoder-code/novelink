@@ -98,4 +98,19 @@ describe('YearField', () => {
       expect(w.emitted('update:modelValue')).toBeUndefined()
     }
   })
+
+  it('takes the jump buttons out of the tab order', () => {
+    const w = mountYear()
+    for (const button of w.findAll('button')) expect(button.attributes('tabindex')).toBe('-1')
+  })
+
+  it('takes an input id from the caller so a label can point at it', () => {
+    const w = mount(YearField, { props: { modelValue: 417, inputId: 'when' } })
+    expect(w.get('input').attributes('id')).toBe('when')
+  })
+
+  it('marks the input invalid when the caller says so', () => {
+    const w = mount(YearField, { props: { modelValue: 417, invalid: true } })
+    expect(input(w).attributes('aria-invalid')).toBe('true')
+  })
 })
