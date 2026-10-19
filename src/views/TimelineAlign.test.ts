@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-const source = readFileSync(join(process.cwd(), 'src/views/TimelineView.vue'), 'utf8')
+const source = readFileSync(join(process.cwd(), 'src/components/timeline/TimelineBlock.vue'), 'utf8')
 const styles = source.slice(source.indexOf('<style scoped>'), source.indexOf('</style>'))
 
 /** The declarations of the first rule whose selector is exactly `selector`. */

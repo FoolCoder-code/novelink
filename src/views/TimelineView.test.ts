@@ -136,10 +136,12 @@ beforeEach(() => {
   vi.mocked(applyEventOverrides).mockResolvedValue(undefined)
 })
 
-/** The declarations of the first rule whose selector is exactly `selector` in TimelineView's style block. */
+/** The declarations of the first rule whose selector is exactly `selector` in the style blocks of TimelineView and TimelineBlock. */
 function declarations(selector: string): string {
-  const css = readFileSync(join(process.cwd(), 'src/views/TimelineView.vue'), 'utf8')
-  const styles = css.slice(css.indexOf('<style scoped>'), css.indexOf('</style>'))
+  const styles = ['src/views/TimelineView.vue', 'src/components/timeline/TimelineBlock.vue']
+    .map((file) => readFileSync(join(process.cwd(), file), 'utf8'))
+    .map((css) => css.slice(css.indexOf('<style scoped>'), css.indexOf('</style>')))
+    .join('\n')
   const escaped = selector.replace(/[.>\s]/g, (c) => `\\${c}`)
   return styles.match(new RegExp(`(?:^|\\n|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`))?.[1] ?? ''
 }
@@ -1175,7 +1177,7 @@ describe('TimelineView draft ghost', () => {
     expect(ghost.hasAttribute('tabindex')).toBe(false)
     expect(ghost.querySelector('button, input, a')).toBeNull()
 
-    const css = readFileSync(join(process.cwd(), 'src/views/TimelineView.vue'), 'utf8')
+    const css = readFileSync(join(process.cwd(), 'src/components/timeline/TimelineBlock.vue'), 'utf8')
     expect(css).toMatch(/\.tlv__draft \{[^}]*pointer-events: none/)
     expect(css).toMatch(/\.tlv__draft-edge \{[^}]*pointer-events: none/)
   })
@@ -1423,7 +1425,7 @@ describe('TimelineView resize cursor', () => {
   })
 
   it('keeps ew-resize over the whole page while resizing, and grab on idle event bodies', () => {
-    const css = readFileSync(join(process.cwd(), 'src/views/TimelineView.vue'), 'utf8')
+    const css = readFileSync(join(process.cwd(), 'src/components/timeline/TimelineBlock.vue'), 'utf8')
     expect(css).toMatch(/:global\(body\.tlv-resizing \*\)\s*\{[^}]*cursor: ew-resize/)
     expect(declarations('.tlv__ev')).toMatch(/cursor: grab/)
   })
