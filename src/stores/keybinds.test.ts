@@ -198,6 +198,29 @@ describe('persistence', () => {
     expect(store.keyMap.up).toEqual([plain('ArrowUp')])
   })
 
+  it('resets only the conflicting action and keeps the other saved bindings', async () => {
+    const saved = JSON.parse(JSON.stringify(defaultKeybinds()))
+    saved[TIMELINE_KEEP_FINE].primary = plain('Shift')
+    saved.linkPickerDown.primary = { ...plain('j'), ctrl: true }
+    vi.mocked(getSetting).mockResolvedValue(JSON.stringify(saved))
+    const store = useKeybindsStore()
+    await store.load()
+    expect(store.bindings[TIMELINE_KEEP_FINE].primary).toEqual(plain('Alt'))
+    expect(store.bindings[TIMELINE_CREATE_KEEP_SCALE].primary).toEqual(plain('Shift'))
+    expect(store.bindings.linkPickerDown.primary).toEqual({ ...plain('j'), ctrl: true })
+  })
+
+  it('resets only the action holding a reserved key', async () => {
+    const saved = JSON.parse(JSON.stringify(defaultKeybinds()))
+    saved.linkPickerUp.primary = plain('Tab')
+    saved.linkPickerDown.primary = { ...plain('j'), ctrl: true }
+    vi.mocked(getSetting).mockResolvedValue(JSON.stringify(saved))
+    const store = useKeybindsStore()
+    await store.load()
+    expect(store.bindings.linkPickerUp.primary).toEqual(plain('ArrowUp'))
+    expect(store.bindings.linkPickerDown.primary).toEqual({ ...plain('j'), ctrl: true })
+  })
+
   it('ignores malformed descriptors and keeps the default for that action', async () => {
     vi.mocked(getSetting).mockResolvedValue(JSON.stringify({ linkPickerDown: { primary: { key: 3 } } }))
     const store = useKeybindsStore()

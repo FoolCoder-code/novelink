@@ -163,13 +163,26 @@ function readSet(value: unknown): KeybindSet | undefined {
   return { primary: value.primary, secondary }
 }
 
-function isConsistent(map: KeybindMap): boolean {
-  return KEYBIND_ACTIONS.every(
-    (action) =>
-      !isReservedKeybind(map[action].primary) &&
-      (!MODIFIER_ONLY_ACTIONS.has(action) || isModifierOnly(map[action].primary)) &&
-      findOwner(map, action, map[action].primary) === null,
+function isBindable(map: KeybindMap, action: KeybindAction): boolean {
+  const primary = map[action].primary
+  return (
+    !isReservedKeybind(primary) &&
+    (!MODIFIER_ONLY_ACTIONS.has(action) || isModifierOnly(primary)) &&
+    findOwner(map, action, primary) === null
   )
+}
+
+/** Resets only the actions whose primary is reserved, misplaced or shared. Repeats, since a reset can meet another saved key. */
+function repairKeybinds(map: KeybindMap): KeybindMap {
+  const defaults = defaultKeybinds()
+  let repaired = map
+  let broken = KEYBIND_ACTIONS.filter((action) => !isBindable(repaired, action))
+  while (broken.length > 0) {
+    repaired = { ...repaired }
+    for (const action of broken) repaired[action] = defaults[action]
+    broken = KEYBIND_ACTIONS.filter((action) => !isBindable(repaired, action))
+  }
+  return repaired
 }
 
 function parseKeybinds(raw: unknown): KeybindMap {
@@ -185,7 +198,7 @@ function parseKeybinds(raw: unknown): KeybindMap {
   const map = Object.fromEntries(
     KEYBIND_ACTIONS.map((action) => [action, readSet(parsed[action]) ?? fallback[action]]),
   ) as KeybindMap
-  return isConsistent(map) ? map : fallback
+  return repairKeybinds(map)
 }
 
 function actionName(action: KeybindAction): string {
