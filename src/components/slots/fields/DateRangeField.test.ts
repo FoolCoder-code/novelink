@@ -85,7 +85,7 @@ describe('DateRangeField', () => {
     const wrapper = mountField()
     await typeYear(wrapper, 'start', '417')
     expect(emitted(wrapper).at(-1)).toEqual({ start: { year: 417, month: null, day: null, hour: null }, end: null, precision: 'year' })
-    await wheel(wrapper, 'start').trigger('keydown', { key: 'ArrowRight' })
+    await wheel(wrapper, 'start').trigger('wheel', { deltaY: 1 })
     expect(emitted(wrapper).at(-1)).toMatchObject({ start: { year: 417, month: 2 }, precision: 'month' })
   })
 
@@ -97,12 +97,12 @@ describe('DateRangeField', () => {
 
   it('draws the months of the stored calendar', () => {
     const wrapper = mountField({ start: { year: 417, month: 1, day: null, hour: null }, end: null, precision: 'month', rulesetId: 'moon' })
-    expect(wheel(wrapper, 'start').findAll('[role="radio"]')).toHaveLength(12)
+    expect(wheel(wrapper, 'start').findAll('[role="radio"]')).toHaveLength(2)
   })
 
   it('clamps the day to a shorter month and emits the clamped range', async () => {
     const wrapper = mountField({ start: { year: 417, month: 1, day: 31, hour: null }, end: null, precision: 'day' })
-    await wheel(wrapper, 'start').trigger('keydown', { key: 'ArrowRight' })
+    await wheel(wrapper, 'start').trigger('wheel', { deltaY: 1 })
     expect(emitted(wrapper).at(-1)).toMatchObject({ start: { month: 2, day: 28 } })
   })
 

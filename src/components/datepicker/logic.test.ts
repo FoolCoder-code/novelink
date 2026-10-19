@@ -2,120 +2,100 @@ import { describe, expect, it } from 'vitest'
 import {
   FADE_MIN,
   FISH_MAX,
-  WINDOW,
+  MAX_SLICES,
   clampDay,
   clampYear,
+  fisheyeGrowth,
   jumpYear,
   labelOpacity,
   parseYear,
-  fisheyeGrowth,
-  placeMonth,
-  ringFraction,
-  slotAt,
-  slotDirection,
-  slotDistance,
-  slotMonth,
+  pointerOffset,
+  sliceCount,
+  sliceOffset,
   stepMonth,
-  stepSlot,
+  stepsBetween,
+  wrapIndex,
 } from './logic'
 
-describe('slotMonth', () => {
-  it('shows the months in order when there are 12', () => {
-    expect(Array.from({ length: WINDOW }, (_, k) => slotMonth(12, 0, k))).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
-  })
+/** Month index shown at each slice, with the disc turned to `pos`. */
+const shownAt = (months: number, pos: number) => {
+  const slices = sliceCount(months)
+  return Array.from({ length: slices }, (_, k) => wrapIndex(pos + sliceOffset(months, pos, k), months))
+}
 
-  it('repeats a list of fewer than 12 months cyclically to fill 12 slots', () => {
-    expect(Array.from({ length: WINDOW }, (_, k) => slotMonth(5, 0, k))).toEqual([0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 0, 1])
-    expect(Array.from({ length: WINDOW }, (_, k) => slotMonth(7, 0, k))).toEqual([0, 1, 2, 3, 4, 5, 6, 0, 1, 2, 3, 4])
-  })
-
-  it('shows the 12 consecutive months from the window start on a longer list', () => {
-    expect(Array.from({ length: WINDOW }, (_, k) => slotMonth(13, 0, k))).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
-    expect(Array.from({ length: WINDOW }, (_, k) => slotMonth(13, 1, k))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+describe('sliceCount', () => {
+  it('cuts the disc into one slice per month, up to MAX_SLICES', () => {
+    expect(MAX_SLICES).toBe(12)
+    expect([5, 7, 12, 13].map(sliceCount)).toEqual([5, 7, 12, 12])
   })
 })
 
-describe('stepSlot', () => {
-  it('moves one slot forward and back inside the ring', () => {
-    expect(stepSlot(13, 0, 3, 1)).toEqual({ windowStart: 0, slot: 4 })
-    expect(stepSlot(13, 0, 3, -1)).toEqual({ windowStart: 0, slot: 2 })
+describe('sliceOffset', () => {
+  it('puts the selected month at offset 0 and the next month one slice on', () => {
+    expect(sliceOffset(12, 3, 3)).toBe(0)
+    expect(sliceOffset(12, 3, 4)).toBe(1)
+    expect(sliceOffset(12, 3, 2)).toBe(-1)
   })
 
-  it('moves the window forward by one month past the last slot of a longer list', () => {
-    expect(stepSlot(13, 0, 11, 1)).toEqual({ windowStart: 1, slot: 11 })
-    expect(stepSlot(13, 12, 11, 1)).toEqual({ windowStart: 0, slot: 11 })
+  it('shows 12 consecutive months on a longer calendar, 5 before and 6 after the selection', () => {
+    expect(shownAt(13, 0)).toEqual([0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12])
+    expect(shownAt(20, 10)).toEqual([12, 13, 14, 15, 16, 5, 6, 7, 8, 9, 10, 11])
+    expect(shownAt(20, 10).sort((a, b) => a - b)).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])
   })
 
-  it('wraps the slot past the last slot when the list has 12 or fewer months', () => {
-    expect(stepSlot(12, 0, 11, 1)).toEqual({ windowStart: 0, slot: 0 })
-    expect(stepSlot(5, 0, 11, 1)).toEqual({ windowStart: 0, slot: 0 })
+  it('shows each month once on a calendar of 12 or fewer', () => {
+    expect(shownAt(5, 2).slice().sort()).toEqual([0, 1, 2, 3, 4])
+    expect(shownAt(7, 6).slice().sort()).toEqual([0, 1, 2, 3, 4, 5, 6])
+    expect(shownAt(12, 11).slice().sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
   })
 
-  it('wraps back from slot 0 to slot 11 without moving the window', () => {
-    expect(stepSlot(13, 3, 0, -1)).toEqual({ windowStart: 3, slot: 11 })
-    expect(stepSlot(5, 0, 0, -1)).toEqual({ windowStart: 0, slot: 11 })
-  })
-})
-
-describe('placeMonth', () => {
-  it('keeps the window when the month is in it', () => {
-    expect(placeMonth(13, 0, 5)).toEqual({ windowStart: 0, slot: 5 })
-  })
-
-  it('starts a new window at the month when it is outside the ring', () => {
-    expect(placeMonth(13, 0, 12)).toEqual({ windowStart: 12, slot: 0 })
+  it('wraps the window cyclically past the last month', () => {
+    expect(shownAt(13, 12)).toEqual([12, 0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11])
   })
 })
 
-describe('slotDirection', () => {
-  it('gives the shorter way round the ring', () => {
-    expect(slotDirection(0, 1)).toBe(1)
-    expect(slotDirection(11, 0)).toBe(1)
-    expect(slotDirection(0, 11)).toBe(-1)
-    expect(slotDirection(5, 0)).toBe(-1)
+describe('stepsBetween', () => {
+  it('takes the shorter way round a calendar', () => {
+    expect(stepsBetween(0, 1, 12)).toBe(1)
+    expect(stepsBetween(11, 0, 12)).toBe(1)
+    expect(stepsBetween(0, 11, 12)).toBe(-1)
+    expect(stepsBetween(0, 5, 7)).toBe(-2)
   })
 })
 
-describe('slotDistance', () => {
-  it('measures the cyclic distance over the ring, so the seam is no distance at all', () => {
-    expect(slotDistance(1, 10)).toBe(3)
-    expect(slotDistance(0, 11)).toBe(1)
+describe('pointerOffset', () => {
+  it('reads the slice under a pointer angle, with 9 o clock at zero', () => {
+    expect(pointerOffset(12, Math.PI)).toBe(0)
+    expect(pointerOffset(12, Math.PI - (2 * Math.PI) / 12)).toBe(1)
+    expect(pointerOffset(12, Math.PI + (2 * Math.PI) / 12)).toBe(-1)
+  })
+
+  it('gives every slice the same angle on a 7-month calendar', () => {
+    const step = (2 * Math.PI) / 7
+    expect(pointerOffset(7, Math.PI - 2 * step)).toBe(2)
+    expect(pointerOffset(7, Math.PI + 3 * step)).toBe(-3)
   })
 })
 
 describe('fisheye', () => {
-  it('grows the selected sector by FISH_MAX and fades nothing', () => {
+  it('grows only the selected slice by FISH_MAX', () => {
     expect(fisheyeGrowth(0)).toBe(FISH_MAX)
-    expect(labelOpacity(0)).toBe(1)
-  })
-
-  it('stays within its bounds at every distance', () => {
-    for (let d = 0; d <= 20; d++) {
-      expect(fisheyeGrowth(d)).toBeGreaterThanOrEqual(0)
-      expect(fisheyeGrowth(d)).toBeLessThanOrEqual(FISH_MAX)
-      expect(labelOpacity(d)).toBeGreaterThanOrEqual(FADE_MIN)
-      expect(labelOpacity(d)).toBeLessThanOrEqual(1)
-    }
-  })
-
-  it('reaches no growth at FISH_REACH months away', () => {
+    expect(fisheyeGrowth(1)).toBe(0)
     expect(fisheyeGrowth(3)).toBe(0)
+  })
+
+  it('fades the labels by distance down to the floor', () => {
+    expect(labelOpacity(0)).toBe(1)
+    expect(labelOpacity(2)).toBeCloseTo(0.6)
+    expect(labelOpacity(20)).toBe(FADE_MIN)
   })
 })
 
-describe('ringFraction and slotAt', () => {
-  it('measures the clockwise fraction from the top', () => {
-    expect(ringFraction(0, -1)).toBeCloseTo(0)
-    expect(ringFraction(1, 0)).toBeCloseTo(0.25)
-    expect(ringFraction(0, 1)).toBeCloseTo(0.5)
-    expect(ringFraction(-1, 0)).toBeCloseTo(0.75)
-  })
-
-  it('gives every slot the same 30 degrees, from its start to the next', () => {
-    for (let k = 0; k < WINDOW; k++) {
-      expect(slotAt(k / WINDOW + 0.001)).toBe(k)
-      expect(slotAt((k + 1) / WINDOW - 0.001)).toBe(k)
-    }
+describe('clampDay', () => {
+  it('keeps the day between 1 and the month length', () => {
+    expect(clampDay(0, 30)).toBe(1)
+    expect(clampDay(31, 30)).toBe(30)
+    expect(clampDay(12, 30)).toBe(12)
   })
 })
 

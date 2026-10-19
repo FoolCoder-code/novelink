@@ -26,6 +26,8 @@ const props = defineProps<{
   invalidField: string | null
   /** Only events this project owns can be deleted. */
   deletable: boolean
+  /** The side panel the month wheel docks to. Not used in view mode. */
+  dockTo?: HTMLElement | null
 }>()
 
 const emit = defineEmits<{
@@ -185,6 +187,7 @@ function fieldClass(field: EventField) {
         :disabled="locked('start')"
         :invalid-start="invalid('start')"
         :invalid-end="invalid('end')"
+        :dock-to="isView ? null : dockTo"
         @update:model-value="setRange"
       />
       <div class="tef__override">

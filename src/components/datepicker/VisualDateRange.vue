@@ -24,6 +24,8 @@ const props = defineProps<{
   invalidEnd?: boolean
   disabled?: boolean
   locked?: boolean
+  /** Element the active side's month wheel docks to. Unset draws the wheels in place. */
+  dockTo?: HTMLElement | null
 }>()
 
 const emit = defineEmits<{ 'update:modelValue': [value: DateRangeValue] }>()
@@ -156,6 +158,7 @@ const SIDES: { which: Side; zh: string; en: string }[] = [
           :model-value="date(side.which).month === null ? null : monthIndex(date(side.which).month)"
           :disabled="partsOff(side.which)"
           :locked="locked"
+          :dock-to="active === side.which ? dockTo : null"
           @update:model-value="pick(side.which, { month: $event + 1 })"
         />
         <div class="vdr__rules">

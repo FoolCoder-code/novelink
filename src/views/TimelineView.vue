@@ -144,6 +144,8 @@ const showTimeline = computed(() => view.value === 'timeline' && (events.value.l
 const blockDraft = computed(() => (mode.value === 'create' || mode.value === 'edit' ? draft.value : null))
 const editingId = computed(() => (mode.value === 'edit' ? selectedId.value : null))
 const panelOpen = computed(() => mode.value !== 'idle')
+/** The open side panel, which the month wheel docks to. */
+const panel = ref<HTMLElement | null>(null)
 const formMode = computed<EventFormMode>(() => (mode.value === 'idle' ? 'view' : mode.value))
 const inherited = computed(() => mode.value !== 'create' && selected.value !== null && selected.value.source !== 'own')
 /** The event's location is the only database entry it references, so it is what 「在設定庫開啟」 opens. */
@@ -664,7 +666,7 @@ onBeforeUnmount(() => {
   </Teleport>
 
   <Teleport defer to="#shell-inspector">
-    <section v-if="panelOpen || laneFormOpen" class="tlv__inspector" :aria-label="label('時間軸面板', 'Timeline panel')">
+    <section v-if="panelOpen || laneFormOpen" ref="panel" class="tlv__inspector" :aria-label="label('時間軸面板', 'Timeline panel')">
       <form
         v-if="laneFormOpen"
         class="tlv__lane-add"
@@ -702,6 +704,7 @@ onBeforeUnmount(() => {
           :overridden="overridden"
           :invalid-field="invalidField"
           :deletable="canDelete"
+          :dock-to="panel"
           @submit="submit"
           @cancel="cancel"
           @edit="startEdit"

@@ -167,7 +167,7 @@ describe('TimelineEventForm', () => {
     expect(wrapper.findAll('svg.mw')[0].findAll('[role="radio"]')).toHaveLength(12)
     draft.rulesetId = 'moon'
     await wrapper.setProps({ draft: { ...draft } })
-    expect(wrapper.findAll('svg.mw')[0].findAll('[role="radio"]')).toHaveLength(12)
+    expect(wrapper.findAll('svg.mw')[0].findAll('[role="radio"]')).toHaveLength(2)
   })
 
   it('writes a picked date into the draft in place and clears the precision', async () => {
@@ -188,14 +188,14 @@ describe('TimelineEventForm', () => {
     expect(wrapper.findAll('.vdr__side')[0].get('input').element.value).toBe('417')
   })
 
-  it('takes the steppers out of the tab order, leaving four stops per side once both are scheduled', () => {
+  it('takes the steppers out of the tab order, leaving the tabs, year and rulers of the shown side once both are scheduled', () => {
     const draft = emptyDraft()
     draft.start = { year: 417, month: 3, day: 2, hour: 0 }
     draft.end = { year: 417, month: 3, day: 9, hour: 0 }
     const wrapper = mountForm('create', draft)
     for (const button of wrapper.findAll('.vdr__side button')) expect(button.attributes('tabindex')).toBe('-1')
     const stops = wrapper.findAll('.tef__dates [role="tab"], .tef__dates input:not([disabled]), .tef__dates [tabindex="0"]')
-    expect(stops.filter((el) => el.isVisible())).toHaveLength(6)
+    expect(stops.filter((el) => el.isVisible())).toHaveLength(5)
   })
 
   it('locks the pickers of a view-only event', () => {
