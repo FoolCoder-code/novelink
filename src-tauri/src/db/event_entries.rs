@@ -4,19 +4,19 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, Params, Row};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 
 use super::date_range::DateRange;
 use super::effective_entries::{
-    effective_values, ensure_group_entry, get_effective_entry, list_effective_entries,
-    list_overrides, EffectiveEntry, EntrySource, GROUP_ONLY, MAX_NAME_CHARS,
+    ensure_group_entry, get_effective_entry, group_available, list_effective_entries,
+    EffectiveEntry, EntrySource, GROUP_ONLY, MAX_NAME_CHARS,
 };
 use super::effective_types::{find_system_slot, find_system_type};
 use super::entries::{create_entry_in, delete_entry, set_entry_name_in, touch_entry};
 use super::event_placements::{
-    clear_placement_override, effective_placement, set_placement, set_placement_override,
+    clear_placement_override, has_overrides, set_placement, set_placement_override,
 };
 use super::events::{date_key, ensure_lane_exists, validate_span, EventDate, Precision};
 use super::handle::normalize_nfc;
@@ -152,24 +152,12 @@ fn slots_of(conn: &Connection, type_id: &str) -> Result<Slots> {
     })
 }
 
-fn entry_exists(conn: &Connection, id: &str) -> Result<bool> {
-    match get_effective_entry(conn, id) {
-        Ok(_) => Ok(true),
-        Err(DbError::NotFound(_)) => Ok(false),
-        Err(e) => Err(e),
-    }
-}
-
 /// Drops ids that name no entry, and repeats. A deleted participant leaves a stale id in its value.
-fn existing_ids(conn: &Connection, ids: Vec<String>) -> Result<Vec<String>> {
+fn existing_ids(ids: Vec<String>, existing: &HashSet<String>) -> Vec<String> {
     let mut seen = HashSet::new();
-    let mut out = Vec::new();
-    for id in ids {
-        if seen.insert(id.clone()) && entry_exists(conn, &id)? {
-            out.push(id);
-        }
-    }
-    Ok(out)
+    ids.into_iter()
+        .filter(|id| seen.insert(id.clone()) && existing.contains(id))
+        .collect()
 }
 
 fn stored<T: DeserializeOwned>(
@@ -191,38 +179,26 @@ fn ids_of(value: Option<Value>) -> Vec<String> {
     }
 }
 
-fn has_override_row(conn: &Connection, table: &str, entry_id: &str) -> Result<bool> {
-    Ok(conn.query_row(
-        &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE group_entry_id = ?1)"),
-        [entry_id],
-        |r| r.get(0),
-    )?)
-}
-
-/// The fields a project overrides on a group event, sorted. Own events have none.
-fn overridden_fields(
-    conn: &Connection,
-    entry: &EffectiveEntry,
-    slots: &Slots,
-) -> Result<Vec<String>> {
+/// Field names of the entry's own overrides, as the override API shows them.
+fn overridden_fields(facts: &EventFacts, entry: &EffectiveEntry, slots: &Slots) -> Vec<String> {
     if entry.source == EntrySource::Own {
-        return Ok(Vec::new());
+        return Vec::new();
     }
     let mut fields = Vec::new();
-    if has_override_row(conn, "main.entry_name_overrides", &entry.id)? {
+    if facts.name_overridden.contains(&entry.id) {
         fields.push("title".to_string());
     }
-    if has_override_row(conn, "main.event_placement_overrides", &entry.id)? {
+    if facts.placement_overridden.contains(&entry.id) {
         fields.push("laneId".to_string());
     }
-    for slot in list_overrides(conn, &entry.id)? {
-        let names: &[&str] = if slots.when.as_ref() == Some(&slot) {
+    for slot in facts.value_overrides.get(&entry.id).into_iter().flatten() {
+        let names: &[&str] = if slots.when.as_ref() == Some(slot) {
             &DATE_FIELDS
-        } else if slots.participants.as_ref() == Some(&slot) {
+        } else if slots.participants.as_ref() == Some(slot) {
             &["participants"]
-        } else if slots.place.as_ref() == Some(&slot) {
+        } else if slots.place.as_ref() == Some(slot) {
             &["locationEntryId"]
-        } else if slots.description.as_ref() == Some(&slot) {
+        } else if slots.description.as_ref() == Some(slot) {
             &["description"]
         } else {
             &[]
@@ -231,41 +207,234 @@ fn overridden_fields(
     }
     fields.sort();
     fields.dedup();
-    Ok(fields)
+    fields
+}
+
+fn place_id(values: &HashMap<String, String>, slots: &Slots) -> Option<String> {
+    stored::<Option<String>>(values, &slots.place).flatten()
+}
+
+fn participants_of(values: &HashMap<String, String>, slots: &Slots) -> Vec<String> {
+    ids_of(stored::<Value>(values, &slots.participants))
+}
+
+/// What `read_event` reads, loaded for a batch of entries by `load_facts`.
+#[derive(Default)]
+struct EventFacts {
+    /// Slot values per entry, as `effective_values` resolves them.
+    values: HashMap<String, HashMap<String, String>>,
+    /// The entry's lane when that lane exists.
+    lanes: HashMap<String, String>,
+    /// Ids that name an entry in either file.
+    existing: HashSet<String>,
+    name_overridden: HashSet<String>,
+    placement_overridden: HashSet<String>,
+    value_overrides: HashMap<String, Vec<String>>,
+}
+
+const GROUP_VALUES: &str = "SELECT g.entry_id, g.slot_id,
+       CASE WHEN o.slot_id IS NOT NULL THEN o.value_json ELSE g.value_json END
+     FROM grp.entry_values g
+     LEFT JOIN main.entry_value_overrides o
+       ON o.group_entry_id = g.entry_id AND o.slot_id = g.slot_id
+     WHERE g.entry_id IN (SELECT value FROM json_each(?1))
+     UNION ALL
+     SELECT o.group_entry_id, o.slot_id, o.value_json
+     FROM main.entry_value_overrides o
+     WHERE o.group_entry_id IN (SELECT value FROM json_each(?1))
+       AND NOT EXISTS (
+         SELECT 1 FROM grp.entry_values g
+         WHERE g.entry_id = o.group_entry_id AND g.slot_id = o.slot_id)
+     UNION ALL
+     SELECT p.group_entry_id, p.slot_id, p.value_json
+     FROM main.project_slot_values p
+     WHERE p.group_entry_id IN (SELECT value FROM json_each(?1))";
+
+fn column_set(conn: &Connection, sql: &str, params: impl Params) -> Result<HashSet<String>> {
+    let mut stmt = conn.prepare(sql)?;
+    let rows = stmt.query_map(params, |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+fn rows_of<T>(
+    conn: &Connection,
+    sql: &str,
+    params: impl Params,
+    row: fn(&Row<'_>) -> rusqlite::Result<T>,
+) -> Result<Vec<T>> {
+    let mut stmt = conn.prepare(sql)?;
+    let rows = stmt.query_map(params, row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+fn str_pair(r: &Row<'_>) -> rusqlite::Result<(String, String)> {
+    Ok((r.get(0)?, r.get(1)?))
+}
+
+fn nullable_pair(r: &Row<'_>) -> rusqlite::Result<(String, Option<String>)> {
+    Ok((r.get(0)?, r.get(1)?))
+}
+
+fn value_row(r: &Row<'_>) -> rusqlite::Result<(String, String, String)> {
+    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+}
+
+/// Reads what the events need in a fixed number of set queries. The ids go in as one JSON array.
+fn load_facts(conn: &Connection, entries: &[EffectiveEntry], slots: &Slots) -> Result<EventFacts> {
+    let group = group_available(conn)?;
+    let ids: Vec<&str> = entries.iter().map(|e| e.id.as_str()).collect();
+    let ids = to_json(&ids)?;
+    let ids = ids.as_str();
+    let mut facts = EventFacts::default();
+
+    let own = column_set(
+        conn,
+        "SELECT id FROM main.entries WHERE id IN (SELECT value FROM json_each(?1))",
+        [ids],
+    )?;
+    let own_values = rows_of(
+        conn,
+        "SELECT entry_id, slot_id, value_json FROM main.entry_values
+         WHERE entry_id IN (SELECT value FROM json_each(?1))",
+        [ids],
+        value_row,
+    )?;
+    for (id, slot, json) in own_values.into_iter().filter(|(id, _, _)| own.contains(id)) {
+        facts.values.entry(id).or_default().insert(slot, json);
+    }
+    if group {
+        for (id, slot, json) in rows_of(conn, GROUP_VALUES, [ids], value_row)? {
+            if !own.contains(&id) {
+                facts.values.entry(id).or_default().insert(slot, json);
+            }
+        }
+    }
+
+    let own_lanes: HashMap<String, String> = rows_of(
+        conn,
+        "SELECT entry_id, lane_id FROM main.event_placements
+         WHERE entry_id IN (SELECT value FROM json_each(?1))",
+        [ids],
+        str_pair,
+    )?
+    .into_iter()
+    .collect();
+    let group_lanes: HashMap<String, String> = if group {
+        rows_of(
+            conn,
+            "SELECT entry_id, lane_id FROM grp.event_placements
+             WHERE entry_id IN (SELECT value FROM json_each(?1))",
+            [ids],
+            str_pair,
+        )?
+        .into_iter()
+        .collect()
+    } else {
+        HashMap::new()
+    };
+    let lane_overrides: HashMap<String, Option<String>> = if has_overrides(conn)? {
+        rows_of(
+            conn,
+            "SELECT group_entry_id, lane_id FROM main.event_placement_overrides
+             WHERE group_entry_id IN (SELECT value FROM json_each(?1))",
+            [ids],
+            nullable_pair,
+        )?
+        .into_iter()
+        .collect()
+    } else {
+        HashMap::new()
+    };
+    facts.placement_overridden = lane_overrides.keys().cloned().collect();
+    let lanes_sql = if group {
+        "SELECT id FROM main.lanes UNION SELECT id FROM grp.lanes"
+    } else {
+        "SELECT id FROM main.lanes"
+    };
+    let existing_lanes = column_set(conn, lanes_sql, [])?;
+    for entry in entries {
+        let lane = match lane_overrides.get(&entry.id) {
+            Some(overridden) => overridden.clone(),
+            None => own_lanes
+                .get(&entry.id)
+                .or_else(|| group_lanes.get(&entry.id))
+                .cloned(),
+        };
+        if let Some(lane) = lane.filter(|lane| existing_lanes.contains(lane)) {
+            facts.lanes.insert(entry.id.clone(), lane);
+        }
+    }
+
+    if entries.iter().any(|e| e.source != EntrySource::Own) {
+        facts.name_overridden = column_set(
+            conn,
+            "SELECT group_entry_id FROM main.entry_name_overrides
+             WHERE group_entry_id IN (SELECT value FROM json_each(?1))",
+            [ids],
+        )?;
+        for (id, slot) in rows_of(
+            conn,
+            "SELECT group_entry_id, slot_id FROM main.entry_value_overrides
+             WHERE group_entry_id IN (SELECT value FROM json_each(?1))",
+            [ids],
+            str_pair,
+        )? {
+            facts.value_overrides.entry(id).or_default().push(slot);
+        }
+    }
+
+    let refs: Vec<String> = entries
+        .iter()
+        .filter_map(|e| facts.values.get(&e.id))
+        .flat_map(|values| {
+            place_id(values, slots)
+                .into_iter()
+                .chain(participants_of(values, slots))
+        })
+        .collect();
+    let refs = to_json(&refs)?;
+    let existing_sql = if group {
+        "SELECT id FROM main.entries WHERE id IN (SELECT value FROM json_each(?1))
+         UNION SELECT id FROM grp.entries WHERE id IN (SELECT value FROM json_each(?1))"
+    } else {
+        "SELECT id FROM main.entries WHERE id IN (SELECT value FROM json_each(?1))"
+    };
+    facts.existing = column_set(conn, existing_sql, [refs.as_str()])?;
+    Ok(facts)
 }
 
 /// Reads one event entry with its values, placement and overrides.
 fn read_event(conn: &Connection, entry: EffectiveEntry, slots: &Slots) -> Result<EffectiveEvent> {
-    let values: HashMap<String, String> = effective_values(conn, &entry.id)?
-        .into_iter()
-        .map(|v| (v.slot_id, v.value_json))
-        .collect();
-    let range = stored::<DateRange>(&values, &slots.when).unwrap_or(DateRange {
+    let facts = load_facts(conn, std::slice::from_ref(&entry), slots)?;
+    Ok(read_from(&facts, entry, slots))
+}
+
+/// Reads one event entry from facts loaded for its batch.
+fn read_from(facts: &EventFacts, entry: EffectiveEntry, slots: &Slots) -> EffectiveEvent {
+    let empty = HashMap::new();
+    let values = facts.values.get(&entry.id).unwrap_or(&empty);
+    let range = stored::<DateRange>(values, &slots.when).unwrap_or(DateRange {
         start: None,
         end: None,
         precision: None,
         ruleset_id: None,
     });
-    let place = stored::<Option<String>>(&values, &slots.place).flatten();
-    let place = match place {
-        Some(id) if entry_exists(conn, &id)? => Some(id),
-        _ => None,
-    };
-    let participants = existing_ids(conn, ids_of(stored::<Value>(&values, &slots.participants)))?;
-    let fields = overridden_fields(conn, &entry, slots)?;
+    let place = place_id(values, slots).filter(|id| facts.existing.contains(id));
+    let participants = existing_ids(participants_of(values, slots), &facts.existing);
+    let fields = overridden_fields(facts, &entry, slots);
     let source = match (entry.source, fields.is_empty()) {
         (EntrySource::Own, _) => EventSource::Own,
         (_, true) => EventSource::Group,
         (_, false) => EventSource::Overridden,
     };
     let event = Event {
-        lane_id: effective_placement(conn, &entry.id)?,
+        lane_id: facts.lanes.get(&entry.id).cloned(),
         start: range.start,
         end: range.end,
         precision: range.precision,
         location_entry_id: place,
         scene_id: None,
-        description: stored::<Option<String>>(&values, &slots.description).flatten(),
+        description: stored::<Option<String>>(values, &slots.description).flatten(),
         image: None,
         participants,
         created_at: entry.created_at,
@@ -273,11 +442,11 @@ fn read_event(conn: &Connection, entry: EffectiveEntry, slots: &Slots) -> Result
         id: entry.id,
         title: entry.name,
     };
-    Ok(EffectiveEvent {
+    EffectiveEvent {
         event,
         source,
         overridden_fields: fields,
-    })
+    }
 }
 
 /// The event entry with its slots. `NotFound` when the id names no event.
@@ -301,10 +470,12 @@ fn all_events(conn: &Connection) -> Result<Vec<EffectiveEvent>> {
         return Ok(Vec::new());
     };
     let slots = slots_of(conn, &type_id)?;
-    list_effective_entries(conn, Some(type_id.as_str()))?
+    let entries = list_effective_entries(conn, Some(type_id.as_str()))?;
+    let facts = load_facts(conn, &entries, &slots)?;
+    Ok(entries
         .into_iter()
-        .map(|entry| read_event(conn, entry, &slots))
-        .collect()
+        .map(|entry| read_from(&facts, entry, &slots))
+        .collect())
 }
 
 /// Scheduled events by start, then unscheduled ones by `created_at`, then id.
@@ -590,6 +761,7 @@ mod tests {
     use crate::db::events::{create_lane, delete_lane};
     use crate::db::open::{create_group, create_project, meta_get, open_group, open_project};
     use crate::db::types::{list_types, seed_builtin_types};
+    use rusqlite::trace::{TraceEvent, TraceEventCodes};
     use std::path::{Path, PathBuf};
     use tempfile::TempDir;
 
@@ -1638,5 +1810,88 @@ mod tests {
         assert_eq!(back.event.title, "Battle");
         assert_eq!(back.event.participants, vec![f.ann.clone()]);
         assert_eq!(back.event.start, Some(date(1850, Some(6), Some(2))));
+    }
+
+    thread_local! {
+        static STATEMENTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    fn count_statement(event: TraceEvent<'_>) {
+        if let TraceEvent::Stmt(..) = event {
+            STATEMENTS.with(|n| n.set(n.get() + 1));
+        }
+    }
+
+    /// Statements `read` runs on `conn`. The trace hook fires on the calling thread.
+    fn statements_of<T>(conn: &mut Connection, read: impl FnOnce(&Connection) -> T) -> usize {
+        STATEMENTS.with(|n| n.set(0));
+        conn.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(count_statement));
+        read(conn);
+        conn.trace_v2(TraceEventCodes::empty(), None);
+        STATEMENTS.with(|n| n.get())
+    }
+
+    /// A project over a group, with `n` group events and `n` own events. Every event has a lane,
+    /// a place, a participant and a description, and every fifth group event has a project override.
+    fn busy_timeline(n: usize) -> (TempDir, Connection) {
+        let dir = tempfile::tempdir().unwrap();
+        let (group, gid, gpath) = fresh_group(dir.path());
+        let glane = create_lane(&group, "G1").unwrap().id;
+        let ann = create_entry(&group, &character_type(&group), Some("Ann"))
+            .unwrap()
+            .id;
+        let hall = create_entry(&group, &character_type(&group), Some("Hall"))
+            .unwrap()
+            .id;
+        let mut group_events = Vec::new();
+        for i in 0..n {
+            let event = EventInput {
+                lane_id: Some(glane.clone()),
+                location_entry_id: Some(hall.clone()),
+                description: Some(format!("g{i}")),
+                participants: vec![ann.clone()],
+                ..scheduled(&format!("G{i}"), date(1000 + i as i64, Some(1), Some(1)))
+            };
+            group_events.push(create_event(&group, &event).unwrap().id);
+        }
+        let ppath = dir.path().join("p.db");
+        drop(create_project(&ppath, "P", Some((&gid, gpath.to_str().unwrap()))).unwrap());
+        let (project, _) = open_project(&ppath).unwrap();
+        let plane = create_lane(&project, "P1").unwrap().id;
+        for (i, id) in group_events.iter().enumerate().step_by(5) {
+            let note = format!("\"override {i}\"");
+            let set = set_of(&[("description", note.as_str())]);
+            apply_event_overrides(&project, id, &set, &[]).unwrap();
+        }
+        for i in 0..n {
+            let event = EventInput {
+                lane_id: Some(plane.clone()),
+                location_entry_id: Some(hall.clone()),
+                participants: vec![ann.clone()],
+                ..scheduled(&format!("P{i}"), date(2000 + i as i64, Some(1), Some(1)))
+            };
+            create_event(&project, &event).unwrap();
+        }
+        (dir, project)
+    }
+
+    /// Statements run by a list, the unscheduled list, and the participant ids.
+    fn read_statements(conn: &mut Connection) -> [usize; 3] {
+        [
+            statements_of(conn, |c| list_events(c, None).unwrap()),
+            statements_of(conn, |c| list_unscheduled(c).unwrap()),
+            statements_of(conn, |c| participant_ids(c).unwrap()),
+        ]
+    }
+
+    #[test]
+    fn event_reads_run_the_same_statements_at_any_size() {
+        let (_small_dir, mut small) = busy_timeline(5);
+        let (_big_dir, mut big) = busy_timeline(300);
+        let small_counts = read_statements(&mut small);
+        let big_counts = read_statements(&mut big);
+        eprintln!("statements for 10 events: {small_counts:?}");
+        eprintln!("statements for 600 events: {big_counts:?}");
+        assert_eq!(small_counts, big_counts);
     }
 }
