@@ -151,6 +151,13 @@ const sortOptions = computed<ViewBarOption[]>(() => [
 ])
 
 const selected = computed(() => events.value.find((e) => e.event.id === selectedId.value) ?? null)
+
+/** An existing event's form lists only lanes of its calendar, so the lane picker cannot move it across calendars. */
+const formLanes = computed(() => {
+  if (mode.value === 'create' || !selected.value) return lanes.value
+  const calendar = eventRulesetId(selected.value.event)
+  return lanes.value.filter((lane) => lane.rulesetId === calendar)
+})
 /** The same-lane events either side of the selection. Both are null until an event is selected. */
 const neighbors = computed(() => laneNeighbors(events.value, selectedId.value ?? '', (laneId) => hiddenLanes.value.includes(laneKeyOf(laneId))))
 const laneNavHint = computed(() => (selected.value ? '' : labelNow('先選取一個事件', 'Select an event first')))
@@ -1112,7 +1119,7 @@ onMounted(async () => {
         <TimelineEventForm
           :draft="draft"
           :mode="formMode"
-          :lanes="lanes"
+          :lanes="formLanes"
           :entry-path="selectedEntryPath"
           :inherited="inherited"
           :overridden="overridden"
