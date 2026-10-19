@@ -119,4 +119,61 @@ describe('StatusMessage', () => {
     expect(w.find('[role="alert"] button').exists()).toBe(false)
     expect(w.get('[role="status"] button').text()).toBe('第二則 · 20:01')
   })
+
+  it('asks with confirm and cancel buttons in the status region', () => {
+    useToastStore().ask('確認還原至 10-18 20:15？', { confirmLabel: '確認還原', cancelLabel: '取消', onConfirm: () => {} })
+    const w = mountMessage()
+    expect(w.get('[role="status"]').text()).toContain('確認還原至 10-18 20:15？')
+    const buttons = w.findAll('[role="status"] button').map((b) => b.text())
+    expect(buttons).toEqual(['確認還原', '取消'])
+    expect(w.find('[role="alert"] button').exists()).toBe(false)
+  })
+
+  it('runs the confirm action once and clears the message', async () => {
+    const toast = useToastStore()
+    const onConfirm = vi.fn()
+    toast.ask('確認還原？', { confirmLabel: '確認還原', cancelLabel: '取消', onConfirm })
+    const w = mountMessage()
+    await w.get('[role="status"] button').trigger('click')
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    expect(toast.current).toBeNull()
+  })
+
+  it('clears without running the action on cancel', async () => {
+    const toast = useToastStore()
+    const onConfirm = vi.fn()
+    toast.ask('確認還原？', { confirmLabel: '確認還原', cancelLabel: '取消', onConfirm })
+    const w = mountMessage()
+    await w.findAll('[role="status"] button')[1]!.trigger('click')
+    expect(onConfirm).not.toHaveBeenCalled()
+    expect(toast.current).toBeNull()
+  })
+
+  it('clears without running the action on Escape', async () => {
+    const toast = useToastStore()
+    const onConfirm = vi.fn()
+    toast.ask('確認還原？', { confirmLabel: '確認還原', cancelLabel: '取消', onConfirm })
+    const w = mountMessage()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await w.vm.$nextTick()
+    expect(onConfirm).not.toHaveBeenCalled()
+    expect(toast.current).toBeNull()
+  })
+
+  it('leaves Escape alone when no action is asked', () => {
+    useToastStore().push('已儲存', 'success')
+    const w = mountMessage()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    expect(w.get('[role="status"] button').text()).toContain('已儲存')
+  })
+
+  it('drops the buttons when another message replaces the ask', async () => {
+    const toast = useToastStore()
+    toast.ask('確認還原？', { confirmLabel: '確認還原', cancelLabel: '取消', onConfirm: () => {} })
+    const w = mountMessage()
+    toast.push('第二則', 'info')
+    await w.vm.$nextTick()
+    expect(w.findAll('[role="status"] button')).toHaveLength(1)
+    expect(w.get('[role="status"] button').text()).toContain('第二則')
+  })
 })

@@ -113,3 +113,22 @@ describe('toast store', () => {
     expect(logError).toHaveBeenCalledWith('名稱不合法')
   })
 })
+
+describe('toast store asks', () => {
+  it('shows one actionable message that carries its actions', () => {
+    const toast = useToastStore()
+    const onConfirm = vi.fn()
+    toast.ask('確認還原？', { confirmLabel: '確認還原', cancelLabel: '取消', onConfirm })
+    expect(toast.current?.text).toBe('確認還原？')
+    expect(toast.current?.kind).toBe('info')
+    expect(toast.current?.action?.confirmLabel).toBe('確認還原')
+    expect(onConfirm).not.toHaveBeenCalled()
+  })
+
+  it('is replaced by the next message', () => {
+    const toast = useToastStore()
+    toast.ask('確認還原？', { confirmLabel: '確認還原', cancelLabel: '取消', onConfirm: () => {} })
+    toast.push('已還原', 'success')
+    expect(toast.current?.action).toBeUndefined()
+  })
+})
