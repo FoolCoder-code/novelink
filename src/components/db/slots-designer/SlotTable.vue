@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { ChevronDown, ChevronUp } from 'lucide-vue-next'
 import { SLOT_KIND_LABELS, USER_SLOT_KINDS } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
-import { isFixedRow, type DraftRow } from './useSlotsDraft'
+import { isFixedRow, isTimelineRow, type DraftRow } from './useSlotsDraft'
 import { describeOptions } from './describeOptions'
 import OriginBadge from '@/components/OriginBadge.vue'
 
@@ -79,7 +79,8 @@ defineExpose({ focusRow })
               <button type="button" class="st__name">
                 {{ row.name }}
               </button>
-              <OriginBadge v-if="row.origin === 'group'" origin="group" class="st__origin" />
+              <OriginBadge v-if="isTimelineRow(row)" origin="timeline" class="st__origin" />
+              <OriginBadge v-else-if="row.origin === 'group'" origin="group" class="st__origin" />
               <OriginBadge v-else-if="row.origin !== 'own' && row.origin !== 'overridden'" origin="project" class="st__origin" />
               <span v-else-if="row.origin === 'overridden'" class="nl-tag st__origin st__origin--overridden">{{ label('欄位已覆寫', 'Slot overridden') }}</span>
               <span v-if="errors[row.key]" class="nl-help nl-help--error st__error">{{ errors[row.key] }}</span>
@@ -103,7 +104,7 @@ defineExpose({ focusRow })
               </template>
             </td>
             <td>
-              <div v-if="canOverride && row.origin === 'group'">
+              <div v-if="canOverride && row.origin === 'group' && !isTimelineRow(row)">
                 <button type="button" class="nl-btn nl-btn--secondary nl-btn--xs" :disabled="disabled" @click="emit('override', row.key)">{{ label('覆寫', 'Override') }}</button>
               </div>
               <div v-else-if="canOverride && row.origin === 'overridden'">

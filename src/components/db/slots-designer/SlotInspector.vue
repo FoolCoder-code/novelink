@@ -6,7 +6,7 @@ import { useLabel } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
 import InfoTip from '@/components/InfoTip.vue'
 import SlotOptionsEditor from '@/components/db/slots-designer/SlotOptionsEditor.vue'
-import { lockedRelationFields, type DraftPatch, type DraftRow } from './useSlotsDraft'
+import { isTimelineRow, lockedRelationFields, type DraftPatch, type DraftRow } from './useSlotsDraft'
 
 const props = defineProps<{
   row: DraftRow | null
@@ -41,6 +41,8 @@ const kinds = computed<SlotKind[]>(() => {
 })
 const confirming = ref(false)
 
+const timeLocked = computed(() => props.row !== null && isTimelineRow(props.row))
+const locked = computed(() => props.disabled || timeLocked.value)
 const kindLocked = computed(() => props.row?.id != null || props.row?.system === true)
 const relationLocks = computed(() => lockedRelationFields(props.row?.systemKey ?? null))
 
@@ -71,7 +73,13 @@ function onKind(event: Event) {
 </script>
 
 <template>
-  <aside class="si" :aria-label="label('欄位屬性', 'Inspector')">
+  <aside
+    class="si"
+    :class="{ 'nl-locked': timeLocked }"
+    :aria-label="label('欄位屬性', 'Inspector')"
+    :aria-disabled="timeLocked ? 'true' : undefined"
+    :inert="timeLocked || undefined"
+  >
     <p v-if="!row" class="nl-help si__hint">{{ label('選擇左側欄位以編輯', 'Select a field on the left to edit') }}</p>
 
     <template v-else>
@@ -80,7 +88,7 @@ function onKind(event: Event) {
         <span class="si__kind">{{ SLOT_KIND_LABELS[row.kind] }}</span>
       </h2>
 
-      <div v-if="canOverride && row.origin === 'group'">
+      <div v-if="canOverride && row.origin === 'group' && !timeLocked">
         <button type="button" class="nl-btn nl-btn--secondary" @click="emit('override')">{{ label('覆寫', 'Override') }}</button>
       </div>
       <div v-else-if="canOverride && row.origin === 'overridden'" class="si__revert">
@@ -98,7 +106,7 @@ function onKind(event: Event) {
           type="text"
           required
           :value="row.name"
-          :disabled="disabled"
+          :disabled="locked"
           :aria-invalid="error ? 'true' : undefined"
           @input="onName"
         />
@@ -113,7 +121,7 @@ function onKind(event: Event) {
           :id="kindId"
           class="nl-input"
           :value="row.kind"
-          :disabled="disabled || kindLocked"
+          :disabled="locked || kindLocked"
           @change="onKind"
         >
           <option v-for="kind in kinds" :key="kind" :value="kind">{{ SLOT_KIND_LABELS[kind] }}</option>
@@ -124,7 +132,7 @@ function onKind(event: Event) {
         :kind="row.kind"
         :options="row.options"
         :type-choices="typeChoices"
-        :disabled="disabled"
+        :disabled="locked"
         :locked-fields="relationLocks"
         @update:options="(options) => emit('update', { options })"
       />
@@ -138,7 +146,7 @@ function onKind(event: Event) {
             class="nl-switch__track si__switch"
             :aria-checked="row.required ? 'true' : 'false'"
             :aria-labelledby="`${requiredId}-label`"
-            :disabled="disabled"
+            :disabled="locked"
             @click="emit('update', { required: !row.required })"
           />
           <span :id="`${requiredId}-label`">{{ label('必填', 'Required') }}</span>
@@ -151,7 +159,7 @@ function onKind(event: Event) {
             class="nl-switch__track si__switch"
             :aria-checked="row.showInList ? 'true' : 'false'"
             :aria-labelledby="`${listId}-label`"
-            :disabled="disabled"
+            :disabled="locked"
             @click="emit('update', { showInList: !row.showInList })"
           />
           <span :id="`${listId}-label`">{{ label('顯示於條目列表', 'Show in list') }}</span>
@@ -169,7 +177,7 @@ function onKind(event: Event) {
           v-else-if="!confirming"
           type="button"
           class="nl-btn nl-btn--secondary si__danger"
-          :disabled="disabled"
+          :disabled="locked"
           @click="confirming = true"
         >
           {{ label('刪除欄位', 'Delete field') }}
