@@ -2,7 +2,7 @@ import type { EffectiveEvent, EventDate, Lane } from '@/api/timeline'
 import type { Ruleset } from '@/db/calendar'
 import { compareDates, indexAt, ordinal } from './date'
 import { GREGORIAN } from './rulesetMath'
-import { clampStart, ticksBetween, ticksPerYearOn, TICK_PX, type Scale } from './scale'
+import { clampStart, limitSpan, ticksBetween, ticksPerYearOn, TICK_PX, type Scale } from './scale'
 
 const MARKER_PX = 28
 const CHAR_PX = 12
@@ -41,8 +41,15 @@ export interface TimelineTick {
 }
 
 export interface TimelineLayout {
+  /** Year at x = 0. With a window it is the window's whole year, so offsets stay small far from the events. */
   from: number
   to: number
+  /** Left edge of the view, after the clamp. Without a window it is the opening point. */
+  start: number
+  /** The year before the first scheduled event, or null with none. The opening point and "to start" land here. */
+  eventFrom: number | null
+  /** The year after the last scheduled event, or null with none. "To end" lands here. */
+  eventTo: number | null
   pxPerYear: number
   width: number
   ticks: TimelineTick[]
@@ -72,8 +79,11 @@ export function buildLayout(
   const px = TICK_PX * ticksPerYearOn(scale, ruleset) * zoom
   const scheduled = events.filter((e) => e.event.start !== null)
   const extremes = scheduled.flatMap((e) => dateSpan(e.event.start, e.event.end, ruleset))
-  const from = extremes.length ? Math.floor(Math.min(...extremes)) - 1 : 0
-  const to = extremes.length ? Math.ceil(Math.max(...extremes)) + 1 : 1
+  const eventFrom = extremes.length ? Math.floor(Math.min(...extremes)) - 1 : null
+  const eventTo = extremes.length ? Math.ceil(Math.max(...extremes)) + 1 : null
+  const start = clampStart(window?.start ?? eventFrom ?? 0, limitSpan(window?.years ?? 0))
+  const from = window ? Math.floor(start) : (eventFrom ?? 0)
+  const to = window ? Math.ceil(start + window.years) + 1 : (eventTo ?? 1)
 
   const knownLanes = new Set(lanes.map((lane) => lane.id))
   const byLane = new Map<string | null, EffectiveEvent[]>()
@@ -86,14 +96,13 @@ export function buildLayout(
   const unlaned = byLane.get(null)
   if (unlaned?.length) laneLayouts.push(layoutLane(null, unlaned, from, px, rowPitch, ruleset))
 
-  const ticks = window ? windowTicks(from, to, scale, window, ruleset) : ticksBetween(from, to, scale, ruleset)
-  return { from, to, pxPerYear: px, width: (to - from) * px, ticks, lanes: laneLayouts }
+  const ticks = window ? windowTicks(start, window.years, scale, ruleset) : ticksBetween(from, to, scale, ruleset)
+  return { from, to, start, eventFrom, eventTo, pxPerYear: px, width: (to - from) * px, ticks, lanes: laneLayouts }
 }
 
-function windowTicks(from: number, to: number, scale: Scale, { start, years }: TickWindow, ruleset: Ruleset): TimelineTick[] {
+function windowTicks(start: number, years: number, scale: Scale, ruleset: Ruleset): TimelineTick[] {
   const edge = 1 / ticksPerYearOn(scale, ruleset)
-  const left = clampStart(start ?? from, { from, to, viewYears: years })
-  return ticksBetween(Math.max(from, left - edge), Math.min(to, left + years + edge), scale, ruleset)
+  return ticksBetween(start - edge, start + years + edge, scale, ruleset)
 }
 
 function dateSpan(start: EventDate | null, end: EventDate | null, ruleset: Ruleset): number[] {

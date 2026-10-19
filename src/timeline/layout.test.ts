@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { EffectiveEvent, Event, EventDate, Lane } from '@/api/timeline'
 import { buildLayout, DEFAULT_ROW_PITCH, POINT_FOOTPRINT_PX, RANGE_BLOCK_PX } from './layout'
-import { clampStart, pxPerYear, SCALES, ticksPerYear, type Scale } from './scale'
+import { clampStart, limitSpan, pxPerYear, SCALES, ticksBetween, ticksPerYear, type Scale } from './scale'
 
 const PX_PER_YEAR = pxPerYear('year')
 
@@ -214,20 +214,41 @@ describe('buildLayout windowed ticks', () => {
       return seed / 2147483647
     }
     for (const scale of SCALES as readonly Scale[]) {
-      const base = buildLayout(events, lanes, scale, 1)
-      const full = base.ticks
-      const { from, to } = base
+      const { from, to } = buildLayout(events, lanes, scale, 1)
       for (let i = 0; i < 25; i++) {
         const years = 0.001 + random() * (to - from)
         const start = from - 1 + random() * (to - from + 2)
         const edge = 1 / ticksPerYear(scale)
-        const at = clampStart(start, { from, to, viewYears: years })
+        const at = clampStart(start, limitSpan(years))
+        const full = ticksBetween(at - 2, at + years + 2, scale)
         const shown = (t: { position: number }) => t.position >= at - edge && t.position <= at + years + edge
         const windowed = buildLayout(events, lanes, scale, 1, { start, years }).ticks
         expect(windowed.filter(shown)).toEqual(full.filter(shown))
       }
     }
   }, 30000)
+})
+
+describe('buildLayout unbounded window', () => {
+  it('opens at year 0 with no events, and the window runs past it', () => {
+    const layout = buildLayout([], lanes, 'year', 1, { start: -3, years: 1 })
+    expect(layout.start).toBe(-3)
+    expect(layout.eventFrom).toBeNull()
+    expect(layout.ticks.map((t) => t.position)).toContain(-3)
+  })
+
+  it('keeps the window origin near its edge far from the events', () => {
+    const layout = buildLayout([ev('a', 'A', d(415), 'l1')], lanes, 'month', 1, { start: 50000.5, years: 2 })
+    expect(layout.start).toBe(50000.5)
+    expect(layout.from).toBe(50000)
+    expect(layout.width / layout.pxPerYear).toBeLessThan(5)
+  })
+
+  it('reports the first and last event years, with the one-year pad', () => {
+    const layout = buildLayout([ev('a', 'A', d(415), 'l1'), ev('b', 'B', d(417, 2), 'l1', d(418))], lanes)
+    expect(layout.eventFrom).toBe(414)
+    expect(layout.eventTo).toBe(419)
+  })
 })
 
 describe('buildLayout row pitch', () => {

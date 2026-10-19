@@ -136,6 +136,11 @@ beforeEach(() => {
   vi.mocked(applyEventOverrides).mockResolvedValue(undefined)
 })
 
+/** The first tick label of the first block's axis. The label moves with the window, so it shows a scroll. */
+function firstTickLabel(wrapper: { find: (selector: string) => DOMWrapper<Element> }): string {
+  return wrapper.find('.tlv__track--axis .tlv__tick').text()
+}
+
 /** The declarations of the first rule whose selector is exactly `selector` in the style blocks of TimelineView and TimelineBlock. */
 function declarations(selector: string): string {
   const styles = ['src/views/TimelineView.vue', 'src/components/timeline/TimelineBlock.vue']
@@ -145,6 +150,15 @@ function declarations(selector: string): string {
   const escaped = selector.replace(/[.>\s]/g, (c) => `\\${c}`)
   return styles.match(new RegExp(`(?:^|\\n|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`))?.[1] ?? ''
 }
+
+describe('TimelineView calendar name', () => {
+  const fontSize = (selector: string) => Number(declarations(selector).match(/font-size:\s*(\d+)px/)?.[1])
+
+  it('sets the calendar name one size above the lane title, in bold', () => {
+    expect(fontSize('.tlv__calendar')).toBeGreaterThan(fontSize('.tlv__name'))
+    expect(declarations('.tlv__calendar')).toMatch(/font-weight:\s*600/)
+  })
+})
 
 describe('TimelineView header', () => {
   it('keeps the title on one line and lets the toolbar wrap instead of squeezing', () => {
@@ -185,9 +199,10 @@ describe('TimelineView rendering', () => {
     expect(lane2.findAll('.tlv__ev').map((b) => b.find('.tlv__text').text())).toEqual(['先前', '後來'])
   })
 
-  it('shows an empty state with no events, and still renders every rail', async () => {
+  it('shows no empty-state text with no events, and still renders every rail', async () => {
     const { wrapper } = await mountView()
-    expect(wrapper.find('.tlv__empty').exists()).toBe(true)
+    expect(wrapper.find('.tlv__empty').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('尚無事件')
     expect(wrapper.findAll('.tlv__row').map((row) => row.find('.tlv__name').text())).toEqual(['', '主線', '林默', '未分軌 No lane'])
   })
 
@@ -428,29 +443,24 @@ function addLaneButton(wrapper: { findAll: (selector: string) => DOMWrapper<Elem
 describe('TimelineView rails window', () => {
   const navButton = (wrapper: { findAll: (selector: string) => DOMWrapper<Element>[] }, name: string) =>
     wrapper.findAll('.tlv__nav button').find((b) => b.attributes('aria-label')?.startsWith(name))!
-  const axisTransform = (wrapper: { find: (selector: string) => DOMWrapper<Element> }) =>
-    (wrapper.find('.tlv__track--axis').element as HTMLElement).style.transform
 
-  it('disables the arrows that would leave the axis, and steps by one unit', async () => {
+  it('keeps the edge arrows enabled and steps past the events', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(425, 1), 'l1')]
     const { wrapper } = await mountView()
-    expect(navButton(wrapper, '捲到開頭').attributes('disabled')).toBeDefined()
-    expect(navButton(wrapper, '往前 1 年').attributes('disabled')).toBeDefined()
-    expect(navButton(wrapper, '往後 1 年').attributes('disabled')).toBeUndefined()
-
-    await navButton(wrapper, '往後 1 年').trigger('click')
-    expect(axisTransform(wrapper)).toBe('translateX(-120px)')
-    expect(navButton(wrapper, '往前 1 年').attributes('disabled')).toBeUndefined()
-
-    await navButton(wrapper, '捲到結尾').trigger('click')
-    expect(axisTransform(wrapper)).toBe('translateX(-1440px)')
-    expect(navButton(wrapper, '往後 1 年').attributes('disabled')).toBeDefined()
-    expect(navButton(wrapper, '捲到結尾').attributes('disabled')).toBeDefined()
+    expect(navButton(wrapper, '捲到開頭').attributes('disabled')).toBeUndefined()
+    expect(navButton(wrapper, '捲到結尾').attributes('disabled')).toBeUndefined()
 
     await navButton(wrapper, '捲到開頭').trigger('click')
-    expect(axisTransform(wrapper)).toBe('translateX(0px)')
-  })
+    expect(firstTickLabel(wrapper)).toBe('Y413')
+    await navButton(wrapper, '往前 1 年').trigger('click')
+    expect(firstTickLabel(wrapper)).toBe('Y412')
 
+    await navButton(wrapper, '捲到結尾').trigger('click')
+    expect(firstTickLabel(wrapper)).toBe('Y425')
+    await navButton(wrapper, '往後 1 年').trigger('click')
+    await navButton(wrapper, '往後 1 年').trigger('click')
+    expect(firstTickLabel(wrapper)).toBe('Y427')
+  })
   it('keeps the rails inside the viewport, with no horizontal scroll container', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1')]
     const { wrapper } = await mountView()
@@ -591,11 +601,11 @@ describe('TimelineView scales, views and lanes', () => {
   it('switches the scale and zooms the axis with the ticks', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(416, 1), 'l1')]
     const { wrapper } = await mountView()
-    expect(wrapper.findAll('.tlv__tick').map((t) => t.text().replace(/\s+/g, ' ').trim())[0]).toContain('Y414')
+    expect(wrapper.findAll('.tlv__tick').map((t) => t.text().replace(/\s+/g, ' ').trim())[0]).toContain('Y413')
     const quarter = wrapper.findAll('.tlv__scale-btn').find((b) => b.text().includes('季'))!
     await quarter.trigger('click')
     expect(quarter.attributes('aria-checked')).toBe('true')
-    expect(wrapper.findAll('.tlv__tick')[1].text()).toContain('Y414 Q2')
+    expect(wrapper.findAll('.tlv__tick').map((t) => t.text())).toContain('Y414 Q2')
   })
 
   it('zooms the axis, keeps the grid on the tick spacing, and stops at both ends', async () => {
@@ -1120,31 +1130,24 @@ describe('TimelineView draft ghost', () => {
     expect(ghosts(wrapper)).toHaveLength(1)
   })
 
-  it('shows an edge arrow for a ghost past either edge, and leaves the window where it is', async () => {
+  it('centres a preview on its date, so it stays in view with no edge arrow', async () => {
     const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(600)
     try {
       events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(425, 1), 'l1')]
       const { wrapper } = await mountView()
-      const transform = (wrapper.find('.tlv__track--axis').element as HTMLElement).style.transform
       await openCreate(wrapper)
 
       await setPart(0, 'year', '430')
-      expect(wrapper.find('.tlv__draft-edge--right').attributes('aria-label')).toContain('預覽在右側')
-      expect(wrapper.find('.tlv__draft-edge--left').exists()).toBe(false)
       expect(ghosts(wrapper)).toHaveLength(1)
+      expect(wrapper.findAll('.tlv__draft-edge')).toHaveLength(0)
 
       await setPart(0, 'year', '400')
-      expect(wrapper.find('.tlv__draft-edge--left').attributes('aria-label')).toContain('預覽在左側')
-      expect(wrapper.find('.tlv__draft-edge--right').exists()).toBe(false)
-      expect((wrapper.find('.tlv__track--axis').element as HTMLElement).style.transform).toBe(transform)
-
-      await setPart(0, 'year', '416')
+      expect(ghosts(wrapper)).toHaveLength(1)
       expect(wrapper.findAll('.tlv__draft-edge')).toHaveLength(0)
     } finally {
       width.mockRestore()
     }
   })
-
   it('dims the original chip while its event is edited, and the ghost takes its place', async () => {
     events = [ev('a', 'A', day(415, 1, 1), 'l1')]
     const { wrapper } = await mountView()
@@ -1323,10 +1326,10 @@ describe('timeline event list and row gap', () => {
     try {
       events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(440, 1), 'l1')]
       const { wrapper } = await mountView()
-      const before = (wrapper.find('.tlv__track--axis').element as HTMLElement).style.transform
+      const before = firstTickLabel(wrapper)
       document.querySelectorAll<HTMLElement>('#shell-sidebar .tls__row')[1]!.click()
       await flushPromises()
-      expect((wrapper.find('.tlv__track--axis').element as HTMLElement).style.transform).not.toBe(before)
+      expect(firstTickLabel(wrapper)).not.toBe(before)
       wrapper.unmount()
     } finally {
       width.mockRestore()
@@ -1372,12 +1375,12 @@ describe('TimelineView same-lane arrows', () => {
     await flushPromises()
     expect(laneButton(wrapper, '上一個同軌事件').attributes('disabled')).toBeDefined()
 
-    const before = (wrapper.find('.tlv__track--axis').element as HTMLElement).style.transform
+    const before = firstTickLabel(wrapper)
     await laneButton(wrapper, '下一個同軌事件').trigger('click')
     await flushPromises()
     expect(pressedId(wrapper)).toBe('b')
     expect(inspector().find('.tef__mode').text()).toContain('事件')
-    expect((wrapper.find('.tlv__track--axis').element as HTMLElement).style.transform).not.toBe(before)
+    expect(firstTickLabel(wrapper)).not.toBe(before)
 
     await laneButton(wrapper, '上一個同軌事件').trigger('click')
     await flushPromises()
@@ -1440,7 +1443,7 @@ describe('TimelineView resize cursor', () => {
   })
 
   it('keeps the axis arrows inside the right edge', () => {
-    expect(declarations('.tlv__row--axis > .tlv__nav--end')).toMatch(/padding-right: var\(--space-3\)/)
+    expect(declarations('.tlv__nav--end')).toMatch(/padding-right: var\(--space-3\)/)
   })
 })
 
@@ -1550,6 +1553,16 @@ describe('TimelineView on a non-Gregorian calendar', () => {
     })
   })
 
+  it('puts the calendar name on the arrow row, with the left arrows after it and smaller buttons', async () => {
+    const { wrapper } = await mountThirteen()
+    const name = wrapper.find('.tlv__calendar').element
+    expect(name.parentElement!.classList.contains('tlv__axis-head')).toBe(true)
+    expect(name.nextElementSibling!.classList.contains('tlv__nav')).toBe(true)
+    const arrows = wrapper.findAll('.tlv__nav button')
+    expect(arrows).toHaveLength(12)
+    expect(arrows.every((b) => b.classes('nl-btn--xs'))).toBe(true)
+  })
+
   it('shows one block per calendar with its own footer count and name', async () => {
     await noErrors(async () => {
       const { wrapper } = await mountThirteen()
@@ -1575,7 +1588,7 @@ describe('TimelineView on a non-Gregorian calendar', () => {
     await noErrors(async () => {
       events = [ev('g1', '公曆事件', day(415, 1), 'l1'), ...events]
       const { wrapper } = await mountThirteen()
-      const axes = () => wrapper.findAll('.tlv__track--axis').map((t) => (t.element as HTMLElement).style.transform)
+      const axes = () => wrapper.findAll('.tlv__track--axis').map((t) => t.find('.tlv__tick').text())
       const forward = () => wrapper.findAll('button').find((b) => b.attributes('aria-label')?.startsWith('往後 1 年'))!
       const [gregorianBefore, lunarBefore] = axes()
       await forward().trigger('click')

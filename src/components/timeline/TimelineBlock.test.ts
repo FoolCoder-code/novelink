@@ -131,6 +131,29 @@ describe('TimelineBlock', () => {
     wrapper.unmount()
   })
 
+  it('never disables the to-edge arrows, and jumps to the first and last event', async () => {
+    const wrapper = mountBlock({ events: [ev('a', 'Dated', day, 'l1')] })
+    const button = (name: string) => wrapper.findAll('button').find((b) => b.attributes('aria-label')?.startsWith(name))!
+    expect(button('捲到開頭').attributes('disabled')).toBeUndefined()
+    expect(button('捲到結尾').attributes('disabled')).toBeUndefined()
+    await button('捲到開頭').trigger('click')
+    expect(wrapper.emitted('update:viewStart')?.at(-1)?.[0]).toBe(2023)
+    await button('捲到結尾').trigger('click')
+    expect(wrapper.emitted('update:viewStart')?.at(-1)?.[0]).toBe(2026)
+    wrapper.unmount()
+  })
+
+  it('jumps to year 0 from either edge when the block has no events, and steps past it', async () => {
+    const wrapper = mountBlock({ events: [], viewStart: 50 })
+    const button = (name: string) => wrapper.findAll('button').find((b) => b.attributes('aria-label')?.startsWith(name))!
+    await button('捲到開頭').trigger('click')
+    await button('捲到結尾').trigger('click')
+    expect(wrapper.emitted('update:viewStart')?.map((call) => call[0])).toEqual([0, 0])
+    await button('往前 1 年').trigger('click')
+    expect(wrapper.emitted('update:viewStart')?.at(-1)?.[0]).toBe(49)
+    wrapper.unmount()
+  })
+
   it('emits update:viewStart when the forward arrow is clicked', async () => {
     const wrapper = mountBlock()
     await wrapper.findAll('button').find((b) => b.attributes('aria-label')?.startsWith('往後 1 年'))!.trigger('click')
