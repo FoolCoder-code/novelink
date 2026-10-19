@@ -1,12 +1,16 @@
 import { computed, onBeforeUnmount, ref, watch, type ComputedRef, type Ref } from 'vue'
 import type { EffectiveEvent, Lane, Precision } from '@/api/timeline'
 import { labelNow, useLabel } from '@/i18n/label'
-import { isKeybindHeld, TIMELINE_KEEP_FINE, useKeybindsStore, type ModifierState } from '@/stores/keybinds'
+import { isKeybindHeld, TIMELINE_CREATE_KEEP_SCALE, TIMELINE_KEEP_FINE, useKeybindsStore, type ModifierState } from '@/stores/keybinds'
 import { useToastStore } from '@/stores/toast'
+import { DRAFT_ID } from '@/timeline/ghost'
+import type { EventDraft } from '@/timeline/draft'
 import {
   beginDrag,
   clampToViewport,
   describeSpan,
+  draftDragResult,
+  draftSpan,
   dragResult,
   hitLane,
   savePrecision,
@@ -37,6 +41,9 @@ export interface DragDeps {
   viewStart: Ref<number | null>
   viewportEl: Ref<HTMLElement | null>
   mainEl: Ref<HTMLElement | null>
+  /** The open draft, which its ghost drags. Its dates are written by `commitDraft` on release. */
+  draft: Ref<EventDraft | null>
+  commitDraft: (span: Span) => void
   laneIsGroup: (laneId: string | null) => boolean
   waitIfSaving: (id: string | null) => boolean
   formBlocks: (id: string) => boolean
@@ -61,7 +68,15 @@ export function useDragController(deps: DragDeps) {
     const result = dragResult(state, dragAxis.value, ruleset.value)
     return { result, title: item.event.title, issue: deps.saveIssue(item, result.span, result.laneId, savePrecision(result, item.event.precision, deps.scale.value)) }
   })
-  const dragTip = computed(() => (dragPreview.value ? label(...describeSpan(dragPreview.value.result.span, deps.scale.value, ruleset.value)) : ''))
+  /** The span a draft's ghost would take while it is dragged. Null otherwise. */
+  const draftDrag = computed(() => {
+    const state = drag.value
+    return state?.moved && state.eventId === DRAFT_ID ? draftDragResult(state, dragAxis.value, ruleset.value).span : null
+  })
+  const dragTip = computed(() => {
+    const span = dragPreview.value?.result.span ?? draftDrag.value
+    return span ? label(...describeSpan(span, deps.scale.value, ruleset.value)) : ''
+  })
 
   function isDragging(id: string): boolean {
     return drag.value?.moved === true && drag.value.eventId === id
@@ -86,12 +101,31 @@ export function useDragController(deps: DragDeps) {
     const { start, end } = item.event
     if (event.button !== 0 || start === null) return
     if (deps.waitIfSaving(item.event.id)) return
+    startDrag(item.event.id, kind, { start, end }, item.event.laneId, event)
+  }
+
+  /** Starts a drag on the open draft's body or border. Its dates are written on release, and the form saves them. */
+  function onGhostDown(event: PointerEvent, kind: DragKind) {
+    const draft = deps.draft.value
+    const span = draft && draftSpan(draft)
+    if (event.button !== 0 || !draft || !span) return
+    event.preventDefault()
+    window.getSelection()?.removeAllRanges()
+    startDrag(DRAFT_ID, kind, span, draft.laneId, event)
+  }
+
+  function startDrag(id: string, kind: DragKind, span: Span, laneId: string | null, event: PointerEvent) {
     dragClickSuppressed.value = false
     ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
-    drag.value = withKeepFine(beginDrag(item.event.id, kind, { start, end }, item.event.laneId, { x: event.clientX, y: event.clientY }), keepFineHeld(event))
+    drag.value = withKeepFine(beginDrag(id, kind, span, laneId, { x: event.clientX, y: event.clientY }), heldNow(id, event))
     window.addEventListener('keydown', onDragKey, true)
     window.addEventListener('keyup', onDragKeyUp, true)
     window.addEventListener('blur', onDragBlur)
+  }
+
+  /** The draft drag holds the create keybind, which keeps the view's unit. Other drags hold the keep-finer keybind. */
+  function heldNow(id: string, flags: ModifierState): boolean {
+    return id === DRAFT_ID ? isKeybindHeld(useKeybindsStore().bindings[TIMELINE_CREATE_KEEP_SCALE].primary, flags) : keepFineHeld(flags)
   }
 
   /** Losing focus can drop the keyup that releases keep-finer, so the held state resets here. */
@@ -110,7 +144,8 @@ export function useDragController(deps: DragDeps) {
     const bounds = deps.viewportEl.value?.getBoundingClientRect()
     const x = bounds ? clampToViewport(event.clientX, bounds.left, bounds.right) : event.clientX
     const point = { x, y: event.clientY }
-    const next = withKeepFine(trackDrag(state, point, state.kind === 'move' ? laneHitAt(point.y) : null), keepFineHeld(event))
+    const hit = state.kind === 'move' && state.eventId !== DRAFT_ID ? laneHitAt(point.y) : null
+    const next = withKeepFine(trackDrag(state, point, hit), heldNow(state.eventId, event))
     if (next.moved && !state.moved && deps.formBlocks(state.eventId)) {
       dragClickSuppressed.value = true
       endDrag()
@@ -123,9 +158,14 @@ export function useDragController(deps: DragDeps) {
   async function onDragUp(event: PointerEvent) {
     const current = drag.value
     if (!current) return
-    const state = withKeepFine(current, keepFineHeld(event))
+    const state = withKeepFine(current, heldNow(current.eventId, event))
     endDrag()
     if (!state.moved) return
+    if (state.eventId === DRAFT_ID) {
+      const result = draftDragResult(state, dragAxis.value, ruleset.value)
+      if (result.datesChanged) deps.commitDraft(result.span)
+      return
+    }
     dragClickSuppressed.value = true
     const hit = laneHitAt(event.clientY)
     if (state.kind === 'move' && hit && deps.laneIsGroup(hit.laneId)) {
@@ -151,7 +191,7 @@ export function useDragController(deps: DragDeps) {
   }
 
   function onDragKeyUp(event: KeyboardEvent) {
-    if (drag.value) drag.value = withKeepFine(drag.value, keepFineHeld(event))
+    if (drag.value) drag.value = withKeepFine(drag.value, heldNow(drag.value.eventId, event))
   }
 
   function endDrag() {
@@ -175,5 +215,5 @@ export function useDragController(deps: DragDeps) {
     endDrag()
   })
 
-  return { drag, dragClickSuppressed, dragPreview, dragTip, isDragging, isDragTarget, onEventDown, onDragMove, onDragUp, onDragCancel }
+  return { drag, dragClickSuppressed, dragPreview, dragTip, draftDrag, isDragging, isDragTarget, onEventDown, onGhostDown, onDragMove, onDragUp, onDragCancel }
 }

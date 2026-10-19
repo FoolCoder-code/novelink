@@ -188,8 +188,25 @@ describe('ghostSpan row on the unassigned rail', () => {
   const START_EVENT: EventDate = START
   const FAR: EventDate = { year: 100, month: null, day: null, hour: null }
 
-  it('keeps a lane draft on the top row, whatever overlaps it', () => {
-    expect(span(draftWith({ laneId: 'l1' }), 'year', 1, 400, 100, [saved('a', 'l1', START_EVENT)])!.rowTop).toBe(0)
+  it('moves a lane draft under a lane event it overlaps', () => {
+    expect(span(draftWith({ laneId: 'l1' }), 'year', 1, 400, 100, [saved('a', 'l1', START_EVENT)])!.rowTop).toBe(DEFAULT_ROW_PITCH)
+  })
+
+  it('keeps a lane draft on row 0 over a free range', () => {
+    expect(span(draftWith({ laneId: 'l1' }), 'year', 1, 400, 100, [saved('a', 'l1', FAR)])!.rowTop).toBe(0)
+  })
+
+  it('ignores events of other lanes when packing a lane draft', () => {
+    expect(span(draftWith({ laneId: 'l1' }), 'year', 1, 400, 100, [saved('a', 'l2', START_EVENT)])!.rowTop).toBe(0)
+  })
+
+  it('grows the lane height when the draft needs a new row', () => {
+    const height = span(draftWith({ laneId: 'l1' }), 'year', 1, 400, 100, [saved('a', 'l1', START_EVENT)])!.height
+    expect(height).toBe(2 * DEFAULT_ROW_PITCH)
+  })
+
+  it('does not collide with the event it edits once that event is left out', () => {
+    expect(span(draftWith({ laneId: 'l1' }), 'year', 1, 400, 100, [])!.rowTop).toBe(0)
   })
 
   it('ignores lane events when packing an unassigned draft', () => {

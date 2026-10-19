@@ -3,6 +3,9 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { EffectiveEvent, Event, EventDate, Precision } from '@/api/timeline'
 import { compareDates, indexAt, precisionFits } from './date'
 import {
+  clampDraftSpan,
+  draftDragResult,
+  draftSpan,
   adjacentOwnLane,
   beginDrag,
   candidateSpan,
@@ -31,7 +34,7 @@ import {
   type DragKind,
   type Span,
 } from './drag'
-import { draftIssue, toInput, type SavePlan } from './draft'
+import { draftIssue, emptyDraft, toInput, type SavePlan } from './draft'
 import { pxPerYear, ticksPerYear, unitOfDate, type Scale } from './scale'
 
 setActivePinia(createPinia())
@@ -754,3 +757,77 @@ function randomEvent(next: () => number): EffectiveEvent {
   const precision = pick(next, (['year', 'month', 'day', 'hour'] as Precision[]).filter((p) => precisionFits(p, start)))
   return stored({ id: 'e1', start, end, precision, laneId: 'l1' }, next() < 0.5 ? 'group' : 'own')
 }
+
+describe('draft span', () => {
+  const draft = (end: boolean) => ({
+    ...emptyDraft('l1'),
+    title: 'Draft',
+    start: { year: 5, month: null, day: null, hour: null },
+    end: end ? { year: 8, month: null, day: null, hour: null } : { year: null, month: null, day: null, hour: null },
+  })
+
+  it('reads nothing from an unscheduled draft', () => {
+    expect(draftSpan(emptyDraft('l1'))).toBeNull()
+  })
+
+  it('reads a point and a range from the draft dates', () => {
+    expect(draftSpan(draft(false))).toEqual({ start: { year: 5, month: null, day: null, hour: null }, end: null })
+    expect(draftSpan(draft(true))!.end).toEqual({ year: 8, month: null, day: null, hour: null })
+  })
+})
+
+describe('clampDraftSpan', () => {
+  const at = (year: number): EventDate => ({ year, month: null, day: null, hour: null })
+
+  it('keeps an ordered range and a point', () => {
+    expect(clampDraftSpan({ start: at(5), end: at(8) })).toEqual({ start: at(5), end: at(8) })
+    expect(clampDraftSpan({ start: at(5), end: null })).toEqual({ start: at(5), end: null })
+  })
+
+  it('moves an end that falls before the start to the start', () => {
+    expect(clampDraftSpan({ start: at(5), end: at(2) })).toEqual({ start: at(5), end: at(5) })
+  })
+})
+
+describe('draftDragResult', () => {
+  const axis: DragAxis = { from: 0, pxPerYear: 100, scale: 'year' }
+  const range = { start: { year: 5, month: null, day: null, hour: null }, end: { year: 8, month: null, day: null, hour: null } }
+  const state = (kind: DragKind, dx: number, keepFine = false, origin: Span = range) => ({
+    ...beginDrag('__draft__', kind, origin, 'l1', { x: 0, y: 0 }),
+    x: dx,
+    moved: true,
+    keepFine,
+  })
+
+  it('moves a draft by a unit one finer than the view, keeping its length', () => {
+    const result = draftDragResult(state('move', 25), axis)
+    expect(result.span.start.month).toBe(4)
+    expect(result.datesChanged).toBe(true)
+  })
+
+  it('snaps to the view unit while the keep-scale modifier is held', () => {
+    const result = draftDragResult(state('move', 100, true), axis)
+    expect(result.span.start.year).toBe(6)
+  })
+
+  it('reports no change when the drag lands on the same unit', () => {
+    expect(draftDragResult(state('move', 0), axis).datesChanged).toBe(false)
+  })
+
+  it('moves the end to the start when the start is dragged past it', () => {
+    const { span } = draftDragResult(state('start', 500), axis)
+    expect(span.start.year).toBe(10)
+    expect(span.end).toEqual(span.start)
+  })
+
+  it('clamps an end dragged before the start to the start', () => {
+    const { span } = draftDragResult(state('end', -500), axis)
+    expect(span.end).toEqual(span.start)
+  })
+
+  it('keeps the span of a cancelled or unmoved drag', () => {
+    const cancelled = { ...state('move', 100), cancelled: true }
+    expect(draftDragResult(cancelled, axis).span).toEqual(range)
+    expect(draftDragResult({ ...state('move', 100), moved: false }, axis).datesChanged).toBe(false)
+  })
+})

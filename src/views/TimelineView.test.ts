@@ -1181,7 +1181,7 @@ describe('TimelineView draft ghost', () => {
     expect(ghostLane(ghosts(wrapper)[0])).toBe('l2')
   })
 
-  it('keeps the ghost out of the focus order and the click path', async () => {
+  it('keeps the ghost out of the focus order, dragged by pointer only', async () => {
     const { wrapper } = await mountView()
     await openCreate(wrapper)
     await setPart(0, 'year', '417')
@@ -1191,7 +1191,7 @@ describe('TimelineView draft ghost', () => {
     expect(ghost.querySelector('button, input, a')).toBeNull()
 
     const css = readFileSync(join(process.cwd(), 'src/components/timeline/TimelineBlock.vue'), 'utf8')
-    expect(css).toMatch(/\.tlv__draft \{[^}]*pointer-events: none/)
+    expect(css).toMatch(/\.tlv__draft \{[^}]*cursor: grab/)
     expect(css).toMatch(/\.tlv__draft-edge \{[^}]*pointer-events: none/)
   })
 })
