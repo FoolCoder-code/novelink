@@ -226,6 +226,34 @@ describe('TimelineView create flow', () => {
     expect(inspector().find('.tef__mode').text()).toContain('事件')
   })
 
+  it('centres a newly created event in the viewport', async () => {
+    const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(600)
+    try {
+      const created = ev('new', '倉庫之夜', day(450, 3, 14), 'l1', 'own', [], day(460, 3, 20))
+      vi.mocked(createEvent).mockResolvedValueOnce(created.event)
+      events = [ev('a', 'A', day(300, 1), 'l1'), ev('z', 'Z', day(600, 1), 'l1')]
+      const { wrapper } = await mountView()
+      events = [...events, created]
+      await wrapper.find('.nl-btn--primary').trigger('click')
+      await inspector().find('.tef input[type="text"]').setValue('倉庫之夜')
+      const numbers = inspector().findAll('.tef input[type="number"]')
+      await numbers[0].setValue('450')
+      await numbers[1].setValue('3')
+      await numbers[2].setValue('14')
+      await inspector().find('.tef').trigger('submit')
+      await flushPromises()
+
+      const track = wrapper.find('.tlv__track--axis').element as HTMLElement
+      const chip = wrapper.find('[data-event-id="new"]').element as HTMLElement
+      const shift = parseFloat(track.style.transform.match(/-?[\d.]+(?=px)/)![0]!)
+      const centre = shift + parseFloat(chip.style.left) + parseFloat(chip.style.width) / 2
+      expect(centre).toBeCloseTo(300, 0)
+      wrapper.unmount()
+    } finally {
+      width.mockRestore()
+    }
+  })
+
   it('opens the selected event in view mode, and Edit switches the same panel to edit', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1')]
     const { wrapper } = await mountView()

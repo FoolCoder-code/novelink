@@ -329,8 +329,24 @@ function scrollBy(units: number) {
 /** Scrolls the window so a scheduled event sits near its centre. Unscheduled events have no place on the axis. */
 function revealEvent(item: EffectiveEvent) {
   if (item.event.start === null) return
-  const target = ordinal(item.event.start) - axisSpan.value.viewYears / 2
-  scrollBy(Math.round((target - windowStart.value) * ticksPerYear(scale.value)))
+  const target = (ordinal(item.event.start) + ordinal(item.event.end ?? item.event.start)) / 2 - axisSpan.value.viewYears / 2
+  scrollBy((target - windowStart.value) * ticksPerYear(scale.value))
+}
+
+/** Centres a new event on the axis, then scrolls its lane row into view if it is off-screen. */
+function revealCreated(item: EffectiveEvent) {
+  revealEvent(item)
+  void nextTick(() => {
+    const main = mainEl.value
+    const row = main?.querySelector<HTMLElement>(`[data-lane-key="${laneKeyOf(item.event.laneId)}"]`)
+    if (!main || !row) return
+    const box = main.getBoundingClientRect()
+    const r = row.getBoundingClientRect()
+    if (r.top >= box.top && r.bottom <= box.bottom) return
+    const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+    const top = main.scrollTop + (r.top < box.top ? r.top - box.top : r.bottom - box.bottom)
+    main.scrollTo({ top, behavior: reduce ? 'auto' : 'smooth' })
+  })
 }
 
 function canScrollBy(units: number): boolean {
@@ -492,8 +508,10 @@ async function submit(): Promise<boolean> {
       const created = await createEvent(input)
       await loadEvents()
       const item = events.value.find((e) => e.event.id === created.id)
-      if (item) showView(item)
-      else closePanel()
+      if (item) {
+        showView(item)
+        revealCreated(item)
+      } else closePanel()
       return true
     }
     const current = selected.value
