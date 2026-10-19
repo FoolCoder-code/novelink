@@ -362,7 +362,7 @@ pub fn delete_entry(conn: &Connection, id: &str) -> Result<()> {
 }
 
 /// Project files have a `mentions` table; group files do not.
-fn table_exists(conn: &Connection, name: &str) -> Result<bool> {
+pub(super) fn table_exists(conn: &Connection, name: &str) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
         [name],

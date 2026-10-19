@@ -10,7 +10,7 @@ use super::open::{DbError, Result};
 use super::relations::{
     ONE_WAY_SOURCE, Relation, RelationAlias, RelationOrigin, add_editable_relation_alias,
     check_side, clean, clean_kind, delete_editable_relation_alias, delete_relation,
-    ensure_holds_aliases, relation_from_row, rename_editable_relation_alias,
+    ensure_holds_aliases, relation_from_row, remove_relation_in, rename_editable_relation_alias,
     set_relation_aliases_enabled, set_relation_bidirectional, update_relation_kind,
 };
 use super::tx::begin_write;
@@ -98,13 +98,7 @@ pub fn restore(conn: &Connection, entry_id: &str) -> Result<()> {
     let tx = begin_write(conn)?;
     ensure_group_entry(&tx, entry_id)?;
     for id in own_relation_ids_touching(&tx, entry_id)? {
-        tx.execute(
-            "UPDATE mentions SET alias_id = NULL WHERE alias_id IN (
-               SELECT id FROM main.relation_aliases WHERE relation_id = ?1)",
-            [&id],
-        )?;
-        tx.execute("DELETE FROM main.relation_aliases WHERE relation_id = ?1", [&id])?;
-        tx.execute("DELETE FROM main.relations WHERE id = ?1", [&id])?;
+        remove_relation_in(&tx, &id)?;
     }
     let held = "(a.side = 'target' AND r.target_entry_id = ?1) OR (a.side = 'source' AND r.source_entry_id = ?1)";
     let added: Vec<String> = {

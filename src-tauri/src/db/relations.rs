@@ -6,6 +6,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
 use super::effective_entries::{get_effective_entry, group_available, list_effective_relations};
+use super::entries::table_exists;
 use super::handle::has_forbidden_char;
 use super::ids;
 use super::open::{DbError, Result};
@@ -297,11 +298,27 @@ pub fn update_relation_kind(conn: &Connection, id: &str, kind: &str) -> Result<R
     Ok(updated)
 }
 
-/// Deletes the relation; its aliases go with it.
+/// Deletes the relation; its aliases go with it, and mentions on those aliases are unlinked.
 pub fn delete_relation(conn: &Connection, id: &str) -> Result<()> {
-    if conn.execute("DELETE FROM relations WHERE id = ?1", [id])? == 0 {
-        return Err(DbError::NotFound(format!("relation {id}")));
+    let tx = begin_write(conn)?;
+    get_relation(&tx, id)?;
+    remove_relation_in(&tx, id)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Unlinks mentions on the relation's aliases, then deletes the aliases and the relation.
+/// Call inside a write transaction. Project files only hold mentions; group files skip them.
+pub(crate) fn remove_relation_in(tx: &Connection, id: &str) -> Result<()> {
+    if table_exists(tx, "mentions")? {
+        tx.execute(
+            "UPDATE mentions SET alias_id = NULL WHERE alias_id IN (
+               SELECT id FROM main.relation_aliases WHERE relation_id = ?1)",
+            [id],
+        )?;
     }
+    tx.execute("DELETE FROM main.relation_aliases WHERE relation_id = ?1", [id])?;
+    tx.execute("DELETE FROM main.relations WHERE id = ?1", [id])?;
     Ok(())
 }
 
@@ -1126,6 +1143,29 @@ mod tests {
             })
             .unwrap();
         assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn deleting_relation_unlinks_mentions_on_its_aliases() {
+        let (_dir, conn, alice, bob, _) = project_with_people();
+        let r = create_relation(&conn, &alice, &bob, "師徒").unwrap();
+        let alias = add_relation_alias_side(&conn, &r.id, "target", "師父").unwrap();
+        conn.execute(
+            "INSERT INTO manuscript_nodes (id, parent_id, kind, title, word_count, sort)
+             VALUES ('sc', NULL, 'scene', 'S', 0, 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO mentions (id, scene_id, entry_id, alias_id, position)
+             VALUES ('m', 'sc', ?1, ?2, 0)",
+            params![bob, alias.id],
+        )
+        .unwrap();
+        delete_relation(&conn, &r.id).unwrap();
+        let count = |sql: &str| -> i64 { conn.query_row(sql, [], |row| row.get(0)).unwrap() };
+        assert_eq!(count("SELECT count(*) FROM mentions"), 1);
+        assert_eq!(count("SELECT count(*) FROM mentions WHERE alias_id IS NULL"), 1);
     }
 
     #[test]
