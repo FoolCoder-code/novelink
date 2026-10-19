@@ -12,6 +12,7 @@ export function laneKeyOf(lanes: Lane[], laneId: string | null): string {
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, SkipBack, SkipForward } from 'lucide-vue-next'
 import type { EffectiveEvent, EventDate } from '@/api/timeline'
+import type { Ruleset } from '@/db/calendar'
 import LaneMark from '@/components/timeline/LaneMark.vue'
 import TimelineLinkLayer from '@/components/timeline/TimelineLinkLayer.vue'
 import TimelineOrigin from '@/components/timeline/TimelineOrigin.vue'
@@ -20,13 +21,13 @@ import { labelNow, useLabel } from '@/i18n/label'
 import { formatDate, ordinal } from '@/timeline/date'
 import { toInput, type EventDraft } from '@/timeline/draft'
 import { ghostSpan } from '@/timeline/ghost'
-import { isGregorianCalendar } from '@/timeline/calendarScope'
 import { buildLayout, DEFAULT_ROW_PITCH, type LaneLayout } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
 import type { LaneAppearance } from '@/timeline/lane'
 import { originOf } from '@/timeline/origin'
 import { createSnapScale, DRAG_THRESHOLD_PX, scheduleDate, type Span } from '@/timeline/drag'
-import { clampStart, pxPerYear, rangeOf, stepStart, ticksPerYear, TICK_PX, unitName, ZOOM_LEVELS, type AxisSpan, type Scale } from '@/timeline/scale'
+import { clampStart, pxPerYear, rangeOf, stepStart, ticksPerYearOn, TICK_PX, unitName, type AxisSpan, type Scale } from '@/timeline/scale'
+import { GREGORIAN } from '@/timeline/rulesetMath'
 import { useDragController } from '@/timeline/useDragController'
 import { useKeyboardMove } from '@/timeline/useKeyboardMove'
 import type { useSpanSave } from '@/timeline/useSpanSave'
@@ -59,10 +60,17 @@ const MARKER_PX = 28
 /** Lane rail shown while no scheduled event sits on the none lane. */
 const EMPTY_NONE_RAIL: LaneLayout = { laneId: null, items: [], rows: 1, rowTops: [0], height: DEFAULT_ROW_PITCH }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   /** The events of this block's calendar. */
   events: EffectiveEvent[]
+  /** The lanes of this block's calendar. */
   lanes: Lane[]
+  /** Every lane on the page. Keyboard lane moves may reach another calendar, which the save refuses. */
+  allLanes?: Lane[]
+  /** The calendar this block lays out on. */
+  ruleset?: Ruleset
+  /** Shown above the axis, so it is set only when the page has more than one block. */
+  calendarName?: string | null
   hiddenLanes: string[]
   /** Whether the axis and lane rows show. Otherwise only the tray and caption do. */
   timeline: boolean
@@ -70,7 +78,8 @@ const props = defineProps<{
   hasSelection: boolean
   neighbors: LaneNeighbors
   scale: Scale
-  zoomIndex: number
+  /** Multiplies the tick spacing of this block's calendar. */
+  zoom: number
   /** Visible left edge in axis years. Null opens the axis at its first event. */
   viewStart: number | null
   sort: SortKey
@@ -85,7 +94,7 @@ const props = defineProps<{
   scroller: HTMLElement | null
   caption: string
   spanSave: SpanSave
-}>()
+}>(), { ruleset: () => GREGORIAN, calendarName: null, allLanes: undefined })
 
 const emit = defineEmits<{
   'update:scale': [scale: Scale]
@@ -106,18 +115,18 @@ const gesture = ref<TrackGesture | null>(null)
 const chipDrag = ref<ChipDrag | null>(null)
 const chipDragged = ref(false)
 
-const zoom = computed(() => ZOOM_LEVELS[props.zoomIndex])
+const zoom = computed(() => props.zoom)
+const ruleset = computed(() => props.ruleset)
 const tickPx = computed(() => TICK_PX * zoom.value)
 const scale = computed({ get: () => props.scale, set: (next: Scale) => emit('update:scale', next) })
 const events = computed(() => props.events)
 const lanes = computed(() => props.lanes)
 const hiddenLanes = computed(() => props.hiddenLanes)
 const viewStart = computed(() => props.viewStart)
-const zoomIndex = computed(() => props.zoomIndex)
 const { waitIfSaving, formBlocks, saveIssue, commitSpan } = props.spanSave
 
 const layout = computed(() =>
-  buildLayout(props.events, props.lanes, scale.value, zoom.value, { start: props.viewStart, years: viewportPx.value / (pxPerYear(scale.value) * zoom.value) }, timelineLayout.rowPitch),
+  buildLayout(props.events, props.lanes, scale.value, zoom.value, { start: props.viewStart, years: viewportPx.value / (pxPerYear(scale.value, ruleset.value) * zoom.value) }, timelineLayout.rowPitch, ruleset.value),
 )
 const axisSpan = computed<AxisSpan>(() => ({
   from: layout.value.from,
@@ -128,7 +137,7 @@ const windowStart = computed(() => clampStart(props.viewStart ?? layout.value.fr
 const trackTransform = computed(() => `translateX(${-(windowStart.value - layout.value.from) * layout.value.pxPerYear}px)`)
 /** Only the ticks near the window are drawn, since a day or hour axis holds far more ticks than fit. */
 const visibleTicks = computed(() => {
-  const edge = 1 / ticksPerYear(scale.value)
+  const edge = 1 / ticksPerYearOn(scale.value, ruleset.value)
   const lo = windowStart.value - edge
   const hi = windowStart.value + axisSpan.value.viewYears + edge
   return layout.value.ticks.filter((t) => t.position >= lo && t.position <= hi)
@@ -146,20 +155,20 @@ const ghost = computed(() => {
   const g = gesture.value
   if (!g?.moved) return null
   const unit = createSnapScale(scale.value, g.keepScale)
-  const range = rangeOf(positionAt(g.x0), positionAt(g.x1), unit)
+  const range = rangeOf(positionAt(g.x0), positionAt(g.x1), unit, ruleset.value)
   if (range.units === 0) return null
   return {
     laneId: g.laneId,
-    left: (ordinal(range.start) - layout.value.from) * layout.value.pxPerYear,
-    width: (range.units * layout.value.pxPerYear) / ticksPerYear(unit),
+    left: (ordinal(range.start, ruleset.value) - layout.value.from) * layout.value.pxPerYear,
+    width: (range.units * layout.value.pxPerYear) / ticksPerYearOn(unit, ruleset.value),
     units: range.units,
     unit,
   }
 })
 
-/** The open draft, drawn on its lane. Null unless its calendar is Gregorian. */
+/** The open draft, drawn on its lane. Null unless its calendar is this block's. */
 const draftGhost = computed(() =>
-  props.draft && isGregorianCalendar(props.draft.rulesetId)
+  props.draft && props.draft.rulesetId === props.ruleset.id
     ? ghostSpan(
         props.draft,
         props.lanes,
@@ -168,6 +177,7 @@ const draftGhost = computed(() =>
         windowStart.value,
         axisSpan.value.viewYears,
         props.events.filter((e) => e.event.id !== props.editingId),
+        props.ruleset,
       )
     : null,
 )
@@ -178,9 +188,9 @@ const draftMid = computed(() => {
   if (!draftGhost.value || !props.draft) return null
   const { start, end } = toInput(props.draft, props.draft.rulesetId)
   if (!start) return null
-  const from = ordinal(start)
+  const from = ordinal(start, ruleset.value)
   const px = layout.value.pxPerYear
-  const widthPx = end ? Math.max(MARKER_PX, (ordinal(end) - from) * px) : MARKER_PX
+  const widthPx = end ? Math.max(MARKER_PX, (ordinal(end, ruleset.value) - from) * px) : MARKER_PX
   return from + widthPx / px / 2
 })
 watch(draftMid, (mid) => {
@@ -191,8 +201,8 @@ watch(draftMid, (mid) => {
 
 function spanStyle(span: Span): { left: string; width: string } {
   const { from, pxPerYear: px } = layout.value
-  const left = (ordinal(span.start) - from) * px
-  const width = span.end ? Math.max(MARKER_PX, (ordinal(span.end) - ordinal(span.start)) * px) : MARKER_PX
+  const left = (ordinal(span.start, ruleset.value) - from) * px
+  const width = span.end ? Math.max(MARKER_PX, (ordinal(span.end, ruleset.value) - ordinal(span.start, ruleset.value)) * px) : MARKER_PX
   return { left: `${left}px`, width: `${width}px` }
 }
 
@@ -225,18 +235,18 @@ function positionAt(x: number): number {
 
 /** Moves the window by scale units. Infinite steps jump to the axis start or end. */
 function scrollBy(units: number) {
-  emit('update:viewStart', stepStart(windowStart.value, units, scale.value, axisSpan.value))
+  emit('update:viewStart', stepStart(windowStart.value, units, scale.value, axisSpan.value, ruleset.value))
 }
 
 function canScrollBy(units: number): boolean {
-  return stepStart(windowStart.value, units, scale.value, axisSpan.value) !== windowStart.value
+  return stepStart(windowStart.value, units, scale.value, axisSpan.value, ruleset.value) !== windowStart.value
 }
 
 /** Scrolls the window so a scheduled event sits near its centre. Unscheduled events have no place on the axis. */
 function revealEvent(item: EffectiveEvent) {
-  if (item.event.start === null || !isGregorianCalendar(item.event.rulesetId)) return
-  const target = ordinal(item.event.start) - axisSpan.value.viewYears / 2
-  scrollBy(Math.round((target - windowStart.value) * ticksPerYear(scale.value)))
+  if (item.event.start === null) return
+  const target = ordinal(item.event.start, ruleset.value) - axisSpan.value.viewYears / 2
+  scrollBy(Math.round((target - windowStart.value) * ticksPerYearOn(scale.value, ruleset.value)))
 }
 
 /** Scrolls the lane row into view if it is off-screen. */
@@ -303,7 +313,7 @@ function onTrackUp(event: PointerEvent) {
   gesture.value = null
   if (!g) return
   const unit = g.moved ? createSnapScale(scale.value, keepsScale(event)) : scale.value
-  const range = rangeOf(positionAt(g.x0), positionAt(g.moved ? g.x1 : g.x0), unit)
+  const range = rangeOf(positionAt(g.x0), positionAt(g.moved ? g.x1 : g.x0), unit, ruleset.value)
   emit('create', range.start, range.end, g.laneId, unit)
 }
 
@@ -339,7 +349,7 @@ function onChipClick(item: EffectiveEvent) {
 
 /** Emits a schedule for an unscheduled event on the lane and position under the pointer. Group lanes refuse. */
 function dropOnTrack(item: EffectiveEvent, clientX: number, clientY: number) {
-  const hit = Array.from(root.value?.querySelectorAll<HTMLElement>('[data-lane-key]') ?? []).find((track) => {
+  const hit = Array.from((props.scroller ?? root.value)?.querySelectorAll<HTMLElement>('[data-lane-key]') ?? []).find((track) => {
     const r = track.getBoundingClientRect()
     return clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom
   })
@@ -349,7 +359,7 @@ function dropOnTrack(item: EffectiveEvent, clientX: number, clientY: number) {
     toast.push(labelNow('群組軌道唯讀', 'Group lanes are read-only'), 'error')
     return
   }
-  const start = scheduleDate(positionAt(clientX - hit.getBoundingClientRect().left), scale.value)
+  const start = scheduleDate(positionAt(clientX - hit.getBoundingClientRect().left), scale.value, ruleset.value)
   emit('schedule', item, start, laneId)
 }
 
@@ -377,7 +387,8 @@ const {
   lanes,
   layout,
   scale,
-  zoomIndex,
+  zoom,
+  ruleset,
   viewStart,
   viewportEl,
   mainEl: root,
@@ -387,13 +398,14 @@ const {
   saveIssue,
   commitSpan,
 })
-const { onEventKey } = useKeyboardMove({ lanes, hiddenLanes, mainEl: root, scale, commitSpan })
+const { onEventKey } = useKeyboardMove({ lanes: computed(() => props.allLanes ?? props.lanes), hiddenLanes, mainEl: root, scale, commitSpan, ruleset })
 
 defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved) })
 </script>
 
 <template>
   <div ref="root">
+    <p v-if="calendarName" class="tlv__calendar">{{ calendarName }}</p>
     <div v-if="timeline" class="tlv__scroll">
       <div class="tlv__row tlv__row--axis">
         <div class="tlv__name tlv__nav">
@@ -647,6 +659,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__tray-list { display: flex; flex-wrap: wrap; gap: 6px; margin: var(--space-2) 0 0; padding: 0; list-style: none; }
 .tlv__tray-list .nl-tag { touch-action: none; }
 .tlv__tray-list .nl-tag[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.tlv__calendar { margin: 0 0 var(--space-2); color: var(--ink); font-size: 12px; font-weight: 600; }
 .tlv__caption { margin: var(--space-3) 0 0; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
 .nl-btn:focus-visible, .nl-tag:focus-visible, .tlv__ev:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {

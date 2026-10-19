@@ -1,6 +1,8 @@
-import { nextTick, type Ref } from 'vue'
+import { nextTick, ref, type Ref } from 'vue'
 import type { EffectiveEvent, Lane, Precision } from '@/api/timeline'
+import type { Ruleset } from '@/db/calendar'
 import { adjacentOwnLane, keyboardAction, keyboardSpan, keptPrecision, sameSpan, type KeyboardAction, type Span } from '@/timeline/drag'
+import { GREGORIAN } from '@/timeline/rulesetMath'
 import { SCALES, type Scale } from '@/timeline/scale'
 
 export interface KeyboardMoveDeps {
@@ -8,11 +10,14 @@ export interface KeyboardMoveDeps {
   hiddenLanes: Ref<string[]>
   mainEl: Ref<HTMLElement | null>
   scale: Ref<Scale>
+  /** The calendar the steps count in. Gregorian when omitted. */
+  ruleset?: Ref<Ruleset>
   commitSpan: (id: string, span: Span, laneId: string | null, precision: Precision) => Promise<boolean>
 }
 
 /** Keyboard steps on the axis. Arrow keys change the scale. Alt+arrow moves, resizes or changes the lane of an event, saved as a drag does. */
 export function useKeyboardMove(deps: KeyboardMoveDeps) {
+  const ruleset = deps.ruleset ?? ref(GREGORIAN)
   function onScaleKey(event: KeyboardEvent) {
     const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
     if (!step) return
@@ -45,7 +50,7 @@ export function useKeyboardMove(deps: KeyboardMoveDeps) {
       if (next !== null && (await deps.commitSpan(item.event.id, { start, end }, next, precision))) await focusEvent(item.event.id)
       return
     }
-    const span = keyboardSpan(action.kind, { start, end }, action.units, deps.scale.value)
+    const span = keyboardSpan(action.kind, { start, end }, action.units, deps.scale.value, ruleset.value)
     const precision = keptPrecision(item.event.precision, span.start, deps.scale.value)
     if (!sameSpan(span, { start, end }) && (await deps.commitSpan(item.event.id, span, laneId, precision))) await focusEvent(item.event.id)
   }

@@ -1,7 +1,10 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EffectiveEvent, EventDate, Lane } from '@/api/timeline'
+import type { Ruleset } from '@/db/calendar'
+import { emptyDraft } from '@/timeline/draft'
+import { GREGORIAN } from '@/timeline/rulesetMath'
 import TimelineBlock from './TimelineBlock.vue'
 
 function ev(id: string, title: string, start: EventDate | null, laneId: string | null): EffectiveEvent {
@@ -26,6 +29,15 @@ function ev(id: string, title: string, start: EventDate | null, laneId: string |
 
 const lane: Lane = { id: 'l1', name: 'Main', sort: 0, shape: 'circle', color: null, origin: 'own', rulesetId: 'gregorian' }
 const day: EventDate = { year: 2024, month: 3, day: 5, hour: null }
+const LUNAR: Ruleset = {
+  id: 'lunar',
+  name: 'Lunar',
+  hoursPerDay: 24,
+  minutesPerHour: 60,
+  months: Array.from({ length: 13 }, (_, i) => ({ name: `M${i + 1}`, days: 28 })),
+  leap: 'none',
+  offsetHours: 0,
+}
 
 function mountBlock(props: Partial<InstanceType<typeof TimelineBlock>['$props']> = {}) {
   return mount(TimelineBlock, {
@@ -38,7 +50,7 @@ function mountBlock(props: Partial<InstanceType<typeof TimelineBlock>['$props']>
       hasSelection: false,
       neighbors: { previous: null, next: null },
       scale: 'year',
-      zoomIndex: 2,
+      zoom: 1,
       viewStart: null,
       sort: 'date',
       projectScope: false,
@@ -90,6 +102,32 @@ describe('TimelineBlock', () => {
     const wrapper = mountBlock()
     await wrapper.find('button.tlv__ev').trigger('click')
     expect(wrapper.emitted('select')?.[0]?.[0]).toMatchObject({ event: { id: 'a' } })
+    wrapper.unmount()
+  })
+
+  it('shows the calendar name above the axis only when one is given', () => {
+    expect(mountBlock().find('.tlv__calendar').exists()).toBe(false)
+    const wrapper = mountBlock({ calendarName: 'Lunar' })
+    expect(wrapper.find('.tlv__calendar').text()).toBe('Lunar')
+    wrapper.unmount()
+  })
+
+  it('draws the draft ghost only in the block of its calendar', () => {
+    const draft = { ...emptyDraft('l1', 'lunar'), title: 'Draft', start: { year: 2024, month: 3, day: 5, hour: null }, precision: 'day' as const }
+    const own = mountBlock({ draft, ruleset: LUNAR })
+    expect(own.find('.tlv__draft').exists()).toBe(true)
+    own.unmount()
+    const other = mountBlock({ draft, ruleset: GREGORIAN })
+    expect(other.find('.tlv__draft').exists()).toBe(false)
+    other.unmount()
+  })
+
+  it('moves an event to a lane of another block by keyboard, for the write to refuse', async () => {
+    const commitSpan = vi.fn(async () => true)
+    const otherLane: Lane = { ...lane, id: 'l2', rulesetId: 'lunar' }
+    const wrapper = mountBlock({ allLanes: [lane, otherLane], lanes: [lane], spanSave: { waitIfSaving: () => false, formBlocks: () => false, saveIssue: () => null, commitSpan } })
+    await wrapper.find('button.tlv__ev').trigger('keydown', { key: 'ArrowDown', altKey: true })
+    expect(commitSpan).toHaveBeenCalledWith('a', expect.anything(), 'l2', expect.anything())
     wrapper.unmount()
   })
 
