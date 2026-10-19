@@ -1,6 +1,8 @@
 import type { EffectiveEvent, EventDate, Lane } from '@/api/timeline'
+import type { Ruleset } from '@/db/calendar'
 import { compareDates, indexAt, ordinal } from './date'
-import { clampStart, pxPerYear, ticksBetween, ticksPerYear, type Scale } from './scale'
+import { GREGORIAN } from './rulesetMath'
+import { clampStart, ticksBetween, ticksPerYearOn, TICK_PX, type Scale } from './scale'
 
 const MARKER_PX = 28
 const CHAR_PX = 12
@@ -65,10 +67,11 @@ export function buildLayout(
   zoom = 1,
   window?: TickWindow,
   rowPitch = DEFAULT_ROW_PITCH,
+  ruleset: Ruleset = GREGORIAN,
 ): TimelineLayout {
-  const px = pxPerYear(scale) * zoom
+  const px = TICK_PX * ticksPerYearOn(scale, ruleset) * zoom
   const scheduled = events.filter((e) => e.event.start !== null)
-  const extremes = scheduled.flatMap((e) => dateSpan(e.event.start, e.event.end))
+  const extremes = scheduled.flatMap((e) => dateSpan(e.event.start, e.event.end, ruleset))
   const from = extremes.length ? Math.floor(Math.min(...extremes)) - 1 : 0
   const to = extremes.length ? Math.ceil(Math.max(...extremes)) + 1 : 1
 
@@ -79,23 +82,23 @@ export function buildLayout(
     byLane.set(key, [...(byLane.get(key) ?? []), e])
   }
 
-  const laneLayouts = lanes.map((lane) => layoutLane(lane.id, byLane.get(lane.id) ?? [], from, px, rowPitch))
+  const laneLayouts = lanes.map((lane) => layoutLane(lane.id, byLane.get(lane.id) ?? [], from, px, rowPitch, ruleset))
   const unlaned = byLane.get(null)
-  if (unlaned?.length) laneLayouts.push(layoutLane(null, unlaned, from, px, rowPitch))
+  if (unlaned?.length) laneLayouts.push(layoutLane(null, unlaned, from, px, rowPitch, ruleset))
 
-  const ticks = window ? windowTicks(from, to, scale, window) : ticksBetween(from, to, scale)
+  const ticks = window ? windowTicks(from, to, scale, window, ruleset) : ticksBetween(from, to, scale, ruleset)
   return { from, to, pxPerYear: px, width: (to - from) * px, ticks, lanes: laneLayouts }
 }
 
-function windowTicks(from: number, to: number, scale: Scale, { start, years }: TickWindow): TimelineTick[] {
-  const edge = 1 / ticksPerYear(scale)
+function windowTicks(from: number, to: number, scale: Scale, { start, years }: TickWindow, ruleset: Ruleset): TimelineTick[] {
+  const edge = 1 / ticksPerYearOn(scale, ruleset)
   const left = clampStart(start ?? from, { from, to, viewYears: years })
-  return ticksBetween(Math.max(from, left - edge), Math.min(to, left + years + edge), scale)
+  return ticksBetween(Math.max(from, left - edge), Math.min(to, left + years + edge), scale, ruleset)
 }
 
-function dateSpan(start: EventDate | null, end: EventDate | null): number[] {
+function dateSpan(start: EventDate | null, end: EventDate | null, ruleset: Ruleset): number[] {
   if (!start) return []
-  return end ? [ordinal(start), ordinal(end)] : [ordinal(start)]
+  return end ? [ordinal(start, ruleset), ordinal(end, ruleset)] : [ordinal(start, ruleset)]
 }
 
 /** Half-open hour span [from, to) that an event occupies. A point occupies its hour. */
@@ -105,9 +108,9 @@ interface Occupancy {
   point: boolean
 }
 
-function occupancyOf(event: EffectiveEvent): Occupancy {
-  const from = indexAt(event.event.start!, 'hour')
-  const to = event.event.end ? indexAt(event.event.end, 'hour') : from
+function occupancyOf(event: EffectiveEvent, ruleset: Ruleset): Occupancy {
+  const from = indexAt(event.event.start!, 'hour', ruleset)
+  const to = event.event.end ? indexAt(event.event.end, 'hour', ruleset) : from
   return to > from ? { from, to, point: false } : { from, to: from + 1, point: true }
 }
 
@@ -118,12 +121,19 @@ function clashes(a: PlacedEvent & { occupancy: Occupancy }, b: PlacedEvent & { o
   return a.span.left < b.span.right + GAP_PX && b.span.left < a.span.right + GAP_PX
 }
 
-function layoutLane(laneId: string | null, events: EffectiveEvent[], from: number, px: number, rowPitch: number): LaneLayout {
+function layoutLane(
+  laneId: string | null,
+  events: EffectiveEvent[],
+  from: number,
+  px: number,
+  rowPitch: number,
+  ruleset: Ruleset,
+): LaneLayout {
   const sorted = [...events].sort((a, b) => compareDates(a.event.start!, b.event.start!))
   const rows: (PlacedEvent & { occupancy: Occupancy })[][] = []
   const items = sorted.map((event) => {
-    const { x, width, span } = measure(event, from, px)
-    const item = { event, x, width, span, row: 0, occupancy: occupancyOf(event) }
+    const { x, width, span } = measure(event, from, px, ruleset)
+    const item = { event, x, width, span, row: 0, occupancy: occupancyOf(event, ruleset) }
     item.row = rows.findIndex((row) => row.every((other) => !clashes(item, other)))
     if (item.row < 0) {
       item.row = rows.length
@@ -149,10 +159,10 @@ function rowHeight(row: (PlacedEvent & { occupancy: Occupancy })[], rowPitch: nu
 }
 
 /** Point labels sit centred under their marker, so they can reach left of `x`. Range labels sit inside the bar. */
-function measure(event: EffectiveEvent, from: number, px: number) {
+function measure(event: EffectiveEvent, from: number, px: number, ruleset: Ruleset) {
   const start = event.event.start!
   const end = event.event.end
-  const x = (ordinal(start) - from) * px
+  const x = (ordinal(start, ruleset) - from) * px
   if (!end) {
     const labelPx = [...event.event.title].length * CHAR_PX
     const centre = x + MARKER_PX / 2
@@ -160,6 +170,6 @@ function measure(event: EffectiveEvent, from: number, px: number) {
     const right = Math.max(x + MARKER_PX, centre + labelPx / 2)
     return { x, width: MARKER_PX, span: { left, right } }
   }
-  const width = Math.max(MARKER_PX, (ordinal(end) - ordinal(start)) * px)
+  const width = Math.max(MARKER_PX, (ordinal(end, ruleset) - ordinal(start, ruleset)) * px)
   return { x, width, span: { left: x, right: x + width } }
 }
