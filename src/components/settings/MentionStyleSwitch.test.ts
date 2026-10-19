@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
@@ -11,102 +9,54 @@ import MentionStyleSwitch from './MentionStyleSwitch.vue'
 beforeEach(() => {
   localStorage.clear()
   localStorage.setItem('novelink.secondaryLanguage', 'en')
-  delete document.documentElement.dataset.mentionStyle
+  for (const attr of ['mentionUnderline', 'mentionTint', 'mentionAccent'] as const) {
+    delete document.documentElement.dataset[attr]
+  }
   setActivePinia(createPinia())
   useLanguageStore()
 })
 
-const radios = (w: ReturnType<typeof mount>) => w.findAll('[role="radio"]')
-
-function readVueFile(): string {
-  return readFileSync(resolve(process.cwd(), 'src/components/settings/MentionStyleSwitch.vue'), 'utf8')
-}
-
-function readVueRule(selector: string): string {
-  const css = readVueFile()
-  const start = css.indexOf(`${selector} {`)
-  return start < 0 ? '' : css.slice(start, css.indexOf('}', start))
-}
+const switches = (w: ReturnType<typeof mount>) => w.findAll('[role="switch"]')
 
 describe('MentionStyleSwitch', () => {
-  it('renders three named radios in a labelled radiogroup, with the default checked', () => {
+  it('renders three named native switches, underline on by default', () => {
     const w = mount(MentionStyleSwitch)
-    expect(radios(w).map((r) => r.find('.nl-mention-style__name').text())).toEqual([
-      '僅底線 Underline',
+    expect(switches(w).map((s) => s.attributes('aria-label'))).toEqual([
+      '底線 Underline',
       '底色 Tint',
       '強調色 Accent',
     ])
-    expect(w.get('[role="radiogroup"]').attributes('aria-labelledby')).toBe('settings-mention-style')
+    expect(switches(w).map((s) => s.element.tagName)).toEqual(['BUTTON', 'BUTTON', 'BUTTON'])
+    expect(switches(w).map((s) => s.attributes('aria-checked'))).toEqual(['true', 'false', 'false'])
     expect(w.get('#settings-mention-style').text()).toBe('提及樣式 Mention style')
-    expect(radios(w)[0]!.attributes('aria-checked')).toBe('true')
-    expect(radios(w)[1]!.attributes('aria-checked')).toBe('false')
     expect(w.find('.nl-btn--primary').exists()).toBe(false)
   })
 
-  it('selecting an option applies it to <html> immediately', async () => {
+  it('toggles each switch on its own and in combination', async () => {
     const w = mount(MentionStyleSwitch)
     const store = useMentionStyleStore()
-    await radios(w)[1]!.trigger('click')
-    expect(store.choice).toBe('tint')
-    expect(document.documentElement.dataset.mentionStyle).toBe('tint')
-    expect(radios(w)[1]!.attributes('aria-checked')).toBe('true')
-    expect(radios(w)[0]!.attributes('aria-checked')).toBe('false')
+    await switches(w)[1]!.trigger('click')
+    expect(store.effects).toEqual({ underline: true, tint: true, accent: false })
+    expect(document.documentElement.dataset.mentionTint).toBe('on')
+    await switches(w)[0]!.trigger('click')
+    expect(store.effects).toEqual({ underline: false, tint: true, accent: false })
+    expect(document.documentElement.dataset.mentionUnderline).toBe('off')
+    expect(switches(w)[0]!.attributes('aria-checked')).toBe('false')
+    await switches(w)[2]!.trigger('click')
+    expect(store.effects).toEqual({ underline: false, tint: true, accent: true })
+    expect(switches(w)[2]!.attributes('aria-checked')).toBe('true')
   })
 
-  it('arrow keys move the selection and wrap around', async () => {
+  it('previews the current combination on one sample', async () => {
     const w = mount(MentionStyleSwitch)
-    const store = useMentionStyleStore()
-    await radios(w)[0]!.trigger('keydown', { key: 'ArrowRight' })
-    expect(store.choice).toBe('tint')
-    await radios(w)[1]!.trigger('keydown', { key: 'ArrowDown' })
-    expect(store.choice).toBe('accent')
-    await radios(w)[2]!.trigger('keydown', { key: 'ArrowRight' })
-    expect(store.choice).toBe('underline')
-    await radios(w)[0]!.trigger('keydown', { key: 'ArrowLeft' })
-    expect(store.choice).toBe('accent')
-    await radios(w)[2]!.trigger('keydown', { key: 'ArrowUp' })
-    expect(store.choice).toBe('tint')
-  })
-
-  it('moves focus to the newly selected radio', async () => {
-    const w = mount(MentionStyleSwitch, { attachTo: document.body })
-    await radios(w)[0]!.trigger('keydown', { key: 'ArrowRight' })
+    await switches(w)[1]!.trigger('click')
+    await switches(w)[2]!.trigger('click')
     await nextTick()
-    expect(document.activeElement).toBe(radios(w)[1]!.element)
-    w.unmount()
-  })
-
-  it('names each radio by its short label, not the preview sentence', () => {
-    const w = mount(MentionStyleSwitch)
-    for (const radio of radios(w)) {
-      const id = radio.attributes('aria-labelledby')!
-      expect(w.get(`#${id}`).classes()).toContain('nl-mention-style__name')
-      expect(w.get(`#${id}`).text()).toBe(radio.find('.nl-mention-style__name').text())
-    }
-  })
-
-  it('keeps the roving tabindex on the checked option', async () => {
-    const w = mount(MentionStyleSwitch)
-    await radios(w)[2]!.trigger('click')
-    expect(radios(w).map((r) => r.attributes('tabindex'))).toEqual(['-1', '-1', '0'])
-  })
-
-  it('renders each option preview in its own style, whatever the selected style is', async () => {
-    const w = mount(MentionStyleSwitch)
-    useMentionStyleStore().choice = 'accent'
-    await nextTick()
-    const samples = w.findAll('.nl-mention-style__sample')
-    expect(samples.map((s) => s.attributes('data-mention-style'))).toEqual(['underline', 'tint', 'accent'])
-    for (const sample of samples) {
-      expect(sample.findAll('.mt-token')).toHaveLength(3)
-      expect(sample.findAll('.mt-token.is-missing')).toHaveLength(1)
-    }
-  })
-
-  it('shows the focus ring and honours reduced motion', () => {
-    expect(readVueRule('.nl-mention-style__option:focus-visible')).toMatch(
-      /outline:\s*2px solid var\(--focus-ring\)/,
-    )
-    expect(readVueFile()).toMatch(/prefers-reduced-motion: reduce\) \{[\s\S]*transition:\s*none/)
+    const sample = w.get('.nl-mention-style__sample')
+    expect(sample.attributes('data-mention-underline')).toBe('on')
+    expect(sample.attributes('data-mention-tint')).toBe('on')
+    expect(sample.attributes('data-mention-accent')).toBe('on')
+    expect(sample.findAll('.mt-token')).toHaveLength(3)
+    expect(sample.findAll('.mt-token.is-missing')).toHaveLength(1)
   })
 })

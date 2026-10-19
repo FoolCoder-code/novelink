@@ -3,36 +3,69 @@ import { beforeEach, expect, it } from 'vitest'
 import { nextTick } from 'vue'
 import { useMentionStyleStore } from './mentionStyle'
 
+const ATTRS = ['mentionUnderline', 'mentionTint', 'mentionAccent'] as const
+
 beforeEach(() => {
   localStorage.clear()
-  delete document.documentElement.dataset.mentionStyle
+  for (const attr of ATTRS) delete document.documentElement.dataset[attr]
   setActivePinia(createPinia())
 })
 
-it('defaults to the underline style and applies it to <html>', () => {
+function appliedAttrs() {
+  const d = document.documentElement.dataset
+  return { underline: d.mentionUnderline, tint: d.mentionTint, accent: d.mentionAccent }
+}
+
+it('defaults to underline only and applies it to <html>', () => {
   const store = useMentionStyleStore()
-  expect(store.choice).toBe('underline')
-  expect(document.documentElement.dataset.mentionStyle).toBe('underline')
-  expect(localStorage.getItem('novelink.mentionStyle')).toBe('underline')
+  expect(store.effects).toEqual({ underline: true, tint: false, accent: false })
+  expect(appliedAttrs()).toEqual({ underline: 'on', tint: 'off', accent: 'off' })
+  expect(localStorage.getItem('novelink.mentionUnderline')).toBe('true')
+  expect(localStorage.getItem('novelink.mentionTint')).toBe('false')
+  expect(localStorage.getItem('novelink.mentionAccent')).toBe('false')
 })
 
-it('applies the saved style as soon as the store is created', () => {
-  localStorage.setItem('novelink.mentionStyle', 'tint')
-  useMentionStyleStore()
-  expect(document.documentElement.dataset.mentionStyle).toBe('tint')
+it.each([
+  ['underline', { underline: true, tint: false, accent: false }],
+  ['tint', { underline: true, tint: true, accent: true }],
+  ['accent', { underline: false, tint: false, accent: true }],
+])('maps the old single choice %s to the equivalent switches', (legacy, expected) => {
+  localStorage.setItem('novelink.mentionStyle', legacy)
+  expect(useMentionStyleStore().effects).toEqual(expected)
 })
 
-it('falls back to the default when the saved value is unknown', () => {
+it('falls back to the default when the old value is unknown', () => {
   localStorage.setItem('novelink.mentionStyle', 'neon')
-  const store = useMentionStyleStore()
-  expect(store.choice).toBe('underline')
-  expect(document.documentElement.dataset.mentionStyle).toBe('underline')
+  expect(useMentionStyleStore().effects).toEqual({ underline: true, tint: false, accent: false })
 })
 
-it('persists and applies every change', async () => {
+it('prefers saved switches over the old value', () => {
+  localStorage.setItem('novelink.mentionStyle', 'accent')
+  localStorage.setItem('novelink.mentionUnderline', 'true')
+  localStorage.setItem('novelink.mentionTint', 'true')
+  localStorage.setItem('novelink.mentionAccent', 'false')
+  expect(useMentionStyleStore().effects).toEqual({ underline: true, tint: true, accent: false })
+})
+
+it('applies each switch on its own and in combination', async () => {
   const store = useMentionStyleStore()
-  store.choice = 'accent'
+  store.effects.underline = false
   await nextTick()
-  expect(document.documentElement.dataset.mentionStyle).toBe('accent')
-  expect(localStorage.getItem('novelink.mentionStyle')).toBe('accent')
+  expect(appliedAttrs()).toEqual({ underline: 'off', tint: 'off', accent: 'off' })
+  store.effects.tint = true
+  store.effects.accent = true
+  await nextTick()
+  expect(appliedAttrs()).toEqual({ underline: 'off', tint: 'on', accent: 'on' })
+})
+
+it('persists every change and restores it on the next start', async () => {
+  const store = useMentionStyleStore()
+  store.effects.tint = true
+  store.effects.underline = false
+  await nextTick()
+  expect(localStorage.getItem('novelink.mentionTint')).toBe('true')
+  expect(localStorage.getItem('novelink.mentionUnderline')).toBe('false')
+
+  setActivePinia(createPinia())
+  expect(useMentionStyleStore().effects).toEqual({ underline: false, tint: true, accent: false })
 })
