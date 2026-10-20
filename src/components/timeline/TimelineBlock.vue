@@ -10,7 +10,7 @@ export function laneKeyOf(lanes: Lane[], laneId: string | null): string {
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, toRef, watch } from 'vue'
-import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, SkipBack, SkipForward } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, SkipBack, SkipForward } from 'lucide-vue-next'
 import type { EffectiveEvent, EventDate } from '@/api/timeline'
 import type { Ruleset } from '@/db/calendar'
 import LaneMark from '@/components/timeline/LaneMark.vue'
@@ -293,17 +293,6 @@ function scrollBy(units: number) {
   emit('update:viewStart', stepStart(windowStart.value, units, scale.value, axisSpan.value, ruleset.value))
 }
 
-/** Jumps to the block's first event, or to year 0 when it has none. */
-function scrollToStart() {
-  emit('update:viewStart', layout.value.eventFrom ?? 0)
-}
-
-/** Jumps so the block's last event sits at the right edge, or to year 0 when it has none. */
-function scrollToEnd() {
-  const to = layout.value.eventTo
-  emit('update:viewStart', to === null ? 0 : clampStart(to - axisSpan.value.viewYears, axisSpan.value))
-}
-
 function canScrollBy(units: number): boolean {
   return stepStart(windowStart.value, units, scale.value, axisSpan.value, ruleset.value) !== windowStart.value
 }
@@ -454,12 +443,6 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
             <button
               type="button"
               class="nl-btn nl-btn--xs nl-btn--ghost"
-              :aria-label="label('捲到開頭', 'Scroll to start')"
-              @click="scrollToStart()"
-            ><ChevronFirst :size="12" aria-hidden="true" /></button>
-            <button
-              type="button"
-              class="nl-btn nl-btn--xs nl-btn--ghost"
               :disabled="!neighbors.previous"
               :aria-label="label('上一個同軌事件', 'Previous event on this lane')"
               :title="laneNavHint || label('上一個同軌事件', 'Previous event on this lane')"
@@ -489,12 +472,6 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
               :title="laneNavHint || label('下一個同軌事件', 'Next event on this lane')"
               @click="neighbors.next && pick(neighbors.next)"
             ><SkipForward :size="12" aria-hidden="true" /></button>
-            <button
-              type="button"
-              class="nl-btn nl-btn--xs nl-btn--ghost"
-              :aria-label="label('捲到結尾', 'Scroll to end')"
-              @click="scrollToEnd()"
-            ><ChevronLast :size="12" aria-hidden="true" /></button>
           </div>
         </div>
         <div class="tlv__name" aria-hidden="true" />

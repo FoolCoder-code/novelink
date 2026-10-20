@@ -74,7 +74,7 @@ describe('TimelineBlock', () => {
 
   it('draws the arrows row above the tick row in one axis', () => {
     const wrapper = mountBlock()
-    expect(wrapper.findAll('.tlv__row--axis .tlv__nav button')).toHaveLength(6)
+    expect(wrapper.findAll('.tlv__row--axis .tlv__nav button')).toHaveLength(4)
     expect(wrapper.findAll('.tlv__row--axis .tlv__tick').length).toBeGreaterThan(0)
     wrapper.unmount()
   })
@@ -318,25 +318,16 @@ describe('TimelineBlock', () => {
     wrapper.unmount()
   })
 
-  it('never disables the to-edge arrows, and jumps to the first and last event', async () => {
+  it('has no to-edge arrows, only the one-step and same-lane ones', () => {
     const wrapper = mountBlock({ events: [ev('a', 'Dated', day, 'l1')] })
-    const button = (name: string) => wrapper.findAll('button').find((b) => b.attributes('aria-label')?.startsWith(name))!
-    expect(button('捲到開頭').attributes('disabled')).toBeUndefined()
-    expect(button('捲到結尾').attributes('disabled')).toBeUndefined()
-    await button('捲到開頭').trigger('click')
-    expect(wrapper.emitted('update:viewStart')?.at(-1)?.[0]).toBe(2023)
-    await button('捲到結尾').trigger('click')
-    expect(wrapper.emitted('update:viewStart')?.at(-1)?.[0]).toBe(2026)
+    const names = wrapper.findAll('.tlv__row--axis .tlv__nav button').map((b) => b.attributes('aria-label'))
+    expect(names.some((name) => name?.startsWith('捲到'))).toBe(false)
     wrapper.unmount()
   })
 
-  it('jumps to year 0 from either edge when the block has no events, and steps past it', async () => {
+  it('steps back from year 0 on a block with no events', async () => {
     const wrapper = mountBlock({ events: [], viewStart: 50 })
-    const button = (name: string) => wrapper.findAll('button').find((b) => b.attributes('aria-label')?.startsWith(name))!
-    await button('捲到開頭').trigger('click')
-    await button('捲到結尾').trigger('click')
-    expect(wrapper.emitted('update:viewStart')?.map((call) => call[0])).toEqual([0, 0])
-    await button('往前 1 年').trigger('click')
+    await wrapper.findAll('button').find((b) => b.attributes('aria-label')?.startsWith('往前 1 年'))!.trigger('click')
     expect(wrapper.emitted('update:viewStart')?.at(-1)?.[0]).toBe(49)
     wrapper.unmount()
   })

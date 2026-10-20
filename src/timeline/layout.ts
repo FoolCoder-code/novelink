@@ -46,9 +46,9 @@ export interface TimelineLayout {
   to: number
   /** Left edge of the view, after the clamp. Without a window it is the opening point. */
   start: number
-  /** The year before the first scheduled event, or null with none. The opening point and "to start" land here. */
+  /** The year before the first scheduled event, or null with none. The opening point lands here. */
   eventFrom: number | null
-  /** The year after the last scheduled event, or null with none. "To end" lands here. */
+  /** The year after the last scheduled event, or null with none. */
   eventTo: number | null
   pxPerYear: number
   width: number
