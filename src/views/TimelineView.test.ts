@@ -410,6 +410,23 @@ describe('TimelineView create flow', () => {
     expect(inspector().find('.tef input[type="text"]').attributes('disabled')).toBeUndefined()
   })
 
+  it('docks the same half disc in view, edit and create, and draws no inline wheel in the panel', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1')]
+    const { wrapper } = await mountView()
+    await wrapper.find('.tlv__ev').trigger('click')
+    await flushPromises()
+    expect(document.querySelectorAll('svg.mw.is-docked')).toHaveLength(1)
+    expect(document.querySelector('svg.mw.is-docked')!.classList).toContain('is-off')
+    expect(inspector().find('.tef svg.mw').exists()).toBe(false)
+    expect(inspector().find('.tef hr.tef__split').exists()).toBe(true)
+
+    await inspector().find('button.nl-btn--secondary').trigger('click')
+    await flushPromises()
+    expect(document.querySelectorAll('svg.mw.is-docked')).toHaveLength(1)
+    expect(document.querySelector('svg.mw.is-docked')!.classList).not.toContain('is-off')
+    expect(inspector().find('.tef svg.mw').exists()).toBe(false)
+  })
+
   it('refuses an empty title on submit, flags the field and reports one toast', async () => {
     const { wrapper, push } = await mountView()
     await wrapper.find('.nl-btn--primary').trigger('click')
@@ -484,7 +501,7 @@ function wheelOf(picker: DOMWrapper<Element>): Element {
 /** Sets one part of one side of the form's picker, as a user does: a typed year, then the wheel or a ruler by keyboard. */
 async function setPart(side: 0 | 1, part: (typeof PART_ORDER)[number], text: number | string, monthCount = 12) {
   const value = Number(text)
-  if (side === 1) await inspector().findAll('[role="tab"]')[1].trigger('click')
+  await inspector().findAll('[role="tab"]')[side].trigger('click')
   const picker = inspector().findAll('.vdr__side')[side]
   if (part === 'year') {
     const year = picker.get('input')

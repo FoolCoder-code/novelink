@@ -1,6 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EffectiveRuleset } from '@/api/calendar'
 import TimelineEventForm from './TimelineEventForm.vue'
 import VisualDateRange from '@/components/datepicker/VisualDateRange.vue'
@@ -35,9 +35,16 @@ const moon: EffectiveRuleset = {
   months: [{ name: 'Moon', days: 30 }, { name: 'Sun', days: 10 }],
 }
 
-function mountForm(mode: 'create' | 'edit' | 'view' = 'create', draft = emptyDraft(), entryPath: string | null = null) {
+function mountForm(
+  mode: 'create' | 'edit' | 'view' = 'create',
+  draft = emptyDraft(),
+  entryPath: string | null = null,
+  options: { dockTo?: HTMLElement; slots?: Record<string, string> } = {},
+) {
   return mount(TimelineEventForm, {
+    slots: options.slots,
     props: {
+      dockTo: options.dockTo ?? null,
       draft,
       mode,
       entryPath,
@@ -279,5 +286,91 @@ describe('TimelineEventForm calendar', () => {
     expect(formSource).toMatch(/\.tef__head \{[^}]*min-height: var\(--control-sm\)/)
     expect(formSource).toMatch(/\.tef__mode \{[^}]*flex: 1 0 auto/)
     expect(formSource).toMatch(/\.tef__mode \{[^}]*white-space: nowrap/)
+  })
+})
+
+describe('TimelineEventForm panel layout', () => {
+  const modes = ['create', 'edit', 'view'] as const
+  const mounted: { wrapper: ReturnType<typeof mountForm>; host: HTMLElement }[] = []
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    useCalendarStore().rulesets = [gregorian, moon]
+  })
+
+  afterEach(() => {
+    for (const { wrapper, host } of mounted.splice(0)) {
+      wrapper.unmount()
+      host.remove()
+    }
+  })
+
+  /** Mounts the form docked to a panel, with one link in the upper slot. */
+  function mountPanel(mode: (typeof modes)[number], draft = emptyDraft()) {
+    const host = document.createElement('section')
+    host.getBoundingClientRect = () => ({ left: 600, right: 800, top: 100, bottom: 500, width: 200, height: 400 }) as DOMRect
+    document.body.append(host)
+    const wrapper = mountForm(mode, draft, null, { dockTo: host, slots: { default: '<a class="links">links</a>' } })
+    mounted.push({ wrapper, host })
+    return wrapper
+  }
+
+  /** The half disc docked to the panel. Teleported, so it is looked up on the page root. */
+  const docked = () => document.querySelector('svg.mw.is-docked') as SVGSVGElement
+
+  /** Clicks the disc's slice `offset` steps from the 9 o'clock position, as MonthWheel's own tests do. */
+  function clickDial(svg: SVGSVGElement, offset: number, slices = 12) {
+    Object.assign(svg, { getBoundingClientRect: () => ({ left: 0, top: 0, width: 220, height: 220, right: 220, bottom: 220 }) as DOMRect })
+    const angle = Math.PI - offset * ((2 * Math.PI) / slices)
+    svg.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 110 + 90 * Math.cos(angle), clientY: 110 + 90 * Math.sin(angle) }))
+  }
+
+  /** A draft whose start year is set, so the start month wheel is live in edit and create. */
+  const scheduledDraft = () => {
+    const draft = emptyDraft()
+    draft.start = { year: 415, month: 1, day: null, hour: null }
+    return draft
+  }
+
+  it.each(modes)('puts the divider between the fields above and the picker below in %s mode', (mode) => {
+    const wrapper = mountPanel(mode)
+    const kids = [...wrapper.element.children]
+    const split = kids.indexOf(wrapper.get('hr.tef__split').element)
+    expect(split).toBeGreaterThan(kids.indexOf(wrapper.get('.links').element))
+    expect(split).toBeGreaterThan(kids.indexOf(wrapper.get('.nl-field').element))
+    expect(kids[split + 1]).toBe(wrapper.get('.tef__dates').element)
+  })
+
+  it.each(modes)('docks one half disc to the panel and draws no inline wheel in %s mode', (mode) => {
+    const wrapper = mountPanel(mode)
+    expect(document.querySelectorAll('svg.mw.is-docked')).toHaveLength(1)
+    expect(wrapper.find('svg.mw').exists()).toBe(false)
+  })
+
+  it.each(modes)('locks the docked disc only in %s mode', (mode) => {
+    mountPanel(mode, scheduledDraft())
+    expect(docked().classList.contains('is-off')).toBe(mode === 'view')
+  })
+
+  it.each(['create', 'edit'] as const)('picks a month on the docked disc in %s mode', (mode) => {
+    const draft = scheduledDraft()
+    mountPanel(mode, draft)
+    clickDial(docked(), 2)
+    expect(draft.start.month).toBe(3)
+  })
+
+  it('ignores clicks and the wheel on the docked disc in view mode, and still switches the tabs', async () => {
+    const draft = scheduledDraft()
+    const wrapper = mountPanel('view', draft)
+    clickDial(docked(), 2)
+    docked().dispatchEvent(new WheelEvent('wheel', { deltaY: 100, cancelable: true, bubbles: true }))
+    expect(draft.start.month).toBe(1)
+    await wrapper.findAll('[role="tab"]')[1].trigger('click')
+    expect(wrapper.findAll('[role="tab"]')[1].attributes('aria-selected')).toBe('true')
+    expect(docked()).not.toBeNull()
+  })
+
+  it('draws the divider with the border token', () => {
+    expect(formSource).toMatch(/\.tef__split \{[^}]*border-top: 1px solid var\(--border\)/)
   })
 })

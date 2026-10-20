@@ -722,11 +722,12 @@ onBeforeUnmount(() => {
           @entry="openEntry"
           @override="overrideField"
           @revert="revertField"
-        />
-        <TimelineEventLinks v-if="selected && mode !== 'create'" :event="selected" :events="events" :links="links.links" />
-        <RouterLink v-if="openInDb && formMode === 'view'" class="tlv__open" :to="openInDb">
-          {{ isGroup ? label('在群組設定庫開啟', 'Open in group database') : label('在設定庫開啟', 'Open in database') }}
-        </RouterLink>
+        >
+          <TimelineEventLinks v-if="selected && mode !== 'create'" :event="selected" :events="events" :links="links.links" />
+          <RouterLink v-if="openInDb && formMode === 'view'" class="tlv__open" :to="openInDb">
+            {{ isGroup ? label('在群組設定庫開啟', 'Open in group database') : label('在設定庫開啟', 'Open in database') }}
+          </RouterLink>
+        </TimelineEventForm>
       </template>
     </section>
     <p v-else class="tlv__panel-hint">

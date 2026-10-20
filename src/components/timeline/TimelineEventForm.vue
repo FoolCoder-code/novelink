@@ -26,7 +26,7 @@ const props = defineProps<{
   invalidField: string | null
   /** Only events this project owns can be deleted. */
   deletable: boolean
-  /** The side panel the month wheel docks to. Not used in view mode. */
+  /** The side panel the month wheel docks to. Set in every mode. */
   dockTo?: HTMLElement | null
 }>()
 
@@ -178,34 +178,6 @@ function fieldClass(field: EventField) {
       </div>
     </div>
 
-    <fieldset class="tef__dates" :class="{ 'nl-field--error': invalid('start') || invalid('end') }">
-      <VisualDateRange
-        v-if="ruleset"
-        :model-value="range"
-        :ruleset="ruleset"
-        :disabled="locked('start')"
-        :invalid-start="invalid('start')"
-        :invalid-end="invalid('end')"
-        :dock-to="isView ? null : dockTo"
-        @update:model-value="setRange"
-      />
-      <div class="tef__override">
-        <button
-          v-if="inherited && !overridden.includes('start')"
-          type="button"
-          class="nl-btn nl-btn--xs nl-btn--ghost"
-          :aria-label="label('覆寫日期', 'Override dates')"
-          @click="emit('override', 'start')"
-        >{{ label('覆寫', 'Override') }}</button>
-        <button
-          v-if="inherited && overridden.includes('start')"
-          type="button"
-          class="nl-btn nl-btn--xs nl-btn--ghost"
-          :aria-label="label('還原日期', 'Revert dates')"
-          @click="emit('revert', 'start')"
-        >{{ label('還原', 'Revert') }}</button>
-      </div>
-    </fieldset>
 
     <div v-if="mode === 'create'" class="nl-field">
       <label class="nl-label" :for="`${uid}-calendar`">{{ label('曆法', 'Calendar') }}</label>
@@ -229,6 +201,8 @@ function fieldClass(field: EventField) {
       </div>
     </div>
 
+    <slot />
+
     <p v-if="mode === 'create'" class="tef__hint">{{ label('Enter 建立 · Esc 取消', 'Enter create · Esc cancel') }}</p>
     <footer v-if="!isView" class="tef__foot">
       <button type="button" class="nl-btn nl-btn--sm nl-btn--secondary" @click="emit('cancel')">
@@ -236,6 +210,36 @@ function fieldClass(field: EventField) {
       </button>
       <button type="submit" class="nl-btn nl-btn--sm nl-btn--primary">{{ submitLabel }}</button>
     </footer>
+
+    <hr class="tef__split" />
+    <fieldset class="tef__dates" :class="{ 'nl-field--error': invalid('start') || invalid('end') }">
+      <VisualDateRange
+        v-if="ruleset"
+        :model-value="range"
+        :ruleset="ruleset"
+        :disabled="locked('start')"
+        :invalid-start="invalid('start')"
+        :invalid-end="invalid('end')"
+        :dock-to="dockTo"
+        @update:model-value="setRange"
+      />
+      <div class="tef__override">
+        <button
+          v-if="inherited && !overridden.includes('start')"
+          type="button"
+          class="nl-btn nl-btn--xs nl-btn--ghost"
+          :aria-label="label('覆寫日期', 'Override dates')"
+          @click="emit('override', 'start')"
+        >{{ label('覆寫', 'Override') }}</button>
+        <button
+          v-if="inherited && overridden.includes('start')"
+          type="button"
+          class="nl-btn nl-btn--xs nl-btn--ghost"
+          :aria-label="label('還原日期', 'Revert dates')"
+          @click="emit('revert', 'start')"
+        >{{ label('還原', 'Revert') }}</button>
+      </div>
+    </fieldset>
   </form>
 </template>
 
@@ -247,6 +251,7 @@ function fieldClass(field: EventField) {
 .tef__head { display: flex; align-items: center; gap: var(--space-1); min-height: var(--control-sm); }
 .tef__mode { flex: 1 0 auto; font-size: 13px; font-weight: 600; color: var(--ink); white-space: nowrap; }
 .tef__delete { color: var(--danger); }
+.tef__split { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--border); }
 .tef__dates { display: grid; gap: var(--space-2); min-width: 0; margin: 0; padding: 0; border: 0; }
 .tef__override { display: flex; justify-content: flex-end; }
 .tef__hint { margin: 0; color: var(--ink-muted); font-size: 12px; line-height: 16px; }
