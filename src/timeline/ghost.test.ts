@@ -203,7 +203,7 @@ describe('ghostSpan row on the unassigned rail', () => {
 
   it('grows the lane height when the draft needs a new row', () => {
     const height = span(draftWith({ laneId: 'l1' }), 'year', 1, 400, 100, [saved('a', 'l1', START_EVENT)])!.height
-    expect(height).toBe(2 * DEFAULT_ROW_PITCH)
+    expect(height).toBe(2 * DEFAULT_ROW_PITCH + RANGE_BLOCK_PX)
   })
 
   it('does not collide with the event it edits once that event is left out', () => {
@@ -286,11 +286,11 @@ describe('ghostSpan packs against every overlap shape', () => {
 })
 
 describe('ghostSpan at the lane row pitch', () => {
-  it('packs the draft at the lane pitch, so the rail is as tall as its rows and no taller', () => {
+  it('packs the draft at the lane pitch, with one blank row below its rows', () => {
     const range = (id: string): EffectiveEvent => ({ ...saved(id, 'l1', START), event: { ...saved(id, 'l1', START).event, end: { year: 420, month: null, day: null, hour: null } } })
     const others = [range('r0'), range('r1'), range('r2')]
     const pitch = RANGE_BLOCK_PX + 2
     const ghost = ghostSpan(draftWith({ laneId: 'l1' }), LANES, 'year', 1, 400, 100, others, GREGORIAN, pitch)
-    expect(ghost).toMatchObject({ rowTop: 3 * pitch, height: 3 * pitch + POINT_FOOTPRINT_PX })
+    expect(ghost).toMatchObject({ rowTop: 3 * pitch, height: 3 * pitch + POINT_FOOTPRINT_PX + RANGE_BLOCK_PX })
   })
 })

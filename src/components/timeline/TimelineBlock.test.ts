@@ -74,7 +74,7 @@ describe('TimelineBlock', () => {
 
   it('draws the arrows row above the tick row in one axis', () => {
     const wrapper = mountBlock()
-    expect(wrapper.findAll('.tlv__row--axis .tlv__nav button')).toHaveLength(6)
+    expect(wrapper.findAll('.tlv__row--axis .tlv__nav button')).toHaveLength(4)
     expect(wrapper.findAll('.tlv__row--axis .tlv__tick').length).toBeGreaterThan(0)
     wrapper.unmount()
   })
@@ -128,7 +128,7 @@ describe('TimelineBlock', () => {
   it('grows a lane to fit the draft row it packs onto', () => {
     const draft = { ...emptyDraft('l1', 'gregorian'), title: 'Draft', start: day, precision: 'day' as const }
     const wrapper = mountBlock({ draft })
-    expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 120px')
+    expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 148px')
     wrapper.unmount()
   })
 
@@ -141,40 +141,40 @@ describe('TimelineBlock', () => {
     const threeRanges = [range('a'), range('b'), range('c')]
     const draftAt = (start: EventDate): EventDraft => ({ ...emptyDraft('l1', 'gregorian'), title: 'Draft', start, precision: 'day' })
 
-    it('makes a full lane exactly as tall as its rows at the chosen pitch', () => {
+    it('leaves a blank row below a full lane at the chosen pitch', () => {
       useTimelineLayoutStore().setRowGap(2)
       const wrapper = mountBlock({ events: threeRanges })
-      expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 98px')
+      expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 126px')
       wrapper.unmount()
     })
 
     it('sizes the empty unassigned rail at the pitch, as an empty lane is', () => {
       useTimelineLayoutStore().setRowGap(2)
       const wrapper = mountBlock({ events: threeRanges })
-      expect(wrapper.find('.tlv__track[data-lane-key="__none"]').attributes('style')).toContain('height: 56px')
+      expect(wrapper.find('.tlv__track[data-lane-key="__none"]').attributes('style')).toContain('height: 84px')
       wrapper.unmount()
     })
 
     it('keeps the unassigned rail at the pitch while a draft is open on the lane', () => {
       useTimelineLayoutStore().setRowGap(2)
       const wrapper = mountBlock({ events: threeRanges, draft: draftAt(day) })
-      expect(wrapper.find('.tlv__track[data-lane-key="__none"]').attributes('style')).toContain('height: 56px')
+      expect(wrapper.find('.tlv__track[data-lane-key="__none"]').attributes('style')).toContain('height: 84px')
       wrapper.unmount()
     })
 
     it('packs a draft onto the first free row and grows the lane by that row only', () => {
       useTimelineLayoutStore().setRowGap(2)
       const wrapper = mountBlock({ events: threeRanges, draft: draftAt(day) })
-      expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 146px')
+      expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 174px')
       expect(wrapper.find('.tlv__draft').attributes('style')).toContain('top: 94px')
       wrapper.unmount()
     })
 
-    it('keeps a lane the size of its rows when the draft fits a free row', () => {
+    it('keeps the blank row below a lane when the draft fits a free row', () => {
       useTimelineLayoutStore().setRowGap(2)
       const free = { ...draftAt({ year: 2030, month: 3, day: 5, hour: null }), end: { year: 2031, month: 3, day: 5, hour: null } }
       const wrapper = mountBlock({ events: threeRanges, draft: free })
-      expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 98px')
+      expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 126px')
       expect(wrapper.find('.tlv__draft').attributes('style')).toContain('top: 4px')
       wrapper.unmount()
     })
@@ -318,25 +318,24 @@ describe('TimelineBlock', () => {
     wrapper.unmount()
   })
 
-  it('never disables the to-edge arrows, and jumps to the first and last event', async () => {
+  it('has no to-edge arrows, only the one-step and same-lane ones', () => {
     const wrapper = mountBlock({ events: [ev('a', 'Dated', day, 'l1')] })
-    const button = (name: string) => wrapper.findAll('button').find((b) => b.attributes('aria-label')?.startsWith(name))!
-    expect(button('捲到開頭').attributes('disabled')).toBeUndefined()
-    expect(button('捲到結尾').attributes('disabled')).toBeUndefined()
-    await button('捲到開頭').trigger('click')
-    expect(wrapper.emitted('update:viewStart')?.at(-1)?.[0]).toBe(2023)
-    await button('捲到結尾').trigger('click')
-    expect(wrapper.emitted('update:viewStart')?.at(-1)?.[0]).toBe(2026)
+    const names = wrapper.findAll('.tlv__row--axis .tlv__nav button').map((b) => b.attributes('aria-label'))
+    expect(names.some((name) => name?.startsWith('捲到'))).toBe(false)
     wrapper.unmount()
   })
 
-  it('jumps to year 0 from either edge when the block has no events, and steps past it', async () => {
+  it('says the same-lane arrows need an event of this calendar when the selection is elsewhere', () => {
+    const wrapper = mountBlock({ hasSelection: true, selectedId: 'elsewhere' })
+    const previous = wrapper.findAll('button').find((b) => b.attributes('aria-label')?.startsWith('上一個同軌事件'))!
+    expect(previous.attributes('disabled')).toBeDefined()
+    expect(previous.attributes('title')).toContain('此曆法')
+    wrapper.unmount()
+  })
+
+  it('steps back from year 0 on a block with no events', async () => {
     const wrapper = mountBlock({ events: [], viewStart: 50 })
-    const button = (name: string) => wrapper.findAll('button').find((b) => b.attributes('aria-label')?.startsWith(name))!
-    await button('捲到開頭').trigger('click')
-    await button('捲到結尾').trigger('click')
-    expect(wrapper.emitted('update:viewStart')?.map((call) => call[0])).toEqual([0, 0])
-    await button('往前 1 年').trigger('click')
+    await wrapper.findAll('button').find((b) => b.attributes('aria-label')?.startsWith('往前 1 年'))!.trigger('click')
     expect(wrapper.emitted('update:viewStart')?.at(-1)?.[0]).toBe(49)
     wrapper.unmount()
   })

@@ -537,22 +537,13 @@ describe('TimelineView rails window', () => {
   const navButton = (wrapper: { findAll: (selector: string) => DOMWrapper<Element>[] }, name: string) =>
     wrapper.findAll('.tlv__nav button').find((b) => b.attributes('aria-label')?.startsWith(name))!
 
-  it('keeps the edge arrows enabled and steps past the events', async () => {
+  it('steps past the events with the one-step arrows', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(425, 1), 'l1')]
     const { wrapper } = await mountView()
-    expect(navButton(wrapper, '捲到開頭').attributes('disabled')).toBeUndefined()
-    expect(navButton(wrapper, '捲到結尾').attributes('disabled')).toBeUndefined()
-
-    await navButton(wrapper, '捲到開頭').trigger('click')
-    expect(firstTickLabel(wrapper)).toBe('Y413')
-    await navButton(wrapper, '往前 1 年').trigger('click')
-    expect(firstTickLabel(wrapper)).toBe('Y412')
-
-    await navButton(wrapper, '捲到結尾').trigger('click')
-    expect(firstTickLabel(wrapper)).toBe('Y425')
+    const start = Number(firstTickLabel(wrapper).slice(1))
     await navButton(wrapper, '往後 1 年').trigger('click')
     await navButton(wrapper, '往後 1 年').trigger('click')
-    expect(firstTickLabel(wrapper)).toBe('Y427')
+    expect(firstTickLabel(wrapper)).toBe(`Y${start + 2}`)
   })
   it('keeps the rails inside the viewport, with no horizontal scroll container', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1')]
@@ -1441,7 +1432,7 @@ describe('timeline event list and row gap', () => {
     events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(415, 1), 'l1')]
     const { wrapper } = await mountView()
     expect((wrapper.find('[data-event-id="b"]').element as HTMLElement).style.top).toBe('76px')
-    expect((wrapper.find('[data-lane-key="l1"]').element as HTMLElement).style.height).toBe('152px')
+    expect((wrapper.find('[data-lane-key="l1"]').element as HTMLElement).style.height).toBe('180px')
     wrapper.unmount()
   })
 })
@@ -1478,6 +1469,23 @@ describe('TimelineView same-lane arrows', () => {
     await laneButton(wrapper, '上一個同軌事件').trigger('click')
     await flushPromises()
     expect(pressedId(wrapper)).toBe('a')
+  })
+
+  it('moves to the same-lane neighbour on a non-Gregorian block with sync on', async () => {
+    const thirteen: EffectiveRuleset = {
+      id: 'rs-13', name: 'Thirteen', hoursPerDay: 20, minutesPerHour: 60, leap: 'none', origin: 'project', offsetHours: 0,
+      yearHours: 13 * 28 * 20, months: Array.from({ length: 13 }, (_, i) => ({ name: `${i + 1}月`, days: 28 })),
+    }
+    vi.mocked(listLanes).mockResolvedValue([{ rulesetId: 'rs-13', id: 'l13', name: '月軌', sort: 0, shape: 'circle', color: null, origin: 'own' }])
+    const onMoon = (item: EffectiveEvent) => ({ ...item, event: { ...item.event, rulesetId: 'rs-13' } })
+    events = [onMoon(ev('a', 'A', day(417, 1, 5), 'l13')), onMoon(ev('b', 'B', day(417, 2, 5), 'l13'))]
+    const { wrapper } = await mountView('project', null, [gregorianCalendar, thirteen])
+    await wrapper.find('.tlv__ev[data-event-id="a"]').trigger('click')
+    await flushPromises()
+    const block = wrapper.findAll('.tlv__row--axis').find((row) => row.find('.tlv__calendar').text() === 'Thirteen')!
+    expect(laneButton(block, '下一個同軌事件').attributes('disabled')).toBeUndefined()
+    const gregorian = wrapper.findAll('.tlv__row--axis').find((row) => row.find('.tlv__calendar').text() === '公曆 Gregorian')!
+    expect(laneButton(gregorian, '下一個同軌事件').attributes('title')).toContain('此曆法')
   })
 
   it('disables the arrow that has no earlier or later event on the lane', async () => {
@@ -1652,7 +1660,7 @@ describe('TimelineView on a non-Gregorian calendar', () => {
     expect(name.parentElement!.classList.contains('tlv__axis-head')).toBe(true)
     expect(name.nextElementSibling!.classList.contains('tlv__nav')).toBe(true)
     const arrows = wrapper.findAll('.tlv__nav button')
-    expect(arrows).toHaveLength(12)
+    expect(arrows).toHaveLength(8)
     expect(arrows.every((b) => b.classes('nl-btn--xs'))).toBe(true)
   })
 
