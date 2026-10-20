@@ -325,6 +325,14 @@ describe('TimelineBlock', () => {
     wrapper.unmount()
   })
 
+  it('says the same-lane arrows need an event of this calendar when the selection is elsewhere', () => {
+    const wrapper = mountBlock({ hasSelection: true, selectedId: 'elsewhere' })
+    const previous = wrapper.findAll('button').find((b) => b.attributes('aria-label')?.startsWith('上一個同軌事件'))!
+    expect(previous.attributes('disabled')).toBeDefined()
+    expect(previous.attributes('title')).toContain('此曆法')
+    wrapper.unmount()
+  })
+
   it('steps back from year 0 on a block with no events', async () => {
     const wrapper = mountBlock({ events: [], viewStart: 50 })
     await wrapper.findAll('button').find((b) => b.attributes('aria-label')?.startsWith('往前 1 年'))!.trigger('click')

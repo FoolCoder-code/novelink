@@ -138,7 +138,12 @@ const visibleTicks = computed(() => {
 })
 const unscheduledAll = computed(() => props.events.filter((e) => e.event.start === null))
 const unscheduled = computed(() => sortEvents(unscheduledAll.value, props.sort))
-const laneNavHint = computed(() => (props.hasSelection ? '' : labelNow('先選取一個事件', 'Select an event first')))
+/** Why the same-lane arrows are off, or '' when the selection on this calendar leaves them to the neighbours. */
+const laneNavHint = computed(() => {
+  if (!props.hasSelection) return labelNow('先選取一個事件', 'Select an event first')
+  if (props.events.some((e) => e.event.id === props.selectedId)) return ''
+  return labelNow('先選取此曆法的一個事件', 'Select an event in this calendar first')
+})
 const visibleLanes = computed(() => {
   const rails = [...layout.value.lanes]
   if (!rails.some((lane) => lane.laneId === null)) rails.push(emptyLane(null, timelineLayout.rowPitch))

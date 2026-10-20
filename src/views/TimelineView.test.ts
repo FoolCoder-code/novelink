@@ -1484,6 +1484,8 @@ describe('TimelineView same-lane arrows', () => {
     await flushPromises()
     const block = wrapper.findAll('.tlv__row--axis').find((row) => row.find('.tlv__calendar').text() === 'Thirteen')!
     expect(laneButton(block, '下一個同軌事件').attributes('disabled')).toBeUndefined()
+    const gregorian = wrapper.findAll('.tlv__row--axis').find((row) => row.find('.tlv__calendar').text() === '公曆 Gregorian')!
+    expect(laneButton(gregorian, '下一個同軌事件').attributes('title')).toContain('此曆法')
   })
 
   it('disables the arrow that has no earlier or later event on the lane', async () => {
