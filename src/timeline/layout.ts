@@ -30,7 +30,7 @@ export interface LaneLayout {
   rows: number
   /** Top of each stacking row, measured from the lane top. */
   rowTops: number[]
-  /** Height of all rows, without the track padding. */
+  /** Height of all rows plus the blank row below them, without the track padding. */
   height: number
 }
 
@@ -163,17 +163,22 @@ function layoutLane(
   })
   const stacked = rows.length ? rows : [[]]
   const rowTops: number[] = []
-  let height = 0
+  let rowsHeight = 0
   for (const row of stacked) {
-    rowTops.push(height)
-    height += rowHeight(row, rowPitch)
+    rowTops.push(rowsHeight)
+    rowsHeight += rowHeight(row, rowPitch)
   }
-  return { laneId, items: items.map(({ occupancy: _, ...placed }) => placed), rows: stacked.length, rowTops, height }
+  return { laneId, items: items.map(({ occupancy: _, ...placed }) => placed), rows: stacked.length, rowTops, height: laneHeight(rowsHeight) }
 }
 
 /** A rail with no events: one empty row, sized as the layout sizes it. */
 export function emptyLane(laneId: string | null, rowPitch = DEFAULT_ROW_PITCH): LaneLayout {
-  return { laneId, items: [], rows: 1, rowTops: [0], height: rowHeight([], rowPitch) }
+  return { laneId, items: [], rows: 1, rowTops: [0], height: laneHeight(rowHeight([], rowPitch)) }
+}
+
+/** Every lane keeps one blank row, a range event tall, below its last row, so events never fill it edge to edge. */
+function laneHeight(rowsHeight: number): number {
+  return rowsHeight + RANGE_BLOCK_PX
 }
 
 /** A row is at least as tall as its content: a range bar, or a point with its label. Empty rows count as points. */

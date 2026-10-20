@@ -1432,7 +1432,7 @@ describe('timeline event list and row gap', () => {
     events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(415, 1), 'l1')]
     const { wrapper } = await mountView()
     expect((wrapper.find('[data-event-id="b"]').element as HTMLElement).style.top).toBe('76px')
-    expect((wrapper.find('[data-lane-key="l1"]').element as HTMLElement).style.height).toBe('152px')
+    expect((wrapper.find('[data-lane-key="l1"]').element as HTMLElement).style.height).toBe('180px')
     wrapper.unmount()
   })
 })

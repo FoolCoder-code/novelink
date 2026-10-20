@@ -128,7 +128,7 @@ describe('TimelineBlock', () => {
   it('grows a lane to fit the draft row it packs onto', () => {
     const draft = { ...emptyDraft('l1', 'gregorian'), title: 'Draft', start: day, precision: 'day' as const }
     const wrapper = mountBlock({ draft })
-    expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 120px')
+    expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 148px')
     wrapper.unmount()
   })
 
@@ -141,40 +141,40 @@ describe('TimelineBlock', () => {
     const threeRanges = [range('a'), range('b'), range('c')]
     const draftAt = (start: EventDate): EventDraft => ({ ...emptyDraft('l1', 'gregorian'), title: 'Draft', start, precision: 'day' })
 
-    it('makes a full lane exactly as tall as its rows at the chosen pitch', () => {
+    it('leaves a blank row below a full lane at the chosen pitch', () => {
       useTimelineLayoutStore().setRowGap(2)
       const wrapper = mountBlock({ events: threeRanges })
-      expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 98px')
+      expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 126px')
       wrapper.unmount()
     })
 
     it('sizes the empty unassigned rail at the pitch, as an empty lane is', () => {
       useTimelineLayoutStore().setRowGap(2)
       const wrapper = mountBlock({ events: threeRanges })
-      expect(wrapper.find('.tlv__track[data-lane-key="__none"]').attributes('style')).toContain('height: 56px')
+      expect(wrapper.find('.tlv__track[data-lane-key="__none"]').attributes('style')).toContain('height: 84px')
       wrapper.unmount()
     })
 
     it('keeps the unassigned rail at the pitch while a draft is open on the lane', () => {
       useTimelineLayoutStore().setRowGap(2)
       const wrapper = mountBlock({ events: threeRanges, draft: draftAt(day) })
-      expect(wrapper.find('.tlv__track[data-lane-key="__none"]').attributes('style')).toContain('height: 56px')
+      expect(wrapper.find('.tlv__track[data-lane-key="__none"]').attributes('style')).toContain('height: 84px')
       wrapper.unmount()
     })
 
     it('packs a draft onto the first free row and grows the lane by that row only', () => {
       useTimelineLayoutStore().setRowGap(2)
       const wrapper = mountBlock({ events: threeRanges, draft: draftAt(day) })
-      expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 146px')
+      expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 174px')
       expect(wrapper.find('.tlv__draft').attributes('style')).toContain('top: 94px')
       wrapper.unmount()
     })
 
-    it('keeps a lane the size of its rows when the draft fits a free row', () => {
+    it('keeps the blank row below a lane when the draft fits a free row', () => {
       useTimelineLayoutStore().setRowGap(2)
       const free = { ...draftAt({ year: 2030, month: 3, day: 5, hour: null }), end: { year: 2031, month: 3, day: 5, hour: null } }
       const wrapper = mountBlock({ events: threeRanges, draft: free })
-      expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 98px')
+      expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 126px')
       expect(wrapper.find('.tlv__draft').attributes('style')).toContain('top: 4px')
       wrapper.unmount()
     })
