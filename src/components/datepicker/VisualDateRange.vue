@@ -26,7 +26,7 @@ const props = defineProps<{
   locked?: boolean
   /** One picker for a single date: no tabs, no end, no hour ruler. */
   single?: boolean
-  /** Element the active side's month wheel docks to. Unset draws the wheels in place. */
+  /** Element the active side's month wheel docks to. Unset draws both wheels in place. */
   dockTo?: HTMLElement | null
 }>()
 
@@ -157,11 +157,12 @@ const SIDES: { which: Side; zh: string; en: string }[] = [
       />
       <div class="vdr__dials">
         <MonthWheel
+          v-if="!dockTo || active === side.which"
           :months="ruleset.months"
           :model-value="date(side.which).month === null ? null : monthIndex(date(side.which).month)"
           :disabled="partsOff(side.which)"
           :locked="locked"
-          :dock-to="active === side.which ? dockTo : null"
+          :dock-to="dockTo"
           @update:model-value="pick(side.which, { month: $event + 1 })"
         />
         <div class="vdr__rules">

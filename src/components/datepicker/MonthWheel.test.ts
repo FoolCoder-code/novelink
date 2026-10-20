@@ -232,6 +232,22 @@ describe('MonthWheel', () => {
     expect(docked.closest('section')).toBeNull()
   })
 
+  it('draws a locked docked disc dimmed, and it ignores clicks and the wheel', () => {
+    const panel = document.createElement('section')
+    document.body.append(panel)
+    panel.getBoundingClientRect = () => ({ left: 600, right: 800, top: 100, bottom: 500, width: 200, height: 400 }) as DOMRect
+    const w = mountWheel({ modelValue: 0, locked: true, dockTo: panel })
+    const docked = document.body.querySelector('svg.mw.is-docked') as SVGSVGElement
+    expect(docked.classList).toContain('is-off')
+    Object.assign(docked, { getBoundingClientRect: () => ({ left: 0, top: 0, width: 220, height: 220, right: 220, bottom: 220 }) as DOMRect })
+    docked.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 200, clientY: 110 }))
+    const event = new WheelEvent('wheel', { deltaY: 100, cancelable: true, bubbles: true })
+    docked.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+    panel.remove()
+  })
+
   it('draws no docked disc and keeps the outside of the disc free of pointer events', () => {
     const css = readFileSync(resolve(process.cwd(), 'src/components/datepicker/MonthWheel.vue'), 'utf8')
     expect(css).toMatch(/\.mw \{[^}]*pointer-events: none/)
