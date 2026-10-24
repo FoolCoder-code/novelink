@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { EffectiveEvent, EventDate } from '@/api/timeline'
+import type { EffectiveEvent, EventDate, Lane } from '@/api/timeline'
 import type { Ruleset } from '@/db/calendar'
 import { laneNeighbors } from './neighbors'
 
@@ -40,7 +40,7 @@ describe('laneNeighbors on a 13-month calendar', () => {
   const events = [ev('c', at(13, 28)), ev('a', at(12, 30)), ev('b', at(13, 1))]
 
   it('orders month 13 after month 12 and finds both neighbours', () => {
-    const { previous, next } = laneNeighbors(events, 'b', () => false, CAL)
+    const { previous, next } = laneNeighbors(events, 'b', [{ id: 'l1' } as Lane], () => false, CAL)
     expect(previous?.event.id).toBe('a')
     expect(next?.event.id).toBe('c')
   })

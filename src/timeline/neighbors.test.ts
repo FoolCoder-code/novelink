@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { EffectiveEvent, EventDate } from '@/api/timeline'
+import type { EffectiveEvent, EventDate, Lane } from '@/api/timeline'
 import { laneNeighbors } from './neighbors'
 
 const day = (year: number, month: number, dayOfMonth: number): EventDate => ({ year, month, day: dayOfMonth, hour: null })
@@ -25,8 +25,11 @@ function ev(id: string, start: EventDate | null, laneId: string | null, source: 
 
 const noneHidden = () => false
 const ids = (item: EffectiveEvent | null) => item?.event.id ?? null
-const around = (events: EffectiveEvent[], selectedId: string, hidden: (laneId: string | null) => boolean = noneHidden) => {
-  const { previous, next } = laneNeighbors(events, selectedId, hidden)
+/** Every non-null lane id in the events becomes a known lane, unless the test passes its own list. */
+const knownLanes = (events: EffectiveEvent[]): Lane[] =>
+  [...new Set(events.map((e) => e.event.laneId).filter((id): id is string => id !== null))].map((id) => ({ id }) as Lane)
+const around = (events: EffectiveEvent[], selectedId: string, hidden: (laneId: string) => boolean = noneHidden, lanes = knownLanes(events)) => {
+  const { previous, next } = laneNeighbors(events, selectedId, lanes, hidden)
   return [ids(previous), ids(next)]
 }
 
@@ -91,6 +94,17 @@ describe('laneNeighbors', () => {
   it('treats events without a lane as one lane', () => {
     const events = [ev('a', day(2000, 1, 1), null), ev('b', day(2000, 2, 1), null), ev('c', day(2000, 3, 1), 'l1')]
     expect(around(events, 'b')).toEqual(['a', null])
+  })
+
+  it('treats an event whose lane is unknown as unassigned', () => {
+    const events = [ev('a', day(2000, 1, 1), 'gone'), ev('b', day(2000, 2, 1), null), ev('c', day(2000, 3, 1), null)]
+    const lanes = [{ id: 'l1' } as Lane]
+    const aroundWith = (selectedId: string) => {
+      const { previous, next } = laneNeighbors(events, selectedId, lanes, noneHidden)
+      return [ids(previous), ids(next)]
+    }
+    expect(aroundWith('b')).toEqual(['a', 'c'])
+    expect(aroundWith('a')).toEqual([null, 'b'])
   })
 
   it('excludes unscheduled events from the lane and cannot select one', () => {
