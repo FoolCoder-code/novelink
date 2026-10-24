@@ -57,3 +57,13 @@ Ask the author before you implement: timeline eras, graph layout at scale. Calen
 - `pnpm typecheck` and `pnpm test` pass.
 - `cargo check` passes if you touched `src-tauri/`.
 - Report any rule you could not satisfy.
+
+## Agent skills
+
+### Issue tracker
+
+Local markdown under `internal/board/<feature>/issues/`. See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
