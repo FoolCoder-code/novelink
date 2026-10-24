@@ -2,9 +2,9 @@ import { computed, ref, type Ref } from 'vue'
 import type { EffectiveEvent, Lane } from '@/api/timeline'
 import type { Ruleset } from '@/db/calendar'
 import { eventRulesetId } from './draft'
-import { pxPerYear as pxPerYearAt, syncPosition } from './syncAxis'
+import { syncPosition } from './syncAxis'
 import { GREGORIAN, yearHours } from './rulesetMath'
-import { pxPerYear as scalePxPerYear, type Scale } from './scale'
+import { pxPerYear, type Scale } from './scale'
 
 /** One timeline block: a calendar with its ruleset. */
 export interface CalendarBlock {
@@ -28,12 +28,12 @@ export function calendarBlocks(lanes: Lane[], events: EffectiveEvent[], rulesets
 
 /** Pixels per hour on the Gregorian reference at this scale and zoom. Synced blocks all share it. */
 export function sharedPxPerHour(scale: Scale, zoom: number): number {
-  return (scalePxPerYear(scale) * zoom) / yearHours(GREGORIAN)
+  return (pxPerYear(scale) * zoom) / yearHours(GREGORIAN)
 }
 
 /** The zoom that gives a calendar's block the shared pixels per hour. */
 export function syncedZoom(pxPerHour: number, scale: Scale, ruleset: Ruleset): number {
-  return pxPerYearAt(pxPerHour, ruleset) / scalePxPerYear(scale, ruleset)
+  return (pxPerHour * yearHours(ruleset)) / pxPerYear(scale, ruleset)
 }
 
 /** Moves a view start to the same instant on another calendar's axis. */

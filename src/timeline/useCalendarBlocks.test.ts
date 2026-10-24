@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest'
 import type { EffectiveEvent, Lane } from '@/api/timeline'
 import type { Ruleset } from '@/db/calendar'
 import { GREGORIAN, yearHours } from './rulesetMath'
-import { pxPerYear as pxPerYearAt, syncPosition } from './syncAxis'
-import { pxPerYear as scalePxPerYear, TICK_PX, ticksPerYearOn } from './scale'
+import { syncPosition } from './syncAxis'
+import { pxPerYear, TICK_PX, ticksPerYearOn } from './scale'
 import { calendarBlocks, sharedPxPerHour, syncedStart, syncedZoom, useCalendarBlocks } from './useCalendarBlocks'
 
 function calendar(id: string, name: string, offsetHours = 0): Ruleset {
@@ -100,15 +100,14 @@ describe('sync math', () => {
     const pph = sharedPxPerHour('month', 1.5)
     for (const ruleset of [GREGORIAN, LUNAR, SHIFTED]) {
       const zoom = syncedZoom(pph, 'month', ruleset)
-      const pxPerYear = TICK_PX * ticksPerYearOn('month', ruleset) * zoom
-      expect(pxPerYear / yearHours(ruleset)).toBeCloseTo(pph, 9)
-      expect(pxPerYearAt(pph, ruleset)).toBeCloseTo(pxPerYear, 9)
+      const yearPx = TICK_PX * ticksPerYearOn('month', ruleset) * zoom
+      expect(yearPx / yearHours(ruleset)).toBeCloseTo(pph, 9)
     }
   })
 
   it('keeps the page zoom on the Gregorian block', () => {
     expect(syncedZoom(sharedPxPerHour('year', 2), 'year', GREGORIAN)).toBeCloseTo(2, 9)
-    expect(scalePxPerYear('year')).toBe(TICK_PX * ticksPerYearOn('year', GREGORIAN))
+    expect(pxPerYear('year')).toBe(TICK_PX * ticksPerYearOn('year', GREGORIAN))
   })
 })
 

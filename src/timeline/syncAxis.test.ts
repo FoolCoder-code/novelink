@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Ruleset } from '@/db/calendar'
-import { ordinal } from './date'
-import { pxPerYear, syncPosition, type AxisCalendar } from './syncAxis'
+import { syncPosition, type AxisCalendar } from './syncAxis'
 import { GREGORIAN } from './rulesetMath'
 
 function calendar(id: string, hoursPerDay: number, days: number[], leap: Ruleset['leap'] = 'none'): Ruleset {
@@ -64,18 +63,5 @@ describe('syncPosition', () => {
     const viaSkewed = syncPosition({ position: 5.25, from: { ruleset: SKEWED, offsetHours: 0 }, to: CALENDARS[0] })
     const viaLunar = syncPosition({ position: 5.25, from: { ruleset: LUNAR, offsetHours: 0 }, to: CALENDARS[0] })
     expect(viaSkewed).toBe(viaLunar)
-  })
-})
-
-describe('pxPerYear of a block', () => {
-  it('multiplies the pixels per hour by the common-year hours of its calendar', () => {
-    expect(pxPerYear(1, GREGORIAN)).toBe(8760)
-    expect(pxPerYear(2, GREGORIAN)).toBe(17520)
-    expect(pxPerYear(3, LUNAR)).toBe(3 * 6400)
-    expect(pxPerYear(0.5, TWELVE)).toBe(0.5 * 356 * 24)
-  })
-
-  it('is consistent with the ordinal of its calendar', () => {
-    expect(pxPerYear(1, LUNAR) * (ordinal({ year: 5, month: 2, day: 1, hour: 0 }, LUNAR) - 5)).toBe(500)
   })
 })

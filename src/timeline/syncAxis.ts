@@ -1,6 +1,6 @@
 import type { Ruleset } from '@/db/calendar'
 import { yearLength } from './date'
-import { absoluteHours, partsAtAbsolute, yearHours } from './rulesetMath'
+import { absoluteHours, partsAtAbsolute } from './rulesetMath'
 
 /** A calendar's axis: its ruleset and where its year 0 sits on the shared hour axis. */
 export interface AxisCalendar {
@@ -33,9 +33,4 @@ export function syncPosition({
   to: AxisCalendar
 }): number {
   return positionAt(hoursAt(position, from), to)
-}
-
-/** Pixels per year of a block under a shared pixels-per-hour zoom, using its calendar's common-year hours. */
-export function pxPerYear(pxPerHour: number, ruleset: Ruleset): number {
-  return pxPerHour * yearHours(ruleset)
 }
