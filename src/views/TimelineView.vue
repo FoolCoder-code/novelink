@@ -138,7 +138,7 @@ const selectedCalendar = computed(() => (selected.value ? eventRulesetId(selecte
 /** The same-lane events either side of the selection, on its own calendar. Both are null until an event is selected. */
 const neighbors = computed(() => {
   const ruleset = blocks.value.find((block) => block.id === selectedCalendar.value)?.ruleset ?? GREGORIAN
-  return laneNeighbors(events.value, selectedId.value ?? '', (laneId) => hiddenLanes.value.includes(laneKeyOf(lanes.value, laneId)), ruleset)
+  return laneNeighbors(events.value, selectedId.value ?? '', lanes.value, (key) => hiddenLanes.value.includes(key), ruleset)
 })
 const showTimeline = computed(() => view.value === 'timeline' && (events.value.length > 0 || lanes.value.length > 0))
 /** The open draft and the event being edited, as the timeline block previews them. */
