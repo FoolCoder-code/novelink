@@ -21,7 +21,7 @@ Word count only counts. There are no goals and no progress bars.
 
 ## Operating Context
 - Desktop windows on Windows and Linux (WebKitGTK), shipped as a Tauri app. No phone or browser target.
-- Narrow windows must work. The current minimum is 960 × 600; the target minimum is undecided.
+- Narrow windows must work. As the window narrows, less important elements fold away, sidebars first. There is no single target width; the smallest usable width is decided with the author.
 - Each project and each group is a local folder with a SQLite file and an assets folder. Nothing needs a network.
 
 ## Capabilities and Constraints
@@ -36,7 +36,7 @@ Word count only counts. There are no goals and no progress bars.
   - Settings never inherit. Only group-to-project inheritance exists, for database entries and timeline events.
   - Labels come in Traditional Chinese and English pairs. The secondary language is off by default.
 - Vocabulary is in `GLOSSARY.md`.
-- Undecided: the minimum window width; whether accessibility rules (focus ring, reduced motion, semantic elements, aria labels) are binding. The author did not list them as constraints for the redesign.
+- Undecided: the smallest usable window width; whether accessibility rules (focus ring, reduced motion, semantic elements, aria labels) are binding. The author did not list them as constraints for the redesign.
 
 ## Brand Commitments
 The bundled fonts stay: Noto Sans TC, Noto Serif TC and Departure Mono.
