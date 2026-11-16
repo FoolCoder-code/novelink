@@ -145,10 +145,15 @@ export async function createStack({ outDir = OUT } = {}) {
 
     /** Starts this checkout's Vite dev server. Returns an error message, or null when it answers. */
     async startVite() {
-      if (!(await portFree(VITE_PORT))) return `port ${VITE_PORT} is taken, probably by "pnpm tauri dev"; stop it first`
-      spawnLogged('pnpm', ['--config.verify-deps-before-run=false', 'dev'], 'vite.log')
-      const ready = await waitFor(async () => (await fetch(`http://localhost:${VITE_PORT}/`)).ok, 60_000)
-      return ready ? null : `vite did not answer on :${VITE_PORT} within 60s`
+      // Vite listens on ::1, so a bind test on 127.0.0.1 misses a running one. Ask it instead of binding.
+      const answers = () => fetch(`http://localhost:${VITE_PORT}/`).then((res) => res.ok, () => false)
+      if ((await answers()) || !(await portFree(VITE_PORT))) {
+        return `port ${VITE_PORT} is taken, probably by "pnpm tauri dev"; stop it first`
+      }
+      const vite = spawnLogged('pnpm', ['--config.verify-deps-before-run=false', 'dev'], 'vite.log')
+      // Our own child must be the one answering, never someone else's server.
+      const ready = await waitFor(async () => vite.exitCode === null && (await answers()), 60_000)
+      return ready ? null : `vite did not start on :${VITE_PORT} within 60s, see vite.log`
     },
 
     async stop() {
