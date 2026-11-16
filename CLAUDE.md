@@ -4,9 +4,10 @@ Tauri 2 + Vue 3 (TypeScript, Pinia, Vue Router) desktop app for novelists. Targe
 
 ## Sources of truth
 
-- Design: `novelink-design/HANDOFF.md`. Section "增補 v3" **overrides** v2.
-- Tokens and `nl-` component styles: `src/styles/`. Copied from `novelink-design/`. Keep them in sync.
-- Pages in `novelink-design/pages/*.dc.html` are references. Rewrite them as Vue SFCs. Do not copy the markup.
+- Product: `PRODUCT.md`. Vocabulary: `GLOSSARY.md`.
+- Design: `DESIGN.md`, once the UI rebuild writes it. Until then the current look is evidence only.
+- `novelink-design/` is the earlier design. Treat it as an anti-reference, not a requirement.
+- The bundled fonts stay: Noto Sans TC, Noto Serif TC, Departure Mono (`src/styles/fonts.css`).
 
 ## Commands
 
@@ -25,11 +26,8 @@ Tauri 2 + Vue 3 (TypeScript, Pinia, Vue Router) desktop app for novelists. Targe
 - Use CSS variables from `tokens.css`. Never hard-code colors.
 - Entity type = shape + text + color. Label text always uses `--ink`.
 - Primary button text uses `--on-accent`. Allow one primary button per view.
-- Wrap every collection in a ViewBar.
+- Build UI from shared components and layouts, from buttons and sliders up to page layouts such as sidebars. Reuse before you design. Give a page its own design only when it needs one.
 - Use semantic elements. Give every icon button an `aria-label`.
-- Keep the 2px focus ring. Honor `prefers-reduced-motion`.
-- Use only 11px and 22px for mono text.
-- Never rely on `text-wrap`.
 - Labels go through `label(zh, en)` (`useLabel()` in components, `labelNow()` in stores) with inline pairs, for example `label('專案', 'Projects')`.
 - Primary language defaults to 繁中; secondary defaults to off. No i18n library and no central dictionary.
 - Settings never inherit. Only Group → Project inheritance exists, for DB entries and timeline events. Override per field.
