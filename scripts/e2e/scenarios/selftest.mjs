@@ -10,7 +10,7 @@ export default {
       await session.execute(
         `const host = document.createElement('div')
          host.id = '${HOST}'
-         host.style.cssText = 'position:fixed;left:0;top:0;z-index:99999;pointer-events:none'
+         host.style.cssText = 'position:fixed;inset:0;z-index:99999;pointer-events:none'
          const wide = document.createElement('div')
          wide.textContent = 'selftest-outside'
          wide.style.cssText = 'position:absolute;top:10px;width:200px;height:24px;left:' + (document.documentElement.clientWidth - 20) + 'px'

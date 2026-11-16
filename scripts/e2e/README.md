@@ -31,6 +31,24 @@ pnpm e2e -- --skip-build # reuse the last debug binary
 
 Each archive is verified against the `%SHA256SUM%` in the repository database `extra.db`, fetched from the same mirror. The archlinux.org JSON API gives the file name but does not carry a sha256. The archive is kept only after it matches. The database is not signature-checked.
 
+## Scenario runner
+
+`pnpm e2e:ui` drives the real window with the dev binary and this checkout's Vite, so a frontend edit shows without a rebuild.
+
+```sh
+pnpm e2e:ui                      # build the dev binary, run every scenario
+pnpm e2e:ui -- --skip-build      # reuse the last dev binary
+pnpm e2e:ui -- --only pages      # one scenario
+```
+
+- The dev binary builds into `<target>/ui`, so it never overwrites the `pnpm e2e` binary. The first build compiles everything.
+- Port 1420 must be free. Stop `pnpm tauri dev` first.
+- A scenario is `scenarios/<name>.mjs` with `name` and `run(ctx)`. `ctx` has `go`, `click(text)`, `type`, `press`, `resize`, `shot`, `measure` and `check(label)`. Find controls by text, role or aria-label, never by a styling class.
+- `check` measures every text and control element and fails on content cut by the edge of its box, a page that scrolls sideways, and a single-line control whose text wraps. Elements fully outside their box count as hidden. There is no allow list.
+- `scenarios/selftest.mjs` injects faults first. If the checks miss them, the real scenarios do not run.
+- Output: `out/ui/report.json`, `out/ui/screenshots/`, `out/ui/facts/<label>.json`. Exit code 0 only when every step and check passed.
+- `resize` fails when the window did not change. Below the window's `minWidth` the width stays at the minimum and the report marks it.
+
 ## Known limits
 
 - WebKit cannot attach listeners before the first load. The CSP check starts after load and only sees violations from later navigation.

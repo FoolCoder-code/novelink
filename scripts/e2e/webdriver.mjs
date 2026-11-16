@@ -1,5 +1,9 @@
 // A minimal W3C WebDriver client for tauri-driver. Uses the built-in fetch only.
 const ELEMENT_KEY = 'element-6066-11e4-a52e-4f735466cecf'
+const KEYS = {
+  Control: '\uE009', Shift: '\uE008', Alt: '\uE00A', Enter: '\uE007', Escape: '\uE00C', Tab: '\uE004',
+  Backspace: '\uE003', ArrowLeft: '\uE012', ArrowUp: '\uE013', ArrowRight: '\uE014', ArrowDown: '\uE015',
+}
 
 /** Opens a session for the app binary at `application`. Resolves to a session handle. */
 export async function openSession(baseUrl, application) {
@@ -66,6 +70,24 @@ class Session {
 
   click(elementId) {
     return this.call('POST', `/element/${elementId}/click`, {})
+  }
+
+  windowRect() {
+    return this.call('GET', '/window/rect')
+  }
+
+  /** Types `text` into the element. */
+  sendKeys(elementId, text) {
+    return this.call('POST', `/element/${elementId}/value`, { text })
+  }
+
+  /** Presses a chord such as "Control+k" or "Escape". Modifiers go down first and come up in reverse. */
+  async press(chord) {
+    const parts = chord.split('+').map((part) => KEYS[part] ?? part)
+    const down = parts.map((value) => ({ type: 'keyDown', value }))
+    const up = [...parts].reverse().map((value) => ({ type: 'keyUp', value }))
+    await this.call('POST', '/actions', { actions: [{ type: 'key', id: 'keyboard', actions: [...down, ...up] }] })
+    await this.call('DELETE', '/actions').catch(() => {})
   }
 
   async screenshot() {
