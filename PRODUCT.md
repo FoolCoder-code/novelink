@@ -35,6 +35,7 @@ Word count only counts. There are no goals and no progress bars.
   - UI that cannot be operated is darkened and inert.
   - Settings never inherit. Only group-to-project inheritance exists, for database entries and timeline events.
   - Labels come in Traditional Chinese and English pairs. The secondary language is off by default.
+- Motion is part of the redesign: the app gets animation. A user setting reduces motion, and every animation obeys it. The motion itself is designed later.
 - Vocabulary is in `GLOSSARY.md`.
 - Undecided: the smallest usable window width; whether accessibility rules (focus ring, reduced motion, semantic elements, aria labels) are binding. The author did not list them as constraints for the redesign.
 

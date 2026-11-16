@@ -28,6 +28,7 @@ Tauri 2 + Vue 3 (TypeScript, Pinia, Vue Router) desktop app for novelists. Targe
 - Primary button text uses `--on-accent`. Allow one primary button per view.
 - Build UI from shared components and layouts, from buttons and sliders up to page layouts such as sidebars. Reuse before you design. Give a page its own design only when it needs one.
 - Use semantic elements. Give every icon button an `aria-label`.
+- Motion is part of the design. A reduce-motion setting turns it down, and every animation obeys it.
 - Labels go through `label(zh, en)` (`useLabel()` in components, `labelNow()` in stores) with inline pairs, for example `label('專案', 'Projects')`.
 - Primary language defaults to 繁中; secondary defaults to off. No i18n library and no central dictionary.
 - Settings never inherit. Only Group → Project inheritance exists, for DB entries and timeline events. Override per field.
