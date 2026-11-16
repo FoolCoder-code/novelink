@@ -6,7 +6,7 @@ export default {
   async run(ctx) {
     const { session } = ctx
     const remove = () => session.execute(`document.getElementById('${HOST}')?.remove()`)
-    await ctx.step('layout checks flag an injected outside element and wrapping button, and ignore screen-reader-only text and content inside a scrolling box', async () => {
+    await ctx.step('layout checks flag an injected outside element and wrapping button, and ignore screen-reader-only text content inside a scrolling box and labels cut by a pannable viewport', async () => {
       await session.execute(
         `const host = document.createElement('div')
          host.id = '${HOST}'
@@ -30,7 +30,14 @@ export default {
          far.textContent = 'selftest-scroll'
          far.style.cssText = 'margin-left:300px'
          scroller.append(far)
-         host.append(wide, btn, quiet, scroller)
+         const pan = document.createElement('div')
+         pan.dataset.pannable = ''
+         pan.style.cssText = 'position:absolute;left:200px;top:200px;width:60px;height:40px;overflow:hidden'
+         const cut = document.createElement('span')
+         cut.textContent = 'selftest-pan-label'
+         cut.style.cssText = 'position:absolute;left:30px;top:0;white-space:nowrap'
+         pan.append(cut)
+         host.append(wide, btn, quiet, scroller, pan)
          document.body.append(host)`,
       )
       try {
@@ -39,6 +46,7 @@ export default {
         if (!hit('outside', 'selftest-outside')) throw new Error('the outside element was not flagged')
         if (!hit('wrap', 'selftest-wrap')) throw new Error('the wrapping button was not flagged')
         if (hit('outside', 'selftest-scroll')) throw new Error('a button inside a scrolling box was flagged as outside')
+        if (hit('outside', 'selftest-pan-label')) throw new Error('a label cut by a pannable viewport was flagged as outside')
         if (hit('wrap', 'selftest-sr')) throw new Error('screen-reader-only text was flagged as a wrap')
       } finally {
         await remove()

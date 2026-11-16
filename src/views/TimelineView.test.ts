@@ -552,6 +552,12 @@ describe('TimelineView rails window', () => {
     expect(wrapper.find('.tlv__viewport [data-lane-key="l1"]').exists()).toBe(true)
   })
 
+  it('marks every viewport as pannable, so a label cut at its edge is not a layout fault', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1')]
+    const { wrapper } = await mountView()
+    expect(wrapper.findAll('.tlv__viewport[data-pannable]').length).toBe(wrapper.findAll('.tlv__viewport').length)
+  })
+
   it('offers day and hour scales with their own tick labels', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1')]
     const { wrapper } = await mountView()
