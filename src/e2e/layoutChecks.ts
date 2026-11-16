@@ -31,10 +31,41 @@ export interface Fault {
   detail: string
 }
 
-export function layoutFaults(_facts: PageFacts): Fault[] {
-  return []
+/** Sub-pixel rounding in layout is not a fault. */
+const TOLERANCE = 1
+
+function crossedEdges(el: ElementFact): string[] {
+  const { limit } = el
+  const crossed: string[] = []
+  if (limit.left !== null && el.left < limit.left - TOLERANCE) crossed.push(`left by ${Math.round(limit.left - el.left)}px`)
+  if (limit.right !== null && el.right > limit.right + TOLERANCE) crossed.push(`right by ${Math.round(el.right - limit.right)}px`)
+  if (limit.top !== null && el.top < limit.top - TOLERANCE) crossed.push(`top by ${Math.round(limit.top - el.top)}px`)
+  if (limit.bottom !== null && el.bottom > limit.bottom + TOLERANCE) crossed.push(`bottom by ${Math.round(el.bottom - limit.bottom)}px`)
+  return crossed
 }
 
-export function describeFaults(_faults: readonly Fault[], _max?: number): string {
-  return ''
+/** The layout faults on one page, in page order. Text that is not a single-line control may wrap. */
+export function layoutFaults(facts: PageFacts): Fault[] {
+  const faults: Fault[] = []
+  if (facts.documentWidth > facts.viewport.width + TOLERANCE) {
+    faults.push({
+      check: 'page-scrolls-sideways',
+      id: 'page',
+      detail: `page is ${facts.documentWidth}px wide in a ${facts.viewport.width}px window`,
+    })
+  }
+  for (const el of facts.elements) {
+    const crossed = crossedEdges(el)
+    if (crossed.length > 0) faults.push({ check: 'outside', id: el.id, detail: `outside its box: ${crossed.join(', ')}` })
+    if (el.singleLine && el.lines > 1) faults.push({ check: 'wrap', id: el.id, detail: `wraps onto ${el.lines} lines` })
+  }
+  return faults
+}
+
+/** One line per fault for the first `max`, then a count of the rest. */
+export function describeFaults(faults: readonly Fault[], max = 5): string {
+  if (faults.length === 0) return 'no layout faults'
+  const lines = faults.slice(0, max).map((f) => `${f.check}: ${f.id} ${f.detail}`)
+  if (faults.length > max) lines.push(`${faults.length - max} more`)
+  return lines.join('; ')
 }
