@@ -480,7 +480,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
           </div>
         </div>
         <div class="tlv__name" aria-hidden="true" />
-        <div ref="viewportEl" class="tlv__viewport">
+        <div ref="viewportEl" class="tlv__viewport" data-pannable>
           <div class="tlv__track tlv__track--axis" :style="{ width: `${layout.width}px`, transform: trackTransform }">
             <span
               v-for="t in visibleTicks"
@@ -498,7 +498,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
           {{ laneName(lane.laneId) }}
           <span v-if="laneIsGroup(lane.laneId)" class="tlv__origin">{{ label('↓ 群組', '↓ Group') }}</span>
         </div>
-        <div class="tlv__viewport">
+        <div class="tlv__viewport" data-pannable>
           <div
             class="tlv__track"
             :data-lane-key="laneKeyOf(lanes, lane.laneId)"

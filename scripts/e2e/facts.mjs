@@ -29,6 +29,12 @@ export function collectFacts() {
     for (let a = el.parentElement; a && a !== document.body && a !== root; a = a.parentElement) {
       const cs = getComputedStyle(a)
       const r = a.getBoundingClientRect()
+      // A viewport the user moves, such as a timeline axis, is reachable like a scroll box.
+      if (a.hasAttribute('data-pannable')) {
+        xFree = true
+        yFree = true
+        continue
+      }
       if (!xFree) {
         if (scrolls(cs.overflowX)) xFree = true
         else if (hides(cs.overflowX)) {
