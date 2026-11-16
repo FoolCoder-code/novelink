@@ -34,8 +34,20 @@ export interface Fault {
 /** Sub-pixel rounding in layout is not a fault. */
 const TOLERANCE = 1
 
+/** True when nothing of the element shows inside its box, for example an axis label panned out of view. */
+function fullyOutside(el: ElementFact): boolean {
+  const { limit } = el
+  return (
+    (limit.left !== null && el.right <= limit.left) ||
+    (limit.right !== null && el.left >= limit.right) ||
+    (limit.top !== null && el.bottom <= limit.top) ||
+    (limit.bottom !== null && el.top >= limit.bottom)
+  )
+}
+
 function crossedEdges(el: ElementFact): string[] {
   const { limit } = el
+  if (fullyOutside(el)) return []
   const crossed: string[] = []
   if (limit.left !== null && el.left < limit.left - TOLERANCE) crossed.push(`left by ${Math.round(limit.left - el.left)}px`)
   if (limit.right !== null && el.right > limit.right + TOLERANCE) crossed.push(`right by ${Math.round(el.right - limit.right)}px`)
