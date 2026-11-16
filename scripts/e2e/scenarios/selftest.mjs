@@ -6,7 +6,7 @@ export default {
   async run(ctx) {
     const { session } = ctx
     const remove = () => session.execute(`document.getElementById('${HOST}')?.remove()`)
-    await ctx.step('layout checks flag an injected outside element and wrapping button, and ignore screen-reader-only text', async () => {
+    await ctx.step('layout checks flag an injected outside element and wrapping button, and ignore screen-reader-only text and content inside a scrolling box', async () => {
       await session.execute(
         `const host = document.createElement('div')
          host.id = '${HOST}'
@@ -24,7 +24,13 @@ export default {
          hidden.textContent = 'screen reader only'
          hidden.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)'
          quiet.append(hidden)
-         host.append(wide, btn, quiet)
+         const scroller = document.createElement('div')
+         scroller.style.cssText = 'position:absolute;left:10px;top:200px;width:100px;height:40px;overflow:auto;white-space:nowrap'
+         const far = document.createElement('button')
+         far.textContent = 'selftest-scroll'
+         far.style.cssText = 'margin-left:300px'
+         scroller.append(far)
+         host.append(wide, btn, quiet, scroller)
          document.body.append(host)`,
       )
       try {
@@ -32,6 +38,7 @@ export default {
         const hit = (check, text) => faults.some((f) => f.check === check && f.id.includes(text))
         if (!hit('outside', 'selftest-outside')) throw new Error('the outside element was not flagged')
         if (!hit('wrap', 'selftest-wrap')) throw new Error('the wrapping button was not flagged')
+        if (hit('outside', 'selftest-scroll')) throw new Error('a button inside a scrolling box was flagged as outside')
         if (hit('wrap', 'selftest-sr')) throw new Error('screen-reader-only text was flagged as a wrap')
       } finally {
         await remove()
