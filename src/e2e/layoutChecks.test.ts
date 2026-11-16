@@ -33,6 +33,15 @@ describe('layoutFaults', () => {
     expect(layoutFaults(page([element({ right: 1002 })]))).toHaveLength(1)
   })
 
+  it('ignores an element that lies fully outside its box, because nothing of it shows', () => {
+    expect(layoutFaults(page([element({ left: 300, right: 340, limit: { ...inView, left: 464 } })]))).toEqual([])
+    expect(layoutFaults(page([element({ left: 1300, right: 1340 })]))).toEqual([])
+  })
+
+  it('still flags an element that is cut by the edge of its box', () => {
+    expect(layoutFaults(page([element({ left: 440, right: 500, limit: { ...inView, left: 464 } })]))).toHaveLength(1)
+  })
+
   it('skips a side that a scrolling ancestor makes reachable', () => {
     expect(layoutFaults(page([element({ right: 1400, limit: { ...free, left: 0 } })]))).toEqual([])
   })
