@@ -64,16 +64,19 @@ export function createContext({ session, outDir, minWidth, log = console.log }) 
     /** Clicks the first visible control whose text or aria-label is exactly `text`. */
     async click(text, selector = 'button,[role=tab],[role=button],a') {
       const marked = await session.execute(
-        `const hit = [...document.querySelectorAll(arguments[1])].find((e) =>
+        `document.querySelectorAll('[data-e2e-target]').forEach((e) => e.removeAttribute('data-e2e-target'))
+         const hit = [...document.querySelectorAll(arguments[1])].find((e) =>
            (e.getAttribute('aria-label') === arguments[0] || e.textContent.trim() === arguments[0]) && e.getBoundingClientRect().width > 0)
          if (hit) hit.setAttribute('data-e2e-target', '1')
          return !!hit`,
         [text, selector],
       )
       if (!marked) throw new Error(`no control "${text}"`)
-      const el = await session.find('[data-e2e-target]')
-      await session.click(el)
-      await session.execute("document.querySelector('[data-e2e-target]')?.removeAttribute('data-e2e-target')")
+      try {
+        await session.click(await session.find('[data-e2e-target]'))
+      } finally {
+        await session.execute("document.querySelector('[data-e2e-target]')?.removeAttribute('data-e2e-target')")
+      }
     },
 
     async type(css, text) {
