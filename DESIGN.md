@@ -17,7 +17,10 @@ colors:
   sub-catalogue: "#a8adb5"
   line-catalogue: "#3a3f47"
   line-soft-catalogue: "#2a2e35"
-  selected-catalogue: "#2b3038"
+  selected-day: "#f2e3dd"
+  selected-ink-day: "#a8432a"
+  selected-catalogue: "#35261f"
+  selected-ink-catalogue: "#d97757"
   primary-catalogue: "#f2b134"
   primary-hover-catalogue: "#f6c25c"
   danger-catalogue: "#f2877f"
@@ -105,8 +108,8 @@ components:
     padding: "0 16px"
     height: "30px"
   tab-selected:
-    backgroundColor: "{colors.ink-day}"
-    textColor: "#ffffff"
+    backgroundColor: "{colors.selected-day}"
+    textColor: "{colors.selected-ink-day}"
   switch:
     backgroundColor: "{colors.panel-day}"
     rounded: "{rounded.sm}"
@@ -123,7 +126,7 @@ components:
 
 **Creative North Star: "The Catalogue"**
 
-Novelink is set like a record-label catalogue for a novelist's world: a precisely indexed record in which every entry sits exactly on the line where it belongs. The system is flat, inked and square. Depth comes from one-pixel lines, tone and inverted fills, never from shadow. The voice is literary, quiet and a little self-important: it trusts alignment, grouping and order to speak, and does not decorate.
+Novelink is set like a record-label catalogue for a novelist's world: a precisely indexed record in which every entry sits exactly on the line where it belongs. The system is flat, inked and square. Depth comes from one-pixel lines, tone and a soft accent tint, never from shadow. The voice is literary, quiet and a little self-important: it trusts alignment, grouping and order to speak, and does not decorate.
 
 One design wears two themes. **Day** is a pale slate ground with black hairlines; **Catalogue** is a charcoal ground with soft-white hairlines. They share every token name and differ only in value, so a screen is designed once. The three bundled faces stay: Noto Sans TC for text and controls, Noto Serif TC for long reading, Departure Mono for data only.
 
@@ -144,7 +147,8 @@ A restrained palette of cool neutrals and one fill colour per theme; lane colour
 - **Catalogue Red** (#d4382a): the one filled action on a Day screen, with white text (4.77:1). Pressed form **Catalogue Red, Pressed** (#bf2f22).
 - **Pressing Amber** (#f2b134): the one filled action on a Catalogue screen, with Night Press Charcoal text. Lit form **Pressing Amber, Lit** (#f6c25c).
 
-### Secondary (lane defaults)
+### Secondary (the chosen state and lane defaults)
+- **Selected Clay** (#f2e3dd) with **Clay Ink** (#a8432a) in Day, and **Selected Embers** (#35261f) with **Embers Ink** (#d97757) in Catalogue: the old warm accent, as a soft tint with accent text. It marks whatever is chosen, open or pressed: a tab, a list row, a segmented option. It is deliberately not a black and white inversion.
 - **Lane Red** (#e8483a), **Lane Blue** (#3f7bf0), **Lane Amber** (#b87a00): the default colours of the first three lanes. They are identical in both themes, so a lane looks like the same lane in either, and each stands out at 3:1 or more against the ground and the panel of both. They are palette entries, not fixed: a lane's colour and shape belong to the user, and markers, swatches and pulse lines read the lane's colour.
 
 ### Tertiary
@@ -153,10 +157,10 @@ A restrained palette of cool neutrals and one fill colour per theme; lane colour
 ### Neutral
 - **Pale Slate Ground** (#eceff2) and **Night Press Charcoal** (#15171b): the page ground of each theme.
 - **Sleeve White** (#f6f7f9) and **Sleeve Charcoal** (#1a1d22): fields and panels, one step off the ground.
-- **Pressing Ink** (#14161a) and **Soft Paper White** (#e8e8e6): text, 1px borders, the axis rule and the selected fill.
+- **Pressing Ink** (#14161a) and **Soft Paper White** (#e8e8e6): text, 1px borders and the axis rule.
 - **Quiet Slate** (#5b626c) and **Dim Slate** (#a8adb5): secondary text and placeholders (at least 4.5:1 on ground and panel).
 - **Hairline Grey** (#b9bfc7), **Soft Hairline** (#d5d9df), **Hairline Iron** (#3a3f47), **Soft Hairline Iron** (#2a2e35): dividers and disabled borders.
-- **Selected Charcoal** (#2b3038): the selected fill in the Catalogue theme.
+
 
 ### Named Rules
 **The One Fill Rule.** The primary fill appears once per view. Everything else is outlined or ghost.
@@ -197,10 +201,10 @@ A restrained palette of cool neutrals and one fill colour per theme; lane colour
 
 ## Elevation & Depth
 
-Flat by default. The system uses no shadows. Depth is a 1px ink border, a tone step (ground, then panel), an inverted fill for the selected or pressed state, and a 2px focus ring offset by 2px. The only inset line is the 2px bar under a selected tab.
+Flat by default. The system uses no shadows. Depth is a 1px ink border, a tone step (ground, then panel), a soft accent tint for the selected or pressed state, and a 2px focus ring offset by 2px. The only inset line is the 2px bar under a selected tab.
 
 ### Named Rules
-**The Flat Rule.** A surface has no shadow at rest or in any state. State is shown by inversion, a bar or a ring.
+**The Flat Rule.** A surface has no shadow at rest or in any state. State is shown by the soft accent tint, a bar or a ring.
 
 ## Shapes
 
@@ -212,22 +216,22 @@ Square and inked. Controls have a 2px corner and a 1px ink border; the switch an
 - **Shape:** 32px high, 2px corner, 1px border, a 16px side padding, one line.
 - **Primary:** Catalogue Red fill with white text (Day), Pressing Amber with charcoal text (Catalogue).
 - **Secondary:** ground fill with an ink border. **Ghost:** no fill, no border until hovered.
-- **Hover / Pressed / Focus:** hover shifts to Soft Hairline (primary: its pressed colour); pressed inverts to the selected fill; focus is a 2px ring offset 2px. Disabled drops to Quiet Slate on a hairline border. Loading shows a loader icon and is busy for assistive tech.
+- **Hover / Pressed / Focus:** hover shifts to Soft Hairline (primary: its pressed colour); pressed takes the selected tint; focus is a 2px ring offset 2px. Disabled drops to Quiet Slate on a hairline border. Loading shows a loader icon and is busy for assistive tech.
 
 ### Inputs / Fields
 - **Style:** 32px high, a panel fill, a 1px ink border, a 2px corner, a 12px side padding. A select adds a drawn chevron and keeps the native control. A slider is a 2px track with a 14px square thumb.
 - **Focus:** the 2px ring. **Invalid:** a Fault border and `aria-invalid`, never an inline error line (errors go to the status bar). **Disabled:** Quiet Slate on a hairline border.
 
 ### Switch and Tabs
-- **Switch:** a 40 by 24 rectangle; the thumb is a 16px square, left when off and right when on, inverted when on.
-- **Tabs:** a segmented control in one 1px frame; the selected tab is filled, bold, and has a 2px bar so it never depends on colour alone. Arrow keys, Home and End move between tabs.
+- **Switch:** a 40 by 24 rectangle; the thumb is a 16px square, left when off and right when on, filled when on.
+- **Tabs:** a segmented control in one 1px frame; the selected tab is tinted, bold, and has a 2px bar in the accent so it never depends on colour alone. Arrow keys, Home and End move between tabs.
 
 ### Icon button
 - A 32px square, ghost until hovered, named by its `aria-label`.
 
 ### Timeline (signature)
 - **Axis:** a 44px band with a 2px ink rule; each tick is a 1px line with its label to the right in Departure Mono, the year on a second line at the first tick.
-- **Marker:** a 12px shape on the lane's colour, centred on its date; selected adds a 2px ring and an inverted name; a conflict adds an 8px Fault dot on the marker.
+- **Marker:** a 12px shape on the lane's colour, centred on its date; selected adds a 2px ring and a tinted name; a conflict adds an 8px Fault dot on the marker.
 - **Names:** a name and a date under each marker, hung from a hairline, in tiers when close.
 - **Pulse line:** an optional layered line under each lane, off by default, with one peak under each marker; back layers fade.
 
@@ -236,7 +240,7 @@ Square and inked. Controls have a 2px corner and a 1px ink border; the switch an
 ### Do:
 - **Do** use a token by role; Day and Catalogue differ only in value.
 - **Do** keep controls 32px high with a 2px corner and a 1px ink border.
-- **Do** show state by inversion, a bar or the 2px ring, and give every selected state more than a colour.
+- **Do** show the chosen state with the soft accent tint, and give it more than a colour: bold text, a bar or the 2px ring.
 - **Do** place every marker exactly on its date; the runner measures its centre against the tick within 1px.
 - **Do** group and order every list, and make a thing findable at a glance.
 - **Do** declare an intentional overlap with `data-layered` and a panning window with `data-pannable`.

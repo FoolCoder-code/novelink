@@ -29,6 +29,6 @@ defineProps<{ items: SideLink[]; label?: string }>()
 }
 
 .ui-side-links__link:hover { background: var(--cat-line-soft); }
-.ui-side-links__link[aria-current='page'] { background: var(--cat-sel); color: var(--cat-sel-ink); font-weight: 700; box-shadow: inset 0 -2px 0 var(--cat-ink); }
+.ui-side-links__link[aria-current='page'] { background: var(--cat-sel); color: var(--cat-sel-ink); font-weight: 700; box-shadow: inset 0 -2px 0 var(--cat-sel-ink); }
 .ui-side-links__link:focus-visible { outline: 2px solid var(--cat-focus); outline-offset: -4px; }
 </style>

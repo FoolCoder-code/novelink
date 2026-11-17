@@ -79,7 +79,7 @@ function onKeydown(event: KeyboardEvent, from: number) {
 
 .ui-choice__option:not([data-ui-size='card']) { flex: 1 1 auto; white-space: nowrap; }
 .ui-choice__option:hover { background: var(--cat-line-soft); }
-.ui-choice__option[aria-checked='true'] { background: var(--cat-sel); color: var(--cat-sel-ink); box-shadow: inset 0 -2px 0 var(--cat-ink); }
+.ui-choice__option[aria-checked='true'] { background: var(--cat-sel); color: var(--cat-sel-ink); box-shadow: inset 0 -2px 0 var(--cat-sel-ink); }
 .ui-choice__option:focus-visible { outline: 2px solid var(--cat-focus); outline-offset: 2px; }
 .ui-choice__option:disabled { border-color: var(--cat-line); color: var(--cat-sub); cursor: not-allowed; }
 .ui-choice__option:disabled[aria-checked='true'] { background: var(--cat-line-soft); color: var(--cat-sub); box-shadow: none; }

@@ -93,7 +93,7 @@ function onKeydown(event: KeyboardEvent, from: number) {
   background: var(--cat-sel);
   color: var(--cat-sel-ink);
   font-weight: 700;
-  box-shadow: inset 0 -2px 0 var(--cat-ink);
+  box-shadow: inset 0 -2px 0 var(--cat-sel-ink);
 }
 
 .ui-tab:focus-visible,

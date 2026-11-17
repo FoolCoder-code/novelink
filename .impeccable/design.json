@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-17T06:14:56+00:00",
+  "generatedAt": "2026-11-17T10:04:57+00:00",
   "title": "Design System: Novelink",
   "extensions": {
     "colorMeta": {
@@ -229,19 +229,64 @@
           "#ebeff4"
         ]
       },
-      "selected-catalogue": {
-        "role": "neutral",
-        "displayName": "Selected Charcoal",
-        "canonical": "oklch(31% 0.016 260)",
+      "selected-day": {
+        "role": "secondary",
+        "displayName": "Selected Clay",
+        "canonical": "oklch(93% 0.018 43)",
         "tonalRamp": [
-          "#0a0b0d",
-          "#22252a",
-          "#3e4249",
-          "#5c626a",
-          "#7d838c",
-          "#9fa5af",
-          "#c4c9d2",
-          "#ebeff5"
+          "#0d0a09",
+          "#2a2321",
+          "#49403c",
+          "#6a5e59",
+          "#8c7f7a",
+          "#afa29c",
+          "#d2c6c2",
+          "#f5ece9"
+        ]
+      },
+      "selected-ink-day": {
+        "role": "secondary",
+        "displayName": "Clay Ink",
+        "canonical": "oklch(52% 0.139 35)",
+        "tonalRamp": [
+          "#190402",
+          "#451004",
+          "#73240f",
+          "#9e3e27",
+          "#c75f45",
+          "#eb856b",
+          "#feb4a1",
+          "#fee9e4"
+        ]
+      },
+      "selected-catalogue": {
+        "role": "secondary",
+        "displayName": "Selected Embers",
+        "canonical": "oklch(28% 0.026 46)",
+        "tonalRamp": [
+          "#0e0a08",
+          "#2c231f",
+          "#4c3f38",
+          "#6e5d55",
+          "#907e75",
+          "#b3a198",
+          "#d6c5be",
+          "#f8ece6"
+        ]
+      },
+      "selected-ink-catalogue": {
+        "role": "secondary",
+        "displayName": "Embers Ink",
+        "canonical": "oklch(67% 0.131 39)",
+        "tonalRamp": [
+          "#180502",
+          "#431303",
+          "#70280d",
+          "#9b4325",
+          "#c36344",
+          "#e78869",
+          "#fdb59e",
+          "#ffe9e2"
         ]
       },
       "primary-catalogue": {
@@ -412,7 +457,7 @@
       "refersTo": "tab",
       "description": "A segmented control; the selected tab is filled, bold and barred.",
       "html": "<div class=\"ds-tabs\" role=\"tablist\"><button class=\"ds-tab\" role=\"tab\" aria-selected=\"true\">線圖</button><button class=\"ds-tab\" role=\"tab\" aria-selected=\"false\">清單</button></div>",
-      "css": ".ds-tabs{display:inline-flex;border:1px solid var(--cat-ink);border-radius:2px}.ds-tab{min-height:30px;padding:0 16px;border:0;background:transparent;color:var(--cat-ink);font:500 14px/1 \"Noto Sans TC\",sans-serif;white-space:nowrap;cursor:pointer}.ds-tab:hover{background:var(--cat-line-soft)}.ds-tab[aria-selected=\"true\"]{background:var(--cat-sel);color:var(--cat-sel-ink);font-weight:700;box-shadow:inset 0 -2px 0 var(--cat-ink)}.ds-tab:focus-visible{outline:2px solid var(--cat-focus);outline-offset:-4px}"
+      "css": ".ds-tabs{display:inline-flex;border:1px solid var(--cat-ink);border-radius:2px}.ds-tab{min-height:30px;padding:0 16px;border:0;background:transparent;color:var(--cat-ink);font:500 14px/1 \"Noto Sans TC\",sans-serif;white-space:nowrap;cursor:pointer}.ds-tab:hover{background:var(--cat-line-soft)}.ds-tab[aria-selected=\"true\"]{background:var(--cat-sel);color:var(--cat-sel-ink);font-weight:700;box-shadow:inset 0 -2px 0 var(--cat-sel-ink)}.ds-tab:focus-visible{outline:2px solid var(--cat-focus);outline-offset:-4px}"
     },
     {
       "name": "Switch",
@@ -433,7 +478,7 @@
   ],
   "narrative": {
     "northStar": "The Catalogue",
-    "overview": "Novelink is set like a record-label catalogue for a novelist's world: a precisely indexed record in which every entry sits exactly on the line where it belongs. Flat, inked and square; depth comes from one-pixel lines, tone and inverted fills, never from shadow. One design wears two themes, Day and Catalogue, sharing every token name.",
+    "overview": "Novelink is set like a record-label catalogue for a novelist's world: a precisely indexed record in which every entry sits exactly on the line where it belongs. Flat, inked and square; depth comes from one-pixel lines, tone and a soft accent tint, never from shadow. One design wears two themes, Day and Catalogue, sharing every token name.",
     "keyCharacteristics": [
       "Flat by default: no shadows, 1px ink lines, a 2px corner.",
       "Two themes from one set of token names.",
@@ -474,14 +519,14 @@
       },
       {
         "name": "The Flat Rule",
-        "body": "A surface has no shadow at rest or in any state. State is shown by inversion, a bar or a ring.",
+        "body": "A surface has no shadow at rest or in any state. State is shown by the soft accent tint, a bar or a ring.",
         "section": "elevation"
       }
     ],
     "dos": [
       "Do use a token by role; Day and Catalogue differ only in value.",
       "Do keep controls 32px high with a 2px corner and a 1px ink border.",
-      "Do show state by inversion, a bar or the 2px ring, and give every selected state more than a colour.",
+      "Do show the chosen state with the soft accent tint, and give it more than a colour: bold text, a bar or the 2px ring.",
       "Do place every marker exactly on its date; the runner measures its centre against the tick within 1px.",
       "Do group and order every list, and make a thing findable at a glance.",
       "Do declare an intentional overlap with data-layered and a panning window with data-pannable."

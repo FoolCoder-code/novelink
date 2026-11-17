@@ -29,8 +29,9 @@
   --cat-line-soft: #d5d9df;
   --cat-bar: #14161a;
   --cat-bar-ink: #eceff2;
-  --cat-sel: #14161a;
-  --cat-sel-ink: #ffffff;
+  /* The chosen state is the old warm accent tint with accent text, not a black and white inversion. */
+  --cat-sel: #f2e3dd;
+  --cat-sel-ink: #a8432a;
   --cat-primary: #d4382a;
   --cat-primary-ink: #ffffff;
   --cat-primary-hover: #bf2f22;
@@ -51,8 +52,8 @@
   --cat-line-soft: #2a2e35;
   --cat-bar: #0e1013;
   --cat-bar-ink: #e8e8e6;
-  --cat-sel: #2b3038;
-  --cat-sel-ink: #e8e8e6;
+  --cat-sel: #35261f;
+  --cat-sel-ink: #d97757;
   --cat-primary: #f2b134;
   --cat-primary-ink: #15171b;
   --cat-primary-hover: #f6c25c;
