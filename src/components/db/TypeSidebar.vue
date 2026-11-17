@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { ArrowDown, Plus, SlidersHorizontal } from 'lucide-vue-next'
-import EntityShape from '@/components/db/EntityShape.vue'
+import { colorVar } from '@/db/entityVisual'
 import ContextMenu from '@/ui/UiContextMenu.vue'
 import NewTypeDialog from '@/components/db/NewTypeDialog.vue'
 import type { EffectiveType } from '@/api/world'
@@ -16,6 +15,9 @@ import { useLastEntryStore } from '@/stores/lastEntry'
 import { useSessionStore } from '@/stores/session'
 import { useTypeHealthStore } from '@/stores/typeHealth'
 import OriginBadge from '@/ui/UiOriginBadge.vue'
+import UiButton from '@/ui/UiButton.vue'
+import UiIcon from '@/ui/UiIcon.vue'
+import UiShapeMark from '@/ui/UiShapeMark.vue'
 
 const db = useDbStore()
 const session = useSessionStore()
@@ -142,7 +144,7 @@ function deleteActive() {
 </script>
 
 <template>
-  <div class="dbs">
+  <div class="cat-root dbs">
     <div class="dbs__head">
       <h2 class="dbs__title">{{ label('設定庫', 'DB') }}</h2>
     </div>
@@ -162,13 +164,13 @@ function deleteActive() {
               :aria-current="isActive(t) ? 'page' : undefined"
               @click="navigate"
             >
-              <EntityShape :shape="t.entryType.shape" :color="t.entryType.color" />
+              <UiShapeMark :shape="t.entryType.shape" :color="colorVar(t.entryType.color)" />
               <span class="dbs__name">{{ systemTypeTitle(t.entryType, label) }}</span>
               <template v-if="isProject">
                 <span class="dbs__tally">
                   <template v-if="inherited(t) > 0">
                     <span class="dbs__inherited" :title="inheritedLabel(inherited(t))">
-                      <ArrowDown role="img" :aria-label="label('從群組繼承', 'Inherited from group')" :size="11" />
+                      <UiIcon name="arrow-down" :size="11" :label="label('從群組繼承', 'Inherited from group')" />
                       {{ inherited(t) }}
                     </span>
                     <span class="dbs__sep" aria-hidden="true">|</span>
@@ -186,7 +188,7 @@ function deleteActive() {
                   :aria-label="inheritedLabel(inherited(t))"
                   :title="inheritedLabel(inherited(t))"
                 >
-                  <ArrowDown aria-hidden="true" :size="11" />
+                  <UiIcon name="arrow-down" :size="11" />
                   {{ inherited(t) }}
                 </span>
               </template>
@@ -211,23 +213,17 @@ function deleteActive() {
       </ul>
     </nav>
     <div class="dbs__foot">
-      <button type="button" class="nl-btn nl-btn--secondary" @click="dialogOpen = true">
-        <Plus aria-hidden="true" />
+      <UiButton @click="dialogOpen = true">
+        <UiIcon name="plus" />
         {{ label('新增類型', 'New type') }}
-      </button>
-      <button
-        type="button"
-        class="nl-btn nl-btn--secondary"
-        :aria-pressed="onSlots"
-        :disabled="!activeTypeId"
-        @click="toggleSlots"
-      >
-        <SlidersHorizontal aria-hidden="true" />
+      </UiButton>
+      <UiButton :aria-pressed="onSlots" :disabled="!activeTypeId" @click="toggleSlots">
+        <UiIcon name="sliders" />
         {{ label('欄位設計', 'Slots') }}
-      </button>
-      <button v-if="deletable" type="button" class="nl-btn nl-btn--secondary dbs__danger" @click="deleteActive">
+      </UiButton>
+      <UiButton v-if="deletable" class="dbs__danger" @click="deleteActive">
         {{ label('刪除類型', 'Delete type') }}
-      </button>
+      </UiButton>
     </div>
     <NewTypeDialog :open="dialogOpen" @close="dialogOpen = false" @created="onCreated" />
     <ContextMenu
@@ -243,104 +239,34 @@ function deleteActive() {
 </template>
 
 <style scoped>
-.dbs {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  padding: 16px 8px 12px;
-}
-.dbs__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 0 8px 12px;
-}
-.dbs__title {
-  margin: 0;
-  color: var(--ink);
-  font-size: 14px;
-  font-weight: 600;
-}
-.dbs__nav {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-}
-.dbs__list {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
+.dbs { display: flex; flex-direction: column; height: 100%; padding: var(--cat-space-4) var(--cat-space-2) var(--cat-space-3); background: var(--cat-panel); }
+.dbs__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--cat-space-2); margin: 0 var(--cat-space-2) var(--cat-space-3); }
+.dbs__title { margin: 0; font: 700 var(--cat-text-md) / 1.3 var(--cat-font-sans); }
+.dbs__nav { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.dbs__list { display: grid; gap: var(--cat-space-1); margin: 0; padding: 0; list-style: none; }
 .dbs__row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: var(--control-md);
-  padding: 0 8px;
-  border-radius: var(--radius-md);
-  color: var(--ink);
-  font-size: 13px;
+  gap: var(--cat-space-2);
+  height: var(--cat-control-h);
+  padding: 0 var(--cat-space-2);
+  color: var(--cat-ink);
   text-decoration: none;
   cursor: pointer;
-  transition: background var(--dur-snap) var(--ease-out);
 }
 /* Separates the pinned event type from the rest; the first row after it carries the rule. */
-.dbs__item--divided {
-  margin-top: var(--space-2);
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--border);
-}
-.dbs__row:hover { background: var(--surface-1); }
-/* Keep the 2px ring inside the list; the nav clips outside it. */
-.dbs__row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.dbs__row[aria-current='page'] { background: var(--accent-tint); color: var(--accent-text); }
+.dbs__item--divided { margin-top: var(--cat-space-2); padding-top: var(--cat-space-2); border-top: 1px solid var(--cat-line); }
+.dbs__row:hover { background: var(--cat-line-soft); }
+.dbs__row:focus-visible { outline: 2px solid var(--cat-focus); outline-offset: -2px; }
+/* The open type is inverted, not coloured. */
+.dbs__row[aria-current='page'] { background: var(--cat-sel); color: var(--cat-sel-ink); }
 .dbs__name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.dbs__inherited {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 2px;
-  color: var(--ink-muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.dbs__tally {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  color: var(--ink-muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.dbs__sep { color: var(--ink-muted); }
-.dbs__count {
-  color: var(--ink-muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.dbs__foot {
-  display: grid;
-  gap: 8px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-}
-.dbs__foot .nl-btn {
-  justify-content: center;
-  width: 100%;
-  text-decoration: none;
-}
-.dbs__foot .nl-btn svg { margin-right: 4px; }
-.dbs__foot .nl-btn[aria-pressed='true'] { background: var(--accent-tint); color: var(--accent-text); border-color: var(--accent-text); }
-.dbs__foot .nl-btn.dbs__danger { color: var(--danger); }
-@media (prefers-reduced-motion: reduce) {
-  .dbs__row { transition: none; }
-}
+.dbs__inherited,
+.dbs__tally,
+.dbs__count { opacity: 0.7; font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-mono); font-variant-numeric: tabular-nums; }
+.dbs__inherited { display: inline-flex; flex: none; align-items: center; gap: 2px; }
+.dbs__tally { display: inline-flex; flex: none; align-items: center; gap: var(--cat-space-1); }
+.dbs__foot { display: grid; gap: var(--cat-space-2); padding-top: var(--cat-space-3); border-top: 1px solid var(--cat-ink); }
+.dbs__foot > [data-ui^='button'] { width: 100%; }
+.dbs__danger { color: var(--cat-danger); }
 </style>

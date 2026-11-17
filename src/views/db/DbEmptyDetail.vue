@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Plus } from 'lucide-vue-next'
 import NewTypeDialog from '@/components/db/NewTypeDialog.vue'
 import { useLabel } from '@/i18n/label'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
+import UiButton from '@/ui/UiButton.vue'
+import UiIcon from '@/ui/UiIcon.vue'
 
 const props = withDefaults(defineProps<{ message?: string; showNewType?: boolean }>(), { showNewType: false })
 
@@ -28,29 +29,19 @@ async function onCreated(typeId: string) {
 </script>
 
 <template>
-  <section class="dbe">
+  <section class="cat-root dbe">
     <p class="dbe__text">{{ text }}</p>
     <template v-if="props.showNewType">
-      <button type="button" class="nl-btn nl-btn--secondary" @click="dialogOpen = true">
-        <Plus aria-hidden="true" />
+      <UiButton @click="dialogOpen = true">
+        <UiIcon name="plus" />
         {{ label('新增類型', 'New type') }}
-      </button>
+      </UiButton>
       <NewTypeDialog :open="dialogOpen" @close="dialogOpen = false" @created="onCreated" />
     </template>
   </section>
 </template>
 
 <style scoped>
-.dbe {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  height: 100%;
-  padding: 16px;
-  color: var(--ink-muted);
-  font-size: 13px;
-}
-.dbe .nl-btn svg { margin-right: 4px; }
+.dbe { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--cat-space-3); height: 100%; padding: var(--cat-space-4); color: var(--cat-sub); }
+.dbe__text { margin: 0; }
 </style>

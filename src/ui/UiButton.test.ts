@@ -1,4 +1,5 @@
 import { mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { describe, expect, it, vi } from 'vitest'
 import UiButton from './UiButton.vue'
 
@@ -58,5 +59,14 @@ describe('UiButton', () => {
     const wrapper = mount(UiButton, { attrs: { class: 'is-hover', 'aria-label': '關閉' } })
     expect(wrapper.classes()).toContain('is-hover')
     expect(wrapper.attributes('aria-label')).toBe('關閉')
+  })
+
+  it('is a link to a route, looking the same, when it is given one', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/db/a', component: { template: '<i />' } }] })
+    const wrapper = mount(UiButton, { props: { to: '/db/a' }, slots: { default: '回去' }, global: { plugins: [router] } })
+    expect(wrapper.element.tagName).toBe('A')
+    expect(wrapper.attributes('href')).toBe('/db/a')
+    expect(wrapper.attributes('data-ui')).toBe('button:secondary')
+    expect(wrapper.attributes('type')).toBeUndefined()
   })
 })

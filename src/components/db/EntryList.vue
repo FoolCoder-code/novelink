@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { ArrowDown, Plus } from 'lucide-vue-next'
-import EntityShape from '@/components/db/EntityShape.vue'
+import { colorVar } from '@/db/entityVisual'
 import ContextMenu from '@/ui/UiContextMenu.vue'
 import ViewBar from '@/ui/UiViewBar.vue'
 import type { EntrySummary } from '@/api/summary'
@@ -18,6 +17,10 @@ import { useDbViewPrefsStore, type SortKey, type ViewKey, type ViewPrefs } from 
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import OriginBadge from '@/ui/UiOriginBadge.vue'
+import UiButton from '@/ui/UiButton.vue'
+import UiIcon from '@/ui/UiIcon.vue'
+import UiInput from '@/ui/UiInput.vue'
+import UiShapeMark from '@/ui/UiShapeMark.vue'
 
 interface Group {
   key: string
@@ -275,7 +278,7 @@ async function create() {
 </script>
 
 <template>
-  <section class="el">
+  <section class="cat-root el">
     <template v-if="type">
       <header class="el__head">
         <div class="el__heading">
@@ -291,23 +294,22 @@ async function create() {
             {{ typeInherited }} INHERITED
           </span>
         </div>
-        <button
-          type="button"
-          class="nl-btn nl-btn--secondary el__create"
+        <UiButton
+          class="el__create"
           :aria-disabled="newEntryReason ? 'true' : undefined"
           :title="newEntryReason"
           :disabled="creating"
           @click="create"
         >
-          <Plus aria-hidden="true" />
+          <UiIcon name="plus" />
           {{ label('新增條目', 'New entry') }}
-        </button>
+        </UiButton>
       </header>
       <div class="el__tools">
-        <input
+        <UiInput
           v-model="query"
           type="search"
-          class="nl-input el__search"
+          class="el__search"
           :aria-label="label('搜尋條目或別名', 'Search')"
           :placeholder="label('搜尋條目或別名', 'Search')"
         />
@@ -340,7 +342,7 @@ async function create() {
                   :aria-label="inheritedLabel(inheritedIn(g))"
                   :title="inheritedLabel(inheritedIn(g))"
                 >
-                  <ArrowDown aria-hidden="true" :size="11" />
+                  <UiIcon name="arrow-down" :size="11" />
                   {{ inheritedIn(g) }}
                 </span>
               </span>
@@ -355,7 +357,7 @@ async function create() {
                     :aria-current="s.id === entryId ? 'page' : undefined"
                     @click="navigate"
                   >
-                    <EntityShape :shape="type.entryType.shape" :color="type.entryType.color" />
+                    <UiShapeMark :shape="type.entryType.shape" :color="colorVar(type.entryType.color)" />
                     <span class="el__text">
                       <span class="el__name">
                         <span class="el__name-text">{{ s.name }}</span>
@@ -383,7 +385,7 @@ async function create() {
                     @click="navigate"
                   >
                     <span class="el__card-head">
-                      <EntityShape :shape="type.entryType.shape" :color="type.entryType.color" />
+                      <UiShapeMark :shape="type.entryType.shape" :color="colorVar(type.entryType.color)" />
                       <span class="el__name">{{ s.name }}</span>
                       <span v-if="s.handleConflict" class="el__marker" :title="label('群組有另一個條目使用相同代號', 'Another entry in the group uses this handle')">{{ label('代號衝突', 'Handle conflict') }}</span>
                     </span>
@@ -444,7 +446,7 @@ async function create() {
       <p v-if="db.loading">{{ label('載入中', 'Loading') }}</p>
       <template v-else>
         <p>{{ label('找不到這個類型', 'Type not found') }}</p>
-        <RouterLink :to="firstTypeTo" class="nl-btn nl-btn--secondary">{{ label('回到第一個類型', 'Back to first type') }}</RouterLink>
+        <UiButton :to="firstTypeTo">{{ label('回到第一個類型', 'Back to first type') }}</UiButton>
       </template>
     </div>
   </section>
@@ -459,107 +461,79 @@ async function create() {
   height: 100%;
   min-height: 0;
   flex: none;
-  padding: 16px 12px 0;
-  border-right: 1px solid var(--border);
+  padding: var(--cat-space-4) var(--cat-space-3) 0;
+  border-right: 1px solid var(--cat-ink);
 }
-.el__create[aria-disabled='true'] { color: var(--ink-disabled); cursor: not-allowed; }
-.el__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
-.el__heading { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.el__title { margin: 0; color: var(--ink); font-size: 18px; font-weight: 600; }
-.el__count {
-  color: var(--ink-muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  text-transform: uppercase;
-  font-variant-numeric: tabular-nums;
-}
-.el__head .nl-btn svg { margin-right: 4px; }
-.el__tools { display: grid; gap: 8px; margin-bottom: 12px; }
+.el__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--cat-space-2); margin-bottom: var(--cat-space-3); }
+.el__heading { display: flex; align-items: baseline; gap: var(--cat-space-2); min-width: 0; }
+.el__title { margin: 0; font: 700 var(--cat-text-lg) / 1.3 var(--cat-font-sans); }
+.el__count { color: var(--cat-sub); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-mono); font-variant-numeric: tabular-nums; }
+.el__tools { display: grid; gap: var(--cat-space-2); margin-bottom: var(--cat-space-3); }
 .el__search { width: 100%; }
-.el__body { flex: 1 1 auto; min-height: 0; overflow: auto; padding-bottom: 16px; }
-.el__state { margin: 16px 0; color: var(--ink-muted); font-size: 13px; }
-.el__missing { display: grid; justify-items: start; gap: 12px; }
-.el__group { margin-bottom: 12px; }
+.el__body { flex: 1 1 auto; min-height: 0; overflow: auto; padding-bottom: var(--cat-space-4); }
+.el__state { margin: var(--cat-space-4) 0; color: var(--cat-sub); }
+.el__missing { display: grid; justify-items: start; gap: var(--cat-space-3); }
+.el__group { margin-bottom: var(--cat-space-3); }
 .el__group-title {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin: 8px 0 4px;
-  color: var(--ink-muted);
-  font-size: 12px;
-  font-weight: 500;
+  gap: var(--cat-space-2);
+  margin: var(--cat-space-2) 0 var(--cat-space-1);
+  padding-bottom: var(--cat-space-1);
+  border-bottom: 1px solid var(--cat-line);
+  color: var(--cat-sub);
+  font: 500 var(--cat-text-sm) / 1.3 var(--cat-font-sans);
 }
-.el__group-meta { display: inline-flex; align-items: center; gap: 8px; }
+.el__group-meta { display: inline-flex; align-items: center; gap: var(--cat-space-2); }
 .el__group-total,
-.el__inherited {
-  color: var(--ink-muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
+.el__inherited { color: var(--cat-sub); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-mono); font-variant-numeric: tabular-nums; }
 .el__inherited { display: inline-flex; align-items: center; gap: 2px; }
 .el__inherited--head { display: inline; }
-.el__row:focus-visible,
-.el__card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.el__list, .el__grid { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.el__list, .el__grid { display: grid; gap: var(--cat-space-1); margin: 0; padding: 0; list-style: none; }
 .el__list { grid-template-columns: minmax(0, 1fr); }
 .el__row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: var(--control-lg);
-  padding: 4px 8px;
-  border-radius: var(--radius-md);
-  color: var(--ink);
+  gap: var(--cat-space-2);
+  min-height: 40px;
+  padding: var(--cat-space-1) var(--cat-space-2);
+  color: var(--cat-ink);
   text-decoration: none;
   cursor: pointer;
-  transition: background var(--dur-snap) var(--ease-out);
 }
-.el__row:hover { background: var(--surface-0); }
-.el__row[aria-current='page'] { background: var(--accent-tint); color: var(--accent-text); }
+.el__row:hover,
+.el__card:hover { background: var(--cat-line-soft); }
+/* The open entry is inverted, not coloured. */
+.el__row[aria-current='page'],
+.el__card[aria-current='page'] { background: var(--cat-sel); color: var(--cat-sel-ink); }
+.el__row:focus-visible,
+.el__card:focus-visible { outline: 2px solid var(--cat-focus); outline-offset: -2px; }
 .el__text { display: grid; flex: 1 1 auto; min-width: 0; }
-.el__name { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.el__name { display: flex; align-items: center; gap: var(--cat-space-2); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .el__name-text { align-self: baseline; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.el__handle {
-  align-self: baseline;
-  flex: none;
-  color: var(--ink-muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  white-space: nowrap;
-}
-.el__sub { color: var(--ink-muted); font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.el__marker { flex: none; color: var(--ink-muted); font-size: 11px; }
-.el__mentions {
-  flex: none;
-  color: var(--ink-muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
+.el__handle { align-self: baseline; flex: none; opacity: 0.7; font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-mono); white-space: nowrap; }
+.el__sub { opacity: 0.7; font-size: var(--cat-text-sm); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.el__marker { flex: none; opacity: 0.7; font-size: var(--cat-text-sm); }
+.el__mentions { flex: none; opacity: 0.7; font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-mono); font-variant-numeric: tabular-nums; }
 .el__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .el__card {
   display: grid;
-  gap: 6px;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface-2);
-  color: var(--ink);
+  gap: var(--cat-space-2);
+  padding: var(--cat-space-3);
+  border: 1px solid var(--cat-ink);
+  border-radius: var(--cat-radius);
+  background: var(--cat-panel);
+  color: var(--cat-ink);
   text-decoration: none;
   cursor: pointer;
 }
-.el__card[aria-current='page'] { background: var(--accent-tint); color: var(--accent-text); }
-.el__card-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.el__card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.el__table { width: 100%; border-collapse: collapse; font-size: 12px; }
-.el__table th { padding: 4px 6px; border-bottom: 1px solid var(--border); color: var(--ink-muted); font-weight: 500; text-align: left; }
-.el__table td { padding: 6px; border-bottom: 1px solid var(--border); color: var(--ink); vertical-align: top; }
+.el__card-head { display: flex; align-items: center; gap: var(--cat-space-2); min-width: 0; }
+.el__card-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--cat-space-2); }
+.el__table { width: 100%; border-collapse: collapse; font-size: var(--cat-text-sm); }
+.el__table th { padding: var(--cat-space-1) var(--cat-space-2); border-bottom: 1px solid var(--cat-ink); color: var(--cat-sub); font-weight: 500; text-align: left; }
+.el__table td { padding: var(--cat-space-2); border-bottom: 1px solid var(--cat-line); vertical-align: top; }
 .el__table .el__mentions { text-align: right; }
-.el__link { color: var(--ink); text-decoration: none; }
-.el__link[aria-current='page'] { color: var(--accent-text); }
-@media (prefers-reduced-motion: reduce) {
-  .el__row { transition: none; }
-}
+.el__link { color: var(--cat-ink); text-decoration: none; }
+.el__link[aria-current='page'] { font-weight: 700; text-decoration: underline; }
 </style>

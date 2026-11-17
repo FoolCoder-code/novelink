@@ -4,7 +4,7 @@ import EntryList from '@/components/db/EntryList.vue'
 </script>
 
 <template>
-  <div class="dbt">
+  <div class="cat-root dbt">
     <EntryList />
     <div class="dbt__detail">
       <RouterView v-slot="{ Component, route }">

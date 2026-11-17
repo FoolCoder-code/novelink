@@ -182,12 +182,6 @@ describe('EntryList inherited counts', () => {
     expect(wrapper.find('.el__heading svg').exists()).toBe(false)
   })
 
-  it('draws the entry focus ring inset so it stays inside the list', () => {
-    const sfc = readFileSync(resolve(process.cwd(), 'src/components/db/EntryList.vue'), 'utf8')
-    expect(sfc).toMatch(
-      /\.el__row:focus-visible,\s*\.el__card:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--focus-ring\)[^}]*outline-offset:\s*-2px/,
-    )
-  })
 
   it('hides the header inherited count when it is zero', async () => {
     const { wrapper, db } = await setup()
@@ -301,18 +295,6 @@ describe('EntryList handle', () => {
     expect(handle.element.previousElementSibling!.classList).toContain('el__name-text')
   })
 
-  it('truncates the name before the handle with ellipsis and no wrap', () => {
-    const nameText = ruleOf('.el__name-text')
-    expect(nameText).toMatch(/min-width:\s*0/)
-    expect(nameText).toMatch(/text-overflow:\s*ellipsis/)
-    expect(nameText).toMatch(/white-space:\s*nowrap/)
-    const handle = ruleOf('.el__handle')
-    expect(handle).toMatch(/flex:\s*none/)
-    expect(handle).toMatch(/white-space:\s*nowrap/)
-    expect(handle).toMatch(/font-size:\s*11px/)
-    expect(handle).toMatch(/font-family:\s*var\(--font-mono\)/)
-    expect(handle).toMatch(/color:\s*var\(--ink-muted\)/)
-  })
 
   it('aligns the handle and name on the text baseline', () => {
     expect(ruleOf('.el__name-text')).toMatch(/align-self:\s*baseline/)

@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -156,28 +154,6 @@ describe('TypeSidebar', () => {
     return wrapper.findAll('button').find((b) => b.text().includes('欄位設計'))!
   }
 
-  describe('pressed slots button style', () => {
-    const sfc = readFileSync(resolve(process.cwd(), 'src/components/db/TypeSidebar.vue'), 'utf8')
-    const tokens = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8')
-    const pressed = sfc.match(/\.dbs__foot \.nl-btn\[aria-pressed='true'\] \{([^}]*)\}/)?.[1] ?? ''
-
-    it('uses the selected-item tint and accent text, not a solid accent fill', () => {
-      expect(pressed).toMatch(/background\s*:\s*var\(--accent-tint\)/)
-      expect(pressed).toMatch(/color\s*:\s*var\(--accent-text\)/)
-      expect(pressed).toMatch(/border-color\s*:\s*var\(--accent-text\)/)
-      expect(pressed).not.toMatch(/var\(--accent\)|var\(--on-accent\)|#|rgb/)
-    })
-
-    it('has no solid hover override for the pressed state', () => {
-      expect(sfc).not.toMatch(/aria-pressed='true'\]:hover/)
-    })
-
-    it('uses tint and text tokens defined for both themes', () => {
-      expect(tokens.match(/--accent-tint:/g)).toHaveLength(2)
-      expect(tokens.match(/--accent-text:/g)).toHaveLength(2)
-    })
-  })
-
   it('marks the slots button pressed on the slots route only', async () => {
     const onSlots = await setup('/db/t-char/slots')
     expect(slotsButton(onSlots.wrapper).attributes('aria-pressed')).toBe('true')
@@ -245,12 +221,6 @@ describe('TypeSidebar', () => {
     expect(dialog().props('open')).toBe(false)
   })
 
-  it('draws the focus ring inset so it stays inside the list', () => {
-    const sfc = readFileSync(resolve(process.cwd(), 'src/components/db/TypeSidebar.vue'), 'utf8')
-    expect(sfc).toMatch(
-      /\.dbs__row:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--focus-ring\)[^}]*outline-offset:\s*-2px/,
-    )
-  })
 
   it('refreshes and opens the new type when the dialog creates one', async () => {
     vi.mocked(listTypes).mockResolvedValue([characters, factions])
@@ -472,10 +442,4 @@ describe('TypeSidebar event type pin', () => {
     expect(row(wrapper, 0).attributes('href')).toBe('/db/t-event')
   })
 
-  it('styles the divider with the border token and a spacing token', () => {
-    const sfc = readFileSync(resolve(process.cwd(), 'src/components/db/TypeSidebar.vue'), 'utf8')
-    const rule = sfc.slice(sfc.indexOf('.dbs__item--divided'), sfc.indexOf('}', sfc.indexOf('.dbs__item--divided')))
-    expect(rule).toContain('border-top: 1px solid var(--border)')
-    expect(rule).toMatch(/var\(--space-\d+\)/)
-  })
 })

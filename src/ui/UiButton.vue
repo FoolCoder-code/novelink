@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
 import UiIcon from './UiIcon.vue'
 
 const props = withDefaults(
@@ -8,6 +9,8 @@ const props = withDefaults(
     type?: 'button' | 'submit'
     disabled?: boolean
     loading?: boolean
+    /** A route to go to. The button then is a link, with the same look. */
+    to?: string
   }>(),
   { variant: 'secondary', type: 'button', disabled: false, loading: false },
 )
@@ -17,21 +20,25 @@ const kind = computed(() => `button:${props.variant}`)
 </script>
 
 <template>
-  <button
+  <component
+    :is="to ? RouterLink : 'button'"
+    :to="to"
     class="ui-btn"
     :class="`ui-btn--${variant}`"
-    :type="type"
-    :disabled="disabled || loading"
+    :type="to ? undefined : type"
+    :disabled="to ? undefined : disabled || loading"
     :aria-busy="loading ? 'true' : undefined"
     :data-ui="kind"
   >
     <UiIcon v-if="loading" name="loader" />
     <slot />
-  </button>
+  </component>
 </template>
 
 <style scoped>
 .ui-btn {
+  box-sizing: border-box;
+  text-decoration: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;

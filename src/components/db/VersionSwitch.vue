@@ -124,7 +124,7 @@ watch(isMenu, (value) => {
 </script>
 
 <template>
-  <div v-if="mode" ref="rootEl" class="vs">
+  <div v-if="mode" ref="rootEl" class="cat-root vs">
     <div class="vs-seg" role="group" :aria-label="label('版本', 'Version')">
       <button
         type="button"
@@ -158,6 +158,7 @@ watch(isMenu, (value) => {
       ref="menuEl"
       class="vs-menu"
       role="menu"
+      data-layered
       :aria-label="label('選擇專案', 'Projects')"
     >
       <button
@@ -177,73 +178,52 @@ watch(isMenu, (value) => {
 </template>
 
 <style scoped>
-.vs { position: relative; display: flex; flex: none; }
-.vs-seg {
-  display: flex;
-  flex: 1 1 auto;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface-1);
-}
+.vs { position: relative; display: flex; flex: none; background: transparent; }
+.vs-seg { display: flex; flex: 1 1 auto; border: 1px solid var(--cat-ink); border-radius: var(--cat-radius); }
 .vs-seg__item {
   flex: 1 1 0;
-  height: var(--control-xs);
-  padding: 0 8px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  height: 28px;
+  padding: 0 var(--cat-space-2);
+  border: 0;
   background: transparent;
-  color: var(--ink);
-  font-family: var(--font-sans);
-  font-size: 12px;
+  color: var(--cat-ink);
+  font: 500 var(--cat-text-sm) / 1 var(--cat-font-sans);
   white-space: nowrap;
   cursor: pointer;
-  transition: background var(--dur-snap) var(--ease-out);
 }
-.vs-seg__item:hover { background: var(--surface-0); }
-.vs-seg__item[aria-current='true'] {
-  border-color: var(--accent-text);
-  background: var(--accent-tint);
-  color: var(--ink);
-  font-weight: 600;
-  cursor: default;
-}
-.vs-seg__item[aria-disabled='true'] { color: var(--ink-disabled); cursor: not-allowed; }
+.vs-seg__item + .vs-seg__item { border-left: 1px solid var(--cat-line-soft); }
+.vs-seg__item:hover { background: var(--cat-line-soft); }
+/* The version you are in is inverted and bold, not coloured. */
+.vs-seg__item[aria-current='true'] { background: var(--cat-sel); color: var(--cat-sel-ink); font-weight: 700; cursor: default; }
+.vs-seg__item[aria-disabled='true'] { color: var(--cat-sub); cursor: not-allowed; }
 .vs-seg__item:focus-visible,
-.vs-menu__item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.vs-menu__item:focus-visible { outline: 2px solid var(--cat-focus); outline-offset: 2px; }
+/* Opened over the page, on purpose. */
 .vs-menu {
   position: absolute;
-  top: calc(100% + 4px);
+  top: calc(100% + var(--cat-space-1));
   left: 0;
   z-index: 20;
   display: flex;
   flex-direction: column;
-  gap: 2px;
   min-width: 160px;
-  padding: 4px;
-  background: var(--surface-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
+  border: 1px solid var(--cat-ink);
+  border-radius: var(--cat-radius);
+  background: var(--cat-panel);
 }
 .vs-menu__item {
   display: flex;
   align-items: center;
-  height: var(--control-sm);
-  padding: 0 8px;
+  height: var(--cat-control-h);
+  padding: 0 var(--cat-space-3);
   border: 0;
-  border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--ink);
-  font-family: var(--font-sans);
-  font-size: 13px;
+  color: var(--cat-ink);
+  font: 400 var(--cat-text-md) / 1 var(--cat-font-sans);
   white-space: nowrap;
   text-align: left;
   cursor: pointer;
 }
-.vs-menu__item:hover { background: var(--surface-0); }
-@media (prefers-reduced-motion: reduce) {
-  .vs-seg__item { transition: none; }
-}
+.vs-menu__item + .vs-menu__item { border-top: 1px solid var(--cat-line-soft); }
+.vs-menu__item:hover { background: var(--cat-line-soft); }
 </style>
