@@ -155,6 +155,11 @@ function devRoutes(): RouteRecordRaw[] {
       component: () => import('@/ui/UiGallery.vue'),
       meta: titledMeta(() => useLabel()('介面元件庫', 'UI gallery'), { public: true }),
     },
+    {
+      path: '/dev/ui/shell',
+      component: () => import('@/ui/UiShellDemo.vue'),
+      meta: titledMeta(() => useLabel()('共用版型', 'Shared layouts'), { public: true }),
+    },
   ]
 }
 
