@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import InfoTip from './InfoTip.vue'
+import InfoTip from './UiInfoTip.vue'
 
 function mountTip(text = '關閉時，右側面板只在有內容時顯示') {
   return mount(InfoTip, { props: { text } })
@@ -30,7 +30,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('InfoTip', () => {
+describe('UiInfoTip', () => {
   it('is a labelled button described by its tooltip, hidden at first', () => {
     const w = mountTip()
     const button = w.get('button')

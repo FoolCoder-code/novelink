@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import InfoTip from '@/components/InfoTip.vue'
+import InfoTip from '@/ui/UiInfoTip.vue'
 import DateFormatSettings from '@/components/settings/DateFormatSettings.vue'
 import DefaultPaths from '@/components/settings/DefaultPaths.vue'
 import SettingsCard from '@/components/settings/SettingsCard.vue'

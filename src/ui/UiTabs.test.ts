@@ -99,4 +99,31 @@ describe('UiTabs', () => {
     expect(plot.attributes('aria-controls')).toBe('panel-plot')
     expect(map.attributes('aria-controls')).toBeUndefined()
   })
+
+  it('can lie out vertically, answering to all four arrows, and name each tab for its panel', async () => {
+    const withIds = [
+      { id: 'a', label: '一般', domId: 'tab-a', panel: 'panel-a' },
+      { id: 'b', label: '外觀', domId: 'tab-b', panel: 'panel-b' },
+    ]
+    const wrapper = mount(UiTabs, {
+      props: { tabs: withIds, modelValue: 'a', label: '分頁', orientation: 'vertical', 'onUpdate:modelValue': (v: string) => void wrapper.setProps({ modelValue: v }) },
+      attachTo: document.body,
+    })
+    mounted = wrapper
+    expect(wrapper.attributes('aria-orientation')).toBe('vertical')
+    expect(wrapper.get('#tab-a').attributes('aria-controls')).toBe('panel-a')
+    await wrapper.get('#tab-a').trigger('keydown', { key: 'ArrowDown' })
+    expect(wrapper.get('#tab-b').attributes('aria-selected')).toBe('true')
+    await wrapper.get('#tab-b').trigger('keydown', { key: 'ArrowUp' })
+    expect(wrapper.get('#tab-a').attributes('aria-selected')).toBe('true')
+    await wrapper.get('#tab-a').trigger('keydown', { key: 'ArrowRight' })
+    expect(wrapper.get('#tab-b').attributes('aria-selected')).toBe('true')
+  })
+
+  it('ignores the vertical arrows when it is horizontal', async () => {
+    const wrapper = mountTabs()
+    await tabEls(wrapper)[0].trigger('keydown', { key: 'ArrowDown' })
+    expect(wrapper.props('modelValue')).toBe('plot')
+    expect(wrapper.attributes('aria-orientation')).toBeUndefined()
+  })
 })

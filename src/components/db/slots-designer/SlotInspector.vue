@@ -4,7 +4,7 @@ import type { SlotKind } from '@/api/world'
 import { defaultOptions, SLOT_KIND_LABELS, USER_SLOT_KINDS } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
-import InfoTip from '@/components/InfoTip.vue'
+import InfoTip from '@/ui/UiInfoTip.vue'
 import SlotOptionsEditor from '@/components/db/slots-designer/SlotOptionsEditor.vue'
 import { isTimelineRow, lockedRelationFields, type DraftPatch, type DraftRow } from './useSlotsDraft'
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
 import { pickFolder } from '@/api/dialog'
-import InfoTip from '@/components/InfoTip.vue'
+import InfoTip from '@/ui/UiInfoTip.vue'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
 import { useLabel } from '@/i18n/label'
 import { useSettingsStore } from '@/stores/settings'

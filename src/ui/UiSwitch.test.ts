@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import UiSwitch from './UiSwitch.vue'
 
@@ -43,5 +43,17 @@ describe('UiSwitch', () => {
 
   it('keeps a state class that comes from outside', () => {
     expect(mount(UiSwitch, { attrs: { class: 'is-hover' } }).classes()).toContain('is-hover')
+  })
+
+  it('shows off again when the owner does not accept the change', async () => {
+    // The owner keeps modelValue false, as a failed save does.
+    const wrapper = mount(UiSwitch, { props: { modelValue: false }, attachTo: document.body })
+    const input = wrapper.get('input').element as HTMLInputElement
+    input.checked = true
+    await wrapper.get('input').trigger('change')
+    await flushPromises()
+    expect(wrapper.emitted('update:modelValue')).toEqual([[true]])
+    expect(input.checked).toBe(false)
+    wrapper.unmount()
   })
 })
