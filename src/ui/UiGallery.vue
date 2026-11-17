@@ -19,6 +19,9 @@ import UiOriginBadge from './UiOriginBadge.vue'
 import UiViewBar from './UiViewBar.vue'
 import type { MenuItem, MenuRow } from '@/composables/menuModel'
 import SlotField from '@/components/slots/SlotField.vue'
+import VisualDateRange from '@/components/datepicker/VisualDateRange.vue'
+import { GREGORIAN } from '@/timeline/rulesetMath'
+import type { DateRangeValue } from '@/db/slots'
 import type { SlotKind } from '@/api/world'
 import type { Options, Value } from '@/db/slots'
 import UiDisclosure from './UiDisclosure.vue'
@@ -83,6 +86,7 @@ const iconStates = [
 const iconNames = Object.keys(ICONS) as IconName[]
 const menuOpen = ref(false)
 const choice = ref('novel')
+const dateRange = ref<DateRangeValue>({ start: { year: 417, month: 3, day: 2, hour: null }, end: { year: 417, month: 6, day: 20, hour: null }, precision: 'day' })
 // Every simple field kind in three states, so the one place that can show them all is the gallery.
 const fieldKinds: { kind: SlotKind; options: Options; value: Value }[] = [
   { kind: 'TEXT', options: {}, value: '林默' },
@@ -305,6 +309,9 @@ const kinds = [
             @update:model-value="fieldValues[`${entry.kind.kind}-${entry.st.id}`] = $event"
           />
         </div>
+        <h3 class="gallery__group">{{ label('日期選擇器', 'Date picker') }}</h3>
+        <VisualDateRange v-model="dateRange" :ruleset="GREGORIAN" />
+        <VisualDateRange :model-value="dateRange" :ruleset="GREGORIAN" locked />
         <h3 class="gallery__group">{{ label('檢視列與右鍵選單', 'View bar and context menu') }}</h3>
         <div class="gallery__row">
           <UiOriginBadge origin="group" />

@@ -120,7 +120,7 @@ const SIDES: { which: Side; zh: string; en: string }[] = [
 </script>
 
 <template>
-  <div class="vdr" :class="{ 'is-off': disabled || locked }">
+  <div class="vdr" :class="{ 'is-off': disabled || locked }" data-ui="date-range" data-ui-flow>
     <div v-if="!single" class="vdr__tabs" role="tablist" :aria-label="label('開始 / 結束', 'Start / End')">
       <button
         v-for="side in SIDES"
@@ -192,13 +192,13 @@ const SIDES: { which: Side; zh: string; en: string }[] = [
 </template>
 
 <style scoped>
-.vdr { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; }
-.vdr__tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1); min-width: 0; }
-.vdr__tab { min-width: 0; padding: var(--space-1) var(--space-2); color: var(--ink-muted); background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
-.vdr__tab[aria-selected='true'] { color: var(--ink); border-color: var(--border-strong); }
-.vdr__tab[aria-invalid='true'] { border-color: var(--danger); }
-.vdr__side { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); align-content: start; min-width: 0; padding: var(--space-2); border: 1px solid transparent; border-radius: var(--radius-md); }
-.vdr__side.is-invalid { border-color: var(--danger); }
-.vdr__dials { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
-.vdr__rules { display: grid; flex: 1 1 200px; gap: var(--space-2); min-width: 0; }
+.vdr { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--cat-space-3); min-width: 0; }
+.vdr__tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--cat-space-1); min-width: 0; }
+.vdr__tab { min-width: 0; padding: var(--cat-space-1) var(--cat-space-2); color: var(--cat-sub); background: var(--cat-panel); border: 1px solid var(--cat-line); border-radius: var(--cat-radius); cursor: pointer; }
+.vdr__tab[aria-selected='true'] { color: var(--cat-ink); border-color: var(--cat-ink); }
+.vdr__tab[aria-invalid='true'] { border-color: var(--cat-danger); }
+.vdr__side { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--cat-space-2); align-content: start; min-width: 0; padding: var(--cat-space-2); border: 1px solid transparent; border-radius: var(--cat-radius); }
+.vdr__side.is-invalid { border-color: var(--cat-danger); }
+.vdr__dials { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cat-space-3); }
+.vdr__rules { display: grid; flex: 1 1 200px; gap: var(--cat-space-2); min-width: 0; }
 </style>

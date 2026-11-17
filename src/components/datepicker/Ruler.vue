@@ -132,10 +132,10 @@ function onKeydown(event: KeyboardEvent) {
 .ruler {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-1);
+  gap: var(--cat-space-1);
   width: 100%;
   min-width: 0;
-  font-family: var(--font-sans);
+  font-family: var(--cat-font-sans);
   user-select: none;
 }
 
@@ -143,23 +143,23 @@ function onKeydown(event: KeyboardEvent) {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap: var(--cat-space-2);
   font-size: 12px;
   line-height: 16px;
-  color: var(--ink-muted);
+  color: var(--cat-sub);
 }
 
 .ruler__read {
-  font-family: var(--font-mono);
+  font-family: var(--cat-font-mono);
   font-size: 11px;
   line-height: 16px;
-  color: var(--ink);
+  color: var(--cat-ink);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .ruler__read.is-dim {
-  color: var(--ink-disabled);
+  color: var(--cat-sub);
 }
 
 .ruler__track {
@@ -168,15 +168,15 @@ function onKeydown(event: KeyboardEvent) {
   width: 100%;
   box-sizing: border-box;
   height: 28px;
-  background: var(--surface-0);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  background: var(--cat-bg);
+  border: 1px solid var(--cat-line);
+  border-radius: var(--cat-radius);
   cursor: ew-resize;
   touch-action: none;
 }
 
 .ruler__track:focus-visible {
-  outline: 2px solid var(--focus-ring);
+  outline: 2px solid var(--cat-focus);
   outline-offset: 2px;
 }
 
@@ -194,7 +194,7 @@ function onKeydown(event: KeyboardEvent) {
   width: 1px;
   height: 8px;
   margin: -4px 0 0 -1px;
-  background: var(--border-strong);
+  background: var(--cat-ink);
 }
 
 .ruler__mark {
@@ -203,15 +203,14 @@ function onKeydown(event: KeyboardEvent) {
   width: 14px;
   height: 14px;
   margin: -7px 0 0 -7px;
-  background: var(--accent);
-  border: 2px solid var(--surface-2);
-  border-radius: var(--radius-full);
-  box-shadow: var(--shadow-sm);
+  background: var(--cat-sel-ink);
+  border: 2px solid var(--cat-panel);
+  border-radius: var(--cat-radius);
   transition: left var(--dur-snap) var(--ease-out);
 }
 
 .ruler__mark.is-dim {
-  background: var(--ink-disabled);
+  background: var(--cat-sub);
 }
 
 .ruler__nums {
@@ -222,10 +221,10 @@ function onKeydown(event: KeyboardEvent) {
 .ruler__num {
   flex: 1 1 0;
   min-width: 0;
-  font-family: var(--font-mono);
+  font-family: var(--cat-font-mono);
   font-size: 11px;
   line-height: 16px;
-  color: var(--ink-muted);
+  color: var(--cat-sub);
   font-variant-numeric: tabular-nums;
   text-align: center;
   white-space: nowrap;
@@ -233,17 +232,17 @@ function onKeydown(event: KeyboardEvent) {
 
 .ruler.is-off .ruler__track {
   border-style: dashed;
-  background: var(--surface-1);
+  background: var(--cat-panel);
   cursor: default;
 }
 
 .ruler.is-off .ruler__caption,
 .ruler.is-off .ruler__read,
 .ruler.is-off .ruler__num {
-  color: var(--ink-disabled);
+  color: var(--cat-sub);
 }
 
 .ruler.is-off .ruler__mark {
-  background: var(--ink-disabled);
+  background: var(--cat-sub);
 }
 </style>

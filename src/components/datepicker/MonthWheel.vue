@@ -181,13 +181,13 @@ onBeforeUnmount(() => {
 .mw__disc { fill: transparent; pointer-events: all; cursor: pointer; }
 .mw.is-off .mw__disc { cursor: default; }
 .mw__ring, .mw__sector text { transition: transform 160ms ease-out; }
-.mw__sector path { fill: var(--surface-0); stroke: var(--surface-2); stroke-width: 3; stroke-linejoin: round; transition: fill var(--dur-snap) var(--ease-out); }
-.mw__sector text { font-family: var(--font-sans); fill: var(--ink); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
-.mw__sector.is-on path { fill: var(--accent-tint); stroke: var(--accent); stroke-width: 2; }
+.mw__sector path { fill: var(--cat-bg); stroke: var(--cat-panel); stroke-width: 3; stroke-linejoin: round; transition: fill var(--dur-snap) var(--ease-out); }
+.mw__sector text { font-family: var(--cat-font-sans); fill: var(--cat-ink); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.mw__sector.is-on path { fill: var(--cat-sel); stroke: var(--cat-sel-ink); stroke-width: 2; }
 .mw__sector.is-on text { font-weight: 600; }
-.mw__sector.is-dim text { fill: var(--ink-disabled); }
-.mw.is-off text { fill: var(--ink-disabled); }
-.mw.is-off .mw__sector.is-on path { fill: var(--surface-3); stroke: var(--ink-disabled); }
+.mw__sector.is-dim text { fill: var(--cat-sub); }
+.mw.is-off text { fill: var(--cat-sub); }
+.mw.is-off .mw__sector.is-on path { fill: var(--cat-line-soft); stroke: var(--cat-sub); }
 @media (prefers-reduced-motion: reduce) {
   .mw__ring, .mw__sector text { transition: none; }
 }

@@ -11,7 +11,7 @@ afterEach(() => {
   mounted = null
 })
 
-const KINDS = ['button', 'input', 'select', 'slider', 'switch', 'tabs', 'icon', 'icon-button', 'axis', 'marker', 'stat', 'meter', 'row', 'disclosure', 'shape', 'panel', 'status', 'tag', 'menu', 'field', 'choice', 'switch-row', 'info-tip', 'stack', 'textarea', 'origin-badge', 'view-bar', 'field-box', 'image-box', 'chip-button']
+const KINDS = ['button', 'input', 'select', 'slider', 'switch', 'tabs', 'icon', 'icon-button', 'axis', 'marker', 'stat', 'meter', 'row', 'disclosure', 'shape', 'panel', 'status', 'tag', 'menu', 'field', 'choice', 'switch-row', 'info-tip', 'stack', 'textarea', 'origin-badge', 'view-bar', 'field-box', 'image-box', 'chip-button', 'date-range']
 const mountGallery = () => {
   mounted = mount(UiGallery, { global: { plugins: [createPinia()] }, attachTo: document.body })
   return mounted
@@ -39,7 +39,7 @@ describe('UiGallery', () => {
     expect(fields.length).toBeGreaterThan(0)
     for (const field of fields) {
       const element = field.element as HTMLInputElement
-      const labelled = (element.labels?.length ?? 0) > 0 || !!field.attributes('aria-label')
+      const labelled = (element.labels?.length ?? 0) > 0 || !!field.attributes('aria-label') || !!field.attributes('aria-labelledby')
       expect(labelled, field.html().slice(0, 80)).toBe(true)
     }
   })
