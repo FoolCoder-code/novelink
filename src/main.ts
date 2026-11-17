@@ -11,6 +11,9 @@ import './styles/tokens.css'
 import './styles/fonts.css'
 import './styles/bundle.css'
 import './styles/base.css'
+// The new design's tokens and base. Both are scoped: tokens are --cat-* only, and base rules sit under .cat-root.
+import './ui/tokens.css'
+import './ui/base.css'
 
 async function start() {
   // Dev-only visual harness: `?mock` in a browser with no Tauri runtime. Stripped from production builds.
