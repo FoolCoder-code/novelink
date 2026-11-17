@@ -1,19 +1,18 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { pickFolder } from '@/api/dialog'
-import { getSetting, type GroupRecord } from '@/api/registry'
+import { getSetting, listRegistryGroups, listRegistryProjects, type GroupRecord } from '@/api/registry'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
-import NewProjectDialog from './NewProjectDialog.vue'
+import NewProjectView from './NewProjectView.vue'
 
 vi.mock('@/api/dialog')
 vi.mock('@/api/registry')
 vi.mock('@/api/session')
 
-type Props = { open: boolean; groups: GroupRecord[] }
+type Props = { groups: GroupRecord[] }
 const mounted: VueWrapper[] = []
 
 function group(overrides: Partial<GroupRecord>): GroupRecord {
@@ -23,20 +22,24 @@ function group(overrides: Partial<GroupRecord>): GroupRecord {
 function setup(props: Partial<Props> = {}) {
   const pinia: Pinia = createPinia()
   setActivePinia(pinia)
-  const wrapper = mount(NewProjectDialog, {
-    props: { open: true, groups: [], ...props },
-    attachTo: document.body,
-    global: { plugins: [pinia] },
+  vi.mocked(listRegistryGroups).mockResolvedValue(props.groups ?? [])
+  vi.mocked(listRegistryProjects).mockResolvedValue([])
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: ['/projects', '/projects/new'].map((path) => ({ path, component: { render: () => null } })),
   })
+  void router.push('/projects/new')
+  const wrapper = mount(NewProjectView, { attachTo: document.body, global: { plugins: [pinia, router] } })
   mounted.push(wrapper)
   const session = useSessionStore()
-  return { wrapper, session, toast: useToastStore() }
+  return { wrapper, session, router, toast: useToastStore() }
 }
 
 const byId = <T extends HTMLElement = HTMLInputElement>(id: string) => document.getElementById(id) as T | null
 const buttonWith = (text: string) =>
   [...document.querySelectorAll('button')].find((b) => b.textContent?.includes(text)) as HTMLButtonElement
-const primary = () => document.querySelector('.nl-btn--primary') as HTMLButtonElement
+const primary = () => document.querySelector('[data-ui="button:primary"]') as HTMLButtonElement
+const templateCards = () => document.querySelectorAll<HTMLElement>('[aria-labelledby="np-template"] [role="radio"]')
 
 beforeEach(() => {
   vi.mocked(getSetting).mockResolvedValue(null)
@@ -48,80 +51,28 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-describe('NewProjectDialog shell', () => {
-  it('renders nothing when closed', () => {
-    setup({ open: false })
+describe('NewProjectView shell', () => {
+  it('is a page in the window, not a dialog, named by its heading', () => {
+    setup()
     expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.querySelector('[aria-modal]')).toBeNull()
+    expect(document.querySelector('h1')?.textContent).toContain('新增專案')
   })
 
-  it('renders a modal dialog named by its heading', () => {
-    setup()
-    const dialog = document.querySelector('[role="dialog"]')!
-    expect(dialog.getAttribute('aria-modal')).toBe('true')
-    const labelId = dialog.getAttribute('aria-labelledby')!
-    expect(document.getElementById(labelId)?.textContent).toContain('新增專案')
-  })
-
-  it('focuses the name field on open', async () => {
+  it('focuses the name field when the page opens', async () => {
     setup()
     await flushPromises()
     expect(document.activeElement).toBe(byId('np-name'))
   })
 
-  it('emits close on Esc, backdrop click and Cancel', async () => {
-    const { wrapper } = setup()
-    await wrapper.find('section').trigger('keydown', { key: 'Escape' })
-    await wrapper.find('.nl-newproj-scrim').trigger('mousedown')
-    await wrapper.find('.nl-newproj-scrim').trigger('click')
+  it('goes back to the project list on Cancel, and not on Esc', async () => {
+    const { wrapper, router } = setup()
+    await router.isReady()
+    await wrapper.get('form').trigger('keydown', { key: 'Escape' })
+    expect(router.currentRoute.value.path).toBe('/projects/new')
     buttonWith('取消').click()
-    expect(wrapper.emitted('close')).toHaveLength(3)
-  })
-
-  it('emits close from the header close button', async () => {
-    const { wrapper } = setup()
-    wrapper.get('button[aria-label="關閉 Close"]').trigger('click')
-    expect(wrapper.emitted('close')).toHaveLength(1)
-  })
-
-  it('does not emit close when clicking inside the dialog', async () => {
-    const { wrapper } = setup()
-    await wrapper.find('.nl-newproj__title').trigger('click')
-    expect(wrapper.emitted('close')).toBeUndefined()
-  })
-
-  it('does not emit close when a press inside the dialog releases over the scrim', async () => {
-    const { wrapper } = setup()
-    await wrapper.find('#np-name').trigger('mousedown')
-    await wrapper.find('.nl-newproj-scrim').trigger('click')
-    expect(wrapper.emitted('close')).toBeUndefined()
-  })
-
-  it('emits close when a press and release both happen on the scrim', async () => {
-    const { wrapper } = setup()
-    await wrapper.find('.nl-newproj-scrim').trigger('mousedown')
-    await wrapper.find('.nl-newproj-scrim').trigger('click')
-    expect(wrapper.emitted('close')).toHaveLength(1)
-  })
-
-  it('keeps Tab inside the dialog', async () => {
-    setup()
-    const items = [...document.querySelectorAll<HTMLElement>('section button:not(:disabled), section input')]
-    const last = items[items.length - 1]
-    last.focus()
-    last.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
-    expect(document.activeElement).toBe(items[0])
-  })
-
-  it('returns focus to the previously focused element on close', async () => {
-    const trigger = document.createElement('button')
-    document.body.appendChild(trigger)
-    trigger.focus()
-    const { wrapper } = setup({ open: false })
-    await wrapper.setProps({ open: true })
     await flushPromises()
-    expect(document.activeElement).toBe(byId('np-name'))
-    await wrapper.setProps({ open: false })
-    expect(document.activeElement).toBe(trigger)
+    expect(router.currentRoute.value.path).toBe('/projects')
   })
 
   it('switches between project and group with the kind toggle', async () => {
@@ -131,12 +82,12 @@ describe('NewProjectDialog shell', () => {
     await radios[1].trigger('click')
     expect(radios[1].attributes('aria-checked')).toBe('true')
     expect(radios[0].attributes('aria-checked')).toBe('false')
-    expect(wrapper.find('.nl-newproj__title').text()).toContain('新增群組')
+    expect(wrapper.find('h1').text()).toContain('新增群組')
     expect(wrapper.find('label[for="np-name"]').text()).toContain('群組名稱')
   })
 })
 
-describe('NewProjectDialog fields', () => {
+describe('NewProjectView fields', () => {
   it('prefills the location from the default projects folder setting', async () => {
     vi.mocked(getSetting).mockResolvedValue(JSON.stringify('/home/me/Novelink'))
     setup()
@@ -163,7 +114,7 @@ describe('NewProjectDialog fields', () => {
     vi.mocked(pickFolder).mockResolvedValue('/picked')
     const { wrapper } = setup()
     await flushPromises()
-    await wrapper.find('.nl-newproj__row button').trigger('click')
+    await wrapper.find('.np-browse').trigger('click')
     await flushPromises()
     expect(pickFolder).toHaveBeenCalledWith('選擇位置 Choose location')
     expect(byId('np-location')?.value).toBe('/picked')
@@ -173,7 +124,7 @@ describe('NewProjectDialog fields', () => {
     vi.mocked(getSetting).mockResolvedValue(JSON.stringify('/home/me/Novelink'))
     const { wrapper } = setup()
     await flushPromises()
-    await wrapper.find('.nl-newproj__row button').trigger('click')
+    await wrapper.find('.np-browse').trigger('click')
     await flushPromises()
     expect(byId('np-location')?.value).toBe('/home/me/Novelink')
   })
@@ -205,9 +156,10 @@ describe('NewProjectDialog fields', () => {
     expect(byId('np-location')?.value).toBe(expected)
   })
 
-  it('offers only non-missing groups in the group select', () => {
+  it('loads the groups itself, and offers only non-missing ones in the group select', async () => {
     const groups = [group({ id: 'g1', name: '世界觀' }), group({ id: 'g2', name: '舊群組', missing: true })]
     const { wrapper } = setup({ groups })
+    await flushPromises()
     const options = wrapper.findAll('#np-group option').map((o) => o.attributes('value'))
     expect(options).toEqual(['', 'g1'])
   })
@@ -215,48 +167,48 @@ describe('NewProjectDialog fields', () => {
   it('hides the group select and template in group mode', async () => {
     const { wrapper } = setup()
     expect(wrapper.find('#np-group').exists()).toBe(true)
-    expect(wrapper.find('.nl-newproj__cards').exists()).toBe(true)
+    expect(templateCards()).toHaveLength(3)
     await wrapper.findAll('[role="radio"]')[1].trigger('click')
     expect(wrapper.find('#np-group').exists()).toBe(false)
-    expect(wrapper.find('.nl-newproj__cards').exists()).toBe(false)
+    expect(templateCards()).toHaveLength(0)
   })
 })
 
-describe('NewProjectDialog template cards', () => {
+describe('NewProjectView template cards', () => {
   it('renders each template as a name element and a description element', () => {
     setup()
-    const cards = document.querySelectorAll('.nl-newproj__card')
+    const cards = templateCards()
     expect(cards).toHaveLength(3)
     const novel = cards[1]
-    expect(novel.querySelector('.nl-newproj__card-name')?.textContent).toBe('長篇小說 Novel')
-    expect(novel.querySelector('.nl-newproj__card-desc')?.textContent).toBe('卷／章／場景 Volumes / chapters / scenes')
+    expect(novel.querySelector('[data-ui="choice-name"]')?.textContent).toBe('長篇小說 Novel')
+    expect(novel.querySelector('[data-ui="choice-desc"]')?.textContent).toBe('卷／章／場景 Volumes / chapters / scenes')
     expect(novel.textContent).not.toContain(' — ')
     expect(novel.querySelector('br')).toBeNull()
   })
 
   it('names the radio with both lines', () => {
     setup()
-    const novel = document.querySelectorAll<HTMLElement>('.nl-newproj__card')[1]
+    const novel = templateCards()[1]
     expect(novel.getAttribute('role')).toBe('radio')
     expect(novel.getAttribute('aria-label')).toBe('長篇小說 Novel 卷／章／場景 Volumes / chapters / scenes')
   })
 
   it('keeps the selected card marked by aria-checked after a click', async () => {
     const { wrapper } = setup()
-    const cards = wrapper.findAll('.nl-newproj__card')
+    const cards = wrapper.findAll('[aria-labelledby="np-template"] [role="radio"]')
     await cards[2].trigger('click')
     expect(cards.map((c) => c.attributes('aria-checked'))).toEqual(['false', 'false', 'true'])
   })
 })
 
-describe('NewProjectDialog validation', () => {
+describe('NewProjectView validation', () => {
   it('marks the name invalid only after a submit attempt', async () => {
     const { wrapper } = setup()
     await wrapper.find('#np-name').setValue('   ')
     expect(byId('np-name')?.getAttribute('aria-invalid')).toBeNull()
     await wrapper.find('form').trigger('submit')
     expect(byId('np-name')?.getAttribute('aria-invalid')).toBe('true')
-    expect(byId('np-name')?.closest('.nl-field')?.classList.contains('nl-field--error')).toBe(true)
+    expect(byId('np-name')?.closest('[data-ui="field"]')?.getAttribute('data-invalid')).toBe('true')
   })
 
   it('keeps the primary button enabled and toasts the name problem first', async () => {
@@ -283,7 +235,7 @@ describe('NewProjectDialog validation', () => {
 
   it('has exactly one primary button', () => {
     setup()
-    expect(document.querySelectorAll('.nl-btn--primary')).toHaveLength(1)
+    expect(document.querySelectorAll('[data-ui="button:primary"]')).toHaveLength(1)
   })
 })
 
@@ -295,15 +247,15 @@ async function readyForm(props: Partial<Props> = {}) {
   return ctx
 }
 
-describe('NewProjectDialog submit', () => {
-  it('creates a blank project without opening it, then toasts and emits created', async () => {
-    const { wrapper, session, toast } = await readyForm()
+describe('NewProjectView submit', () => {
+  it('creates a blank project without opening it, toasts, and goes back to the project list', async () => {
+    const { wrapper, session, toast, router } = await readyForm()
     const spy = vi.spyOn(session, 'createProject').mockResolvedValue(true)
     await wrapper.find('form').trigger('submit')
     await flushPromises()
     expect(spy).toHaveBeenCalledWith('/home/me/Novelink/My Novel', 'My Novel', null, 'blank', false)
     expect(toast.current).toMatchObject({ text: '已建立專案「My Novel」 Created project "My Novel"', kind: 'success' })
-    expect(wrapper.emitted('created')).toEqual([['project']])
+    expect(router.currentRoute.value.path).toBe('/projects')
   })
 
   it.each([
@@ -312,7 +264,7 @@ describe('NewProjectDialog submit', () => {
   ])('passes the template at index %i as %s', async (index, template) => {
     const { wrapper, session } = await readyForm()
     const spy = vi.spyOn(session, 'createProject').mockResolvedValue(true)
-    await wrapper.findAll('.nl-newproj__card')[index].trigger('click')
+    await wrapper.findAll('[aria-labelledby="np-template"] [role="radio"]')[index].trigger('click')
     await wrapper.find('form').trigger('submit')
     expect(spy).toHaveBeenCalledWith('/home/me/Novelink/My Novel', 'My Novel', null, template, false)
   })
@@ -328,7 +280,7 @@ describe('NewProjectDialog submit', () => {
   })
 
   it('creates a group without opening it in group mode', async () => {
-    const { wrapper, session, toast } = await readyForm()
+    const { wrapper, session, toast, router } = await readyForm()
     const project = vi.spyOn(session, 'createProject').mockResolvedValue(true)
     const groupSpy = vi.spyOn(session, 'createGroup').mockResolvedValue(true)
     await wrapper.findAll('[role="radio"]')[1].trigger('click')
@@ -338,51 +290,49 @@ describe('NewProjectDialog submit', () => {
     expect(groupSpy).toHaveBeenCalledWith('/home/me/Novelink/World', 'World', false)
     expect(project).not.toHaveBeenCalled()
     expect(toast.current).toMatchObject({ text: '已建立群組「World」 Created group "World"', kind: 'success' })
-    expect(wrapper.emitted('created')).toEqual([['group']])
+    expect(router.currentRoute.value.path).toBe('/projects')
     expect(primary().textContent).toContain('建立群組')
   })
 
-  it('stays open with the form intact when the create is cancelled', async () => {
-    const { wrapper, session, toast } = await readyForm()
+  it('stays on the page with the form intact when the create is cancelled', async () => {
+    const { wrapper, session, toast, router } = await readyForm()
     vi.spyOn(session, 'createProject').mockResolvedValue(false)
     await wrapper.find('form').trigger('submit')
     await flushPromises()
-    expect(wrapper.emitted('created')).toBeUndefined()
-    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    expect(router.currentRoute.value.path).toBe('/projects/new')
     expect(toast.current).toBeNull()
     expect(byId('np-name')?.value).toBe('My Novel')
     expect(primary().disabled).toBe(false)
   })
 
-  it('does not emit created when a group create is cancelled', async () => {
-    const { wrapper, session } = await readyForm()
+  it('stays on the page when a group create is cancelled', async () => {
+    const { wrapper, session, router } = await readyForm()
     vi.spyOn(session, 'createGroup').mockResolvedValue(false)
     await wrapper.findAll('[role="radio"]')[1].trigger('click')
     await wrapper.find('form').trigger('submit')
     await flushPromises()
-    expect(wrapper.emitted('created')).toBeUndefined()
+    expect(router.currentRoute.value.path).toBe('/projects/new')
     expect(primary().disabled).toBe(false)
   })
 
   it('toasts the pathExists message and keeps the form intact', async () => {
-    const { wrapper, session, toast } = await readyForm()
+    const { wrapper, session, toast, router } = await readyForm()
     vi.spyOn(session, 'createProject').mockRejectedValue({ code: 'pathExists', message: 'exists' })
     await wrapper.find('form').trigger('submit')
     await flushPromises()
     expect(toast.current).toMatchObject({ text: '這個位置已有 Novelink 資料庫，請換一個名稱或位置 A Novelink database already exists here. Choose another name or location.', kind: 'error' })
-    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    expect(router.currentRoute.value.path).toBe('/projects/new')
     expect(byId('np-name')?.value).toBe('My Novel')
-    expect(wrapper.emitted('created')).toBeUndefined()
     expect(primary().disabled).toBe(false)
   })
 
-  it('toasts other IPC error messages and keeps the dialog open', async () => {
-    const { wrapper, session, toast } = await readyForm()
+  it('toasts other IPC error messages and stays on the page', async () => {
+    const { wrapper, session, toast, router } = await readyForm()
     vi.spyOn(session, 'createProject').mockRejectedValue({ code: 'invalid', message: '名稱不合法' })
     await wrapper.find('form').trigger('submit')
     await flushPromises()
     expect(toast.current).toMatchObject({ text: '名稱不合法', kind: 'error' })
-    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    expect(router.currentRoute.value.path).toBe('/projects/new')
     expect(primary().disabled).toBe(false)
   })
 
@@ -397,12 +347,12 @@ describe('NewProjectDialog submit', () => {
   })
 })
 
-describe('NewProjectDialog default location by kind', () => {
+describe('NewProjectView default location by kind', () => {
   function stored(values: Record<string, string>) {
     vi.mocked(getSetting).mockImplementation(async (key: string) => values[key] ?? null)
   }
   const kindRadio = (wrapper: VueWrapper, index: number) => wrapper.findAll('[role="radio"]')[index]!
-  const browseButton = (wrapper: VueWrapper) => wrapper.find('.nl-newproj__row button')
+  const browseButton = (wrapper: VueWrapper) => wrapper.find('.np-browse')
 
   it('swaps the location to the group default on kind change and back', async () => {
     stored({ defaultProjectsFolder: '"/p"', defaultGroupFolder: '"/g"' })
@@ -449,15 +399,4 @@ describe('NewProjectDialog default location by kind', () => {
     expect(byId('np-location')?.value).toBe('/g')
   })
 
-  it('lets dialog action buttons wrap and the kind cards shrink inside the dialog', () => {
-    expect(readRule('.nl-newproj__actions .nl-btn')).toMatch(/max-width:\s*100%/)
-    expect(readRule('.nl-newproj__actions .nl-btn')).toMatch(/white-space:\s*normal/)
-    expect(readRule('.nl-newproj__card')).toMatch(/min-width:\s*0/)
-  })
 })
-
-function readRule(selector: string): string {
-  const css = readFileSync(resolve(process.cwd(), 'src/components/projects/NewProjectDialog.vue'), 'utf8')
-  const start = css.indexOf(`${selector} {`)
-  return start < 0 ? '' : css.slice(start, css.indexOf('}', start))
-}
