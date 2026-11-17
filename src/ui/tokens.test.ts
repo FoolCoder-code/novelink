@@ -103,4 +103,22 @@ describe('catalogue components', () => {
     const hits = uiFiles(resolve(root, 'src/ui')).filter((path) => HARD_CODED_COLOR.test(readFileSync(path, 'utf8')))
     expect(hits).toEqual([])
   })
+
+  it.each([
+    ['light', light],
+    ['dark', dark],
+  ])('shows the chosen state as a soft tint of the warm accent, not as a black and white inversion, in the %s theme', (_name, theme) => {
+    const at = (key: string) => theme.get(key)!
+    // Soft: the chosen fill sits close to the ground and the panel it lies on, and is not the ink.
+    expect(at('cat-sel')).not.toBe(at('cat-ink'))
+    for (const ground of ['cat-bg', 'cat-panel']) {
+      const ratio = contrastRatio(at('cat-sel'), at(ground))
+      expect(ratio, ground).toBeLessThan(2)
+      expect(ratio, ground).toBeGreaterThan(1.05)
+    }
+    // Warm: its text is the accent family (red leads green and blue), as in the old chapter list.
+    const [red, green, blue] = [1, 3, 5].map((i) => parseInt(at('cat-sel-ink').slice(i, i + 2), 16))
+    expect(red).toBeGreaterThan(green + 30)
+    expect(red).toBeGreaterThan(blue + 30)
+  })
 })
