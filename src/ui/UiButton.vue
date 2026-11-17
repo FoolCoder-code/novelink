@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import UiIcon from './UiIcon.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -24,6 +25,7 @@ const kind = computed(() => `button:${props.variant}`)
     :aria-busy="loading ? 'true' : undefined"
     :data-ui="kind"
   >
+    <UiIcon v-if="loading" name="loader" />
     <slot />
   </button>
 </template>
@@ -93,9 +95,5 @@ const kind = computed(() => `button:${props.variant}`)
 
 .ui-btn[aria-busy='true'] {
   cursor: progress;
-}
-
-.ui-btn[aria-busy='true']::after {
-  content: '…';
 }
 </style>
