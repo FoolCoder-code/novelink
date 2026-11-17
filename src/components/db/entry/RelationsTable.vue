@@ -343,7 +343,6 @@ watch(
 
     <div
       class="rt__scroll"
-      :class="{ 'nl-locked': dimmed }"
       :aria-disabled="dimmed ? 'true' : undefined"
       :inert="dimmed || undefined"
     >
@@ -514,6 +513,8 @@ watch(
 </template>
 
 <style>
+/* Not operable here (inherited from the group): darkened, and inert in the template. */
+.rt__scroll[aria-disabled='true'], .rt__form[aria-disabled='true'] { background: var(--cat-bg); color: var(--cat-sub); }
 .rt { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--cat-space-3); width: 100%; min-width: 0; background: transparent; }
 .rt__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cat-space-2); }
 .rt__title { margin: 0; font: 700 var(--cat-text-md) / 1.3 var(--cat-font-sans); }

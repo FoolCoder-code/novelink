@@ -72,7 +72,7 @@ describe('EntryHeader', () => {
     expect(wrapper.find('.eh__crumb').text()).toBe('角色 / 林默')
     expect(wrapper.find('h1').text()).toBe('林默')
     expect(wrapper.find('.eh__mention').text()).toBe('{{林默}}')
-    expect(wrapper.find('.nl-tag').text()).toContain('角色')
+    expect(wrapper.find('[data-ui="tag"]').text()).toContain('角色')
   })
 
   it('marks group and overridden sources with text and leaves own entries unmarked', async () => {
@@ -105,7 +105,7 @@ describe('EntryHeader', () => {
 
   it('renders one primary save button that is disabled unless canSave', async () => {
     const wrapper = await mountAt('/db/t1/e1')
-    const primary = wrapper.findAll('.nl-btn--primary')
+    const primary = wrapper.findAll('[data-ui="button:primary"]')
     expect(primary).toHaveLength(1)
     expect(primary[0].text()).toBe('儲存 Save')
     expect(primary[0].attributes('disabled')).toBeDefined()
@@ -113,11 +113,11 @@ describe('EntryHeader', () => {
 
   it('emits save when enabled and shows the saving state while saving', async () => {
     const enabled = await mountAt('/db/t1/e1', { canSave: true })
-    await enabled.find('.nl-btn--primary').trigger('click')
+    await enabled.find('[data-ui="button:primary"]').trigger('click')
     expect(enabled.emitted('save')).toHaveLength(1)
 
     const saving = await mountAt('/db/t1/e1', { canSave: true, saving: true })
-    const button = saving.find('.nl-btn--primary')
+    const button = saving.find('[data-ui="button:primary"]')
     expect(button.text()).toBe('儲存中… Saving')
     expect(button.attributes('disabled')).toBeDefined()
     await button.trigger('click')
@@ -169,7 +169,7 @@ describe('EntryHeader handle', () => {
 
   it('shows the save button on every tab and keeps the live region', async () => {
     const wrapper = await mountAt('/db/t1/e1', { canSave: true, tab: 'appearances' })
-    expect(wrapper.find('.nl-btn--primary').exists()).toBe(true)
+    expect(wrapper.find('[data-ui="button:primary"]').exists()).toBe(true)
     expect(wrapper.find('[role="status"]').exists()).toBe(true)
   })
 })
@@ -185,6 +185,6 @@ describe('EntryHeader delete control', () => {
     expect(del).toBeDefined()
     await del!.trigger('click')
     expect(wrapper.emitted('delete')).toHaveLength(1)
-    expect(wrapper.findAll('.nl-btn--primary')).toHaveLength(1)
+    expect(wrapper.findAll('[data-ui="button:primary"]')).toHaveLength(1)
   })
 })

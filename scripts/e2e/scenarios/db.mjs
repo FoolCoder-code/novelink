@@ -59,6 +59,23 @@ export default {
         return JSON.stringify(seen)
       })
       await ctx.check(`db-relations@${label}`)
+      await ctx.step(`db: the profile of an entry at ${label}px`, async () => {
+        const base = (await ctx.hash()).replace(/^#\//, '').replace(/\/relations$/, '')
+        await ctx.go(base)
+        await ctx.waitFor(async () => (await ctx.session.findAll('.dbe-entry__identity')).length > 0, 'the entry profile')
+        await ctx.sleep(300)
+        const seen = await ctx.session.execute(`return { tabs: document.querySelectorAll('[data-ui="tab-link"]').length, current: document.querySelector('[data-ui="tab-link"][aria-current="page"]')?.textContent.trim(), fields: document.querySelectorAll('.dbe-entry__cell').length, save: !!document.querySelector('[data-ui="button:primary"]') }`)
+        if (seen.tabs !== 3 || !seen.save || seen.fields < 1) throw new Error(JSON.stringify(seen))
+        return JSON.stringify(seen)
+      })
+      await ctx.check(`db-entry@${label}`)
+      await ctx.step(`db: the appearances of an entry at ${label}px`, async () => {
+        const base = (await ctx.hash()).replace(/^#\//, '')
+        await ctx.go(base + '/appearances')
+        await ctx.waitFor(async () => (await ctx.session.findAll('.da')).length > 0, 'the appearances page')
+        await ctx.sleep(300)
+      })
+      await ctx.check(`db-appearances@${label}`)
       await ctx.go('db')
       await ctx.waitFor(async () => (await ctx.session.findAll('.dbs')).length > 0, 'the sidebar again')
       await ctx.step(`db: a context menu opens on a type row inside the window at ${label}px`, async () => {

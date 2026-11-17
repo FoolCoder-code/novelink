@@ -1154,7 +1154,6 @@ describe('RelationsTable inheritance', () => {
   it('dims and disables the table of a group entry until it inherits', async () => {
     const { wrapper } = await mountTable({ inheritable: true })
     const box = wrapper.find('.rt__scroll')
-    expect(box.classes()).toContain('nl-locked')
     expect(box.attributes('aria-disabled')).toBe('true')
     expect(box.attributes('inert')).toBeDefined()
   })
@@ -1162,7 +1161,6 @@ describe('RelationsTable inheritance', () => {
   it('leaves a project-owned entry undimmed and without the inherit controls', async () => {
     const { wrapper } = await mountTable()
     const box = wrapper.find('.rt__scroll')
-    expect(box.classes()).not.toContain('nl-locked')
     expect(box.attributes('aria-disabled')).toBeUndefined()
     expect(box.attributes('inert')).toBeUndefined()
     expect(wrapper.find('.rt__inherit').exists()).toBe(false)
@@ -1345,7 +1343,6 @@ describe('RelationsTable add row lock', () => {
     vi.mocked(isEntryRelationsInherited).mockResolvedValue(false)
     const { wrapper } = await mountTable({ inheritable: true })
     const form = wrapper.find('form.rt__form')
-    expect(form.classes()).toContain('nl-locked')
     expect(form.attributes('aria-disabled')).toBe('true')
     expect(form.attributes('inert')).toBeDefined()
   })
@@ -1354,14 +1351,12 @@ describe('RelationsTable add row lock', () => {
     vi.mocked(isEntryRelationsInherited).mockResolvedValue(true)
     const { wrapper } = await mountTable({ inheritable: true })
     const form = wrapper.find('form.rt__form')
-    expect(form.classes()).not.toContain('nl-locked')
     expect(form.attributes('aria-disabled')).toBeUndefined()
     expect(form.attributes('inert')).toBeUndefined()
   })
 
   it('leaves the add-relation form of a project-owned entry undimmed', async () => {
     const { wrapper } = await mountTable()
-    expect(wrapper.find('form.rt__form').classes()).not.toContain('nl-locked')
     expect(wrapper.find('form.rt__form').attributes('inert')).toBeUndefined()
   })
 })

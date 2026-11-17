@@ -280,26 +280,9 @@ watch(
 </template>
 
 <style scoped>
-.del {
-  display: flex;
-  flex-direction: column;
-  min-height: 100%;
-}
-.del__status {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 48px 16px;
-  color: var(--ink-muted);
-  font-size: 13px;
-}
-.del__status a {
-  color: var(--accent-text);
-}
-/* Shared by every entry tab; the header keeps its own 24px inset. */
-.del__body {
-  flex: 1 1 auto;
-  padding: var(--space-4) var(--space-6) var(--space-6);
-}
+.del { display: flex; flex-direction: column; min-height: 100%; }
+.del__status { display: flex; flex-direction: column; align-items: center; gap: var(--cat-space-2); padding: 48px var(--cat-space-4); color: var(--cat-sub); font: 400 var(--cat-text-md) / 1.4 var(--cat-font-sans); }
+.del__status a { color: var(--cat-sel-ink); }
+/* Shared by every entry tab; the header keeps its own inset. */
+.del__body { flex: 1 1 auto; padding: var(--cat-space-4) var(--cat-space-6) var(--cat-space-6); }
 </style>

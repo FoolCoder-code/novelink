@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import UiHelp from '@/ui/UiHelp.vue'
 import ViewBar from '@/ui/UiViewBar.vue'
 import { useLabel } from '@/i18n/label'
 import {
@@ -135,20 +136,20 @@ onMounted(() => {
 
 <template>
   <div class="da">
-    <p v-if="!loaded" class="nl-help">{{ label('載入中…', 'Loading…') }}</p>
+    <UiHelp v-if="!loaded">{{ label('載入中…', 'Loading…') }}</UiHelp>
     <template v-else>
-      <p v-if="isGroup" class="nl-help da__note">{{ label('群組沒有稿件，出現章節只在專案中顯示', 'Groups have no manuscript. Appearances show in projects only.') }}</p>
+      <UiHelp v-if="isGroup" class="da__note">{{ label('群組沒有稿件，出現章節只在專案中顯示', 'Groups have no manuscript. Appearances show in projects only.') }}</UiHelp>
       <template v-else>
         <ViewBar
           :sort-options="sortOptions"
           :sort="sortKey"
           @update:sort="sortKey = $event"
         />
-        <p v-if="rows.length === 0 && !failed" class="nl-help">{{ label('這個條目還沒有出現在任何場景', 'This entry does not appear in any scene yet.') }}</p>
+        <UiHelp v-if="rows.length === 0 && !failed">{{ label('這個條目還沒有出現在任何場景', 'This entry does not appear in any scene yet.') }}</UiHelp>
         <ul v-else-if="rows.length > 0" class="da__list">
           <li v-for="row in sorted" :key="row.id" class="da__item">
             <span class="da__path">{{ pathOf(row) }}</span>
-            <span class="nl-num">{{ label(`提及 ${row.count} 次`, `${row.count} mentions`) }}</span>
+            <span class="da__count">{{ label(`提及 ${row.count} 次`, `${row.count} mentions`) }}</span>
           </li>
         </ul>
       </template>
@@ -157,37 +158,10 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.da {
-  display: grid;
-  align-content: start;
-  gap: var(--space-4);
-}
-.da :focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-.da__note {
-  margin: 0;
-}
-.da__list {
-  display: grid;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  max-width: 640px;
-  list-style: none;
-}
-.da__item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  min-height: var(--control-md);
-  padding: 0 var(--space-3);
-  border-bottom: 1px solid var(--border);
-  color: var(--ink);
-}
-.da__path {
-  min-width: 0;
-}
+.da { display: grid; align-content: start; gap: var(--cat-space-4); }
+.da__note { margin: 0; }
+.da__list { display: grid; gap: var(--cat-space-2); margin: 0; padding: 0; max-width: 640px; list-style: none; }
+.da__item { display: flex; align-items: center; justify-content: space-between; gap: var(--cat-space-3); min-height: var(--cat-control-h); padding: 0 var(--cat-space-3); border-bottom: 1px solid var(--cat-line); color: var(--cat-ink); }
+.da__path { min-width: 0; }
+.da__count { flex: none; font: 400 var(--cat-text-sm) / 1 var(--cat-font-mono); color: var(--cat-sub); }
 </style>

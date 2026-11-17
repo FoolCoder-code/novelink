@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { useRoute } from 'vue-router'
 import type { EntrySource } from '@/api/world'
-import EntityShape from '@/components/db/EntityShape.vue'
+import { colorVar } from '@/db/entityVisual'
+import UiButton from '@/ui/UiButton.vue'
+import UiShapeMark from '@/ui/UiShapeMark.vue'
+import UiTabLinks from '@/ui/UiTabLinks.vue'
+import UiTag from '@/ui/UiTag.vue'
 import { useLabel } from '@/i18n/label'
 import OriginBadge from '@/ui/UiOriginBadge.vue'
 import { formatMention } from '@/db/mention'
@@ -38,9 +42,9 @@ let copyTimer: ReturnType<typeof setTimeout> | null = null
 const prefix = computed(() => (route.path.startsWith('/group') ? '/group/db' : '/db'))
 const base = computed(() => `${prefix.value}/${props.typeId}/${props.entryId}`)
 const tabs = computed(() => [
-  { key: 'profile' as const, label: bilingual('資料', 'Profile'), to: base.value },
-  { key: 'relations' as const, label: bilingual('關係與別名', 'Relations & aliases'), to: `${base.value}/relations` },
-  { key: 'appearances' as const, label: bilingual('出現章節', 'Appearances'), to: `${base.value}/appearances` },
+  { id: 'profile' as const, label: bilingual('資料', 'Profile'), to: base.value },
+  { id: 'relations' as const, label: bilingual('關係與別名', 'Relations & aliases'), to: `${base.value}/relations` },
+  { id: 'appearances' as const, label: bilingual('出現章節', 'Appearances'), to: `${base.value}/appearances` },
 ])
 const mention = computed(() => formatMention({ handle: props.handle || props.entryName }))
 const sourceMark = computed(() => {
@@ -73,14 +77,14 @@ onUnmounted(() => {
       <div class="eh__title">
         <p class="eh__crumb">{{ typeName }} / {{ entryName }}</p>
         <div class="eh__name">
-          <EntityShape :shape="typeShape" :color="typeColor" :size="22" />
+          <UiShapeMark :shape="typeShape" :color="colorVar(typeColor)" :size="22" />
           <h1 class="eh__h1">{{ entryName }}</h1>
         </div>
         <div class="eh__meta">
-          <span class="nl-tag">
-            <EntityShape :shape="typeShape" :color="typeColor" :size="12" />
+          <UiTag>
+            <UiShapeMark :shape="typeShape" :color="colorVar(typeColor)" :size="12" />
             {{ typeName }}
-          </span>
+          </UiTag>
           <span class="eh__mention">{{ mention }}</span>
           <span v-if="handleConflict" class="eh__conflict">{{ bilingual('代號衝突', 'Handle conflict') }}</span>
           <OriginBadge v-if="source === 'group'" origin="group" />
@@ -89,73 +93,31 @@ onUnmounted(() => {
       </div>
       <div class="eh__actions">
         <span class="eh__copied" role="status" aria-live="polite">{{ copied ? bilingual('已複製', 'Copied') : '' }}</span>
-        <button type="button" class="nl-btn nl-btn--secondary" @click="copyMention">{{ bilingual('複製引用', 'Copy @') }}</button>
-        <button v-if="deletable" type="button" class="nl-btn nl-btn--secondary eh__danger" @click="emit('delete')">
+        <UiButton @click="copyMention">{{ bilingual('複製引用', 'Copy @') }}</UiButton>
+        <UiButton v-if="deletable" class="eh__danger" @click="emit('delete')">
           {{ bilingual('刪除', 'Delete') }}
-        </button>
-        <button
-          type="button"
-          class="nl-btn nl-btn--primary"
-          :disabled="!canSave || saving"
-          @click="emit('save')"
-        >
+        </UiButton>
+        <UiButton variant="primary" :disabled="!canSave || saving" @click="emit('save')">
           {{ saving ? bilingual('儲存中…', 'Saving') : bilingual('儲存', 'Save') }}
-        </button>
+        </UiButton>
       </div>
     </div>
-    <nav class="eh__tabs" :aria-label="bilingual('條目分頁', 'Entry tabs')">
-      <RouterLink
-        v-for="item in tabs"
-        :key="item.key"
-        :to="item.to"
-        class="eh__tab"
-        :aria-current="item.key === tab ? 'page' : undefined"
-      >
-        {{ item.label }}
-      </RouterLink>
-    </nav>
+    <UiTabLinks class="eh__tabs" :links="tabs" :current="tab" :label="bilingual('條目分頁', 'Entry tabs')" />
   </header>
 </template>
 
 <style scoped>
-.eh {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 24px 24px 0;
-  border-bottom: 1px solid var(--border);
-}
-.eh__top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-.eh__title { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.eh__crumb { margin: 0; font-size: 12px; line-height: 16px; color: var(--ink-muted); }
-.eh__name { display: flex; align-items: center; gap: 10px; }
-.eh__h1 { margin: 0; font-size: 22px; line-height: 30px; font-weight: 600; color: var(--ink); }
-.eh__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.eh__mention { font-family: var(--font-mono); font-size: 11px; line-height: 16px; color: var(--ink-muted); }
-.eh__mark { font-size: 12px; line-height: 16px; color: var(--ink-muted); }
-.eh__conflict { font-size: 12px; line-height: 16px; color: var(--danger); }
-.eh__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; }
-.eh__copied { font-size: 12px; line-height: 16px; color: var(--ink-muted); }
-.eh__danger { color: var(--danger); }
-.eh__tabs { display: flex; gap: 20px; }
-.eh__tab {
-  padding: 8px 0;
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--ink-muted);
-  text-decoration: none;
-}
-.eh__tab[aria-current='page'] {
-  color: var(--ink);
-  font-weight: 600;
-  text-decoration: underline;
-  text-decoration-thickness: 2px;
-  text-underline-offset: 8px;
-}
-.eh__tab:hover { color: var(--ink); }
+.eh { display: flex; flex-direction: column; gap: var(--cat-space-3); padding: var(--cat-space-6) var(--cat-space-6) 0; border-bottom: 1px solid var(--cat-line); }
+.eh__top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--cat-space-4); }
+.eh__title { display: flex; flex-direction: column; gap: var(--cat-space-1); min-width: 0; }
+.eh__crumb { margin: 0; font: 400 var(--cat-text-sm) / 1.4 var(--cat-font-sans); color: var(--cat-sub); }
+.eh__name { display: flex; align-items: center; gap: var(--cat-space-3); min-width: 0; }
+.eh__h1 { margin: 0; font: 700 22px / 30px var(--cat-font-sans); color: var(--cat-ink); overflow-wrap: anywhere; }
+.eh__meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cat-space-2); }
+.eh__mention { font: 400 var(--cat-text-sm) / 1.4 var(--cat-font-mono); color: var(--cat-sub); }
+.eh__mark { font: 400 var(--cat-text-sm) / 1.4 var(--cat-font-sans); color: var(--cat-sub); }
+.eh__conflict { font: 400 var(--cat-text-sm) / 1.4 var(--cat-font-sans); color: var(--cat-danger); }
+.eh__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cat-space-2); flex: none; }
+.eh__copied { font: 400 var(--cat-text-sm) / 1.4 var(--cat-font-sans); color: var(--cat-sub); }
+.eh__danger { color: var(--cat-danger); }
 </style>

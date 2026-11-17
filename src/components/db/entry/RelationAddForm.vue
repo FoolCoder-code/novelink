@@ -115,7 +115,6 @@ async function addRelation() {
 <template>
   <form
     class="rt__form"
-    :class="{ 'nl-locked': dimmed }"
     :aria-disabled="dimmed ? 'true' : undefined"
     :inert="dimmed || undefined"
     :aria-label="label('新增關係', 'Add relation')"

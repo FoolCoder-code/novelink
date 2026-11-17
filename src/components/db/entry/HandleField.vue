@@ -4,6 +4,10 @@ import { setEntryHandle, setEntryHandleSync, type EffectiveEntry, type NameResul
 import { validateHandle } from '@/db/handle'
 import { useLabel } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
+import UiHelp from '@/ui/UiHelp.vue'
+import UiInput from '@/ui/UiInput.vue'
+import UiSwitch from '@/ui/UiSwitch.vue'
+import UiTag from '@/ui/UiTag.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -105,84 +109,47 @@ async function toggleSync() {
 
 <template>
   <div class="hf">
-    <label class="nl-label" :for="inputId">{{ bilingual('代號', 'Handle') }}</label>
+    <label class="hf__label" :for="inputId">{{ bilingual('代號', 'Handle') }}</label>
     <div class="hf__field">
       <span class="hf__at" aria-hidden="true">@</span>
-      <input
+      <UiInput
         :id="inputId"
         v-model="text"
-        type="text"
-        class="nl-input hf__input"
+        class="hf__input"
         :readonly="readonly"
         :disabled="busy || handleSync"
-        :aria-invalid="invalid ? 'true' : undefined"
+        :invalid="invalid"
         @input="invalid = false"
         @blur="commit"
         @keydown.enter="commit"
         @keydown.esc="restore"
       />
     </div>
-    <div class="nl-switch">
-      <button
+    <div class="hf__sync">
+      <UiSwitch
         :id="syncId"
-        type="button"
-        role="switch"
-        class="nl-switch__track"
-        :aria-checked="handleSync ? 'true' : 'false'"
+        :model-value="handleSync"
         :aria-labelledby="syncLabelId"
         :disabled="readonly || busy"
-        @click="toggleSync"
+        @update:model-value="toggleSync"
       />
       <span :id="syncLabelId" class="hf__sync-label">{{ bilingual('代號跟隨名稱', 'Handle follows name') }}</span>
     </div>
-    <p v-if="readonly" class="nl-help">{{ bilingual('代號由群組決定', 'The handle is set by the group') }}</p>
+    <UiHelp v-if="readonly">{{ bilingual('代號由群組決定', 'The handle is set by the group') }}</UiHelp>
     <div v-if="handleConflict" class="hf__conflict">
-      <span class="nl-tag">{{ bilingual('代號衝突', 'Handle conflict') }}</span>
-      <p class="nl-help">{{ bilingual('群組有另一個條目使用相同代號，請改名', 'Another entry in the group uses this handle. Rename it.') }}</p>
+      <UiTag tone="danger">{{ bilingual('代號衝突', 'Handle conflict') }}</UiTag>
+      <UiHelp>{{ bilingual('群組有另一個條目使用相同代號，請改名', 'Another entry in the group uses this handle. Rename it.') }}</UiHelp>
     </div>
   </div>
 </template>
 
 <style scoped>
-.hf {
-  display: grid;
-  gap: var(--space-2);
-  min-width: 0;
-}
-.hf :focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-.hf__field {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  width: 100%;
-}
-.hf__at {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 16px;
-  color: var(--ink-muted);
-}
-.hf__input {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.hf__input[readonly] {
-  background: var(--surface-0);
-  color: var(--ink-muted);
-}
-.hf__input[aria-invalid='true'] {
-  border-color: var(--danger);
-}
-.hf__sync-label {
-  font-size: 13px;
-  color: var(--ink);
-}
-.hf__conflict {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-1);
-}
+.hf { display: grid; gap: var(--cat-space-2); min-width: 0; }
+.hf__label { font: 500 var(--cat-text-sm) / 1.4 var(--cat-font-sans); color: var(--cat-ink); }
+.hf__field { display: flex; align-items: center; gap: var(--cat-space-1); width: 100%; }
+.hf__at { font: 400 var(--cat-text-sm) / 1 var(--cat-font-mono); color: var(--cat-sub); }
+.hf__input { flex: 1 1 auto; min-width: 0; }
+.hf__sync { display: flex; align-items: center; gap: var(--cat-space-2); }
+.hf__sync-label { font: 400 var(--cat-text-md) / 1.3 var(--cat-font-sans); color: var(--cat-ink); }
+.hf__conflict { display: grid; justify-items: start; gap: var(--cat-space-1); }
 </style>

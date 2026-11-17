@@ -10,6 +10,8 @@ import {
 import { useLabel } from '@/i18n/label'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
+import UiButton from '@/ui/UiButton.vue'
+import UiInput from '@/ui/UiInput.vue'
 import OriginBadge, { type Origin } from '@/ui/UiOriginBadge.vue'
 
 const props = withDefaults(defineProps<{ entryId: string; name: string; source?: EntrySource }>(), {
@@ -111,33 +113,20 @@ async function revertOverride() {
 <template>
   <div class="nf">
     <div class="nf__head">
-      <label class="nl-label" :for="inputId">{{ bilingual('名稱', 'Name') }}</label>
+      <label class="nf__label" :for="inputId">{{ bilingual('名稱', 'Name') }}</label>
     </div>
     <div class="nf__state">
       <OriginBadge :origin="origin" :current="current" />
-      <button
-        v-if="inherited"
-        type="button"
-        class="nl-btn nl-btn--secondary nl-btn--xs"
-        :disabled="busy"
-        @click="overrideName"
-      >{{ bilingual('覆寫', 'Override') }}</button>
-      <button
-        v-else-if="overridden"
-        type="button"
-        class="nl-btn nl-btn--secondary nl-btn--xs"
-        :disabled="busy"
-        @click="revertOverride"
-      >{{ bilingual('還原覆寫', 'Revert override') }}</button>
+      <UiButton v-if="inherited" :disabled="busy" @click="overrideName">{{ bilingual('覆寫', 'Override') }}</UiButton>
+      <UiButton v-else-if="overridden" :disabled="busy" @click="revertOverride">{{ bilingual('還原覆寫', 'Revert override') }}</UiButton>
     </div>
-    <input
+    <UiInput
       :id="inputId"
       v-model="text"
-      type="text"
-      class="nl-input nf__input"
+      class="nf__input"
       :readonly="inherited"
       :disabled="busy"
-      :aria-invalid="invalid ? 'true' : undefined"
+      :invalid="invalid"
       @input="invalid = false"
       @blur="commit"
       @keydown.enter="commit"
@@ -147,31 +136,7 @@ async function revertOverride() {
 </template>
 
 <style scoped>
-.nf {
-  display: grid;
-  align-content: start;
-  gap: var(--space-2);
-  min-width: 0;
-}
-.nf__state {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-.nf :focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-.nf__input {
-  width: 100%;
-  min-width: 0;
-}
-.nf__input[readonly] {
-  background: var(--surface-0);
-  color: var(--ink-muted);
-}
-.nf__input[aria-invalid='true'] {
-  border-color: var(--danger);
-}
+.nf { display: grid; align-content: start; gap: var(--cat-space-2); min-width: 0; }
+.nf__label { font: 500 var(--cat-text-sm) / 1.4 var(--cat-font-sans); color: var(--cat-ink); }
+.nf__state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cat-space-2); }
 </style>

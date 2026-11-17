@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { useEntryContext } from '@/components/db/entry/entryContext'
 import type { DraftField } from '@/components/db/entry/useEntryDraft'
 import HandleField from '@/components/db/entry/HandleField.vue'
 import NameField from '@/components/db/entry/NameField.vue'
 import SlotField from '@/components/slots/SlotField.vue'
+import UiButton from '@/ui/UiButton.vue'
+import UiHelp from '@/ui/UiHelp.vue'
 import type { EffectiveEntry } from '@/api/world'
 import { useLabel } from '@/i18n/label'
 import { useDbStore } from '@/stores/db'
@@ -72,10 +74,7 @@ function onNameChanged(next: EffectiveEntry, warning: string | null) {
       <div v-if="noSlots" class="dbe-entry__empty">
         <h2 class="dbe-entry__empty-title">{{ label('這個類型還沒有欄位', 'This type has no fields yet') }}</h2>
         <p class="dbe-entry__empty-text">{{ emptyText }}</p>
-        <RouterLink
-          :to="`${prefix}/${typeId}/slots`"
-          class="nl-btn nl-btn--secondary dbe-entry__empty-link"
-        >{{ label('前往欄位設計', 'Slot designer') }}</RouterLink>
+        <UiButton :to="`${prefix}/${typeId}/slots`" class="dbe-entry__empty-link">{{ label('前往欄位設計', 'Slot designer') }}</UiButton>
       </div>
       <div v-else class="dbe-entry__grid">
         <div
@@ -103,7 +102,7 @@ function onNameChanged(next: EffectiveEntry, warning: string | null) {
             @override="draft.override(f.slot.id)"
             @revert="draft.revert(f.slot.id)"
           />
-          <p v-if="draft.isReverted(f.slot.id)" class="nl-help dbe-entry__revert">{{ label('儲存後套用群組值', 'Applies on save') }}</p>
+          <UiHelp v-if="draft.isReverted(f.slot.id)" class="dbe-entry__revert">{{ label('儲存後套用群組值', 'Applies on save') }}</UiHelp>
         </div>
       </div>
     </template>
@@ -111,54 +110,16 @@ function onNameChanged(next: EffectiveEntry, warning: string | null) {
 </template>
 
 <style scoped>
-.dbe-entry {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  container-type: inline-size;
-}
-.dbe-entry__identity {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px 20px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--border);
-}
-.dbe-entry__status {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 48px 16px;
-  color: var(--ink-muted);
-  font-size: 13px;
-}
-.dbe-entry__hint {
-  margin: 0;
-  padding: 8px 12px;
-  border-radius: var(--radius-md);
-  background: var(--accent-tint);
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--ink);
-}
-.dbe-entry__grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px 20px;
-}
-.dbe-entry__empty {
-  display: grid;
-  justify-items: start;
-  gap: 8px;
-  padding: 24px;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-lg);
-}
-.dbe-entry__empty-title { margin: 0; color: var(--ink); font-size: 15px; font-weight: 600; }
-.dbe-entry__empty-text { margin: 0; color: var(--ink-muted); font-size: 13px; }
-.dbe-entry__empty-link { margin-top: 4px; text-decoration: none; }
-.dbe-entry__revert { margin: 4px 0 0; }
+.dbe-entry { display: flex; flex-direction: column; gap: var(--cat-space-4); container-type: inline-size; }
+.dbe-entry__identity { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--cat-space-4) var(--cat-space-5); padding-bottom: var(--cat-space-4); border-bottom: 1px solid var(--cat-line); }
+.dbe-entry__status { display: flex; flex-direction: column; align-items: center; gap: var(--cat-space-2); padding: 48px var(--cat-space-4); color: var(--cat-sub); font: 400 var(--cat-text-md) / 1.4 var(--cat-font-sans); }
+.dbe-entry__hint { margin: 0; padding: var(--cat-space-2) var(--cat-space-3); border-radius: var(--cat-radius); background: var(--cat-sel); color: var(--cat-sel-ink); font: 400 var(--cat-text-sm) / 1.4 var(--cat-font-sans); }
+.dbe-entry__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--cat-space-4) var(--cat-space-5); }
+.dbe-entry__empty { display: grid; justify-items: start; gap: var(--cat-space-2); padding: var(--cat-space-6); border: 1px dashed var(--cat-line); border-radius: var(--cat-radius); }
+.dbe-entry__empty-title { margin: 0; color: var(--cat-ink); font: 700 var(--cat-text-md) / 1.3 var(--cat-font-sans); }
+.dbe-entry__empty-text { margin: 0; color: var(--cat-sub); font: 400 var(--cat-text-md) / 1.4 var(--cat-font-sans); }
+.dbe-entry__empty-link { margin-top: var(--cat-space-1); }
+.dbe-entry__revert { margin: var(--cat-space-1) 0 0; }
 .dbe-entry__cell { min-width: 0; }
 .dbe-entry__cell--wide { grid-column: 1 / -1; }
 /* Two columns hold at the design's ~850px detail width, so collapse only below 640px. */
