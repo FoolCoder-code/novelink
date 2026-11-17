@@ -1,6 +1,7 @@
 // Opens the development gallery, checks its components in both themes at several widths, and checks the bundled fonts load.
 const WIDTHS = [1400, 1000, 960]
-const EXPECTED_BUTTONS = 2 * 3 * 6 // themes x variants x states
+const THEMES = ['light', 'dark']
+const KINDS = ['button', 'input', 'select', 'slider']
 
 export default {
   name: 'gallery',
@@ -8,9 +9,15 @@ export default {
     const opened = await ctx.step('open the gallery', async () => {
       await ctx.go('dev/ui')
       await ctx.waitFor(async () => (await ctx.session.findAll('[data-ui]')).length > 0, 'gallery components')
-      const count = (await ctx.session.findAll('[data-ui^="button:"]')).length
-      if (count !== EXPECTED_BUTTONS) throw new Error(`${count} buttons, expected ${EXPECTED_BUTTONS}`)
-      return `${count} buttons`
+      const found = []
+      for (const theme of THEMES) {
+        for (const kind of KINDS) {
+          const count = (await ctx.session.findAll(`section[data-theme="${theme}"] [data-ui^="${kind}"]`)).length
+          if (count === 0) throw new Error(`no ${kind} in the ${theme} theme`)
+          found.push(`${theme} ${kind} ${count}`)
+        }
+      }
+      return found.join(', ')
     })
     if (!opened) return
     await ctx.step('the bundled fonts load', async () => {
