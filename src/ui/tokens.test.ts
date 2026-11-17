@@ -79,6 +79,25 @@ describe('catalogue tokens', () => {
   })
 })
 
+describe('lane colours', () => {
+  const LANES = ['cat-lane-1', 'cat-lane-2', 'cat-lane-3']
+
+  it('are the same in both themes, since a lane is the same lane in either', () => {
+    for (const name of LANES) expect(light.get(name), name).toBe(dark.get(name))
+  })
+
+  it.each([
+    ['light', light],
+    ['dark', dark],
+  ])('stand out against the ground and the panel in the %s theme', (theme, colors) => {
+    for (const name of LANES) {
+      for (const ground of ['cat-bg', 'cat-panel']) {
+        expect(contrastRatio(colors.get(name)!, colors.get(ground)!), `${theme} ${name} on ${ground}`).toBeGreaterThanOrEqual(3)
+      }
+    }
+  })
+})
+
 describe('catalogue components', () => {
   it('use no hard-coded colour; colour comes from the tokens', () => {
     const hits = uiFiles(resolve(root, 'src/ui')).filter((path) => HARD_CODED_COLOR.test(readFileSync(path, 'utf8')))
