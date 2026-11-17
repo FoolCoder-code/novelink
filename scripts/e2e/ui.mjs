@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path'
 import { createStack, OUT, ROOT, sleep, targetDir, VITE_PORT } from './stack.mjs'
 import projects from './scenarios/projects.mjs'
+import settings from './scenarios/settings.mjs'
 import shell from './scenarios/shell.mjs'
 import { devConfigPatch } from '../../src/e2e/devConfig.ts'
 import { openSession } from './webdriver.mjs'
@@ -15,7 +16,7 @@ import gallery from './scenarios/gallery.mjs'
 import pages from './scenarios/pages.mjs'
 import { exitCodeFor, renderSummary, summarize } from '../../src/e2e/report.ts'
 
-const SCENARIOS = [pages, gallery, shell, projects]
+const SCENARIOS = [pages, gallery, shell, projects, settings]
 // The test window may go narrower than the product's own minimum, so narrow layouts can be driven. The product's minimum is untouched.
 const TEST_MIN_WIDTH = 480
 const outDir = join(OUT, 'ui')

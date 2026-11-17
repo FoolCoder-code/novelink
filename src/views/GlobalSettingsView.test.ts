@@ -28,9 +28,9 @@ async function mountView(query = '') {
   return { wrapper, router }
 }
 
-const tabs = (w: Awaited<ReturnType<typeof mountView>>['wrapper']) => w.findAll('[role="tab"]')
+const tabs = (w: Awaited<ReturnType<typeof mountView>>['wrapper']) => w.findAll('[role="tablist"][aria-orientation="vertical"] [role="tab"]')
 const selectedText = (w: Awaited<ReturnType<typeof mountView>>['wrapper']) =>
-  w.get('[role="tab"][aria-selected="true"]').text()
+  w.get('[role="tablist"][aria-orientation="vertical"] [role="tab"][aria-selected="true"]').text()
 
 describe('GlobalSettingsView tabs', () => {
   it('renders the heading and nine bilingual tabs', async () => {

@@ -78,9 +78,9 @@ describe('DefaultPaths', () => {
       defaultProjectsFolder: JSON.stringify('/p'),
       defaultGroupFolder: JSON.stringify('/g'),
     })
-    await switchEl(w).trigger('click')
+    await switchEl(w).setValue(!isOn(w))
     await flushPromises()
-    await switchEl(w).trigger('click')
+    await switchEl(w).setValue(!isOn(w))
     await flushPromises()
 
     expect(setSetting).toHaveBeenCalledWith('groupFolderFollowsProject', 'true')

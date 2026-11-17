@@ -18,6 +18,7 @@ beforeEach(() => {
 })
 
 const toggle = (w: ReturnType<typeof mount>, id: string) => w.get(`#${id}`)
+const flip = (w: ReturnType<typeof mount>, id: string) => toggle(w, id).setValue(!isOn(w, id))
 const isOn = (w: ReturnType<typeof mount>, id: string) => (w.get(`#${id}`).element as HTMLInputElement).checked
 
 describe('GeneralSettings layout', () => {
@@ -33,7 +34,7 @@ describe('GeneralSettings layout', () => {
     useSettingsStore().inspectorPersistent = true
     const w = mount(GeneralSettings)
     expect(isOn(w, 'inspector-persistent')).toBe(true)
-    await toggle(w, 'inspector-persistent').trigger('click')
+    await flip(w, 'inspector-persistent')
     await flushPromises()
     expect(setSetting).toHaveBeenCalledWith('inspectorPersistent', 'false')
   })
@@ -48,7 +49,7 @@ describe('GeneralSettings new entry handle', () => {
 
   it('persists the switch under handleSyncByDefault', async () => {
     const w = mount(GeneralSettings)
-    await toggle(w, 'handle-sync-default').trigger('click')
+    await flip(w, 'handle-sync-default')
     await flushPromises()
     expect(setSetting).toHaveBeenCalledWith('handleSyncByDefault', 'true')
     expect(isOn(w, 'handle-sync-default')).toBe(true)
@@ -63,7 +64,7 @@ describe('GeneralSettings new entry handle', () => {
   it('toasts and keeps the old value when saving fails', async () => {
     vi.mocked(setSetting).mockRejectedValue({ code: 'sqlite', message: '寫入失敗' })
     const w = mount(GeneralSettings)
-    await toggle(w, 'handle-sync-default').trigger('click')
+    await flip(w, 'handle-sync-default')
     await flushPromises()
     expect(isOn(w, 'handle-sync-default')).toBe(false)
     expect(useToastStore().current?.text).toBe('寫入失敗')

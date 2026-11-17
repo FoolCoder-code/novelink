@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AboutSettings from '@/components/settings/AboutSettings.vue'
 import AiSettings from '@/components/settings/AiSettings.vue'
@@ -17,6 +17,8 @@ import SlotPresetsSettings from '@/components/settings/SlotPresetsSettings.vue'
 import SnapshotSettings from '@/components/settings/SnapshotSettings.vue'
 import TimelineRowGapSwitch from '@/components/settings/TimelineRowGapSwitch.vue'
 import ThemeSwitch from '@/components/settings/ThemeSwitch.vue'
+import UiSideFrame from '@/ui/UiSideFrame.vue'
+import UiTabs from '@/ui/UiTabs.vue'
 import { useLabel } from '@/i18n/label'
 
 type TabKey = 'general' | 'appearance' | 'editor' | 'presets' | 'keybinds' | 'files' | 'developer' | 'about' | 'ai'
@@ -24,7 +26,6 @@ type TabKey = 'general' | 'appearance' | 'editor' | 'presets' | 'keybinds' | 'fi
 const route = useRoute()
 const router = useRouter()
 const label = useLabel()
-const tablist = ref<HTMLElement>()
 
 const tabs = computed<{ key: TabKey; text: string }[]>(() => [
   { key: 'general', text: label('一般', 'General') },
@@ -40,54 +41,22 @@ const tabs = computed<{ key: TabKey; text: string }[]>(() => [
 
 const active = computed<TabKey>(() => tabs.value.find((tab) => tab.key === route.query.tab)?.key ?? 'general')
 
-const moves: Record<string, (index: number, count: number) => number> = {
-  ArrowRight: (index, count) => (index + 1) % count,
-  ArrowDown: (index, count) => (index + 1) % count,
-  ArrowLeft: (index, count) => (index - 1 + count) % count,
-  ArrowUp: (index, count) => (index - 1 + count) % count,
-  Home: () => 0,
-  End: (_index, count) => count - 1,
-}
-
 function select(key: TabKey) {
   return router.replace({ query: { ...route.query, tab: key } })
-}
-
-function onKeydown(event: KeyboardEvent, index: number) {
-  const move = moves[event.key]
-  if (!move) return
-  event.preventDefault()
-  const next = move(index, tabs.value.length)
-  void select(tabs.value[next]!.key)
-  void nextTick(() => tablist.value?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus())
 }
 </script>
 
 <template>
-  <section class="nl-settings">
-    <aside class="nl-settings__aside">
-      <h2 class="nl-settings__nav-title">{{ label('全域設定', 'Global') }}</h2>
-      <div ref="tablist" class="nl-settings__tabs" role="tablist" aria-orientation="vertical" :aria-label="label('全域設定分頁', 'Global settings tabs')">
-      <button
-        v-for="(tab, index) in tabs"
-        :id="`settings-tab-${tab.key}`"
-        :key="tab.key"
-        type="button"
-        role="tab"
-        class="nl-settings__tab"
-        :aria-selected="active === tab.key"
-        :aria-controls="`settings-panel-${tab.key}`"
-        :tabindex="active === tab.key ? 0 : -1"
-        @click="select(tab.key)"
-        @keydown="onKeydown($event, index)"
-      >
-        {{ tab.text }}
-      </button>
-      </div>
-    </aside>
-
-    <main class="nl-settings__main">
-      <h1 class="nl-settings__title">{{ label('全域設定', 'Global settings') }}</h1>
+  <UiSideFrame :nav-title="label('全域設定', 'Global')" :title="label('全域設定', 'Global settings')">
+    <template #nav>
+      <UiTabs
+        :model-value="active"
+        :tabs="tabs.map((tab) => ({ id: tab.key, label: tab.text, domId: `settings-tab-${tab.key}`, panel: `settings-panel-${tab.key}` }))"
+        orientation="vertical"
+        :label="label('全域設定分頁', 'Global settings tabs')"
+        @update:model-value="select($event as TabKey)"
+      />
+    </template>
     <div
       id="settings-panel-general"
       v-show="active === 'general'"
@@ -177,84 +146,5 @@ function onKeydown(event: KeyboardEvent, index: number) {
     >
       <AiSettings />
     </div>
-    </main>
-  </section>
+  </UiSideFrame>
 </template>
-
-<style scoped>
-.nl-settings {
-  display: flex;
-  height: 100%;
-  min-height: 0;
-  background: var(--surface-1);
-}
-
-.nl-settings__aside {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  width: 220px;
-  background: var(--surface-0);
-  border-right: 1px solid var(--border);
-}
-
-.nl-settings__nav-title {
-  margin: 0;
-  padding: 12px 16px;
-  font-size: 15px;
-  line-height: 22px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.nl-settings__tabs {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 0 8px;
-}
-
-.nl-settings__tab {
-  display: flex;
-  align-items: center;
-  height: 28px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: none;
-  font-size: 13px;
-  color: var(--ink);
-  cursor: pointer;
-}
-
-.nl-settings__tab[aria-selected='true'] {
-  background: var(--accent-tint);
-  color: var(--accent-text);
-}
-
-.nl-settings__tab:hover {
-  background: var(--surface-2);
-}
-
-.nl-settings__main {
-  box-sizing: border-box;
-  flex: 1;
-  min-width: 0;
-  overflow: auto;
-  padding: 24px 32px;
-}
-
-.nl-settings__title {
-  margin: 0 0 24px;
-  font-size: 24px;
-  line-height: 32px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .nl-settings__tab {
-    transition: none;
-  }
-}
-</style>

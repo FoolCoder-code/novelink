@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
-import { Info } from 'lucide-vue-next'
 import { useLabel } from '@/i18n/label'
+import UiIcon from './UiIcon.vue'
 
 defineProps<{ text?: string; triggerLabel?: string }>()
 
@@ -47,6 +47,7 @@ function onEscape(event: KeyboardEvent) {
   <span
     ref="root"
     class="info-tip"
+    data-ui="info-tip"
     @mouseenter="hovered = true; dismissed = false"
     @mouseleave="hovered = false"
     @focusout="leaveFocus"
@@ -61,12 +62,13 @@ function onEscape(event: KeyboardEvent) {
       @focus="focused = true; dismissed = false"
       @blur="leaveFocus"
     >
-      <Info :size="14" aria-hidden="true" />
+      <UiIcon name="info" :size="14" />
     </button>
     <span
       :id="tipId"
       ref="tip"
       role="tooltip"
+      data-layered
       class="info-tip__tip"
       :class="{ 'info-tip__tip--end': alignEnd, 'info-tip__tip--above': placeAbove }"
       v-show="visible"
@@ -77,12 +79,7 @@ function onEscape(event: KeyboardEvent) {
 </template>
 
 <style scoped>
-.info-tip {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  vertical-align: middle;
-}
+.info-tip { position: relative; display: inline-flex; align-items: center; vertical-align: middle; }
 
 .info-tip__trigger {
   display: inline-flex;
@@ -92,21 +89,16 @@ function onEscape(event: KeyboardEvent) {
   height: 20px;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-full);
+  border-radius: var(--cat-radius);
   background: transparent;
-  color: var(--ink-muted);
+  color: var(--cat-sub);
   cursor: help;
 }
 
-.info-tip__trigger:hover {
-  color: var(--ink);
-}
+.info-tip__trigger:hover { color: var(--cat-ink); }
+.info-tip__trigger:focus-visible { outline: 2px solid var(--cat-focus); outline-offset: 2px; }
 
-.info-tip__trigger:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
+/* Opened over the page, on purpose. */
 .info-tip__tip {
   position: absolute;
   top: calc(100% + 6px);
@@ -115,52 +107,18 @@ function onEscape(event: KeyboardEvent) {
   box-sizing: border-box;
   width: max-content;
   max-width: min(240px, calc(100vw - 32px));
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-3);
-  box-shadow: var(--shadow-popover);
-  color: var(--ink);
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 400;
-  animation: info-tip-in var(--dur-fast) var(--ease-out);
+  padding: var(--cat-space-2);
+  border: 1px solid var(--cat-ink);
+  border-radius: var(--cat-radius);
+  background: var(--cat-panel);
+  color: var(--cat-ink);
+  font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-sans);
 }
 
-.info-tip__tip--end {
-  left: auto;
-  right: 0;
-}
-
-.info-tip__tip--above {
-  top: auto;
-  bottom: calc(100% + 6px);
-}
+.info-tip__tip--end { left: auto; right: 0; }
+.info-tip__tip--above { top: auto; bottom: calc(100% + 6px); }
 
 /* Bridges the gap to the trigger, so the pointer can reach the link without leaving the tooltip. */
-.info-tip__tip::before {
-  content: "";
-  position: absolute;
-  top: -6px;
-  left: 0;
-  right: 0;
-  height: 6px;
-}
-
-.info-tip__tip--above::before {
-  top: auto;
-  bottom: -6px;
-}
-
-@keyframes info-tip-in {
-  from {
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .info-tip__tip {
-    animation: none;
-  }
-}
+.info-tip__tip::before { content: ''; position: absolute; top: -6px; left: 0; right: 0; height: 6px; }
+.info-tip__tip--above::before { top: auto; bottom: -6px; }
 </style>

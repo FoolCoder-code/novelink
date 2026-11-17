@@ -16,7 +16,7 @@ describe('UiSwitch', () => {
   })
 
   it('emits a boolean when it is turned on and off', async () => {
-    const wrapper = mount(UiSwitch)
+    const wrapper = mount(UiSwitch, { props: { modelValue: false, 'onUpdate:modelValue': (v: boolean) => void wrapper.setProps({ modelValue: v }) } })
     await wrapper.get('input').setValue(true)
     await wrapper.get('input').setValue(false)
     expect(wrapper.emitted('update:modelValue')).toEqual([[true], [false]])

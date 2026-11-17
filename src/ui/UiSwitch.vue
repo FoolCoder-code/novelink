@@ -1,9 +1,18 @@
 <script setup lang="ts">
 defineOptions({ inheritAttrs: false })
 
-withDefaults(defineProps<{ modelValue?: boolean; disabled?: boolean }>(), { modelValue: false, disabled: false })
+import { nextTick } from 'vue'
+
+const props = withDefaults(defineProps<{ modelValue?: boolean; disabled?: boolean }>(), { modelValue: false, disabled: false })
 
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
+
+// The box flips itself on click. If the owner does not take the change (a failed save), show what it still holds.
+function onChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  emit('update:modelValue', input.checked)
+  void nextTick(() => { input.checked = props.modelValue })
+}
 </script>
 
 <template>
@@ -15,7 +24,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
     :checked="modelValue"
     :disabled="disabled"
     data-ui="switch"
-    @change="emit('update:modelValue', ($event.target as HTMLInputElement).checked)"
+    @change="onChange"
   />
 </template>
 

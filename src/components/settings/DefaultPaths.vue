@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
 import { pickFolder } from '@/api/dialog'
-import InfoTip from '@/ui/UiInfoTip.vue'
-import SettingsCard from '@/components/settings/SettingsCard.vue'
 import { useLabel } from '@/i18n/label'
 import { useSettingsStore } from '@/stores/settings'
+import UiButton from '@/ui/UiButton.vue'
+import UiField from '@/ui/UiField.vue'
+import UiInput from '@/ui/UiInput.vue'
+import UiPanel from '@/ui/UiPanel.vue'
+import UiSwitchRow from '@/ui/UiSwitchRow.vue'
 
 const settings = useSettingsStore()
 const label = useLabel()
@@ -28,80 +31,45 @@ function toggleFollows() {
 </script>
 
 <template>
-  <SettingsCard
+  <UiPanel
     class="nl-defaults"
     heading-id="settings-paths"
     :title="label('預設位置', 'Default locations')"
     :subtitle="label('新專案與群組的預設資料夾', 'Default folders for new projects and groups')"
   >
-    <div class="nl-field">
-      <label class="nl-label" for="default-project-folder">{{ label('專案資料夾', 'Project folder') }}</label>
-      <div class="nl-defaults__row">
-        <input
-          id="default-project-folder"
-          class="nl-input"
-          type="text"
-          readonly
-          :value="settings.projectFolder"
-        />
-        <button type="button" class="nl-btn nl-btn--secondary" @click="browseProject">{{ label('瀏覽', 'Browse') }}</button>
-      </div>
-    </div>
+    <div class="nl-defaults__stack">
+      <UiField :label="label('專案資料夾', 'Project folder')" for="default-project-folder">
+        <div class="nl-defaults__row">
+          <UiInput id="default-project-folder" type="text" readonly :model-value="settings.projectFolder" />
+          <UiButton @click="browseProject">{{ label('瀏覽', 'Browse') }}</UiButton>
+        </div>
+      </UiField>
 
-    <div class="nl-field">
-      <label class="nl-label" for="default-group-folder">{{ label('群組資料夾', 'Group folder') }}</label>
-      <div class="nl-defaults__row">
-        <input
-          id="default-group-folder"
-          class="nl-input"
-          type="text"
-          readonly
-          :disabled="followsProject"
-          :value="followsProject ? settings.projectFolder : settings.groupFolder"
-        />
-        <button
-          type="button"
-          class="nl-btn nl-btn--secondary"
-          :disabled="followsProject"
-          @click="browseGroup"
-        >
-          {{ label('瀏覽', 'Browse') }}
-        </button>
-      </div>
-    </div>
+      <UiField :label="label('群組資料夾', 'Group folder')" for="default-group-folder">
+        <div class="nl-defaults__row">
+          <UiInput
+            id="default-group-folder"
+            type="text"
+            readonly
+            :disabled="followsProject"
+            :model-value="followsProject ? settings.projectFolder : settings.groupFolder"
+          />
+          <UiButton :disabled="followsProject" @click="browseGroup">{{ label('瀏覽', 'Browse') }}</UiButton>
+        </div>
+      </UiField>
 
-    <div class="nl-switch">
-      <InfoTip
-        :text="label('開啟時，群組預設位置與專案相同；關閉時使用群組自己的位置', 'On: the group default is the project folder. Off: the group’s own folder is used')"
-      />
-      <label for="group-follows-project" class="nl-defaults__label">
-        {{ label('群組沿用專案資料夾', 'Group follows project folder') }}
-      </label>
-      <button
+      <UiSwitchRow
         id="group-follows-project"
-        type="button"
-        role="switch"
-        class="nl-switch__track"
-        :aria-checked="followsProject"
-        @click="toggleFollows"
+        :label="label('群組沿用專案資料夾', 'Group follows project folder')"
+        :hint="label('開啟時，群組預設位置與專案相同；關閉時使用群組自己的位置', 'On: the group default is the project folder. Off: the group’s own folder is used')"
+        :model-value="followsProject"
+        @update:model-value="toggleFollows"
       />
     </div>
-  </SettingsCard>
+  </UiPanel>
 </template>
 
 <style scoped>
-.nl-defaults__row {
-  display: flex;
-  gap: 8px;
-}
-
-.nl-defaults__row .nl-input {
-  flex: 1;
-  min-width: 0;
-}
-
-.nl-defaults__label {
-  color: var(--ink);
-  cursor: pointer;
-}
+.nl-defaults__stack { display: flex; flex-direction: column; gap: var(--cat-space-3); }
+.nl-defaults__row { display: flex; gap: var(--cat-space-2); }
 </style>

@@ -24,6 +24,7 @@ import UiRows from './UiRows.vue'
 import UiShapeMark from './UiShapeMark.vue'
 import UiStat from './UiStat.vue'
 import UiStatusMark from './UiStatusMark.vue'
+import UiSwitchRow from './UiSwitchRow.vue'
 import UiTag from './UiTag.vue'
 import UiStats from './UiStats.vue'
 import UiTimeline from './UiTimeline.vue'
@@ -73,6 +74,7 @@ const iconStates = [
 const iconNames = Object.keys(ICONS) as IconName[]
 const menuOpen = ref(false)
 const choice = ref('novel')
+const rowOn = ref(false)
 const choiceOptions = [
   { value: 'blank', label: label('空白', 'Blank'), desc: label('只有一個場景', 'One scene') },
   { value: 'novel', label: label('長篇小說', 'Novel'), desc: label('卷／章／場景', 'Volumes / chapters / scenes') },
@@ -244,6 +246,7 @@ const kinds = [
         <UiField :label="label('名稱', 'Name')" :for="`${theme.id}-field-name`" invalid>
           <UiInput :id="`${theme.id}-field-name`" invalid />
         </UiField>
+        <UiSwitchRow :id="`${theme.id}-row-switch`" :label="label('右側面板常駐', 'Keep the right panel visible')" :hint="label('關閉時，右側面板只在有內容時顯示', 'Shown only when it has content')" v-model="rowOn" />
         <h3 class="gallery__group">{{ label('數據', 'Data') }}</h3>
         <UiStats>
           <UiStat :label="label('條目', 'Entries')" value="4" :note="label('2 類型', '2 types')" />

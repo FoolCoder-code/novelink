@@ -1,7 +1,7 @@
 // Opens the development gallery, checks its components in both themes at several widths, and checks the bundled fonts load.
 const WIDTHS = [1400, 1000, 960]
 const THEMES = ['light', 'dark']
-const KINDS = ['button', 'input', 'select', 'slider', 'switch', 'tabs', 'icon', 'icon-button', 'axis', 'marker', 'stat', 'meter', 'row', 'disclosure', 'shape', 'panel', 'status', 'tag', 'menu', 'field', 'choice']
+const KINDS = ['button', 'input', 'select', 'slider', 'switch', 'tabs', 'icon', 'icon-button', 'axis', 'marker', 'stat', 'meter', 'row', 'disclosure', 'shape', 'panel', 'status', 'tag', 'menu', 'field', 'choice', 'switch-row', 'info-tip']
 
 export default {
   name: 'gallery',

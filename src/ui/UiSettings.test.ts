@@ -1,8 +1,11 @@
+import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import UiPanel from './UiPanel.vue'
 import UiSideFrame from './UiSideFrame.vue'
 import UiSwitchRow from './UiSwitchRow.vue'
+
+beforeEach(() => setActivePinia(createPinia()))
 
 describe('UiSideFrame', () => {
   it('puts a side list beside a titled main area, with room for actions and a foot', () => {
@@ -11,11 +14,11 @@ describe('UiSideFrame', () => {
       slots: { nav: '<nav id="n">nav</nav>', 'nav-foot': '<a id="f">foot</a>', actions: '<button id="a">x</button>', default: '<p id="m">main</p>' },
     })
     expect(frame.get('[data-ui="side-frame-nav"] h2').text()).toBe('全域')
-    expect(frame.get('[data-ui="side-frame-nav"] #n').exists()).toBe(true)
-    expect(frame.get('[data-ui="side-frame-nav"] #f').exists()).toBe(true)
+    expect(frame.find('[data-ui="side-frame-nav"] #n').exists()).toBe(true)
+    expect(frame.find('[data-ui="side-frame-nav"] #f').exists()).toBe(true)
     expect(frame.get('h1').text()).toBe('全域設定')
-    expect(frame.get('[data-ui="side-frame-main"] #a').exists()).toBe(true)
-    expect(frame.get('[data-ui="side-frame-main"] #m').exists()).toBe(true)
+    expect(frame.find('[data-ui="side-frame-main"] #a').exists()).toBe(true)
+    expect(frame.find('[data-ui="side-frame-main"] #m').exists()).toBe(true)
   })
 
   it('omits the foot when none is given', () => {
