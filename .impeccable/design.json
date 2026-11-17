@@ -1,0 +1,494 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-17T06:08:07+00:00",
+  "title": "Design System: Novelink",
+  "extensions": {
+    "colorMeta": {
+      "bg-day": {
+        "role": "neutral",
+        "displayName": "Pale Slate Ground",
+        "canonical": "oklch(95% 0.005 248)",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242526",
+          "#404244",
+          "#5f6164",
+          "#808385",
+          "#a3a5a8",
+          "#c7c9cc",
+          "#edeff0"
+        ]
+      },
+      "panel-day": {
+        "role": "neutral",
+        "displayName": "Sleeve White",
+        "canonical": "oklch(98% 0.003 265)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252526",
+          "#414243",
+          "#606163",
+          "#818284",
+          "#a4a5a7",
+          "#c8c9cb",
+          "#eeeeef"
+        ]
+      },
+      "ink-day": {
+        "role": "neutral",
+        "displayName": "Pressing Ink",
+        "canonical": "oklch(20% 0.009 264)",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242528",
+          "#404246",
+          "#5f6166",
+          "#808288",
+          "#a2a5aa",
+          "#c7c9ce",
+          "#edeef2"
+        ]
+      },
+      "sub-day": {
+        "role": "neutral",
+        "displayName": "Quiet Slate",
+        "canonical": "oklch(49% 0.018 257)",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#22252b",
+          "#3d424a",
+          "#5b626b",
+          "#7c838d",
+          "#9ea6b0",
+          "#c3cad3",
+          "#eaeff6"
+        ]
+      },
+      "line-day": {
+        "role": "neutral",
+        "displayName": "Hairline Grey",
+        "canonical": "oklch(80% 0.013 256)",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#222529",
+          "#3e4248",
+          "#5d6268",
+          "#7d838a",
+          "#a0a6ad",
+          "#c5cad0",
+          "#ebeff4"
+        ]
+      },
+      "line-soft-day": {
+        "role": "neutral",
+        "displayName": "Soft Hairline",
+        "canonical": "oklch(88% 0.009 258)",
+        "tonalRamp": [
+          "#0a0b0c",
+          "#232528",
+          "#3f4246",
+          "#5e6166",
+          "#7f8388",
+          "#a2a5ab",
+          "#c6c9ce",
+          "#eceff2"
+        ]
+      },
+      "primary-day": {
+        "role": "primary",
+        "displayName": "Catalogue Red",
+        "canonical": "oklch(58% 0.195 29)",
+        "tonalRamp": [
+          "#1e0100",
+          "#4d0100",
+          "#800200",
+          "#b31b11",
+          "#df4334",
+          "#fc7665",
+          "#feb4a7",
+          "#fee9e5"
+        ]
+      },
+      "primary-hover-day": {
+        "role": "primary",
+        "displayName": "Catalogue Red, Pressed",
+        "canonical": "oklch(53% 0.183 30)",
+        "tonalRamp": [
+          "#1d0101",
+          "#4c0200",
+          "#800501",
+          "#af251a",
+          "#da4a3a",
+          "#ff7461",
+          "#feb4a8",
+          "#ffe9e5"
+        ]
+      },
+      "danger-day": {
+        "role": "tertiary",
+        "displayName": "Fault Red",
+        "canonical": "oklch(50% 0.178 29)",
+        "tonalRamp": [
+          "#1d0201",
+          "#4d0001",
+          "#7e0a07",
+          "#ad2820",
+          "#d84c3f",
+          "#fd7565",
+          "#ffb3a8",
+          "#ffe9e5"
+        ]
+      },
+      "bg-catalogue": {
+        "role": "neutral",
+        "displayName": "Night Press Charcoal",
+        "canonical": "oklch(20% 0.009 264)",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242528",
+          "#404246",
+          "#5f6166",
+          "#808288",
+          "#a2a5aa",
+          "#c7c9ce",
+          "#edeef2"
+        ]
+      },
+      "panel-catalogue": {
+        "role": "neutral",
+        "displayName": "Sleeve Charcoal",
+        "canonical": "oklch(23% 0.011 261)",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#232528",
+          "#3f4247",
+          "#5e6167",
+          "#7f8389",
+          "#a1a5ac",
+          "#c6c9cf",
+          "#eceff3"
+        ]
+      },
+      "ink-catalogue": {
+        "role": "neutral",
+        "displayName": "Soft Paper White",
+        "canonical": "oklch(93% 0.003 106)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252524",
+          "#424241",
+          "#616160",
+          "#828281",
+          "#a5a5a3",
+          "#c9c9c8",
+          "#eeeeed"
+        ]
+      },
+      "sub-catalogue": {
+        "role": "neutral",
+        "displayName": "Dim Slate",
+        "canonical": "oklch(75% 0.013 260)",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#232529",
+          "#3f4248",
+          "#5d6168",
+          "#7e838a",
+          "#a1a5ad",
+          "#c5c9d0",
+          "#eceff4"
+        ]
+      },
+      "line-catalogue": {
+        "role": "neutral",
+        "displayName": "Hairline Iron",
+        "canonical": "oklch(37% 0.015 260)",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#22252a",
+          "#3e4249",
+          "#5c626a",
+          "#7d838c",
+          "#a0a5ae",
+          "#c4c9d1",
+          "#ebeff5"
+        ]
+      },
+      "line-soft-catalogue": {
+        "role": "neutral",
+        "displayName": "Soft Hairline Iron",
+        "canonical": "oklch(30% 0.014 262)",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#232529",
+          "#3f4248",
+          "#5d6169",
+          "#7e838b",
+          "#a0a5ae",
+          "#c5c9d1",
+          "#ebeff4"
+        ]
+      },
+      "selected-catalogue": {
+        "role": "neutral",
+        "displayName": "Selected Charcoal",
+        "canonical": "oklch(31% 0.016 260)",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#22252a",
+          "#3e4249",
+          "#5c626a",
+          "#7d838c",
+          "#9fa5af",
+          "#c4c9d2",
+          "#ebeff5"
+        ]
+      },
+      "primary-catalogue": {
+        "role": "primary",
+        "displayName": "Pressing Amber",
+        "canonical": "oklch(80% 0.151 79)",
+        "tonalRamp": [
+          "#130900",
+          "#332100",
+          "#583c00",
+          "#805903",
+          "#a9780c",
+          "#d5991c",
+          "#f4bf67",
+          "#feeccf"
+        ]
+      },
+      "primary-hover-catalogue": {
+        "role": "primary",
+        "displayName": "Pressing Amber, Lit",
+        "canonical": "oklch(84% 0.133 82)",
+        "tonalRamp": [
+          "#130900",
+          "#332200",
+          "#563d02",
+          "#7d5b08",
+          "#a67a14",
+          "#cc9c3a",
+          "#ecc375",
+          "#ffeccb"
+        ]
+      },
+      "danger-catalogue": {
+        "role": "tertiary",
+        "displayName": "Fault Rose",
+        "canonical": "oklch(74% 0.132 25)",
+        "tonalRamp": [
+          "#190404",
+          "#44100f",
+          "#712422",
+          "#9c3e3a",
+          "#c55f59",
+          "#e9847c",
+          "#fdb4ac",
+          "#ffe9e6"
+        ]
+      },
+      "lane-red": {
+        "role": "secondary",
+        "displayName": "Lane Red (default)",
+        "canonical": "oklch(63% 0.199 29)",
+        "tonalRamp": [
+          "#1e0000",
+          "#4e0000",
+          "#7f0806",
+          "#b51610",
+          "#e04033",
+          "#fe7564",
+          "#fdb4a9",
+          "#ffe9e5"
+        ]
+      },
+      "lane-blue": {
+        "role": "secondary",
+        "displayName": "Lane Blue (default)",
+        "canonical": "oklch(61% 0.187 262)",
+        "tonalRamp": [
+          "#010922",
+          "#021e5b",
+          "#0b3993",
+          "#2158c5",
+          "#3f7bf0",
+          "#75a4fb",
+          "#aecafd",
+          "#e6efff"
+        ]
+      },
+      "lane-amber": {
+        "role": "secondary",
+        "displayName": "Lane Amber (default)",
+        "canonical": "oklch(80% 0.151 79)",
+        "tonalRamp": [
+          "#130900",
+          "#332100",
+          "#583c00",
+          "#805903",
+          "#a9780c",
+          "#d5991c",
+          "#f4bf67",
+          "#feeccf"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "body": {
+        "displayName": "Body",
+        "purpose": "Text and field values."
+      },
+      "control": {
+        "displayName": "Control",
+        "purpose": "Button, tab and select labels, one line."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Panel and section headings."
+      },
+      "event-name": {
+        "displayName": "Event name",
+        "purpose": "The name under a timeline marker."
+      },
+      "axis-label": {
+        "displayName": "Axis label",
+        "purpose": "Tick labels in Departure Mono."
+      },
+      "date": {
+        "displayName": "Date",
+        "purpose": "The date under an event name, in Departure Mono."
+      }
+    },
+    "shadows": [],
+    "motion": [],
+    "breakpoints": []
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one filled action in a view.",
+      "html": "<button class=\"ds-btn-primary\">儲存</button>",
+      "css": ".ds-btn-primary{display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:0 16px;border:1px solid var(--cat-primary);border-radius:2px;background:var(--cat-primary);color:var(--cat-primary-ink);font:500 14px/1 \"Noto Sans TC\",sans-serif;white-space:nowrap;cursor:pointer}.ds-btn-primary:hover{background:var(--cat-primary-hover);border-color:var(--cat-primary-hover)}.ds-btn-primary:active{background:var(--cat-sel);border-color:var(--cat-sel);color:var(--cat-sel-ink)}.ds-btn-primary:focus-visible{outline:2px solid var(--cat-focus);outline-offset:2px}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "The default action: an inked outline on the ground.",
+      "html": "<button class=\"ds-btn-secondary\">取消</button>",
+      "css": ".ds-btn-secondary{display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:0 16px;border:1px solid var(--cat-ink);border-radius:2px;background:var(--cat-bg);color:var(--cat-ink);font:500 14px/1 \"Noto Sans TC\",sans-serif;white-space:nowrap;cursor:pointer}.ds-btn-secondary:hover{background:var(--cat-line-soft)}.ds-btn-secondary:active{background:var(--cat-sel);border-color:var(--cat-sel);color:var(--cat-sel-ink)}.ds-btn-secondary:focus-visible{outline:2px solid var(--cat-focus);outline-offset:2px}"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "A quiet action with no outline until hovered.",
+      "html": "<button class=\"ds-btn-ghost\">略過</button>",
+      "css": ".ds-btn-ghost{display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:0 16px;border:1px solid transparent;border-radius:2px;background:transparent;color:var(--cat-ink);font:500 14px/1 \"Noto Sans TC\",sans-serif;white-space:nowrap;cursor:pointer}.ds-btn-ghost:hover{background:var(--cat-line-soft)}.ds-btn-ghost:focus-visible{outline:2px solid var(--cat-focus);outline-offset:2px}"
+    },
+    {
+      "name": "Icon Button",
+      "kind": "button",
+      "refersTo": "icon-button",
+      "description": "A 32px square named by its aria-label.",
+      "html": "<button class=\"ds-icon-btn\" aria-label=\"新增\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14\"/><path d=\"M12 5v14\"/></svg></button>",
+      "css": ".ds-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:1px solid transparent;border-radius:2px;background:transparent;color:var(--cat-ink);cursor:pointer}.ds-icon-btn:hover{background:var(--cat-line-soft)}.ds-icon-btn:focus-visible{outline:2px solid var(--cat-focus);outline-offset:2px}"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "A field with an inked border; invalid is a Fault border.",
+      "html": "<input class=\"ds-input\" placeholder=\"搜尋標題\" />",
+      "css": ".ds-input{box-sizing:border-box;width:100%;min-height:32px;padding:0 12px;border:1px solid var(--cat-ink);border-radius:2px;background:var(--cat-panel);color:var(--cat-ink);font:400 14px/1 \"Noto Sans TC\",sans-serif}.ds-input::placeholder{color:var(--cat-sub);opacity:1}.ds-input:hover{background:var(--cat-bg)}.ds-input:focus-visible{outline:2px solid var(--cat-focus);outline-offset:2px}"
+    },
+    {
+      "name": "Segmented Tabs",
+      "kind": "nav",
+      "refersTo": "tab",
+      "description": "A segmented control; the selected tab is filled, bold and barred.",
+      "html": "<div class=\"ds-tabs\" role=\"tablist\"><button class=\"ds-tab\" role=\"tab\" aria-selected=\"true\">線圖</button><button class=\"ds-tab\" role=\"tab\" aria-selected=\"false\">清單</button></div>",
+      "css": ".ds-tabs{display:inline-flex;border:1px solid var(--cat-ink);border-radius:2px}.ds-tab{min-height:30px;padding:0 16px;border:0;background:transparent;color:var(--cat-ink);font:500 14px/1 \"Noto Sans TC\",sans-serif;white-space:nowrap;cursor:pointer}.ds-tab:hover{background:var(--cat-line-soft)}.ds-tab[aria-selected=\"true\"]{background:var(--cat-sel);color:var(--cat-sel-ink);font-weight:700;box-shadow:inset 0 -2px 0 var(--cat-ink)}.ds-tab:focus-visible{outline:2px solid var(--cat-focus);outline-offset:-4px}"
+    },
+    {
+      "name": "Switch",
+      "kind": "custom",
+      "refersTo": "switch",
+      "description": "A 40 by 24 rectangle with a square thumb.",
+      "html": "<input class=\"ds-switch\" type=\"checkbox\" role=\"switch\" checked />",
+      "css": ".ds-switch{position:relative;box-sizing:border-box;width:40px;height:24px;margin:0;border:1px solid var(--cat-ink);border-radius:2px;background:var(--cat-ink);appearance:none;cursor:pointer}.ds-switch::before{content:\"\";position:absolute;top:3px;left:19px;width:16px;height:16px;background:var(--cat-bg)}.ds-switch:not(:checked){background:var(--cat-panel)}.ds-switch:not(:checked)::before{left:3px;background:var(--cat-ink)}.ds-switch:focus-visible{outline:2px solid var(--cat-focus);outline-offset:2px}"
+    },
+    {
+      "name": "Event Marker",
+      "kind": "custom",
+      "refersTo": "marker",
+      "description": "A 12px shape on the lane colour, centred on its date; a conflict is a small dot.",
+      "html": "<span class=\"ds-marker-wrap\"><button class=\"ds-marker\" aria-label=\"與海關署衝突 · 03/02\"><span class=\"ds-marker-shape\"></span><span class=\"ds-marker-mark\"></span></button></span>",
+      "css": ".ds-marker-wrap{display:inline-block;padding:8px}.ds-marker{position:relative;width:12px;height:12px;padding:0;border:0;background:transparent;cursor:pointer;outline:2px solid var(--cat-focus);outline-offset:2px}.ds-marker-shape{display:block;width:100%;height:100%;background:var(--cat-lane-1)}.ds-marker-mark{position:absolute;top:-5px;right:-5px;width:8px;height:8px;border:1px solid var(--cat-bg);border-radius:50%;background:var(--cat-danger)}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Catalogue",
+    "overview": "Novelink is set like a record-label catalogue for a novelist's world: a precisely indexed record in which every entry sits exactly on the line where it belongs. Flat, inked and square; depth comes from one-pixel lines, tone and inverted fills, never from shadow. One design wears two themes, Day and Catalogue, sharing every token name.",
+    "keyCharacteristics": [
+      "Flat by default: no shadows, 1px ink lines, a 2px corner.",
+      "Two themes from one set of token names.",
+      "Every event is a plain marker placed exactly on its date; only times are shown.",
+      "Grouped, ordered and findable is the rule for every list.",
+      "Motion is designed later, with a reduce-motion setting."
+    ],
+    "rules": [
+      {
+        "name": "The One Fill Rule",
+        "body": "The primary fill appears once per view. Everything else is outlined or ghost.",
+        "section": "colors"
+      },
+      {
+        "name": "The Role Not Hex Rule",
+        "body": "Components use a token by role and never a hard-coded colour; a test scans for hex values in component code.",
+        "section": "colors"
+      },
+      {
+        "name": "The User Owns The Lane Rule",
+        "body": "Lane colour and shape are data. No component may assume red, blue and amber.",
+        "section": "colors"
+      },
+      {
+        "name": "The Data In Mono Rule",
+        "body": "Departure Mono is for data and measurement, never as a costume for technical.",
+        "section": "typography"
+      },
+      {
+        "name": "The Times Only Rule",
+        "body": "The interface shows times and names. It never shows a sequence number, index or catalogue number.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat Rule",
+        "body": "A surface has no shadow at rest or in any state. State is shown by inversion, a bar or a ring.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do use a token by role; Day and Catalogue differ only in value.",
+      "Do keep controls 32px high with a 2px corner and a 1px ink border.",
+      "Do show state by inversion, a bar or the 2px ring, and give every selected state more than a colour.",
+      "Do place every marker exactly on its date; the runner measures its centre against the tick within 1px.",
+      "Do group and order every list, and make a thing findable at a glance.",
+      "Do declare an intentional overlap with data-layered and a panning window with data-pannable."
+    ],
+    "donts": [
+      "Don't add a shadow, a gradient or a glass effect to a surface.",
+      "Don't hard-code a colour in a component.",
+      "Don't show a number, index or catalogue number in the interface.",
+      "Don't stack a plot above a table, or show a conflict as a large panel.",
+      "Don't use a character or emoji as an icon, or use the mono face for anything but data.",
+      "Don't build the same-size card wall, or a screen with nothing grouped or ordered.",
+      "Don't show an error inline; it goes to the status bar as one message."
+    ]
+  }
+}
