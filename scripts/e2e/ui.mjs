@@ -8,10 +8,11 @@ import { createStack, OUT, ROOT, sleep, targetDir } from './stack.mjs'
 import { openSession } from './webdriver.mjs'
 import { createContext } from './ui-context.mjs'
 import selftest from './scenarios/selftest.mjs'
+import gallery from './scenarios/gallery.mjs'
 import pages from './scenarios/pages.mjs'
 import { exitCodeFor, renderSummary, summarize } from '../../src/e2e/report.ts'
 
-const SCENARIOS = [pages]
+const SCENARIOS = [pages, gallery]
 const outDir = join(OUT, 'ui')
 const skipBuild = process.argv.includes('--skip-build')
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null
