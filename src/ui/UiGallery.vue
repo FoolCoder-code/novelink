@@ -2,7 +2,11 @@
 import './tokens.css'
 import './base.css'
 import { useLabel } from '@/i18n/label'
+import { ref } from 'vue'
 import UiButton from './UiButton.vue'
+import UiInput from './UiInput.vue'
+import UiSelect from './UiSelect.vue'
+import UiSlider from './UiSlider.vue'
 
 const label = useLabel()
 
@@ -19,6 +23,24 @@ const states = [
   { id: 'disabled', name: () => label('停用', 'Disabled'), disabled: true },
   { id: 'loading', name: () => label('載入中', 'Loading'), loading: true },
 ] as const
+
+const fieldStates = [
+  { id: 'default', name: () => label('預設', 'Default') },
+  { id: 'hover', name: () => label('懸停', 'Hover'), cls: 'is-hover' },
+  { id: 'focus', name: () => label('焦點', 'Focus'), cls: 'is-focus' },
+  { id: 'disabled', name: () => label('停用', 'Disabled'), disabled: true },
+  { id: 'invalid', name: () => label('錯誤', 'Invalid'), invalid: true },
+] as const
+const sliderStates = fieldStates.filter((state) => state.id !== 'invalid')
+
+const text = ref('林默')
+const kind = ref('character')
+const zoom = ref(60)
+const kinds = [
+  { value: 'character', name: () => label('角色', 'Character') },
+  { value: 'place', name: () => label('地點', 'Place') },
+  { value: 'event', name: () => label('事件', 'Event') },
+]
 </script>
 
 <template>
@@ -37,6 +59,48 @@ const states = [
             :disabled="'disabled' in state ? state.disabled : false"
             :loading="'loading' in state ? state.loading : false"
           >{{ state.name() }}</UiButton>
+        </div>
+
+        <h3 class="gallery__group">{{ label('輸入框', 'Input') }}</h3>
+        <div class="gallery__fields">
+          <div v-for="state in fieldStates" :key="state.id" class="gallery__field">
+            <label :for="`${theme.id}-input-${state.id}`">{{ state.name() }}</label>
+            <UiInput
+              :id="`${theme.id}-input-${state.id}`"
+              v-model="text"
+              :placeholder="label('搜尋標題', 'Search titles')"
+              :class="'cls' in state ? state.cls : undefined"
+              :disabled="'disabled' in state ? state.disabled : false"
+              :invalid="'invalid' in state ? state.invalid : false"
+            />
+          </div>
+        </div>
+        <h3 class="gallery__group">{{ label('選單', 'Select') }}</h3>
+        <div class="gallery__fields">
+          <div v-for="state in fieldStates" :key="state.id" class="gallery__field">
+            <label :for="`${theme.id}-select-${state.id}`">{{ state.name() }}</label>
+            <UiSelect
+              :id="`${theme.id}-select-${state.id}`"
+              v-model="kind"
+              :class="'cls' in state ? state.cls : undefined"
+              :disabled="'disabled' in state ? state.disabled : false"
+              :invalid="'invalid' in state ? state.invalid : false"
+            >
+              <option v-for="option in kinds" :key="option.value" :value="option.value">{{ option.name() }}</option>
+            </UiSelect>
+          </div>
+        </div>
+        <h3 class="gallery__group">{{ label('滑桿', 'Slider') }}</h3>
+        <div class="gallery__fields">
+          <div v-for="state in sliderStates" :key="state.id" class="gallery__field">
+            <label :for="`${theme.id}-slider-${state.id}`">{{ state.name() }}</label>
+            <UiSlider
+              :id="`${theme.id}-slider-${state.id}`"
+              v-model="zoom"
+              :class="'cls' in state ? state.cls : undefined"
+              :disabled="'disabled' in state ? state.disabled : false"
+            />
+          </div>
         </div>
       </section>
     </div>
@@ -81,6 +145,24 @@ const states = [
   color: var(--cat-sub);
   font-size: var(--cat-text-md);
   font-weight: 500;
+}
+
+.gallery__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--cat-space-4);
+  margin-bottom: var(--cat-space-4);
+}
+
+.gallery__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cat-space-1);
+}
+
+.gallery__field label {
+  color: var(--cat-sub);
+  font-size: var(--cat-text-sm);
 }
 
 .gallery__row {
