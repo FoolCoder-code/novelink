@@ -159,6 +159,12 @@ describe('App', () => {
     expect(wrapper.findAll('.nl-status__item')).toHaveLength(0)
   })
 
+  it('shows a bare page outside the old shell, so the new shell can be seen on its own', async () => {
+    const { wrapper } = await mountAt('/dev/ui/shell', null)
+    await vi.waitFor(() => expect(wrapper.find('[data-ui="shell"]').exists()).toBe(true))
+    expect(wrapper.find('.nl-shell').exists()).toBe(false)
+  })
+
   it('navigates from the reduced navigation with no session', async () => {
     const { wrapper, router } = await mountAt('/projects', null)
     await wrapper.find('button[aria-label="全域設定 Global settings"]').trigger('click')

@@ -90,7 +90,9 @@ useKeybindShortcut(PAGE_SWITCH_ACTIONS, switchPage)
 </script>
 
 <template>
+  <RouterView v-if="route.meta.bare" />
   <AppShell
+    v-else
     :nav-top="nav.top"
     :nav-bottom="nav.bottom"
     :current="current"

@@ -1,6 +1,7 @@
 // Opens the fixture project and checks the overview, timeline and settings pages at several window widths.
 const ROUTES = ['overview', 'timeline', 'settings/global']
-const WIDTHS = [1400, 1200, 1000, 700]
+// The old pages keep the product's own minimum of 960; the new shell is checked narrower in the shell scenario.
+const WIDTHS = [1400, 1200, 1000, 960]
 
 export default {
   name: 'pages',

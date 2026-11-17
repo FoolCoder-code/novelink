@@ -11,6 +11,8 @@ declare module 'vue-router' {
     public?: boolean
     /** Shows the shell sidebar pane. */
     sidebar?: boolean
+    /** Shown on its own, outside the app shell. For the new design's pages, which bring their own shell. */
+    bare?: boolean
   }
 }
 
@@ -158,7 +160,7 @@ function devRoutes(): RouteRecordRaw[] {
     {
       path: '/dev/ui/shell',
       component: () => import('@/ui/UiShellDemo.vue'),
-      meta: titledMeta(() => useLabel()('共用版型', 'Shared layouts'), { public: true }),
+      meta: titledMeta(() => useLabel()('共用版型', 'Shared layouts'), { public: true, bare: true }),
     },
   ]
 }
