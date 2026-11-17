@@ -1,5 +1,5 @@
 // Project and group settings pages built from the shared set (tickets 08d and 08e): the General and Metadata pages and the group members.
-// The calendar pages share the frame but still hold old content; they move in ticket 08h.
+// The calendar pages (08h) are measured here too.
 // The page sits inside the old shell, so 960px is the narrowest it can be measured. This scenario ends in a group
 // window, so it must run last.
 const WIDTHS = [1400, 960]
@@ -35,6 +35,15 @@ export default {
         if ((await tags()).includes('港口')) throw new Error('the subject was not removed')
       })
       await ctx.check(`project-metadata@${label}`)
+      await ctx.go('settings/project')
+      await ctx.waitFor(async () => (await ctx.session.findAll('#calendar-list-title')).length > 0, 'the calendar list')
+      await ctx.step(`settings scopes: a ruleset can be selected for a date test at ${label}px`, async () => {
+        await ctx.session.execute(`document.querySelector('.nl-ruleset-card button')?.click()`)
+        await ctx.sleep(300)
+        const form = await ctx.session.execute(`return !!document.getElementById('tester-year')`)
+        if (!form) throw new Error('the date tester did not open')
+      })
+      await ctx.check(`project-calendar@${label}`)
     }
     // A group window: open it from the projects page, as a person would.
     await ctx.step('settings scopes: open the group from the projects page', async () => {
@@ -56,6 +65,9 @@ export default {
         await ctx.sleep(600)
         await ctx.check(`group-${page}@${label}`)
       }
+      await ctx.go('group/settings')
+      await ctx.waitFor(async () => (await ctx.session.findAll('#calendar-list-title')).length > 0, 'the group calendar list')
+      await ctx.check(`group-calendar@${label}`)
     }
   },
 }

@@ -7,11 +7,15 @@ import { useCalendarStore } from '@/stores/calendar'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
 import { useToastStore } from '@/stores/toast'
-import SettingsCard from '../SettingsCard.vue'
 import RulesetCard from './RulesetCard.vue'
 import RulesetEditor from './RulesetEditor.vue'
 import RulesetTester from './RulesetTester.vue'
 import { blankDraft, draftFrom, toInput, validateDraft, type DraftErrors, type RulesetDraft } from './rulesetDraft'
+import UiButton from '@/ui/UiButton.vue'
+import UiGrid from '@/ui/UiGrid.vue'
+import UiPanel from '@/ui/UiPanel.vue'
+import UiRows from '@/ui/UiRows.vue'
+import UiStack from '@/ui/UiStack.vue'
 
 /** The origin this window owns. */
 type OwnOrigin = 'project' | 'group'
@@ -167,83 +171,50 @@ defineExpose({ save, revert, dirty, saving })
 
 <template>
   <div class="nl-calendar-settings">
-    <div class="nl-calendar-settings__grid">
-      <SettingsCard
+    <UiGrid>
+      <UiPanel
         heading-id="calendar-list-title"
         :title="label('曆法', 'Calendar')"
         :subtitle="label('專案可用的曆法。內建與群組曆法唯讀。', 'Rulesets this project can use. Built-in and group rulesets are read-only.')"
       >
-        <ul class="nl-calendar-settings__list" :aria-label="label('曆法列表', 'Rulesets')">
-          <li v-for="ruleset in calendar.rulesets" :key="ruleset.id">
-            <RulesetCard
-              :ruleset="ruleset"
-              :editable="isOwn(ruleset)"
-              :can-move-up="ownIndex(ruleset) > 0"
-              :can-move-down="ownIndex(ruleset) >= 0 && ownIndex(ruleset) < owned.length - 1"
-              :selected="selectedId === ruleset.id"
-              @test="toggleTest(ruleset)"
-              @edit="startEdit(ruleset)"
-              @delete="remove(ruleset)"
-              @move="(delta) => move(ruleset, delta)"
-            />
-          </li>
-        </ul>
-        <div>
-          <button type="button" class="nl-btn nl-btn--sm nl-btn--secondary" @click="startCreate">
-            {{ label('新增曆法', 'New ruleset') }}
-          </button>
-        </div>
-      </SettingsCard>
+        <UiStack>
+          <UiRows :aria-label="label('曆法列表', 'Rulesets')">
+            <li v-for="ruleset in calendar.rulesets" :key="ruleset.id">
+              <RulesetCard
+                :ruleset="ruleset"
+                :editable="isOwn(ruleset)"
+                :can-move-up="ownIndex(ruleset) > 0"
+                :can-move-down="ownIndex(ruleset) >= 0 && ownIndex(ruleset) < owned.length - 1"
+                :selected="selectedId === ruleset.id"
+                @test="toggleTest(ruleset)"
+                @edit="startEdit(ruleset)"
+                @delete="remove(ruleset)"
+                @move="(delta) => move(ruleset, delta)"
+              />
+            </li>
+          </UiRows>
+          <div><UiButton @click="startCreate">{{ label('新增曆法', 'New ruleset') }}</UiButton></div>
+        </UiStack>
+      </UiPanel>
 
-      <div class="nl-calendar-settings__side">
-        <SettingsCard
+      <UiStack>
+        <UiPanel
           v-if="draft"
           heading-id="calendar-editor-title"
           :title="editorTitle"
           :subtitle="label('名稱、每日時數、每時分數與月份順序。', 'Name, hours per day, minutes per hour and the month order.')"
         >
           <RulesetEditor v-model="draft" :errors="errors" :year-hours="editing?.yearHours ?? null" />
-        </SettingsCard>
+        </UiPanel>
 
-        <SettingsCard
+        <UiPanel
           heading-id="calendar-test-title"
           :title="label('測試日期', 'Test a date')"
           :subtitle="label('未填的部分不檢查。測試使用已儲存的曆法。', 'Empty parts are not checked. Tests use the saved ruleset.')"
         >
           <RulesetTester :ruleset="selected" />
-        </SettingsCard>
-      </div>
-    </div>
+        </UiPanel>
+      </UiStack>
+    </UiGrid>
   </div>
 </template>
-
-<style scoped>
-.nl-calendar-settings__grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  align-items: start;
-}
-
-.nl-calendar-settings__side {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-}
-
-.nl-calendar-settings__list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-@media (max-width: 960px) {
-  .nl-calendar-settings__grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-</style>

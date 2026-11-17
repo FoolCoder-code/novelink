@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, FolderOpen, Info, LoaderCircle, Minus, PanelLeft, PanelRight, Plus, Search, X } from 'lucide-vue-next'
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, FolderOpen, Info, LoaderCircle, Minus, PanelLeft, PanelRight, Pencil, Plus, Search, Trash2, X } from 'lucide-vue-next'
 
 /** One stroke weight for every icon, so none looks heavier than its neighbour. */
 export const ICON_STROKE = 1.5
@@ -16,6 +16,10 @@ export const ICONS = {
   'chevron-right': ChevronRight,
   'chevron-down': ChevronDown,
   more: Ellipsis,
+  'arrow-up': ArrowUp,
+  'arrow-down': ArrowDown,
+  pencil: Pencil,
+  trash: Trash2,
   'folder-open': FolderOpen,
   info: Info,
   loader: LoaderCircle,

@@ -119,6 +119,6 @@ describe('CalendarSettingsView', () => {
 
   it('keeps exactly one primary button in the header', async () => {
     const wrapper = await mountView('group')
-    expect(header(wrapper).findAll('.nl-btn--primary')).toHaveLength(1)
+    expect(header(wrapper).findAll('[data-ui="button:primary"]')).toHaveLength(1)
   })
 })

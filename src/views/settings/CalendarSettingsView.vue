@@ -4,6 +4,7 @@ import CalendarSettings from '@/components/settings/calendar/CalendarSettings.vu
 import SettingsLayout from '@/components/settings/SettingsLayout.vue'
 import { useLabel } from '@/i18n/label'
 import { groupSettingsNav } from './groupSettingsNav'
+import UiButton from '@/ui/UiButton.vue'
 
 /** Project and group settings share this page. The route passes which window owns the rulesets. */
 const props = defineProps<{ own: 'project' | 'group' }>()
@@ -32,12 +33,10 @@ const items = computed(() =>
 <template>
   <SettingsLayout :nav-title="navTitle" :title="title" :items="items">
     <template #actions>
-      <button type="button" class="nl-btn nl-btn--secondary" :disabled="!dirty || saving" @click="section?.revert()">
-        {{ label('還原', 'Revert') }}
-      </button>
-      <button type="button" class="nl-btn nl-btn--primary" :disabled="!dirty || saving" @click="section?.save()">
+      <UiButton :disabled="!dirty || saving" @click="section?.revert()">{{ label('還原', 'Revert') }}</UiButton>
+      <UiButton variant="primary" :disabled="!dirty || saving" @click="section?.save()">
         {{ saving ? label('儲存中…', 'Saving…') : label('儲存', 'Save') }}
-      </button>
+      </UiButton>
     </template>
     <CalendarSettings ref="section" :own="own" />
   </SettingsLayout>

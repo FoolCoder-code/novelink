@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ArrowDown, ArrowUp, Pencil, Trash2 } from 'lucide-vue-next'
 import type { EffectiveRuleset } from '@/api/calendar'
 import { useLabel } from '@/i18n/label'
 import { originText } from './text'
+import UiButton from '@/ui/UiButton.vue'
+import UiIcon from '@/ui/UiIcon.vue'
+import UiIconButton from '@/ui/UiIconButton.vue'
+import UiTag from '@/ui/UiTag.vue'
 
 const props = defineProps<{
   ruleset: EffectiveRuleset
@@ -38,28 +41,16 @@ const summary = computed(() => {
   <article class="nl-ruleset-card" :class="{ 'nl-ruleset-card--selected': selected }" :aria-labelledby="`ruleset-${ruleset.id}`">
     <div class="nl-ruleset-card__head">
       <h3 :id="`ruleset-${ruleset.id}`" class="nl-ruleset-card__name">{{ ruleset.name }}</h3>
-      <span class="nl-tag">{{ tag }}</span>
+      <UiTag>{{ tag }}</UiTag>
     </div>
     <p class="nl-ruleset-card__meta">{{ summary }}</p>
     <div class="nl-ruleset-card__actions">
-      <button type="button" class="nl-btn nl-btn--sm nl-btn--secondary" :aria-pressed="selected" @click="emit('test')">
-        {{ label('測試日期', 'Test a date') }}
-      </button>
+      <UiButton :aria-pressed="selected" @click="emit('test')">{{ label('測試日期', 'Test a date') }}</UiButton>
       <template v-if="editable">
-        <button type="button" class="nl-btn nl-btn--sm nl-btn--ghost" :disabled="!canMoveUp" :aria-label="label('上移', 'Move up')" @click="emit('move', -1)">
-          <ArrowUp aria-hidden="true" />
-        </button>
-        <button type="button" class="nl-btn nl-btn--sm nl-btn--ghost" :disabled="!canMoveDown" :aria-label="label('下移', 'Move down')" @click="emit('move', 1)">
-          <ArrowDown aria-hidden="true" />
-        </button>
-        <button type="button" class="nl-btn nl-btn--sm nl-btn--ghost" @click="emit('edit')">
-          <Pencil aria-hidden="true" />
-          {{ label('編輯', 'Edit') }}
-        </button>
-        <button type="button" class="nl-btn nl-btn--sm nl-btn--ghost" @click="emit('delete')">
-          <Trash2 aria-hidden="true" />
-          {{ label('刪除', 'Delete') }}
-        </button>
+        <UiIconButton icon="arrow-up" :disabled="!canMoveUp" :label="label('上移', 'Move up')" @click="emit('move', -1)" />
+        <UiIconButton icon="arrow-down" :disabled="!canMoveDown" :label="label('下移', 'Move down')" @click="emit('move', 1)" />
+        <UiButton variant="ghost" @click="emit('edit')"><UiIcon name="pencil" />{{ label('編輯', 'Edit') }}</UiButton>
+        <UiButton variant="ghost" @click="emit('delete')"><UiIcon name="trash" />{{ label('刪除', 'Delete') }}</UiButton>
       </template>
       <span v-else class="nl-help">{{ label('唯讀', 'Read-only') }}</span>
     </div>
@@ -70,48 +61,19 @@ const summary = computed(() => {
 .nl-ruleset-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  background: var(--surface-0);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  gap: var(--cat-space-2);
+  padding: var(--cat-space-3);
+  border: 1px solid var(--cat-line);
+  border-radius: var(--cat-radius);
+  background: var(--cat-bg);
 }
 
-.nl-ruleset-card--selected {
-  border-color: var(--accent);
-}
+/* The chosen card is told by a heavier, inked frame, not by a hue alone. */
+.nl-ruleset-card--selected { border: 2px solid var(--cat-ink); padding: calc(var(--cat-space-3) - 1px); }
 
-.nl-ruleset-card__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.nl-ruleset-card__name {
-  margin: 0;
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.nl-ruleset-card__meta {
-  margin: 0;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--ink-muted);
-}
-
-.nl-ruleset-card__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.nl-ruleset-card__actions svg {
-  width: 14px;
-  height: 14px;
-}
+.nl-ruleset-card__head { display: flex; align-items: center; justify-content: space-between; gap: var(--cat-space-2); }
+.nl-ruleset-card__name { min-width: 0; margin: 0; font: 700 var(--cat-text-md) / 1.3 var(--cat-font-sans); overflow-wrap: anywhere; }
+.nl-ruleset-card__meta { margin: 0; color: var(--cat-sub); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-mono); }
+.nl-ruleset-card__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cat-space-2); }
+.nl-help { color: var(--cat-sub); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-sans); }
 </style>

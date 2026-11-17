@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ArrowDown, ArrowUp, Trash2 } from 'lucide-vue-next'
 import { useLabel } from '@/i18n/label'
 import { parseCount, type DraftErrors, type RulesetDraft } from './rulesetDraft'
+import UiButton from '@/ui/UiButton.vue'
+import UiField from '@/ui/UiField.vue'
+import UiIconButton from '@/ui/UiIconButton.vue'
+import UiInput from '@/ui/UiInput.vue'
 
 const model = defineModel<RulesetDraft>({ required: true })
 const props = defineProps<{
@@ -38,67 +41,53 @@ function moveMonth(index: number, delta: -1 | 1) {
 
 <template>
   <div class="nl-ruleset-editor">
-    <div class="nl-field nl-ruleset-editor__field">
-      <label class="nl-label" for="ruleset-name">{{ label('曆法名稱', 'Name') }}</label>
-      <input
-        id="ruleset-name"
-        v-model="model.name"
-        class="nl-input"
-        type="text"
-        :aria-invalid="errors.has('name')"
-      />
-    </div>
+    <UiField :label="label('曆法名稱', 'Name')" for="ruleset-name" :invalid="errors.has('name')">
+      <UiInput id="ruleset-name" v-model="model.name" type="text" :invalid="errors.has('name')" />
+    </UiField>
 
     <div class="nl-ruleset-editor__counts">
-      <div class="nl-field nl-ruleset-editor__field">
-        <label class="nl-label" for="ruleset-offset">{{ label('偏移(小時)', 'Offset (hours)') }}</label>
-        <input
-          id="ruleset-offset"
-          class="nl-input"
-          type="number"
-          step="1"
-          :value="model.offsetHours ?? ''"
-          :aria-invalid="errors.has('offsetHours')"
-          @input="model.offsetHours = readCount($event)"
-        />
-      </div>
-      <div class="nl-field nl-ruleset-editor__field">
-        <span id="ruleset-year-hours" class="nl-label">{{ label('每年總時數', 'Hours per year') }}</span>
+        <UiField :label="label('偏移(小時)', 'Offset (hours)')" for="ruleset-offset" :invalid="errors.has('offsetHours')">
+          <UiInput
+            id="ruleset-offset"
+            type="number"
+            step="1"
+            :model-value="String(model.offsetHours ?? '')"
+            :invalid="errors.has('offsetHours')"
+            @input="model.offsetHours = readCount($event)"
+          />
+        </UiField>
+      <UiField :label="label('每年總時數', 'Hours per year')" label-id="ruleset-year-hours">
         <output class="nl-ruleset-editor__year" aria-labelledby="ruleset-year-hours">{{ yearHoursText }}</output>
-      </div>
+      </UiField>
     </div>
 
     <div class="nl-ruleset-editor__counts">
-      <div class="nl-field nl-ruleset-editor__field">
-        <label class="nl-label" for="ruleset-hours">{{ label('每日小時', 'Hours per day') }}</label>
-        <input
-          id="ruleset-hours"
-          class="nl-input"
-          type="number"
-          min="1"
-          step="1"
-          :value="model.hoursPerDay ?? ''"
-          :aria-invalid="errors.has('hoursPerDay')"
-          @input="model.hoursPerDay = readCount($event)"
-        />
-      </div>
-      <div class="nl-field nl-ruleset-editor__field">
-        <label class="nl-label" for="ruleset-minutes">{{ label('每時分鐘', 'Minutes per hour') }}</label>
-        <input
-          id="ruleset-minutes"
-          class="nl-input"
-          type="number"
-          min="1"
-          step="1"
-          :value="model.minutesPerHour ?? ''"
-          :aria-invalid="errors.has('minutesPerHour')"
-          @input="model.minutesPerHour = readCount($event)"
-        />
-      </div>
+        <UiField :label="label('每日小時', 'Hours per day')" for="ruleset-hours" :invalid="errors.has('hoursPerDay')">
+          <UiInput
+            id="ruleset-hours"
+            type="number"
+            min="1"
+            step="1"
+            :model-value="String(model.hoursPerDay ?? '')"
+            :invalid="errors.has('hoursPerDay')"
+            @input="model.hoursPerDay = readCount($event)"
+          />
+        </UiField>
+        <UiField :label="label('每時分鐘', 'Minutes per hour')" for="ruleset-minutes" :invalid="errors.has('minutesPerHour')">
+          <UiInput
+            id="ruleset-minutes"
+            type="number"
+            min="1"
+            step="1"
+            :model-value="String(model.minutesPerHour ?? '')"
+            :invalid="errors.has('minutesPerHour')"
+            @input="model.minutesPerHour = readCount($event)"
+          />
+        </UiField>
     </div>
 
     <section class="nl-ruleset-editor__months" aria-labelledby="ruleset-months-title">
-      <h4 id="ruleset-months-title" class="nl-label">{{ label('月份', 'Months') }}</h4>
+      <h4 id="ruleset-months-title" class="nl-ruleset-editor__title">{{ label('月份', 'Months') }}</h4>
       <p class="nl-help">
         {{
           label(
@@ -109,124 +98,41 @@ function moveMonth(index: number, delta: -1 | 1) {
       </p>
       <ol class="nl-ruleset-editor__list" :class="{ 'nl-ruleset-editor__list--error': errors.has('months') }">
         <li v-for="(month, index) in model.months" :key="index" class="nl-ruleset-editor__row">
-          <input
+          <UiInput
             v-model="month.name"
-            class="nl-input"
             type="text"
             :aria-label="label(`第 ${index + 1} 月名稱`, `Month ${index + 1} name`)"
-            :aria-invalid="errors.has(`month.name.${index}`)"
+            :invalid="errors.has(`month.name.${index}`)"
           />
-          <input
-            class="nl-input nl-ruleset-editor__days"
+          <UiInput
+            class="nl-ruleset-editor__days"
             type="number"
             min="1"
             step="1"
-            :value="month.days ?? ''"
+            :model-value="String(month.days ?? '')"
             :aria-label="label(`第 ${index + 1} 月天數`, `Month ${index + 1} days`)"
-            :aria-invalid="errors.has(`month.days.${index}`)"
+            :invalid="errors.has(`month.days.${index}`)"
             @input="month.days = readCount($event)"
           />
-          <button
-            type="button"
-            class="nl-btn nl-btn--xs nl-btn--ghost"
-            :disabled="index === 0"
-            :aria-label="label('上移', 'Move up')"
-            @click="moveMonth(index, -1)"
-          >
-            <ArrowUp aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            class="nl-btn nl-btn--xs nl-btn--ghost"
-            :disabled="index === model.months.length - 1"
-            :aria-label="label('下移', 'Move down')"
-            @click="moveMonth(index, 1)"
-          >
-            <ArrowDown aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            class="nl-btn nl-btn--xs nl-btn--ghost"
-            :aria-label="label(`移除第 ${index + 1} 月`, `Remove month ${index + 1}`)"
-            @click="removeMonth(index)"
-          >
-            <Trash2 aria-hidden="true" />
-          </button>
+          <UiIconButton icon="arrow-up" :disabled="index === 0" :label="label('上移', 'Move up')" @click="moveMonth(index, -1)" />
+          <UiIconButton icon="arrow-down" :disabled="index === model.months.length - 1" :label="label('下移', 'Move down')" @click="moveMonth(index, 1)" />
+          <UiIconButton icon="trash" :label="label(`移除第 ${index + 1} 月`, `Remove month ${index + 1}`)" @click="removeMonth(index)" />
         </li>
       </ol>
-      <button type="button" class="nl-btn nl-btn--sm nl-btn--secondary" @click="addMonth">
-        {{ label('新增月份', 'Add month') }}
-      </button>
+      <div><UiButton @click="addMonth">{{ label('新增月份', 'Add month') }}</UiButton></div>
     </section>
   </div>
 </template>
 
 <style scoped>
-.nl-ruleset-editor {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.nl-ruleset-editor__field {
-  width: 100%;
-}
-
-.nl-ruleset-editor__counts {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.nl-ruleset-editor__months {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.nl-ruleset-editor__months h4 {
-  margin: 0;
-}
-
-.nl-ruleset-editor__list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0;
-  padding: 4px;
-  border-radius: var(--radius-md);
-  list-style: none;
-}
-
-.nl-ruleset-editor__list--error {
-  box-shadow: inset 0 0 0 1px var(--danger);
-}
-
-.nl-ruleset-editor__row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 80px repeat(3, auto);
-  align-items: center;
-  gap: 4px;
-}
-
-.nl-ruleset-editor__days {
-  font-family: var(--font-mono);
-  font-size: 11px;
-}
-
-.nl-ruleset-editor__year {
-  min-height: var(--control-md);
-  display: flex;
-  align-items: center;
-  font-variant-numeric: tabular-nums;
-}
-
-.nl-ruleset-editor .nl-input[aria-invalid='true'] {
-  border-color: var(--danger);
-}
-
-.nl-ruleset-editor svg {
-  width: 14px;
-  height: 14px;
-}
+.nl-ruleset-editor { display: flex; flex-direction: column; gap: var(--cat-space-3); }
+.nl-ruleset-editor__counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--cat-space-3); }
+.nl-ruleset-editor__months { display: flex; flex-direction: column; gap: var(--cat-space-2); }
+.nl-ruleset-editor__title { margin: 0; font: 700 var(--cat-text-md) / 1.3 var(--cat-font-sans); }
+.nl-ruleset-editor__list { display: flex; flex-direction: column; gap: var(--cat-space-2); margin: 0; padding: var(--cat-space-1); list-style: none; }
+.nl-ruleset-editor__list--error { outline: 1px dashed var(--cat-danger); }
+.nl-ruleset-editor__row { display: grid; grid-template-columns: minmax(0, 1fr) 80px repeat(3, auto); align-items: center; gap: var(--cat-space-1); }
+.nl-ruleset-editor__days { font-family: var(--cat-font-mono); }
+.nl-ruleset-editor__year { display: flex; align-items: center; min-height: var(--cat-control-h); font-family: var(--cat-font-mono); font-variant-numeric: tabular-nums; }
+.nl-help { margin: 0; color: var(--cat-sub); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-sans); }
 </style>

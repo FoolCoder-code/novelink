@@ -4,6 +4,9 @@ import { validateDatetime, type DateTimeParts, type EffectiveRuleset, type Viola
 import { useLabel } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
 import { violationText } from './text'
+import UiButton from '@/ui/UiButton.vue'
+import UiField from '@/ui/UiField.vue'
+import UiInput from '@/ui/UiInput.vue'
 
 type PartKey = 'year' | 'month' | 'day' | 'hour' | 'minute'
 
@@ -69,18 +72,10 @@ async function check() {
 
     <template v-else>
       <form class="nl-ruleset-tester__form" @submit.prevent="check">
-        <div v-for="part in parts" :key="part.key" class="nl-field nl-ruleset-tester__field">
-          <label class="nl-label" :for="`tester-${part.key}`">{{ part.text }}</label>
-          <input
-            :id="`tester-${part.key}`"
-            v-model="raw[part.key]"
-            class="nl-input"
-            type="text"
-            inputmode="numeric"
-            :aria-invalid="invalid.has(part.key)"
-          />
-        </div>
-        <button type="submit" class="nl-btn nl-btn--sm nl-btn--secondary">{{ label('檢查', 'Check') }}</button>
+        <UiField v-for="part in parts" :key="part.key" :label="part.text" :for="`tester-${part.key}`" :invalid="invalid.has(part.key)">
+          <UiInput :id="`tester-${part.key}`" v-model="raw[part.key]" type="text" inputmode="numeric" :invalid="invalid.has(part.key)" />
+        </UiField>
+        <UiButton type="submit">{{ label('檢查', 'Check') }}</UiButton>
       </form>
 
       <div class="nl-ruleset-tester__result" role="status" aria-live="polite">
@@ -94,47 +89,10 @@ async function check() {
 </template>
 
 <style scoped>
-.nl-ruleset-tester {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.nl-ruleset-tester__form {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: end;
-  gap: 8px 12px;
-}
-
-.nl-ruleset-tester__field {
-  width: 100%;
-}
-
-.nl-ruleset-tester__form .nl-btn {
-  justify-self: start;
-}
-
-.nl-ruleset-tester .nl-input[aria-invalid='true'] {
-  border-color: var(--danger);
-}
-
-.nl-ruleset-tester__valid {
-  margin: 0;
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.nl-ruleset-tester__list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding-left: 18px;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--danger);
-}
+.nl-ruleset-tester { display: flex; flex-direction: column; gap: var(--cat-space-3); }
+.nl-ruleset-tester__form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: var(--cat-space-2) var(--cat-space-3); }
+.nl-ruleset-tester__form > [data-ui='button:secondary'] { justify-self: start; }
+.nl-ruleset-tester__valid { margin: 0; font-weight: 700; }
+.nl-ruleset-tester__list { display: flex; flex-direction: column; gap: var(--cat-space-1); margin: 0; padding-left: var(--cat-space-4); color: var(--cat-danger); }
+.nl-help { margin: 0; color: var(--cat-sub); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-sans); }
 </style>
