@@ -4,7 +4,8 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { createStack, OUT, ROOT, sleep, targetDir } from './stack.mjs'
+import { createStack, OUT, ROOT, sleep, targetDir, VITE_PORT } from './stack.mjs'
+import { devConfigPatch } from '../../src/e2e/devConfig.ts'
 import { openSession } from './webdriver.mjs'
 import { createContext } from './ui-context.mjs'
 import selftest from './scenarios/selftest.mjs'
@@ -23,7 +24,10 @@ const app = join(uiTarget, 'debug', 'novelink')
 
 function buildDev() {
   const started = Date.now()
-  const res = spawnSync('cargo', ['build', '--manifest-path', join(ROOT, 'src-tauri', 'Cargo.toml'), '--target-dir', uiTarget], { stdio: 'inherit' })
+  // The binary is built to load this runner's own Vite port, not the one `pnpm tauri dev` uses.
+  const config = JSON.parse(readFileSync(join(ROOT, 'src-tauri', 'tauri.conf.json'), 'utf8'))
+  const env = { ...process.env, TAURI_CONFIG: JSON.stringify(devConfigPatch(config, VITE_PORT)) }
+  const res = spawnSync('cargo', ['build', '--manifest-path', join(ROOT, 'src-tauri', 'Cargo.toml'), '--target-dir', uiTarget], { stdio: 'inherit', env })
   console.log(`dev build: ${Math.round((Date.now() - started) / 1000)}s`)
   return res.status === 0
 }
@@ -50,6 +54,11 @@ async function main() {
       const session = await openSession(stack.driverUrl, app)
       try {
         await sleep(3000)
+        // A binary built for another port would load someone else's dev server.
+        const href = await session.execute('return location.href')
+        if (!String(href).startsWith(`http://localhost:${VITE_PORT}`)) {
+          throw new Error(`the dev binary loaded ${href}, not port ${VITE_PORT}; rebuild without --skip-build`)
+        }
         const ctx = createContext({ session, outDir, minWidth })
         await selftest.run(ctx)
         if (ctx.steps.every((s) => s.ok)) {

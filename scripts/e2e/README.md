@@ -42,7 +42,7 @@ pnpm e2e:ui -- --only pages      # one scenario
 ```
 
 - The dev binary builds into `<target>/ui`, so it never overwrites the `pnpm e2e` binary. The first build compiles everything.
-- Port 1420 must be free. Stop `pnpm tauri dev` first.
+- Vite runs on port 1421 (`E2E_VITE_PORT` changes it) and the dev binary is built to load it, so the runner and `pnpm tauri dev` (port 1420) can run at the same time. After a `--skip-build` the runner checks the window really loaded its own port.
 - A scenario is `scenarios/<name>.mjs` with `name` and `run(ctx)`. `ctx` has `go`, `click(text)`, `type`, `press`, `resize`, `shot`, `measure` and `check(label)`. Find controls by text, role or aria-label, never by a styling class.
 - `check` measures every text and control element and fails on content cut by the edge of its box, a page that scrolls sideways, and a single-line control whose text wraps. Elements fully outside their box count as hidden. A box the user moves, such as a timeline axis, carries `data-pannable`; content cut by it is reachable, like content in a scroll box. There is no allow list.
 - `scenarios/gallery.mjs` opens the development gallery (`#/dev/ui`, dev server only), checks the bundled fonts load, and runs the layout checks in both themes at several widths.

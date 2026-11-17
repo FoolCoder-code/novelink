@@ -12,7 +12,8 @@ export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 export const OUT = join(ROOT, 'scripts', 'e2e', 'out')
 export const DRIVER_PORT = 4444
 export const NATIVE_PORT = 4445
-export const VITE_PORT = 1420
+/** The runner's own Vite port, so it never meets `pnpm tauri dev` on 1420. */
+export const VITE_PORT = Number(process.env.E2E_VITE_PORT) || 1421
 const MARKER = 'NOVELINK_E2E_RUN'
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 
@@ -148,9 +149,9 @@ export async function createStack({ outDir = OUT } = {}) {
       // Vite listens on ::1, so a bind test on 127.0.0.1 misses a running one. Ask it instead of binding.
       const answers = () => fetch(`http://localhost:${VITE_PORT}/`).then((res) => res.ok, () => false)
       if ((await answers()) || !(await portFree(VITE_PORT))) {
-        return `port ${VITE_PORT} is taken, probably by "pnpm tauri dev"; stop it first`
+        return `port ${VITE_PORT} is taken by another process; stop it or set E2E_VITE_PORT`
       }
-      const vite = spawnLogged('pnpm', ['--config.verify-deps-before-run=false', 'dev'], 'vite.log')
+      const vite = spawnLogged('pnpm', ['--config.verify-deps-before-run=false', 'dev', '--port', String(VITE_PORT)], 'vite.log')
       // Our own child must be the one answering, never someone else's server.
       const ready = await waitFor(async () => vite.exitCode === null && (await answers()), 60_000)
       return ready ? null : `vite did not start on :${VITE_PORT} within 60s, see vite.log`
