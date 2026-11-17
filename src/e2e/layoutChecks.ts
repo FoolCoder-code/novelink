@@ -105,17 +105,92 @@ export function layoutFaults(facts: PageFacts): Fault[] {
     if (crossed.length > 0) faults.push({ check: 'outside', id: el.id, detail: `outside its box: ${crossed.join(', ')}` })
     if (el.singleLine && el.lines > 1) faults.push({ check: 'wrap', id: el.id, detail: `wraps onto ${el.lines} lines` })
   }
+  faults.push(...overlapFaults(facts.elements), ...sameKindFaults(facts.components ?? []))
   return faults
 }
 
+/** What is compared inside one kind and size, with the tolerance for each. */
+const SAME_KIND_METRICS: ReadonlyArray<readonly [keyof ComponentFact, number]> = [
+  ['height', 1],
+  ['paddingLeft', 1],
+  ['paddingRight', 1],
+  ['paddingTop', 1],
+  ['paddingBottom', 1],
+  ['fontSize', 0.1],
+  ['radius', 0.5],
+]
+
+/** The value most components share; the first one seen wins a tie. */
+function majority(values: readonly number[], tolerance: number): number {
+  let best = values[0]
+  let bestCount = 0
+  for (const candidate of values) {
+    const count = values.filter((v) => Math.abs(v - candidate) <= tolerance).length
+    if (count > bestCount) {
+      best = candidate
+      bestCount = count
+    }
+  }
+  return best
+}
+
 /** Components of one kind and size that differ in height, padding, font size or radius. */
-export function sameKindFaults(_components: readonly ComponentFact[]): Fault[] {
-  return []
+export function sameKindFaults(components: readonly ComponentFact[]): Fault[] {
+  const groups = new Map<string, ComponentFact[]>()
+  for (const c of components) groups.set(`${c.kind}|${c.size}`, [...(groups.get(`${c.kind}|${c.size}`) ?? []), c])
+  const found = new Map<ComponentFact, string[]>()
+  for (const group of groups.values()) {
+    if (group.length < 2) continue
+    for (const [metric, tolerance] of SAME_KIND_METRICS) {
+      const reference = majority(group.map((c) => c[metric] as number), tolerance)
+      for (const c of group) {
+        const value = c[metric] as number
+        if (Math.abs(value - reference) > tolerance) found.set(c, [...(found.get(c) ?? []), `${metric} ${value} (others ${reference})`])
+      }
+    }
+  }
+  return components.flatMap((c) => {
+    const diffs = found.get(c)
+    return diffs ? [{ check: 'same-kind' as const, id: c.id, detail: `differs from other ${c.kind}s in ${diffs.join(', ')}` }] : []
+  })
+}
+
+function intersectionArea(a: Rect, b: Rect): number {
+  const width = Math.min(a.right, b.right) - Math.max(a.left, b.left)
+  const height = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)
+  return width > 0 && height > 0 ? width * height : 0
+}
+
+const area = (r: Rect) => (r.right - r.left) * (r.bottom - r.top)
+
+/** Two text boxes collide when they share at least 4px² and a fifth of the smaller box. */
+function textsCollide(a: readonly Rect[], b: readonly Rect[]): boolean {
+  return a.some((p) => b.some((q) => {
+    const shared = intersectionArea(p, q)
+    return shared >= 4 && shared >= 0.2 * Math.min(area(p), area(q))
+  }))
+}
+
+function related(a: ElementFact, b: ElementFact): boolean {
+  return (a.nid !== undefined && !!b.ancestors?.includes(a.nid)) || (b.nid !== undefined && !!a.ancestors?.includes(b.nid))
 }
 
 /** Overlaps that look wrong: text over text, and a control that something unrelated covers. */
-export function overlapFaults(_elements: readonly ElementFact[]): Fault[] {
-  return []
+export function overlapFaults(elements: readonly ElementFact[]): Fault[] {
+  const faults: Fault[] = []
+  const withText = elements.filter((e) => !e.layered && e.texts && e.texts.length > 0)
+  for (let i = 0; i < withText.length; i++) {
+    for (let j = i + 1; j < withText.length; j++) {
+      const a = withText[i]
+      const b = withText[j]
+      if (related(a, b) || !textsCollide(a.texts!, b.texts!)) continue
+      faults.push({ check: 'overlap', id: `${a.id} / ${b.id}`, detail: 'their text collides' })
+    }
+  }
+  for (const e of elements) {
+    if (e.control && !e.layered && e.coveredBy) faults.push({ check: 'overlap', id: e.id, detail: `is covered by ${e.coveredBy}` })
+  }
+  return faults
 }
 
 /** One line per fault for the first `max`, then a count of the rest. */
