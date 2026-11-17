@@ -146,6 +146,18 @@ function dbRoutes(prefix: string): RouteRecordRaw[] {
   ]
 }
 
+/** Pages that exist only while developing. A production build leaves them out. */
+function devRoutes(): RouteRecordRaw[] {
+  if (!import.meta.env.DEV) return []
+  return [
+    {
+      path: '/dev/ui',
+      component: () => import('@/ui/UiGallery.vue'),
+      meta: titledMeta(() => useLabel()('介面元件庫', 'UI gallery'), { public: true }),
+    },
+  ]
+}
+
 export function createAppRouter(history: RouterHistory = createWebHashHistory()) {
   const router = createRouter({
     history,
@@ -205,6 +217,7 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
       ...timelineRoutes(),
       ...graphRoutes(),
       ...stubRoutes(),
+      ...devRoutes(),
     ],
   })
 
