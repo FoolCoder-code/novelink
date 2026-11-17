@@ -1,3 +1,19 @@
-export const ICON_STROKE = 0
-export const ICONS: Record<string, never> = {}
-export type IconName = string
+import { Check, ChevronDown, ChevronLeft, ChevronRight, LoaderCircle, Minus, Plus, Search, X } from 'lucide-vue-next'
+
+/** One stroke weight for every icon, so none looks heavier than its neighbour. */
+export const ICON_STROKE = 1.5
+
+/** The icons the design uses. Code refers to them by these names; add an icon here before using it. */
+export const ICONS = {
+  check: Check,
+  close: X,
+  plus: Plus,
+  minus: Minus,
+  search: Search,
+  'chevron-left': ChevronLeft,
+  'chevron-right': ChevronRight,
+  'chevron-down': ChevronDown,
+  loader: LoaderCircle,
+} as const
+
+export type IconName = keyof typeof ICONS
