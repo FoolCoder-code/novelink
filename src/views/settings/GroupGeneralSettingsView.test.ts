@@ -49,7 +49,7 @@ async function mountView() {
 }
 
 function button(wrapper: ReturnType<typeof mount>, text: string) {
-  return wrapper.find('.nl-settings-layout__actions').findAll('button').find((item) => item.text().includes(text))!
+  return wrapper.find('[data-ui="side-frame-actions"]').findAll('button').find((item) => item.text().includes(text))!
 }
 
 function input(wrapper: ReturnType<typeof mount>, id: string) {
@@ -60,7 +60,7 @@ describe('GroupGeneralSettingsView', () => {
   it('shows the group header, the group sub-nav and the stored fields', async () => {
     const wrapper = await mountView()
     expect(wrapper.find('h1').text()).toBe('群組設定 · 灰港宇宙 Group settings · 灰港宇宙')
-    const links = wrapper.findAll('.nl-settings-layout__list a')
+    const links = wrapper.findAll('[data-ui="side-frame-nav"] > [data-ui="side-links"] a')
     expect(links.map((link) => link.text())).toEqual(['曆法 Calendar', '一般 General', '成員專案 Members'])
     expect(links.map((link) => link.attributes('href'))).toEqual([
       '/group/settings',

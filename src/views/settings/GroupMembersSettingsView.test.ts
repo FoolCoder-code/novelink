@@ -48,7 +48,7 @@ describe('GroupMembersSettingsView', () => {
     const wrapper = await mountWith([ann])
     expect(call).toHaveBeenCalledWith('group_settings_get')
     expect(wrapper.find('h1').text()).toBe('群組設定 · 成員專案 Group settings · Members')
-    expect(wrapper.findAll('.nl-settings-layout__list a').map((link) => link.text())).toEqual([
+    expect(wrapper.findAll('[data-ui="side-frame-nav"] > [data-ui="side-links"] a').map((link) => link.text())).toEqual([
       '曆法 Calendar',
       '一般 General',
       '成員專案 Members',
@@ -88,17 +88,17 @@ describe('GroupMembersSettingsView', () => {
   it('offers no add, remove or save actions', async () => {
     const wrapper = await mountWith([ann])
     expect(wrapper.findAll('button').filter((button) => /Save|Revert|Add|Remove|移出|加入/.test(button.text()))).toEqual([])
-    expect(wrapper.find('.nl-settings-layout__actions').findAll('button')).toEqual([])
+    expect(wrapper.find('[data-ui="side-frame-actions"]').findAll('button')).toEqual([])
   })
 
-  it('sorts by name with unnamed members last, then by path when the view bar switches', async () => {
+  it('sorts by name with unnamed members last, then by path when the sort select changes', async () => {
     const wrapper = await mountWith([gone, ann, zed])
     expect(rows(wrapper).map((row) => row.find('.nl-members__path').text())).toEqual([
       '/w/ann',
       '/a/zed',
       '/w/gone',
     ])
-    wrapper.findComponent({ name: 'ViewBar' }).vm.$emit('update:sort', 'path')
+    await wrapper.get('select[aria-label="排序 Sort"]').setValue('path')
     await flushPromises()
     expect(rows(wrapper).map((row) => row.find('.nl-members__path').text())).toEqual([
       '/a/zed',

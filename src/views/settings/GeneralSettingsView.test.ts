@@ -44,7 +44,7 @@ async function mountView() {
 }
 
 function button(wrapper: ReturnType<typeof mount>, text: string) {
-  return wrapper.findAll('.nl-settings-layout__actions button').find((item) => item.text().includes(text))!
+  return wrapper.findAll('[data-ui="side-frame-actions"] button').find((item) => item.text().includes(text))!
 }
 
 function field(wrapper: ReturnType<typeof mount>, selector: string) {
@@ -55,8 +55,8 @@ describe('GeneralSettingsView', () => {
   it('shows the project shell with all three sub-nav items and the general header', async () => {
     const wrapper = await mountView()
     expect(wrapper.find('h1').text()).toBe('專案設定 · 一般 Project settings · General')
-    expect(wrapper.find('.nl-settings-layout__nav-title').text()).toBe('專案設定 Project')
-    const links = wrapper.findAll('.nl-settings-layout__list a')
+    expect(wrapper.find('[data-ui="side-frame-nav"] h2').text()).toBe('專案設定 Project')
+    const links = wrapper.findAll('[data-ui="side-frame-nav"] > [data-ui="side-links"] a')
     expect(links.map((link) => link.text())).toEqual(['曆法 Calendar', '中繼資料 Metadata', '一般 General'])
     expect(links.map((link) => link.attributes('href'))).toEqual([
       '/settings/project',
@@ -69,7 +69,7 @@ describe('GeneralSettingsView', () => {
     const wrapper = await mountView()
     expect(field(wrapper, '#general-name').element.value).toBe('灰港之夜')
     expect(field(wrapper, '#general-notes').element.value).toBe('北方潮汐的夜班信差')
-    expect(wrapper.get('#general-backup-enabled').attributes('aria-checked')).toBe('true')
+    expect((wrapper.get('#general-backup-enabled').element as HTMLInputElement).checked).toBe(true)
     expect(field(wrapper, '#general-backup-interval').element.value).toBe('30')
   })
 
@@ -96,8 +96,8 @@ describe('GeneralSettingsView', () => {
 
   it('toggles the backup switch and marks the draft dirty', async () => {
     const wrapper = await mountView()
-    await wrapper.get('#general-backup-enabled').trigger('click')
-    expect(wrapper.get('#general-backup-enabled').attributes('aria-checked')).toBe('false')
+    await wrapper.get('#general-backup-enabled').setValue(false)
+    expect((wrapper.get('#general-backup-enabled').element as HTMLInputElement).checked).toBe(false)
     expect(button(wrapper, 'Save').attributes('disabled')).toBeUndefined()
   })
 

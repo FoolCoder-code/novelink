@@ -2,6 +2,9 @@ import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it } from 'vitest'
 import UiPanel from './UiPanel.vue'
+import UiSideLinks from './UiSideLinks.vue'
+import UiTextarea from './UiTextarea.vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import UiSideFrame from './UiSideFrame.vue'
 import UiSwitchRow from './UiSwitchRow.vue'
 
@@ -17,7 +20,7 @@ describe('UiSideFrame', () => {
     expect(frame.find('[data-ui="side-frame-nav"] #n').exists()).toBe(true)
     expect(frame.find('[data-ui="side-frame-nav"] #f').exists()).toBe(true)
     expect(frame.get('h1').text()).toBe('全域設定')
-    expect(frame.find('[data-ui="side-frame-main"] #a').exists()).toBe(true)
+    expect(frame.find('[data-ui="side-frame-actions"] #a').exists()).toBe(true)
     expect(frame.find('[data-ui="side-frame-main"] #m').exists()).toBe(true)
   })
 
@@ -55,5 +58,29 @@ describe('UiPanel subtitle and foot', () => {
     const panel = mount(UiPanel, { props: { title: 't' }, slots: { default: 'a' } })
     expect(panel.find('[data-ui="panel-subtitle"]').exists()).toBe(false)
     expect(panel.find('[data-ui="panel-foot"]').exists()).toBe(false)
+  })
+})
+
+describe('UiTextarea', () => {
+  it('is a labelled-by-id text area that emits what is typed and can be marked invalid', async () => {
+    const area = mount(UiTextarea, { props: { modelValue: '甲', invalid: true, rows: 4 }, attrs: { id: 'notes' } })
+    const el = area.get('textarea')
+    expect(el.attributes('id')).toBe('notes')
+    expect(el.attributes('rows')).toBe('4')
+    expect(el.attributes('aria-invalid')).toBe('true')
+    expect(el.attributes('data-ui')).toBe('textarea')
+    await el.setValue('乙')
+    expect(area.emitted('update:modelValue')).toEqual([['乙']])
+  })
+})
+
+describe('UiSideLinks', () => {
+  it('lists links and marks the current page', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/a', component: { template: '<i />' } }, { path: '/b', component: { template: '<i />' } }] })
+    await router.push('/b')
+    const links = mount(UiSideLinks, { props: { items: [{ id: 'a', to: '/a', label: '甲' }, { id: 'b', to: '/b', label: '乙' }], label: '分區' }, global: { plugins: [router] } })
+    expect(links.get('[data-ui="side-links"]').attributes('aria-label')).toBe('分區')
+    expect(links.findAll('a').map((a) => a.text())).toEqual(['甲', '乙'])
+    expect(links.findAll('a').map((a) => a.attributes('aria-current'))).toEqual([undefined, 'page'])
   })
 })
