@@ -13,6 +13,11 @@ import {
   type SlotPresetKind,
   type SlotPresetValue,
 } from '@/stores/slotPresets'
+import UiButton from '@/ui/UiButton.vue'
+import UiField from '@/ui/UiField.vue'
+import UiInput from '@/ui/UiInput.vue'
+import UiSelect from '@/ui/UiSelect.vue'
+import UiTextarea from '@/ui/UiTextarea.vue'
 
 const props = defineProps<{ preset: SlotPreset | null }>()
 const emit = defineEmits<{ saved: [preset: SlotPreset] }>()
@@ -89,107 +94,60 @@ async function onSave() {
 
 <template>
   <form class="spf" @submit.prevent="onSave">
-    <div class="nl-field">
-      <label class="nl-label" for="slot-preset-name">{{ label('名稱', 'Name') }}</label>
-      <input
-        id="slot-preset-name"
-        v-model="name"
-        class="nl-input"
-        type="text"
-        :aria-invalid="invalid('name')"
-      />
-    </div>
+    <UiField :label="label('名稱', 'Name')" for="slot-preset-name" :invalid="invalid('name') === true">
+      <UiInput id="slot-preset-name" v-model="name" type="text" :invalid="invalid('name') === true" />
+    </UiField>
 
     <UiChoice :label="label('種類', 'Kind')" :options="kindItems" :model-value="kind" @update:model-value="setKind" />
 
     <div v-if="isSelect" class="spf__options">
-      <span class="nl-label">{{ label('選項', 'Options') }}</span>
+      <span class="spf__label">{{ label('選項', 'Options') }}</span>
       <ChoicesEditor :choices="choices" :label="label('選項', 'Options')" @update:choices="setChoices" />
     </div>
 
-    <div class="nl-field">
-      <template v-if="kind === 'TEXT'">
-        <label class="nl-label" for="slot-preset-default">{{ label('預設值（可留空）', 'Default (optional)') }}</label>
-        <input id="slot-preset-default" v-model="text" class="nl-input" type="text" :aria-invalid="invalid('defaultValue')" />
-      </template>
-      <template v-else-if="kind === 'LONG_TEXT'">
-        <label class="nl-label" for="slot-preset-default">{{ label('預設值（可留空）', 'Default (optional)') }}</label>
-        <textarea id="slot-preset-default" v-model="text" class="nl-input spf__long" :aria-invalid="invalid('defaultValue')" />
-      </template>
-      <template v-else-if="kind === 'NUMBER'">
-        <label class="nl-label" for="slot-preset-default">{{ label('預設值（可留空）', 'Default (optional)') }}</label>
-        <input
-          id="slot-preset-default"
-          v-model="text"
-          class="nl-input"
-          type="text"
-          inputmode="decimal"
-          :aria-invalid="invalid('defaultValue')"
-        />
-      </template>
-      <template v-else-if="kind === 'SELECT'">
-        <label class="nl-label" for="slot-preset-default">{{ label('預設選項（可留空）', 'Default option (optional)') }}</label>
-        <select id="slot-preset-default" v-model="picked" class="nl-input" :aria-invalid="invalid('defaultValue')">
+    <template v-if="kind === 'TEXT'">
+      <UiField :label="label('預設值（可留空）', 'Default (optional)')" for="slot-preset-default" :invalid="invalid('defaultValue') === true">
+        <UiInput id="slot-preset-default" v-model="text" type="text" :invalid="invalid('defaultValue') === true" />
+      </UiField>
+    </template>
+    <template v-else-if="kind === 'LONG_TEXT'">
+      <UiField :label="label('預設值（可留空）', 'Default (optional)')" for="slot-preset-default" :invalid="invalid('defaultValue') === true">
+        <UiTextarea id="slot-preset-default" v-model="text" :invalid="invalid('defaultValue') === true" />
+      </UiField>
+    </template>
+    <template v-else-if="kind === 'NUMBER'">
+      <UiField :label="label('預設值（可留空）', 'Default (optional)')" for="slot-preset-default" :invalid="invalid('defaultValue') === true">
+        <UiInput id="slot-preset-default" v-model="text" type="text" inputmode="decimal" :invalid="invalid('defaultValue') === true" />
+      </UiField>
+    </template>
+    <template v-else-if="kind === 'SELECT'">
+      <UiField :label="label('預設選項（可留空）', 'Default option (optional)')" for="slot-preset-default" :invalid="invalid('defaultValue') === true">
+        <UiSelect id="slot-preset-default" v-model="picked" :invalid="invalid('defaultValue') === true">
           <option value="">{{ label('無預設值', 'No default') }}</option>
           <option v-for="option in choiceTexts" :key="option" :value="option">{{ option }}</option>
-        </select>
-      </template>
-      <fieldset v-else class="spf__checks" :aria-invalid="invalid('defaultValue')">
-        <legend class="nl-label">{{ label('預設選項（可留空）', 'Default options (optional)') }}</legend>
-        <label v-for="option in choiceTexts" :key="option" class="spf__check">
-          <input v-model="checked" type="checkbox" :value="option" />
-          {{ option }}
-        </label>
-      </fieldset>
-    </div>
+        </UiSelect>
+      </UiField>
+    </template>
+    <fieldset v-else class="spf__checks" :aria-invalid="invalid('defaultValue')">
+      <legend class="spf__label">{{ label('預設選項（可留空）', 'Default options (optional)') }}</legend>
+      <label v-for="option in choiceTexts" :key="option" class="spf__check">
+        <input v-model="checked" type="checkbox" :value="option" />
+        {{ option }}
+      </label>
+    </fieldset>
 
     <div class="spf__actions">
-      <button type="submit" class="nl-btn nl-btn--primary">{{ label('儲存', 'Save') }}</button>
+      <UiButton type="submit" variant="primary">{{ label('儲存', 'Save') }}</UiButton>
     </div>
   </form>
 </template>
 
 <style scoped>
-.spf {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.spf__options,
-.spf__checks {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.spf__long {
-  min-height: 72px;
-  resize: vertical;
-}
-
-.spf__checks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.spf__check {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 13px;
-  color: var(--ink);
-}
-
-.spf__actions {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.nl-input[aria-invalid='true'] {
-  border-color: var(--danger);
-}
+.spf { display: flex; flex-direction: column; gap: var(--cat-space-3); }
+.spf__options, .spf__checks { display: grid; gap: var(--cat-space-2); margin: 0; padding: 0; border: 0; }
+.spf__label { color: var(--cat-sub); font: 500 var(--cat-text-sm) / 1.3 var(--cat-font-sans); }
+.spf__checks { display: flex; flex-wrap: wrap; gap: var(--cat-space-3); }
+.spf__check { display: inline-flex; align-items: center; gap: var(--cat-space-1); }
+.spf__check input { accent-color: var(--cat-ink); }
+.spf__actions { display: flex; justify-content: flex-end; }
 </style>

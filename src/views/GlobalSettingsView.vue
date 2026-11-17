@@ -104,7 +104,7 @@ function select(key: TabKey) {
       tabindex="0"
       aria-labelledby="settings-tab-presets"
     >
-      <SlotPresetsSettings />
+      <UiStack narrow><SlotPresetsSettings /></UiStack>
     </div>
     <div
       id="settings-panel-keybinds"

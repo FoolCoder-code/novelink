@@ -77,6 +77,7 @@ function onKeydown(event: KeyboardEvent, from: number) {
   cursor: pointer;
 }
 
+.ui-choice__option:not([data-ui-size='card']) { flex: 1 1 auto; white-space: nowrap; }
 .ui-choice__option:hover { background: var(--cat-line-soft); }
 .ui-choice__option[aria-checked='true'] { background: var(--cat-sel); color: var(--cat-sel-ink); box-shadow: inset 0 -2px 0 var(--cat-ink); }
 .ui-choice__option:focus-visible { outline: 2px solid var(--cat-focus); outline-offset: 2px; }

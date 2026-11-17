@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ChevronDown, ChevronUp } from 'lucide-vue-next'
 import ViewBar from '@/ui/UiViewBar.vue'
-import SettingsCard from '@/components/settings/SettingsCard.vue'
 import SlotPresetForm from '@/components/settings/SlotPresetForm.vue'
 import { SLOT_KIND_LABELS } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
 import { useConfirmStore } from '@/stores/confirm'
 import { SLOT_PRESET_KINDS, useSlotPresetsStore, type SlotPreset } from '@/stores/slotPresets'
+import UiButton from '@/ui/UiButton.vue'
+import UiIconButton from '@/ui/UiIconButton.vue'
+import UiPanel from '@/ui/UiPanel.vue'
+import UiStack from '@/ui/UiStack.vue'
+import UiTag from '@/ui/UiTag.vue'
 
 const label = useLabel()
 const store = useSlotPresetsStore()
@@ -93,124 +96,51 @@ function canMove(index: number, delta: number): boolean {
 
 <template>
   <div class="sp">
-    <SettingsCard heading-id="slot-presets-list" :title="label('欄位預設', 'Slot presets')" :subtitle="label('預先填好的欄位。套用時複製一份，之後與預設各自獨立', 'Pre-filled slots. Applying copies the preset; the copy and the preset then stay independent')">
-      <div class="sp__bar">
-        <ViewBar :sort-options="sortOptions" :sort="sort" @update:sort="sort = $event" />
-        <button type="button" class="nl-btn nl-btn--secondary" @click="openNew">{{ label('新增欄位預設', 'New slot preset') }}</button>
-      </div>
+    <UiPanel heading-id="slot-presets-list" :title="label('欄位預設', 'Slot presets')" :subtitle="label('預先填好的欄位。套用時複製一份，之後與預設各自獨立', 'Pre-filled slots. Applying copies the preset; the copy and the preset then stay independent')">
+      <UiStack>
+        <div class="sp__bar">
+          <ViewBar :sort-options="sortOptions" :sort="sort" @update:sort="sort = $event" />
+          <UiButton @click="openNew">{{ label('新增欄位預設', 'New slot preset') }}</UiButton>
+        </div>
 
-      <p v-if="store.presets.length === 0" class="nl-help">{{ label('尚無欄位預設', 'No slot presets yet') }}</p>
-      <ul v-else class="sp__list" :aria-label="label('欄位預設清單', 'Slot presets')">
-        <li v-for="(preset, index) in rows" :key="preset.id" class="sp__row" :aria-current="preset.id === editingId ? 'true' : undefined">
-          <div class="sp__main">
-            <span class="sp__name">{{ preset.name }}</span>
-            <span class="nl-tag sp__kind">{{ SLOT_KIND_LABELS[preset.kind] }}</span>
-            <span class="sp__summary">{{ summary(preset) }}</span>
-          </div>
-          <div class="sp__actions">
-            <template v-if="manual">
-              <button
-                type="button"
-                class="nl-btn nl-btn--ghost nl-btn--xs sp__icon"
-                :aria-label="label(`上移 ${preset.name}`, `Move up ${preset.name}`)"
-                :disabled="!canMove(index, -1)"
-                @click="move(preset, -1)"
-              >
-                <ChevronUp aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                class="nl-btn nl-btn--ghost nl-btn--xs sp__icon"
-                :aria-label="label(`下移 ${preset.name}`, `Move down ${preset.name}`)"
-                :disabled="!canMove(index, 1)"
-                @click="move(preset, 1)"
-              >
-                <ChevronDown aria-hidden="true" />
-              </button>
-            </template>
-            <button type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="openEdit(preset.id)">{{ label('編輯', 'Edit') }}</button>
-            <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" @click="onDuplicate(preset)">{{ label('複製', 'Copy') }}</button>
-            <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" @click="onDelete(preset)">{{ label('刪除', 'Delete') }}</button>
-          </div>
-        </li>
-      </ul>
-    </SettingsCard>
+        <p v-if="store.presets.length === 0" class="sp__help">{{ label('尚無欄位預設', 'No slot presets yet') }}</p>
+        <ul v-else class="sp__list" :aria-label="label('欄位預設清單', 'Slot presets')">
+          <li v-for="(preset, index) in rows" :key="preset.id" class="sp__row" :aria-current="preset.id === editingId ? 'true' : undefined">
+            <div class="sp__main">
+              <span class="sp__name">{{ preset.name }}</span>
+              <UiTag class="sp__kind">{{ SLOT_KIND_LABELS[preset.kind] }}</UiTag>
+              <span class="sp__summary">{{ summary(preset) }}</span>
+            </div>
+            <div class="sp__actions">
+              <template v-if="manual">
+                <UiIconButton icon="chevron-up" :label="label(`上移 ${preset.name}`, `Move up ${preset.name}`)" :disabled="!canMove(index, -1)" @click="move(preset, -1)" />
+                <UiIconButton icon="chevron-down" :label="label(`下移 ${preset.name}`, `Move down ${preset.name}`)" :disabled="!canMove(index, 1)" @click="move(preset, 1)" />
+              </template>
+              <UiButton @click="openEdit(preset.id)">{{ label('編輯', 'Edit') }}</UiButton>
+              <UiButton variant="ghost" @click="onDuplicate(preset)">{{ label('複製', 'Copy') }}</UiButton>
+              <UiButton variant="ghost" @click="onDelete(preset)">{{ label('刪除', 'Delete') }}</UiButton>
+            </div>
+          </li>
+        </ul>
+      </UiStack>
+    </UiPanel>
 
-    <SettingsCard heading-id="slot-presets-form" :title="formTitle">
+    <UiPanel heading-id="slot-presets-form" :title="formTitle">
       <SlotPresetForm :key="formKey" :preset="editing" @saved="onSaved" />
-    </SettingsCard>
+    </UiPanel>
   </div>
 </template>
 
 <style scoped>
-.sp {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.sp__bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.sp__list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.sp__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-  padding: 8px 10px;
-  border-radius: var(--radius-md);
-  background: var(--surface-1);
-}
-
-.sp__row[aria-current='true'] {
-  background: var(--accent-tint);
-}
-
-.sp__main {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  min-width: 0;
-}
-
-.sp__name {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.sp__summary {
-  font-size: 12px;
-  color: var(--ink-muted);
-}
-
-.sp__actions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-}
-
-.sp__icon {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-}
+.sp { display: flex; flex-direction: column; gap: var(--cat-space-4); max-width: 720px; }
+.sp__bar { display: flex; align-items: center; justify-content: space-between; gap: var(--cat-space-2); flex-wrap: wrap; }
+.sp__help { margin: 0; color: var(--cat-sub); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-sans); }
+.sp__list { display: flex; flex-direction: column; gap: var(--cat-space-2); margin: 0; padding: 0; list-style: none; }
+.sp__row { display: flex; align-items: center; justify-content: space-between; gap: var(--cat-space-2); min-width: 0; padding: var(--cat-space-2) var(--cat-space-3); border: 1px solid var(--cat-line); background: var(--cat-bg); }
+/* The preset being edited has a heavier inked frame, not a hue. */
+.sp__row[aria-current='true'] { border: 2px solid var(--cat-ink); padding: calc(var(--cat-space-2) - 1px) calc(var(--cat-space-3) - 1px); }
+.sp__main { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--cat-space-1) var(--cat-space-2); min-width: 0; }
+.sp__name { font-weight: 700; }
+.sp__summary { color: var(--cat-sub); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-sans); }
+.sp__actions { display: flex; flex: none; align-items: center; gap: var(--cat-space-1); }
 </style>

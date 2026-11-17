@@ -2,7 +2,6 @@ import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { beforeEach, describe, expect, it } from 'vitest'
-import SettingsCard from './SettingsCard.vue'
 import SettingsLayout from './SettingsLayout.vue'
 
 beforeEach(() => {
@@ -67,23 +66,5 @@ describe('SettingsLayout', () => {
     expect(wrapper.find('[data-ui="side-frame-nav"] h2').text()).toBe('Project settings')
     expect(wrapper.find('[data-ui="side-frame-foot"] a').attributes('href')).toBe('/settings/global')
     expect(wrapper.find('[data-ui="side-frame-foot"]').text()).toContain('Global settings')
-  })
-})
-
-describe('SettingsCard', () => {
-  it('shows the title, optional subtitle and body, labelled by its heading', () => {
-    const wrapper = mount(SettingsCard, {
-      props: { title: 'Calendar', subtitle: 'Units and months', headingId: 'cal-title' },
-      slots: { default: '<span class="inner">Inside</span>' },
-    })
-    expect(wrapper.attributes('aria-labelledby')).toBe('cal-title')
-    expect(wrapper.find('h2').attributes('id')).toBe('cal-title')
-    expect(wrapper.find('.nl-settings-card__subtitle').text()).toBe('Units and months')
-    expect(wrapper.find('.inner').exists()).toBe(true)
-  })
-
-  it('omits the subtitle when none is given', () => {
-    const wrapper = mount(SettingsCard, { props: { title: 'Danger', headingId: 'd' } })
-    expect(wrapper.find('.nl-settings-card__subtitle').exists()).toBe(false)
   })
 })

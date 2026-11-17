@@ -110,9 +110,9 @@ describe('GlobalSettingsView tabs', () => {
 
   it('renders one primary button, the Slot presets save', async () => {
     const { wrapper } = await mountView()
-    const primary = wrapper.findAll('.nl-btn--primary')
+    const primary = wrapper.findAll('[data-ui="button:primary"]')
     expect(primary).toHaveLength(1)
-    expect(wrapper.get('#settings-panel-presets').find('.nl-btn--primary').exists()).toBe(true)
+    expect(wrapper.get('#settings-panel-presets').find('[data-ui="button:primary"]').exists()).toBe(true)
   })
 })
 
