@@ -41,7 +41,7 @@ async function mountView(own: 'project' | 'group') {
 }
 
 function header(wrapper: ReturnType<typeof mount>) {
-  return wrapper.find('.nl-settings-layout__actions')
+  return wrapper.find('[data-ui="side-frame-actions"]')
 }
 
 function save(wrapper: ReturnType<typeof mount>) {
@@ -60,8 +60,8 @@ describe('CalendarSettingsView', () => {
   it('shows the project shell with the calendar section and the project header', async () => {
     const wrapper = await mountView('project')
     expect(wrapper.find('h1').text()).toBe('專案設定 · 曆法 Project settings · Calendar')
-    expect(wrapper.find('.nl-settings-layout__nav-title').text()).toBe('專案設定 Project')
-    const links = wrapper.findAll('.nl-settings-layout__list a')
+    expect(wrapper.find('[data-ui="side-frame-nav"] h2').text()).toBe('專案設定 Project')
+    const links = wrapper.findAll('[data-ui="side-frame-nav"] > [data-ui="side-links"] a')
     expect(links.map((link) => link.text())).toEqual(['曆法 Calendar', '中繼資料 Metadata', '一般 General'])
     expect(links.map((link) => link.attributes('href'))).toEqual([
       '/settings/project',
@@ -74,8 +74,8 @@ describe('CalendarSettingsView', () => {
   it('shows the group shell with the group header and link', async () => {
     const wrapper = await mountView('group')
     expect(wrapper.find('h1').text()).toBe('群組設定 · 曆法 Group settings · Calendar')
-    expect(wrapper.find('.nl-settings-layout__nav-title').text()).toBe('群組設定 Group')
-    const links = wrapper.findAll('.nl-settings-layout__list a')
+    expect(wrapper.find('[data-ui="side-frame-nav"] h2').text()).toBe('群組設定 Group')
+    const links = wrapper.findAll('[data-ui="side-frame-nav"] > [data-ui="side-links"] a')
     expect(links.map((link) => link.text())).toEqual(['曆法 Calendar', '一般 General', '成員專案 Members'])
     expect(links.map((link) => link.attributes('href'))).toEqual([
       '/group/settings',

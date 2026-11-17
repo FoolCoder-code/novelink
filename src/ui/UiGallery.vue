@@ -26,6 +26,7 @@ import UiShapeMark from './UiShapeMark.vue'
 import UiStat from './UiStat.vue'
 import UiStatusMark from './UiStatusMark.vue'
 import UiSwitchRow from './UiSwitchRow.vue'
+import UiTextarea from './UiTextarea.vue'
 import UiTag from './UiTag.vue'
 import UiStats from './UiStats.vue'
 import UiTimeline from './UiTimeline.vue'
@@ -248,6 +249,9 @@ const kinds = [
         <UiField :label="label('名稱', 'Name')" :for="`${theme.id}-field-name`" invalid>
           <UiInput :id="`${theme.id}-field-name`" invalid />
         </UiField>
+          <UiField :label="label('備註', 'Notes')" :for="`${theme.id}-field-notes`">
+            <UiTextarea :id="`${theme.id}-field-notes`" rows="3" />
+          </UiField>
         </UiStack>
         <UiSwitchRow :id="`${theme.id}-row-switch`" :label="label('右側面板常駐', 'Keep the right panel visible')" :hint="label('關閉時，右側面板只在有內容時顯示', 'Shown only when it has content')" v-model="rowOn" />
         <h3 class="gallery__group">{{ label('數據', 'Data') }}</h3>

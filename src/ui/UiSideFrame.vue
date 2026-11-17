@@ -13,7 +13,7 @@ defineProps<{ navTitle: string; title: string }>()
     <main class="ui-side-frame__main" data-ui="side-frame-main">
       <header class="ui-side-frame__head">
         <h1 class="ui-side-frame__title">{{ title }}</h1>
-        <div class="ui-side-frame__actions"><slot name="actions" /></div>
+        <div class="ui-side-frame__actions" data-ui="side-frame-actions"><slot name="actions" /></div>
       </header>
       <slot />
     </main>

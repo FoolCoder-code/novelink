@@ -123,7 +123,7 @@ describe('GeneralSettingsView', () => {
     await flushPromises()
     expect(setProjectGeneral).not.toHaveBeenCalled()
     expect(field(wrapper, '#general-name').attributes('aria-invalid')).toBe('true')
-    expect(field(wrapper, '#general-notes').attributes('aria-invalid')).toBe('false')
+    expect(field(wrapper, '#general-notes').attributes('aria-invalid')).not.toBe('true')
     expect(useToastStore().current?.text).toBe('請先修正標示的欄位 Fix the marked fields first')
     expect(useToastStore().current?.kind).toBe('error')
   })

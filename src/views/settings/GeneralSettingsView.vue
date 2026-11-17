@@ -1,12 +1,19 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { BACKUP_INTERVALS, PROJECT_GENERAL_EMPTY, projectGeneralErrors, type ProjectGeneral, type ProjectGeneralField } from '@/api/projectGeneral'
-import SettingsCard from '@/components/settings/SettingsCard.vue'
 import SettingsLayout from '@/components/settings/SettingsLayout.vue'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useLabel } from '@/i18n/label'
 import { useProjectGeneralStore } from '@/stores/projectGeneral'
 import { useToastStore } from '@/stores/toast'
+import UiButton from '@/ui/UiButton.vue'
+import UiField from '@/ui/UiField.vue'
+import UiInput from '@/ui/UiInput.vue'
+import UiPanel from '@/ui/UiPanel.vue'
+import UiSelect from '@/ui/UiSelect.vue'
+import UiStack from '@/ui/UiStack.vue'
+import UiSwitchRow from '@/ui/UiSwitchRow.vue'
+import UiTextarea from '@/ui/UiTextarea.vue'
 
 const label = useLabel()
 const store = useProjectGeneralStore()
@@ -94,118 +101,59 @@ onMounted(async () => {
 <template>
   <SettingsLayout :nav-title="navTitle" :title="title" :items="items">
     <template #actions>
-      <button type="button" class="nl-btn nl-btn--secondary" :disabled="!dirty || saving" @click="revert">
-        {{ label('還原', 'Revert') }}
-      </button>
-      <button type="button" class="nl-btn nl-btn--primary" :disabled="!dirty || saving" @click="save">
+      <UiButton :disabled="!dirty || saving" @click="revert">{{ label('還原', 'Revert') }}</UiButton>
+      <UiButton variant="primary" :disabled="!dirty || saving" @click="save">
         {{ saving ? label('儲存中…', 'Saving…') : label('儲存', 'Save') }}
-      </button>
+      </UiButton>
     </template>
 
-    <div class="nl-general-settings">
-      <SettingsCard
+    <UiStack narrow>
+      <UiPanel
         heading-id="general-title"
         :title="label('一般', 'General')"
         :subtitle="label('專案名稱與備註；僅在 Novelink 內使用', 'Project name and notes. Used only inside Novelink')"
       >
-        <div class="nl-field">
-          <label class="nl-label" for="general-name">{{ label('專案名稱', 'Name') }}</label>
-          <input
-            id="general-name"
-            v-model="draft.name"
-            class="nl-input"
-            type="text"
-            :aria-invalid="errors.has('name')"
-          />
-        </div>
+        <UiStack>
+          <UiField :label="label('專案名稱', 'Name')" for="general-name" :invalid="errors.has('name')">
+            <UiInput id="general-name" v-model="draft.name" type="text" :invalid="errors.has('name')" />
+          </UiField>
+          <UiField :label="label('專案備註', 'Notes')" for="general-notes" :invalid="errors.has('notes')">
+            <UiTextarea id="general-notes" v-model="draft.notes" rows="4" :invalid="errors.has('notes')" />
+          </UiField>
+        </UiStack>
+      </UiPanel>
 
-        <div class="nl-field">
-          <label class="nl-label" for="general-notes">{{ label('專案備註', 'Notes') }}</label>
-          <textarea
-            id="general-notes"
-            v-model="draft.notes"
-            class="nl-input nl-general-settings__notes"
-            rows="4"
-            :aria-invalid="errors.has('notes')"
-          />
-        </div>
-      </SettingsCard>
-
-      <SettingsCard
+      <UiPanel
         heading-id="general-backup-title"
         :title="label('備份', 'Backup')"
         :subtitle="label('自動備份與間隔', 'Automatic backup and interval')"
       >
-        <p class="nl-general-settings__note">{{ label('備份功能尚未啟用', 'Backup is not active yet') }}</p>
-
-        <div class="nl-switch">
-          <label for="general-backup-enabled" class="nl-general-settings__label">
-            {{ label('自動備份', 'Automatic backup') }}
-          </label>
-          <button
+        <UiStack>
+          <p class="nl-general-settings__note">{{ label('備份功能尚未啟用', 'Backup is not active yet') }}</p>
+          <UiSwitchRow
             id="general-backup-enabled"
-            type="button"
-            role="switch"
-            class="nl-switch__track"
-            :aria-checked="draft.backupEnabled"
-            @click="toggleBackup"
+            :label="label('自動備份', 'Automatic backup')"
+            :model-value="draft.backupEnabled"
+            @update:model-value="toggleBackup"
           />
-        </div>
-
-        <div class="nl-field">
-          <label class="nl-label" for="general-backup-interval">{{ label('備份間隔', 'Interval') }}</label>
-          <select
-            id="general-backup-interval"
-            v-model.number="draft.backupIntervalMinutes"
-            class="nl-input"
-            :aria-invalid="errors.has('backupIntervalMinutes')"
-          >
-            <option v-for="minutes in BACKUP_INTERVALS" :key="minutes" :value="minutes">
-              {{ intervalLabel(minutes) }}
-            </option>
-          </select>
-        </div>
-      </SettingsCard>
-    </div>
+          <UiField :label="label('備份間隔', 'Interval')" for="general-backup-interval" :invalid="errors.has('backupIntervalMinutes')">
+            <UiSelect
+              id="general-backup-interval"
+              :model-value="String(draft.backupIntervalMinutes)"
+              :invalid="errors.has('backupIntervalMinutes')"
+              @update:model-value="draft.backupIntervalMinutes = Number($event)"
+            >
+              <option v-for="minutes in BACKUP_INTERVALS" :key="minutes" :value="minutes">
+                {{ intervalLabel(minutes) }}
+              </option>
+            </UiSelect>
+          </UiField>
+        </UiStack>
+      </UiPanel>
+    </UiStack>
   </SettingsLayout>
 </template>
 
 <style scoped>
-.nl-general-settings {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  max-width: 640px;
-}
-
-.nl-general-settings .nl-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.nl-general-settings .nl-input[aria-invalid='true'] {
-  border-color: var(--danger);
-}
-
-.nl-general-settings__notes {
-  height: auto;
-  min-height: 96px;
-  padding: 8px 10px;
-  resize: vertical;
-  font-family: inherit;
-  line-height: 22px;
-}
-
-.nl-general-settings__note {
-  margin: 0;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--ink-muted);
-}
-
-.nl-general-settings__label {
-  color: var(--ink);
-  cursor: pointer;
-}
+.nl-general-settings__note { margin: 0; color: var(--cat-sub); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-sans); }
 </style>

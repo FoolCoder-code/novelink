@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import type { GroupMember } from '@/api/groupSettings'
-import ViewBar from '@/components/db/ViewBar.vue'
-import SettingsCard from '@/components/settings/SettingsCard.vue'
 import SettingsLayout from '@/components/settings/SettingsLayout.vue'
 import { useLabel } from '@/i18n/label'
 import { useGroupSettingsStore } from '@/stores/groupSettings'
 import { useToastStore } from '@/stores/toast'
 import { groupSettingsNav } from './groupSettingsNav'
+import UiPanel from '@/ui/UiPanel.vue'
+import UiRow from '@/ui/UiRow.vue'
+import UiRows from '@/ui/UiRows.vue'
+import UiSelect from '@/ui/UiSelect.vue'
+import UiStack from '@/ui/UiStack.vue'
 
 const label = useLabel()
 const store = useGroupSettingsStore()
@@ -48,70 +51,37 @@ onMounted(async () => {
 
 <template>
   <SettingsLayout :nav-title="navTitle" :title="title" :items="items">
-    <SettingsCard
+    <UiPanel
       heading-id="group-members-title"
       :title="label('成員專案', 'Members')"
       :subtitle="label('加入群組的專案。加入與移出由專案端管理', 'Projects in this group. Projects join and leave from their own side')"
     >
-      <ViewBar :sort-options="sortOptions" :sort="sort" @update:sort="sort = $event" />
+      <UiStack>
+        <div class="nl-members__bar">
+          <UiSelect v-model="sort" :aria-label="label('排序', 'Sort')">
+            <option v-for="option in sortOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+          </UiSelect>
+        </div>
 
-      <ul v-if="members.length > 0" class="nl-members__list" :aria-label="label('成員專案', 'Members')">
-        <li v-for="member in members" :key="member.projectId" class="nl-members__row">
-          <span class="nl-members__name">{{ displayName(member) }}</span>
-          <span class="nl-members__path">{{ member.path }}</span>
-          <span v-if="member.status === 'missing'" class="nl-members__missing">{{ label('找不到檔案', 'File missing') }}</span>
-        </li>
-      </ul>
-      <p v-else class="nl-members__empty">
-        {{ label('尚無成員專案。專案加入此群組後會出現在這裡。', 'No member projects yet. A project appears here after it joins this group.') }}
-      </p>
-    </SettingsCard>
+        <UiRows v-if="members.length > 0" :aria-label="label('成員專案', 'Members')">
+          <UiRow v-for="member in members" :key="member.projectId" class="nl-members__row">
+            <span class="nl-members__name">{{ displayName(member) }}</span>
+            <span class="nl-members__path">{{ member.path }}</span>
+            <span v-if="member.status === 'missing'" class="nl-members__missing">{{ label('找不到檔案', 'File missing') }}</span>
+          </UiRow>
+        </UiRows>
+        <p v-else class="nl-members__empty">
+          {{ label('尚無成員專案。專案加入此群組後會出現在這裡。', 'No member projects yet. A project appears here after it joins this group.') }}
+        </p>
+      </UiStack>
+    </UiPanel>
   </SettingsLayout>
 </template>
 
 <style scoped>
-.nl-members__list {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  max-width: 720px;
-}
-
-.nl-members__row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--border);
-}
-
-.nl-members__name {
-  font-size: 14px;
-  line-height: 22px;
-  color: var(--ink);
-}
-
-.nl-members__path {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: 13px;
-  line-height: 22px;
-  color: var(--ink-muted);
-}
-
-.nl-members__missing {
-  font-size: 13px;
-  line-height: 22px;
-  color: var(--danger);
-}
-
-.nl-members__empty {
-  margin: 0;
-  font-size: 13px;
-  line-height: 22px;
-  color: var(--ink-muted);
-}
+.nl-members__bar { max-width: 240px; }
+.nl-members__path { min-width: 0; overflow-wrap: anywhere; color: var(--cat-sub); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-mono); }
+.nl-members__missing { color: var(--cat-danger); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-sans); }
+.nl-members__empty { margin: 0; color: var(--cat-sub); }
+.nl-members__row :deep([data-ui='row-main']) { flex-wrap: wrap; gap: var(--cat-space-1) var(--cat-space-3); }
 </style>

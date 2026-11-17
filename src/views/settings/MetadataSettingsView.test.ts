@@ -45,7 +45,7 @@ async function mountView() {
 }
 
 function button(wrapper: ReturnType<typeof mount>, text: string) {
-  return wrapper.findAll('.nl-settings-layout__actions button').find((item) => item.text().includes(text))!
+  return wrapper.findAll('[data-ui="side-frame-actions"] button').find((item) => item.text().includes(text))!
 }
 
 function input(wrapper: ReturnType<typeof mount>, id: string) {
@@ -56,8 +56,8 @@ describe('MetadataSettingsView', () => {
   it('shows the project shell with both sub-nav items and the metadata header', async () => {
     const wrapper = await mountView()
     expect(wrapper.find('h1').text()).toBe('專案設定 · 中繼資料 Project settings · Metadata')
-    expect(wrapper.find('.nl-settings-layout__nav-title').text()).toBe('專案設定 Project')
-    const links = wrapper.findAll('.nl-settings-layout__list a')
+    expect(wrapper.find('[data-ui="side-frame-nav"] h2').text()).toBe('專案設定 Project')
+    const links = wrapper.findAll('[data-ui="side-frame-nav"] > [data-ui="side-links"] a')
     expect(links.map((link) => link.attributes('href'))).toEqual([
       '/settings/project',
       '/settings/project/metadata',
