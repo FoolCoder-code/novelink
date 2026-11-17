@@ -92,8 +92,10 @@ function select(key: TabKey) {
       tabindex="0"
       aria-labelledby="settings-tab-editor"
     >
-      <EditorDefaultsSettings />
-      <SnapshotSettings />
+      <UiStack narrow>
+        <EditorDefaultsSettings />
+        <SnapshotSettings />
+      </UiStack>
     </div>
     <div
       id="settings-panel-presets"
@@ -120,7 +122,7 @@ function select(key: TabKey) {
       tabindex="0"
       aria-labelledby="settings-tab-files"
     >
-      <FileUpdatesSettings />
+      <UiStack narrow><FileUpdatesSettings /></UiStack>
     </div>
     <div
       id="settings-panel-developer"
@@ -129,7 +131,7 @@ function select(key: TabKey) {
       tabindex="0"
       aria-labelledby="settings-tab-developer"
     >
-      <DeveloperSettings />
+      <UiStack narrow><DeveloperSettings /></UiStack>
     </div>
     <div
       id="settings-panel-about"
@@ -138,7 +140,7 @@ function select(key: TabKey) {
       tabindex="0"
       aria-labelledby="settings-tab-about"
     >
-      <AboutSettings />
+      <UiStack narrow><AboutSettings /></UiStack>
     </div>
     <div
       id="settings-panel-ai"
