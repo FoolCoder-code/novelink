@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, useId } from 'vue'
-import { ChevronDown } from 'lucide-vue-next'
+import UiIcon from '@/ui/UiIcon.vue'
 
 defineProps<{
   /** Field name, shown in the toggle. */
@@ -25,7 +25,7 @@ const id = useId()
     >
       <span class="dc__name">{{ name }}<span v-if="required" class="dc__req" aria-hidden="true"> *</span></span>
       <span class="dc__summary">{{ summary }}</span>
-      <ChevronDown class="dc__chevron" :class="{ 'is-open': open }" aria-hidden="true" />
+      <UiIcon class="dc__chevron" :class="{ 'is-open': open }" name="chevron-down" :size="14" />
     </button>
     <div v-if="open" :id="`${id}-panel`" class="dc__panel">
       <slot />
@@ -34,27 +34,29 @@ const id = useId()
 </template>
 
 <style scoped>
-.dc { display: grid; gap: var(--space-2); min-width: 0; }
+.dc { display: grid; gap: var(--cat-space-2); min-width: 0; }
 .dc__toggle {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--cat-space-2);
+  box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  padding: var(--space-1) var(--space-2);
-  color: var(--ink);
-  background: var(--surface-1);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  font: inherit;
+  min-height: var(--cat-control-h);
+  padding: 0 var(--cat-space-3);
+  color: var(--cat-ink);
+  background: var(--cat-panel);
+  border: 1px solid var(--cat-ink);
+  border-radius: var(--cat-radius);
+  font: 500 var(--cat-text-md) / 1.3 var(--cat-font-sans);
   text-align: left;
   cursor: pointer;
 }
-.dc__toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.dc__toggle[aria-expanded='true'] { background: var(--cat-sel); color: var(--cat-sel-ink); }
+.dc__toggle:focus-visible { outline: 2px solid var(--cat-focus); outline-offset: 2px; }
 .dc__name { flex: none; }
-.dc__req { color: var(--danger); }
-.dc__summary { flex: 1; min-width: 0; overflow: hidden; color: var(--ink-muted); text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 11px; }
-.dc__chevron { flex: none; width: 14px; height: 14px; transition: transform 120ms ease; }
+.dc__req { color: var(--cat-danger); }
+.dc__summary { flex: 1; min-width: 0; overflow: hidden; color: var(--cat-sub); text-overflow: ellipsis; white-space: nowrap; font: 400 var(--cat-text-sm) / 1 var(--cat-font-mono); }
+.dc__chevron { flex: none; }
 .dc__chevron.is-open { transform: rotate(180deg); }
-@media (prefers-reduced-motion: reduce) { .dc__chevron { transition: none; } }
 </style>

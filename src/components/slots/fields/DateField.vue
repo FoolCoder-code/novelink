@@ -7,6 +7,7 @@ import { useLabel } from '@/i18n/label'
 import { useCalendarStore } from '@/stores/calendar'
 import { useToastStore } from '@/stores/toast'
 import type { FieldProps } from '../types'
+import UiTag from '@/ui/UiTag.vue'
 import DateCollapse from './DateCollapse.vue'
 
 const props = defineProps<FieldProps>()
@@ -82,18 +83,19 @@ onMounted(() => {
 <template>
   <div class="nl-date-field">
     <div v-if="missing || violations.length" class="nl-date__tags">
-      <span v-if="missing" class="nl-tag nl-date__tag nl-date__tag--missing" tabindex="0">
+      <UiTag v-if="missing" tone="accent" class="nl-date__tag nl-date__tag--missing" tabindex="0">
         {{ bilingual('曆法遺失', 'Calendar missing') }}
-      </span>
-      <span
+      </UiTag>
+      <UiTag
         v-else
-        class="nl-tag nl-date__tag nl-date__tag--off"
+        tone="danger"
+        class="nl-date__tag nl-date__tag--off"
         tabindex="0"
         :title="violationDetail"
         :aria-description="violationDetail"
       >
         {{ bilingual('不合曆法', 'Off calendar') }}
-      </span>
+      </UiTag>
     </div>
     <DateCollapse v-if="ruleset" :name="name" :summary="summary" :required="required">
       <VisualDateRange
@@ -110,10 +112,7 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.nl-date-field { display: grid; gap: 6px; min-width: 0; }
-.nl-date__tags { display: flex; flex-wrap: wrap; gap: 6px; }
-.nl-date__tag { height: 22px; }
-.nl-date__tag--off { color: var(--danger); border-color: var(--danger); }
-.nl-date__tag--missing { color: var(--accent-text); border-color: var(--accent); }
-.nl-date__tag:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.nl-date-field { display: grid; gap: var(--cat-space-2); min-width: 0; }
+.nl-date__tags { display: flex; flex-wrap: wrap; gap: var(--cat-space-2); }
+.nl-date__tag:focus-visible { outline: 2px solid var(--cat-focus); outline-offset: 2px; }
 </style>

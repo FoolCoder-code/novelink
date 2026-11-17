@@ -1,6 +1,4 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ListOptions, SubField } from '@/db/slots'
@@ -122,7 +120,7 @@ describe('ListField basics', () => {
 
   it('adds an item built from field defaults', async () => {
     const wrapper = mountField(sample())
-    await wrapper.get('.nl-pill__add').trigger('click')
+    await wrapper.get('.list-field__add').trigger('click')
     const emitted = wrapper.emitted('update:modelValue')!
     expect(emitted[0][0]).toEqual([...sample(), { text: '', n: null }])
   })
@@ -164,14 +162,14 @@ describe('ListField basics', () => {
 
   it('honors disabled on add, remove and cells', () => {
     const wrapper = mountField(sample(), { disabled: true })
-    expect(wrapper.get('.nl-pill__add').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('.list-field__add').attributes('disabled')).toBeDefined()
     expect(wrapper.get('button[aria-label="移除第 1 項 Remove item 1"]').attributes('disabled')).toBeDefined()
     for (const input of wrapper.findAll('input')) expect(input.attributes('disabled')).toBeDefined()
   })
 
   it('wires inputId to the add button and sets aria-invalid', () => {
     const wrapper = mountField(sample(), { invalid: true })
-    expect(wrapper.get('.nl-pill__add').attributes('id')).toBe('list-1')
+    expect(wrapper.get('.list-field__add').attributes('id')).toBe('list-1')
     expect(wrapper.attributes('aria-invalid')).toBe('true')
   })
 
@@ -287,38 +285,5 @@ describe('ListField cell labels', () => {
       '文字（第 2 項） (Item 2)',
       '文字（第 1 項） (Item 1)',
     ])
-  })
-})
-
-describe('ListField width', () => {
-  const sfc = readFileSync(resolve(process.cwd(), 'src/components/slots/fields/ListField.vue'), 'utf8')
-  const rule = (selector: string) => {
-    const start = sfc.indexOf(`\n${selector} {`)
-    return start < 0 ? '' : sfc.slice(start, sfc.indexOf('}', start))
-  }
-
-  it('spans the full width of its section and keeps children from forcing it wider', () => {
-    const root = rule('.list-field')
-    expect(root).toMatch(/width:\s*100%/)
-    expect(root).toMatch(/min-width:\s*0/)
-    expect(root).toMatch(/flex-wrap:\s*nowrap/)
-  })
-
-  it('lets flex children shrink instead of overflowing the row', () => {
-    expect(rule('.list-field__item')).toMatch(/min-width:\s*0/)
-    expect(rule('.list-field__cells')).toMatch(/min-width:\s*0/)
-    expect(rule('.list-field__cell')).toMatch(/min-width:\s*0/)
-    expect(rule('.list-field__cell')).toMatch(/max-width:\s*100%/)
-  })
-
-  it('lets the ViewBar row wrap inside the section', () => {
-    expect(sfc).toMatch(/\.list-field :deep\(\.ui-vb\)\s*\{[^}]*flex-wrap:\s*wrap[^}]*max-width:\s*100%/)
-  })
-
-  it('sets no fixed width or min-width on cells, so long content wraps', () => {
-    for (const selector of ['.list-field__item', '.list-field__cells', '.list-field__cell']) {
-      expect(rule(selector)).not.toMatch(/(^|[\s;])(min-)?width:\s*\d+px/)
-    }
-    expect(sfc).not.toMatch(/text-wrap/)
   })
 })

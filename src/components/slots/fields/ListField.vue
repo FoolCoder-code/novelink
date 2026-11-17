@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ArrowDown, ArrowUp, X } from 'lucide-vue-next'
+import UiChipButton from '@/ui/UiChipButton.vue'
+import UiFieldBox from '@/ui/UiFieldBox.vue'
+import UiIcon from '@/ui/UiIcon.vue'
+import UiIconButton from '@/ui/UiIconButton.vue'
 import ViewBar from '@/ui/UiViewBar.vue'
 import { useLabel } from '@/i18n/label'
 import {
@@ -139,11 +142,13 @@ function pad(n: number): string {
 </script>
 
 <template>
-  <div
-    class="nl-slot__box list-field"
+  <UiFieldBox
+    class="list-field"
     role="group"
+    data-ui-size="stack"
+    :invalid="invalid"
     :aria-invalid="invalid ? 'true' : undefined"
-    :aria-disabled="disabled ? 'true' : undefined"
+    :disabled="disabled"
     :inert="disabled || undefined"
   >
     <ViewBar
@@ -164,7 +169,7 @@ function pad(n: number): string {
       <p v-if="section.label !== null" class="list-field__group-head">{{ section.label }}</p>
       <ol class="list-field__items">
       <li v-for="item in section.items" :key="item.index" class="list-field__item">
-        <span class="list-field__index nl-num">{{ pad(item.index + 1) }}</span>
+        <span class="list-field__index">{{ pad(item.index + 1) }}</span>
         <div class="list-field__cells" :class="{ 'list-field__cells--fields': view === 'fields' }">
           <div v-for="field in fields" :key="field.id" class="list-field__cell">
             <label class="list-field__name" :for="cellId(item.index, field)">{{ field.name || field.id }}</label>
@@ -182,150 +187,62 @@ function pad(n: number): string {
         </div>
         <div class="list-field__actions">
           <template v-if="isManual">
-            <button
-              type="button"
-              class="nl-btn nl-btn--ghost nl-btn--xs list-field__icon"
-              :aria-label="bilingual('上移', 'Move up')"
+            <UiIconButton
+              class="list-field__icon"
+              icon="arrow-up"
+              :label="bilingual('上移', 'Move up')"
               :disabled="disabled || item.index === 0"
               @click="moveItem(item.index, -1)"
-            >
-              <ArrowUp />
-            </button>
-            <button
-              type="button"
-              class="nl-btn nl-btn--ghost nl-btn--xs list-field__icon"
-              :aria-label="bilingual('下移', 'Move down')"
+            />
+            <UiIconButton
+              class="list-field__icon"
+              icon="arrow-down"
+              :label="bilingual('下移', 'Move down')"
               :disabled="disabled || item.index === rows.length - 1"
               @click="moveItem(item.index, 1)"
-            >
-              <ArrowDown />
-            </button>
+            />
           </template>
-          <button
-            type="button"
-            class="nl-btn nl-btn--ghost nl-btn--xs list-field__icon"
-            :aria-label="bilingual(`移除第 ${item.index + 1} 項`, `Remove item ${item.index + 1}`)"
+          <UiIconButton
+            class="list-field__icon"
+            icon="close"
+            :label="bilingual(`移除第 ${item.index + 1} 項`, `Remove item ${item.index + 1}`)"
             :disabled="disabled"
             @click="removeItem(item.index)"
-          >
-            <X />
-          </button>
+          />
         </div>
       </li>
       </ol>
     </section>
     </template>
 
-    <button
+    <UiChipButton
       v-if="fields.length"
       :id="inputId"
-      type="button"
-      class="nl-pill__add list-field__add"
+      class="list-field__add"
       :disabled="disabled"
       @click="addItem"
     >
-      + {{ bilingual('新增項目', 'Add item') }}
-    </button>
-    <button v-else :id="inputId" type="button" class="nl-pill__add list-field__add" disabled>
+      <UiIcon name="plus" :size="14" />{{ bilingual('新增項目', 'Add item') }}
+    </UiChipButton>
+    <UiChipButton v-else :id="inputId" class="list-field__add" disabled>
       {{ bilingual('尚未設定欄位', 'Fields not set') }}
-    </button>
-  </div>
+    </UiChipButton>
+  </UiFieldBox>
 </template>
 
 <style scoped>
-.list-field {
-  flex-direction: column;
-  flex-wrap: nowrap;
-  align-items: stretch;
-  width: 100%;
-  min-width: 0;
-  gap: 8px;
-  padding: 8px;
-}
-.list-field[aria-invalid='true'] {
-  border-color: var(--danger);
-}
-.list-field :deep(.ui-vb) {
-  flex-wrap: wrap;
-  min-width: 0;
-  max-width: 100%;
-}
-.list-field__items {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.list-field__item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  max-width: 100%;
-}
-.list-field :deep(.nl-input) {
-  height: var(--control-sm);
-  padding: 0 8px;
-  font-size: 12px;
-}
-.list-field__index {
-  flex: none;
-  min-width: 22px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--ink-muted);
-}
-.list-field__cells {
-  display: flex;
-  flex: 1;
-  flex-wrap: nowrap;
-  gap: 6px;
-  min-width: 0;
-}
-.list-field__cells--fields {
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.list-field__cell {
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  max-width: 100%;
-}
-.list-field__cell > * {
-  min-width: 0;
-  max-width: 100%;
-}
-.list-field__cells:not(.list-field__cells--fields) .list-field__name {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-}
-.list-field__name {
-  font-size: 11px;
-  color: var(--ink-muted);
-}
-.list-field__actions {
-  display: flex;
-  flex: none;
-  gap: 2px;
-  padding-top: 2px;
-}
-.list-field__icon {
-  width: 24px;
-  padding: 0;
-}
-.list-field__add {
-  align-self: flex-start;
-}
-.list-field button:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
+.list-field { flex-direction: column; flex-wrap: nowrap; align-items: stretch; width: 100%; gap: var(--cat-space-2); padding: var(--cat-space-2); }
+.list-field :deep(.ui-vb) { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.list-field__items { display: flex; flex-direction: column; gap: var(--cat-space-2); margin: 0; padding: 0; list-style: none; }
+.list-field__item { display: flex; align-items: center; gap: var(--cat-space-2); min-width: 0; max-width: 100%; }
+.list-field__index { flex: none; min-width: 22px; font: 400 var(--cat-text-sm) / 1 var(--cat-font-mono); color: var(--cat-sub); }
+.list-field__cells { display: flex; flex: 1; flex-wrap: nowrap; gap: var(--cat-space-2); min-width: 0; }
+.list-field__cells--fields { flex-wrap: wrap; }
+.list-field__cell { display: flex; flex: 1 1 0; flex-direction: column; gap: 2px; min-width: 0; max-width: 100%; }
+.list-field__cell > * { min-width: 0; max-width: 100%; }
+.list-field__cells:not(.list-field__cells--fields) .list-field__name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.list-field__name { font-size: var(--cat-text-sm); color: var(--cat-sub); }
+.list-field__group-head { margin: 0; font: 400 var(--cat-text-sm) / 1 var(--cat-font-mono); color: var(--cat-sub); }
+.list-field__actions { display: flex; flex: none; gap: 2px; }
+.list-field__add { align-self: flex-start; }
 </style>

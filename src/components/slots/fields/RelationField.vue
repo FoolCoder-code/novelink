@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { X } from 'lucide-vue-next'
-import EntityShape from '@/components/db/EntityShape.vue'
+import { colorVar } from '@/db/entityVisual'
+import UiButton from '@/ui/UiButton.vue'
+import UiFieldBox from '@/ui/UiFieldBox.vue'
+import UiShapeMark from '@/ui/UiShapeMark.vue'
+import UiTag from '@/ui/UiTag.vue'
 import { useLabel } from '@/i18n/label'
 import type { RelationOptions, Value } from '@/db/slots'
 import type { EntryRef, FieldProps, TypeMark } from '../types'
@@ -183,44 +186,29 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="rootRef" class="nl-relation" :inert="disabled || undefined">
-    <div
-      class="nl-slot__box"
-      :class="{ 'nl-relation--readonly': !editable, 'nl-relation--invalid': invalid }"
-      :aria-disabled="disabled ? 'true' : undefined"
-    >
-      <span
+    <UiFieldBox :invalid="invalid" :disabled="disabled || !editable">
+      <UiTag
         v-for="id in selectedIds"
         :key="id"
+        wrap
         class="nl-pill"
         :class="{ 'nl-relation__pill--missing': isMissing(id) }"
         :title="isMissing(id) ? id : undefined"
+        :remove-label="editable && multiple ? `${bilingual('移除', 'Remove')} ${pillText(id)}` : undefined"
+        @remove="removeId(id)"
       >
-        <EntityShape
+        <UiShapeMark
           v-if="markOf(id)"
           :shape="markOf(id)?.shape ?? 'circle'"
-          :color="markOf(id)?.color ?? ''"
+          :color="colorVar(markOf(id)?.color ?? '')"
           :label="markOf(id)?.name"
         />
         <button v-if="canOpen(id)" type="button" class="nl-relation__open" @click="openEntry(id)">{{ pillText(id) }}</button>
         <span v-else>{{ pillText(id) }}</span>
-        <button
-          v-if="editable && multiple"
-          type="button"
-          class="nl-pill__x"
-          :aria-label="`${bilingual('移除', 'Remove')} ${pillText(id)}`"
-          @click="removeId(id)"
-        >
-          <X aria-hidden="true" />
-        </button>
-      </span>
-      <button
-        v-if="editable && !multiple && selectedIds.length > 0"
-        type="button"
-        class="nl-btn nl-btn--xs nl-btn--ghost"
-        @click="clearSingle"
-      >
+      </UiTag>
+      <UiButton v-if="editable && !multiple && selectedIds.length > 0" variant="ghost" @click="clearSingle">
         {{ bilingual('清除', 'Clear') }}
-      </button>
+      </UiButton>
       <input
         :id="inputId"
         class="nl-relation__input"
@@ -240,7 +228,7 @@ onBeforeUnmount(() => {
         @click="openList(true)"
         @keydown="onKeydown"
       />
-    </div>
+    </UiFieldBox>
     <div
       v-if="showList"
       :id="listboxId"
@@ -259,10 +247,10 @@ onBeforeUnmount(() => {
         @click="pick(entry)"
         @mousemove="active = index"
       >
-        <EntityShape
+        <UiShapeMark
           v-if="markOf(entry.id)"
           :shape="markOf(entry.id)?.shape ?? 'circle'"
-          :color="markOf(entry.id)?.color ?? ''"
+          :color="colorVar(markOf(entry.id)?.color ?? '')"
           :label="markOf(entry.id)?.name"
         />
         {{ entry.name }}
@@ -272,100 +260,27 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.nl-relation {
-  position: relative;
-  min-width: 0;
-  max-width: 100%;
-}
-.nl-relation .nl-pill {
-  max-width: 100%;
-  height: auto;
-  min-height: 24px;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.nl-relation--readonly {
-  background: var(--surface-0);
-  box-shadow: none;
-}
-.nl-relation--invalid {
-  border-color: var(--danger);
-}
-.nl-relation__pill--missing {
-  border-style: dashed;
-  color: var(--ink-muted);
-}
-.nl-relation__open {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  text-decoration: underline;
-  cursor: pointer;
-}
-.nl-relation__input {
-  flex: 1 1 120px;
-  min-width: 0;
-  max-width: 100%;
-  height: 24px;
-  padding: 0 4px;
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  font-family: var(--font-sans);
-  font-size: 13px;
-}
-.nl-relation__input::placeholder {
-  color: var(--ink-muted);
-}
-.nl-relation__input:read-only {
-  color: var(--ink-disabled);
-}
-.nl-relation__input:focus-visible,
-.nl-relation__open:focus-visible,
-.nl-pill__x:focus-visible,
-.nl-relation__option:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
+.nl-relation { position: relative; min-width: 0; max-width: 100%; }
+.nl-relation__pill--missing { border-style: dashed; color: var(--cat-sub); }
+.nl-relation__open { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; text-decoration: underline; cursor: pointer; }
+.nl-relation__input { flex: 1 1 120px; min-width: 0; max-width: 100%; height: 24px; padding: 0 var(--cat-space-1); border: 0; background: transparent; color: var(--cat-ink); font: 400 var(--cat-text-md) / 1 var(--cat-font-sans); }
+.nl-relation__input::placeholder { color: var(--cat-sub); }
+.nl-relation__input:read-only { color: var(--cat-sub); }
+.nl-relation__input:focus-visible { outline: none; }
+.nl-relation__open:focus-visible { outline: 2px solid var(--cat-focus); outline-offset: 2px; }
 .nl-relation__list {
   position: absolute;
   z-index: 10;
-  top: calc(100% + 4px);
+  top: calc(100% + var(--cat-space-1));
   left: 0;
   right: 0;
   max-height: 240px;
   overflow-y: auto;
-  padding: 4px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-  box-shadow: var(--shadow-popover);
-  animation: nl-relation-in var(--dur-fast) var(--ease-out);
+  border: 1px solid var(--cat-ink);
+  border-radius: var(--cat-radius);
+  background: var(--cat-panel);
 }
-.nl-relation__option {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
-  color: var(--ink);
-  font-size: 13px;
-  cursor: pointer;
-}
-.nl-relation__option[aria-selected='true'] {
-  background: var(--surface-0);
-}
-@keyframes nl-relation-in {
-  from {
-    opacity: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .nl-relation__list {
-    animation: none;
-  }
-}
+.nl-relation__option { display: flex; align-items: center; gap: var(--cat-space-2); padding: var(--cat-space-2) var(--cat-space-3); font: 400 var(--cat-text-md) / 1.3 var(--cat-font-sans); cursor: pointer; }
+.nl-relation__option + .nl-relation__option { border-top: 1px solid var(--cat-line-soft); }
+.nl-relation__option[aria-selected='true'] { background: var(--cat-sel); color: var(--cat-sel-ink); }
 </style>

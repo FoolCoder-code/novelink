@@ -30,7 +30,7 @@ function mountKind(kind: keyof typeof cases, state: 'inherited' | 'overridden' |
 function darkened(wrapper: ReturnType<typeof mountKind>, kind: keyof typeof cases) {
   return kind === 'TEXT' || kind === 'NUMBER'
     ? wrapper.get('.nl-slot__field input')
-    : wrapper.get('.nl-slot__field .nl-slot__box')
+    : wrapper.get('.nl-slot__field [data-ui="field-box"]')
 }
 
 describe('SlotField inherited look', () => {

@@ -53,7 +53,7 @@ function mountWith(rulesetId: string, modelValue: DateValue) {
 }
 
 function tagTexts(wrapper: Wrapper): string[] {
-  return wrapper.findAll('.nl-date__tags .nl-tag').map((tag) => tag.text())
+  return wrapper.findAll('.nl-date__tags [data-ui="tag"]').map((tag) => tag.text())
 }
 
 function yearInput(wrapper: Wrapper): DOMWrapper<HTMLInputElement> {

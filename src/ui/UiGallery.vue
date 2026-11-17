@@ -21,6 +21,7 @@ import type { MenuItem, MenuRow } from '@/composables/menuModel'
 import SlotField from '@/components/slots/SlotField.vue'
 import VisualDateRange from '@/components/datepicker/VisualDateRange.vue'
 import { GREGORIAN } from '@/timeline/rulesetMath'
+import { useCalendarStore } from '@/stores/calendar'
 import type { DateRangeValue } from '@/db/slots'
 import type { SlotKind } from '@/api/world'
 import type { Options, Value } from '@/db/slots'
@@ -85,6 +86,9 @@ const iconStates = [
 ] as const
 const iconNames = Object.keys(ICONS) as IconName[]
 const menuOpen = ref(false)
+// The date fields read the calendar from the store; the gallery has no backend, so it holds the built-in one.
+useCalendarStore().rulesets = [{ ...GREGORIAN, origin: 'builtin', yearHours: 8760 } as never]
+const fieldLookup = { names: { e1: '灰港商會', e2: '船工公會' }, search: async () => [], typeOf: () => ({ name: '勢力', shape: 'hexagon', color: 'entity-faction' }) }
 const choice = ref('novel')
 const dateRange = ref<DateRangeValue>({ start: { year: 417, month: 3, day: 2, hour: null }, end: { year: 417, month: 6, day: 20, hour: null }, precision: 'day' })
 // Every simple field kind in three states, so the one place that can show them all is the gallery.
@@ -95,6 +99,11 @@ const fieldKinds: { kind: SlotKind; options: Options; value: Value }[] = [
   { kind: 'MULTI_SELECT', options: { choices: [{ id: 'a', label: '謹慎' }, { id: 'b', label: '沉默' }, { id: 'c', label: '固執' }] }, value: ['a', 'b'] },
   { kind: 'TAGS', options: {}, value: ['主角', '信差'] },
   { kind: 'IMAGE', options: { multiple: false }, value: null },
+  { kind: 'DATE', options: { rulesetId: 'gregorian' }, value: { year: 417, month: 3, day: 2 } },
+  { kind: 'DATE_RANGE', options: { rulesetId: 'gregorian' }, value: { start: { year: 417, month: 3, day: 2, hour: null }, end: { year: 418, month: 1, day: 9, hour: null }, precision: 'day' } },
+  { kind: 'LIST', options: { itemFields: [{ id: 'n', name: '名稱', kind: 'TEXT', options: {} }] }, value: [{ n: '灰港' }, { n: '白鴉塔' }] },
+  { kind: 'TABLE', options: { defaultView: 'table', columns: [{ id: 'n', name: '名稱', kind: 'TEXT', options: {} }, { id: 'a', name: '年齡', kind: 'NUMBER', options: { integer: true, min: null, max: null, unit: '' } }] }, value: [{ n: '林默', a: 31 }] },
+  { kind: 'RELATION', options: { targetTypeId: null, multiple: true }, value: ['e1', 'e2'] },
 ] as never
 const slotFieldStates = [
   { id: 'own', state: 'own' as const, error: null },
@@ -306,6 +315,7 @@ const kinds = [
             :state="entry.st.state"
             :error="entry.st.error"
             group-name="灰港群組"
+            :lookup="fieldLookup"
             @update:model-value="fieldValues[`${entry.kind.kind}-${entry.st.id}`] = $event"
           />
         </div>
