@@ -70,9 +70,19 @@ export function collectFacts() {
     const limit = { left: null, right: null, top: null, bottom: null }
     let xFree = false
     let yFree = false
+    // What shows: every ancestor that clips, scroll boxes included, and the window. Different from `limit`, which is what must stay reachable.
+    const clip = { left: 0, right: vw, top: 0, bottom: vh }
     for (let a = el.parentElement; a && a !== document.body && a !== root; a = a.parentElement) {
       const cs = getComputedStyle(a)
       const r = a.getBoundingClientRect()
+      if (cs.overflowX !== 'visible') {
+        clip.left = Math.max(clip.left, r.left)
+        clip.right = Math.min(clip.right, r.right)
+      }
+      if (cs.overflowY !== 'visible') {
+        clip.top = Math.max(clip.top, r.top)
+        clip.bottom = Math.min(clip.bottom, r.bottom)
+      }
       // A viewport the user moves, such as a timeline axis, is reachable like a scroll box.
       if (a.hasAttribute('data-pannable')) {
         xFree = true
@@ -125,10 +135,10 @@ export function collectFacts() {
     // The part of a box that shows: inside the ancestors' clip and, when this element clips itself, inside its own box.
     const visible = (r) => {
       let { left, right, top, bottom } = r
-      if (limit.left !== null) left = Math.max(left, limit.left)
-      if (limit.right !== null) right = Math.min(right, limit.right)
-      if (limit.top !== null) top = Math.max(top, limit.top)
-      if (limit.bottom !== null) bottom = Math.min(bottom, limit.bottom)
+      left = Math.max(left, clip.left)
+      right = Math.min(right, clip.right)
+      top = Math.max(top, clip.top)
+      bottom = Math.min(bottom, clip.bottom)
       if (style.overflowX !== 'visible') {
         left = Math.max(left, rect.left)
         right = Math.min(right, rect.right)

@@ -76,6 +76,9 @@ export default {
          put('div', 'left:500px;top:640px;white-space:nowrap', 'selftest-visible-under-hidden')
          put('div', 'left:500px;top:640px;opacity:0', '')
          host.lastChild.innerHTML = '<span>selftest-faded-ancestor</span>'
+         put('div', 'left:1100px;top:600px;width:200px;height:40px;overflow:auto', '')
+         host.lastChild.innerHTML = '<div style="height:240px;padding-top:80px">selftest-scrolled-away</div>'
+         put('div', 'left:1100px;top:684px', 'selftest-below-scroller')
          put('details', 'left:900px;top:300px', '', { open: '' })
          host.lastChild.innerHTML = '<summary>selftest-summary</summary><div style="padding-top:8px">selftest-in-closed-details</div>'
          put('div', 'left:900px;top:326px', 'selftest-under-closed-details')
@@ -93,6 +96,7 @@ export default {
         if (!faults.some((f) => f.check === 'overlap' && f.id.includes('selftest-covered') && f.detail.includes('covered by'))) throw new Error('a covered control was not flagged')
         if (faults.some((f) => f.check === 'overlap' && f.id.includes('selftest-hitarea'))) throw new Error('an invisible hit area was flagged as covering a control')
         if (faults.some((f) => f.check === 'overlap' && f.id.includes('selftest-faded-ancestor'))) throw new Error('text with a transparent look was flagged')
+        if (faults.some((f) => f.check === 'overlap' && f.id.includes('selftest-scrolled-away'))) throw new Error('text scrolled out of a scroll box was flagged')
         if (faults.some((f) => f.check === 'overlap' && f.id.includes('selftest-in-closed-details'))) throw new Error('text inside a closed details was flagged')
         if (!some('same-kind', 'selftest-kind-odd')) throw new Error('the odd component of one kind was not flagged')
         if (some('same-kind', 'selftest-kind-a') || some('same-kind', 'selftest-kind-b')) throw new Error('a matching component was flagged')
