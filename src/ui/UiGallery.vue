@@ -4,9 +4,14 @@ import './base.css'
 import { useLabel } from '@/i18n/label'
 import { ref } from 'vue'
 import UiButton from './UiButton.vue'
+import { ICONS, type IconName } from './icons'
+import UiIcon from './UiIcon.vue'
+import UiIconButton from './UiIconButton.vue'
 import UiInput from './UiInput.vue'
 import UiSelect from './UiSelect.vue'
 import UiSlider from './UiSlider.vue'
+import UiSwitch from './UiSwitch.vue'
+import UiTabs from './UiTabs.vue'
 
 const label = useLabel()
 
@@ -33,6 +38,36 @@ const fieldStates = [
 ] as const
 const sliderStates = fieldStates.filter((state) => state.id !== 'invalid')
 
+const switchStates = [
+  { id: 'off', name: () => label('關', 'Off'), on: false },
+  { id: 'on', name: () => label('開', 'On'), on: true },
+  { id: 'hover', name: () => label('懸停', 'Hover'), on: false, cls: 'is-hover' },
+  { id: 'focus', name: () => label('焦點', 'Focus'), on: true, cls: 'is-focus' },
+  { id: 'disabled-off', name: () => label('停用(關)', 'Disabled off'), on: false, disabled: true },
+  { id: 'disabled-on', name: () => label('停用(開)', 'Disabled on'), on: true, disabled: true },
+] as const
+const iconStates = [
+  { id: 'default', name: () => label('預設', 'Default') },
+  { id: 'hover', name: () => label('懸停', 'Hover'), cls: 'is-hover' },
+  { id: 'active', name: () => label('按下', 'Pressed'), cls: 'is-active' },
+  { id: 'focus', name: () => label('焦點', 'Focus'), cls: 'is-focus' },
+  { id: 'disabled', name: () => label('停用', 'Disabled'), disabled: true },
+] as const
+const iconNames = Object.keys(ICONS) as IconName[]
+
+const view = ref('plot')
+const viewTabs = [
+  { id: 'plot', label: '線圖' },
+  { id: 'list', label: '清單' },
+]
+const scaleTabs = [
+  { id: 'hour', label: '時' },
+  { id: 'day', label: '日' },
+  { id: 'month', label: '月' },
+  { id: 'year', label: '年', disabled: true },
+]
+const scale = ref('month')
+const pulse = ref(false)
 const text = ref('林默')
 const kind = ref('character')
 const zoom = ref(60)
@@ -102,6 +137,45 @@ const kinds = [
             />
           </div>
         </div>
+        <h3 class="gallery__group">{{ label('開關', 'Switch') }}</h3>
+        <div class="gallery__fields">
+          <div v-for="state in switchStates" :key="state.id" class="gallery__field gallery__field--inline">
+            <UiSwitch
+              :id="`${theme.id}-switch-${state.id}`"
+              :model-value="state.on"
+              :class="'cls' in state ? state.cls : undefined"
+              :disabled="'disabled' in state ? state.disabled : false"
+            />
+            <label :for="`${theme.id}-switch-${state.id}`">{{ state.name() }}</label>
+          </div>
+          <div class="gallery__field gallery__field--inline">
+            <UiSwitch :id="`${theme.id}-switch-pulse`" v-model="pulse" />
+            <label :for="`${theme.id}-switch-pulse`">{{ label('脈衝線', 'Pulse lines') }}</label>
+          </div>
+        </div>
+        <h3 class="gallery__group">{{ label('分頁', 'Tabs') }}</h3>
+        <div class="gallery__row">
+          <UiTabs v-model="view" :tabs="viewTabs" :label="label('檢視', 'View')" />
+          <UiTabs v-model="scale" :tabs="scaleTabs" :label="label('尺度', 'Scale')" />
+        </div>
+        <h3 class="gallery__group">{{ label('圖示', 'Icons') }}</h3>
+        <div class="gallery__row">
+          <span v-for="name in iconNames" :key="name" class="gallery__icon">
+            <UiIcon :name="name" :size="20" />
+            <span>{{ name }}</span>
+          </span>
+        </div>
+        <h3 class="gallery__group">{{ label('圖示按鈕', 'Icon button') }}</h3>
+        <div class="gallery__row">
+          <UiIconButton
+            v-for="state in iconStates"
+            :key="state.id"
+            icon="plus"
+            :label="`${label('新增', 'Add')} · ${state.name()}`"
+            :class="'cls' in state ? state.cls : undefined"
+            :disabled="'disabled' in state ? state.disabled : false"
+          />
+        </div>
       </section>
     </div>
   </main>
@@ -162,6 +236,19 @@ const kinds = [
 
 .gallery__field label {
   color: var(--cat-sub);
+  font-size: var(--cat-text-sm);
+}
+
+.gallery__field--inline {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--cat-space-3);
+}
+
+.gallery__icon {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cat-space-2);
   font-size: var(--cat-text-sm);
 }
 
