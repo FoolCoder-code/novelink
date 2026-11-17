@@ -74,6 +74,8 @@ describe('catalogue tokens', () => {
     expect(contrastRatio(at('cat-sel-ink'), at('cat-sel'))).toBeGreaterThanOrEqual(4.5)
     expect(contrastRatio(at('cat-bar-ink'), at('cat-bar'))).toBeGreaterThanOrEqual(4.5)
     expect(contrastRatio(at('cat-focus'), at('cat-bg'))).toBeGreaterThanOrEqual(3)
+    expect(contrastRatio(at('cat-danger'), at('cat-panel'))).toBeGreaterThanOrEqual(3)
+    expect(contrastRatio(at('cat-line'), at('cat-panel'))).toBeGreaterThanOrEqual(1.3)
   })
 })
 
