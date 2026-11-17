@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import EntityShape from '@/components/db/EntityShape.vue'
 import { colorVar } from '@/db/entityVisual'
 import { getManuscriptBookWordCount, getManuscriptTree, getManuscriptWordCounts } from '@/api/manuscript'
 import {
@@ -17,6 +16,17 @@ import { listTypes } from '@/api/world'
 import { useLabel } from '@/i18n/label'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
+import UiButton from '@/ui/UiButton.vue'
+import UiDisclosure from '@/ui/UiDisclosure.vue'
+import UiGrid from '@/ui/UiGrid.vue'
+import UiMeter from '@/ui/UiMeter.vue'
+import UiPage from '@/ui/UiPage.vue'
+import UiPanel from '@/ui/UiPanel.vue'
+import UiRow from '@/ui/UiRow.vue'
+import UiRows from '@/ui/UiRows.vue'
+import UiShapeMark from '@/ui/UiShapeMark.vue'
+import UiStat from '@/ui/UiStat.vue'
+import UiStats from '@/ui/UiStats.vue'
 import { formatAge } from '@/utils/formatAge'
 
 interface TypeStat {
@@ -168,162 +178,98 @@ onMounted(load)
 </script>
 
 <template>
-  <section class="overview" :aria-busy="loading">
-    <header class="head">
-      <span class="dot" aria-hidden="true" />
-      <div>
-        <h1>{{ session.info?.name ?? label('概覽', 'Overview') }}</h1>
-        <p class="caption">{{ subtitle() }}</p>
-      </div>
-      <div class="actions">
-        <button type="button" class="nl-btn nl-btn--secondary" @click="openSettings">
-          {{ isGroup ? label('群組設定', 'Group settings') : label('專案設定', 'Project settings') }}
-        </button>
-        <button
-          v-if="continueScene"
-          type="button"
-          class="nl-btn nl-btn--primary"
-          @click="continueWriting"
-        >
-          {{ label('繼續寫作', 'Continue writing') }} {{ continueScene.title }}
-        </button>
-      </div>
-    </header>
+  <UiPage :title="session.info?.name ?? label('概覽', 'Overview')" :caption="subtitle()" :aria-busy="loading">
+    <template #actions>
+      <UiButton @click="openSettings">
+        {{ isGroup ? label('群組設定', 'Group settings') : label('專案設定', 'Project settings') }}
+      </UiButton>
+      <UiButton v-if="continueScene" variant="primary" @click="continueWriting">
+        {{ label('繼續寫作', 'Continue writing') }} {{ continueScene.title }}
+      </UiButton>
+    </template>
 
-    <p v-if="loading" class="caption">{{ label('載入中…', 'Loading…') }}</p>
+    <p v-if="loading" class="overview__note">{{ label('載入中…', 'Loading…') }}</p>
 
     <template v-else-if="overview">
-      <ul class="tiles">
-        <li v-if="overview.manuscript" class="tile">
-          <span class="caption">{{ label('全書字數', 'Words') }}</span>
-          <strong class="num">{{ formatCount(overview.manuscript.words) }}</strong>
-        </li>
-        <li class="tile">
-          <span class="caption">{{ label('條目', 'Entries') }}</span>
-          <strong class="num">{{ formatCount(entryTotal) }}</strong>
-          <span class="caption">{{ label(`${typesInUse} 類型 · 孤立 ${isolatedCount}`, `${typesInUse} types · ${isolatedCount} isolated`) }}</span>
-        </li>
-        <li class="tile">
-          <span class="caption">{{ label('關係', 'Relations') }}</span>
-          <strong class="num">{{ formatCount(overview.relations) }}</strong>
-          <span class="caption">{{ label('平均每條目', 'Per entry') }} {{ averageRelations }}</span>
-        </li>
-        <li class="tile">
-          <span class="caption">{{ label('事件', 'Events') }}</span>
-          <strong class="num">{{ formatCount(overview.events) }}</strong>
-        </li>
-      </ul>
+      <UiStats>
+        <UiStat v-if="overview.manuscript" :label="label('全書字數', 'Words')" :value="formatCount(overview.manuscript.words)" />
+        <UiStat
+          :label="label('條目', 'Entries')"
+          :value="formatCount(entryTotal)"
+          :note="label(`${typesInUse} 類型 · 孤立 ${isolatedCount}`, `${typesInUse} types · ${isolatedCount} isolated`)"
+        />
+        <UiStat
+          :label="label('關係', 'Relations')"
+          :value="formatCount(overview.relations)"
+          :note="`${label('平均每條目', 'Per entry')} ${averageRelations}`"
+        />
+        <UiStat :label="label('事件', 'Events')" :value="formatCount(overview.events)" />
+      </UiStats>
 
-      <p v-if="entryTotal === 0" class="caption">
+      <p v-if="entryTotal === 0" class="overview__note">
         {{ label('尚無條目。建立條目後，數量會顯示在這裡。', 'No entries yet. Counts appear here once you add entries.') }}
       </p>
 
-      <section class="card" aria-labelledby="overview-types">
-        <h2 id="overview-types">{{ label('條目分佈', 'Entries by type') }}</h2>
-        <ul class="types">
-          <li v-for="type in overview.types" :key="type.id" class="type-row">
-            <span class="type-name">
-              <EntityShape :shape="type.shape" :color="type.color" />
-              {{ type.name }}
-            </span>
-            <span class="bar" aria-hidden="true">
-              <span
-                class="bar-fill"
-                :style="{
-                  width: entryTotal ? `${(type.count / entryTotal) * 100}%` : '0%',
-                  background: colorVar(type.color),
-                }"
+      <UiPanel :title="label('條目分佈', 'Entries by type')" heading-id="overview-types">
+        <UiRows>
+          <UiRow v-for="type in overview.types" :key="type.id">
+            <UiShapeMark :shape="type.shape" :color="colorVar(type.color)" />
+            {{ type.name }}
+            <template #meter>
+              <UiMeter :ratio="entryTotal ? type.count / entryTotal : 0" :color="colorVar(type.color)" />
+            </template>
+            <template #end>{{ formatCount(type.count) }}</template>
+          </UiRow>
+        </UiRows>
+      </UiPanel>
+
+      <UiGrid>
+        <UiPanel v-if="chapters.length" :title="label('章節', 'Chapters')" heading-id="overview-chapters">
+          <UiRows>
+            <UiRow v-for="chapter in chapters" :key="chapter.id">
+              {{ chapter.title }}
+              <template #end>{{ formatCount(chapter.wordCount) }}</template>
+            </UiRow>
+          </UiRows>
+        </UiPanel>
+
+        <UiPanel :title="label('最近編輯', 'Recent')" heading-id="overview-recent">
+          <p v-if="recent.length === 0" class="overview__note">{{ label('尚無條目', 'No entries yet') }}</p>
+          <UiRows v-else>
+            <UiRow v-for="entry in recent" :key="entry.id">
+              <UiShapeMark
+                v-if="typeById.get(entry.typeId)"
+                :shape="typeById.get(entry.typeId)?.shape ?? 'circle'"
+                :color="colorVar(typeById.get(entry.typeId)?.color ?? '')"
               />
-            </span>
-            <strong class="num">{{ formatCount(type.count) }}</strong>
-          </li>
-        </ul>
-      </section>
+              {{ entry.name }}
+              <span class="overview__note">{{ typeById.get(entry.typeId)?.name }}</span>
+              <span v-if="entry.source !== 'own'" class="overview__note">{{ label('群組', 'Group') }}</span>
+              <template #end>{{ formatAge(entry.updatedAt, now, label) }}</template>
+            </UiRow>
+          </UiRows>
+        </UiPanel>
 
-      <div class="row">
-        <section v-if="chapters.length" class="card" aria-labelledby="overview-chapters">
-          <h2 id="overview-chapters">{{ label('章節', 'Chapters') }}</h2>
-          <ol class="list">
-            <li v-for="chapter in chapters" :key="chapter.id" class="list-row">
-              <span>{{ chapter.title }}</span>
-              <span class="num">{{ formatCount(chapter.wordCount) }}</span>
+        <UiPanel :title="label('待處理', 'Needs attention')" heading-id="overview-attention">
+          <UiRows>
+            <li v-for="group in attentionGroups" :key="group.key">
+              <UiDisclosure :title="group.title" :expandable="group.list.length > 0">
+                <template #lead>{{ group.list.length }}</template>
+                <UiRows>
+                  <UiRow v-for="entry in group.list" :key="entry.id">
+                    {{ entry.name }}
+                    <template #end>{{ typeById.get(entry.typeId)?.name }}</template>
+                  </UiRow>
+                </UiRows>
+              </UiDisclosure>
             </li>
-          </ol>
-        </section>
-
-        <section class="card" aria-labelledby="overview-recent">
-          <h2 id="overview-recent">{{ label('最近編輯', 'Recent') }}</h2>
-          <p v-if="recent.length === 0" class="caption">{{ label('尚無條目', 'No entries yet') }}</p>
-          <ol v-else class="list">
-            <li v-for="entry in recent" :key="entry.id" class="list-row">
-              <span class="entry-name">
-                <EntityShape
-                  v-if="typeById.get(entry.typeId)"
-                  :shape="typeById.get(entry.typeId)?.shape ?? 'circle'"
-                  :color="typeById.get(entry.typeId)?.color ?? ''"
-                />
-                {{ entry.name }}
-                <span class="caption">{{ typeById.get(entry.typeId)?.name }}</span>
-                <span v-if="entry.source !== 'own'" class="caption">{{ label('群組', 'Group') }}</span>
-              </span>
-              <span class="caption">{{ formatAge(entry.updatedAt, now, label) }}</span>
-            </li>
-          </ol>
-        </section>
-
-        <section class="card" aria-labelledby="overview-attention">
-          <h2 id="overview-attention">{{ label('待處理', 'Needs attention') }}</h2>
-          <ul class="list">
-            <li v-for="group in attentionGroups" :key="group.key" class="attention">
-              <details v-if="group.list.length">
-                <summary class="attention-row">
-                  <span class="num attention-count">{{ group.list.length }}</span>
-                  <span>{{ group.title }}</span>
-                </summary>
-                <ul class="list nested">
-                  <li v-for="entry in group.list" :key="entry.id" class="list-row">
-                    <span>{{ entry.name }}</span>
-                    <span class="caption">{{ typeById.get(entry.typeId)?.name }}</span>
-                  </li>
-                </ul>
-              </details>
-              <p v-else class="attention-row">
-                <span class="num attention-count">0</span>
-                <span>{{ group.title }}</span>
-              </p>
-            </li>
-          </ul>
-        </section>
-      </div>
+          </UiRows>
+        </UiPanel>
+      </UiGrid>
     </template>
-  </section>
+  </UiPage>
 </template>
 
 <style scoped>
-.overview { display: grid; gap: var(--space-4); align-content: start; min-height: 100%; padding: var(--space-4); box-sizing: border-box; }
-.overview h1 { margin: 0; font-size: 22px; font-weight: 600; color: var(--ink); }
-.overview h2 { margin: 0 0 var(--space-3); font-size: 13px; font-weight: 600; color: var(--ink-muted); }
-.head { display: flex; align-items: center; gap: var(--space-3); }
-.head .actions { display: flex; gap: var(--space-2); margin-inline-start: auto; }
-.entry-name { display: inline-flex; align-items: center; gap: var(--space-2); }
-.dot { width: 12px; height: 12px; border-radius: 50%; background: var(--ink-muted); flex: none; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
-.tile, .card { display: grid; gap: var(--space-2); align-content: start; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-1); }
-.row { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-3); }
-.types, .list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
-.type-row { display: grid; grid-template-columns: minmax(96px, 160px) 1fr 48px; align-items: center; gap: var(--space-3); font-size: 13px; color: var(--ink); }
-.type-name { display: inline-flex; align-items: center; gap: var(--space-2); }
-.bar { height: 8px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
-.bar-fill { display: block; height: 100%; border-radius: 4px; }
-.list-row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); margin: 0; font-size: 13px; color: var(--ink); }
-.nested { margin-top: var(--space-2); padding-left: var(--space-4); }
-/* Count | text | chevron. Every row shares the grid, so text lines up whether or not it expands. */
-.attention-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) 16px; align-items: baseline; gap: var(--space-2); margin: 0; font-size: 13px; color: var(--ink); text-align: start; }
-.attention-count { color: var(--accent-text); }
-.attention summary { cursor: pointer; }
-.attention summary::after { content: '▸'; color: var(--ink-muted); }
-.attention details[open] > summary::after { content: '▾'; }
-.num { justify-self: start; font-family: var(--font-mono); font-size: 22px; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--ink); }
-.caption { margin: 0; font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); }
-@media (prefers-reduced-motion: no-preference) { .bar-fill { transition: width 200ms ease-out; } }
+.overview__note { margin: 0; color: var(--cat-sub); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-mono); }
 </style>

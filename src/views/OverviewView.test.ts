@@ -131,7 +131,7 @@ describe('OverviewView', () => {
     expect(push).toHaveBeenCalledWith('/group/settings')
   })
 
-  it('shares each type bar of the total entry count and shows each type's count', async () => {
+  it('shares each type bar of the total entry count and shows the count of each type', async () => {
     const wrapper = mountView('project')
     await flushPromises()
 
@@ -167,7 +167,7 @@ describe('OverviewView', () => {
     const wrapper = mountView('project')
     await flushPromises()
 
-    const rows = wrapper.find('#overview-recent').element.parentElement!.querySelectorAll('[data-ui^="row"]')
+    const rows = wrapper.find('#overview-recent').element.parentElement!.querySelectorAll('[data-ui="row"]')
     expect(rows[0].textContent).toContain('Gray')
     expect(rows[0].textContent).toContain('12 分鐘前')
     expect(rows[1].textContent).toContain('Port')

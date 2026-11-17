@@ -1,5 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
+import UiGrid from './UiGrid.vue'
 import UiDisclosure from './UiDisclosure.vue'
 import UiMeter from './UiMeter.vue'
 import UiPage from './UiPage.vue'
@@ -78,7 +79,7 @@ describe('UiDisclosure', () => {
 
   it('draws its chevron with an icon, not a text glyph', () => {
     const box = mount(UiDisclosure, { props: { title: 't' }, slots: { lead, default: 'x' } })
-    expect(box.get('summary svg').exists()).toBe(true)
+    expect(box.find('summary svg').exists()).toBe(true)
     expect(box.get('summary').text()).not.toMatch(/[▸▾]/)
   })
 
@@ -121,5 +122,11 @@ describe('UiPage and the panel heading id', () => {
     const panel = mount(UiPanel, { props: { title: '章節', headingId: 'x-chapters' }, slots: { default: 'a' } })
     expect(panel.get('h2').attributes('id')).toBe('x-chapters')
     expect(panel.get('section').attributes('aria-labelledby')).toBe('x-chapters')
+  })
+})
+
+describe('UiGrid', () => {
+  it('holds its panels', () => {
+    expect(mount(UiGrid, { slots: { default: '<i /><i />' } }).findAll('i')).toHaveLength(2)
   })
 })
