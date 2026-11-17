@@ -56,6 +56,28 @@ export default {
       await ctx.sleep(300)
       await ctx.check(`projects-list@${label}`)
       await clickTab(ctx, '卡片')
+      // The new-project page opens in this window. A real create is not driven: Browse opens a native folder picker
+      // that the driver cannot control.
+      await ctx.step(`projects: New opens the page in this window at ${label}px`, async () => {
+        await ctx.click('新增專案', '[data-ui="button:primary"]')
+        await ctx.waitFor(async () => (await ctx.hash()).startsWith('#/projects/new'), 'the new project route')
+        await ctx.waitFor(async () => (await ctx.session.findAll('#np-name')).length > 0, 'the name field')
+        await ctx.type('#np-name', '新的稿')
+        const handles = await ctx.session.execute('return document.querySelectorAll("[role=dialog]").length')
+        if (handles !== 0) throw new Error('a dialog opened')
+      })
+      await ctx.check(`new-project@${label}`)
+      await ctx.step(`projects: the group kind shows its own fields at ${label}px`, async () => {
+        await ctx.session.execute(`[...document.querySelectorAll('[role="radio"]')][1].click()`)
+        await ctx.sleep(200)
+        const shown = await ctx.session.execute('return { group: !!document.getElementById("np-group"), template: !!document.querySelector("[aria-labelledby=np-template]") }')
+        if (shown.group || shown.template) throw new Error('the group form still shows the project-only fields')
+      })
+      await ctx.check(`new-group@${label}`)
+      await ctx.step(`projects: Cancel returns to the list at ${label}px`, async () => {
+        await ctx.click('取消', 'button')
+        await ctx.waitFor(async () => (await ctx.hash()).startsWith('#/projects') && !(await ctx.hash()).includes('new'), 'the list route')
+      })
       await ctx.session.execute(`document.querySelector('[aria-controls="pv-archived"]')?.getAttribute('aria-expanded') === 'true' && document.querySelector('[aria-controls="pv-archived"]').click()`)
     }
   },

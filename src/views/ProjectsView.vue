@@ -2,7 +2,6 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import GroupHeader from '@/components/projects/GroupHeader.vue'
-import NewProjectDialog from '@/components/projects/NewProjectDialog.vue'
 import ProjectCard from '@/components/projects/ProjectCard.vue'
 import { pickFolder } from '@/api/dialog'
 import { checkFolder, scanFolder, type GroupRecord, type ProjectRecord, type ScanReport } from '@/api/registry'
@@ -32,7 +31,6 @@ const grouped = ref(true)
 const sort = ref<'recent' | 'name'>('recent')
 const viewMode = ref<'cards' | 'list'>('cards')
 const archivedOpen = ref(false)
-const dialogOpen = ref(false)
 const scanning = ref(false)
 function notNovelink(): string {
   return label('這個資料夾沒有 Novelink 專案或群組', 'This folder has no Novelink project or group')
@@ -182,12 +180,6 @@ async function deleteGroup(group: GroupRecord) {
   if (confirmed) await registry.deleteGroup(group.id)
 }
 
-async function onCreated() {
-  dialogOpen.value = false
-  await registry.load()
-  reportRegistryError()
-}
-
 // Focus and visibility changes can fire in bursts; wait for a quiet period before reloading.
 const REFRESH_DEBOUNCE_MS = 500
 let refreshTimer: ReturnType<typeof setTimeout> | undefined
@@ -264,7 +256,7 @@ function isGroupCurrent(group: GroupRecord): boolean {
       <UiButton :disabled="scanning" @click="searchSubfolders">
         {{ scanning ? label('搜尋中…', 'Searching…') : label('搜尋子目錄', 'Search (sub)directory') }}
       </UiButton>
-      <UiButton variant="primary" @click="dialogOpen = true">{{ label('新增專案', 'New') }}</UiButton>
+      <UiButton variant="primary" @click="router.push('/projects/new')">{{ label('新增專案', 'New') }}</UiButton>
     </template>
 
     <div class="pv__bar">
@@ -362,7 +354,7 @@ function isGroupCurrent(group: GroupRecord): boolean {
             </li>
             <li v-if="viewMode === 'cards'" class="pv__add-item">
               <!-- A tile: it fills its grid cell, so its height is not compared with other buttons. -->
-              <UiButton class="pv__add" data-ui-flow @click="dialogOpen = true">
+              <UiButton class="pv__add" data-ui-flow @click="router.push('/projects/new')">
                 <UiIcon name="plus" />
                 {{ label('新增專案', 'New project') }}
               </UiButton>
@@ -416,12 +408,6 @@ function isGroupCurrent(group: GroupRecord): boolean {
       </section>
     </template>
 
-    <NewProjectDialog
-      :open="dialogOpen"
-      :groups="registry.groups"
-      @close="dialogOpen = false"
-      @created="onCreated"
-    />
   </UiPage>
 </template>
 

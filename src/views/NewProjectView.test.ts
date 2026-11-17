@@ -24,11 +24,12 @@ function setup(props: Partial<Props> = {}) {
   setActivePinia(pinia)
   vi.mocked(listRegistryGroups).mockResolvedValue(props.groups ?? [])
   vi.mocked(listRegistryProjects).mockResolvedValue([])
+  const history = createMemoryHistory()
+  history.replace('/projects/new')
   const router = createRouter({
-    history: createMemoryHistory(),
+    history,
     routes: ['/projects', '/projects/new'].map((path) => ({ path, component: { render: () => null } })),
   })
-  void router.push('/projects/new')
   const wrapper = mount(NewProjectView, { attachTo: document.body, global: { plugins: [pinia, router] } })
   mounted.push(wrapper)
   const session = useSessionStore()

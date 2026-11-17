@@ -12,7 +12,9 @@ import UiSelect from './UiSelect.vue'
 import UiSlider from './UiSlider.vue'
 import UiSwitch from './UiSwitch.vue'
 import UiTabs from './UiTabs.vue'
+import UiChoice from './UiChoice.vue'
 import UiDisclosure from './UiDisclosure.vue'
+import UiField from './UiField.vue'
 import UiMenu from './UiMenu.vue'
 import UiMenuItem from './UiMenuItem.vue'
 import UiMeter from './UiMeter.vue'
@@ -70,6 +72,12 @@ const iconStates = [
 ] as const
 const iconNames = Object.keys(ICONS) as IconName[]
 const menuOpen = ref(false)
+const choice = ref('novel')
+const choiceOptions = [
+  { value: 'blank', label: label('空白', 'Blank'), desc: label('只有一個場景', 'One scene') },
+  { value: 'novel', label: label('長篇小說', 'Novel'), desc: label('卷／章／場景', 'Volumes / chapters / scenes') },
+  { value: 'short', label: label('短篇', 'Short story'), desc: label('單一文件', 'One document') },
+]
 const shapeNames = ['circle', 'diamond', 'triangle', 'hexagon', 'rounded-square']
 
 const view = ref('plot')
@@ -229,6 +237,13 @@ const kinds = [
             :disabled="'disabled' in state ? state.disabled : false"
           />
         </div>
+        <h3 class="gallery__group">{{ label('表單', 'Form') }}</h3>
+        <UiField :label="label('範本', 'Template')" :label-id="`${theme.id}-choice-label`">
+          <UiChoice v-model="choice" :labelledby="`${theme.id}-choice-label`" :options="choiceOptions" />
+        </UiField>
+        <UiField :label="label('名稱', 'Name')" :for="`${theme.id}-field-name`" invalid>
+          <UiInput :id="`${theme.id}-field-name`" invalid />
+        </UiField>
         <h3 class="gallery__group">{{ label('數據', 'Data') }}</h3>
         <UiStats>
           <UiStat :label="label('條目', 'Entries')" value="4" :note="label('2 類型', '2 types')" />

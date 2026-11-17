@@ -22,22 +22,6 @@ import ProjectsView from './ProjectsView.vue'
 vi.mock('@/api/registry')
 vi.mock('@/api/session')
 vi.mock('@/api/dialog')
-vi.mock('@/components/projects/NewProjectDialog.vue', async () => {
-  const { defineComponent, h } = await import('vue')
-  return {
-    default: defineComponent({
-      name: 'NewProjectDialogStub',
-      props: { open: Boolean, groups: { type: Array, default: () => [] } },
-      emits: ['close', 'created'],
-      setup(props, { emit }) {
-        return () =>
-          props.open
-            ? h('div', { role: 'dialog' }, [h('button', { type: 'button', onClick: () => emit('created', 'group') }, 'stub-created')])
-            : null
-      },
-    }),
-  }
-})
 
 const now = Date.now()
 
@@ -68,7 +52,7 @@ const projects: ProjectRecord[] = [
 function makeRouter() {
   return createRouter({
     history: createMemoryHistory(),
-    routes: ['/overview', '/group/overview', '/group/db', '/group/timeline', '/group/settings', '/projects'].map(
+    routes: ['/overview', '/group/overview', '/group/db', '/group/timeline', '/group/settings', '/projects', '/projects/new'].map(
       (path) => ({ path, component: { render: () => null } }),
     ),
   })
@@ -127,10 +111,11 @@ describe('ProjectsView layout', () => {
   })
 
   it('leaves the ungrouped section unboxed and ends its card grid with a new-project tile', async () => {
-    const { wrapper } = await mountView()
+    const { wrapper, router } = await mountView()
     expect(wrapper.get('.pv__ungrouped').classes()).not.toContain('pv__box')
     await wrapper.get('.pv__add').trigger('click')
-    expect(wrapper.findComponent({ name: 'NewProjectDialogStub' }).props('open')).toBe(true)
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/projects/new')
   })
 
   it('keeps the archived section collapsed until expanded', async () => {
@@ -202,11 +187,12 @@ describe('ProjectsView layout', () => {
     expect(wrapper.findAll('[data-ui="button:primary"]')).toHaveLength(1)
   })
 
-  it('opens the new project dialog from the New button', async () => {
-    const { wrapper } = await mountView()
-    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+  it('opens the new project page, in this window, from the New button', async () => {
+    const { wrapper, router } = await mountView()
     await wrapper.get('[data-ui="button:primary"]').trigger('click')
-    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/projects/new')
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
   })
 
   it('marks the project matching the open session as current', async () => {
@@ -406,19 +392,6 @@ describe('ProjectsView flows', () => {
     expect(openProject).not.toHaveBeenCalled()
   })
 
-  it('creates from the dialog without navigating or opening, then reloads the registry', async () => {
-    const { wrapper, router, openProject, openGroup } = await mountView()
-    vi.mocked(listRegistryProjects).mockClear()
-    await wrapper.get('[data-ui="button:primary"]').trigger('click')
-    await wrapper.get('[role="dialog"] button').trigger('click')
-    await flushPromises()
-    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
-    expect(router.currentRoute.value.path).toBe('/projects')
-    expect(openProject).not.toHaveBeenCalled()
-    expect(openGroup).not.toHaveBeenCalled()
-    expect(listRegistryProjects).toHaveBeenCalledTimes(1)
-  })
-
   it('toasts an archive failure from the registry', async () => {
     const { wrapper } = await mountView()
     vi.mocked(archiveRegistryProject).mockRejectedValue({ code: 'io', message: '封存失敗' })
@@ -470,16 +443,6 @@ describe('ProjectsView flows', () => {
     await flushPromises()
     expect(forgetRegistryGroup).toHaveBeenCalledWith('g1')
     expect(listRegistryGroups).toHaveBeenCalledTimes(1)
-  })
-
-  it('shows a newly created group in the list without reopening the view', async () => {
-    const { wrapper } = await mountView()
-    const created: GroupRecord = { id: 'g2', path: '/g/new', name: '新群組', lastOpened: now, projectCount: 0, missing: false }
-    vi.mocked(listRegistryGroups).mockResolvedValue([...groups, created])
-    await wrapper.get('[data-ui="button:primary"]').trigger('click')
-    await wrapper.get('[role="dialog"] button').trigger('click')
-    await flushPromises()
-    expect(wrapper.get('section[aria-label="新群組"]').text()).toContain('新群組')
   })
 
   it('toasts a registry load failure on mount', async () => {

@@ -165,6 +165,13 @@ describe('App', () => {
     expect(wrapper.find('.nl-shell').exists()).toBe(false)
   })
 
+  it('shows the new project page with no session, with the projects item marked in the rail', async () => {
+    const { wrapper, router } = await mountAt('/projects/new', null)
+    await vi.waitFor(() => expect(wrapper.find('#np-name').exists()).toBe(true))
+    expect(router.currentRoute.value.path).toBe('/projects/new')
+    expect(wrapper.find('button[aria-label="專案 Projects"][aria-current="page"]').exists()).toBe(true)
+  })
+
   it('navigates from the reduced navigation with no session', async () => {
     const { wrapper, router } = await mountAt('/projects', null)
     await wrapper.find('button[aria-label="全域設定 Global settings"]').trigger('click')

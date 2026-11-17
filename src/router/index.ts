@@ -182,6 +182,11 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
         meta: titledMeta(() => useLabel()('專案', 'Projects'), { public: true }),
       },
       {
+        path: '/projects/new',
+        component: () => import('@/views/NewProjectView.vue'),
+        meta: titledMeta(() => useLabel()('新增專案', 'New project'), { public: true }),
+      },
+      {
         path: '/settings/global',
         component: () => import('@/views/GlobalSettingsView.vue'),
         meta: titledMeta(() => useLabel()('全域設定', 'Global settings'), { public: true }),
