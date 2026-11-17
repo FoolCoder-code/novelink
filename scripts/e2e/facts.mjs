@@ -115,7 +115,8 @@ export function collectFacts() {
     for (const key of Object.keys(limit)) if (!Number.isFinite(limit[key])) limit[key] = null
 
     // A control wraps when one of its text nodes breaks across lines. Stacked children, such as a title above a date, are not a wrap.
-    const singleLine = el.matches(controls)
+    // A control that declares `data-wraps` holds text that may break, such as a sample sentence, and is not checked.
+    const singleLine = el.matches(controls) && !el.hasAttribute('data-wraps')
     let lines = 1
     if (singleLine) {
       const gap = 0.5 * (parseFloat(style.fontSize) || 14)

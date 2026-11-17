@@ -39,6 +39,8 @@ function onKeydown(event: KeyboardEvent, from: number) {
       :aria-labelledby="option.nameId"
       :tabindex="modelValue === option.value ? 0 : -1"
       :data-ui-size="cards ? 'card' : undefined"
+      :data-wraps="$slots.option ? '' : undefined"
+      :data-ui-flow="$slots.option ? '' : undefined"
       data-ui="choice-option"
       @click="emit('update:modelValue', option.value)"
       @keydown="onKeydown($event, index)"

@@ -19,6 +19,10 @@ export default {
          const btn = document.createElement('button')
          btn.textContent = 'selftest-wrap this label is far too long for the box'
          btn.style.cssText = 'position:absolute;left:10px;top:60px;width:50px;white-space:normal'
+         const wraps = document.createElement('button')
+         wraps.setAttribute('data-wraps', '')
+         wraps.textContent = 'selftest-declared-wrap this sample text may break onto lines'
+         wraps.style.cssText = 'position:absolute;left:10px;top:300px;width:60px;white-space:normal'
          const quiet = document.createElement('button')
          quiet.textContent = 'selftest-sr'
          quiet.style.cssText = 'position:absolute;left:10px;top:120px'
@@ -39,7 +43,7 @@ export default {
          cut.textContent = 'selftest-pan-label'
          cut.style.cssText = 'position:absolute;left:30px;top:0;white-space:nowrap'
          pan.append(cut)
-         host.append(wide, btn, quiet, scroller, pan)
+         host.append(wide, btn, wraps, quiet, scroller, pan)
          document.body.append(host)`,
       )
       try {
@@ -49,6 +53,7 @@ export default {
         if (!hit('wrap', 'selftest-wrap')) throw new Error('the wrapping button was not flagged')
         if (hit('outside', 'selftest-scroll')) throw new Error('a button inside a scrolling box was flagged as outside')
         if (hit('outside', 'selftest-pan-label')) throw new Error('a label cut by a pannable viewport was flagged as outside')
+        if (hit('wrap', 'selftest-declared-wrap')) throw new Error('a control that declares data-wraps was flagged as a wrap')
         if (hit('wrap', 'selftest-sr')) throw new Error('screen-reader-only text was flagged as a wrap')
       } finally {
         await remove()
