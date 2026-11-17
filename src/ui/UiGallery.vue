@@ -12,6 +12,9 @@ import UiSelect from './UiSelect.vue'
 import UiSlider from './UiSlider.vue'
 import UiSwitch from './UiSwitch.vue'
 import UiTabs from './UiTabs.vue'
+import UiTimeline from './UiTimeline.vue'
+import type { AxisView } from './timelineMath'
+import type { AxisTick, LaneDef } from './timelineTypes'
 
 const label = useLabel()
 
@@ -68,6 +71,38 @@ const scaleTabs = [
 ]
 const scale = ref('month')
 const pulse = ref(false)
+
+// Days since 1 February. Events 2 days apart (28 Feb and 2 Mar) are the dense case; the three on the first of a month sit exactly on a tick.
+const timelineView: AxisView = { start: -1, pxPerUnit: 8 }
+const timelineTicks: AxisTick[] = [
+  { at: 0, label: '2 月', sub: '417' },
+  { at: 28, label: '3 月' },
+  { at: 59, label: '4 月' },
+]
+const timelineLanes: LaneDef[] = [
+  {
+    id: 'main',
+    name: '主線',
+    color: 'var(--cat-lane-1)',
+    events: [
+      { id: 'stone', at: 10, name: '潮汐石現世', date: '02/11' },
+      { id: 'tariff', at: 27, name: '關稅調整', date: '02/28' },
+      { id: 'clash', at: 29, name: '與海關署衝突', date: '03/02', selected: true, conflict: true },
+      { id: 'night', at: 41, name: '倉庫之夜', date: '03/14' },
+    ],
+  },
+  {
+    id: 'tide',
+    name: '潮汐',
+    color: 'var(--cat-lane-2)',
+    shape: 'circle',
+    events: [
+      { id: 'feb', at: 0, name: '二月朔', date: '02/01' },
+      { id: 'mar', at: 28, name: '三月朔', date: '03/01' },
+    ],
+  },
+  { id: 'group', name: '群組共用', color: 'var(--cat-lane-3)', shape: 'diamond', events: [{ id: 'apr', at: 59, name: '四月朔', date: '04/01' }] },
+]
 const text = ref('林默')
 const kind = ref('character')
 const zoom = ref(60)
@@ -136,6 +171,10 @@ const kinds = [
               :disabled="'disabled' in state ? state.disabled : false"
             />
           </div>
+        </div>
+        <h3 class="gallery__group">{{ label('時間軸', 'Timeline') }}</h3>
+        <div class="gallery__scroll">
+          <UiTimeline :ticks="timelineTicks" :lanes="timelineLanes" :view="timelineView" :width="488" :pulse="pulse" />
         </div>
         <h3 class="gallery__group">{{ label('開關', 'Switch') }}</h3>
         <div class="gallery__fields">
@@ -250,6 +289,11 @@ const kinds = [
   align-items: center;
   gap: var(--cat-space-2);
   font-size: var(--cat-text-sm);
+}
+
+.gallery__scroll {
+  overflow-x: auto;
+  margin-bottom: var(--cat-space-4);
 }
 
 .gallery__row {
