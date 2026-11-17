@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-17T06:08:07+00:00",
+  "generatedAt": "2026-11-17T06:14:56+00:00",
   "title": "Design System: Novelink",
   "extensions": {
     "colorMeta": {
@@ -322,16 +322,16 @@
       "lane-amber": {
         "role": "secondary",
         "displayName": "Lane Amber (default)",
-        "canonical": "oklch(80% 0.151 79)",
+        "canonical": "oklch(63% 0.133 74)",
         "tonalRamp": [
-          "#130900",
-          "#332100",
-          "#583c00",
-          "#805903",
-          "#a9780c",
-          "#d5991c",
-          "#f4bf67",
-          "#feeccf"
+          "#140800",
+          "#352000",
+          "#5a3b05",
+          "#845601",
+          "#af7509",
+          "#d4983e",
+          "#f4bf77",
+          "#ffebd2"
         ]
       }
     },
@@ -455,6 +455,11 @@
       {
         "name": "The User Owns The Lane Rule",
         "body": "Lane colour and shape are data. No component may assume red, blue and amber.",
+        "section": "colors"
+      },
+      {
+        "name": "The Same Lane Rule",
+        "body": "A lane colour has one value in both themes and reads at 3:1 or more on every ground. A colour that fails on one ground is darkened until it does not; it is never given a second value per theme.",
         "section": "colors"
       },
       {

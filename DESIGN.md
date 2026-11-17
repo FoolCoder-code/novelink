@@ -23,7 +23,7 @@ colors:
   danger-catalogue: "#f2877f"
   lane-red: "#e8483a"
   lane-blue: "#3f7bf0"
-  lane-amber: "#f2b134"
+  lane-amber: "#b87a00"
 typography:
   body:
     fontFamily: "Noto Sans TC, sans-serif"
@@ -145,7 +145,7 @@ A restrained palette of cool neutrals and one fill colour per theme; lane colour
 - **Pressing Amber** (#f2b134): the one filled action on a Catalogue screen, with Night Press Charcoal text. Lit form **Pressing Amber, Lit** (#f6c25c).
 
 ### Secondary (lane defaults)
-- **Lane Red** (#e8483a), **Lane Blue** (#3f7bf0), **Lane Amber** (#f2b134): the default colours of the first three lanes. They are palette entries, not fixed. A lane's colour and shape belong to the user; markers, swatches and pulse lines read the lane's colour.
+- **Lane Red** (#e8483a), **Lane Blue** (#3f7bf0), **Lane Amber** (#b87a00): the default colours of the first three lanes. They are identical in both themes, so a lane looks like the same lane in either, and each stands out at 3:1 or more against the ground and the panel of both. They are palette entries, not fixed: a lane's colour and shape belong to the user, and markers, swatches and pulse lines read the lane's colour.
 
 ### Tertiary
 - **Fault Red** (#b3261e, Day) and **Fault Rose** (#f2877f, Catalogue): an invalid field's border and the conflict dot on a marker.
@@ -164,6 +164,8 @@ A restrained palette of cool neutrals and one fill colour per theme; lane colour
 **The Role Not Hex Rule.** Components use a token by role and never a hard-coded colour; a test scans for hex values in component code.
 
 **The User Owns The Lane Rule.** Lane colour and shape are data. No component may assume red, blue and amber.
+
+**The Same Lane Rule.** A lane colour has one value in both themes and reads at 3:1 or more on every ground. A colour that fails on one ground is darkened until it does not; it is never given a second value per theme.
 
 ## Typography
 
