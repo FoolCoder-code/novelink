@@ -2,7 +2,8 @@
 import { computed, ref, useId } from 'vue'
 import type { Appearance } from '@/api/manuscript'
 import type { EffectiveType } from '@/api/world'
-import EntityShape from '@/components/db/EntityShape.vue'
+import { colorVar } from '@/db/entityVisual'
+import UiShapeMark from '@/ui/UiShapeMark.vue'
 import ViewBar, { type ViewBarOption } from '@/ui/UiViewBar.vue'
 import { useLabel } from '@/i18n/label'
 import { groupAppearances, type CountSort } from './asideModel'
@@ -99,7 +100,7 @@ function onKeydown(event: KeyboardEvent) {
                 @click="emit('select', row.entryId)"
                 @keydown.enter.prevent="emit('select', row.entryId)"
               >
-                <EntityShape :shape="group.shape" :color="group.color" :size="10" />
+                <UiShapeMark :shape="group.shape" :color="colorVar(group.color)" :size="10" />
                 <span class="nl-aside__row-name">{{ row.name ?? '' }}</span>
                 <span class="nl-aside__mono">×{{ row.count }}</span>
               </button>
@@ -127,7 +128,7 @@ function onKeydown(event: KeyboardEvent) {
                   @click="emit('select', row.entryId)"
                   @keydown.enter.prevent="emit('select', row.entryId)"
                 >
-                  <EntityShape :shape="group.shape" :color="group.color" :size="10" />
+                  <UiShapeMark :shape="group.shape" :color="colorVar(group.color)" :size="10" />
                   <span class="nl-aside__row-name">{{ row.name ?? '' }}</span>
                 </button>
               </td>
@@ -142,114 +143,20 @@ function onKeydown(event: KeyboardEvent) {
 </template>
 
 <style scoped>
-.nl-aside__appearances {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 16px;
-  font-family: var(--font-sans);
-  color: var(--ink);
-}
-
-.nl-aside__title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.nl-aside__count {
-  color: var(--ink-muted);
-}
-
-.nl-aside__mono {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 16px;
-  color: var(--ink-muted);
-}
-
-.nl-aside__empty {
-  margin: 0;
-  font-size: 13px;
-  color: var(--ink-muted);
-}
-
-.nl-aside__groups.is-columns {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-  gap: 12px;
-}
-
-.nl-aside__group-title {
-  margin: 8px 0 4px;
-  font-size: 11px;
-  font-weight: 400;
-  color: var(--ink-muted);
-}
-
-.nl-aside__rows {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.nl-aside__row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 28px;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.nl-aside__row:hover {
-  background: var(--surface-0);
-}
-
-.nl-aside__row[aria-current='true'] {
-  background: var(--accent-tint);
-}
-
-.nl-aside__row-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.nl-aside__table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-
-.nl-aside__table th {
-  padding: 4px 8px;
-  font-size: 11px;
-  font-weight: 400;
-  text-align: left;
-  color: var(--ink-muted);
-}
-
-.nl-aside__table td {
-  padding: 0 4px;
-  vertical-align: middle;
-}
-
-.nl-aside__appearances :focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
+.nl-aside__appearances { display: flex; flex-direction: column; gap: var(--cat-space-3); padding: var(--cat-space-4); font-family: var(--cat-font-sans); color: var(--cat-ink); }
+.nl-aside__title { display: flex; align-items: center; gap: var(--cat-space-2); margin: 0; font: 700 var(--cat-text-md) / 1.3 var(--cat-font-sans); }
+.nl-aside__count { color: var(--cat-sub); }
+.nl-aside__mono { font: 400 var(--cat-text-sm) / 1.4 var(--cat-font-mono); color: var(--cat-sub); }
+.nl-aside__empty { margin: 0; font: 400 var(--cat-text-md) / 1.4 var(--cat-font-sans); color: var(--cat-sub); }
+.nl-aside__groups.is-columns { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: var(--cat-space-3); }
+.nl-aside__group-title { margin: var(--cat-space-2) 0 var(--cat-space-1); font: 400 var(--cat-text-sm) / 1.4 var(--cat-font-sans); color: var(--cat-sub); }
+.nl-aside__rows { margin: 0; padding: 0; list-style: none; }
+.nl-aside__row { display: flex; align-items: center; gap: var(--cat-space-2); width: 100%; min-height: var(--cat-control-h); padding: var(--cat-space-1) var(--cat-space-2); border: 0; border-radius: var(--cat-radius); background: transparent; color: var(--cat-ink); font: 400 var(--cat-text-md) / 1.3 var(--cat-font-sans); text-align: left; cursor: pointer; }
+.nl-aside__row:hover { background: var(--cat-line-soft); }
+.nl-aside__row[aria-current='true'] { background: var(--cat-sel); color: var(--cat-sel-ink); font-weight: 700; }
+.nl-aside__row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nl-aside__table { width: 100%; border-collapse: collapse; font: 400 var(--cat-text-md) / 1.3 var(--cat-font-sans); }
+.nl-aside__table th { padding: var(--cat-space-1) var(--cat-space-2); font: 400 var(--cat-text-sm) / 1.4 var(--cat-font-sans); text-align: left; color: var(--cat-sub); }
+.nl-aside__table td { padding: 0 var(--cat-space-1); vertical-align: middle; }
+.nl-aside__appearances :focus-visible { outline: 2px solid var(--cat-focus); outline-offset: 2px; }
 </style>

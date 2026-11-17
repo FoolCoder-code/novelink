@@ -148,13 +148,6 @@ function openInDb() {
 </template>
 
 <style scoped>
-.nl-aside {
-  display: flex;
-  flex-direction: column;
-  min-height: 100%;
-}
-
-.nl-aside > * + * {
-  border-top: 1px solid var(--border);
-}
+.nl-aside { display: flex; flex-direction: column; min-height: 100%; }
+.nl-aside > * + * { border-top: 1px solid var(--cat-line); }
 </style>
