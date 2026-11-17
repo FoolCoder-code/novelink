@@ -22,6 +22,7 @@ async function mountSection(values: Record<string, string> = {}) {
 
 const groupInput = (w: ReturnType<typeof mount>) => w.get<HTMLInputElement>('#default-group-folder').element
 const switchEl = (w: ReturnType<typeof mount>) => w.get('[role="switch"]')
+const isOn = (w: ReturnType<typeof mount>) => (switchEl(w).element as HTMLInputElement).checked
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -44,14 +45,14 @@ describe('DefaultPaths', () => {
 
   it('renders a labelled switch that starts off, with its description in an info tip', async () => {
     const w = await mountSection()
-    expect(switchEl(w).attributes('aria-checked')).toBe('false')
-    expect(w.get('.info-tip button').attributes('aria-describedby')).toBe(w.get('[role="tooltip"]').attributes('id'))
+    expect(isOn(w)).toBe(false)
+    expect(w.get('[data-ui="info-tip"] button').attributes('aria-describedby')).toBe(w.get('[role="tooltip"]').attributes('id'))
     expect(w.get('[role="tooltip"]').text()).toContain('開啟時，群組預設位置與專案相同')
   })
 
   it('has no primary button', async () => {
     const w = await mountSection()
-    expect(w.find('.nl-btn--primary').exists()).toBe(false)
+    expect(w.find('[data-ui="button:primary"]').exists()).toBe(false)
   })
 
   it('leaves the group field enabled when sync is off', async () => {
@@ -66,7 +67,7 @@ describe('DefaultPaths', () => {
       defaultGroupFolder: JSON.stringify('/g'),
       groupFolderFollowsProject: 'true',
     })
-    expect(switchEl(w).attributes('aria-checked')).toBe('true')
+    expect(isOn(w)).toBe(true)
     expect(groupInput(w).disabled).toBe(true)
     expect(groupInput(w).value).toBe('/p')
     expect(w.findAll('button')[1]!.attributes('disabled')).toBeDefined()

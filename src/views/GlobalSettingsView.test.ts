@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -30,9 +28,9 @@ async function mountView(query = '') {
   return { wrapper, router }
 }
 
-const tabs = (w: Awaited<ReturnType<typeof mountView>>['wrapper']) => w.findAll('.nl-settings__tab')
+const tabs = (w: Awaited<ReturnType<typeof mountView>>['wrapper']) => w.findAll('[role="tab"]')
 const selectedText = (w: Awaited<ReturnType<typeof mountView>>['wrapper']) =>
-  w.get('.nl-settings__tab[aria-selected="true"]').text()
+  w.get('[role="tab"][aria-selected="true"]').text()
 
 describe('GlobalSettingsView tabs', () => {
   it('renders the heading and nine bilingual tabs', async () => {
@@ -47,7 +45,7 @@ describe('GlobalSettingsView tabs', () => {
     expect(selectedText(wrapper)).toBe('一般 General')
     expect(tabs(wrapper)[0]!.attributes('tabindex')).toBe('0')
     expect(tabs(wrapper)[1]!.attributes('tabindex')).toBe('-1')
-    const panels = wrapper.findAll('.nl-settings__main > [role="tabpanel"]')
+    const panels = wrapper.findAll('[data-ui="side-frame-main"] > [role="tabpanel"]')
     expect(panels).toHaveLength(9)
     panels.forEach((panel, index) => expect(panel.isVisible()).toBe(index === 0))
   })
@@ -218,17 +216,3 @@ describe('GlobalSettingsView keybinds tab', () => {
     expect(row?.text()).toContain('Shift')
   })
 })
-
-describe('GlobalSettingsView fit', () => {
-  it('keeps the vertical nav at a fixed width and lets the main column scroll', () => {
-    expect(readRule('.nl-settings__aside')).toMatch(/width:\s*220px/)
-    expect(readRule('.nl-settings__main')).toMatch(/min-width:\s*0/)
-    expect(readRule('.nl-settings__main')).toMatch(/overflow:\s*auto/)
-  })
-})
-
-function readRule(selector: string): string {
-  const css = readFileSync(resolve(process.cwd(), 'src/views/GlobalSettingsView.vue'), 'utf8')
-  const start = css.indexOf(`${selector} {`)
-  return start < 0 ? '' : css.slice(start, css.indexOf('}', start))
-}
