@@ -1,7 +1,11 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import UiGrid from './UiGrid.vue'
+import UiChipButton from './UiChipButton.vue'
 import UiDisclosure from './UiDisclosure.vue'
+import UiFieldBox from './UiFieldBox.vue'
+import UiImageBox from './UiImageBox.vue'
+import UiTag from './UiTag.vue'
 import UiMeter from './UiMeter.vue'
 import UiPage from './UiPage.vue'
 import UiPanel from './UiPanel.vue'
@@ -128,5 +132,45 @@ describe('UiPage and the panel heading id', () => {
 describe('UiGrid', () => {
   it('holds its panels', () => {
     expect(mount(UiGrid, { slots: { default: '<i /><i />' } }).findAll('i')).toHaveLength(2)
+  })
+})
+
+describe('UiFieldBox', () => {
+  it('is a box for chips and a text entry, marked when invalid or darkened', () => {
+    const plain = mount(UiFieldBox, { slots: { default: '<i />' } })
+    expect(plain.attributes('data-ui')).toBe('field-box')
+    expect(plain.attributes('data-invalid')).toBeUndefined()
+    expect(plain.attributes('aria-disabled')).toBeUndefined()
+    const flagged = mount(UiFieldBox, { props: { invalid: true, disabled: true }, slots: { default: '<i />' } })
+    expect(flagged.attributes('data-invalid')).toBe('true')
+    expect(flagged.attributes('aria-disabled')).toBe('true')
+  })
+})
+
+describe('UiTag wrap', () => {
+  it('can wrap a long text instead of cutting it', () => {
+    expect(mount(UiTag, { props: { wrap: true }, slots: { default: 'x' } }).attributes('data-wrap')).toBe('true')
+    expect(mount(UiTag, { slots: { default: 'x' } }).attributes('data-wrap')).toBeUndefined()
+  })
+})
+
+describe('UiChipButton', () => {
+  it('is a button chip that can be disabled by aria and focused from outside', async () => {
+    const chip = mount(UiChipButton, { slots: { default: '+ 選擇' }, attachTo: document.body })
+    expect(chip.element.tagName).toBe('BUTTON')
+    expect(chip.attributes('data-ui')).toBe('chip-button')
+    ;(chip.vm as unknown as { focus: () => void }).focus()
+    expect(document.activeElement).toBe(chip.element)
+    chip.unmount()
+  })
+})
+
+describe('UiImageBox', () => {
+  it('names an image slot and can be dimmed', () => {
+    const box = mount(UiImageBox, { props: { label: '封面.png', width: 96, height: 72, disabled: true } })
+    expect(box.attributes('data-ui')).toBe('image-box')
+    expect(box.attributes('role')).toBe('img')
+    expect(box.attributes('aria-label')).toBe('封面.png')
+    expect(box.attributes('aria-disabled')).toBe('true')
   })
 })

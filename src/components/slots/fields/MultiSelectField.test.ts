@@ -55,12 +55,12 @@ afterEach(() => {
 describe('MultiSelectField', () => {
   it('renders selected choices as pills in value order', () => {
     const wrapper = mountField(['c2', 'c1'])
-    expect(wrapper.findAll('.nl-pill').map((pill) => pill.text())).toEqual(['謹慎', '沉默'])
+    expect(wrapper.findAll('[data-ui="tag"]').map((pill) => pill.text())).toEqual(['謹慎', '沉默'])
   })
 
   it('shows deleted choices as a removable pill', async () => {
     const wrapper = mountField(['c1', 'gone'])
-    const pills = wrapper.findAll('.nl-pill')
+    const pills = wrapper.findAll('[data-ui="tag"]')
     expect(pills[1].text()).toBe('（已刪除） (Deleted)')
     await wrapper.get('button[aria-label="移除 Remove （已刪除） (Deleted)"]').trigger('click')
     expect(emitted(wrapper)).toEqual([[['c1']]])
@@ -74,7 +74,7 @@ describe('MultiSelectField', () => {
 
   it('renders each id once', () => {
     const wrapper = mountField(['c1', 'c1'])
-    expect(wrapper.findAll('.nl-pill')).toHaveLength(1)
+    expect(wrapper.findAll('[data-ui="tag"]')).toHaveLength(1)
   })
 
   it('wires the add button to the input id and exposes popup state', () => {
@@ -158,7 +158,7 @@ describe('MultiSelectField', () => {
 
   it('hides remove buttons and blocks opening when disabled', async () => {
     const wrapper = mountField(['c1'], { disabled: true })
-    expect(wrapper.find('.nl-pill__x').exists()).toBe(false)
+    expect(wrapper.find('[data-ui="tag-remove"]').exists()).toBe(false)
     expect(trigger(wrapper).attributes('disabled')).toBeUndefined()
     expect(trigger(wrapper).attributes('aria-disabled')).toBe('true')
     await trigger(wrapper).trigger('click')

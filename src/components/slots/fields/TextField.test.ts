@@ -12,7 +12,7 @@ describe('TextField', () => {
     const wrapper = mountField({ modelValue: '林默' })
     const input = wrapper.find('input')
     expect(input.attributes('type')).toBe('text')
-    expect(input.classes()).toContain('nl-input')
+    expect(input.attributes('data-ui')).toBe('input')
     expect(input.element.value).toBe('林默')
   })
 

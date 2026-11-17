@@ -40,7 +40,7 @@ describe('SelectField', () => {
     const select = mountField().find('select')
     const texts = select.findAll('option').map((option) => option.text())
     expect(texts).toEqual(['—', '甲', '乙'])
-    expect(select.classes()).toContain('nl-input')
+    expect(select.attributes('data-ui')).toBe('select')
   })
 
   it('selects the stored choice id', () => {

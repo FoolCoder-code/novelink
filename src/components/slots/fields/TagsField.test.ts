@@ -21,13 +21,13 @@ function emitted(wrapper: ReturnType<typeof mountTags>) {
 describe('TagsField', () => {
   it('renders pills with a leading hash', () => {
     const wrapper = mountTags(['主角', '信差'])
-    expect(wrapper.findAll('.nl-pill').map((pill) => pill.text())).toEqual(['#主角', '#信差'])
+    expect(wrapper.findAll('[data-ui="tag"]').map((pill) => pill.text())).toEqual(['#主角', '#信差'])
   })
 
   it('keeps a long tag inside its own pill in the box', () => {
     const long = 'x'.repeat(120)
     const wrapper = mountTags([long])
-    const pill = wrapper.get('.nl-slot__box .nl-pill')
+    const pill = wrapper.get('[data-ui="field-box"] [data-ui="tag"]')
     expect(pill.text()).toBe(`#${long}`)
     expect(wrapper.get('input').classes()).toContain('nl-tags__input')
   })

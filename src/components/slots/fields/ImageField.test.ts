@@ -9,7 +9,7 @@ beforeEach(() => {
 })
 
 const placeholderStub = defineComponent({
-  name: 'ImagePlaceholder',
+  name: 'UiImageBox',
   props: {
     label: String,
     src: { type: String, default: null },
@@ -39,7 +39,7 @@ function mountField(
       invalid: flags.invalid,
       ariaLabel: flags.ariaLabel,
     },
-    global: { stubs: { ImagePlaceholder: placeholderStub } },
+    global: { stubs: { UiImageBox: placeholderStub } },
   })
   mounted.push(wrapper)
   return wrapper
@@ -50,7 +50,7 @@ function emitted(wrapper: Wrapper) {
 }
 
 function placeholders(wrapper: Wrapper) {
-  return wrapper.findAllComponents({ name: 'ImagePlaceholder' })
+  return wrapper.findAllComponents({ name: 'UiImageBox' })
 }
 
 afterEach(() => {

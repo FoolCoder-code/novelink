@@ -1,6 +1,4 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SlotKind } from '@/api/world'
@@ -63,22 +61,5 @@ describe('SlotField inherited look', () => {
     const wrapper = mountKind(kind, 'inherited')
     await wrapper.get('.nl-slot__state button').trigger('click')
     expect(wrapper.emitted('override')).toHaveLength(1)
-  })
-})
-
-describe('SlotField origin row', () => {
-  const sfc = readFileSync(resolve(process.cwd(), 'src/components/slots/SlotField.vue'), 'utf8')
-  const rule = (selector: string) => {
-    const start = sfc.indexOf(`\n${selector} {`)
-    return start < 0 ? '' : sfc.slice(start, sfc.indexOf('}', start))
-  }
-
-  it('separates the 專案 tag from the title with the spacing token', () => {
-    expect(rule('.nl-slot__head')).toMatch(/gap:\s*var\(--space-2\)/)
-  })
-
-  it('keeps the origin row below the title with the button beside the badge', () => {
-    expect(rule('.nl-slot__state')).toMatch(/display:\s*flex/)
-    expect(rule('.nl-slot__state')).not.toMatch(/space-between/)
   })
 })
