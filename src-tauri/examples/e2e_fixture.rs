@@ -18,7 +18,7 @@ use db::event_entries::{EventInput, create_event};
 use db::events::{EventDate, Precision, create_lane};
 use db::manuscript::{MentionInput, NodeKind, create_node, replace_mentions, set_body};
 use db::{create_group, create_project, meta_get, open_group, open_project};
-use db::registry::{open_registry, set_stats, upsert_group, upsert_project};
+use db::registry::{open_registry, set_archived, set_stats, upsert_group, upsert_project};
 use db::snapshots::Policy;
 use db::relations::{add_relation_alias, create_relation};
 use db::types::{list_slots, list_types};
@@ -167,5 +167,17 @@ fn build(work: &Path, config_dir: &Path) -> Res<()> {
     let entries = db::entries::count_entries(&pconn)?;
     upsert_project(&registry, &pid, &path_str(&project_dir), PROJECT_NAME, Some(&gid))?;
     set_stats(&registry, &pid, words, entries)?;
+
+    // Two more rows, so the projects page is measured with an archived project and a missing one:
+    // a real folder that is archived, and a registered path that is not there.
+    let archived_dir = work.join("archived");
+    let _ = fs::remove_dir_all(&archived_dir);
+    fs::create_dir_all(archived_dir.join("assets"))?;
+    drop(create_project(&archived_dir.join("novelink.db"), "封存的稿", None)?);
+    let (aconn, _) = open_project(&archived_dir.join("novelink.db"))?;
+    let aid = meta_get(&aconn, "id")?.ok_or("archived project has no id")?;
+    upsert_project(&registry, &aid, &path_str(&archived_dir), "封存的稿", None)?;
+    set_archived(&registry, &aid, true)?;
+    upsert_project(&registry, "e2e-missing", &path_str(&work.join("gone")), "失蹤的稿", None)?;
     Ok(())
 }

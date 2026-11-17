@@ -11,7 +11,7 @@ afterEach(() => {
   mounted = null
 })
 
-const KINDS = ['button', 'input', 'select', 'slider', 'switch', 'tabs', 'icon', 'icon-button', 'axis', 'marker', 'stat', 'meter', 'row', 'disclosure', 'shape', 'panel']
+const KINDS = ['button', 'input', 'select', 'slider', 'switch', 'tabs', 'icon', 'icon-button', 'axis', 'marker', 'stat', 'meter', 'row', 'disclosure', 'shape', 'panel', 'status', 'tag', 'menu']
 const mountGallery = () => {
   mounted = mount(UiGallery, { global: { plugins: [createPinia()] }, attachTo: document.body })
   return mounted

@@ -170,7 +170,7 @@ describe('ProjectsView layout', () => {
   it('switches between cards and a list with the view tabs', async () => {
     const { wrapper } = await mountView()
     expect(wrapper.find('.pv__list.cards').exists()).toBe(true)
-    await wrapper.get('[role="tab"][aria-label="清單 List"], [role="tab"]:nth-of-type(2)').trigger('click')
+    await wrapper.findAll('[role="tab"]').find((t) => t.text() === '清單 List')!.trigger('click')
     expect(wrapper.find('.pv__list.list').exists()).toBe(true)
     expect(wrapper.find('.pv__list.cards').exists()).toBe(false)
   })

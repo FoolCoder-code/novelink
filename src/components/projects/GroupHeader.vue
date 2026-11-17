@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { FolderOpen, FolderX } from 'lucide-vue-next'
 import type { GroupRecord } from '@/api/registry'
 import { useLabel } from '@/i18n/label'
+import UiButton from '@/ui/UiButton.vue'
+import UiMenu from '@/ui/UiMenu.vue'
+import UiMenuItem from '@/ui/UiMenuItem.vue'
+import UiStatusMark from '@/ui/UiStatusMark.vue'
+import UiTag from '@/ui/UiTag.vue'
 
 const props = withDefaults(defineProps<{ group: GroupRecord; count: number; open?: boolean }>(), { open: false })
 
@@ -34,54 +38,26 @@ function fromMenu(action: () => void) {
 
 <template>
   <header class="gh">
-    <span
-      class="gh__icon"
-      :class="`gh__icon--${status}`"
-      role="img"
-      :aria-label="statusText"
-      :title="statusText"
-    >
-      <FolderX v-if="group.missing" :size="16" aria-hidden="true" />
-      <FolderOpen v-else :size="16" aria-hidden="true" />
-    </span>
+    <UiStatusMark :state="status" :label="statusText" />
     <h2 class="gh__name">{{ group.name }}</h2>
-    <span class="nl-tag gh__tag">GROUP</span>
+    <UiTag class="gh__tag">GROUP</UiTag>
     <span class="gh__count">{{ label(`${count} 專案`, `${count} projects`) }}</span>
     <nav class="gh__actions" :aria-label="label('群組動作', 'Group actions')">
       <template v-if="group.missing">
-        <button type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="emit('locate', group)">{{ label('重新定位', 'Locate') }}</button>
-        <button type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="emit('forget', group)">{{ removeText() }}</button>
+        <UiButton @click="emit('locate', group)">{{ label('重新定位', 'Locate') }}</UiButton>
+        <UiButton @click="emit('forget', group)">{{ removeText() }}</UiButton>
       </template>
       <template v-else>
-        <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" @click="emit('navigate', 'db')">{{ label('設定庫', 'DB') }}</button>
-        <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" @click="emit('navigate', 'timeline')">{{ label('時間軸', 'Timeline') }}</button>
-        <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" @click="emit('navigate', 'settings')">{{ label('設定', 'Settings') }}</button>
+        <UiButton variant="ghost" @click="emit('navigate', 'db')">{{ label('設定庫', 'DB') }}</UiButton>
+        <UiButton variant="ghost" @click="emit('navigate', 'timeline')">{{ label('時間軸', 'Timeline') }}</UiButton>
+        <UiButton variant="ghost" @click="emit('navigate', 'settings')">{{ label('設定', 'Settings') }}</UiButton>
       </template>
-      <div class="gh__more">
-        <button
-          type="button"
-          class="nl-btn nl-btn--ghost nl-btn--xs gh__more-btn"
-          :aria-label="label('更多動作', 'More actions')"
-          aria-haspopup="menu"
-          :aria-expanded="menuOpen"
-          @click="menuOpen = !menuOpen"
-        >
-          ⋯
-        </button>
-        <div v-if="menuOpen" class="gh__menu" role="menu" @keydown.esc="menuOpen = false">
-          <button type="button" role="menuitem" @click="fromMenu(() => emit('forget', group))">{{ removeText() }}</button>
-          <button
-            v-if="!group.missing"
-            type="button"
-            role="menuitem"
-            class="gh__menu-danger"
-            :disabled="open"
-            @click="fromMenu(() => emit('delete', group))"
-          >
-            {{ label('刪除群組', 'Delete group') }}
-          </button>
-        </div>
-      </div>
+      <UiMenu v-model:open="menuOpen" :label="label('更多動作', 'More actions')">
+        <UiMenuItem @click="fromMenu(() => emit('forget', group))">{{ removeText() }}</UiMenuItem>
+        <UiMenuItem v-if="!group.missing" :disabled="open" @click="fromMenu(() => emit('delete', group))">
+          {{ label('刪除群組', 'Delete group') }}
+        </UiMenuItem>
+      </UiMenu>
     </nav>
   </header>
 </template>
@@ -91,65 +67,12 @@ function fromMenu(action: () => void) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
-  min-height: var(--control-md);
-  margin-bottom: var(--space-2);
+  gap: var(--cat-space-2);
+  min-height: var(--cat-control-h);
+  margin-bottom: var(--cat-space-2);
 }
 
-.gh__icon { display: flex; flex: none; color: var(--ink-muted); }
-.gh__icon--open { color: var(--success); }
-.gh__icon--missing { color: var(--danger); }
-
-.gh__name {
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 15px;
-  line-height: 22px;
-  font-weight: 600;
-}
-
-.gh__tag { border-color: var(--accent-text); color: var(--accent-text); }
-
-.gh__count { flex: none; white-space: nowrap; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
-
-.gh__actions { display: flex; flex-wrap: wrap; gap: var(--space-4); min-width: 0; margin-left: auto; }
-
-.gh__actions .nl-btn { max-width: 100%; height: auto; min-height: var(--control-xs); white-space: normal; text-align: center; color: var(--accent-text); font-size: 13px; }
-
-.gh__more { position: relative; }
-.gh__more-btn { width: 24px; padding: 0; font-size: 14px; }
-
-.gh__menu {
-  position: absolute;
-  right: 0;
-  top: 100%;
-  z-index: 20;
-  display: grid;
-  min-width: 240px;
-  padding: var(--space-1);
-  background: var(--surface-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-popover);
-}
-
-.gh__menu button {
-  height: 28px;
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--ink);
-  font-family: var(--font-sans);
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.gh__menu button:hover { background: var(--surface-0); }
-.gh__menu .gh__menu-danger { color: var(--danger); }
-.gh__menu button:disabled { color: var(--ink-muted); cursor: not-allowed; }
+.gh__name { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; font: 700 var(--cat-text-md) / 1.3 var(--cat-font-sans); text-overflow: ellipsis; white-space: nowrap; }
+.gh__count { color: var(--cat-sub); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-mono); white-space: nowrap; }
+.gh__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cat-space-1); min-width: 0; margin-inline-start: auto; }
 </style>

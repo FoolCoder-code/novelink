@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { ArrowUpDown, ChevronDown, ChevronRight, Columns2, FolderOpen, List, ListFilter, Plus } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
 import GroupHeader from '@/components/projects/GroupHeader.vue'
 import NewProjectDialog from '@/components/projects/NewProjectDialog.vue'
@@ -12,6 +11,14 @@ import { useConfirmStore } from '@/stores/confirm'
 import { useRegistryStore } from '@/stores/registry'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
+import UiButton from '@/ui/UiButton.vue'
+import UiIcon from '@/ui/UiIcon.vue'
+import UiInput from '@/ui/UiInput.vue'
+import UiPage from '@/ui/UiPage.vue'
+import UiPanel from '@/ui/UiPanel.vue'
+import UiSelect from '@/ui/UiSelect.vue'
+import UiStatusMark from '@/ui/UiStatusMark.vue'
+import UiTabs from '@/ui/UiTabs.vue'
 
 const registry = useRegistryStore()
 const confirm = useConfirmStore()
@@ -251,66 +258,56 @@ function isGroupCurrent(group: GroupRecord): boolean {
 </script>
 
 <template>
-  <section class="pv">
-    <div class="pv__head">
-      <h1 class="pv__title">{{ label('專案', 'Projects') }}</h1>
-      <div class="pv__buttons">
-        <button type="button" class="nl-btn nl-btn--secondary" @click="openFolder">{{ label('開啟資料夾', 'Open folder') }}</button>
-        <button type="button" class="nl-btn nl-btn--secondary" :disabled="scanning" @click="searchSubfolders">
-          {{ scanning ? label('搜尋中…', 'Searching…') : label('搜尋子目錄', 'Search (sub)directory') }}
-        </button>
-        <button type="button" class="nl-btn nl-btn--primary" @click="dialogOpen = true">{{ label('新增專案', 'New') }}</button>
-      </div>
-    </div>
+  <UiPage :title="label('專案', 'Projects')">
+    <template #actions>
+      <UiButton @click="openFolder">{{ label('開啟資料夾', 'Open folder') }}</UiButton>
+      <UiButton :disabled="scanning" @click="searchSubfolders">
+        {{ scanning ? label('搜尋中…', 'Searching…') : label('搜尋子目錄', 'Search (sub)directory') }}
+      </UiButton>
+      <UiButton variant="primary" @click="dialogOpen = true">{{ label('新增專案', 'New') }}</UiButton>
+    </template>
 
     <div class="pv__bar">
       <div class="pv__find">
-        <input
+        <UiInput
           v-model="query"
           type="search"
-          class="nl-input pv__search"
+          class="pv__search"
           :placeholder="label('搜尋專案', 'Search projects')"
           :aria-label="label('搜尋專案', 'Search projects')"
         />
         <ul class="pv__legend" :aria-label="label('狀態圖例', 'Status legend')">
-          <li class="pv__legend-item"><span class="pv__dot pv__dot--open" aria-hidden="true" />{{ label('使用中', 'In use') }}</li>
-          <li class="pv__legend-item"><span class="pv__dot" aria-hidden="true" />{{ label('未開啟', 'Not open') }}</li>
-          <li class="pv__legend-item"><span class="pv__dot pv__dot--missing" aria-hidden="true" />{{ label('找不到', 'Missing') }}</li>
+          <li class="pv__legend-item"><UiStatusMark state="open" :label="label('使用中', 'In use')" />{{ label('使用中', 'In use') }}</li>
+          <li class="pv__legend-item"><UiStatusMark state="closed" :label="label('未開啟', 'Not open')" />{{ label('未開啟', 'Not open') }}</li>
+          <li class="pv__legend-item"><UiStatusMark state="missing" :label="label('找不到', 'Missing')" />{{ label('找不到', 'Missing') }}</li>
         </ul>
       </div>
-      <div class="nl-vb" role="toolbar" :aria-label="label('檢視', 'View options')">
-        <button type="button" class="nl-vb__menu" aria-haspopup="menu" @click="grouped = !grouped">
-          <ListFilter class="pv__menu-icon" aria-hidden="true" />
-          {{ grouped ? label('分組：群組', 'Group: by group') : label('分組：無', 'Group: none') }}
-          <ChevronDown class="pv__menu-icon" aria-hidden="true" />
-        </button>
-        <button type="button" class="nl-vb__menu" aria-haspopup="menu" @click="sort = sort === 'recent' ? 'name' : 'recent'">
-          <ArrowUpDown class="pv__menu-icon" aria-hidden="true" />
-          {{ sort === 'recent' ? label('排序：最近開啟', 'Sort: last opened') : label('排序：名稱', 'Sort: name') }}
-          <ChevronDown class="pv__menu-icon" aria-hidden="true" />
-        </button>
-        <div class="nl-seg" role="radiogroup" :aria-label="label('檢視方式', 'View mode')">
-          <button
-            type="button"
-            role="radio"
-            class="nl-seg__item"
-            :aria-label="label('卡片', 'Cards')"
-            :aria-checked="viewMode === 'cards'"
-            @click="viewMode = 'cards'"
-          >
-            <Columns2 aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            role="radio"
-            class="nl-seg__item"
-            :aria-label="label('清單', 'List')"
-            :aria-checked="viewMode === 'list'"
-            @click="viewMode = 'list'"
-          >
-            <List aria-hidden="true" />
-          </button>
-        </div>
+      <div class="pv__view" role="toolbar" :aria-label="label('檢視', 'View options')">
+        <UiSelect
+          :model-value="grouped ? 'group' : 'none'"
+          :aria-label="label('分組', 'Group')"
+          @update:model-value="grouped = $event === 'group'"
+        >
+          <option value="group">{{ label('分組：群組', 'Group: by group') }}</option>
+          <option value="none">{{ label('分組：無', 'Group: none') }}</option>
+        </UiSelect>
+        <UiSelect
+          :model-value="sort"
+          :aria-label="label('排序', 'Sort')"
+          @update:model-value="sort = $event === 'name' ? 'name' : 'recent'"
+        >
+          <option value="recent">{{ label('排序：最近開啟', 'Sort: last opened') }}</option>
+          <option value="name">{{ label('排序：名稱', 'Sort: name') }}</option>
+        </UiSelect>
+        <UiTabs
+          :model-value="viewMode"
+          :tabs="[
+            { id: 'cards', label: label('卡片', 'Cards') },
+            { id: 'list', label: label('清單', 'List') },
+          ]"
+          :label="label('檢視方式', 'View mode')"
+          @update:model-value="viewMode = $event === 'list' ? 'list' : 'cards'"
+        />
       </div>
     </div>
 
@@ -320,12 +317,7 @@ function isGroupCurrent(group: GroupRecord): boolean {
 
     <template v-else>
       <template v-if="grouped">
-        <section
-          v-for="s in groupSections"
-          :key="s.group.id"
-          class="pv__box"
-          :aria-label="s.group.name"
-        >
+        <UiPanel v-for="s in groupSections" :key="s.group.id" class="pv__box" :aria-label="s.group.name">
           <GroupHeader
             :group="s.group"
             :count="s.projects.length"
@@ -337,7 +329,7 @@ function isGroupCurrent(group: GroupRecord): boolean {
           />
           <ul class="pv__list" :class="viewMode">
             <li v-for="p in s.projects" :key="p.id">
-              <ProjectCard
+            <ProjectCard
               :project="p"
               :current="isCurrent(p)"
               :mode="viewMode === 'cards' ? 'card' : 'list'"
@@ -348,17 +340,17 @@ function isGroupCurrent(group: GroupRecord): boolean {
             />
             </li>
           </ul>
-        </section>
+        </UiPanel>
 
         <section class="pv__ungrouped" aria-labelledby="pv-ungrouped">
           <header class="pv__sub">
-            <FolderOpen class="pv__folder" aria-hidden="true" />
+            <UiIcon name="folder-open" />
             <h2 id="pv-ungrouped" class="pv__h2">{{ label('未分組', 'Ungrouped') }}</h2>
             <span class="pv__count">{{ label(`${ungrouped.length} 專案`, `${ungrouped.length} projects`) }}</span>
           </header>
           <ul class="pv__list" :class="viewMode">
             <li v-for="p in ungrouped" :key="p.id">
-              <ProjectCard
+            <ProjectCard
               :project="p"
               :current="isCurrent(p)"
               :mode="viewMode === 'cards' ? 'card' : 'list'"
@@ -369,16 +361,16 @@ function isGroupCurrent(group: GroupRecord): boolean {
             />
             </li>
             <li v-if="viewMode === 'cards'" class="pv__add-item">
-              <button type="button" class="pv__add" @click="dialogOpen = true">
-                <Plus aria-hidden="true" />
+              <UiButton class="pv__add" @click="dialogOpen = true">
+                <UiIcon name="plus" />
                 {{ label('新增專案', 'New project') }}
-              </button>
+              </UiButton>
             </li>
           </ul>
         </section>
       </template>
 
-      <section v-else class="pv__box" :aria-label="label('全部專案', 'All projects')">
+      <UiPanel v-else class="pv__box" :aria-label="label('全部專案', 'All projects')">
         <ul class="pv__list" :class="viewMode">
           <li v-for="p in active" :key="p.id">
             <ProjectCard
@@ -392,22 +384,20 @@ function isGroupCurrent(group: GroupRecord): boolean {
             />
           </li>
         </ul>
-      </section>
+      </UiPanel>
 
       <section class="pv__archive" :aria-label="label('封存', 'Archived')">
         <h2 class="pv__h2">
-          <button
-            type="button"
-            class="pv__toggle"
+          <UiButton
+            variant="ghost"
             :aria-expanded="archivedOpen"
             aria-controls="pv-archived"
             @click="archivedOpen = !archivedOpen"
           >
-            <ChevronDown v-if="archivedOpen" aria-hidden="true" />
-            <ChevronRight v-else aria-hidden="true" />
+            <UiIcon :name="archivedOpen ? 'chevron-down' : 'chevron-right'" />
             {{ label('封存', 'Archived') }}
             <span class="pv__num">{{ archived.length }}</span>
-          </button>
+          </UiButton>
         </h2>
         <ul v-if="archivedOpen" id="pv-archived" class="pv__list" :class="viewMode">
           <li v-for="p in archived" :key="p.id">
@@ -431,137 +421,37 @@ function isGroupCurrent(group: GroupRecord): boolean {
       @close="dialogOpen = false"
       @created="onCreated"
     />
-  </section>
+  </UiPage>
 </template>
 
 <style scoped>
-.pv {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  min-height: 100%;
-  padding: var(--space-6) var(--space-8) var(--space-8);
-  box-sizing: border-box;
-}
-
-.pv__head,
-.pv__sub,
-.pv__buttons,
-.pv__bar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.pv__head { justify-content: space-between; flex-wrap: wrap; }
-.pv__buttons { flex-wrap: wrap; }
-.pv__buttons .nl-btn { flex: none; white-space: nowrap; }
-.pv__title { margin: 0; font-size: 24px; line-height: 32px; font-weight: 600; }
-.pv__bar { flex-wrap: wrap; justify-content: space-between; }
-.pv__search { width: 280px; }
-
-.pv__find {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3) var(--space-4);
-  min-width: 0;
-}
+.pv__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--cat-space-3); }
+.pv__find { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cat-space-3) var(--cat-space-4); min-width: 0; }
+.pv__view { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cat-space-2); }
+.pv__search { width: 280px; max-width: 100%; }
 
 .pv__legend {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1) var(--space-3);
+  gap: var(--cat-space-1) var(--cat-space-3);
   margin: 0;
   padding: 0;
   list-style: none;
-  color: var(--ink-muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 16px;
+  color: var(--cat-sub);
+  font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-mono);
 }
 
-.pv__legend-item { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+.pv__legend-item { display: inline-flex; align-items: center; gap: var(--cat-space-1); white-space: nowrap; }
 
-.pv__dot {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  border-radius: var(--radius-full);
-  background: var(--ink-muted);
-}
+.pv__sub { display: flex; align-items: center; gap: var(--cat-space-2); margin-bottom: var(--cat-space-2); }
+.pv__h2 { margin: 0; font: 700 var(--cat-text-md) / 1.3 var(--cat-font-sans); }
+.pv__count,
+.pv__num { color: var(--cat-sub); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-mono); }
 
-.pv__dot--open { background: var(--success); }
-.pv__dot--missing { background: var(--danger); }
-
-.pv__box {
-  padding: var(--space-3);
-  background: var(--surface-0);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-}
-
-.pv__sub { margin-bottom: var(--space-2); }
-.pv__h2 { margin: 0; font-size: 15px; line-height: 22px; font-weight: 600; }
-.pv__count { color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
-
-.pv__list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.pv__list.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
-  gap: var(--space-4);
-}
-
-.pv__ungrouped { margin-top: var(--space-4); }
-.pv__folder { flex: none; width: 16px; height: 16px; color: var(--ink-muted); }
-
-.pv__menu-icon { flex: none; width: 12px; height: 12px; color: var(--ink-muted); }
-
-.pv__add {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  width: 100%;
-  min-height: 128px;
-  height: 100%;
-  border: 1.5px dashed var(--border-strong);
-  border-radius: var(--radius-lg);
-  background: transparent;
-  color: var(--ink);
-  font-family: var(--font-sans);
-  font-size: 14px;
-  cursor: pointer;
-}
-
-.pv__add svg { width: 20px; height: 20px; }
-
-.pv__list.list { display: grid; gap: 4px; }
-
-.pv__archive { display: grid; gap: var(--space-2); }
-
-.pv__toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ink-muted);
-  font-family: var(--font-sans);
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.pv__toggle svg { flex: none; width: 16px; height: 16px; }
-
-.pv__num { color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
-
-.pv__empty { color: var(--ink-muted); font-size: 14px; }
+.pv__list { margin: 0; padding: 0; list-style: none; }
+.pv__list.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: var(--cat-space-4); }
+.pv__list.list { display: grid; gap: var(--cat-space-1); }
+.pv__add { width: 100%; min-height: 128px; height: 100%; flex-direction: column; border-style: dashed; }
+.pv__archive { display: grid; gap: var(--cat-space-2); }
+.pv__empty { margin: 0; color: var(--cat-sub); }
 </style>

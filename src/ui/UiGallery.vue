@@ -13,12 +13,16 @@ import UiSlider from './UiSlider.vue'
 import UiSwitch from './UiSwitch.vue'
 import UiTabs from './UiTabs.vue'
 import UiDisclosure from './UiDisclosure.vue'
+import UiMenu from './UiMenu.vue'
+import UiMenuItem from './UiMenuItem.vue'
 import UiMeter from './UiMeter.vue'
 import UiPanel from './UiPanel.vue'
 import UiRow from './UiRow.vue'
 import UiRows from './UiRows.vue'
 import UiShapeMark from './UiShapeMark.vue'
 import UiStat from './UiStat.vue'
+import UiStatusMark from './UiStatusMark.vue'
+import UiTag from './UiTag.vue'
 import UiStats from './UiStats.vue'
 import UiTimeline from './UiTimeline.vue'
 import type { AxisView } from './timelineMath'
@@ -65,6 +69,7 @@ const iconStates = [
   { id: 'disabled', name: () => label('停用', 'Disabled'), disabled: true },
 ] as const
 const iconNames = Object.keys(ICONS) as IconName[]
+const menuOpen = ref(false)
 const shapeNames = ['circle', 'diamond', 'triangle', 'hexagon', 'rounded-square']
 
 const view = ref('plot')
@@ -241,6 +246,17 @@ const kinds = [
             <UiRow>{{ label('不帶長條的列', 'A row without a meter') }}<template #end>3</template></UiRow>
           </UiRows>
         </UiPanel>
+        <div class="gallery__row">
+          <UiStatusMark state="open" :label="label('使用中', 'In use')" />
+          <UiStatusMark state="closed" :label="label('未開啟', 'Not open')" />
+          <UiStatusMark state="missing" :label="label('找不到', 'Missing')" />
+          <UiTag>PROJECT</UiTag>
+          <UiTag>GROUP</UiTag>
+          <UiMenu v-model:open="menuOpen" :label="label('更多動作', 'More actions')">
+            <UiMenuItem>{{ label('封存', 'Archive') }}</UiMenuItem>
+            <UiMenuItem disabled>{{ label('刪除群組', 'Delete group') }}</UiMenuItem>
+          </UiMenu>
+        </div>
         <UiDisclosure :title="label('孤立條目', 'Entries with no relations')">
           <template #lead>1</template>
           <UiRows><UiRow>Lone</UiRow></UiRows>
