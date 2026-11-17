@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import SettingsCard from '@/components/settings/SettingsCard.vue'
 import { useLabel } from '@/i18n/label'
+import UiButton from '@/ui/UiButton.vue'
+import UiPanel from '@/ui/UiPanel.vue'
+import UiRow from '@/ui/UiRow.vue'
+import UiRows from '@/ui/UiRows.vue'
 import { type KeybindAction, describeCaptureKey, formatKeybind, PAGE_SWITCH_ACTIONS, TIMELINE_CREATE_KEEP_SCALE, TIMELINE_KEEP_FINE, useKeybindsStore } from '@/stores/keybinds'
 
 const keybinds = useKeybindsStore()
@@ -80,32 +83,33 @@ async function resetAll() {
 <template>
   <div class="nl-keybind">
     <p class="nl-keybind__sr" aria-live="polite">{{ announcement }}</p>
-    <SettingsCard v-for="card in cards" :key="card.heading" :heading-id="card.heading" :title="card.title">
-      <ul class="nl-keybind__list">
-        <li v-for="row in card.rows" :key="row.action" class="nl-keybind__row">
+    <UiPanel v-for="card in cards" :key="card.heading" :heading-id="card.heading" :title="card.title">
+      <UiRows>
+        <UiRow v-for="row in card.rows" :key="row.action" class="nl-keybind__row">
           <span :id="`keybind-${row.action}-name`" class="nl-keybind__name">{{ row.name }}</span>
-          <button
-            type="button"
-            class="nl-keybind__key"
-            :class="{ 'is-capturing': capturing === row.action, 'is-invalid': keybinds.invalid === row.action }"
-            :aria-invalid="keybinds.invalid === row.action ? 'true' : undefined"
-            :aria-labelledby="`keybind-${row.action}-name keybind-${row.action}-value`"
-            @click="startCapture(row.action)"
-            @keydown="onCaptureKeydown($event, row.action)"
-            @blur="cancelCapture"
-          >
-            <span :id="`keybind-${row.action}-value`" class="nl-keybind__value">
-              {{ capturing === row.action ? label('按下按鍵…', 'Press a key…') : formatKeybind(keybinds.bindings[row.action].primary) }}
-            </span>
-          </button>
-          <button type="button" class="nl-keybind__reset" :aria-label="`${row.name} ${label('還原', 'Reset')}`" @click="reset(row.action)">
-            {{ label('還原', 'Reset') }}
-          </button>
-        </li>
-      </ul>
-    </SettingsCard>
+          <template #end>
+            <UiButton
+              class="nl-keybind__key"
+              :class="{ 'is-capturing': capturing === row.action, 'is-active': capturing === row.action, 'is-invalid': keybinds.invalid === row.action }"
+              :aria-invalid="keybinds.invalid === row.action ? 'true' : undefined"
+              :aria-labelledby="`keybind-${row.action}-name keybind-${row.action}-value`"
+              @click="startCapture(row.action)"
+              @keydown="onCaptureKeydown($event, row.action)"
+              @blur="cancelCapture"
+            >
+              <span :id="`keybind-${row.action}-value`" class="nl-keybind__value">
+                {{ capturing === row.action ? label('按下按鍵…', 'Press a key…') : formatKeybind(keybinds.bindings[row.action].primary) }}
+              </span>
+            </UiButton>
+            <UiButton variant="ghost" class="nl-keybind__reset" :aria-label="`${row.name} ${label('還原', 'Reset')}`" @click="reset(row.action)">
+              {{ label('還原', 'Reset') }}
+            </UiButton>
+          </template>
+        </UiRow>
+      </UiRows>
+    </UiPanel>
     <div class="nl-keybind__foot">
-      <button type="button" class="nl-keybind__reset" @click="resetAll">{{ label('全部還原', 'Reset all') }}</button>
+      <UiButton variant="ghost" class="nl-keybind__reset" @click="resetAll">{{ label('全部還原', 'Reset all') }}</UiButton>
     </div>
   </div>
 </template>
@@ -121,86 +125,11 @@ async function resetAll() {
   white-space: nowrap;
 }
 
-.nl-keybind {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
+.nl-keybind { display: flex; flex-direction: column; gap: var(--cat-space-4); max-width: 640px; }
+.nl-keybind__name { min-width: 0; overflow-wrap: anywhere; }
+.nl-keybind__key { min-width: 140px; }
+.nl-keybind__foot { display: flex; justify-content: flex-end; }
 
-.nl-keybind__list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin: 0;
-  padding: var(--space-2) 0 0;
-  list-style: none;
-}
-
-.nl-keybind__row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.nl-keybind__name {
-  flex: 1;
-  font-size: 13px;
-  line-height: 22px;
-  color: var(--ink);
-}
-
-.nl-keybind__key {
-  min-width: 140px;
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface-3);
-  font-size: 13px;
-  color: var(--ink);
-  cursor: pointer;
-}
-
-.nl-keybind__key.is-capturing {
-  border-color: var(--accent-text);
-  color: var(--accent-text);
-}
-
-.nl-keybind__key.is-invalid {
-  border-color: var(--danger);
-}
-
-.nl-keybind__reset {
-  height: 28px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: none;
-  font-size: 13px;
-  color: var(--ink);
-  cursor: pointer;
-}
-
-.nl-keybind__reset:hover,
-.nl-keybind__key:hover {
-  background: var(--surface-2);
-}
-
-.nl-keybind__foot {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.nl-keybind__key:focus-visible,
-.nl-keybind__reset:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .nl-keybind__key,
-  .nl-keybind__reset {
-    transition: none;
-  }
-}
+/* The row's end holds the key and its reset side by side. */
+.nl-keybind__row :deep([data-ui='row-end']) { display: inline-flex; align-items: center; gap: var(--cat-space-2); color: var(--cat-ink); font: inherit; }
 </style>

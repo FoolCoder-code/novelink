@@ -82,6 +82,11 @@ const kind = computed(() => `button:${props.variant}`)
   outline-offset: 2px;
 }
 
+.ui-btn[aria-invalid='true'] {
+  border-style: dashed;
+  border-color: var(--cat-danger);
+}
+
 .ui-btn:disabled {
   border-color: var(--cat-line);
   background: transparent;
