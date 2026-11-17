@@ -208,5 +208,29 @@ export function collectFacts() {
       radius: round(radius),
     })
   }
-  return { viewport: { width: vw, height: vh }, documentWidth: root.scrollWidth, elements, components }
+  // Alignment, measured on the real elements: a marker must sit on the tick with its date, a pulse peak under the marker with its date.
+  // Nothing here trusts a position a component reports about itself.
+  const centerX = (node) => {
+    const r = node.getBoundingClientRect()
+    return round(r.left + r.width / 2)
+  }
+  const alignment = []
+  for (const marker of document.querySelectorAll('[data-ui="marker"][data-at]')) {
+    const at = marker.getAttribute('data-at')
+    const tick = marker.closest('[data-timeline]')?.querySelector(`[data-tick][data-at="${at}"]`)
+    alignment.push({ id: labelOf(marker), kind: 'marker', at: Number(at), centerX: centerX(marker), referenceX: tick ? centerX(tick) : null })
+  }
+  for (const peak of document.querySelectorAll('[data-peak-at]')) {
+    const at = peak.getAttribute('data-peak-at')
+    const lane = peak.closest('[data-lane]')
+    const marker = lane?.querySelector(`[data-ui="marker"][data-at="${at}"]`)
+    alignment.push({
+      id: `peak ${at} in ${lane?.getAttribute('data-lane')}`,
+      kind: 'peak',
+      at: Number(at),
+      centerX: centerX(peak),
+      referenceX: marker ? centerX(marker) : null,
+    })
+  }
+  return { viewport: { width: vw, height: vh }, documentWidth: root.scrollWidth, elements, components, alignment }
 }

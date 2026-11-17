@@ -1,12 +1,13 @@
 // Proves the layout checks work in the real window: injects an outside element and a wrapping button, expects both flagged.
 const HOST = '__selftest'
 const HOST2 = '__selftest2'
+const HOST3 = '__selftest3'
 
 export default {
   name: 'selftest',
   async run(ctx) {
     const { session } = ctx
-    const remove = () => session.execute(`document.getElementById('${HOST}')?.remove(); document.getElementById('${HOST2}')?.remove()`)
+    const remove = () => session.execute(`document.getElementById('${HOST}')?.remove(); document.getElementById('${HOST2}')?.remove(); document.getElementById('${HOST3}')?.remove()`)
     await ctx.step('layout checks flag an injected outside element and wrapping button, and ignore screen-reader-only text content inside a scrolling box and labels cut by a pannable viewport', async () => {
       await session.execute(
         `const host = document.createElement('div')
@@ -100,6 +101,46 @@ export default {
         if (faults.some((f) => f.check === 'overlap' && f.id.includes('selftest-in-closed-details'))) throw new Error('text inside a closed details was flagged')
         if (!some('same-kind', 'selftest-kind-odd')) throw new Error('the odd component of one kind was not flagged')
         if (some('same-kind', 'selftest-kind-a') || some('same-kind', 'selftest-kind-b')) throw new Error('a matching component was flagged')
+      } finally {
+        await remove()
+      }
+    })
+    await ctx.step('the alignment check flags a marker off its tick and a peak off its marker, and passes aligned ones', async () => {
+      await session.execute(
+        `const host = document.createElement('div')
+         host.id = '${HOST3}'
+         host.style.cssText = 'position:fixed;inset:0;z-index:99999;pointer-events:none'
+         const box = (tag, css, attrs = {}, html = '') => {
+           const el = tag === 'svg' ? document.createElementNS('http://www.w3.org/2000/svg', 'svg') : document.createElement(tag)
+           el.style.cssText = 'position:absolute;box-sizing:border-box;pointer-events:auto;' + css
+           for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v)
+           el.innerHTML = html
+           return el
+         }
+         const scope = box('div', 'left:1000px;top:640px;width:400px;height:90px', { 'data-timeline': '' })
+         scope.append(
+           box('span', 'left:50px;top:0;width:1px;height:40px', { 'data-tick': '', 'data-at': '1' }),
+           box('button', 'left:44px;top:50px;width:12px;height:12px;padding:0;border:0', { 'data-ui': 'marker', 'data-at': '1', 'aria-label': 'selftest-marker-on-tick' }),
+           box('span', 'left:150px;top:0;width:1px;height:40px', { 'data-tick': '', 'data-at': '2' }),
+           box('button', 'left:151px;top:50px;width:12px;height:12px;padding:0;border:0', { 'data-ui': 'marker', 'data-at': '2', 'aria-label': 'selftest-marker-off-tick' }),
+         )
+         const lane = box('div', 'left:1000px;top:540px;width:400px;height:90px', { 'data-lane': 'selftest-lane' })
+         lane.append(
+           box('button', 'left:44px;top:50px;width:12px;height:12px;padding:0;border:0', { 'data-ui': 'marker', 'data-at': '3', 'aria-label': 'selftest-marker-three' }),
+           box('button', 'left:244px;top:50px;width:12px;height:12px;padding:0;border:0', { 'data-ui': 'marker', 'data-at': '5', 'aria-label': 'selftest-marker-five' }),
+           box('svg', 'left:0;top:0;width:400px;height:40px;pointer-events:none', {}, '<polyline data-peak-at="3" points="41,30 50,10 59,30" fill="none" stroke="black"/><polyline data-peak-at="5" points="241,30 257,10 273,30" fill="none" stroke="black"/>'),
+         )
+         host.append(scope, lane)
+         document.body.append(host)`,
+      )
+      try {
+        const { faults } = await ctx.measure()
+        const bad = faults.filter((f) => f.check === 'misaligned')
+        const has = (text) => bad.some((f) => f.id.includes(text))
+        if (!has('selftest-marker-off-tick')) throw new Error('a marker off its tick was not flagged')
+        if (!has('peak 5 in selftest-lane')) throw new Error('a peak off its marker was not flagged')
+        if (has('selftest-marker-on-tick')) throw new Error('a marker on its tick was flagged')
+        if (has('peak 3 in selftest-lane')) throw new Error('a peak under its marker was flagged')
       } finally {
         await remove()
       }
