@@ -1,7 +1,7 @@
 // Opens the development gallery, checks its components in both themes at several widths, and checks the bundled fonts load.
 const WIDTHS = [1400, 1000, 960]
 const THEMES = ['light', 'dark']
-const KINDS = ['button', 'input', 'select', 'slider', 'switch', 'tabs', 'icon', 'icon-button']
+const KINDS = ['button', 'input', 'select', 'slider', 'switch', 'tabs', 'icon', 'icon-button', 'axis', 'marker']
 
 export default {
   name: 'gallery',
@@ -53,6 +53,28 @@ export default {
       await ctx.session.press(' ')
       await ctx.sleep(200)
       if ((await checked()) === before) throw new Error('Space did not toggle the switch')
+      // Put it back, so the page is as it was and the pulse lines start off.
+      await ctx.session.press(' ')
+      await ctx.sleep(200)
+      if ((await checked()) !== before) throw new Error('Space did not turn the switch back')
+    })
+    await ctx.check('gallery-pulse-off')
+    await ctx.step('markers sit on their ticks and pulse peaks under their markers', async () => {
+      // The pulse switch is off by default; turn it on with a real click, as a person would.
+      const before = (await ctx.measure()).facts.alignment ?? []
+      if (before.some((fact) => fact.kind === 'peak')) throw new Error('the pulse lines were on before the switch was turned on')
+      await ctx.session.execute(`document.getElementById('light-switch-pulse').click()`)
+      await ctx.sleep(300)
+      const { facts, faults } = await ctx.measure()
+      const alignment = facts.alignment ?? []
+      const markers = alignment.filter((fact) => fact.kind === 'marker' && fact.referenceX !== null)
+      const peaks = alignment.filter((fact) => fact.kind === 'peak' && fact.referenceX !== null)
+      // Three first-of-month markers in each of the two themes, and one peak per marker of the main and the other lanes.
+      if (markers.length < 6) throw new Error(`only ${markers.length} markers were matched to a tick`)
+      if (peaks.length < 8) throw new Error(`only ${peaks.length} pulse peaks were matched to a marker`)
+      const off = faults.filter((fault) => fault.check === 'misaligned')
+      if (off.length > 0) throw new Error(off.map((fault) => `${fault.id} ${fault.detail}`).join('; '))
+      return `${markers.length} markers on ticks, ${peaks.length} peaks under markers`
     })
     for (const width of WIDTHS) {
       let label = String(width)
