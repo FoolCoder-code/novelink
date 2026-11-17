@@ -5,7 +5,7 @@ import { SLOT_KIND_LABELS, USER_SLOT_KINDS } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
 import { isFixedRow, isTimelineRow, type DraftRow } from './useSlotsDraft'
 import { describeOptions } from './describeOptions'
-import OriginBadge from '@/components/OriginBadge.vue'
+import OriginBadge from '@/ui/UiOriginBadge.vue'
 
 const props = defineProps<{
   rows: DraftRow[]

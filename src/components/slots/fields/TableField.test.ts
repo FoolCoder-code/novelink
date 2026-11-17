@@ -44,7 +44,7 @@ vi.mock('../index', async () => {
   return { FIELD_COMPONENTS: { TEXT: textInput, NUMBER: numberInput } }
 })
 
-vi.mock('@/components/db/ViewBar.vue', async () => {
+vi.mock('@/ui/UiViewBar.vue', async () => {
   const { defineComponent, h } = await import('vue')
   type Opt = { value: string; label: string }
   const stub = defineComponent({
@@ -345,6 +345,6 @@ describe('TableField width', () => {
     expect(root).toMatch(/width:\s*100%/)
     expect(root).toMatch(/min-width:\s*0/)
     expect(root).toMatch(/flex-wrap:\s*nowrap/)
-    expect(sfc).toMatch(/\.table-field :deep\(\.nl-vb\)\s*\{[^}]*flex-wrap:\s*wrap[^}]*max-width:\s*100%/)
+    expect(sfc).toMatch(/\.table-field :deep\(\.ui-vb\)\s*\{[^}]*flex-wrap:\s*wrap[^}]*max-width:\s*100%/)
   })
 })

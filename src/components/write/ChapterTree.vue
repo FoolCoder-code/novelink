@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileText, Pencil, Plus, Trash2 } from 'lucide-vue-next'
 import { moveManuscriptNode, type ManuscriptNode, type NodeKind } from '@/api/manuscript'
-import ContextMenu from '@/components/ContextMenu.vue'
+import ContextMenu from '@/ui/UiContextMenu.vue'
 import { useTreeDrag, type DragRowHit } from '@/composables/useTreeDrag'
 import type { MenuId, MenuItem, MenuRow } from '@/composables/menuModel'
 import { useTreeMenu, type MoveState } from '@/composables/useTreeMenu'

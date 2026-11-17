@@ -15,7 +15,7 @@ import {
   type Lane,
 } from '@/api/timeline'
 import { listEntries } from '@/api/world'
-import ViewBar, { type ViewBarOption } from '@/components/db/ViewBar.vue'
+import ViewBar, { type ViewBarOption } from '@/ui/UiViewBar.vue'
 import CalendarSelect from '@/components/timeline/CalendarSelect.vue'
 import LaneAppearancePicker from '@/components/timeline/LaneAppearancePicker.vue'
 import LaneMenu, { type LaneOption } from '@/components/timeline/LaneMenu.vue'

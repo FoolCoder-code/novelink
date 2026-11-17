@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import ViewBar from '@/components/db/ViewBar.vue'
+import ViewBar from '@/ui/UiViewBar.vue'
 import { useLabel } from '@/i18n/label'
 import {
   getManuscriptTree,

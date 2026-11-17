@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { ChevronDown, ChevronUp } from 'lucide-vue-next'
-import ViewBar from '@/components/db/ViewBar.vue'
+import ViewBar from '@/ui/UiViewBar.vue'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
 import SlotPresetForm from '@/components/settings/SlotPresetForm.vue'
 import { SLOT_KIND_LABELS } from '@/db/slots'

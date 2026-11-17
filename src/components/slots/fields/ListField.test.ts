@@ -44,7 +44,7 @@ vi.mock('../index', async () => {
   return { FIELD_COMPONENTS: { TEXT: textInput, NUMBER: numberInput } }
 })
 
-vi.mock('@/components/db/ViewBar.vue', async () => {
+vi.mock('@/ui/UiViewBar.vue', async () => {
   const { defineComponent, h } = await import('vue')
   type Opt = { value: string; label: string }
   const stub = defineComponent({
@@ -312,7 +312,7 @@ describe('ListField width', () => {
   })
 
   it('lets the ViewBar row wrap inside the section', () => {
-    expect(sfc).toMatch(/\.list-field :deep\(\.nl-vb\)\s*\{[^}]*flex-wrap:\s*wrap[^}]*max-width:\s*100%/)
+    expect(sfc).toMatch(/\.list-field :deep\(\.ui-vb\)\s*\{[^}]*flex-wrap:\s*wrap[^}]*max-width:\s*100%/)
   })
 
   it('sets no fixed width or min-width on cells, so long content wraps', () => {

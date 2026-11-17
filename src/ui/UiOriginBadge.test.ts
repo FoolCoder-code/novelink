@@ -1,33 +1,7 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it } from 'vitest'
-import OriginBadge from './OriginBadge.vue'
-
-const tokens = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8')
-const sfc = readFileSync(resolve(process.cwd(), 'src/components/OriginBadge.vue'), 'utf8')
-
-function block(selector: RegExp): Record<string, string> {
-  const body = tokens.match(selector)?.[1] ?? ''
-  const vars: Record<string, string> = {}
-  for (const [, name, value] of body.matchAll(/(--[\w-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)) vars[name] = value
-  return vars
-}
-
-const light = block(/:root, \[data-theme="light"\] \{([^}]*)\}/)
-const dark = block(/\[data-theme="dark"\] \{([^}]*)\}/)
-
-function luminance(hex: string): number {
-  const channels = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
-  const [r, g, b] = channels.map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b
-}
-
-function contrast(a: string, b: string): number {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
-  return (hi + 0.05) / (lo + 0.05)
-}
+import OriginBadge from './UiOriginBadge.vue'
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -82,35 +56,12 @@ describe('OriginBadge', () => {
     expect(mountBadge({ origin: 'project' }).find('.ob__sr').exists()).toBe(false)
   })
 
-  it('is a rounded rectangle in ink text, never a pill', () => {
-    const style = sfc.slice(sfc.indexOf('<style'))
-    expect(style).toContain('border-radius: var(--radius-sm)')
-    expect(style).not.toContain('--radius-full')
-    expect(style).toMatch(/color:\s*var\(--ink\)/)
-  })
-
-  it.each([
-    ['light', light],
-    ['dark', dark],
-  ])('keeps the three edges distinct and at least 3:1 against their fill and surfaces in %s', (_, vars) => {
-    const edges = {
-      current: [vars['--accent-text'], vars['--accent-tint']],
-      other: [vars['--border-strong'], vars['--surface-2']],
-      overridden: [vars['--success'], vars['--surface-2']],
-    }
-    const [current, other, overridden] = Object.values(edges).map(([edge]) => edge)
-    expect(new Set([current, other, overridden]).size).toBe(3)
-    for (const [edge, fill] of Object.values(edges)) {
-      expect(contrast(edge, fill)).toBeGreaterThanOrEqual(3)
-      for (const surface of ['--surface-0', '--surface-1', '--surface-2']) {
-        expect(contrast(edge, vars[surface]), surface).toBeGreaterThanOrEqual(3)
-      }
-    }
-  })
-
-  it('takes its edge and fill from tokens, not hard-coded colors', () => {
-    const style = sfc.slice(sfc.indexOf('<style'))
-    expect(style).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
+  it('marks its kind and origin for the runner, and says when it is the origin of the open view', () => {
+    const wrapper = mountBadge({ origin: 'project', current: true })
+    expect(wrapper.attributes('data-ui')).toBe('origin-badge')
+    expect(wrapper.attributes('data-origin')).toBe('project')
+    expect(wrapper.attributes('data-current')).toBe('true')
+    expect(mountBadge({ origin: 'group' }).attributes('data-current')).toBeUndefined()
   })
 })
 

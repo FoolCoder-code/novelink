@@ -2,7 +2,7 @@
 import { computed, useId } from 'vue'
 import type { SlotKind } from '@/api/world'
 import { SLOT_KIND_LABELS, type Options, type Value } from '@/db/slots'
-import OriginBadge, { type Origin } from '@/components/OriginBadge.vue'
+import OriginBadge, { type Origin } from '@/ui/UiOriginBadge.vue'
 import { useSessionStore } from '@/stores/session'
 import { FIELD_COMPONENTS } from './index'
 import { useLabel } from '@/i18n/label'

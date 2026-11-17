@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ArrowDownToLine, Bookmark, Clock, PenLine } from 'lucide-vue-next'
 import { useLabel } from '@/i18n/label'
+import UiIcon from './UiIcon.vue'
+import type { IconName } from './icons'
 
 export type Origin = 'group' | 'project' | 'overridden' | 'timeline'
 
@@ -23,43 +24,42 @@ const originName = computed(() => {
   if (props.origin === 'timeline') return label('時間軸', 'Timeline')
   return label('已覆寫', 'Overridden')
 })
-const icon = computed(() => ({ group: ArrowDownToLine, project: Bookmark, overridden: PenLine, timeline: Clock })[props.origin])
+const icon = computed<IconName>(() => ({ group: 'download', project: 'bookmark', overridden: 'pen', timeline: 'clock' } as const)[props.origin])
 const shown = computed(() => props.text ?? originName.value)
 </script>
 
 <template>
-  <span class="ob" :class="[`ob--${origin}`, { 'ob--current': current }]">
-    <component :is="icon" class="ob__icon" :size="11" aria-hidden="true" />
+  <span class="ob" :class="[`ob--${origin}`, { 'ob--current': current }]" :data-origin="origin" :data-current="current ? 'true' : undefined" data-ui="origin-badge">
+    <UiIcon :name="icon" :size="11" class="ob__icon" />
     <span v-if="text" class="ob__sr">{{ originName }}: </span>
     <span class="ob__text">{{ shown }}</span>
   </span>
 </template>
 
 <style scoped>
+/* The origin is told by its icon and its frame, not by a hue: the open view's own origin is inverted, an override is dashed. */
 .ob {
   position: relative;
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 4px;
-  height: 22px;
+  gap: var(--cat-space-1);
+  box-sizing: border-box;
+  height: 20px;
   max-width: 100%;
-  padding: 0 8px;
-  border: 1px solid var(--ob-edge);
-  border-radius: var(--radius-sm);
-  background: var(--ob-fill);
-  color: var(--ink);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 16px;
-  letter-spacing: .02em;
+  padding: 0 var(--cat-space-2);
+  border: 1px solid var(--cat-ink);
+  border-radius: var(--cat-radius);
+  background: var(--cat-panel);
+  color: var(--cat-ink);
+  font: 500 var(--cat-text-sm) / 1 var(--cat-font-mono);
+  letter-spacing: 0.04em;
   white-space: nowrap;
 }
 .ob__icon { flex: none; }
 .ob__text { overflow: hidden; text-overflow: ellipsis; }
-.ob--group, .ob--project, .ob--timeline { --ob-edge: var(--border-strong); --ob-fill: var(--surface-2); }
-.ob--group.ob--current, .ob--project.ob--current { --ob-edge: var(--accent-text); --ob-fill: var(--accent-tint); }
-.ob--overridden { --ob-edge: var(--success); --ob-fill: var(--surface-2); }
+.ob--overridden { border-style: dashed; }
+.ob--current { background: var(--cat-sel); color: var(--cat-sel-ink); }
 .ob__sr {
   position: absolute;
   width: 1px;

@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { useLabel } from '@/i18n/label'
 import LaneMark from '@/components/timeline/LaneMark.vue'
-import OriginBadge from '@/components/OriginBadge.vue'
+import OriginBadge from '@/ui/UiOriginBadge.vue'
 import type { LaneAppearance } from '@/timeline/lane'
 
 /** `none` is the pseudo lane that holds scheduled events without a known lane. */

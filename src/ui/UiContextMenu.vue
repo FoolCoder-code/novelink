@@ -96,6 +96,8 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDo
       ref="rootEl"
       class="ecm"
       role="menu"
+      data-ui="context-menu"
+      data-layered
       :aria-label="props.label"
       :style="{ left: `${left}px`, top: `${top}px` }"
       @keydown="onKeydown"
@@ -134,38 +136,33 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDo
   z-index: 40;
   display: flex;
   flex-direction: column;
-  gap: 2px;
   min-width: 160px;
-  padding: 4px;
-  background: var(--surface-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
+  border: 1px solid var(--cat-ink);
+  border-radius: var(--cat-radius);
+  background: var(--cat-panel);
+  color: var(--cat-ink);
+  font-family: var(--cat-font-sans);
 }
 .ecm__item {
   position: relative;
   display: flex;
   align-items: center;
-  height: var(--control-sm);
-  padding: 0 8px;
+  height: var(--cat-control-h);
+  padding: 0 var(--cat-space-3);
   border: 0;
-  border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--ink);
-  font-family: var(--font-sans);
-  font-size: 13px;
+  color: var(--cat-ink);
+  font: 400 var(--cat-text-md) / 1 var(--cat-font-sans);
   white-space: nowrap;
   text-align: left;
   cursor: pointer;
 }
 .ecm__item:hover,
-.ecm__item:focus-visible { background: var(--surface-0); }
-.ecm__item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.ecm__item--danger { color: var(--danger); }
-.ecm__item[aria-disabled='true'] {
-  color: var(--ink-disabled);
-  cursor: not-allowed;
-}
+.ecm__item:focus-visible { background: var(--cat-line-soft); }
+.ecm__item:focus-visible { outline: 2px solid var(--cat-focus); outline-offset: -2px; }
+.ecm__item--danger { color: var(--cat-danger); }
+.ecm__item[aria-disabled='true'] { color: var(--cat-sub); cursor: not-allowed; }
+/* The reason a disabled item cannot run, beside it, over the page on purpose. */
 .ecm__tip {
   position: absolute;
   top: 50%;
@@ -173,22 +170,16 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDo
   z-index: 41;
   width: max-content;
   max-width: 240px;
-  margin-left: 6px;
-  padding: 4px 8px;
+  margin-left: var(--cat-space-2);
+  padding: var(--cat-space-1) var(--cat-space-2);
   transform: translateY(-50%);
-  background: var(--surface-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  box-shadow: var(--shadow-md);
-  color: var(--ink);
-  font-size: 12px;
-  line-height: 16px;
+  border: 1px solid var(--cat-ink);
+  border-radius: var(--cat-radius);
+  background: var(--cat-panel);
+  color: var(--cat-ink);
+  font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-sans);
   white-space: normal;
   pointer-events: none;
 }
-.ecm__sep {
-  height: 1px;
-  margin: 2px 4px;
-  background: var(--border);
-}
+.ecm__sep { height: 1px; background: var(--cat-line); }
 </style>

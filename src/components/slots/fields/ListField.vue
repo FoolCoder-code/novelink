@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ArrowDown, ArrowUp, X } from 'lucide-vue-next'
-import ViewBar from '@/components/db/ViewBar.vue'
+import ViewBar from '@/ui/UiViewBar.vue'
 import { useLabel } from '@/i18n/label'
 import {
   defaultValue,
@@ -245,7 +245,7 @@ function pad(n: number): string {
 .list-field[aria-invalid='true'] {
   border-color: var(--danger);
 }
-.list-field :deep(.nl-vb) {
+.list-field :deep(.ui-vb) {
   flex-wrap: wrap;
   min-width: 0;
   max-width: 100%;

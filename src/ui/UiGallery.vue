@@ -2,7 +2,7 @@
 import './tokens.css'
 import './base.css'
 import { useLabel } from '@/i18n/label'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import UiButton from './UiButton.vue'
 import { ICONS, type IconName } from './icons'
 import UiIcon from './UiIcon.vue'
@@ -14,6 +14,10 @@ import UiSwitch from './UiSwitch.vue'
 import UiStack from './UiStack.vue'
 import UiTabs from './UiTabs.vue'
 import UiChoice from './UiChoice.vue'
+import UiContextMenu from './UiContextMenu.vue'
+import UiOriginBadge from './UiOriginBadge.vue'
+import UiViewBar from './UiViewBar.vue'
+import type { MenuItem, MenuRow } from '@/composables/menuModel'
 import UiDisclosure from './UiDisclosure.vue'
 import UiField from './UiField.vue'
 import UiMenu from './UiMenu.vue'
@@ -76,6 +80,20 @@ const iconStates = [
 const iconNames = Object.keys(ICONS) as IconName[]
 const menuOpen = ref(false)
 const choice = ref('novel')
+const viewGroup = ref('type')
+const viewSort = ref('name')
+const viewMode = ref('table')
+const menuAt = ref<{ x: number; y: number } | null>(null)
+function openMenu(event: MouseEvent) {
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  menuAt.value = { x: rect.left, y: rect.bottom + 4 }
+}
+const menuRows = computed<MenuRow[]>(() => [
+  { id: 'rename', label: label('重新命名', 'Rename'), danger: false, run: () => {} } as MenuItem,
+  { id: 'move', label: label('移動', 'Move'), danger: false, disabledReason: label('沒有可移入的位置', 'Nowhere to move to'), run: () => {} } as MenuItem,
+  { id: 'sep', separator: true },
+  { id: 'delete', label: label('刪除', 'Delete'), danger: true, run: () => {} } as MenuItem,
+])
 const rowOn = ref(false)
 const choiceOptions = [
   { value: 'blank', label: label('空白', 'Blank'), desc: label('只有一個場景', 'One scene') },
@@ -254,6 +272,24 @@ const kinds = [
           </UiField>
         </UiStack>
         <UiSwitchRow :id="`${theme.id}-row-switch`" :label="label('右側面板常駐', 'Keep the right panel visible')" :hint="label('關閉時，右側面板只在有內容時顯示', 'Shown only when it has content')" v-model="rowOn" />
+        <h3 class="gallery__group">{{ label('檢視列與右鍵選單', 'View bar and context menu') }}</h3>
+        <div class="gallery__row">
+          <UiOriginBadge origin="group" />
+          <UiOriginBadge origin="project" current />
+          <UiOriginBadge origin="overridden" />
+          <UiOriginBadge origin="timeline" />
+        </div>
+        <UiViewBar
+          :group-options="[{ value: 'type', label: label('類型', 'Type') }, { value: 'none', label: label('無', 'None') }]"
+          :sort-options="[{ value: 'name', label: label('名稱', 'Name') }, { value: 'count', label: label('次數', 'Count') }]"
+          :view-options="[{ value: 'list', label: label('清單', 'List'), icon: 'list' }, { value: 'table', label: label('表格', 'Table'), icon: 'table' }, { value: 'grid', label: label('方格', 'Grid'), icon: 'grid' }]"
+          v-model:group="viewGroup"
+          v-model:sort="viewSort"
+          v-model:view="viewMode"
+        />
+        <div class="gallery__row">
+          <UiButton :id="`${theme.id}-open-menu`" @click="openMenu">{{ label('開啟右鍵選單', 'Open the context menu') }}</UiButton>
+        </div>
         <h3 class="gallery__group">{{ label('數據', 'Data') }}</h3>
         <UiStats>
           <UiStat :label="label('條目', 'Entries')" value="4" :note="label('2 類型', '2 types')" />
@@ -292,6 +328,15 @@ const kinds = [
         </UiDisclosure>
       </section>
     </div>
+    <UiContextMenu
+      v-if="menuAt"
+      :x="menuAt.x"
+      :y="menuAt.y"
+      :rows="menuRows"
+      :label="label('範例選單', 'Sample menu')"
+      @select="menuAt = null"
+      @dismiss="menuAt = null"
+    />
   </main>
 </template>
 

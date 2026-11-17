@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, watch } from 'vue'
 import type { EffectiveEvent, Lane } from '@/api/timeline'
-import ViewBar, { type ViewBarOption } from '@/components/db/ViewBar.vue'
+import ViewBar, { type ViewBarOption } from '@/ui/UiViewBar.vue'
 import TimelineOrigin from '@/components/timeline/TimelineOrigin.vue'
 import { useLabel } from '@/i18n/label'
 import { formatDate } from '@/timeline/date'

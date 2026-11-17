@@ -64,7 +64,7 @@ describe('SlotPresetsSettings list', () => {
 
   it('sorts the view by name without changing the saved order', async () => {
     const w = await mountWith([status, note, tags])
-    await w.findComponent({ name: 'ViewBar' }).vm.$emit('update:sort', 'name')
+    await w.findComponent({ name: 'UiViewBar' }).vm.$emit('update:sort', 'name')
     await flushPromises()
     expect(rows(w).map((r) => r.get('.sp__name').text())).toEqual(['備註', '標籤', '狀態'])
     expect(w.findAll('[aria-label^="上移"]')).toHaveLength(0)

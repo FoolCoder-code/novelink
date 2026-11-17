@@ -3,7 +3,7 @@ import { mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Appearance } from '@/api/manuscript'
 import type { EffectiveType } from '@/api/world'
-import ViewBar from '@/components/db/ViewBar.vue'
+import ViewBar from '@/ui/UiViewBar.vue'
 import SceneAppearances from './SceneAppearances.vue'
 
 const types: EffectiveType[] = [

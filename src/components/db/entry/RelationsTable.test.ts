@@ -27,7 +27,7 @@ import {
 } from '@/api/timeline'
 import type { EffectiveType } from '@/api/world'
 import type { EntryRef } from '@/components/slots/types'
-import ViewBar from '@/components/db/ViewBar.vue'
+import ViewBar from '@/ui/UiViewBar.vue'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
 import { lastSavedAt, resetSaveStamp } from '@/stores/saveStamp'

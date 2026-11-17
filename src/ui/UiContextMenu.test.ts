@@ -1,7 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { MenuItem, MenuRow } from '@/composables/menuModel'
-import ContextMenu from './ContextMenu.vue'
+import ContextMenu from './UiContextMenu.vue'
 
 function item(id: MenuItem['id'], label: string, extra: Partial<MenuItem> = {}): MenuItem {
   return { id, label, danger: id === 'delete', run: () => undefined, ...extra }

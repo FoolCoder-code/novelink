@@ -10,7 +10,7 @@ import {
 import { useLabel } from '@/i18n/label'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
-import OriginBadge, { type Origin } from '@/components/OriginBadge.vue'
+import OriginBadge, { type Origin } from '@/ui/UiOriginBadge.vue'
 
 const props = withDefaults(defineProps<{ entryId: string; name: string; source?: EntrySource }>(), {
   source: 'own',

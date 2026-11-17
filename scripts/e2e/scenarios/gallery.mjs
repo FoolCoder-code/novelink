@@ -1,7 +1,7 @@
 // Opens the development gallery, checks its components in both themes at several widths, and checks the bundled fonts load.
 const WIDTHS = [1400, 1000, 960]
 const THEMES = ['light', 'dark']
-const KINDS = ['button', 'input', 'select', 'slider', 'switch', 'tabs', 'icon', 'icon-button', 'axis', 'marker', 'stat', 'meter', 'row', 'disclosure', 'shape', 'panel', 'status', 'tag', 'menu', 'field', 'choice', 'switch-row', 'info-tip', 'stack', 'textarea']
+const KINDS = ['button', 'input', 'select', 'slider', 'switch', 'tabs', 'icon', 'icon-button', 'axis', 'marker', 'stat', 'meter', 'row', 'disclosure', 'shape', 'panel', 'status', 'tag', 'menu', 'field', 'choice', 'switch-row', 'info-tip', 'stack', 'textarea', 'origin-badge', 'view-bar']
 
 export default {
   name: 'gallery',
@@ -57,6 +57,18 @@ export default {
       await ctx.session.press(' ')
       await ctx.sleep(200)
       if ((await checked()) !== before) throw new Error('Space did not turn the switch back')
+    })
+    await ctx.step('the context menu opens inside the window, laid over the page, and Escape closes it', async () => {
+      await ctx.session.execute(`document.getElementById('dark-open-menu').click()`)
+      await ctx.sleep(300)
+      const menu = await ctx.session.execute(`const m = document.querySelector('[data-ui="context-menu"]'); if (!m) return null; const r = m.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: innerWidth, h: innerHeight, items: m.querySelectorAll('[role="menuitem"]').length, layered: m.hasAttribute('data-layered') }`)
+      if (!menu) throw new Error('the context menu did not open')
+      if (menu.left < 0 || menu.right > menu.w || menu.top < 0 || menu.bottom > menu.h) throw new Error(`the menu is outside the window: ${JSON.stringify(menu)}`)
+      if (menu.items !== 3 || !menu.layered) throw new Error(`items ${menu.items}, layered ${menu.layered}`)
+      await ctx.check('gallery-context-menu')
+      await ctx.session.execute(`document.querySelector('[data-ui="context-menu"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+      await ctx.sleep(200)
+      if (await ctx.session.execute(`return !!document.querySelector('[data-ui="context-menu"]')`)) throw new Error('Escape did not close the menu')
     })
     await ctx.check('gallery-pulse-off')
     await ctx.step('markers sit on their ticks and pulse peaks under their markers', async () => {

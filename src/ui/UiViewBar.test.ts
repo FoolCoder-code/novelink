@@ -1,10 +1,8 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { useLanguageStore } from '@/stores/language'
-import ViewBar from './ViewBar.vue'
+import ViewBar from './UiViewBar.vue'
 
 const viewOptions = [
   { value: 'list', label: '清單 List', icon: 'list' as const },
@@ -84,8 +82,8 @@ describe('ViewBar view switch', () => {
   it('adds the compact class only when compact is set', () => {
     const plain = mount(ViewBar, { props: { viewOptions } })
     const compact = mount(ViewBar, { props: { viewOptions, compact: true } })
-    expect(plain.classes()).not.toContain('nl-vb--compact')
-    expect(compact.classes()).toContain('nl-vb--compact')
+    expect(plain.classes()).not.toContain('ui-vb--compact')
+    expect(compact.classes()).toContain('ui-vb--compact')
   })
 })
 
@@ -271,22 +269,9 @@ describe('ViewBar language', () => {
     language.setPrimary('en')
     language.setSecondary('off')
     const wrapper = mount(ViewBar, { props: { groupOptions, sortOptions } })
-    const texts = wrapper.findAll('.nl-vb__menu').map((m) => m.text())
+    const texts = wrapper.findAll('.ui-vb__menu').map((m) => m.text())
     expect(texts).toEqual(['Group：類型', 'Sort：次數'])
     wrapper.unmount()
   })
 
-  it('keeps the menu label on one line and lets long bilingual labels ellipsize inside the bar', () => {
-    expect(readRule('.nl-vb')).toMatch(/flex-wrap:\s*wrap/)
-    expect(readRule('.nl-vb__menu')).toMatch(/max-width:\s*100%/)
-    expect(readRule('.vb-trigger__text')).toMatch(/white-space:\s*nowrap/)
-    expect(readRule('.vb-trigger__text')).toMatch(/text-overflow:\s*ellipsis/)
-    expect(readRule('.vb-trigger__text')).toMatch(/min-width:\s*0/)
-  })
 })
-
-function readRule(selector: string): string {
-  const css = readFileSync(resolve(process.cwd(), 'src/components/db/ViewBar.vue'), 'utf8')
-  const start = css.indexOf(`${selector} {`)
-  return start < 0 ? '' : css.slice(start, css.indexOf('}', start))
-}

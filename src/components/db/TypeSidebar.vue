@@ -3,7 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ArrowDown, Plus, SlidersHorizontal } from 'lucide-vue-next'
 import EntityShape from '@/components/db/EntityShape.vue'
-import ContextMenu from '@/components/ContextMenu.vue'
+import ContextMenu from '@/ui/UiContextMenu.vue'
 import NewTypeDialog from '@/components/db/NewTypeDialog.vue'
 import type { EffectiveType } from '@/api/world'
 import type { MenuItem } from '@/composables/menuModel'
@@ -15,7 +15,7 @@ import { useDbStore } from '@/stores/db'
 import { useLastEntryStore } from '@/stores/lastEntry'
 import { useSessionStore } from '@/stores/session'
 import { useTypeHealthStore } from '@/stores/typeHealth'
-import OriginBadge from '@/components/OriginBadge.vue'
+import OriginBadge from '@/ui/UiOriginBadge.vue'
 
 const db = useDbStore()
 const session = useSessionStore()

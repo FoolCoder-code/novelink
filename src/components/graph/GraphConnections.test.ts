@@ -2,7 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import EntityShape from '@/components/db/EntityShape.vue'
-import ViewBar from '@/components/db/ViewBar.vue'
+import ViewBar from '@/ui/UiViewBar.vue'
 import type { Connection } from '@/graph/connections'
 import GraphConnections from './GraphConnections.vue'
 

@@ -3,7 +3,7 @@ import { computed, ref, useId } from 'vue'
 import type { Appearance } from '@/api/manuscript'
 import type { EffectiveType } from '@/api/world'
 import EntityShape from '@/components/db/EntityShape.vue'
-import ViewBar, { type ViewBarOption } from '@/components/db/ViewBar.vue'
+import ViewBar, { type ViewBarOption } from '@/ui/UiViewBar.vue'
 import { useLabel } from '@/i18n/label'
 import { groupAppearances, type CountSort } from './asideModel'
 

@@ -4,7 +4,7 @@ import { RouterLink, useRoute } from 'vue-router'
 import type { EntrySource } from '@/api/world'
 import EntityShape from '@/components/db/EntityShape.vue'
 import { useLabel } from '@/i18n/label'
-import OriginBadge from '@/components/OriginBadge.vue'
+import OriginBadge from '@/ui/UiOriginBadge.vue'
 import { formatMention } from '@/db/mention'
 
 export type EntryTab = 'profile' | 'relations' | 'appearances'

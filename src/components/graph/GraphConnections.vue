@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { ChevronDown } from 'lucide-vue-next'
 import EntityShape from '@/components/db/EntityShape.vue'
-import ViewBar from '@/components/db/ViewBar.vue'
+import ViewBar from '@/ui/UiViewBar.vue'
 import { useLabel } from '@/i18n/label'
 import {
   connectionTypes,

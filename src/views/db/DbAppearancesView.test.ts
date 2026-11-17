@@ -11,7 +11,7 @@ import {
 } from '@/api/manuscript'
 import { getTypeCounts } from '@/api/summary'
 import { getEntry, listEntryAliases, listTypes, type EffectiveType } from '@/api/world'
-import ViewBar from '@/components/db/ViewBar.vue'
+import ViewBar from '@/ui/UiViewBar.vue'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import DbAppearancesView from './DbAppearancesView.vue'
