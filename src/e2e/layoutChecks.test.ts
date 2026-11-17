@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeFaults, layoutFaults, overlapFaults, sameKindFaults, type ComponentFact, type ElementFact, type PageFacts } from './layoutChecks'
+import { alignmentFaults, describeFaults, layoutFaults, overlapFaults, sameKindFaults, type AlignmentFact, type ComponentFact, type ElementFact, type PageFacts } from './layoutChecks'
 
 const free = { left: null, right: null, top: null, bottom: null }
 const inView = { left: 0, right: 1000, top: 0, bottom: 700 }
@@ -199,5 +199,46 @@ describe('layoutFaults with the new checks', () => {
       components: [component('a'), component('b'), component('odd', { height: 40 })],
     }
     expect(layoutFaults(facts).map((f) => f.check).sort()).toEqual(['overlap', 'same-kind'])
+  })
+})
+
+function aligned(id: string, centerX: number, referenceX: number | null, kind: AlignmentFact['kind'] = 'marker'): AlignmentFact {
+  return { id, kind, at: 10, centerX, referenceX }
+}
+
+describe('alignmentFaults', () => {
+  it('finds nothing when each subject sits on its reference', () => {
+    expect(alignmentFaults([aligned('a', 120, 120), aligned('b', 240, 240)])).toEqual([])
+  })
+
+  it('allows a pixel and flags more', () => {
+    expect(alignmentFaults([aligned('a', 121, 120)])).toEqual([])
+    const faults = alignmentFaults([aligned('a', 122.5, 120)])
+    expect(faults).toHaveLength(1)
+    expect(faults[0]).toMatchObject({ check: 'misaligned', id: 'a' })
+    expect(faults[0].detail).toContain('2.5')
+  })
+
+  it('flags a subject that is off in either direction', () => {
+    expect(alignmentFaults([aligned('left', 100, 120), aligned('right', 140, 120)])).toHaveLength(2)
+  })
+
+  it('skips a subject that has no reference', () => {
+    expect(alignmentFaults([aligned('lonely', 300, null)])).toEqual([])
+  })
+
+  it('flags a pulse peak that is off its marker and says so', () => {
+    const faults = alignmentFaults([aligned('peak', 130, 120, 'peak')])
+    expect(faults).toHaveLength(1)
+    expect(faults[0].detail).toContain('marker')
+  })
+
+  it('says tick for a marker', () => {
+    expect(alignmentFaults([aligned('m', 130, 120)])[0].detail).toContain('tick')
+  })
+
+  it('is part of layoutFaults when the page reports alignment', () => {
+    const facts: PageFacts = { ...page([]), alignment: [aligned('m', 130, 120)] }
+    expect(layoutFaults(facts).map((f) => f.check)).toEqual(['misaligned'])
   })
 })

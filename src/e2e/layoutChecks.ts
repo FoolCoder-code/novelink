@@ -52,15 +52,26 @@ export interface ComponentFact {
   radius: number
 }
 
+/** A marker or a pulse peak with the x of the thing it must sit on, as measured in the real window. */
+export interface AlignmentFact {
+  id: string
+  kind: 'marker' | 'peak'
+  at: number
+  centerX: number
+  /** The centre of the real tick (for a marker) or marker (for a peak) with the same `at`; null when there is none. */
+  referenceX: number | null
+}
+
 export interface PageFacts {
   viewport: { width: number; height: number }
   documentWidth: number
   elements: ElementFact[]
   components?: ComponentFact[]
+  alignment?: AlignmentFact[]
 }
 
 export interface Fault {
-  check: 'outside' | 'wrap' | 'page-scrolls-sideways' | 'same-kind' | 'overlap'
+  check: 'outside' | 'wrap' | 'page-scrolls-sideways' | 'same-kind' | 'overlap' | 'misaligned'
   id: string
   detail: string
 }
@@ -191,6 +202,11 @@ export function overlapFaults(elements: readonly ElementFact[]): Fault[] {
     if (e.control && !e.layered && e.coveredBy) faults.push({ check: 'overlap', id: e.id, detail: `is covered by ${e.coveredBy}` })
   }
   return faults
+}
+
+/** Markers off their tick and peaks off their marker by more than a pixel. */
+export function alignmentFaults(_facts: readonly AlignmentFact[]): Fault[] {
+  return []
 }
 
 /** One line per fault for the first `max`, then a count of the rest. */

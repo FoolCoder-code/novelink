@@ -11,7 +11,7 @@ afterEach(() => {
   mounted = null
 })
 
-const KINDS = ['button', 'input', 'select', 'slider', 'switch', 'tabs', 'icon', 'icon-button']
+const KINDS = ['button', 'input', 'select', 'slider', 'switch', 'tabs', 'icon', 'icon-button', 'axis', 'marker']
 const mountGallery = () => {
   mounted = mount(UiGallery, { global: { plugins: [createPinia()] }, attachTo: document.body })
   return mounted
@@ -22,6 +22,15 @@ describe('UiGallery', () => {
     const wrapper = mountGallery()
     const panel = wrapper.get(`section[data-theme="${theme}"]`)
     for (const kind of KINDS) expect(panel.findAll(`[data-ui^="${kind}"]`).length, `${theme} ${kind}`).toBeGreaterThan(0)
+    expect(panel.findAll('[data-lane]').length, `${theme} lanes`).toBeGreaterThan(0)
+  })
+
+  it('draws no pulse lines until the pulse switch is turned on', async () => {
+    const wrapper = mountGallery()
+    const panel = wrapper.get('section[data-theme="light"]')
+    expect(panel.find('[data-ui="pulse"]').exists()).toBe(false)
+    await panel.get('#light-switch-pulse').setValue(true)
+    expect(panel.find('[data-ui="pulse"]').exists()).toBe(true)
   })
 
   it('gives every field a label, so each one can be reached and read', () => {
