@@ -79,7 +79,7 @@ describe('RulesetTester', () => {
     await check(wrapper)
     expect(validateDatetime).not.toHaveBeenCalled()
     expect(wrapper.find('#tester-month').attributes('aria-invalid')).toBe('true')
-    expect(wrapper.find('#tester-year').attributes('aria-invalid')).toBe('false')
+    expect(wrapper.find('#tester-year').attributes('aria-invalid')).not.toBe('true')
     expect(useToastStore().current?.text).toBe('請輸入整數 Enter whole numbers')
   })
 

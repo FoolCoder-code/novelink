@@ -79,7 +79,7 @@ async function fillValid(wrapper: ReturnType<typeof mount>) {
 describe('CalendarSettings in a project', () => {
   it('tags each ruleset by origin and marks only own rulesets editable', async () => {
     const wrapper = await mountSection('project')
-    const tags = wrapper.findAll('.nl-tag').map((tag) => tag.text())
+    const tags = wrapper.findAll('[data-ui="tag"]').map((tag) => tag.text())
     expect(tags).toEqual(['內建 Built-in', '群組 Group', '專案 Project', '專案 Project'])
     expect(buttonsIn(wrapper, 'Edit')).toHaveLength(2)
     expect(wrapper.findAll('.nl-help').filter((help) => help.text().includes('Read-only'))).toHaveLength(2)
@@ -211,7 +211,7 @@ describe('CalendarSettings in a group', () => {
     const wrapper = await mountSection('group')
     expect(buttonsIn(wrapper, 'Edit')).toHaveLength(2)
     expect(wrapper.find('#calendar-list-title').exists()).toBe(true)
-    expect(wrapper.findAll('.nl-tag').map((tag) => tag.text())).toEqual([
+    expect(wrapper.findAll('[data-ui="tag"]').map((tag) => tag.text())).toEqual([
       '內建 Built-in',
       '群組 Group',
       '群組 Group',

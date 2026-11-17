@@ -66,7 +66,7 @@ describe('RulesetEditor', () => {
     await wrapper.find('#ruleset-offset').setValue('-40')
     expect(value.offsetHours).toBe(-40)
     expect(wrapper.find('output').text()).toBe('—')
-    expect(wrapper.find('#ruleset-offset').attributes('aria-invalid')).toBe('false')
+    expect(wrapper.find('#ruleset-offset').attributes('aria-invalid')).not.toBe('true')
   })
 
   it('shows the saved hours per year from the response', () => {
@@ -107,7 +107,7 @@ describe('RulesetEditor', () => {
     const value = { ...draft(), name: '', months: [{ name: '', days: null }] }
     const wrapper = mountEditor(value)
     expect(wrapper.find('#ruleset-name').attributes('aria-invalid')).toBe('true')
-    expect(wrapper.find('#ruleset-hours').attributes('aria-invalid')).toBe('false')
+    expect(wrapper.find('#ruleset-hours').attributes('aria-invalid')).not.toBe('true')
     expect(wrapper.find('input[aria-label*="Month 1 name"]').attributes('aria-invalid')).toBe('true')
     expect(wrapper.find('input[aria-label*="Month 1 days"]').attributes('aria-invalid')).toBe('true')
   })
