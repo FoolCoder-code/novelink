@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { X } from 'lucide-vue-next'
 import { useLabel } from '@/i18n/label'
 import type { RelRow } from './relationRows'
 import { holdsNoAliases, isLocked } from './relationRules'
+import UiIcon from '@/ui/UiIcon.vue'
+import UiSwitch from '@/ui/UiSwitch.vue'
 
 const props = defineProps<{ row: RelRow; entryId: string; otherName: string }>()
 defineEmits<{ toggle: [] }>()
@@ -19,17 +20,14 @@ const label = useLabel()
       :aria-label="label('此端沒有稱呼', 'No aliases on this side')"
       :title="label('此端沒有稱呼', 'No aliases on this side')"
     >
-      <X :size="14" aria-hidden="true" />
+      <UiIcon name="close" :size="14" />
     </span>
-    <button
+    <UiSwitch
       v-else-if="!isLocked(row)"
-      type="button"
-      role="switch"
-      class="nl-switch__track"
       data-testid="aliases-switch"
       :aria-label="`${row.relation.kind} · ${otherName} ${label('稱呼', 'Aliases')}`"
-      :aria-checked="row.relation.aliasesEnabled ? 'true' : 'false'"
-      @click="$emit('toggle')"
+      :model-value="row.relation.aliasesEnabled"
+      @update:model-value="$emit('toggle')"
     />
   </td>
 </template>

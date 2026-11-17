@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useLabel } from '@/i18n/label'
 import type { KindSuggest } from './useKindSuggest'
+import UiInput from '@/ui/UiInput.vue'
 
 const props = defineProps<{
   suggest: KindSuggest
@@ -26,15 +27,15 @@ const options = computed(() => props.suggest.kindOptions(props.suggestKey))
 </script>
 
 <template>
-  <input
+  <UiInput
     :id="inputId"
     type="text"
     role="combobox"
     aria-autocomplete="list"
     :class="inputClass"
     :aria-label="ariaLabel"
-    :value="modelValue"
-    :aria-invalid="invalid ? 'true' : undefined"
+    :model-value="modelValue"
+    :invalid="invalid"
     :aria-expanded="options.length > 0 ? 'true' : 'false'"
     :aria-controls="suggest.kindListId(suggestKey)"
     :aria-activedescendant="suggest.kindActiveId(suggestKey)"

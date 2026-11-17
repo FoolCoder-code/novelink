@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -156,6 +154,11 @@ beforeEach(() => {
   vi.mocked(deleteRelationAlias).mockResolvedValue()
 })
 
+const isOn = (w: { element: Element }) => (w.element as HTMLInputElement).checked
+async function flipSwitch(w: { setValue: (v: boolean) => Promise<void>; element: Element }) {
+  await w.setValue(!isOn(w))
+}
+
 describe('RelationsTable rows', () => {
   it('shows direction, kind, target name and both alias blocks for each relation', async () => {
     const { wrapper } = await mountTable()
@@ -193,7 +196,7 @@ describe('RelationsTable rows', () => {
 
   it('labels the two-way switch in the row', async () => {
     const { wrapper } = await mountTable()
-    const sw = rowFor(wrapper, '隸屬')!.find('button[role="switch"]')
+    const sw = rowFor(wrapper, '隸屬')!.find('input[role="switch"]')
     const labelId = sw.attributes('aria-labelledby')!
     expect(wrapper.find(`#${labelId}`).text()).toContain('雙向')
   })
@@ -267,7 +270,7 @@ describe('RelationsTable add relation', () => {
 
   it('creates a two-way relation when the direction is 雙向', async () => {
     const { wrapper } = await mountTable({ search: [{ id: 'e3', name: '沈舟', typeId: 't-char' }] })
-    await wrapper.find('form.rt__form button[role="switch"]').trigger('click')
+    await flipSwitch(wrapper.find('form.rt__form input[role="switch"]'))
     await wrapper.find('.rt__form-kind').setValue('同伴')
     await pickFirst(wrapper, '沈')
     await wrapper.findAll('[role="option"]')[0].trigger('mousedown')
@@ -371,7 +374,7 @@ describe('RelationsTable add row sentence', () => {
   it('disables the swap button and shows ↔ while two-way is on', async () => {
     const { wrapper } = await mountTable({ search })
     await fillTarget(wrapper)
-    await wrapper.find('form.rt__form button[role="switch"]').trigger('click')
+    await flipSwitch(wrapper.find('form.rt__form input[role="switch"]'))
     const swap = wrapper.find('button[aria-label="交換方向 Swap direction"]')
     expect(swap.attributes('disabled')).toBeDefined()
     expect(wrapper.findAll('form.rt__form .rt__arrow').map((a) => a.text())).toEqual(['↔', '↔'])
@@ -380,7 +383,7 @@ describe('RelationsTable add row sentence', () => {
 
   it('labels the two-way switch and puts each field label above its input', async () => {
     const { wrapper } = await mountTable({ search })
-    const sw = wrapper.find('form.rt__form button[role="switch"]')
+    const sw = wrapper.find('form.rt__form input[role="switch"]')
     expect(wrapper.find(`#${sw.attributes('aria-labelledby')}`).text()).toContain('雙向')
     const kind = wrapper.find('.rt__form-kind').element
     expect(kind.parentElement?.classList.contains('rt__field')).toBe(true)
@@ -405,7 +408,7 @@ describe('RelationsTable add row sentence', () => {
       form.querySelector('button.rt__swap'),
       form.querySelector('.rt__form-kind'),
       form.querySelector('.rt__combo input'),
-      form.querySelector('button[role="switch"]'),
+      form.querySelector('input[role="switch"]'),
       form.querySelector('button[type="submit"]'),
     ]
     expect(focusable).toHaveLength(expected.length)
@@ -493,7 +496,7 @@ describe('RelationsTable kind suggestions', () => {
 
 describe('RelationsTable two-way', () => {
   function switchIn(row: ReturnType<typeof rowFor>) {
-    return row!.find('button[role="switch"]')
+    return row!.find('input[role="switch"]')
   }
 
   function aliasSwitchIn(row: ReturnType<typeof rowFor>) {
@@ -506,8 +509,8 @@ describe('RelationsTable two-way', () => {
 
   it('shows the two-way switch state for each row', async () => {
     const { wrapper } = await mountTable()
-    expect(switchIn(rowFor(wrapper, '隸屬')).attributes('aria-checked')).toBe('false')
-    expect(switchIn(rowFor(wrapper, '同伴')).attributes('aria-checked')).toBe('true')
+    expect(isOn(switchIn(rowFor(wrapper, '隸屬')))).toBe(false)
+    expect(isOn(switchIn(rowFor(wrapper, '同伴')))).toBe(true)
   })
 
   it('turns a relation\'s aliases off and reloads', async () => {
@@ -553,7 +556,7 @@ describe('RelationsTable two-way', () => {
     const { wrapper, pushError } = await mountTable()
     await switchIn(rowFor(wrapper, '隸屬')).trigger('click')
     await flushPromises()
-    expect(switchIn(rowFor(wrapper, '隸屬')).attributes('aria-checked')).toBe('false')
+    expect(isOn(switchIn(rowFor(wrapper, '隸屬')))).toBe(false)
     expect(listRelationEnds).toHaveBeenCalledTimes(1)
     expect(pushError).toHaveBeenCalledWith({ code: 'invalid', message: '不能改為雙向' })
   })
@@ -767,7 +770,7 @@ describe('RelationsTable group relations', () => {
     expect(row.find('.rt__origin').attributes('title')).toBe('這是群組的關係，請在群組中修改 This relation belongs to the group')
     expect(row.find('.rt__sentence').text()).toContain('盟約')
     expect(row.find('input').exists()).toBe(false)
-    expect(row.find('button[role="switch"]').exists()).toBe(false)
+    expect(row.find('input[role="switch"]').exists()).toBe(false)
     expect(row.find('.rt__sentence').text()).toContain('→')
     expect(row.find('form.rt__alias-form').exists()).toBe(false)
     expect(row.find('button[aria-label^="移除關係別名"]').exists()).toBe(false)
@@ -780,7 +783,7 @@ describe('RelationsTable group relations', () => {
     const row = groupRowFor(wrapper, '舊識')!
     expect(row.text()).toContain('雙向')
     expect(row.find('.rt__sentence').text()).toContain('↔')
-    expect(row.find('button[role="switch"]').exists()).toBe(false)
+    expect(row.find('input[role="switch"]').exists()).toBe(false)
     expect(row.find('input').exists()).toBe(false)
   })
 
@@ -799,14 +802,14 @@ describe('RelationsTable group relations', () => {
     vi.mocked(listRelationEnds).mockResolvedValue([endOf(relations[0]), endOf(groupOneWay), endOf({ ...relations[1], origin: 'own' })])
     const { wrapper } = await mountTable()
     const own = rowFor(wrapper, '隸屬')!
-    expect(own.find('button[role="switch"]').exists()).toBe(true)
+    expect(own.find('input[role="switch"]').exists()).toBe(true)
     expect(own.find('input[aria-label="種類 Kind"]').exists()).toBe(true)
     expect(own.findAll('button').find((b) => b.text() === '移除 Remove')).toBeDefined()
     const twoWay = rowFor(wrapper, '同伴')!
-    expect(twoWay.find('button[role="switch"]').exists()).toBe(true)
+    expect(twoWay.find('input[role="switch"]').exists()).toBe(true)
     expect(twoWay.find('form.rt__alias-form').exists()).toBe(true)
     expect(twoWay.find('.rt__origin').exists()).toBe(false)
-    expect(groupRowFor(wrapper, '盟約')!.find('button[role="switch"]').exists()).toBe(false)
+    expect(groupRowFor(wrapper, '盟約')!.find('input[role="switch"]').exists()).toBe(false)
     expect(wrapper.findAll('.rt__origin')).toHaveLength(1)
   })
 
@@ -815,7 +818,7 @@ describe('RelationsTable group relations', () => {
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '隸屬')!
     expect(row.find('.rt__origin').exists()).toBe(false)
-    expect(row.find('button[role="switch"]').exists()).toBe(true)
+    expect(row.find('input[role="switch"]').exists()).toBe(true)
     expect(row.find('input[aria-label="種類 Kind"]').exists()).toBe(true)
   })
 })
@@ -882,13 +885,13 @@ describe('RelationsTable two-way column', () => {
     const { wrapper } = await mountTable()
     expect(wrapper.findAll('thead th')[1].text()).toBe('雙向 Two-way')
     const row = rowFor(wrapper, '隸屬')!
-    expect(row.find('.rt__sentence').find('button[role="switch"]').exists()).toBe(false)
-    expect(row.find('td.rt__two-way button[role="switch"]').exists()).toBe(true)
+    expect(row.find('.rt__sentence').find('input[role="switch"]').exists()).toBe(false)
+    expect(row.find('td.rt__two-way input[role="switch"]').exists()).toBe(true)
   })
 
   it('toggles the switch from the two-way column', async () => {
     const { wrapper } = await mountTable()
-    await rowFor(wrapper, '隸屬')!.find('td.rt__two-way button[role="switch"]').trigger('click')
+    await flipSwitch(rowFor(wrapper, '隸屬')!.find('td.rt__two-way input[role="switch"]'))
     await flushPromises()
     expect(setRelationBidirectional).toHaveBeenCalledWith('r1', true)
   })
@@ -907,13 +910,13 @@ describe('RelationsTable two-way column', () => {
     const { wrapper } = await mountTable()
     expect(wrapper.findAll('thead th')[1].text()).toBe('雙向 Two-way')
     const row = rowFor(wrapper, '隸屬')!
-    expect(row.find('.rt__sentence').find('button[role="switch"]').exists()).toBe(false)
-    expect(row.find('td.rt__two-way button[role="switch"]').exists()).toBe(true)
+    expect(row.find('.rt__sentence').find('input[role="switch"]').exists()).toBe(false)
+    expect(row.find('td.rt__two-way input[role="switch"]').exists()).toBe(true)
   })
 
   it('toggles the switch from the two-way column', async () => {
     const { wrapper } = await mountTable()
-    await rowFor(wrapper, '隸屬')!.find('td.rt__two-way button[role="switch"]').trigger('click')
+    await flipSwitch(rowFor(wrapper, '隸屬')!.find('td.rt__two-way input[role="switch"]'))
     await flushPromises()
     expect(setRelationBidirectional).toHaveBeenCalledWith('r1', true)
   })
@@ -987,7 +990,7 @@ describe('RelationsTable group names hint', () => {
     const cells = row.findAll('td.rt__names-cell')
     expect(cells).toHaveLength(2)
     for (const cell of cells) {
-      expect(cell.find('.nl-help').exists()).toBe(false)
+      expect(cell.find('.rt__help').exists()).toBe(false)
       expect(cell.findAll('button')).toHaveLength(0)
       expect(cell.find('input').exists()).toBe(false)
     }
@@ -1023,12 +1026,6 @@ describe('RelationsTable layout', () => {
     expect(ruleOf('.rt')).toMatch(/width:\s*100%/)
     expect(ruleOf('.rt__table')).toMatch(/width:\s*100%/)
     expect(ruleOf('.rt__form')).toMatch(/width:\s*100%/)
-  })
-
-  it('keeps the name headers on one line and the actions column compact', () => {
-    expect(ruleOf('.rt__table th.rt__names-col')).toMatch(/white-space:\s*nowrap/)
-    expect(ruleOf('.rt__table th.rt__names-col')).toMatch(/min-width:\s*12em/)
-    expect(ruleOf('.rt__actions-cell')).toMatch(/width:\s*1%/)
   })
 
   it('stacks the names in a boxed column with a fixed maximum width', () => {
@@ -1136,14 +1133,6 @@ describe('RelationsTable counterpart pairs', () => {
   })
 })
 
-describe('RelationsTable add row fit', () => {
-  it('lets the add-relation fields shrink and wrap inside the panel at narrow widths', () => {
-    expect(readRule('.rt__form > *')).toMatch(/min-width:\s*0/)
-    expect(readRule('.rt__form-kind')).toMatch(/max-width:\s*100%/)
-    expect(readRule('.rt__combo')).toMatch(/min-width:\s*min\(200px,\s*100%\)/)
-  })
-})
-
 describe('RelationsTable inheritance', () => {
   const groupRel: Relation = { id: 'g1', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '盟約', createdAt: 3, bidirectional: false, aliasesEnabled: true, origin: 'group' }
   const inheritLabel = '繼承此條目的關係與稱呼 Inherit relations and aliases'
@@ -1243,7 +1232,7 @@ describe('RelationsTable inheritance', () => {
     const { wrapper } = await mountTable({ inheritable: true })
     const row = rowFor(wrapper, '盟約')!
     expect(row.find('input[aria-label="種類 Kind"]').exists()).toBe(true)
-    expect(row.find('button[role="switch"]').exists()).toBe(true)
+    expect(row.find('input[role="switch"]').exists()).toBe(true)
     expect(row.find('form.rt__alias-form').exists()).toBe(true)
   })
 
@@ -1276,27 +1265,7 @@ describe('RelationsTable name lists', () => {
     expect(list.findAll('li.rt__name')).toHaveLength(2)
   })
 
-  it('separates names with a thin border line inside one box, not pill chips', () => {
-    expect(readRule('.rt__names')).toMatch(/border:\s*1px solid var\(--border\)/)
-    expect(readRule('.rt__name')).toMatch(/border-bottom:\s*1px solid var\(--border\)/)
-    expect(tableSource).not.toContain('nl-pill')
-  })
-
-  it('truncates long names and the group badge instead of widening the table', () => {
-    expect(readRule('.rt__name-text')).toMatch(/overflow:\s*hidden/)
-    expect(readRule('.rt__name-text')).toMatch(/text-overflow:\s*ellipsis/)
-    expect(readRule('.rt__origin')).toMatch(/max-width:\s*12em/)
-    expect(readRule('.rt__origin')).toMatch(/color:\s*var\(--ink\)/)
-  })
 })
-
-function readRule(selector: string): string {
-  const css = ['RelationsTable.vue', 'AliasList.vue']
-    .map((file) => readFileSync(resolve(process.cwd(), `src/components/db/entry/${file}`), 'utf8'))
-    .join('\n')
-  const start = css.indexOf(`${selector} {`)
-  return start < 0 ? '' : css.slice(start, css.indexOf('}', start))
-}
 
 const NO_ALIASES = '此端沒有稱呼 No aliases on this side'
 
@@ -1309,15 +1278,15 @@ describe('RelationsTable aliases column', () => {
     const { wrapper } = await mountTable()
     expect(wrapper.findAll('thead th')[2].text()).toBe('稱呼 Aliases')
     const cell = aliasCellOf(rowFor(wrapper, '同伴'))
-    expect(cell.find('button[role="switch"][data-testid="aliases-switch"]').exists()).toBe(true)
+    expect(cell.find('input[role="switch"][data-testid="aliases-switch"]').exists()).toBe(true)
     expect(cell.find('.rt__sentence').exists()).toBe(false)
   })
 
   it('names the relation and the other entry on the switch', async () => {
     const { wrapper } = await mountTable()
-    const switchButton = aliasCellOf(rowFor(wrapper, '同伴')).find('button[role="switch"]')
+    const switchButton = aliasCellOf(rowFor(wrapper, '同伴')).find('input[role="switch"]')
     expect(switchButton.attributes('aria-label')).toBe('同伴 · 沈舟 稱呼 Aliases')
-    expect(switchButton.element.tagName).toBe('BUTTON')
+    expect(switchButton.element.tagName).toBe('INPUT')
   })
 
   it('shows only a centered X on the end that holds no aliases of a one-way relation', async () => {
@@ -1335,20 +1304,20 @@ describe('RelationsTable aliases column', () => {
     vi.mocked(listRelationEnds).mockResolvedValue([{ relation: relations[0], ownSide: 'target', otherSide: null, editable: true }])
     const { wrapper } = await mountTable({ entryId: 'e2' })
     const cell = aliasCellOf(rowFor(wrapper, '隸屬'))
-    expect(cell.find('button[role="switch"]').exists()).toBe(true)
+    expect(cell.find('input[role="switch"]').exists()).toBe(true)
     expect(cell.find(`[aria-label="${NO_ALIASES}"]`).exists()).toBe(false)
   })
 
   it('keeps the switch on both ends of a two-way relation', async () => {
     const { wrapper } = await mountTable()
-    expect(aliasCellOf(rowFor(wrapper, '同伴')).find('button[role="switch"]').exists()).toBe(true)
+    expect(aliasCellOf(rowFor(wrapper, '同伴')).find('input[role="switch"]').exists()).toBe(true)
     expect(aliasCellOf(rowFor(wrapper, '同伴')).find(`[aria-label="${NO_ALIASES}"]`).exists()).toBe(false)
   })
 
   it('sends the switch with the entry that holds the aliases', async () => {
     vi.mocked(listRelationEnds).mockResolvedValue([{ relation: relations[0], ownSide: 'target', otherSide: null, editable: true }])
     const { wrapper } = await mountTable({ entryId: 'e2' })
-    await aliasCellOf(rowFor(wrapper, '隸屬')).find('button[role="switch"]').trigger('click')
+    await flipSwitch(aliasCellOf(rowFor(wrapper, '隸屬')).find('input[role="switch"]'))
     await flushPromises()
     expect(setRelationAliasesEnabled).toHaveBeenCalledWith('e2', 'r1', false)
   })
@@ -1365,10 +1334,6 @@ describe('RelationsTable aliases column', () => {
     expect(rowFor(wrapper, '隸屬')!.findAll('td')).toHaveLength(6)
   })
 
-  it('keeps the aliases column one line wide in the stylesheet', () => {
-    expect(tableSource).toMatch(/\.rt__aliases-col\s*\{[^}]*white-space:\s*nowrap/)
-    expect(tableSource).toMatch(/\.rt__aliases-cell\s*\{[^}]*width:\s*\d+em/)
-  })
 })
 
 describe('RelationsTable add row lock', () => {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, useId, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import EntityShape from '@/components/db/EntityShape.vue'
+import { colorVar } from '@/db/entityVisual'
 import ViewBar from '@/ui/UiViewBar.vue'
 import { isIpcError } from '@/api/ipc'
 import { getEntryNames, type EntryName } from '@/api/summary'
@@ -35,6 +35,9 @@ import RelationAddForm from './RelationAddForm.vue'
 import RelationAliasForm from './RelationAliasForm.vue'
 import RelationAliasesCell from './RelationAliasesCell.vue'
 import RelationInheritActions from './RelationInheritActions.vue'
+import UiButton from '@/ui/UiButton.vue'
+import UiShapeMark from '@/ui/UiShapeMark.vue'
+import UiSwitch from '@/ui/UiSwitch.vue'
 
 const props = defineProps<{ entryId: string; handle: string; inheritable?: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
@@ -319,7 +322,7 @@ watch(
 </script>
 
 <template>
-  <section class="rt" aria-labelledby="rt-title">
+  <section class="cat-root rt" aria-labelledby="rt-title">
     <div class="rt__head">
       <h2 id="rt-title" class="rt__title">{{ label('關係', 'Relations') }}</h2>
       <RelationInheritActions
@@ -357,7 +360,7 @@ watch(
       </thead>
       <tbody v-if="rows.length === 0">
         <tr>
-          <td colspan="6" class="nl-help">{{ label('尚無關係', 'No relations yet') }}</td>
+          <td colspan="6" class="rt__help">{{ label('尚無關係', 'No relations yet') }}</td>
         </tr>
       </tbody>
       <template v-else>
@@ -365,9 +368,9 @@ watch(
         <tr v-if="group.counterpartId">
           <th scope="rowgroup" colspan="6" class="rt__group">
             <span class="rt__party">
-              <EntityShape
+              <UiShapeMark
                 :shape="typeOf(group.counterpartId)?.entryType.shape ?? 'circle'"
-                :color="typeOf(group.counterpartId)?.entryType.color ?? ''"
+                :color="colorVar(typeOf(group.counterpartId)?.entryType.color ?? '')"
                 :label="typeOf(group.counterpartId)?.entryType.name ?? label('未知類型', 'Unknown type')"
               />
               {{ nameOf(group.counterpartId) }}
@@ -384,9 +387,9 @@ watch(
               <template v-for="part in sentenceOrder(row)" :key="part">
                 <span v-if="part === 'self'" class="rt__party">{{ label('此條目', 'This entry') }}</span>
                 <span v-else-if="part === 'other'" class="rt__party">
-                  <EntityShape
+                  <UiShapeMark
                     :shape="typeOf(row.otherId)?.entryType.shape ?? 'circle'"
-                    :color="typeOf(row.otherId)?.entryType.color ?? ''"
+                    :color="colorVar(typeOf(row.otherId)?.entryType.color ?? '')"
                     :label="typeOf(row.otherId)?.entryType.name ?? label('未知類型', 'Unknown type')"
                   />
                   <RouterLink
@@ -403,7 +406,7 @@ watch(
                     :suggest-key="row.relation.id"
                     :model-value="kindText[row.relation.id] ?? row.relation.kind"
                     :invalid="invalid === kindField(row)"
-                    input-class="nl-input rt__kind"
+                    input-class="rt__kind"
                     :aria-label="label('種類', 'Kind')"
                     @input="typeKind(row.relation.id, $event)"
                     @focus="openKinds(row.relation.id)"
@@ -417,18 +420,15 @@ watch(
               </template>
               <span class="rt__sr">{{ directionWord(row) }}</span>
             </div>
-            <OriginBadge v-if="isGroupRow(row)"origin="group" class="rt__origin" :title="label('這是群組的關係，請在群組中修改', 'This relation belongs to the group')" />
+            <OriginBadge v-if="isGroupRow(row)" origin="group" class="rt__origin" :title="label('這是群組的關係，請在群組中修改', 'This relation belongs to the group')" />
           </td>
           <td class="rt__two-way">
             <template v-if="!isLocked(row)">
               <span :id="`${uid}-bi-${row.relation.id}`" class="rt__sr">{{ label('雙向', 'Two-way') }}</span>
-              <button
-                type="button"
-                role="switch"
-                class="nl-switch__track"
+              <UiSwitch
                 :aria-labelledby="`${uid}-bi-${row.relation.id}`"
-                :aria-checked="row.relation.bidirectional ? 'true' : 'false'"
-                @click="setBidirectional(row)"
+                :model-value="row.relation.bidirectional"
+                @update:model-value="setBidirectional(row)"
               />
             </template>
             <span v-else-if="row.relation.bidirectional" class="rt__switch-label">{{ label('雙向', 'Two-way') }}</span>
@@ -440,7 +440,7 @@ watch(
             @toggle="setAliasesEnabled(row)"
           />
           <td class="rt__names-cell" :class="{ 'rt__names--off': !row.relation.aliasesEnabled }">
-            <span v-if="!row.relation.aliasesEnabled" class="nl-help rt__aliases-off">
+            <span v-if="!row.relation.aliasesEnabled" class="rt__help rt__aliases-off">
               {{ label('稱呼已停用', 'Aliases are off') }}
             </span>
             <AliasList
@@ -455,7 +455,7 @@ watch(
               @remove="removeAlias"
               @copy="copyMention"
             />
-            <span v-if="isOneWaySource(row, entryId)" class="nl-help">
+            <span v-if="isOneWaySource(row, entryId)" class="rt__help">
               {{ label('稱呼請在被指向的條目頁面設定', 'Set names on the pointed-at entry') }}
             </span>
             <RelationAliasForm
@@ -485,22 +485,13 @@ watch(
             >{{ label('到對方頁面設定', 'Set on their page') }}</RouterLink>
           </td>
           <td class="rt__actions-cell">
-            <button
-              v-if="!isLocked(row) && confirmingId !== row.relation.id"
-              type="button"
-              class="nl-btn nl-btn--secondary nl-btn--xs"
-              @click="confirmingId = row.relation.id"
-            >
+            <UiButton v-if="!isLocked(row) && confirmingId !== row.relation.id" @click="confirmingId = row.relation.id">
               {{ label('移除', 'Remove') }}
-            </button>
+            </UiButton>
             <span v-else-if="!isLocked(row)" class="rt__confirm">
               <span>{{ label('確定移除？', 'Confirm removal?') }}</span>
-              <button type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="removeRelation(row)">
-                {{ label('確定', 'Confirm') }}
-              </button>
-              <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" @click="confirmingId = null">
-                {{ label('取消', 'Cancel') }}
-              </button>
+              <UiButton @click="removeRelation(row)">{{ label('確定', 'Confirm') }}</UiButton>
+              <UiButton variant="ghost" @click="confirmingId = null">{{ label('取消', 'Cancel') }}</UiButton>
             </span>
           </td>
         </tr>
@@ -523,268 +514,51 @@ watch(
 </template>
 
 <style>
-.rt {
-  display: grid;
-  gap: var(--space-3);
-  width: 100%;
-  min-width: 0;
-}
-.rt :focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-.rt__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-.rt__title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
-}
-.rt__sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-.rt__scroll {
-  max-width: 100%;
-  overflow-x: auto;
-}
-.rt__table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-.rt__table th {
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--border);
-  color: var(--ink-muted);
-  font-size: 12px;
-  font-weight: 500;
-  text-align: left;
-  vertical-align: bottom;
-  white-space: nowrap;
-}
-.rt__table td {
-  padding: 8px;
-  border-bottom: 1px solid var(--border);
-  vertical-align: top;
-}
-.rt__table th.rt__names-col {
-  min-width: 12em;
-  white-space: nowrap;
-}
-.rt__names-cell {
-  min-width: 12em;
-  vertical-align: top;
-}
-.rt__names--off {
-  color: var(--ink-muted);
-  opacity: 0.6;
-}
-.rt__aliases-col,
-.rt__aliases-cell {
-  width: 7em;
-  min-width: 7em;
-  text-align: center;
-}
-.rt__aliases-col {
-  white-space: nowrap;
-}
-.rt__aliases-cell {
-  white-space: nowrap;
-}
-.rt__no-aliases {
-  display: inline-flex;
-  color: var(--ink-muted);
-}
-.rt__two-way {
-  width: 1%;
-  min-width: 4em;
-  white-space: nowrap;
-}
-.rt__actions-col {
-  width: 1%;
-  white-space: nowrap;
-}
-.rt__actions-cell {
-  width: 1%;
-  white-space: nowrap;
-}
-.rt__group {
-  padding-top: 12px;
-  color: var(--ink);
-  font-weight: 600;
-  text-align: left;
-}
-.rt__count,
-.rt__dup {
-  color: var(--ink-muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 400;
-}
-.rt__kind {
-  width: 96px;
-}
-.rt__sentence {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.rt__party {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  white-space: nowrap;
-}
-.rt__party a {
-  color: var(--accent-text);
-}
-.rt__arrow {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--control-md);
-  color: var(--ink-muted);
-  white-space: nowrap;
-}
-.rt__switch-box {
-  display: flex;
-  align-items: center;
-  height: var(--control-md);
-}
-.rt__switch-label {
-  color: var(--ink-muted);
-  font-size: 12px;
-}
-.rt__origin {
-  display: inline-flex;
-  max-width: 12em;
-  margin-top: 4px;
-  color: var(--ink);
-  font-size: 12px;
-}
-.rt__field {
-  display: grid;
-  gap: 4px;
-  align-content: start;
-}
-.rt__chip {
-  display: inline-flex;
-  align-items: center;
-  height: var(--control-md);
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-  color: var(--ink);
-  font-size: 14px;
-}
-.rt__swap {
-  align-self: end;
-  height: var(--control-md);
-}
-.rt__preview {
-  flex-basis: 100%;
-  margin: 0;
-  color: var(--ink);
-  font-size: 13px;
-}
-.rt__note {
-  flex-basis: 100%;
-  margin: 0;
-}
-.rt__hint {
-  color: var(--accent-text);
-  font-size: 12px;
-}
-.rt__alias-form {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
-}
-.rt__alias-input {
-  width: 120px;
-  height: var(--control-xs);
-  font-size: 12px;
-}
-.rt__confirm {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.rt__form {
-  display: flex;
-  flex-wrap: wrap;
-  width: 100%;
-  align-items: flex-end;
-  gap: var(--space-2);
-}
-.rt__form > * {
-  min-width: 0;
-  max-width: 100%;
-}
-.rt__form-kind {
-  width: 120px;
-  max-width: 100%;
-}
-.rt__combo {
-  position: relative;
-  display: grid;
-  gap: 4px;
-  min-width: min(200px, 100%);
-}
-.rt__combo .nl-input {
-  width: 100%;
-}
-.rt__list {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  z-index: 20;
-  margin: 4px 0 0;
-  padding: 4px;
-  list-style: none;
-  background: var(--surface-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
-}
-.rt__kind-wrap {
-  position: relative;
-  display: grid;
-  gap: 4px;
-  align-content: start;
-}
-.rt__list--kind {
-  right: auto;
-  min-width: 160px;
-}
-.rt__option {
-  min-height: var(--control-sm);
-  padding: 0 8px;
-  display: flex;
-  align-items: center;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-.rt__option[aria-selected='true'] {
-  background: var(--accent-tint);
-}
-.rt .nl-input[aria-invalid='true'] {
-  border-color: var(--danger);
-}
+.rt { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--cat-space-3); width: 100%; min-width: 0; background: transparent; }
+.rt__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cat-space-2); }
+.rt__title { margin: 0; font: 700 var(--cat-text-md) / 1.3 var(--cat-font-sans); }
+.rt__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.rt__help { margin: 0; color: var(--cat-sub); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-sans); }
+.rt__label { color: var(--cat-sub); font: 500 var(--cat-text-sm) / 1.3 var(--cat-font-sans); }
+.rt__scroll { position: relative; max-width: 100%; overflow-x: auto; }
+.rt__table { width: 100%; border-collapse: collapse; }
+.rt__table th { padding: var(--cat-space-2); border-bottom: 1px solid var(--cat-ink); color: var(--cat-sub); font: 500 var(--cat-text-sm) / 1.3 var(--cat-font-sans); text-align: left; vertical-align: bottom; white-space: nowrap; }
+.rt__table td { padding: var(--cat-space-2); border-bottom: 1px solid var(--cat-line); vertical-align: top; }
+.rt__table th.rt__names-col { min-width: 12em; white-space: nowrap; }
+.rt__names-cell { min-width: 12em; vertical-align: top; }
+.rt__names--off { color: var(--cat-sub); opacity: 0.6; }
+.rt__aliases-col, .rt__aliases-cell { width: 7em; min-width: 7em; text-align: center; white-space: nowrap; }
+.rt__no-aliases { display: inline-flex; color: var(--cat-sub); }
+.rt__two-way { width: 1%; min-width: 4em; white-space: nowrap; }
+.rt__actions-col, .rt__actions-cell { width: 1%; white-space: nowrap; }
+.rt__group { padding-top: var(--cat-space-3); color: var(--cat-ink); font-weight: 700; text-align: left; }
+.rt__count, .rt__dup { color: var(--cat-sub); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-mono); font-variant-numeric: tabular-nums; font-weight: 400; }
+.rt__kind { width: 96px; }
+.rt__sentence { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cat-space-2); }
+.rt__party { display: inline-flex; align-items: center; gap: var(--cat-space-2); min-width: 0; white-space: nowrap; }
+.rt__party a { color: var(--cat-ink); text-decoration: underline; }
+.rt__arrow { display: inline-flex; align-items: center; min-height: var(--cat-control-h); color: var(--cat-sub); white-space: nowrap; }
+.rt__switch-box { display: flex; align-items: center; height: var(--cat-control-h); }
+.rt__switch-label { color: var(--cat-sub); font-size: var(--cat-text-sm); }
+.rt__origin { display: inline-flex; max-width: 12em; margin-top: var(--cat-space-1); }
+.rt__field { display: grid; gap: var(--cat-space-1); align-content: start; }
+.rt__chip { display: inline-flex; align-items: center; height: var(--cat-control-h); padding: 0 var(--cat-space-3); border: 1px solid var(--cat-ink); border-radius: var(--cat-radius); background: var(--cat-panel); }
+.rt__swap { align-self: end; }
+.rt__preview { flex-basis: 100%; margin: 0; }
+.rt__note { flex-basis: 100%; margin: 0; }
+.rt__hint { color: var(--cat-ink); font-size: var(--cat-text-sm); text-decoration: underline; }
+.rt__alias-form { display: inline-flex; align-items: center; gap: var(--cat-space-2); margin-top: var(--cat-space-2); }
+.rt__alias-input { width: 120px; }
+.rt__confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--cat-space-2); }
+.rt__form { display: flex; flex-wrap: wrap; width: 100%; align-items: flex-end; gap: var(--cat-space-2); }
+.rt__form > * { min-width: 0; max-width: 100%; }
+.rt__form-kind { width: 120px; max-width: 100%; }
+.rt__combo { position: relative; display: grid; gap: var(--cat-space-1); min-width: min(200px, 100%); }
+/* Opened over the table, on purpose. */
+.rt__list { position: absolute; top: 100%; left: 0; right: 0; z-index: 20; margin: var(--cat-space-1) 0 0; padding: 0; list-style: none; background: var(--cat-panel); border: 1px solid var(--cat-ink); border-radius: var(--cat-radius); }
+.rt__kind-wrap { position: relative; display: grid; gap: var(--cat-space-1); align-content: start; }
+.rt__list--kind { right: auto; min-width: 160px; }
+.rt__option { display: flex; align-items: center; min-height: var(--cat-control-h); padding: 0 var(--cat-space-3); cursor: pointer; }
+.rt__option + .rt__option { border-top: 1px solid var(--cat-line-soft); }
+.rt__option[aria-selected='true'] { background: var(--cat-sel); color: var(--cat-sel-ink); }
 </style>

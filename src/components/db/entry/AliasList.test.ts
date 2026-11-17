@@ -67,7 +67,7 @@ describe('AliasList', () => {
 
   it('copies the mention of a name', async () => {
     const list = mountList({ values: [alias('a1', '母')] })
-    const copy = list.find('button.nl-btn')
+    const copy = list.find('button[data-ui^="button"]')
     expect(copy.attributes('aria-label')).toContain('@mention-a1')
     await copy.trigger('click')
     expect(list.emitted('copy')).toEqual([['@mention-a1']])
@@ -75,7 +75,7 @@ describe('AliasList', () => {
 
   it('omits the copy control when no mention exists', () => {
     const list = mountList({ values: [alias('a1', '母')], mentionOf: () => null })
-    expect(list.find('button.nl-btn').exists()).toBe(false)
+    expect(list.find('button[data-ui^="button"]').exists()).toBe(false)
   })
 
   it('renames through an input on change and emits the alias with the event', async () => {

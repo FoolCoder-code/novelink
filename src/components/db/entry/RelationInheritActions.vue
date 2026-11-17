@@ -4,6 +4,8 @@ import { useLabel } from '@/i18n/label'
 import { useConfirmStore } from '@/stores/confirm'
 import { recordSaved } from '@/stores/saveStamp'
 import { useToastStore } from '@/stores/toast'
+import UiButton from '@/ui/UiButton.vue'
+import UiTag from '@/ui/UiTag.vue'
 
 const props = defineProps<{ entryId: string; inherited: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
@@ -48,12 +50,10 @@ async function restoreRelations() {
 </script>
 
 <template>
-  <span v-if="inherited" class="nl-tag rt__inherited">{{ label('已繼承', 'Inherited') }}</span>
-  <button v-if="!inherited" type="button" class="nl-btn nl-btn--secondary nl-btn--sm rt__inherit" @click="inheritRelations">
+  <UiTag v-if="inherited" class="rt__inherited">{{ label('已繼承', 'Inherited') }}</UiTag>
+  <UiButton v-if="!inherited" class="rt__inherit" @click="inheritRelations">
     {{ label('繼承此條目的關係與稱呼', 'Inherit relations and aliases') }}
-  </button>
-  <button v-else type="button" class="nl-btn nl-btn--secondary nl-btn--sm rt__restore" @click="restoreRelations">
-    {{ label('還原', 'Restore') }}
-  </button>
-  <span v-if="!inherited" class="nl-help">{{ label('稱呼請在群組頁面或繼承後設定', 'Set aliases in the group page or after inheriting') }}</span>
+  </UiButton>
+  <UiButton v-else class="rt__restore" @click="restoreRelations">{{ label('還原', 'Restore') }}</UiButton>
+  <span v-if="!inherited" class="rt__help">{{ label('稱呼請在群組頁面或繼承後設定', 'Set aliases in the group page or after inheriting') }}</span>
 </template>

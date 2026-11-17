@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ArrowLeftRight } from 'lucide-vue-next'
 import { useDbStore } from '@/stores/db'
 import { useToastStore } from '@/stores/toast'
 import { useLabel } from '@/i18n/label'
@@ -8,6 +7,11 @@ import type { Direction } from './relationRows'
 import { NEW_KIND, type KindSuggest } from './useKindSuggest'
 import { useTargetSearch } from './useTargetSearch'
 import KindCombobox from './KindCombobox.vue'
+import UiButton from '@/ui/UiButton.vue'
+import UiIcon from '@/ui/UiIcon.vue'
+import UiIconButton from '@/ui/UiIconButton.vue'
+import UiInput from '@/ui/UiInput.vue'
+import UiSwitch from '@/ui/UiSwitch.vue'
 
 const props = defineProps<{
   uid: string
@@ -117,29 +121,27 @@ async function addRelation() {
     :aria-label="label('新增關係', 'Add relation')"
     @submit.prevent="addRelation"
   >
-    <button
-      type="button"
-      class="nl-btn nl-btn--ghost nl-btn--xs rt__swap"
+    <UiIconButton
+      class="rt__swap"
+      icon="swap"
       :disabled="bidirectional"
-      :aria-label="label('交換方向', 'Swap direction')"
+      :label="label('交換方向', 'Swap direction')"
       @click="selfIsSource = !selfIsSource"
-    >
-      <ArrowLeftRight :size="14" aria-hidden="true" />
-    </button>
+    />
     <div class="rt__field">
-      <span class="nl-label">{{ label('此條目', 'This entry') }}</span>
+      <span class="rt__label">{{ label('此條目', 'This entry') }}</span>
       <span class="rt__chip">{{ selfName }}</span>
     </div>
     <span class="rt__arrow" aria-hidden="true">{{ addArrows.lead }}</span>
     <div class="rt__field rt__kind-wrap">
-      <label class="nl-label" :for="kindId">{{ label('種類', 'Kind') }}</label>
+      <label class="rt__label" :for="kindId">{{ label('種類', 'Kind') }}</label>
       <KindCombobox
         :suggest="suggest"
         :suggest-key="NEW_KIND"
         :model-value="newKind"
         :invalid="invalid === 'newKind'"
         :input-id="kindId"
-        input-class="nl-input rt__form-kind"
+        input-class="rt__form-kind"
         @input="onKindInput"
         @focus="suggest.openKinds(NEW_KIND)"
         @blur="suggest.closeKinds()"
@@ -150,15 +152,14 @@ async function addRelation() {
     <span class="rt__arrow" aria-hidden="true">{{ addArrows.tail }}</span>
 
     <div class="rt__combo rt__field">
-      <label class="nl-label" :for="comboId">{{ label('對象', 'Target') }}</label>
-      <input
+      <label class="rt__label" :for="comboId">{{ label('對象', 'Target') }}</label>
+      <UiInput
         :id="comboId"
         v-model="query"
         type="text"
-        class="nl-input"
         role="combobox"
         aria-autocomplete="list"
-        :aria-invalid="invalid === 'target' ? 'true' : undefined"
+        :invalid="invalid === 'target'"
         :aria-expanded="open ? 'true' : 'false'"
         :aria-controls="listId"
         :aria-activedescendant="open && activeIndex >= 0 ? optionId(activeIndex) : undefined"
@@ -183,21 +184,14 @@ async function addRelation() {
     </div>
 
     <div class="rt__field">
-      <span :id="`${uid}-new-bi`" class="nl-label">{{ label('雙向', 'Two-way') }}</span>
+      <span :id="`${uid}-new-bi`" class="rt__label">{{ label('雙向', 'Two-way') }}</span>
       <div class="rt__switch-box">
-        <button
-          type="button"
-          role="switch"
-          class="nl-switch__track"
-          :aria-labelledby="`${uid}-new-bi`"
-          :aria-checked="bidirectional ? 'true' : 'false'"
-          @click="bidirectional = !bidirectional"
-        />
+        <UiSwitch :aria-labelledby="`${uid}-new-bi`" :model-value="bidirectional" @update:model-value="bidirectional = $event" />
       </div>
     </div>
 
-    <button type="submit" class="nl-btn nl-btn--secondary nl-btn--sm">＋ {{ label('新增關係', 'Add relation') }}</button>
+    <UiButton type="submit"><UiIcon name="plus" :size="14" />{{ label('新增關係', 'Add relation') }}</UiButton>
     <p class="rt__preview" aria-live="polite">{{ preview }}</p>
-    <p class="nl-help rt__note">{{ label('稱呼請在被指向的條目頁面設定', 'Names are set on the pointed-at entry page') }}</p>
+    <p class="rt__help rt__note">{{ label('稱呼請在被指向的條目頁面設定', 'Names are set on the pointed-at entry page') }}</p>
   </form>
 </template>

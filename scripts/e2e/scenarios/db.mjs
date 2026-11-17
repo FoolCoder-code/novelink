@@ -1,4 +1,4 @@
-// The database frame (09d) and the slot designer (09g): the type sidebar, the entry list in its three views, the version switch and the designer.
+// The database frame (09d), the slot designer (09g) and the relations table (09f): the type sidebar, the entry list in its three views, the version switch and the designer.
 // It sits inside the old shell, so 960px is the narrowest it can be measured. A type's entry page is measured in 09e.
 const WIDTHS = [1400, 960]
 
@@ -47,6 +47,20 @@ export default {
         await ctx.session.execute(`[...document.querySelectorAll('.dbs__foot button')].find((b) => b.textContent.includes('欄位設計') || b.textContent.includes('Slots'))?.click()`)
         await ctx.waitFor(async () => (await ctx.session.findAll('.el__title')).length > 0, 'the entry list again')
       })
+      await ctx.step(`db: the relations table of an entry at ${label}px`, async () => {
+        await ctx.session.execute(`const row = [...document.querySelectorAll('.el__row')].find((r) => r.textContent.includes('蘇晴')) ?? document.querySelector('.el__row'); row?.click()`)
+        await ctx.sleep(500)
+        const hash = await ctx.hash()
+        await ctx.go(hash.replace(/^#\//, '').replace(/\/(relations|appearances)$/, '') + '/relations')
+        await ctx.waitFor(async () => (await ctx.session.findAll('.rt__table')).length > 0, 'the relations table')
+        await ctx.sleep(300)
+        const seen = await ctx.session.execute(`return { rows: document.querySelectorAll('.rt__table tbody tr').length, form: !!document.querySelector('form.rt__form'), switches: document.querySelectorAll('.rt__table input[role="switch"]').length }`)
+        if (seen.rows < 1 || !seen.form) throw new Error(JSON.stringify(seen))
+        return JSON.stringify(seen)
+      })
+      await ctx.check(`db-relations@${label}`)
+      await ctx.go('db')
+      await ctx.waitFor(async () => (await ctx.session.findAll('.dbs')).length > 0, 'the sidebar again')
       await ctx.step(`db: a context menu opens on a type row inside the window at ${label}px`, async () => {
         const menu = await ctx.session.execute(`const row = document.querySelector('.dbs li'); const r = row.getBoundingClientRect(); row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + 10 })); return new Promise((res) => setTimeout(() => { const m = document.querySelector('[data-ui="context-menu"]'); if (!m) return res(null); const b = m.getBoundingClientRect(); res({ left: b.left, right: b.right, bottom: b.bottom, w: innerWidth, h: innerHeight }) }, 250))`)
         if (!menu) throw new Error('no context menu')

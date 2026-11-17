@@ -21,13 +21,14 @@ describe('RelationAliasesCell', () => {
     const wrapper = mountCell(rowWith({ aliasesEnabled: true }))
     const toggle = wrapper.find('[data-testid="aliases-switch"]')
     expect(toggle.attributes('role')).toBe('switch')
-    expect(toggle.attributes('aria-checked')).toBe('true')
+    expect((toggle.element as HTMLInputElement).checked).toBe(true)
     expect(toggle.attributes('aria-label')).toContain('隸屬 · 灰港商會')
   })
 
   it('emits toggle when the switch is pressed', async () => {
     const wrapper = mountCell(rowWith({}))
-    await wrapper.find('[data-testid="aliases-switch"]').trigger('click')
+    const toggle = wrapper.find('[data-testid="aliases-switch"]')
+    await toggle.setValue(!(toggle.element as HTMLInputElement).checked)
     expect(wrapper.emitted('toggle')).toHaveLength(1)
   })
 

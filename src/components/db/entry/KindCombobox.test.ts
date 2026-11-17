@@ -14,7 +14,7 @@ function suggestWith(typed: string) {
 
 function mountCombobox(suggest: ReturnType<typeof suggestWith>, props: { invalid?: boolean; modelValue?: string } = {}) {
   return mount(KindCombobox, {
-    props: { suggest, suggestKey: 'k1', modelValue: '隸', inputClass: 'nl-input rt__kind', invalid: false, ...props },
+    props: { suggest, suggestKey: 'k1', modelValue: '隸', inputClass: 'rt__kind', invalid: false, ...props },
   })
 }
 
