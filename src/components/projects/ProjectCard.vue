@@ -96,7 +96,7 @@ function fromMenu(action: () => void) {
 .pc__more { margin-inline-start: auto; }
 
 .pc__title { margin: 0; min-width: 0; font: 700 var(--cat-text-lg) / 1.3 var(--cat-font-sans); }
-.pc__open { max-width: 100%; margin-inline-start: calc(var(--cat-space-3) * -1); }
+.pc__open { max-width: 100%; margin-inline-start: calc((var(--cat-space-4) + 1px) * -1); }
 .pc__name { overflow-wrap: anywhere; }
 
 .pc__meta,
@@ -107,7 +107,7 @@ function fromMenu(action: () => void) {
 /* One compact row: mark, name, tag, figures, time, menu. */
 .pc--list {
   display: grid;
-  grid-template-columns: 12px minmax(0, 2fr) auto minmax(0, 1fr) auto auto;
+  grid-template-columns: 12px auto minmax(0, 2fr) minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 0 var(--cat-space-4);
   min-height: 0;
@@ -115,7 +115,7 @@ function fromMenu(action: () => void) {
 }
 
 .pc--list .pc__top { display: contents; }
-.pc--list .pc__open { margin-inline-start: 0; }
+.pc--list .pc__more { order: 1; margin-inline-start: 0; }
 .pc--list .pc__title { font-size: var(--cat-text-md); }
-.pc--list .pc__actions { flex-direction: row; grid-column: 1 / -1; }
+.pc--list .pc__actions { flex-direction: row; grid-column: 1 / -1; order: 2; margin-top: var(--cat-space-2); }
 </style>
