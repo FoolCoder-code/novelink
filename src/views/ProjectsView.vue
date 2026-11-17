@@ -361,7 +361,8 @@ function isGroupCurrent(group: GroupRecord): boolean {
             />
             </li>
             <li v-if="viewMode === 'cards'" class="pv__add-item">
-              <UiButton class="pv__add" @click="dialogOpen = true">
+              <!-- A tile: it fills its grid cell, so its height is not compared with other buttons. -->
+              <UiButton class="pv__add" data-ui-flow @click="dialogOpen = true">
                 <UiIcon name="plus" />
                 {{ label('新增專案', 'New project') }}
               </UiButton>

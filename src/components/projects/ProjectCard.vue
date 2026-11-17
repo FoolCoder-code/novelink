@@ -96,7 +96,7 @@ function fromMenu(action: () => void) {
 .pc__more { margin-inline-start: auto; }
 
 .pc__title { margin: 0; min-width: 0; font: 700 var(--cat-text-lg) / 1.3 var(--cat-font-sans); }
-.pc__open { max-width: 100%; margin-inline-start: calc(var(--cat-space-3) * -1); font-size: var(--cat-text-lg); font-weight: 700; }
+.pc__open { max-width: 100%; margin-inline-start: calc(var(--cat-space-3) * -1); }
 .pc__name { overflow-wrap: anywhere; }
 
 .pc__meta,
@@ -115,7 +115,7 @@ function fromMenu(action: () => void) {
 }
 
 .pc--list .pc__top { display: contents; }
-.pc--list .pc__open { margin-inline-start: 0; font-size: var(--cat-text-md); }
+.pc--list .pc__open { margin-inline-start: 0; }
 .pc--list .pc__title { font-size: var(--cat-text-md); }
 .pc--list .pc__actions { flex-direction: row; grid-column: 1 / -1; }
 </style>

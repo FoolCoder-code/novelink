@@ -12,7 +12,7 @@ defineProps<{ state: 'open' | 'closed' | 'missing'; label: string }>()
 </template>
 
 <style scoped>
-.ui-status { flex: none; }
+.ui-status { flex: none; font-size: var(--cat-text-md); }
 .ui-status__filled { fill: var(--cat-ink); }
 .ui-status__hollow { fill: none; stroke: var(--cat-ink); stroke-width: 1.5; }
 .ui-status__crossed { fill: none; stroke: var(--cat-danger); stroke-width: 2; stroke-linecap: square; }
