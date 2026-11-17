@@ -60,6 +60,22 @@ describe('UiStatusMark', () => {
   })
 })
 
+describe('UiTag removable', () => {
+  it('can carry a named remove button drawn with an icon, and says when it is pressed', async () => {
+    const tag = mount(UiTag, { props: { removeLabel: '移除 奇幻' }, slots: { default: '奇幻' } })
+    const remove = tag.get('[data-ui="tag-remove"]')
+    expect(remove.attributes('aria-label')).toBe('移除 奇幻')
+    expect(remove.find('svg').exists()).toBe(true)
+    expect(tag.text()).toBe('奇幻')
+    await remove.trigger('click')
+    expect(tag.emitted('remove')).toHaveLength(1)
+  })
+
+  it('has no remove button unless it is given a label', () => {
+    expect(mount(UiTag, { slots: { default: 'x' } }).find('[data-ui="tag-remove"]').exists()).toBe(false)
+  })
+})
+
 describe('UiTag', () => {
   it('shows a short boxed word', () => {
     const tag = mount(UiTag, { slots: { default: 'PROJECT' } })
