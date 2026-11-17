@@ -21,6 +21,11 @@ describe('AiSettings', () => {
     expect(document.activeElement).toBe(wrapper.get('#settings-ai-tab-mcp').element)
   })
 
+  it('is a tablist of the shared tabs', () => {
+    const wrapper = mount(AiSettings)
+    expect(wrapper.get('[role="tablist"]').attributes('data-ui')).toBe('tabs')
+  })
+
   it('shows a not-active note in each sub-tab and no input fields', () => {
     const wrapper = mount(AiSettings)
     expect(wrapper.text().match(/尚未啟用 Not active yet/g)).toHaveLength(2)

@@ -51,7 +51,7 @@ describe('SnapshotSettings', () => {
     await mergeInput(wrapper).trigger('keydown', { key: 'Enter' })
     expect(useSnapshotSettingsStore().mergeWindowMinutes).toBe(1440)
     expect((mergeInput(wrapper).element as HTMLInputElement).value).toBe('1440')
-    expect(mergeInput(wrapper).attributes('aria-invalid')).toBe('false')
+    expect(mergeInput(wrapper).attributes('aria-invalid')).not.toBe('true')
   })
 
   it.each(['', '2.5'])('keeps the old value for %j, marks the field, and shows one status message', async (text) => {

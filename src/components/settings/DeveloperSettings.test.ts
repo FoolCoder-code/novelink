@@ -48,6 +48,6 @@ describe('DeveloperSettings', () => {
   })
 
   it('renders no primary button', () => {
-    expect(mount(DeveloperSettings).find('.nl-btn--primary').exists()).toBe(false)
+    expect(mount(DeveloperSettings).find('[data-ui="button:primary"]').exists()).toBe(false)
   })
 })
