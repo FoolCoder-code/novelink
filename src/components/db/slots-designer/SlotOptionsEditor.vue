@@ -17,8 +17,11 @@ import { useLabel } from '@/i18n/label'
 import ChoicesEditor from './ChoicesEditor.vue'
 import DateOptionsEditor from './DateOptionsEditor.vue'
 import RelationEditor from './RelationEditor.vue'
-import SegControl from './SegControl.vue'
 import SubFieldsEditor from './SubFieldsEditor.vue'
+import UiChoice from '@/ui/UiChoice.vue'
+import UiField from '@/ui/UiField.vue'
+import UiInput from '@/ui/UiInput.vue'
+import UiSwitch from '@/ui/UiSwitch.vue'
 
 export interface TypeChoice {
   id: string
@@ -175,70 +178,55 @@ const hasNoOptions = computed(() => ['TEXT', 'LONG_TEXT', 'TAGS'].includes(props
 <template>
   <div class="slot-opts">
     <template v-if="props.kind === 'NUMBER'">
-      <div class="nl-switch">
-        <button
+      <div class="slot-opts__switch">
+        <UiSwitch
           :id="ids.integer"
-          type="button"
-          role="switch"
-          class="nl-switch__track"
-          :aria-checked="numberOptions.integer"
+          :model-value="numberOptions.integer"
           :aria-labelledby="ids.integerLabel"
           :disabled="disabled"
-          @click="setInteger"
+          @update:model-value="setInteger"
         />
         <span :id="ids.integerLabel">{{ label('整數', 'Integer') }}</span>
       </div>
 
-      <div class="nl-field">
-        <label class="nl-label" :for="ids.min">{{ label('最小值', 'Min') }}</label>
-        <input
+      <UiField :label="label('最小值', 'Min')" :for="ids.min" :invalid="minInvalid || rangeInvalid">
+        <UiInput
           :id="ids.min"
-          class="nl-input"
           type="text"
           inputmode="decimal"
-          :value="minDraft"
+          :model-value="minDraft"
           :disabled="disabled"
-          :aria-invalid="minInvalid || rangeInvalid || undefined"
+          :invalid="minInvalid || rangeInvalid"
           :aria-describedby="minInvalid ? ids.minErr : rangeInvalid ? ids.rangeErr : undefined"
           @input="onMinInput(($event.target as HTMLInputElement).value)"
         />
         <span v-if="minInvalid" :id="ids.minErr" class="slot-opts__error">{{ label('請輸入有效數字', 'Enter a valid number') }}</span>
-      </div>
+      </UiField>
 
-      <div class="nl-field">
-        <label class="nl-label" :for="ids.max">{{ label('最大值', 'Max') }}</label>
-        <input
+      <UiField :label="label('最大值', 'Max')" :for="ids.max" :invalid="maxInvalid || rangeInvalid">
+        <UiInput
           :id="ids.max"
-          class="nl-input"
           type="text"
           inputmode="decimal"
-          :value="maxDraft"
+          :model-value="maxDraft"
           :disabled="disabled"
-          :aria-invalid="maxInvalid || rangeInvalid || undefined"
+          :invalid="maxInvalid || rangeInvalid"
           :aria-describedby="maxInvalid ? ids.maxErr : rangeInvalid ? ids.rangeErr : undefined"
           @input="onMaxInput(($event.target as HTMLInputElement).value)"
         />
         <span v-if="maxInvalid" :id="ids.maxErr" class="slot-opts__error">{{ label('請輸入有效數字', 'Enter a valid number') }}</span>
         <span v-if="rangeInvalid" :id="ids.rangeErr" class="slot-opts__error">{{ label('最小值不可大於最大值', 'Min cannot be greater than max') }}</span>
-      </div>
+      </UiField>
 
-      <div class="nl-field">
-        <label class="nl-label" :for="ids.unit">{{ label('單位', 'Unit') }}</label>
-        <input
-          :id="ids.unit"
-          class="nl-input"
-          type="text"
-          :value="unitDraft"
-          :disabled="disabled"
-          @input="onUnitInput(($event.target as HTMLInputElement).value)"
-        />
-      </div>
+      <UiField :label="label('單位', 'Unit')" :for="ids.unit">
+        <UiInput :id="ids.unit" type="text" :model-value="unitDraft" :disabled="disabled" @input="onUnitInput(($event.target as HTMLInputElement).value)" />
+      </UiField>
     </template>
 
     <template v-else-if="props.kind === 'IMAGE'">
-      <SegControl
+      <UiChoice
         :label="label('數量', 'Count')"
-        :items="imageItems"
+        :options="imageItems"
         :model-value="imageOptions.multiple ? 'multiple' : 'single'"
         :disabled="disabled"
         @update:model-value="setImageMode"
@@ -269,7 +257,7 @@ const hasNoOptions = computed(() => ['TEXT', 'LONG_TEXT', 'TAGS'].includes(props
     />
 
     <template v-else-if="props.kind === 'LIST'">
-      <span class="nl-label">{{ label('項目欄位', 'Item fields') }}</span>
+      <span class="slot-opts__label">{{ label('項目欄位', 'Item fields') }}</span>
       <SubFieldsEditor
         :label="label('項目欄位', 'Item fields')"
         :fields="listFields"
@@ -280,7 +268,7 @@ const hasNoOptions = computed(() => ['TEXT', 'LONG_TEXT', 'TAGS'].includes(props
     </template>
 
     <template v-else-if="props.kind === 'TABLE'">
-      <span class="nl-label">{{ label('欄位', 'Columns') }}</span>
+      <span class="slot-opts__label">{{ label('欄位', 'Columns') }}</span>
       <SubFieldsEditor
         :label="label('欄位', 'Columns')"
         :fields="tableOptions.columns"
@@ -288,10 +276,10 @@ const hasNoOptions = computed(() => ['TEXT', 'LONG_TEXT', 'TAGS'].includes(props
         :disabled="disabled"
         @update:fields="setColumns"
       />
-      <span class="nl-label">{{ label('預設檢視', 'Default view') }}</span>
-      <SegControl
+      <span class="slot-opts__label">{{ label('預設檢視', 'Default view') }}</span>
+      <UiChoice
         :label="label('預設檢視', 'Default view')"
-        :items="viewItems"
+        :options="viewItems"
         :model-value="tableOptions.defaultView"
         :disabled="disabled"
         @update:model-value="setDefaultView"
@@ -303,23 +291,9 @@ const hasNoOptions = computed(() => ['TEXT', 'LONG_TEXT', 'TAGS'].includes(props
 </template>
 
 <style scoped>
-.slot-opts {
-  display: grid;
-  gap: 12px;
-}
-
-.slot-opts .nl-field {
-  width: 100%;
-}
-
-.slot-opts__muted {
-  margin: 0;
-  font-size: 13px;
-  color: var(--ink-muted);
-}
-
-.slot-opts__error {
-  font-size: 12px;
-  color: var(--danger);
-}
+.slot-opts { display: grid; gap: var(--cat-space-3); }
+.slot-opts__switch { display: flex; align-items: center; gap: var(--cat-space-2); }
+.slot-opts__label { color: var(--cat-sub); font: 500 var(--cat-text-sm) / 1.3 var(--cat-font-sans); }
+.slot-opts__muted { margin: 0; color: var(--cat-sub); }
+.slot-opts__error { color: var(--cat-danger); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-sans); }
 </style>

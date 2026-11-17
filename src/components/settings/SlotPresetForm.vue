@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import SegControl, { type SegItem } from '@/components/db/slots-designer/SegControl.vue'
+import UiChoice, { type ChoiceOption } from '@/ui/UiChoice.vue'
 import ChoicesEditor from '@/components/db/slots-designer/ChoicesEditor.vue'
 import { newChoiceId, SLOT_KIND_LABELS, type Choice } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
@@ -33,7 +33,7 @@ const attempted = ref(false)
 const isSelect = computed(() => kind.value === 'SELECT' || kind.value === 'MULTI_SELECT')
 const choiceTexts = computed(() => choices.value.map((choice) => choice.label.trim()))
 
-const kindItems = computed<SegItem[]>(() =>
+const kindItems = computed<ChoiceOption[]>(() =>
   SLOT_PRESET_KINDS.map((value) => ({ value, label: SLOT_KIND_LABELS[value] })),
 )
 
@@ -100,7 +100,7 @@ async function onSave() {
       />
     </div>
 
-    <SegControl :label="label('種類', 'Kind')" :items="kindItems" :model-value="kind" @update:model-value="setKind" />
+    <UiChoice :label="label('種類', 'Kind')" :options="kindItems" :model-value="kind" @update:model-value="setKind" />
 
     <div v-if="isSelect" class="spf__options">
       <span class="nl-label">{{ label('選項', 'Options') }}</span>

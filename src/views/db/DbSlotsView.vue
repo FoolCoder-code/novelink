@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { onBeforeRouteUpdate, RouterLink, useRoute } from 'vue-router'
+import { onBeforeRouteUpdate, useRoute } from 'vue-router'
 import { saveSlots } from '@/api/save'
 import { clearProjectSlotOverride, type Slot } from '@/api/world'
-import EntityShape from '@/components/db/EntityShape.vue'
+import { colorVar } from '@/db/entityVisual'
 import SlotInspector from '@/components/db/slots-designer/SlotInspector.vue'
 import SlotPresetMenu from '@/components/db/slots-designer/SlotPresetMenu.vue'
 import SlotTable from '@/components/db/slots-designer/SlotTable.vue'
@@ -17,6 +17,9 @@ import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
 import { presetOptions, type SlotPreset } from '@/stores/slotPresets'
 import { useToastStore } from '@/stores/toast'
+import UiButton from '@/ui/UiButton.vue'
+import UiShapeMark from '@/ui/UiShapeMark.vue'
+import UiTag from '@/ui/UiTag.vue'
 
 const label = useLabel()
 
@@ -208,34 +211,34 @@ function deleteSelected() {
 </script>
 
 <template>
-  <section class="dsv">
-    <p v-if="!loaded" class="nl-help" role="status">{{ label('載入中…', 'Loading…') }}</p>
+  <section class="cat-root dsv">
+    <p v-if="!loaded" class="dsv__help" role="status">{{ label('載入中…', 'Loading…') }}</p>
 
     <div v-else-if="!type" class="dsv__missing">
       <p>{{ label('找不到此類型', 'Type not found') }}</p>
-      <RouterLink :to="prefix" class="nl-btn nl-btn--secondary">{{ label('返回設定庫', 'Back to DB') }}</RouterLink>
+      <UiButton :to="prefix">{{ label('返回設定庫', 'Back to DB') }}</UiButton>
     </div>
 
     <template v-else>
       <header class="dsv__head">
         <div class="dsv__titles">
           <nav :aria-label="label('麵包屑', 'Breadcrumb')">
-            <p class="nl-help">{{ label('設定庫', 'DB') }} / {{ type.entryType.name }}</p>
+            <p class="dsv__help">{{ label('設定庫', 'DB') }} / {{ type.entryType.name }}</p>
           </nav>
           <div class="dsv__title-row">
             <h1 class="dsv__h1">{{ label('欄位設計', 'Slots') }}</h1>
-            <span class="nl-tag dsv__chip">
-              <EntityShape :shape="type.entryType.shape" :color="type.entryType.color" />
+            <UiTag class="dsv__chip">
+              <UiShapeMark :shape="type.entryType.shape" :color="colorVar(type.entryType.color)" />
               {{ type.entryType.name }}
-            </span>
+            </UiTag>
           </div>
         </div>
         <div class="dsv__actions">
-          <button type="button" class="nl-btn nl-btn--secondary" @click="addSlot">{{ label('新增欄位', 'Add field') }}</button>
+          <UiButton @click="addSlot">{{ label('新增欄位', 'Add field') }}</UiButton>
           <SlotPresetMenu @pick="addFromPreset" />
-          <button type="button" class="nl-btn nl-btn--primary" :disabled="!canSave" @click="onSave">
+          <UiButton variant="primary" :disabled="!canSave" @click="onSave">
             {{ saving ? label('儲存中…', 'Saving…') : label('儲存', 'Save') }}
-          </button>
+          </UiButton>
         </div>
       </header>
 
@@ -270,67 +273,16 @@ function deleteSelected() {
 </template>
 
 <style scoped>
-.dsv {
-  display: grid;
-  align-content: start;
-  gap: var(--space-4);
-  min-height: 100%;
-  padding: var(--space-5) var(--space-6);
-}
-.dsv__missing {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-3);
-}
-.dsv__missing p {
-  margin: 0;
-}
-.dsv__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-.dsv__titles {
-  display: grid;
-  gap: var(--space-1);
-}
-.dsv__titles p {
-  margin: 0;
-}
-.dsv__title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-}
-.dsv__h1 {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 600;
-  line-height: 32px;
-}
-.dsv__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-.dsv__body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
-  align-items: start;
-  gap: var(--space-6);
-}
-.dsv__inspector {
-  padding: var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface-0);
-}
-@media (max-width: 899px) {
-  .dsv__body {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
+.dsv { display: grid; align-content: start; gap: var(--cat-space-4); min-height: 100%; padding: var(--cat-space-5) var(--cat-space-6); }
+.dsv__help { margin: 0; color: var(--cat-sub); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-sans); }
+.dsv__missing { display: grid; justify-items: start; gap: var(--cat-space-3); }
+.dsv__missing p { margin: 0; }
+.dsv__head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--cat-space-3); }
+.dsv__titles { display: grid; gap: var(--cat-space-1); }
+.dsv__title-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cat-space-3); }
+.dsv__h1 { margin: 0; font: 700 22px / 1.3 var(--cat-font-sans); }
+.dsv__actions { display: flex; flex-wrap: wrap; gap: var(--cat-space-2); }
+.dsv__body { display: grid; grid-template-columns: minmax(0, 1fr) 320px; align-items: start; gap: var(--cat-space-5); }
+.dsv__inspector { padding: var(--cat-space-4); border: 1px solid var(--cat-ink); background: var(--cat-panel); }
+@media (max-width: 899px) { .dsv__body { grid-template-columns: minmax(0, 1fr); } }
 </style>

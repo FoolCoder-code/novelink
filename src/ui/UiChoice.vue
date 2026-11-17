@@ -9,7 +9,7 @@ export interface ChoiceOption {
   nameId?: string
 }
 
-const props = defineProps<{ options: ChoiceOption[]; modelValue: string; label?: string; labelledby?: string; describedby?: string }>()
+const props = defineProps<{ options: ChoiceOption[]; modelValue: string; label?: string; labelledby?: string; describedby?: string; disabled?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
 const root = ref<HTMLElement | null>(null)
@@ -17,6 +17,7 @@ const cards = props.options.some((option) => option.desc || option.nameId)
 
 /** Arrow keys move the choice and wrap at the ends, as a radio group does. */
 function onKeydown(event: KeyboardEvent, from: number) {
+  if (props.disabled) return
   const step = ['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 0
   if (!step) return
   event.preventDefault()
@@ -27,7 +28,7 @@ function onKeydown(event: KeyboardEvent, from: number) {
 </script>
 
 <template>
-  <div ref="root" class="ui-choice" role="radiogroup" :aria-label="label" :aria-labelledby="labelledby" :aria-describedby="describedby" data-ui="choice" data-ui-flow>
+  <div ref="root" class="ui-choice" role="radiogroup" :aria-label="label" :aria-labelledby="labelledby" :aria-describedby="describedby" :aria-disabled="disabled ? 'true' : undefined" data-ui="choice" data-ui-flow>
     <button
       v-for="(option, index) in options"
       :key="option.value"
@@ -38,6 +39,7 @@ function onKeydown(event: KeyboardEvent, from: number) {
       :aria-label="option.desc ? `${option.label} ${option.desc}` : undefined"
       :aria-labelledby="option.nameId"
       :tabindex="modelValue === option.value ? 0 : -1"
+      :disabled="disabled"
       :data-ui-size="cards ? 'card' : undefined"
       :data-wraps="$slots.option ? '' : undefined"
       :data-ui-flow="$slots.option ? '' : undefined"
@@ -78,5 +80,7 @@ function onKeydown(event: KeyboardEvent, from: number) {
 .ui-choice__option:hover { background: var(--cat-line-soft); }
 .ui-choice__option[aria-checked='true'] { background: var(--cat-sel); color: var(--cat-sel-ink); box-shadow: inset 0 -2px 0 var(--cat-ink); }
 .ui-choice__option:focus-visible { outline: 2px solid var(--cat-focus); outline-offset: 2px; }
+.ui-choice__option:disabled { border-color: var(--cat-line); color: var(--cat-sub); cursor: not-allowed; }
+.ui-choice__option:disabled[aria-checked='true'] { background: var(--cat-line-soft); color: var(--cat-sub); box-shadow: none; }
 .ui-choice__desc { font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-sans); opacity: 0.8; overflow-wrap: anywhere; }
 </style>

@@ -7,6 +7,11 @@ import { useToastStore } from '@/stores/toast'
 import InfoTip from '@/ui/UiInfoTip.vue'
 import SlotOptionsEditor from '@/components/db/slots-designer/SlotOptionsEditor.vue'
 import { isTimelineRow, lockedRelationFields, type DraftPatch, type DraftRow } from './useSlotsDraft'
+import UiButton from '@/ui/UiButton.vue'
+import UiField from '@/ui/UiField.vue'
+import UiInput from '@/ui/UiInput.vue'
+import UiSelect from '@/ui/UiSelect.vue'
+import UiSwitch from '@/ui/UiSwitch.vue'
 
 const props = defineProps<{
   row: DraftRow | null
@@ -74,13 +79,13 @@ function onKind(event: Event) {
 
 <template>
   <aside
-    class="si"
+    class="cat-root si"
     :class="{ 'nl-locked': timeLocked }"
     :aria-label="label('欄位屬性', 'Inspector')"
     :aria-disabled="timeLocked ? 'true' : undefined"
     :inert="timeLocked || undefined"
   >
-    <p v-if="!row" class="nl-help si__hint">{{ label('選擇左側欄位以編輯', 'Select a field on the left to edit') }}</p>
+    <p v-if="!row" class="si__help si__hint">{{ label('選擇左側欄位以編輯', 'Select a field on the left to edit') }}</p>
 
     <template v-else>
       <h2 class="si__title">
@@ -89,43 +94,27 @@ function onKind(event: Event) {
       </h2>
 
       <div v-if="canOverride && row.origin === 'group' && !timeLocked">
-        <button type="button" class="nl-btn nl-btn--secondary" @click="emit('override')">{{ label('覆寫', 'Override') }}</button>
+        <UiButton @click="emit('override')">{{ label('覆寫', 'Override') }}</UiButton>
       </div>
       <div v-else-if="canOverride && row.origin === 'overridden'" class="si__revert">
-        <p class="nl-help">{{ label('覆寫會取代整個欄位定義(種類除外)', 'Overriding replaces the whole slot definition (except its kind)') }}</p>
+        <p class="si__help">{{ label('覆寫會取代整個欄位定義(種類除外)', 'Overriding replaces the whole slot definition (except its kind)') }}</p>
         <div>
-          <button type="button" class="nl-btn nl-btn--ghost" @click="emit('revert')">{{ label('還原為群組', 'Revert to group') }}</button>
+          <UiButton variant="ghost" @click="emit('revert')">{{ label('還原為群組', 'Revert to group') }}</UiButton>
         </div>
       </div>
 
-      <div class="nl-field si__field" :class="{ 'nl-field--error': error }">
-        <label class="nl-label" :for="nameId">{{ label('名稱', 'Name') }}</label>
-        <input
-          :id="nameId"
-          class="nl-input"
-          type="text"
-          required
-          :value="row.name"
-          :disabled="locked"
-          :aria-invalid="error ? 'true' : undefined"
-          @input="onName"
-        />
-      </div>
+      <UiField :label="label('名稱', 'Name')" :for="nameId" :invalid="!!error">
+        <UiInput :id="nameId" type="text" required :model-value="row.name" :disabled="locked" :invalid="!!error" @input="onName" />
+      </UiField>
 
-      <div class="nl-field si__field">
+      <div class="si__kindfield">
         <div class="si__label">
           <InfoTip v-if="kindLocked" :text="label('類型建立後無法更改', 'Kind cannot change')" />
-          <label class="nl-label" :for="kindId">{{ label('類型', 'Type') }}</label>
+          <label class="si__labeltext" :for="kindId">{{ label('類型', 'Type') }}</label>
         </div>
-        <select
-          :id="kindId"
-          class="nl-input"
-          :value="row.kind"
-          :disabled="locked || kindLocked"
-          @change="onKind"
-        >
+        <UiSelect :id="kindId" :model-value="row.kind" :disabled="locked || kindLocked" @change="onKind">
           <option v-for="kind in kinds" :key="kind" :value="kind">{{ SLOT_KIND_LABELS[kind] }}</option>
-        </select>
+        </UiSelect>
       </div>
 
       <SlotOptionsEditor
@@ -138,29 +127,23 @@ function onKind(event: Event) {
       />
 
       <div class="si__switches">
-        <div class="nl-switch">
-          <button
+        <div class="si__switchrow">
+          <UiSwitch
             :id="requiredId"
-            type="button"
-            role="switch"
-            class="nl-switch__track si__switch"
-            :aria-checked="row.required ? 'true' : 'false'"
+            :model-value="!!row.required"
             :aria-labelledby="`${requiredId}-label`"
             :disabled="locked"
-            @click="emit('update', { required: !row.required })"
+            @update:model-value="emit('update', { required: !row.required })"
           />
           <span :id="`${requiredId}-label`">{{ label('必填', 'Required') }}</span>
         </div>
-        <div class="nl-switch">
-          <button
+        <div class="si__switchrow">
+          <UiSwitch
             :id="listId"
-            type="button"
-            role="switch"
-            class="nl-switch__track si__switch"
-            :aria-checked="row.showInList ? 'true' : 'false'"
+            :model-value="!!row.showInList"
             :aria-labelledby="`${listId}-label`"
             :disabled="locked"
-            @click="emit('update', { showInList: !row.showInList })"
+            @update:model-value="emit('update', { showInList: !row.showInList })"
           />
           <span :id="`${listId}-label`">{{ label('顯示於條目列表', 'Show in list') }}</span>
         </div>
@@ -168,25 +151,17 @@ function onKind(event: Event) {
 
       <div v-if="row.origin !== 'overridden'" class="si__delete">
         <template v-if="row.system">
-          <button type="button" class="nl-btn nl-btn--secondary si__danger" disabled :aria-describedby="deleteReasonId">
-            {{ label('刪除欄位', 'Delete field') }}
-          </button>
-          <p :id="deleteReasonId" class="nl-help">{{ label('系統欄位不可刪除', 'System fields cannot be deleted') }}</p>
+          <UiButton class="si__danger" disabled :aria-describedby="deleteReasonId">{{ label('刪除欄位', 'Delete field') }}</UiButton>
+          <p :id="deleteReasonId" class="si__help">{{ label('系統欄位不可刪除', 'System fields cannot be deleted') }}</p>
         </template>
-        <button
-          v-else-if="!confirming"
-          type="button"
-          class="nl-btn nl-btn--secondary si__danger"
-          :disabled="locked"
-          @click="confirming = true"
-        >
+        <UiButton v-else-if="!confirming" class="si__danger" :disabled="locked" @click="confirming = true">
           {{ label('刪除欄位', 'Delete field') }}
-        </button>
+        </UiButton>
         <template v-else>
-          <p class="nl-help">{{ label('確定刪除？會一併刪除所有條目在此欄位的值。', 'Delete? This also removes all entry values in this field.') }}</p>
-          <div class="nl-row">
-            <button type="button" class="nl-btn nl-btn--secondary si__danger" @click="emit('delete')">{{ label('確定', 'Confirm') }}</button>
-            <button type="button" class="nl-btn nl-btn--ghost" @click="confirming = false">{{ label('取消', 'Cancel') }}</button>
+          <p class="si__help">{{ label('確定刪除？會一併刪除所有條目在此欄位的值。', 'Delete? This also removes all entry values in this field.') }}</p>
+          <div class="si__row">
+            <UiButton class="si__danger" @click="emit('delete')">{{ label('確定', 'Confirm') }}</UiButton>
+            <UiButton variant="ghost" @click="confirming = false">{{ label('取消', 'Cancel') }}</UiButton>
           </div>
         </template>
       </div>
@@ -195,67 +170,17 @@ function onKind(event: Event) {
 </template>
 
 <style scoped>
-.si {
-  display: grid;
-  align-content: start;
-  gap: 14px;
-  min-height: 0;
-}
-.si__hint {
-  margin: 0;
-}
-.si__revert {
-  display: grid;
-  gap: var(--space-2);
-  justify-items: start;
-}
-.si__revert p {
-  margin: 0;
-}
-.si__title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 22px;
-}
-.si__kind {
-  color: var(--ink-muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 400;
-  line-height: 16px;
-  letter-spacing: 0.04em;
-}
-.si__field {
-  width: 100%;
-}
-.si__label {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.si__switches {
-  display: grid;
-  gap: var(--space-2);
-}
-.si__switch:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.si__delete {
-  display: grid;
-  gap: var(--space-2);
-  justify-items: start;
-  margin-top: var(--space-4);
-}
-.si__delete p {
-  margin: 0;
-}
-.si__danger {
-  color: var(--danger);
-  border-color: var(--danger);
-}
+.si { display: grid; align-content: start; gap: var(--cat-space-3); min-height: 0; }
+.si__help { margin: 0; color: var(--cat-sub); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-sans); }
+.si__revert { display: grid; gap: var(--cat-space-2); }
+.si__title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--cat-space-2); margin: 0; font: 700 var(--cat-text-md) / 1.3 var(--cat-font-sans); }
+.si__kind { color: var(--cat-sub); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-mono); letter-spacing: 0.04em; }
+.si__kindfield { display: flex; flex-direction: column; gap: var(--cat-space-1); }
+.si__label { display: flex; align-items: center; gap: var(--cat-space-1); }
+.si__labeltext { color: var(--cat-sub); font: 500 var(--cat-text-sm) / 1.3 var(--cat-font-sans); }
+.si__switches { display: grid; gap: var(--cat-space-2); }
+.si__switchrow { display: flex; align-items: center; gap: var(--cat-space-2); }
+.si__delete { display: grid; gap: var(--cat-space-2); justify-items: start; }
+.si__row { display: flex; gap: var(--cat-space-2); }
+.si__danger { color: var(--cat-danger); }
 </style>

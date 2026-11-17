@@ -233,7 +233,7 @@ describe('DbSlotsView', () => {
     await selectRow(wrapper, 0)
     await wrapper.find('input[type="text"]').setValue('   ')
     expect(button(wrapper, '儲存 Save').attributes('disabled')).toBeDefined()
-    expect(wrapper.find('.nl-help--error').text()).toBe('請輸入欄位名稱 Enter a field name')
+    expect(wrapper.find('.st__error').text()).toBe('請輸入欄位名稱 Enter a field name')
     expect(saveSlots).not.toHaveBeenCalled()
   })
 

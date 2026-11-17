@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ChevronDown, ChevronUp } from 'lucide-vue-next'
 import { SLOT_KIND_LABELS, USER_SLOT_KINDS } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
 import { isFixedRow, isTimelineRow, type DraftRow } from './useSlotsDraft'
 import { describeOptions } from './describeOptions'
 import OriginBadge from '@/ui/UiOriginBadge.vue'
+import UiButton from '@/ui/UiButton.vue'
+import UiIconButton from '@/ui/UiIconButton.vue'
+import UiTag from '@/ui/UiTag.vue'
 
 const props = defineProps<{
   rows: DraftRow[]
@@ -54,7 +56,7 @@ defineExpose({ focusRow })
 </script>
 
 <template>
-  <div class="st">
+  <div class="cat-root st">
     <div class="st__wrap">
       <table class="st__table">
         <thead>
@@ -82,8 +84,8 @@ defineExpose({ focusRow })
               <OriginBadge v-if="isTimelineRow(row)" origin="timeline" class="st__origin" />
               <OriginBadge v-else-if="row.origin === 'group'" origin="group" class="st__origin" />
               <OriginBadge v-else-if="row.origin !== 'own' && row.origin !== 'overridden'" origin="project" class="st__origin" />
-              <span v-else-if="row.origin === 'overridden'" class="nl-tag st__origin st__origin--overridden">{{ label('欄位已覆寫', 'Slot overridden') }}</span>
-              <span v-if="errors[row.key]" class="nl-help nl-help--error st__error">{{ errors[row.key] }}</span>
+              <UiTag v-else-if="row.origin === 'overridden'" class="st__origin st__origin--overridden">{{ label('欄位已覆寫', 'Slot overridden') }}</UiTag>
+              <span v-if="errors[row.key]" class="st__error">{{ errors[row.key] }}</span>
             </td>
             <td><span class="st__kind">{{ SLOT_KIND_LABELS[row.kind] }}</span></td>
             <td class="st__options">{{ describeOptions(row.kind, row.options, label, typeNames) }}</td>
@@ -105,30 +107,14 @@ defineExpose({ focusRow })
             </td>
             <td>
               <div v-if="canOverride && row.origin === 'group' && !isTimelineRow(row)">
-                <button type="button" class="nl-btn nl-btn--secondary nl-btn--xs" :disabled="disabled" @click="emit('override', row.key)">{{ label('覆寫', 'Override') }}</button>
+                <UiButton :disabled="disabled" @click="emit('override', row.key)">{{ label('覆寫', 'Override') }}</UiButton>
               </div>
               <div v-else-if="canOverride && row.origin === 'overridden'">
-                <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" :disabled="disabled" @click="emit('revert', row.key)">{{ label('還原為群組', 'Revert to group') }}</button>
+                <UiButton variant="ghost" :disabled="disabled" @click="emit('revert', row.key)">{{ label('還原為群組', 'Revert to group') }}</UiButton>
               </div>
               <div v-else-if="!isFixedRow(row)" class="st__move">
-                <button
-                  type="button"
-                  class="nl-btn nl-btn--ghost nl-btn--xs st__icon"
-                  :aria-label="label('上移', 'Move up')"
-                  :disabled="disabled || !canMoveUp(row)"
-                  @click="emit('move', row.key, -1)"
-                >
-                  <ChevronUp aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  class="nl-btn nl-btn--ghost nl-btn--xs st__icon"
-                  :aria-label="label('下移', 'Move down')"
-                  :disabled="disabled || !canMoveDown(row)"
-                  @click="emit('move', row.key, 1)"
-                >
-                  <ChevronDown aria-hidden="true" />
-                </button>
+                <UiIconButton icon="chevron-up" :label="label('上移', 'Move up')" :disabled="disabled || !canMoveUp(row)" @click="emit('move', row.key, -1)" />
+                <UiIconButton icon="chevron-down" :label="label('下移', 'Move down')" :disabled="disabled || !canMoveDown(row)" @click="emit('move', row.key, 1)" />
               </div>
             </td>
           </tr>
@@ -137,10 +123,10 @@ defineExpose({ focusRow })
     </div>
 
     <div class="st__kinds">
-      <h2 class="nl-label">{{ label('可用的欄位類型', 'Slot types') }}</h2>
+      <h2 class="st__heading">{{ label('可用的欄位類型', 'Slot types') }}</h2>
       <ul class="st__pills">
         <li v-for="kind in kinds" :key="kind">
-          <span class="nl-pill st__pill">{{ SLOT_KIND_LABELS[kind] }}</span>
+          <UiTag class="st__pill">{{ SLOT_KIND_LABELS[kind] }}</UiTag>
         </li>
       </ul>
     </div>
@@ -148,123 +134,29 @@ defineExpose({ focusRow })
 </template>
 
 <style scoped>
-.st {
-  display: grid;
-  gap: var(--space-4);
-  min-width: 0;
-}
-.st__wrap {
-  overflow-x: auto;
-  padding: 4px 12px 12px;
-  border-radius: var(--radius-lg);
-  background: var(--surface-2);
-  box-shadow: var(--shadow-md);
-}
-.st__table {
-  width: 100%;
-  min-width: 640px;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-.st__table th {
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--border);
-  color: var(--ink-muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 400;
-  line-height: 16px;
-  text-align: left;
-  white-space: nowrap;
-}
-.st__table td {
-  height: 36px;
-  padding: 0 8px;
-  border-bottom: 1px solid var(--border);
-  vertical-align: middle;
-}
-.st__table tbody tr:last-child td {
-  border-bottom: 0;
-}
-.st__table tbody tr {
-  cursor: pointer;
-}
-.st__row--selected td {
-  background: var(--accent-tint);
-}
-.st__name {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  font-weight: 500;
-  text-align: left;
-  cursor: pointer;
-}
-.st__origin {
-  margin-left: var(--space-2);
-}
+.st { display: grid; gap: var(--cat-space-4); min-width: 0; background: transparent; }
+.st__wrap { overflow-x: auto; border: 1px solid var(--cat-ink); background: var(--cat-panel); }
+.st__table { width: 100%; min-width: 640px; border-collapse: collapse; }
+.st__table th { padding: var(--cat-space-2); border-bottom: 1px solid var(--cat-ink); color: var(--cat-sub); font: 500 var(--cat-text-sm) / 1.3 var(--cat-font-mono); text-align: left; white-space: nowrap; }
+.st__table td { height: 40px; padding: 0 var(--cat-space-2); border-bottom: 1px solid var(--cat-line); vertical-align: middle; }
+.st__table tbody tr:last-child td { border-bottom: 0; }
+.st__table tbody tr { cursor: pointer; }
+.st__table tbody tr:hover td { background: var(--cat-line-soft); }
+/* The chosen row is inverted, not coloured. */
+.st__row--selected td,
+.st__row--selected:hover td { background: var(--cat-sel); color: var(--cat-sel-ink); }
+.st__name { padding: 0; border: 0; background: transparent; color: inherit; font: 500 var(--cat-text-md) / 1.3 var(--cat-font-sans); text-align: left; cursor: pointer; }
+.st__origin { margin-left: var(--cat-space-2); }
 /* Dashed outline so the overridden tag differs in shape, not only in text. */
-.st__origin--overridden {
-  border-style: dashed;
-  border-color: var(--border-strong);
-}
-.st__error {
-  display: block;
-  margin-top: 2px;
-}
-.st__options {
-  color: var(--ink-muted);
-}
-.st__check {
-  display: flex;
-  color: var(--accent-text);
-}
-.st__dash {
-  color: var(--ink-disabled);
-}
-.st__kind {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 16px;
-  letter-spacing: 0.04em;
-}
-.st__move {
-  display: flex;
-  gap: 2px;
-  justify-content: flex-end;
-}
-.st__icon {
-  width: 24px;
-  padding: 0;
-}
-.st__kinds {
-  display: grid;
-  gap: var(--space-2);
-}
-.st__kinds h2 {
-  margin: 0;
-}
-.st__pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.st__pill {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.02em;
-}
-.st__sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
+.st__origin--overridden { border-style: dashed; }
+.st__error { display: block; margin-top: 2px; color: var(--cat-danger); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-sans); }
+.st__options { opacity: 0.75; }
+.st__check { display: flex; }
+.st__dash { opacity: 0.5; }
+.st__kind { font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-mono); letter-spacing: 0.04em; }
+.st__move { display: flex; gap: var(--cat-space-1); justify-content: flex-end; }
+.st__kinds { display: grid; gap: var(--cat-space-2); }
+.st__heading { margin: 0; color: var(--cat-sub); font: 500 var(--cat-text-sm) / 1.3 var(--cat-font-sans); }
+.st__pills { display: flex; flex-wrap: wrap; gap: var(--cat-space-2); margin: 0; padding: 0; list-style: none; }
+.st__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 </style>

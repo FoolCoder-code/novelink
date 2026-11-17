@@ -90,4 +90,13 @@ describe('UiChoice', () => {
     expect(choice.get('[role="radiogroup"]').attributes('aria-describedby')).toBe('note')
     choice.unmount()
   })
+
+  it('can be disabled as a whole: nothing is chosen and the group says so', async () => {
+    const choice = mount(UiChoice, { props: { options, modelValue: 'blank', label: '範本', disabled: true }, attachTo: document.body })
+    expect(choice.get('[role="radiogroup"]').attributes('aria-disabled')).toBe('true')
+    for (const radio of choice.findAll('[role="radio"]')) expect(radio.attributes('disabled')).toBeDefined()
+    await choice.findAll('[role="radio"]')[1].trigger('click')
+    expect(choice.emitted('update:modelValue')).toBeUndefined()
+    choice.unmount()
+  })
 })

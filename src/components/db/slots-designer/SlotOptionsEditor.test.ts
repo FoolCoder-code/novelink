@@ -30,13 +30,13 @@ describe('SlotOptionsEditor NUMBER', () => {
     expect(input(wrapper, '最小值 Min').element).toHaveProperty('value', '1')
     expect(input(wrapper, '最大值 Max').element).toHaveProperty('value', '9')
     expect(input(wrapper, '單位 Unit').element).toHaveProperty('value', '歲')
-    expect(wrapper.find('[role="switch"]').attributes('aria-checked')).toBe('false')
+    expect((wrapper.find('[role="switch"]').element as HTMLInputElement).checked).toBe(false)
   })
 
   it('toggles integer by emitting a new object and keeps the prop untouched', async () => {
     const options = { ...base }
     const wrapper = make('NUMBER', options)
-    await wrapper.find('[role="switch"]').trigger('click')
+    await wrapper.find('[role="switch"]').setValue(true)
     const [[next]] = wrapper.emitted('update:options') as [Options][]
     expect(next).toEqual({ ...base, integer: true })
     expect(next).not.toBe(options)
@@ -101,7 +101,7 @@ describe('SlotOptionsEditor NUMBER', () => {
 
   it('gives every input an accessible name', () => {
     const wrapper = make('NUMBER', { ...base })
-    const controls = wrapper.findAll('input')
+    const controls = wrapper.findAll('input:not([role="switch"])')
     expect(controls).toHaveLength(3)
     controls.forEach((el) => {
       expect(wrapper.find(`label[for="${el.attributes('id')}"]`).exists()).toBe(true)
@@ -143,7 +143,7 @@ describe('SlotOptionsEditor SELECT, MULTI_SELECT and RELATION', () => {
     const options = { choices }
     const wrapper = make(kind, options)
     expect(wrapper.findAll('input').map((i) => i.element.value)).toEqual(['存活', '死亡'])
-    await wrapper.find('.nl-pill__add').trigger('click')
+    await wrapper.find('[data-ui="chip-button"]').trigger('click')
     expect(wrapper.emitted('update:options')).toBeUndefined()
     await wrapper.findAll('input')[2].setValue('丙')
     const [[next]] = wrapper.emitted('update:options') as [Options][]
@@ -161,7 +161,7 @@ describe('SlotOptionsEditor SELECT, MULTI_SELECT and RELATION', () => {
 
   it('emits nothing from the choices editor when disabled', async () => {
     const wrapper = make('SELECT', { choices }, { disabled: true })
-    await wrapper.find('.nl-pill__add').trigger('click')
+    await wrapper.find('[data-ui="chip-button"]').trigger('click')
     expect(wrapper.emitted('update:options')).toBeUndefined()
   })
 
@@ -198,7 +198,7 @@ describe('SlotOptionsEditor LIST and TABLE', () => {
     const options = { itemFields }
     const wrapper = make('LIST', options)
     expect(wrapper.findAll('select.subfields__kind')).toHaveLength(2)
-    await wrapper.find('.nl-pill__add').trigger('click')
+    await wrapper.find('[data-ui="chip-button"]').trigger('click')
     const [[next]] = wrapper.emitted('update:options') as [Options][]
     expect(next).toEqual({ itemFields: [...itemFields, { id: expect.any(String), name: '', kind: 'TEXT', options: {} }] })
     expect(options.itemFields).toHaveLength(2)
@@ -220,11 +220,11 @@ describe('SlotOptionsEditor LIST and TABLE', () => {
 
   it('TABLE and LIST emit nothing when disabled', async () => {
     const table = make('TABLE', { columns: itemFields, defaultView: 'table' }, { disabled: true })
-    await table.find('.nl-pill__add').trigger('click')
+    await table.find('[data-ui="chip-button"]').trigger('click')
     await table.findAll('[role="radio"]')[1].trigger('click')
     expect(table.emitted('update:options')).toBeUndefined()
     const list = make('LIST', { itemFields }, { disabled: true })
-    await list.find('.nl-pill__add').trigger('click')
+    await list.find('[data-ui="chip-button"]').trigger('click')
     expect(list.emitted('update:options')).toBeUndefined()
   })
 })

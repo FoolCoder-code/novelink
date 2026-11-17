@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
-import { ChevronDown, ChevronUp, X } from 'lucide-vue-next'
 import {
   SIMPLE_KINDS,
   SLOT_KIND_LABELS,
@@ -17,6 +16,11 @@ import {
 import { useLabel } from '@/i18n/label'
 import ChoicesEditor from './ChoicesEditor.vue'
 import RelationEditor from './RelationEditor.vue'
+import UiChipButton from '@/ui/UiChipButton.vue'
+import UiIcon from '@/ui/UiIcon.vue'
+import UiIconButton from '@/ui/UiIconButton.vue'
+import UiInput from '@/ui/UiInput.vue'
+import UiSelect from '@/ui/UiSelect.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -99,54 +103,29 @@ function relationOf(field: SubField): RelationOptions {
     <div v-for="(field, i) in fields" :key="field.id" class="subfields__item">
       <div class="subfields__head">
         <div class="subfields__cell">
-          <input
-            class="nl-input"
+          <UiInput
             type="text"
-            :value="field.name"
+            :model-value="field.name"
             :aria-label="translate(`欄位 ${i + 1} 名稱`, `Field ${i + 1} name`)"
-            :aria-invalid="nameErrors[i] ? true : undefined"
+            :invalid="!!nameErrors[i]"
             :aria-describedby="nameErrors[i] ? errorId(i) : undefined"
             :disabled="disabled"
             @input="setName(i, ($event.target as HTMLInputElement).value)"
           />
           <span v-if="nameErrors[i]" :id="errorId(i)" class="subfields__error">{{ nameErrors[i] }}</span>
         </div>
-        <select
-          class="nl-input subfields__kind"
+        <UiSelect
+          class="subfields__kind"
           :aria-label="translate(`欄位 ${i + 1} 類型`, `Field ${i + 1} kind`)"
-          :value="field.kind"
+          :model-value="field.kind"
           :disabled="disabled"
           @change="setKind(i, ($event.target as HTMLSelectElement).value as SimpleKind)"
         >
           <option v-for="kind in SIMPLE_KINDS" :key="kind" :value="kind">{{ SLOT_KIND_LABELS[kind] }}</option>
-        </select>
-        <button
-          type="button"
-          class="nl-btn nl-btn--ghost nl-btn--xs"
-          :aria-label="translate('上移', 'Move up')"
-          :disabled="disabled || i === 0"
-          @click="move(i, -1)"
-        >
-          <ChevronUp :size="14" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          class="nl-btn nl-btn--ghost nl-btn--xs"
-          :aria-label="translate('下移', 'Move down')"
-          :disabled="disabled || i === fields.length - 1"
-          @click="move(i, 1)"
-        >
-          <ChevronDown :size="14" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          class="nl-btn nl-btn--ghost nl-btn--xs"
-          :aria-label="translate(`移除欄位 ${field.name}`, `Remove field ${field.name}`)"
-          :disabled="disabled"
-          @click="remove(i)"
-        >
-          <X :size="14" aria-hidden="true" />
-        </button>
+        </UiSelect>
+        <UiIconButton icon="chevron-up" :label="translate('上移', 'Move up')" :disabled="disabled || i === 0" @click="move(i, -1)" />
+        <UiIconButton icon="chevron-down" :label="translate('下移', 'Move down')" :disabled="disabled || i === fields.length - 1" @click="move(i, 1)" />
+        <UiIconButton icon="close" :label="translate(`移除欄位 ${field.name}`, `Remove field ${field.name}`)" :disabled="disabled" @click="remove(i)" />
       </div>
 
       <ChoicesEditor
@@ -163,65 +142,15 @@ function relationOf(field: SubField): RelationOptions {
         @update:options="(options) => setOptions(i, options)"
       />
     </div>
-    <button type="button" class="nl-pill__add" :disabled="disabled" @click="add">＋ {{ translate('新增欄位', 'Add field') }}</button>
+    <UiChipButton :disabled="disabled" @click="add"><UiIcon name="plus" :size="12" />{{ translate('新增欄位', 'Add field') }}</UiChipButton>
   </div>
 </template>
 
 <style scoped>
-.subfields {
-  display: grid;
-  gap: 8px;
-  justify-items: start;
-}
-
-.subfields__item {
-  display: grid;
-  gap: 8px;
-  width: 100%;
-  padding: 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface-3);
-  box-sizing: border-box;
-}
-
-.subfields__head {
-  display: flex;
-  align-items: flex-start;
-  gap: 4px;
-}
-
-.subfields__cell {
-  display: grid;
-  gap: 4px;
-  flex: 1;
-  min-width: 0;
-}
-
-.subfields__cell .nl-input,
-.subfields__kind {
-  width: 100%;
-}
-
-.subfields__kind {
-  flex: none;
-  width: 110px;
-}
-
-.subfields__error {
-  font-size: 12px;
-  color: var(--danger);
-}
-
-.subfields .nl-btn {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-}
-
-.subfields .nl-pill__add:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
+.subfields { display: grid; gap: var(--cat-space-3); justify-items: start; }
+.subfields__item { display: grid; gap: var(--cat-space-2); width: 100%; padding: var(--cat-space-2); border: 1px solid var(--cat-line); }
+.subfields__head { display: flex; align-items: flex-start; gap: var(--cat-space-1); }
+.subfields__cell { display: grid; flex: 1; gap: var(--cat-space-1); min-width: 0; }
+.subfields__kind { flex: none; width: 140px; }
+.subfields__error { color: var(--cat-danger); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-sans); }
 </style>

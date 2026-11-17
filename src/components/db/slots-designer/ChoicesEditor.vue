@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ChevronDown, ChevronUp, X } from 'lucide-vue-next'
 import { newChoiceId, type Choice } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
+import UiChipButton from '@/ui/UiChipButton.vue'
+import UiIcon from '@/ui/UiIcon.vue'
+import UiIconButton from '@/ui/UiIconButton.vue'
+import UiInput from '@/ui/UiInput.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -88,86 +91,25 @@ function add() {
   <div class="choices" role="group" :aria-label="label ?? translate('選項', 'Choices')">
     <div v-for="(choice, i) in draft" :key="choice.id" class="choices__row">
       <div class="choices__cell">
-        <input
-          class="nl-input"
+        <UiInput
           type="text"
-          :value="choice.label"
+          :model-value="choice.label"
           :aria-label="translate(`選項 ${i + 1} 名稱`, `Choice ${i + 1}`)"
-          :aria-invalid="problems[i] ? 'true' : undefined"
+          :invalid="!!problems[i]"
           :disabled="disabled"
           @input="rename(i, ($event.target as HTMLInputElement).value)"
         />
       </div>
-      <button
-        type="button"
-        class="nl-btn nl-btn--ghost nl-btn--xs"
-        :aria-label="translate('上移', 'Move up')"
-        :disabled="disabled || i === 0"
-        @click="move(i, -1)"
-      >
-        <ChevronUp :size="14" aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        class="nl-btn nl-btn--ghost nl-btn--xs"
-        :aria-label="translate('下移', 'Move down')"
-        :disabled="disabled || i === draft.length - 1"
-        @click="move(i, 1)"
-      >
-        <ChevronDown :size="14" aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        class="nl-btn nl-btn--ghost nl-btn--xs"
-        :aria-label="translate(`移除選項 ${choice.label}`, `Remove choice ${choice.label}`)"
-        :disabled="disabled"
-        @click="remove(i)"
-      >
-        <X :size="14" aria-hidden="true" />
-      </button>
+      <UiIconButton icon="chevron-up" :label="translate('上移', 'Move up')" :disabled="disabled || i === 0" @click="move(i, -1)" />
+      <UiIconButton icon="chevron-down" :label="translate('下移', 'Move down')" :disabled="disabled || i === draft.length - 1" @click="move(i, 1)" />
+      <UiIconButton icon="close" :label="translate(`移除選項 ${choice.label}`, `Remove choice ${choice.label}`)" :disabled="disabled" @click="remove(i)" />
     </div>
-    <button type="button" class="nl-pill__add" :disabled="disabled" @click="add">＋ {{ translate('新增選項', 'Add choice') }}</button>
+    <UiChipButton :disabled="disabled" @click="add"><UiIcon name="plus" :size="12" />{{ translate('新增選項', 'Add choice') }}</UiChipButton>
   </div>
 </template>
 
 <style scoped>
-.choices {
-  display: grid;
-  gap: 6px;
-  justify-items: start;
-}
-
-.choices__row {
-  display: flex;
-  align-items: flex-start;
-  gap: 4px;
-  width: 100%;
-}
-
-.choices__cell {
-  display: grid;
-  gap: 4px;
-  flex: 1;
-  min-width: 0;
-}
-
-.choices__cell .nl-input {
-  width: 100%;
-}
-
-.choices__cell .nl-input[aria-invalid='true'] {
-  border-color: var(--danger);
-}
-
-.choices .nl-btn {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-}
-
-.choices .nl-pill__add:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
+.choices { display: grid; gap: var(--cat-space-2); justify-items: start; }
+.choices__row { display: flex; align-items: flex-start; gap: var(--cat-space-1); width: 100%; }
+.choices__cell { display: grid; flex: 1; min-width: 0; }
 </style>

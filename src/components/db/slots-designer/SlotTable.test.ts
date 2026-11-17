@@ -228,9 +228,9 @@ describe('SlotTable overrides', () => {
   it('offers Override on group rows and Revert to group on overridden rows in a project window', () => {
     const wrapper = mountTable({ rows: overrideRows, canOverride: true })
     const [groupRow, overriddenRow, projectRow] = wrapper.findAll('tbody tr')
-    expect(groupRow.findAll('.nl-btn').map((b) => b.text())).toEqual(['覆寫 Override'])
-    expect(overriddenRow.findAll('.nl-btn').map((b) => b.text())).toEqual(['還原為群組 Revert to group'])
-    expect(projectRow.findAll('.nl-btn').some((b) => b.text().includes('覆寫') || b.text().includes('還原'))).toBe(false)
+    expect(groupRow.findAll('[data-ui^="button"]').map((b) => b.text())).toEqual(['覆寫 Override'])
+    expect(overriddenRow.findAll('[data-ui^="button"]').map((b) => b.text())).toEqual(['還原為群組 Revert to group'])
+    expect(projectRow.findAll('[data-ui^="button"]').some((b) => b.text().includes('覆寫') || b.text().includes('還原'))).toBe(false)
   })
 
   it('shows no override actions when the table is not in a project window', () => {
@@ -246,8 +246,8 @@ describe('SlotTable overrides', () => {
 
   it('emits override for a group row and revert for an overridden row, by key', async () => {
     const wrapper = mountTable({ rows: overrideRows, canOverride: true })
-    await wrapper.findAll('tbody tr')[0].find('.nl-btn').trigger('click')
-    await wrapper.findAll('tbody tr')[1].find('.nl-btn').trigger('click')
+    await wrapper.findAll('tbody tr')[0].find('[data-ui^="button"]').trigger('click')
+    await wrapper.findAll('tbody tr')[1].find('[data-ui^="button"]').trigger('click')
     expect(wrapper.emitted('override')).toEqual([['g1']])
     expect(wrapper.emitted('revert')).toEqual([['g2']])
   })

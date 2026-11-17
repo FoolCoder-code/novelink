@@ -2,7 +2,9 @@
 import { computed, useId } from 'vue'
 import type { RelationOptions } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
-import SegControl from './SegControl.vue'
+import UiChoice from '@/ui/UiChoice.vue'
+import UiField from '@/ui/UiField.vue'
+import UiSelect from '@/ui/UiSelect.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -48,39 +50,31 @@ function setMode(mode: string) {
 
 <template>
   <div class="relation">
-    <div class="nl-field">
-      <label class="nl-label" :for="selectId">{{ label('目標類型', 'Target type') }}</label>
-      <select
+    <UiField :label="label('目標類型', 'Target type')" :for="selectId">
+      <UiSelect
         :id="selectId"
-        class="nl-input"
-        :value="options.targetTypeId ?? ''"
+        :model-value="options.targetTypeId ?? ''"
         :disabled="disabled || lockedTarget"
         @change="setTarget(($event.target as HTMLSelectElement).value)"
       >
         <option value="">{{ label('—（請選擇）', '— (select)') }}</option>
         <option v-for="type in typeChoices" :key="type.id" :value="type.id">{{ type.name }}</option>
         <option v-if="missing" :value="options.targetTypeId ?? ''" disabled>{{ label('（找不到的類型）', '(type not found)') }}</option>
-      </select>
-    </div>
-    <SegControl
+      </UiSelect>
+    </UiField>
+    <UiChoice
       :label="label('數量', 'Count')"
-      :items="modeItems"
+      :options="modeItems"
       :model-value="options.multiple ? 'multiple' : 'single'"
       :disabled="disabled || lockedMode"
       @update:model-value="setMode"
     />
-    <p v-if="lockedFields.length" class="nl-help">{{ label('系統欄位已固定此設定', 'This setting is fixed for a system field') }}</p>
+    <p v-if="lockedFields.length" class="relation__note">{{ label('系統欄位已固定此設定', 'This setting is fixed for a system field') }}</p>
   </div>
 </template>
 
 <style scoped>
-.relation {
-  display: grid;
-  gap: 12px;
-  justify-items: start;
-}
-
-.relation .nl-field {
-  width: 100%;
-}
+.relation { display: grid; gap: var(--cat-space-3); justify-items: start; }
+.relation > [data-ui='field'], .relation > [data-ui='choice'] { width: 100%; }
+.relation__note { margin: 0; color: var(--cat-sub); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-sans); }
 </style>

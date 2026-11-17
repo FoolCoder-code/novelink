@@ -27,7 +27,7 @@ function emitted(wrapper: ReturnType<typeof make>): SubField[][] {
 }
 
 function nameInput(wrapper: ReturnType<typeof make>, index: number) {
-  return wrapper.findAll('input.nl-input')[index]
+  return wrapper.findAll('input[data-ui="input"]')[index]
 }
 
 describe('SubFieldsEditor', () => {
@@ -49,7 +49,7 @@ describe('SubFieldsEditor', () => {
 
   it('appends a TEXT field with a fresh id and empty options', async () => {
     const wrapper = make()
-    await wrapper.find('.subfields > .nl-pill__add').trigger('click')
+    await wrapper.find('.subfields > [data-ui="chip-button"]').trigger('click')
     const [next] = emitted(wrapper)
     expect(next).toHaveLength(4)
     expect(next[3]).toEqual({ id: expect.any(String), name: '', kind: 'TEXT', options: {} })
@@ -132,7 +132,7 @@ describe('SubFieldsEditor', () => {
 
   it('emits nothing when disabled', async () => {
     const wrapper = make(fields, true)
-    await wrapper.find('.subfields > .nl-pill__add').trigger('click')
+    await wrapper.find('.subfields > [data-ui="chip-button"]').trigger('click')
     await nameInput(wrapper, 0).setValue('x')
     await wrapper.findAll('select.subfields__kind')[1].setValue('NUMBER')
     expect(wrapper.emitted('update:fields')).toBeUndefined()
@@ -157,6 +157,6 @@ describe('SubFieldsEditor language', () => {
     })
     expect(wrapper.find('[role="group"]').attributes('aria-label')).toBe('Columns')
     expect(wrapper.find('[aria-label="Move up"]').exists()).toBe(true)
-    expect(wrapper.find('.subfields > .nl-pill__add').text()).toBe('＋ Add field')
+    expect(wrapper.find('.subfields > [data-ui="chip-button"]').text()).toBe('Add field')
   })
 })

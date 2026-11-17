@@ -38,7 +38,7 @@ describe('ChoicesEditor', () => {
 
   it('appends a new choice with a fresh id, then emits once it has a name', async () => {
     const wrapper = make()
-    await wrapper.find('.nl-pill__add').trigger('click')
+    await wrapper.find('[data-ui="chip-button"]').trigger('click')
     expect(wrapper.emitted('update:choices')).toBeUndefined()
     await labelInput(wrapper, 3).setValue('丁')
     const [[next]] = wrapper.emitted('update:choices') as [Choice[]][]
@@ -100,7 +100,7 @@ describe('ChoicesEditor', () => {
 
   it('blocks a blank row added with the add button', async () => {
     const wrapper = make()
-    await wrapper.find('.nl-pill__add').trigger('click')
+    await wrapper.find('[data-ui="chip-button"]').trigger('click')
     expect(wrapper.emitted('update:choices')).toBeUndefined()
     expect(rows(wrapper)).toHaveLength(4)
     expect(labelInput(wrapper, 3).attributes('aria-invalid')).toBe('true')
@@ -140,11 +140,11 @@ describe('ChoicesEditor', () => {
 
   it('emits nothing when disabled', async () => {
     const wrapper = make(choices, true)
-    await wrapper.find('.nl-pill__add').trigger('click')
+    await wrapper.find('[data-ui="chip-button"]').trigger('click')
     await labelInput(wrapper, 0).setValue('x')
     await wrapper.find('[aria-label="移除選項 存活 Remove choice 存活"]').trigger('click')
     expect(wrapper.emitted('update:choices')).toBeUndefined()
-    expect(wrapper.find('.nl-pill__add').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-ui="chip-button"]').attributes('disabled')).toBeDefined()
   })
 
   it('shows English only when primary is English and secondary is off', () => {
@@ -155,7 +155,7 @@ describe('ChoicesEditor', () => {
     language.setSecondary('off')
     const wrapper = mount(ChoicesEditor, { props: { choices }, global: { plugins: [pinia] } })
     expect(wrapper.find('[role="group"]').attributes('aria-label')).toBe('Choices')
-    expect(wrapper.find('.nl-pill__add').text()).toBe('＋ Add choice')
+    expect(wrapper.find('[data-ui="chip-button"]').text()).toBe('Add choice')
     language.setPrimary('zh-Hant')
     language.setSecondary('en')
   })

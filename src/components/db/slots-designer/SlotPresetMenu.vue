@@ -3,6 +3,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { SLOT_KIND_LABELS } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
 import { useSlotPresetsStore, type SlotPreset } from '@/stores/slotPresets'
+import UiButton from '@/ui/UiButton.vue'
+import UiTag from '@/ui/UiTag.vue'
 
 const emit = defineEmits<{ pick: [preset: SlotPreset] }>()
 
@@ -54,10 +56,8 @@ function onMenuKey(event: KeyboardEvent) {
 </script>
 
 <template>
-  <div ref="root" class="sdm">
-    <button
-      type="button"
-      class="nl-btn nl-btn--secondary"
+  <div ref="root" class="cat-root sdm">
+    <UiButton
       aria-haspopup="menu"
       :aria-expanded="open"
       :aria-controls="menuId"
@@ -66,15 +66,16 @@ function onMenuKey(event: KeyboardEvent) {
       @click="toggle"
     >
       {{ label('從預設新增', 'Add from preset') }}
-    </button>
-    <p v-if="empty" :id="helpId" class="nl-help sdm__help">
+    </UiButton>
+    <p v-if="empty" :id="helpId" class="sdm__help">
       {{ label('尚無欄位預設。可到全域設定的欄位預設新增', 'No slot presets yet. Add them in Global settings') }}
     </p>
-    <ul v-if="open" :id="menuId" class="sdm__menu" role="menu" :aria-label="label('欄位預設', 'Slot presets')" @keydown="onMenuKey">
+    <!-- Opened over the page, on purpose. -->
+    <ul v-if="open" :id="menuId" class="sdm__menu" role="menu" data-layered :aria-label="label('欄位預設', 'Slot presets')" @keydown="onMenuKey">
       <li v-for="preset in store.presets" :key="preset.id" role="none">
         <button type="button" role="menuitem" class="sdm__item" @click="pick(preset)">
           <span class="sdm__name">{{ preset.name }}</span>
-          <span class="nl-tag">{{ SLOT_KIND_LABELS[preset.kind] }}</span>
+          <UiTag>{{ SLOT_KIND_LABELS[preset.kind] }}</UiTag>
         </button>
       </li>
     </ul>
@@ -82,65 +83,12 @@ function onMenuKey(event: KeyboardEvent) {
 </template>
 
 <style scoped>
-.sdm {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.sdm__help {
-  margin: 0;
-}
-
-.sdm__menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  z-index: 10;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 220px;
-  margin: 0;
-  padding: 4px;
-  list-style: none;
-  background: var(--surface-2);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
-}
-
-.sdm__item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  height: 28px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  font-size: 13px;
-  color: var(--ink);
-  cursor: pointer;
-}
-
+.sdm { position: relative; display: inline-flex; align-items: center; gap: var(--cat-space-2); background: transparent; }
+.sdm__help { margin: 0; color: var(--cat-sub); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-sans); }
+.sdm__menu { position: absolute; top: calc(100% + var(--cat-space-1)); right: 0; z-index: 10; display: flex; flex-direction: column; min-width: 220px; margin: 0; padding: 0; list-style: none; border: 1px solid var(--cat-ink); background: var(--cat-panel); }
+.sdm__item { display: flex; align-items: center; justify-content: space-between; gap: var(--cat-space-2); width: 100%; height: var(--cat-control-h); padding: 0 var(--cat-space-3); border: 0; background: none; color: var(--cat-ink); font: 400 var(--cat-text-md) / 1 var(--cat-font-sans); cursor: pointer; }
+.sdm__menu li + li .sdm__item { border-top: 1px solid var(--cat-line-soft); }
 .sdm__item:hover,
-.sdm__item:focus-visible {
-  background: var(--surface-3);
-}
-
-.sdm__name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sdm__item {
-    transition: none;
-  }
-}
+.sdm__item:focus-visible { background: var(--cat-line-soft); }
+.sdm__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

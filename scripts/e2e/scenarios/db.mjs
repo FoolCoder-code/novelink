@@ -1,4 +1,4 @@
-// The database frame (ticket 09d): the type sidebar, the entry list in its three views, and the version switch.
+// The database frame (09d) and the slot designer (09g): the type sidebar, the entry list in its three views, the version switch and the designer.
 // It sits inside the old shell, so 960px is the narrowest it can be measured. A type's entry page is measured in 09e.
 const WIDTHS = [1400, 960]
 
@@ -34,6 +34,19 @@ export default {
         })
         await ctx.check(`db-${tag}@${label}`)
       }
+      await ctx.step(`db: the slot designer opens for the type and a field can be chosen at ${label}px`, async () => {
+        await ctx.session.execute(`[...document.querySelectorAll('.dbs__foot button')].find((b) => b.textContent.includes('欄位設計') || b.textContent.includes('Slots'))?.click()`)
+        await ctx.waitFor(async () => (await ctx.session.findAll('.dsv .st__table')).length > 0, 'the slot table')
+        await ctx.session.execute(`document.querySelector('.st__table tbody tr')?.click()`)
+        await ctx.sleep(300)
+        const seen = await ctx.session.execute(`return { rows: document.querySelectorAll('.st__table tbody tr').length, inspector: !!document.querySelector('.si__title') }`)
+        if (seen.rows < 1 || !seen.inspector) throw new Error(JSON.stringify(seen))
+      })
+      await ctx.check(`db-slots@${label}`)
+      await ctx.step(`db: back to the entry list at ${label}px`, async () => {
+        await ctx.session.execute(`[...document.querySelectorAll('.dbs__foot button')].find((b) => b.textContent.includes('欄位設計') || b.textContent.includes('Slots'))?.click()`)
+        await ctx.waitFor(async () => (await ctx.session.findAll('.el__title')).length > 0, 'the entry list again')
+      })
       await ctx.step(`db: a context menu opens on a type row inside the window at ${label}px`, async () => {
         const menu = await ctx.session.execute(`const row = document.querySelector('.dbs li'); const r = row.getBoundingClientRect(); row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + 10 })); return new Promise((res) => setTimeout(() => { const m = document.querySelector('[data-ui="context-menu"]'); if (!m) return res(null); const b = m.getBoundingClientRect(); res({ left: b.left, right: b.right, bottom: b.bottom, w: innerWidth, h: innerHeight }) }, 250))`)
         if (!menu) throw new Error('no context menu')

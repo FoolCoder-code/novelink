@@ -167,8 +167,8 @@ describe('SlotInspector', () => {
     const wrapper = mountInspector()
     const switches = wrapper.findAll('[role="switch"]')
     expect(switches).toHaveLength(2)
-    expect(switches[0].attributes('aria-checked')).toBe('true')
-    expect(switches[1].attributes('aria-checked')).toBe('false')
+    expect((switches[0].element as HTMLInputElement).checked).toBe(true)
+    expect((switches[1].element as HTMLInputElement).checked).toBe(false)
     expect(wrapper.text()).toContain('必填 Required')
     expect(wrapper.text()).toContain('顯示於條目列表 Show in list')
   })
@@ -176,8 +176,8 @@ describe('SlotInspector', () => {
   it('toggles a switch by emitting the flipped flag', async () => {
     const wrapper = mountInspector()
     const switches = wrapper.findAll('[role="switch"]')
-    await switches[0].trigger('click')
-    await switches[1].trigger('click')
+    await switches[0].setValue(false)
+    await switches[1].setValue(true)
     expect(wrapper.emitted('update')).toEqual([[{ required: false }], [{ showInList: true }]])
   })
 
