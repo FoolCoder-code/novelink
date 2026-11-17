@@ -9,6 +9,7 @@ import { fromStored, refKey, type AnchoredText, type Placeholders } from '@/ment
 import { spansOf } from '@/mention/spans'
 import { useToastStore } from '@/stores/toast'
 import { decodeBody } from '@/utils/manuscriptText'
+import UiIconButton from '@/ui/UiIconButton.vue'
 
 interface Segment {
   text: string
@@ -145,7 +146,7 @@ onMounted(() => load(props.sceneId))
     <section v-if="opened" ref="cardEl" class="nl-preview__card" role="dialog" :aria-label="opened.title" @keydown.esc="close">
       <header class="nl-preview__card-head">
         <p class="nl-preview__card-title">{{ opened.title }}</p>
-        <button type="button" class="nl-preview__close" :aria-label="label('關閉', 'Close')" @click="close">×</button>
+        <UiIconButton class="nl-preview__close" icon="close" :label="label('關閉', 'Close')" @click="close" />
       </header>
       <ul class="nl-preview__options">
         <li v-for="option in opened.options" :key="option.key" :aria-current="option.current ? 'true' : undefined">
@@ -179,104 +180,17 @@ onMounted(() => load(props.sceneId))
 </template>
 
 <style scoped>
-.nl-preview {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 640px;
-  min-height: 100%;
-  margin: 0 auto;
-  font-family: var(--font-serif);
-  color: var(--ink);
-}
-
-.nl-preview__title {
-  margin: 0 0 24px;
-  font-size: 28px;
-  line-height: 38px;
-  font-weight: 600;
-}
-
-.nl-preview__text {
-  padding-bottom: 48px;
-  font-size: var(--editor-font-size, 17px);
-  line-height: var(--editor-line-height, 30px);
-  user-select: text;
-}
-
-.nl-preview__line {
-  min-height: 30px;
-  margin: 0;
-}
-
-.nl-preview__mention {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  font: inherit;
-  cursor: pointer;
-}
-
-.nl-preview__mention:focus-visible,
-.nl-preview__close:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-.nl-preview__card {
-  max-width: 320px;
-  margin: 0 0 24px auto;
-  padding: 8px 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface-0);
-  font-family: var(--font-sans);
-  font-size: 13px;
-}
-
-.nl-preview__card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 0 8px 0 12px;
-}
-
-.nl-preview__card-title {
-  margin: 4px 0;
-  font-weight: 600;
-}
-
-.nl-preview__close {
-  min-width: 24px;
-  min-height: 24px;
-  border: 0;
-  background: transparent;
-  color: var(--ink-muted);
-  font-size: 16px;
-  cursor: pointer;
-}
-
-.nl-preview__options {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.nl-preview__options li {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 4px 12px;
-}
-
-.nl-preview__options li[aria-current='true'] {
-  color: var(--ink);
-  font-weight: 600;
-}
-
-.nl-preview__options small {
-  margin-left: auto;
-  color: var(--ink-muted);
-  font-size: 12px;
-}
+.nl-preview { box-sizing: border-box; width: 100%; max-width: 640px; min-height: 100%; margin: 0 auto; font-family: var(--cat-font-serif); color: var(--cat-ink); }
+.nl-preview__title { margin: 0 0 var(--cat-space-5); font-size: 28px; line-height: 38px; font-weight: 700; }
+.nl-preview__text { padding-bottom: 48px; font-size: var(--editor-font-size, 17px); line-height: var(--editor-line-height, 30px); user-select: text; }
+.nl-preview__line { min-height: 30px; margin: 0; }
+.nl-preview__mention { margin: 0; padding: 0; border: 0; font: inherit; cursor: pointer; }
+.nl-preview__mention:focus-visible { outline: 2px solid var(--cat-focus); outline-offset: 2px; }
+.nl-preview__card { max-width: 320px; margin: 0 0 var(--cat-space-5) auto; padding: var(--cat-space-2) 0; border: 1px solid var(--cat-ink); border-radius: var(--cat-radius); background: var(--cat-panel); font: 400 var(--cat-text-md) / 1.4 var(--cat-font-sans); }
+.nl-preview__card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--cat-space-2); padding: 0 var(--cat-space-2) 0 var(--cat-space-3); }
+.nl-preview__card-title { margin: var(--cat-space-1) 0; font-weight: 700; }
+.nl-preview__options { margin: 0; padding: 0; list-style: none; }
+.nl-preview__options li { display: flex; align-items: baseline; gap: var(--cat-space-2); padding: var(--cat-space-1) var(--cat-space-3); }
+.nl-preview__options li[aria-current='true'] { background: var(--cat-sel); color: var(--cat-sel-ink); font-weight: 700; }
+.nl-preview__options small { margin-left: auto; color: var(--cat-sub); font-size: var(--cat-text-sm); }
 </style>

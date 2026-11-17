@@ -67,95 +67,17 @@ defineExpose({ settle: () => editor.value?.settle() ?? Promise.resolve() })
 </template>
 
 <style scoped>
-.nl-focus {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: flex;
-  flex-direction: column;
-  background: var(--surface-1);
-  color: var(--ink);
-  overflow: auto;
-}
-
-.nl-focus:focus {
-  outline: none;
-}
-
-.nl-focus__bar {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex: none;
-  padding: 12px 16px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 16px;
-  color: var(--ink-muted);
-}
-
-.nl-focus__title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.nl-focus__hint {
-  margin-left: auto;
-  white-space: nowrap;
-}
-
-.nl-focus__stage {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 680px;
-  margin: 0 auto;
-  padding: 160px 24px 120px;
-}
-
+.nl-focus { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; background: var(--cat-bg); color: var(--cat-ink); overflow: auto; }
+.nl-focus:focus { outline: none; }
+.nl-focus__bar { display: flex; align-items: center; gap: var(--cat-space-4); flex: none; padding: var(--cat-space-3) var(--cat-space-4); font: 400 var(--cat-text-sm) / 1.4 var(--cat-font-mono); color: var(--cat-sub); }
+.nl-focus__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nl-focus__hint { margin-left: auto; white-space: nowrap; }
+.nl-focus__stage { box-sizing: border-box; width: 100%; max-width: 680px; margin: 0 auto; padding: 160px var(--cat-space-5) 120px; }
 /* The scene title is announced by the bar, so the heading is kept for assistive tech only. */
-.nl-focus :deep(.nl-scene__title) {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
-.nl-focus :deep(.nl-scene) {
-  max-width: none;
-}
-
-.nl-focus :deep(.mt-field.is-prose .nl-input.nl-textarea),
-.nl-focus :deep(.mt-field.is-prose .mt-mirror) {
-  font-family: var(--font-serif);
-  font-size: var(--editor-focus-font-size, 19px);
-  line-height: var(--editor-focus-line-height, 34px);
-}
-
-.nl-focus__count {
-  position: fixed;
-  bottom: 20px;
-  left: 50%;
-  translate: -50% 0;
-  margin: 0;
-  padding: 0 16px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  border-radius: var(--radius-full);
-  background: var(--surface-2);
-  box-shadow: var(--shadow-popover);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 16px;
-  color: var(--ink-muted);
-}
-
-.nl-focus :focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
+.nl-focus :deep(.nl-scene__title) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.nl-focus :deep(.nl-scene) { max-width: none; }
+.nl-focus :deep(.mt-field.is-prose .mt-area),
+.nl-focus :deep(.mt-field.is-prose .mt-mirror) { font-family: var(--cat-font-serif); font-size: var(--editor-focus-font-size, 19px); line-height: var(--editor-focus-line-height, 34px); }
+.nl-focus__count { position: fixed; bottom: var(--cat-space-5); left: 50%; translate: -50% 0; margin: 0; padding: 0 var(--cat-space-4); min-height: var(--cat-control-h); display: flex; align-items: center; border: 1px solid var(--cat-ink); border-radius: var(--cat-radius); background: var(--cat-panel); font: 400 var(--cat-text-sm) / 1.4 var(--cat-font-mono); color: var(--cat-sub); }
+.nl-focus :focus-visible { outline: 2px solid var(--cat-focus); outline-offset: 2px; }
 </style>

@@ -31,6 +31,24 @@ export default {
         return String(on)
       })
       await ctx.check(`write-preview@${label}`)
+      await ctx.step(`write: a mention opens its card in the preview at ${label}px`, async () => {
+        const clicked = await ctx.session.execute(`const m = document.querySelector('.nl-preview__mention'); m?.click(); return !!m`)
+        if (!clicked) return 'no mention in this scene'
+        await ctx.waitFor(async () => (await ctx.session.findAll('.nl-preview__card')).length > 0, 'the mention card')
+        await ctx.sleep(300)
+        return 'card opened'
+      })
+      await ctx.check(`write-preview-card@${label}`)
+      await ctx.step(`write: focus mode covers the page and Escape leaves it at ${label}px`, async () => {
+        await ctx.session.execute(`const radios = [...document.querySelectorAll('.nl-write__tools [role="radio"]')]; radios[1].click()`)
+        await ctx.waitFor(async () => (await ctx.session.findAll('.nl-focus')).length > 0, 'the focus overlay')
+        await ctx.sleep(600)
+      })
+      await ctx.check(`write-focus@${label}`)
+      await ctx.step(`write: leave focus mode at ${label}px`, async () => {
+        await ctx.session.execute(`document.querySelector('.nl-focus')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+        await ctx.waitFor(async () => (await ctx.session.findAll('.nl-focus')).length === 0, 'the overlay to close')
+      })
       await ctx.session.execute(`const radios = [...document.querySelectorAll('.nl-write__tools [role="radio"]')]; radios[0].click()`)
     }
   },
