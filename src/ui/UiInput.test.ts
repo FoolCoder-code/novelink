@@ -16,7 +16,7 @@ describe('UiInput', () => {
 
   it('emits what is typed', async () => {
     const wrapper = mount(UiInput)
-    await wrapper.setValue('蘇晴')
+    await wrapper.get('input').setValue('蘇晴')
     expect(wrapper.emitted('update:modelValue')).toEqual([['蘇晴']])
   })
 

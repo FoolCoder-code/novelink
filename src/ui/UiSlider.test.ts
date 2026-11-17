@@ -23,7 +23,7 @@ describe('UiSlider', () => {
 
   it('emits a number, not a string', async () => {
     const wrapper = mount(UiSlider, { props: { min: 0, max: 100 } })
-    await wrapper.setValue('70')
+    await wrapper.get('input').setValue('70')
     expect(wrapper.emitted('update:modelValue')).toEqual([[70]])
   })
 
