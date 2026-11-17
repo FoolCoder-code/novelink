@@ -6,6 +6,13 @@ export interface Limit {
   bottom: number | null
 }
 
+export interface Rect {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
 /** One text or control element as measured in the real window. */
 export interface ElementFact {
   id: string
@@ -17,16 +24,43 @@ export interface ElementFact {
   /** True for controls that must stay on one line. */
   singleLine: boolean
   lines: number
+  /** Unique number of this element in one measurement, and the numbers of all its ancestors. */
+  nid?: number
+  ancestors?: number[]
+  /** The visible boxes of this element's own text, already clipped to what shows. */
+  texts?: Rect[]
+  control?: boolean
+  /** On or inside a box marked `data-layered`: an intentional overlap. */
+  layered?: boolean
+  /** A control that something unrelated sits on top of at its centre: the id of that element. */
+  coveredBy?: string | null
+}
+
+/** A shared component, found by its `data-ui` attribute. */
+export interface ComponentFact {
+  id: string
+  /** The part of `data-ui` before the colon. */
+  kind: string
+  /** From `data-ui-size`; components of one kind are only compared within one size. */
+  size: string
+  height: number
+  paddingLeft: number
+  paddingRight: number
+  paddingTop: number
+  paddingBottom: number
+  fontSize: number
+  radius: number
 }
 
 export interface PageFacts {
   viewport: { width: number; height: number }
   documentWidth: number
   elements: ElementFact[]
+  components?: ComponentFact[]
 }
 
 export interface Fault {
-  check: 'outside' | 'wrap' | 'page-scrolls-sideways'
+  check: 'outside' | 'wrap' | 'page-scrolls-sideways' | 'same-kind' | 'overlap'
   id: string
   detail: string
 }
@@ -72,6 +106,16 @@ export function layoutFaults(facts: PageFacts): Fault[] {
     if (el.singleLine && el.lines > 1) faults.push({ check: 'wrap', id: el.id, detail: `wraps onto ${el.lines} lines` })
   }
   return faults
+}
+
+/** Components of one kind and size that differ in height, padding, font size or radius. */
+export function sameKindFaults(_components: readonly ComponentFact[]): Fault[] {
+  return []
+}
+
+/** Overlaps that look wrong: text over text, and a control that something unrelated covers. */
+export function overlapFaults(_elements: readonly ElementFact[]): Fault[] {
+  return []
 }
 
 /** One line per fault for the first `max`, then a count of the rest. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeFaults, layoutFaults, type ElementFact, type PageFacts } from './layoutChecks'
+import { describeFaults, layoutFaults, overlapFaults, sameKindFaults, type ComponentFact, type ElementFact, type PageFacts } from './layoutChecks'
 
 const free = { left: null, right: null, top: null, bottom: null }
 const inView = { left: 0, right: 1000, top: 0, bottom: 700 }
@@ -80,5 +80,124 @@ describe('describeFaults', () => {
     expect(text).toContain('b1')
     expect(text).not.toContain('b2')
     expect(text).toContain('3 more')
+  })
+})
+
+function text(id: string, nid: number, texts: ElementFact['texts'], overrides: Partial<ElementFact> = {}): ElementFact {
+  return { ...element({ id, singleLine: false }), nid, ancestors: [], texts, ...overrides }
+}
+const box = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom })
+
+describe('overlapFaults', () => {
+  it('flags two unrelated elements whose text collides', () => {
+    const faults = overlapFaults([text('a', 1, [box(10, 10, 90, 26)]), text('b', 2, [box(60, 14, 140, 30)])])
+    expect(faults).toHaveLength(1)
+    expect(faults[0]).toMatchObject({ check: 'overlap' })
+    expect(faults[0].id).toContain('a')
+    expect(faults[0].id).toContain('b')
+  })
+
+  it('reports one fault per pair even when several lines collide', () => {
+    const lines = [box(10, 10, 90, 26), box(10, 30, 90, 46)]
+    expect(overlapFaults([text('a', 1, lines), text('b', 2, lines)])).toHaveLength(1)
+  })
+
+  it('does not flag text boxes that only touch', () => {
+    expect(overlapFaults([text('a', 1, [box(10, 10, 50, 26)]), text('b', 2, [box(50, 10, 90, 26)])])).toEqual([])
+  })
+
+  it('does not flag an overlap under the tolerance', () => {
+    expect(overlapFaults([text('a', 1, [box(10, 10, 50, 26)]), text('b', 2, [box(48, 24, 90, 40)])])).toEqual([])
+  })
+
+  it('does not flag an element and its own descendant', () => {
+    const parent = text('parent', 1, [box(10, 10, 90, 26)])
+    const child = text('child', 2, [box(20, 12, 80, 24)], { ancestors: [1] })
+    expect(overlapFaults([parent, child])).toEqual([])
+  })
+
+  it('does not flag an overlap that is declared as layering', () => {
+    const base = text('button', 1, [box(10, 10, 90, 26)])
+    const badge = text('badge', 2, [box(80, 8, 96, 24)], { layered: true })
+    expect(overlapFaults([base, badge])).toEqual([])
+  })
+
+  it('flags a control that something unrelated covers', () => {
+    const covered = text('button "Save"', 1, [], { control: true, coveredBy: 'div "Tooltip"' })
+    const faults = overlapFaults([covered])
+    expect(faults).toHaveLength(1)
+    expect(faults[0]).toMatchObject({ check: 'overlap', id: 'button "Save"' })
+    expect(faults[0].detail).toContain('Tooltip')
+  })
+
+  it('does not flag a covered control when the control is layered', () => {
+    expect(overlapFaults([text('x', 1, [], { control: true, coveredBy: 'y', layered: true })])).toEqual([])
+  })
+
+  it('does not flag a control that nothing covers', () => {
+    expect(overlapFaults([text('x', 1, [], { control: true, coveredBy: null })])).toEqual([])
+  })
+})
+
+function component(id: string, overrides: Partial<ComponentFact> = {}): ComponentFact {
+  return {
+    id, kind: 'button', size: '', height: 32, paddingLeft: 16, paddingRight: 16, paddingTop: 0, paddingBottom: 0, fontSize: 14, radius: 2,
+    ...overrides,
+  }
+}
+
+describe('sameKindFaults', () => {
+  it('finds nothing when components of one kind match', () => {
+    expect(sameKindFaults([component('a'), component('b'), component('c')])).toEqual([])
+  })
+
+  it('flags the odd one out against the majority', () => {
+    const faults = sameKindFaults([component('a'), component('b'), component('odd', { height: 40 })])
+    expect(faults).toHaveLength(1)
+    expect(faults[0]).toMatchObject({ check: 'same-kind', id: 'odd' })
+    expect(faults[0].detail).toContain('height')
+  })
+
+  it('allows a pixel of rounding', () => {
+    expect(sameKindFaults([component('a'), component('b', { height: 33 })])).toEqual([])
+    expect(sameKindFaults([component('a'), component('b', { height: 34 })])).toHaveLength(1)
+  })
+
+  it.each([
+    ['paddingLeft', { paddingLeft: 24 }],
+    ['paddingRight', { paddingRight: 24 }],
+    ['paddingTop', { paddingTop: 6 }],
+    ['paddingBottom', { paddingBottom: 6 }],
+    ['fontSize', { fontSize: 16 }],
+    ['radius', { radius: 8 }],
+  ])('flags a difference in %s', (name, change) => {
+    const faults = sameKindFaults([component('a'), component('b'), component('odd', change)])
+    expect(faults).toHaveLength(1)
+    expect(faults[0].detail).toContain(name)
+  })
+
+  it('compares only components of the same kind', () => {
+    expect(sameKindFaults([component('a'), component('field', { kind: 'input', height: 40 })])).toEqual([])
+  })
+
+  it('compares only components of the same size', () => {
+    expect(sameKindFaults([component('a'), component('small', { size: 'sm', height: 24 })])).toEqual([])
+  })
+
+  it('names every differing property of one component in a single fault', () => {
+    const faults = sameKindFaults([component('a'), component('b'), component('odd', { height: 40, radius: 8 })])
+    expect(faults).toHaveLength(1)
+    expect(faults[0].detail).toContain('height')
+    expect(faults[0].detail).toContain('radius')
+  })
+})
+
+describe('layoutFaults with the new checks', () => {
+  it('includes overlap and same-kind faults when the page reports them', () => {
+    const facts: PageFacts = {
+      ...page([text('a', 1, [box(10, 10, 90, 26)]), text('b', 2, [box(60, 14, 140, 30)])]),
+      components: [component('a'), component('b'), component('odd', { height: 40 })],
+    }
+    expect(layoutFaults(facts).map((f) => f.check).sort()).toEqual(['overlap', 'same-kind'])
   })
 })
