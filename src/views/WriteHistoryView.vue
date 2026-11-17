@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useId, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { ArrowLeft } from 'lucide-vue-next'
 import { getManuscriptTree } from '@/api/manuscript'
 import { createSnapshot, getSnapshot, listSnapshots, restoreSnapshot, type SnapshotSummary } from '@/api/snapshots'
 import ViewBar, { type ViewBarOption } from '@/ui/UiViewBar.vue'
 import InfoTip from '@/ui/UiInfoTip.vue'
+import UiButton from '@/ui/UiButton.vue'
+import UiHelp from '@/ui/UiHelp.vue'
+import UiIcon from '@/ui/UiIcon.vue'
 import SnapshotCompare from '@/components/snapshots/SnapshotCompare.vue'
 import SnapshotList from '@/components/snapshots/SnapshotList.vue'
 import { useMentionResolution } from '@/components/useMentionResolution'
@@ -134,7 +136,7 @@ watch(sceneId, init)
     <header class="nl-history__head">
       <div class="nl-history__title">
         <RouterLink class="nl-history__back" :to="`/write/${sceneId}`">
-          <ArrowLeft :size="14" aria-hidden="true" />
+          <UiIcon name="chevron-left" :size="14" />
           {{ label('返回場景', 'Back to scene') }}
         </RouterLink>
         <h1 class="nl-history__scene">{{ sceneTitle }}</h1>
@@ -153,12 +155,8 @@ watch(sceneId, init)
             </RouterLink>
           </span>
         </InfoTip>
-        <button type="button" class="nl-btn nl-btn--primary nl-btn--sm" @click="create">
-          {{ label('建立快照', 'New snapshot') }}
-        </button>
-        <button type="button" class="nl-btn nl-btn--secondary nl-btn--sm" :disabled="!selected" @click="askRestore">
-          {{ label('還原此份', 'Restore this one') }}
-        </button>
+        <UiButton variant="primary" @click="create">{{ label('建立快照', 'New snapshot') }}</UiButton>
+        <UiButton :disabled="!selected" @click="askRestore">{{ label('還原此份', 'Restore this one') }}</UiButton>
       </div>
     </header>
 
@@ -166,7 +164,7 @@ watch(sceneId, init)
       <aside class="nl-history__list" :aria-labelledby="`${listId}-title`">
         <div class="nl-history__list-head">
           <h2 :id="`${listId}-title`">{{ label('快照', 'Snapshots') }}</h2>
-          <span class="nl-tree__count">{{ items.length }}</span>
+          <span class="nl-history__count">{{ items.length }}</span>
         </div>
         <ViewBar :sort-options="sortOptions" sort="newest" compact />
         <SnapshotList
@@ -179,12 +177,12 @@ watch(sceneId, init)
       </aside>
 
       <div class="nl-history__compare">
-        <p v-if="items.length === 1" class="nl-help">
+        <UiHelp v-if="items.length === 1">
           {{ label('只有一份快照，沒有可比較的內容。', 'Only one snapshot. There is nothing to compare.') }}
-        </p>
-        <p v-else-if="items.length > 1 && !(picked[0] && picked[1])" class="nl-help">
+        </UiHelp>
+        <UiHelp v-else-if="items.length > 1 && !(picked[0] && picked[1])">
           {{ label('勾選兩份快照以比較。', 'Pick two snapshots to compare.') }}
-        </p>
+        </UiHelp>
         <SnapshotCompare
           v-else-if="compared"
           :older="compared.older"
@@ -199,107 +197,22 @@ watch(sceneId, init)
 </template>
 
 <style scoped>
-.nl-history {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  font-family: var(--font-sans);
-  color: var(--ink);
-}
-
-.nl-history__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 12px 24px;
-  border-bottom: 1px solid var(--border);
-}
-
-.nl-history__title {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-
-.nl-history__back {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--ink-muted);
-}
-
-.nl-history__scene {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.nl-history__actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.nl-history__tip {
-  display: grid;
-  gap: 4px;
-}
-
-.nl-history__body {
-  display: grid;
-  flex: 1;
-  grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
-  min-height: 0;
-}
-
-.nl-history__list {
-  display: grid;
-  align-content: start;
-  gap: 12px;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 16px 24px;
-  border-right: 1px solid var(--border);
-}
-
-.nl-history__list-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.nl-history__list-head h2 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.nl-history__compare {
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
-  padding: 16px 24px;
-}
-
-.nl-history .nl-btn:focus-visible,
-.nl-history__back:focus-visible,
-.nl-history__tip a:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
+.nl-history { display: flex; flex-direction: column; height: 100%; min-height: 0; font-family: var(--cat-font-sans); color: var(--cat-ink); }
+.nl-history__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--cat-space-4); padding: var(--cat-space-3) var(--cat-space-5); border-bottom: 1px solid var(--cat-line); }
+.nl-history__title { display: grid; gap: var(--cat-space-1); min-width: 0; }
+.nl-history__back { display: inline-flex; align-items: center; gap: var(--cat-space-1); font: 400 var(--cat-text-sm) / 1.4 var(--cat-font-sans); color: var(--cat-sub); }
+.nl-history__scene { margin: 0; font: 700 18px / 1.3 var(--cat-font-sans); }
+.nl-history__actions { display: flex; align-items: center; gap: var(--cat-space-2); }
+.nl-history__tip { display: grid; gap: var(--cat-space-1); }
+.nl-history__body { display: grid; flex: 1; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); min-height: 0; }
+.nl-history__list { display: grid; align-content: start; gap: var(--cat-space-3); min-height: 0; overflow-y: auto; padding: var(--cat-space-4) var(--cat-space-5); border-right: 1px solid var(--cat-line); }
+.nl-history__list-head { display: flex; align-items: center; gap: var(--cat-space-2); }
+.nl-history__list-head h2 { margin: 0; font: 700 var(--cat-text-md) / 1.3 var(--cat-font-sans); }
+.nl-history__count { font: 400 var(--cat-text-sm) / 1 var(--cat-font-mono); color: var(--cat-sub); }
+.nl-history__compare { min-width: 0; min-height: 0; overflow: auto; padding: var(--cat-space-4) var(--cat-space-5); }
+.nl-history__back:focus-visible, .nl-history__tip a:focus-visible { outline: 2px solid var(--cat-focus); outline-offset: 2px; }
 @media (max-width: 720px) {
-  .nl-history__body {
-    grid-template-columns: 1fr;
-  }
-
-  .nl-history__list {
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
-  }
+  .nl-history__body { grid-template-columns: 1fr; }
+  .nl-history__list { border-right: 0; border-bottom: 1px solid var(--cat-line); }
 }
 </style>

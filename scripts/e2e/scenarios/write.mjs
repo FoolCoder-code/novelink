@@ -49,7 +49,31 @@ export default {
         await ctx.session.execute(`document.querySelector('.nl-focus')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
         await ctx.waitFor(async () => (await ctx.session.findAll('.nl-focus')).length === 0, 'the overlay to close')
       })
-      await ctx.session.execute(`const radios = [...document.querySelectorAll('.nl-write__tools [role="radio"]')]; radios[0].click()`)
+      await ctx.step(`write: the history page lists snapshots and compares two at ${label}px`, async () => {
+        const hash = (await ctx.hash()).replace(/^#\//, '').replace(/\/history$/, '')
+        await ctx.go(`${hash}/history`)
+        await ctx.waitFor(async () => (await ctx.session.findAll('.nl-history')).length > 0, 'the history page')
+        const press = (text) => ctx.session.execute(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes('${text}'))?.click()`)
+        const count = () => ctx.session.execute(`return document.querySelectorAll('.snap-item').length`)
+        if ((await count()) < 2) {
+          await press('建立快照')
+          await ctx.sleep(500)
+          await press('建立快照')
+          await ctx.sleep(700)
+        }
+        const items = await count()
+        if (items >= 2) {
+          await ctx.session.execute(`for (const box of [...document.querySelectorAll('.snap-item__pick input')].slice(0, 2)) { box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })) }`)
+          await ctx.waitFor(async () => (await ctx.session.findAll('.snap-compare')).length > 0, 'the comparison')
+          await ctx.sleep(400)
+        }
+        const seen = await ctx.session.execute(`return { items: document.querySelectorAll('.snap-item').length, compare: !!document.querySelector('.snap-compare') }`)
+        if (seen.items < 1) throw new Error(JSON.stringify(seen))
+        return JSON.stringify(seen)
+      })
+      await ctx.check(`write-history@${label}`)
+      await ctx.go('write')
+      await ctx.waitFor(async () => (await ctx.session.findAll('[role="treeitem"]')).length > 0, 'the chapter tree again')
     }
   },
 }

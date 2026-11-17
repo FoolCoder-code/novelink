@@ -3,6 +3,8 @@ import { computed, ref } from 'vue'
 import type { SnapshotSummary } from '@/api/snapshots'
 import { useLabel } from '@/i18n/label'
 import { formatClock } from '@/utils/formatClock'
+import UiHelp from '@/ui/UiHelp.vue'
+import UiTag from '@/ui/UiTag.vue'
 
 type Pair = [string | null, string | null]
 
@@ -56,9 +58,7 @@ function toggle(id: string, on: boolean) {
 
 <template>
   <div class="snap-list">
-    <p v-if="!items.length" class="snap-empty">
-      <span class="nl-help">{{ label('尚無快照', 'No snapshots yet') }}</span>
-    </p>
+    <UiHelp v-if="!items.length" class="snap-empty">{{ label('尚無快照', 'No snapshots yet') }}</UiHelp>
     <ol v-else class="snap-items" :aria-label="label('快照列表', 'Snapshot list')">
       <li
         v-for="item in items"
@@ -77,8 +77,8 @@ function toggle(id: string, on: boolean) {
         <button class="snap-item__select" type="button" @click="emit('select', item.id)">
           <span class="snap-item__line">
             <time class="snap-item__time" :datetime="new Date(item.createdAt).toISOString()">{{ stampOf(item.createdAt) }}</time>
-            <span v-if="item.merged" class="nl-tag">{{ label('已合併', 'Merged') }}</span>
-            <span v-if="item.manual" class="nl-tag">{{ label('手動', 'Manual') }}</span>
+            <UiTag v-if="item.merged">{{ label('已合併', 'Merged') }}</UiTag>
+            <UiTag v-if="item.manual">{{ label('手動', 'Manual') }}</UiTag>
           </span>
           <span class="snap-item__meta">
             {{ label('相對上一份', 'vs previous') }} · {{ signed(item.wordCountDelta) }} {{ label('字', 'words') }}
@@ -90,16 +90,17 @@ function toggle(id: string, on: boolean) {
 </template>
 
 <style scoped>
-.snap-list { display: grid; align-content: start; gap: var(--space-3); min-height: 0; }
+.snap-list { display: grid; align-content: start; gap: var(--cat-space-3); min-height: 0; }
 .snap-empty { margin: 0; }
-.snap-items { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
-.snap-item { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); border: 1px solid transparent; border-radius: var(--radius-md); }
-.snap-item[aria-current="true"] { outline: 2px solid var(--ink); outline-offset: -1px; }
+.snap-items { display: grid; gap: var(--cat-space-1); margin: 0; padding: 0; list-style: none; }
+.snap-item { display: flex; align-items: center; gap: var(--cat-space-2); padding: var(--cat-space-2); border: 1px solid transparent; border-radius: var(--cat-radius); }
+.snap-item[aria-current="true"] { background: var(--cat-sel); color: var(--cat-sel-ink); border-color: var(--cat-sel-ink); }
 .snap-item__pick { display: grid; flex: none; place-items: center; }
-.snap-item__pick input { width: 16px; height: 16px; margin: 0; accent-color: var(--ink); cursor: pointer; }
-.snap-item__pick input:focus-visible, .snap-item__select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.snap-item__select { display: grid; flex: 1; gap: 4px; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
-.snap-item__line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.snap-item__time { font-family: var(--font-mono); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; }
-.snap-item__meta { font-size: 12px; line-height: 16px; color: var(--ink-muted); }
+.snap-item__pick input { width: 16px; height: 16px; margin: 0; accent-color: var(--cat-ink); cursor: pointer; }
+.snap-item__pick input:focus-visible, .snap-item__select:focus-visible { outline: 2px solid var(--cat-focus); outline-offset: 2px; }
+.snap-item__select { display: grid; flex: 1; gap: var(--cat-space-1); min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.snap-item__line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cat-space-2); }
+.snap-item__time { font: 400 var(--cat-text-sm) / 1.4 var(--cat-font-mono); font-variant-numeric: tabular-nums; }
+.snap-item__meta { font: 400 var(--cat-text-sm) / 1.4 var(--cat-font-sans); color: var(--cat-sub); }
+.snap-item[aria-current="true"] .snap-item__meta { color: inherit; }
 </style>

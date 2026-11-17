@@ -96,7 +96,7 @@ describe('WriteHistoryView', () => {
     await mountAt()
     expect(document.querySelector('h1')?.textContent).toBe('場景 1.1')
     expect(list().props('items').map((item: SnapshotSummary) => item.id)).toEqual(['snap-3', 'snap-2', 'snap-1'])
-    expect(document.querySelector('.nl-tree__count')?.textContent).toBe('3')
+    expect(document.querySelector('.nl-history__count')?.textContent).toBe('3')
     expect(listSnapshots).toHaveBeenCalledWith('s1')
   })
 
@@ -186,8 +186,8 @@ describe('WriteHistoryView', () => {
   it('shows the empty state with the only primary button and nothing to restore', async () => {
     vi.mocked(listSnapshots).mockResolvedValue([])
     await mountAt()
-    expect(document.querySelector('.snap-empty, .nl-help')?.textContent).toContain('尚無快照')
-    expect(document.querySelectorAll('.nl-btn--primary')).toHaveLength(1)
+    expect(document.querySelector('.snap-empty')?.textContent).toContain('尚無快照')
+    expect(document.querySelectorAll('[data-ui="button:primary"]')).toHaveLength(1)
     expect(button('還原此份').disabled).toBe(true)
     expect(wrapper!.findComponent(SnapshotCompare).exists()).toBe(false)
   })
