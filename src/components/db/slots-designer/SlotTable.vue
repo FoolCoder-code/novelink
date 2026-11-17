@@ -150,9 +150,11 @@ defineExpose({ focusRow })
 /* Dashed outline so the overridden tag differs in shape, not only in text. */
 .st__origin--overridden { border-style: dashed; }
 .st__error { display: block; margin-top: 2px; color: var(--cat-danger); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-sans); }
-.st__options { opacity: 0.75; }
+.st__options { color: var(--cat-sub); }
+.st__row--selected .st__options { color: inherit; }
 .st__check { display: flex; }
-.st__dash { opacity: 0.5; }
+.st__dash { color: var(--cat-sub); }
+.st__row--selected .st__dash { color: inherit; }
 .st__kind { font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-mono); letter-spacing: 0.04em; }
 .st__move { display: flex; gap: var(--cat-space-1); justify-content: flex-end; }
 .st__kinds { display: grid; gap: var(--cat-space-2); }
