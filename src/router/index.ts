@@ -120,6 +120,10 @@ function dbRoutes(prefix: string): RouteRecordRaw[] {
           beforeEnter: () => firstTypeRedirect(prefix),
         },
         {
+          path: 'new-type',
+          component: () => import('@/views/db/NewTypeView.vue'),
+        },
+        {
           path: 'unknown-type',
           component: () => import('@/views/db/DbUnknownTypeView.vue'),
         },

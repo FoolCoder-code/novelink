@@ -10,7 +10,6 @@ import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import { useTypeHealthStore } from '@/stores/typeHealth'
-import NewTypeDialog from './NewTypeDialog.vue'
 import TypeSidebar from './TypeSidebar.vue'
 
 vi.mock('@/api/world')
@@ -210,28 +209,10 @@ describe('TypeSidebar', () => {
     expect(slots.attributes('aria-pressed')).toBe('false')
   })
 
-  it('opens the new-type dialog and closes it on close', async () => {
+  it('links the new-type button to the new-type page of the scope', async () => {
     const { wrapper } = await setup()
-    const dialog = () => wrapper.findComponent(NewTypeDialog)
-    expect(dialog().props('open')).toBe(false)
-    await wrapper.findAll('button').find((b) => b.text().includes('新增類型'))!.trigger('click')
-    expect(dialog().props('open')).toBe(true)
-    dialog().vm.$emit('close')
-    await flushPromises()
-    expect(dialog().props('open')).toBe(false)
-  })
-
-
-  it('refreshes and opens the new type when the dialog creates one', async () => {
-    vi.mocked(listTypes).mockResolvedValue([characters, factions])
-    vi.mocked(getTypeCounts).mockResolvedValue([])
-    const { wrapper, router, db } = await setup()
-    const refresh = vi.spyOn(db, 'refresh')
-    await wrapper.findAll('button').find((b) => b.text().includes('新增類型'))!.trigger('click')
-    wrapper.findComponent(NewTypeDialog).vm.$emit('created', 't-new')
-    await flushPromises()
-    expect(refresh).toHaveBeenCalledTimes(1)
-    expect(router.currentRoute.value.path).toBe('/db/t-new')
+    const link = wrapper.findAll('a').find((a) => a.text().includes('新增類型'))!
+    expect(link.attributes('href')).toBe('/db/new-type')
   })
 
   it('keeps the slots page when another type is clicked in the project scope', async () => {
@@ -264,15 +245,6 @@ describe('TypeSidebar', () => {
   it('leaves type links unchanged on the bare DB page', async () => {
     const { wrapper } = await setup('/db')
     expect(row(wrapper, 0).attributes('href')).toBe('/db/t-char')
-  })
-
-  it('sends a newly created type to its overview even from the slots page', async () => {
-    vi.mocked(listTypes).mockResolvedValue([characters, factions])
-    vi.mocked(getTypeCounts).mockResolvedValue([])
-    const { wrapper, router } = await setup('/db/t-char/slots')
-    wrapper.findComponent(NewTypeDialog).vm.$emit('created', 't-new')
-    await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/db/t-new')
   })
 })
 

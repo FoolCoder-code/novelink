@@ -76,6 +76,16 @@ export default {
         await ctx.sleep(300)
       })
       await ctx.check(`db-appearances@${label}`)
+      await ctx.step(`db: the new type page at ${label}px`, async () => {
+        await ctx.go('db/new-type')
+        await ctx.waitFor(async () => (await ctx.session.findAll('#nt-name')).length > 0, 'the new type page')
+        await ctx.session.execute(`[...document.querySelectorAll('[role="radio"]')].find((b) => b.textContent.includes('自訂'))?.click()`)
+        await ctx.sleep(300)
+        const seen = await ctx.session.execute(`return { shapes: document.querySelectorAll('[aria-labelledby="nt-shape"] [role="radio"]').length, colors: document.querySelectorAll('[aria-labelledby="nt-color"] [role="radio"]').length, picker: !!document.querySelector('[data-ui="color-input"]'), sidebar: !!document.querySelector('.dbs') }`)
+        if (seen.shapes !== 5 || seen.colors !== 6 || !seen.picker || !seen.sidebar) throw new Error(JSON.stringify(seen))
+        return JSON.stringify(seen)
+      })
+      await ctx.check(`db-new-type@${label}`)
       await ctx.go('db')
       await ctx.waitFor(async () => (await ctx.session.findAll('.dbs')).length > 0, 'the sidebar again')
       await ctx.step(`db: a context menu opens on a type row inside the window at ${label}px`, async () => {

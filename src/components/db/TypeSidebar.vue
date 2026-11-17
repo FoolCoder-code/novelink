@@ -3,7 +3,6 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { colorVar } from '@/db/entityVisual'
 import ContextMenu from '@/ui/UiContextMenu.vue'
-import NewTypeDialog from '@/components/db/NewTypeDialog.vue'
 import type { EffectiveType } from '@/api/world'
 import type { MenuItem } from '@/composables/menuModel'
 import { useTypeMenu } from '@/composables/useTypeMenu'
@@ -27,7 +26,6 @@ const route = useRoute()
 const router = useRouter()
 const label = useLabel()
 
-const dialogOpen = ref(false)
 const prefix = computed(() => (session.kind === 'group' ? '/group/db' : '/db'))
 const activeTypeId = computed(() => (typeof route.params.typeId === 'string' ? route.params.typeId : null))
 const activeType = computed(() => db.types.find((t) => t.entryType.id === activeTypeId.value) ?? null)
@@ -88,12 +86,6 @@ function inherited(t: EffectiveType): number {
 
 function isActive(t: EffectiveType): boolean {
   return activeTypeId.value === t.entryType.id
-}
-
-async function onCreated(typeId: string) {
-  dialogOpen.value = false
-  await db.refresh()
-  await router.push(typeBase(typeId))
 }
 
 function openMenu(type: EffectiveType, returnTo: HTMLElement, pointer?: { x: number; y: number }) {
@@ -213,7 +205,7 @@ function deleteActive() {
       </ul>
     </nav>
     <div class="dbs__foot">
-      <UiButton @click="dialogOpen = true">
+      <UiButton :to="`${prefix}/new-type`">
         <UiIcon name="plus" />
         {{ label('新增類型', 'New type') }}
       </UiButton>
@@ -225,7 +217,6 @@ function deleteActive() {
         {{ label('刪除類型', 'Delete type') }}
       </UiButton>
     </div>
-    <NewTypeDialog :open="dialogOpen" @close="dialogOpen = false" @created="onCreated" />
     <ContextMenu
       v-if="menu && menuItems.length > 0"
       :x="menu.x"
