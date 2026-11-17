@@ -153,18 +153,26 @@ describe('ProjectsView layout', () => {
       project({ id: 'b', name: '鐘樓遺事', lastOpened: now - 1000 }),
     ])
     expect(names(wrapper)).toEqual(['鐘樓遺事', '潮間帶'])
-    await wrapper.findAll('.nl-vb__menu')[1].trigger('click')
-    expect(wrapper.findAll('.nl-vb__menu')[1].text()).toBe('排序：名稱 Sort: name')
+    await wrapper.get('select[aria-label="排序 Sort"]').setValue('name')
+    expect((wrapper.get('select[aria-label="排序 Sort"]').element as HTMLSelectElement).value).toBe('name')
     expect(names(wrapper)).toEqual(['潮間帶', '鐘樓遺事'])
   })
 
   it('shows a flat list when grouping is off', async () => {
     const { wrapper } = await mountView()
-    await wrapper.findAll('.nl-vb__menu')[0].trigger('click')
-    expect(wrapper.findAll('.nl-vb__menu')[0].text()).toBe('分組：無 Group: none')
+    await wrapper.get('select[aria-label="分組 Group"]').setValue('none')
+    expect((wrapper.get('select[aria-label="分組 Group"]').element as HTMLSelectElement).value).toBe('none')
     expect(wrapper.find('[aria-label="灰港宇宙"]').exists()).toBe(false)
     expect(wrapper.find('[aria-labelledby="pv-ungrouped"]').exists()).toBe(false)
     expect(names(wrapper)).toContain('潮間帶')
+  })
+
+  it('switches between cards and a list with the view tabs', async () => {
+    const { wrapper } = await mountView()
+    expect(wrapper.find('.pv__list.cards').exists()).toBe(true)
+    await wrapper.get('[role="tab"][aria-label="清單 List"], [role="tab"]:nth-of-type(2)').trigger('click')
+    expect(wrapper.find('.pv__list.list').exists()).toBe(true)
+    expect(wrapper.find('.pv__list.cards').exists()).toBe(false)
   })
 
   it('shows the empty state when there are no projects and no groups', async () => {
@@ -191,13 +199,13 @@ describe('ProjectsView layout', () => {
 
   it('renders exactly one primary button', async () => {
     const { wrapper } = await mountView()
-    expect(wrapper.findAll('.nl-btn--primary')).toHaveLength(1)
+    expect(wrapper.findAll('[data-ui="button:primary"]')).toHaveLength(1)
   })
 
   it('opens the new project dialog from the New button', async () => {
     const { wrapper } = await mountView()
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
-    await wrapper.get('.nl-btn--primary').trigger('click')
+    await wrapper.get('[data-ui="button:primary"]').trigger('click')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
   })
 
@@ -205,36 +213,34 @@ describe('ProjectsView layout', () => {
     const { wrapper } = await mountView()
     useSessionStore().info = { kind: 'project', path: '/p/p2', id: 'p2', name: '潮間帶', groupStatus: 'none', groupId: null, groupFolder: null }
     await flushPromises()
-    const dots = wrapper.findAll('.pc__cover--open')
+    const dots = wrapper.findAll('article [data-ui="status"][data-state="open"]')
     expect(dots).toHaveLength(1)
     expect(dots[0].element.closest('article')?.textContent).toContain('潮間帶')
   })
 
-  it('shows the legend beside the search with a real dot for each state', async () => {
+  it('shows the legend beside the search with the same mark for each state as the cards', async () => {
     const { wrapper } = await mountView()
     const items = wrapper.findAll('.pv__legend-item')
     expect(items.map((item) => item.text())).toEqual(['使用中 In use', '未開啟 Not open', '找不到 Missing'])
-    expect(items[0].get('.pv__dot').classes()).toEqual(['pv__dot', 'pv__dot--open'])
-    expect(items[1].get('.pv__dot').classes()).toEqual(['pv__dot'])
-    expect(items[2].get('.pv__dot').classes()).toEqual(['pv__dot', 'pv__dot--missing'])
+    expect(items.map((item) => item.get('[data-ui="status"]').attributes('data-state'))).toEqual(['open', 'closed', 'missing'])
     expect(wrapper.get('.pv__find').find('.pv__search').exists()).toBe(true)
     expect(wrapper.get('.pv__find').find('.pv__legend').exists()).toBe(true)
   })
 
-  it('colors a group icon green when the open project belongs to that group', async () => {
+  it('shows a group as in use when the open project belongs to that group', async () => {
     const { wrapper } = await mountView()
-    const group = () => wrapper.get('section[aria-label="灰港宇宙"] .gh__icon')
-    expect(group().classes()).toContain('gh__icon--closed')
+    const group = () => wrapper.get('section[aria-label="灰港宇宙"] [data-ui="status"]')
+    expect(group().attributes('data-state')).toBe('closed')
     useSessionStore().info = { kind: 'project', path: '/p/p1', id: 'p1', name: '灰港之夜', groupStatus: 'attached', groupId: 'g1', groupFolder: '/g/world' }
     await flushPromises()
-    expect(group().classes()).toContain('gh__icon--open')
+    expect(group().attributes('data-state')).toBe('open')
   })
 
-  it('colors a group icon green when the open session is that group', async () => {
+  it('shows a group as in use when the open session is that group', async () => {
     const { wrapper } = await mountView()
     useSessionStore().info = { kind: 'group', path: '/g/world', id: 'g1', name: '灰港宇宙', groupStatus: null, groupId: null, groupFolder: null }
     await flushPromises()
-    expect(wrapper.get('section[aria-label="灰港宇宙"] .gh__icon').classes()).toContain('gh__icon--open')
+    expect(wrapper.get('section[aria-label="灰港宇宙"] [data-ui="status"]').attributes('data-state')).toBe('open')
   })
 })
 
@@ -378,8 +384,7 @@ describe('ProjectsView flows', () => {
     const missing = project({ id: 'm1', name: '失蹤的稿', missing: true })
     const { wrapper, openProject, router } = await mountView([missing], [])
     expect(wrapper.get('.pc__title').text()).not.toContain('找不到')
-    const described = wrapper.get('.pc__cover button').attributes('aria-describedby')
-    expect(wrapper.get(`[id="${described}"]`).text()).toBe('找不到 Missing')
+    expect(wrapper.get('article [data-ui="status"]').attributes('aria-label')).toBe('找不到 Missing')
     expect(wrapper.find('button.pc__open').exists()).toBe(false)
 
     vi.mocked(pickFolder).mockResolvedValue('/moved')
@@ -404,7 +409,7 @@ describe('ProjectsView flows', () => {
   it('creates from the dialog without navigating or opening, then reloads the registry', async () => {
     const { wrapper, router, openProject, openGroup } = await mountView()
     vi.mocked(listRegistryProjects).mockClear()
-    await wrapper.get('.nl-btn--primary').trigger('click')
+    await wrapper.get('[data-ui="button:primary"]').trigger('click')
     await wrapper.get('[role="dialog"] button').trigger('click')
     await flushPromises()
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
@@ -471,7 +476,7 @@ describe('ProjectsView flows', () => {
     const { wrapper } = await mountView()
     const created: GroupRecord = { id: 'g2', path: '/g/new', name: '新群組', lastOpened: now, projectCount: 0, missing: false }
     vi.mocked(listRegistryGroups).mockResolvedValue([...groups, created])
-    await wrapper.get('.nl-btn--primary').trigger('click')
+    await wrapper.get('[data-ui="button:primary"]').trigger('click')
     await wrapper.get('[role="dialog"] button').trigger('click')
     await flushPromises()
     expect(wrapper.get('section[aria-label="新群組"]').text()).toContain('新群組')
@@ -684,7 +689,7 @@ describe('ProjectsView subfolder search', () => {
 
   it('keeps the search button secondary and the page to one primary button', async () => {
     const { wrapper } = await mountView()
-    expect(scanButton(wrapper).classes()).toContain('nl-btn--secondary')
-    expect(wrapper.findAll('.nl-btn--primary')).toHaveLength(1)
+    expect(scanButton(wrapper).attributes('data-ui')).toBe('button:secondary')
+    expect(wrapper.findAll('[data-ui="button:primary"]')).toHaveLength(1)
   })
 })

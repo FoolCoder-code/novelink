@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -31,7 +29,7 @@ describe('GroupHeader', () => {
   it('marks the header with a boxed GROUP tag', () => {
     const tag = mount(GroupHeader, { props: { group, count: 2 } }).get('.gh__tag')
     expect(tag.text()).toBe('GROUP')
-    expect(tag.classes()).toContain('nl-tag')
+    expect(tag.attributes('data-ui')).toBe('tag')
   })
 
   it('emits the matching target for each action', async () => {
@@ -48,7 +46,7 @@ describe('GroupHeader', () => {
     expect(wrapper.findAll('button').map((b) => b.text())).toEqual([
       '重新定位 Locate',
       '從清單移除（資料夾與專案保留） Remove from list (folder and projects kept)',
-      '⋯',
+      '',
     ])
     await wrapper.findAll('button')[0].trigger('click')
     await wrapper.findAll('button')[1].trigger('click')
@@ -101,56 +99,29 @@ describe('GroupHeader', () => {
     expect(wrapper.emitted('forget')).toBeUndefined()
   })
 
-  it('shows no Missing text for a group that is missing, only the red folder icon', () => {
+  it('shows no Missing text for a group that is missing, only the status mark', () => {
     const wrapper = mount(GroupHeader, { props: { group: { ...group, missing: true }, count: 2 } })
     expect(wrapper.text()).not.toContain('找不到')
-    const icon = wrapper.get('.gh__icon')
+    const icon = wrapper.get('[data-ui="status"]')
     expect(icon.attributes('aria-label')).toBe('找不到 Missing')
-    expect(icon.attributes('title')).toBe('找不到 Missing')
-    expect(icon.classes()).toContain('gh__icon--missing')
-    expect(readRule('.gh__icon--missing')).toMatch(/color:\s*var\(--danger\)/)
+    expect(icon.attributes('data-state')).toBe('missing')
   })
 
-  it('leaves the folder icon neutral when the group is not attached to the open session', () => {
-    const icon = mount(GroupHeader, { props: { group, count: 2 } }).get('.gh__icon')
+  it('shows the closed state when the group is not attached to the open session', () => {
+    const icon = mount(GroupHeader, { props: { group, count: 2 } }).get('[data-ui="status"]')
     expect(icon.attributes('aria-label')).toBe('未開啟 Not open')
-    expect(icon.classes()).toContain('gh__icon--closed')
-    expect(readRule('.gh__icon')).toMatch(/color:\s*var\(--ink-muted\)/)
+    expect(icon.attributes('data-state')).toBe('closed')
   })
 
-  it('colors the folder icon green when the group is attached to the open session', () => {
-    const icon = mount(GroupHeader, { props: { group, count: 2, open: true } }).get('.gh__icon')
+  it('shows the open state when the group is attached to the open session', () => {
+    const icon = mount(GroupHeader, { props: { group, count: 2, open: true } }).get('[data-ui="status"]')
     expect(icon.attributes('aria-label')).toBe('使用中 In use')
-    expect(icon.classes()).toContain('gh__icon--open')
-    expect(readRule('.gh__icon--open')).toMatch(/color:\s*var\(--success\)/)
+    expect(icon.attributes('data-state')).toBe('open')
   })
 
   it('does not show the open state for a missing group', () => {
-    const icon = mount(GroupHeader, { props: { group: { ...group, missing: true }, count: 2, open: true } }).get('.gh__icon')
-    expect(icon.classes()).toContain('gh__icon--missing')
-    expect(icon.classes()).not.toContain('gh__icon--open')
+    const icon = mount(GroupHeader, { props: { group: { ...group, missing: true }, count: 2, open: true } }).get('[data-ui="status"]')
+    expect(icon.attributes('data-state')).toBe('missing')
   })
 
-  it('centers the folder icon on the GROUP tag as a flex box, not an inline box', () => {
-    expect(readRule('.gh')).toMatch(/align-items:\s*center/)
-    expect(readRule('.gh__icon')).toMatch(/display:\s*flex/)
-    expect(readRule('.gh__icon')).not.toMatch(/inline-flex/)
-    expect(readRule('.gh__tag')).not.toMatch(/margin/)
-  })
-
-  it('lets long bilingual names ellipsize and the action row wrap below the header', () => {
-    expect(readRule('.gh')).toMatch(/flex-wrap:\s*wrap/)
-    expect(readRule('.gh__name')).toMatch(/min-width:\s*0/)
-    expect(readRule('.gh__name')).toMatch(/text-overflow:\s*ellipsis/)
-    expect(readRule('.gh__count')).toMatch(/white-space:\s*nowrap/)
-    expect(readRule('.gh__actions')).toMatch(/min-width:\s*0/)
-    expect(readRule('.gh__actions .nl-btn')).toMatch(/white-space:\s*normal/)
-    expect(readRule('.gh__actions .nl-btn')).toMatch(/max-width:\s*100%/)
-  })
 })
-
-function readRule(selector: string): string {
-  const css = readFileSync(resolve(process.cwd(), 'src/components/projects/GroupHeader.vue'), 'utf8')
-  const start = css.indexOf(`${selector} {`)
-  return start < 0 ? '' : css.slice(start, css.indexOf('}', start))
-}

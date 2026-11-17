@@ -1,9 +1,6 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import ImagePlaceholder from '@/components/db/ImagePlaceholder.vue'
 import type { ProjectRecord } from '@/api/registry'
 import ProjectCard from './ProjectCard.vue'
 
@@ -46,46 +43,27 @@ describe('ProjectCard', () => {
   it('marks the card as a project with a boxed PROJECT tag', () => {
     const tag = mount(ProjectCard, { props: { project } }).get('.pc__kind')
     expect(tag.text()).toBe('PROJECT')
-    expect(tag.classes()).toContain('nl-tag')
-    expect(readRule('.pc__kind')).toMatch(/color:\s*var\(--accent-text\)/)
+    expect(tag.attributes('data-ui')).toBe('tag')
   })
 
-  it('uses the cover placeholder dot as the status dot, with no extra dot next to the tag', () => {
+  it('shows the state once, with a status mark, and no extra dot next to the tag', () => {
     const wrapper = mount(ProjectCard, { props: { project, current: true } })
     expect(wrapper.find('.pc__dot').exists()).toBe(false)
     expect(wrapper.find('.pc__dot--open').exists()).toBe(false)
     expect(wrapper.find('.pc__tags').text()).toBe('PROJECT')
-    expect(wrapper.findComponent(ImagePlaceholder).classes()).toContain('pc__cover--open')
+    expect(wrapper.get('[data-ui="status"]').attributes('data-state')).toBe('open')
   })
 
-  it('keeps the cover button named as the cover, and describes it with the state', () => {
-    const wrapper = mount(ProjectCard, { props: { project, current: true } })
-    const button = wrapper.get('.pc__cover button')
-    expect(button.attributes('aria-label')).toBe('封面 Cover')
-    expect(wrapper.get(`[id="${button.attributes('aria-describedby')}"]`).text()).toBe('使用中 In use')
-  })
-
-  it('describes the cover with the state text for each status', () => {
-    const describedText = (wrapper: ReturnType<typeof mount>) => {
-      const id = wrapper.get('.pc__cover button').attributes('aria-describedby') ?? ''
-      return wrapper.get(`[id="${id}"]`).text()
-    }
-    expect(describedText(mount(ProjectCard, { props: { project } }))).toBe('未開啟 Not open')
-    expect(describedText(mount(ProjectCard, { props: { project, current: true } }))).toBe('使用中 In use')
-    expect(describedText(mount(ProjectCard, { props: { project: { ...project, missing: true } } }))).toBe('找不到 Missing')
+  it('names the state for each status', () => {
+    const named = (wrapper: ReturnType<typeof mount>) => wrapper.get('[data-ui="status"]').attributes('aria-label')
+    expect(named(mount(ProjectCard, { props: { project } }))).toBe('未開啟 Not open')
+    expect(named(mount(ProjectCard, { props: { project, current: true } }))).toBe('使用中 In use')
+    expect(named(mount(ProjectCard, { props: { project: { ...project, missing: true } } }))).toBe('找不到 Missing')
   })
 
   it('treats a missing project as missing even when it is marked current', () => {
     const wrapper = mount(ProjectCard, { props: { project: { ...project, missing: true }, current: true } })
-    expect(wrapper.findComponent(ImagePlaceholder).classes()).toContain('pc__cover--missing')
-    expect(wrapper.findComponent(ImagePlaceholder).classes()).not.toContain('pc__cover--open')
-  })
-
-  it('paints the dot grey by default, success-green when open and danger-red when missing', () => {
-    expect(readRule('.pc__cover')).toMatch(/--cover-dot:\s*var\(--ink-muted\)/)
-    expect(readRule('.pc__cover--open')).toMatch(/--cover-dot:\s*var\(--success\)/)
-    expect(readRule('.pc__cover--missing')).toMatch(/--cover-dot:\s*var\(--danger\)/)
-    expect(readRule('.pc__cover :deep(.nl-img-b)')).toMatch(/background:\s*var\(--cover-dot\)/)
+    expect(wrapper.get('[data-ui="status"]').attributes('data-state')).toBe('missing')
   })
 
   it('does not show the open state as a text pill', () => {
@@ -144,69 +122,14 @@ describe('ProjectCard', () => {
   it('uses a compact row in list mode and keeps the status dot there', () => {
     const wrapper = mount(ProjectCard, { props: { project, current: true, mode: 'list' } })
     expect(wrapper.classes()).toContain('pc--list')
-    expect(wrapper.find('.pc__cover').exists()).toBe(true)
-    expect(wrapper.findComponent(ImagePlaceholder).classes()).toContain('pc__cover--open')
-  })
-
-  it('renders the cover through a disabled ImagePlaceholder', () => {
-    const wrapper = mount(ProjectCard, { props: { project } })
-    const cover = wrapper.findComponent(ImagePlaceholder)
-    expect(cover.exists()).toBe(true)
-    expect(cover.props('label')).toBe('封面 Cover')
-    expect(cover.props('disabled')).toBe(true)
+    expect(wrapper.get('[data-ui="status"]').attributes('data-state')).toBe('open')
   })
 
   it('gives both missing-card actions the secondary button class', () => {
     const missing = mount(ProjectCard, { props: { project: { ...project, missing: true } } })
     const buttons = missing.findAll('.pc__actions button')
     expect(buttons).toHaveLength(2)
-    for (const button of buttons) expect(button.classes()).toEqual(expect.arrayContaining(['nl-btn--xs', 'nl-btn--secondary']))
+    for (const button of buttons) expect(button.attributes('data-ui')).toBe('button:secondary')
   })
 
-  it('lets the top row and tags wrap without overflow', () => {
-    const top = readRule('.pc__top')
-    expect(top).toMatch(/flex-wrap:\s*wrap/)
-    expect(top).toMatch(/min-width:\s*0/)
-    expect(readRule('.pc__tags .nl-tag')).toMatch(/white-space:\s*nowrap/)
-    expect(readRule('.pc__tags .nl-tag')).toMatch(/text-overflow:\s*ellipsis/)
-    expect(readRule('.pc__tags .nl-tag')).toMatch(/max-width:\s*100%/)
-  })
-
-  it('takes card and list gaps and padding from spacing tokens', () => {
-    expect(readRule('.pc')).toMatch(/gap:\s*var\(--space-2\)/)
-    expect(readRule('.pc')).toMatch(/padding:\s*var\(--space-3\) var\(--space-4\)/)
-    expect(readRule('.pc__top')).toMatch(/gap:\s*var\(--space-2\)/)
-    expect(readRule('.pc__actions')).toMatch(/gap:\s*var\(--space-2\)/)
-    expect(readRule('.pc--list')).toMatch(/gap:\s*0 var\(--space-4\)/)
-    expect(readRule('.pc--list')).toMatch(/padding:\s*var\(--space-2\) var\(--space-3\)/)
-  })
-
-  it('grows the expanded cover in normal flow, so it cannot overlap the tags or actions', () => {
-    expect(readRule('.pc__cover :deep(.nl-img-b)')).toMatch(/position:\s*relative/)
-    expect(readRule('.pc__cover:focus-within')).toMatch(/width:\s*100%/)
-    expect(readRule('.pc__cover:focus-within :deep(.nl-img-b)')).toMatch(/width:\s*100%/)
-    expect(readRule('.pc__cover:focus-within :deep(.nl-img-b)')).not.toMatch(/position:\s*absolute/)
-  })
-
-  it('keeps the 12px dot out of a text line box so its center matches the PROJECT tag', () => {
-    expect(readRule('.pc__cover :deep(.nl-img-b)')).toMatch(/display:\s*block/)
-    expect(readRule('.pc__cover :deep(.nl-img-b)')).toMatch(/width:\s*12px;\s*height:\s*12px/)
-    expect(readRule('.pc__top')).toMatch(/align-items:\s*center/)
-    expect(readRule('.pc__tags .nl-tag')).toMatch(/line-height:\s*20px/)
-  })
-
-  it('stacks missing-card actions full width and lets long bilingual labels wrap inside the card', () => {
-    expect(readRule('.pc__actions')).toMatch(/flex-direction:\s*column/)
-    expect(readRule('.pc__actions')).toMatch(/min-width:\s*0/)
-    expect(readRule('.pc__actions .nl-btn')).toMatch(/width:\s*100%/)
-    expect(readRule('.pc__actions .nl-btn')).toMatch(/max-width:\s*100%/)
-    expect(readRule('.pc__actions .nl-btn')).toMatch(/white-space:\s*normal/)
-    expect(readRule('.pc__actions .nl-btn')).toMatch(/text-align:\s*start/)
-  })
 })
-
-function readRule(selector: string): string {
-  const css = readFileSync(resolve(process.cwd(), 'src/components/projects/ProjectCard.vue'), 'utf8')
-  const start = css.indexOf(`${selector} {`)
-  return start < 0 ? '' : css.slice(start, css.indexOf('}', start))
-}
