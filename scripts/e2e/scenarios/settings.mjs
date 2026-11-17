@@ -2,7 +2,7 @@
 // interface scale is driven for real, since it zooms the whole page and the new design must follow it.
 // The page sits inside the old shell, so 960px is the narrowest it can be measured.
 const WIDTHS = [1400, 960]
-const TABS = ['general', 'appearance', 'keybinds'] // grows as the other tabs are moved to the shared set (tickets 08f and 08g)
+const TABS = ['general', 'appearance', 'editor', 'keybinds', 'files', 'developer', 'about', 'ai'] // 'presets' follows in ticket 08g
 
 const bigButton = (ctx) =>
   ctx.session.execute(`const b = document.querySelector('[data-ui^="button"]'); return b ? b.getBoundingClientRect().height : 0`)

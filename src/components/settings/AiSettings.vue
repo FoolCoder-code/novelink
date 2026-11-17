@@ -1,55 +1,28 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
-import SettingsCard from '@/components/settings/SettingsCard.vue'
+import { computed, ref } from 'vue'
 import { useLabel } from '@/i18n/label'
+import UiPanel from '@/ui/UiPanel.vue'
+import UiTabs from '@/ui/UiTabs.vue'
 
 type SubKey = 'advisor' | 'mcp'
 
 const label = useLabel()
 const active = ref<SubKey>('advisor')
-const tablist = ref<HTMLElement>()
 
 const subs = computed<{ key: SubKey; text: string }[]>(() => [
   { key: 'advisor', text: 'Advisor' },
   { key: 'mcp', text: 'MCP' },
 ])
-
-const keys: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }
-
-async function move(from: number, step: number) {
-  const next = (from + step + subs.value.length) % subs.value.length
-  active.value = subs.value[next]!.key
-  await nextTick()
-  tablist.value?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus()
-}
-
-function onKeydown(event: KeyboardEvent, index: number) {
-  const step = keys[event.key]
-  if (step === undefined) return
-  event.preventDefault()
-  void move(index, step)
-}
 </script>
 
 <template>
   <div class="nl-ai">
-    <div ref="tablist" class="nl-ai__tabs" role="tablist" :aria-label="label('AI 子分頁', 'AI sub-tabs')">
-      <button
-        v-for="(sub, index) in subs"
-        :id="`settings-ai-tab-${sub.key}`"
-        :key="sub.key"
-        type="button"
-        role="tab"
-        class="nl-ai__tab"
-        :aria-selected="active === sub.key"
-        :aria-controls="`settings-ai-panel-${sub.key}`"
-        :tabindex="active === sub.key ? 0 : -1"
-        @click="active = sub.key"
-        @keydown="onKeydown($event, index)"
-      >
-        {{ sub.text }}
-      </button>
-    </div>
+    <UiTabs
+      :model-value="active"
+      :tabs="subs.map((sub) => ({ id: sub.key, label: sub.text, domId: `settings-ai-tab-${sub.key}`, panel: `settings-ai-panel-${sub.key}` }))"
+      :label="label('AI 子分頁', 'AI sub-tabs')"
+      @update:model-value="active = $event as SubKey"
+    />
 
     <div
       id="settings-ai-panel-advisor"
@@ -58,12 +31,13 @@ function onKeydown(event: KeyboardEvent, index: number) {
       tabindex="0"
       aria-labelledby="settings-ai-tab-advisor"
     >
-      <SettingsCard
+      <UiPanel
         heading-id="settings-ai-advisor"
         title="Advisor"
         :subtitle="label('在寫作頁選取文字，送給遠端代理', 'Send selected writing text to a remote agent')"
-        not-active
-      />
+      >
+        <template #foot>{{ label('尚未啟用', 'Not active yet') }}</template>
+      </UiPanel>
     </div>
     <div
       id="settings-ai-panel-mcp"
@@ -72,46 +46,17 @@ function onKeydown(event: KeyboardEvent, index: number) {
       tabindex="0"
       aria-labelledby="settings-ai-tab-mcp"
     >
-      <SettingsCard
+      <UiPanel
         heading-id="settings-ai-mcp"
         title="MCP"
         :subtitle="label('把條目與關係開放給外部代理', 'Expose entries and relations to external agents')"
-        not-active
-      />
+      >
+        <template #foot>{{ label('尚未啟用', 'Not active yet') }}</template>
+      </UiPanel>
     </div>
   </div>
 </template>
 
 <style scoped>
-.nl-ai {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  max-width: 640px;
-}
-
-.nl-ai__tabs {
-  display: flex;
-  gap: 4px;
-}
-
-.nl-ai__tab {
-  height: 28px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: none;
-  font-size: 13px;
-  color: var(--ink);
-  cursor: pointer;
-}
-
-.nl-ai__tab[aria-selected='true'] {
-  background: var(--accent-tint);
-  color: var(--accent-text);
-}
-
-.nl-ai__tab:hover {
-  background: var(--surface-2);
-}
+.nl-ai { display: flex; flex-direction: column; gap: var(--cat-space-4); max-width: 640px; }
 </style>

@@ -37,7 +37,7 @@ function onKeydown(event: KeyboardEvent, from: number) {
 </script>
 
 <template>
-  <div class="ui-tabs" role="tablist" :aria-label="label" :aria-orientation="orientation === 'vertical' ? 'vertical' : undefined" :data-orientation="orientation" data-ui="tabs">
+  <div class="ui-tabs" role="tablist" :aria-label="label" :aria-orientation="orientation === 'vertical' ? 'vertical' : undefined" :data-orientation="orientation" data-ui="tabs" data-ui-flow>
     <button
       v-for="(tab, index) in tabs"
       :id="tab.domId"

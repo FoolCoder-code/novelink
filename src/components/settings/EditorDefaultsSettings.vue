@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import SettingsCard from '@/components/settings/SettingsCard.vue'
 import { useLabel } from '@/i18n/label'
 import {
   AUTOSAVE_SECONDS,
@@ -10,6 +9,12 @@ import {
   useEditorDefaultsStore,
 } from '@/stores/editorDefaults'
 import { useToastStore } from '@/stores/toast'
+import UiField from '@/ui/UiField.vue'
+import UiInput from '@/ui/UiInput.vue'
+import UiPanel from '@/ui/UiPanel.vue'
+import UiSelect from '@/ui/UiSelect.vue'
+import UiStack from '@/ui/UiStack.vue'
+import UiSwitchRow from '@/ui/UiSwitchRow.vue'
 
 const editor = useEditorDefaultsStore()
 const toast = useToastStore()
@@ -50,13 +55,13 @@ function commitLineHeight() {
   return editor.setLineHeight(value)
 }
 
-function onAutosaveChange(event: Event) {
-  const value = Number((event.target as HTMLSelectElement).value) as AutosaveSeconds
+function onAutosaveChange(text: string) {
+  const value = Number(text) as AutosaveSeconds
   return editor.setAutosave(value)
 }
 
-function onSpellLanguageChange(event: Event) {
-  return editor.setSpellLanguage((event.target as HTMLSelectElement).value as SpellLanguage)
+function onSpellLanguageChange(value: string) {
+  return editor.setSpellLanguage(value as SpellLanguage)
 }
 
 function toggleParagraphIndent() {
@@ -69,83 +74,60 @@ function toggleSpellcheck() {
 </script>
 
 <template>
-  <SettingsCard
+  <UiPanel
     heading-id="settings-editor-defaults"
     :title="label('編輯器預設', 'Editor defaults')"
     :subtitle="label('新專案的預設值，可在專案內覆寫', 'Defaults for new projects. Each project can override them')"
-    not-active
   >
-    <div class="nl-editor-defaults__field" :class="{ 'nl-field--error': lineHeightInvalid }">
-      <label for="editor-line-height" class="nl-label">{{ label('行高', 'Line height') }}</label>
-      <input
-        id="editor-line-height"
-        v-model="lineHeightText"
-        type="number"
-        class="nl-input"
-        :min="LINE_HEIGHT_RANGE.min"
-        :max="LINE_HEIGHT_RANGE.max"
-        :aria-invalid="lineHeightInvalid"
-        @change="commitLineHeight"
-      />
-    </div>
+    <div class="nl-editor-defaults__stack">
+      <UiStack>
+        <UiField :label="label('行高', 'Line height')" for="editor-line-height" :invalid="lineHeightInvalid">
+          <UiInput
+            id="editor-line-height"
+            v-model="lineHeightText"
+            type="number"
+            :min="LINE_HEIGHT_RANGE.min"
+            :max="LINE_HEIGHT_RANGE.max"
+            :invalid="lineHeightInvalid"
+            @change="commitLineHeight"
+          />
+        </UiField>
 
-    <div class="nl-switch">
-      <label for="editor-paragraph-indent" class="nl-editor-defaults__label">
-        {{ label('段落首行縮排', 'Paragraph first-line indent') }}
-      </label>
-      <button
-        id="editor-paragraph-indent"
-        type="button"
-        role="switch"
-        class="nl-switch__track"
-        :aria-checked="editor.paragraphIndent"
-        @click="toggleParagraphIndent"
-      />
-    </div>
+        <UiSwitchRow
+          id="editor-paragraph-indent"
+          :label="label('段落首行縮排', 'Paragraph first-line indent')"
+          :model-value="editor.paragraphIndent"
+          @update:model-value="toggleParagraphIndent"
+        />
 
-    <div class="nl-editor-defaults__field">
-      <label for="editor-autosave" class="nl-label">{{ label('自動儲存', 'Autosave') }}</label>
-      <select id="editor-autosave" :value="editor.autosave" class="nl-input" @change="onAutosaveChange">
-        <option v-for="option in autosaveOptions" :key="option.value" :value="option.value">
-          {{ option.text }}
-        </option>
-      </select>
-    </div>
+        <UiField :label="label('自動儲存', 'Autosave')" for="editor-autosave">
+          <UiSelect id="editor-autosave" :model-value="String(editor.autosave)" @update:model-value="onAutosaveChange">
+            <option v-for="option in autosaveOptions" :key="option.value" :value="option.value">
+              {{ option.text }}
+            </option>
+          </UiSelect>
+        </UiField>
 
-    <div class="nl-switch">
-      <label for="editor-spellcheck" class="nl-editor-defaults__label">
-        {{ label('啟用拼字檢查', 'Enable spell check') }}
-      </label>
-      <button
-        id="editor-spellcheck"
-        type="button"
-        role="switch"
-        class="nl-switch__track"
-        :aria-checked="editor.spellcheck"
-        @click="toggleSpellcheck"
-      />
-    </div>
+        <UiSwitchRow
+          id="editor-spellcheck"
+          :label="label('啟用拼字檢查', 'Enable spell check')"
+          :model-value="editor.spellcheck"
+          @update:model-value="toggleSpellcheck"
+        />
 
-    <div class="nl-editor-defaults__field">
-      <label for="editor-spell-language" class="nl-label">{{ label('檢查語言', 'Spell check language') }}</label>
-      <select id="editor-spell-language" :value="editor.spellLanguage" class="nl-input" @change="onSpellLanguageChange">
-        <option v-for="option in spellOptions" :key="option.value" :value="option.value">
-          {{ option.text }}
-        </option>
-      </select>
+        <UiField :label="label('檢查語言', 'Spell check language')" for="editor-spell-language">
+          <UiSelect id="editor-spell-language" :model-value="editor.spellLanguage" @update:model-value="onSpellLanguageChange">
+            <option v-for="option in spellOptions" :key="option.value" :value="option.value">
+              {{ option.text }}
+            </option>
+          </UiSelect>
+        </UiField>
+      </UiStack>
     </div>
-  </SettingsCard>
+    <template #foot>{{ label('尚未啟用', 'Not active yet') }}</template>
+  </UiPanel>
 </template>
 
 <style scoped>
-.nl-editor-defaults__field {
-  display: grid;
-  gap: 6px;
-  max-width: 280px;
-}
-
-.nl-editor-defaults__label {
-  color: var(--ink);
-  cursor: pointer;
-}
+.nl-editor-defaults__stack { max-width: 360px; }
 </style>

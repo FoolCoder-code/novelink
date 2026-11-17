@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useLabel } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
+import UiButton from '@/ui/UiButton.vue'
+import UiPanel from '@/ui/UiPanel.vue'
 
 const LOG_PATH_WINDOWS = '%LOCALAPPDATA%\\app.novelink.desktop\\logs\\novelink.log'
 const LOG_PATH_OTHER = '~/.local/share/app.novelink.desktop/logs/novelink.log'
@@ -20,37 +22,17 @@ async function copyPath() {
 </script>
 
 <template>
-  <section class="nl-developer" aria-labelledby="settings-log">
-    <h2 id="settings-log" class="nl-developer__heading">{{ label('日誌檔', 'Log file') }}</h2>
-    <p class="nl-developer__path">{{ logPath }}</p>
-    <div>
-      <button type="button" class="nl-btn nl-btn--secondary" @click="copyPath">
-        {{ label('複製路徑', 'Copy path') }}
-      </button>
+  <UiPanel heading-id="settings-log" :title="label('日誌檔', 'Log file')">
+    <div class="nl-developer">
+      <p class="nl-developer__path">{{ logPath }}</p>
+      <div>
+        <UiButton @click="copyPath">{{ label('複製路徑', 'Copy path') }}</UiButton>
+      </div>
     </div>
-  </section>
+  </UiPanel>
 </template>
 
 <style scoped>
-.nl-developer {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.nl-developer__heading {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.nl-developer__path {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 16px;
-  color: var(--ink);
-  word-break: break-all;
-}
+.nl-developer { display: flex; flex-direction: column; gap: var(--cat-space-3); }
+.nl-developer__path { margin: 0; font: 400 var(--cat-text-sm) / 1.5 var(--cat-font-mono); word-break: break-all; }
 </style>
