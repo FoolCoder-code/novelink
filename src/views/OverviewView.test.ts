@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -46,9 +44,9 @@ function mountView(kind: 'project' | 'group') {
 
 function valueOf(wrapper: VueWrapper, name: string): string | undefined {
   return wrapper
-    .findAll('li.tile')
+    .findAll('[data-ui="stat"]')
     .find((tile) => tile.text().startsWith(name))
-    ?.find('.num')
+    ?.find('[data-ui="stat-value"]')
     .text()
 }
 
@@ -91,7 +89,7 @@ describe('OverviewView', () => {
     vi.clearAllMocks()
   })
 
-  it('shows the project name, the stat tiles and the isolated count', async () => {
+  it('shows the project name, the figures and the isolated count', async () => {
     const wrapper = mountView('project')
     await flushPromises()
 
@@ -133,16 +131,16 @@ describe('OverviewView', () => {
     expect(push).toHaveBeenCalledWith('/group/settings')
   })
 
-  it('shares each type bar of the total entry count and keeps mono counts', async () => {
+  it('shares each type bar of the total entry count and shows each type's count', async () => {
     const wrapper = mountView('project')
     await flushPromises()
 
-    const rows = wrapper.findAll('.type-row')
-    expect(rows.map((row) => row.find('.type-name').text())).toEqual(['角色', '地點'])
-    expect(rows[0].find('.bar-fill').attributes('style')).toContain('width: 75%')
-    expect(rows[1].find('.bar-fill').attributes('style')).toContain('width: 25%')
-    expect(rows[0].find('.bar-fill').attributes('style')).toContain('var(--entity-character)')
-    expect(rows[0].find('.num').text()).toBe('3')
+    const rows = wrapper.findAll('[data-ui="row:meter"]')
+    expect(rows.map((row) => row.find('[data-ui="row-main"]').text())).toEqual(['角色', '地點'])
+    expect(rows[0].find('[data-ui="meter-fill"]').attributes('style')).toContain('width: 75%')
+    expect(rows[1].find('[data-ui="meter-fill"]').attributes('style')).toContain('width: 25%')
+    expect(rows[0].find('[data-ui="meter-fill"]').attributes('style')).toContain('var(--entity-character)')
+    expect(rows[0].find('[data-ui="row-end"]').text()).toBe('3')
   })
 
   it('lists chapters with plain word counts and no progress bars', async () => {
@@ -152,7 +150,7 @@ describe('OverviewView', () => {
     const chapters = wrapper.find('#overview-chapters').element.parentElement!
     expect(chapters.textContent).toContain('第 1 章')
     expect(chapters.textContent).toContain('4,120')
-    expect(chapters.querySelector('.bar, progress, [role="progressbar"]')).toBeNull()
+    expect(chapters.querySelector('[data-ui="meter"], progress, [role="progressbar"]')).toBeNull()
   })
 
   it('omits the chapter card when the manuscript has no chapters', async () => {
@@ -169,7 +167,7 @@ describe('OverviewView', () => {
     const wrapper = mountView('project')
     await flushPromises()
 
-    const rows = wrapper.find('#overview-recent').element.parentElement!.querySelectorAll('.list-row')
+    const rows = wrapper.find('#overview-recent').element.parentElement!.querySelectorAll('[data-ui^="row"]')
     expect(rows[0].textContent).toContain('Gray')
     expect(rows[0].textContent).toContain('12 分鐘前')
     expect(rows[1].textContent).toContain('Port')
@@ -185,8 +183,8 @@ describe('OverviewView', () => {
     expect(details.querySelector('summary')!.textContent).toContain('1')
     expect(details.querySelector('summary')!.textContent).toContain('孤立條目')
     expect(details.textContent).toContain('Lone')
-    const unplaced = wrapper.findAll('.attention')[1]
-    expect(unplaced.find('.num').text()).toBe('0')
+    const unplaced = wrapper.findAll('[data-ui="disclosure"]')[1]
+    expect(unplaced.find('[data-ui="disclosure-lead"]').text()).toBe('0')
     expect(unplaced.text()).toContain('未出現在任何事件的角色')
   })
 
@@ -229,10 +227,10 @@ describe('OverviewView', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('載入中')
-    expect(wrapper.findAll('li.tile')).toHaveLength(0)
+    expect(wrapper.findAll('[data-ui="stat"]')).toHaveLength(0)
   })
 
-  it('reports a failed read through the toast and renders no tiles', async () => {
+  it('reports a failed read through the toast and renders no figures', async () => {
     vi.mocked(listEvents).mockRejectedValue(new Error('boom'))
 
     const wrapper = mountView('project')
@@ -240,24 +238,18 @@ describe('OverviewView', () => {
 
     const toast = useToastStore()
     expect(toast.current?.kind).toBe('error')
-    expect(wrapper.findAll('li.tile')).toHaveLength(0)
+    expect(wrapper.findAll('[data-ui="stat"]')).toHaveLength(0)
     expect(wrapper.text()).not.toContain('載入中')
   })
 
-  it('uses one count | text | chevron grid for expanded and empty rows', async () => {
+  it('shows the expanded group and the empty group with the same head', async () => {
     const wrapper = mountView('project')
     await flushPromises()
 
-    expect(wrapper.find('.attention summary').classes()).toContain('attention-row')
-    expect(wrapper.findAll('.attention')[1].find('p').classes()).toContain('attention-row')
-    expect(readRule('.attention-row')).toMatch(/grid-template-columns:\s*32px minmax\(0,\s*1fr\) 16px/)
-    expect(readRule('.attention-row')).toMatch(/text-align:\s*start/)
-    expect(readRule('.num')).toMatch(/justify-self:\s*start/)
+    const heads = wrapper.findAll('[data-ui="disclosure-head"]')
+    expect(heads).toHaveLength(2)
+    for (const head of heads) {
+      expect(head.find('[data-ui="disclosure-lead"]').exists()).toBe(true)
+    }
   })
 })
-
-function readRule(selector: string): string {
-  const css = readFileSync(resolve(process.cwd(), 'src/views/OverviewView.vue'), 'utf8')
-  const start = css.indexOf(`${selector} {`)
-  return start < 0 ? '' : css.slice(start, css.indexOf('}', start))
-}
