@@ -193,24 +193,7 @@ defineExpose({ settle })
 </template>
 
 <style scoped>
-.nl-scene {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 640px;
-  min-height: 100%;
-  margin: 0 auto;
-  font-family: var(--font-serif);
-  color: var(--ink);
-}
-
-.nl-scene__title {
-  margin: 0 0 24px;
-  font-size: 28px;
-  line-height: 38px;
-  font-weight: 600;
-}
-
-.nl-scene__page {
-  min-height: 100%;
-}
+.nl-scene { box-sizing: border-box; width: 100%; max-width: 640px; min-height: 100%; margin: 0 auto; font-family: var(--cat-font-serif); color: var(--cat-ink); }
+.nl-scene__title { margin: 0 0 var(--cat-space-5); font-size: 28px; line-height: 38px; font-weight: 700; }
+.nl-scene__page { min-height: 100%; }
 </style>

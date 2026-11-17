@@ -17,7 +17,6 @@ describe('LongTextField', () => {
   it('renders a textarea with at least three rows', () => {
     const wrapper = mountField({ modelValue: '第一行\n第二行' })
     const area = wrapper.find('textarea')
-    expect(area.classes()).toContain('nl-input')
     expect(Number(area.attributes('rows'))).toBeGreaterThanOrEqual(3)
     expect(area.element.value).toBe('第一行\n第二行')
   })

@@ -3,6 +3,8 @@
 :root {
   --cat-font-sans: "Noto Sans TC", sans-serif;
   --cat-font-mono: "Departure Mono", monospace;
+  /* The writing surface keeps its serif. */
+  --cat-font-serif: "Noto Serif TC", serif;
   --cat-space-1: 4px;
   --cat-space-2: 8px;
   --cat-space-3: 12px;

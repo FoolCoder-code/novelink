@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
-import { History, Pencil } from 'lucide-vue-next'
 import {
   createManuscriptNode,
   deleteManuscriptNode,
@@ -28,6 +27,9 @@ import { usePageStatusStore } from '@/stores/pageStatus'
 import { useToastStore } from '@/stores/toast'
 import { formatCount } from '@/utils/manuscriptText'
 import type { TextCounts } from '@/write/wordCount'
+import UiButton from '@/ui/UiButton.vue'
+import UiChoice from '@/ui/UiChoice.vue'
+import UiIcon from '@/ui/UiIcon.vue'
 
 const label = useLabel()
 const tree = ref<InstanceType<typeof ChapterTree> | null>(null)
@@ -300,7 +302,7 @@ async function move(id: string, delta: number) {
 
   <section class="nl-write" :inert="focusing" :aria-label="label('寫作', 'Writing')">
     <div v-if="isEmpty" class="nl-write__empty">
-      <span class="nl-write__tile" aria-hidden="true"><Pencil /></span>
+      <span class="nl-write__tile"><UiIcon name="pencil" :size="20" /></span>
       <h2 class="nl-write__empty-title">{{ label('從第一個場景開始', 'Start with the first scene') }}</h2>
       <p class="nl-write__empty-text">
         {{
@@ -310,9 +312,7 @@ async function move(id: string, delta: number) {
           )
         }}
       </p>
-      <button type="button" class="nl-btn nl-btn--primary" aria-haspopup="menu" @click="openTreeCreate">
-        {{ label('新增章節', 'New chapter') }}
-      </button>
+      <UiButton variant="primary" aria-haspopup="menu" @click="openTreeCreate">{{ label('新增章節', 'New chapter') }}</UiButton>
     </div>
 
     <template v-else-if="scene">
@@ -324,23 +324,16 @@ async function move(id: string, delta: number) {
           </li>
         </ol>
         <div class="nl-write__tools">
-          <button type="button" class="nl-btn nl-btn--secondary nl-btn--sm" @click="openHistory">
-            <History :size="14" aria-hidden="true" />
+          <UiButton @click="openHistory">
+            <UiIcon name="clock" :size="14" />
             {{ label('版本歷程', 'History') }}
-          </button>
-          <div class="nl-seg" role="radiogroup" :aria-label="label('檢視模式', 'View mode')">
-            <button
-              v-for="option in modes"
-              :key="option.id"
-              type="button"
-              role="radio"
-              class="nl-seg__item"
-              :aria-checked="mode === option.id ? 'true' : 'false'"
-              @click="setMode(option.id)"
-            >
-              {{ option.name }}
-            </button>
-          </div>
+          </UiButton>
+          <UiChoice
+            :model-value="mode"
+            :options="modes.map((option) => ({ value: option.id, label: option.name }))"
+            :label="label('檢視模式', 'View mode')"
+            @update:model-value="setMode($event as ViewMode)"
+          />
         </div>
       </header>
 
@@ -367,121 +360,17 @@ async function move(id: string, delta: number) {
 </template>
 
 <style scoped>
-.nl-write {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  font-family: var(--font-sans);
-  color: var(--ink);
-}
-
-.nl-write__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  height: 48px;
-  padding: 0 24px;
-  border-bottom: 1px solid var(--border);
-}
-
-.nl-write__crumbs {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  overflow: hidden;
-  font-size: 13px;
-  color: var(--ink-muted);
-  white-space: nowrap;
-}
-
-.nl-write__crumbs li {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.nl-write__crumbs li:last-child {
-  color: var(--ink);
-}
-
-.nl-write__tools {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.nl-write__body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 48px 24px;
-}
-
-.nl-write__hint {
-  margin: auto;
-  color: var(--ink-muted);
-  font-size: 13px;
-}
-
-.nl-write__empty {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 24px;
-  text-align: center;
-}
-
-.nl-write__tile {
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  margin-bottom: 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface-0);
-  color: var(--ink-muted);
-}
-
-.nl-write__tile svg {
-  width: 20px;
-  height: 20px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.nl-write__empty-title {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.nl-write__empty-text {
-  max-width: 360px;
-  margin: 0 0 8px;
-  font-size: 13px;
-  line-height: 22px;
-  color: var(--ink-muted);
-}
-
-.nl-write__sep {
-  margin-right: 6px;
-  color: var(--ink-disabled);
-}
-
-.nl-write .nl-seg__item:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
+.nl-write { display: flex; flex-direction: column; height: 100%; min-height: 0; font-family: var(--cat-font-sans); color: var(--cat-ink); }
+.nl-write__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--cat-space-4); min-height: 48px; padding: var(--cat-space-1) var(--cat-space-5); border-bottom: 1px solid var(--cat-line); }
+.nl-write__crumbs { display: flex; align-items: center; gap: var(--cat-space-2); min-width: 0; margin: 0; padding: 0; list-style: none; overflow: hidden; font: 400 var(--cat-text-md) / 1.3 var(--cat-font-sans); color: var(--cat-sub); white-space: nowrap; }
+.nl-write__crumbs li { overflow: hidden; text-overflow: ellipsis; }
+.nl-write__crumbs li:last-child { color: var(--cat-ink); }
+.nl-write__tools { display: flex; align-items: center; gap: var(--cat-space-2); }
+.nl-write__body { flex: 1; min-height: 0; overflow-y: auto; padding: 48px var(--cat-space-5); }
+.nl-write__hint { margin: auto; color: var(--cat-sub); font: 400 var(--cat-text-md) / 1.4 var(--cat-font-sans); }
+.nl-write__empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: var(--cat-space-2); padding: var(--cat-space-5); text-align: center; }
+.nl-write__tile { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: var(--cat-space-2); border: 1px solid var(--cat-ink); border-radius: var(--cat-radius); background: var(--cat-panel); color: var(--cat-sub); }
+.nl-write__empty-title { margin: 0; font: 700 18px / 1.3 var(--cat-font-sans); }
+.nl-write__empty-text { max-width: 360px; margin: 0 0 var(--cat-space-2); font: 400 var(--cat-text-md) / 1.6 var(--cat-font-sans); color: var(--cat-sub); }
+.nl-write__sep { margin-right: var(--cat-space-2); color: var(--cat-sub); }
 </style>

@@ -28,30 +28,7 @@ const label = useLabel()
 </template>
 
 <style scoped>
-.nl-wordbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  padding: 0 24px;
-  border-top: 1px solid var(--border);
-  background: var(--surface-0);
-  color: var(--ink-muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 16px;
-  white-space: nowrap;
-}
-
-.nl-wordbar__num {
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-
-.nl-wordbar__all {
-  margin-left: 4px;
-  font-size: 11px;
-  color: var(--ink-muted);
-  font-variant-numeric: tabular-nums;
-}
+.nl-wordbar { display: flex; align-items: center; gap: var(--cat-space-2); min-height: 32px; padding: 0 var(--cat-space-5); border-top: 1px solid var(--cat-line); background: var(--cat-bg); color: var(--cat-sub); font: 400 var(--cat-text-sm) / 1.4 var(--cat-font-mono); white-space: nowrap; }
+.nl-wordbar__num { color: var(--cat-ink); font-variant-numeric: tabular-nums; }
+.nl-wordbar__all { margin-left: var(--cat-space-1); font-size: var(--cat-text-sm); color: var(--cat-sub); font-variant-numeric: tabular-nums; }
 </style>

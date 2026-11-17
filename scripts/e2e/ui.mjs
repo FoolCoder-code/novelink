@@ -10,6 +10,7 @@ import projects from './scenarios/projects.mjs'
 import settings from './scenarios/settings.mjs'
 import settingsScopes from './scenarios/settings-scopes.mjs'
 import shell from './scenarios/shell.mjs'
+import write from './scenarios/write.mjs'
 import { devConfigPatch } from '../../src/e2e/devConfig.ts'
 import { openSession } from './webdriver.mjs'
 import { createContext } from './ui-context.mjs'
@@ -18,7 +19,7 @@ import gallery from './scenarios/gallery.mjs'
 import pages from './scenarios/pages.mjs'
 import { exitCodeFor, renderSummary, summarize } from '../../src/e2e/report.ts'
 
-const SCENARIOS = [pages, gallery, shell, projects, db, settings, settingsScopes]
+const SCENARIOS = [pages, gallery, shell, projects, db, write, settings, settingsScopes]
 // The test window may go narrower than the product's own minimum, so narrow layouts can be driven. The product's minimum is untouched.
 const TEST_MIN_WIDTH = 480
 const outDir = join(OUT, 'ui')

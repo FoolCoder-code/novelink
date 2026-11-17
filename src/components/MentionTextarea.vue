@@ -424,7 +424,7 @@ onBeforeUnmount(() => {
       :id="inputId"
       :aria-label="ariaLabel"
       ref="area"
-      class="nl-input nl-textarea"
+      class="mt-area"
       rows="3"
       role="combobox"
       aria-autocomplete="list"
@@ -489,11 +489,15 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .mt-field { position: relative; }
-.mt-field:not(.is-editing) .nl-input.nl-textarea { pointer-events: none; }
+.mt-field:not(.is-editing) .mt-area { pointer-events: none; }
 .mt-field:not(.is-editing) .mt-mirror { pointer-events: auto; overflow-y: auto; cursor: text; }
 .mt-field.is-editing .mt-mirror { visibility: hidden; }
-.mt-field.is-editing .nl-input.nl-textarea { color: var(--ink); }
-.nl-input.nl-textarea {
+.mt-field.is-editing .mt-area { color: var(--cat-ink); }
+.mt-area {
+  box-sizing: border-box;
+  border: 1px solid var(--cat-ink);
+  border-radius: var(--cat-radius);
+  font: 400 var(--cat-text-md) / 1.5 var(--cat-font-sans);
   position: relative;
   z-index: 1;
   display: block;
@@ -508,38 +512,38 @@ onBeforeUnmount(() => {
   scrollbar-gutter: stable;
   background: transparent;
   color: transparent;
-  caret-color: var(--ink);
+  caret-color: var(--cat-ink);
 }
-.nl-input.nl-textarea[readonly] { background: transparent; }
-.nl-input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.nl-input[aria-invalid='true'] { border-color: var(--danger); }
+.mt-area[readonly] { background: transparent; }
+.mt-area:focus-visible { outline: 2px solid var(--cat-focus); outline-offset: 1px; }
+.mt-area[aria-invalid='true'] { border-color: var(--cat-danger); border-style: dashed; }
 
 /* Prose: a 1px frame outside the text box, so padding and width stay put. Bottom room keeps the empty area clickable. */
 .mt-field.is-prose {
   min-height: 100%;
-  border-radius: var(--radius-md);
-  box-shadow: 0 0 0 1px var(--border-strong);
+  border-radius: var(--cat-radius);
+  box-shadow: 0 0 0 1px var(--cat-line);
 }
-.mt-field.is-prose .nl-input.nl-textarea { box-shadow: none; }
-.mt-field.is-prose .nl-input.nl-textarea,
+.mt-field.is-prose .mt-area { box-shadow: none; }
+.mt-field.is-prose .mt-area,
 .mt-field.is-prose .mt-mirror {
   min-height: 100%;
   max-height: none;
-  padding: var(--space-4) var(--space-5) 48px;
+  padding: var(--cat-space-4) var(--cat-space-5) 48px;
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: var(--ink);
-  font-family: var(--font-serif);
+  color: var(--cat-ink);
+  font-family: var(--cat-font-serif);
   font-size: var(--editor-font-size, 17px);
   line-height: var(--editor-line-height, 30px);
 }
-.mt-field.is-prose.is-readonly .mt-mirror { color: var(--ink-disabled); }
+.mt-field.is-prose.is-readonly .mt-mirror { color: var(--cat-sub); }
 
 /* Focus dimming: the textarea text goes transparent, and the mirror beneath it shows the literal text. */
-.mt-field.is-dimming .nl-input.nl-textarea { color: transparent; }
+.mt-field.is-dimming .mt-area { color: transparent; }
 .mt-field.is-dimming .mt-mirror { visibility: visible; }
-.mt-mirror .is-dim { color: var(--ink-muted); transition: color var(--dur-base) var(--ease-out); }
+.mt-mirror .is-dim { color: var(--cat-sub); transition: color var(--dur-base) var(--ease-out); }
 @media (prefers-reduced-motion: reduce) { .mt-mirror .is-dim { transition: none; } }
 
 .mt-mirror {
@@ -551,17 +555,17 @@ onBeforeUnmount(() => {
   scrollbar-gutter: stable;
   padding: 6px 10px;
   border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  background: var(--surface-3);
-  color: var(--ink);
-  font-family: var(--font-sans);
+  border-radius: var(--cat-radius);
+  background: var(--cat-panel);
+  color: var(--cat-ink);
+  font-family: var(--cat-font-sans);
   font-size: 14px;
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: break-word;
   pointer-events: none;
 }
-.mt-field.is-readonly .mt-mirror { background: var(--surface-0); color: var(--ink-disabled); }
+.mt-field.is-readonly .mt-mirror { background: var(--cat-bg); color: var(--cat-sub); }
 .mt-picker,
 .mt-menu {
   position: absolute;
@@ -573,25 +577,24 @@ onBeforeUnmount(() => {
   padding: 4px;
   overflow-y: auto;
   list-style: none;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-sm);
+  background: var(--cat-panel);
+  border: 1px solid var(--cat-line);
+  border-radius: var(--cat-radius);
 }
 .mt-menu { width: 260px; }
-.mt-menu__title { margin: 4px 8px; color: var(--ink); font-size: 13px; font-weight: 600; }
-.mt-menu__note { margin: 4px 8px; color: var(--ink-muted); font-size: 12px; }
+.mt-menu__title { margin: 4px 8px; color: var(--cat-ink); font-size: 13px; font-weight: 600; }
+.mt-menu__note { margin: 4px 8px; color: var(--cat-sub); font-size: 12px; }
 .mt-radio {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 4px 8px;
-  border-radius: var(--radius-xs);
-  color: var(--ink);
+  border-radius: var(--cat-radius);
+  color: var(--cat-ink);
   font-size: 13px;
   cursor: pointer;
 }
-.mt-radio.is-checked { background: var(--accent-tint); color: var(--accent-text); }
-.mt-radio small { margin-left: auto; color: var(--ink-muted); font-size: 12px; }
-.mt-radio input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.mt-radio.is-checked { background: var(--cat-sel); color: var(--cat-sel-ink); }
+.mt-radio small { margin-left: auto; color: var(--cat-sub); font-size: 12px; }
+.mt-radio input:focus-visible { outline: 2px solid var(--cat-focus); outline-offset: 1px; }
 </style>

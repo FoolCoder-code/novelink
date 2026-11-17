@@ -71,7 +71,7 @@ function historyButton(): HTMLButtonElement {
 
 /** The segment control button whose label starts with this text. */
 function segment(name: string): HTMLButtonElement {
-  const found = Array.from(document.querySelectorAll<HTMLButtonElement>('.nl-seg__item')).find(
+  const found = Array.from(document.querySelectorAll<HTMLButtonElement>('.nl-write__tools [role="radio"]')).find(
     (item) => item.textContent?.trim().startsWith(name),
   )
   return found!
@@ -125,7 +125,7 @@ describe('WriteView empty states', () => {
     expect(bodyText()).toContain('從第一個場景開始')
     expect(bodyText()).toContain('還沒有章節')
     expect(bodyText()).toContain('新增第一章')
-    expect(document.querySelectorAll('.nl-btn--primary')).toHaveLength(1)
+    expect(document.querySelectorAll('[data-ui="button:primary"]')).toHaveLength(1)
     const buttonTexts = Array.from(document.querySelectorAll('button')).map((b) => b.textContent ?? '')
     expect(buttonTexts.some((t) => t.includes('匯入') || t.includes('Import'))).toBe(false)
     expect(bodyText()).not.toContain('新增第一個條目')
@@ -133,7 +133,7 @@ describe('WriteView empty states', () => {
 
   it('opens the creation menu from the primary action and creates a root chapter from it', async () => {
     await mountAt('/write')
-    document.querySelector<HTMLButtonElement>('.nl-write .nl-btn--primary')!.click()
+    document.querySelector<HTMLButtonElement>('.nl-write [data-ui="button:primary"]')!.click()
     await flushPromises()
     expect(menuItemIds()).toEqual(['newVolume', 'newChapter'])
     document.querySelector<HTMLButtonElement>('[data-id="newChapter"]')!.click()
@@ -168,7 +168,7 @@ describe('WriteView page shell', () => {
 
   it('renders three enabled segments and checks edit when the mode is absent', async () => {
     await mountAt('/write/s1')
-    const segments = Array.from(document.querySelectorAll<HTMLButtonElement>('.nl-seg__item'))
+    const segments = Array.from(document.querySelectorAll<HTMLButtonElement>('.nl-write__tools [role="radio"]'))
     expect(segments).toHaveLength(3)
     expect(segments.map((segment) => segment.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false'])
     expect(segments.some((segment) => segment.disabled)).toBe(false)
@@ -177,7 +177,7 @@ describe('WriteView page shell', () => {
 
   it('reads the mode from the query and shows the preview', async () => {
     await mountAt('/write/s1?mode=preview')
-    const checked = document.querySelector('.nl-seg__item[aria-checked="true"]')
+    const checked = document.querySelector('[role="radio"][aria-checked="true"]')
     expect(checked?.textContent?.trim().startsWith('預覽')).toBe(true)
     expect(document.querySelector('.nl-preview')).not.toBeNull()
     expect(document.querySelector('textarea')).toBeNull()
