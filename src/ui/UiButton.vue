@@ -1,1 +1,101 @@
-<template><button type="button"><slot /></button></template>
+<script setup lang="ts">
+import { computed } from 'vue'
+
+const props = withDefaults(
+  defineProps<{
+    variant?: 'primary' | 'secondary' | 'ghost'
+    type?: 'button' | 'submit'
+    disabled?: boolean
+    loading?: boolean
+  }>(),
+  { variant: 'secondary', type: 'button', disabled: false, loading: false },
+)
+
+/** Tells the layout checks what kind of component this is. */
+const kind = computed(() => `button:${props.variant}`)
+</script>
+
+<template>
+  <button
+    class="ui-btn"
+    :class="`ui-btn--${variant}`"
+    :type="type"
+    :disabled="disabled || loading"
+    :aria-busy="loading ? 'true' : undefined"
+    :data-ui="kind"
+  >
+    <slot />
+  </button>
+</template>
+
+<style scoped>
+.ui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--cat-space-2);
+  min-height: var(--cat-control-h);
+  padding: 0 var(--cat-space-4);
+  border: 1px solid var(--cat-ink);
+  border-radius: var(--cat-radius);
+  background: var(--cat-bg);
+  color: var(--cat-ink);
+  font: 500 var(--cat-text-md) / 1 var(--cat-font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ui-btn--primary {
+  border-color: var(--cat-primary);
+  background: var(--cat-primary);
+  color: var(--cat-primary-ink);
+}
+
+.ui-btn--ghost {
+  border-color: transparent;
+  background: transparent;
+}
+
+.ui-btn:hover,
+.ui-btn.is-hover {
+  background: var(--cat-line-soft);
+}
+
+.ui-btn--primary:hover,
+.ui-btn--primary.is-hover {
+  background: var(--cat-primary-hover);
+  border-color: var(--cat-primary-hover);
+}
+
+.ui-btn:active,
+.ui-btn.is-active {
+  border-color: var(--cat-sel);
+  background: var(--cat-sel);
+  color: var(--cat-sel-ink);
+}
+
+.ui-btn:focus-visible,
+.ui-btn.is-focus {
+  outline: 2px solid var(--cat-focus);
+  outline-offset: 2px;
+}
+
+.ui-btn:disabled {
+  border-color: var(--cat-line);
+  background: transparent;
+  color: var(--cat-sub);
+  cursor: not-allowed;
+}
+
+.ui-btn--primary:disabled {
+  background: var(--cat-line-soft);
+}
+
+.ui-btn[aria-busy='true'] {
+  cursor: progress;
+}
+
+.ui-btn[aria-busy='true']::after {
+  content: '…';
+}
+</style>
