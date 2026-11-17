@@ -1,1 +1,61 @@
-/* Catalogue design tokens. Filled in by the next commit. */
+/* Catalogue design tokens. Colour changes with the theme; sizes and fonts do not. */
+
+:root {
+  --cat-font-sans: "Noto Sans TC", sans-serif;
+  --cat-font-mono: "Departure Mono", monospace;
+  --cat-space-1: 4px;
+  --cat-space-2: 8px;
+  --cat-space-3: 12px;
+  --cat-space-4: 16px;
+  --cat-space-5: 24px;
+  --cat-space-6: 32px;
+  --cat-radius: 2px;
+  --cat-control-h: 32px;
+  --cat-text-sm: 12px;
+  --cat-text-md: 14px;
+  --cat-text-lg: 16px;
+}
+
+/* Day. */
+:root, [data-theme="light"] {
+  --cat-bg: #eceff2;
+  --cat-panel: #f6f7f9;
+  --cat-ink: #14161a;
+  --cat-sub: #5b626c;
+  --cat-line: #b9bfc7;
+  --cat-line-soft: #d5d9df;
+  --cat-bar: #14161a;
+  --cat-bar-ink: #eceff2;
+  --cat-sel: #14161a;
+  --cat-sel-ink: #ffffff;
+  --cat-primary: #d4382a;
+  --cat-primary-ink: #ffffff;
+  --cat-primary-hover: #bf2f22;
+  --cat-focus: #14161a;
+  --cat-danger: #b3261e;
+  --cat-lane-1: #e8483a;
+  --cat-lane-2: #3f7bf0;
+  --cat-lane-3: #f2b134;
+}
+
+/* Catalogue. */
+[data-theme="dark"] {
+  --cat-bg: #15171b;
+  --cat-panel: #1a1d22;
+  --cat-ink: #e8e8e6;
+  --cat-sub: #a8adb5;
+  --cat-line: #3a3f47;
+  --cat-line-soft: #2a2e35;
+  --cat-bar: #0e1013;
+  --cat-bar-ink: #e8e8e6;
+  --cat-sel: #2b3038;
+  --cat-sel-ink: #e8e8e6;
+  --cat-primary: #f2b134;
+  --cat-primary-ink: #15171b;
+  --cat-primary-hover: #f6c25c;
+  --cat-focus: #e8e8e6;
+  --cat-danger: #f2877f;
+  --cat-lane-1: #e8483a;
+  --cat-lane-2: #3f7bf0;
+  --cat-lane-3: #f2b134;
+}

@@ -1,0 +1,20 @@
+/* The browser parts nobody draws, themed from the palette. */
+.cat-root {
+  background: var(--cat-bg);
+  color: var(--cat-ink);
+  font-family: var(--cat-font-sans);
+  font-size: var(--cat-text-md);
+  line-height: 1.5;
+  caret-color: var(--cat-ink);
+  scrollbar-color: var(--cat-line) var(--cat-panel);
+}
+
+.cat-root ::selection {
+  background: var(--cat-sel);
+  color: var(--cat-sel-ink);
+}
+
+.cat-root :focus-visible {
+  outline: 2px solid var(--cat-focus);
+  outline-offset: 2px;
+}
