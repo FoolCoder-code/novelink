@@ -77,4 +77,17 @@ describe('UiChoice', () => {
     expect(choice.emitted('update:modelValue')).toBeUndefined()
     choice.unmount()
   })
+
+  it('lets an option draw its own body, and names the radio by an element inside it', () => {
+    const choice = mount(UiChoice, {
+      props: { options: [{ value: 'a', label: '小', nameId: 'name-a' }, { value: 'b', label: '中', nameId: 'name-b' }], modelValue: 'a', label: '大小', describedby: 'note' },
+      slots: { option: '<template #option="{ option, checked }"><span :id="option.nameId" class="body">{{ option.label }}{{ checked ? "!" : "" }}</span></template>' },
+      attachTo: document.body,
+    })
+    const radios = choice.findAll('[role="radio"]')
+    expect(radios.map((r) => r.find('.body').text())).toEqual(['小!', '中'])
+    expect(radios[0].attributes('aria-labelledby')).toBe('name-a')
+    expect(choice.get('[role="radiogroup"]').attributes('aria-describedby')).toBe('note')
+    choice.unmount()
+  })
 })

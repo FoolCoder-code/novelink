@@ -24,15 +24,13 @@ describe('ThemeSwitch', () => {
     expect(w.get('[role="radiogroup"]').attributes('aria-labelledby')).toBe('settings-appearance')
     expect(radios(w)[0]!.attributes('aria-checked')).toBe('true')
     expect(radios(w)[1]!.attributes('aria-checked')).toBe('false')
-    expect(w.find('.nl-btn--primary').exists()).toBe(false)
+    expect(w.find('[data-ui="button:primary"]').exists()).toBe(false)
   })
 
-  it('names the group with a visually hidden heading instead of a visible one', () => {
+  it('names the group by the panel heading', () => {
     const w = mount(ThemeSwitch)
-    expect(w.find('.nl-appearance__heading').exists()).toBe(false)
-    const heading = w.get('#settings-appearance')
-    expect(heading.classes()).toContain('nl-appearance__sr')
-    expect(heading.text()).toBe('外觀 Appearance')
+    expect(w.get('#settings-appearance').text()).toBe('主題 Theme')
+    expect(w.get('[role="radiogroup"]').attributes('aria-labelledby')).toBe('settings-appearance')
   })
 
   it('selecting an option changes the store and <html> immediately', async () => {

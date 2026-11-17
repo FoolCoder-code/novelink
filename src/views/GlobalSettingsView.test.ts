@@ -140,13 +140,12 @@ describe('GlobalSettingsView tab contents', () => {
     expect(card.findAll('[role="radio"]')).toHaveLength(5)
   })
 
-  it('shows the Appearance title once, in the tab', async () => {
+  it('names the theme group by its panel heading, once', async () => {
     const { wrapper } = await mountView('?tab=appearance')
     const appearance = wrapper.get('#settings-panel-appearance')
-    const titles = appearance.findAll('*').filter((el) => el.text() === '外觀 Appearance')
-    expect(titles.map((el) => el.classes())).toEqual([['nl-appearance__sr']])
-    const named = wrapper.get('#settings-panel-appearance [role="radiogroup"]').attributes('aria-labelledby')
-    expect(wrapper.get(`[id="${named}"]`).text()).toBe('外觀 Appearance')
+    const named = appearance.get('[role="radiogroup"]').attributes('aria-labelledby')
+    expect(appearance.get(`[id="${named}"]`).text()).toBe('主題 Theme')
+    expect(appearance.findAll('[id="settings-appearance"]')).toHaveLength(1)
   })
 
   it('Developer shows the log path with a copy button', async () => {

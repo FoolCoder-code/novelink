@@ -20,7 +20,7 @@ describe('LanguageSwitch', () => {
     expect(w.get('label[for="language-primary"]').text()).toBe('主要語言')
     expect(select(w, 'language-primary').element.value).toBe('zh-Hant')
     expect(select(w, 'language-secondary').element.value).toBe('off')
-    expect(w.find('.nl-btn--primary').exists()).toBe(false)
+    expect(w.find('[data-ui="button:primary"]').exists()).toBe(false)
   })
 
   it('lists Disabled first and omits the current primary from the secondary menu', async () => {
