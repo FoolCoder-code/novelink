@@ -41,6 +41,11 @@ describe('UiButton', () => {
     expect(onClick).not.toHaveBeenCalled()
   })
 
+  it('shows a loader icon while loading and none otherwise', () => {
+    expect(mount(UiButton, { props: { loading: true } }).find('[data-ui="icon"]').exists()).toBe(true)
+    expect(mount(UiButton).find('[data-ui="icon"]').exists()).toBe(false)
+  })
+
   it('is not marked busy when it is not loading', () => {
     expect(mount(UiButton).attributes('aria-busy')).toBeUndefined()
   })
