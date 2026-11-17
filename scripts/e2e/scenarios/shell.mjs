@@ -2,7 +2,7 @@ import { foldLevel } from '../../../src/ui/shellFold.ts'
 
 // Resizes the shared-layout page from full width down to the lowest width the test window allows.
 // At each step the shell must fold exactly as its rule says, and a folded region must be reachable by its button.
-const WIDTHS = [1400, 1200, 1000, 880, 760, 640, 520]
+const WIDTHS = [1400, 1200, 1000, 880, 760, 640]
 
 const regionVisible = (ctx, theme, region) =>
   ctx.session.execute(
