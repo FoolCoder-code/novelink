@@ -30,4 +30,11 @@ describe('devConfigPatch', () => {
   it('copes with a config that has no development CSP', () => {
     expect(devConfigPatch({ build: { devUrl: 'http://localhost:1420' } }, 1422)).toEqual({ build: { devUrl: 'http://localhost:1422' } })
   })
+
+  it('lowers the window minimum for the test run only when asked, keeping the rest of the window', () => {
+    const withWindow = { ...config, app: { ...config.app, windows: [{ title: 'Novelink', width: 1280, minWidth: 960, minHeight: 600 }] } }
+    const lowered = devConfigPatch(withWindow, 1421, 480)
+    expect(lowered.app?.windows).toEqual([{ title: 'Novelink', width: 1280, minWidth: 480, minHeight: 600 }])
+    expect(devConfigPatch(withWindow, 1421).app?.windows).toBeUndefined()
+  })
 })
