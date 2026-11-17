@@ -12,6 +12,14 @@ import UiSelect from './UiSelect.vue'
 import UiSlider from './UiSlider.vue'
 import UiSwitch from './UiSwitch.vue'
 import UiTabs from './UiTabs.vue'
+import UiDisclosure from './UiDisclosure.vue'
+import UiMeter from './UiMeter.vue'
+import UiPanel from './UiPanel.vue'
+import UiRow from './UiRow.vue'
+import UiRows from './UiRows.vue'
+import UiShapeMark from './UiShapeMark.vue'
+import UiStat from './UiStat.vue'
+import UiStats from './UiStats.vue'
 import UiTimeline from './UiTimeline.vue'
 import type { AxisView } from './timelineMath'
 import type { AxisTick, LaneDef } from './timelineTypes'
@@ -57,6 +65,7 @@ const iconStates = [
   { id: 'disabled', name: () => label('停用', 'Disabled'), disabled: true },
 ] as const
 const iconNames = Object.keys(ICONS) as IconName[]
+const shapeNames = ['circle', 'diamond', 'triangle', 'hexagon', 'rounded-square']
 
 const view = ref('plot')
 const viewTabs = [
@@ -215,6 +224,30 @@ const kinds = [
             :disabled="'disabled' in state ? state.disabled : false"
           />
         </div>
+        <h3 class="gallery__group">{{ label('數據', 'Data') }}</h3>
+        <UiStats>
+          <UiStat :label="label('條目', 'Entries')" value="4" :note="label('2 類型', '2 types')" />
+          <UiStat :label="label('關係', 'Relations')" value="2" />
+          <UiStat :label="label('事件', 'Events')" value="2" />
+        </UiStats>
+        <UiPanel :title="label('條目分佈', 'Entries by type')">
+          <UiRows>
+            <UiRow v-for="(shape, index) in shapeNames" :key="shape">
+              <UiShapeMark :shape="shape" :color="`var(--cat-lane-${(index % 3) + 1})`" />
+              {{ shape }}
+              <template #meter><UiMeter :ratio="(index + 1) / 5" :color="`var(--cat-lane-${(index % 3) + 1})`" /></template>
+              <template #end>{{ index + 1 }}</template>
+            </UiRow>
+            <UiRow>{{ label('不帶長條的列', 'A row without a meter') }}<template #end>3</template></UiRow>
+          </UiRows>
+        </UiPanel>
+        <UiDisclosure :title="label('孤立條目', 'Entries with no relations')">
+          <template #lead>1</template>
+          <UiRows><UiRow>Lone</UiRow></UiRows>
+        </UiDisclosure>
+        <UiDisclosure :title="label('未出現在任何事件的角色', 'Characters in no event')" :expandable="false">
+          <template #lead>0</template>
+        </UiDisclosure>
       </section>
     </div>
   </main>
