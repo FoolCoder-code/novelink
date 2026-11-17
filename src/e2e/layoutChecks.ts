@@ -116,7 +116,7 @@ export function layoutFaults(facts: PageFacts): Fault[] {
     if (crossed.length > 0) faults.push({ check: 'outside', id: el.id, detail: `outside its box: ${crossed.join(', ')}` })
     if (el.singleLine && el.lines > 1) faults.push({ check: 'wrap', id: el.id, detail: `wraps onto ${el.lines} lines` })
   }
-  faults.push(...overlapFaults(facts.elements), ...sameKindFaults(facts.components ?? []))
+  faults.push(...overlapFaults(facts.elements), ...sameKindFaults(facts.components ?? []), ...alignmentFaults(facts.alignment ?? []))
   return faults
 }
 
@@ -205,8 +205,15 @@ export function overlapFaults(elements: readonly ElementFact[]): Fault[] {
 }
 
 /** Markers off their tick and peaks off their marker by more than a pixel. */
-export function alignmentFaults(_facts: readonly AlignmentFact[]): Fault[] {
-  return []
+export function alignmentFaults(facts: readonly AlignmentFact[]): Fault[] {
+  return facts.flatMap((fact) => {
+    if (fact.referenceX === null) return []
+    const off = fact.centerX - fact.referenceX
+    if (Math.abs(off) <= TOLERANCE) return []
+    const target = fact.kind === 'marker' ? 'tick' : 'marker'
+    const px = Math.round(Math.abs(off) * 10) / 10
+    return [{ check: 'misaligned' as const, id: fact.id, detail: `is ${px}px ${off < 0 ? 'left' : 'right'} of its ${target}` }]
+  })
 }
 
 /** One line per fault for the first `max`, then a count of the rest. */
