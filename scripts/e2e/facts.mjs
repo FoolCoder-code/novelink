@@ -199,6 +199,7 @@ export function collectFacts() {
       id: labelOf(el),
       kind: el.getAttribute('data-ui').split(':')[0],
       size: el.getAttribute('data-ui-size') ?? '',
+      flow: el.hasAttribute('data-ui-flow'),
       height: round(rect.height),
       paddingLeft: parseFloat(style.paddingLeft) || 0,
       paddingRight: parseFloat(style.paddingRight) || 0,

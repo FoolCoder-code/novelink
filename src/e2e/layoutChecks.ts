@@ -43,6 +43,8 @@ export interface ComponentFact {
   kind: string
   /** From `data-ui-size`; components of one kind are only compared within one size. */
   size: string
+  /** From `data-ui-flow`: the content sets this component's height, so height is not compared. */
+  flow?: boolean
   height: number
   paddingLeft: number
   paddingRight: number
@@ -153,8 +155,10 @@ export function sameKindFaults(components: readonly ComponentFact[]): Fault[] {
   for (const group of groups.values()) {
     if (group.length < 2) continue
     for (const [metric, tolerance] of SAME_KIND_METRICS) {
-      const reference = majority(group.map((c) => c[metric] as number), tolerance)
-      for (const c of group) {
+      const comparable = metric === 'height' ? group.filter((c) => !c.flow) : group
+      if (comparable.length < 2) continue
+      const reference = majority(comparable.map((c) => c[metric] as number), tolerance)
+      for (const c of comparable) {
         const value = c[metric] as number
         if (Math.abs(value - reference) > tolerance) found.set(c, [...(found.get(c) ?? []), `${metric} ${value} (others ${reference})`])
       }

@@ -3,7 +3,7 @@
 </script>
 
 <template>
-  <ul class="ui-stats" data-ui="stats"><slot /></ul>
+  <ul class="ui-stats" data-ui="stats" data-ui-flow><slot /></ul>
 </template>
 
 <style scoped>

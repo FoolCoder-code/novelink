@@ -158,6 +158,13 @@ describe('sameKindFaults', () => {
     expect(faults[0].detail).toContain('height')
   })
 
+  it('lets a flowing container differ in height, since its content sets it, but still compares its padding', () => {
+    expect(sameKindFaults([component('a', { flow: true }), component('b', { flow: true, height: 200 })])).toEqual([])
+    const faults = sameKindFaults([component('a', { flow: true }), component('b', { flow: true }), component('c', { flow: true, paddingLeft: 24 })])
+    expect(faults).toHaveLength(1)
+    expect(faults[0].detail).toContain('paddingLeft')
+  })
+
   it('allows a pixel of rounding', () => {
     expect(sameKindFaults([component('a'), component('b', { height: 33 })])).toEqual([])
     expect(sameKindFaults([component('a'), component('b', { height: 34 })])).toHaveLength(1)

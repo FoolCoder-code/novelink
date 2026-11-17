@@ -6,11 +6,11 @@ defineProps<{ title: string; caption?: string }>()
 </script>
 
 <template>
-  <div class="cat-root ui-page" data-ui="page">
+  <div class="cat-root ui-page" data-ui="page" data-ui-flow>
     <UiPageHeader :title="title" :caption="caption">
       <template #actions><slot name="actions" /></template>
     </UiPageHeader>
-    <div class="ui-page__body" data-ui="page-body"><slot /></div>
+    <div class="ui-page__body" data-ui="page-body" data-ui-flow><slot /></div>
   </div>
 </template>
 

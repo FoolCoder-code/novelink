@@ -3,7 +3,7 @@ defineProps<{ title?: string; headingId?: string }>()
 </script>
 
 <template>
-  <section class="ui-panel" data-ui="panel" :aria-labelledby="title ? headingId : undefined">
+  <section class="ui-panel" data-ui="panel" data-ui-flow :aria-labelledby="title ? headingId : undefined">
     <h2 v-if="title" :id="headingId" class="ui-panel__title" data-ui="panel-title">{{ title }}</h2>
     <div class="ui-panel__body"><slot /></div>
   </section>

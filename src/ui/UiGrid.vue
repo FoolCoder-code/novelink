@@ -1,5 +1,5 @@
 <template>
-  <div class="ui-grid" data-ui="grid"><slot /></div>
+  <div class="ui-grid" data-ui="grid" data-ui-flow><slot /></div>
 </template>
 
 <style scoped>

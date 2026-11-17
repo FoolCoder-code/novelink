@@ -6,7 +6,7 @@ withDefaults(defineProps<{ title: string; expandable?: boolean }>(), { expandabl
 </script>
 
 <template>
-  <div class="ui-disclosure" data-ui="disclosure">
+  <div class="ui-disclosure" data-ui="disclosure" data-ui-flow>
     <details v-if="expandable">
       <summary class="ui-disclosure__head" data-ui="disclosure-head">
         <span class="ui-disclosure__lead" data-ui="disclosure-lead"><slot name="lead" /></span>
