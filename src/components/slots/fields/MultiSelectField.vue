@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
-import { X } from 'lucide-vue-next'
 import { useLabel } from '@/i18n/label'
 import type { Choice, SelectOptions, Value } from '@/db/slots'
 import type { FieldProps } from '../types'
+import UiChipButton from '@/ui/UiChipButton.vue'
+import UiFieldBox from '@/ui/UiFieldBox.vue'
+import UiTag from '@/ui/UiTag.vue'
 
 const props = defineProps<FieldProps>()
 const emit = defineEmits<{ 'update:modelValue': [value: Value] }>()
 const bilingual = useLabel()
 
 const rootRef = ref<HTMLElement | null>(null)
-const triggerRef = ref<HTMLButtonElement | null>(null)
+const triggerRef = ref<InstanceType<typeof UiChipButton> | null>(null)
 const listRef = ref<HTMLElement | null>(null)
 const isOpen = ref(false)
 const active = ref(0)
@@ -102,33 +104,19 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
 
 <template>
   <div ref="rootRef" class="nl-multi">
-    <div
-      class="nl-slot__box"
-      :class="{ 'nl-multi--disabled': disabled, 'nl-multi--invalid': invalid }"
-    >
-      <span
+    <UiFieldBox :invalid="invalid" :disabled="disabled">
+      <UiTag
         v-for="pill in pills"
         :key="pill.id"
-        class="nl-pill"
+        wrap
         :class="{ 'nl-multi__pill--deleted': pill.label === undefined }"
-      >
-        <span>{{ pillName(pill.label) }}</span>
-        <button
-          v-if="!disabled"
-          type="button"
-          class="nl-pill__x"
-          :aria-label="`${bilingual('移除', 'Remove')} ${pillName(pill.label)}`"
-          @click="remove(pill.id)"
-        >
-          <X aria-hidden="true" />
-        </button>
-      </span>
-      <button
+        :remove-label="disabled ? undefined : `${bilingual('移除', 'Remove')} ${pillName(pill.label)}`"
+        @remove="remove(pill.id)"
+      >{{ pillName(pill.label) }}</UiTag>
+      <UiChipButton
         :id="inputId"
         ref="triggerRef"
         :aria-label="ariaLabel ? `${ariaLabel} ${bilingual('新增', 'Add')}` : undefined"
-        type="button"
-        class="nl-pill__add"
         aria-haspopup="listbox"
         :aria-expanded="isOpen ? 'true' : 'false'"
         :aria-controls="isOpen ? listboxId : undefined"
@@ -138,9 +126,10 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
         @keydown.down.prevent="open"
       >
         + {{ bilingual('選擇', 'Select') }}
-      </button>
+      </UiChipButton>
       <span v-if="choices.length === 0" class="nl-multi__hint">{{ bilingual('尚無選項', 'No options') }}</span>
-    </div>
+    </UiFieldBox>
+    <!-- Opened over the page, on purpose. -->
     <div
       v-if="isOpen"
       :id="listboxId"
@@ -148,6 +137,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
       role="listbox"
       tabindex="-1"
       class="nl-multi__list"
+      data-layered
       :aria-labelledby="inputId"
       :aria-label="ariaLabel"
       :aria-activedescendant="available.length ? optionId(activeIndex) : undefined"
@@ -170,76 +160,23 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
 </template>
 
 <style scoped>
-.nl-multi {
-  position: relative;
-  min-width: 0;
-  max-width: 100%;
-}
-.nl-multi .nl-pill {
-  max-width: 100%;
-  height: auto;
-  min-height: 24px;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.nl-multi--disabled {
-  background: var(--surface-0);
-  box-shadow: none;
-}
-.nl-multi--invalid {
-  border-color: var(--danger);
-}
-.nl-multi__pill--deleted {
-  border-style: dashed;
-  color: var(--ink-muted);
-}
-.nl-multi__hint {
-  color: var(--ink-muted);
-  font-size: 12px;
-}
-.nl-pill__add[aria-disabled='true'] {
-  color: var(--ink-disabled);
-  cursor: not-allowed;
-}
-.nl-pill__add:focus-visible,
-.nl-pill__x:focus-visible,
-.nl-multi__list:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
+.nl-multi { position: relative; min-width: 0; max-width: 100%; }
+.nl-multi__pill--deleted { border-style: dashed; color: var(--cat-sub); }
+.nl-multi__hint { color: var(--cat-sub); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-sans); }
 .nl-multi__list {
   position: absolute;
   z-index: 10;
-  top: calc(100% + 4px);
+  top: calc(100% + var(--cat-space-1));
   left: 0;
   min-width: 200px;
   max-height: 240px;
   overflow-y: auto;
-  padding: 4px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-  box-shadow: var(--shadow-popover);
-  animation: nl-multi-in var(--dur-fast) var(--ease-out);
+  border: 1px solid var(--cat-ink);
+  border-radius: var(--cat-radius);
+  background: var(--cat-panel);
 }
-.nl-multi__option {
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
-  color: var(--ink);
-  font-size: 13px;
-  cursor: pointer;
-}
-.nl-multi__option[aria-selected='true'] {
-  background: var(--surface-0);
-}
-@keyframes nl-multi-in {
-  from {
-    opacity: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .nl-multi__list {
-    animation: none;
-  }
-}
+.nl-multi__list:focus-visible { outline: 2px solid var(--cat-focus); outline-offset: 2px; }
+.nl-multi__option { padding: var(--cat-space-2) var(--cat-space-3); font: 400 var(--cat-text-md) / 1.3 var(--cat-font-sans); cursor: pointer; }
+.nl-multi__option + .nl-multi__option { border-top: 1px solid var(--cat-line-soft); }
+.nl-multi__option[aria-selected='true'] { background: var(--cat-sel); color: var(--cat-sel-ink); }
 </style>

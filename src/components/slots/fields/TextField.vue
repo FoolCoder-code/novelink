@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import type { Value } from '@/db/slots'
 import type { FieldProps } from '../types'
+import UiInput from '@/ui/UiInput.vue'
 
 const props = defineProps<FieldProps>()
 const emit = defineEmits<{ 'update:modelValue': [value: Value] }>()
@@ -14,22 +15,14 @@ function onInput(event: Event) {
 </script>
 
 <template>
-  <input
+  <UiInput
     :id="inputId"
     :aria-label="ariaLabel"
     type="text"
-    class="nl-input"
-    :value="text"
+    :model-value="text"
     :readonly="disabled"
     :aria-disabled="disabled ? 'true' : undefined"
-    :aria-invalid="invalid ? 'true' : undefined"
+    :invalid="invalid"
     @input="onInput"
   />
 </template>
-
-<style scoped>
-.nl-input { width: 100%; }
-.nl-input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.nl-input[aria-invalid='true'] { border-color: var(--danger); }
-.nl-input[readonly] { background: var(--surface-0); color: var(--ink-disabled); box-shadow: none; }
-</style>

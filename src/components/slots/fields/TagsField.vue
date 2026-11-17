@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { X } from 'lucide-vue-next'
 import { useLabel } from '@/i18n/label'
 import type { Value } from '@/db/slots'
 import type { FieldProps } from '../types'
+import UiFieldBox from '@/ui/UiFieldBox.vue'
+import UiTag from '@/ui/UiTag.vue'
 
 const props = defineProps<FieldProps>()
 const emit = defineEmits<{ 'update:modelValue': [value: Value] }>()
@@ -59,22 +60,14 @@ function onKeydown(event: KeyboardEvent) {
 </script>
 
 <template>
-  <div
-    class="nl-slot__box nl-tags"
-    :class="{ 'nl-tags--disabled': disabled, 'nl-tags--invalid': invalid }"
-  >
-    <span v-for="tag in tags" :key="tag" class="nl-pill">
-      <span>#{{ tag }}</span>
-      <button
-        v-if="!disabled"
-        type="button"
-        class="nl-pill__x"
-        :aria-label="`${bilingual('移除', 'Remove')} #${tag}`"
-        @click="removeTag(tag)"
-      >
-        <X aria-hidden="true" />
-      </button>
-    </span>
+  <UiFieldBox class="nl-tags" :invalid="invalid" :disabled="disabled">
+    <UiTag
+      v-for="tag in tags"
+      :key="tag"
+      wrap
+      :remove-label="disabled ? undefined : `${bilingual('移除', 'Remove')} #${tag}`"
+      @remove="removeTag(tag)"
+    >#{{ tag }}</UiTag>
     <input
       :id="inputId"
       class="nl-tags__input"
@@ -87,49 +80,21 @@ function onKeydown(event: KeyboardEvent) {
       @input="onInput"
       @keydown="onKeydown"
     />
-  </div>
+  </UiFieldBox>
 </template>
 
 <style scoped>
-.nl-tags {
-  min-width: 0;
-  max-width: 100%;
-}
-.nl-tags .nl-pill {
-  max-width: 100%;
-  height: auto;
-  min-height: 24px;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.nl-tags--disabled {
-  background: var(--surface-0);
-  box-shadow: none;
-}
-.nl-tags--invalid {
-  border-color: var(--danger);
-}
 .nl-tags__input {
   flex: 1 1 96px;
   min-width: 0;
   max-width: 100%;
   height: 24px;
-  padding: 0 4px;
+  padding: 0 var(--cat-space-1);
   border: 0;
   background: transparent;
-  color: var(--ink);
-  font-family: var(--font-sans);
-  font-size: 13px;
+  color: inherit;
+  font: 400 var(--cat-text-md) / 1 var(--cat-font-sans);
 }
-.nl-tags__input::placeholder {
-  color: var(--ink-muted);
-}
-.nl-tags__input:focus-visible,
-.nl-pill__x:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-.nl-tags__input:read-only {
-  color: var(--ink-disabled);
-}
+.nl-tags__input::placeholder { color: var(--cat-sub); }
+.nl-tags__input:focus-visible { outline: none; }
 </style>

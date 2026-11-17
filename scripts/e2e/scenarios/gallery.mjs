@@ -1,7 +1,7 @@
 // Opens the development gallery, checks its components in both themes at several widths, and checks the bundled fonts load.
 const WIDTHS = [1400, 1000, 960]
 const THEMES = ['light', 'dark']
-const KINDS = ['button', 'input', 'select', 'slider', 'switch', 'tabs', 'icon', 'icon-button', 'axis', 'marker', 'stat', 'meter', 'row', 'disclosure', 'shape', 'panel', 'status', 'tag', 'menu', 'field', 'choice', 'switch-row', 'info-tip', 'stack', 'textarea', 'origin-badge', 'view-bar']
+const KINDS = ['button', 'input', 'select', 'slider', 'switch', 'tabs', 'icon', 'icon-button', 'axis', 'marker', 'stat', 'meter', 'row', 'disclosure', 'shape', 'panel', 'status', 'tag', 'menu', 'field', 'choice', 'switch-row', 'info-tip', 'stack', 'textarea', 'origin-badge', 'view-bar', 'field-box', 'image-box', 'chip-button']
 
 export default {
   name: 'gallery',
@@ -69,6 +69,24 @@ export default {
       await ctx.session.execute(`document.querySelector('[data-ui="context-menu"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
       await ctx.sleep(200)
       if (await ctx.session.execute(`return !!document.querySelector('[data-ui="context-menu"]')`)) throw new Error('Escape did not close the menu')
+    })
+    await ctx.step('inherited fields are darkened and cannot be edited, in both themes', async () => {
+      const seen = await ctx.session.execute(
+        `const out = {}
+         for (const theme of ['light', 'dark']) {
+           const root = document.querySelector('section[data-theme="' + theme + '"]')
+           const dark = [...root.querySelectorAll('.nl-slot__field [aria-disabled="true"], .nl-slot__field input[readonly]')].length
+           const boxes = root.querySelectorAll('[data-ui="field-box"][aria-disabled="true"]').length
+           const editable = root.querySelectorAll('.nl-slot__field input:not([readonly]):not([aria-disabled="true"])').length
+           out[theme] = { dark, boxes, editable }
+         }
+         return out`,
+      )
+      for (const theme of ['light', 'dark']) {
+        const t = seen[theme]
+        if (t.dark < 5 || t.boxes < 2) throw new Error(`${theme}: ${JSON.stringify(t)}`)
+      }
+      return JSON.stringify(seen)
     })
     await ctx.check('gallery-pulse-off')
     await ctx.step('markers sit on their ticks and pulse peaks under their markers', async () => {

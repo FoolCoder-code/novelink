@@ -61,10 +61,12 @@ const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
   border-color: var(--cat-danger);
 }
 
+.ui-input[aria-disabled='true'],
 .ui-input:disabled {
   border-color: var(--cat-line);
   background: transparent;
   color: var(--cat-sub);
-  cursor: not-allowed;
 }
+
+.ui-input:disabled { cursor: not-allowed; }
 </style>

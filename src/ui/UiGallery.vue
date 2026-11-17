@@ -18,6 +18,9 @@ import UiContextMenu from './UiContextMenu.vue'
 import UiOriginBadge from './UiOriginBadge.vue'
 import UiViewBar from './UiViewBar.vue'
 import type { MenuItem, MenuRow } from '@/composables/menuModel'
+import SlotField from '@/components/slots/SlotField.vue'
+import type { SlotKind } from '@/api/world'
+import type { Options, Value } from '@/db/slots'
 import UiDisclosure from './UiDisclosure.vue'
 import UiField from './UiField.vue'
 import UiMenu from './UiMenu.vue'
@@ -80,6 +83,21 @@ const iconStates = [
 const iconNames = Object.keys(ICONS) as IconName[]
 const menuOpen = ref(false)
 const choice = ref('novel')
+// Every simple field kind in three states, so the one place that can show them all is the gallery.
+const fieldKinds: { kind: SlotKind; options: Options; value: Value }[] = [
+  { kind: 'TEXT', options: {}, value: '林默' },
+  { kind: 'NUMBER', options: { integer: false, min: null, max: null, unit: '歲' }, value: 31 },
+  { kind: 'SELECT', options: { choices: [{ id: 'a', label: '謹慎' }, { id: 'b', label: '沉默' }] }, value: 'a' },
+  { kind: 'MULTI_SELECT', options: { choices: [{ id: 'a', label: '謹慎' }, { id: 'b', label: '沉默' }, { id: 'c', label: '固執' }] }, value: ['a', 'b'] },
+  { kind: 'TAGS', options: {}, value: ['主角', '信差'] },
+  { kind: 'IMAGE', options: { multiple: false }, value: null },
+] as never
+const slotFieldStates = [
+  { id: 'own', state: 'own' as const, error: null },
+  { id: 'invalid', state: 'own' as const, error: 'x' },
+  { id: 'inherited', state: 'inherited' as const, error: null },
+]
+const fieldValues = ref<Record<string, Value>>({})
 const viewGroup = ref('type')
 const viewSort = ref('name')
 const viewMode = ref('table')
@@ -272,6 +290,21 @@ const kinds = [
           </UiField>
         </UiStack>
         <UiSwitchRow :id="`${theme.id}-row-switch`" :label="label('右側面板常駐', 'Keep the right panel visible')" :hint="label('關閉時，右側面板只在有內容時顯示', 'Shown only when it has content')" v-model="rowOn" />
+        <h3 class="gallery__group">{{ label('欄位', 'Fields') }}</h3>
+        <div class="gallery__fieldgrid">
+          <SlotField
+            v-for="entry in fieldKinds.flatMap((kind) => slotFieldStates.map((st) => ({ kind, st })))"
+            :key="`${entry.kind.kind}-${entry.st.id}`"
+            :label="`${entry.kind.kind} · ${entry.st.id}`"
+            :kind="entry.kind.kind"
+            :options="entry.kind.options"
+            :model-value="fieldValues[`${entry.kind.kind}-${entry.st.id}`] ?? entry.kind.value"
+            :state="entry.st.state"
+            :error="entry.st.error"
+            group-name="灰港群組"
+            @update:model-value="fieldValues[`${entry.kind.kind}-${entry.st.id}`] = $event"
+          />
+        </div>
         <h3 class="gallery__group">{{ label('檢視列與右鍵選單', 'View bar and context menu') }}</h3>
         <div class="gallery__row">
           <UiOriginBadge origin="group" />
@@ -372,6 +405,8 @@ const kinds = [
   font-size: var(--cat-text-lg);
   font-weight: 700;
 }
+
+.gallery__fieldgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--cat-space-3); align-items: start; }
 
 .gallery__group {
   margin: 0 0 var(--cat-space-3);

@@ -7,6 +7,7 @@ import { useSessionStore } from '@/stores/session'
 import { FIELD_COMPONENTS } from './index'
 import { useLabel } from '@/i18n/label'
 import type { FieldState, RelationLookup } from './types'
+import UiButton from '@/ui/UiButton.vue'
 
 const props = defineProps<{
   label: string
@@ -68,8 +69,8 @@ const typeText = computed(() =>
     </div>
     <div class="nl-slot__state">
       <OriginBadge :origin="origin" :current="current" :text="originText" />
-      <button v-if="inherited" type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="emit('override')">{{ bilingual('覆寫', 'Override') }}</button>
-      <button v-else-if="state === 'overridden'" type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="emit('revert')">{{ bilingual('還原', 'Revert') }}</button>
+      <UiButton v-if="inherited" @click="emit('override')">{{ bilingual('覆寫', 'Override') }}</UiButton>
+      <UiButton v-else-if="state === 'overridden'" @click="emit('revert')">{{ bilingual('還原', 'Revert') }}</UiButton>
     </div>
     <div class="nl-slot__field" :class="{ 'nl-slot__field--invalid': !!error }">
       <component
@@ -91,14 +92,11 @@ const typeText = computed(() =>
 
 <style scoped>
 .nl-slot { min-width: 0; max-width: 100%; }
-.nl-slot__req { color: var(--danger); }
-.nl-slot__head { gap: var(--space-2); }
-.nl-slot__state {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
+.nl-slot__head { gap: var(--cat-space-2); }
+.nl-slot__label { color: var(--cat-sub); font: 500 var(--cat-text-sm) / 1.3 var(--cat-font-sans); }
+.nl-slot__type { color: var(--cat-sub); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-mono); letter-spacing: 0.04em; }
+.nl-slot__req { color: var(--cat-danger); }
+.nl-slot__state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cat-space-2); }
 .nl-slot__field { min-width: 0; }
-.nl-slot__field--invalid { border: 1px solid var(--danger); border-radius: var(--radius-md); }
+.nl-slot__field--invalid { border: 1px dashed var(--cat-danger); border-radius: var(--cat-radius); }
 </style>

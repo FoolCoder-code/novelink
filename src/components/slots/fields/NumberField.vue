@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import type { NumberOptions, Value } from '@/db/slots'
 import type { FieldProps } from '../types'
+import UiInput from '@/ui/UiInput.vue'
 
 const props = defineProps<FieldProps>()
 const emit = defineEmits<{ 'update:modelValue': [value: Value] }>()
@@ -52,16 +53,16 @@ watch(
 
 <template>
   <div class="nl-num">
-    <input
+    <UiInput
       :id="inputId"
       :aria-label="ariaLabel"
       type="text"
-      class="nl-input nl-num__input"
+      class="nl-num__input"
       :inputmode="opts.integer ? 'numeric' : 'decimal'"
-      :value="text"
+      :model-value="text"
       :readonly="disabled"
       :aria-disabled="disabled ? 'true' : undefined"
-      :aria-invalid="flagged ? 'true' : undefined"
+      :invalid="flagged"
       @input="onInput"
     />
     <span v-if="opts.unit" class="nl-num__unit">{{ opts.unit }}</span>
@@ -69,21 +70,7 @@ watch(
 </template>
 
 <style scoped>
-.nl-num { display: flex; align-items: center; gap: 6px; min-width: 0; width: 100%; }
-.nl-num__input {
-  flex: 1;
-  min-width: 0;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.nl-num__unit {
-  flex: none;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--ink-muted);
-}
-.nl-input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.nl-input[aria-invalid='true'] { border-color: var(--danger); }
-.nl-input[readonly] { background: var(--surface-0); color: var(--ink-disabled); box-shadow: none; }
+.nl-num { display: flex; align-items: center; gap: var(--cat-space-2); min-width: 0; width: 100%; }
+.nl-num__input { flex: 1; min-width: 0; font-family: var(--cat-font-mono); font-variant-numeric: tabular-nums; }
+.nl-num__unit { flex: none; color: var(--cat-sub); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-mono); }
 </style>

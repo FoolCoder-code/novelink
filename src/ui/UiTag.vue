@@ -2,12 +2,12 @@
 import UiIcon from './UiIcon.vue'
 
 // With `removeLabel` the tag carries a small remove button, named by that label.
-defineProps<{ removeLabel?: string }>()
+defineProps<{ removeLabel?: string; wrap?: boolean }>()
 defineEmits<{ remove: [] }>()
 </script>
 
 <template>
-  <span class="ui-tag" data-ui="tag">
+  <span class="ui-tag" :data-wrap="wrap ? 'true' : undefined" :data-ui-size="wrap ? 'wrap' : undefined" data-ui="tag">
     <slot />
     <button v-if="removeLabel" class="ui-tag__remove" type="button" :aria-label="removeLabel" data-ui="tag-remove" @click="$emit('remove')">
       <UiIcon name="close" :size="12" />
@@ -32,6 +32,8 @@ defineEmits<{ remove: [] }>()
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.ui-tag[data-wrap='true'] { height: auto; min-height: 20px; padding-block: 2px; line-height: 1.3; white-space: normal; overflow-wrap: anywhere; overflow: visible; }
 
 .ui-tag__remove {
   display: inline-flex;

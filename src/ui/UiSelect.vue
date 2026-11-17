@@ -47,7 +47,8 @@ const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
   pointer-events: none;
 }
 
-.ui-select:has(:disabled)::after {
+.ui-select:has(:disabled)::after,
+.ui-select:has([aria-disabled='true'])::after {
   border-color: var(--cat-sub);
 }
 
@@ -85,6 +86,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
   border-color: var(--cat-danger);
 }
 
+.ui-select__field[aria-disabled='true'],
 .ui-select__field:disabled {
   border-color: var(--cat-line);
   background: transparent;
