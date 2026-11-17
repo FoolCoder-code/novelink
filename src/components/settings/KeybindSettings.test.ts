@@ -31,6 +31,13 @@ function press(element: Element, init: KeyboardEventInit) {
 }
 
 describe('KeybindSettings display', () => {
+  it('builds each card from a panel, with the resets as ghost buttons and one shared look for the keys', () => {
+    const wrapper = mountCard()
+    expect(wrapper.findAll('[data-ui="panel"]')).toHaveLength(4)
+    for (const reset of wrapper.findAll('.nl-keybind__reset')) expect(reset.attributes('data-ui')).toBe('button:ghost')
+    for (const key of wrapper.findAll('.nl-keybind__key')) expect(key.attributes('data-ui')).toBe('button:secondary')
+  })
+
   it('renders the Link picker card with three rows showing the defaults, and the Mention row last', () => {
     const wrapper = mountCard()
     expect(wrapper.get('h2').text()).toBe('連結選單 Link picker')
@@ -94,6 +101,9 @@ describe('KeybindSettings key capture', () => {
     await rowButton(wrapper, 0).trigger('click')
     expect(rowValue(wrapper, 0)).toContain('Press a key…')
     expect(rowButton(wrapper, 0).classes()).toContain('is-capturing')
+    // Shown as pressed with the shared button's own pressed state, not a colour of its own.
+    expect(rowButton(wrapper, 0).classes()).toContain('is-active')
+    expect(rowButton(wrapper, 0).attributes('data-ui')).toBe('button:secondary')
     expect(announcement(wrapper)).toContain('Press a new key. Esc cancels.')
   })
 
