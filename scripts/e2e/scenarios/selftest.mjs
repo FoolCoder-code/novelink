@@ -83,9 +83,9 @@ export default {
          put('details', 'left:900px;top:300px', '', { open: '' })
          host.lastChild.innerHTML = '<summary>selftest-summary</summary><div style="padding-top:8px">selftest-in-closed-details</div>'
          put('div', 'left:900px;top:326px', 'selftest-under-closed-details')
-         put('button', 'left:500px;top:560px;height:32px', 'selftest-kind-a', { 'data-ui': 'button:selftest' })
-         put('button', 'left:660px;top:560px;height:32px', 'selftest-kind-b', { 'data-ui': 'button:selftest' })
-         put('button', 'left:820px;top:560px;height:48px', 'selftest-kind-odd', { 'data-ui': 'button:selftest' })
+         put('button', 'left:500px;top:560px;height:32px', 'selftest-kind-a', { 'data-ui': 'selftest:probe' })
+         put('button', 'left:660px;top:560px;height:32px', 'selftest-kind-b', { 'data-ui': 'selftest:probe' })
+         put('button', 'left:820px;top:560px;height:48px', 'selftest-kind-odd', { 'data-ui': 'selftest:probe' })
          document.body.append(host)
          host.querySelector('details').open = false`,
       )
