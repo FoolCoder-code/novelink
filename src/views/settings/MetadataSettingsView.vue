@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { projectMetaErrors, type ProjectMeta, type ProjectMetaField } from '@/api/projectMeta'
-import SettingsCard from '@/components/settings/SettingsCard.vue'
 import SettingsLayout from '@/components/settings/SettingsLayout.vue'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useLabel } from '@/i18n/label'
 import { useProjectMetadataStore } from '@/stores/projectMetadata'
 import { useToastStore } from '@/stores/toast'
+import UiButton from '@/ui/UiButton.vue'
+import UiField from '@/ui/UiField.vue'
+import UiInput from '@/ui/UiInput.vue'
+import UiPanel from '@/ui/UiPanel.vue'
+import UiSelect from '@/ui/UiSelect.vue'
+import UiTag from '@/ui/UiTag.vue'
 
 const CUSTOM = 'custom'
 const COMMON_LANGUAGES = [
@@ -120,177 +125,81 @@ onMounted(async () => {
 <template>
   <SettingsLayout :nav-title="navTitle" :title="title" :items="items">
     <template #actions>
-      <button type="button" class="nl-btn nl-btn--secondary" :disabled="!dirty || saving" @click="revert">
-        {{ label('還原', 'Revert') }}
-      </button>
-      <button type="button" class="nl-btn nl-btn--primary" :disabled="!dirty || saving" @click="save">
+      <UiButton :disabled="!dirty || saving" @click="revert">{{ label('還原', 'Revert') }}</UiButton>
+      <UiButton variant="primary" :disabled="!dirty || saving" @click="save">
         {{ saving ? label('儲存中…', 'Saving…') : label('儲存', 'Save') }}
-      </button>
+      </UiButton>
     </template>
 
-    <SettingsCard
+    <UiPanel
       heading-id="metadata-title"
       :title="label('中繼資料', 'Metadata')"
       :subtitle="label('寫入匯出檔案（如 EPUB）的書籍資訊', 'Book information written to exported files such as EPUB')"
     >
       <div class="nl-metadata__grid">
-        <div class="nl-field nl-metadata__field">
-          <label class="nl-label" for="meta-title">{{ label('書名', 'Title') }}</label>
-          <input id="meta-title" v-model="draft.title" class="nl-input" type="text" :aria-invalid="errors.has('title')" />
-        </div>
-
-        <div class="nl-field nl-metadata__field">
-          <label class="nl-label" for="meta-author">{{ label('作者', 'Author') }}</label>
-          <input id="meta-author" v-model="draft.author" class="nl-input" type="text" :aria-invalid="errors.has('author')" />
-        </div>
-
-        <div class="nl-field nl-metadata__field">
-          <label class="nl-label" for="meta-language">{{ label('寫作語言', 'Language') }}</label>
-          <select id="meta-language" v-model="languageChoice" class="nl-input">
+        <UiField :label="label('書名', 'Title')" for="meta-title" :invalid="errors.has('title')">
+          <UiInput id="meta-title" v-model="draft.title" type="text" :invalid="errors.has('title')" />
+        </UiField>
+        <UiField :label="label('作者', 'Author')" for="meta-author" :invalid="errors.has('author')">
+          <UiInput id="meta-author" v-model="draft.author" type="text" :invalid="errors.has('author')" />
+        </UiField>
+        <UiField :label="label('寫作語言', 'Language')" for="meta-language">
+          <UiSelect id="meta-language" v-model="languageChoice">
             <option value="">{{ label('未設定', 'Not set') }}</option>
             <option v-for="option in COMMON_LANGUAGES" :key="option.code" :value="option.code">
               {{ option.code }} · {{ label(option.zh, option.en) }}
             </option>
             <option :value="CUSTOM">{{ label('其他代碼', 'Other code') }}</option>
-          </select>
-          <input
+          </UiSelect>
+          <UiInput
             v-if="customLanguage"
             id="meta-language-code"
             v-model="draft.language"
-            class="nl-input"
             type="text"
             :aria-label="label('語言代碼', 'Language code')"
-            :aria-invalid="errors.has('language')"
+            :invalid="errors.has('language')"
           />
-        </div>
+        </UiField>
+        <UiField :label="label('出版者', 'Publisher')" for="meta-publisher" :invalid="errors.has('publisher')">
+          <UiInput id="meta-publisher" v-model="draft.publisher" type="text" :invalid="errors.has('publisher')" />
+        </UiField>
+        <UiField :label="label('系列', 'Series')" for="meta-series" :invalid="errors.has('series')">
+          <UiInput id="meta-series" v-model="draft.series" type="text" :invalid="errors.has('series')" />
+        </UiField>
+        <UiField :label="label('識別碼', 'Identifier')" for="meta-identifier" :invalid="errors.has('identifier')">
+          <UiInput id="meta-identifier" v-model="draft.identifier" type="text" :invalid="errors.has('identifier')" />
+        </UiField>
+        <UiField class="nl-metadata__wide" :label="label('版權聲明', 'Rights')" for="meta-rights" :invalid="errors.has('rights')">
+          <UiInput id="meta-rights" v-model="draft.rights" type="text" :invalid="errors.has('rights')" />
+        </UiField>
 
-        <div class="nl-field nl-metadata__field">
-          <label class="nl-label" for="meta-publisher">{{ label('出版者', 'Publisher') }}</label>
-          <input id="meta-publisher" v-model="draft.publisher" class="nl-input" type="text" :aria-invalid="errors.has('publisher')" />
-        </div>
-
-        <div class="nl-field nl-metadata__field">
-          <label class="nl-label" for="meta-series">{{ label('系列', 'Series') }}</label>
-          <input id="meta-series" v-model="draft.series" class="nl-input" type="text" :aria-invalid="errors.has('series')" />
-        </div>
-
-        <div class="nl-field nl-metadata__field">
-          <label class="nl-label" for="meta-identifier">{{ label('識別碼', 'Identifier') }}</label>
-          <input id="meta-identifier" v-model="draft.identifier" class="nl-input" type="text" :aria-invalid="errors.has('identifier')" />
-        </div>
-
-        <div class="nl-field nl-metadata__field nl-metadata__wide">
-          <label class="nl-label" for="meta-rights">{{ label('版權聲明', 'Rights') }}</label>
-          <input id="meta-rights" v-model="draft.rights" class="nl-input" type="text" :aria-invalid="errors.has('rights')" />
-        </div>
-
-        <div class="nl-field nl-metadata__field nl-metadata__wide">
-          <label class="nl-label" for="meta-subject-input">{{ label('主題', 'Subjects') }}</label>
-          <ul
-            class="nl-metadata__chips"
-            :class="{ 'nl-metadata__chips--invalid': errors.has('subjects') }"
-            :aria-label="label('主題列表', 'Subject list')"
-          >
-            <li v-for="(subject, index) in draft.subjects" :key="index" class="nl-tag">
-              {{ subject }}
-              <button
-                type="button"
-                class="nl-metadata__remove"
-                :aria-label="label(`移除 ${subject}`, `Remove ${subject}`)"
-                @click="removeSubject(index)"
-              >
-                ×
-              </button>
+        <UiField class="nl-metadata__wide" :label="label('主題', 'Subjects')" for="meta-subject-input" :invalid="errors.has('subjects')">
+          <ul class="nl-metadata__chips" :aria-label="label('主題列表', 'Subject list')">
+            <li v-for="(subject, index) in draft.subjects" :key="index">
+              <UiTag :remove-label="label(`移除 ${subject}`, `Remove ${subject}`)" @remove="removeSubject(index)">{{ subject }}</UiTag>
             </li>
           </ul>
           <div class="nl-metadata__add">
-            <input
+            <UiInput
               id="meta-subject-input"
               v-model="subjectInput"
-              class="nl-input"
               type="text"
               :placeholder="label('輸入後按 Enter 新增', 'Type, then press Enter')"
-              :aria-invalid="errors.has('subjects')"
+              :invalid="errors.has('subjects')"
               @keydown.enter.prevent="addSubject"
             />
-            <button type="button" class="nl-btn nl-btn--secondary nl-btn--sm" :disabled="subjectInput.trim() === ''" @click="addSubject">
-              {{ label('新增', 'Add') }}
-            </button>
+            <UiButton :disabled="subjectInput.trim() === ''" @click="addSubject">{{ label('新增', 'Add') }}</UiButton>
           </div>
-        </div>
+        </UiField>
       </div>
-    </SettingsCard>
+    </UiPanel>
   </SettingsLayout>
 </template>
 
 <style scoped>
-.nl-metadata__grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.nl-metadata__field {
-  width: auto;
-  min-width: 0;
-}
-
-.nl-metadata__wide {
-  grid-column: 1 / -1;
-}
-
-.nl-metadata .nl-input[aria-invalid='true'],
-.nl-metadata__chips--invalid {
-  border-color: var(--danger);
-}
-
-.nl-metadata__chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-height: var(--control-md);
-  margin: 0;
-  padding: 4px 6px;
-  list-style: none;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface-3);
-}
-
-.nl-metadata__remove {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--ink-muted);
-  font-size: 13px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.nl-metadata__remove:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
-}
-
-.nl-metadata__add {
-  display: flex;
-  gap: 8px;
-}
-
-.nl-metadata__add .nl-input {
-  flex: 1;
-  min-width: 0;
-}
-
-@media (max-width: 640px) {
-  .nl-metadata__grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
+.nl-metadata__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--cat-space-3); }
+.nl-metadata__wide { grid-column: 1 / -1; }
+.nl-metadata__chips { display: flex; flex-wrap: wrap; gap: var(--cat-space-2); margin: 0; padding: 0; list-style: none; }
+.nl-metadata__chips:empty { display: none; }
+.nl-metadata__add { display: flex; gap: var(--cat-space-2); }
 </style>

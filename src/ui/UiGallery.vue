@@ -277,6 +277,7 @@ const kinds = [
           <UiStatusMark state="missing" :label="label('找不到', 'Missing')" />
           <UiTag>PROJECT</UiTag>
           <UiTag>GROUP</UiTag>
+          <UiTag :remove-label="label('移除', 'Remove')">{{ label('奇幻', 'Fantasy') }}</UiTag>
           <UiMenu v-model:open="menuOpen" :label="label('更多動作', 'More actions')">
             <UiMenuItem>{{ label('封存', 'Archive') }}</UiMenuItem>
             <UiMenuItem disabled>{{ label('刪除群組', 'Delete group') }}</UiMenuItem>

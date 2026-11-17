@@ -1,5 +1,5 @@
-// Project and group settings pages built from the shared set (ticket 08d): the General pages and the group members.
-// The calendar and metadata pages share the frame but still hold old content; they move in ticket 08e.
+// Project and group settings pages built from the shared set (tickets 08d and 08e): the General and Metadata pages and the group members.
+// The calendar pages share the frame but still hold old content; they move in ticket 08h.
 // The page sits inside the old shell, so 960px is the narrowest it can be measured. This scenario ends in a group
 // window, so it must run last.
 const WIDTHS = [1400, 960]
@@ -22,6 +22,19 @@ export default {
         if (links.length !== 3 || !links.includes('#/settings/project/general*')) throw new Error(`links: ${links}`)
       })
       await ctx.check(`project-general@${label}`)
+      await ctx.go('settings/project/metadata')
+      await ctx.waitFor(async () => (await ctx.session.findAll('#meta-title')).length > 0, 'the metadata form')
+      await ctx.step(`settings scopes: a subject can be added and removed at ${label}px`, async () => {
+        await ctx.type('#meta-subject-input', '港口')
+        await ctx.session.execute(`document.getElementById('meta-subject-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`)
+        await ctx.sleep(300)
+        const tags = () => ctx.session.execute(`return [...document.querySelectorAll('[data-ui="tag"]')].map((t) => t.textContent.trim())`)
+        if (!(await tags()).includes('港口')) throw new Error('the subject was not added')
+        await ctx.click('移除 港口', 'button')
+        await ctx.sleep(300)
+        if ((await tags()).includes('港口')) throw new Error('the subject was not removed')
+      })
+      await ctx.check(`project-metadata@${label}`)
     }
     // A group window: open it from the projects page, as a person would.
     await ctx.step('settings scopes: open the group from the projects page', async () => {
