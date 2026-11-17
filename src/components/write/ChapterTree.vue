@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileText, Pencil, Plus, Trash2 } from 'lucide-vue-next'
 import { moveManuscriptNode, type ManuscriptNode, type NodeKind } from '@/api/manuscript'
 import ContextMenu from '@/ui/UiContextMenu.vue'
+import UiButton from '@/ui/UiButton.vue'
+import UiIcon from '@/ui/UiIcon.vue'
+import UiIconButton from '@/ui/UiIconButton.vue'
 import { useTreeDrag, type DragRowHit } from '@/composables/useTreeDrag'
 import type { MenuId, MenuItem, MenuRow } from '@/composables/menuModel'
 import { useTreeMenu, type MoveState } from '@/composables/useTreeMenu'
@@ -392,23 +394,13 @@ function moveAmongSiblings(node: ManuscriptNode, delta: number) {
   >
     <header class="nl-chapters__head">
       <h2 class="nl-chapters__title">{{ label('章節', 'Chapters') }}</h2>
-      <button
-        type="button"
-        class="nl-chapters__icon-btn"
-        aria-haspopup="menu"
-        :aria-label="label('新增', 'New')"
-        @click="onCreateClick"
-      >
-        <Plus aria-hidden="true" />
-      </button>
+      <UiIconButton class="nl-chapters__icon-btn" aria-haspopup="menu" icon="plus" :label="label('新增', 'New')" @click="onCreateClick" />
     </header>
 
     <div v-if="nodes.length === 0" class="nl-chapters__empty">
-      <span class="nl-chapters__empty-icon" aria-hidden="true"><Pencil /></span>
+      <UiIcon class="nl-chapters__empty-icon" name="pencil" :size="20" />
       <p>{{ label('還沒有章節', 'No chapters yet') }}</p>
-      <button type="button" class="nl-btn nl-btn--secondary nl-btn--sm" aria-haspopup="menu" @click="onCreateClick">
-        {{ label('新增第一章', 'Add first chapter') }}
-      </button>
+      <UiButton aria-haspopup="menu" @click="onCreateClick">{{ label('新增第一章', 'Add first chapter') }}</UiButton>
     </div>
 
     <template v-else>
@@ -438,11 +430,7 @@ function moveAmongSiblings(node: ManuscriptNode, delta: number) {
           @keydown="onKeydown($event, row, index)"
           @focus="focusId = row.node.id"
         >
-          <component
-            :is="row.branch ? (row.expanded ? ChevronDown : ChevronRight) : FileText"
-            class="nl-chapters__glyph"
-            aria-hidden="true"
-          />
+          <UiIcon class="nl-chapters__glyph" :name="row.branch ? (row.expanded ? 'chevron-down' : 'chevron-right') : 'file-text'" />
           <input
             v-if="renamingId === row.node.id"
             :ref="setRenameEl"
@@ -476,49 +464,11 @@ function moveAmongSiblings(node: ManuscriptNode, delta: number) {
         class="nl-chapters__actions"
         :aria-label="label('章節操作', 'Chapter actions')"
       >
-        <button
-          type="button"
-          class="nl-chapters__icon-btn"
-          aria-haspopup="menu"
-          :aria-label="label('新增', 'New')"
-          @click="onCreateClick"
-        >
-          <Plus aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          class="nl-chapters__icon-btn"
-          :aria-label="label('重新命名', 'Rename')"
-          @click="emit('startRename', activeNode.id)"
-        >
-          <Pencil aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          class="nl-chapters__icon-btn"
-          :aria-label="label('上移', 'Move up')"
-          :disabled="activeIndex <= 0"
-          @click="emit('move', activeNode.id, -1)"
-        >
-          <ArrowUp aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          class="nl-chapters__icon-btn"
-          :aria-label="label('下移', 'Move down')"
-          :disabled="activeIndex < 0 || activeIndex >= siblingsOfActive.length - 1"
-          @click="emit('move', activeNode.id, 1)"
-        >
-          <ArrowDown aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          class="nl-chapters__icon-btn nl-chapters__icon-btn--danger"
-          :aria-label="label('刪除', 'Delete')"
-          @click="emit('remove', activeNode.id)"
-        >
-          <Trash2 aria-hidden="true" />
-        </button>
+        <UiIconButton class="nl-chapters__icon-btn" aria-haspopup="menu" icon="plus" :label="label('新增', 'New')" @click="onCreateClick" />
+        <UiIconButton class="nl-chapters__icon-btn" icon="pencil" :label="label('重新命名', 'Rename')" @click="emit('startRename', activeNode.id)" />
+        <UiIconButton class="nl-chapters__icon-btn" icon="arrow-up" :label="label('上移', 'Move up')" :disabled="activeIndex <= 0" @click="emit('move', activeNode.id, -1)" />
+        <UiIconButton class="nl-chapters__icon-btn" icon="arrow-down" :label="label('下移', 'Move down')" :disabled="activeIndex < 0 || activeIndex >= siblingsOfActive.length - 1" @click="emit('move', activeNode.id, 1)" />
+        <UiIconButton class="nl-chapters__icon-btn nl-chapters__icon-btn--danger" icon="trash" :label="label('刪除', 'Delete')" @click="emit('remove', activeNode.id)" />
       </div>
 
       <footer class="nl-chapters__total">
@@ -540,243 +490,43 @@ function moveAmongSiblings(node: ManuscriptNode, delta: number) {
 </template>
 
 <style scoped>
-.nl-chapters {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  font-family: var(--font-sans);
-  color: var(--ink);
-}
-
-.nl-chapters__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 48px;
-  padding: 0 12px 0 16px;
-}
-
-.nl-chapters__title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.nl-chapters__icon-btn {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--ink);
-  cursor: pointer;
-}
-
-.nl-chapters__icon-btn:hover:not(:disabled) {
-  background: var(--surface-0);
-}
-
-.nl-chapters__icon-btn:disabled {
-  color: var(--ink-disabled);
-  cursor: not-allowed;
-}
-
-.nl-chapters__icon-btn--danger:hover:not(:disabled) {
-  color: var(--danger);
-}
-
-.nl-chapters__icon-btn:focus-visible,
-.nl-chapters__row:focus-visible,
-.nl-chapters__rename:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-.nl-chapters__icon-btn svg,
-.nl-chapters__glyph,
-.nl-chapters__empty-icon svg {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.nl-chapters__tree {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 2px 8px;
-}
-
+.nl-chapters { display: flex; flex-direction: column; height: 100%; min-height: 0; font-family: var(--cat-font-sans); color: var(--cat-ink); }
+.nl-chapters__head { display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 0 var(--cat-space-3) 0 var(--cat-space-4); }
+.nl-chapters__title { margin: 0; font: 700 var(--cat-text-md) / 1.3 var(--cat-font-sans); }
+.nl-chapters__icon-btn--danger { color: var(--cat-danger); }
+.nl-chapters__tree { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 2px var(--cat-space-2); }
 .nl-chapters__row {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 8px 0 calc(8px + var(--depth) * 16px);
-  border-radius: var(--radius-md);
-  font-size: 13px;
+  gap: var(--cat-space-2);
+  min-height: var(--cat-control-h);
+  padding: 0 var(--cat-space-2) 0 calc(var(--cat-space-2) + var(--depth) * 16px);
+  border-radius: var(--cat-radius);
+  font: 400 var(--cat-text-md) / 1.3 var(--cat-font-sans);
   cursor: pointer;
   user-select: none;
 }
-
-.nl-chapters__row:hover {
-  background: var(--surface-1);
-}
-
-.nl-chapters__row.is-selected {
-  background: var(--accent-tint);
-  color: var(--accent-text);
-}
-
-.nl-chapters__row.is-dragged {
-  opacity: 0.4;
-}
-
-.nl-chapters__row.is-drop-before {
-  box-shadow: inset 0 2px 0 var(--accent);
-}
-
-.nl-chapters__row.is-drop-after {
-  box-shadow: inset 0 -2px 0 var(--accent);
-}
-
-.nl-chapters__row.is-drop-inside {
-  background: var(--accent-tint);
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
-
-.nl-chapters.is-dragging {
-  user-select: none;
-}
-
-.nl-chapters.is-dragging .nl-chapters__tree {
-  cursor: grabbing;
-}
-
-.nl-chapters.is-invalid .nl-chapters__tree {
-  cursor: not-allowed;
-}
-
-.nl-chapters__ghost {
-  position: fixed;
-  z-index: 50;
-  max-width: 240px;
-  overflow: hidden;
-  padding: 4px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-  box-shadow: var(--shadow-popover);
-  color: var(--ink);
-  font-size: 13px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  pointer-events: none;
-}
-
-.nl-chapters__live {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
-.nl-chapters__glyph {
-  flex: none;
-  color: var(--ink-muted);
-}
-
-.nl-chapters__row.is-selected .nl-chapters__glyph {
-  color: var(--accent-text);
-}
-
-.nl-chapters__name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.nl-chapters__rename {
-  flex: 1;
-  min-width: 0;
-  height: 22px;
-  padding: 0 4px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  color: var(--ink);
-  font: inherit;
-}
-
-.nl-chapters__count {
-  margin-left: auto;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--ink-muted);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.nl-chapters__row.is-selected .nl-chapters__count {
-  color: var(--accent-text);
-}
-
-.nl-chapters__actions {
-  display: flex;
-  gap: 2px;
-  padding: 4px 8px;
-  border-top: 1px solid var(--border);
-}
-
-.nl-chapters__total {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  height: 40px;
-  padding: 0 16px;
-  border-top: 1px solid var(--border);
-  font-size: 12px;
-  color: var(--ink-muted);
-}
-
-.nl-chapters__total .nl-chapters__count {
-  color: var(--ink);
-}
-
-.nl-chapters__empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 32px 16px;
-  text-align: center;
-  color: var(--ink-muted);
-  font-size: 13px;
-}
-
-.nl-chapters__empty p {
-  margin: 0;
-}
-
-.nl-chapters__empty-icon {
-  display: grid;
-  place-items: center;
-  color: var(--ink-muted);
-}
+.nl-chapters__row:hover { background: var(--cat-line-soft); }
+.nl-chapters__row.is-selected { background: var(--cat-sel); color: var(--cat-sel-ink); font-weight: 700; }
+.nl-chapters__row.is-dragged { opacity: 0.4; }
+.nl-chapters__row.is-drop-before { box-shadow: inset 0 2px 0 var(--cat-sel-ink); }
+.nl-chapters__row.is-drop-after { box-shadow: inset 0 -2px 0 var(--cat-sel-ink); }
+.nl-chapters__row.is-drop-inside { background: var(--cat-sel); box-shadow: inset 0 0 0 1px var(--cat-sel-ink); }
+.nl-chapters__row:focus-visible, .nl-chapters__rename:focus-visible { outline: 2px solid var(--cat-focus); outline-offset: 2px; }
+.nl-chapters.is-dragging { user-select: none; }
+.nl-chapters.is-dragging .nl-chapters__tree { cursor: grabbing; }
+.nl-chapters.is-invalid .nl-chapters__tree { cursor: not-allowed; }
+.nl-chapters__ghost { position: fixed; z-index: 50; max-width: 240px; overflow: hidden; padding: var(--cat-space-1) var(--cat-space-2); border: 1px solid var(--cat-ink); border-radius: var(--cat-radius); background: var(--cat-panel); color: var(--cat-ink); font: 400 var(--cat-text-md) / 1.3 var(--cat-font-sans); white-space: nowrap; text-overflow: ellipsis; pointer-events: none; }
+.nl-chapters__live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.nl-chapters__glyph { flex: none; color: var(--cat-sub); }
+.nl-chapters__row.is-selected .nl-chapters__glyph, .nl-chapters__row.is-selected .nl-chapters__count { color: var(--cat-sel-ink); }
+.nl-chapters__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nl-chapters__rename { flex: 1; min-width: 0; height: 24px; padding: 0 var(--cat-space-1); border: 1px solid var(--cat-ink); border-radius: var(--cat-radius); background: var(--cat-panel); color: var(--cat-ink); font: inherit; }
+.nl-chapters__count { margin-left: auto; font: 400 var(--cat-text-sm) / 1 var(--cat-font-mono); color: var(--cat-sub); font-variant-numeric: tabular-nums; text-align: right; }
+.nl-chapters__actions { display: flex; gap: 2px; padding: var(--cat-space-1) var(--cat-space-2); border-top: 1px solid var(--cat-line); }
+.nl-chapters__total { display: flex; justify-content: space-between; align-items: center; min-height: 40px; padding: 0 var(--cat-space-4); border-top: 1px solid var(--cat-line); font: 400 var(--cat-text-sm) / 1 var(--cat-font-sans); color: var(--cat-sub); }
+.nl-chapters__total .nl-chapters__count { color: var(--cat-ink); }
+.nl-chapters__empty { display: flex; flex-direction: column; align-items: center; gap: var(--cat-space-2); padding: 32px var(--cat-space-4); text-align: center; color: var(--cat-sub); font: 400 var(--cat-text-md) / 1.4 var(--cat-font-sans); }
+.nl-chapters__empty p { margin: 0; }
 </style>
