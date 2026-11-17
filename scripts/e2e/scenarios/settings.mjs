@@ -2,7 +2,7 @@
 // interface scale is driven for real, since it zooms the whole page and the new design must follow it.
 // The page sits inside the old shell, so 960px is the narrowest it can be measured.
 const WIDTHS = [1400, 960]
-const TABS = ['general'] // grows as the other tabs are moved to the shared set (tickets 08b and 08c)
+const TABS = ['general', 'appearance'] // grows as the other tabs are moved to the shared set (tickets 08c and 08f)
 
 const bigButton = (ctx) =>
   ctx.session.execute(`const b = document.querySelector('[data-ui^="button"]'); return b ? b.getBoundingClientRect().height : 0`)
@@ -31,6 +31,22 @@ export default {
         await ctx.check(`settings-${tab}@${label}`)
       }
     }
+    await ctx.step('settings: the theme choice changes the theme, and is put back', async () => {
+      await ctx.go('settings/global?tab=appearance')
+      await ctx.waitFor(async () => (await ctx.session.findAll('#settings-appearance')).length > 0, 'the theme panel')
+      const bg = () => ctx.session.execute(`return getComputedStyle(document.querySelector('[data-ui="side-frame"]')).backgroundColor + '|' + document.documentElement.dataset.theme`)
+      const before = await bg()
+      try {
+        await ctx.session.execute(`[...document.querySelectorAll('[aria-labelledby="settings-appearance"] [role="radio"]')].find((r) => r.textContent.includes('深色')).click()`)
+        await ctx.sleep(400)
+        const after = await bg()
+        if (before === after || !after.endsWith('|dark')) throw new Error(`theme ${before} then ${after}`)
+        return `${before} to ${after}`
+      } finally {
+        await ctx.session.execute(`[...document.querySelectorAll('[aria-labelledby="settings-appearance"] [role="radio"]')].find((r) => r.textContent.includes('淺色')).click()`)
+        await ctx.sleep(300)
+      }
+    })
     await ctx.step('settings: the interface scale really scales the new design, and is put back', async () => {
       await ctx.go('settings/global?tab=general')
       await ctx.waitFor(async () => (await ctx.session.findAll('#settings-panel-general [data-ui^="button"]')).length > 0, 'a button')

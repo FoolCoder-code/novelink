@@ -3,6 +3,9 @@ import { computed } from 'vue'
 import { useLabel } from '@/i18n/label'
 import { effectiveSecondary, type PrimaryLanguage, type SecondaryLanguage } from '@/i18n/language'
 import { useLanguageStore } from '@/stores/language'
+import UiField from '@/ui/UiField.vue'
+import UiPanel from '@/ui/UiPanel.vue'
+import UiSelect from '@/ui/UiSelect.vue'
 
 const language = useLanguageStore()
 const label = useLabel()
@@ -29,39 +32,26 @@ const secondary = computed({
 </script>
 
 <template>
-  <section class="nl-language" aria-labelledby="settings-language">
-    <h2 id="settings-language" class="nl-language__heading">{{ label('語言', 'Language') }}</h2>
-    <div class="nl-field">
-      <label for="language-primary" class="nl-label">{{ label('主要語言', 'Primary language') }}</label>
-      <select id="language-primary" v-model="primary" class="nl-input">
-        <option v-for="option in primaryOptions" :key="option.value" :value="option.value">
-          {{ option.text }}
-        </option>
-      </select>
+  <UiPanel heading-id="settings-language" :title="label('語言', 'Language')">
+    <div class="nl-language__fields">
+      <UiField :label="label('主要語言', 'Primary language')" for="language-primary">
+        <UiSelect id="language-primary" v-model="primary">
+          <option v-for="option in primaryOptions" :key="option.value" :value="option.value">
+            {{ option.text }}
+          </option>
+        </UiSelect>
+      </UiField>
+      <UiField :label="label('次要語言', 'Secondary language')" for="language-secondary">
+        <UiSelect id="language-secondary" v-model="secondary">
+          <option v-for="option in secondaryOptions" :key="option.value" :value="option.value">
+            {{ option.text }}
+          </option>
+        </UiSelect>
+      </UiField>
     </div>
-    <div class="nl-field">
-      <label for="language-secondary" class="nl-label">{{ label('次要語言', 'Secondary language') }}</label>
-      <select id="language-secondary" v-model="secondary" class="nl-input">
-        <option v-for="option in secondaryOptions" :key="option.value" :value="option.value">
-          {{ option.text }}
-        </option>
-      </select>
-    </div>
-  </section>
+  </UiPanel>
 </template>
 
 <style scoped>
-.nl-language {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 32px;
-}
-
-.nl-language__heading {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
-}
+.nl-language__fields { display: flex; flex-direction: column; gap: var(--cat-space-3); max-width: 320px; }
 </style>

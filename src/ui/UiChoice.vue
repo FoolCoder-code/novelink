@@ -5,43 +5,48 @@ export interface ChoiceOption {
   value: string
   label: string
   desc?: string
+  /** The id of the element inside a custom body that names the option. */
+  nameId?: string
 }
 
-const props = defineProps<{ options: ChoiceOption[]; modelValue: string; label?: string; labelledby?: string }>()
+const props = defineProps<{ options: ChoiceOption[]; modelValue: string; label?: string; labelledby?: string; describedby?: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
 const root = ref<HTMLElement | null>(null)
-const cards = props.options.some((option) => option.desc)
+const cards = props.options.some((option) => option.desc || option.nameId)
 
 /** Arrow keys move the choice and wrap at the ends, as a radio group does. */
-function onKeydown(event: KeyboardEvent) {
+function onKeydown(event: KeyboardEvent, from: number) {
   const step = ['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 0
   if (!step) return
   event.preventDefault()
   const values = props.options.map((option) => option.value)
-  emit('update:modelValue', values[(values.indexOf(props.modelValue) + step + values.length) % values.length])
+  emit('update:modelValue', values[(from + step + values.length) % values.length])
   void nextTick(() => root.value?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus())
 }
 </script>
 
 <template>
-  <div ref="root" class="ui-choice" role="radiogroup" :aria-label="label" :aria-labelledby="labelledby" data-ui="choice" data-ui-flow>
+  <div ref="root" class="ui-choice" role="radiogroup" :aria-label="label" :aria-labelledby="labelledby" :aria-describedby="describedby" data-ui="choice" data-ui-flow>
     <button
-      v-for="option in options"
+      v-for="(option, index) in options"
       :key="option.value"
       class="ui-choice__option"
       type="button"
       role="radio"
       :aria-checked="modelValue === option.value ? 'true' : 'false'"
       :aria-label="option.desc ? `${option.label} ${option.desc}` : undefined"
+      :aria-labelledby="option.nameId"
       :tabindex="modelValue === option.value ? 0 : -1"
       :data-ui-size="cards ? 'card' : undefined"
       data-ui="choice-option"
       @click="emit('update:modelValue', option.value)"
-      @keydown="onKeydown"
+      @keydown="onKeydown($event, index)"
     >
-      <span class="ui-choice__name" data-ui="choice-name">{{ option.label }}</span>
-      <span v-if="option.desc" class="ui-choice__desc" data-ui="choice-desc">{{ option.desc }}</span>
+      <slot name="option" :option="option" :checked="modelValue === option.value">
+        <span class="ui-choice__name" data-ui="choice-name">{{ option.label }}</span>
+        <span v-if="option.desc" class="ui-choice__desc" data-ui="choice-desc">{{ option.desc }}</span>
+      </slot>
     </button>
   </div>
 </template>

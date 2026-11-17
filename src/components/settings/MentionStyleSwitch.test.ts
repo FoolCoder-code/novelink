@@ -23,7 +23,7 @@ const flip = (w: ReturnType<typeof mount>, i: number) => switches(w)[i]!.setValu
 describe('MentionStyleSwitch', () => {
   it('renders three named native switches, underline on by default', () => {
     const w = mount(MentionStyleSwitch)
-    expect(switches(w).map((s) => s.attributes('aria-label'))).toEqual([
+    expect(switches(w).map((s) => w.get(`label[for="${s.attributes('id')}"]`).text())).toEqual([
       '底線 Underline',
       '底色 Tint',
       '強調色 Accent',

@@ -12,12 +12,13 @@ import GeneralSettings from '@/components/settings/GeneralSettings.vue'
 import KeybindSettings from '@/components/settings/KeybindSettings.vue'
 import LanguageSwitch from '@/components/settings/LanguageSwitch.vue'
 import MentionStyleSwitch from '@/components/settings/MentionStyleSwitch.vue'
-import SettingsCard from '@/components/settings/SettingsCard.vue'
 import SlotPresetsSettings from '@/components/settings/SlotPresetsSettings.vue'
 import SnapshotSettings from '@/components/settings/SnapshotSettings.vue'
 import TimelineRowGapSwitch from '@/components/settings/TimelineRowGapSwitch.vue'
 import ThemeSwitch from '@/components/settings/ThemeSwitch.vue'
+import UiPanel from '@/ui/UiPanel.vue'
 import UiSideFrame from '@/ui/UiSideFrame.vue'
+import UiStack from '@/ui/UiStack.vue'
 import UiTabs from '@/ui/UiTabs.vue'
 import { useLabel } from '@/i18n/label'
 
@@ -73,14 +74,16 @@ function select(key: TabKey) {
       tabindex="0"
       aria-labelledby="settings-tab-appearance"
     >
-      <ThemeSwitch />
-      <LanguageSwitch />
-      <MentionStyleSwitch />
-      <FontSizeSwitch />
-      <EditorFontSizeSwitch />
-      <SettingsCard :title="label('時間軸', 'Timeline')" heading-id="settings-timeline">
-        <TimelineRowGapSwitch />
-      </SettingsCard>
+      <UiStack narrow>
+        <ThemeSwitch />
+        <LanguageSwitch />
+        <MentionStyleSwitch />
+        <FontSizeSwitch />
+        <EditorFontSizeSwitch />
+        <UiPanel :title="label('時間軸', 'Timeline')" heading-id="settings-timeline">
+          <TimelineRowGapSwitch />
+        </UiPanel>
+      </UiStack>
     </div>
     <div
       id="settings-panel-editor"

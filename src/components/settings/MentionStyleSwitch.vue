@@ -3,6 +3,8 @@ import { computed } from 'vue'
 import { useLabel } from '@/i18n/label'
 import '@/components/mentionStyle.css'
 import { type MentionEffects, useMentionStyleStore } from '@/stores/mentionStyle'
+import UiPanel from '@/ui/UiPanel.vue'
+import UiSwitchRow from '@/ui/UiSwitchRow.vue'
 
 const mentionStyle = useMentionStyleStore()
 const label = useLabel()
@@ -23,53 +25,35 @@ const previewAttrs = computed(() => ({
 </script>
 
 <template>
-  <section class="nl-mention-style" aria-labelledby="settings-mention-style">
-    <h2 id="settings-mention-style" class="nl-mention-style__title">{{ label('提及樣式', 'Mention style') }}</h2>
-    <span class="nl-mention-style__sample" v-bind="previewAttrs">
-      <span class="mt-token">林默</span>把外套拉到下巴，<span class="mt-token">默</span>沒有回頭，<span class="mt-token is-missing">沈舟</span>還在碼頭等他。
-    </span>
-    <p v-if="allOff" class="nl-mention-style__notice">{{ label('提及將無法區分', 'Mentions become indistinguishable') }}</p>
-    <div v-for="item in switches" :key="item.key" class="nl-switch">
-      <span>{{ item.name }}</span>
-      <button
-        type="button"
-        role="switch"
-        class="nl-switch__track"
-        :aria-label="item.name"
-        :aria-checked="mentionStyle.effects[item.key] ? 'true' : 'false'"
-        @click="mentionStyle.effects[item.key] = !mentionStyle.effects[item.key]"
+  <UiPanel heading-id="settings-mention-style" :title="label('提及樣式', 'Mention style')">
+    <div class="nl-mention-style__stack">
+      <span class="nl-mention-style__sample" v-bind="previewAttrs">
+        <span class="mt-token">林默</span>把外套拉到下巴，<span class="mt-token">默</span>沒有回頭，<span class="mt-token is-missing">沈舟</span>還在碼頭等他。
+      </span>
+      <p v-if="allOff" class="nl-mention-style__notice">{{ label('提及將無法區分', 'Mentions become indistinguishable') }}</p>
+      <UiSwitchRow
+        v-for="item in switches"
+        :id="`mention-style-${item.key}`"
+        :key="item.key"
+        :label="item.name"
+        :model-value="mentionStyle.effects[item.key]"
+        @update:model-value="mentionStyle.effects[item.key] = $event"
       />
     </div>
-  </section>
+  </UiPanel>
 </template>
 
 <style scoped>
-.nl-mention-style {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 32px;
-}
+.nl-mention-style__stack { display: flex; flex-direction: column; gap: var(--cat-space-3); }
+.nl-mention-style__notice { margin: 0; color: var(--cat-sub); font: 400 var(--cat-text-sm) / 1.3 var(--cat-font-sans); }
 
-.nl-mention-style__title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.nl-mention-style__notice {
-  margin: 0;
-  font-size: 12px;
-  color: var(--ink-muted);
-}
-
+/* A sample of the editor's own mention look, so it keeps the reading face and the editor's colours. */
 .nl-mention-style__sample {
   display: block;
-  padding: 8px 10px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-3);
-  color: var(--ink);
+  padding: var(--cat-space-2) var(--cat-space-3);
+  border: 1px solid var(--cat-line);
+  border-radius: var(--cat-radius);
+  background: var(--cat-bg);
   font-family: var(--font-serif);
   font-size: 15px;
   line-height: 1.7;

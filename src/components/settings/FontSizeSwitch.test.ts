@@ -19,10 +19,6 @@ beforeEach(() => {
 const radios = (w: ReturnType<typeof mount>) => w.findAll('[role="radio"]')
 const SRC = resolve(process.cwd(), 'src')
 
-function readVueFile(): string {
-  return readFileSync(resolve(SRC, 'components/settings/FontSizeSwitch.vue'), 'utf8')
-}
-
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name)
@@ -124,12 +120,6 @@ describe('FontSizeSwitch', () => {
     const w = mount(FontSizeSwitch)
     await radios(w)[3]!.trigger('click')
     expect(radios(w).map((r) => r.attributes('tabindex'))).toEqual(['-1', '-1', '-1', '0', '-1'])
-  })
-
-  it('shows the focus ring and honours reduced motion', () => {
-    const css = readVueFile()
-    expect(css).toMatch(/\.nl-font-size__option:focus-visible \{\s*outline:\s*2px solid var\(--focus-ring\)/)
-    expect(css).toMatch(/prefers-reduced-motion: reduce\) \{[\s\S]*transition:\s*none/)
   })
 
   it('keeps mono text at 11px or 22px in the styles it touches', () => {

@@ -11,6 +11,7 @@ import UiInput from './UiInput.vue'
 import UiSelect from './UiSelect.vue'
 import UiSlider from './UiSlider.vue'
 import UiSwitch from './UiSwitch.vue'
+import UiStack from './UiStack.vue'
 import UiTabs from './UiTabs.vue'
 import UiChoice from './UiChoice.vue'
 import UiDisclosure from './UiDisclosure.vue'
@@ -240,12 +241,14 @@ const kinds = [
           />
         </div>
         <h3 class="gallery__group">{{ label('表單', 'Form') }}</h3>
+        <UiStack>
         <UiField :label="label('範本', 'Template')" :label-id="`${theme.id}-choice-label`">
           <UiChoice v-model="choice" :labelledby="`${theme.id}-choice-label`" :options="choiceOptions" />
         </UiField>
         <UiField :label="label('名稱', 'Name')" :for="`${theme.id}-field-name`" invalid>
           <UiInput :id="`${theme.id}-field-name`" invalid />
         </UiField>
+        </UiStack>
         <UiSwitchRow :id="`${theme.id}-row-switch`" :label="label('右側面板常駐', 'Keep the right panel visible')" :hint="label('關閉時，右側面板只在有內容時顯示', 'Shown only when it has content')" v-model="rowOn" />
         <h3 class="gallery__group">{{ label('數據', 'Data') }}</h3>
         <UiStats>
