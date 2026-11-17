@@ -1,4 +1,5 @@
-// Runs inside the page. Collects the position of every text or control element and the box that must contain it.
+// Runs inside the page. Collects the position of every text or control element and the box that must contain it,
+// the visible boxes of its text, what covers each control, and the size of every shared component (`data-ui`).
 // shortcut: clipping follows DOM ancestors, not CSS containing blocks, so a fixed or absolute element can be judged
 // against the wrong parent; upgrade when a real page needs it.
 export function collectFacts() {
@@ -13,9 +14,52 @@ export function collectFacts() {
   const interactive = `${controls},a,input,select,textarea,img,svg`
   const round = (n) => Math.round(n * 10) / 10
   const elements = []
+  const ids = new WeakMap()
+  let nextId = 1
+  const nidOf = (node) => {
+    if (!ids.has(node)) ids.set(node, nextId++)
+    return ids.get(node)
+  }
+  // Content nobody can see: a closed <details> body, or anything under a fully transparent ancestor.
+  const inClosedDetails = (node) => {
+    for (let d = node.closest('details'); d; d = d.parentElement ? d.parentElement.closest('details') : null) {
+      if (d.open) continue
+      const summary = [...d.children].find((c) => c.tagName === 'SUMMARY')
+      if (!summary || !summary.contains(node)) return true
+    }
+    return false
+  }
+  const fadedOut = (node) => {
+    for (let a = node; a && a !== root; a = a.parentElement) {
+      const cs = getComputedStyle(a)
+      if (Number(cs.opacity) === 0 || cs.contentVisibility === 'hidden') return true
+    }
+    return false
+  }
+  // Whether an element draws anything: a fill, border, shadow, image or text. An empty transparent box does not.
+  const alphaOf = (color) => {
+    if (color === 'transparent') return 0
+    const m = /rgba?\(([^)]+)\)/.exec(color)
+    if (!m) return 1
+    const parts = m[1].split(/[,/ ]+/).filter(Boolean)
+    return parts.length > 3 ? Number(parts[3]) : 1
+  }
+  const paints = (node) => {
+    if (node.matches('img,svg,canvas,video,picture,iframe')) return true
+    const cs = getComputedStyle(node)
+    if (alphaOf(cs.backgroundColor) > 0.05 || cs.backgroundImage !== 'none' || cs.boxShadow !== 'none') return true
+    for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
+      if (parseFloat(cs[`border${side}Width`]) > 0 && cs[`border${side}Style`] !== 'none' && alphaOf(cs[`border${side}Color`]) > 0.05) return true
+    }
+    return [...node.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && alphaOf(cs.color) > 0.05
+  }
+  const labelOf = (node) => {
+    const name = node.getAttribute('aria-label') || node.textContent.trim().replace(/\s+/g, ' ').slice(0, 30)
+    return `${node.tagName.toLowerCase()}${node.getAttribute('role') ? `[${node.getAttribute('role')}]` : ''} "${name}"`
+  }
 
   for (const el of document.body.querySelectorAll('*')) {
-    if (el.closest('[aria-hidden="true"],[inert],svg')) continue
+    if (el.closest('[aria-hidden="true"],[inert],svg') || inClosedDetails(el) || fadedOut(el)) continue
     const style = getComputedStyle(el)
     if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) continue
     const rect = el.getBoundingClientRect()
@@ -77,12 +121,82 @@ export function collectFacts() {
         lines = Math.max(lines, count)
       }
     }
-    const name = el.getAttribute('aria-label') || el.textContent.trim().replace(/\s+/g, ' ').slice(0, 30)
+    const boxRect = { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }
+    // The part of a box that shows: inside the ancestors' clip and, when this element clips itself, inside its own box.
+    const visible = (r) => {
+      let { left, right, top, bottom } = r
+      if (limit.left !== null) left = Math.max(left, limit.left)
+      if (limit.right !== null) right = Math.min(right, limit.right)
+      if (limit.top !== null) top = Math.max(top, limit.top)
+      if (limit.bottom !== null) bottom = Math.min(bottom, limit.bottom)
+      if (style.overflowX !== 'visible') {
+        left = Math.max(left, rect.left)
+        right = Math.min(right, rect.right)
+      }
+      if (style.overflowY !== 'visible') {
+        top = Math.max(top, rect.top)
+        bottom = Math.min(bottom, rect.bottom)
+      }
+      return right - left > 0.5 && bottom - top > 0.5 ? { left: round(left), top: round(top), right: round(right), bottom: round(bottom) } : null
+    }
+    const texts = []
+    for (const node of el.childNodes) {
+      if (node.nodeType !== 3 || !node.textContent.trim()) continue
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      for (const r of range.getClientRects()) {
+        const shown = r.width > 0 ? visible(r) : null
+        if (shown) texts.push(shown)
+      }
+    }
+    const control = el.matches(controls)
+    let coveredBy = null
+    if (control && style.pointerEvents !== 'none') {
+      const shown = visible(boxRect)
+      if (shown) {
+        const cx = (shown.left + shown.right) / 2
+        const cy = (shown.top + shown.bottom) / 2
+        const stack = cx >= 0 && cy >= 0 && cx < vw && cy < vh ? document.elementsFromPoint(cx, cy) : []
+        // Walk down from the top: the first thing above this control that draws something and is not part of it.
+        for (const above of stack) {
+          if (above === el || el.contains(above)) break
+          if (above.contains(el) || above.closest('[data-layered]') || !paints(above)) continue
+          coveredBy = labelOf(above)
+          break
+        }
+      }
+    }
+    const ancestors = []
+    for (let a = el.parentElement; a; a = a.parentElement) ancestors.push(nidOf(a))
     elements.push({
-      id: `${el.tagName.toLowerCase()}${el.getAttribute('role') ? `[${el.getAttribute('role')}]` : ''} "${name}"`,
+      id: labelOf(el),
       left: round(rect.left), top: round(rect.top), right: round(rect.right), bottom: round(rect.bottom),
       limit, singleLine, lines,
+      nid: nidOf(el), ancestors, texts, control, layered: el.closest('[data-layered]') !== null, coveredBy,
     })
   }
-  return { viewport: { width: vw, height: vh }, documentWidth: root.scrollWidth, elements }
+  // Shared components, compared by kind and size. The part of data-ui before the colon is the kind.
+  const components = []
+  for (const el of document.body.querySelectorAll('[data-ui]')) {
+    if (el.closest('[aria-hidden="true"],[inert]')) continue
+    const style = getComputedStyle(el)
+    const rect = el.getBoundingClientRect()
+    if (style.display === 'none' || style.visibility === 'hidden' || rect.width <= 1 || rect.height <= 1) continue
+    const radius = style.borderTopLeftRadius.endsWith('%')
+      ? (parseFloat(style.borderTopLeftRadius) * Math.min(rect.width, rect.height)) / 100
+      : parseFloat(style.borderTopLeftRadius) || 0
+    components.push({
+      id: labelOf(el),
+      kind: el.getAttribute('data-ui').split(':')[0],
+      size: el.getAttribute('data-ui-size') ?? '',
+      height: round(rect.height),
+      paddingLeft: parseFloat(style.paddingLeft) || 0,
+      paddingRight: parseFloat(style.paddingRight) || 0,
+      paddingTop: parseFloat(style.paddingTop) || 0,
+      paddingBottom: parseFloat(style.paddingBottom) || 0,
+      fontSize: parseFloat(style.fontSize) || 0,
+      radius: round(radius),
+    })
+  }
+  return { viewport: { width: vw, height: vh }, documentWidth: root.scrollWidth, elements, components }
 }

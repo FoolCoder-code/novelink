@@ -1,11 +1,12 @@
 // Proves the layout checks work in the real window: injects an outside element and a wrapping button, expects both flagged.
 const HOST = '__selftest'
+const HOST2 = '__selftest2'
 
 export default {
   name: 'selftest',
   async run(ctx) {
     const { session } = ctx
-    const remove = () => session.execute(`document.getElementById('${HOST}')?.remove()`)
+    const remove = () => session.execute(`document.getElementById('${HOST}')?.remove(); document.getElementById('${HOST2}')?.remove()`)
     await ctx.step('layout checks flag an injected outside element and wrapping button, and ignore screen-reader-only text content inside a scrolling box and labels cut by a pannable viewport', async () => {
       await session.execute(
         `const host = document.createElement('div')
@@ -48,6 +49,53 @@ export default {
         if (hit('outside', 'selftest-scroll')) throw new Error('a button inside a scrolling box was flagged as outside')
         if (hit('outside', 'selftest-pan-label')) throw new Error('a label cut by a pannable viewport was flagged as outside')
         if (hit('wrap', 'selftest-sr')) throw new Error('screen-reader-only text was flagged as a wrap')
+      } finally {
+        await remove()
+      }
+    })
+    await ctx.step('overlap and same-kind checks flag injected faults and ignore declared layering', async () => {
+      await session.execute(
+        `const host = document.createElement('div')
+         host.id = '${HOST2}'
+         host.style.cssText = 'position:fixed;inset:0;z-index:99999;pointer-events:none'
+         const put = (tag, css, text, attrs = {}) => {
+           const el = document.createElement(tag)
+           el.style.cssText = 'position:absolute;box-sizing:border-box;pointer-events:auto;white-space:nowrap;' + css
+           if (text) el.textContent = text
+           for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v)
+           host.append(el)
+         }
+         put('div', 'left:500px;top:300px', 'selftest-collide-a text')
+         put('div', 'left:520px;top:304px', 'selftest-collide-b text')
+         put('button', 'left:500px;top:400px', 'selftest-layered-host')
+         put('span', 'left:520px;top:402px', '!!', { 'data-layered': '' })
+         put('button', 'left:500px;top:480px;width:140px;height:32px', 'selftest-covered')
+         put('div', 'left:500px;top:480px;width:140px;height:32px;background:rgb(232,72,58)', '')
+         put('button', 'left:700px;top:480px;width:140px;height:32px', 'selftest-hitarea')
+         put('div', 'left:700px;top:480px;width:140px;height:32px', '')
+         put('div', 'left:500px;top:640px;white-space:nowrap', 'selftest-visible-under-hidden')
+         put('div', 'left:500px;top:640px;opacity:0', '')
+         host.lastChild.innerHTML = '<span>selftest-faded-ancestor</span>'
+         put('details', 'left:900px;top:300px', '', { open: '' })
+         host.lastChild.innerHTML = '<summary>selftest-summary</summary><div style="padding-top:8px">selftest-in-closed-details</div>'
+         put('div', 'left:900px;top:326px', 'selftest-under-closed-details')
+         put('button', 'left:500px;top:560px;height:32px', 'selftest-kind-a', { 'data-ui': 'button:selftest' })
+         put('button', 'left:660px;top:560px;height:32px', 'selftest-kind-b', { 'data-ui': 'button:selftest' })
+         put('button', 'left:820px;top:560px;height:48px', 'selftest-kind-odd', { 'data-ui': 'button:selftest' })
+         document.body.append(host)
+         host.querySelector('details').open = false`,
+      )
+      try {
+        const { faults } = await ctx.measure()
+        const some = (check, ...parts) => faults.some((f) => f.check === check && parts.every((p) => f.id.includes(p)))
+        if (!some('overlap', 'selftest-collide-a', 'selftest-collide-b')) throw new Error('colliding text was not flagged')
+        if (faults.some((f) => f.check === 'overlap' && f.id.includes('selftest-layered-host'))) throw new Error('a declared layered badge was flagged')
+        if (!faults.some((f) => f.check === 'overlap' && f.id.includes('selftest-covered') && f.detail.includes('covered by'))) throw new Error('a covered control was not flagged')
+        if (faults.some((f) => f.check === 'overlap' && f.id.includes('selftest-hitarea'))) throw new Error('an invisible hit area was flagged as covering a control')
+        if (faults.some((f) => f.check === 'overlap' && f.id.includes('selftest-faded-ancestor'))) throw new Error('text with a transparent look was flagged')
+        if (faults.some((f) => f.check === 'overlap' && f.id.includes('selftest-in-closed-details'))) throw new Error('text inside a closed details was flagged')
+        if (!some('same-kind', 'selftest-kind-odd')) throw new Error('the odd component of one kind was not flagged')
+        if (some('same-kind', 'selftest-kind-a') || some('same-kind', 'selftest-kind-b')) throw new Error('a matching component was flagged')
       } finally {
         await remove()
       }
