@@ -61,7 +61,11 @@ Ask the author before you implement: timeline eras, graph layout at scale. Calen
 
 ### Issue tracker
 
-Local markdown under `internal/board/<feature>/issues/`. See `docs/agents/issue-tracker.md`.
+GitHub Issues of FoolCoder-code/novelink (`gh` CLI). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default vocabulary: needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix. See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
