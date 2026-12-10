@@ -29,8 +29,10 @@ dist-ssr
 # Claude Code worktrees
 .claude/
 
-# Internal notes, never committed
-docs/
+# Private notes stay local; docs/agents and docs/adr are tracked
+docs/*
+!docs/agents/
+!docs/adr/
 
 # Internal design handoff, kept local
 /novelink-design/

@@ -39,6 +39,7 @@ Tauri 2 + Vue 3 (TypeScript, Pinia, Vue Router) desktop app for novelists. Targe
 - Reads use the project's override first. If none exists, fall back to the group's value.
 - Show every error and notice as ONE message at the right end of the status bar (`useToastStore`). Add no inline error elements and no popups. Fields keep `aria-invalid` and a border.
 - An entry has a unique **handle** (`@handle`), unique across a project and its group. Aliases are names with an optional key. Use `db/handle.rs` and `src/db/handle.ts` for the rules.
+- Change the database schema only by appending a new `Step` in `schema.rs`. Never edit an earlier step. Keep schema code in `src-tauri/`.
 - Open every write transaction with `db::tx::begin_write` and do validation reads inside it.
 - Declare every Tauri command `#[tauri::command(async)]`. A test enforces it.
 
