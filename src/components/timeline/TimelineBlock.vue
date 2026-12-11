@@ -14,6 +14,7 @@ import { ChevronLeft, ChevronRight, SkipBack, SkipForward } from 'lucide-vue-nex
 import type { EffectiveEvent, EventDate } from '@/api/timeline'
 import type { Ruleset } from '@/db/calendar'
 import LaneMark from '@/components/timeline/LaneMark.vue'
+import TimelineGuides from '@/components/timeline/TimelineGuides.vue'
 import TimelineLinkLayer from '@/components/timeline/TimelineLinkLayer.vue'
 import TimelineOrigin from '@/components/timeline/TimelineOrigin.vue'
 import type { LaneNeighbors } from '@/timeline/neighbors'
@@ -21,7 +22,7 @@ import { labelNow, useLabel } from '@/i18n/label'
 import { formatDate, ordinal } from '@/timeline/date'
 import { dateDraft, toInput, type EventDraft } from '@/timeline/draft'
 import { DRAFT_ID, ghostSpan } from '@/timeline/ghost'
-import { buildLayout, emptyLane, type LaneLayout } from '@/timeline/layout'
+import { buildLayout, emptyLane, nameFits, type LaneLayout, type PlacedEvent } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
 import type { LaneAppearance } from '@/timeline/lane'
 import { originOf } from '@/timeline/origin'
@@ -285,6 +286,16 @@ function laneName(laneId: string | null): string {
   return props.lanes.find((lane) => lane.id === laneId)?.name ?? ''
 }
 
+/** The event under the pointer or focus. Its start and end get dashed guides in its own lane. */
+const hovered = ref<{ laneId: string | null; item: PlacedEvent } | null>(null)
+
+// The guides run from the axis down to the hovered lane, so a lane further down still shows them at the top.
+function guidesReach(laneId: string | null): boolean {
+  if (!hovered.value) return false
+  const order = visibleLanes.value.map((l) => l.laneId)
+  return order.indexOf(laneId) <= order.indexOf(hovered.value.laneId)
+}
+
 function originOfItem(item: EffectiveEvent) {
   return originOf(item.source, props.projectScope)
 }
@@ -440,7 +451,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 
 <template>
   <div ref="root" :class="{ 'tlv--dragging': gestureActive }">
-    <div v-if="timeline" class="tlv__scroll">
+    <div v-if="timeline" class="nl-glass nl-glass--panel tlv__scroll">
       <div class="tlv__row tlv__row--axis">
         <div class="tlv__axis-head">
           <p v-if="calendarName" class="tlv__calendar">{{ calendarName }}</p>
@@ -482,6 +493,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
         <div class="tlv__name" aria-hidden="true" />
         <div ref="viewportEl" class="tlv__viewport">
           <div class="tlv__track tlv__track--axis" :style="{ width: `${layout.width}px`, transform: trackTransform }">
+            <TimelineGuides v-if="hovered" :item="hovered.item" :marker-px="MARKER_PX" :times="false" />
             <span
               v-for="t in visibleTicks"
               :key="t.label"
@@ -520,6 +532,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
               :class="{ 'tlv__ghost--invalid': dragPreview.issue }"
               :style="{ ...spanStyle(dragPreview.result.span), top: `${previewTop(lane)}px` }"
             ><span class="tlv__ghost-title">{{ dragPreview.title }}</span></div>
+            <TimelineGuides v-if="guidesReach(lane.laneId)" :item="hovered!.item" :marker-px="MARKER_PX" :times="hovered!.laneId === lane.laneId" />
             <button
               v-for="item in lane.items"
               :key="item.event.event.id"
@@ -528,6 +541,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
               :class="{
                 'nl-ev--range': item.event.event.end,
                 'tlv__ev--point': !item.event.event.end,
+                'tlv__ev--short': item.event.event.end && !nameFits(item.width, item.event.event.title),
                 'tlv__ev--ghosted': isDragging(item.event.event.id) || isShadowed(item.event.event.id),
                 'tlv__ev--moved': links.moved.includes(item.event.event.id),
                 'tlv__ev--blocked': links.blocked.includes(item.event.event.id),
@@ -538,8 +552,11 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
                 width: item.event.event.end ? `${item.width}px` : undefined,
               }"
               :aria-pressed="item.event.event.id === selectedId"
-              :title="item.event.event.title"
               :data-event-id="item.event.event.id"
+              @pointerenter="hovered = { laneId: lane.laneId, item }"
+              @pointerleave="hovered = null"
+              @focus="hovered = { laneId: lane.laneId, item }"
+              @blur="hovered = null"
               @pointerdown="onEventDown($event, item.event, 'move')"
               @pointermove="onDragMove"
               @pointerup="onDragUp"
@@ -558,7 +575,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
                 aria-hidden="true"
                 @pointerdown.stop="onEventDown($event, item.event, 'end')"
               />
-              <span class="tlv__text">{{ item.event.event.title }}</span>
+              <span class="tlv__text" data-tip-clipped>{{ item.event.event.title }}</span>
               <span v-if="originOfItem(item.event)" class="tlv__origin"><TimelineOrigin :origin="originOfItem(item.event)!" /></span>
               <span class="tlv__sr">
                 {{ item.event.event.start ? formatDate(item.event.event.start, item.event.event.precision) : '' }}
@@ -598,7 +615,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
     </div>
     <p v-else-if="calendarName" class="tlv__calendar">{{ calendarName }}</p>
 
-    <section v-if="unscheduledAll.length" class="tlv__tray" :aria-label="label('未排程事件', 'Unscheduled events')">
+    <section v-if="unscheduledAll.length" class="nl-glass nl-glass--panel tlv__tray" :aria-label="label('未排程事件', 'Unscheduled events')">
       <div class="tlv__tray-head">
         <h2 class="tlv__tray-title">
           {{ label('未排程事件', 'Unscheduled') }}
@@ -634,15 +651,16 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 
 <style scoped>
 .tlv__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-.tlv__scroll { position: relative; min-width: 0; }
+.tlv__scroll { position: relative; min-width: 0; border-radius: var(--radius-lg); }
 .tlv__row { display: grid; grid-template-columns: 160px minmax(0, 1fr) 96px; align-items: stretch; border-bottom: 1px solid var(--border); }
 .tlv__viewport { position: relative; min-width: 0; overflow: hidden; }
-.tlv__nav { display: flex; align-items: center; gap: 2px; }
-.tlv__nav--end { margin-left: auto; padding-right: var(--space-3); }
+.tlv__nav { display: flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface-0); }
+.tlv__nav:not(.tlv__nav--end) { margin-left: var(--space-3); }
+.tlv__nav--end { margin-left: auto; margin-right: var(--space-3); }
 .tlv__axis-head { grid-row: 1; grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-2); padding-bottom: var(--space-2); }
 .tlv__row--axis > .tlv__viewport { grid-row: 2; grid-column: 2; }
 .tlv__row--axis { border-bottom-color: var(--border-strong); }
-.tlv__name { display: flex; align-items: center; gap: 8px; padding: 8px 12px 0 0; color: var(--ink); font-size: 13px; line-height: 18px; }
+.tlv__name { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 12px 0; color: var(--ink); font-size: 13px; line-height: 18px; }
 .tlv__track { position: relative; background-image: linear-gradient(to right, var(--border) 1px, transparent 1px); background-size: 120px 100%; }
 .tlv__track--axis { height: 28px; background-image: none; }
 .tlv__tick { position: absolute; top: 6px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -679,11 +697,15 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__ev.tlv__ev--point { width: 28px; height: 28px; padding: 0; border: 0; background: transparent; box-shadow: none; overflow: visible; justify-content: center; }
 .tlv__ev--point .tlv__mark { box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 1.5px solid var(--entity-event); border-radius: var(--radius-md); background: var(--surface-3); }
 .tlv__ev--point .tlv__mark::after { content: ''; width: 8px; height: 8px; background: var(--entity-event); }
-.tlv__ev--point .tlv__text { position: absolute; top: 32px; left: 50%; transform: translateX(-50%); max-width: none; color: var(--ink); font-size: 12px; line-height: 16px; white-space: nowrap; overflow: visible; }
+.tlv__ev--point .tlv__text { position: absolute; top: 0; left: calc(100% + 8px); max-width: none; color: var(--ink); font-size: 12px; line-height: 28px; white-space: nowrap; overflow: visible; }
 .tlv__ev--point .tlv__origin { position: absolute; top: -4px; right: -6px; }
+.tlv__ev { z-index: 1; }
+/* A bar too short for its name keeps only the bar; the name sits just past its right end. */
+.tlv__ev--short { padding: 0; justify-content: center; overflow: visible; }
+.tlv__ev--short .tlv__text { position: absolute; top: 0; left: calc(100% + 8px); max-width: none; overflow: visible; line-height: 26px; }
 .tlv__text { overflow: hidden; text-overflow: ellipsis; }
 .tlv__origin { color: var(--accent-text); }
-.tlv__tray { margin-top: var(--space-4); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-2); box-shadow: var(--shadow-md); }
+.tlv__tray { margin-top: var(--space-4); padding: var(--space-3); border-radius: var(--radius-lg); }
 .tlv__tray-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .tlv__tray-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
 .tlv__tray-hint { color: var(--ink-muted); font-size: 12px; }

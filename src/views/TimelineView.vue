@@ -544,6 +544,7 @@ onBeforeUnmount(() => {
     <div class="tlv__head">
     <header class="tlv__bar">
         <h1 class="tlv__title">{{ pageTitle }}</h1>
+        <span class="tlv__spacer" />
         <div class="tlv__scale" role="radiogroup" :aria-label="label('刻度', 'Scale')">
           <button
             v-for="s in SCALES"
@@ -557,7 +558,6 @@ onBeforeUnmount(() => {
             @keydown="onScaleKey"
           >{{ scaleLabel(s) }}</button>
         </div>
-        <span class="tlv__spacer" />
         <div class="tlv__zoom" role="group" :aria-label="label('縮放', 'Zoom')">
           <button
             type="button"
@@ -741,13 +741,18 @@ onBeforeUnmount(() => {
 .tlv__head { border-bottom: 1px solid var(--border); }
 .tlv__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-3) var(--space-4); }
 .tlv__bar > .nl-btn { flex: none; }
+/* Every control in the bar is one height; the pills hold their inner buttons inside it. */
+.tlv__bar .tlv__scale, .tlv__bar .tlv__zoom, .tlv__bar .tlv__sync, .tlv__bar > .nl-btn,
+.tlv__bar :deep(.nl-seg), .tlv__bar :deep(.nl-vb__menu), .tlv__bar :deep(.nl-btn) { box-sizing: border-box; height: 32px; }
+.tlv__bar .tlv__zoom .nl-btn { height: 26px; }
+.tlv__bar .tlv__scale .tlv__scale-btn { height: 26px; }
 .tlv__legend { padding: 0 var(--space-4) var(--space-2); }
 .tlv__title { flex: none; margin: 0; font-size: 16px; font-weight: 600; color: var(--ink); white-space: nowrap; }
 .tlv__spacer { flex: 1 1 0; min-width: 0; }
 .tlv__scale, .tlv__zoom { flex: none; }
 .tlv__panel-hint { margin: 0; padding: var(--space-4); color: var(--ink-muted); font-size: 13px; }
-.tlv__zoom { display: inline-flex; align-items: center; gap: 2px; }
-.tlv__sync { display: inline-flex; flex: none; align-items: center; gap: 6px; color: var(--ink); font-size: 13px; }
+.tlv__zoom { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface-0); }
+.tlv__sync { display: inline-flex; flex: none; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface-0); color: var(--ink); font-size: 13px; }
 .tlv__sync input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .tlv__zoom-value { min-width: 40px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; text-align: center; font-variant-numeric: tabular-nums; }
 .tlv__scale { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface-0); }

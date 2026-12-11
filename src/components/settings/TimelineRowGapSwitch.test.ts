@@ -21,45 +21,45 @@ const number = (w: ReturnType<typeof mount>) => w.get('input[type="number"]')
 const slider = (w: ReturnType<typeof mount>) => w.get('input[type="range"]')
 
 describe('TimelineRowGapSwitch', () => {
-  it('renders the quick buttons in a labelled radiogroup, with the 28px default checked', () => {
+  it('renders the quick buttons in a labelled radiogroup, with the 10px default checked', () => {
     const wrapper = mount(TimelineRowGapSwitch)
-    expect(radios(wrapper).map((r) => r.text())).toEqual(['0px', '2px', '16px', '28px', '40px'])
+    expect(radios(wrapper).map((r) => r.text())).toEqual(['0px', '4px', '10px', '16px'])
     expect(wrapper.get('[role="radiogroup"]').attributes('aria-labelledby')).toBeTruthy()
-    expect(radios(wrapper)[3]!.attributes('aria-checked')).toBe('true')
-    expect(radios(wrapper)[3]!.attributes('tabindex')).toBe('0')
+    expect(radios(wrapper)[2]!.attributes('aria-checked')).toBe('true')
+    expect(radios(wrapper)[2]!.attributes('tabindex')).toBe('0')
   })
 
   it('selecting a quick button sets the store and saves the gap under the new key', async () => {
     const wrapper = mount(TimelineRowGapSwitch)
     const store = useTimelineLayoutStore()
-    await radios(wrapper)[2]!.trigger('click')
+    await radios(wrapper)[3]!.trigger('click')
     expect(store.rowGap).toBe(16)
     expect(setSetting).toHaveBeenCalledWith('timelineRowGapV4', '16')
-    expect(radios(wrapper)[2]!.attributes('aria-checked')).toBe('true')
+    expect(radios(wrapper)[3]!.attributes('aria-checked')).toBe('true')
   })
 
   it('arrow keys move the selection and wrap around', async () => {
     const wrapper = mount(TimelineRowGapSwitch)
     const store = useTimelineLayoutStore()
-    await radios(wrapper)[4]!.trigger('keydown', { key: 'ArrowRight' })
+    await radios(wrapper)[3]!.trigger('keydown', { key: 'ArrowRight' })
     expect(store.rowGap).toBe(0)
     await radios(wrapper)[0]!.trigger('keydown', { key: 'ArrowLeft' })
-    expect(store.rowGap).toBe(40)
+    expect(store.rowGap).toBe(16)
   })
 
   it('ignores keys that are not arrows', async () => {
     const wrapper = mount(TimelineRowGapSwitch)
     await radios(wrapper)[2]!.trigger('keydown', { key: 'Enter' })
-    expect(useTimelineLayoutStore().rowGap).toBe(28)
+    expect(useTimelineLayoutStore().rowGap).toBe(10)
   })
 
   it('commits a typed gap on Enter and keeps the input in step with the setting', async () => {
     const wrapper = mount(TimelineRowGapSwitch)
     const store = useTimelineLayoutStore()
-    await number(wrapper).setValue('40')
+    await number(wrapper).setValue('14')
     await number(wrapper).trigger('keydown', { key: 'Enter' })
-    expect(store.rowGap).toBe(40)
-    expect(setSetting).toHaveBeenCalledWith('timelineRowGapV4', '40')
+    expect(store.rowGap).toBe(14)
+    expect(setSetting).toHaveBeenCalledWith('timelineRowGapV4', '14')
   })
 
   it('commits a typed gap on blur', async () => {
@@ -69,16 +69,16 @@ describe('TimelineRowGapSwitch', () => {
     expect(useTimelineLayoutStore().rowGap).toBe(7)
   })
 
-  it.each(['100', '-3', '2.5', ''])('keeps the old gap for %j, marks the field, and shows one status message', async (text) => {
+  it.each(['17', '-3', '2.5', ''])('keeps the old gap for %j, marks the field, and shows one status message', async (text) => {
     const wrapper = mount(TimelineRowGapSwitch)
     const store = useTimelineLayoutStore()
     const toast = useToastStore()
     await number(wrapper).setValue(text)
     await number(wrapper).trigger('keydown', { key: 'Enter' })
-    expect(store.rowGap).toBe(28)
+    expect(store.rowGap).toBe(10)
     expect(setSetting).not.toHaveBeenCalled()
     expect(number(wrapper).attributes('aria-invalid')).toBe('true')
-    expect((number(wrapper).element as HTMLInputElement).value).toBe('28')
+    expect((number(wrapper).element as HTMLInputElement).value).toBe('10')
     expect(toast.current?.kind).toBe('error')
   })
 
@@ -86,8 +86,8 @@ describe('TimelineRowGapSwitch', () => {
     const wrapper = mount(TimelineRowGapSwitch)
     const store = useTimelineLayoutStore()
     const input = slider(wrapper)
-    expect(input.attributes('max')).toBe('64')
-    expect((input.element as HTMLInputElement).value).toBe('28')
+    expect(input.attributes('max')).toBe('16')
+    expect((input.element as HTMLInputElement).value).toBe('10')
     ;(input.element as HTMLInputElement).value = '12'
     await input.trigger('input')
     expect(store.rowGap).toBe(12)
@@ -98,10 +98,10 @@ describe('TimelineRowGapSwitch', () => {
     const wrapper = mount(TimelineRowGapSwitch)
     expect(wrapper.get('.nl-row-gap__note').text()).toContain('between')
     const preview = () => wrapper.get('.nl-row-gap__preview').element as HTMLElement
-    expect(preview().style.gap).toBe('28px')
+    expect(preview().style.gap).toBe('10px')
     await radios(wrapper)[0]!.trigger('click')
     expect(preview().style.gap).toBe('0px')
     await radios(wrapper)[1]!.trigger('click')
-    expect(preview().style.gap).toBe('2px')
+    expect(preview().style.gap).toBe('4px')
   })
 })

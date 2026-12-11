@@ -216,14 +216,14 @@ describe('TimelineView rendering', () => {
     expect(last.find('.tlv__track').attributes('data-lane-key')).toBe(NONE_LANE)
   })
 
-  it.each(['project', 'group'] as const)('shows the links and their arrows in a %s window', async (kind) => {
+  it.each(['project', 'group'] as const)('shows the links and their lines in a %s window', async (kind) => {
     events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(416, 1), 'l2')]
     vi.mocked(listEventLinks).mockResolvedValue([{ id: 'k', aEntryId: 'a', aSide: 'end', bEntryId: 'b', bSide: 'start' }])
     const { wrapper } = await mountView(kind)
     expect(wrapper.find('.tll__link').exists()).toBe(true)
     await wrapper.find('[data-event-id="a"]').trigger('click')
     await flushPromises()
-    expect(inspector().find('.tel__row').text()).toContain('B')
+    expect(inspector().find('.tel__list .nl-item').text()).toContain('B')
   })
 
   it('renders a rail that holds no events as an empty row with its name', async () => {
@@ -1420,19 +1420,19 @@ describe('timeline event list and row gap', () => {
     }
   })
 
-  it('stacks a second row 56px below the first by default', async () => {
+  it('stacks a second row 38px below the first by default', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(415, 1), 'l1')]
     const { wrapper } = await mountView()
-    expect((wrapper.find('[data-event-id="b"]').element as HTMLElement).style.top).toBe('60px')
+    expect((wrapper.find('[data-event-id="b"]').element as HTMLElement).style.top).toBe('42px')
     wrapper.unmount()
   })
 
   it('stacks a second row at the saved row pitch', async () => {
-    vi.mocked(getSetting).mockImplementation(async (key) => (key === 'timelineRowGapV4' ? '44' : '72'))
+    vi.mocked(getSetting).mockImplementation(async (key) => (key === 'timelineRowGapV4' ? '14' : '72'))
     events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(415, 1), 'l1')]
     const { wrapper } = await mountView()
-    expect((wrapper.find('[data-event-id="b"]').element as HTMLElement).style.top).toBe('76px')
-    expect((wrapper.find('[data-lane-key="l1"]').element as HTMLElement).style.height).toBe('180px')
+    expect((wrapper.find('[data-event-id="b"]').element as HTMLElement).style.top).toBe('46px')
+    expect((wrapper.find('[data-lane-key="l1"]').element as HTMLElement).style.height).toBe('120px')
     wrapper.unmount()
   })
 })
@@ -1544,7 +1544,7 @@ describe('TimelineView resize cursor', () => {
   })
 
   it('keeps the axis arrows inside the right edge', () => {
-    expect(declarations('.tlv__nav--end')).toMatch(/padding-right: var\(--space-3\)/)
+    expect(declarations('.tlv__nav--end')).toMatch(/margin-right: var\(--space-3\)/)
   })
 })
 

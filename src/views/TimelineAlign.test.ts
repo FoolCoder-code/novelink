@@ -20,7 +20,7 @@ describe('timeline event block alignment', () => {
 
 describe('timeline axis controls', () => {
   it('keeps the right button group a --space-3 gap from the container edge', () => {
-    expect(declarations('.tlv__nav--end')).toMatch(/padding-right:\s*var\(--space-3\)/)
+    expect(declarations('.tlv__nav--end')).toMatch(/margin-right:\s*var\(--space-3\)/)
     expect(declarations('.tlv__nav--end')).toMatch(/margin-left:\s*auto/)
   })
 

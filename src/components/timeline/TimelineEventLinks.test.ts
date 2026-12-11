@@ -53,9 +53,14 @@ beforeEach(() => {
 describe('TimelineEventLinks', () => {
   it('lists the links of the selected event with their sides', () => {
     const wrapper = mountLinks()
-    expect(wrapper.find('.tel__name').text()).toBe('Storm')
-    expect(wrapper.find('.tel__sides').text()).toContain('End')
-    expect(wrapper.find('.tel__sides').text()).toContain('Start')
+    expect(wrapper.find('.nl-item__name').text()).toBe('Storm')
+    expect(wrapper.find('.nl-item__end').text()).toBe('開始 · 結束 start · end')
+  })
+
+  it('offers only the four events nearest in time, nearest first', () => {
+    const many = [selected, ...[2, 40, 3, 9, 6, 30].map((y) => ev(`e${y}`, `E${y}`, d(y)))]
+    const wrapper = mount(TimelineEventLinks, { props: { event: selected, events: many, links: [] } })
+    expect(wrapper.findAll('.tel__candidates .nl-item__name').map((b) => b.text())).toEqual(['E2', 'E3', 'E6', 'E9'])
   })
 
   it('removes a link through its labelled button', async () => {
@@ -66,14 +71,14 @@ describe('TimelineEventLinks', () => {
   })
 
   it('offers only scheduled events of this project as link targets', () => {
-    const names = mountLinks().findAll('.tel__candidates button').map((b) => b.text())
+    const names = mountLinks().findAll('.tel__candidates .nl-item__name').map((b) => b.text())
     expect(names).toEqual(['Storm', 'Storehouse'])
   })
 
   it('filters the targets by name', async () => {
     const wrapper = mountLinks()
     await wrapper.find('input[type="search"]').setValue('store')
-    expect(wrapper.findAll('.tel__candidates button').map((b) => b.text())).toEqual(['Storehouse'])
+    expect(wrapper.findAll('.tel__candidates .nl-item__name').map((b) => b.text())).toEqual(['Storehouse'])
   })
 
   it('creates a link with the chosen sides', async () => {
@@ -113,11 +118,9 @@ describe('TimelineEventLinks', () => {
     expect(control.attributes('title')).toContain('Group events cannot be linked')
   })
 
-  it('keeps the link rows inside the panel and lets the event name shrink', () => {
+  it('keeps the panel one column wide so long names shrink', () => {
     const css = readFileSync(join(process.cwd(), 'src/components/timeline/TimelineEventLinks.vue'), 'utf8')
     expect(css).toMatch(/\.tel \{[^}]*grid-template-columns: minmax\(0, 1fr\)/)
     expect(css).toMatch(/\.tel \{[^}]*min-width: 0/)
-    expect(css).toMatch(/\.tel__row \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto auto/)
-    expect(css).toMatch(/\.tel__name \{[^}]*min-width: 0/)
   })
 })

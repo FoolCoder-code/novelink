@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { EffectiveEvent, Event, EventDate, Lane } from '@/api/timeline'
-import { buildLayout, DEFAULT_ROW_PITCH, emptyLane, POINT_FOOTPRINT_PX, RANGE_BLOCK_PX } from './layout'
+import { buildLayout, DEFAULT_ROW_PITCH, emptyLane, RANGE_BLOCK_PX } from './layout'
 import { GREGORIAN } from './rulesetMath'
 import { clampStart, limitSpan, pxPerYear, SCALES, ticksBetween, ticksPerYear, type Scale } from './scale'
 
@@ -92,10 +92,14 @@ describe('buildLayout placement', () => {
   it('reports the horizontal footprint used for stacking', () => {
     const layout = buildLayout([ev('a', 'ABCD', d(417), 'l1'), ev('b', 'B', d(418), 'l1', d(419))], lanes)
     const [point, range] = layout.lanes[0].items
-    const centre = point.x + 28 / 2
-    expect(point.span.left).toBeCloseTo(centre - (4 * 12) / 2)
-    expect(point.span.right).toBeCloseTo(centre + (4 * 12) / 2)
+    // The name sits right of the marker: 28px marker, 8px gap, 4 Latin letters at 7px.
+    expect(point.span).toEqual({ left: point.x, right: point.x + 28 + 8 + 4 * 7 })
     expect(range.span).toEqual({ left: range.x, right: range.x + range.width })
+  })
+
+  it('counts the name of a range too short to hold it in its footprint', () => {
+    const [range] = buildLayout([ev('r', '一個很長很長的名稱', d(416), 'l1', d(416, 1, 2))], lanes, 'month').lanes[0].items
+    expect(range.span.right).toBe(range.x + range.width + 8 + 9 * 13)
   })
 
   it('keeps a point with a short label beside a long label that reaches back over it', () => {
@@ -103,7 +107,7 @@ describe('buildLayout placement', () => {
       [ev('short', 'S', d(416), 'l1'), ev('long', 'A very long title', d(417), 'l1')],
       lanes,
       'year',
-      0.5,
+      0.25,
     )
     const rows = Object.fromEntries(layout.lanes[0].items.map((p) => [p.event.event.id, p.row]))
     expect(rows).toEqual({ short: 0, long: 1 })
@@ -269,12 +273,12 @@ describe('buildLayout row pitch', () => {
   const mixed = [ev('p', 'P', d(1), 'l1'), ev('r', 'R', d(1), 'l1', d(3))]
   const tops = (events: EffectiveEvent[], pitch?: number) => buildLayout(events, lanes, 'year', 1, undefined, pitch).lanes[0]!.rowTops
 
-  it('defaults to 56px a row for range, point, mixed and empty lanes', () => {
-    expect(DEFAULT_ROW_PITCH).toBe(56)
-    expect(tops(ranges)).toEqual([0, 56])
-    expect(tops(points)).toEqual([0, 56])
-    expect(tops(mixed)).toEqual([0, 56])
-    expect(buildLayout([], lanes).lanes[0]!.height).toBe(56 + RANGE_BLOCK_PX)
+  it('defaults to 38px a row for range, point, mixed and empty lanes', () => {
+    expect(DEFAULT_ROW_PITCH).toBe(38)
+    expect(tops(ranges)).toEqual([0, 38])
+    expect(tops(points)).toEqual([0, 38])
+    expect(tops(mixed)).toEqual([0, 38])
+    expect(buildLayout([], lanes).lanes[0]!.height).toBe(38 + RANGE_BLOCK_PX)
   })
 
   it('lets zero-pitch range rows touch edge to edge', () => {
@@ -282,8 +286,8 @@ describe('buildLayout row pitch', () => {
   })
 
   it('keeps point labels clear of the next row even at zero pitch', () => {
-    expect(tops(points, 0)).toEqual([0, POINT_FOOTPRINT_PX])
-    expect(tops(mixed, 0)).toEqual([0, POINT_FOOTPRINT_PX])
+    expect(tops(points, 0)).toEqual([0, RANGE_BLOCK_PX])
+    expect(tops(mixed, 0)).toEqual([0, RANGE_BLOCK_PX])
   })
 
   it('follows the chosen pitch above the minimum', () => {
@@ -294,21 +298,21 @@ describe('buildLayout row pitch', () => {
   it('sizes each row by its own content, not by the lane', () => {
     const lane = buildLayout([ev('r', 'R', d(1), 'l1', d(3)), ev('p', 'P', d(2), 'l1')], lanes, 'year', 1, undefined, 0).lanes[0]!
     expect(lane.rowTops).toEqual([0, RANGE_BLOCK_PX])
-    expect(lane.height).toBe(RANGE_BLOCK_PX + POINT_FOOTPRINT_PX + RANGE_BLOCK_PX)
+    expect(lane.height).toBe(RANGE_BLOCK_PX + RANGE_BLOCK_PX + RANGE_BLOCK_PX)
   })
 
-  it('leaves one range-event row blank below three stacked events at gap 0 and gap 28', () => {
+  it('leaves one range-event row blank below three stacked events at gap 0 and the default gap', () => {
     const stacked = [ev('a', 'A', d(1), 'l1', d(3)), ev('b', 'B', d(1), 'l1', d(3)), ev('c', 'C', d(1), 'l1', d(3))]
     const tight = buildLayout(stacked, lanes, 'year', 1, undefined, RANGE_BLOCK_PX).lanes[0]!
     expect(tight.rowTops).toEqual([0, RANGE_BLOCK_PX, 2 * RANGE_BLOCK_PX])
     expect(tight.height).toBe(4 * RANGE_BLOCK_PX)
     const loose = buildLayout(stacked, lanes).lanes[0]!
-    expect(loose.rowTops).toEqual([0, 56, 112])
-    expect(loose.height).toBe(3 * 56 + RANGE_BLOCK_PX)
+    expect(loose.rowTops).toEqual([0, 38, 76])
+    expect(loose.height).toBe(3 * 38 + RANGE_BLOCK_PX)
   })
 
   it('keeps the spare row in an empty lane and in the unassigned lane', () => {
-    expect(emptyLane('l1', RANGE_BLOCK_PX).height).toBe(POINT_FOOTPRINT_PX + RANGE_BLOCK_PX)
+    expect(emptyLane('l1', RANGE_BLOCK_PX).height).toBe(RANGE_BLOCK_PX + RANGE_BLOCK_PX)
     const unassigned = [ev('a', 'A', d(1), null, d(3)), ev('b', 'B', d(1), null, d(3)), ev('c', 'C', d(1), null, d(3))]
     const rail = buildLayout(unassigned, lanes, 'year', 1, undefined, RANGE_BLOCK_PX).lanes.find((lane) => lane.laneId === null)!
     expect(rail.height).toBe(4 * RANGE_BLOCK_PX)

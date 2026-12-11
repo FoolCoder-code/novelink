@@ -5,8 +5,8 @@ import { useToastStore } from '@/stores/toast'
 import { DEFAULT_ROW_PITCH, RANGE_BLOCK_PX } from '@/timeline/layout'
 
 export const MIN_ROW_GAP = 0
-export const MAX_ROW_GAP = 64
-/** The gap that keeps the 56px pitch the layout has always used. */
+export const MAX_ROW_GAP = 16
+/** The default gap, 10px: a 38px pitch. */
 export const DEFAULT_ROW_GAP = DEFAULT_ROW_PITCH - RANGE_BLOCK_PX
 
 const KEY = 'timelineRowGapV4'
@@ -27,7 +27,8 @@ export function isRowGap(value: unknown): value is number {
 export function parseRowGap(raw: string | null): number {
   try {
     const value: unknown = JSON.parse(raw ?? 'null')
-    return isRowGap(value) ? value : DEFAULT_ROW_GAP
+    // A gap saved when the range went higher keeps as much of its spacing as the range allows.
+    return typeof value === 'number' && Number.isInteger(value) && value >= MIN_ROW_GAP ? Math.min(value, MAX_ROW_GAP) : DEFAULT_ROW_GAP
   } catch {
     return DEFAULT_ROW_GAP
   }

@@ -11,7 +11,7 @@ const field = ref<HTMLInputElement>()
 const invalid = ref(false)
 const label = useLabel()
 
-const PRESETS = [0, 2, 16, 28, 40]
+const PRESETS = [0, 4, 10, 16]
 const keys: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }
 
 async function apply(gap: number) {
@@ -55,7 +55,7 @@ async function onSlide(e: Event) {
   <div class="nl-row-gap">
     <h3 id="settings-row-gap" class="nl-row-gap__title">{{ label('列與列的空隙', 'Row gap') }}</h3>
     <p id="settings-row-gap-note" class="nl-row-gap__note">
-      {{ label('同一軌道上，相鄰兩列之間的空隙（px）；點事件的列不會更近', 'Empty space between stacked rows on one lane, in px; point rows never sit closer') }}
+      {{ label('同一軌道上，相鄰兩列之間的空隙（px）', 'Empty space between stacked rows on one lane, in px') }}
     </p>
     <div class="nl-row-gap__entry">
       <input

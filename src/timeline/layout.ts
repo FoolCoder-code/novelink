@@ -5,13 +5,23 @@ import { GREGORIAN } from './rulesetMath'
 import { clampStart, limitSpan, ticksBetween, ticksPerYearOn, TICK_PX, type Scale } from './scale'
 
 const MARKER_PX = 28
-const CHAR_PX = 12
 const GAP_PX = 8
-/** A point marker plus its label, which ends 48px below the block top. */
-export const POINT_FOOTPRINT_PX = 48
-/** Outer height of a range bar. */
+/** Outer height of a range bar and of a point marker. Names sit beside them, so a row needs no more. */
 export const RANGE_BLOCK_PX = 28
-export const DEFAULT_ROW_PITCH = 56
+export const DEFAULT_ROW_PITCH = 38
+/** Padding and handles a range bar needs on top of its name. */
+const BAR_PAD_PX = 28
+
+/** Drawn width of a name at 12px: 13px per CJK character, 7px otherwise. */
+export function nameWidth(title: string): number {
+  const cjk = [...title].filter((c) => c.charCodeAt(0) > 0x2e80).length
+  return cjk * 13 + ([...title].length - cjk) * 7
+}
+
+/** A range bar holds its name inside only when it is wide enough; otherwise the name is drawn beside it. */
+export function nameFits(width: number, title: string): boolean {
+  return width >= nameWidth(title) + BAR_PAD_PX
+}
 
 export interface PlacedEvent {
   event: EffectiveEvent
@@ -131,11 +141,11 @@ function occupancyOf(event: EffectiveEvent, ruleset: Ruleset): Occupancy {
   return to > from ? { from, to, point: false } : { from, to: from + 1, point: true }
 }
 
-/** Two items clash when their time overlaps. Points also clash when their labels reach each other on screen. */
+/** Two items clash when their time overlaps or their drawn footprints, names included, reach each other on screen. */
 function clashes(a: PlacedEvent & { occupancy: Occupancy }, b: PlacedEvent & { occupancy: Occupancy }): boolean {
   if (a.occupancy.from < b.occupancy.to && b.occupancy.from < a.occupancy.to) return true
-  if (!a.occupancy.point && !b.occupancy.point) return false
-  return a.span.left < b.span.right + GAP_PX && b.span.left < a.span.right + GAP_PX
+  const gap = a.occupancy.point || b.occupancy.point ? GAP_PX : 0
+  return a.span.left < b.span.right + gap && b.span.left < a.span.right + gap
 }
 
 function layoutLane(
@@ -164,16 +174,16 @@ function layoutLane(
   const stacked = rows.length ? rows : [[]]
   const rowTops: number[] = []
   let rowsHeight = 0
-  for (const row of stacked) {
+  for (let i = 0; i < stacked.length; i++) {
     rowTops.push(rowsHeight)
-    rowsHeight += rowHeight(row, rowPitch)
+    rowsHeight += rowHeight(rowPitch)
   }
   return { laneId, items: items.map(({ occupancy: _, ...placed }) => placed), rows: stacked.length, rowTops, height: laneHeight(rowsHeight) }
 }
 
 /** A rail with no events: one empty row, sized as the layout sizes it. */
 export function emptyLane(laneId: string | null, rowPitch = DEFAULT_ROW_PITCH): LaneLayout {
-  return { laneId, items: [], rows: 1, rowTops: [0], height: laneHeight(rowHeight([], rowPitch)) }
+  return { laneId, items: [], rows: 1, rowTops: [0], height: laneHeight(rowHeight(rowPitch)) }
 }
 
 /** Every lane keeps one blank row, a range event tall, below its last row, so events never fill it edge to edge. */
@@ -181,24 +191,18 @@ function laneHeight(rowsHeight: number): number {
   return rowsHeight + RANGE_BLOCK_PX
 }
 
-/** A row is at least as tall as its content: a range bar, or a point with its label. Empty rows count as points. */
-function rowHeight(row: (PlacedEvent & { occupancy: Occupancy })[], rowPitch: number): number {
-  const needsPoint = row.length === 0 || row.some((item) => item.occupancy.point)
-  return Math.max(needsPoint ? POINT_FOOTPRINT_PX : RANGE_BLOCK_PX, rowPitch)
+/** A row is at least as tall as a marker or bar. */
+function rowHeight(rowPitch: number): number {
+  return Math.max(RANGE_BLOCK_PX, rowPitch)
 }
 
-/** Point labels sit centred under their marker, so they can reach left of `x`. Range labels sit inside the bar. */
+/** Names sit right of a marker, and right of a bar too short to hold them. The span covers both. */
 function measure(event: EffectiveEvent, from: number, px: number, ruleset: Ruleset) {
   const start = event.event.start!
   const end = event.event.end
   const x = (ordinal(start, ruleset) - from) * px
-  if (!end) {
-    const labelPx = [...event.event.title].length * CHAR_PX
-    const centre = x + MARKER_PX / 2
-    const left = Math.min(x, centre - labelPx / 2)
-    const right = Math.max(x + MARKER_PX, centre + labelPx / 2)
-    return { x, width: MARKER_PX, span: { left, right } }
-  }
+  const nameSpan = nameWidth(event.event.title) + GAP_PX
+  if (!end) return { x, width: MARKER_PX, span: { left: x, right: x + MARKER_PX + nameSpan } }
   const width = Math.max(MARKER_PX, (ordinal(end, ruleset) - ordinal(start, ruleset)) * px)
-  return { x, width, span: { left: x, right: x + width } }
+  return { x, width, span: { left: x, right: x + width + (nameFits(width, event.event.title) ? 0 : nameSpan) } }
 }

@@ -4,7 +4,7 @@ import type { EffectiveEvent, EventDate, Lane } from '@/api/timeline'
 import { ordinal } from './date'
 import { emptyDraft, type DateDraft, type EventDraft } from './draft'
 import { ghostSpan } from './ghost'
-import { DEFAULT_ROW_PITCH, POINT_FOOTPRINT_PX, RANGE_BLOCK_PX } from './layout'
+import { DEFAULT_ROW_PITCH, RANGE_BLOCK_PX } from './layout'
 import { GREGORIAN } from './rulesetMath'
 import { pxPerYear, type Scale } from './scale'
 
@@ -291,6 +291,6 @@ describe('ghostSpan at the lane row pitch', () => {
     const others = [range('r0'), range('r1'), range('r2')]
     const pitch = RANGE_BLOCK_PX + 2
     const ghost = ghostSpan(draftWith({ laneId: 'l1' }), LANES, 'year', 1, 400, 100, others, GREGORIAN, pitch)
-    expect(ghost).toMatchObject({ rowTop: 3 * pitch, height: 3 * pitch + POINT_FOOTPRINT_PX + RANGE_BLOCK_PX })
+    expect(ghost).toMatchObject({ rowTop: 3 * pitch, height: 4 * pitch + RANGE_BLOCK_PX })
   })
 })

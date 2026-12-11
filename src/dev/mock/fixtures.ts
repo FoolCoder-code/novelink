@@ -424,10 +424,22 @@ function eventEntriesFor(scope: WorldScope): EventEntry[] {
   const warehouseHour = { year: 417, month: 3, day: 14, hour: 23 }
   return [
     base('ev-siege', '圍城開始', 'ln-main', { year: 417, month: 1, day: 5, hour: null }, {
+      when: {
+        start: { year: 417, month: 1, day: 5, hour: null },
+        end: { year: 417, month: 3, day: 2, hour: null },
+        precision: 'day',
+        rulesetId: null,
+      },
       place: 'e-harbor',
       participants: ['e-hgs', 'e-customs'],
     }),
     base('ev-stone', '潮汐石現世', 'ln-main', { year: 417, month: 2, day: 11, hour: null }, {
+      when: {
+        start: { year: 417, month: 2, day: 11, hour: null },
+        end: { year: 417, month: 2, day: 19, hour: null },
+        precision: 'day',
+        rulesetId: null,
+      },
       place: 'e-harbor',
       participants: ['e-tidestone', 'e-linmo'],
     }),

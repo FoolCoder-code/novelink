@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { EventLink, EventSide } from '@/api/timeline'
 import { linkPath, type LinkAnchor } from '@/timeline/linkPath'
 
@@ -10,7 +10,6 @@ const props = defineProps<{
   draggingId: string | null
 }>()
 
-const arrowId = `${useId()}-arrow`
 const svgEl = ref<SVGSVGElement | null>(null)
 const paths = ref<{ key: string; d: string }[]>([])
 let observer: MutationObserver | null = null
@@ -77,17 +76,11 @@ watch(() => [props.links, props.draggingId], refresh, { flush: 'post' })
 
 <template>
   <svg ref="svgEl" class="tll" aria-hidden="true" focusable="false">
-    <defs>
-      <marker :id="arrowId" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-        <path class="tll__head" d="M 0 0 L 10 5 L 0 10 z" />
-      </marker>
-    </defs>
-    <path v-for="p in paths" :key="p.key" class="tll__link" :d="p.d" :marker-end="`url(#${arrowId})`" />
+    <path v-for="p in paths" :key="p.key" class="tll__link" :d="p.d" />
   </svg>
 </template>
 
 <style scoped>
 .tll { position: absolute; top: 0; left: 0; z-index: 1; overflow: hidden; pointer-events: none; }
 .tll__link { fill: none; stroke: var(--accent); stroke-width: 1.5px; }
-.tll__head { fill: var(--accent); }
 </style>
