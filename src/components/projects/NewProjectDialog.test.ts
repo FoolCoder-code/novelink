@@ -13,7 +13,7 @@ vi.mock('@/api/dialog')
 vi.mock('@/api/registry')
 vi.mock('@/api/session')
 
-type Props = { open: boolean; groups: GroupRecord[] }
+type Props = { open: boolean; groups: GroupRecord[]; groupId?: string }
 const mounted: VueWrapper[] = []
 
 function group(overrides: Partial<GroupRecord>): GroupRecord {
@@ -210,6 +210,12 @@ describe('NewProjectDialog fields', () => {
     const { wrapper } = setup({ groups })
     const options = wrapper.findAll('#np-group option').map((o) => o.attributes('value'))
     expect(options).toEqual(['', 'g1'])
+  })
+
+  it('starts in the group it was opened from', async () => {
+    const { wrapper } = setup({ groups: [group({ id: 'g1' })], groupId: 'g1' })
+    await flushPromises()
+    expect((wrapper.get('#np-group').element as HTMLSelectElement).value).toBe('g1')
   })
 
   it('hides the group select and template in group mode', async () => {

@@ -21,81 +21,92 @@ const group: GroupRecord = {
 }
 
 describe('GroupHeader', () => {
-  it('shows the name, GROUP tag and project count', () => {
+  it('shows the name and project count', () => {
     const wrapper = mount(GroupHeader, { props: { group, count: 2 } })
     expect(wrapper.get('h2').text()).toBe('灰港宇宙')
-    expect(wrapper.text()).toContain('GROUP')
+    expect(wrapper.text()).not.toContain('GROUP')
     expect(wrapper.text()).toContain('2 專案')
   })
 
-  it('marks the header with a boxed GROUP tag', () => {
-    const tag = mount(GroupHeader, { props: { group, count: 2 } }).get('.gh__tag')
-    expect(tag.text()).toBe('GROUP')
-    expect(tag.classes()).toContain('nl-tag')
+  const MORE = '[aria-label="更多動作 More actions"]'
+  const items = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('[role="group"] [role="menuitem"]')
+  const item = (wrapper: ReturnType<typeof mount>, text: string) => items(wrapper).find((b) => b.text() === text)!
+
+  it('keeps only the more-actions button in the header, with no coloured text buttons', () => {
+    const wrapper = mount(GroupHeader, { props: { group, count: 2 } })
+    expect(wrapper.findAll('nav button').map((b) => b.attributes('aria-label'))).toEqual(['更多動作 More actions'])
+    expect(readRule('.gh__actions .nl-btn')).toBe('')
   })
 
-  it('emits the matching target for each action', async () => {
+  it('lists the group-level actions, then the project-level ones, as a tree', async () => {
     const wrapper = mount(GroupHeader, { props: { group, count: 2 } })
-    const byText = (label: string) => wrapper.findAll('button').find((b) => b.text() === label)!
-    await byText('設定庫 DB').trigger('click')
-    await byText('時間軸 Timeline').trigger('click')
-    await byText('設定 Settings').trigger('click')
+    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+    await wrapper.get(MORE).trigger('click')
+    const heads = wrapper.findAll('.nl-fmenu__head')
+    expect(heads.map((h) => h.text())).toEqual(['群組 Group', '專案 Project'])
+    expect(wrapper.findAll('[role="group"]').map((g) => g.findAll('[role="menuitem"]').map((b) => b.text()))).toEqual([
+      [
+        '設定庫 DB',
+        '時間軸 Timeline',
+        '設定 Settings',
+        '從清單移除（資料夾與專案保留） Remove from list (folder and projects kept)',
+        '刪除群組 Delete group',
+      ],
+      ['新增專案 New project'],
+    ])
+    await heads[1].trigger('click')
+    expect(wrapper.findAll('[role="group"]')).toHaveLength(1)
+  })
+
+  it('emits the matching target for each navigation item and closes the menu', async () => {
+    const wrapper = mount(GroupHeader, { props: { group, count: 2 } })
+    for (const name of ['設定庫 DB', '時間軸 Timeline', '設定 Settings']) {
+      await wrapper.get(MORE).trigger('click')
+      await item(wrapper, name).trigger('click')
+    }
     expect(wrapper.emitted('navigate')).toEqual([['db'], ['timeline'], ['settings']])
+    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+  })
+
+  it('emits create for the group from the project branch', async () => {
+    const wrapper = mount(GroupHeader, { props: { group, count: 2 } })
+    await wrapper.get(MORE).trigger('click')
+    await item(wrapper, '新增專案 New project').trigger('click')
+    expect(wrapper.emitted('create')).toEqual([[group]])
   })
 
   it('shows recovery actions instead of navigation when the folder is gone', async () => {
     const wrapper = mount(GroupHeader, { props: { group: { ...group, missing: true }, count: 2 } })
-    expect(wrapper.findAll('button').map((b) => b.text())).toEqual([
+    await wrapper.get(MORE).trigger('click')
+    expect(items(wrapper).map((b) => b.text())).toEqual([
       '重新定位 Locate',
       '從清單移除（資料夾與專案保留） Remove from list (folder and projects kept)',
-      '⋯',
     ])
-    await wrapper.findAll('button')[0].trigger('click')
-    await wrapper.findAll('button')[1].trigger('click')
+    await item(wrapper, '重新定位 Locate').trigger('click')
+    await wrapper.get(MORE).trigger('click')
+    await items(wrapper)[1].trigger('click')
     expect(wrapper.emitted('locate')).toEqual([[{ ...group, missing: true }]])
     expect(wrapper.emitted('forget')).toEqual([[{ ...group, missing: true }]])
     expect(wrapper.emitted('navigate')).toBeUndefined()
   })
 
-  it('offers removing a healthy group from the more-actions menu and emits forget', async () => {
+  it('emits forget and delete, and disables delete while the group is in use', async () => {
     const wrapper = mount(GroupHeader, { props: { group, count: 2 } })
-    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
-    await wrapper.get('[aria-label="更多動作 More actions"]').trigger('click')
-    const item = wrapper.get('[role="menuitem"]')
-    expect(item.text()).toBe('從清單移除（資料夾與專案保留） Remove from list (folder and projects kept)')
-    await item.trigger('click')
+    await wrapper.get(MORE).trigger('click')
+    await items(wrapper)[3].trigger('click')
+    await wrapper.get(MORE).trigger('click')
+    await items(wrapper)[4].trigger('click')
     expect(wrapper.emitted('forget')).toEqual([[group]])
-    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
-  })
-
-  it('offers deleting a healthy group after removing it from the list, and emits delete', async () => {
-    const wrapper = mount(GroupHeader, { props: { group, count: 2 } })
-    await wrapper.get('[aria-label="更多動作 More actions"]').trigger('click')
-    const items = wrapper.findAll('[role="menuitem"]')
-    expect(items.map((b) => b.text())).toEqual([
-      '從清單移除（資料夾與專案保留） Remove from list (folder and projects kept)',
-      '刪除群組 Delete group',
-    ])
-    await items[1].trigger('click')
     expect(wrapper.emitted('delete')).toEqual([[group]])
-    expect(wrapper.emitted('forget')).toBeUndefined()
-  })
 
-  it('disables deleting while the group is in use, and hides it when the folder is missing', async () => {
     const busy = mount(GroupHeader, { props: { group, count: 2, open: true } })
-    await busy.get('[aria-label="更多動作 More actions"]').trigger('click')
-    expect(busy.findAll('[role="menuitem"]')[1].attributes('disabled')).toBeDefined()
-
-    const gone = mount(GroupHeader, { props: { group: { ...group, missing: true }, count: 2 } })
-    await gone.get('[aria-label="更多動作 More actions"]').trigger('click')
-    expect(gone.findAll('[role="menuitem"]').map((b) => b.text())).toEqual([
-      '從清單移除（資料夾與專案保留） Remove from list (folder and projects kept)',
-    ])
+    await busy.get(MORE).trigger('click')
+    expect(items(busy)[4].attributes('disabled')).toBeDefined()
   })
 
   it('closes the more-actions menu on Escape', async () => {
     const wrapper = mount(GroupHeader, { props: { group, count: 2 } })
-    await wrapper.get('[aria-label="更多動作 More actions"]').trigger('click')
+    await wrapper.get(MORE).trigger('click')
     await wrapper.get('[role="menu"]').trigger('keydown', { key: 'Escape' })
     expect(wrapper.find('[role="menu"]').exists()).toBe(false)
     expect(wrapper.emitted('forget')).toBeUndefined()
@@ -131,11 +142,10 @@ describe('GroupHeader', () => {
     expect(icon.classes()).not.toContain('gh__icon--open')
   })
 
-  it('centers the folder icon on the GROUP tag as a flex box, not an inline box', () => {
+  it('centers the folder icon as a flex box, not an inline box', () => {
     expect(readRule('.gh')).toMatch(/align-items:\s*center/)
     expect(readRule('.gh__icon')).toMatch(/display:\s*flex/)
     expect(readRule('.gh__icon')).not.toMatch(/inline-flex/)
-    expect(readRule('.gh__tag')).not.toMatch(/margin/)
   })
 
   it('lets long bilingual names ellipsize and the action row wrap below the header', () => {
@@ -144,8 +154,6 @@ describe('GroupHeader', () => {
     expect(readRule('.gh__name')).toMatch(/text-overflow:\s*ellipsis/)
     expect(readRule('.gh__count')).toMatch(/white-space:\s*nowrap/)
     expect(readRule('.gh__actions')).toMatch(/min-width:\s*0/)
-    expect(readRule('.gh__actions .nl-btn')).toMatch(/white-space:\s*normal/)
-    expect(readRule('.gh__actions .nl-btn')).toMatch(/max-width:\s*100%/)
   })
 })
 

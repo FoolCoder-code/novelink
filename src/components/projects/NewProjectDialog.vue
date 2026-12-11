@@ -14,6 +14,8 @@ import { folderName } from '@/utils/folderName'
 const props = defineProps<{
   open: boolean
   groups: GroupRecord[]
+  /** The group a new project starts in; empty for none. */
+  groupId?: string
 }>()
 
 const emit = defineEmits<{
@@ -89,7 +91,7 @@ async function activate() {
   returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
   kind.value = 'project'
   name.value = ''
-  groupId.value = ''
+  groupId.value = props.groupId ?? ''
   template.value = 'blank'
   location.value = ''
   locationTouched.value = false

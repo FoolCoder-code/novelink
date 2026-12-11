@@ -27,7 +27,7 @@ vi.mock('@/components/projects/NewProjectDialog.vue', async () => {
   return {
     default: defineComponent({
       name: 'NewProjectDialogStub',
-      props: { open: Boolean, groups: { type: Array, default: () => [] } },
+      props: { open: Boolean, groupId: { type: String, default: '' }, groups: { type: Array, default: () => [] } },
       emits: ['close', 'created'],
       setup(props, { emit }) {
         return () =>
@@ -98,8 +98,21 @@ function unmountTracked(wrapper: VueWrapper) {
   mounted.splice(mounted.indexOf(wrapper), 1)
 }
 
+// Project names in list order: each folder stack lists its back folders first and the front last.
 function names(wrapper: VueWrapper): string[] {
-  return wrapper.findAll('.pc__open, .pc__name').map((el) => el.text())
+  const stacks = wrapper.findAll('.pfs').map((stack) =>
+    stack
+      .findAll('.pfs__folder')
+      .map((f) => (f.classes('pfs__folder--front') ? f.get('.pc__open, .pc__name').text() : f.attributes('aria-label')!))
+      .reverse(),
+  )
+  return [...stacks.flat(), ...wrapper.findAll('ul.pv__list .pc__open, ul.pv__list .pc__name').map((el) => el.text())]
+}
+
+// Opens the ⋯ menu inside a box and presses one of its items.
+async function menuPress(scope: VueWrapper | ReturnType<VueWrapper['get']>, text: string) {
+  await scope.get('[aria-label="更多動作 More actions"]').trigger('click')
+  await scope.findAll('[role="group"] [role="menuitem"]').find((b) => b.text() === text)!.trigger('click')
 }
 
 // A group's front folder carries its actions as plain buttons.
@@ -126,10 +139,12 @@ describe('ProjectsView layout', () => {
     expect(wrapper.get('[aria-labelledby="pv-ungrouped"]').text()).toContain('1 專案')
   })
 
-  it('leaves the ungrouped section unboxed and ends its card grid with a new-project tile', async () => {
+  it('boxes the ungrouped projects like a group and offers a new-project button in it', async () => {
     const { wrapper } = await mountView()
-    expect(wrapper.get('.pv__ungrouped').classes()).not.toContain('pv__box')
-    await wrapper.get('.pv__add').trigger('click')
+    const box = wrapper.get('[aria-labelledby="pv-ungrouped"]')
+    expect(box.classes()).toContain('nl-folder-box')
+    expect(box.find('.pfs').exists()).toBe(true)
+    await menuPress(box, '新增專案 New project')
     expect(wrapper.findComponent({ name: 'NewProjectDialogStub' }).props('open')).toBe(true)
   })
 
@@ -222,13 +237,45 @@ describe('ProjectsView layout', () => {
     expect(group.get('.pfs__folder--front button.pc__open').text()).toBe('灰港之夜')
   })
 
+  it('marks each project folder with the legend dot of its state', async () => {
+    const { wrapper } = await mountView()
+    useSessionStore().info = { kind: 'project', path: '/p/p2', id: 'p2', name: '潮間帶', groupStatus: 'none', groupId: null, groupFolder: null }
+    await flushPromises()
+    const group = wrapper.get('section[aria-label="灰港宇宙"]')
+    expect(group.get('.pfs__folder--front .nl-dot').classes()).toContain('nl-dot--open')
+    expect(group.get('.pfs__folder[role="button"] .nl-dot').classes()).toContain('nl-dot--closed')
+  })
+
+  it('collapses and expands every box, not only the archive', async () => {
+    const { wrapper } = await mountView()
+    const group = wrapper.get('section[aria-label="灰港宇宙"]')
+    expect(group.find('.pfs').exists()).toBe(true)
+    await group.get('button[aria-expanded]').trigger('click')
+    expect(group.find('.pfs').exists()).toBe(false)
+    expect(group.get('h2').text()).toBe('灰港宇宙')
+    await group.get('button[aria-expanded]').trigger('click')
+    expect(group.find('.pfs').exists()).toBe(true)
+    const loose = wrapper.get('[aria-labelledby="pv-ungrouped"]')
+    await loose.get('button[aria-expanded]').trigger('click')
+    expect(loose.find('.pfs').exists()).toBe(false)
+  })
+
+  it('creates a project inside the group whose box it was pressed in', async () => {
+    const { wrapper } = await mountView()
+    const group = wrapper.get('section[aria-label="灰港宇宙"]')
+    await menuPress(group, '新增專案 New project')
+    const dialog = wrapper.findComponent({ name: 'NewProjectDialogStub' })
+    expect(dialog.props('open')).toBe(true)
+    expect(dialog.props('groupId')).toBe('g1')
+  })
+
   it('shows the legend beside the search with a real dot for each state', async () => {
     const { wrapper } = await mountView()
     const items = wrapper.findAll('.pv__legend-item')
     expect(items.map((item) => item.text())).toEqual(['使用中 In use', '未開啟 Not open', '找不到 Missing'])
-    expect(items[0].get('.pv__dot').classes()).toEqual(['pv__dot', 'pv__dot--open'])
-    expect(items[1].get('.pv__dot').classes()).toEqual(['pv__dot'])
-    expect(items[2].get('.pv__dot').classes()).toEqual(['pv__dot', 'pv__dot--missing'])
+    expect(items[0].get('.nl-dot').classes()).toContain('nl-dot--open')
+    expect(items[1].get('.nl-dot').classes()).toContain('nl-dot--closed')
+    expect(items[2].get('.nl-dot').classes()).toContain('nl-dot--missing')
     expect(wrapper.get('.pv__find').find('.pv__search').exists()).toBe(true)
     expect(wrapper.get('.pv__find').find('.pv__legend').exists()).toBe(true)
   })
@@ -320,8 +367,7 @@ describe('ProjectsView flows', () => {
 
   it('opens a group section action and navigates to its page', async () => {
     const { wrapper, router, openGroup } = await mountView()
-    const dbButton = wrapper.get('section[aria-label="灰港宇宙"]').findAll('button').find((b) => b.text() === '設定庫 DB')!
-    await dbButton.trigger('click')
+    await menuPress(wrapper.get('section[aria-label="灰港宇宙"]'), '設定庫 DB')
     await flushPromises()
     expect(openGroup).toHaveBeenCalledWith('/g/world')
     expect(router.currentRoute.value.path).toBe('/group/db')
@@ -360,8 +406,7 @@ describe('ProjectsView flows', () => {
   it('stays put when opening a group header is cancelled', async () => {
     const { wrapper, router, openGroup } = await mountView()
     openGroup.mockResolvedValue(false)
-    const dbButton = wrapper.get('section[aria-label="灰港宇宙"]').findAll('button').find((b) => b.text() === '設定庫 DB')!
-    await dbButton.trigger('click')
+    await menuPress(wrapper.get('section[aria-label="灰港宇宙"]'), '設定庫 DB')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/projects')
   })
@@ -387,9 +432,8 @@ describe('ProjectsView flows', () => {
   it('missing card cannot open and can be relocated to the same project', async () => {
     const missing = project({ id: 'm1', name: '失蹤的稿', missing: true })
     const { wrapper, openProject, router } = await mountView([missing], [])
-    expect(wrapper.get('.pc__title').text()).not.toContain('找不到')
-    const described = wrapper.get('.pc__cover button').attributes('aria-describedby')
-    expect(wrapper.get(`[id="${described}"]`).text()).toBe('找不到 Missing')
+    expect(wrapper.get('.pfs__folder--front .pc__name').text()).toBe('失蹤的稿')
+    expect(wrapper.get('.pfs__line').text()).toContain('找不到 Missing')
     expect(wrapper.find('button.pc__open').exists()).toBe(false)
 
     vi.mocked(pickFolder).mockResolvedValue('/moved')
@@ -398,6 +442,20 @@ describe('ProjectsView flows', () => {
     await flushPromises()
     expect(openProject).toHaveBeenCalledWith('/moved')
     expect(router.currentRoute.value.path).toBe('/overview')
+  })
+
+  it('tells a missing project where it was and what to do', async () => {
+    const missing = project({ id: 'm1', name: '失蹤的稿', path: '/media/usb/draft', missing: true })
+    const { wrapper } = await mountView([missing], [])
+    const front = wrapper.get('.pfs__folder--front')
+    expect(front.get('.nl-missing__path').text()).toBe('/media/usb/draft')
+    expect(front.get('.nl-missing__hint').text()).toContain('重新定位')
+  })
+
+  it('tells a missing group where it was, inside its box', async () => {
+    const missing: GroupRecord = { ...groups[0], path: '/media/usb/world', missing: true }
+    const { wrapper } = await mountView([], [missing])
+    expect(wrapper.get('section[aria-label="灰港宇宙"] .nl-missing__path').text()).toBe('/media/usb/world')
   })
 
   it('toasts when the relocated folder is a different project', async () => {
@@ -438,7 +496,7 @@ describe('ProjectsView flows', () => {
     const { wrapper, openGroup, router } = await mountView([], [missing])
     vi.mocked(pickFolder).mockResolvedValue('/moved-group')
     vi.mocked(checkFolder).mockResolvedValue({ hasDatabase: true, kind: 'group', id: 'g1', name: '灰港宇宙' })
-    await wrapper.findAll('button').find((b) => b.text() === '重新定位 Locate')!.trigger('click')
+    await menuPress(wrapper.get('section[aria-label="灰港宇宙"]'), '重新定位 Locate')
     await flushPromises()
     expect(openGroup).toHaveBeenCalledWith('/moved-group')
     expect(router.currentRoute.value.path).toBe('/group/overview')
@@ -449,7 +507,7 @@ describe('ProjectsView flows', () => {
     const { wrapper, openGroup } = await mountView([], [missing])
     vi.mocked(pickFolder).mockResolvedValue('/other-group')
     vi.mocked(checkFolder).mockResolvedValue({ hasDatabase: true, kind: 'group', id: 'zzz', name: '別的群組' })
-    await wrapper.findAll('button').find((b) => b.text() === '重新定位 Locate')!.trigger('click')
+    await menuPress(wrapper.get('section[aria-label="灰港宇宙"]'), '重新定位 Locate')
     await flushPromises()
     expect(useToastStore().current?.text).toBe('這個資料夾不是「灰港宇宙」 This folder is not "灰港宇宙"')
     expect(openGroup).not.toHaveBeenCalled()
@@ -459,7 +517,7 @@ describe('ProjectsView flows', () => {
     const missing: GroupRecord = { ...groups[0], missing: true }
     const { wrapper } = await mountView([], [missing])
     vi.mocked(listRegistryGroups).mockClear()
-    await wrapper.findAll('button').find((b) => b.text() === '從清單移除（資料夾與專案保留） Remove from list (folder and projects kept)')!.trigger('click')
+    await menuPress(wrapper.get('section[aria-label="灰港宇宙"]'), '從清單移除（資料夾與專案保留） Remove from list (folder and projects kept)')
     await flushPromises()
     expect(forgetRegistryGroup).toHaveBeenCalledWith('g1')
     expect(listRegistryGroups).toHaveBeenCalledTimes(1)
@@ -469,8 +527,7 @@ describe('ProjectsView flows', () => {
     const { wrapper } = await mountView()
     vi.mocked(listRegistryGroups).mockClear()
     const section = wrapper.get('section[aria-label="灰港宇宙"]')
-    await section.get('[aria-label="更多動作 More actions"]').trigger('click')
-    await section.get('[role="menuitem"]').trigger('click')
+    await menuPress(section, '從清單移除（資料夾與專案保留） Remove from list (folder and projects kept)')
     await flushPromises()
     expect(forgetRegistryGroup).toHaveBeenCalledWith('g1')
     expect(listRegistryGroups).toHaveBeenCalledTimes(1)

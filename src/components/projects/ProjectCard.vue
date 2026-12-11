@@ -4,6 +4,7 @@ import ImagePlaceholder from '@/components/db/ImagePlaceholder.vue'
 import type { ProjectRecord } from '@/api/registry'
 import { useLabel } from '@/i18n/label'
 import { formatLastOpened } from '@/utils/formatLastOpened'
+import { projectMeta, projectStatus, statusText as statusLabel } from '@/utils/projectInfo'
 
 const props = withDefaults(
   defineProps<{ project: ProjectRecord; current?: boolean; mode?: 'card' | 'list' }>(),
@@ -20,17 +21,9 @@ const emit = defineEmits<{
 const label = useLabel()
 const menuOpen = ref(false)
 
-// The cover placeholder dot doubles as the status dot: missing wins over open.
-const status = computed(() => (props.project.missing ? 'missing' : props.current ? 'open' : 'closed'))
-
-function statusText(): string {
-  if (status.value === 'missing') return label('找不到', 'Missing')
-  return status.value === 'open' ? label('使用中', 'In use') : label('未開啟', 'Not open')
-}
-
-function count(n: number | null): string {
-  return n === null ? '—' : n.toLocaleString('en-US')
-}
+// The cover placeholder dot doubles as the status dot.
+const status = computed(() => projectStatus(props.project, props.current))
+const statusText = () => statusLabel(status.value, label)
 
 function fromMenu(action: () => void) {
   menuOpen.value = false
@@ -85,7 +78,7 @@ function fromMenu(action: () => void) {
       <span v-else class="pc__name">{{ project.name }}</span>
     </h3>
     <p class="pc__meta">
-      {{ label(`${count(project.wordCount)} 字 · ${count(project.entryCount)} 條目`, `${count(project.wordCount)} words · ${count(project.entryCount)} entries`) }}
+      {{ projectMeta(project, label) }}
     </p>
     <p class="pc__time">{{ formatLastOpened(project.lastOpened) }}</p>
 

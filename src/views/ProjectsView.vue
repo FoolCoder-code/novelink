@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { ArrowUpDown, ChevronDown, ChevronRight, Columns2, FolderOpen, List, ListFilter, Plus } from 'lucide-vue-next'
+import { ArrowUpDown, ChevronDown, Columns2, FolderOpen, List, ListFilter } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
 import GroupHeader from '@/components/projects/GroupHeader.vue'
 import NewProjectDialog from '@/components/projects/NewProjectDialog.vue'
-import ProjectCard from '@/components/projects/ProjectCard.vue'
-import ProjectFolderStack from '@/components/projects/ProjectFolderStack.vue'
+import FolderMenu, { type FolderMenuSection } from '@/components/projects/FolderMenu.vue'
+import FolderToggle from '@/components/projects/FolderToggle.vue'
+import MissingNote from '@/components/projects/MissingNote.vue'
+import ProjectCollection from '@/components/projects/ProjectCollection.vue'
+import StatusDot from '@/components/projects/StatusDot.vue'
 import { pickFolder } from '@/api/dialog'
 import { checkFolder, scanFolder, type GroupRecord, type ProjectRecord, type ScanReport } from '@/api/registry'
 import { useLabel } from '@/i18n/label'
@@ -25,8 +28,21 @@ const query = ref('')
 const grouped = ref(true)
 const sort = ref<'recent' | 'name'>('recent')
 const viewMode = ref<'cards' | 'list'>('cards')
-const archivedOpen = ref(false)
+// Which folder boxes are open, by id. A box not listed takes its default: open, except the archive.
+const boxOpen = ref<Record<string, boolean>>({})
+const isOpen = (id: string, fallback = true) => boxOpen.value[id] ?? fallback
+const toggleBox = (id: string, fallback = true) => {
+  boxOpen.value[id] = !isOpen(id, fallback)
+}
 const dialogOpen = ref(false)
+const newInGroup = ref('')
+const looseMenu = computed<FolderMenuSection[]>(() => [
+  { id: 'project', label: label('專案', 'Project'), items: [{ key: 'create', label: label('新增專案', 'New project') }] },
+])
+function openNew(groupId = '') {
+  newInGroup.value = groupId
+  dialogOpen.value = true
+}
 const scanning = ref(false)
 function notNovelink(): string {
   return label('這個資料夾沒有 Novelink 專案或群組', 'This folder has no Novelink project or group')
@@ -230,6 +246,9 @@ const knownGroupIds = computed(() => new Set(registry.groups.map((g) => g.id)))
 const ungrouped = computed(() =>
   active.value.filter((p) => !p.groupId || !knownGroupIds.value.has(p.groupId)),
 )
+// Projects outside any group box: the ungrouped ones, or all of them when grouping is off.
+const loose = computed(() => (grouped.value ? ungrouped.value : active.value))
+const looseId = computed(() => (grouped.value ? 'pv-ungrouped' : 'pv-all'))
 const groupSections = computed(() =>
   registry.groups
     .map((group) => ({
@@ -239,11 +258,11 @@ const groupSections = computed(() =>
     .filter((s) => !query.value.trim() || s.projects.length > 0),
 )
 
-function isCurrent(p: ProjectRecord): boolean {
-  return session.info?.id === p.id
-}
-
 // A group is in use when it is the open session, or when the open project belongs to it.
+// Every collection gets the same view, the open project, and the four project actions.
+const collectionProps = computed(() => ({ view: viewMode.value, currentId: session.info?.id ?? null }))
+const collectionEvents = { open: openProjectCard, toggleArchive, forget, locate }
+
 function isGroupCurrent(group: GroupRecord): boolean {
   const info = session.info
   if (!info) return false
@@ -260,7 +279,7 @@ function isGroupCurrent(group: GroupRecord): boolean {
         <button type="button" class="nl-btn nl-btn--secondary" :disabled="scanning" @click="searchSubfolders">
           {{ scanning ? label('搜尋中…', 'Searching…') : label('搜尋子目錄', 'Search (sub)directory') }}
         </button>
-        <button type="button" class="nl-btn nl-btn--primary" @click="dialogOpen = true">{{ label('新增專案', 'New') }}</button>
+        <button type="button" class="nl-btn nl-btn--primary" @click="openNew()">{{ label('新增專案', 'New') }}</button>
       </div>
     </div>
 
@@ -274,9 +293,9 @@ function isGroupCurrent(group: GroupRecord): boolean {
           :aria-label="label('搜尋專案', 'Search projects')"
         />
         <ul class="pv__legend" :aria-label="label('狀態圖例', 'Status legend')">
-          <li class="pv__legend-item"><span class="pv__dot pv__dot--open" aria-hidden="true" />{{ label('使用中', 'In use') }}</li>
-          <li class="pv__legend-item"><span class="pv__dot" aria-hidden="true" />{{ label('未開啟', 'Not open') }}</li>
-          <li class="pv__legend-item"><span class="pv__dot pv__dot--missing" aria-hidden="true" />{{ label('找不到', 'Missing') }}</li>
+          <li class="pv__legend-item"><StatusDot status="open" />{{ label('使用中', 'In use') }}</li>
+          <li class="pv__legend-item"><StatusDot status="closed" />{{ label('未開啟', 'Not open') }}</li>
+          <li class="pv__legend-item"><StatusDot status="missing" />{{ label('找不到', 'Missing') }}</li>
         </ul>
       </div>
       <div class="nl-vb" role="toolbar" :aria-label="label('檢視', 'View options')">
@@ -320,11 +339,11 @@ function isGroupCurrent(group: GroupRecord): boolean {
     </p>
 
     <template v-else>
-      <template v-if="grouped">
+      <div class="pv__boxes">
         <section
-          v-for="s in groupSections"
+          v-for="s in grouped ? groupSections : []"
           :key="s.group.id"
-          class="pv__box"
+          class="nl-folder-box"
           :aria-label="s.group.name"
         >
           <GroupHeader
@@ -332,113 +351,75 @@ function isGroupCurrent(group: GroupRecord): boolean {
             :count="s.projects.length"
             :open="isGroupCurrent(s.group)"
             tabbed
+            :expanded="isOpen(s.group.id)"
+            :controls="`pv-box-${s.group.id}`"
+            @toggle="toggleBox(s.group.id)"
+            @create="openNew(s.group.id)"
             @navigate="(target) => openGroup(s.group, target)"
             @locate="locateGroup"
             @forget="forgetGroup"
             @delete="deleteGroup"
           />
-          <ProjectFolderStack
-            v-if="viewMode === 'cards'"
+          <div v-if="isOpen(s.group.id) && s.group.missing" class="pv__missing">
+            <MissingNote :path="s.group.path" />
+          </div>
+          <ProjectCollection
+            v-if="isOpen(s.group.id)"
+            :id="`pv-box-${s.group.id}`"
             :projects="s.projects"
-            :current-id="session.info?.id ?? null"
-            @open="openProjectCard"
-            @toggle-archive="toggleArchive"
-            @forget="forget"
-            @locate="locate"
+            v-bind="collectionProps"
+            v-on="collectionEvents"
           />
-          <ul v-else class="pv__list list">
-            <li v-for="p in s.projects" :key="p.id">
-              <ProjectCard
-                :project="p"
-                :current="isCurrent(p)"
-                mode="list"
-                @open="openProjectCard"
-                @toggle-archive="toggleArchive"
-                @forget="forget"
-                @locate="locate"
+        </section>
+
+        <section class="nl-folder-box" :aria-labelledby="looseId">
+          <header class="nl-folder-head">
+            <div class="nl-folder-tab">
+              <FolderToggle :open="isOpen(looseId)" :controls="`pv-box-${looseId}`" @toggle="toggleBox(looseId)" />
+              <FolderOpen class="pv__folder" aria-hidden="true" />
+              <h2 :id="looseId" class="pv__h2">{{ grouped ? label('未分組', 'Ungrouped') : label('全部專案', 'All projects') }}</h2>
+              <span class="pv__count">{{ label(`${loose.length} 專案`, `${loose.length} projects`) }}</span>
+            </div>
+            <nav class="nl-folder-actions" :aria-label="label('專案動作', 'Project actions')">
+              <FolderMenu
+                :label="label('更多動作', 'More actions')"
+                :sections="looseMenu"
+                @select="openNew()"
               />
-            </li>
-          </ul>
-        </section>
-
-        <section class="pv__ungrouped" aria-labelledby="pv-ungrouped">
-          <header class="pv__sub">
-            <FolderOpen class="pv__folder" aria-hidden="true" />
-            <h2 id="pv-ungrouped" class="pv__h2">{{ label('未分組', 'Ungrouped') }}</h2>
-            <span class="pv__count">{{ label(`${ungrouped.length} 專案`, `${ungrouped.length} projects`) }}</span>
+            </nav>
           </header>
-          <ul class="pv__list" :class="viewMode">
-            <li v-for="p in ungrouped" :key="p.id">
-              <ProjectCard
-              :project="p"
-              :current="isCurrent(p)"
-              :mode="viewMode === 'cards' ? 'card' : 'list'"
-              @open="openProjectCard"
-              @toggle-archive="toggleArchive"
-              @forget="forget"
-              @locate="locate"
-            />
-            </li>
-            <li v-if="viewMode === 'cards'" class="pv__add-item">
-              <button type="button" class="pv__add" @click="dialogOpen = true">
-                <Plus aria-hidden="true" />
-                {{ label('新增專案', 'New project') }}
-              </button>
-            </li>
-          </ul>
+          <ProjectCollection
+            v-if="isOpen(looseId)"
+            :id="`pv-box-${looseId}`"
+            :projects="loose"
+            v-bind="collectionProps"
+            v-on="collectionEvents"
+          />
         </section>
-      </template>
 
-      <section v-else class="pv__box" :aria-label="label('全部專案', 'All projects')">
-        <ul class="pv__list" :class="viewMode">
-          <li v-for="p in active" :key="p.id">
-            <ProjectCard
-              :project="p"
-              :current="isCurrent(p)"
-              :mode="viewMode === 'cards' ? 'card' : 'list'"
-              @open="openProjectCard"
-              @toggle-archive="toggleArchive"
-              @forget="forget"
-              @locate="locate"
-            />
-          </li>
-        </ul>
-      </section>
-
-      <section class="pv__archive" :aria-label="label('封存', 'Archived')">
-        <h2 class="pv__h2">
-          <button
-            type="button"
-            class="pv__toggle"
-            :aria-expanded="archivedOpen"
-            aria-controls="pv-archived"
-            @click="archivedOpen = !archivedOpen"
-          >
-            <ChevronDown v-if="archivedOpen" aria-hidden="true" />
-            <ChevronRight v-else aria-hidden="true" />
-            {{ label('封存', 'Archived') }}
-            <span class="pv__num">{{ archived.length }}</span>
-          </button>
-        </h2>
-        <ul v-if="archivedOpen" id="pv-archived" class="pv__list" :class="viewMode">
-          <li v-for="p in archived" :key="p.id">
-            <ProjectCard
-              :project="p"
-              :current="isCurrent(p)"
-              :mode="viewMode === 'cards' ? 'card' : 'list'"
-              @open="openProjectCard"
-              @toggle-archive="toggleArchive"
-              @forget="forget"
-              @locate="locate"
-            />
-          </li>
-        </ul>
-      </section>
+        <section class="nl-folder-box" :aria-labelledby="'pv-archive'">
+          <header class="nl-folder-head">
+            <div class="nl-folder-tab">
+              <FolderToggle :open="isOpen('archived', false)" controls="pv-archived" @toggle="toggleBox('archived', false)" />
+              <h2 id="pv-archive" class="pv__h2">{{ label('封存', 'Archived') }}</h2>
+              <span class="pv__count">{{ archived.length }}</span>
+            </div>
+          </header>
+          <ProjectCollection
+            v-if="isOpen('archived', false)"
+            id="pv-archived"
+            :projects="archived"
+            v-bind="collectionProps"
+            v-on="collectionEvents"
+          />
+        </section>
+      </div>
     </template>
 
     <NewProjectDialog
       :open="dialogOpen"
       :groups="registry.groups"
+      :group-id="newInGroup"
       @close="dialogOpen = false"
       @created="onCreated"
     />
@@ -456,7 +437,6 @@ function isGroupCurrent(group: GroupRecord): boolean {
 }
 
 .pv__head,
-.pv__sub,
 .pv__buttons,
 .pv__bar {
   display: flex;
@@ -494,87 +474,22 @@ function isGroupCurrent(group: GroupRecord): boolean {
 
 .pv__legend-item { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
 
-.pv__dot {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  border-radius: var(--radius-full);
-  background: var(--ink-muted);
-}
-
-.pv__dot--open { background: var(--success); }
-.pv__dot--missing { background: var(--danger); }
-
-.pv__box {
-  position: relative;
-  margin-top: 28px;
-  padding: var(--space-3) var(--space-5) var(--space-5);
-  background: color-mix(in srgb, var(--surface-0) 28%, transparent);
-  border: 1px solid var(--border-strong);
-  border-radius: 4px 16px 16px 16px;
-}
-
-.pv__sub { margin-bottom: var(--space-2); }
 .pv__h2 { margin: 0; font-size: 15px; line-height: 22px; font-weight: 600; }
 .pv__count { color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
 
-.pv__list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.pv__list.cards {
+/* Two boxes a row when the window allows, never wider than half; one column when it is narrow. */
+.pv__boxes {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
-  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(420px, calc((100% - 24px) / 2))), 1fr));
+  align-items: start;
+  gap: 40px 24px;
+  margin: var(--space-6) 0;
 }
-
-.pv__ungrouped { margin-top: var(--space-4); }
+.pv__missing { margin-top: 12px; }
 .pv__folder { flex: none; width: 16px; height: 16px; color: var(--ink-muted); }
 
 .pv__menu-icon { flex: none; width: 12px; height: 12px; color: var(--ink-muted); }
 
-.pv__add {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  width: 100%;
-  min-height: 128px;
-  height: 100%;
-  border: 1.5px dashed var(--border-strong);
-  border-radius: var(--radius-lg);
-  background: transparent;
-  color: var(--ink);
-  font-family: var(--font-sans);
-  font-size: 14px;
-  cursor: pointer;
-}
-
-.pv__add svg { width: 20px; height: 20px; }
-
-.pv__list.list { display: grid; gap: 4px; }
-
-.pv__archive { display: grid; gap: var(--space-2); }
-
-.pv__toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ink-muted);
-  font-family: var(--font-sans);
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.pv__toggle svg { flex: none; width: 16px; height: 16px; }
-
-.pv__num { color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
 
 .pv__empty { color: var(--ink-muted); font-size: 14px; }
 </style>

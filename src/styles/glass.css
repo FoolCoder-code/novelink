@@ -8,7 +8,7 @@
   border: 1px solid color-mix(in srgb, var(--surface-2) 55%, var(--border));
   box-shadow: var(--glass-elevation, var(--shadow-glass)), inset 0 1px 0 var(--glass-hl, transparent);
 }
-.nl-glass--folder { --glass-level: var(--glass-bg-folder); border-color: var(--border-strong); }
+.nl-glass--folder { --glass-level: var(--glass-bg-folder); border-color: var(--folder-edge); }
 .nl-glass--tip { --glass-level: var(--glass-bg-tip); }
 .nl-glass--over-text { --glass-level: var(--glass-bg-over-text); --glass-blur-now: var(--glass-blur-over-text); }
 
@@ -34,3 +34,51 @@
 [data-bg]:not([data-bg="none"]) .nl-shell__main,
 [data-bg]:not([data-bg="none"]) .nl-settings,
 [data-bg]:not([data-bg="none"]) .nl-settings-layout { background: transparent; }
+
+/* Folder boxes: a stronger edge than --border-strong, so the frame reads over any background. */
+body { --folder-edge: color-mix(in srgb, var(--ink) 60%, transparent); }
+
+/* The frame of a folder box (a group, the ungrouped projects, the archive). */
+.nl-folder-box {
+  position: relative;
+  padding: 0 var(--space-5) var(--space-6);
+  background: color-mix(in srgb, var(--surface-0) 28%, transparent);
+  border: 1px solid var(--folder-edge);
+  border-radius: 16px;
+}
+
+/* A folder box: the tab hangs from the top edge, inside the frame; the actions share its row. */
+.nl-folder-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 28px;
+}
+
+.nl-folder-tab {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 320px;
+  height: 28px;
+  margin: 0 0 0 16px;
+  padding: 0 14px;
+  border: 1px solid var(--folder-edge);
+  border-top: 0;
+  border-radius: 0 0 10px 10px;
+  background: var(--surface-1);
+}
+
+.nl-folder-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  min-height: 28px;
+  min-width: 0;
+  margin-left: auto;
+}
+
