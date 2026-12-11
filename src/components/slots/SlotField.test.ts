@@ -68,14 +68,12 @@ describe('SlotField', () => {
     expect(marker.attributes('aria-hidden')).toBe('true')
   })
 
-  it('puts the origin indicator below the label row, not beside it', () => {
+  it('puts the origin indicator in the label row, between the label and the type', () => {
     const wrapper = mountSlot({ state: 'inherited', groupName: '灰港群組' })
     const head = wrapper.find('.nl-slot__head')
-    expect(head.find('.ob').exists()).toBe(false)
-    expect(head.find('.nl-slot__type').exists()).toBe(true)
-    const row = wrapper.find('.nl-slot__state')
-    expect(head.element.nextElementSibling).toBe(row.element)
+    const row = head.find('.nl-slot__state')
     expect(row.find('.ob').exists()).toBe(true)
+    expect(row.element.nextElementSibling).toBe(head.find('.nl-slot__type').element)
   })
 
   it('keeps the override or revert button right beside the indicator', () => {

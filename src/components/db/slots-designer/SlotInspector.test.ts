@@ -30,6 +30,7 @@ const saved: DraftRow = {
   required: true,
   showInList: false,
   options: {},
+  width: null,
   origin: 'own',
   system: false,
   systemKey: null,
@@ -43,6 +44,7 @@ const fresh: DraftRow = {
   required: false,
   showInList: true,
   options: defaultOptions('SELECT'),
+  width: null,
   origin: 'own',
   system: false,
   systemKey: null,
@@ -89,6 +91,16 @@ describe('SlotInspector', () => {
     expect(useToastStore().current).toMatchObject({ text: '欄位名稱重複 Field name already in use', kind: 'error' })
   })
 
+  it('offers automatic and 1/8 to 8/8 widths and emits the choice', async () => {
+    const wrapper = mountInspector()
+    const select = wrapper.find('select[id$="-width"]')
+    expect(select.findAll('option').map((o) => o.text())).toEqual(['自動（4/8） Auto (4/8)', ...Array.from({ length: 8 }, (_, i) => `${i + 1}/8`)])
+    await select.setValue('3')
+    expect(wrapper.emitted('update')?.at(-1)).toEqual([{ width: 3 }])
+    await select.setValue('auto')
+    expect(wrapper.emitted('update')?.at(-1)).toEqual([{ width: null }])
+  })
+
   it('locks the kind of a system field even before it is saved', () => {
     const wrapper = mountInspector({ row: { ...fresh, system: true, systemKey: 'when', kind: 'DATE_RANGE' } })
     expect(wrapper.find('select').attributes('disabled')).toBeDefined()
@@ -110,7 +122,7 @@ describe('SlotInspector', () => {
 
   it('lists every kind in the type select', () => {
     const wrapper = mountInspector()
-    const options = wrapper.findAll('select option').map((o) => o.text())
+    const options = wrapper.findAll('select[id$="-kind"] option').map((o) => o.text())
     expect(options).toHaveLength(11)
     expect(options).toContain('MULTI-SELECT')
     expect(options).toContain('LONG TEXT')

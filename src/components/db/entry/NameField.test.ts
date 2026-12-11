@@ -91,13 +91,11 @@ describe('NameField', () => {
     expect(wrapper.findAll('button')).toHaveLength(0)
   })
 
-  it('puts the origin indicator below the label with the button right beside it', () => {
+  it('puts the origin indicator in the label row with the button right beside it', () => {
     const { wrapper } = mountField({ source: 'overridden', name: '別名' })
-    expect(wrapper.find('.nf__head').find('.ob').exists()).toBe(false)
-    const row = wrapper.find('.nf__state')
+    const row = wrapper.find('.nf__head .nf__state')
     expect(row.element.children[0].classList).toContain('ob')
     expect(row.element.children[1].tagName).toBe('BUTTON')
-    expect(wrapper.find('.nf__head').element.nextElementSibling).toBe(row.element)
   })
 
   it('marks the project view badge current for an own name and the group badge gray for a group name', () => {

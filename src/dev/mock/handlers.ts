@@ -12,7 +12,7 @@ import type { ScanReport, SettingEntry } from '@/api/registry'
 import type { IdRef, IdResolution, Resolution } from '@/api/mention'
 import type { EffectiveEntry, EntryType, Slot, TypeHealth } from '@/api/world'
 import { validateDatetime, type DateTimeParts, type Ruleset } from '@/db/calendar'
-import { sceneOrder, type SampleWorld } from './fixtures'
+import { buildSampleWorld, sceneOrder, type SampleWorld } from './fixtures'
 import { viewOf, withOverlayReads } from './overlay'
 import { entryRelationsInherit, entryRelationsInherited, entryRelationsRestore, entryRelationsRestorePreview, relationAliasAdd, relationAliasDelete, relationAliasRename, relationDelete, relationSetAliasesEnabled } from './inherit'
 import { entryNameOverrideClear, entryNameOverrideSet, eventOverridesApply } from './overrides'
@@ -334,8 +334,9 @@ function mergeGraphSettings(current: GraphSettings, patch: GraphSettingsPatch): 
 /** Read answers come from the sample world. Writes succeed and return the value they would, without changing the sample. */
 const BASE_HANDLERS: Record<string, Handler> = {
   session_info: (_args, world) => world.session,
-  session_open_group: (_args, world) => world.session,
-  session_open_project: (_args, world) => world.session,
+  // Opening the other kind swaps in that kind's sample world, so the version switch lands in the right scope.
+  session_open_group: (_args, world) => Object.assign(world, buildSampleWorld('group')).session,
+  session_open_project: (_args, world) => Object.assign(world, buildSampleWorld('project')).session,
   session_close: () => undefined,
   registry_projects: (_args, world) => world.projects,
   registry_groups: (_args, world) => world.groups,
@@ -365,7 +366,22 @@ const BASE_HANDLERS: Record<string, Handler> = {
       blocked: [],
     }
   },
-  slots_save: (args, world) => world.slotsByType[arg<string>(args, 'typeId')] ?? [],
+  // Keeps the drafts so the designer shows what it saved; a draft without an id gets a new one.
+  slots_save: (args, world) => {
+    const typeId = arg<string>(args, 'typeId')
+    const old = world.slotsByType[typeId] ?? []
+    const drafts = arg<Record<string, unknown>[]>(args, 'slots')
+    world.slotsByType[typeId] = drafts.map((d, sort) => ({
+      ...(old.find((s) => s.id === d.id) ?? slotFrom({}, `s-new-${typeId}-${sort}`, typeId, sort)),
+      name: String(d.name),
+      kind: d.kind as Slot['kind'],
+      required: d.required === true,
+      showInList: d.showInList === true,
+      optionsJson: (d.optionsJson as string | null) ?? null,
+      sort,
+    }))
+    return world.slotsByType[typeId]
+  },
 
   entries_summary: (args, world) => summaryRows(world, arg<string | null>(args, 'typeId') ?? null),
   type_counts: (_args, world) => countsByType(world),

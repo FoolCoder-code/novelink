@@ -14,6 +14,8 @@ export type MenuId =
   | 'moveUp'
   | 'moveDown'
   | 'move'
+  | 'widthAuto'
+  | 'widthFit'
   | 'delete'
 
 export interface MenuItem {
@@ -37,6 +39,7 @@ const GROUPS: readonly (readonly MenuId[])[] = [
   ['newEntry', 'newVolume', 'newChapter', 'newScene', 'newChild'],
   ['copyHandle', 'slots', 'switchView'],
   ['rename', 'moveUp', 'moveDown', 'move'],
+  ['widthAuto', 'widthFit'],
   ['delete'],
 ]
 
@@ -79,6 +82,8 @@ export function useMenuItem() {
     moveUp: () => label('上移', 'Move up'),
     moveDown: () => label('下移', 'Move down'),
     move: (toGroup) => (toGroup ? label('移到群組', 'Move to group') : label('移到專案', 'Move to project')),
+    widthAuto: () => label('調回自動寬度', 'Reset to auto width'),
+    widthFit: () => label('調至最適寬度', 'Fit width'),
     delete: () => label('刪除', 'Delete'),
   }
 

@@ -121,19 +121,19 @@ async function toggleSync() {
         @keydown.enter="commit"
         @keydown.esc="restore"
       />
-    </div>
-    <div class="nl-switch">
-      <button
-        :id="syncId"
-        type="button"
-        role="switch"
-        class="nl-switch__track"
-        :aria-checked="handleSync ? 'true' : 'false'"
-        :aria-labelledby="syncLabelId"
-        :disabled="readonly || busy"
-        @click="toggleSync"
-      />
-      <span :id="syncLabelId" class="hf__sync-label">{{ bilingual('代號跟隨名稱', 'Handle follows name') }}</span>
+      <div class="nl-switch">
+        <button
+          :id="syncId"
+          type="button"
+          role="switch"
+          class="nl-switch__track"
+          :aria-checked="handleSync ? 'true' : 'false'"
+          :aria-labelledby="syncLabelId"
+          :disabled="readonly || busy"
+          @click="toggleSync"
+        />
+        <span :id="syncLabelId" class="hf__sync-label">{{ bilingual('代號跟隨名稱', 'Handle follows name') }}</span>
+      </div>
     </div>
     <p v-if="readonly" class="nl-help">{{ bilingual('代號由群組決定', 'The handle is set by the group') }}</p>
     <div v-if="handleConflict" class="hf__conflict">
@@ -176,8 +176,13 @@ async function toggleSync() {
 .hf__input[aria-invalid='true'] {
   border-color: var(--danger);
 }
+.hf__field .nl-switch {
+  flex: none;
+  margin-left: var(--space-2);
+}
 .hf__sync-label {
   font-size: 13px;
+  white-space: nowrap;
   color: var(--ink);
 }
 .hf__conflict {

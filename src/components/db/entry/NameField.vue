@@ -112,23 +112,23 @@ async function revertOverride() {
   <div class="nf">
     <div class="nf__head">
       <label class="nl-label" :for="inputId">{{ bilingual('名稱', 'Name') }}</label>
-    </div>
-    <div class="nf__state">
-      <OriginBadge :origin="origin" :current="current" />
-      <button
-        v-if="inherited"
-        type="button"
-        class="nl-btn nl-btn--secondary nl-btn--xs"
-        :disabled="busy"
-        @click="overrideName"
-      >{{ bilingual('覆寫', 'Override') }}</button>
-      <button
-        v-else-if="overridden"
-        type="button"
-        class="nl-btn nl-btn--secondary nl-btn--xs"
-        :disabled="busy"
-        @click="revertOverride"
-      >{{ bilingual('還原覆寫', 'Revert override') }}</button>
+      <div class="nf__state">
+        <OriginBadge :origin="origin" :current="current" />
+        <button
+          v-if="inherited"
+          type="button"
+          class="nl-btn nl-btn--secondary nl-btn--xs"
+          :disabled="busy"
+          @click="overrideName"
+        >{{ bilingual('覆寫', 'Override') }}</button>
+        <button
+          v-else-if="overridden"
+          type="button"
+          class="nl-btn nl-btn--secondary nl-btn--xs"
+          :disabled="busy"
+          @click="revertOverride"
+        >{{ bilingual('還原覆寫', 'Revert override') }}</button>
+      </div>
     </div>
     <input
       :id="inputId"
@@ -152,6 +152,12 @@ async function revertOverride() {
   align-content: start;
   gap: var(--space-2);
   min-width: 0;
+}
+.nf__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
 }
 .nf__state {
   display: flex;

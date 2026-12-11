@@ -19,6 +19,7 @@ function row(key: string, overrides: Partial<DraftRow> = {}): DraftRow {
     required: false,
     showInList: false,
     options: {},
+    width: null,
     origin: 'own',
     system: false,
     systemKey: null,
@@ -132,11 +133,12 @@ describe('SlotTable', () => {
     }
   })
 
-  it('shows the validation message in the failing row as text', () => {
+  it('marks only the failing row, with no inline message', () => {
     const wrapper = mountTable({ errors: { b: '欄位名稱重複' } })
     const trs = wrapper.findAll('tbody tr')
-    expect(trs[1].text()).toContain('欄位名稱重複')
-    expect(trs[0].text()).not.toContain('欄位名稱重複')
+    expect(trs[1].find('.st__name').attributes('aria-invalid')).toBe('true')
+    expect(trs[0].find('.st__name').attributes('aria-invalid')).toBeUndefined()
+    expect(wrapper.text()).not.toContain('欄位名稱重複')
   })
 
   it('lists every slot kind as an informational pill', () => {

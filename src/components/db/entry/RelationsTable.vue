@@ -320,10 +320,9 @@ watch(
 
 <template>
   <section class="rt" aria-labelledby="rt-title">
-    <div class="rt__head">
-      <h2 id="rt-title" class="rt__title">{{ label('關係', 'Relations') }}</h2>
+    <h2 id="rt-title" class="rt__sr">{{ label('關係', 'Relations') }}</h2>
+    <div v-if="inheritable && inherited !== null" class="rt__head">
       <RelationInheritActions
-        v-if="inheritable && inherited !== null"
         :entry-id="entryId"
         :inherited="inherited === true"
         @changed="reloadAfterWrite"
@@ -454,18 +453,20 @@ watch(
               @rename="renameAlias"
               @remove="removeAlias"
               @copy="copyMention"
-            />
+            >
+              <template v-if="isEditable(row)" #add>
+                <RelationAliasForm
+                  :model-value="aliasDrafts[row.relation.id]"
+                  :invalid="invalid === aliasField(row)"
+                  @update:model-value="aliasDrafts[row.relation.id] = $event"
+                  @edit="invalid = null"
+                  @submit="addAlias(row)"
+                />
+              </template>
+            </AliasList>
             <span v-if="isOneWaySource(row, entryId)" class="nl-help">
               {{ label('稱呼請在被指向的條目頁面設定', 'Set names on the pointed-at entry') }}
             </span>
-            <RelationAliasForm
-              v-if="isEditable(row)"
-              :model-value="aliasDrafts[row.relation.id]"
-              :invalid="invalid === aliasField(row)"
-              @update:model-value="aliasDrafts[row.relation.id] = $event"
-              @edit="invalid = null"
-              @submit="addAlias(row)"
-            />
           </td>
           <td class="rt__names-cell" :class="{ 'rt__names--off': !row.relation.aliasesEnabled }">
             <AliasList
@@ -480,7 +481,7 @@ watch(
             />
             <RouterLink
               v-if="names[row.otherId] && editedOnOtherPage(row, entryId)"
-              class="rt__hint"
+              class="nl-btn nl-btn--secondary nl-btn--xs rt__hint"
               :to="entryPath(names[row.otherId].typeId, row.otherId)"
             >{{ label('到對方頁面設定', 'Set on their page') }}</RouterLink>
           </td>
@@ -506,19 +507,19 @@ watch(
         </tr>
       </tbody>
       </template>
+      <RelationAddForm
+        v-model:invalid="invalid"
+        :uid="uid"
+        :entry-id="entryId"
+        :self-name="selfName"
+        :suggest="suggest"
+        :new-kind="newKind"
+        :dimmed="dimmed"
+        :create="createEntryRelation"
+      />
     </table>
     </div>
 
-    <RelationAddForm
-      v-model:invalid="invalid"
-      :uid="uid"
-      :entry-id="entryId"
-      :self-name="selfName"
-      :suggest="suggest"
-      :new-kind="newKind"
-      :dimmed="dimmed"
-      :create="createEntryRelation"
-    />
   </section>
 </template>
 
@@ -538,12 +539,6 @@ watch(
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-}
-.rt__title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
 }
 .rt__sr {
   position: absolute;
@@ -575,7 +570,7 @@ watch(
 .rt__table td {
   padding: 8px;
   border-bottom: 1px solid var(--border);
-  vertical-align: top;
+  vertical-align: middle;
 }
 .rt__table th.rt__names-col {
   min-width: 12em;
@@ -583,7 +578,6 @@ watch(
 }
 .rt__names-cell {
   min-width: 12em;
-  vertical-align: top;
 }
 .rt__names--off {
   color: var(--ink-muted);
@@ -593,7 +587,6 @@ watch(
 .rt__aliases-cell {
   width: 7em;
   min-width: 7em;
-  text-align: center;
 }
 .rt__aliases-col {
   white-space: nowrap;
@@ -610,6 +603,16 @@ watch(
   min-width: 4em;
   white-space: nowrap;
 }
+/* The two switch columns centre their header and cells, in the middle of the row's height. */
+.rt__table th.rt__two-way,
+.rt__table th.rt__aliases-col,
+.rt__table td.rt__two-way,
+.rt__table td.rt__aliases-cell {
+  text-align: center;
+  vertical-align: middle;
+}
+.rt__table th.rt__two-way,
+.rt__table th.rt__aliases-col { vertical-align: bottom; }
 .rt__actions-col {
   width: 1%;
   white-space: nowrap;
@@ -658,11 +661,6 @@ watch(
   color: var(--ink-muted);
   white-space: nowrap;
 }
-.rt__switch-box {
-  display: flex;
-  align-items: center;
-  height: var(--control-md);
-}
 .rt__switch-label {
   color: var(--ink-muted);
   font-size: 12px;
@@ -674,77 +672,32 @@ watch(
   color: var(--ink);
   font-size: 12px;
 }
-.rt__field {
-  display: grid;
-  gap: 4px;
-  align-content: start;
+.rt__hint {
+  margin-top: 6px;
+  text-decoration: none;
 }
-.rt__chip {
-  display: inline-flex;
-  align-items: center;
-  height: var(--control-md);
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-  color: var(--ink);
-  font-size: 14px;
+/* A block button sits on the cell's centre line; an inline one rides the text baseline. */
+.rt__table td.rt__two-way .nl-switch__track,
+.rt__table td.rt__aliases-cell .nl-switch__track {
+  display: block;
+  margin: 0 auto;
 }
 .rt__swap {
-  align-self: end;
   height: var(--control-md);
 }
-.rt__preview {
-  flex-basis: 100%;
-  margin: 0;
-  color: var(--ink);
-  font-size: 13px;
-}
-.rt__note {
-  flex-basis: 100%;
-  margin: 0;
-}
-.rt__hint {
-  color: var(--accent-text);
-  font-size: 12px;
-}
-.rt__alias-form {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
-}
-.rt__alias-input {
-  width: 120px;
-  height: var(--control-xs);
-  font-size: 12px;
-}
-.rt__confirm {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
+.rt__preview,
 .rt__form {
-  display: flex;
-  flex-wrap: wrap;
-  width: 100%;
-  align-items: flex-end;
-  gap: var(--space-2);
-}
-.rt__form > * {
-  min-width: 0;
-  max-width: 100%;
-}
-.rt__form-kind {
-  width: 120px;
-  max-width: 100%;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
 }
 .rt__combo {
   position: relative;
-  display: grid;
-  gap: 4px;
-  min-width: min(200px, 100%);
+  display: inline-grid;
+  width: 200px;
 }
 .rt__combo .nl-input {
   width: 100%;
@@ -762,6 +715,8 @@ watch(
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-md);
+  max-height: 240px;
+  overflow-y: auto;
 }
 .rt__kind-wrap {
   position: relative;

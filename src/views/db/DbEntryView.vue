@@ -1,15 +1,18 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { useEntryContext } from '@/components/db/entry/entryContext'
 import type { DraftField } from '@/components/db/entry/useEntryDraft'
 import HandleField from '@/components/db/entry/HandleField.vue'
 import NameField from '@/components/db/entry/NameField.vue'
 import SlotField from '@/components/slots/SlotField.vue'
-import type { EffectiveEntry } from '@/api/world'
+import ContextMenu from '@/components/ContextMenu.vue'
+import { canResize, fitWidth, gridMetrics, useCellWidth } from '@/components/db/entry/useCellWidth'
+import { useMenuItem, type MenuItem } from '@/composables/menuModel'
+import type { EffectiveEntry, Slot } from '@/api/world'
 import { useLabel } from '@/i18n/label'
 import { useDbStore } from '@/stores/db'
-import { TIME_SYSTEM_KEY, type RelationOptions } from '@/db/slots'
+import { GRID_EIGHTHS, TIME_SYSTEM_KEY, type RelationOptions } from '@/db/slots'
 
 const route = useRoute()
 const db = useDbStore()
@@ -43,6 +46,85 @@ function onNameChanged(next: EffectiveEntry, warning: string | null) {
   onIdentityChanged(next)
   if (warning) handleWarnTick.value += 1
 }
+
+const widths = useCellWidth(typeId)
+const menuItem = useMenuItem()
+watch([typeId, entryId], () => widths.reset())
+
+// A cell spans eighths of the row. Below 640px the grid is one column.
+function spanStyle(slot: Slot): Record<string, number> {
+  return { '--w': widths.widthOf(slot) }
+}
+
+// Dragging the grip changes the slot's width for every entry; the new width is saved on release.
+function startDrag(event: PointerEvent, slot: Slot) {
+  const grip = event.currentTarget as HTMLElement
+  const grid = grip.closest<HTMLElement>('.dbe-entry__grid')
+  if (!grid || event.button !== 0) return
+  const { unit, gap } = gridMetrics(grid)
+  const start = widths.widthOf(slot)
+  const x0 = event.clientX
+  grip.setPointerCapture(event.pointerId)
+  const move = (e: PointerEvent) => {
+    const w = start + Math.round((e.clientX - x0) / (unit + gap))
+    widths.live.value = { id: slot.id, width: Math.min(GRID_EIGHTHS, Math.max(1, w)) }
+  }
+  const end = () => {
+    grip.removeEventListener('pointermove', move)
+    grip.removeEventListener('pointerup', end)
+    grip.removeEventListener('pointercancel', end)
+    const done = widths.live.value
+    if (done && done.id === slot.id && done.width !== start) void widths.save(slot, done.width)
+    else widths.live.value = null
+  }
+  grip.addEventListener('pointermove', move)
+  grip.addEventListener('pointerup', end)
+  grip.addEventListener('pointercancel', end)
+}
+
+function onGripKey(event: KeyboardEvent, slot: Slot) {
+  const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+  if (step === 0) return
+  event.preventDefault()
+  const w = Math.min(GRID_EIGHTHS, Math.max(1, widths.widthOf(slot) + step))
+  if (w !== widths.widthOf(slot)) void widths.save(slot, w)
+}
+
+interface OpenMenu {
+  slot: Slot
+  cell: HTMLElement
+  x: number
+  y: number
+}
+const menu = ref<OpenMenu | null>(null)
+
+// Text fields keep the browser's own menu.
+function onCellContext(event: MouseEvent, slot: Slot) {
+  const target = event.target as HTMLElement
+  if (!canResize(slot) || target.closest('input, textarea, select, [contenteditable="true"]')) return
+  event.preventDefault()
+  menu.value = { slot, cell: event.currentTarget as HTMLElement, x: event.clientX, y: event.clientY }
+}
+
+const menuItems = computed(() => {
+  const open = menu.value
+  if (!open) return []
+  const { slot, cell } = open
+  return [
+    menuItem('widthAuto', () => widths.save(slot, null), {
+      disabledReason: widths.isAuto(slot) ? label('已是自動寬度', 'Already automatic') : undefined,
+    }),
+    menuItem('widthFit', () => {
+      const grid = cell.closest<HTMLElement>('.dbe-entry__grid')
+      if (grid) return widths.save(slot, fitWidth(cell, slot.kind, grid))
+    }),
+  ]
+})
+
+function onMenuSelect(item: MenuItem) {
+  menu.value = null
+  void item.run()
+}
 </script>
 
 <template>
@@ -68,7 +150,6 @@ function onNameChanged(next: EffectiveEntry, warning: string | null) {
     </div>
     <p v-if="ctx.draftLoading.value" class="dbe-entry__status">{{ label('載入中…', 'Loading…') }}</p>
     <template v-else-if="slotsReady">
-      <p v-if="draft.isGroup.value" class="dbe-entry__hint">{{ label('這是群組條目。覆寫的欄位只影響這個專案。', 'This is a group entry. Overrides affect only this project.') }}</p>
       <div v-if="noSlots" class="dbe-entry__empty">
         <h2 class="dbe-entry__empty-title">{{ label('這個類型還沒有欄位', 'This type has no fields yet') }}</h2>
         <p class="dbe-entry__empty-text">{{ emptyText }}</p>
@@ -83,8 +164,10 @@ function onNameChanged(next: EffectiveEntry, warning: string | null) {
           :key="f.slot.id"
           :data-slot="f.slot.id"
           class="dbe-entry__cell"
-          :class="{ 'dbe-entry__cell--wide': f.slot.kind === 'LONG_TEXT' }"
+          :class="{ 'dbe-entry__cell--sizable': canResize(f.slot) }"
+          :style="spanStyle(f.slot)"
           @focusout="ctx.markTouched(f.slot.id)"
+          @contextmenu="onCellContext($event, f.slot)"
         >
           <SlotField
             :label="f.slot.name"
@@ -104,9 +187,33 @@ function onNameChanged(next: EffectiveEntry, warning: string | null) {
             @revert="draft.revert(f.slot.id)"
           />
           <p v-if="draft.isReverted(f.slot.id)" class="nl-help dbe-entry__revert">{{ label('儲存後套用群組值', 'Applies on save') }}</p>
+          <span
+            v-if="canResize(f.slot)"
+            class="dbe-entry__grip"
+            role="slider"
+            tabindex="0"
+            :aria-label="label('欄位寬度', 'Field width')"
+            aria-valuemin="1"
+            :aria-valuemax="GRID_EIGHTHS"
+            :aria-valuenow="widths.widthOf(f.slot)"
+            :aria-valuetext="`${widths.widthOf(f.slot)}/${GRID_EIGHTHS}`"
+            @pointerdown.prevent="startDrag($event, f.slot)"
+            @keydown="onGripKey($event, f.slot)"
+          >
+            <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M9 3 3 9M9 6.5 6.5 9" /></svg>
+          </span>
         </div>
       </div>
     </template>
+    <ContextMenu
+      v-if="menu"
+      :x="menu.x"
+      :y="menu.y"
+      :rows="menuItems"
+      :label="label('欄位寬度選單', 'Field width menu')"
+      @select="onMenuSelect"
+      @dismiss="menu = null"
+    />
   </div>
 </template>
 
@@ -133,18 +240,9 @@ function onNameChanged(next: EffectiveEntry, warning: string | null) {
   color: var(--ink-muted);
   font-size: 13px;
 }
-.dbe-entry__hint {
-  margin: 0;
-  padding: 8px 12px;
-  border-radius: var(--radius-md);
-  background: var(--accent-tint);
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--ink);
-}
 .dbe-entry__grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: 16px 20px;
 }
 .dbe-entry__empty {
@@ -159,10 +257,31 @@ function onNameChanged(next: EffectiveEntry, warning: string | null) {
 .dbe-entry__empty-text { margin: 0; color: var(--ink-muted); font-size: 13px; }
 .dbe-entry__empty-link { margin-top: 4px; text-decoration: none; }
 .dbe-entry__revert { margin: 4px 0 0; }
-.dbe-entry__cell { min-width: 0; }
-.dbe-entry__cell--wide { grid-column: 1 / -1; }
-/* Two columns hold at the design's ~850px detail width, so collapse only below 640px. */
+.dbe-entry__cell { position: relative; min-width: 0; grid-column: span var(--w, 4); }
+/* The grip takes the field's bottom-right corner, so that corner is square. */
+.dbe-entry__cell--sizable :deep(.nl-input) { border-bottom-right-radius: 0; }
+.dbe-entry__grip {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  color: var(--ink-muted);
+  cursor: ew-resize;
+  opacity: 0.35;
+  touch-action: none;
+}
+.dbe-entry__cell:hover .dbe-entry__grip,
+.dbe-entry__grip:hover,
+.dbe-entry__grip:focus-visible { opacity: 1; }
+.dbe-entry__grip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.dbe-entry__grip svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; }
+@media (prefers-reduced-motion: no-preference) { .dbe-entry__grip { transition: opacity 120ms; } }
 @container (max-width: 640px) {
   .dbe-entry__grid, .dbe-entry__identity { grid-template-columns: minmax(0, 1fr); }
+  .dbe-entry__cell { grid-column: auto; }
+  .dbe-entry__grip { display: none; }
 }
 </style>

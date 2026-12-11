@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ArrowLeftRight } from 'lucide-vue-next'
 import { useDbStore } from '@/stores/db'
 import { useToastStore } from '@/stores/toast'
@@ -8,6 +8,7 @@ import type { Direction } from './relationRows'
 import { NEW_KIND, type KindSuggest } from './useKindSuggest'
 import { useTargetSearch } from './useTargetSearch'
 import KindCombobox from './KindCombobox.vue'
+import { useFixedList } from './useFixedList'
 
 const props = defineProps<{
   uid: string
@@ -46,9 +47,14 @@ const { query, picked, results, open, activeIndex, onQuery, pick, clear, optionI
   excludeId: () => props.entryId,
   onEdit: () => emit('update:invalid', null),
 })
+const targetInput = ref<HTMLElement | null>(null)
+const targetList = ref<HTMLElement | null>(null)
+const { place: placeTarget } = useFixedList(targetInput, targetList, open)
+watch(results, placeTarget, { flush: 'post' })
 const listId = `${props.uid}-list`
 const comboId = `${props.uid}-target`
 const kindId = `${props.uid}-kind`
+const formId = `${props.uid}-add`
 
 function onKindInput(event: Event) {
   props.suggest.setKindText(NEW_KIND, (event.target as HTMLInputElement).value)
@@ -109,82 +115,82 @@ async function addRelation() {
 </script>
 
 <template>
-  <form
-    class="rt__form"
-    :class="{ 'nl-locked': dimmed }"
-    :aria-disabled="dimmed ? 'true' : undefined"
-    :inert="dimmed || undefined"
-    :aria-label="label('新增關係', 'Add relation')"
-    @submit.prevent="addRelation"
-  >
-    <button
-      type="button"
-      class="nl-btn nl-btn--ghost nl-btn--xs rt__swap"
-      :disabled="bidirectional"
-      :aria-label="label('交換方向', 'Swap direction')"
-      @click="selfIsSource = !selfIsSource"
-    >
-      <ArrowLeftRight :size="14" aria-hidden="true" />
-    </button>
-    <div class="rt__field">
-      <span class="nl-label">{{ label('此條目', 'This entry') }}</span>
-      <span class="rt__chip">{{ selfName }}</span>
-    </div>
-    <span class="rt__arrow" aria-hidden="true">{{ addArrows.lead }}</span>
-    <div class="rt__field rt__kind-wrap">
-      <label class="nl-label" :for="kindId">{{ label('種類', 'Kind') }}</label>
-      <KindCombobox
-        :suggest="suggest"
-        :suggest-key="NEW_KIND"
-        :model-value="newKind"
-        :invalid="invalid === 'newKind'"
-        :input-id="kindId"
-        input-class="nl-input rt__form-kind"
-        @input="onKindInput"
-        @focus="suggest.openKinds(NEW_KIND)"
-        @blur="suggest.closeKinds()"
-        @keydown="onKindKey"
-        @pick="pickKind"
-      />
-    </div>
-    <span class="rt__arrow" aria-hidden="true">{{ addArrows.tail }}</span>
-
-    <div class="rt__combo rt__field">
-      <label class="nl-label" :for="comboId">{{ label('對象', 'Target') }}</label>
-      <input
-        :id="comboId"
-        v-model="query"
-        type="text"
-        class="nl-input"
-        role="combobox"
-        aria-autocomplete="list"
-        :aria-invalid="invalid === 'target' ? 'true' : undefined"
-        :aria-expanded="open ? 'true' : 'false'"
-        :aria-controls="listId"
-        :aria-activedescendant="open && activeIndex >= 0 ? optionId(activeIndex) : undefined"
-        @input="onQuery"
-        @focus="onQuery"
-        @blur="open = false"
-        @keydown="onComboKey"
-      />
-      <ul v-if="open" :id="listId" role="listbox" :aria-label="label('對象', 'Target')" class="rt__list">
-        <li
-          v-for="(entry, i) in results"
-          :id="optionId(i)"
-          :key="entry.id"
-          role="option"
-          :aria-selected="i === activeIndex ? 'true' : 'false'"
-          class="rt__option"
-          @mousedown.prevent="pick(entry)"
-        >
-          {{ entry.name }}
-        </li>
-      </ul>
-    </div>
-
-    <div class="rt__field">
-      <span :id="`${uid}-new-bi`" class="nl-label">{{ label('雙向', 'Two-way') }}</span>
-      <div class="rt__switch-box">
+  <tfoot class="rt__add" :class="{ 'nl-locked': dimmed }" :aria-disabled="dimmed ? 'true' : undefined" :inert="dimmed || undefined">
+    <tr>
+      <td>
+        <form :id="formId" class="rt__form" :aria-label="label('新增關係', 'Add relation')" @submit.prevent="addRelation">
+          <p class="rt__preview" aria-live="polite">{{ preview }}</p>
+        </form>
+        <div class="rt__sentence">
+          <button
+            type="button"
+            class="nl-btn nl-btn--ghost nl-btn--xs rt__swap"
+            :disabled="bidirectional"
+            :aria-label="label('交換方向', 'Swap direction')"
+            @click="selfIsSource = !selfIsSource"
+          >
+            <ArrowLeftRight :size="14" aria-hidden="true" />
+          </button>
+          <span class="rt__party">{{ selfName }}</span>
+          <span class="rt__arrow" aria-hidden="true">{{ addArrows.lead }}</span>
+          <span class="rt__kind-wrap">
+            <label class="rt__sr" :for="kindId">{{ label('種類', 'Kind') }}</label>
+            <KindCombobox
+              :suggest="suggest"
+              :suggest-key="NEW_KIND"
+              :model-value="newKind"
+              :invalid="invalid === 'newKind'"
+              :input-id="kindId"
+              :form="formId"
+              :placeholder="label('種類', 'Kind')"
+              input-class="nl-input rt__kind rt__form-kind"
+              @input="onKindInput"
+              @focus="suggest.openKinds(NEW_KIND)"
+              @blur="suggest.closeKinds()"
+              @keydown="onKindKey"
+              @pick="pickKind"
+            />
+          </span>
+          <span class="rt__arrow" aria-hidden="true">{{ addArrows.tail }}</span>
+          <span class="rt__combo">
+            <label class="rt__sr" :for="comboId">{{ label('對象', 'Target') }}</label>
+            <input
+              :id="comboId"
+              ref="targetInput"
+              v-model="query"
+              type="text"
+              class="nl-input"
+              role="combobox"
+              aria-autocomplete="list"
+              :form="formId"
+              :placeholder="label('對象', 'Target')"
+              :aria-invalid="invalid === 'target' ? 'true' : undefined"
+              :aria-expanded="open ? 'true' : 'false'"
+              :aria-controls="listId"
+              :aria-activedescendant="open && activeIndex >= 0 ? optionId(activeIndex) : undefined"
+              @input="onQuery"
+              @focus="onQuery"
+              @blur="open = false"
+              @keydown="onComboKey"
+            />
+            <ul v-if="open" :id="listId" ref="targetList" role="listbox" :aria-label="label('對象', 'Target')" class="rt__list">
+              <li
+                v-for="(entry, i) in results"
+                :id="optionId(i)"
+                :key="entry.id"
+                role="option"
+                :aria-selected="i === activeIndex ? 'true' : 'false'"
+                class="rt__option"
+                @mousedown.prevent="pick(entry)"
+              >
+                {{ entry.name }}
+              </li>
+            </ul>
+          </span>
+        </div>
+      </td>
+      <td class="rt__two-way">
+        <span :id="`${uid}-new-bi`" class="rt__sr">{{ label('雙向', 'Two-way') }}</span>
         <button
           type="button"
           role="switch"
@@ -193,11 +199,11 @@ async function addRelation() {
           :aria-checked="bidirectional ? 'true' : 'false'"
           @click="bidirectional = !bidirectional"
         />
-      </div>
-    </div>
-
-    <button type="submit" class="nl-btn nl-btn--secondary nl-btn--sm">＋ {{ label('新增關係', 'Add relation') }}</button>
-    <p class="rt__preview" aria-live="polite">{{ preview }}</p>
-    <p class="nl-help rt__note">{{ label('稱呼請在被指向的條目頁面設定', 'Names are set on the pointed-at entry page') }}</p>
-  </form>
+      </td>
+      <td colspan="3" />
+      <td class="rt__actions-cell">
+        <button type="submit" :form="formId" class="nl-btn nl-btn--secondary nl-btn--xs">＋ {{ label('新增關係', 'Add relation') }}</button>
+      </td>
+    </tr>
+  </tfoot>
 </template>

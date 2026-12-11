@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
+import ItemRow from '@/components/ItemRow.vue'
 import ViewBar from '@/components/db/ViewBar.vue'
 import { useLabel } from '@/i18n/label'
 import {
@@ -147,8 +148,9 @@ onMounted(() => {
         <p v-if="rows.length === 0 && !failed" class="nl-help">{{ label('這個條目還沒有出現在任何場景', 'This entry does not appear in any scene yet.') }}</p>
         <ul v-else-if="rows.length > 0" class="da__list">
           <li v-for="row in sorted" :key="row.id" class="da__item">
-            <span class="da__path">{{ pathOf(row) }}</span>
-            <span class="nl-num">{{ label(`提及 ${row.count} 次`, `${row.count} mentions`) }}</span>
+            <RouterLink v-slot="{ href, navigate }" :to="`/write/${row.id}`" custom>
+              <ItemRow as="a" :href="href" :name="pathOf(row)" :end="label(`提及 ${row.count} 次`, `${row.count} mentions`)" @click="navigate" />
+            </RouterLink>
           </li>
         </ul>
       </template>
@@ -171,23 +173,10 @@ onMounted(() => {
 }
 .da__list {
   display: grid;
-  gap: var(--space-2);
+  gap: 2px;
   margin: 0;
   padding: 0;
   max-width: 640px;
   list-style: none;
-}
-.da__item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  min-height: var(--control-md);
-  padding: 0 var(--space-3);
-  border-bottom: 1px solid var(--border);
-  color: var(--ink);
-}
-.da__path {
-  min-width: 0;
 }
 </style>

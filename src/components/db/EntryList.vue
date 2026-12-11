@@ -17,6 +17,7 @@ import { useDbStore } from '@/stores/db'
 import { useDbViewPrefsStore, type SortKey, type ViewKey, type ViewPrefs } from '@/stores/dbViewPrefs'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
+import ItemRow from '@/components/ItemRow.vue'
 import OriginBadge from '@/components/OriginBadge.vue'
 
 interface Group {
@@ -122,6 +123,13 @@ function subtitle(s: EntrySummary): string {
 
 function inheritedLabel(n: number): string {
   return label(`繼承自群組 ${n} 個`, 'Inherited from the group')
+}
+
+// The row keeps the name and handle; the slot summary and the mention count wait in the tip.
+function rowTip(s: EntrySummary): string {
+  const detail = subtitle(s)
+  const times = label(`提及 ${s.mentionCount} 次`, `${s.mentionCount} mentions`)
+  return [s.name, `@${s.handle}`, ...(detail ? [detail] : []), times].join('|')
 }
 
 function sourceLabel(source: EntrySource): string {
@@ -275,7 +283,7 @@ async function create() {
 </script>
 
 <template>
-  <section class="el">
+  <section class="nl-glass nl-glass--panel el">
     <template v-if="type">
       <header class="el__head">
         <div class="el__heading">
@@ -293,7 +301,7 @@ async function create() {
         </div>
         <button
           type="button"
-          class="nl-btn nl-btn--secondary el__create"
+          class="nl-btn nl-btn--primary el__create"
           :aria-disabled="newEntryReason ? 'true' : undefined"
           :title="newEntryReason"
           :disabled="creating"
@@ -349,26 +357,24 @@ async function create() {
             <ul v-if="viewKey === 'list'" class="el__list">
               <li v-for="s in g.items" :key="s.id" @contextmenu="onRowContext($event, s)" @keydown="onRowKey($event, s)">
                 <RouterLink v-slot="{ href, navigate }" :to="entryTo(s.id)" custom>
-                  <a
-                    :href="href"
+                  <ItemRow
                     class="el__row"
+                    as="a"
+                    :href="href"
+                    :name="s.name"
+                    :end="`@${s.handle}`"
+                    :tip="rowTip(s)"
                     :aria-current="s.id === entryId ? 'page' : undefined"
                     @click="navigate"
                   >
-                    <EntityShape :shape="type.entryType.shape" :color="type.entryType.color" />
-                    <span class="el__text">
-                      <span class="el__name">
-                        <span class="el__name-text">{{ s.name }}</span>
-                        {{ ' ' }}
-                        <span class="el__handle">@{{ s.handle }}</span>
-                        <OriginBadge v-if="s.source === 'group'" origin="group" />
-                        <span v-else-if="marker(s)" class="el__marker">{{ marker(s) }}</span>
-                        <span v-if="s.handleConflict" class="el__marker" :title="label('群組有另一個條目使用相同代號', 'Another entry in the group uses this handle')">{{ label('代號衝突', 'Handle conflict') }}</span>
-                      </span>
-                      <span class="el__sub">{{ subtitle(s) }}</span>
-                    </span>
-                    <span class="el__mentions">{{ s.mentionCount }}</span>
-                  </a>
+                    <template #leading><EntityShape :shape="type.entryType.shape" :color="type.entryType.color" /></template>
+                    <template #trailing>
+                      <OriginBadge v-if="s.source === 'group'" origin="group" />
+                      <span v-else-if="marker(s)" class="el__marker">{{ marker(s) }}</span>
+                      <span v-if="s.handleConflict" class="el__marker" :title="label('群組有另一個條目使用相同代號', 'Another entry in the group uses this handle')">{{ label('代號衝突', 'Handle conflict') }}</span>
+                      <span class="el__mentions">{{ s.mentionCount }}</span>
+                    </template>
+                  </ItemRow>
                 </RouterLink>
               </li>
             </ul>
@@ -460,7 +466,7 @@ async function create() {
   min-height: 0;
   flex: none;
   padding: 16px 12px 0;
-  border-right: 1px solid var(--border);
+  border-radius: var(--radius-lg);
 }
 .el__create[aria-disabled='true'] { color: var(--ink-disabled); cursor: not-allowed; }
 .el__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
@@ -500,35 +506,10 @@ async function create() {
 }
 .el__inherited { display: inline-flex; align-items: center; gap: 2px; }
 .el__inherited--head { display: inline; }
-.el__row:focus-visible,
 .el__card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .el__list, .el__grid { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .el__list { grid-template-columns: minmax(0, 1fr); }
-.el__row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: var(--control-lg);
-  padding: 4px 8px;
-  border-radius: var(--radius-md);
-  color: var(--ink);
-  text-decoration: none;
-  cursor: pointer;
-  transition: background var(--dur-snap) var(--ease-out);
-}
-.el__row:hover { background: var(--surface-0); }
-.el__row[aria-current='page'] { background: var(--accent-tint); color: var(--accent-text); }
-.el__text { display: grid; flex: 1 1 auto; min-width: 0; }
 .el__name { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.el__name-text { align-self: baseline; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.el__handle {
-  align-self: baseline;
-  flex: none;
-  color: var(--ink-muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  white-space: nowrap;
-}
 .el__sub { color: var(--ink-muted); font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .el__marker { flex: none; color: var(--ink-muted); font-size: 11px; }
 .el__mentions {
@@ -559,7 +540,4 @@ async function create() {
 .el__table .el__mentions { text-align: right; }
 .el__link { color: var(--ink); text-decoration: none; }
 .el__link[aria-current='page'] { color: var(--accent-text); }
-@media (prefers-reduced-motion: reduce) {
-  .el__row { transition: none; }
-}
 </style>

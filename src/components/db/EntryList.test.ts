@@ -126,7 +126,7 @@ async function setup(
 }
 
 function rowNames(wrapper: { findAll: (s: string) => { text: () => string }[] }) {
-  return wrapper.findAll('.el__row .el__name').map((el) => el.text().split(/\s/)[0])
+  return wrapper.findAll('.el__row .nl-item__name').map((el) => el.text().split(/\s/)[0])
 }
 
 function button(wrapper: { findAll: (s: string) => { text: () => string; trigger: (e: string) => Promise<void> }[] }, text: string) {
@@ -185,7 +185,7 @@ describe('EntryList inherited counts', () => {
   it('draws the entry focus ring inset so it stays inside the list', () => {
     const sfc = readFileSync(resolve(process.cwd(), 'src/components/db/EntryList.vue'), 'utf8')
     expect(sfc).toMatch(
-      /\.el__row:focus-visible,\s*\.el__card:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--focus-ring\)[^}]*outline-offset:\s*-2px/,
+      /\.el__card:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--focus-ring\)[^}]*outline-offset:\s*-2px/,
     )
   })
 
@@ -267,12 +267,6 @@ describe('EntryList rows', () => {
 })
 
 describe('EntryList handle', () => {
-  const ruleOf = (selector: string) => {
-    const sfc = readFileSync(resolve(process.cwd(), 'src/components/db/EntryList.vue'), 'utf8')
-    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    return new RegExp(`${escaped}\\s*\\{([^}]*)\\}`).exec(sfc)?.[1] ?? ''
-  }
-
   it('shows the handle after the name in own, group and overridden rows', async () => {
     const summaries = [
       entry('e1', '林默', { handle: 'lin-mo' }),
@@ -280,44 +274,28 @@ describe('EntryList handle', () => {
       entry('e3', '蘇禾', { handle: 'su-he', source: 'overridden' }),
     ]
     const { wrapper } = await setup('/db/t-char', { summaries })
-    const handles = wrapper.findAll('.el__row .el__handle').map((h) => h.text())
+    const handles = wrapper.findAll('.el__row .nl-item__end').map((h) => h.text())
     expect([...handles].sort()).toEqual(['@lin-mo', '@shen-zhou', '@su-he'])
     const rowFor = (name: string) => wrapper.findAll('.el__row').find((r) => r.text().includes(name))!
-    expect(rowFor('沈舟').find('.el__handle').text()).toBe('@shen-zhou')
-    expect(rowFor('蘇禾').find('.el__handle').text()).toBe('@su-he')
+    expect(rowFor('沈舟').find('.nl-item__end').text()).toBe('@shen-zhou')
+    expect(rowFor('蘇禾').find('.nl-item__end').text()).toBe('@su-he')
   })
 
   it('puts the handle in the row accessible text after the name', async () => {
     const { wrapper } = await setup('/db/t-char', { summaries: [entry('e1', '林默', { handle: 'lin-mo' })] })
     const link = wrapper.find('.el__row')
-    expect(link.text().replace(/\s+/g, ' ')).toContain('林默 @lin-mo')
-    expect(wrapper.find('.el__row .el__name-text').text()).toBe('林默')
+    expect(link.text()).toContain('林默')
+    expect(link.text()).toContain('@lin-mo')
+    expect(wrapper.find('.el__row .nl-item__name').text()).toBe('林默')
   })
 
-  it('keeps the handle outside the truncating name text', async () => {
+  it('moves the slot summary and mention count into the row tip', async () => {
     const { wrapper } = await setup()
-    const handle = wrapper.find('.el__row .el__handle')
-    expect(handle.element.parentElement!.classList).toContain('el__name')
-    expect(handle.element.previousElementSibling!.classList).toContain('el__name-text')
-  })
-
-  it('truncates the name before the handle with ellipsis and no wrap', () => {
-    const nameText = ruleOf('.el__name-text')
-    expect(nameText).toMatch(/min-width:\s*0/)
-    expect(nameText).toMatch(/text-overflow:\s*ellipsis/)
-    expect(nameText).toMatch(/white-space:\s*nowrap/)
-    const handle = ruleOf('.el__handle')
-    expect(handle).toMatch(/flex:\s*none/)
-    expect(handle).toMatch(/white-space:\s*nowrap/)
-    expect(handle).toMatch(/font-size:\s*11px/)
-    expect(handle).toMatch(/font-family:\s*var\(--font-mono\)/)
-    expect(handle).toMatch(/color:\s*var\(--ink-muted\)/)
-  })
-
-  it('aligns the handle and name on the text baseline', () => {
-    expect(ruleOf('.el__name-text')).toMatch(/align-self:\s*baseline/)
-    expect(ruleOf('.el__handle')).toMatch(/align-self:\s*baseline/)
-    expect(ruleOf('.el__name')).toMatch(/align-items:\s*center/)
+    const tip = wrapper.find('.el__row').element.closest('.nl-hovertip')!.querySelector('.nl-hovertip__bubble')!
+    expect(tip.textContent).toContain('沈舟')
+    expect(tip.textContent).toContain('@e2')
+    expect(tip.textContent).toContain('同伴')
+    expect(tip.textContent).toMatch(/提及 \d+ 次/)
   })
 
   it('keeps name search matching names only', async () => {

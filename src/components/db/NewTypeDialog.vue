@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { createType } from '@/api/world'
 import EntityShape from '@/components/db/EntityShape.vue'
+import EntityTag from '@/components/EntityTag.vue'
 import {
   ENTITY_COLOR_TOKENS,
   isHexColor,
@@ -279,8 +280,7 @@ function trapTab(e: KeyboardEvent) {
         <div class="nl-newtype__preview">
           <span class="nl-label">{{ label('預覽', 'Preview') }}</span>
           <p class="nl-newtype__preview-row">
-            <EntityShape :shape="shape" :color="chosenColor" :size="16" />
-            <span class="nl-newtype__preview-name">{{ trimmed }}</span>
+            <EntityTag :shape="shape" :color="chosenColor" :text="trimmed || label('類型名稱', 'Type name')" />
           </p>
         </div>
 

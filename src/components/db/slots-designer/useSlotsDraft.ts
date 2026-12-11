@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue'
 import type { SlotDraft } from '@/api/save'
 import type { Slot, SlotKind, SlotOrigin } from '@/api/world'
-import { defaultOptions, parseOptions, serializeOptions, TIME_SYSTEM_KEY, validateSlotName, type Options, type RelationOptions } from '@/db/slots'
+import { defaultOptions, parseOptions, serializeOptions, slotWidth, TIME_SYSTEM_KEY, validateSlotName, type Options, type RelationOptions } from '@/db/slots'
 
 export interface DraftRow {
   key: string
@@ -11,13 +11,15 @@ export interface DraftRow {
   required: boolean
   showInList: boolean
   options: Options
+  /** Share of an entry row in eighths; null is automatic. */
+  width: number | null
   /** `group` rows stay above the project rows. `overridden` rows are group rows with a project override. */
   origin: SlotOrigin
   system: boolean
   systemKey: string | null
 }
 
-export type DraftPatch = Partial<Pick<DraftRow, 'name' | 'kind' | 'required' | 'showInList' | 'options'>>
+export type DraftPatch = Partial<Pick<DraftRow, 'name' | 'kind' | 'required' | 'showInList' | 'options' | 'width'>>
 
 /** Project-slot and override changes for a group type, applied in the order the fields are listed. */
 export interface ProjectSlotPlan {
@@ -58,6 +60,7 @@ function toRows(slots: Slot[]): DraftRow[] {
     required: slot.required,
     showInList: slot.showInList,
     options: parseOptions(slot.kind, slot.optionsJson),
+    width: slotWidth(slot.optionsJson),
     origin: slot.origin ?? 'own',
     system: slot.system,
     systemKey: slot.systemKey,
@@ -76,7 +79,7 @@ function cloneRows(rows: DraftRow[]): DraftRow[] {
 }
 
 function fields(row: DraftRow): unknown[] {
-  return [row.id, row.origin, row.name, row.kind, row.required, row.showInList, serializeOptions(row.kind, row.options)]
+  return [row.id, row.origin, row.name, row.kind, row.required, row.showInList, serializeOptions(row.kind, row.options, row.width)]
 }
 
 function snapshot(rows: DraftRow[]): string {
@@ -127,6 +130,7 @@ export function useSlotsDraft(slots: Slot[] = []) {
       required: false,
       showInList: false,
       options: defaultOptions(kind),
+      width: null,
       origin,
       system: false,
       systemKey: null,
@@ -197,7 +201,7 @@ export function useSlotsDraft(slots: Slot[] = []) {
       kind: row.kind,
       required: row.required,
       showInList: row.showInList,
-      optionsJson: serializeOptions(row.kind, row.options),
+      optionsJson: serializeOptions(row.kind, row.options, row.width),
     }))
   }
 
@@ -217,7 +221,7 @@ export function useSlotsDraft(slots: Slot[] = []) {
           name: row.name.trim(),
           required: row.required,
           showInList: row.showInList,
-          optionsJson: serializeOptions(row.kind, row.options),
+          optionsJson: serializeOptions(row.kind, row.options, row.width),
         }]
       }),
       creates: projectRows
@@ -228,7 +232,7 @@ export function useSlotsDraft(slots: Slot[] = []) {
           kind: row.kind,
           required: row.required,
           showInList: row.showInList,
-          optionsJson: serializeOptions(row.kind, row.options),
+          optionsJson: serializeOptions(row.kind, row.options, row.width),
         })),
       updates: projectRows.flatMap((row) => {
         const saved = row.id === null ? undefined : savedById.get(row.id)
@@ -238,7 +242,7 @@ export function useSlotsDraft(slots: Slot[] = []) {
           name: row.name.trim(),
           required: row.required,
           showInList: row.showInList,
-          optionsJson: serializeOptions(row.kind, row.options),
+          optionsJson: serializeOptions(row.kind, row.options, row.width),
         }]
       }),
       deletes: savedRows.filter((row) => !keptIds.has(row.id)).map((row) => row.id),

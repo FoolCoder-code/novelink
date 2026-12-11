@@ -63,13 +63,13 @@ const typeText = computed(() =>
 <template>
   <div class="nl-slot">
     <div class="nl-slot__head">
-      <label v-if="!dated" class="nl-slot__label" :for="controlId">{{ label }}<span v-if="required" class="nl-slot__req" aria-hidden="true"> *</span></label>
+      <label v-if="!dated" class="nl-slot__label" data-tip-clipped :for="controlId">{{ label }}<span v-if="required" class="nl-slot__req" aria-hidden="true"> *</span></label>
+      <div class="nl-slot__state">
+        <OriginBadge :origin="origin" :current="current" :text="originText" />
+        <button v-if="inherited" type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="emit('override')">{{ bilingual('覆寫', 'Override') }}</button>
+        <button v-else-if="state === 'overridden'" type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="emit('revert')">{{ bilingual('還原', 'Revert') }}</button>
+      </div>
       <span class="nl-slot__type">{{ typeText }}</span>
-    </div>
-    <div class="nl-slot__state">
-      <OriginBadge :origin="origin" :current="current" :text="originText" />
-      <button v-if="inherited" type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="emit('override')">{{ bilingual('覆寫', 'Override') }}</button>
-      <button v-else-if="state === 'overridden'" type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="emit('revert')">{{ bilingual('還原', 'Revert') }}</button>
     </div>
     <div class="nl-slot__field" :class="{ 'nl-slot__field--invalid': !!error }">
       <component
@@ -92,13 +92,18 @@ const typeText = computed(() =>
 <style scoped>
 .nl-slot { min-width: 0; max-width: 100%; }
 .nl-slot__req { color: var(--danger); }
-.nl-slot__head { gap: var(--space-2); }
+/* A narrow cell gives up the type text first, then the badge; the name clips last. */
+.nl-slot__head { align-items: center; gap: var(--space-2); min-width: 0; }
+.nl-slot__label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nl-slot__state {
   display: flex;
-  flex-wrap: wrap;
+  flex: 0 100 auto;
+  min-width: 0;
   align-items: center;
   gap: 8px;
+  overflow: hidden;
 }
+.nl-slot__type { flex: 0 1000 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
 .nl-slot__field { min-width: 0; }
 .nl-slot__field--invalid { border: 1px solid var(--danger); border-radius: var(--radius-md); }
 </style>

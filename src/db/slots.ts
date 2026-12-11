@@ -123,11 +123,41 @@ export function parseOptions<K extends SlotKind>(kind: K, optionsJson: string | 
 /** System key of the event type's time slot. Its definition is fixed and it always comes first. */
 export const TIME_SYSTEM_KEY = 'when'
 
-export function serializeOptions<K extends SlotKind>(kind: K, options: OptionsOf<K>): string | null {
-  if (EMPTY_OPTION_KINDS.includes(kind)) return null
+/**
+ * `width` is the field's share of an entry row, in eighths (1 to 8). It rides in the options JSON next to
+ * the kind's own options, so the schema stays as it is. Null means automatic: see `autoWidth`.
+ */
+export function serializeOptions<K extends SlotKind>(kind: K, options: OptionsOf<K>, width: number | null = null): string | null {
   const cleaned = cleanOptions(kind, options)
-  if (kind === 'DATE' && dateRulesetId(cleaned) === DEFAULT_RULESET_ID) return null
-  return JSON.stringify(cleaned)
+  const own = EMPTY_OPTION_KINDS.includes(kind) || (kind === 'DATE' && dateRulesetId(cleaned) === DEFAULT_RULESET_ID) ? null : cleaned
+  const w = cleanWidth(width)
+  if (w === null) return own === null ? null : JSON.stringify(own)
+  return JSON.stringify({ ...(own ?? {}), width: w })
+}
+
+export const GRID_EIGHTHS = 8
+
+function cleanWidth(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= GRID_EIGHTHS ? value : null
+}
+
+/** The width a slot stores, or null for automatic. */
+export function slotWidth(optionsJson: string | null): number | null {
+  const parsed = parseJson(optionsJson)
+  return isRecord(parsed) ? cleanWidth(parsed.width) : null
+}
+
+/** The options JSON of a slot with its width replaced. Null width is automatic. */
+export function withWidth(kind: SlotKind, optionsJson: string | null, width: number | null): string | null {
+  return serializeOptions(kind, parseOptions(kind, optionsJson), width)
+}
+
+const WHOLE_ROW_KINDS: SlotKind[] = ['LONG_TEXT', 'LIST', 'TABLE', 'IMAGE']
+
+/** What automatic means: numbers a quarter, multi-line kinds the whole row, the rest half. */
+export function autoWidth(kind: SlotKind): number {
+  if (WHOLE_ROW_KINDS.includes(kind)) return GRID_EIGHTHS
+  return kind === 'NUMBER' ? 2 : 4
 }
 
 /** The ruleset a DATE slot uses. Missing or empty values fall back to Gregorian. */

@@ -72,18 +72,17 @@ defineExpose({ focusRow })
             v-for="row in rows"
             :key="row.key"
             :aria-current="row.key === selectedKey ? 'true' : undefined"
-            :class="{ 'st__row--selected': row.key === selectedKey }"
+            :class="{ 'st__row--selected': row.key === selectedKey, 'st__row--invalid': errors[row.key] }"
             @click="onRowClick($event, row.key)"
           >
             <td>
-              <button type="button" class="st__name">
+              <button type="button" class="st__name" :aria-invalid="errors[row.key] ? 'true' : undefined">
                 {{ row.name }}
               </button>
               <OriginBadge v-if="isTimelineRow(row)" origin="timeline" class="st__origin" />
               <OriginBadge v-else-if="row.origin === 'group'" origin="group" class="st__origin" />
               <OriginBadge v-else-if="row.origin !== 'own' && row.origin !== 'overridden'" origin="project" class="st__origin" />
               <span v-else-if="row.origin === 'overridden'" class="nl-tag st__origin st__origin--overridden">{{ label('欄位已覆寫', 'Slot overridden') }}</span>
-              <span v-if="errors[row.key]" class="nl-help nl-help--error st__error">{{ errors[row.key] }}</span>
             </td>
             <td><span class="st__kind">{{ SLOT_KIND_LABELS[row.kind] }}</span></td>
             <td class="st__options">{{ describeOptions(row.kind, row.options, label, typeNames) }}</td>
@@ -210,9 +209,9 @@ defineExpose({ focusRow })
   border-style: dashed;
   border-color: var(--border-strong);
 }
-.st__error {
-  display: block;
-  margin-top: 2px;
+/* The message goes to the status-bar toast; the row only keeps a border and aria-invalid. */
+.st__row--invalid td:first-child {
+  box-shadow: inset 2px 0 0 var(--danger);
 }
 .st__options {
   color: var(--ink-muted);

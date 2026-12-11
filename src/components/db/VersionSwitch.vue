@@ -214,8 +214,10 @@ watch(isMenu, (value) => {
 .vs-menu__item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .vs-menu {
   position: absolute;
-  top: calc(100% + 4px);
+  bottom: calc(100% + 4px);
   left: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   z-index: 20;
   display: flex;
   flex-direction: column;
@@ -228,9 +230,10 @@ watch(isMenu, (value) => {
   box-shadow: var(--shadow-md);
 }
 .vs-menu__item {
-  display: flex;
-  align-items: center;
+  display: block;
+  flex: none;
   height: var(--control-sm);
+  line-height: var(--control-sm);
   padding: 0 8px;
   border: 0;
   border-radius: var(--radius-sm);
@@ -239,6 +242,8 @@ watch(isMenu, (value) => {
   font-family: var(--font-sans);
   font-size: 13px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   text-align: left;
   cursor: pointer;
 }

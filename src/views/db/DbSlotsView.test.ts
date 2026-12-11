@@ -131,7 +131,7 @@ describe('DbSlotsView', () => {
     expect(listSlots).toHaveBeenCalledWith('t-char')
     expect(wrapper.find('h1').text()).toBe('欄位設計 Slots')
     expect(wrapper.text()).toContain('設定庫 DB / 角色')
-    expect(wrapper.find('.dsv__chip').text()).toContain('角色')
+    expect(wrapper.find('.nl-etag').text()).toContain('角色')
     expect(wrapper.findAll('tbody tr')).toHaveLength(2)
   })
 
@@ -233,7 +233,8 @@ describe('DbSlotsView', () => {
     await selectRow(wrapper, 0)
     await wrapper.find('input[type="text"]').setValue('   ')
     expect(button(wrapper, '儲存 Save').attributes('disabled')).toBeDefined()
-    expect(wrapper.find('.nl-help--error').text()).toBe('請輸入欄位名稱 Enter a field name')
+    expect(wrapper.find('.nl-help--error').exists()).toBe(false)
+    expect(wrapper.find('.st__name[aria-invalid="true"]').exists()).toBe(true)
     expect(saveSlots).not.toHaveBeenCalled()
   })
 

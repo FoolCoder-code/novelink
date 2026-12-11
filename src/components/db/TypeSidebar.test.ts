@@ -246,9 +246,9 @@ describe('TypeSidebar', () => {
   })
 
   it('draws the focus ring inset so it stays inside the list', () => {
-    const sfc = readFileSync(resolve(process.cwd(), 'src/components/db/TypeSidebar.vue'), 'utf8')
+    const sfc = readFileSync(resolve(process.cwd(), 'src/components/ItemRow.vue'), 'utf8')
     expect(sfc).toMatch(
-      /\.dbs__row:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--focus-ring\)[^}]*outline-offset:\s*-2px/,
+      /\.nl-item:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--focus-ring\)[^}]*outline-offset:\s*-2px/,
     )
   })
 
@@ -383,11 +383,13 @@ describe('TypeSidebar context menu and delete', () => {
     expect(menuIds()).toEqual(['newEntry', 'copyHandle', 'slots', 'switchView', 'rename', 'move', 'delete'])
   })
 
-  it('shows the Delete button only for an open own type', async () => {
+  it('always shows the Delete button and dims it with a reason for a group type', async () => {
     const { wrapper } = await setup('/db/t-char')
     expect(deleteButton(wrapper)).toBeDefined()
     const { wrapper: group } = await setup('/db/t-fac')
-    expect(deleteButton(group)).toBeUndefined()
+    const off = deleteButton(group)!
+    expect(off.attributes('aria-disabled')).toBe('true')
+    expect(off.classes()).toContain('dbs__danger--off')
   })
 
   it('refuses the Delete button with a status-bar message while entries remain', async () => {
@@ -431,7 +433,7 @@ describe('TypeSidebar event type pin', () => {
   }
 
   function names(wrapper: ReturnType<typeof mount>) {
-    return wrapper.findAll('nav a .dbs__name').map((n) => n.text())
+    return wrapper.findAll('nav a .nl-item__name').map((n) => n.text())
   }
 
   function items(wrapper: ReturnType<typeof mount>) {

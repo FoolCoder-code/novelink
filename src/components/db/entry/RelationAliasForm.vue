@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { Plus } from 'lucide-vue-next'
 import { useLabel } from '@/i18n/label'
 
 const props = defineProps<{ modelValue: string | undefined; invalid: boolean }>()
@@ -23,6 +24,20 @@ const draft = computed({
       :aria-invalid="invalid ? 'true' : undefined"
       @input="emit('edit')"
     />
-    <button type="submit" class="nl-btn nl-btn--secondary nl-btn--xs">{{ label('新增', 'Add') }}</button>
+    <button type="submit" class="nl-btn nl-btn--ghost nl-btn--xs" :aria-label="label('新增', 'Add')">
+      <Plus :size="12" aria-hidden="true" />
+    </button>
   </form>
 </template>
+
+<style scoped>
+.rt__alias-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.rt__alias-input {
+  flex: 1;
+  min-width: 0;
+}
+</style>

@@ -267,7 +267,7 @@ describe('RelationsTable add relation', () => {
 
   it('creates a two-way relation when the direction is 雙向', async () => {
     const { wrapper } = await mountTable({ search: [{ id: 'e3', name: '沈舟', typeId: 't-char' }] })
-    await wrapper.find('form.rt__form button[role="switch"]').trigger('click')
+    await wrapper.find('tfoot.rt__add button[role="switch"]').trigger('click')
     await wrapper.find('.rt__form-kind').setValue('同伴')
     await pickFirst(wrapper, '沈')
     await wrapper.findAll('[role="option"]')[0].trigger('mousedown')
@@ -364,34 +364,34 @@ describe('RelationsTable add row sentence', () => {
     await fillTarget(wrapper)
     await wrapper.find('button[aria-label="交換方向 Swap direction"]').trigger('click')
     expect(wrapper.find('.rt__preview').text()).toBe('沈舟 —上級→ 林默')
-    const arrows = wrapper.findAll('form.rt__form .rt__arrow').map((a) => a.text())
+    const arrows = wrapper.findAll('tfoot.rt__add .rt__arrow').map((a) => a.text())
     expect(arrows).toEqual(['←', '—'])
   })
 
   it('disables the swap button and shows ↔ while two-way is on', async () => {
     const { wrapper } = await mountTable({ search })
     await fillTarget(wrapper)
-    await wrapper.find('form.rt__form button[role="switch"]').trigger('click')
+    await wrapper.find('tfoot.rt__add button[role="switch"]').trigger('click')
     const swap = wrapper.find('button[aria-label="交換方向 Swap direction"]')
     expect(swap.attributes('disabled')).toBeDefined()
-    expect(wrapper.findAll('form.rt__form .rt__arrow').map((a) => a.text())).toEqual(['↔', '↔'])
+    expect(wrapper.findAll('tfoot.rt__add .rt__arrow').map((a) => a.text())).toEqual(['↔', '↔'])
     expect(wrapper.find('.rt__preview').text()).toBe('林默 ↔上級↔ 沈舟')
   })
 
-  it('labels the two-way switch and puts each field label above its input', async () => {
+  it('labels the two-way switch and gives each field a screen-reader label', async () => {
     const { wrapper } = await mountTable({ search })
-    const sw = wrapper.find('form.rt__form button[role="switch"]')
+    const sw = wrapper.find('tfoot.rt__add button[role="switch"]')
     expect(wrapper.find(`#${sw.attributes('aria-labelledby')}`).text()).toContain('雙向')
     const kind = wrapper.find('.rt__form-kind').element
-    expect(kind.parentElement?.classList.contains('rt__field')).toBe(true)
-    expect(kind.parentElement?.querySelector('label')?.getAttribute('for')).toBe(kind.id)
+    expect(wrapper.find(`label[for="${kind.id}"]`).text()).toContain('種類')
+    expect(kind.getAttribute('form')).toBe(wrapper.find('form.rt__form').attributes('id'))
   })
 
   it('puts the swap button left of the 此條目 chip in DOM order', async () => {
     const { wrapper } = await mountTable({ search })
-    const form = wrapper.find('form.rt__form').element
+    const form = wrapper.find('tfoot.rt__add').element
     const swap = form.querySelector('button.rt__swap')!
-    const chip = form.querySelector('.rt__chip')!
+    const chip = form.querySelector('.rt__sentence .rt__party')!
     expect(swap.compareDocumentPosition(chip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     const arrow = form.querySelector('.rt__arrow')!
     expect(chip.compareDocumentPosition(arrow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -399,7 +399,7 @@ describe('RelationsTable add row sentence', () => {
 
   it('tabs through the add row in visual order: swap, kind, target, two-way, submit', async () => {
     const { wrapper } = await mountTable({ search })
-    const form = wrapper.find('form.rt__form').element
+    const form = wrapper.find('tfoot.rt__add').element
     const focusable = Array.from(form.querySelectorAll<HTMLElement>('button:not([disabled]), input'))
     const expected = [
       form.querySelector('button.rt__swap'),
@@ -411,11 +411,6 @@ describe('RelationsTable add row sentence', () => {
     expect(focusable).toHaveLength(expected.length)
     expected.forEach((el, i) => expect(focusable[i]).toBe(el))
   })
-
-  it('shows the note that names are set on the pointed-at entry page', async () => {
-    const { wrapper } = await mountTable({ search })
-    expect(wrapper.find('.rt__note').text()).toContain('稱呼請在被指向的條目頁面設定')
-  })
 })
 
 describe('RelationsTable kind suggestions', () => {
@@ -426,14 +421,14 @@ describe('RelationsTable kind suggestions', () => {
     const kind = wrapper.find('.rt__form-kind')
     await kind.setValue('級')
     expect(kind.attributes('aria-expanded')).toBe('true')
-    expect(wrapper.findAll('form.rt__form [role="option"]').map((o) => o.text())).toEqual(['上級'])
+    expect(wrapper.findAll('tfoot.rt__add [role="option"]').map((o) => o.text())).toEqual(['上級'])
   })
 
   it('does not repeat the exact typed kind', async () => {
     const { wrapper } = await mountTable({ search })
     await wrapper.find('.rt__form-kind').setValue('同伴')
     expect(wrapper.find('.rt__form-kind').attributes('aria-expanded')).toBe('false')
-    expect(wrapper.find('form.rt__form [role="listbox"]').exists()).toBe(false)
+    expect(wrapper.find('tfoot.rt__add [role="listbox"]').exists()).toBe(false)
   })
 
   it('moves with arrow keys, picks with Enter and keeps the form from submitting', async () => {
@@ -444,7 +439,7 @@ describe('RelationsTable kind suggestions', () => {
     expect(kind.attributes('aria-activedescendant')).toBeDefined()
     await kind.trigger('keydown', { key: 'Enter' })
     expect((kind.element as HTMLInputElement).value).toBe('僱用')
-    expect(wrapper.find('form.rt__form [role="listbox"]').exists()).toBe(false)
+    expect(wrapper.find('tfoot.rt__add [role="listbox"]').exists()).toBe(false)
     expect(createRelation).not.toHaveBeenCalled()
   })
 
@@ -460,7 +455,7 @@ describe('RelationsTable kind suggestions', () => {
   it('picks a suggestion with a mouse press', async () => {
     const { wrapper } = await mountTable({ search })
     await wrapper.find('.rt__form-kind').setValue('僱')
-    await wrapper.find('form.rt__form [role="option"]').trigger('mousedown')
+    await wrapper.find('tfoot.rt__add [role="option"]').trigger('mousedown')
     expect((wrapper.find('.rt__form-kind').element as HTMLInputElement).value).toBe('僱用')
   })
 
@@ -788,7 +783,7 @@ describe('RelationsTable group relations', () => {
     vi.mocked(listRelationEnds).mockResolvedValue([endOf(groupOneWay)])
     const { wrapper } = await mountTable()
     const row = groupRowFor(wrapper, '盟約')!
-    expect(row.findAll('ul.rt__names')[1].text()).toContain('盟友')
+    expect(row.findAll('td.rt__names-cell')[1].find('ul.rt__names').text()).toContain('盟友')
     expect(row.find('a.rt__hint').exists()).toBe(false)
     expect(row.findAll('button').every((b) => (b.attributes('aria-label') ?? '').startsWith('複製引用'))).toBe(true)
     expect(row.find('.rt__name-remove').exists()).toBe(false)
@@ -848,7 +843,7 @@ describe('RelationsTable copy mention', () => {
     )
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '同伴')!
-    const copies = row.findAll('button').filter((b) => b.text() === '複製 Copy').map((b) => b.attributes('aria-label'))
+    const copies = row.findAll('button').map((b) => b.attributes('aria-label') ?? '').filter((l) => l.startsWith('複製引用'))
     expect(copies).toEqual(['複製引用 Copy {{e3:同伴:mo}}', '複製引用 Copy {{mo:同伴:e3}}'])
   })
 
@@ -925,16 +920,16 @@ describe('RelationsTable name lists', () => {
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '同伴')!
     const toggle = row.find('button.rt__more')
-    expect(row.findAll('ul.rt__names')[0].findAll('li')).toHaveLength(1)
+    expect(row.findAll('ul.rt__names')[0].findAll('li.rt__name')).toHaveLength(1)
     expect(toggle.text()).toBe('展開 Show all 5')
     expect(toggle.attributes('aria-expanded')).toBe('false')
     expect(toggle.attributes('aria-controls')).toBe(row.findAll('ul.rt__names')[0].attributes('id'))
     await toggle.trigger('click')
-    expect(rowFor(wrapper, '同伴')!.findAll('ul.rt__names')[0].findAll('li')).toHaveLength(5)
+    expect(rowFor(wrapper, '同伴')!.findAll('ul.rt__names')[0].findAll('li.rt__name')).toHaveLength(5)
     expect(toggle.text()).toBe('收合 Collapse')
     expect(toggle.attributes('aria-expanded')).toBe('true')
     await toggle.trigger('click')
-    expect(rowFor(wrapper, '同伴')!.findAll('ul.rt__names')[0].findAll('li')).toHaveLength(1)
+    expect(rowFor(wrapper, '同伴')!.findAll('ul.rt__names')[0].findAll('li.rt__name')).toHaveLength(1)
     expect(toggle.attributes('aria-expanded')).toBe('false')
   })
 
@@ -961,7 +956,7 @@ describe('RelationsTable name lists', () => {
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '同伴')!
     expect(row.find('button.rt__more').exists()).toBe(hasToggle)
-    expect(row.findAll('ul.rt__names')[0].findAll('li')).toHaveLength(hasToggle ? 1 : count)
+    expect(row.find('td.rt__names-cell').findAll('li.rt__name')).toHaveLength(hasToggle ? 1 : count)
   })
 
   it('keeps the toggle state per row and per side', async () => {
@@ -1022,7 +1017,6 @@ describe('RelationsTable layout', () => {
   it('spans the section, the table and the add row across the tab width', () => {
     expect(ruleOf('.rt')).toMatch(/width:\s*100%/)
     expect(ruleOf('.rt__table')).toMatch(/width:\s*100%/)
-    expect(ruleOf('.rt__form')).toMatch(/width:\s*100%/)
   })
 
   it('keeps the name headers on one line and the actions column compact', () => {
@@ -1033,7 +1027,7 @@ describe('RelationsTable layout', () => {
 
   it('stacks the names in a boxed column with a fixed maximum width', () => {
     expect(ruleOf('.rt__names')).toMatch(/flex-direction:\s*column/)
-    expect(ruleOf('.rt__names')).toMatch(/max-width:\s*240px/)
+    expect(ruleOf('.rt__names')).toMatch(/width:\s*240px/)
   })
 
   it('keeps every header on one line', () => {
@@ -1060,8 +1054,8 @@ describe('RelationsTable layout', () => {
     expect(wrapper.find('.rt__scroll > table.rt__table').exists()).toBe(true)
   })
 
-  it('aligns cells to the top so a growing name list does not shift the other columns', () => {
-    expect(ruleOf('.rt__table td')).toMatch(/vertical-align:\s*top/)
+  it('centres cells vertically so the sentence and switches sit mid-row beside a tall name list', () => {
+    expect(ruleOf('.rt__table td')).toMatch(/vertical-align:\s*middle/)
   })
 })
 
@@ -1138,9 +1132,8 @@ describe('RelationsTable counterpart pairs', () => {
 
 describe('RelationsTable add row fit', () => {
   it('lets the add-relation fields shrink and wrap inside the panel at narrow widths', () => {
-    expect(readRule('.rt__form > *')).toMatch(/min-width:\s*0/)
-    expect(readRule('.rt__form-kind')).toMatch(/max-width:\s*100%/)
-    expect(readRule('.rt__combo')).toMatch(/min-width:\s*min\(200px,\s*100%\)/)
+    expect(readRule('.rt__sentence')).toMatch(/flex-wrap:\s*wrap/)
+    expect(readRule('.rt__combo')).toMatch(/width:\s*200px/)
   })
 })
 
@@ -1270,7 +1263,7 @@ describe('RelationsTable name lists', () => {
   it('collapses a list of two or more names and expands it in place', async () => {
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '隸屬')!
-    const list = row.findAll('ul.rt__names')[1]
+    const list = row.findAll('td.rt__names-cell')[1].find('ul.rt__names')
     expect(list.findAll('li.rt__name')).toHaveLength(1)
     await row.find(`button[aria-controls="${list.attributes('id')}"]`).trigger('click')
     expect(list.findAll('li.rt__name')).toHaveLength(2)
@@ -1379,7 +1372,7 @@ describe('RelationsTable add row lock', () => {
   it('dims and disables the add-relation form of a group entry until it inherits', async () => {
     vi.mocked(isEntryRelationsInherited).mockResolvedValue(false)
     const { wrapper } = await mountTable({ inheritable: true })
-    const form = wrapper.find('form.rt__form')
+    const form = wrapper.find('tfoot.rt__add')
     expect(form.classes()).toContain('nl-locked')
     expect(form.attributes('aria-disabled')).toBe('true')
     expect(form.attributes('inert')).toBeDefined()
@@ -1388,7 +1381,7 @@ describe('RelationsTable add row lock', () => {
   it('enables the add-relation form once the group entry inherits', async () => {
     vi.mocked(isEntryRelationsInherited).mockResolvedValue(true)
     const { wrapper } = await mountTable({ inheritable: true })
-    const form = wrapper.find('form.rt__form')
+    const form = wrapper.find('tfoot.rt__add')
     expect(form.classes()).not.toContain('nl-locked')
     expect(form.attributes('aria-disabled')).toBeUndefined()
     expect(form.attributes('inert')).toBeUndefined()
@@ -1396,8 +1389,8 @@ describe('RelationsTable add row lock', () => {
 
   it('leaves the add-relation form of a project-owned entry undimmed', async () => {
     const { wrapper } = await mountTable()
-    expect(wrapper.find('form.rt__form').classes()).not.toContain('nl-locked')
-    expect(wrapper.find('form.rt__form').attributes('inert')).toBeUndefined()
+    expect(wrapper.find('tfoot.rt__add').classes()).not.toContain('nl-locked')
+    expect(wrapper.find('tfoot.rt__add').attributes('inert')).toBeUndefined()
   })
 })
 

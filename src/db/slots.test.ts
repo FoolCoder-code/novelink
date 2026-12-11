@@ -14,6 +14,8 @@ import {
   SLOT_KIND_LABELS,
   summarizeValue,
   serializeOptions,
+  slotWidth,
+  autoWidth,
   serializeValue,
   USER_SLOT_KINDS,
   validateSlotName,
@@ -568,5 +570,33 @@ describe('DATE_RANGE values', () => {
     const body = rust.slice(rust.indexOf('pub fn as_str'), rust.indexOf('pub fn parse'))
     const names = [...body.matchAll(/=> "([A-Z_]+)"/g)].map((m) => m[1]).sort()
     expect(names).toEqual(Object.keys(SLOT_KIND_LABELS).sort())
+  })
+})
+
+describe('slot width', () => {
+  it('stores the width next to the kind options and reads it back', () => {
+    expect(serializeOptions('TEXT', {}, 3)).toBe('{"width":3}')
+    expect(serializeOptions('IMAGE', { multiple: true }, 8)).toBe('{"multiple":true,"width":8}')
+    expect(slotWidth('{"multiple":true,"width":8}')).toBe(8)
+  })
+
+  it('keeps automatic as no stored value and rejects bad widths', () => {
+    expect(serializeOptions('TEXT', {}, null)).toBeNull()
+    expect(serializeOptions('TEXT', {}, 9)).toBeNull()
+    expect(serializeOptions('TEXT', {}, 0)).toBeNull()
+    expect(slotWidth(null)).toBeNull()
+    expect(slotWidth('{"width":2.5}')).toBeNull()
+    expect(slotWidth('not json')).toBeNull()
+  })
+
+  it('leaves width out of the kind options', () => {
+    expect(parseOptions('IMAGE', '{"multiple":true,"width":8}')).toEqual({ multiple: true })
+  })
+
+  it('picks the automatic width by kind', () => {
+    expect(autoWidth('NUMBER')).toBe(2)
+    expect(autoWidth('TEXT')).toBe(4)
+    expect(autoWidth('LONG_TEXT')).toBe(8)
+    expect(autoWidth('TABLE')).toBe(8)
   })
 })

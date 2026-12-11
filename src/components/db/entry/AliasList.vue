@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { X } from 'lucide-vue-next'
+import { Copy, X } from 'lucide-vue-next'
 import type { RelationAlias } from '@/api/timeline'
 import { useLabel } from '@/i18n/label'
 
@@ -28,7 +28,7 @@ const shown = computed(() => (collapsible.value && !props.expanded ? props.value
 </script>
 
 <template>
-  <ul :id="listId" class="rt__names" :aria-label="listLabel">
+  <ul v-if="shown.length > 0 || $slots.add" :id="listId" class="rt__names" :aria-label="listLabel">
     <li v-for="(alias, i) in shown" :key="alias.id" class="rt__name">
       <input
         v-if="editable"
@@ -46,7 +46,7 @@ const shown = computed(() => (collapsible.value && !props.expanded ? props.value
         :aria-label="`${label('複製引用', 'Copy')} ${mentionOf(alias, i)}`"
         @click="emit('copy', mentionOf(alias, i)!)"
       >
-        {{ label('複製', 'Copy') }}
+        <Copy :size="12" aria-hidden="true" />
       </button>
       <button
         v-if="editable"
@@ -58,6 +58,7 @@ const shown = computed(() => (collapsible.value && !props.expanded ? props.value
         <X :size="12" aria-hidden="true" />
       </button>
     </li>
+    <li v-if="$slots.add" class="rt__add-alias"><slot name="add" /></li>
   </ul>
   <button
     v-if="collapsible"
@@ -75,7 +76,8 @@ const shown = computed(() => (collapsible.value && !props.expanded ? props.value
 .rt__names {
   display: flex;
   flex-direction: column;
-  max-width: 240px;
+  width: 240px;
+  max-width: 100%;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -93,6 +95,11 @@ const shown = computed(() => (collapsible.value && !props.expanded ? props.value
 }
 .rt__name:last-child {
   border-bottom: 0;
+}
+/* The add row closes the same box: the aliases first, then one input line. */
+.rt__add-alias {
+  min-height: var(--control-xs);
+  padding: 2px 6px;
 }
 .rt__name-text {
   flex: 1;

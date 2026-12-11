@@ -3,6 +3,7 @@ import { computed, onUnmounted, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import type { EntrySource } from '@/api/world'
 import EntityShape from '@/components/db/EntityShape.vue'
+import EntityTag from '@/components/EntityTag.vue'
 import { useLabel } from '@/i18n/label'
 import OriginBadge from '@/components/OriginBadge.vue'
 import { formatMention } from '@/db/mention'
@@ -75,16 +76,14 @@ onUnmounted(() => {
         <div class="eh__name">
           <EntityShape :shape="typeShape" :color="typeColor" :size="22" />
           <h1 class="eh__h1">{{ entryName }}</h1>
+          <EntityTag :shape="typeShape" :color="typeColor" :text="typeName" />
         </div>
         <div class="eh__meta">
-          <span class="nl-tag">
-            <EntityShape :shape="typeShape" :color="typeColor" :size="12" />
-            {{ typeName }}
-          </span>
           <span class="eh__mention">{{ mention }}</span>
           <span v-if="handleConflict" class="eh__conflict">{{ bilingual('代號衝突', 'Handle conflict') }}</span>
           <OriginBadge v-if="source === 'group'" origin="group" />
           <span v-else-if="sourceMark" class="eh__mark">{{ sourceMark }}</span>
+          <span v-if="source !== 'own'" class="eh__hint">{{ bilingual('這是群組條目。覆寫的欄位只影響這個專案。', 'This is a group entry. Overrides affect only this project.') }}</span>
         </div>
       </div>
       <div class="eh__actions">
@@ -138,6 +137,7 @@ onUnmounted(() => {
 .eh__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .eh__mention { font-family: var(--font-mono); font-size: 11px; line-height: 16px; color: var(--ink-muted); }
 .eh__mark { font-size: 12px; line-height: 16px; color: var(--ink-muted); }
+.eh__hint { font-size: 12px; line-height: 16px; color: var(--ink-muted); }
 .eh__conflict { font-size: 12px; line-height: 16px; color: var(--danger); }
 .eh__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; }
 .eh__copied { font-size: 12px; line-height: 16px; color: var(--ink-muted); }

@@ -3,7 +3,9 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ArrowDown, Plus, SlidersHorizontal } from 'lucide-vue-next'
 import EntityShape from '@/components/db/EntityShape.vue'
+import ItemRow from '@/components/ItemRow.vue'
 import ContextMenu from '@/components/ContextMenu.vue'
+import HoverTip from '@/components/HoverTip.vue'
 import NewTypeDialog from '@/components/db/NewTypeDialog.vue'
 import type { EffectiveType } from '@/api/world'
 import type { MenuItem } from '@/composables/menuModel'
@@ -29,7 +31,6 @@ const dialogOpen = ref(false)
 const prefix = computed(() => (session.kind === 'group' ? '/group/db' : '/db'))
 const activeTypeId = computed(() => (typeof route.params.typeId === 'string' ? route.params.typeId : null))
 const activeType = computed(() => db.types.find((t) => t.entryType.id === activeTypeId.value) ?? null)
-const deletable = computed(() => activeType.value !== null && typeMenu.canDelete(activeType.value))
 
 interface OpenMenu {
   type: EffectiveType
@@ -40,6 +41,10 @@ interface OpenMenu {
 }
 
 const typeMenu = useTypeMenu()
+// The button always shows. A reason dims it and goes in the tip; a click still explains through the toast.
+const deleteReason = computed(() =>
+  activeType.value ? typeMenu.deleteReasonOf(activeType.value) : label('請先選擇類型', 'Select a type first'),
+)
 const menu = ref<OpenMenu | null>(null)
 const menuItems = computed(() => (menu.value ? typeMenu.itemsFor(menu.value.type) : []))
 
@@ -156,41 +161,44 @@ function deleteActive() {
           @keydown="onRowKey($event, t)"
         >
           <RouterLink v-slot="{ href, navigate }" :to="typeTo(t.entryType.id)" custom>
-            <a
-              :href="href"
+            <ItemRow
               class="dbs__row"
+              as="a"
+              :href="href"
+              :name="systemTypeTitle(t.entryType, label)"
               :aria-current="isActive(t) ? 'page' : undefined"
               @click="navigate"
             >
-              <EntityShape :shape="t.entryType.shape" :color="t.entryType.color" />
-              <span class="dbs__name">{{ systemTypeTitle(t.entryType, label) }}</span>
-              <template v-if="isProject">
-                <span class="dbs__tally">
-                  <template v-if="inherited(t) > 0">
-                    <span class="dbs__inherited" :title="inheritedLabel(inherited(t))">
-                      <ArrowDown role="img" :aria-label="label('從群組繼承', 'Inherited from group')" :size="11" />
-                      {{ inherited(t) }}
-                    </span>
-                    <span class="dbs__sep" aria-hidden="true">|</span>
-                  </template>
+              <template #leading><EntityShape :shape="t.entryType.shape" :color="t.entryType.color" /></template>
+              <template #trailing>
+                <template v-if="isProject">
+                  <span class="dbs__tally">
+                    <template v-if="inherited(t) > 0">
+                      <span class="dbs__inherited" :title="inheritedLabel(inherited(t))">
+                        <ArrowDown role="img" :aria-label="label('從群組繼承', 'Inherited from group')" :size="11" />
+                        {{ inherited(t) }}
+                      </span>
+                      <span class="dbs__sep" aria-hidden="true">|</span>
+                    </template>
+                    <span class="dbs__count">{{ db.counts[t.entryType.id] ?? 0 }}</span>
+                  </span>
+                </template>
+                <template v-else>
+                  <OriginBadge v-if="t.source === 'group'" origin="group" :title="label('群組類型', 'Group type')" />
                   <span class="dbs__count">{{ db.counts[t.entryType.id] ?? 0 }}</span>
-                </span>
+                  <span
+                    v-if="inherited(t) > 0"
+                    class="dbs__inherited"
+                    role="img"
+                    :aria-label="inheritedLabel(inherited(t))"
+                    :title="inheritedLabel(inherited(t))"
+                  >
+                    <ArrowDown aria-hidden="true" :size="11" />
+                    {{ inherited(t) }}
+                  </span>
+                </template>
               </template>
-              <template v-else>
-                <OriginBadge v-if="t.source === 'group'" origin="group" :title="label('群組類型', 'Group type')" />
-                <span class="dbs__count">{{ db.counts[t.entryType.id] ?? 0 }}</span>
-                <span
-                  v-if="inherited(t) > 0"
-                  class="dbs__inherited"
-                  role="img"
-                  :aria-label="inheritedLabel(inherited(t))"
-                  :title="inheritedLabel(inherited(t))"
-                >
-                  <ArrowDown aria-hidden="true" :size="11" />
-                  {{ inherited(t) }}
-                </span>
-              </template>
-            </a>
+            </ItemRow>
           </RouterLink>
         </li>
       </ul>
@@ -225,9 +233,17 @@ function deleteActive() {
         <SlidersHorizontal aria-hidden="true" />
         {{ label('欄位設計', 'Slots') }}
       </button>
-      <button v-if="deletable" type="button" class="nl-btn nl-btn--secondary dbs__danger" @click="deleteActive">
-        {{ label('刪除類型', 'Delete type') }}
-      </button>
+      <HoverTip :text="deleteReason">
+        <button
+          type="button"
+          class="nl-btn nl-btn--secondary dbs__danger"
+          :class="{ 'dbs__danger--off': deleteReason }"
+          :aria-disabled="deleteReason ? 'true' : undefined"
+          @click="deleteActive"
+        >
+          {{ label('刪除類型', 'Delete type') }}
+        </button>
+      </HoverTip>
     </div>
     <NewTypeDialog :open="dialogOpen" @close="dialogOpen = false" @created="onCreated" />
     <ContextMenu
@@ -275,30 +291,12 @@ function deleteActive() {
   padding: 0;
   list-style: none;
 }
-.dbs__row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: var(--control-md);
-  padding: 0 8px;
-  border-radius: var(--radius-md);
-  color: var(--ink);
-  font-size: 13px;
-  text-decoration: none;
-  cursor: pointer;
-  transition: background var(--dur-snap) var(--ease-out);
-}
 /* Separates the pinned event type from the rest; the first row after it carries the rule. */
 .dbs__item--divided {
   margin-top: var(--space-2);
   padding-top: var(--space-2);
   border-top: 1px solid var(--border);
 }
-.dbs__row:hover { background: var(--surface-1); }
-/* Keep the 2px ring inside the list; the nav clips outside it. */
-.dbs__row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.dbs__row[aria-current='page'] { background: var(--accent-tint); color: var(--accent-text); }
-.dbs__name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .dbs__inherited {
   display: inline-flex;
   flex: none;
@@ -340,7 +338,5 @@ function deleteActive() {
 .dbs__foot .nl-btn svg { margin-right: 4px; }
 .dbs__foot .nl-btn[aria-pressed='true'] { background: var(--accent-tint); color: var(--accent-text); border-color: var(--accent-text); }
 .dbs__foot .nl-btn.dbs__danger { color: var(--danger); }
-@media (prefers-reduced-motion: reduce) {
-  .dbs__row { transition: none; }
-}
+.dbs__foot .nl-btn.dbs__danger--off { opacity: 0.5; cursor: not-allowed; }
 </style>

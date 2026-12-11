@@ -72,7 +72,14 @@ describe('EntryHeader', () => {
     expect(wrapper.find('.eh__crumb').text()).toBe('角色 / 林默')
     expect(wrapper.find('h1').text()).toBe('林默')
     expect(wrapper.find('.eh__mention').text()).toBe('{{林默}}')
-    expect(wrapper.find('.nl-tag').text()).toContain('角色')
+    expect(wrapper.find('.nl-etag').text()).toContain('角色')
+  })
+
+  it('puts the type tag right of the name and the group hint beside the source mark', async () => {
+    const wrapper = await mountAt('/db/t1/e1', { source: 'overridden' })
+    expect(wrapper.find('.eh__name h1 + .nl-etag').exists()).toBe(true)
+    expect(wrapper.find('.eh__mark + .eh__hint').text()).toContain('這是群組條目')
+    expect((await mountAt('/db/t1/e1', { source: 'own' })).find('.eh__hint').exists()).toBe(false)
   })
 
   it('marks group and overridden sources with text and leaves own entries unmarked', async () => {

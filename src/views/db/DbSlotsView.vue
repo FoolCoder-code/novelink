@@ -3,7 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { onBeforeRouteUpdate, RouterLink, useRoute } from 'vue-router'
 import { saveSlots } from '@/api/save'
 import { clearProjectSlotOverride, type Slot } from '@/api/world'
-import EntityShape from '@/components/db/EntityShape.vue'
+import EntityTag from '@/components/EntityTag.vue'
 import SlotInspector from '@/components/db/slots-designer/SlotInspector.vue'
 import SlotPresetMenu from '@/components/db/slots-designer/SlotPresetMenu.vue'
 import SlotTable from '@/components/db/slots-designer/SlotTable.vue'
@@ -224,10 +224,7 @@ function deleteSelected() {
           </nav>
           <div class="dsv__title-row">
             <h1 class="dsv__h1">{{ label('欄位設計', 'Slots') }}</h1>
-            <span class="nl-tag dsv__chip">
-              <EntityShape :shape="type.entryType.shape" :color="type.entryType.color" />
-              {{ type.entryType.name }}
-            </span>
+            <EntityTag :shape="type.entryType.shape" :color="type.entryType.color" :text="type.entryType.name" />
           </div>
         </div>
         <div class="dsv__actions">

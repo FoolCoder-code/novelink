@@ -5,6 +5,7 @@ import AppShell from '@/components/shell/AppShell.vue'
 import BackdropLayer from '@/components/shell/BackdropLayer.vue'
 import CommandPalette from '@/components/palette/CommandPalette.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
+import IconTip from '@/components/IconTip.vue'
 import SidebarFoot from '@/components/shell/SidebarFoot.vue'
 import StatusMessage from '@/components/StatusMessage.vue'
 import { useKeybindShortcut, useShortcut } from '@/composables/useShortcut'
@@ -92,6 +93,7 @@ useKeybindShortcut(PAGE_SWITCH_ACTIONS, switchPage)
 
 <template>
   <BackdropLayer />
+  <IconTip />
   <AppShell
     :nav-top="nav.top"
     :nav-bottom="nav.bottom"

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import type { SlotKind } from '@/api/world'
-import { defaultOptions, SLOT_KIND_LABELS, USER_SLOT_KINDS } from '@/db/slots'
+import { autoWidth, defaultOptions, GRID_EIGHTHS, SLOT_KIND_LABELS, USER_SLOT_KINDS } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
 import InfoTip from '@/components/InfoTip.vue'
@@ -33,6 +33,8 @@ const kindId = `${uid}-kind`
 const deleteReasonId = `${uid}-delete-reason`
 const requiredId = `${uid}-required`
 const listId = `${uid}-list`
+const widthId = `${uid}-width`
+const widthChoices = computed(() => Array.from({ length: GRID_EIGHTHS }, (_, i) => i + 1))
 
 /** The designer's kinds, plus the slot's own kind when it is a system kind such as DATE_RANGE. */
 const kinds = computed<SlotKind[]>(() => {
@@ -63,6 +65,11 @@ watch(
 
 function onName(event: Event) {
   emit('update', { name: (event.target as HTMLInputElement).value })
+}
+
+function onWidth(event: Event) {
+  const value = (event.target as HTMLSelectElement).value
+  emit('update', { width: value === 'auto' ? null : Number(value) })
 }
 
 function onKind(event: Event) {
@@ -125,6 +132,14 @@ function onKind(event: Event) {
           @change="onKind"
         >
           <option v-for="kind in kinds" :key="kind" :value="kind">{{ SLOT_KIND_LABELS[kind] }}</option>
+        </select>
+      </div>
+
+      <div class="nl-field si__field">
+        <label class="nl-label" :for="widthId">{{ label('寬度', 'Width') }}</label>
+        <select :id="widthId" class="nl-input" :value="row.width === null ? 'auto' : String(row.width)" :disabled="locked" @change="onWidth">
+          <option value="auto">{{ label(`自動（${autoWidth(row.kind)}/8）`, `Auto (${autoWidth(row.kind)}/8)`) }}</option>
+          <option v-for="n in widthChoices" :key="n" :value="String(n)">{{ n }}/8</option>
         </select>
       </div>
 

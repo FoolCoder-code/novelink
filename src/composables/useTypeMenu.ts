@@ -133,5 +133,5 @@ export function useTypeMenu() {
   onMounted(() => void versions.loadCandidates())
   watch(versions.mode, () => void versions.loadCandidates())
 
-  return { itemsFor, removeType, canDelete }
+  return { itemsFor, removeType, canDelete, deleteReasonOf }
 }

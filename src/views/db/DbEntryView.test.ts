@@ -7,6 +7,7 @@ import { saveEntry } from '@/api/save'
 import { getEntryNames, getTypeCounts, listEntrySummaries } from '@/api/summary'
 import {
   getEntry,
+  updateSlot,
   listEntryAliases,
   listEntryValues,
   listSlots,
@@ -164,11 +165,33 @@ describe('DbEntryView loading and layout', () => {
     expect(stubs[1].attributes('data-required')).toBe('false')
   })
 
-  it('spans both columns only for LONG_TEXT', async () => {
+  it('spans each cell by its stored width, or by kind when automatic', async () => {
     const { wrapper } = await mountAt('/db/t-char/e1')
-    const cells = wrapper.findAll('.dbe-entry__cell')
-    expect(cells.map((c) => c.classes().includes('dbe-entry__cell--wide'))).toEqual([false, false, true, false])
+    const spans = wrapper.findAll('.dbe-entry__cell').map((c) => (c.element as HTMLElement).style.getPropertyValue('--w'))
+    expect(spans).toEqual(['4', '2', '8', '4'])
   })
+
+  it('writes the slot with the new width when the grip is moved with the arrow keys', async () => {
+    vi.mocked(updateSlot).mockImplementation(async (id, name, required, showInList, optionsJson) => ({ ...slot(id, name, 'TEXT', 0), required, showInList, optionsJson }))
+    const { wrapper } = await mountAt('/db/t-char/e1')
+    await wrapper.find('[data-slot="name"] .dbe-entry__grip').trigger('keydown', { key: 'ArrowRight' })
+    await flushPromises()
+    expect(updateSlot).toHaveBeenCalledWith('name', '全名', true, true, '{"width":5}')
+    expect((wrapper.find('[data-slot="name"]').element as HTMLElement).style.getPropertyValue('--w')).toBe('5')
+  })
+
+  it('offers reset-to-auto (dimmed while automatic) and fit from the cell menu, and keeps the browser menu on inputs', async () => {
+    const { wrapper } = await mountAt('/db/t-char/e1', { slotList: [slot('name', '全名', 'TEXT', 0)] })
+    await wrapper.find('[data-slot="name"] input').trigger('contextmenu')
+    expect(document.querySelector('[role="menu"]')).toBeNull()
+    await wrapper.find('[data-slot="name"]').trigger('contextmenu')
+    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    expect(items.map((i) => i.textContent?.trim())).toEqual(['調回自動寬度 Reset to auto width已是自動寬度 Already automatic', '調至最適寬度 Fit width'])
+    expect(items[0].getAttribute('aria-disabled')).toBe('true')
+    wrapper.unmount()
+  })
+
+
 
   it('passes the target type name for RELATION fields and caches relation names', async () => {
     const { wrapper } = await mountAt('/db/t-char/e1')

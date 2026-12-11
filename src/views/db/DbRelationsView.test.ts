@@ -125,7 +125,7 @@ describe('DbRelationsView header', () => {
     const { wrapper } = await mountView()
     expect(wrapper.findComponent(HandleField).exists()).toBe(false)
     const switches = wrapper.findAll('[role="switch"]')
-    expect(switches.every((s) => s.element.closest('form.rt__form') !== null)).toBe(true)
+    expect(switches.every((s) => s.element.closest('tfoot.rt__add') !== null)).toBe(true)
   })
 
   it('has no save button on the page', async () => {

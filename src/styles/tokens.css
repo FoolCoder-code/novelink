@@ -112,6 +112,8 @@
   --glass-bg-over-text: 94%;
   --glass-blur: 10px;
   --glass-blur-over-text: 14px;
+  --glass-bg-panel: 62%;
+  --glass-blur-panel: 28px;
   --shadow-glass: 0 6px 20px -8px #00000026;
   --shadow-layered: 0 1px 1px #0000000a, 0 2px 2px #0000000a, 0 4px 4px #0000000a, 0 8px 8px #0000000a, 0 16px 16px #0000000a, 0 32px 32px #00000008;
   --glass-hl-edge: #ffffff;
@@ -121,6 +123,7 @@
 [data-theme="dark"] {
   --glass-bg: 70%;
   --glass-bg-folder: 74%;
+  --glass-bg-panel: 58%;
   --shadow-glass: 0 6px 20px -8px #00000066;
   --shadow-layered: 0 1px 1px #00000040, 0 2px 2px #00000040, 0 4px 4px #00000040, 0 8px 8px #00000040, 0 16px 16px #00000040, 0 32px 32px #00000030;
   --glass-hl-edge: #ffffff57;
