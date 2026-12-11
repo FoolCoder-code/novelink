@@ -4,7 +4,10 @@ import { FolderOpen, FolderX } from 'lucide-vue-next'
 import type { GroupRecord } from '@/api/registry'
 import { useLabel } from '@/i18n/label'
 
-const props = withDefaults(defineProps<{ group: GroupRecord; count: number; open?: boolean }>(), { open: false })
+const props = withDefaults(defineProps<{ group: GroupRecord; count: number; open?: boolean; tabbed?: boolean }>(), {
+  open: false,
+  tabbed: false,
+})
 
 const emit = defineEmits<{
   navigate: [target: 'db' | 'timeline' | 'settings']
@@ -33,7 +36,8 @@ function fromMenu(action: () => void) {
 </script>
 
 <template>
-  <header class="gh">
+  <header class="gh" :class="{ 'gh--tabbed': tabbed }">
+    <div class="gh__tab">
     <span
       class="gh__icon"
       :class="`gh__icon--${status}`"
@@ -47,6 +51,7 @@ function fromMenu(action: () => void) {
     <h2 class="gh__name">{{ group.name }}</h2>
     <span class="nl-tag gh__tag">GROUP</span>
     <span class="gh__count">{{ label(`${count} 專案`, `${count} projects`) }}</span>
+    </div>
     <nav class="gh__actions" :aria-label="label('群組動作', 'Group actions')">
       <template v-if="group.missing">
         <button type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="emit('locate', group)">{{ label('重新定位', 'Locate') }}</button>
@@ -94,6 +99,24 @@ function fromMenu(action: () => void) {
   gap: var(--space-2);
   min-height: var(--control-md);
   margin-bottom: var(--space-2);
+}
+
+/* The name block is one unit, so the folder layout can lift it onto the folder's tab. */
+.gh__tab { display: flex; flex: 0 1 auto; align-items: center; gap: var(--space-2); min-width: 0; }
+
+/* On a group folder the name block sits on the folder's tab and the actions stay inside the body. */
+.gh--tabbed { justify-content: flex-end; margin-bottom: 0; }
+.gh--tabbed .gh__tab {
+  position: absolute;
+  top: -25px;
+  left: -1px;
+  height: 25px;
+  max-width: 320px;
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+  background: var(--surface-1);
 }
 
 .gh__icon { display: flex; flex: none; color: var(--ink-muted); }

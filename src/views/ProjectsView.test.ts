@@ -102,9 +102,9 @@ function names(wrapper: VueWrapper): string[] {
   return wrapper.findAll('.pc__open, .pc__name').map((el) => el.text())
 }
 
-function cardMenu(wrapper: VueWrapper, name: string) {
-  const card = wrapper.findAll('article').find((a) => a.text().includes(name))!
-  return card.get('[aria-label="更多動作 More actions"]')
+// A group's front folder carries its actions as plain buttons.
+function folderButton(wrapper: VueWrapper, text: string) {
+  return wrapper.findAll('.pfs__folder--front button').find((b) => b.text().startsWith(text))!
 }
 
 beforeEach(() => {
@@ -205,9 +205,21 @@ describe('ProjectsView layout', () => {
     const { wrapper } = await mountView()
     useSessionStore().info = { kind: 'project', path: '/p/p2', id: 'p2', name: '潮間帶', groupStatus: 'none', groupId: null, groupFolder: null }
     await flushPromises()
-    const dots = wrapper.findAll('.pc__cover--open')
-    expect(dots).toHaveLength(1)
-    expect(dots[0].element.closest('article')?.textContent).toContain('潮間帶')
+    // 潮間帶 is the most recent member, so it is the front folder and shows the status.
+    expect(wrapper.get('.pfs__folder--front').text()).toContain('潮間帶')
+    expect(wrapper.get('.pfs__folder--front .pfs__line').text()).toContain('使用中')
+    expect(wrapper.findAll('.pc__cover--open')).toHaveLength(0)
+  })
+
+  it('stacks a group\'s projects as folders: the newest in front, a click brings another forward', async () => {
+    const { wrapper } = await mountView()
+    const group = wrapper.get('section[aria-label="灰港宇宙"]')
+    expect(group.get('.pfs__folder--front').text()).toContain('潮間帶')
+    const back = group.get('.pfs__folder[role="button"]')
+    expect(back.attributes('aria-label')).toBe('灰港之夜')
+    await back.trigger('click')
+    expect(group.get('.pfs__folder--front').text()).toContain('灰港之夜')
+    expect(group.get('.pfs__folder--front button.pc__open').text()).toBe('灰港之夜')
   })
 
   it('shows the legend beside the search with a real dot for each state', async () => {
@@ -357,20 +369,18 @@ describe('ProjectsView flows', () => {
   it('archives a project, calls the API and reloads', async () => {
     const { wrapper } = await mountView()
     vi.mocked(listRegistryProjects).mockClear()
-    await cardMenu(wrapper, '灰港之夜').trigger('click')
-    await wrapper.findAll('[role="menuitem"]')[0].trigger('click')
+    await folderButton(wrapper, '封存').trigger('click')
     await flushPromises()
-    expect(archiveRegistryProject).toHaveBeenCalledWith('p1', true)
+    expect(archiveRegistryProject).toHaveBeenCalledWith('p2', true)
     expect(listRegistryProjects).toHaveBeenCalledTimes(1)
   })
 
   it('forgets a project from the menu, calls the API and reloads', async () => {
     const { wrapper } = await mountView()
     vi.mocked(listRegistryProjects).mockClear()
-    await cardMenu(wrapper, '灰港之夜').trigger('click')
-    await wrapper.findAll('[role="menuitem"]')[1].trigger('click')
+    await folderButton(wrapper, '從清單移除').trigger('click')
     await flushPromises()
-    expect(forgetRegistryProject).toHaveBeenCalledWith('p1')
+    expect(forgetRegistryProject).toHaveBeenCalledWith('p2')
     expect(listRegistryProjects).toHaveBeenCalledTimes(1)
   })
 
@@ -417,8 +427,7 @@ describe('ProjectsView flows', () => {
   it('toasts an archive failure from the registry', async () => {
     const { wrapper } = await mountView()
     vi.mocked(archiveRegistryProject).mockRejectedValue({ code: 'io', message: '封存失敗' })
-    await cardMenu(wrapper, '灰港之夜').trigger('click')
-    await wrapper.findAll('[role="menuitem"]')[0].trigger('click')
+    await folderButton(wrapper, '封存').trigger('click')
     await flushPromises()
     expect(useToastStore().current).toMatchObject({ text: '封存失敗', kind: 'error' })
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)

@@ -5,6 +5,7 @@ import { useRouter } from 'vue-router'
 import GroupHeader from '@/components/projects/GroupHeader.vue'
 import NewProjectDialog from '@/components/projects/NewProjectDialog.vue'
 import ProjectCard from '@/components/projects/ProjectCard.vue'
+import ProjectFolderStack from '@/components/projects/ProjectFolderStack.vue'
 import { pickFolder } from '@/api/dialog'
 import { checkFolder, scanFolder, type GroupRecord, type ProjectRecord, type ScanReport } from '@/api/registry'
 import { useLabel } from '@/i18n/label'
@@ -330,22 +331,32 @@ function isGroupCurrent(group: GroupRecord): boolean {
             :group="s.group"
             :count="s.projects.length"
             :open="isGroupCurrent(s.group)"
+            tabbed
             @navigate="(target) => openGroup(s.group, target)"
             @locate="locateGroup"
             @forget="forgetGroup"
             @delete="deleteGroup"
           />
-          <ul class="pv__list" :class="viewMode">
+          <ProjectFolderStack
+            v-if="viewMode === 'cards'"
+            :projects="s.projects"
+            :current-id="session.info?.id ?? null"
+            @open="openProjectCard"
+            @toggle-archive="toggleArchive"
+            @forget="forget"
+            @locate="locate"
+          />
+          <ul v-else class="pv__list list">
             <li v-for="p in s.projects" :key="p.id">
               <ProjectCard
-              :project="p"
-              :current="isCurrent(p)"
-              :mode="viewMode === 'cards' ? 'card' : 'list'"
-              @open="openProjectCard"
-              @toggle-archive="toggleArchive"
-              @forget="forget"
-              @locate="locate"
-            />
+                :project="p"
+                :current="isCurrent(p)"
+                mode="list"
+                @open="openProjectCard"
+                @toggle-archive="toggleArchive"
+                @forget="forget"
+                @locate="locate"
+              />
             </li>
           </ul>
         </section>
@@ -495,10 +506,12 @@ function isGroupCurrent(group: GroupRecord): boolean {
 .pv__dot--missing { background: var(--danger); }
 
 .pv__box {
-  padding: var(--space-3);
-  background: var(--surface-0);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
+  position: relative;
+  margin-top: 28px;
+  padding: var(--space-3) var(--space-5) var(--space-5);
+  background: color-mix(in srgb, var(--surface-0) 28%, transparent);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px 16px 16px 16px;
 }
 
 .pv__sub { margin-bottom: var(--space-2); }
