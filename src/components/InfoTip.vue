@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, watch } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { Info } from 'lucide-vue-next'
+import { useTipPlacement } from '@/composables/useTipPlacement'
 import { useLabel } from '@/i18n/label'
 
 defineProps<{ text?: string; triggerLabel?: string }>()
@@ -17,19 +18,7 @@ const tipId = `${useId()}-tip`
 const root = ref<HTMLElement | null>(null)
 const trigger = ref<HTMLButtonElement | null>(null)
 const tip = ref<HTMLElement | null>(null)
-const alignEnd = ref(false)
-const placeAbove = ref(false)
-
-// Flips the bubble toward the side with room, measured after it is shown.
-watch(visible, async (show) => {
-  if (!show) return
-  await nextTick()
-  const anchor = trigger.value?.getBoundingClientRect()
-  const bubble = tip.value?.getBoundingClientRect()
-  if (!anchor || !bubble) return
-  alignEnd.value = anchor.left + bubble.width > window.innerWidth
-  placeAbove.value = anchor.bottom + GAP + bubble.height > window.innerHeight
-})
+const { alignEnd, placeAbove } = useTipPlacement(visible, trigger, tip, GAP)
 
 // Focus that moves into the tooltip's own link keeps it open.
 function leaveFocus(event: FocusEvent) {
