@@ -3,6 +3,7 @@ import { computed, nextTick, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AboutSettings from '@/components/settings/AboutSettings.vue'
 import AiSettings from '@/components/settings/AiSettings.vue'
+import BackgroundSettings from '@/components/settings/BackgroundSettings.vue'
 import DeveloperSettings from '@/components/settings/DeveloperSettings.vue'
 import EditorDefaultsSettings from '@/components/settings/EditorDefaultsSettings.vue'
 import EditorFontSizeSwitch from '@/components/settings/EditorFontSizeSwitch.vue'
@@ -109,6 +110,7 @@ function onKeydown(event: KeyboardEvent, index: number) {
       <MentionStyleSwitch />
       <FontSizeSwitch />
       <EditorFontSizeSwitch />
+      <BackgroundSettings />
       <SettingsCard :title="label('時間軸', 'Timeline')" heading-id="settings-timeline">
         <TimelineRowGapSwitch />
       </SettingsCard>

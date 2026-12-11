@@ -2,6 +2,7 @@ import { createPinia } from 'pinia'
 import { createApp } from 'vue'
 import App from './App.vue'
 import { router } from './router'
+import { useAppearanceStore } from './stores/appearance'
 import { useEditorFontSizeStore } from './stores/editorFontSize'
 import { useFontSizeStore } from './stores/fontSize'
 import { useLanguageStore } from './stores/language'
@@ -10,6 +11,7 @@ import { useThemeStore } from './stores/theme'
 import './styles/tokens.css'
 import './styles/fonts.css'
 import './styles/bundle.css'
+import './styles/glass.css'
 import './styles/base.css'
 
 async function start() {
@@ -28,6 +30,8 @@ async function start() {
   useMentionStyleStore(pinia)
   // Apply the saved font scale before the first render.
   useFontSizeStore(pinia)
+  // Apply the saved background and glass effects before the first render.
+  useAppearanceStore(pinia)
   // Apply the saved editor font size before the first render.
   useEditorFontSizeStore(pinia)
   app.mount('#app')

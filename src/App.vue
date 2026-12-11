@@ -2,6 +2,7 @@
 import { computed, onMounted, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import AppShell from '@/components/shell/AppShell.vue'
+import BackdropLayer from '@/components/shell/BackdropLayer.vue'
 import CommandPalette from '@/components/palette/CommandPalette.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import SidebarFoot from '@/components/shell/SidebarFoot.vue'
@@ -90,6 +91,7 @@ useKeybindShortcut(PAGE_SWITCH_ACTIONS, switchPage)
 </script>
 
 <template>
+  <BackdropLayer />
   <AppShell
     :nav-top="nav.top"
     :nav-bottom="nav.bottom"
