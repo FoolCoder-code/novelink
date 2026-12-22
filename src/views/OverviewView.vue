@@ -3,7 +3,12 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import EntityShape from '@/components/db/EntityShape.vue'
 import { colorVar } from '@/db/entityVisual'
-import { getManuscriptBookWordCount, getManuscriptTree, getManuscriptWordCounts } from '@/api/manuscript'
+import {
+  getManuscriptBookWordCount,
+  getManuscriptLastEdits,
+  getManuscriptTree,
+  getManuscriptWordCounts,
+} from '@/api/manuscript'
 import {
   countRelations,
   getOverviewAttention,
@@ -31,6 +36,10 @@ interface Chapter {
   id: string
   title: string
   wordCount: number
+  /** The chapter's first scene, where a click lands. Null for an empty chapter. */
+  firstSceneId: string | null
+  /** Newest snapshot of any of its scenes, in ms. Null when none was ever edited. */
+  editedAt: number | null
 }
 
 interface Manuscript {
@@ -72,7 +81,12 @@ const recent = computed(() =>
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, RECENT_LIMIT),
 )
-const chapters = computed(() => overview.value?.manuscript?.chapters ?? [])
+/** Edited chapters, newest first, then the rest in book order. */
+const chapters = computed(() =>
+  [...(overview.value?.manuscript?.chapters ?? [])]
+    .sort((a, b) => (b.editedAt ?? 0) - (a.editedAt ?? 0))
+    .slice(0, RECENT_LIMIT),
+)
 const averageRelations = computed(() => {
   const entries = entryTotal.value
   return entries === 0 ? '0.0' : ((overview.value?.relations ?? 0) / entries).toFixed(1)
@@ -106,19 +120,38 @@ function openSettings() {
   void router.push(isGroup.value ? '/group/settings' : '/settings/project')
 }
 
+function openChapter(chapter: Chapter) {
+  void router.push(chapter.firstSceneId ? `/write/${chapter.firstSceneId}` : '/write')
+}
+
+function openEntry(entry: EntrySummary) {
+  void router.push(`/db/${entry.typeId}/${entry.id}`)
+}
+
 function continueWriting() {
   if (continueScene.value) void router.push(`/write/${continueScene.value.id}`)
 }
 
 async function loadManuscript(): Promise<Manuscript> {
-  const [book, tree, wordCounts] = await Promise.all([
+  const [book, tree, wordCounts, lastEdits] = await Promise.all([
     getManuscriptBookWordCount(),
     getManuscriptTree(),
     getManuscriptWordCounts(),
+    getManuscriptLastEdits(),
   ])
   const chapters = tree
     .filter((node) => node.kind === 'chapter')
-    .map((node) => ({ id: node.id, title: node.title, wordCount: wordCounts[node.id]?.words ?? node.wordCount }))
+    .map((node): Chapter => {
+      const scenes = tree.filter((child) => child.parentId === node.id && child.kind === 'scene').sort((a, b) => a.sort - b.sort)
+      const edits = scenes.map((scene) => lastEdits[scene.id]).filter((time): time is number => time !== undefined)
+      return {
+        id: node.id,
+        title: node.title,
+        wordCount: wordCounts[node.id]?.words ?? node.wordCount,
+        firstSceneId: scenes[0]?.id ?? null,
+        editedAt: edits.length ? Math.max(...edits) : null,
+      }
+    })
   const scenes = tree.filter((node) => node.kind === 'scene')
   const scene = scenes.filter((node) => wordCounts[node.id]?.words || node.wordCount > 0).at(-1) ?? scenes.at(-1)
   return {
@@ -194,21 +227,21 @@ onMounted(load)
 
     <template v-else-if="overview">
       <ul class="tiles">
-        <li v-if="overview.manuscript" class="tile">
+        <li v-if="overview.manuscript" class="nl-glass nl-glass--panel tile">
           <span class="caption">{{ label('全書字數', 'Words') }}</span>
           <strong class="num">{{ formatCount(overview.manuscript.words) }}</strong>
         </li>
-        <li class="tile">
+        <li class="nl-glass nl-glass--panel tile">
           <span class="caption">{{ label('條目', 'Entries') }}</span>
           <strong class="num">{{ formatCount(entryTotal) }}</strong>
           <span class="caption">{{ label(`${typesInUse} 類型 · 孤立 ${isolatedCount}`, `${typesInUse} types · ${isolatedCount} isolated`) }}</span>
         </li>
-        <li class="tile">
+        <li class="nl-glass nl-glass--panel tile">
           <span class="caption">{{ label('關係', 'Relations') }}</span>
           <strong class="num">{{ formatCount(overview.relations) }}</strong>
           <span class="caption">{{ label('平均每條目', 'Per entry') }} {{ averageRelations }}</span>
         </li>
-        <li class="tile">
+        <li class="nl-glass nl-glass--panel tile">
           <span class="caption">{{ label('事件', 'Events') }}</span>
           <strong class="num">{{ formatCount(overview.events) }}</strong>
         </li>
@@ -218,7 +251,7 @@ onMounted(load)
         {{ label('尚無條目。建立條目後，數量會顯示在這裡。', 'No entries yet. Counts appear here once you add entries.') }}
       </p>
 
-      <section class="card" aria-labelledby="overview-types">
+      <section class="nl-glass nl-glass--panel card" aria-labelledby="overview-types">
         <h2 id="overview-types">{{ label('條目分佈', 'Entries by type') }}</h2>
         <ul class="types">
           <li v-for="type in overview.types" :key="type.id" class="type-row">
@@ -241,21 +274,25 @@ onMounted(load)
       </section>
 
       <div class="row">
-        <section v-if="chapters.length" class="card" aria-labelledby="overview-chapters">
-          <h2 id="overview-chapters">{{ label('章節', 'Chapters') }}</h2>
+        <section v-if="chapters.length" class="nl-glass nl-glass--panel card" aria-labelledby="overview-chapters">
+          <h2 id="overview-chapters">{{ label('最近編輯章節', 'Recently edited chapters') }}</h2>
           <ol class="list">
-            <li v-for="chapter in chapters" :key="chapter.id" class="list-row">
-              <span>{{ chapter.title }}</span>
-              <span class="num">{{ formatCount(chapter.wordCount) }}</span>
+            <li v-for="chapter in chapters" :key="chapter.id">
+              <button type="button" class="list-row list-link" @click="openChapter(chapter)">
+                <span>{{ chapter.title }}</span>
+                <span v-if="chapter.editedAt" class="caption">{{ formatAge(chapter.editedAt, now, label) }}</span>
+                <span class="num">{{ formatCount(chapter.wordCount) }}</span>
+              </button>
             </li>
           </ol>
         </section>
 
-        <section class="card" aria-labelledby="overview-recent">
-          <h2 id="overview-recent">{{ label('最近編輯', 'Recent') }}</h2>
+        <section class="nl-glass nl-glass--panel card" aria-labelledby="overview-recent">
+          <h2 id="overview-recent">{{ label('最近編輯條目', 'Recently edited entries') }}</h2>
           <p v-if="recent.length === 0" class="caption">{{ label('尚無條目', 'No entries yet') }}</p>
           <ol v-else class="list">
-            <li v-for="entry in recent" :key="entry.id" class="list-row">
+            <li v-for="entry in recent" :key="entry.id">
+              <button type="button" class="list-row list-link" @click="openEntry(entry)">
               <span class="entry-name">
                 <EntityShape
                   v-if="typeById.get(entry.typeId)"
@@ -267,11 +304,12 @@ onMounted(load)
                 <span v-if="entry.source !== 'own'" class="caption">{{ label('群組', 'Group') }}</span>
               </span>
               <span class="caption">{{ formatAge(entry.updatedAt, now, label) }}</span>
+              </button>
             </li>
           </ol>
         </section>
 
-        <section class="card" aria-labelledby="overview-attention">
+        <section class="nl-glass nl-glass--panel card" aria-labelledby="overview-attention">
           <h2 id="overview-attention">{{ label('待處理', 'Needs attention') }}</h2>
           <ul class="list">
             <li v-for="group in attentionGroups" :key="group.key" class="attention">
@@ -308,7 +346,7 @@ onMounted(load)
 .entry-name { display: inline-flex; align-items: center; gap: var(--space-2); }
 .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--ink-muted); flex: none; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
-.tile, .card { display: grid; gap: var(--space-2); align-content: start; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-1); }
+.tile, .card { display: grid; gap: var(--space-2); align-content: start; padding: var(--space-3); border-radius: var(--radius-lg); }
 .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-3); }
 .types, .list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .type-row { display: grid; grid-template-columns: minmax(96px, 160px) 1fr 48px; align-items: center; gap: var(--space-3); font-size: 13px; color: var(--ink); }
@@ -316,6 +354,8 @@ onMounted(load)
 .bar { height: 8px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
 .bar-fill { display: block; height: 100%; border-radius: 4px; }
 .list-row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); margin: 0; font-size: 13px; color: var(--ink); }
+.list-link { padding: 2px var(--space-2); margin: 0 calc(-1 * var(--space-2)); width: calc(100% + 2 * var(--space-2)); border: 0; border-radius: var(--radius-md); background: none; font: inherit; text-align: start; cursor: pointer; }
+.list-link:hover { background: var(--surface-1); }
 .nested { margin-top: var(--space-2); padding-left: var(--space-4); }
 /* Count | text | chevron. Every row shares the grid, so text lines up whether or not it expands. */
 .attention-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) 16px; align-items: baseline; gap: var(--space-2); margin: 0; font-size: 13px; color: var(--ink); text-align: start; }

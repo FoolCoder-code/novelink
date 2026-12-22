@@ -156,6 +156,7 @@ onBeforeUnmount(() => {
       @click="onClick"
     >
       <circle class="mw__disc" :cx="CENTRE" :cy="CENTRE" :r="R_HIT" />
+      <circle v-if="dockTo" class="mw__back" :cx="CENTRE" :cy="CENTRE" :r="R_HIT" />
       <g class="mw__ring" :style="ringStyle">
         <g
           v-for="s in sectors"
@@ -178,6 +179,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .mw { width: 220px; height: 220px; flex: none; pointer-events: none; user-select: none; }
 .mw.is-docked { position: fixed; z-index: 20; clip-path: inset(0 50% 0 0); }
+.mw__back { fill: var(--surface-2); stroke: var(--border); stroke-width: 1; pointer-events: none; }
 .mw__disc { fill: transparent; pointer-events: all; cursor: pointer; }
 .mw.is-off .mw__disc { cursor: default; }
 .mw__ring, .mw__sector text { transition: transform 160ms ease-out; }

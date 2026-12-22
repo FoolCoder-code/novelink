@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { compareNames } from '@/utils/names'
 import { computed, onMounted, ref } from 'vue'
 import { ChevronDown, ChevronUp } from 'lucide-vue-next'
 import ViewBar from '@/components/db/ViewBar.vue'
@@ -28,7 +29,7 @@ const sortOptions = computed(() => [
 
 const rows = computed(() => {
   const list = [...store.presets]
-  if (sort.value === 'name') return list.sort((a, b) => a.name.localeCompare(b.name))
+  if (sort.value === 'name') return list.sort((a, b) => compareNames(a.name, b.name))
   if (sort.value === 'kind') return list.sort((a, b) => SLOT_PRESET_KINDS.indexOf(a.kind) - SLOT_PRESET_KINDS.indexOf(b.kind))
   return list
 })

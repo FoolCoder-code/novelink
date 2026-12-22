@@ -7,7 +7,7 @@ export interface MockSnapshot extends SnapshotBody {
   sceneId: string
 }
 
-function record(world: SampleWorld, sceneId: string, body: string, wordCount: number, manual: boolean): string {
+export function record(world: SampleWorld, sceneId: string, body: string, wordCount: number, manual: boolean): string {
   const snapshots = overlayOf(world).snapshots
   const id = `snap-${snapshots.length + 1}`
   snapshots.push({ id, sceneId, createdAt: Date.now(), body, wordCount, merged: false, manual })
@@ -27,6 +27,19 @@ export const snapshotList: Handler = (args, world): SnapshotSummary[] => {
     merged: row.merged,
     manual: row.manual,
   }))
+}
+
+/** Mirrors an autosave: the body is stored and, when it differs from the newest snapshot, recorded as one. */
+export const manuscriptSetBody: Handler = (args, world) => {
+  const sceneId = arg<string>(args, 'sceneId')
+  const node = world.manuscript.find((candidate) => candidate.id === sceneId)
+  if (!node) throw notFound(`manuscript node ${sceneId} not found in the sample world`)
+  const body = arg<string | null>(args, 'bodyJson') ?? null
+  node.bodyJson = body
+  node.wordCount = arg<number>(args, 'wordCount')
+  const newest = overlayOf(world).snapshots.filter((row) => row.sceneId === sceneId).at(-1)
+  if (body !== null && newest?.body !== body) record(world, sceneId, body, node.wordCount, false)
+  return undefined
 }
 
 export const snapshotGet: Handler = (args, world) => {

@@ -15,6 +15,9 @@
 .nl-glass--over-text { --glass-level: var(--glass-bg-over-text); --glass-blur-now: var(--glass-blur-over-text); }
 
 /* Optional effects. With both off a glass surface carries no highlight of its own. */
+/* Appearance setting: more of the surface stays opaque. The default (clear) leaves the tokens as they are. */
+html[data-glass='mid'] { --glass-bg: 84%; --glass-bg-folder: 86%; --glass-bg-panel: 82%; }
+html[data-glass='solid'] { --glass-bg: 94%; --glass-bg-folder: 94%; --glass-bg-panel: 94%; }
 .fx-spec { --glass-hl: var(--glass-hl-edge); }
 .fx-spec .nl-glass { background-image: linear-gradient(158deg, var(--glass-hl-sheen), transparent 38%); }
 .fx-shadow { --glass-elevation: var(--shadow-layered); }

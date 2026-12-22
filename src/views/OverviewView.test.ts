@@ -3,7 +3,12 @@ import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getManuscriptBookWordCount, getManuscriptTree, getManuscriptWordCounts } from '@/api/manuscript'
+import {
+  getManuscriptBookWordCount,
+  getManuscriptLastEdits,
+  getManuscriptTree,
+  getManuscriptWordCounts,
+} from '@/api/manuscript'
 import { countRelations, getOverviewAttention, getTypeCounts, listEntrySummaries } from '@/api/summary'
 import { listEvents } from '@/api/timeline'
 import { listTypes } from '@/api/world'
@@ -83,6 +88,7 @@ describe('OverviewView', () => {
       v0: { words: 4120, all: 4500 },
       c1: { words: 4120, all: 4500 },
     })
+    vi.mocked(getManuscriptLastEdits).mockResolvedValue({})
   })
 
   afterEach(() => {
@@ -113,7 +119,7 @@ describe('OverviewView', () => {
     const wrapper = mountView('project')
     await flushPromises()
 
-    const buttons = wrapper.findAll('button')
+    const buttons = wrapper.findAll('.head button')
     expect(buttons).toHaveLength(2)
     expect(buttons[0]!.text()).toContain('專案設定')
     expect(buttons[1]!.text()).toContain('繼續寫作')
@@ -123,13 +129,31 @@ describe('OverviewView', () => {
     expect(push.mock.calls).toEqual([['/settings/project'], ['/write/s1']])
   })
 
+  it('lists chapters by last edit and opens a chapter or an entry on click', async () => {
+    vi.mocked(getManuscriptTree).mockResolvedValue([
+      { id: 'c1', parentId: null, kind: 'chapter', title: '第 1 章', bodyJson: null, wordCount: 0, wordCountAll: 0, sort: 0 },
+      { id: 'c2', parentId: null, kind: 'chapter', title: '第 2 章', bodyJson: null, wordCount: 0, wordCountAll: 0, sort: 1 },
+      { id: 's1', parentId: 'c1', kind: 'scene', title: '場景 1.1', bodyJson: null, wordCount: 1, wordCountAll: 1, sort: 0 },
+      { id: 's2', parentId: 'c2', kind: 'scene', title: '場景 2.1', bodyJson: null, wordCount: 1, wordCountAll: 1, sort: 0 },
+    ] as never)
+    vi.mocked(getManuscriptLastEdits).mockResolvedValue({ s1: NOW - 60 * MINUTE, s2: NOW - MINUTE })
+    const wrapper = mountView('project')
+    await flushPromises()
+
+    const chapterRows = wrapper.findAll('[aria-labelledby="overview-chapters"] .list-link')
+    expect(chapterRows.map((row) => row.text())).toEqual([expect.stringContaining('第 2 章'), expect.stringContaining('第 1 章')])
+    await chapterRows[0]!.trigger('click')
+    await wrapper.find('[aria-labelledby="overview-recent"] .list-link').trigger('click')
+    expect(push.mock.calls).toEqual([['/write/s2'], ['/db/t1/e1']])
+  })
+
   it('offers group settings and no continue button in a group window', async () => {
     const wrapper = mountView('group')
     await flushPromises()
 
-    expect(wrapper.findAll('button')).toHaveLength(1)
-    expect(wrapper.find('button').text()).toContain('群組設定')
-    await wrapper.find('button').trigger('click')
+    expect(wrapper.findAll('.head button')).toHaveLength(1)
+    expect(wrapper.find('.head button').text()).toContain('群組設定')
+    await wrapper.find('.head button').trigger('click')
     expect(push).toHaveBeenCalledWith('/group/settings')
   })
 

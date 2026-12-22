@@ -226,11 +226,11 @@ function go(step: 1 | -1) {
 .snap-icon svg { width: 14px; height: 14px; }
 .snap-icon:focus-visible, .snap-diff:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
-.snap-diff { min-width: 0; min-height: 0; overflow: auto; background: var(--surface-2); }
+.snap-diff { min-width: 0; min-height: 0; overflow: auto; }
 @media (prefers-reduced-motion: no-preference) {
   .snap-diff { scroll-behavior: smooth; }
 }
-.snap-diff__head { position: sticky; top: 0; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); background: var(--surface-2); border-bottom: 1px solid var(--border); }
+.snap-diff__head { position: sticky; top: 0; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); background: color-mix(in srgb, var(--surface-2) 92%, transparent); border-bottom: 1px solid var(--border); }
 .snap-diff__head p { margin: 0; padding: var(--space-2) var(--space-4); font-size: 12px; line-height: 16px; font-weight: 500; color: var(--ink-muted); }
 .snap-diff__head p + p { border-left: 1px solid var(--border); }
 .snap-hunk { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; padding: var(--space-1) var(--space-4); background: var(--surface-1); border-bottom: 1px solid var(--border); font-size: 12px; line-height: 16px; color: var(--ink-muted); scroll-margin-top: var(--control-md); }

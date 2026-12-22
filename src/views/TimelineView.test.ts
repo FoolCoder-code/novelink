@@ -31,7 +31,7 @@ import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import { sliceCount, stepsBetween } from '@/components/datepicker/logic'
 import { DEFAULT_ROW_PITCH } from '@/timeline/layout'
-import { NONE_LANE } from '@/timeline/useDragController'
+import { NO_LANE } from '@/timeline/eventList'
 import TimelineView from './TimelineView.vue'
 
 // jsdom has no pointer capture, so the track and chip gestures need a stub.
@@ -213,7 +213,7 @@ describe('TimelineView rendering', () => {
     const { wrapper } = await mountView(kind)
     const last = wrapper.findAll('.tlv__row').at(-1)!
     expect(last.find('.tlv__name').text()).toBe('未分軌 No lane')
-    expect(last.find('.tlv__track').attributes('data-lane-key')).toBe(NONE_LANE)
+    expect(last.find('.tlv__track').attributes('data-lane-key')).toBe(NO_LANE)
   })
 
   it.each(['project', 'group'] as const)('shows the links and their lines in a %s window', async (kind) => {
@@ -791,7 +791,7 @@ describe('TimelineView scales, views and lanes', () => {
     events = [ev('a', 'A', day(415, 1), 'l1')]
     const { wrapper } = await mountView()
     expect(wrapper.find('[data-lane-key="g1"]').exists()).toBe(true)
-    expect(wrapper.findAll('.tlv__origin').some((o) => o.text().includes('群組'))).toBe(true)
+    expect(wrapper.findAll('.tlv__origin').some((o) => o.text().includes('繼承'))).toBe(true)
     stubTracks()
     const track = wrapper.find('[data-lane-key="g1"]')
     await fire(track, 'pointerdown', 240)
@@ -1188,7 +1188,7 @@ describe('TimelineView draft ghost', () => {
     const { wrapper } = await mountView()
     await openCreate(wrapper)
     await setPart(0, 'year', '417')
-    expect(ghostLane(ghosts(wrapper)[0])).toBe(NONE_LANE)
+    expect(ghostLane(ghosts(wrapper)[0])).toBe(NO_LANE)
 
     await inspector().find('select[id$="-lane"]').setValue('l2')
     expect(ghosts(wrapper)).toHaveLength(1)
@@ -1443,13 +1443,12 @@ describe('TimelineView same-lane arrows', () => {
   const pressedId = (wrapper: { findAll: (selector: string) => DOMWrapper<Element>[] }) =>
     wrapper.findAll('.tlv__ev').find((el) => el.attributes('aria-pressed') === 'true')?.attributes('data-event-id')
 
-  it('disables both lane arrows until an event is selected, and says why in the tooltip', async () => {
-    events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(420, 1), 'l1')]
+  it('goes to the nearest event off screen on any lane while nothing is selected', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(420, 1), 'l2')]
     const { wrapper } = await mountView()
-    for (const name of ['上一個同軌事件', '下一個同軌事件']) {
-      expect(laneButton(wrapper, name).attributes('disabled')).toBeDefined()
-      expect(laneButton(wrapper, name).attributes('title')).toContain('先選取一個事件')
-    }
+    const first = (name: string) => wrapper.findAll('.tlv__nav button').find((b) => b.attributes('aria-label')?.includes(name))!
+    expect(first('畫面左側最近的事件').attributes('title')).toContain('畫面左側最近的事件')
+    expect(first('畫面左側最近的事件').attributes('disabled')).toBeDefined()
   })
 
   it('selects and reveals the neighbour on the same lane, skipping other lanes', async () => {

@@ -94,7 +94,8 @@ function toggle(id: string, on: boolean) {
 .snap-empty { margin: 0; }
 .snap-items { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
 .snap-item { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); border: 1px solid transparent; border-radius: var(--radius-md); }
-.snap-item[aria-current="true"] { outline: 2px solid var(--ink); outline-offset: -1px; }
+.snap-item:hover { background: var(--surface-1); }
+.snap-item[aria-current="true"] { background: var(--surface-1); border-color: var(--ink-muted); }
 .snap-item__pick { display: grid; flex: none; place-items: center; }
 .snap-item__pick input { width: 16px; height: 16px; margin: 0; accent-color: var(--ink); cursor: pointer; }
 .snap-item__pick input:focus-visible, .snap-item__select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }

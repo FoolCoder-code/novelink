@@ -17,6 +17,7 @@ import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
 import { useEntryTabStore } from '@/stores/entryTab'
 import { useToastStore } from '@/stores/toast'
+import { deleteNote } from '@/stores/undo'
 
 const route = useRoute()
 const router = useRouter()
@@ -217,7 +218,7 @@ async function remove() {
   const name = primaryName.value || current.value.handle || label('條目', 'entry')
   const ok = await confirm.ask({
     title: label('刪除條目', 'Delete entry'),
-    text: label(`刪除「${name}」後無法復原，關係、事件與出現紀錄也會一併移除，未儲存的變更會遺失。`, 'Deleting cannot be undone.'),
+    text: label(`刪除「${name}」？關係、事件與出現紀錄也會一併移除，未儲存的變更會遺失。${deleteNote().zh}`, `Delete "${name}"? ${deleteNote().en}`),
     confirmLabel: label('刪除', 'Delete'),
     danger: true,
   })

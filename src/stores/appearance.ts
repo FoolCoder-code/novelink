@@ -5,6 +5,10 @@ export const BG_MODES = ['none', 'grain', 'contour', 'marble'] as const
 export type BgMode = (typeof BG_MODES)[number]
 export type DensityMode = Exclude<BgMode, 'none'>
 
+/** How much of the page shows through glass: clear (the design), mid, or near solid. */
+export const GLASS_LEVELS = ['clear', 'mid', 'solid'] as const
+export type GlassLevel = (typeof GLASS_LEVELS)[number]
+
 export const GRAIN_PX = { min: 2, max: 6 } as const
 
 export interface Appearance {
@@ -19,6 +23,9 @@ export interface Appearance {
   animate: boolean
   glassHighlight: boolean
   layeredShadow: boolean
+  glassLevel: GlassLevel
+  /** Graph: stop the layout simulation early. Saves power, may leave nodes less spread out. */
+  graphPerformance: boolean
 }
 
 export const DEFAULT_APPEARANCE: Appearance = {
@@ -30,6 +37,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   animate: false,
   glassHighlight: false,
   layeredShadow: false,
+  glassLevel: 'clear',
+  graphPerformance: false,
 }
 
 const KEY = 'novelink.appearance'
@@ -66,6 +75,8 @@ export function parseAppearance(raw: string | null): Appearance {
     animate: bool(saved.animate, d.animate),
     glassHighlight: bool(saved.glassHighlight, d.glassHighlight),
     layeredShadow: bool(saved.layeredShadow, d.layeredShadow),
+    glassLevel: (GLASS_LEVELS as readonly unknown[]).includes(saved.glassLevel) ? (saved.glassLevel as GlassLevel) : d.glassLevel,
+    graphPerformance: bool(saved.graphPerformance, d.graphPerformance),
   }
 }
 
@@ -78,6 +89,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
     root.dataset.bg = state.mode
     const density = state.mode === 'none' ? 0 : state.density[state.mode]
     root.style.setProperty('--bgv', String(density / 100))
+    root.dataset.glass = state.glassLevel
     root.classList.toggle('fx-spec', state.glassHighlight)
     root.classList.toggle('fx-shadow', state.layeredShadow)
     root.classList.toggle('fx-spot', state.mode === 'contour' && state.spotlight)

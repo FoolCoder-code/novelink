@@ -9,6 +9,15 @@ export const MAX_ROW_GAP = 16
 /** The default gap, 10px: a 38px pitch. */
 export const DEFAULT_ROW_GAP = DEFAULT_ROW_PITCH - RANGE_BLOCK_PX
 
+export const MIN_FOLD_UNITS = 0
+export const MAX_FOLD_UNITS = 100
+export const DEFAULT_FOLD_UNITS = 3
+const FOLD_KEY = 'timelineFoldUnitsV1'
+
+export function isFoldUnits(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= MIN_FOLD_UNITS && value <= MAX_FOLD_UNITS
+}
+
 const KEY = 'timelineRowGapV4'
 /** Saved by the builds before this one as a row pitch. */
 const PITCH_KEY = 'timelineRowPitchV3'
@@ -69,7 +78,10 @@ export const useTimelineLayoutStore = defineStore('timelineLayout', () => {
   const toast = useToastStore()
   const rowGap = ref(DEFAULT_ROW_GAP)
   const rowPitch = computed(() => RANGE_BLOCK_PX + rowGap.value)
+  /** How many axis units past one screen on each side a lane may sit without events before it folds itself. */
+  const foldUnits = ref(DEFAULT_FOLD_UNITS)
   let chosen = false
+  let foldChosen = false
 
   /** Reads the newest key that is saved. A read that finishes after the user chose a gap leaves that gap in place. Old keys are read, never rewritten. */
   async function load() {
@@ -86,6 +98,23 @@ export const useTimelineLayoutStore = defineStore('timelineLayout', () => {
       saved = DEFAULT_ROW_GAP
     }
     if (!chosen) rowGap.value = saved
+    try {
+      const raw = await getSetting(FOLD_KEY)
+      const units: unknown = raw === null ? null : JSON.parse(raw)
+      if (!foldChosen && isFoldUnits(units)) foldUnits.value = units
+    } catch {
+      // keeps the default
+    }
+  }
+
+  async function setFoldUnits(value: number) {
+    foldChosen = true
+    foldUnits.value = value
+    try {
+      await setSetting(FOLD_KEY, JSON.stringify(value))
+    } catch (error) {
+      toast.pushError(error)
+    }
   }
 
   async function setRowGap(value: number) {
@@ -100,5 +129,5 @@ export const useTimelineLayoutStore = defineStore('timelineLayout', () => {
 
   void load()
 
-  return { rowGap, rowPitch, load, setRowGap }
+  return { rowGap, rowPitch, foldUnits, load, setRowGap, setFoldUnits }
 })

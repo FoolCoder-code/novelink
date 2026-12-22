@@ -1,3 +1,4 @@
+import { nameFinder } from '@/utils/names'
 import type { EntrySummary } from '@/api/summary'
 import type { DerivedAlias } from '@/api/timeline'
 import type { MentionRef } from './anchors'
@@ -39,9 +40,9 @@ export function aliasByKey(aliases: readonly DerivedAlias[], key: string): Deriv
 
 /** Stage one: entries whose name or handle contains the query. */
 export function entryItems(list: readonly EntrySummary[], query: string): PickItem[] {
-  const q = query.trim().toLowerCase()
+  const found = nameFinder(query)
   return list
-    .filter((s) => s.handle && (s.name.toLowerCase().includes(q) || s.handle.toLowerCase().includes(q)))
+    .filter((s) => s.handle && found(s.name, s.handle))
     .map(
       (s): PickItem => ({
         key: s.id,

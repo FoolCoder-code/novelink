@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Relation } from '@/api/timeline'
 import type { RelRow } from './relationRows'
-import { editedOnOtherPage, holdsNoAliases, isEditable, isGroupRow, isLocked, isOneWaySource } from './relationRules'
+import { editedOnOtherPage, holdsNoAliases, isEditable, isGroupRow, isLocked } from './relationRules'
 
 function rowWith(relation: Partial<Relation>, overrides: Partial<RelRow> = {}): RelRow {
   const full: Relation = { id: 'r1', sourceEntryId: 'me', targetEntryId: 'other', kind: '隸屬', createdAt: 1, bidirectional: false, aliasesEnabled: true, ...relation }
@@ -25,13 +25,6 @@ describe('relation row rules', () => {
     expect(isEditable(rowWith({}, { ownSide: 'target' }))).toBe(true)
     expect(isEditable(rowWith({}, { ownSide: null }))).toBe(false)
     expect(isEditable(rowWith({ origin: 'group' }, { ownSide: 'source', editable: false }))).toBe(false)
-  })
-
-  it('marks a one-way relation from this entry as a one-way source', () => {
-    expect(isOneWaySource(rowWith({ sourceEntryId: 'me' }), 'me')).toBe(true)
-    expect(isOneWaySource(rowWith({ sourceEntryId: 'me', bidirectional: true, aliasesEnabled: true }), 'me')).toBe(false)
-    expect(isOneWaySource(rowWith({ sourceEntryId: 'other' }), 'me')).toBe(false)
-    expect(isOneWaySource(rowWith({ sourceEntryId: 'me', origin: 'group' }), 'me')).toBe(false)
   })
 
   it('edits a value on the other page for a two-way relation or one this entry points from', () => {

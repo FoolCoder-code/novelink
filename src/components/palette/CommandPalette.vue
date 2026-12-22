@@ -6,6 +6,7 @@ import { listEntrySummaries } from '@/api/summary'
 import { listEntryAliases } from '@/api/world'
 import EntityShape from '@/components/db/EntityShape.vue'
 import { useEntryNavigation } from '@/composables/useEntryNavigation'
+import { useUndo } from '@/composables/useUndo'
 import { useVersionSwitch } from '@/composables/useVersionSwitch'
 import { useLabel } from '@/i18n/label'
 import { actionCommands, filterCommands, type PaletteContext, type PaletteSection } from '@/palette/commands'
@@ -60,6 +61,7 @@ const entrySearch = createEntrySearch(
   (error) => toast.pushError(error),
 )
 
+const runUndo = useUndo()
 const context = computed<PaletteContext>(() => ({
   scope: session.scope,
   hasSession: session.hasSession,
@@ -70,6 +72,7 @@ const context = computed<PaletteContext>(() => ({
     theme.choice = theme.choice === 'dark' ? 'light' : 'dark'
   },
   switchVersion: () => versionSwitch.switchTo(),
+  undo: runUndo,
 }))
 
 const entryRows = computed<Row[]>(() =>

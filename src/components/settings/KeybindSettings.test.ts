@@ -31,7 +31,7 @@ function press(element: Element, init: KeyboardEventInit) {
 }
 
 describe('KeybindSettings display', () => {
-  it('renders the Link picker card with three rows showing the defaults, and the Mention row last', () => {
+  it('renders the Link picker card with three rows showing the defaults, and the undo rows last', () => {
     const wrapper = mountCard()
     expect(wrapper.get('h2').text()).toBe('連結選單 Link picker')
     const names = wrapper.findAll('.nl-keybind__name').map((n) => n.text())
@@ -47,13 +47,16 @@ describe('KeybindSettings display', () => {
       '切換到第 4 頁 Switch to page 4',
       '切換到第 5 頁 Switch to page 5',
       '插入提及 Insert mention',
+      '復原 Undo',
+      '重做 Redo',
     ])
     expect([0, 1, 2].map((i) => rowValue(wrapper, i))).toEqual(['↓', '↑', 'Enter'])
   })
 
   it('renders a Timeline card whose rows show Alt and Shift by default', () => {
     const wrapper = mountCard()
-    expect(wrapper.findAll('h2').map((h) => h.text())).toEqual(['連結選單 Link picker', '時間軸 Timeline', '頁面切換 Page switch', '提及 Mention'])
+    expect(wrapper.findAll('h2').map((h) => h.text())).toEqual(['連結選單 Link picker', '時間軸 Timeline', '頁面切換 Page switch', '提及 Mention', '復原與重做 Undo and redo'])
+    expect([11, 12].map((i) => rowValue(wrapper, i))).toEqual(['Ctrl + Z', 'Ctrl + Shift + Z'])
     expect(rowValue(wrapper, 3)).toBe('Alt')
     expect(rowValue(wrapper, 4)).toBe('Shift')
   })
@@ -79,11 +82,11 @@ describe('KeybindSettings display', () => {
   it('gives each row a reset button named after the row and one reset-all action', () => {
     const wrapper = mountCard()
     const resets = wrapper.findAll('.nl-keybind__reset')
-    expect(resets).toHaveLength(12)
+    expect(resets).toHaveLength(14)
     expect(resets[0]!.attributes('aria-label')).toBe('向下移動 Move down 還原 Reset')
     expect(resets[3]!.attributes('aria-label')).toBe('時間軸拖曳:保留較細單位 Timeline drag: keep finer units 還原 Reset')
     expect(resets[4]!.attributes('aria-label')).toBe('時間軸建立:保留目前單位 Timeline create: keep current scale 還原 Reset')
-    expect(resets[11]!.text()).toBe('全部還原 Reset all')
+    expect(resets[13]!.text()).toBe('全部還原 Reset all')
   })
 
 })
@@ -185,7 +188,7 @@ describe('KeybindSettings reset', () => {
     await press(rowButton(wrapper, 0).element, { key: 'k' })
     await rowButton(wrapper, 1).trigger('click')
     await press(rowButton(wrapper, 1).element, { key: 'i' })
-    await wrapper.findAll('.nl-keybind__reset')[11]!.trigger('click')
+    await wrapper.findAll('.nl-keybind__reset')[13]!.trigger('click')
     await flushPromises()
     expect([0, 1, 2].map((i) => rowValue(wrapper, i))).toEqual(['↓', '↑', 'Enter'])
     expect(announcement(wrapper)).toContain('All reset.')

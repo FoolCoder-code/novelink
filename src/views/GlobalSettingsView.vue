@@ -16,6 +16,8 @@ import MentionStyleSwitch from '@/components/settings/MentionStyleSwitch.vue'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
 import SlotPresetsSettings from '@/components/settings/SlotPresetsSettings.vue'
 import SnapshotSettings from '@/components/settings/SnapshotSettings.vue'
+import GraphPerformanceSetting from '@/components/settings/GraphPerformanceSetting.vue'
+import TimelineFoldSetting from '@/components/settings/TimelineFoldSetting.vue'
 import TimelineRowGapSwitch from '@/components/settings/TimelineRowGapSwitch.vue'
 import ThemeSwitch from '@/components/settings/ThemeSwitch.vue'
 import { useLabel } from '@/i18n/label'
@@ -38,6 +40,21 @@ const tabs = computed<{ key: TabKey; text: string }[]>(() => [
   { key: 'about', text: label('關於', 'About') },
   { key: 'ai', text: 'AI' },
 ])
+
+/** Subpages of a tab, shown as a tree under it. Only the active tab expands. */
+const appearanceSubs = computed(() => [
+  { key: 'theme', text: label('主題與語言', 'Theme and language') },
+  { key: 'text', text: label('文字', 'Text') },
+  { key: 'background', text: label('背景與玻璃', 'Background and glass') },
+  { key: 'timeline', text: label('時間軸', 'Timeline') },
+  { key: 'graph', text: label('關係圖', 'Graph') },
+])
+const subs = computed(() => (active.value === 'appearance' ? appearanceSubs.value : []))
+const activeSub = computed(() => subs.value.find((sub) => sub.key === route.query.sub)?.key ?? subs.value[0]?.key)
+
+function selectSub(sub: string) {
+  return router.replace({ query: { ...route.query, tab: active.value, sub } })
+}
 
 const active = computed<TabKey>(() => tabs.value.find((tab) => tab.key === route.query.tab)?.key ?? 'general')
 
@@ -66,28 +83,40 @@ function onKeydown(event: KeyboardEvent, index: number) {
 
 <template>
   <section class="nl-settings">
-    <aside class="nl-settings__aside">
+    <aside class="nl-glass nl-glass--panel nl-settings__aside">
       <h2 class="nl-settings__nav-title">{{ label('全域設定', 'Global') }}</h2>
       <div ref="tablist" class="nl-settings__tabs" role="tablist" aria-orientation="vertical" :aria-label="label('全域設定分頁', 'Global settings tabs')">
-      <button
-        v-for="(tab, index) in tabs"
-        :id="`settings-tab-${tab.key}`"
-        :key="tab.key"
-        type="button"
-        role="tab"
-        class="nl-settings__tab"
-        :aria-selected="active === tab.key"
-        :aria-controls="`settings-panel-${tab.key}`"
-        :tabindex="active === tab.key ? 0 : -1"
-        @click="select(tab.key)"
-        @keydown="onKeydown($event, index)"
-      >
-        {{ tab.text }}
-      </button>
+      <template v-for="(tab, index) in tabs" :key="tab.key">
+        <button
+          :id="`settings-tab-${tab.key}`"
+          type="button"
+          role="tab"
+          class="nl-settings__tab"
+          :aria-selected="active === tab.key"
+          :aria-controls="`settings-panel-${tab.key}`"
+          :tabindex="active === tab.key ? 0 : -1"
+          @click="select(tab.key)"
+          @keydown="onKeydown($event, index)"
+        >
+          {{ tab.text }}
+        </button>
+        <div v-if="active === tab.key && subs.length" class="nl-settings__subs" role="group" :aria-label="tab.text">
+          <button
+            v-for="sub in subs"
+            :key="sub.key"
+            type="button"
+            class="nl-settings__tab nl-settings__sub"
+            :aria-current="activeSub === sub.key ? 'page' : undefined"
+            @click="selectSub(sub.key)"
+          >
+            {{ sub.text }}
+          </button>
+        </div>
+      </template>
       </div>
     </aside>
 
-    <main class="nl-settings__main">
+    <main class="nl-glass nl-glass--panel nl-settings__main">
       <h1 class="nl-settings__title">{{ label('全域設定', 'Global settings') }}</h1>
     <div
       id="settings-panel-general"
@@ -105,15 +134,29 @@ function onKeydown(event: KeyboardEvent, index: number) {
       tabindex="0"
       aria-labelledby="settings-tab-appearance"
     >
-      <ThemeSwitch />
-      <LanguageSwitch />
-      <MentionStyleSwitch />
-      <FontSizeSwitch />
-      <EditorFontSizeSwitch />
-      <BackgroundSettings />
-      <SettingsCard :title="label('時間軸', 'Timeline')" heading-id="settings-timeline">
-        <TimelineRowGapSwitch />
-      </SettingsCard>
+      <div v-show="activeSub === 'theme'">
+        <ThemeSwitch />
+        <LanguageSwitch />
+        <MentionStyleSwitch />
+      </div>
+      <div v-show="activeSub === 'text'">
+        <FontSizeSwitch />
+        <EditorFontSizeSwitch />
+      </div>
+      <div v-show="activeSub === 'background'">
+        <BackgroundSettings />
+      </div>
+      <div v-show="activeSub === 'timeline'">
+        <SettingsCard :title="label('時間軸', 'Timeline')" heading-id="settings-timeline">
+          <TimelineRowGapSwitch />
+          <TimelineFoldSetting />
+        </SettingsCard>
+      </div>
+      <div v-show="activeSub === 'graph'">
+        <SettingsCard :title="label('關係圖', 'Graph')" heading-id="settings-graph">
+          <GraphPerformanceSetting />
+        </SettingsCard>
+      </div>
     </div>
     <div
       id="settings-panel-editor"
@@ -188,7 +231,8 @@ function onKeydown(event: KeyboardEvent, index: number) {
   display: flex;
   height: 100%;
   min-height: 0;
-  background: var(--surface-1);
+  gap: var(--space-3);
+  padding: var(--space-3);
 }
 
 .nl-settings__aside {
@@ -196,8 +240,7 @@ function onKeydown(event: KeyboardEvent, index: number) {
   flex: none;
   flex-direction: column;
   width: 220px;
-  background: var(--surface-0);
-  border-right: 1px solid var(--border);
+  border-radius: var(--radius-lg);
 }
 
 .nl-settings__nav-title {
@@ -234,8 +277,23 @@ function onKeydown(event: KeyboardEvent, index: number) {
   color: var(--accent-text);
 }
 
+.nl-settings__subs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 4px 12px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+}
+
+.nl-settings__sub[aria-current='page'] {
+  background: var(--surface-1);
+  color: var(--ink);
+  font-weight: 600;
+}
+
 .nl-settings__tab:hover {
-  background: var(--surface-2);
+  background: var(--surface-1);
 }
 
 .nl-settings__main {
@@ -243,7 +301,8 @@ function onKeydown(event: KeyboardEvent, index: number) {
   flex: 1;
   min-width: 0;
   overflow: auto;
-  padding: 24px 32px;
+  padding: 20px 28px;
+  border-radius: var(--radius-lg);
 }
 
 .nl-settings__title {

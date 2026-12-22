@@ -1,3 +1,4 @@
+import { compareNames } from '@/utils/names'
 import type { RelRow } from './relationRows'
 
 export interface RowGroup {
@@ -11,9 +12,9 @@ type NameOf = (id: string) => string
 
 // Target order keeps rows with the same counterpart adjacent: name, then id, then kind.
 function compareBy(sortKey: string, nameOf: NameOf): (a: RelRow, b: RelRow) => number {
-  const byKind = (a: RelRow, b: RelRow) => a.relation.kind.localeCompare(b.relation.kind, 'zh-Hant')
+  const byKind = (a: RelRow, b: RelRow) => compareNames(a.relation.kind, b.relation.kind)
   const byTarget = (a: RelRow, b: RelRow) =>
-    nameOf(a.otherId).localeCompare(nameOf(b.otherId), 'zh-Hant') || a.otherId.localeCompare(b.otherId) || byKind(a, b)
+    compareNames(nameOf(a.otherId), nameOf(b.otherId)) || a.otherId.localeCompare(b.otherId) || byKind(a, b)
   switch (sortKey) {
     case 'kind':
       return byKind

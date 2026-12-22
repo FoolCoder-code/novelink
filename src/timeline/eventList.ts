@@ -1,3 +1,4 @@
+import { nameFinder } from '@/utils/names'
 import type { EffectiveEvent, Lane } from '@/api/timeline'
 import { sortEvents } from './list'
 import { originOf, type TimelineOrigin } from './origin'
@@ -57,14 +58,14 @@ export function filterEvents(
   lanes: Lane[],
   projectScope: boolean,
 ): EffectiveEvent[] {
-  const text = query.text.trim().toLowerCase()
+  const found = nameFinder(query.text)
   return items.filter((item) => {
     if (query.calendar !== 'all' && calendarOf(item) !== query.calendar) return false
     if (query.lane !== 'all' && laneKeyOf(item.event.laneId, lanes) !== query.lane) return false
     if (query.source !== 'all' && originKeyOf(item, projectScope) !== query.source) return false
     if (query.schedule === 'scheduled' && item.event.start === null) return false
     if (query.schedule === 'unscheduled' && item.event.start !== null) return false
-    return text === '' || item.event.title.toLowerCase().includes(text)
+    return found(item.event.title)
   })
 }
 

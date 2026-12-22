@@ -9,6 +9,7 @@ import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
+import { deleteNote } from '@/stores/undo'
 
 /** Actions for the type sidebar's context menu and its Delete button. Group types are group-owned, so a project cannot delete them. */
 export function useTypeMenu() {
@@ -89,7 +90,7 @@ export function useTypeMenu() {
     }
     const ok = await confirm.ask({
       title: label('刪除類型', 'Delete type'),
-      text: label(`刪除「${name}」後無法復原，其欄位設計也會一併移除。`, `Deleting "${name}" cannot be undone. Its slots go with it.`),
+      text: label(`刪除「${name}」？其欄位設計也會一併移除。${deleteNote().zh}`, `Delete "${name}"? Its slots go with it. ${deleteNote().en}`),
       confirmLabel: label('刪除', 'Delete'),
       danger: true,
     })

@@ -17,6 +17,7 @@ import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
+import { deleteNote } from '@/stores/undo'
 
 export type EntryMenuEntry = Pick<EntrySummary, 'id' | 'typeId' | 'handle' | 'name' | 'source'>
 
@@ -48,7 +49,7 @@ export function useEntryMenu() {
     const name = entry.name || label('條目', 'entry')
     const ok = await confirm.ask({
       title: label('刪除條目', 'Delete entry'),
-      text: label(`刪除「${name}」後無法復原，關係、事件與出現紀錄也會一併移除，未儲存的變更會遺失。`, 'Deleting cannot be undone.'),
+      text: label(`刪除「${name}」？關係、事件與出現紀錄也會一併移除，未儲存的變更會遺失。${deleteNote().zh}`, `Delete "${name}"? ${deleteNote().en}`),
       confirmLabel: label('刪除', 'Delete'),
       danger: true,
     })
@@ -93,8 +94,14 @@ export function useEntryMenu() {
     return label('群組條目不能在專案中刪除，請到群組視窗', 'Group entries cannot be deleted from a project')
   }
 
-  function toProjectWarning(preview: EntryMovePreview): string {
-    const lines: string[] = []
+  // The move also writes the group file, which undo cannot reverse, so the history is cleared for good.
+  function moveWarning(preview: EntryMovePreview): string {
+    const lines = [
+      label(
+        '專案的復原歷史會清空，先前的操作都不能再復原，把條目搬回來也不會恢復。',
+        'The undo history of this project will be cleared. Moving the entry back does not restore it.',
+      ),
+    ]
     if (preview.affectsGroupRelations) {
       const n = preview.relationsMoved
       lines.push(label(`${n} 條關係會變成只在此專案可見，其他專案看不到。`, `${n} relations will become visible only in this project.`))
@@ -127,15 +134,9 @@ export function useEntryMenu() {
       toast.push(preview.blockedReason, 'error')
       return
     }
-    if (direction === 'toProject' && (preview.affectsGroupRelations || preview.groupEventLinks > 0)) {
-      const ok = await confirm.ask({
-        title: label('移到專案', 'Move to project'),
-        text: toProjectWarning(preview),
-        confirmLabel: label('移到專案', 'Move'),
-        danger: true,
-      })
-      if (!ok) return
-    }
+    const title = direction === 'toGroup' ? label('移到群組', 'Move to group') : label('移到專案', 'Move to project')
+    const ok = await confirm.ask({ title, text: moveWarning(preview), confirmLabel: title, danger: true })
+    if (!ok) return
     const wasOpen = router.currentRoute.value.params.entryId === entry.id
     if (wasOpen && !(await leaveEntryPage(entry))) return
 

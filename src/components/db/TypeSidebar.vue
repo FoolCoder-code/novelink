@@ -284,8 +284,10 @@ function deleteActive() {
   min-height: 0;
   overflow: auto;
 }
+/* The column may be narrower than a long name, which then shortens instead of widening every row. */
 .dbs__list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   margin: 0;
   padding: 0;

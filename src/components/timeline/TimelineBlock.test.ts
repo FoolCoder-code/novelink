@@ -84,6 +84,86 @@ describe('TimelineBlock', () => {
     wrapper.unmount()
   })
 
+  describe('folding', () => {
+    const far: EventDate = { year: 2400, month: 3, day: 5, hour: null }
+    const lane2: Lane = { ...lane, id: 'l2', name: 'Far', sort: 1 }
+    async function mountFar(props: Parameters<typeof mountBlock>[0] = {}) {
+      const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(600)
+      const wrapper = mountBlock({ events: [ev('a', 'Near', day, 'l1'), ev('b', 'Far one', far, 'l2')], lanes: [lane, lane2], ...props })
+      await nextTick()
+      await nextTick()
+      width.mockRestore()
+      return wrapper
+    }
+    const foldButton = (w: ReturnType<typeof mountBlock>, name: string) => w.findAll('.tlv__fold').find((b) => b.attributes('aria-label')?.includes(name))!
+
+    it('folds a lane whose events all lie beyond one screen and the set units, and keeps the lane with events in reach open', async () => {
+      const wrapper = await mountFar()
+      expect(foldButton(wrapper, 'Far').attributes('aria-expanded')).toBe('false')
+      expect(foldButton(wrapper, 'Main').attributes('aria-expanded')).toBe('true')
+      expect(wrapper.find('.tlv__folded').text()).toBe('已折疊 · 1 個事件 Folded · 1 events')
+      expect(wrapper.find('[data-lane-key="l2"]').exists()).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('lets the user open an auto-folded lane and fold an open one', async () => {
+      const wrapper = await mountFar()
+      await foldButton(wrapper, 'Far').trigger('click')
+      expect(wrapper.find('[data-lane-key="l2"]').exists()).toBe(true)
+      await foldButton(wrapper, 'Main').trigger('click')
+      expect(wrapper.find('[data-lane-key="l1"]').exists()).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('folds a whole calendar block when none of its lanes has an event in reach, and opens it again on request', async () => {
+      const wrapper = await mountFar({ events: [ev('b', 'Far one', far, 'l2'), ev('a', 'Near', day, 'l1')].slice(0, 2), calendarName: 'Moon', viewStart: 3000 })
+      expect(wrapper.find('.tlv__scroll').exists()).toBe(false)
+      expect(wrapper.find('.tlv__folded-block').text()).toContain('Moon')
+      await wrapper.find('.tlv__folded-block .tlv__fold').trigger('click')
+      expect(wrapper.find('.tlv__scroll').exists()).toBe(true)
+      wrapper.unmount()
+    })
+
+    it('with nothing selected, the skip buttons pick the nearest event off screen on each side, on any lane', async () => {
+      const mid: EventDate = { year: 2200, month: 1, day: 1, hour: null }
+      const wrapper = await mountFar({ events: [ev('a', 'Left', day, 'l1'), ev('b', 'Right', far, 'l2'), ev('m', 'Mid', mid, 'l1')], viewStart: 2150 })
+      const buttons = wrapper.findAll('.tlv__nav button')
+      const previous = buttons.find((b) => b.attributes('aria-label')?.includes('左側'))!
+      const next = buttons.find((b) => b.attributes('aria-label')?.includes('右側'))!
+      expect(previous.attributes('disabled')).toBeUndefined()
+      await previous.trigger('click')
+      await next.trigger('click')
+      expect(wrapper.emitted('select')!.map((e) => (e[0] as EffectiveEvent).event.id)).toEqual(['a', 'm'])
+      wrapper.unmount()
+    })
+
+    it('opens every folded lane while an unscheduled chip is dragged, so each is a drop target', async () => {
+      const wrapper = await mountFar({ events: [ev('a', 'Near', day, 'l1'), ev('b', 'Far one', far, 'l2'), ev('u', 'Loose', null, null)] })
+      expect(wrapper.find('[data-lane-key="l2"]').exists()).toBe(false)
+      const chip = wrapper.find('.tlv__tray-list button')
+      const fire = (type: string, x: number) => chip.element.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, clientY: 0, button: 0 }))
+      ;(chip.element as HTMLElement).setPointerCapture = () => {}
+      fire('pointerdown', 0)
+      fire('pointermove', 60)
+      await nextTick()
+      expect(wrapper.find('[data-lane-key="l2"]').exists()).toBe(true)
+      wrapper.unmount()
+    })
+
+    it('sizes a lane by the rows its events in reach need, not by the rows it has far away', async () => {
+      const events = [ev('a', 'Near', day, 'l1'), ev('x', 'X', far, 'l1'), ev('y', 'Y', far, 'l1'), ev('z', 'Z', far, 'l1')]
+      const wrapper = await mountFar({ events, lanes: [lane] })
+      expect(wrapper.find('[data-lane-key="l1"]').attributes('style')).toContain('height: 74px')
+      wrapper.unmount()
+    })
+
+    it('keeps the lane of the selected event open', async () => {
+      const wrapper = await mountFar({ selectedId: 'b', hasSelection: true })
+      expect(wrapper.find('[data-lane-key="l2"]').exists()).toBe(true)
+      wrapper.unmount()
+    })
+  })
+
   it('moves the name outside a range too short to hold it', () => {
     const range = ev('r', '一個很長很長的事件名稱', day, 'l1')
     range.event.end = { year: 2024, month: 3, day: 6, hour: null }

@@ -16,6 +16,7 @@ import {
   getEntriesFirstAppearance,
   getEntryFirstAppearance,
   getManuscriptWordCounts,
+  getManuscriptLastEdits,
   getSceneAppearances,
   getScenesMentioning,
   moveManuscriptNode,
@@ -65,6 +66,7 @@ const cases: [string, () => Promise<unknown>, unknown[]][] = [
   ],
   ['getManuscriptBookWordCount', () => getManuscriptBookWordCount(), ['manuscript_book_word_count']],
   ['getManuscriptWordCounts', () => getManuscriptWordCounts(), ['manuscript_word_counts']],
+  ['getManuscriptLastEdits', () => getManuscriptLastEdits(), ['manuscript_last_edits']],
   [
     'replaceMentions',
     () => replaceMentions('s', [{ entryId: 'e', aliasId: null, position: 3 }]),

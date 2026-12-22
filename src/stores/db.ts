@@ -1,3 +1,4 @@
+import { nameFinder } from '@/utils/names'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { isIpcError } from '@/api/ipc'
@@ -176,9 +177,9 @@ export const useDbStore = defineStore('db', () => {
         if (gen !== generation) return []
         searchCache.set(key, list)
       }
-      const q = query.trim().toLowerCase()
-      const picked = q
-        ? list.filter((s) => s.name.toLowerCase().includes(q))
+      const found = nameFinder(query)
+      const picked = query.trim()
+        ? list.filter((s) => found(s.name, s.handle))
         : list.slice(0, EMPTY_QUERY_LIMIT)
       const refs = picked.map((s) => ({ id: s.id, name: s.name, typeId: s.typeId, handle: s.handle }))
       for (const r of refs) {

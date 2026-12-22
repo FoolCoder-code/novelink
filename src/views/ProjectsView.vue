@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { compareNames, nameFinder } from '@/utils/names'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ArrowUpDown, ChevronDown, Columns2, FolderOpen, List, ListFilter } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
@@ -230,11 +231,10 @@ onBeforeUnmount(() => {
 })
 
 function visible(list: ProjectRecord[]): ProjectRecord[] {
-  const q = query.value.trim().toLowerCase()
-  const matched = q ? list.filter((p) => p.name.toLowerCase().includes(q)) : list
-  return [...matched].sort((a, b) =>
+  const found = nameFinder(query.value)
+  return list.filter((p) => found(p.name)).sort((a, b) =>
     sort.value === 'name'
-      ? a.name.localeCompare(b.name, 'zh-Hant')
+      ? compareNames(a.name, b.name)
       : b.lastOpened - a.lastOpened,
   )
 }

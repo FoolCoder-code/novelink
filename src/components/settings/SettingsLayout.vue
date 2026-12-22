@@ -18,7 +18,7 @@ const label = useLabel()
 
 <template>
   <div class="nl-settings-layout">
-    <aside class="nl-settings-layout__aside">
+    <aside class="nl-glass nl-glass--panel nl-settings-layout__aside">
       <h2 class="nl-settings-layout__nav-title">{{ navTitle }}</h2>
       <nav :aria-label="navTitle" class="nl-settings-layout__nav">
         <ul class="nl-settings-layout__list">
@@ -34,7 +34,7 @@ const label = useLabel()
       </div>
     </aside>
 
-    <main class="nl-settings-layout__main">
+    <main class="nl-glass nl-glass--panel nl-settings-layout__main">
       <header class="nl-settings-layout__head">
         <h1 class="nl-settings-layout__title">{{ title }}</h1>
         <div class="nl-settings-layout__actions">
@@ -51,7 +51,8 @@ const label = useLabel()
   display: flex;
   height: 100%;
   min-height: 0;
-  background: var(--surface-1);
+  gap: var(--space-3);
+  padding: var(--space-3);
 }
 
 .nl-settings-layout__aside {
@@ -59,8 +60,7 @@ const label = useLabel()
   flex: none;
   flex-direction: column;
   width: 220px;
-  background: var(--surface-0);
-  border-right: 1px solid var(--border);
+  border-radius: var(--radius-lg);
 }
 
 .nl-settings-layout__nav-title {
@@ -98,7 +98,7 @@ const label = useLabel()
 }
 
 .nl-settings-layout__link:hover {
-  background: var(--surface-2);
+  background: var(--surface-1);
 }
 
 .nl-settings-layout__foot {
@@ -112,7 +112,8 @@ const label = useLabel()
   flex: 1;
   min-width: 0;
   overflow: auto;
-  padding: 24px 32px;
+  padding: 20px 28px;
+  border-radius: var(--radius-lg);
 }
 
 .nl-settings-layout__head {

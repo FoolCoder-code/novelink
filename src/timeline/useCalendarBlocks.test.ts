@@ -72,7 +72,7 @@ describe('calendarBlocks', () => {
       [item('a', 'lunar')],
       [GREGORIAN, LUNAR, ALPHA],
     )
-    expect(blocks.map((b) => b.id)).toEqual(['gregorian', 'alpha', 'lunar'])
+    expect(blocks.map((b) => b.id)).toEqual(['gregorian', 'lunar', 'alpha'])
   })
 
   it('keeps the Gregorian block even when nothing is on it', () => {

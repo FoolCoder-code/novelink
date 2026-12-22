@@ -151,7 +151,8 @@ function openInDb() {
 .nl-aside {
   display: flex;
   flex-direction: column;
-  min-height: 100%;
+  /* Fills the panel under its close bar. */
+  flex: 1 0 auto;
 }
 
 .nl-aside > * + * {

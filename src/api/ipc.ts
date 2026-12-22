@@ -12,6 +12,7 @@ export type IpcErrorCode =
   | 'notGroup'
   | 'groupFolderNested'
   | 'groupHasData'
+  | 'groupInUse'
 
 export interface IpcError {
   code: IpcErrorCode

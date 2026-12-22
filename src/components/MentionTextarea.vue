@@ -455,7 +455,7 @@ onBeforeUnmount(() => {
     <div
       v-if="menu"
       ref="menuEl"
-      class="mt-menu"
+      class="nl-glass nl-glass--over-text mt-menu"
       role="dialog"
       :aria-label="menu.title"
       :style="pickerStyle"
@@ -573,10 +573,7 @@ onBeforeUnmount(() => {
   padding: 4px;
   overflow-y: auto;
   list-style: none;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  box-shadow: var(--shadow-sm);
 }
 .mt-menu { width: 260px; }
 .mt-menu__title { margin: 4px 8px; color: var(--ink); font-size: 13px; font-weight: 600; }

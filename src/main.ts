@@ -15,10 +15,11 @@ import './styles/glass.css'
 import './styles/base.css'
 
 async function start() {
-  // Dev-only visual harness: `?mock` in a browser with no Tauri runtime. Stripped from production builds.
+  // Dev-only visual harness: on in a browser with no Tauri runtime, or by `?mock`. Stripped from production builds.
   if (import.meta.env.DEV) {
     const { installDevMock } = await import('./dev/mock/install')
-    installDevMock(location.search)
+    const inBrowser = !('__TAURI_INTERNALS__' in window)
+    installDevMock(inBrowser ? `?mock&${location.search.slice(1)}` : location.search)
   }
   const pinia = createPinia()
   const app = createApp(App).use(pinia).use(router)

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { compareNames, nameFinder } from '@/utils/names'
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ArrowDown, Plus } from 'lucide-vue-next'
@@ -156,15 +157,13 @@ function compare(key: SortKey): (a: EntrySummary, b: EntrySummary) => number {
     case 'created':
       return (a, b) => b.createdAt - a.createdAt
     default:
-      return (a, b) => a.name.localeCompare(b.name, 'zh-Hant')
+      return (a, b) => compareNames(a.name, b.name)
   }
 }
 
-// The summary carries only the primary alias, so search matches names only.
 const visible = computed(() => {
-  const q = query.value.trim().toLowerCase()
-  const matched = q ? all.value.filter((s) => s.name.toLowerCase().includes(q)) : all.value
-  return [...matched].sort(compare(sortKey.value))
+  const found = nameFinder(query.value)
+  return all.value.filter((s) => found(s.name, s.handle)).sort(compare(sortKey.value))
 })
 
 const groups = computed<Group[]>(() => {

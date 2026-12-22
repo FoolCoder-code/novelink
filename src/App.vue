@@ -9,10 +9,11 @@ import IconTip from '@/components/IconTip.vue'
 import SidebarFoot from '@/components/shell/SidebarFoot.vue'
 import StatusMessage from '@/components/StatusMessage.vue'
 import { useKeybindShortcut, useShortcut } from '@/composables/useShortcut'
+import { useUndo } from '@/composables/useUndo'
 import { setPickerKeyMap } from '@/mention/pickerKeys'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
-import { type KeybindAction, PAGE_SWITCH_ACTIONS, type PageSwitchAction, useKeybindsStore } from '@/stores/keybinds'
+import { type KeybindAction, PAGE_SWITCH_ACTIONS, type PageSwitchAction, UNDO_ACTIONS, useKeybindsStore } from '@/stores/keybinds'
 import { useConfirmStore } from '@/stores/confirm'
 import { useInspectorStore } from '@/stores/inspector'
 import { usePageStatusStore } from '@/stores/pageStatus'
@@ -20,6 +21,7 @@ import { usePaletteStore } from '@/stores/palette'
 import { useSessionStore } from '@/stores/session'
 import { useSettingsStore } from '@/stores/settings'
 import { useTypeHealthStore } from '@/stores/typeHealth'
+import { useUndoStore } from '@/stores/undo'
 import { currentNavId, navigationFor } from '@/shell/navigation'
 
 const route = useRoute()
@@ -34,6 +36,8 @@ const confirm = useConfirmStore()
 const typeHealth = useTypeHealthStore()
 const pageStatus = usePageStatusStore()
 const inspector = useInspectorStore()
+const undo = useUndoStore()
+const runUndo = useUndo()
 
 onMounted(() => {
   void settings.load()
@@ -82,11 +86,25 @@ function navigate(id: string) {
 /** Ctrl+1 to Ctrl+5 follow the nav rail; a confirmation keeps its own keys. */
 function switchPage(action: KeybindAction, event: KeyboardEvent) {
   const item = nav.value.top[PAGE_SWITCH_ACTIONS.indexOf(action as PageSwitchAction)]
-  if (!item || dirty.confirmOpen || confirm.request) return
+  if (!item || dirty.confirmOpen || confirm.request || palette.isOpen) return
   event.preventDefault()
   navigate(item.id)
 }
 
+// Each action on the project's data belongs to the page it was made on, so undo can go back there.
+watch([() => route.fullPath, () => session.info?.id], () => undo.visit(route.fullPath), { immediate: true })
+
+const TEXT_FIELD = 'textarea, [contenteditable="true"], input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"])'
+
+/** A text field undoes its own text. Everywhere else the key takes back the last action on the data. */
+function onUndoKey(action: KeybindAction, event: KeyboardEvent) {
+  if (event.target instanceof Element && event.target.closest(TEXT_FIELD)) return
+  if (dirty.confirmOpen || confirm.request || palette.isOpen) return
+  event.preventDefault()
+  if (!event.repeat) void runUndo(action === 'redo')
+}
+
+useKeybindShortcut(UNDO_ACTIONS, onUndoKey)
 useShortcut('mod+k', openPalette)
 useKeybindShortcut(PAGE_SWITCH_ACTIONS, switchPage)
 </script>
@@ -110,7 +128,7 @@ useKeybindShortcut(PAGE_SWITCH_ACTIONS, switchPage)
     @search="openPalette"
     @close-inspector="inspector.close()"
   >
-    <RouterView />
+    <RouterView :key="undo.generation" />
     <template v-if="versionSwitchPages.includes(current)" #sidebar-foot>
       <SidebarFoot />
     </template>

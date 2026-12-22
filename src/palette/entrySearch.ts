@@ -1,3 +1,5 @@
+import { nameFinder } from '@/utils/names'
+
 export interface EntryRow {
   id: string
   name: string
@@ -57,7 +59,7 @@ export function createEntrySearch(source: EntrySearchSource, onError: (error: un
     const current = ++latest
     const query = rawQuery.trim()
     if (query === '') return []
-    const needle = query.toLowerCase()
+    const found = nameFinder(query)
 
     const named = await source.nameMatches(query)
     if (current !== latest) return null
@@ -78,7 +80,7 @@ export function createEntrySearch(source: EntrySearchSource, onError: (error: un
 
     others.forEach((entry, index) => {
       const alias = aliasTexts[index]
-      if (alias && alias.toLowerCase().includes(needle)) hits.push({ ...entry, matchedAlias: alias })
+      if (alias && found(alias)) hits.push({ ...entry, matchedAlias: alias })
     })
     return hits.slice(0, MAX_HITS)
   }

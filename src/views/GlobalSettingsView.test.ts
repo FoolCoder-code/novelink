@@ -142,6 +142,19 @@ describe('GlobalSettingsView tab contents', () => {
     expect(card.findAll('[role="radio"]')).toHaveLength(4)
   })
 
+  it('splits Appearance into subpages, one visible at a time, in a tree under the tab', async () => {
+    const { wrapper } = await mountView('?tab=appearance')
+    const subs = wrapper.findAll('.nl-settings__sub')
+    expect(subs.map((sub) => sub.text())).toHaveLength(5)
+    expect(subs[0]!.attributes('aria-current')).toBe('page')
+    expect(wrapper.get('#settings-timeline').isVisible()).toBe(false)
+
+    await subs[3]!.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.nl-settings__sub')[3]!.attributes('aria-current')).toBe('page')
+    expect(wrapper.get('#settings-timeline').isVisible()).toBe(true)
+  })
+
   it('shows the Appearance title once, in the tab', async () => {
     const { wrapper } = await mountView('?tab=appearance')
     const appearance = wrapper.get('#settings-panel-appearance')

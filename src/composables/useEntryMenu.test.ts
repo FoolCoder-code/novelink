@@ -361,19 +361,30 @@ describe('useEntryMenu move', () => {
     expect(ask).not.toHaveBeenCalled()
   })
 
-  it('moves an own entry to the group without a dialog and refreshes', async () => {
+  it('warns that the undo history is cleared, then moves an own entry to the group and refreshes', async () => {
     const { api, db, confirm, toast } = await setup('/db/char', projectInfo)
-    const ask = vi.spyOn(confirm, 'ask')
+    const ask = vi.spyOn(confirm, 'ask').mockResolvedValue(true)
     const refresh = vi.spyOn(db, 'refresh').mockResolvedValue()
     await itemOf(own, api, 'move').run()
-    expect(ask).not.toHaveBeenCalled()
+    expect(ask).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ title: '移到群組 Move to group', text: expect.stringContaining('復原歷史會清空'), danger: true }),
+    )
     expect(moveEntryToGroup).toHaveBeenCalledWith('e-own')
     expect(refresh).toHaveBeenCalled()
     expect(toast.current).toMatchObject({ kind: 'success', text: '已移到群組 Moved to group' })
   })
 
+  it('stays on the open entry and moves nothing when the warning is declined', async () => {
+    const { api, confirm } = await setup('/db/char/e-own', projectInfo)
+    vi.spyOn(confirm, 'ask').mockResolvedValue(false)
+    await itemOf(own, api, 'move').run()
+    expect(moveEntryToGroup).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.path).toBe('/db/char/e-own')
+  })
+
   it('returns to the entry page after moving the open entry', async () => {
-    const { api, db } = await setup('/db/char/e-own', projectInfo)
+    const { api, db, confirm } = await setup('/db/char/e-own', projectInfo)
+    vi.spyOn(confirm, 'ask').mockResolvedValue(true)
     vi.spyOn(db, 'refresh').mockResolvedValue()
     await itemOf(own, api, 'move').run()
     expect(moveEntryToGroup).toHaveBeenCalledWith('e-own')
@@ -381,7 +392,8 @@ describe('useEntryMenu move', () => {
   })
 
   it('does not move the open entry when the unsaved-changes guard blocks leaving', async () => {
-    const { api } = await setup('/db/char/e-own', projectInfo)
+    const { api, confirm } = await setup('/db/char/e-own', projectInfo)
+    vi.spyOn(confirm, 'ask').mockResolvedValue(true)
     const unguard = router.beforeEach((to) => (to.path === '/db/char' ? false : true))
     await itemOf(own, api, 'move').run()
     unguard()
@@ -398,21 +410,23 @@ describe('useEntryMenu move', () => {
     await itemOf(group, api, 'move').run()
     expect(ask).toHaveBeenCalledWith(
       expect.objectContaining({
-        confirmLabel: '移到專案 Move',
+        confirmLabel: '移到專案 Move to project',
         text: expect.stringContaining('2 條關係'),
       }),
     )
     expect(ask).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('1 個群組事件') }))
+    expect(ask).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('復原歷史會清空') }))
     expect(moveEntryToProject).toHaveBeenCalledWith('e-group', true)
   })
 
-  it('moves to the project without a dialog when nothing is affected', async () => {
+  it('warns only about the undo history when moving to the project affects nothing else', async () => {
     vi.mocked(previewEntryMove).mockResolvedValue(preview({ direction: 'toProject' }))
     const { api, db, confirm, toast } = await setup('/db/char', projectInfo)
-    const ask = vi.spyOn(confirm, 'ask')
+    const ask = vi.spyOn(confirm, 'ask').mockResolvedValue(true)
     vi.spyOn(db, 'refresh').mockResolvedValue()
     await itemOf(group, api, 'move').run()
-    expect(ask).not.toHaveBeenCalled()
+    expect(ask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: expect.stringContaining('復原歷史會清空') }))
+    expect(ask).not.toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('條關係') }))
     expect(moveEntryToProject).toHaveBeenCalledWith('e-group', true)
     expect(toast.current).toMatchObject({ kind: 'success', text: '已移到專案 Moved to project' })
   })
@@ -428,7 +442,8 @@ describe('useEntryMenu move', () => {
   it('reports a failed move in one message and reloads the lists', async () => {
     const message = '條目正在移動中 The entry is already being moved'
     vi.mocked(moveEntryToGroup).mockRejectedValue({ code: 'invalid', message })
-    const { api, db, toast } = await setup('/db/char/e-own', projectInfo)
+    const { api, db, confirm, toast } = await setup('/db/char/e-own', projectInfo)
+    vi.spyOn(confirm, 'ask').mockResolvedValue(true)
     const refresh = vi.spyOn(db, 'refresh').mockResolvedValue()
     await itemOf(own, api, 'move').run()
     expect(refresh).toHaveBeenCalled()

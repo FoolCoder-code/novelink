@@ -27,6 +27,7 @@ const parts = computed(() => {
 </template>
 
 <style scoped>
-.tlo { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--accent-text); }
+/* The hidden text is placed against this box. Without it, a long list of them stretches the whole page. */
+.tlo { position: relative; display: inline-flex; align-items: center; gap: var(--space-1); color: var(--accent-text); }
 .tlo__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 </style>

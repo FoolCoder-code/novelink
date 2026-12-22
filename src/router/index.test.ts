@@ -87,6 +87,19 @@ describe('app router', () => {
     expect(router.currentRoute.value.path).toBe('/overview')
   })
 
+  it('sends an unknown path to the overview, or to the group home in a group window', async () => {
+    withSession(projectSession)
+    const project = createAppRouter(createMemoryHistory())
+    await project.push('/settings')
+    expect(project.currentRoute.value.path).toBe('/overview')
+
+    setActivePinia(createPinia())
+    withSession(groupSession)
+    const group = createAppRouter(createMemoryHistory())
+    await group.push('/no/such/page')
+    expect(group.currentRoute.value.path).toBe('/group/overview')
+  })
+
   it('resolves every nav target in both scopes', () => {
     const router = createAppRouter(createMemoryHistory())
     for (const item of allItems()) {

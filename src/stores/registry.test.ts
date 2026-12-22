@@ -103,6 +103,13 @@ describe('registry store', () => {
     useToastStore().clear()
   })
 
+  it('tells the user to close the window when the group is open', async () => {
+    vi.mocked(deleteRegistryGroup).mockRejectedValue({ code: 'groupInUse', message: '' })
+    await useRegistryStore().deleteGroup('g1')
+    expect(useToastStore().current?.text).toContain('關閉')
+    useToastStore().clear()
+  })
+
   it('keeps the error and skips reload when a mutation fails', async () => {
     vi.mocked(archiveRegistryProject).mockRejectedValue({ code: 'notFound', message: '找不到專案' })
     const store = useRegistryStore()

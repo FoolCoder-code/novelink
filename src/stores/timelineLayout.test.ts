@@ -67,6 +67,30 @@ describe('old gap migration', () => {
   })
 })
 
+describe('fold units', () => {
+  it('starts at 3 and reads the saved count', async () => {
+    vi.mocked(getSetting).mockImplementation(async (key) => (key === 'timelineFoldUnitsV1' ? '7' : null))
+    const store = useTimelineLayoutStore()
+    expect(store.foldUnits).toBe(3)
+    await store.load()
+    expect(store.foldUnits).toBe(7)
+  })
+
+  it('ignores a saved count that is not a whole number in range', async () => {
+    vi.mocked(getSetting).mockImplementation(async (key) => (key === 'timelineFoldUnitsV1' ? '101' : null))
+    const store = useTimelineLayoutStore()
+    await store.load()
+    expect(store.foldUnits).toBe(3)
+  })
+
+  it('saves a chosen count', async () => {
+    const store = useTimelineLayoutStore()
+    await store.setFoldUnits(12)
+    expect(store.foldUnits).toBe(12)
+    expect(setSetting).toHaveBeenCalledWith('timelineFoldUnitsV1', '12')
+  })
+})
+
 describe('useTimelineLayoutStore', () => {
   it('starts at the 10px gap, which is the 38px pitch, and reads the saved gap from app.db', async () => {
     vi.mocked(getSetting).mockResolvedValue('12')

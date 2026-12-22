@@ -126,20 +126,21 @@ onUnmounted(() => {
 }
 .eh__top {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
-  justify-content: space-between;
   gap: 16px;
 }
-.eh__title { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+/* In a narrow panel the buttons take a row of their own, so the title keeps readable lines. */
+.eh__title { flex: 1 1 260px; display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .eh__crumb { margin: 0; font-size: 12px; line-height: 16px; color: var(--ink-muted); }
 .eh__name { display: flex; align-items: center; gap: 10px; }
-.eh__h1 { margin: 0; font-size: 22px; line-height: 30px; font-weight: 600; color: var(--ink); }
+.eh__h1 { min-width: 0; margin: 0; font-size: 22px; line-height: 30px; font-weight: 600; color: var(--ink); }
 .eh__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .eh__mention { font-family: var(--font-mono); font-size: 11px; line-height: 16px; color: var(--ink-muted); }
 .eh__mark { font-size: 12px; line-height: 16px; color: var(--ink-muted); }
 .eh__hint { font-size: 12px; line-height: 16px; color: var(--ink-muted); }
 .eh__conflict { font-size: 12px; line-height: 16px; color: var(--danger); }
-.eh__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; }
+.eh__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; margin-left: auto; }
 .eh__copied { font-size: 12px; line-height: 16px; color: var(--ink-muted); }
 .eh__danger { color: var(--danger); }
 .eh__tabs { display: flex; gap: 20px; }

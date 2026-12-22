@@ -19,7 +19,7 @@ import ViewBar, { type ViewBarOption } from '@/components/db/ViewBar.vue'
 import CalendarSelect from '@/components/timeline/CalendarSelect.vue'
 import LaneAppearancePicker from '@/components/timeline/LaneAppearancePicker.vue'
 import LaneMenu, { type LaneOption } from '@/components/timeline/LaneMenu.vue'
-import TimelineBlock, { laneKeyOf } from '@/components/timeline/TimelineBlock.vue'
+import TimelineBlock from '@/components/timeline/TimelineBlock.vue'
 import TimelineLegend from '@/components/timeline/TimelineLegend.vue'
 import TimelineEventForm, { type EventFormMode } from '@/components/timeline/TimelineEventForm.vue'
 import TimelineEventSidebar from '@/components/timeline/TimelineEventSidebar.vue'
@@ -53,7 +53,8 @@ import { useEventLinksStore } from '@/stores/eventLinks'
 import { useSessionStore } from '@/stores/session'
 import { useTimelineSyncStore } from '@/stores/timelineSync'
 import { useToastStore } from '@/stores/toast'
-import { NONE_LANE } from '@/timeline/useDragController'
+import { deleteNote, usePageReload } from '@/stores/undo'
+import { NO_LANE, laneKeyOf } from '@/timeline/eventList'
 import { useKeyboardMove } from '@/timeline/useKeyboardMove'
 import { useLaneEditor } from '@/timeline/useLaneEditor'
 import { useSpanSave, writeOverrides } from '@/timeline/useSpanSave'
@@ -205,11 +206,11 @@ useInspectorPanel(
 
 const laneOptions = computed<LaneOption[]>(() => [
   ...lanes.value.map((lane) => ({ key: lane.id, name: lane.name, origin: lane.origin, shape: lane.shape, color: lane.color })),
-  { key: NONE_LANE, name: label('未分軌', 'No lane'), origin: 'none', shape: 'circle', color: null },
+  { key: NO_LANE, name: label('未分軌', 'No lane'), origin: 'none', shape: 'circle', color: null },
 ])
 const listItems = computed(() =>
   sortEvents(
-    events.value.filter((e) => !hiddenLanes.value.includes(laneKeyOf(lanes.value, e.event.laneId))),
+    events.value.filter((e) => !hiddenLanes.value.includes(laneKeyOf(e.event.laneId, lanes.value))),
     sort.value,
   ),
 )
@@ -428,7 +429,7 @@ async function removeSelected() {
   if (!item || item.source !== 'own') return
   const ok = await confirm.ask({
     title: labelNow('刪除事件', 'Delete event'),
-    text: labelNow(`刪除「${item.event.title}」？此操作無法復原。`, `Delete "${item.event.title}"? This cannot be undone.`),
+    text: labelNow(`刪除「${item.event.title}」？${deleteNote().zh}`, `Delete "${item.event.title}"? ${deleteNote().en}`),
     confirmLabel: labelNow('刪除', 'Delete'),
     danger: true,
   })
@@ -533,6 +534,7 @@ async function loadCalendars(): Promise<void> {
 onMounted(async () => {
   await Promise.all([loadEvents(), loadPeople(), loadCalendars(), syncPrefs.load(scopeId.value)])
 })
+usePageReload(() => Promise.all([afterWrite(true), loadPeople()]))
 onBeforeUnmount(() => {
   document.body.classList.remove('tlv-resizing')
 })
@@ -739,7 +741,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .tlv { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 0; }
 .tlv__head { border-bottom: 1px solid var(--border); }
-.tlv__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-3) var(--space-4); }
+.tlv__bar { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-3) var(--space-4); }
 .tlv__bar > .nl-btn { flex: none; }
 /* Every control in the bar is one height; the pills hold their inner buttons inside it. */
 .tlv__bar .tlv__scale, .tlv__bar .tlv__zoom, .tlv__bar .tlv__sync, .tlv__bar > .nl-btn,

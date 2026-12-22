@@ -205,6 +205,8 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
       ...timelineRoutes(),
       ...graphRoutes(),
       ...stubRoutes(),
+      // An unknown path lands on the overview; the guard below sends a group or a closed session to its own home.
+      { path: '/:pathMatch(.*)*', redirect: '/overview' },
     ],
   })
 

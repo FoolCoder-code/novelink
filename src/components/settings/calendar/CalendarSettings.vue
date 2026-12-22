@@ -7,6 +7,7 @@ import { useCalendarStore } from '@/stores/calendar'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
 import { useToastStore } from '@/stores/toast'
+import { deleteNote } from '@/stores/undo'
 import SettingsCard from '../SettingsCard.vue'
 import RulesetCard from './RulesetCard.vue'
 import RulesetEditor from './RulesetEditor.vue'
@@ -121,7 +122,7 @@ watch(dirty, (isDirty) => (isDirty ? guard.markDirty() : guard.markClean()))
 async function remove(ruleset: EffectiveRuleset) {
   const ok = await confirm.ask({
     title: label('刪除曆法？', 'Delete ruleset?'),
-    text: label(`「${ruleset.name}」刪除後無法復原。`, `"${ruleset.name}" cannot be restored after it is deleted.`),
+    text: label(`刪除「${ruleset.name}」？${deleteNote().zh}`, `Delete "${ruleset.name}"? ${deleteNote().en}`),
     confirmLabel: label('刪除', 'Delete'),
     danger: true,
   })

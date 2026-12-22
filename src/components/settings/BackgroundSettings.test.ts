@@ -13,7 +13,7 @@ beforeEach(() => {
 it('switches the background mode and shows that mode\'s own options', async () => {
   const wrapper = mount(BackgroundSettings)
   expect(wrapper.text()).toContain('Dot size')
-  const radios = wrapper.findAll('[role="radio"]')
+  const radios = wrapper.findAll('.nl-bg__modes [role="radio"]')
   expect(radios).toHaveLength(4)
   await radios[2]!.trigger('click')
   expect(useAppearanceStore().state.mode).toBe('contour')
@@ -35,4 +35,13 @@ it('hides density and motion for "none" but keeps the glass effects', async () =
   expect(wrapper.find('#bg-animate').exists()).toBe(false)
   await wrapper.get('#bg-highlight').trigger('click')
   expect(useAppearanceStore().state.glassHighlight).toBe(true)
+})
+
+it('sets the glass level and puts it on the page root', async () => {
+  const wrapper = mount(BackgroundSettings)
+  const levels = wrapper.findAll('[aria-labelledby="bg-glass-level"] [role="radio"]')
+  expect(levels).toHaveLength(3)
+  await levels[2]!.trigger('click')
+  expect(useAppearanceStore().state.glassLevel).toBe('solid')
+  expect(document.documentElement.dataset.glass).toBe('solid')
 })

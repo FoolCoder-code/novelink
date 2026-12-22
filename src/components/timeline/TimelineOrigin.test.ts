@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -7,6 +8,11 @@ import TimelineLegend from './TimelineLegend.vue'
 beforeEach(() => setActivePinia(createPinia()))
 
 describe('TimelineOrigin', () => {
+  it('anchors its hidden text, so a long list cannot stretch the page', () => {
+    const css = readFileSync('src/components/timeline/TimelineOrigin.vue', 'utf8')
+    expect(css).toMatch(/\.tlo \{[^}]*position: relative/)
+  })
+
   it('names each origin for assistive tech and the tooltip', () => {
     for (const [origin, text] of [
       ['overridden', '覆寫'],

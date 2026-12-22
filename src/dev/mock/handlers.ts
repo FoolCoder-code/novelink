@@ -3,7 +3,7 @@ import type { Shape } from '@/db/entityVisual'
 import type { Event, EventDate, EventInput, Lane, Relation, RelationEnds } from '@/api/timeline'
 import type { Appearance, FirstAppearance, ManuscriptNode, WordCounts } from '@/api/manuscript'
 import type { EffectiveRuleset, RulesetInput } from '@/api/calendar'
-import type { GraphData, GraphSettingsPatch, GraphSettings } from '@/api/graph'
+import type { GraphData, GraphPosition, GraphSettingsPatch, GraphSettings } from '@/api/graph'
 import { PROJECT_GENERAL_EMPTY, type ProjectGeneralPatch } from '@/api/projectGeneral'
 import { PROJECT_META_EMPTY, type ProjectMetaPatch } from '@/api/projectMeta'
 import { GROUP_SETTINGS_EMPTY, type GroupSettings, type GroupSettingsPatch } from '@/api/groupSettings'
@@ -13,11 +13,11 @@ import type { IdRef, IdResolution, Resolution } from '@/api/mention'
 import type { EffectiveEntry, EntryType, Slot, TypeHealth } from '@/api/world'
 import { validateDatetime, type DateTimeParts, type Ruleset } from '@/db/calendar'
 import { buildSampleWorld, sceneOrder, type SampleWorld } from './fixtures'
-import { viewOf, withOverlayReads } from './overlay'
+import { overlayOf, viewOf, withOverlayReads } from './overlay'
 import { entryRelationsInherit, entryRelationsInherited, entryRelationsRestore, entryRelationsRestorePreview, relationAliasAdd, relationAliasDelete, relationAliasRename, relationDelete, relationSetAliasesEnabled } from './inherit'
 import { entryNameOverrideClear, entryNameOverrideSet, eventOverridesApply } from './overrides'
 import { eventLinkCreate, eventLinkDelete, eventLinkList } from './eventLinks'
-import { snapshotCreate, snapshotGet, snapshotList, snapshotRestore } from './snapshots'
+import { manuscriptSetBody, snapshotCreate, snapshotGet, snapshotList, snapshotRestore } from './snapshots'
 
 export type Args = Record<string, unknown>
 export type Handler = (args: Args, world: SampleWorld) => unknown
@@ -36,6 +36,31 @@ export const UNSUPPORTED: Record<string, string> = {
 
 function arg<T>(args: Args, key: string): T {
   return args[key] as T
+}
+
+const POSITIONS_KEY = 'novelink.mock.graphPositions'
+
+/** Like the real database, saved positions outlive a reload. They override the sample layout per entry. */
+function readSavedPositions(): GraphPosition[] {
+  try {
+    const raw = localStorage.getItem(POSITIONS_KEY)
+    return raw ? (JSON.parse(raw) as GraphPosition[]) : []
+  } catch {
+    return []
+  }
+}
+
+function writeSavedPositions(positions: GraphPosition[]): void {
+  try {
+    localStorage.setItem(POSITIONS_KEY, JSON.stringify(positions))
+  } catch {
+    /* storage can be blocked: positions then last until the next reload */
+  }
+}
+
+function storedPositions(sample: GraphPosition[]): GraphPosition[] {
+  const saved = new Map(readSavedPositions().map((p) => [p.entryId, p]))
+  return [...sample.filter((p) => !saved.has(p.entryId)), ...saved.values()]
 }
 
 function notFound(what: string): MockIpcError {
@@ -528,7 +553,12 @@ const BASE_HANDLERS: Record<string, Handler> = {
   lane_delete: () => undefined,
   lanes_reorder: () => undefined,
 
-  manuscript_set_body: () => undefined,
+  manuscript_set_body: manuscriptSetBody,
+  manuscript_last_edits: (_args, world) => {
+    const edits: Record<string, number> = {}
+    for (const row of overlayOf(world).snapshots) edits[row.sceneId] = Math.max(edits[row.sceneId] ?? 0, row.createdAt)
+    return edits
+  },
   manuscript_word_count: (args, world) => rollup(world, arg<string>(args, 'id')),
   manuscript_book_word_count: (_args, world) => rollup(world, null),
   manuscript_word_counts: (_args, world) =>
@@ -591,10 +621,17 @@ const BASE_HANDLERS: Record<string, Handler> = {
   calendar_validate: (args, world) =>
     validateDatetime(requireRuleset(world, arg<string>(args, 'rulesetId')), arg<DateTimeParts>(args, 'parts')),
 
+  // The browser harness keeps no history. Undo is tested in Rust and in the real window.
+  undo_run: () => null,
+  undo_page_set: () => undefined,
   graph_data: (_args, world) => graphData(world),
-  graph_positions_get: (_args, world) => world.graphPositions,
-  graph_positions_set: () => undefined,
-  graph_positions_clear: () => undefined,
+  graph_positions_get: (_args, world) => storedPositions(world.graphPositions),
+  graph_positions_set: (args) => {
+    const saved = new Map(readSavedPositions().map((p) => [p.entryId, p]))
+    for (const p of arg<GraphPosition[]>(args, 'positions')) saved.set(p.entryId, p)
+    writeSavedPositions([...saved.values()])
+  },
+  graph_positions_clear: () => writeSavedPositions([]),
   group_settings_get: () => groupSettings,
   group_settings_set: (args) => {
     groupSettings = { ...groupSettings, ...arg<GroupSettingsPatch>(args, 'patch') }

@@ -1,4 +1,4 @@
-import { ArrowLeftRight, SunMoon } from 'lucide-vue-next'
+import { ArrowLeftRight, Redo2, SunMoon, Undo2 } from 'lucide-vue-next'
 import type { Component } from 'vue'
 import { navigationFor, type NavScope } from '@/shell/navigation'
 
@@ -15,6 +15,7 @@ export interface PaletteContext {
   navigate: (path: string) => unknown
   toggleTheme: () => void
   switchVersion: () => unknown
+  undo: (redo: boolean) => unknown
 }
 
 export interface PaletteCommand {
@@ -72,9 +73,30 @@ const switchVersion: PaletteCommand = {
   run: (context) => context.switchVersion(),
 }
 
+const undoCommands: PaletteCommand[] = [
+  {
+    id: 'undo',
+    section: 'actions',
+    label: (translate) => translate('復原上一個操作', 'Undo the last action'),
+    keywords: ['undo', '復原', '還原'],
+    icon: Undo2,
+    available: (context) => context.hasSession && context.scope === 'project',
+    run: (context) => context.undo(false),
+  },
+  {
+    id: 'redo',
+    section: 'actions',
+    label: (translate) => translate('重做', 'Redo'),
+    keywords: ['redo', '重做'],
+    icon: Redo2,
+    available: (context) => context.hasSession && context.scope === 'project',
+    run: (context) => context.undo(true),
+  },
+]
+
 /** Every action command for a scope, in display order. Add new commands here. */
 export function actionCommands(scope: NavScope): PaletteCommand[] {
-  return [...navCommands(scope), toggleTheme, switchVersion]
+  return [...navCommands(scope), ...undoCommands, toggleTheme, switchVersion]
 }
 
 /** Available commands whose label or keywords contain the query. An empty query keeps them all. */

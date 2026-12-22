@@ -104,7 +104,7 @@ describe('CommandPalette shell', () => {
   it('shows only the actions section for an empty query, with no empty entries header', async () => {
     await setup()
     expect(headings()).toEqual(['動作'])
-    expect(optionTexts()).toHaveLength(8)
+    expect(optionTexts()).toHaveLength(10)
   })
 
   it('keeps focus in the input and stops Tab from leaving the dialog', async () => {
@@ -132,11 +132,11 @@ describe('CommandPalette keyboard', () => {
     await input.trigger('keydown', { key: 'ArrowDown' })
     expect(input.attributes('aria-activedescendant')).toBe('nl-palette-option-1')
     await input.trigger('keydown', { key: 'End' })
-    expect(input.attributes('aria-activedescendant')).toBe('nl-palette-option-7')
+    expect(input.attributes('aria-activedescendant')).toBe('nl-palette-option-9')
     await input.trigger('keydown', { key: 'ArrowDown' })
     expect(input.attributes('aria-activedescendant')).toBe('nl-palette-option-0')
     await input.trigger('keydown', { key: 'ArrowUp' })
-    expect(input.attributes('aria-activedescendant')).toBe('nl-palette-option-7')
+    expect(input.attributes('aria-activedescendant')).toBe('nl-palette-option-9')
     await input.trigger('keydown', { key: 'Home' })
     expect(input.attributes('aria-activedescendant')).toBe('nl-palette-option-0')
     expect(wrapper!.findAll('[aria-selected="true"]')).toHaveLength(1)

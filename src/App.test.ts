@@ -9,6 +9,8 @@ import { useKeybindsStore } from '@/stores/keybinds'
 import { getTypeHealth } from '@/api/world'
 import { useDbStore } from '@/stores/db'
 import { useConfirmStore } from '@/stores/confirm'
+import { usePaletteStore } from '@/stores/palette'
+import { useUndoStore } from '@/stores/undo'
 import { useDirtyStore } from '@/stores/dirty'
 import { useInspectorStore } from '@/stores/inspector'
 import { usePageStatusStore } from '@/stores/pageStatus'
@@ -222,6 +224,14 @@ describe('App page switch keybinds', () => {
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/group/overview'))
   })
 
+  it('does not switch behind the open command palette', async () => {
+    const { router } = await mountAt('/overview', projectSession)
+    usePaletteStore().open()
+    await pressCtrl('3')
+    expect(router.currentRoute.value.path).toBe('/overview')
+    usePaletteStore().close()
+  })
+
   it('does not switch while a confirmation is open', async () => {
     const { router } = await mountAt('/overview', projectSession)
     const asked = useConfirmStore().ask({ title: 'T', text: 'X', confirmLabel: 'OK', danger: false })
@@ -231,6 +241,45 @@ describe('App page switch keybinds', () => {
     await asked
     await pressCtrl('3')
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/db'))
+  })
+})
+
+describe('App undo keys', () => {
+  const press = (init: KeyboardEventInit, target: EventTarget = window) => {
+    const event = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true, ...init })
+    target.dispatchEvent(event)
+    return event
+  }
+
+  it('undoes with Ctrl+Z and redoes with Ctrl+Shift+Z', async () => {
+    await mountAt('/overview', projectSession)
+    const run = vi.spyOn(useUndoStore(), 'run').mockResolvedValue()
+    expect(press({}).defaultPrevented).toBe(true)
+    press({ key: 'Z', shiftKey: true })
+    press({ repeat: true })
+    expect(run.mock.calls.map(([redo]) => redo)).toEqual([false, true])
+  })
+
+  it('leaves a text field its own undo, and waits while the palette or a confirmation is open', async () => {
+    await mountAt('/overview', projectSession)
+    const run = vi.spyOn(useUndoStore(), 'run').mockResolvedValue()
+    const area = document.createElement('textarea')
+    const box = Object.assign(document.createElement('input'), { type: 'checkbox' })
+    document.body.append(area, box)
+    expect(press({}, area).defaultPrevented).toBe(false)
+    expect(run).not.toHaveBeenCalled()
+    press({}, box)
+    expect(run).toHaveBeenCalledTimes(1)
+    usePaletteStore().open()
+    press({})
+    usePaletteStore().close()
+    const asked = useConfirmStore().ask({ title: 'T', text: 'X', confirmLabel: 'OK', danger: false })
+    press({})
+    expect(run).toHaveBeenCalledTimes(1)
+    useConfirmStore().answer(false)
+    await asked
+    area.remove()
+    box.remove()
   })
 })
 

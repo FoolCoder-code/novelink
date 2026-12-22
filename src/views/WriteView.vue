@@ -26,6 +26,7 @@ import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
 import { usePageStatusStore } from '@/stores/pageStatus'
 import { useToastStore } from '@/stores/toast'
+import { deleteNote, usePageReload } from '@/stores/undo'
 import { formatCount } from '@/utils/manuscriptText'
 import type { TextCounts } from '@/write/wordCount'
 
@@ -194,6 +195,12 @@ onMounted(() => {
   void refresh()
 })
 
+// An undone or redone action may take the open scene away.
+usePageReload(async () => {
+  await refresh()
+  if (sceneId.value !== null && !byId.value.has(sceneId.value)) await router.replace('/write')
+})
+
 // Same creation menu as the tree header, so the empty state offers the same options.
 function openTreeCreate(event: MouseEvent) {
   tree.value?.openCreateMenu(event.currentTarget as HTMLElement)
@@ -230,8 +237,8 @@ async function remove(id: string) {
   const ok = await confirm.ask({
     title: label('刪除', 'Delete'),
     text: label(
-      `刪除「${node.title}」及其下所有內容？此操作無法復原。`,
-      `Delete "${node.title}" and everything under it? This cannot be undone.`,
+      `刪除「${node.title}」及其下所有內容？${deleteNote().zh}`,
+      `Delete "${node.title}" and everything under it? ${deleteNote().en}`,
     ),
     confirmLabel: label('刪除', 'Delete'),
     danger: true,
@@ -368,6 +375,7 @@ async function move(id: string, delta: number) {
 
 <style scoped>
 .nl-write {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -410,6 +418,7 @@ async function move(id: string, delta: number) {
 }
 
 .nl-write__tools {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -419,7 +428,7 @@ async function move(id: string, delta: number) {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 48px 24px;
+  padding: 48px 24px 72px;
 }
 
 .nl-write__hint {
@@ -478,6 +487,10 @@ async function move(id: string, delta: number) {
 .nl-write__sep {
   margin-right: 6px;
   color: var(--ink-disabled);
+}
+
+.nl-write .nl-seg__item {
+  white-space: nowrap;
 }
 
 .nl-write .nl-seg__item:focus-visible {

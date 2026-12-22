@@ -37,6 +37,14 @@ const cards = computed<{ heading: string; title: string; rows: { action: Keybind
     title: label('提及', 'Mention'),
     rows: [{ action: 'mentionInsert', name: label('插入提及', 'Insert mention') }],
   },
+  {
+    heading: 'settings-keybinds-undo',
+    title: label('復原與重做', 'Undo and redo'),
+    rows: [
+      { action: 'undo', name: label('復原', 'Undo') },
+      { action: 'redo', name: label('重做', 'Redo') },
+    ],
+  },
 ])
 
 function startCapture(action: KeybindAction) {

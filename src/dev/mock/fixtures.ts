@@ -420,6 +420,8 @@ function eventEntriesFor(scope: WorldScope): EventEntry[] {
     updatedAt: NOW - 3_600_000,
     ...extra,
   })
+  const day = (year: number, month: number, d: number): EventDate => ({ year, month, day: d, hour: null })
+  const span = (start: EventDate, end: EventDate): Partial<EventEntry> => ({ when: { start, end, precision: 'day', rulesetId: null } })
   const warehouseDay = { year: 417, month: 3, day: 14, hour: null }
   const warehouseHour = { year: 417, month: 3, day: 14, hour: 23 }
   return [
@@ -459,20 +461,25 @@ function eventEntriesFor(scope: WorldScope): EventEntry[] {
           ? undefined
           : { start: warehouseHour, end: null, precision: 'hour' },
     }),
-    base('ev-arrive', '抵達灰港', 'ln-tide', { year: 416, month: 11, day: 2, hour: null }, {
+    base('ev-arrive', '抵達灰港', 'ln-tide', day(416, 11, 2), {
+      ...span(day(416, 11, 2), day(416, 11, 20)),
       participants: ['e-linmo'],
     }),
-    base('ev-hire', '受雇商會', 'ln-tide', { year: 416, month: 12, day: 1, hour: null }, {
+    base('ev-hire', '受雇商會', 'ln-tide', day(416, 12, 1), {
+      ...span(day(416, 12, 1), day(416, 12, 15)),
       participants: ['e-linmo', 'e-hgs'],
     }),
-    base('ev-clash', '與海關署衝突', 'ln-main', { year: 417, month: 3, day: 2, hour: null }, {
+    base('ev-clash', '與海關署衝突', 'ln-main', day(417, 3, 2), {
+      ...span(day(417, 3, 2), day(417, 3, 5)),
       participants: ['e-customs', 'e-hgs'],
     }),
-    base('ev-tariff', '關稅調整', 'ln-main', { year: 417, month: 2, day: 28, hour: null }, {
+    base('ev-tariff', '關稅調整', 'ln-main', day(417, 2, 28), {
+      ...span(day(417, 2, 28), day(417, 3, 10)),
       participants: ['e-customs'],
       source: scope === 'group' ? 'own' : 'group',
     }),
-    base('ev-guild', '加入公會', 'ln-group', { year: 417, month: 1, day: 20, hour: null }, {
+    base('ev-guild', '加入公會', 'ln-group', day(417, 1, 20), {
+      ...span(day(417, 1, 20), day(417, 2, 1)),
       participants: ['e-shenzhou'],
     }),
     base('ev-lamp', '舊燈塔的火', null, null, { place: 'e-lighthouse' }),

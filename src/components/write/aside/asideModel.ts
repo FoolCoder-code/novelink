@@ -1,3 +1,4 @@
+import { compareNames } from '@/utils/names'
 import type { Appearance } from '@/api/manuscript'
 import type { EffectiveType } from '@/api/world'
 import { CLOSE, OPEN, splitSegments } from '@/db/mentionToken'
@@ -41,7 +42,7 @@ export function firstLine(text: string): string {
 export function sortRows(rows: readonly Appearance[], sort: CountSort): Appearance[] {
   const direction = sort === 'count-desc' ? -1 : 1
   return [...rows].sort(
-    (a, b) => direction * (a.count - b.count) || (a.name ?? '').localeCompare(b.name ?? ''),
+    (a, b) => direction * (a.count - b.count) || compareNames(a.name ?? '', b.name ?? ''),
   )
 }
 

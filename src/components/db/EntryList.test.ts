@@ -298,10 +298,10 @@ describe('EntryList handle', () => {
     expect(tip.textContent).toMatch(/提及 \d+ 次/)
   })
 
-  it('keeps name search matching names only', async () => {
+  it('finds an entry by its handle, as the graph and the mention list do', async () => {
     const { wrapper } = await setup('/db/t-char', { summaries: [entry('e1', '林默', { handle: 'lin-mo' })] })
     await wrapper.find('input[type="search"]').setValue('lin-mo')
-    expect(wrapper.findAll('.el__row')).toHaveLength(0)
+    expect(wrapper.findAll('.el__row')).toHaveLength(1)
   })
 })
 

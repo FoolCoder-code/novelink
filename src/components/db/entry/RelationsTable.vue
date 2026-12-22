@@ -26,7 +26,7 @@ import { useDbStore } from '@/stores/db'
 import { useToastStore } from '@/stores/toast'
 import OriginBadge from '@/components/OriginBadge.vue'
 import { aliasMention, buildRelRows, otherOf, type RelRow } from './relationRows'
-import { editedOnOtherPage, isEditable, isGroupRow, isLocked, isOneWaySource } from './relationRules'
+import { editedOnOtherPage, isEditable, isGroupRow, isLocked } from './relationRules'
 import { countCounterparts, groupRows } from './relationGroups'
 import { useKindSuggest } from './useKindSuggest'
 import AliasList from './AliasList.vue'
@@ -103,6 +103,15 @@ function isListExpanded(row: RelRow, side: ListSide): boolean {
 
 function toggleList(row: RelRow, side: ListSide) {
   expandedLists[listKey(row, side)] = !isListExpanded(row, side)
+}
+
+// A side with no names and nothing to do there takes no space.
+function showsOwnNames(row: RelRow): boolean {
+  return isEditable(row) || row.ownValues.length > 0
+}
+
+function showsOtherNames(row: RelRow): boolean {
+  return editedOnOtherPage(row, props.entryId) || row.otherValues.length > 0
 }
 
 const kinds = ref<string[]>([])
@@ -349,20 +358,19 @@ watch(
           <th scope="col">{{ label('關係', 'Relation') }}</th>
           <th scope="col" class="rt__two-way">{{ label('雙向', 'Two-way') }}</th>
           <th scope="col" class="rt__aliases-col">{{ label('稱呼', 'Aliases') }}</th>
-          <th scope="col" class="rt__names-col">{{ label('對方對此條目的稱呼', 'Their names for this') }}</th>
-          <th scope="col" class="rt__names-col">{{ label('此條目對對方的稱呼', 'Names here for them') }}</th>
+          <th scope="col" class="rt__names-col">{{ label('雙方的稱呼', 'Names for each other') }}</th>
           <th scope="col" class="rt__actions-col"><span class="rt__sr">{{ label('操作', 'Actions') }}</span></th>
         </tr>
       </thead>
       <tbody v-if="rows.length === 0">
         <tr>
-          <td colspan="6" class="nl-help">{{ label('尚無關係', 'No relations yet') }}</td>
+          <td colspan="5" class="nl-help">{{ label('尚無關係', 'No relations yet') }}</td>
         </tr>
       </tbody>
       <template v-else>
       <tbody v-for="group in groups" :key="group.key">
         <tr v-if="group.counterpartId">
-          <th scope="rowgroup" colspan="6" class="rt__group">
+          <th scope="rowgroup" colspan="5" class="rt__group">
             <span class="rt__party">
               <EntityShape
                 :shape="typeOf(group.counterpartId)?.entryType.shape ?? 'circle'"
@@ -375,7 +383,7 @@ watch(
           </th>
         </tr>
         <tr v-else-if="group.label">
-          <th scope="rowgroup" colspan="6" class="rt__group">{{ group.label }}</th>
+          <th scope="rowgroup" colspan="5" class="rt__group">{{ group.label }}</th>
         </tr>
         <tr v-for="row in group.items" :key="row.relation.id">
           <td>
@@ -391,6 +399,7 @@ watch(
                   <RouterLink
                     v-if="names[row.otherId]"
                     :to="entryPath(names[row.otherId].typeId, row.otherId)"
+                    :title="nameOf(row.otherId)"
                   >{{ nameOf(row.otherId) }}</RouterLink>
                   <span v-else>{{ nameOf(row.otherId) }}</span>
                   <span v-if="sameCounterpartCount(row) > 1" class="rt__dup">×{{ sameCounterpartCount(row) }}</span>
@@ -442,48 +451,49 @@ watch(
             <span v-if="!row.relation.aliasesEnabled" class="nl-help rt__aliases-off">
               {{ label('稱呼已停用', 'Aliases are off') }}
             </span>
-            <AliasList
-              :values="row.ownValues"
-              :expanded="isListExpanded(row, 'own')"
-              :editable="isEditable(row)"
-              :list-id="listDomId(row, 'own')"
-              :list-label="label('對方對此條目的稱呼', 'Their names for this')"
-              :mention-of="(alias, i) => mentionFor(row, alias, i)"
-              @toggle="toggleList(row, 'own')"
-              @rename="renameAlias"
-              @remove="removeAlias"
-              @copy="copyMention"
-            >
-              <template v-if="isEditable(row)" #add>
-                <RelationAliasForm
-                  :model-value="aliasDrafts[row.relation.id]"
-                  :invalid="invalid === aliasField(row)"
-                  @update:model-value="aliasDrafts[row.relation.id] = $event"
-                  @edit="invalid = null"
-                  @submit="addAlias(row)"
-                />
-              </template>
-            </AliasList>
-            <span v-if="isOneWaySource(row, entryId)" class="nl-help">
-              {{ label('稱呼請在被指向的條目頁面設定', 'Set names on the pointed-at entry') }}
-            </span>
-          </td>
-          <td class="rt__names-cell" :class="{ 'rt__names--off': !row.relation.aliasesEnabled }">
-            <AliasList
-              :values="row.otherValues"
-              :expanded="isListExpanded(row, 'other')"
-              :editable="false"
-              :list-id="listDomId(row, 'other')"
-              :list-label="label('此條目對對方的稱呼', 'Names here for them')"
-              :mention-of="(alias, i) => mentionFor(row, alias, i)"
-              @toggle="toggleList(row, 'other')"
-              @copy="copyMention"
-            />
-            <RouterLink
-              v-if="names[row.otherId] && editedOnOtherPage(row, entryId)"
-              class="nl-btn nl-btn--secondary nl-btn--xs rt__hint"
-              :to="entryPath(names[row.otherId].typeId, row.otherId)"
-            >{{ label('到對方頁面設定', 'Set on their page') }}</RouterLink>
+            <div v-if="showsOwnNames(row)" class="rt__side rt__side--own">
+              <span class="rt__side-label">{{ label('對方對此條目的稱呼', 'Their names for this') }}</span>
+              <AliasList
+                :values="row.ownValues"
+                :expanded="isListExpanded(row, 'own')"
+                :editable="isEditable(row)"
+                :list-id="listDomId(row, 'own')"
+                :list-label="label('對方對此條目的稱呼', 'Their names for this')"
+                :mention-of="(alias, i) => mentionFor(row, alias, i)"
+                @toggle="toggleList(row, 'own')"
+                @rename="renameAlias"
+                @remove="removeAlias"
+                @copy="copyMention"
+              >
+                <template v-if="isEditable(row)" #add>
+                  <RelationAliasForm
+                    :model-value="aliasDrafts[row.relation.id]"
+                    :invalid="invalid === aliasField(row)"
+                    @update:model-value="aliasDrafts[row.relation.id] = $event"
+                    @edit="invalid = null"
+                    @submit="addAlias(row)"
+                  />
+                </template>
+              </AliasList>
+            </div>
+            <div v-if="showsOtherNames(row)" class="rt__side rt__side--other">
+              <span class="rt__side-label">{{ label('此條目對對方的稱呼', 'Names here for them') }}</span>
+              <AliasList
+                :values="row.otherValues"
+                :expanded="isListExpanded(row, 'other')"
+                :editable="false"
+                :list-id="listDomId(row, 'other')"
+                :list-label="label('此條目對對方的稱呼', 'Names here for them')"
+                :mention-of="(alias, i) => mentionFor(row, alias, i)"
+                @toggle="toggleList(row, 'other')"
+                @copy="copyMention"
+              />
+              <RouterLink
+                v-if="names[row.otherId] && editedOnOtherPage(row, entryId)"
+                class="nl-btn nl-btn--secondary nl-btn--xs rt__hint"
+                :to="entryPath(names[row.otherId].typeId, row.otherId)"
+              >{{ label('到對方頁面設定', 'Set on their page') }}</RouterLink>
+            </div>
           </td>
           <td class="rt__actions-cell">
             <button
@@ -526,6 +536,7 @@ watch(
 <style>
 .rt {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   width: 100%;
   min-width: 0;
@@ -549,6 +560,8 @@ watch(
   white-space: nowrap;
 }
 .rt__scroll {
+  /* Anchors the hidden text in the rows, so it scrolls with the table. */
+  position: relative;
   max-width: 100%;
   overflow-x: auto;
 }
@@ -578,6 +591,15 @@ watch(
 }
 .rt__names-cell {
   min-width: 12em;
+}
+.rt__side + .rt__side {
+  margin-top: 8px;
+}
+.rt__side-label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--ink-muted);
+  font-size: 12px;
 }
 .rt__names--off {
   color: var(--ink-muted);
@@ -621,6 +643,18 @@ watch(
   width: 1%;
   white-space: nowrap;
 }
+/* The row's buttons stay at the right edge while a wide table scrolls under them. */
+.rt__table td.rt__actions-cell {
+  position: sticky;
+  right: 0;
+  background: var(--surface-1);
+  box-shadow: -1px 0 0 var(--border-strong);
+}
+/* The question sits above its buttons, so asking does not widen the table. */
+.rt__confirm > span {
+  display: block;
+  margin-bottom: 4px;
+}
 .rt__group {
   padding-top: 12px;
   color: var(--ink);
@@ -629,6 +663,7 @@ watch(
 }
 .rt__count,
 .rt__dup {
+  flex: none;
   color: var(--ink-muted);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -649,7 +684,14 @@ watch(
   align-items: center;
   gap: 6px;
   min-width: 0;
+  max-width: 16em;
   white-space: nowrap;
+}
+/* A long name shortens. Its row keeps the buttons in view. */
+.rt__party a,
+.rt__party > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .rt__party a {
   color: var(--accent-text);

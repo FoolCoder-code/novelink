@@ -553,12 +553,13 @@ describe('RelationsTable two-way', () => {
     expect(pushError).toHaveBeenCalledWith({ code: 'invalid', message: '不能改為雙向' })
   })
 
-  it('leaves the own block without a form on a one-way relation from this entry', async () => {
+  it('shows only the other side, with its page link, on a one-way relation from this entry', async () => {
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '隸屬')!
     expect(aliasForm(row).exists()).toBe(false)
     expect(row.find('input[aria-label^="重新命名"]').exists()).toBe(false)
-    expect(row.text()).toContain('稱呼請在被指向的條目頁面設定')
+    expect(row.find('.rt__side--own').exists()).toBe(false)
+    expect(row.find('.rt__side--other a.rt__hint').exists()).toBe(true)
     expect(row.text()).toContain('商會信差')
   })
 
@@ -590,6 +591,7 @@ describe('RelationsTable two-way', () => {
     ])
     const { wrapper } = await mountTable()
     expect(rowFor(wrapper, '僱用')!.find('a.rt__hint').exists()).toBe(false)
+    expect(rowFor(wrapper, '僱用')!.find('.rt__side--other').exists()).toBe(false)
   })
 
   it('shows the other block read-only with a link to the other entry page', async () => {
@@ -783,7 +785,7 @@ describe('RelationsTable group relations', () => {
     vi.mocked(listRelationEnds).mockResolvedValue([endOf(groupOneWay)])
     const { wrapper } = await mountTable()
     const row = groupRowFor(wrapper, '盟約')!
-    expect(row.findAll('td.rt__names-cell')[1].find('ul.rt__names').text()).toContain('盟友')
+    expect(row.find('.rt__side--other').find('ul.rt__names').text()).toContain('盟友')
     expect(row.find('a.rt__hint').exists()).toBe(false)
     expect(row.findAll('button').every((b) => (b.attributes('aria-label') ?? '').startsWith('複製引用'))).toBe(true)
     expect(row.find('.rt__name-remove').exists()).toBe(false)
@@ -825,7 +827,7 @@ describe('RelationsTable copy mention', () => {
 
   it('uses the index among the side values', async () => {
     const { wrapper } = await mountTable()
-    await rowFor(wrapper, '隸屬')!.findAll('td.rt__names-cell')[1].find('button.rt__more').trigger('click')
+    await rowFor(wrapper, '隸屬')!.find('.rt__side--other').find('button.rt__more').trigger('click')
     expect(wrapper.find('button[aria-label="複製引用 Copy {{mo:隸屬:e2}}"]').exists()).toBe(true)
     expect(wrapper.find('button[aria-label="複製引用 Copy {{mo:隸屬:e2:2}}"]').exists()).toBe(true)
   })
@@ -851,7 +853,7 @@ describe('RelationsTable copy mention', () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     const { wrapper } = await mountTable()
-    await rowFor(wrapper, '隸屬')!.findAll('td.rt__names-cell')[1].find('button.rt__more').trigger('click')
+    await rowFor(wrapper, '隸屬')!.find('.rt__side--other').find('button.rt__more').trigger('click')
     await wrapper.find('button[aria-label="複製引用 Copy {{mo:隸屬:e2:2}}"]').trigger('click')
     await flushPromises()
     expect(writeText).toHaveBeenCalledWith('{{mo:隸屬:e2:2}}')
@@ -936,7 +938,7 @@ describe('RelationsTable name lists', () => {
   it('collapses the other-side list the same way and keeps its page link under it', async () => {
     mockAliases({ r1: namesOf('target', 'r1', 4) })
     const { wrapper } = await mountTable()
-    const cell = () => rowFor(wrapper, '隸屬')!.findAll('td.rt__names-cell')[1]
+    const cell = () => rowFor(wrapper, '隸屬')!.find('.rt__side--other')
     expect(cell().findAll('li')).toHaveLength(1)
     expect(cell().find('button.rt__more').text()).toBe('展開 Show all 4')
     expect(cell().find('a.rt__hint').exists()).toBe(true)
@@ -962,8 +964,8 @@ describe('RelationsTable name lists', () => {
   it('keeps the toggle state per row and per side', async () => {
     mockAliases({ r1: namesOf('target', 'r1', 2), r2: namesOf('target', 'r2', 2) })
     const { wrapper } = await mountTable()
-    const ownToggle = () => rowFor(wrapper, '同伴')!.findAll('td.rt__names-cell')[0].find('button.rt__more')
-    const otherToggle = () => rowFor(wrapper, '隸屬')!.findAll('td.rt__names-cell')[1].find('button.rt__more')
+    const ownToggle = () => rowFor(wrapper, '同伴')!.find('.rt__side--own').find('button.rt__more')
+    const otherToggle = () => rowFor(wrapper, '隸屬')!.find('.rt__side--other').find('button.rt__more')
     await ownToggle().trigger('click')
     expect(ownToggle().attributes('aria-expanded')).toBe('true')
     expect(otherToggle().attributes('aria-expanded')).toBe('false')
@@ -974,18 +976,13 @@ describe('RelationsTable group names hint', () => {
   const groupOneWay: Relation = { id: 'g1', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '盟約', createdAt: 3, bidirectional: false, aliasesEnabled: true, origin: 'group' }
   const hint = '稱呼請在群組頁面或繼承後設定 Set aliases in the group page or after inheriting'
 
-  it('keeps the hint out of the empty alias cells of a group relation, with no control in them', async () => {
+  it('leaves the names cell of a group relation without names empty', async () => {
     vi.mocked(listRelationEnds).mockResolvedValue([endOf(groupOneWay)])
     vi.mocked(listRelationAliases).mockResolvedValue([])
     const { wrapper } = await mountTable()
     const row = wrapper.findAll('tbody tr').find((tr) => tr.text().includes('群組 Group'))!
-    const cells = row.findAll('td.rt__names-cell')
-    expect(cells).toHaveLength(2)
-    for (const cell of cells) {
-      expect(cell.find('.nl-help').exists()).toBe(false)
-      expect(cell.findAll('button')).toHaveLength(0)
-      expect(cell.find('input').exists()).toBe(false)
-    }
+    expect(row.find('td.rt__names-cell').text()).toBe('')
+    expect(row.find('td.rt__names-cell').element.childElementCount).toBe(0)
   })
 
   it('does not show the hint in a group alias cell that holds names', async () => {
@@ -993,7 +990,7 @@ describe('RelationsTable group names hint', () => {
     vi.mocked(listRelationAliases).mockResolvedValue([{ id: 'ga1', relationId: 'g1', text: '盟友', sort: 0, side: 'target' }])
     const { wrapper } = await mountTable()
     const row = wrapper.findAll('tbody tr').find((tr) => tr.text().includes('群組 Group'))!
-    const otherCell = row.findAll('td.rt__names-cell')[1]
+    const otherCell = row.find('.rt__side--other')
     expect(otherCell.text()).toContain('盟友')
     expect(otherCell.text()).not.toContain(hint)
   })
@@ -1019,7 +1016,7 @@ describe('RelationsTable layout', () => {
     expect(ruleOf('.rt__table')).toMatch(/width:\s*100%/)
   })
 
-  it('keeps the name headers on one line and the actions column compact', () => {
+  it('keeps the names header on one line and the actions column compact', () => {
     expect(ruleOf('.rt__table th.rt__names-col')).toMatch(/white-space:\s*nowrap/)
     expect(ruleOf('.rt__table th.rt__names-col')).toMatch(/min-width:\s*12em/)
     expect(ruleOf('.rt__actions-cell')).toMatch(/width:\s*1%/)
@@ -1263,7 +1260,7 @@ describe('RelationsTable name lists', () => {
   it('collapses a list of two or more names and expands it in place', async () => {
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '隸屬')!
-    const list = row.findAll('td.rt__names-cell')[1].find('ul.rt__names')
+    const list = row.find('.rt__side--other').find('ul.rt__names')
     expect(list.findAll('li.rt__name')).toHaveLength(1)
     await row.find(`button[aria-controls="${list.attributes('id')}"]`).trigger('click')
     expect(list.findAll('li.rt__name')).toHaveLength(2)
@@ -1346,16 +1343,22 @@ describe('RelationsTable aliases column', () => {
     expect(setRelationAliasesEnabled).toHaveBeenCalledWith('e2', 'r1', false)
   })
 
-  it('keeps the switch out of both name cells', async () => {
+  it('keeps the switch out of the names cell', async () => {
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '同伴')!
     expect(row.findAll('td.rt__names-cell [data-testid="aliases-switch"]')).toHaveLength(0)
   })
 
-  it('has six header cells and six cells in each row', async () => {
+  it('has five header cells and five cells in each row, with both sides in one names cell', async () => {
     const { wrapper } = await mountTable()
-    expect(wrapper.findAll('thead th')).toHaveLength(6)
-    expect(rowFor(wrapper, '隸屬')!.findAll('td')).toHaveLength(6)
+    expect(wrapper.findAll('thead th')).toHaveLength(5)
+    expect(wrapper.findAll('thead th')[3].text()).toBe('雙方的稱呼 Names for each other')
+    const row = rowFor(wrapper, '同伴')!
+    expect(row.findAll('td')).toHaveLength(5)
+    expect(row.findAll('td.rt__names-cell .rt__side-label').map((l) => l.text())).toEqual([
+      '對方對此條目的稱呼 Their names for this',
+      '此條目對對方的稱呼 Names here for them',
+    ])
   })
 
   it('keeps the aliases column one line wide in the stylesheet', () => {

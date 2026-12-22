@@ -30,6 +30,10 @@ export interface Descriptor {
 export const PAGE_SWITCH_ACTIONS = ['pageSwitch.1', 'pageSwitch.2', 'pageSwitch.3', 'pageSwitch.4', 'pageSwitch.5'] as const
 export type PageSwitchAction = (typeof PAGE_SWITCH_ACTIONS)[number]
 
+/** Undo and redo of project data. A focused text field keeps its own. */
+export const UNDO_ACTIONS = ['undo', 'redo'] as const
+export type UndoAction = (typeof UNDO_ACTIONS)[number]
+
 export type KeybindAction =
   | 'linkPickerDown'
   | 'linkPickerUp'
@@ -37,6 +41,7 @@ export type KeybindAction =
   | 'mentionInsert'
   | 'timeline.dragKeepFine'
   | 'timeline.createKeepScale'
+  | UndoAction
   | PageSwitchAction
 
 /** Held during a pointer drag, it keeps the finer units of the dragged date. */
@@ -69,6 +74,7 @@ export const KEYBIND_ACTIONS: KeybindAction[] = [
   'mentionInsert',
   TIMELINE_KEEP_FINE,
   TIMELINE_CREATE_KEEP_SCALE,
+  ...UNDO_ACTIONS,
   ...PAGE_SWITCH_ACTIONS,
 ]
 
@@ -111,6 +117,8 @@ export function defaultKeybinds(): KeybindMap {
     mentionInsert: { primary: { ...plain('j'), ctrl: true }, secondary: [] },
     [TIMELINE_KEEP_FINE]: { primary: plain('Alt'), secondary: [] },
     [TIMELINE_CREATE_KEEP_SCALE]: { primary: plain('Shift'), secondary: [] },
+    undo: { primary: { ...plain('z'), ctrl: true }, secondary: [] },
+    redo: { primary: { ...plain('z'), ctrl: true, shift: true }, secondary: [] },
     'pageSwitch.1': { primary: { ...plain('1'), ctrl: true }, secondary: [] },
     'pageSwitch.2': { primary: { ...plain('2'), ctrl: true }, secondary: [] },
     'pageSwitch.3': { primary: { ...plain('3'), ctrl: true }, secondary: [] },
@@ -227,6 +235,8 @@ function actionName(action: KeybindAction): string {
   if (action === 'mentionInsert') return labelNow('插入提及', 'Insert mention')
   if (action === TIMELINE_KEEP_FINE) return labelNow('時間軸拖曳:保留較細單位', 'Timeline drag: keep finer units')
   if (action === TIMELINE_CREATE_KEEP_SCALE) return labelNow('時間軸建立:保留目前單位', 'Timeline create: keep current scale')
+  if (action === 'undo') return labelNow('復原', 'Undo')
+  if (action === 'redo') return labelNow('重做', 'Redo')
   if (PAGE_SWITCH_ACTIONS.includes(action as PageSwitchAction)) {
     const position = PAGE_SWITCH_ACTIONS.indexOf(action as PageSwitchAction) + 1
     return labelNow(`切換到第 ${position} 頁`, `Switch to page ${position}`)

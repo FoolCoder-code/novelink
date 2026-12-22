@@ -25,9 +25,7 @@ import {
 import type { Scale } from '@/timeline/scale'
 import type { Ruleset } from '@/db/calendar'
 import { GREGORIAN } from '@/timeline/rulesetMath'
-
-/** Stands for scheduled events whose lane is unknown. */
-export const NONE_LANE = '__none'
+import { NO_LANE } from '@/timeline/eventList'
 
 export interface DragDeps {
   events: Ref<EffectiveEvent[]>
@@ -89,7 +87,7 @@ export function useDragController(deps: DragDeps) {
 
   function laneHitAt(y: number): LaneHit | null {
     const rects = Array.from(deps.mainEl.value?.querySelectorAll<HTMLElement>('[data-lane-key]') ?? []).map((el): LaneRect => {
-      const key = el.dataset.laneKey ?? NONE_LANE
+      const key = el.dataset.laneKey ?? NO_LANE
       const { top, bottom } = el.getBoundingClientRect()
       return { laneId: key, own: deps.lanes.value.some((lane) => lane.id === key && lane.origin === 'own'), top, bottom }
     })

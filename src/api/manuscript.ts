@@ -101,6 +101,11 @@ export function getManuscriptWordCounts(): Promise<Record<string, WordCounts>> {
   return call<Record<string, WordCounts>>('manuscript_word_counts')
 }
 
+/** When each scene last got a snapshot, in ms, by scene id. Scenes never snapshotted are absent. */
+export function getManuscriptLastEdits(): Promise<Record<string, number>> {
+  return call<Record<string, number>>('manuscript_last_edits')
+}
+
 export function replaceMentions(sceneId: string, mentions: MentionInput[]): Promise<void> {
   return recordSaved(call<void>('mentions_replace', { sceneId, mentions }))
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { nameFinder } from '@/utils/names'
 import { computed, ref, useId } from 'vue'
 import { X } from 'lucide-vue-next'
 import type { EffectiveEvent, EventDate, EventLink, EventSide } from '@/api/timeline'
@@ -64,12 +65,12 @@ const dayKey = (d: EventDate) => d.year * 372 + ((d.month ?? 1) - 1) * 31 + (d.d
 
 /** The four own, scheduled events nearest in time to this one, matched by name. */
 const candidates = computed(() => {
-  const q = query.value.trim().toLowerCase()
+  const found = nameFinder(query.value)
   const here = props.event.event.start === null ? 0 : dayKey(props.event.event.start)
   const away = (e: EffectiveEvent) => Math.abs(dayKey(e.event.start!) - here)
   return props.events
     .filter((e) => e.event.id !== id.value && e.source === 'own' && e.event.start !== null)
-    .filter((e) => e.event.title.toLowerCase().includes(q))
+    .filter((e) => found(e.event.title))
     .sort((a, b) => away(a) - away(b))
     .slice(0, 4)
 })

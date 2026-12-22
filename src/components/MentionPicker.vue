@@ -21,7 +21,7 @@ watch(
 </script>
 
 <template>
-  <ul :id="listId" ref="root" role="listbox" class="mt-picker" :aria-label="label" :style="placement">
+  <ul :id="listId" ref="root" role="listbox" class="nl-glass nl-glass--over-text mt-picker" :aria-label="label" :style="placement">
     <li
       v-for="(item, i) in items"
       :id="optionId(i)"

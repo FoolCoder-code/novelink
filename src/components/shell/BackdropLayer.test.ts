@@ -34,3 +34,12 @@ it('requests no animation frame until motion is switched on', async () => {
   await flushPromises()
   expect(raf).toHaveBeenCalled()
 })
+
+it('puts the pointer position on the layer only, so a move does not restyle the page', async () => {
+  const wrapper = mount(BackdropLayer)
+  await flushPromises()
+  window.dispatchEvent(new MouseEvent('pointermove', { clientX: 30, clientY: 40 }))
+  const own = (wrapper.find('canvas').element as HTMLCanvasElement).style
+  expect([own.getPropertyValue('--mx'), own.getPropertyValue('--my')]).toEqual(['30px', '40px'])
+  expect(document.documentElement.style.getPropertyValue('--mx')).toBe('')
+})

@@ -155,6 +155,7 @@ async function toggleSync() {
 }
 .hf__field {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
   width: 100%;
@@ -166,7 +167,7 @@ async function toggleSync() {
   color: var(--ink-muted);
 }
 .hf__input {
-  flex: 1 1 auto;
+  flex: 1 1 140px;
   min-width: 0;
 }
 .hf__input[readonly] {

@@ -30,9 +30,8 @@ const label = useLabel()
   gap: 12px;
   min-width: 0;
   padding: 16px;
-  background: var(--surface-2);
+  background: var(--surface-1);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md);
 }
 
 .nl-settings-card__head {

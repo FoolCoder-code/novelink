@@ -36,6 +36,23 @@ describe('mock invoke', () => {
     expect(await invoke('plugin:event|listen')).toBe(1)
   })
 
+  it('updates an event of the sample world, scheduled or not', async () => {
+    const input = { title: '改過', laneId: null, rulesetId: 'gregorian', start: null, end: null, precision: null }
+    for (const id of ['ev-oath', 'ev-hire']) expect(await invoke('event_update', { id, input })).toMatchObject({ id, title: '改過' })
+  })
+
+  it('keeps saved graph positions, over the sample layout, until they are cleared', async () => {
+    localStorage.removeItem('novelink.mock.graphPositions')
+    const before = (await invoke('graph_positions_get')) as { entryId: string; x: number }[]
+    const first = before[0]!
+    await invoke('graph_positions_set', { positions: [{ entryId: first.entryId, x: first.x + 123, y: 7, pinned: false }] })
+    const after = (await invoke('graph_positions_get')) as { entryId: string; x: number; y: number }[]
+    expect(after).toHaveLength(before.length)
+    expect(after.find((p) => p.entryId === first.entryId)).toMatchObject({ x: first.x + 123, y: 7 })
+    await invoke('graph_positions_clear')
+    expect(await invoke('graph_positions_get')).toEqual(before)
+  })
+
   it('answers the entry by id and reports missing ids as notFound', async () => {
     expect(await invoke('entry_get', { id: 'e-linmo' })).toMatchObject({ name: '林默' })
     const error = await rejectionOf(invoke('entry_get', { id: 'e-missing' }))

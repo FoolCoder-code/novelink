@@ -1,19 +1,10 @@
-<script lang="ts">
-import type { Lane } from '@/api/timeline'
-import { NONE_LANE } from '@/timeline/useDragController'
-
-/** The lane key a scheduled event lands on. Unknown lanes fall into the none lane, as the layout does. */
-export function laneKeyOf(lanes: Lane[], laneId: string | null): string {
-  return laneId !== null && lanes.some((lane) => lane.id === laneId) ? laneId : NONE_LANE
-}
-</script>
-
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, toRef, watch } from 'vue'
-import { ChevronLeft, ChevronRight, SkipBack, SkipForward } from 'lucide-vue-next'
-import type { EffectiveEvent, EventDate } from '@/api/timeline'
+import { ChevronDown, ChevronLeft, ChevronRight, SkipBack, SkipForward } from 'lucide-vue-next'
+import type { EffectiveEvent, EventDate, Lane } from '@/api/timeline'
 import type { Ruleset } from '@/db/calendar'
 import LaneMark from '@/components/timeline/LaneMark.vue'
+import MarqueeText from '@/components/MarqueeText.vue'
 import TimelineGuides from '@/components/timeline/TimelineGuides.vue'
 import TimelineLinkLayer from '@/components/timeline/TimelineLinkLayer.vue'
 import TimelineOrigin from '@/components/timeline/TimelineOrigin.vue'
@@ -22,13 +13,14 @@ import { labelNow, useLabel } from '@/i18n/label'
 import { formatDate, ordinal } from '@/timeline/date'
 import { dateDraft, toInput, type EventDraft } from '@/timeline/draft'
 import { DRAFT_ID, ghostSpan } from '@/timeline/ghost'
-import { buildLayout, emptyLane, nameFits, type LaneLayout, type PlacedEvent } from '@/timeline/layout'
+import { buildLayout, emptyLane, nameFits, RANGE_BLOCK_PX, type LaneLayout, type PlacedEvent } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
 import type { LaneAppearance } from '@/timeline/lane'
 import { originOf } from '@/timeline/origin'
 import { createSnapScale, DRAG_THRESHOLD_PX, scheduleDate, type Span } from '@/timeline/drag'
 import { clampStart, limitSpan, precisionOf, pxPerYear, rangeOf, stepStart, ticksPerYearOn, TICK_PX, unitName, type AxisSpan, type Scale } from '@/timeline/scale'
 import { GREGORIAN } from '@/timeline/rulesetMath'
+import { NO_LANE, laneKeyOf } from '@/timeline/eventList'
 import { useDragController } from '@/timeline/useDragController'
 import { useKeyboardMove } from '@/timeline/useKeyboardMove'
 import type { useSpanSave } from '@/timeline/useSpanSave'
@@ -110,6 +102,7 @@ const toast = useToastStore()
 const root = ref<HTMLElement | null>(null)
 const viewportEl = ref<HTMLElement | null>(null)
 const viewportPx = ref(0)
+const nameRun = ref<string | null>(null)
 const gesture = ref<TrackGesture | null>(null)
 const chipDrag = ref<ChipDrag | null>(null)
 const chipDragged = ref(false)
@@ -141,14 +134,36 @@ const unscheduledAll = computed(() => props.events.filter((e) => e.event.start =
 const unscheduled = computed(() => sortEvents(unscheduledAll.value, props.sort))
 /** Why the same-lane arrows are off, or '' when the selection on this calendar leaves them to the neighbours. */
 const laneNavHint = computed(() => {
-  if (!props.hasSelection) return labelNow('先選取一個事件', 'Select an event first')
+  if (!props.hasSelection) return ''
   if (props.events.some((e) => e.event.id === props.selectedId)) return ''
   return labelNow('先選取此曆法的一個事件', 'Select an event in this calendar first')
 })
+/** With nothing selected the skip buttons go to the nearest event off screen in their direction, on any lane. */
+const edgeNeighbors = computed<LaneNeighbors>(() => {
+  const lo = windowStart.value
+  const hi = lo + axisSpan.value.viewYears
+  let previous: { item: EffectiveEvent; at: number } | null = null
+  let next: { item: EffectiveEvent; at: number } | null = null
+  for (const item of props.events) {
+    const start = item.event.start
+    if (start === null || props.hiddenLanes.includes(laneKeyOf(item.event.laneId, props.lanes))) continue
+    const first = ordinal(start, ruleset.value)
+    const last = item.event.end ? ordinal(item.event.end, ruleset.value) : first
+    if (last < lo && (!previous || first > previous.at)) previous = { item, at: first }
+    if (first > hi && (!next || first < next.at)) next = { item, at: first }
+  }
+  return { previous: previous?.item ?? null, next: next?.item ?? null }
+})
+const nav = computed(() => (props.hasSelection ? props.neighbors : edgeNeighbors.value))
+const navLabels = computed(() =>
+  props.hasSelection
+    ? { previous: label('上一個同軌事件', 'Previous event on this lane'), next: label('下一個同軌事件', 'Next event on this lane') }
+    : { previous: label('畫面左側最近的事件', 'Nearest event off screen to the left'), next: label('畫面右側最近的事件', 'Nearest event off screen to the right') },
+)
 const visibleLanes = computed(() => {
   const rails = [...layout.value.lanes]
   if (!rails.some((lane) => lane.laneId === null)) rails.push(emptyLane(null, timelineLayout.rowPitch))
-  return rails.filter((lane) => !props.hiddenLanes.includes(laneKeyOf(props.lanes, lane.laneId)))
+  return rails.filter((lane) => !props.hiddenLanes.includes(laneKeyOf(lane.laneId, props.lanes)))
 })
 
 const {
@@ -182,6 +197,80 @@ const {
   saveIssue,
   commitSpan,
 })
+// Folding. A manual choice beats the automatic one until the scale changes.
+const BLOCK_FOLD = '\0block'
+const manualFold = ref(new Map<string, boolean>())
+watch(scale, () => (manualFold.value = new Map()))
+// The automatic rule reads the view 200 ms after the last pan, and holds still while something is dragged, so rows never jump under the pointer.
+const settledStart = ref(windowStart.value)
+let settleTimer: ReturnType<typeof setTimeout> | undefined
+const busy = computed(() => gesture.value !== null || chipDrag.value !== null || !!drag.value)
+let measured = false
+watch([windowStart, busy, viewportPx], () => {
+  clearTimeout(settleTimer)
+  if (!measured && viewportPx.value > 0) {
+    measured = true
+    settledStart.value = windowStart.value
+    return
+  }
+  if (busy.value) return
+  settleTimer = setTimeout(() => (settledStart.value = windowStart.value), 200)
+})
+onBeforeUnmount(() => clearTimeout(settleTimer))
+
+/** The strip a lane keeps its events visible for: the view, one screen on each side, and the set units. In px of the track. */
+function reachBounds() {
+  const perYear = layout.value.pxPerYear
+  const reach = viewportPx.value + timelineLayout.foldUnits * (perYear / ticksPerYearOn(scale.value, ruleset.value))
+  const left = (settledStart.value - layout.value.from) * perYear - reach
+  return { left, right: left + 2 * reach + viewportPx.value }
+}
+const inReach = (item: PlacedEvent, bounds: { left: number; right: number }) => item.x + item.width >= bounds.left && item.x <= bounds.right
+const hasNearEvent = (lane: LaneLayout): boolean => lane.items.some((item) => inReach(item, reachBounds()))
+
+/** Rows the lane needs for the events in reach, so the lane is no taller than they are. Unmeasured or dragged lanes keep their full height. */
+function shownHeight(lane: LaneLayout): number {
+  if (viewportPx.value === 0 || dragging.value || lane.items.length === 0) return lane.height
+  const bounds = reachBounds()
+  const rows = Math.max(0, ...lane.items.filter((item) => inReach(item, bounds) || item.event.event.id === props.selectedId).map((item) => item.row)) + 1
+  const rowHeight = lane.rowTops.length > 1 ? lane.rowTops[1]! - lane.rowTops[0]! : Math.max(RANGE_BLOCK_PX, timelineLayout.rowPitch)
+  return Math.min(lane.height, rows * rowHeight + RANGE_BLOCK_PX)
+}
+
+/** A lane with events but none near folds itself. The lane of the selection or the open draft never does. */
+function autoFolded(lane: LaneLayout): boolean {
+  if (viewportPx.value === 0 || lane.items.length === 0 || hasNearEvent(lane)) return false
+  if (lane.items.some((item) => item.event.event.id === props.selectedId)) return false
+  return laneKeyOf(props.draft?.laneId ?? null, props.lanes) !== laneKeyOf(lane.laneId, props.lanes) || props.draft === null
+}
+// While something is dragged, every lane opens so it can be a drop target.
+const dragging = computed(() => chipDrag.value?.moved === true || drag.value?.moved === true)
+const laneFolded = (lane: LaneLayout): boolean => !dragging.value && (manualFold.value.get(laneKeyOf(lane.laneId, props.lanes)) ?? autoFolded(lane))
+const blockFolded = computed(
+  () =>
+    manualFold.value.get(BLOCK_FOLD) ??
+    (props.calendarName !== null &&
+      props.draft === null &&
+      visibleLanes.value.some((lane) => lane.items.length > 0) &&
+      visibleLanes.value.every((lane) => autoFolded(lane) || lane.items.length === 0)),
+)
+function toggleLane(lane: LaneLayout) {
+  manualFold.value.set(laneKeyOf(lane.laneId, props.lanes), !laneFolded(lane))
+}
+function toggleBlock() {
+  manualFold.value.set(BLOCK_FOLD, !blockFolded.value)
+}
+// Choosing an event opens whatever holds it.
+watch(
+  () => props.selectedId,
+  (id) => {
+    const found = props.events.find((e) => e.event.id === id)
+    if (!found) return
+    manualFold.value.delete(laneKeyOf(found.event.laneId, props.lanes))
+    manualFold.value.delete(BLOCK_FOLD)
+  },
+)
+
 const ghost = computed(() => {
   const g = gesture.value
   if (!g?.moved) return null
@@ -223,8 +312,8 @@ const draftGhost = computed(() =>
     : null,
 )
 /** A lane's height, grown to the draft's rail when the draft packs onto it. */
-function railHeight(laneId: string | null, height: number): number {
-  return draftGhost.value?.laneId === laneId ? draftGhost.value.height : height
+function railHeight(lane: LaneLayout): number {
+  return draftGhost.value?.laneId === lane.laneId ? draftGhost.value.height : shownHeight(lane)
 }
 
 const draftTitle = computed(() => props.draft?.title.trim() || label('新事件', 'New event'))
@@ -324,7 +413,7 @@ function revealEvent(item: EffectiveEvent) {
 function revealLane(laneId: string | null) {
   void nextTick(() => {
     const main = props.scroller
-    const row = main?.querySelector<HTMLElement>(`[data-lane-key="${laneKeyOf(props.lanes, laneId)}"]`)
+    const row = main?.querySelector<HTMLElement>(`[data-lane-key="${laneKeyOf(laneId, props.lanes)}"]`)
     if (!main || !row) return
     const box = main.getBoundingClientRect()
     const r = row.getBoundingClientRect()
@@ -427,7 +516,7 @@ function dropOnTrack(item: EffectiveEvent, clientX: number, clientY: number) {
     return clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom
   })
   if (!hit) return
-  const laneId = hit.dataset.laneKey === NONE_LANE ? null : (hit.dataset.laneKey ?? null)
+  const laneId = hit.dataset.laneKey === NO_LANE ? null : (hit.dataset.laneKey ?? null)
   if (laneIsGroup(laneId)) {
     toast.push(labelNow('群組軌道唯讀', 'Group lanes are read-only'), 'error')
     return
@@ -451,18 +540,26 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 
 <template>
   <div ref="root" :class="{ 'tlv--dragging': gestureActive }">
-    <div v-if="timeline" class="nl-glass nl-glass--panel tlv__scroll">
+    <div v-if="timeline && !blockFolded" class="nl-glass nl-glass--panel tlv__scroll">
       <div class="tlv__row tlv__row--axis">
         <div class="tlv__axis-head">
+          <button
+            v-if="calendarName"
+            type="button"
+            class="nl-btn nl-btn--xs nl-btn--ghost tlv__fold"
+            aria-expanded="true"
+            :aria-label="label(`折疊 ${calendarName}`, `Fold ${calendarName}`)"
+            @click="toggleBlock"
+          ><ChevronDown :size="12" aria-hidden="true" /></button>
           <p v-if="calendarName" class="tlv__calendar">{{ calendarName }}</p>
           <div class="tlv__nav">
             <button
               type="button"
               class="nl-btn nl-btn--xs nl-btn--ghost"
-              :disabled="!neighbors.previous"
-              :aria-label="label('上一個同軌事件', 'Previous event on this lane')"
-              :title="laneNavHint || label('上一個同軌事件', 'Previous event on this lane')"
-              @click="neighbors.previous && pick(neighbors.previous)"
+              :disabled="!nav.previous"
+              :aria-label="navLabels.previous"
+              :title="laneNavHint || navLabels.previous"
+              @click="nav.previous && pick(nav.previous)"
             ><SkipBack :size="12" aria-hidden="true" /></button>
             <button
               type="button"
@@ -483,10 +580,10 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
             <button
               type="button"
               class="nl-btn nl-btn--xs nl-btn--ghost"
-              :disabled="!neighbors.next"
-              :aria-label="label('下一個同軌事件', 'Next event on this lane')"
-              :title="laneNavHint || label('下一個同軌事件', 'Next event on this lane')"
-              @click="neighbors.next && pick(neighbors.next)"
+              :disabled="!nav.next"
+              :aria-label="navLabels.next"
+              :title="laneNavHint || navLabels.next"
+              @click="nav.next && pick(nav.next)"
             ><SkipForward :size="12" aria-hidden="true" /></button>
           </div>
         </div>
@@ -504,18 +601,28 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
         </div>
     </div>
 
-      <div v-for="lane in visibleLanes" :key="lane.laneId ?? 'none'" class="tlv__row">
+      <div v-for="lane in visibleLanes" :key="lane.laneId ?? 'none'" class="tlv__row" :class="{ 'tlv__row--folded': laneFolded(lane) }">
         <div class="tlv__name">
-          <LaneMark :lane="laneAppearanceOf(lane.laneId)" />
-          {{ laneName(lane.laneId) }}
-          <span v-if="laneIsGroup(lane.laneId)" class="tlv__origin">{{ label('↓ 群組', '↓ Group') }}</span>
+          <button
+            type="button"
+            class="nl-btn nl-btn--xs nl-btn--ghost tlv__fold"
+            :aria-expanded="!laneFolded(lane)"
+            :aria-label="laneFolded(lane) ? label(`展開 ${laneName(lane.laneId)}`, `Expand ${laneName(lane.laneId)}`) : label(`折疊 ${laneName(lane.laneId)}`, `Fold ${laneName(lane.laneId)}`)"
+            @click="toggleLane(lane)"
+          ><component :is="laneFolded(lane) ? ChevronRight : ChevronDown" :size="12" aria-hidden="true" /></button>
+          <span class="tlv__lane" @pointerenter="nameRun = lane.laneId ?? ''" @pointerleave="nameRun = null">
+            <LaneMark :lane="laneAppearanceOf(lane.laneId)" />
+            <MarqueeText class="tlv__lane-text" :run="nameRun === (lane.laneId ?? '')">{{ laneName(lane.laneId) }}</MarqueeText>
+            <span v-if="laneIsGroup(lane.laneId)" class="tlv__origin"><TimelineOrigin origin="inherited" /></span>
+          </span>
         </div>
-        <div class="tlv__viewport">
+        <p v-if="laneFolded(lane)" class="tlv__folded">{{ lane.items.length ? label(`已折疊 · ${lane.items.length} 個事件`, `Folded · ${lane.items.length} events`) : label('沒有事件', 'No events') }}</p>
+        <div v-else class="tlv__viewport">
           <div
             class="tlv__track"
-            :data-lane-key="laneKeyOf(lanes, lane.laneId)"
+            :data-lane-key="laneKeyOf(lane.laneId, lanes)"
             :class="{ 'tlv__track--target': isDragTarget(lane.laneId) }"
-            :style="{ width: `${layout.width}px`, height: `${railHeight(lane.laneId, lane.height) + 8}px`, backgroundSize: `${tickPx}px 100%`, transform: trackTransform }"
+            :style="{ width: `${layout.width}px`, height: `${railHeight(lane) + 8}px`, backgroundSize: `${tickPx}px 100%`, transform: trackTransform }"
             @pointerdown="onTrackDown($event, lane.laneId)"
             @pointermove="onTrackMove"
             @pointerup="onTrackUp"
@@ -613,7 +720,18 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
       </div>
       <TimelineLinkLayer :links="links.links" :dragging-id="drag?.moved ? drag.eventId : null" />
     </div>
-    <p v-else-if="calendarName" class="tlv__calendar">{{ calendarName }}</p>
+    <div v-else-if="calendarName" class="tlv__folded-block">
+      <button
+        v-if="timeline"
+        type="button"
+        class="nl-btn nl-btn--xs nl-btn--ghost tlv__fold"
+        aria-expanded="false"
+        :aria-label="label(`展開 ${calendarName}`, `Expand ${calendarName}`)"
+        @click="toggleBlock"
+      ><ChevronRight :size="12" aria-hidden="true" /></button>
+      <p class="tlv__calendar">{{ calendarName }}</p>
+      <span v-if="timeline" class="tlv__folded">{{ label(`已折疊 · ${events.length} 個事件`, `Folded · ${events.length} events`) }}</span>
+    </div>
 
     <section v-if="unscheduledAll.length" class="nl-glass nl-glass--panel tlv__tray" :aria-label="label('未排程事件', 'Unscheduled events')">
       <div class="tlv__tray-head">
@@ -655,12 +773,19 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__row { display: grid; grid-template-columns: 160px minmax(0, 1fr) 96px; align-items: stretch; border-bottom: 1px solid var(--border); }
 .tlv__viewport { position: relative; min-width: 0; overflow: hidden; }
 .tlv__nav { display: flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface-0); }
+.tlv__fold { flex: none; }
+.tlv__name .tlv__fold { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); }
+.tlv__lane { display: flex; align-items: center; justify-content: center; gap: 6px; max-width: 100%; min-width: 0; }
+.tlv__lane-text { flex: 0 1 auto; }
+.tlv__folded { margin: 0; align-self: center; color: var(--ink-muted); font-size: 12px; }
+.tlv__folded-block { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); }
+.tlv__row--folded { min-height: 44px; }
 .tlv__nav:not(.tlv__nav--end) { margin-left: var(--space-3); }
 .tlv__nav--end { margin-left: auto; margin-right: var(--space-3); }
 .tlv__axis-head { grid-row: 1; grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-2); padding-bottom: var(--space-2); }
 .tlv__row--axis > .tlv__viewport { grid-row: 2; grid-column: 2; }
 .tlv__row--axis { border-bottom-color: var(--border-strong); }
-.tlv__name { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 12px 0; color: var(--ink); font-size: 13px; line-height: 18px; }
+.tlv__name { position: relative; display: flex; align-items: center; justify-content: center; padding: 0 28px; color: var(--ink); font-size: 13px; line-height: 18px; }
 .tlv__track { position: relative; background-image: linear-gradient(to right, var(--border) 1px, transparent 1px); background-size: 120px 100%; }
 .tlv__track--axis { height: 28px; background-image: none; }
 .tlv__tick { position: absolute; top: 6px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -685,7 +810,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__draft--range { overflow: hidden; }
 .tlv__draft-title { display: block; color: var(--ink); font-size: 12px; line-height: 16px; white-space: nowrap; }
 .tlv__draft--range .tlv__draft-title { padding: 0 6px; overflow: hidden; text-overflow: ellipsis; }
-.tlv__draft--point .tlv__draft-title { position: absolute; top: 32px; left: 50%; transform: translateX(-50%); }
+.tlv__draft--point .tlv__draft-title { position: absolute; top: -1.5px; left: calc(100% + 8px); line-height: 28px; }
 .tlv__draft-edge { position: absolute; top: 0; bottom: 0; z-index: 3; display: flex; align-items: center; justify-content: center; width: 16px; color: var(--accent-text); background: var(--accent-tint); pointer-events: none; }
 .tlv__draft-edge--left { left: 0; }
 .tlv__draft-edge--right { right: 0; }
@@ -698,7 +823,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__ev--point .tlv__mark { box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 1.5px solid var(--entity-event); border-radius: var(--radius-md); background: var(--surface-3); }
 .tlv__ev--point .tlv__mark::after { content: ''; width: 8px; height: 8px; background: var(--entity-event); }
 .tlv__ev--point .tlv__text { position: absolute; top: 0; left: calc(100% + 8px); max-width: none; color: var(--ink); font-size: 12px; line-height: 28px; white-space: nowrap; overflow: visible; }
-.tlv__ev--point .tlv__origin { position: absolute; top: -4px; right: -6px; }
+.tlv__ev--point .tlv__origin, .tlv__ev--short .tlv__origin { position: absolute; top: -4px; right: -6px; }
 .tlv__ev { z-index: 1; }
 /* A bar too short for its name keeps only the bar; the name sits just past its right end. */
 .tlv__ev--short { padding: 0; justify-content: center; overflow: visible; }

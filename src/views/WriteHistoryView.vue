@@ -163,7 +163,7 @@ watch(sceneId, init)
     </header>
 
     <div class="nl-history__body">
-      <aside class="nl-history__list" :aria-labelledby="`${listId}-title`">
+      <aside class="nl-glass nl-glass--panel nl-history__list" :aria-labelledby="`${listId}-title`">
         <div class="nl-history__list-head">
           <h2 :id="`${listId}-title`">{{ label('快照', 'Snapshots') }}</h2>
           <span class="nl-tree__count">{{ items.length }}</span>
@@ -178,7 +178,7 @@ watch(sceneId, init)
         />
       </aside>
 
-      <div class="nl-history__compare">
+      <div class="nl-glass nl-glass--over-text nl-history__compare">
         <p v-if="items.length === 1" class="nl-help">
           {{ label('只有一份快照，沒有可比較的內容。', 'Only one snapshot. There is nothing to compare.') }}
         </p>
@@ -253,7 +253,9 @@ watch(sceneId, init)
   display: grid;
   flex: 1;
   grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
+  gap: var(--space-3);
   min-height: 0;
+  padding: var(--space-3) var(--space-4);
 }
 
 .nl-history__list {
@@ -262,8 +264,8 @@ watch(sceneId, init)
   gap: 12px;
   min-height: 0;
   overflow-y: auto;
-  padding: 16px 24px;
-  border-right: 1px solid var(--border);
+  padding: 16px;
+  border-radius: var(--radius-lg);
 }
 
 .nl-history__list-head {
@@ -282,7 +284,8 @@ watch(sceneId, init)
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  padding: 16px 24px;
+  padding: 16px;
+  border-radius: var(--radius-lg);
 }
 
 .nl-history .nl-btn:focus-visible,
@@ -295,11 +298,6 @@ watch(sceneId, init)
 @media (max-width: 720px) {
   .nl-history__body {
     grid-template-columns: 1fr;
-  }
-
-  .nl-history__list {
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
   }
 }
 </style>

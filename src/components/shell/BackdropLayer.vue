@@ -45,10 +45,10 @@ function syncLoop() {
   if (run) frame = requestAnimationFrame(tick)
 }
 
+/** Set on the layer itself. On the root element, every move would restyle the whole page. */
 function onPointer(event: PointerEvent) {
-  const style = document.documentElement.style
-  style.setProperty('--mx', `${event.clientX}px`)
-  style.setProperty('--my', `${event.clientY}px`)
+  canvas.value?.style.setProperty('--mx', `${event.clientX}px`)
+  canvas.value?.style.setProperty('--my', `${event.clientY}px`)
 }
 
 async function refresh() {

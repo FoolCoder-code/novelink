@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
 import { useLabel } from '@/i18n/label'
-import { BG_MODES, type BgMode, GRAIN_PX, useAppearanceStore } from '@/stores/appearance'
+import { BG_MODES, type BgMode, GLASS_LEVELS, type GlassLevel, GRAIN_PX, useAppearanceStore } from '@/stores/appearance'
 
 const appearance = useAppearanceStore()
 const s = appearance.state
@@ -13,6 +13,12 @@ const modeText = computed<Record<BgMode, string>>(() => ({
   grain: label('顆粒', 'Grain'),
   contour: label('等高線', 'Contour'),
   marble: label('大理石紋', 'Marble'),
+}))
+
+const glassText = computed<Record<GlassLevel, string>>(() => ({
+  clear: label('通透', 'Clear'),
+  mid: label('適中', 'Medium'),
+  solid: label('厚實', 'Solid'),
 }))
 
 const density = computed({
@@ -32,6 +38,18 @@ async function onKeydown(event: KeyboardEvent, index: number) {
   s.mode = BG_MODES[next]!
   await nextTick()
   group.value?.querySelectorAll<HTMLElement>('[role="radio"]')[next]?.focus()
+}
+
+const glassGroup = ref<HTMLElement>()
+
+async function onGlassKey(event: KeyboardEvent, index: number) {
+  const step = keys[event.key]
+  if (step === undefined) return
+  event.preventDefault()
+  const next = (index + step + GLASS_LEVELS.length) % GLASS_LEVELS.length
+  s.glassLevel = GLASS_LEVELS[next]!
+  await nextTick()
+  glassGroup.value?.querySelectorAll<HTMLElement>('[role="radio"]')[next]?.focus()
 }
 </script>
 
@@ -81,6 +99,24 @@ async function onKeydown(event: KeyboardEvent, index: number) {
       </div>
     </template>
 
+    <div class="nl-bg__field">
+      <span id="bg-glass-level" class="nl-bg__label">{{ label('玻璃等級', 'Glass level') }}</span>
+      <div ref="glassGroup" class="nl-seg" role="radiogroup" aria-labelledby="bg-glass-level">
+        <button
+          v-for="(level, index) in GLASS_LEVELS"
+          :key="level"
+          type="button"
+          role="radio"
+          class="nl-seg__item"
+          :aria-checked="s.glassLevel === level"
+          :tabindex="s.glassLevel === level ? 0 : -1"
+          @click="s.glassLevel = level"
+          @keydown="onGlassKey($event, index)"
+        >
+          {{ glassText[level] }}
+        </button>
+      </div>
+    </div>
     <div class="nl-switch">
       <label for="bg-highlight" class="nl-bg__label">{{ label('玻璃高光', 'Glass highlight') }}</label>
       <button id="bg-highlight" type="button" role="switch" class="nl-switch__track" :aria-checked="s.glassHighlight" @click="s.glassHighlight = !s.glassHighlight" />
@@ -105,6 +141,12 @@ async function onKeydown(event: KeyboardEvent, index: number) {
   font-size: 14px;
   font-weight: 600;
   color: var(--ink);
+}
+
+.nl-bg__field {
+  display: flex;
+  align-items: center;
+  gap: 16px;
 }
 
 .nl-bg__note {

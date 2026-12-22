@@ -133,6 +133,9 @@ function inspectorHasContent(): boolean {
   min-height: 600px;
   margin: 0;
   padding: 0;
+  /* The shell fills the window and scrolls inside. Clip, unlike hidden, also refuses scrollIntoView and focus(). */
+  overflow: hidden;
+  overflow: clip;
 }
 
 .nl-shell > header,
@@ -152,6 +155,8 @@ function inspectorHasContent(): boolean {
 
 .nl-shell__main {
   flex: 1 1 0;
+  /* Anchors absolutely placed children, so they scroll with the page and cannot stretch the window. */
+  position: relative;
   min-width: 0;
   overflow: auto;
   background: var(--surface-1);
@@ -180,14 +185,19 @@ function inspectorHasContent(): boolean {
 
 .nl-shell__inspector {
   box-sizing: border-box;
+  position: relative;
   width: 320px;
   height: 100%;
+  /* The close bar takes its height from the panel below it, or the panel's last row is cut off. */
+  display: flex;
+  flex-direction: column;
   overflow: auto;
   background: var(--surface-2);
   border-left: 1px solid var(--border);
 }
 
 .nl-shell__inspector-bar {
+  flex: none;
   display: flex;
   justify-content: flex-end;
   padding: 4px var(--space-4) 0;

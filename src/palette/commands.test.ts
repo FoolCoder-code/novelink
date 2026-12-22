@@ -16,6 +16,7 @@ function context(overrides: Partial<PaletteContext> = {}): PaletteContext {
     navigate: vi.fn(),
     toggleTheme: vi.fn(),
     switchVersion: vi.fn(),
+    undo: vi.fn(),
     ...overrides,
   }
 }
@@ -33,6 +34,8 @@ describe('actionCommands', () => {
       'nav-projects',
       'nav-project-settings',
       'nav-global-settings',
+      'undo',
+      'redo',
       'toggle-theme',
       'switch-version',
     ])
@@ -88,6 +91,14 @@ describe('command runs', () => {
     const ctx = context({ scope: 'group' })
     actionCommands('group').find((c) => c.id === 'nav-db')!.run(ctx)
     expect(ctx.navigate).toHaveBeenCalledWith('/group/db')
+  })
+
+  it('undoes and redoes through the context, and offers neither in a group window', () => {
+    const ctx = context()
+    actionCommands('project').find((c) => c.id === 'undo')!.run(ctx)
+    actionCommands('project').find((c) => c.id === 'redo')!.run(ctx)
+    expect(vi.mocked(ctx.undo).mock.calls).toEqual([[false], [true]])
+    expect(filterCommands(actionCommands('group'), 'undo', context({ scope: 'group' }), zh)).toEqual([])
   })
 
   it('toggles the theme through the context', () => {

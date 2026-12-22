@@ -66,7 +66,7 @@ describe('SlotPresetsSettings list', () => {
     const w = await mountWith([status, note, tags])
     await w.findComponent({ name: 'ViewBar' }).vm.$emit('update:sort', 'name')
     await flushPromises()
-    expect(rows(w).map((r) => r.get('.sp__name').text())).toEqual(['備註', '標籤', '狀態'])
+    expect(rows(w).map((r) => r.get('.sp__name').text())).toEqual(['狀態', '備註', '標籤'])
     expect(w.findAll('[aria-label^="上移"]')).toHaveLength(0)
   })
 

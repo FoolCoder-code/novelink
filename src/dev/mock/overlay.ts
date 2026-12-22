@@ -177,6 +177,7 @@ const READS_THROUGH_VIEW = [
   'relation_aliases_list',
   'events_list',
   'event_get',
+  'event_update',
   'events_unscheduled',
 ]
 

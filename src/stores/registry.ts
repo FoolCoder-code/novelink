@@ -27,6 +27,9 @@ function deleteRefusal(e: unknown): string {
       `These projects still hold group-only data. Move it to the project first: ${e.message}`,
     )
   }
+  if (e.code === 'groupInUse') {
+    return labelNow('這個群組或它的成員專案正開在某個視窗，請先關閉再刪除。', 'This group, or a project of it, is open in a window. Close it first.')
+  }
   if (e.code === 'groupFolderNested') {
     return labelNow('群組資料夾內還有其他專案，為保護資料不刪除。', 'The group folder holds other projects, so it is not deleted.')
   }

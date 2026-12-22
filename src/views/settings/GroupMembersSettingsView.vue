@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { compareNames } from '@/utils/names'
 import { computed, onMounted, ref } from 'vue'
 import type { GroupMember } from '@/api/groupSettings'
 import ViewBar from '@/components/db/ViewBar.vue'
@@ -28,7 +29,7 @@ function sortedMembers(list: GroupMember[], key: string): GroupMember[] {
   return [...list].sort((a, b) => {
     if (key === 'path') return a.path.localeCompare(b.path)
     if (a.name === null || b.name === null) return Number(a.name === null) - Number(b.name === null)
-    return a.name.localeCompare(b.name)
+    return compareNames(a.name, b.name)
   })
 }
 

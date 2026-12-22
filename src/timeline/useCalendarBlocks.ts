@@ -1,3 +1,4 @@
+import { compareNames } from '@/utils/names'
 import { computed, ref, type Ref } from 'vue'
 import type { EffectiveEvent, Lane } from '@/api/timeline'
 import type { Ruleset } from '@/db/calendar'
@@ -22,7 +23,7 @@ export function calendarBlocks(lanes: Lane[], events: EffectiveEvent[], rulesets
   used.delete(GREGORIAN.id)
   const others = [...used]
     .map((id) => rulesets.find((ruleset) => ruleset.id === id) ?? { ...GREGORIAN, id, name: id })
-    .sort((a, b) => a.name.localeCompare(b.name))
+    .sort((a, b) => compareNames(a.name, b.name))
   return [GREGORIAN, ...others].map((ruleset) => ({ id: ruleset.id, name: ruleset.name, ruleset }))
 }
 
