@@ -1,3 +1,4 @@
+import { compareNames, nameFinder } from '@/utils/names'
 /** `out` points from the selected node to the neighbor, `in` the reverse, `both` is two-way. */
 export type Direction = 'in' | 'out' | 'both'
 
@@ -6,6 +7,7 @@ export type ConnectionSort = 'name' | 'kind' | 'type'
 export interface ConnectionTarget {
   id: string
   name: string
+  handle: string
   typeId: string
   typeName: string
   shape: string
@@ -27,13 +29,13 @@ export function groupConnections(list: Connection[]): ConnectionGroups {
   return groups
 }
 
-/** A `null` type keeps every type. The search matches the neighbor's name, ignoring case. */
+/** A `null` type keeps every type. The search matches the neighbor's name or handle. */
 export function filterConnections(list: Connection[], typeId: string | null, search: string): Connection[] {
-  const query = search.trim().toLocaleLowerCase()
+  const found = nameFinder(search)
   return list.filter(
     (connection) =>
       (typeId === null || connection.other.typeId === typeId) &&
-      connection.other.name.toLocaleLowerCase().includes(query),
+      found(connection.other.name, connection.other.handle),
   )
 }
 
@@ -46,8 +48,8 @@ export function sortConnections(list: Connection[], sort: ConnectionSort): Conne
   }
   return [...list].sort(
     (a, b) =>
-      keyOf(a).localeCompare(keyOf(b)) ||
-      a.other.name.localeCompare(b.other.name) ||
+      compareNames(keyOf(a), keyOf(b)) ||
+      compareNames(a.other.name, b.other.name) ||
       a.edgeId.localeCompare(b.edgeId),
   )
 }
@@ -58,5 +60,5 @@ export function connectionTypes(list: Connection[]): { id: string; name: string 
   for (const connection of list) byId.set(connection.other.typeId, connection.other.typeName)
   return [...byId]
     .map(([id, name]) => ({ id, name }))
-    .sort((a, b) => a.name.localeCompare(b.name))
+    .sort((a, b) => compareNames(a.name, b.name))
 }

@@ -92,8 +92,7 @@ const label = useLabel()
   gap: 12px;
   padding: 16px;
   color: var(--ink);
-  overflow-x: hidden;
-  overflow-y: auto;
+  overflow: hidden;
 }
 
 .graph-inspector__empty {
@@ -159,6 +158,7 @@ const label = useLabel()
 }
 
 .graph-inspector__actions {
+  flex: none;
   margin-top: auto;
   display: flex;
   gap: 8px;

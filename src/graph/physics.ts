@@ -1,221 +1,220 @@
 import type { GraphForces } from '@/api/graph'
-import type { LayoutLink, Point } from './layout'
-import { accumulateRepulsion, buildQuadtree, type Field, type RepelOptions } from './quadtree'
-
-export interface SimNode extends Point {
-  id: string
-}
-
-export interface MovedPoint extends Point {
-  id: string
-}
-
-/** Frames of cooling after release before the system is forced to rest. */
-export const SIM_MAX_FRAMES = 120
-const REPEL_SCALE = 2500
-const REPEL_RANGE_LINKS = 3
-const SPRING_RATE = 0.08
-const CENTER_RATE = 0.02
-const THETA = 0.9
-const FRICTION = 0.6
-const ALPHA_DECAY = 0.97
-/** Alpha never drops below this while the pointer holds a node, so only nearby forces stay strong. */
-const HOLD_ALPHA = 0.5
-const ALPHA_MIN = 0.001
-const REST_ENERGY = 1e-3
-const MAX_FORCE = 40
-const MAX_SPEED = 60
-const MAX_DT = 2
+import { createRng } from './layout'
+import { Quadtree, type RepelOptions } from './quadtree'
 
 /**
- * Live force simulation. The dragged node is fixed to the pointer and every other node
- * follows the springs, repulsion and centre pull. Pure: a fixed time step gives the same result.
+ * The force model of d3-force, with the forces and default values that Obsidian's graph uses:
+ * a pull to the centre, springs along links, repulsion between all nodes, and room around each node.
  */
+const ALPHA_MIN = 0.001
+/** From full energy to rest in 300 steps: 5 seconds. */
+const ALPHA_DECAY = 1 - Math.pow(ALPHA_MIN, 1 / 300)
+/** Energy that a change of the graph starts from, and that a drag holds it at. */
+export const WARM = 0.3
+/** From a drag to rest in 120 steps, for "performance first". */
+const QUICK_DECAY = 1 - Math.pow(ALPHA_MIN / WARM, 1 / 120)
+/** Share of its speed that a node keeps from step to step. */
+const FRICTION = 0.6
+/** Nodes keep this far from each other's middle, twice over: room for a name between them. */
+export const NODE_ROOM = 60
+const COLLIDE_STRENGTH = 0.5
+const REPEL_MIN_DISTANCE = 30
+const THETA = 0.9
+/** It rests early once even its fastest node moves less than this per step (world units). */
+const REST_SPEED = 0.02
+/** Highest values of the sliders. Older settings may hold more. */
+const MAX_REPEL = 20
+
+/** Slider 0 to 1 onto a strength from 0 to 1. Most of its way is for the weak end, where it matters. */
+function eased(slider: number): number {
+  const s = Math.min(1, Math.max(0, slider))
+  return (Math.pow(0.01, 1 - s) - 0.01) / 0.99
+}
+
+/** Force simulation over numbered nodes. Pure: the same input gives the same result. */
 export class Simulation {
-  private readonly ids: string[]
-  private readonly index = new Map<string, number>()
+  readonly count: number
   private readonly xs: Float64Array
   private readonly ys: Float64Array
   private readonly vxs: Float64Array
   private readonly vys: Float64Array
-  private readonly forces: Float64Array
-  private readonly fixed: Uint8Array
   private readonly pairs: Int32Array
-  private readonly repel: RepelOptions
-  private readonly springK: number
-  private readonly centerK: number
-  private readonly restDistance: number
-  private dragging = false
-  private held = -1
-  private alpha = 1
-  private cooled = 0
-  private active = true
+  private readonly degree: Uint32Array
+  private readonly tree: Quadtree
+  /** 1 for a node that does not move by itself. */
+  private readonly held: Uint8Array
+  private readonly rng = createRng(1)
+  private center = 0
+  private link = 0
+  private distance = 0
+  private repel: RepelOptions = { strength: 0, minDistance: REPEL_MIN_DISTANCE, theta: THETA }
+  private alpha: number
+  private decay = ALPHA_DECAY
+  private dragged = -1
+  private moving = true
 
-  constructor(nodes: SimNode[], links: LayoutLink[], forces: GraphForces) {
-    const n = nodes.length
-    this.ids = nodes.map((node) => node.id)
-    nodes.forEach((node, i) => this.index.set(node.id, i))
-    this.xs = Float64Array.from(nodes, (node) => node.x)
-    this.ys = Float64Array.from(nodes, (node) => node.y)
+  /** `at` is [x0, y0, x1, y1, ...]. `pairs` is [a0, b0, a1, b1, ...], each pair once. */
+  constructor(at: ArrayLike<number>, pairs: ArrayLike<number>, forces: GraphForces, alpha = 1, held?: ArrayLike<number>) {
+    const n = at.length / 2
+    this.count = n
+    this.xs = Float64Array.from({ length: n }, (_, i) => at[2 * i])
+    this.ys = Float64Array.from({ length: n }, (_, i) => at[2 * i + 1])
     this.vxs = new Float64Array(n)
     this.vys = new Float64Array(n)
-    this.forces = new Float64Array(2 * n)
-    this.fixed = new Uint8Array(n)
-    this.pairs = Int32Array.from(this.linkPairs(links))
-    this.repel = {
-      strength: forces.repelStrength * REPEL_SCALE,
-      cutoff: Math.max(forces.linkDistance * REPEL_RANGE_LINKS, 1),
-      theta: THETA,
-    }
-    this.springK = SPRING_RATE * forces.linkStrength
-    this.centerK = CENTER_RATE * forces.centerStrength
-    this.restDistance = forces.linkDistance
+    this.pairs = Int32Array.from(pairs)
+    this.degree = new Uint32Array(n)
+    for (const i of this.pairs) this.degree[i]++
+    this.held = held ? Uint8Array.from(held) : new Uint8Array(n)
+    this.tree = new Quadtree(this.xs, this.ys)
+    this.alpha = alpha
+    this.setForces(forces)
   }
 
-  /** Pins the dragged node at (x, y) and restarts the full-energy simulation. */
-  drag(id: string, x: number, y: number) {
-    const i = this.index.get(id)
-    if (i === undefined) return
-    this.fixed[i] = 1
-    this.held = i
+  setForces(forces: GraphForces) {
+    this.center = eased(forces.centerStrength)
+    this.link = eased(forces.linkStrength)
+    this.distance = forces.linkDistance
+    this.repel = { ...this.repel, strength: Math.max(1, Math.min(MAX_REPEL, forces.repelStrength) ** 3) }
+  }
+
+  /** Raises the energy to `alpha` at least, so the nodes move again. */
+  heat(alpha: number) {
+    this.alpha = Math.max(this.alpha, alpha)
+    this.decay = ALPHA_DECAY
+    this.moving = true
+  }
+
+  /** Puts a node under the pointer. It stays there, and the others follow. */
+  drag(i: number, x: number, y: number) {
+    this.dragged = i
     this.xs[i] = x
     this.ys[i] = y
-    this.vxs[i] = 0
-    this.vys[i] = 0
-    this.dragging = true
-    this.alpha = Math.max(this.alpha, HOLD_ALPHA)
-    this.cooled = 0
-    this.active = true
+    this.heat(WARM)
   }
 
-  /** Stops holding the dragged node. It is freed at once and joins the forces again. */
-  release() {
-    if (!this.dragging) return
-    this.dragging = false
-    if (this.held >= 0) this.fixed[this.held] = 0
-    this.held = -1
-    this.cooled = 0
-    this.active = true
+  /** Lets go of the dragged node. `quick` brings the graph to rest sooner. */
+  release(quick = false) {
+    if (this.dragged < 0) return
+    this.dragged = -1
+    if (quick) this.decay = QUICK_DECAY
   }
 
-  /** Advances one frame. `dt` is a fraction of a frame, clamped to [0, 2]. Returns whether more frames are needed. */
-  step(dt = 1): boolean {
-    if (!this.active) return false
-    const h = Math.min(Math.max(dt, 0), MAX_DT)
-    this.alpha = this.dragging ? Math.max(this.alpha, HOLD_ALPHA) : this.alpha * Math.pow(ALPHA_DECAY, h)
-    this.computeForces()
-    this.integrate(h)
-    if (!this.dragging) {
-      this.cooled += 1
-      if (this.alpha < ALPHA_MIN || this.energy() < REST_ENERGY || this.cooled >= SIM_MAX_FRAMES) this.active = false
-    }
-    return this.active
+  /** Advances one step. Returns whether the graph still moves. */
+  step(): boolean {
+    if (!this.moving) return false
+    this.alpha += ((this.dragged < 0 ? 0 : WARM) - this.alpha) * this.decay
+    this.pullToCentre()
+    this.pullLinks()
+    this.pushApart()
+    this.makeRoom()
+    const fastest = this.move()
+    if (this.dragged < 0 && (this.alpha < ALPHA_MIN || fastest < REST_SPEED)) this.moving = false
+    return this.moving
   }
 
-  /** Runs up to `frames` steps in one call. Used for reduced motion, where the result lands in one step. */
-  advance(frames: number, dt = 1): boolean {
-    for (let f = 0; f < frames && this.active; f++) this.step(dt)
-    return this.active
+  /** Runs for about `ms` milliseconds or until the graph rests. Returns whether it still moves. */
+  work(ms: number): boolean {
+    const end = performance.now() + ms
+    while (this.step()) if (performance.now() >= end) return true
+    return false
   }
 
-  isActive(): boolean {
-    return this.active
-  }
-
-  isDragging(): boolean {
-    return this.dragging
-  }
-
-  /** Positions of every node that moves. The held node is omitted while the pointer holds it. */
-  movedPoints(): MovedPoint[] {
-    const out: MovedPoint[] = []
-    for (let i = 0; i < this.ids.length; i++) {
-      if (!this.fixed[i]) out.push({ id: this.ids[i], x: this.xs[i], y: this.ys[i] })
+  /** [x0, y0, x1, y1, ...] */
+  positions(): Float64Array<ArrayBuffer> {
+    const out = new Float64Array(2 * this.count)
+    for (let i = 0; i < this.count; i++) {
+      out[2 * i] = this.xs[i]
+      out[2 * i + 1] = this.ys[i]
     }
     return out
   }
 
-  position(id: string): Point | undefined {
-    const i = this.index.get(id)
-    return i === undefined ? undefined : { x: this.xs[i], y: this.ys[i] }
-  }
-
-  /** Mean squared speed of the moving nodes. Near zero means the system is at rest. */
-  energy(): number {
-    let sum = 0
-    let count = 0
-    for (let i = 0; i < this.ids.length; i++) {
-      if (this.fixed[i]) continue
-      sum += this.vxs[i] * this.vxs[i] + this.vys[i] * this.vys[i]
-      count++
+  private pullToCentre() {
+    const k = this.center * this.alpha
+    for (let i = 0; i < this.count; i++) {
+      this.vxs[i] -= this.xs[i] * k
+      this.vys[i] -= this.ys[i] * k
     }
-    return count === 0 ? 0 : sum / count
   }
 
-  private linkPairs(links: LayoutLink[]): number[] {
-    const pairs: number[] = []
-    for (const link of links) {
-      const a = this.index.get(link.source)
-      const b = this.index.get(link.target)
-      if (a !== undefined && b !== undefined && a !== b) pairs.push(a, b)
+  /** The end with more links gives way less, and a link between two busy nodes pulls less. */
+  private pullLinks() {
+    const { xs, ys, vxs, vys, degree, pairs } = this
+    for (let p = 0; p < pairs.length; p += 2) {
+      const a = pairs[p]
+      const b = pairs[p + 1]
+      const dx = xs[b] + vxs[b] - xs[a] - vxs[a] || this.jitter()
+      const dy = ys[b] + vys[b] - ys[a] - vys[a] || this.jitter()
+      const d = Math.sqrt(dx * dx + dy * dy)
+      const k = (((d - this.distance) / d) * this.alpha * this.link) / Math.min(degree[a], degree[b])
+      const shareB = degree[a] / (degree[a] + degree[b])
+      vxs[b] -= dx * k * shareB
+      vys[b] -= dy * k * shareB
+      vxs[a] += dx * k * (1 - shareB)
+      vys[a] += dy * k * (1 - shareB)
     }
-    return pairs
   }
 
-  private computeForces() {
-    const n = this.ids.length
-    this.forces.fill(0)
-    const field: Field = { xs: this.xs, ys: this.ys }
-    if (this.repel.strength > 0 && n > 1) {
-      const root = buildQuadtree(field, n)
-      for (let i = 0; i < n; i++) {
-        if (!this.fixed[i]) accumulateRepulsion(root, i, field, this.repel, this.forces)
+  private pushApart() {
+    this.tree.build()
+    const options = { ...this.repel, strength: this.repel.strength * this.alpha }
+    for (let i = 0; i < this.count; i++) if (!this.held[i]) this.tree.repel(i, options, this.vxs, this.vys)
+  }
+
+  /** Separates nodes that would stand closer than their room, whatever the energy. */
+  private makeRoom() {
+    const { xs, ys, vxs, vys } = this
+    const room = 2 * NODE_ROOM
+    const first = new Map<number, number>()
+    const next = new Int32Array(this.count)
+    const cell = (v: number) => Math.floor(v / room)
+    const key = (cx: number, cy: number) => cx * 0x4000000 + cy
+    for (let i = 0; i < this.count; i++) {
+      const k = key(cell(xs[i] + vxs[i]), cell(ys[i] + vys[i]))
+      next[i] = first.get(k) ?? -1
+      first.set(k, i)
+    }
+    for (let i = 0; i < this.count; i++) {
+      const cx = cell(xs[i] + vxs[i])
+      const cy = cell(ys[i] + vys[i])
+      for (let nx = cx - 1; nx <= cx + 1; nx++) {
+        for (let ny = cy - 1; ny <= cy + 1; ny++) {
+          for (let j = first.get(key(nx, ny)) ?? -1; j > i; j = next[j]) {
+            const dx = xs[i] + vxs[i] - xs[j] - vxs[j] || this.jitter()
+            const dy = ys[i] + vys[i] - ys[j] - vys[j] || this.jitter()
+            const d2 = dx * dx + dy * dy
+            if (d2 >= room * room) continue
+            const d = Math.sqrt(d2)
+            const k = (((room - d) / d) * COLLIDE_STRENGTH) / 2
+            vxs[i] += dx * k
+            vys[i] += dy * k
+            vxs[j] -= dx * k
+            vys[j] -= dy * k
+          }
+        }
       }
     }
-    for (let p = 0; p < this.pairs.length; p += 2) {
-      const a = this.pairs[p]
-      const b = this.pairs[p + 1]
-      const dx = this.xs[b] - this.xs[a]
-      const dy = this.ys[b] - this.ys[a]
-      const d = Math.sqrt(dx * dx + dy * dy)
-      if (d === 0) continue
-      const stretch = ((d - this.restDistance) * this.springK) / d
-      this.forces[2 * a] += dx * stretch
-      this.forces[2 * a + 1] += dy * stretch
-      this.forces[2 * b] -= dx * stretch
-      this.forces[2 * b + 1] -= dy * stretch
-    }
-    for (let i = 0; i < n; i++) {
-      this.forces[2 * i] -= this.xs[i] * this.centerK
-      this.forces[2 * i + 1] -= this.ys[i] * this.centerK
-    }
   }
 
-  private integrate(h: number) {
-    const damping = Math.pow(FRICTION, h)
-    for (let i = 0; i < this.ids.length; i++) {
-      if (this.fixed[i]) {
-        this.vxs[i] = 0
-        this.vys[i] = 0
+  /** Moves the nodes by their speed and returns the highest one. */
+  private move(): number {
+    let fastest = 0
+    for (let i = 0; i < this.count; i++) {
+      if (this.held[i] || i === this.dragged) {
+        this.vxs[i] = this.vys[i] = 0
         continue
       }
-      const fx = clamp(this.forces[2 * i], MAX_FORCE) * this.alpha
-      const fy = clamp(this.forces[2 * i + 1], MAX_FORCE) * this.alpha
-      let vx = (this.vxs[i] + fx * h) * damping
-      let vy = (this.vys[i] + fy * h) * damping
-      const speed = Math.sqrt(vx * vx + vy * vy)
-      if (speed > MAX_SPEED) {
-        vx = (vx * MAX_SPEED) / speed
-        vy = (vy * MAX_SPEED) / speed
-      }
-      this.vxs[i] = vx
-      this.vys[i] = vy
-      this.xs[i] += vx * h
-      this.ys[i] += vy * h
+      this.vxs[i] *= FRICTION
+      this.vys[i] *= FRICTION
+      this.xs[i] += this.vxs[i]
+      this.ys[i] += this.vys[i]
+      fastest = Math.max(fastest, Math.abs(this.vxs[i]), Math.abs(this.vys[i]))
     }
+    return fastest
   }
-}
 
-function clamp(value: number, limit: number): number {
-  return Math.max(-limit, Math.min(limit, value))
+  /** Gives two nodes in the same spot a direction to part in. */
+  private jitter(): number {
+    return (this.rng() - 0.5) * 1e-6
+  }
 }

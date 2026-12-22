@@ -13,7 +13,7 @@ function connection(edgeId: string, direction: Direction, name: string, kind: st
     edgeId,
     kind,
     direction,
-    other: { id: `n-${edgeId}`, name, typeId, typeName, shape: 'circle', color: 'entity-character' },
+    other: { id: `n-${edgeId}`, name, handle: '', typeId, typeName, shape: 'circle', color: 'entity-character' },
   }
 }
 

@@ -8,7 +8,7 @@ import GraphConnections from './GraphConnections.vue'
 
 function connection(edgeId: string, direction: Connection['direction'], name: string, kind: string, typeId = 'char'): Connection {
   const typeName = typeId === 'char' ? 'Role' : 'Place'
-  return { edgeId, kind, direction, other: { id: `n-${edgeId}`, name, typeId, typeName, shape: 'circle', color: 'entity-character' } }
+  return { edgeId, kind, direction, other: { id: `n-${edgeId}`, name, handle: "", typeId, typeName, shape: 'circle', color: 'entity-character' } }
 }
 
 const connections: Connection[] = [
@@ -26,7 +26,7 @@ function mountWith(list: Connection[]): VueWrapper {
 }
 
 const groupEls = (w: VueWrapper) => w.findAll('.graph-connections__group')
-const rowNames = (w: VueWrapper) => w.findAll('.graph-connections__name').map((el) => el.text())
+const rowNames = (w: VueWrapper) => w.findAll('.nl-item__name').map((el) => el.text())
 
 beforeEach(() => setActivePinia(createPinia()))
 
@@ -74,8 +74,8 @@ describe('GraphConnections rows', () => {
   it('shows the marker, name and relation kind in each row', () => {
     const w = mountWith([connections[1]])
     const row = w.find('.graph-connections__row')
-    expect(row.find('.graph-connections__name').text()).toBe('alpha')
-    expect(row.find('.graph-connections__kind').text()).toBe('eta')
+    expect(row.find('.nl-item__name').text()).toBe('alpha')
+    expect(row.find('.nl-item__end').text()).toBe('eta')
     expect(row.findComponent(EntityShape).props()).toMatchObject({ shape: 'circle', color: 'entity-character' })
   })
 

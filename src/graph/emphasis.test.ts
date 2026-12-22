@@ -22,6 +22,13 @@ describe('selection emphasis', () => {
     expect(nodeAlpha('c', lit)).toBe(1)
   })
 
+  it('fades the rest by the given strength', () => {
+    const lit = litNodeIds('a', edges)!
+    expect(nodeAlpha('d', lit, 0)).toBe(1)
+    expect(nodeAlpha('d', lit, 0.5)).toBeCloseTo((1 + DIMMED_ALPHA) / 2, 10)
+    expect(edgeAlpha(edges[2], 'a', 0.5)).toBeCloseTo((1 + DIMMED_ALPHA) / 2, 10)
+  })
+
   it('keeps only edges touching the selection at full opacity', () => {
     expect(edgeAlpha(edges[0], 'a')).toBe(1)
     expect(edgeAlpha(edges[2], 'a')).toBe(DIMMED_ALPHA)

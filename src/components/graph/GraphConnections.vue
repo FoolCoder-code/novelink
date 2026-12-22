@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { ChevronDown } from 'lucide-vue-next'
 import EntityShape from '@/components/db/EntityShape.vue'
+import ItemRow from '@/components/ItemRow.vue'
 import ViewBar from '@/components/db/ViewBar.vue'
 import { useLabel } from '@/i18n/label'
 import {
@@ -89,7 +90,7 @@ function onListKey(event: KeyboardEvent) {
 
     <p v-if="statusText" class="graph-connections__status">{{ statusText }}</p>
 
-    <div ref="listEl" @keydown="onListKey">
+    <div ref="listEl" class="graph-connections__list" @keydown="onListKey">
       <section v-for="direction in DIRECTIONS" :key="direction" class="graph-connections__group">
         <h3 class="graph-connections__heading">
           <button
@@ -105,11 +106,17 @@ function onListKey(event: KeyboardEvent) {
         </h3>
         <ul v-if="!collapsed[direction] && groups[direction].length > 0" class="graph-connections__rows">
           <li v-for="item in groups[direction]" :key="item.edgeId">
-            <button type="button" class="graph-connections__row" @click="emit('select', item.other.id)">
-              <EntityShape :shape="item.other.shape" :color="item.other.color" />
-              <span class="graph-connections__name" :title="item.other.name">{{ item.other.name }}</span>
-              <span class="graph-connections__kind" :title="item.kind">{{ item.kind }}</span>
-            </button>
+            <ItemRow
+              as="button"
+              type="button"
+              class="graph-connections__row"
+              :name="item.other.name"
+              :end="item.kind"
+              :tip="item.other.name"
+              @click="emit('select', item.other.id)"
+            >
+              <template #leading><EntityShape :shape="item.other.shape" :color="item.other.color" /></template>
+            </ItemRow>
           </li>
         </ul>
       </section>
@@ -120,6 +127,8 @@ function onListKey(event: KeyboardEvent) {
 <style scoped>
 .graph-connections {
   min-width: 0;
+  min-height: 0;
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -141,6 +150,13 @@ function onListKey(event: KeyboardEvent) {
   margin: 0;
   font-size: 12px;
   color: var(--ink-muted);
+}
+
+/* Only the rows scroll: the inspector's own buttons stay put. */
+.graph-connections__list {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
 }
 
 .graph-connections__group + .graph-connections__group {
@@ -188,42 +204,11 @@ function onListKey(event: KeyboardEvent) {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
 
-.graph-connections__row {
-  width: 100%;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  background: var(--surface-1);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.graph-connections__name {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.graph-connections__kind {
-  flex: none;
-  max-width: 40%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-  color: var(--ink);
-}
+.graph-connections__rows :deep(.graph-connections__row) { width: 100%; background: none; font: inherit; text-align: left; cursor: pointer; }
+.graph-connections__rows :deep(.graph-connections__row:hover) { background: var(--surface-1); }
 
 .graph-connections :focus-visible {
   outline: 2px solid var(--focus-ring);

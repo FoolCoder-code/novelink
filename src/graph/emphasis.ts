@@ -1,8 +1,8 @@
 import type { GraphEdge } from '@/api/graph'
 
-export const DIMMED_ALPHA = 0.4
+export const DIMMED_ALPHA = 0.2
 
-/** Neighbors of the selected entry, plus the entry itself. Null when nothing is selected. */
+/** Neighbors of the entry in focus (hovered, else selected), plus the entry itself. Null when there is none. */
 export function litNodeIds(selectedId: string | null, edges: GraphEdge[]): Set<string> | null {
   if (selectedId === null) return null
   const lit = new Set([selectedId])
@@ -13,11 +13,16 @@ export function litNodeIds(selectedId: string | null, edges: GraphEdge[]): Set<s
   return lit
 }
 
-export function nodeAlpha(id: string, lit: Set<string> | null): number {
-  return lit === null || lit.has(id) ? 1 : DIMMED_ALPHA
+/** `strength` runs from 0 (nothing dimmed) to 1, so the rest of the graph can fade instead of jump. */
+function dimmed(strength: number): number {
+  return DIMMED_ALPHA + (1 - DIMMED_ALPHA) * (1 - strength)
 }
 
-export function edgeAlpha(edge: GraphEdge, selectedId: string | null): number {
+export function nodeAlpha(id: string, lit: Set<string> | null, strength = 1): number {
+  return lit === null || lit.has(id) ? 1 : dimmed(strength)
+}
+
+export function edgeAlpha(edge: GraphEdge, selectedId: string | null, strength = 1): number {
   if (selectedId === null) return 1
-  return edge.sourceId === selectedId || edge.targetId === selectedId ? 1 : DIMMED_ALPHA
+  return edge.sourceId === selectedId || edge.targetId === selectedId ? 1 : dimmed(strength)
 }

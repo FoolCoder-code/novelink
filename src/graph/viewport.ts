@@ -6,12 +6,26 @@ export interface Viewport {
   panY: number
 }
 
-export const MIN_ZOOM = 0.2
-export const MAX_ZOOM = 4
+export const MIN_ZOOM = 1 / 128
+export const MAX_ZOOM = 8
 const FIT_MAX_ZOOM = 1.5
 const FIT_MARGIN = 64
 
 export const DEFAULT_VIEWPORT: Viewport = { zoom: 1, panX: 0, panY: 0 }
+
+/** A saved view, or null when it is missing or not a finite view inside the zoom range. */
+export function parseViewport(raw: string | null): Viewport | null {
+  try {
+    const v: unknown = JSON.parse(raw ?? 'null')
+    if (!v || typeof v !== 'object') return null
+    const { zoom, panX, panY } = v as Record<string, unknown>
+    if (![zoom, panX, panY].every((n) => typeof n === 'number' && Number.isFinite(n))) return null
+    if ((zoom as number) < MIN_ZOOM || (zoom as number) > MAX_ZOOM) return null
+    return { zoom: zoom as number, panX: panX as number, panY: panY as number }
+  } catch {
+    return null
+  }
+}
 
 export function clampZoom(zoom: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom))
@@ -36,13 +50,26 @@ export function zoomAt(view: Viewport, factor: number, anchor: Point): Viewport 
   }
 }
 
+/** Zoom factor of one wheel event: half as much again per notch, and as fine as a touchpad sends it. */
+export function wheelFactor({ deltaY, deltaMode }: { deltaY: number; deltaMode: number }): number {
+  // Mode 1 counts lines and mode 2 pages.
+  const pixels = deltaY * (deltaMode === 1 ? 40 : deltaMode === 2 ? 800 : 1)
+  return Math.pow(1.5, -pixels / 120)
+}
+
 /** Centers the points in a `width` by `height` viewport. With no points, the origin sits at the centre. */
 export function fitView(points: Point[], width: number, height: number): Viewport {
   if (points.length === 0) return { zoom: 1, panX: width / 2, panY: height / 2 }
-  const minX = Math.min(...points.map((p) => p.x))
-  const maxX = Math.max(...points.map((p) => p.x))
-  const minY = Math.min(...points.map((p) => p.y))
-  const maxY = Math.max(...points.map((p) => p.y))
+  let minX = Infinity
+  let maxX = -Infinity
+  let minY = Infinity
+  let maxY = -Infinity
+  for (const { x, y } of points) {
+    minX = Math.min(minX, x)
+    maxX = Math.max(maxX, x)
+    minY = Math.min(minY, y)
+    maxY = Math.max(maxY, y)
+  }
   const spanX = Math.max(maxX - minX, 1)
   const spanY = Math.max(maxY - minY, 1)
   const fitX = (width - FIT_MARGIN * 2) / spanX
@@ -53,10 +80,10 @@ export function fitView(points: Point[], width: number, height: number): Viewpor
   return { zoom, panX: width / 2 - centerX * zoom, panY: height / 2 - centerY * zoom }
 }
 
-/** 1 at or above the threshold, falling to 0 over the 0.25 zoom steps below it. */
+/** 1 at or above the threshold, falling to 0 at half of it. */
 export function labelFade(zoom: number, threshold: number): number {
-  const fade = (zoom - threshold) / 0.25 + 1
-  return Math.min(1, Math.max(0, fade))
+  if (zoom >= threshold) return 1
+  return Math.max(0, Math.log2(zoom / threshold) + 1)
 }
 
 export interface HitTarget {

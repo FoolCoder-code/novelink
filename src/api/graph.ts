@@ -41,6 +41,12 @@ export interface GraphFilters {
   relationKinds: string[]
   search: string
   showAliasOff: boolean
+  /** Shows only entries of this type, and what the selected entry is related to. */
+  mainTypeId: string | null
+  /** Hides rare relation kinds: those below the user's `rareMin` or below a minimum that follows from the graph, or all but the `rareTop` percent used most. */
+  rareKinds: 'off' | 'auto' | 'fixed' | 'top'
+  rareMin: number
+  rareTop: number
 }
 
 export interface GraphDisplay {
@@ -74,7 +80,7 @@ export interface GraphSettingsPatch {
 
 /** Mirrors the defaults in `src-tauri/src/db/graph_settings.rs`. */
 export const GRAPH_SETTINGS_DEFAULTS: GraphSettings = {
-  filters: { showOrphans: true, typeIds: [], relationKinds: [], search: '', showAliasOff: false },
+  filters: { showOrphans: true, typeIds: [], relationKinds: [], search: '', showAliasOff: false, mainTypeId: null, rareKinds: 'off', rareMin: 3, rareTop: 50 },
   display: {
     arrows: true,
     edgeLabels: true,

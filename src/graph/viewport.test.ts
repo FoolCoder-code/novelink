@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_ZOOM, MIN_ZOOM, fitView, hitTest, labelFade, toScreen, toWorld, zoomAt } from './viewport'
+import { MAX_ZOOM, MIN_ZOOM, fitView, hitTest, labelFade, parseViewport, toScreen, toWorld, wheelFactor, zoomAt } from './viewport'
 
 describe('viewport transforms', () => {
   it('round-trips between world and screen', () => {
@@ -38,12 +38,23 @@ describe('viewport transforms', () => {
   })
 })
 
+describe('wheelFactor', () => {
+  it('zooms by half as much again per notch, in lines and pages too', () => {
+    expect(wheelFactor({ deltaY: -120, deltaMode: 0 })).toBeCloseTo(1.5)
+    expect(wheelFactor({ deltaY: 120, deltaMode: 0 })).toBeCloseTo(1 / 1.5)
+    expect(wheelFactor({ deltaY: -3, deltaMode: 1 })).toBeCloseTo(1.5)
+    expect(wheelFactor({ deltaY: 1, deltaMode: 2 })).toBeLessThan(0.1)
+    expect(wheelFactor({ deltaY: -2, deltaMode: 0 })).toBeLessThan(1.01)
+  })
+})
+
 describe('labelFade', () => {
   it('shows labels at or above the threshold and hides them well below it', () => {
     expect(labelFade(0.5, 0.5)).toBe(1)
     expect(labelFade(2, 0.5)).toBe(1)
     expect(labelFade(0.25, 0.5)).toBe(0)
-    expect(labelFade(0.375, 0.5)).toBeCloseTo(0.5)
+    expect(labelFade(0.5 / Math.SQRT2, 0.5)).toBeCloseTo(0.5)
+    expect(labelFade(0.01, 0)).toBe(1)
   })
 })
 
@@ -60,5 +71,24 @@ describe('hitTest', () => {
 
   it('returns null on empty background', () => {
     expect(hitTest(targets, { x: 300, y: 300 }, view)).toBeNull()
+  })
+})
+
+describe('parseViewport', () => {
+  it('reads a saved view', () => {
+    expect(parseViewport('{"zoom":1.5,"panX":-20,"panY":33.5}')).toEqual({ zoom: 1.5, panX: -20, panY: 33.5 })
+  })
+
+  it.each([
+    ['nothing saved', null],
+    ['not JSON', '{"zoom":'],
+    ['not an object', '42'],
+    ['a missing field', '{"zoom":1,"panX":0}'],
+    ['a string number', '{"zoom":"1","panX":0,"panY":0}'],
+    ['zoom below the range', '{"zoom":0.005,"panX":0,"panY":0}'],
+    ['zoom above the range', '{"zoom":9,"panX":0,"panY":0}'],
+    ['a pan too big to be a number', '{"zoom":1,"panX":1e999,"panY":0}'],
+  ])('refuses %s', (_name, raw) => {
+    expect(parseViewport(raw)).toBeNull()
   })
 })

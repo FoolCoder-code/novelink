@@ -1,179 +1,153 @@
 import { describe, expect, it } from 'vitest'
 import type { GraphForces } from '@/api/graph'
-import { createRng, type LayoutLink } from './layout'
-import { SIM_MAX_FRAMES, Simulation, type SimNode } from './physics'
+import { createRng, linkPairs, placeNew, type LayoutLink } from './layout'
+import { NODE_ROOM, Simulation, WARM } from './physics'
 
-const FULL: GraphForces = { centerStrength: 0.52, repelStrength: 10, linkStrength: 1, linkDistance: 250 }
-/** Without centre pull, only links and repulsion move nodes. Isolates propagation. */
-const NO_CENTER: GraphForces = { ...FULL, centerStrength: 0 }
+const FORCES: GraphForces = { centerStrength: 0.52, repelStrength: 10, linkStrength: 1, linkDistance: 250 }
 
-function settled(nodes: SimNode[], links: LayoutLink[], forces: GraphForces): Simulation {
-  const sim = new Simulation(nodes, links, forces)
-  sim.advance(2000)
-  return sim
+const at = (sim: Simulation, i: number) => {
+  const p = sim.positions()
+  return { x: p[2 * i], y: p[2 * i + 1] }
+}
+const gap = (sim: Simulation, a: number, b: number) => Math.hypot(at(sim, a).x - at(sim, b).x, at(sim, a).y - at(sim, b).y)
+
+/** Steps until it rests. Fails instead of running for ever. */
+function rest(sim: Simulation): number {
+  let steps = 1
+  while (sim.step()) if (++steps > 2000) throw new Error('does not rest')
+  return steps
 }
 
-function displacement(sim: Simulation, id: string, from: { x: number; y: number }) {
-  const at = sim.position(id)!
-  return Math.hypot(at.x - from.x, at.y - from.y)
+function laidOut(ids: string[], links: LayoutLink[], forces = FORCES) {
+  const start = placeNew(ids, links, new Map(), 1)
+  const sim = new Simulation(ids.flatMap((id) => [start.get(id)!.x, start.get(id)!.y]), linkPairs(ids, links), forces)
+  return { sim, steps: rest(sim) }
 }
 
-/** A chain a-b plus a separate node c far away, already at rest. */
-function chainAndStranger(forces: GraphForces) {
-  const nodes: SimNode[] = [
-    { id: 'a', x: 0, y: 0 },
-    { id: 'b', x: 250, y: 0 },
-    { id: 'c', x: 0, y: 400 },
-  ]
-  const links: LayoutLink[] = [{ source: 'a', target: 'b' }]
-  return settled(nodes, links, forces)
+const names = (n: number, prefix = 'n') => Array.from({ length: n }, (_, i) => `${prefix}${i}`)
+
+function closest(sim: Simulation): number {
+  let min = Infinity
+  for (let i = 0; i < sim.count; i++) for (let j = i + 1; j < sim.count; j++) min = Math.min(min, gap(sim, i, j))
+  return min
 }
 
-describe('Simulation drag propagation', () => {
-  it('pulls a connected neighbor along with the dragged node', () => {
-    const sim = chainAndStranger(FULL)
-    const before = sim.position('b')!
-    sim.drag('a', -300, 0)
-    sim.advance(60)
-    expect(displacement(sim, 'b', before)).toBeGreaterThan(100)
+describe('a new layout', () => {
+  it('comes to rest within 300 steps and gives the same result every time', () => {
+    const links = names(39).map((_, i) => ({ source: `n${i}`, target: `n${i + 1}` }))
+    const first = laidOut(names(40), links)
+    expect(first.steps).toBeLessThanOrEqual(301)
+    expect([...laidOut(names(40), links).sim.positions()]).toEqual([...first.sim.positions()])
   })
 
-  it('barely moves a node with no links when a neighbor is dragged', () => {
-    const sim = chainAndStranger(NO_CENTER)
-    const strangerBefore = sim.position('c')!
-    const neighborBefore = sim.position('b')!
-    sim.drag('a', -300, 0)
-    sim.advance(60)
-    expect(displacement(sim, 'c', strangerBefore)).toBeLessThan(displacement(sim, 'b', neighborBefore) * 0.1)
+  it('leaves no two nodes on top of each other in a dense graph', () => {
+    const rng = createRng(3)
+    const links = Array.from({ length: 1200 }, () => ({ source: `n${Math.floor(rng() * 400)}`, target: `n${Math.floor(rng() * 400)}` }))
+    expect(closest(laidOut(names(400), links).sim)).toBeGreaterThan(NODE_ROOM)
   })
 
-  it('moves the neighbor less when link strength is zero', () => {
-    const strong = chainAndStranger(FULL)
-    const weak = chainAndStranger({ ...FULL, linkStrength: 0 })
-    const strongFrom = strong.position('b')!
-    const weakFrom = weak.position('b')!
-    strong.drag('a', -300, 0)
-    weak.drag('a', -300, 0)
-    strong.advance(60)
-    weak.advance(60)
-    expect(displacement(strong, 'b', strongFrom)).toBeGreaterThan(displacement(weak, 'b', weakFrom) * 2)
+  it('spreads the neighbours of a hub around it on every side', () => {
+    const { sim } = laidOut(names(78), names(77).map((_, i) => ({ source: 'n0', target: `n${i + 1}` })))
+    const hub = at(sim, 0)
+    const quarters = new Set(names(77).map((_, i) => `${at(sim, i + 1).x > hub.x}${at(sim, i + 1).y > hub.y}`))
+    expect(quarters.size).toBe(4)
+    expect(closest(sim)).toBeGreaterThan(NODE_ROOM)
   })
 
-  it('places the dragged node exactly at the pointer', () => {
-    const sim = chainAndStranger(FULL)
-    sim.drag('a', 123, -45)
-    sim.advance(10)
-    expect(sim.position('a')).toEqual({ x: 123, y: -45 })
-  })
-})
-
-describe('Simulation release of a dragged node', () => {
-  it('keeps moving an isolated node after release', () => {
-    const sim = chainAndStranger(FULL)
-    sim.drag('c', 0, 900)
-    sim.advance(10)
-    sim.release()
-    const released = sim.position('c')!
-    sim.advance(60)
-    expect(displacement(sim, 'c', released)).toBeGreaterThan(1)
-  })
-
-  it('lets an isolated node released next to another push that node', () => {
-    const nodes: SimNode[] = [
-      { id: 'x', x: 0, y: 0 },
-      { id: 'y', x: 0, y: 400 },
-    ]
-    const sim = settled(nodes, [], NO_CENTER)
-    const neighborBefore = sim.position('x')!
-    sim.drag('y', 0, 60)
-    sim.advance(10)
-    sim.release()
-    sim.advance(60)
-    expect(displacement(sim, 'x', neighborBefore)).toBeGreaterThan(1)
-  })
-
-  it('keeps a linked node moving after release', () => {
-    const sim = chainAndStranger(FULL)
-    sim.drag('a', -300, 0)
-    sim.advance(10)
-    sim.release()
-    const released = sim.position('a')!
-    sim.advance(60)
-    expect(displacement(sim, 'a', released)).toBeGreaterThan(1)
-  })
-
-})
-
-describe('Simulation finiteness', () => {
-  it('keeps every position finite under a large drag', () => {
-    const sim = chainAndStranger(FULL)
-    sim.drag('a', 1e6, -1e6)
-    sim.advance(120)
-    for (const point of sim.movedPoints()) {
-      expect(Number.isFinite(point.x)).toBe(true)
-      expect(Number.isFinite(point.y)).toBe(true)
+  it('puts entries with no relations around the connected ones', () => {
+    const ids = [...names(20), ...names(60, 'l')]
+    const { sim } = laidOut(ids, names(19).map((_, i) => ({ source: 'n0', target: `n${i + 1}` })))
+    const mean = (from: number, to: number) => {
+      let sum = 0
+      for (let i = from; i < to; i++) sum += Math.hypot(at(sim, i).x, at(sim, i).y)
+      return sum / (to - from)
     }
+    expect(mean(20, 80)).toBeGreaterThan(mean(0, 20))
+  })
+
+  it('takes nodes in the same spot, one node, and none', () => {
+    const stacked = new Simulation(new Array(20).fill(7), [0, 1], FORCES)
+    rest(stacked)
+    expect(closest(stacked)).toBeGreaterThan(NODE_ROOM)
+    expect(new Simulation([0, 0], [], FORCES).step()).toBe(false)
+    expect(new Simulation([], [], FORCES).step()).toBe(false)
   })
 })
 
-describe('Simulation settling', () => {
-  it('cools and comes to rest after release within the frame cap', () => {
-    const sim = chainAndStranger(FULL)
-    sim.drag('a', -300, 0)
-    sim.advance(30)
+describe('forces', () => {
+  const pair = (forces: Partial<GraphForces>) => {
+    const sim = new Simulation([0, 0, 100, 0], [0, 1], { ...FORCES, ...forces })
+    rest(sim)
+    return gap(sim, 0, 1)
+  }
+
+  it('each slider does what it says', () => {
+    expect(pair({ linkDistance: 500 })).toBeGreaterThan(pair({ linkDistance: 250 }) + 100)
+    expect(pair({ repelStrength: 20 })).toBeGreaterThan(pair({ repelStrength: 5 }))
+    expect(pair({ centerStrength: 1 })).toBeLessThan(pair({ centerStrength: 0 }))
+    expect(pair({ linkStrength: 0, centerStrength: 0 })).toBeGreaterThan(pair({ linkStrength: 1, centerStrength: 0 }))
+  })
+
+  it('takes stored values from before the sliders got shorter as their highest', () => {
+    expect(pair({ repelStrength: 100 })).toBe(pair({ repelStrength: 20 }))
+    expect(pair({ linkStrength: 2 })).toBe(pair({ linkStrength: 1 }))
+  })
+
+  it('moves a resting graph again when they change', () => {
+    const sim = new Simulation([0, 0, 100, 0], [0, 1], FORCES)
+    rest(sim)
+    const before = gap(sim, 0, 1)
+    sim.setForces({ ...FORCES, linkDistance: 500 })
+    sim.heat(WARM)
+    rest(sim)
+    expect(gap(sim, 0, 1)).toBeGreaterThan(before + 100)
+  })
+})
+
+describe('dragging', () => {
+  const chain = () => {
+    const sim = new Simulation([0, 0, 250, 0, 0, 2000], [0, 1], FORCES)
+    rest(sim)
+    return sim
+  }
+
+  it('keeps the node under the pointer, pulls its neighbour along and never rests meanwhile', () => {
+    const sim = chain()
+    sim.drag(0, -3000, 500)
+    for (let i = 0; i < 600; i++) expect(sim.step()).toBe(true)
+    expect(at(sim, 0)).toEqual({ x: -3000, y: 500 })
+    expect(gap(sim, 0, 1)).toBeLessThan(1000)
+  })
+
+  it('frees the node on release and rests, sooner with `quick`', () => {
+    const after = (quick: boolean) => {
+      const sim = chain()
+      sim.drag(0, -3000, 500)
+      for (let i = 0; i < 30; i++) sim.step()
+      sim.release(quick)
+      const steps = rest(sim)
+      expect(at(sim, 0).x).toBeGreaterThan(-3000)
+      return steps
+    }
+    expect(after(true)).toBeLessThanOrEqual(125)
+    expect(after(false)).toBeGreaterThan(after(true))
+  })
+
+  it('stays finite when the pointer goes very far', () => {
+    const sim = chain()
+    sim.drag(0, 1e6, -1e6)
+    for (let i = 0; i < 100; i++) sim.step()
     sim.release()
-    const releasedEnergy = sim.energy()
-    let frames = 0
-    while (sim.step() && frames < SIM_MAX_FRAMES * 2) frames++
-    expect(sim.isActive()).toBe(false)
-    expect(frames).toBeLessThanOrEqual(SIM_MAX_FRAMES)
-    expect(sim.energy()).toBeLessThan(releasedEnergy)
-  })
-
-  it('stays active while the pointer holds the node', () => {
-    const sim = chainAndStranger(FULL)
-    sim.drag('a', -300, 0)
-    expect(sim.advance(SIM_MAX_FRAMES * 3)).toBe(true)
-    expect(sim.isDragging()).toBe(true)
-  })
-
-  it('gives the same positions for one batch call as for single steps', () => {
-    const batch = chainAndStranger(FULL)
-    const single = chainAndStranger(FULL)
-    batch.drag('a', -300, 0)
-    single.drag('a', -300, 0)
-    batch.advance(40)
-    for (let f = 0; f < 40; f++) single.step()
-    expect(batch.movedPoints()).toEqual(single.movedPoints())
-  })
-
-  it('rests immediately when nothing is moving', () => {
-    const sim = new Simulation([{ id: 'a', x: 0, y: 0 }], [], FULL)
-    expect(sim.step()).toBe(false)
+    rest(sim)
+    expect([...sim.positions()].every(Number.isFinite)).toBe(true)
   })
 })
 
-describe('Simulation performance', () => {
-  it('keeps a 1500 node frame under 33 ms', () => {
-    const rng = createRng(11)
-    const count = 1500
-    const nodes: SimNode[] = Array.from({ length: count }, (_, i) => ({
-      id: `n${i}`,
-      x: (rng() - 0.5) * 3000,
-      y: (rng() - 0.5) * 3000,
-    }))
-    const links: LayoutLink[] = Array.from({ length: count * 2 }, () => ({
-      source: `n${Math.floor(rng() * count)}`,
-      target: `n${Math.floor(rng() * count)}`,
-    }))
-    const sim = new Simulation(nodes, links, FULL)
-    sim.drag('n0', 0, 0)
-    sim.step()
-    const frames = 30
-    const start = performance.now()
-    for (let f = 0; f < frames; f++) sim.step()
-    const perFrame = (performance.now() - start) / frames
-    console.log(`physics 1500 nodes: ${perFrame.toFixed(2)} ms per frame`)
-    expect(perFrame).toBeLessThan(33)
+describe('held nodes', () => {
+  it('stay exactly where they are while the others find their place around them', () => {
+    const sim = new Simulation([0.1, 0.2, 250, 0, 5, 5], [0, 1, 0, 2], FORCES, WARM, [1, 1, 0])
+    rest(sim)
+    expect([at(sim, 0), at(sim, 1)]).toEqual([{ x: 0.1, y: 0.2 }, { x: 250, y: 0 }])
+    expect(gap(sim, 0, 2)).toBeGreaterThan(NODE_ROOM)
   })
 })

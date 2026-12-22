@@ -1,61 +1,68 @@
 import { describe, expect, it } from 'vitest'
 import { createRng } from './layout'
-import { accumulateRepulsion, buildQuadtree, type Field } from './quadtree'
+import { Quadtree } from './quadtree'
 
-function randomField(count: number, seed: number): Field {
+/** The push on every body: by the tree, and by adding up all pairs. */
+function both(xs: Float64Array, ys: Float64Array, theta: number, minDistance = 0) {
+  const n = xs.length
+  const tree = new Quadtree(xs, ys)
+  tree.build()
+  const vxs = new Float64Array(n)
+  const vys = new Float64Array(n)
+  for (let i = 0; i < n; i++) tree.repel(i, { strength: 1000, minDistance, theta }, vxs, vys)
+  const exact = Array.from({ length: n }, (_, i) => {
+    let [x, y, size] = [0, 0, 0]
+    for (let j = 0; j < n; j++) {
+      const dx = xs[i] - xs[j]
+      const dy = ys[i] - ys[j]
+      const d2 = dx * dx + dy * dy
+      if (i === j || d2 === 0) continue
+      x += (dx * 1000) / d2
+      y += (dy * 1000) / d2
+      size += 1000 / Math.sqrt(d2)
+    }
+    return { x, y, size }
+  })
+  return { vxs, vys, exact }
+}
+
+const scattered = (n: number, seed: number) => {
   const rng = createRng(seed)
-  return {
-    xs: Float64Array.from({ length: count }, () => (rng() - 0.5) * 2000),
-    ys: Float64Array.from({ length: count }, () => (rng() - 0.5) * 2000),
-  }
+  return Float64Array.from({ length: n }, () => (rng() - 0.5) * 2000)
 }
 
-/** Exact sum over all bodies, plus the sum of magnitudes that the error is measured against. */
-function directRepulsion(field: Field, i: number, strength: number, cutoff: number): [number, number, number] {
-  let fx = 0
-  let fy = 0
-  let scale = 0
-  for (let j = 0; j < field.xs.length; j++) {
-    if (j === i) continue
-    const dx = field.xs[i] - field.xs[j]
-    const dy = field.ys[i] - field.ys[j]
-    const d = Math.hypot(dx, dy)
-    if (d === 0 || d > cutoff) continue
-    const f = strength / (d * d)
-    fx += (dx / d) * f
-    fy += (dy / d) * f
-    scale += f
-  }
-  return [fx, fy, scale]
-}
+describe('Quadtree', () => {
+  it('comes close to the sum over all pairs', () => {
+    const { vxs, vys, exact } = both(scattered(300, 7), scattered(300, 8), 0.3)
+    exact.forEach(({ x, y, size }, i) => expect(Math.hypot(vxs[i] - x, vys[i] - y)).toBeLessThan(size * 0.02))
+  })
 
-describe('buildQuadtree and accumulateRepulsion', () => {
-  it('approximates the direct pairwise sum closely at a small opening angle', () => {
-    const field = randomField(300, 7)
-    const options = { strength: 25000, cutoff: 1e9, theta: 0.3 }
-    const root = buildQuadtree(field, field.xs.length)
-    const out = new Float64Array(2 * field.xs.length)
-    for (let i = 0; i < field.xs.length; i++) accumulateRepulsion(root, i, field, options, out)
-    for (let i = 0; i < field.xs.length; i += 37) {
-      const [ex, ey, scale] = directRepulsion(field, i, options.strength, options.cutoff)
-      expect(Math.hypot(out[2 * i] - ex, out[2 * i + 1] - ey)).toBeLessThan(scale * 0.02)
+  it('pushes with strength over distance, away from the other body', () => {
+    const { vxs, vys } = both(Float64Array.from([0, 100]), Float64Array.from([0, 0]), 0.9)
+    expect([...vxs]).toEqual([-10, 10])
+    expect([...vys]).toEqual([0, 0])
+  })
+
+  it('does not grow the push without end when two bodies nearly touch', () => {
+    const { vxs } = both(Float64Array.from([0, 0.001]), Float64Array.from([0, 0]), 0.9, 30)
+    expect(Math.abs(vxs[0])).toBeLessThan(1000 / 30 + 1)
+  })
+
+  it('takes bodies in the same spot, one body, and none', () => {
+    for (const n of [3, 1, 0]) {
+      const { vxs } = both(new Float64Array(n).fill(5), new Float64Array(n).fill(5), 0.9)
+      expect([...vxs]).toEqual(new Array(n).fill(0))
     }
   })
 
-  it('ignores bodies beyond the cutoff', () => {
-    const field: Field = { xs: Float64Array.from([0, 1000]), ys: Float64Array.from([0, 0]) }
-    const root = buildQuadtree(field, 2)
-    const out = new Float64Array(4)
-    accumulateRepulsion(root, 0, field, { strength: 1000, cutoff: 500, theta: 0.9 }, out)
-    expect(out[0]).toBe(0)
-    expect(out[1]).toBe(0)
-  })
-
-  it('stays finite when bodies share a position', () => {
-    const field: Field = { xs: Float64Array.from([5, 5, 5]), ys: Float64Array.from([5, 5, 5]) }
-    const root = buildQuadtree(field, 3)
-    const out = new Float64Array(6)
-    for (let i = 0; i < 3; i++) accumulateRepulsion(root, i, field, { strength: 100, cutoff: 1e9, theta: 0.9 }, out)
-    expect(Array.from(out).every((v) => Number.isFinite(v))).toBe(true)
+  it('reads the positions anew at each build', () => {
+    const xs = Float64Array.from([0, 100])
+    const tree = new Quadtree(xs, new Float64Array(2))
+    tree.build()
+    xs[1] = -100
+    tree.build()
+    const vxs = new Float64Array(2)
+    tree.repel(0, { strength: 1000, minDistance: 0, theta: 0.9 }, vxs, new Float64Array(2))
+    expect(vxs[0]).toBe(10)
   })
 })

@@ -14,7 +14,7 @@ const connections: Connection[] = [
     edgeId: 'e1',
     kind: '出身',
     direction: 'out',
-    other: { id: 'b', name: '灰港', typeId: 'loc', typeName: '地點', shape: 'diamond', color: 'entity-location' },
+    other: { id: 'b', name: '灰港', handle: '', typeId: 'loc', typeName: '地點', shape: 'diamond', color: 'entity-location' },
   },
 ]
 
@@ -80,9 +80,9 @@ describe('GraphInspector layout', () => {
     expect(wrapper.find('.graph-inspector__title h2').attributes('title')).toBe('林默')
   })
 
-  it('scrolls vertically only inside the panel', () => {
-    expect(readRule('.graph-inspector')).toMatch(/overflow-x:\s*hidden/)
-    expect(readRule('.graph-inspector')).toMatch(/overflow-y:\s*auto/)
+  it('keeps the action buttons in view and scrolls only the connection rows', () => {
+    expect(readRule('.graph-inspector')).toMatch(/overflow:\s*hidden/)
+    expect(readRule('.graph-inspector__actions')).toMatch(/flex:\s*none/)
   })
 })
 
