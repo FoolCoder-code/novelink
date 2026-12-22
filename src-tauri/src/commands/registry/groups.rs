@@ -8,6 +8,7 @@ use crate::commands::session::flush_registry_writes;
 use crate::db::registry::{self, GroupRecord, group_only_rows, ungroup_project};
 use crate::db::{DbError, GroupStatus, meta_get, open_group, open_project};
 use crate::ipc_error::IpcError;
+use crate::session::Sessions;
 
 #[tauri::command(async)]
 pub fn registry_groups(app: tauri::AppHandle) -> Result<Vec<GroupRecord>, IpcError> {
@@ -32,13 +33,24 @@ pub fn registry_forget_group_impl(registry: &Path, id: &str) -> Result<(), IpcEr
 }
 
 #[tauri::command(async)]
-pub fn registry_delete_group(app: tauri::AppHandle, id: String) -> Result<(), IpcError> {
-    registry_delete_group_impl(&crate::commands::registry_path(&app)?, &id)
+pub fn registry_delete_group(
+    app: tauri::AppHandle,
+    sessions: tauri::State<'_, Sessions>,
+    id: String,
+) -> Result<(), IpcError> {
+    registry_delete_group_impl(&sessions, &crate::commands::registry_path(&app)?, &id)
 }
 
 /// Deletes the group folder and its registry row. Member projects stay, ungrouped.
 /// Refuses before any write when a linked member still holds group-only data.
-pub fn registry_delete_group_impl(registry: &Path, id: &str) -> Result<(), IpcError> {
+pub fn registry_delete_group_impl(
+    sessions: &Sessions,
+    registry: &Path,
+    id: &str,
+) -> Result<(), IpcError> {
+    if sessions.group_in_use(id) {
+        return Err(refusal("groupInUse"));
+    }
     flush_registry_writes();
     let conn = registry::open_registry(registry)?;
     let group = registry::list_groups(&conn)?
@@ -183,7 +195,7 @@ mod tests {
         registry::upsert_group(&conn, "g1", dir.path().join("p").to_str().unwrap(), "G").unwrap();
         drop(conn);
 
-        let err = registry_delete_group_impl(&reg, "g1").unwrap_err();
+        let err = registry_delete_group_impl(&Sessions::default(), &reg, "g1").unwrap_err();
         assert_eq!(err.code, "notGroup");
         assert!(dir.path().join("p").join(DB_FILE).exists());
         assert_eq!(registry_groups_impl(&reg).unwrap().len(), 1);
@@ -206,7 +218,7 @@ mod tests {
         .unwrap();
         drop(conn);
 
-        let err = registry_delete_group_impl(&reg, &gid).unwrap_err();
+        let err = registry_delete_group_impl(&Sessions::default(), &reg, &gid).unwrap_err();
         assert_eq!(err.code, "groupHasData");
         assert_eq!(err.message, "p1");
         assert!(gdir.join(DB_FILE).exists());
@@ -215,12 +227,34 @@ mod tests {
     }
 
     #[test]
+    fn delete_refuses_a_group_that_a_window_holds_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let (reg, gid, gdir) = setup(dir.path());
+        let sessions = Sessions::default();
+        sessions.insert(
+            "w",
+            crate::session::Session::Group {
+                conn: open_group(&gdir.join(DB_FILE)).unwrap(),
+                path: gdir.clone(),
+            },
+        );
+
+        let err = registry_delete_group_impl(&sessions, &reg, &gid).unwrap_err();
+        assert_eq!(err.code, "groupInUse");
+        assert!(gdir.join(DB_FILE).exists());
+
+        sessions.remove("w");
+        registry_delete_group_impl(&sessions, &reg, &gid).unwrap();
+        assert!(!gdir.exists());
+    }
+
+    #[test]
     fn delete_refuses_a_project_nested_in_the_group_folder() {
         let dir = tempfile::tempdir().unwrap();
         let (reg, gid, gdir) = setup(dir.path());
         project_at(dir.path(), "g/sub", None);
 
-        let err = registry_delete_group_impl(&reg, &gid).unwrap_err();
+        let err = registry_delete_group_impl(&Sessions::default(), &reg, &gid).unwrap_err();
         assert_eq!(err.code, "groupFolderNested");
         assert!(gdir.join("sub").join(DB_FILE).exists());
     }
@@ -238,7 +272,7 @@ mod tests {
         registry::upsert_group(&conn, &gid, link.to_str().unwrap(), "g").unwrap();
         drop(conn);
 
-        let err = registry_delete_group_impl(&reg, &gid).unwrap_err();
+        let err = registry_delete_group_impl(&Sessions::default(), &reg, &gid).unwrap_err();
         assert_eq!(err.code, "notGroup");
         assert!(real.join(DB_FILE).exists());
     }
@@ -253,7 +287,7 @@ mod tests {
         fs::remove_dir_all(dir.path().join("p3")).unwrap();
         fs::write(dir.path().join("keep.txt"), b"x").unwrap();
 
-        registry_delete_group_impl(&reg, &gid).unwrap();
+        registry_delete_group_impl(&Sessions::default(), &reg, &gid).unwrap();
 
         assert!(!gdir.exists());
         assert!(dir.path().join("p1").join(DB_FILE).exists());

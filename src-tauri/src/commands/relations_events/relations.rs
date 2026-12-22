@@ -3,13 +3,11 @@
 use crate::db::effective_entries::list_effective_relations;
 use crate::db::relation_overlay;
 use crate::db::relations::{
-    Relation, RelationEnds, create_relation_with, list_relation_kinds, list_relations_for_entry,
+    Relation, RelationEnds, create_relation_with, list_relation_kinds,
     relation_ends,
 };
 use crate::ipc_error::IpcError;
 use crate::session::Sessions;
-
-use super::reads_group;
 
 pub fn relations_for_entry_impl(
     sessions: &Sessions,
@@ -17,12 +15,7 @@ pub fn relations_for_entry_impl(
     entry_id: &str,
 ) -> Result<Vec<Relation>, IpcError> {
     sessions.with(label, |s| {
-        let rels = if reads_group(s) {
-            list_effective_relations(s.conn(), entry_id)?
-        } else {
-            list_relations_for_entry(s.conn(), entry_id)?
-        };
-        Ok(rels)
+        Ok(list_effective_relations(s.conn(), entry_id)?)
     })
 }
 
@@ -92,22 +85,22 @@ pub fn relation_ends_for_entry_impl(
     label: &str,
     entry_id: &str,
 ) -> Result<Vec<RelationEnds>, IpcError> {
-    let relations = relations_for_entry_impl(sessions, label, entry_id)?;
     sessions.with(label, |s| {
-        let entry_inherited = relation_overlay::is_inherited(s.conn(), entry_id)?;
-        let mut ends = Vec::with_capacity(relations.len());
-        for relation in &relations {
-            let editable = relation_overlay::is_inherited(s.conn(), &relation.source_entry_id)?
-                || relation_overlay::is_inherited(s.conn(), &relation.target_entry_id)?;
-            ends.push(relation_ends(relation, entry_id, entry_inherited, editable));
-        }
-        Ok(ends)
+        let inherited = relation_overlay::inherited_ids(s.conn())?;
+        let relations = list_effective_relations(s.conn(), entry_id)?;
+        Ok(relations
+            .iter()
+            .map(|r| {
+                let editable = inherited.contains(&r.source_entry_id) || inherited.contains(&r.target_entry_id);
+                relation_ends(r, entry_id, inherited.contains(entry_id), editable)
+            })
+            .collect())
     })
 }
 
 pub fn relation_kinds_list_impl(sessions: &Sessions, label: &str) -> Result<Vec<String>, IpcError> {
     sessions.with(label, |s| {
-        Ok(list_relation_kinds(s.conn(), reads_group(s))?)
+        Ok(list_relation_kinds(s.conn())?)
     })
 }
 

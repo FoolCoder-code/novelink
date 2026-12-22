@@ -1,19 +1,13 @@
 //! Timeline lane commands.
 
 use crate::db::effective_events::list_effective_lanes;
-use crate::db::events::{Lane, create_lane, delete_lane, list_lanes, reorder_lanes, update_lane};
+use crate::db::events::{Lane, create_lane, delete_lane, reorder_lanes, update_lane};
 use crate::ipc_error::IpcError;
 use crate::session::Sessions;
 
-use super::reads_group;
-
 pub fn lanes_list_impl(sessions: &Sessions, label: &str) -> Result<Vec<Lane>, IpcError> {
     sessions.with(label, |s| {
-        if reads_group(s) {
-            Ok(list_effective_lanes(s.conn())?)
-        } else {
-            Ok(list_lanes(s.conn())?)
-        }
+        Ok(list_effective_lanes(s.conn())?)
     })
 }
 

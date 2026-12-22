@@ -14,6 +14,7 @@ use super::ids::now_ms;
 use super::event_entries::{event_when, when_slot_of};
 use super::open::{DbError, Result, meta_get, open_group};
 use super::tx::begin_write;
+use super::visible::in_group;
 
 pub const NO_GROUP: &str = "此專案沒有可用的群組 No group is available for this project";
 pub const NOT_OWN: &str = "只能移到群組的條目是專案自有 Only project entries can move to the group";
@@ -148,14 +149,6 @@ fn is_own(conn: &Connection, id: &str) -> Result<bool> {
     exists(
         conn,
         "SELECT EXISTS(SELECT 1 FROM main.entries WHERE id = ?1)",
-        id,
-    )
-}
-
-fn in_group(conn: &Connection, id: &str) -> Result<bool> {
-    exists(
-        conn,
-        "SELECT EXISTS(SELECT 1 FROM grp.entries WHERE id = ?1)",
         id,
     )
 }

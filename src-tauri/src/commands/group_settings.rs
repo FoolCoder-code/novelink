@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use crate::commands::session::record_group;
 use crate::db::DbError;
 use crate::db::group_settings::{GroupSettings, GroupSettingsPatch, settings_patch, settings_read};
 use crate::ipc_error::IpcError;
@@ -36,7 +37,12 @@ pub fn group_settings_set_impl(
 ) -> Result<GroupSettings, IpcError> {
     sessions.with(label, |s| {
         group_only(s)?;
-        Ok(settings_patch(s.conn(), patch, registry)?)
+        let saved = settings_patch(s.conn(), patch, registry)?;
+        // The registry caches the name; keep it in step when the name changed.
+        if let (Session::Group { conn, path }, Some(_)) = (s, &patch.name) {
+            record_group(Some(registry), conn, path);
+        }
+        Ok(saved)
     })
 }
 
@@ -106,6 +112,19 @@ mod tests {
         let after = group_settings_set_impl(&sessions, "g", &patch(r#"{"name":"Saga"}"#), &registry(&dir)).unwrap();
         assert_eq!(after.name, "Saga");
         assert_eq!(group_settings_get_impl(&sessions, "g", &registry(&dir)).unwrap(), after);
+    }
+
+    #[test]
+    fn renaming_the_group_updates_its_registry_row() {
+        use crate::commands::session::flush_registry_writes;
+        use crate::db::registry::{list_groups, open_registry};
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = Sessions::default();
+        put_group(&sessions, "g", &dir.path().join("g.db"));
+        group_settings_set_impl(&sessions, "g", &patch(r#"{"name":"Saga"}"#), &registry(&dir)).unwrap();
+        flush_registry_writes();
+        let rows = list_groups(&open_registry(&registry(&dir)).unwrap()).unwrap();
+        assert_eq!(rows.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["Saga"]);
     }
 
     #[test]

@@ -4,8 +4,9 @@
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
-use super::effective_entries::{group_available, name_sql};
+use super::effective_entries::group_available;
 use super::open::Result;
+use super::visible::name_sql;
 
 /// Rows returned by `orphan_type_entries`. `total` still counts every orphan.
 pub const LIST_CAP: usize = 50;
@@ -136,7 +137,7 @@ mod tests {
     fn project_only_types_are_never_reported() {
         let dir = TempDir::new().unwrap();
         let p = plain(dir.path());
-        let own_type = create_type(&p, "物件", "entity-item", "square").unwrap().id;
+        let own_type = create_type(&p, "物件", "entity-item", "circle").unwrap().id;
         create_entry(&p, &own_type, Some("Key")).unwrap();
         assert_eq!(orphan_type_entries(&p).unwrap(), TypeHealth::default());
     }

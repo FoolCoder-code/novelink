@@ -492,13 +492,13 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let sessions = Sessions::default();
         put_group(&sessions, "g", &dir.path().join("g.db"));
-        let t = type_create_impl(&sessions, "g", "道具", "entity-item", "s").unwrap();
+        let t = type_create_impl(&sessions, "g", "道具", "entity-item", "circle").unwrap();
 
-        let created = type_create_impl(&sessions, "g", "道具", "red", "s").unwrap_err();
+        let created = type_create_impl(&sessions, "g", "道具", "red", "circle").unwrap_err();
         assert_eq!(created.code, "invalid");
         assert_eq!(created.message, "invalid: color red is not a palette token or #rrggbb");
         let updated =
-            type_update_impl(&sessions, "g", &t.id, "道具", "#12345", "s").unwrap_err();
+            type_update_impl(&sessions, "g", &t.id, "道具", "#12345", "circle").unwrap_err();
         assert_eq!(updated.code, "invalid");
         assert_eq!(updated.message, "invalid: color #12345 is not a palette token or #rrggbb");
     }
@@ -523,7 +523,7 @@ mod tests {
         let sessions = Sessions::default();
         put_group(&sessions, "g", &dir.path().join("g.db"));
 
-        let t = type_create_impl(&sessions, "g", " 道具 ", "entity-character", "s").unwrap();
+        let t = type_create_impl(&sessions, "g", " 道具 ", "entity-character", "circle").unwrap();
         assert_eq!(t.name, "道具");
         let listed = types_list_impl(&sessions, "g").unwrap();
         assert_eq!(listed.len(), 6);
@@ -532,8 +532,8 @@ mod tests {
         assert_eq!(v["source"], "own");
         assert_eq!(v["entryType"]["name"], "道具");
 
-        let u = type_update_impl(&sessions, "g", &t.id, "物件", "entity-location", "square").unwrap();
-        assert_eq!((u.name.as_str(), u.shape.as_str()), ("物件", "square"));
+        let u = type_update_impl(&sessions, "g", &t.id, "物件", "entity-location", "diamond").unwrap();
+        assert_eq!((u.name.as_str(), u.shape.as_str()), ("物件", "diamond"));
 
         let mut ids: Vec<String> = types_list_impl(&sessions, "g")
             .unwrap()
@@ -570,7 +570,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let sessions = Sessions::default();
         put_group(&sessions, "g", &dir.path().join("g.db"));
-        let type_id = type_create_impl(&sessions, "g", "道具", "entity-character", "s")
+        let type_id = type_create_impl(&sessions, "g", "道具", "entity-character", "circle")
             .unwrap()
             .id;
 
@@ -665,7 +665,7 @@ mod tests {
         let code = |r: Result<(), IpcError>| r.unwrap_err().code;
         assert_eq!(code(type_delete_impl(&sessions, "p", &gtid)), "notFound");
         assert_eq!(
-            code(type_update_impl(&sessions, "p", &gtid, "x", "entity-character", "s").map(|_| ())),
+            code(type_update_impl(&sessions, "p", &gtid, "x", "entity-character", "circle").map(|_| ())),
             "notFound"
         );
         assert_eq!(

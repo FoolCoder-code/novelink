@@ -25,6 +25,7 @@ use super::events::{date_key, ensure_lane_exists, validate_span, EventDate, Prec
 use super::handle::normalize_nfc;
 use super::open::{DbError, Result};
 use super::tx::begin_write;
+use super::visible::existing_entries;
 use super::types::EVENT_SYSTEM_KEY;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -170,7 +171,7 @@ fn event_type_id(conn: &Connection) -> Result<Option<String>> {
 
 /// Every event type the file reads: the reachable group's, then the project's own. Events made
 /// in the own type stay visible when the group comes back.
-fn event_type_ids(conn: &Connection) -> Result<Vec<String>> {
+pub(crate) fn event_type_ids(conn: &Connection) -> Result<Vec<String>> {
     let mut ids: Vec<String> = event_type_id(conn)?.into_iter().collect();
     let own: Option<String> = conn
         .query_row(
@@ -443,14 +444,7 @@ fn load_facts(conn: &Connection, entries: &[EffectiveEntry], slots: &Slots) -> R
                 .chain(participants_of(values, slots))
         })
         .collect();
-    let refs = to_json(&refs)?;
-    let existing_sql = if group {
-        "SELECT id FROM main.entries WHERE id IN (SELECT value FROM json_each(?1))
-         UNION SELECT id FROM grp.entries WHERE id IN (SELECT value FROM json_each(?1))"
-    } else {
-        "SELECT id FROM main.entries WHERE id IN (SELECT value FROM json_each(?1))"
-    };
-    facts.existing = column_set(conn, existing_sql, [refs.as_str()])?;
+    facts.existing = existing_entries(conn, &refs)?;
     Ok(facts)
 }
 

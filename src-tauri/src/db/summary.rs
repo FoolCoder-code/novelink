@@ -3,16 +3,15 @@
 
 use std::collections::{HashMap, HashSet};
 
-use rusqlite::{Connection, params_from_iter, types::Value};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
-use super::effective_entries::{EntrySource, group_available, name_sql};
+use super::effective_entries::EntrySource;
+use super::effective_types::list_effective_types;
 use super::event_entries;
 use super::mention_ids::render_value_json;
 use super::open::Result;
-
-/// Ids per `IN (...)` list, to stay under SQLite's bound-variable limit.
-const CHUNK: usize = 500;
+use super::visible::{EntryRow, Which, entries_sql, entry_rows, files, per_file, relation_rows, relations_sql};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -54,87 +53,6 @@ pub struct EntryName {
     pub handle: String,
     pub type_id: String,
     pub source: EntrySource,
-}
-
-/// One SELECT per file, joined with UNION ALL. `body` receives the file name.
-fn per_file(files: &[&str], body: impl Fn(&str) -> String) -> String {
-    files
-        .iter()
-        .map(|f| body(f))
-        .collect::<Vec<_>>()
-        .join(" UNION ALL ")
-}
-
-/// Group entries are `Overridden` when they have a value override or an alias addition.
-fn source_of(grp: bool, overridden: bool) -> EntrySource {
-    match (grp, overridden) {
-        (false, _) => EntrySource::Own,
-        (true, false) => EntrySource::Group,
-        (true, true) => EntrySource::Overridden,
-    }
-}
-
-/// `?1,?2,...` and the matching bound values.
-fn in_list(ids: &[String]) -> (String, Vec<Value>) {
-    let list = (1..=ids.len())
-        .map(|i| format!("?{i}"))
-        .collect::<Vec<_>>()
-        .join(",");
-    (list, ids.iter().cloned().map(Value::Text).collect())
-}
-
-fn type_arg(type_id: Option<&str>) -> Value {
-    type_id.map_or(Value::Null, |t| Value::Text(t.to_string()))
-}
-
-struct Base {
-    grp: bool,
-    id: String,
-    type_id: String,
-    created_at: i64,
-    updated_at: i64,
-    handle: String,
-    name: String,
-    /// A project entry whose handle key a group entry also has.
-    conflict: bool,
-}
-
-/// 1 statement: entries of the given files matching `where_sql`, ordered by `created_at, id`.
-/// `handle_conflict` is computed here, so no extra statement is needed.
-fn raw_entries(
-    conn: &Connection,
-    files: &[&str],
-    where_sql: &str,
-    params: &[Value],
-) -> Result<Vec<Base>> {
-    let grp_attached = files.contains(&"grp");
-    let sql = per_file(files, |f| {
-        let conflict = if f == "main" && grp_attached {
-            "EXISTS (SELECT 1 FROM grp.entries g WHERE g.handle_key = e.handle_key)"
-        } else {
-            "0"
-        };
-        format!(
-            "SELECT '{f}' AS src, e.id, e.type_id, e.created_at, e.updated_at,
-                    COALESCE(e.handle, '') AS handle, {conflict} AS conflict, {name} AS name
-             FROM {f}.entries AS e WHERE {where_sql}",
-            name = name_sql(f)
-        )
-    });
-    let mut stmt = conn.prepare(&format!("{sql} ORDER BY created_at, id"))?;
-    let rows = stmt.query_map(params_from_iter(params.iter()), |r| {
-        Ok(Base {
-            grp: r.get::<_, String>(0)? == "grp",
-            id: r.get(1)?,
-            type_id: r.get(2)?,
-            created_at: r.get(3)?,
-            updated_at: r.get(4)?,
-            handle: r.get(5)?,
-            conflict: r.get::<_, i64>(6)? != 0,
-            name: r.get(7)?,
-        })
-    })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// FROM and WHERE of the show-in-list slots of one file, aliased `s`. In `grp` the project's overrides decide.
@@ -192,7 +110,7 @@ fn list_value_rows(
     let mut out = HashMap::new();
     let mut collect = |sql: &str, grp: bool| -> Result<()> {
         let mut stmt = conn.prepare(sql)?;
-        let rows = stmt.query_map([type_arg(type_id)], |r| {
+        let rows = stmt.query_map([type_id], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
@@ -240,26 +158,6 @@ fn render_values(
         .collect()
 }
 
-/// 1 statement: group entry ids (of `where_sql`) that have a value override.
-/// Only call when the group is available: this table exists in project files.
-fn overridden_ids(conn: &Connection, where_sql: &str, params: &[Value]) -> Result<HashSet<String>> {
-    let mut stmt = conn.prepare(&format!(
-        "SELECT group_entry_id FROM main.entry_value_overrides WHERE {where_sql}
-         UNION SELECT group_entry_id FROM main.entry_name_overrides WHERE {where_sql}"
-    ))?;
-    let rows = stmt.query_map(params_from_iter(params.iter()), |r| r.get::<_, String>(0))?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
-}
-
-/// `main`, plus `grp` when the group is available.
-fn file_set(conn: &Connection) -> Result<Vec<&'static str>> {
-    Ok(if group_available(conn)? {
-        vec!["main", "grp"]
-    } else {
-        vec!["main"]
-    })
-}
-
 /// 1 statement or 2: mention counts per entry id. A file without a `mentions` table counts zero.
 fn mention_counts(conn: &Connection) -> Result<HashMap<String, i64>> {
     let has_table: bool = conn.query_row(
@@ -276,68 +174,51 @@ fn mention_counts(conn: &Connection) -> Result<HashMap<String, i64>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Statements: 2 group check, 1 entries (names included), 1 slots, 1-2 values, 1 overrides (group only),
-/// 1-2 mentions. The count never grows with entries.
+/// The number of statements never grows with the entries.
 pub fn entries_summary(conn: &Connection, type_id: Option<&str>) -> Result<Vec<EntrySummary>> {
-    let files = file_set(conn)?;
-    let grp = files.contains(&"grp");
-    let bases = raw_entries(
-        conn,
-        &files,
-        "?1 IS NULL OR type_id = ?1",
-        &[type_arg(type_id)],
-    )?;
-    let slots = list_slots(conn, &files)?;
-    let values = render_values(conn, list_value_rows(conn, &files, type_id)?)?;
-    let touched = if grp {
-        overridden_ids(conn, "1 = 1", &[])?
-    } else {
-        HashSet::new()
-    };
+    let files = files(conn)?;
+    let rows = entry_rows(conn, type_id.map_or(Which::All, Which::OfType))?;
+    let slots = list_slots(conn, files)?;
+    let values = render_values(conn, list_value_rows(conn, files, type_id)?)?;
     let mentions = mention_counts(conn)?;
-    Ok(bases
+    Ok(rows
         .into_iter()
-        .map(|b| {
+        .map(|e| {
+            let is_group = e.source != EntrySource::Own;
             let list_values = slots
-                .get(&b.type_id)
+                .get(&e.type_id)
                 .into_iter()
                 .flatten()
                 .filter_map(|slot| {
-                    let value = values.get(&(b.grp, b.id.clone(), slot.clone()))?;
+                    let value = values.get(&(is_group, e.id.clone(), slot.clone()))?;
                     Some(ListValue {
                         slot_id: slot.clone(),
                         value_json: value.clone(),
                     })
                 })
                 .collect();
-            let source = source_of(b.grp, touched.contains(&b.id));
             EntrySummary {
-                source,
-                name: b.name,
-                handle: b.handle,
-                handle_conflict: b.conflict,
+                source: e.source,
+                name: e.name,
+                handle: e.handle,
+                handle_conflict: e.handle_conflict,
                 list_values,
-                mention_count: mentions.get(&b.id).copied().unwrap_or(0),
-                id: b.id,
-                type_id: b.type_id,
-                created_at: b.created_at,
-                updated_at: b.updated_at,
+                mention_count: mentions.get(&e.id).copied().unwrap_or(0),
+                id: e.id,
+                type_id: e.type_id,
+                created_at: e.created_at,
+                updated_at: e.updated_at,
             }
         })
         .collect())
 }
 
-/// Statements: 2 group check + 1 count. Types with no entries are not listed.
+/// Types with no entries are not listed.
 pub fn type_counts(conn: &Connection) -> Result<Vec<TypeCount>> {
-    let files = file_set(conn)?;
-    let sql = format!(
-        "SELECT type_id, COUNT(*), COALESCE(SUM(inherited), 0) FROM ({}) GROUP BY type_id ORDER BY type_id",
-        per_file(&files, |f| format!(
-            "SELECT type_id, {} AS inherited FROM {f}.entries",
-            i64::from(f == "grp")
-        ))
-    );
-    let mut stmt = conn.prepare(&sql)?;
+    let mut stmt = conn.prepare(&format!(
+        "SELECT type_id, COUNT(*), SUM(is_group) FROM ({}) GROUP BY type_id ORDER BY type_id",
+        entries_sql(files(conn)?)
+    ))?;
     let rows = stmt.query_map([], |r| {
         Ok(TypeCount {
             type_id: r.get(0)?,
@@ -348,46 +229,31 @@ pub fn type_counts(conn: &Connection) -> Result<Vec<TypeCount>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Names for the given ids, in input order. Unknown ids are omitted; `main` wins over `grp`.
-/// Per chunk of CHUNK ids: 2 statements (entries, overrides). Group check: 2, once.
+impl From<EntryRow> for EntryName {
+    fn from(row: EntryRow) -> Self {
+        EntryName {
+            id: row.id,
+            name: row.name,
+            handle: row.handle,
+            type_id: row.type_id,
+            source: row.source,
+        }
+    }
+}
+
+/// Names for the given ids, in input order. Unknown ids are omitted.
 pub fn entry_names(conn: &Connection, ids: &[String]) -> Result<Vec<EntryName>> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let files = file_set(conn)?;
-    let grp = files.contains(&"grp");
-    let mut found: HashMap<String, EntryName> = HashMap::new();
-    for chunk in ids.chunks(CHUNK) {
-        let (list, params) = in_list(chunk);
-        let mut bases = raw_entries(conn, &files, &format!("id IN ({list})"), &params)?;
-        let touched = if grp {
-            overridden_ids(conn, &format!("group_entry_id IN ({list})"), &params)?
-        } else {
-            HashSet::new()
-        };
-        bases.sort_by_key(|b| b.grp);
-        for b in bases {
-            if found.contains_key(&b.id) {
-                continue;
-            }
-            found.insert(
-                b.id.clone(),
-                EntryName {
-                    name: b.name,
-                    source: source_of(b.grp, touched.contains(&b.id)),
-                    handle: b.handle,
-                    id: b.id,
-                    type_id: b.type_id,
-                },
-            );
-        }
-    }
+    let rows = entry_rows(conn, Which::Ids(ids))?;
+    let found: HashMap<String, EntryName> = rows.into_iter().map(|row| (row.id.clone(), row.into())).collect();
     Ok(ids.iter().filter_map(|id| found.get(id).cloned()).collect())
 }
 
-/// Relations live in `main` only, the rows `list_relations_for_entry` reads. One statement.
+/// The relations that the graph and the entries show, the group's too.
 pub fn relation_count(conn: &Connection) -> Result<i64> {
-    Ok(conn.query_row("SELECT COUNT(*) FROM main.relations", [], |r| r.get(0))?)
+    Ok(conn.query_row(&format!("SELECT COUNT(*) FROM ({})", relations_sql(files(conn)?)), [], |r| r.get(0))?)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -397,37 +263,35 @@ pub struct OverviewAttention {
     pub characters_outside_events: Vec<EntryName>,
 }
 
-/// Own entries (`main`) with no relation at either end, oldest first. One statement.
+/// Own entries with no relation at either end, oldest first. Events are left out.
 pub fn isolated_entries(conn: &Connection) -> Result<Vec<EntryName>> {
-    let sql = format!(
-        "SELECT e.id, {name}, COALESCE(e.handle, ''), e.type_id
-         FROM main.entries AS e
-         WHERE NOT EXISTS (
-           SELECT 1 FROM main.relations r
-           WHERE r.source_entry_id = e.id OR r.target_entry_id = e.id)
-           AND e.type_id NOT IN (SELECT id FROM main.entry_types WHERE system_key = 'event')
-         ORDER BY e.created_at, e.id",
-        name = name_sql("main")
-    );
-    own_entry_names(conn, &sql)
+    let relations = relations_sql(files(conn)?);
+    let events: Vec<String> = event_entries::event_type_ids(conn)?.into_iter().collect();
+    own_entries(
+        conn,
+        format!(
+            "e.type_id NOT IN (SELECT value FROM json_each(?1))
+             AND e.id NOT IN (SELECT source_entry_id FROM ({relations}) UNION ALL SELECT target_entry_id FROM ({relations}))"
+        ),
+        &events,
+    )
 }
 
-/// Own entries of the builtin character color (`entity-character`) that no event lists, in own or
-/// group events. One statement, plus the group check.
+/// Own entries of a character type (its color is `entity-character`) that no event lists, in own or
+/// group events.
 pub fn characters_outside_events(conn: &Connection) -> Result<Vec<EntryName>> {
     let listed = event_entries::participant_ids(conn)?;
-    let sql = format!(
-        "SELECT e.id, {name}, COALESCE(e.handle, ''), e.type_id
-         FROM main.entries AS e
-         JOIN main.entry_types AS t ON t.id = e.type_id
-         WHERE t.color = 'entity-character'
-         ORDER BY e.created_at, e.id",
-        name = name_sql("main")
-    );
-    Ok(own_entry_names(conn, &sql)?
-        .into_iter()
-        .filter(|e| !listed.contains(&e.id))
-        .collect())
+    let types = list_effective_types(conn)?;
+    let characters: Vec<String> = types.into_iter().map(|t| t.entry_type).filter(|t| t.color == "entity-character").map(|t| t.id).collect();
+    let mut found = own_entries(conn, "e.type_id IN (SELECT value FROM json_each(?1))".to_string(), &characters)?;
+    found.retain(|e| !listed.contains(&e.id));
+    Ok(found)
+}
+
+/// The project's own entries that meet a condition on `e`. `?1` in it holds the ids as a JSON list.
+fn own_entries(conn: &Connection, condition: String, ids: &[String]) -> Result<Vec<EntryName>> {
+    let rows = entry_rows(conn, Which::Where(condition, serde_json::Value::from(ids).to_string()))?;
+    Ok(rows.into_iter().filter(|e| e.source == EntrySource::Own).map(Into::into).collect())
 }
 
 pub fn overview_attention(conn: &Connection) -> Result<OverviewAttention> {
@@ -435,20 +299,6 @@ pub fn overview_attention(conn: &Connection) -> Result<OverviewAttention> {
         isolated_entries: isolated_entries(conn)?,
         characters_outside_events: characters_outside_events(conn)?,
     })
-}
-
-fn own_entry_names(conn: &Connection, sql: &str) -> Result<Vec<EntryName>> {
-    let mut stmt = conn.prepare(sql)?;
-    let rows = stmt.query_map([], |r| {
-        Ok(EntryName {
-            id: r.get(0)?,
-            name: r.get(1)?,
-            handle: r.get(2)?,
-            type_id: r.get(3)?,
-            source: EntrySource::Own,
-        })
-    })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 #[cfg(test)]
@@ -980,7 +830,7 @@ mod tests {
             input.push(format!("unknown-{i}"));
             input.push(id.clone());
         }
-        assert!(input.len() > CHUNK);
+        assert!(input.len() > 500);
         let got = entry_names(&p, &input).unwrap();
         assert_eq!(got.len(), 300);
         for (e, id) in got.iter().zip(&ids) {

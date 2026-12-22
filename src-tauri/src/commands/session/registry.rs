@@ -70,7 +70,7 @@ fn record_registry(
 }
 
 /// Reads the group row on the open path. Only the registry write is deferred.
-pub(super) fn record_group(registry: Option<&Path>, conn: &Connection, folder: &Path) {
+pub(crate) fn record_group(registry: Option<&Path>, conn: &Connection, folder: &Path) {
     if registry.is_none() {
         return;
     }
@@ -89,7 +89,7 @@ pub(super) fn record_group(registry: Option<&Path>, conn: &Connection, folder: &
 }
 
 /// Reads the project row and its stats on the open path. Only the registry write is deferred.
-pub(super) fn record_project(registry: Option<&Path>, conn: &Connection, folder: &Path) {
+pub(crate) fn record_project(registry: Option<&Path>, conn: &Connection, folder: &Path) {
     if registry.is_none() {
         return;
     }

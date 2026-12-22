@@ -7,15 +7,16 @@ use std::collections::HashSet;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
-use super::entries::Entry;
+use super::entries::check_name_length;
 use super::handle::{KEY_IN_USE, clean_key, normalize_key, normalize_nfc};
 use super::ids::new_id;
 use super::open::{DbError, Result};
 use super::project_slots::{is_project_slot, write_group_value};
 use super::relation_overlay::{group_alias_rows, group_alias_values, group_relation, group_relations_touching};
-use super::relations::{RELATION_COLUMNS, Relation, RelationOrigin, relation_from_row};
+use super::relations::{Relation, list_alias_options_for_entry};
 use super::schema::GROUP_MIGRATIONS;
 use super::tx::begin_write;
+use super::visible::{EntryRow, Which, entry_rows, in_group, relation_rows};
 
 pub const GROUP_ONLY: &str = "group data can only be changed from the group";
 pub(crate) const MAX_NAME_CHARS: usize = 200;
@@ -109,142 +110,34 @@ pub fn group_available(conn: &Connection) -> Result<bool> {
     }
 }
 
-/// The name as read: a group entry's project override first, then the `name` column, else the
-/// primary alias, else the handle. Expects the entries table as `e`. `schema` is `main` or `grp`.
-pub(crate) fn name_sql(schema: &str) -> String {
-    let stored = format!(
-        "CASE WHEN e.name <> '' THEN e.name ELSE COALESCE(
-           (SELECT a.text FROM {schema}.entry_aliases a WHERE a.entry_id = e.id AND a.is_primary = 1),
-           COALESCE(e.handle, '')) END"
-    );
-    if schema != "grp" {
-        return stored;
-    }
-    format!(
-        "COALESCE((SELECT o.name FROM main.entry_name_overrides o WHERE o.group_entry_id = e.id), {stored})"
-    )
-}
-
-/// An entry row and its resolved name. The name is not part of `Entry`.
-fn entry_row(r: &Row) -> rusqlite::Result<(Entry, String, bool)> {
-    let entry = Entry {
-        id: r.get(0)?,
-        type_id: r.get(1)?,
-        created_at: r.get(2)?,
-        updated_at: r.get(3)?,
-        handle: r.get(4)?,
-    };
-    Ok((entry, r.get(5)?, r.get(6)?))
-}
-
-fn raw_entry(conn: &Connection, schema: &str, id: &str) -> Result<Option<(Entry, String, bool)>> {
-    Ok(conn
-        .query_row(
-            &format!(
-                "SELECT e.id, e.type_id, e.created_at, e.updated_at, COALESCE(e.handle, ''), {name}, e.handle_sync
-                 FROM {schema}.entries e WHERE e.id = ?1",
-                name = name_sql(schema)
-            ),
-            [id],
-            entry_row,
-        )
-        .optional()?)
-}
-
-fn list_raw(
-    conn: &Connection,
-    schema: &str,
-    type_id: Option<&str>,
-) -> Result<Vec<(Entry, String, bool)>> {
-    let mut stmt = conn.prepare(&format!(
-        "SELECT e.id, e.type_id, e.created_at, e.updated_at, COALESCE(e.handle, ''), {name}, e.handle_sync
-         FROM {schema}.entries e WHERE ?1 IS NULL OR e.type_id = ?1",
-        name = name_sql(schema)
-    ))?;
-    let rows = stmt.query_map([type_id], entry_row)?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
-}
-
-/// A group entry is `Overridden` when it has a value or name override.
-fn group_entry_source(conn: &Connection, group_entry_id: &str) -> Result<EntrySource> {
-    let touched: bool = conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM main.entry_value_overrides WHERE group_entry_id = ?1)
-            OR EXISTS (SELECT 1 FROM main.entry_name_overrides WHERE group_entry_id = ?1)",
-        [group_entry_id],
-        |r| r.get(0),
-    )?;
-    Ok(if touched {
-        EntrySource::Overridden
-    } else {
-        EntrySource::Group
-    })
-}
-
-/// Group entries with a value or name override. One query for every group entry.
-fn touched_group_entries(conn: &Connection) -> Result<HashSet<String>> {
-    let mut stmt = conn.prepare(
-        "SELECT group_entry_id FROM main.entry_value_overrides
-         UNION SELECT group_entry_id FROM main.entry_name_overrides",
-    )?;
-    let ids = stmt.query_map([], |r| r.get(0))?;
-    Ok(ids.collect::<rusqlite::Result<_>>()?)
-}
-
-fn to_effective(row: (Entry, String, bool), source: EntrySource) -> EffectiveEntry {
-    let (entry, name, handle_sync) = row;
-    EffectiveEntry {
-        id: entry.id,
-        type_id: entry.type_id,
-        source,
-        created_at: entry.created_at,
-        updated_at: entry.updated_at,
-        handle: entry.handle,
-        name,
-        handle_sync,
-    }
-}
-
-/// The project's entries, then the group's when available, ordered by `created_at, id`.
-pub fn list_effective_entries(
-    conn: &Connection,
-    type_id: Option<&str>,
-) -> Result<Vec<EffectiveEntry>> {
-    let mut out: Vec<EffectiveEntry> = list_raw(conn, "main", type_id)?
-        .into_iter()
-        .map(|e| to_effective(e, EntrySource::Own))
-        .collect();
-    if group_available(conn)? {
-        let touched = touched_group_entries(conn)?;
-        for row in list_raw(conn, "grp", type_id)? {
-            let source = if touched.contains(&row.0.id) {
-                EntrySource::Overridden
-            } else {
-                EntrySource::Group
-            };
-            out.push(to_effective(row, source));
+impl From<EntryRow> for EffectiveEntry {
+    fn from(row: EntryRow) -> Self {
+        EffectiveEntry {
+            id: row.id,
+            type_id: row.type_id,
+            source: row.source,
+            created_at: row.created_at,
+            updated_at: row.updated_at,
+            handle: row.handle,
+            name: row.name,
+            handle_sync: row.handle_sync,
         }
     }
-    out.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
-    Ok(out)
 }
 
-/// Looks in the project first, then in the group.
+/// The entries a window sees, ordered by `created_at, id`.
+pub fn list_effective_entries(conn: &Connection, type_id: Option<&str>) -> Result<Vec<EffectiveEntry>> {
+    let rows = entry_rows(conn, type_id.map_or(Which::All, Which::OfType))?;
+    Ok(rows.into_iter().map(Into::into).collect())
+}
+
 pub fn get_effective_entry(conn: &Connection, id: &str) -> Result<EffectiveEntry> {
-    if let Some(entry) = raw_entry(conn, "main", id)? {
-        return Ok(to_effective(entry, EntrySource::Own));
-    }
-    if group_available(conn)? {
-        if let Some(entry) = raw_entry(conn, "grp", id)? {
-            let source = group_entry_source(conn, id)?;
-            return Ok(to_effective(entry, source));
-        }
-    }
-    Err(DbError::NotFound(format!("entry {id}")))
+    let found = entry_rows(conn, Which::Ids(&[id.to_string()]))?.pop();
+    found.map(Into::into).ok_or_else(|| DbError::NotFound(format!("entry {id}")))
 }
 
 pub(crate) fn ensure_group_entry(conn: &Connection, group_entry_id: &str) -> Result<()> {
-    let in_group = group_available(conn)? && raw_entry(conn, "grp", group_entry_id)?.is_some();
-    if in_group {
+    if in_group(conn, group_entry_id)? {
         Ok(())
     } else {
         Err(DbError::NotFound(format!("group entry {group_entry_id}")))
@@ -357,11 +250,7 @@ pub fn set_name_override(
     if name.is_empty() {
         return Err(DbError::Invalid("名稱不可為空 Name is empty".into()));
     }
-    if name.chars().count() > MAX_NAME_CHARS {
-        return Err(DbError::Invalid(format!(
-            "name is longer than {MAX_NAME_CHARS} characters"
-        )));
-    }
+    check_name_length(&name)?;
     let tx = begin_write(conn)?;
     ensure_group_entry(&tx, group_entry_id)?;
     tx.execute(
@@ -435,53 +324,10 @@ pub fn effective_aliases(conn: &Connection, entry_id: &str) -> Result<Vec<Effect
     )
 }
 
-fn touching_relations(
-    conn: &Connection,
-    schema: &str,
-    entry_id: &str,
-    origin: RelationOrigin,
-) -> Result<Vec<Relation>> {
-    let mut stmt = conn.prepare(&format!(
-        "SELECT {RELATION_COLUMNS} FROM {schema}.relations
-         WHERE source_entry_id = ?1 OR target_entry_id = ?1"
-    ))?;
-    let rows = stmt.query_map([entry_id], relation_from_row)?;
-    let relations = rows.map(|row| row.map(|r| Relation { origin, ..r }));
-    Ok(relations.collect::<rusqlite::Result<_>>()?)
-}
-
 /// The project's relations plus the group's, touching the entry. Group relations carry the
 /// project overlay and are read-only unless the entry is inherited.
 pub fn list_effective_relations(conn: &Connection, entry_id: &str) -> Result<Vec<Relation>> {
-    let mut out = touching_relations(conn, "main", entry_id, RelationOrigin::Own)?;
-    out.extend(group_relations_touching(conn, entry_id)?);
-    out.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
-    Ok(out)
-}
-
-/// Same visibility rule as `relations::list_alias_options_for_entry`: source-side rows only on two-way
-/// relations, target-side rows on any relation. Legacy source rows of one-way relations stay hidden.
-fn relation_alias_options(
-    conn: &Connection,
-    schema: &str,
-    entry_id: &str,
-) -> Result<Vec<AliasOption>> {
-    let mut stmt = conn.prepare(&format!(
-        "SELECT a.id, a.text FROM {schema}.relation_aliases a
-         JOIN {schema}.relations r ON r.id = a.relation_id
-         WHERE ((r.source_entry_id = ?1 AND r.bidirectional = 1 AND a.side = 'source')
-            OR (r.target_entry_id = ?1 AND a.side = 'target'))
-           AND r.alias_disabled = 0
-         ORDER BY r.created_at, r.id, a.sort, a.id"
-    ))?;
-    let rows = stmt.query_map([entry_id], |r| {
-        Ok(AliasOption {
-            id: r.get(0)?,
-            text: r.get(1)?,
-            kind: AliasKind::Relation,
-        })
-    })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    relation_rows(conn, Some(entry_id))
 }
 
 /// Effective entry aliases, then relation aliases of relations sourced at the entry (project, then group).
@@ -494,7 +340,12 @@ pub fn alias_options(conn: &Connection, entry_id: &str) -> Result<Vec<AliasOptio
             kind: AliasKind::Entry,
         })
         .collect();
-    out.extend(relation_alias_options(conn, "main", entry_id)?);
+    let own = list_alias_options_for_entry(conn, entry_id)?;
+    out.extend(own.into_iter().map(|a| AliasOption {
+        id: a.id,
+        text: a.text,
+        kind: AliasKind::Relation,
+    }));
     out.extend(group_relation_alias_options(conn, entry_id)?);
     Ok(out)
 }
@@ -561,6 +412,7 @@ pub fn list_effective_relation_aliases(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::relations::RelationOrigin;
     use crate::db::entries::{create_entry, list_aliases, set_value};
     use crate::db::relations::{
         add_relation_alias, add_relation_alias_side, create_relation, create_relation_with,

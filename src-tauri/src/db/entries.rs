@@ -7,7 +7,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use super::effective_entries::{
-    EffectiveEntry, EntrySource, GROUP_ONLY, get_effective_entry, group_available,
+    EffectiveEntry, EntrySource, GROUP_ONLY, MAX_NAME_CHARS, get_effective_entry, group_available,
 };
 use super::handle::{
     HANDLE_IN_USE, KEY_IN_USE, MAX_HANDLE_GRAPHEMES, clean_handle, clean_key, fallback_handle,
@@ -17,6 +17,7 @@ use super::ids::{new_id, now_ms};
 use super::open::{DbError, Result};
 use super::tx::begin_write;
 use super::types::SlotKind;
+use super::visible::in_group;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -89,6 +90,16 @@ fn clean_alias(text: &str) -> Result<&str> {
     Ok(text)
 }
 
+/// Names share one limit: own entries, events and project overrides of a group name.
+pub(crate) fn check_name_length(name: &str) -> Result<()> {
+    if name.chars().count() > MAX_NAME_CHARS {
+        return Err(DbError::Invalid(format!(
+            "名稱超過 {MAX_NAME_CHARS} 字 Name is longer than {MAX_NAME_CHARS} characters"
+        )));
+    }
+    Ok(())
+}
+
 fn missing_entry(id: &str) -> DbError {
     DbError::NotFound(format!("entry {id}"))
 }
@@ -155,6 +166,7 @@ pub(crate) fn create_entry_in(
     primary_alias: Option<&str>,
 ) -> Result<Entry> {
     let primary = primary_alias.map(clean_alias).transpose()?;
+    check_name_length(primary.unwrap_or(""))?;
     let now = now_ms();
     let mut entry = Entry {
         id: new_id(),
@@ -202,14 +214,7 @@ pub fn set_handle(conn: &Connection, entry_id: &str, handle: &str) -> Result<Ent
     let handle = clean_handle(handle)?;
     let tx = begin_write(conn)?;
     if let Err(DbError::NotFound(what)) = get_entry(&tx, entry_id) {
-        let in_group = group_available(&tx)?
-            && tx
-                .query_row("SELECT 1 FROM grp.entries WHERE id = ?1", [entry_id], |r| {
-                    r.get::<_, i64>(0)
-                })
-                .optional()?
-                .is_some();
-        return Err(if in_group {
+        return Err(if in_group(&tx, entry_id)? {
             DbError::Invalid(GROUP_ONLY.into())
         } else {
             DbError::NotFound(what)
@@ -269,11 +274,15 @@ pub(crate) fn set_entry_name_in(tx: &Connection, entry_id: &str, name: &str) -> 
         return Err(DbError::Invalid("名稱不可為空 Name is empty".into()));
     }
     ensure_own(tx, entry_id)?;
-    let synced: bool = tx.query_row(
-        "SELECT handle_sync FROM entries WHERE id = ?1",
+    let (synced, stored): (bool, String) = tx.query_row(
+        "SELECT handle_sync, name FROM entries WHERE id = ?1",
         [entry_id],
-        |r| r.get(0),
+        |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
+    // An older name over the limit may stay as it is, so its other fields can still be saved.
+    if name != stored {
+        check_name_length(&name)?;
+    }
     tx.execute(
         "UPDATE entries SET name = ?2 WHERE id = ?1",
         params![entry_id, name],
@@ -357,8 +366,9 @@ pub fn delete_entry(conn: &Connection, id: &str) -> Result<()> {
         )?;
         tx.execute("DELETE FROM mentions WHERE entry_id = ?1", [id])?;
     }
-    tx.execute("DELETE FROM graph_positions WHERE entry_id = ?1", [id])?;
     tx.execute("DELETE FROM entries WHERE id = ?1", [id])?;
+    // After the entry: undo keeps a position only as part of a deleted entry.
+    tx.execute("DELETE FROM graph_positions WHERE entry_id = ?1", [id])?;
     tx.commit()?;
     Ok(())
 }
@@ -485,6 +495,20 @@ mod tests {
             .into_iter()
             .map(|a| (a.text, a.is_primary))
             .collect()
+    }
+
+    #[test]
+    fn names_share_the_limit_on_create_and_rename_but_a_stored_long_name_may_stay() {
+        let (_dir, conn) = group();
+        let at_limit = "字".repeat(MAX_NAME_CHARS);
+        let too_long = "字".repeat(MAX_NAME_CHARS + 1);
+        let e = create_entry(&conn, "t", Some(&at_limit)).unwrap();
+        assert!(is_invalid(create_entry(&conn, "t", Some(&too_long))));
+        assert!(is_invalid(set_entry_name(&conn, &e.id, &too_long)));
+        conn.execute("UPDATE entries SET name = ?1 WHERE id = ?2", params![too_long, e.id]).unwrap();
+        set_entry_name(&conn, &e.id, &too_long).unwrap();
+        set_entry_name(&conn, &e.id, "短").unwrap();
+        assert!(is_invalid(set_entry_name(&conn, &e.id, &too_long)));
     }
 
     fn is_invalid<T>(r: Result<T>) -> bool {
@@ -843,7 +867,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let conn = create_project(&dir.path().join("p.db"), "P", None).unwrap();
         crate::db::types::seed_builtin_types(&conn).unwrap();
-        let t = crate::db::types::create_type(&conn, "人物", "entity-character", "s").unwrap().id;
+        let t = crate::db::types::create_type(&conn, "人物", "entity-character", "circle").unwrap().id;
         let a = create_entry(&conn, &t, Some("A")).unwrap().id;
         let b = create_entry(&conn, &t, Some("B")).unwrap().id;
         let c = create_entry(&conn, &t, Some("C")).unwrap().id;
@@ -861,7 +885,7 @@ mod tests {
     fn delete_group_entry_clears_its_id_from_relation_values() {
         let (_dir, conn) = group();
         crate::db::types::seed_builtin_types(&conn).unwrap();
-        let t = crate::db::types::create_type(&conn, "人物", "entity-character", "s").unwrap().id;
+        let t = crate::db::types::create_type(&conn, "人物", "entity-character", "circle").unwrap().id;
         let a = create_entry(&conn, &t, Some("A")).unwrap().id;
         let b = create_entry(&conn, &t, Some("B")).unwrap().id;
         let c = create_entry(&conn, &t, Some("C")).unwrap().id;

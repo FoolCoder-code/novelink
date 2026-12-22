@@ -5,12 +5,12 @@ use std::collections::HashMap;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
-use super::effective_entries::{group_available, name_sql};
 use super::ids::new_id;
 use super::mention_token::{CLOSE, OPEN, Segment, TokenRef, segments};
 use super::open::{DbError, Result};
 use super::snapshots::{self, Policy};
 use super::tx::begin_write;
+use super::visible::{entries_sql, files};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -471,6 +471,16 @@ pub fn word_counts_by_node(conn: &Connection) -> Result<HashMap<String, WordCoun
     Ok(counts)
 }
 
+/// When each scene last got a snapshot, in ms. Scenes without one are absent.
+/// There is no edit time on a scene, so this stands in for it.
+pub fn last_snapshot_by_scene(conn: &Connection) -> Result<HashMap<String, i64>> {
+    let mut stmt = conn.prepare("SELECT scene_id, MAX(created_at) FROM scene_snapshots GROUP BY scene_id")?;
+    let rows = stmt
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
+        .collect::<rusqlite::Result<HashMap<_, _>>>()?;
+    Ok(rows)
+}
+
 /// Replaces every mention of the scene in one transaction.
 pub fn replace_mentions(
     conn: &Connection,
@@ -526,18 +536,7 @@ pub(super) fn mention_rows(text: &str) -> Vec<MentionInput> {
 
 /// Names are the effective ones: a group entry shows the project's name override when it has one.
 pub fn scene_appearances(conn: &Connection, scene_id: &str) -> Result<Vec<Appearance>> {
-    let own = format!(
-        "SELECT id, type_id, {name} AS name FROM main.entries e",
-        name = name_sql("main")
-    );
-    let entries = if group_available(conn)? {
-        format!(
-            "{own} UNION ALL SELECT id, type_id, {name} AS name FROM grp.entries e",
-            name = name_sql("grp")
-        )
-    } else {
-        own
-    };
+    let entries = entries_sql(files(conn)?);
     let mut stmt = conn.prepare(&format!(
         "SELECT m.entry_id, COUNT(*) AS c, e.name, e.type_id FROM mentions m
          LEFT JOIN ({entries}) e ON e.id = m.entry_id

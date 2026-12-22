@@ -2,6 +2,8 @@
 //! relation aliases it holds. Overlay rows are keyed by group ids and live in the project file.
 //! The group file is never written.
 
+use std::collections::HashSet;
+
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::effective_entries::{group_available, list_effective_relations};
@@ -14,6 +16,7 @@ use super::relations::{
     set_relation_aliases_enabled, set_relation_bidirectional, update_relation_kind,
 };
 use super::tx::begin_write;
+use super::visible::{in_group, relation_rows};
 
 const PROJECT_ONLY: &str =
     "需要已連結群組的專案 (project only: the project needs an attached group)";
@@ -40,12 +43,7 @@ fn ensure_project_with_group(conn: &Connection) -> Result<()> {
 
 fn ensure_group_entry(conn: &Connection, entry_id: &str) -> Result<()> {
     ensure_project_with_group(conn)?;
-    let found: bool = conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM grp.entries WHERE id = ?1)",
-        [entry_id],
-        |r| r.get(0),
-    )?;
-    if found {
+    if in_group(conn, entry_id)? {
         return Ok(());
     }
     Err(DbError::NotFound(format!("group entry {entry_id}")))
@@ -61,6 +59,16 @@ pub fn is_inherited(conn: &Connection, entry_id: &str) -> Result<bool> {
         [entry_id],
         |r| r.get(0),
     )?)
+}
+
+/// Every group entry that is inherited in this project. For asking about many entries at once.
+pub fn inherited_ids(conn: &Connection) -> Result<HashSet<String>> {
+    if !group_available(conn)? {
+        return Ok(HashSet::new());
+    }
+    let mut stmt = conn.prepare("SELECT group_entry_id FROM main.inherited_entries")?;
+    let ids = stmt.query_map([], |r| r.get(0))?;
+    Ok(ids.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Marks a group entry inherited, so its group relations and aliases become editable. Idempotent.
@@ -142,20 +150,8 @@ pub fn restore(conn: &Connection, entry_id: &str) -> Result<()> {
 
 /// Group relations touching the entry, with the overlay applied, oldest first.
 pub fn group_relations_touching(conn: &Connection, entry_id: &str) -> Result<Vec<Relation>> {
-    if !group_available(conn)? {
-        return Ok(Vec::new());
-    }
-    let mut stmt = conn.prepare(&format!(
-        "{GROUP_RELATION_VIEW} AND (r.source_entry_id = ?1 OR r.target_entry_id = ?1)
-         ORDER BY r.created_at, r.id"
-    ))?;
-    let rows = stmt.query_map([entry_id], |r| {
-        Ok(Relation {
-            origin: RelationOrigin::Group,
-            ..relation_from_row(r)?
-        })
-    })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    let relations = relation_rows(conn, Some(entry_id))?;
+    Ok(relations.into_iter().filter(|r| r.origin == RelationOrigin::Group).collect())
 }
 
 /// One group relation with the overlay applied. `None` when it is absent or tombstoned.
@@ -659,7 +655,7 @@ mod tests {
             ),
             0
         );
-        let kinds = list_relation_kinds(&conn, true).unwrap();
+        let kinds = list_relation_kinds(&conn).unwrap();
         assert!(kinds.contains(&"弟子".to_string()));
         assert!(!kinds.contains(&"師徒".to_string()));
     }

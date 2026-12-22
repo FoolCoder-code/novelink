@@ -6,6 +6,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use super::effective_entries::group_available;
 use super::open::{DbError, Result};
+use super::visible::in_group;
 
 /// True when the lane is one of the file's own lanes or, in a project, one of the group's.
 pub(crate) fn lane_exists(conn: &Connection, lane_id: &str) -> Result<bool> {
@@ -74,13 +75,7 @@ pub fn set_placement_override(
     group_entry_id: &str,
     lane_id: Option<&str>,
 ) -> Result<()> {
-    let in_group: bool = group_available(tx)?
-        && tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM grp.entries WHERE id = ?1)",
-            [group_entry_id],
-            |r| r.get(0),
-        )?;
-    if !in_group {
+    if !in_group(tx, group_entry_id)? {
         return Err(DbError::NotFound(format!("group entry {group_entry_id}")));
     }
     if let Some(lane) = lane_id {

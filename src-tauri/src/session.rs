@@ -8,7 +8,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use crate::db::registry::{list_groups, open_registry};
-use crate::db::{GroupStatus, meta_get};
+use crate::db::{GroupStatus, meta_get, now_ms, undo};
 use crate::ipc_error::IpcError;
 
 pub enum Session {
@@ -126,7 +126,13 @@ pub struct Sessions(Mutex<Map>);
 
 impl Sessions {
     /// Replaces any session of this label. The old one is dropped, which closes its file.
+    /// A project starts its undo history here.
     pub fn insert(&self, label: &str, session: Session) {
+        if let Session::Project { conn, .. } = &session {
+            if let Err(e) = undo::start(conn) {
+                log::error!("undo history not started: {e}");
+            }
+        }
         let _ = self
             .map()
             .insert(label.to_string(), Arc::new(Mutex::new(session)));
@@ -140,6 +146,7 @@ impl Sessions {
         }
     }
 
+    /// Runs one command on the session. What it changed in a project becomes one undo step.
     pub fn with<T>(
         &self,
         label: &str,
@@ -152,7 +159,27 @@ impl Sessions {
             .cloned()
             .ok_or_else(IpcError::no_session)?;
         let mut session = slot.lock().unwrap_or_else(PoisonError::into_inner);
-        f(&mut session)
+        let began = now_ms();
+        let result = f(&mut session);
+        if let Session::Project { conn, .. } = &*session {
+            if let Err(e) = undo::close_step(conn, began) {
+                log::error!("undo step not closed: {e}");
+            }
+        }
+        result
+    }
+
+    /// True when a window holds this group, or a project that belongs to it.
+    pub fn group_in_use(&self, group_id: &str) -> bool {
+        let slots: Vec<_> = self.map().values().cloned().collect();
+        slots.iter().any(|slot| {
+            let session = slot.lock().unwrap_or_else(PoisonError::into_inner);
+            let key = match &*session {
+                Session::Group { .. } => "id",
+                Session::Project { .. } => "group_id",
+            };
+            meta_get(session.conn(), key).ok().flatten().as_deref() == Some(group_id)
+        })
     }
 
     fn map(&self) -> MutexGuard<'_, Map> {

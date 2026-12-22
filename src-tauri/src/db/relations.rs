@@ -10,8 +10,9 @@ use super::entries::table_exists;
 use super::handle::has_forbidden_char;
 use super::ids;
 use super::open::{DbError, Result};
-use super::relation_overlay::{GROUP_RELATION_VIEW, group_alias_values};
+use super::relation_overlay::group_alias_values;
 use super::tx::begin_write;
+use super::visible::{files, relations_sql};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -640,19 +641,11 @@ fn ensure_side_writable(relation: &Relation, side: &str) -> Result<()> {
     ))
 }
 
-/// Distinct kinds in the file and, when `include_group` and the group is usable, in the group.
-/// Blank kinds are skipped.
-pub fn list_relation_kinds(conn: &Connection, include_group: bool) -> Result<Vec<String>> {
-    let with_group = include_group && group_available(conn).unwrap_or(false);
-    let mut parts = vec!["SELECT trim(kind) AS k FROM main.relations".to_string()];
-    if with_group {
-        parts.push(format!(
-            "SELECT trim(kind) AS k FROM ({GROUP_RELATION_VIEW})"
-        ));
-    }
+/// The kinds of the visible relations. Blank kinds are skipped.
+pub fn list_relation_kinds(conn: &Connection) -> Result<Vec<String>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT DISTINCT k FROM ({}) WHERE k <> '' ORDER BY k",
-        parts.join(" UNION ALL ")
+        "SELECT DISTINCT trim(kind) AS k FROM ({}) WHERE k <> '' ORDER BY k",
+        relations_sql(files(conn)?)
     ))?;
     let rows = stmt.query_map([], |r| r.get(0))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -1349,7 +1342,7 @@ mod tests {
             .unwrap();
         }
         assert_eq!(
-            list_relation_kinds(&conn, true).unwrap(),
+            list_relation_kinds(&conn).unwrap(),
             vec!["友人", "師徒"]
         );
     }

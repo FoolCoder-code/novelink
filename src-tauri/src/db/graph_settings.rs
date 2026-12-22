@@ -10,6 +10,7 @@ use super::tx::begin_write;
 
 const MAX_LIST: usize = 1000;
 const MAX_TEXT: usize = 200;
+const MAX_RARE: i64 = 10_000;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -20,6 +21,37 @@ pub struct Filters {
     pub search: String,
     #[serde(default, deserialize_with = "bool_or_false")]
     pub show_alias_off: bool,
+    /// Shows only entries of this type, and what the selected entry is related to.
+    #[serde(default)]
+    pub main_type_id: Option<String>,
+    /// Hides relation kinds that are used less often than a minimum.
+    #[serde(default)]
+    pub rare_kinds: RareKinds,
+    /// The minimum of `RareKinds::Fixed`.
+    #[serde(default = "default_rare_min")]
+    pub rare_min: i64,
+    /// Percent of the kinds, the most used first, that `RareKinds::Top` shows.
+    #[serde(default = "default_rare_top")]
+    pub rare_top: i64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RareKinds {
+    #[default]
+    Off,
+    /// The minimum follows from how the relations are spread over their kinds.
+    Auto,
+    Fixed,
+    Top,
+}
+
+fn default_rare_min() -> i64 {
+    3
+}
+
+fn default_rare_top() -> i64 {
+    50
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -67,6 +99,10 @@ impl Default for Filters {
             relation_kinds: Vec::new(),
             search: String::new(),
             show_alias_off: false,
+            main_type_id: None,
+            rare_kinds: RareKinds::Off,
+            rare_min: default_rare_min(),
+            rare_top: default_rare_top(),
         }
     }
 }
@@ -129,12 +165,21 @@ impl Filters {
             ("relationKinds", &self.relation_kinds),
         ];
         for (name, items) in lists {
-            if items.len() > MAX_LIST || items.iter().any(|s| s.len() > MAX_TEXT) {
+            if items.len() > MAX_LIST || items.iter().any(|s| s.chars().count() > MAX_TEXT) {
                 return Err(invalid(name, "too many or too long entries"));
             }
         }
         if self.search.len() > MAX_TEXT {
             return Err(invalid("search", "too long"));
+        }
+        if self.main_type_id.as_ref().is_some_and(|id| id.len() > MAX_TEXT) {
+            return Err(invalid("mainTypeId", "too long"));
+        }
+        if !(1..=MAX_RARE).contains(&self.rare_min) {
+            return Err(invalid("rareMin", format!("{} is outside 1..={MAX_RARE}", self.rare_min)));
+        }
+        if !(1..=100).contains(&self.rare_top) {
+            return Err(invalid("rareTop", format!("{} is outside 1..=100", self.rare_top)));
         }
         Ok(())
     }
@@ -277,6 +322,39 @@ mod tests {
         assert!(!filters.show_alias_off);
         assert!(!filters.show_orphans);
         assert_eq!(filters.search, "ann");
+    }
+
+    #[test]
+    fn filters_saved_before_the_main_type_and_the_rare_kinds_read_the_defaults() {
+        let (_dir, conn) = fixture();
+        store_raw(&conn, "filters", r#"{"showOrphans":true,"typeIds":[],"relationKinds":["仇敵"],"search":"","showAliasOff":true}"#);
+        let filters = settings_get(&conn).unwrap().filters;
+        assert_eq!((filters.main_type_id, filters.rare_kinds, filters.rare_min), (None, RareKinds::Off, 3));
+        assert_eq!(filters.relation_kinds, ["仇敵"]);
+    }
+
+    #[test]
+    fn the_main_type_and_the_rare_kinds_round_trip_and_null_clears_the_type() {
+        let (_dir, conn) = fixture();
+        settings_patch(&conn, &patch(r#"{"filters":{"mainTypeId":"t1","rareKinds":"fixed","rareMin":5}}"#)).unwrap();
+        let filters = settings_get(&conn).unwrap().filters;
+        assert_eq!((filters.main_type_id.as_deref(), filters.rare_kinds, filters.rare_min), (Some("t1"), RareKinds::Fixed, 5));
+        settings_patch(&conn, &patch(r#"{"filters":{"mainTypeId":null,"rareKinds":"auto"}}"#)).unwrap();
+        let filters = settings_get(&conn).unwrap().filters;
+        assert_eq!((filters.main_type_id, filters.rare_kinds, filters.rare_min), (None, RareKinds::Auto, 5));
+        settings_patch(&conn, &patch(r#"{"filters":{"rareKinds":"top","rareTop":30}}"#)).unwrap();
+        let filters = settings_get(&conn).unwrap().filters;
+        assert_eq!((filters.rare_kinds, filters.rare_top), (RareKinds::Top, 30));
+        for bad in [r#"{"filters":{"rareMin":0}}"#, r#"{"filters":{"rareTop":0}}"#, r#"{"filters":{"rareTop":101}}"#, r#"{"filters":{"rareKinds":"some"}}"#] {
+            assert!(matches!(settings_patch(&conn, &patch(bad)), Err(DbError::Invalid(_))), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_longest_relation_kind_can_be_hidden() {
+        let (_dir, conn) = fixture();
+        let hidden = serde_json::json!({ "filters": { "relationKinds": ["很".repeat(200)] } });
+        settings_patch(&conn, &serde_json::from_value(hidden).unwrap()).unwrap();
     }
 
     #[test]

@@ -274,6 +274,7 @@ pub fn create_type(conn: &Connection, name: &str, color: &str, shape: &str) -> R
     let tx = begin_write(conn)?;
     let name = clean_name(name)?;
     let color = normalize_color(color)?;
+    check_shape(shape)?;
     let id = new_id();
     tx.execute(
         "INSERT INTO entry_types (id, name, color, shape, sort)
@@ -314,6 +315,13 @@ pub fn update_type(
     let tx = begin_write(conn)?;
     let name = clean_name(name)?;
     let color = normalize_color(color)?;
+    // A legacy shape stays editable: only a changed shape is checked.
+    let stored: Option<String> = tx
+        .query_row("SELECT shape FROM entry_types WHERE id = ?1", [id], |r| r.get(0))
+        .optional()?;
+    if stored.as_deref() != Some(shape) {
+        check_shape(shape)?;
+    }
     let changed = tx.execute(
         "UPDATE entry_types SET name = ?2, color = ?3, shape = ?4 WHERE id = ?1",
         params![id, name, color, shape],
@@ -790,7 +798,7 @@ mod tests {
         for color in PALETTE_TOKENS.iter().copied().chain(["#000000", "#a1b2c3"]) {
             let t = create_type(&conn, "T", color, "circle").unwrap();
             assert_eq!(t.color, color);
-            let u = update_type(&conn, &t.id, "T", color, "square").unwrap();
+            let u = update_type(&conn, &t.id, "T", color, "circle").unwrap();
             assert_eq!(u.color, color);
         }
     }
@@ -803,10 +811,10 @@ mod tests {
         assert_eq!(t.sort, 0);
         assert_eq!(get_type(&conn, &t.id).unwrap(), t);
 
-        let u = update_type(&conn, &t.id, "人物", "entity-location", "square").unwrap();
+        let u = update_type(&conn, &t.id, "人物", "entity-location", "diamond").unwrap();
         assert_eq!(
             (u.name.as_str(), u.color.as_str(), u.shape.as_str()),
-            ("人物", "entity-location", "square")
+            ("人物", "entity-location", "diamond")
         );
         assert_eq!(list_types(&conn).unwrap(), vec![u.clone()]);
 
@@ -817,9 +825,9 @@ mod tests {
     #[test]
     fn types_append_and_reorder() {
         let (_dir, conn) = fresh_group();
-        let a = create_type(&conn, "A", "entity-character", "s").unwrap();
-        let b = create_type(&conn, "B", "entity-character", "s").unwrap();
-        let c = create_type(&conn, "C", "entity-character", "s").unwrap();
+        let a = create_type(&conn, "A", "entity-character", "circle").unwrap();
+        let b = create_type(&conn, "B", "entity-character", "circle").unwrap();
+        let c = create_type(&conn, "C", "entity-character", "circle").unwrap();
         assert_eq!((a.sort, b.sort, c.sort), (0, 1, 2));
         assert_eq!(names(&conn), ["A", "B", "C"]);
 
@@ -830,8 +838,8 @@ mod tests {
     #[test]
     fn failed_reorder_changes_nothing() {
         let (_dir, conn) = fresh_group();
-        let a = create_type(&conn, "A", "entity-character", "s").unwrap();
-        let b = create_type(&conn, "B", "entity-character", "s").unwrap();
+        let a = create_type(&conn, "A", "entity-character", "circle").unwrap();
+        let b = create_type(&conn, "B", "entity-character", "circle").unwrap();
         let r = reorder_types(&conn, &[b.id.clone(), "missing".into(), a.id.clone()]);
         assert!(is_not_found(r));
         assert_eq!(names(&conn), ["A", "B"]);
@@ -840,7 +848,7 @@ mod tests {
     #[test]
     fn slot_crud_round_trip() {
         let (_dir, conn) = fresh_group();
-        let t = create_type(&conn, "T", "entity-character", "s").unwrap();
+        let t = create_type(&conn, "T", "entity-character", "circle").unwrap();
         let s = create_slot(
             &conn,
             &t.id,
@@ -882,7 +890,7 @@ mod tests {
             SlotKind::Image,
         ];
         let (_dir, conn) = fresh_group();
-        let t = create_type(&conn, "T", "entity-character", "s").unwrap();
+        let t = create_type(&conn, "T", "entity-character", "circle").unwrap();
         for kind in kinds {
             let s = create_slot(&conn, &t.id, "x", kind, false, false, None).unwrap();
             assert_eq!(get_slot(&conn, &s.id).unwrap().kind, kind);
@@ -896,8 +904,8 @@ mod tests {
     #[test]
     fn slots_order_and_reorder() {
         let (_dir, conn) = fresh_group();
-        let t = create_type(&conn, "T", "entity-character", "s").unwrap();
-        let other = create_type(&conn, "O", "entity-character", "s").unwrap();
+        let t = create_type(&conn, "T", "entity-character", "circle").unwrap();
+        let other = create_type(&conn, "O", "entity-character", "circle").unwrap();
         let a = create_slot(&conn, &t.id, "a", SlotKind::Text, false, false, None).unwrap();
         let b = create_slot(&conn, &t.id, "b", SlotKind::Text, false, false, None).unwrap();
         let o = create_slot(&conn, &other.id, "o", SlotKind::Text, false, false, None).unwrap();
@@ -919,7 +927,7 @@ mod tests {
     #[test]
     fn delete_type_removes_its_slots() {
         let (_dir, conn) = fresh_group();
-        let t = create_type(&conn, "T", "entity-character", "s").unwrap();
+        let t = create_type(&conn, "T", "entity-character", "circle").unwrap();
         create_slot(&conn, &t.id, "a", SlotKind::Text, false, false, None).unwrap();
         create_slot(&conn, &t.id, "b", SlotKind::Text, false, false, None).unwrap();
         delete_type(&conn, &t.id).unwrap();
@@ -932,7 +940,7 @@ mod tests {
     #[test]
     fn delete_type_refuses_while_entries_use_it() {
         let (_dir, conn) = fresh_group();
-        let t = create_type(&conn, "T", "entity-character", "s").unwrap();
+        let t = create_type(&conn, "T", "entity-character", "circle").unwrap();
         create_slot(&conn, &t.id, "a", SlotKind::Text, false, false, None).unwrap();
         crate::db::entries::create_entry(&conn, &t.id, Some("Ann")).unwrap();
         crate::db::entries::create_entry(&conn, &t.id, Some("Bo")).unwrap();
@@ -963,9 +971,9 @@ mod tests {
     #[test]
     fn unknown_ids_are_not_found() {
         let (_dir, conn) = fresh_group();
-        let t = create_type(&conn, "T", "entity-character", "s").unwrap();
+        let t = create_type(&conn, "T", "entity-character", "circle").unwrap();
         assert!(is_not_found(get_type(&conn, "nope")));
-        assert!(is_not_found(update_type(&conn, "nope", "x", "entity-character", "s")));
+        assert!(is_not_found(update_type(&conn, "nope", "x", "entity-character", "circle")));
         assert!(is_not_found(delete_type(&conn, "nope")));
         assert!(is_not_found(reorder_types(&conn, &["nope".into()])));
         assert!(is_not_found(get_slot(&conn, "nope")));
@@ -989,10 +997,10 @@ mod tests {
     #[test]
     fn empty_name_is_invalid() {
         let (_dir, conn) = fresh_group();
-        let t = create_type(&conn, "T", "entity-character", "s").unwrap();
+        let t = create_type(&conn, "T", "entity-character", "circle").unwrap();
         let s = create_slot(&conn, &t.id, "a", SlotKind::Text, false, false, None).unwrap();
-        assert!(is_invalid(create_type(&conn, "   ", "entity-character", "s")));
-        assert!(is_invalid(update_type(&conn, &t.id, "", "entity-character", "s")));
+        assert!(is_invalid(create_type(&conn, "   ", "entity-character", "circle")));
+        assert!(is_invalid(update_type(&conn, &t.id, "", "entity-character", "circle")));
         assert!(is_invalid(create_slot(
             &conn,
             &t.id,
@@ -1010,7 +1018,7 @@ mod tests {
     #[test]
     fn bad_options_json_is_invalid() {
         let (_dir, conn) = fresh_group();
-        let t = create_type(&conn, "T", "entity-character", "s").unwrap();
+        let t = create_type(&conn, "T", "entity-character", "circle").unwrap();
         let s = create_slot(&conn, &t.id, "a", SlotKind::Select, false, false, None).unwrap();
         for bad in ["{oops", ""] {
             assert!(is_invalid(create_slot(
@@ -1036,7 +1044,7 @@ mod tests {
     #[test]
     fn update_slot_cannot_change_kind() {
         let (_dir, conn) = fresh_group();
-        let t = create_type(&conn, "T", "entity-character", "s").unwrap();
+        let t = create_type(&conn, "T", "entity-character", "circle").unwrap();
         let s = create_slot(&conn, &t.id, "a", SlotKind::Date, false, false, None).unwrap();
         let u = update_slot(&conn, &s.id, "a2", true, true, None).unwrap();
         assert_eq!(u.kind, SlotKind::Date);
@@ -1062,6 +1070,19 @@ mod tests {
         );
         assert_eq!(types[0].shape, "circle");
         assert_eq!(types[4].shape, "rounded-square");
+    }
+
+    #[test]
+    fn type_shape_must_be_an_entity_shape() {
+        let (_dir, conn) = fresh_group();
+        assert!(is_invalid(create_type(&conn, "X", "entity-item", "blob")));
+        let t = create_type(&conn, "X", "entity-item", "hexagon").unwrap();
+        assert!(is_invalid(update_type(&conn, &t.id, "X", "entity-item", "blob")));
+        assert_eq!(update_type(&conn, &t.id, "X", "entity-item", "diamond").unwrap().shape, "diamond");
+
+        conn.execute("UPDATE entry_types SET shape = 'square' WHERE id = ?1", [&t.id]).unwrap();
+        let renamed = update_type(&conn, &t.id, "Y", "entity-item", "square").unwrap();
+        assert_eq!((renamed.name.as_str(), renamed.shape.as_str()), ("Y", "square"));
     }
 
     /// Seeded slots as (type name, slot name, kind, show_in_list, options_json), in order.
@@ -1152,7 +1173,7 @@ mod tests {
     #[test]
     fn file_with_custom_types_gets_no_slots() {
         let (_dir, conn) = fresh_group();
-        let t = create_type(&conn, "Custom", "entity-character", "s").unwrap();
+        let t = create_type(&conn, "Custom", "entity-character", "circle").unwrap();
         seed_builtin_types(&conn).unwrap();
         assert_eq!(list_types(&conn).unwrap(), vec![t.clone()]);
         assert!(list_slots(&conn, &t.id).unwrap().is_empty());
@@ -1200,7 +1221,7 @@ mod tests {
         seed_builtin_types(&conn).unwrap();
         assert_eq!(list_types(&conn).unwrap().len(), 5);
         assert_eq!(seeded_slots(&conn), expected_default_slots());
-        let t = create_type(&conn, "Extra", "entity-character", "s").unwrap();
+        let t = create_type(&conn, "Extra", "entity-character", "circle").unwrap();
         create_slot(&conn, &t.id, "a", SlotKind::Tags, false, true, None).unwrap();
         assert_eq!(list_slots(&conn, &t.id).unwrap().len(), 1);
     }
@@ -1315,7 +1336,7 @@ mod tests {
     #[test]
     fn user_slots_are_not_system_and_date_range_is_refused() {
         let (_dir, conn) = fresh_group();
-        let t = create_type(&conn, "T", "entity-character", "s").unwrap();
+        let t = create_type(&conn, "T", "entity-character", "circle").unwrap();
         let s = create_slot(&conn, &t.id, "a", SlotKind::Text, false, false, None).unwrap();
         assert_eq!((s.system_key, s.system), (None, false));
         assert!(delete_slot(&conn, &s.id).is_ok());
@@ -1326,7 +1347,7 @@ mod tests {
     #[test]
     fn user_types_are_deletable() {
         let (_dir, conn) = fresh_group();
-        let t = create_type(&conn, "T", "entity-character", "s").unwrap();
+        let t = create_type(&conn, "T", "entity-character", "circle").unwrap();
         assert_eq!(system_key_of(&conn, &t.id), (None, false));
         delete_type(&conn, &t.id).unwrap();
     }

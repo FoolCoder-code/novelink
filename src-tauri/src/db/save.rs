@@ -961,7 +961,7 @@ mod tests {
 
     /// A group with type `T` and slots `a` (TEXT) and `b` (SELECT). Returns `(type_id, a, b)`.
     fn fixture(conn: &Connection) -> (String, String, String) {
-        let t = create_type(conn, "T", "entity-character", "s").unwrap();
+        let t = create_type(conn, "T", "entity-character", "circle").unwrap();
         let a = create_slot(conn, &t.id, "a", SlotKind::Text, false, false, None).unwrap();
         let b = create_slot(conn, &t.id, "b", SlotKind::Select, false, false, Some("[]")).unwrap();
         (t.id, a.id, b.id)
@@ -1551,7 +1551,7 @@ mod tests {
         let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
         crate::db::types::seed_builtin_types(&conn).unwrap();
         let event = event_type(&conn);
-        let character = create_type(&conn, "人物", "entity-character", "s").unwrap().id;
+        let character = create_type(&conn, "人物", "entity-character", "circle").unwrap().id;
         let who = create_entry(&conn, &character, Some("Ann")).unwrap().id;
         let place = create_entry(&conn, &character, Some("Hall")).unwrap().id;
         let battle = create_entry(&conn, &event, Some("Battle")).unwrap().id;
@@ -1585,7 +1585,7 @@ mod tests {
             .unwrap()
             .id
             .clone();
-        let character = create_type(&g, "人物", "entity-character", "s").unwrap().id;
+        let character = create_type(&g, "人物", "entity-character", "circle").unwrap().id;
         let who = create_entry(&g, &character, Some("Ann")).unwrap().id;
         drop(g);
         let p = attached(dir.path(), &gid, &gpath);
@@ -1600,7 +1600,7 @@ mod tests {
         let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
         crate::db::types::seed_builtin_types(&conn).unwrap();
         let event = event_type(&conn);
-        let character = create_type(&conn, "人物", "entity-character", "s").unwrap().id;
+        let character = create_type(&conn, "人物", "entity-character", "circle").unwrap().id;
         let gone = create_entry(&conn, &character, Some("Ann")).unwrap().id;
         let added = create_entry(&conn, &character, Some("Bob")).unwrap().id;
         let battle = create_entry(&conn, &event, Some("Battle")).unwrap().id;
@@ -1625,7 +1625,7 @@ mod tests {
         let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
         crate::db::types::seed_builtin_types(&conn).unwrap();
         let event = event_type(&conn);
-        let character = create_type(&conn, "人物", "entity-character", "s").unwrap().id;
+        let character = create_type(&conn, "人物", "entity-character", "circle").unwrap().id;
         let who = create_entry(&conn, &character, Some("Ann")).unwrap().id;
         let battle = create_entry(&conn, &event, Some("Battle")).unwrap().id;
         let war = create_entry(&conn, &event, Some("War")).unwrap().id;

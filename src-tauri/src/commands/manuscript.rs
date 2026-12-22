@@ -116,6 +116,13 @@ pub fn manuscript_word_counts_impl(
     with_project(sessions, label, manuscript::word_counts_by_node)
 }
 
+pub fn manuscript_last_edits_impl(
+    sessions: &Sessions,
+    label: &str,
+) -> Result<HashMap<String, i64>, IpcError> {
+    with_project(sessions, label, manuscript::last_snapshot_by_scene)
+}
+
 pub fn entry_first_appearance_impl(
     sessions: &Sessions,
     label: &str,
@@ -202,6 +209,14 @@ pub fn manuscript_book_word_count(
     state: tauri::State<'_, Sessions>,
 ) -> Result<WordCounts, IpcError> {
     manuscript_book_word_count_impl(&state, window.label())
+}
+
+#[tauri::command(async)]
+pub fn manuscript_last_edits(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+) -> Result<HashMap<String, i64>, IpcError> {
+    manuscript_last_edits_impl(&state, window.label())
 }
 
 #[tauri::command(async)]
@@ -425,6 +440,7 @@ mod tests {
             manuscript_word_count_impl(s, label, "x").err(),
             manuscript_book_word_count_impl(s, label).err(),
             manuscript_word_counts_impl(s, label).err(),
+            manuscript_last_edits_impl(s, label).err(),
             mentions_replace_impl(s, label, "x", &[]).err(),
             scene_appearances_impl(s, label, "x").err(),
             scenes_mentioning_impl(s, label, "x").err(),
@@ -494,6 +510,20 @@ mod tests {
         }
         assert_eq!(bulk[&c2.id], wc(7, 9));
         assert_eq!(bulk[&loose.id], wc(3, 4));
+    }
+
+    #[test]
+    fn last_edits_lists_only_scenes_that_have_a_snapshot() {
+        let dir = TempDir::new().unwrap();
+        let s = project(&dir);
+        let c = create(&s, None, NodeKind::Chapter, "c");
+        let edited = create(&s, Some(&c), NodeKind::Scene, "edited");
+        let untouched = create(&s, Some(&c), NodeKind::Scene, "untouched");
+        manuscript_set_body_impl(&s, "w", &edited.id, Some(r#"{"type":"doc"}"#), 1, 1, Policy::default()).unwrap();
+
+        let edits = manuscript_last_edits_impl(&s, "w").unwrap();
+        assert!(edits.contains_key(&edited.id));
+        assert!(!edits.contains_key(&untouched.id));
     }
 
     fn wc(words: i64, all: i64) -> WordCounts {

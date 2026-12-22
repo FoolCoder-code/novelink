@@ -13,6 +13,7 @@ pub mod session;
 pub mod snapshots;
 pub mod summary;
 pub mod types_entries;
+pub mod undo;
 
 use std::path::PathBuf;
 

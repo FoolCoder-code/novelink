@@ -395,7 +395,7 @@ mod tests {
             .id
             .clone();
         let ge = entry_create_impl(&sessions, "g", &gtid, Some("Group Hero")).unwrap();
-        let ptid = type_create_impl(&sessions, "p", "我的", "entity-character", "s")
+        let ptid = type_create_impl(&sessions, "p", "我的", "entity-character", "circle")
             .unwrap()
             .id;
         let pe = entry_create_impl(&sessions, "p", &ptid, Some("Own Hero")).unwrap();

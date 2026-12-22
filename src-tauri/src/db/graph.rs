@@ -1,13 +1,16 @@
 //! Relations graph read model and cached node positions.
 //! Positions sit in the file the window writes to. A project keeps its group entries' positions in the project file.
 
+use std::collections::HashSet;
+
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
-use super::effective_entries::{EntrySource, group_available, name_sql};
+use super::effective_entries::EntrySource;
+use super::event_entries::event_type_ids;
 use super::open::{DbError, Result};
-use super::relation_overlay::GROUP_RELATION_VIEW;
 use super::tx::begin_write;
+use super::visible::{EntryRow, Which, entry_rows, existing_entries, files, relation_rows};
 
 /// Largest positions batch one call accepts.
 pub const MAX_POSITIONS: usize = 20_000;
@@ -56,107 +59,35 @@ pub struct GraphPosition {
     pub pinned: bool,
 }
 
-/// `main` always; `grp` too when a group is attached.
-fn schemas(conn: &Connection) -> Result<Vec<&'static str>> {
-    Ok(if group_available(conn)? {
-        vec!["main", "grp"]
-    } else {
-        vec!["main"]
-    })
-}
-
-/// Ids of event entries in the session's files. Events would flood the graph with isolated nodes,
-/// so nodes and edges leave them out.
-fn event_entry_ids(schemas: &[&str]) -> String {
-    let types: Vec<String> = schemas
-        .iter()
-        .map(|s| format!("SELECT id FROM {s}.entry_types WHERE system_key = 'event'"))
-        .collect();
-    let types = types.join(" UNION ");
-    schemas
-        .iter()
-        .map(|s| format!("SELECT id FROM {s}.entries WHERE type_id IN ({types})"))
-        .collect::<Vec<_>>()
-        .join(" UNION ")
-}
-
-/// One statement for all nodes. A group entry is `overridden` when the project touches it.
-fn node_rows(conn: &Connection, schemas: &[&str]) -> Result<Vec<GraphNode>> {
-    let events = event_entry_ids(schemas);
-    let parts: Vec<String> = schemas
-        .iter()
-        .map(|&s| {
-            let source = if s == "grp" {
-                "CASE WHEN EXISTS (SELECT 1 FROM main.entry_value_overrides o WHERE o.group_entry_id = e.id)
-                   OR EXISTS (SELECT 1 FROM main.entry_name_overrides n WHERE n.group_entry_id = e.id)
-                 THEN 'overridden' ELSE 'group' END"
-            } else {
-                "'own'"
-            };
-            format!(
-                "SELECT e.id AS id, {name} AS name, COALESCE(e.handle, '') AS handle, e.type_id AS type_id,
-                        {source} AS source, e.created_at AS created_at
-                 FROM {s}.entries e WHERE e.id NOT IN ({events})",
-                name = name_sql(s)
-            )
-        })
-        .collect();
-    let sql = format!(
-        "SELECT id, name, handle, type_id, source FROM ({}) ORDER BY created_at, id",
-        parts.join(" UNION ALL ")
-    );
-    let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map([], |r| {
-        let source: String = r.get(4)?;
-        Ok(GraphNode {
-            id: r.get(0)?,
-            name: r.get(1)?,
-            handle: r.get(2)?,
-            type_id: r.get(3)?,
-            source: match source.as_str() {
-                "own" => EntrySource::Own,
-                "group" => EntrySource::Group,
-                _ => EntrySource::Overridden,
-            },
+/// Events would flood the graph with isolated nodes, so nodes and edges leave them out.
+fn nodes_and_edges(conn: &Connection) -> Result<(Vec<GraphNode>, Vec<GraphEdge>)> {
+    let events = event_type_ids(conn)?;
+    let (event_rows, rows): (Vec<EntryRow>, Vec<EntryRow>) = entry_rows(conn, Which::All)?.into_iter().partition(|e| events.contains(&e.type_id));
+    let event_ids: HashSet<String> = event_rows.into_iter().map(|e| e.id).collect();
+    let nodes = rows
+        .into_iter()
+        .map(|e| GraphNode {
+            id: e.id,
+            name: e.name,
+            handle: e.handle,
+            type_id: e.type_id,
+            source: e.source,
             has_image: false,
         })
-    })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
-}
-
-/// One statement for all edges of the session's files.
-fn edge_rows(conn: &Connection, schemas: &[&str]) -> Result<Vec<GraphEdge>> {
-    let events = event_entry_ids(schemas);
-    let keep = format!("WHERE source_entry_id NOT IN ({events}) AND target_entry_id NOT IN ({events})");
-    let parts: Vec<String> = schemas
-        .iter()
-        .map(|s| {
-            if *s == "grp" {
-                return format!(
-                    "SELECT id, source_entry_id, target_entry_id, kind, bidirectional, created_at, alias_disabled FROM ({GROUP_RELATION_VIEW}) {keep}"
-                );
-            }
-            format!(
-                "SELECT id, source_entry_id, target_entry_id, kind, bidirectional, created_at, alias_disabled FROM {s}.relations {keep}"
-            )
+        .collect();
+    let edges = relation_rows(conn, None)?
+        .into_iter()
+        .filter(|r| !event_ids.contains(&r.source_entry_id) && !event_ids.contains(&r.target_entry_id))
+        .map(|r| GraphEdge {
+            id: r.id,
+            source_id: r.source_entry_id,
+            target_id: r.target_entry_id,
+            kind: r.kind,
+            bidirectional: r.bidirectional,
+            aliases_enabled: r.aliases_enabled,
         })
         .collect();
-    let sql = format!(
-        "SELECT id, source_entry_id, target_entry_id, kind, bidirectional, alias_disabled FROM ({}) ORDER BY created_at, id",
-        parts.join(" UNION ALL ")
-    );
-    let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map([], |r| {
-        Ok(GraphEdge {
-            id: r.get(0)?,
-            source_id: r.get(1)?,
-            target_id: r.get(2)?,
-            kind: r.get(3)?,
-            bidirectional: r.get(4)?,
-            aliases_enabled: !r.get::<_, bool>(5)?,
-        })
-    })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    Ok((nodes, edges))
 }
 
 /// Counts and max stamps per file, in one statement. The project file also counts overrides.
@@ -198,14 +129,11 @@ fn version(conn: &Connection, schemas: &[&str]) -> Result<String> {
     )
 }
 
-/// Nodes, edges and version for the session. Each part is one statement.
+/// Nodes, edges and version for the session.
 pub fn graph_data(conn: &Connection) -> Result<GraphData> {
-    let schemas = schemas(conn)?;
-    Ok(GraphData {
-        version: version(conn, &schemas)?,
-        nodes: node_rows(conn, &schemas)?,
-        edges: edge_rows(conn, &schemas)?,
-    })
+    let version = version(conn, files(conn)?)?;
+    let (nodes, edges) = nodes_and_edges(conn)?;
+    Ok(GraphData { version, nodes, edges })
 }
 
 pub fn positions_all(conn: &Connection) -> Result<Vec<GraphPosition>> {
@@ -242,17 +170,11 @@ pub fn positions_set(conn: &Connection, positions: &[GraphPosition]) -> Result<(
         )));
     }
     let tx = begin_write(conn)?;
-    let grp = group_available(&tx)?;
-    let visible_sql = if grp {
-        "SELECT EXISTS (SELECT 1 FROM main.entries WHERE id = ?1)
-            OR EXISTS (SELECT 1 FROM grp.entries WHERE id = ?1)"
-    } else {
-        "SELECT EXISTS (SELECT 1 FROM main.entries WHERE id = ?1)"
-    };
+    let ids: Vec<String> = positions.iter().map(|p| p.entry_id.clone()).collect();
+    let visible = existing_entries(&tx, &ids)?;
     for p in positions {
         check_position(p)?;
-        let visible: bool = tx.query_row(visible_sql, [&p.entry_id], |r| r.get(0))?;
-        if !visible {
+        if !visible.contains(&p.entry_id) {
             return Err(DbError::NotFound(format!("entry {}", p.entry_id)));
         }
         tx.execute(

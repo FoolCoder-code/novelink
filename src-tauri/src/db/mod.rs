@@ -24,6 +24,8 @@ pub mod mention_token;
 pub mod mention_upgrade;
 mod open;
 pub mod orphans;
+#[cfg(test)]
+mod read_parity;
 pub mod registry;
 pub mod project_general;
 pub mod project_meta;
@@ -39,6 +41,8 @@ pub mod summary;
 mod tx;
 pub mod type_health;
 pub mod types;
+pub mod undo;
+pub(crate) mod visible;
 
 pub use ids::{new_id, now_ms};
 pub use open::{

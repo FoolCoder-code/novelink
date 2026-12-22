@@ -1,42 +1,14 @@
 //! Relation alias, alias option and derived alias commands.
 
 use crate::db::effective_entries::{
-    AliasKind, AliasOption, alias_options as effective_alias_options,
+    AliasOption, alias_options as effective_alias_options, list_effective_relation_aliases,
 };
-use crate::db::entries::list_aliases;
 use crate::db::relation_overlay;
 use crate::db::relations::{
-    DerivedAlias, RelationAlias, list_alias_options_for_entry, list_derived_aliases,
-    list_relation_aliases,
+    DerivedAlias, RelationAlias, list_derived_aliases,
 };
 use crate::ipc_error::IpcError;
 use crate::session::Sessions;
-
-use super::reads_group;
-
-fn own_alias_options(
-    conn: &rusqlite::Connection,
-    entry_id: &str,
-) -> Result<Vec<AliasOption>, IpcError> {
-    let mut out: Vec<AliasOption> = list_aliases(conn, entry_id)?
-        .into_iter()
-        .map(|a| AliasOption {
-            id: a.id,
-            text: a.text,
-            kind: AliasKind::Entry,
-        })
-        .collect();
-    out.extend(
-        list_alias_options_for_entry(conn, entry_id)?
-            .into_iter()
-            .map(|a| AliasOption {
-                id: a.id,
-                text: a.text,
-                kind: AliasKind::Relation,
-            }),
-    );
-    Ok(out)
-}
 
 pub fn relation_alias_add_impl(
     sessions: &Sessions,
@@ -80,16 +52,7 @@ pub fn relation_aliases_list_impl(
     relation_id: &str,
 ) -> Result<Vec<RelationAlias>, IpcError> {
     sessions.with(label, |s| {
-        if reads_group(s) {
-            Ok(
-                crate::db::effective_entries::list_effective_relation_aliases(
-                    s.conn(),
-                    relation_id,
-                )?,
-            )
-        } else {
-            Ok(list_relation_aliases(s.conn(), relation_id)?)
-        }
+        Ok(list_effective_relation_aliases(s.conn(), relation_id)?)
     })
 }
 
@@ -99,11 +62,7 @@ pub fn alias_options_impl(
     entry_id: &str,
 ) -> Result<Vec<AliasOption>, IpcError> {
     sessions.with(label, |s| {
-        if reads_group(s) {
-            Ok(effective_alias_options(s.conn(), entry_id)?)
-        } else {
-            own_alias_options(s.conn(), entry_id)
-        }
+        Ok(effective_alias_options(s.conn(), entry_id)?)
     })
 }
 

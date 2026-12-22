@@ -292,8 +292,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (gpath, gid) = seeded_group(dir.path());
         let conn = attached_project(dir.path(), &gid, &gpath);
-        let a = create_type(&conn, "A", "entity-character", "s").unwrap();
-        let b = create_type(&conn, "B", "entity-character", "s").unwrap();
+        let a = create_type(&conn, "A", "entity-character", "circle").unwrap();
+        let b = create_type(&conn, "B", "entity-character", "circle").unwrap();
         reorder_types(&conn, &[b.id.clone(), a.id.clone()]).unwrap();
 
         let listed = list_effective_types(&conn).unwrap();
@@ -311,7 +311,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let conn = plain_project(dir.path());
         assert!(!group_available(&conn).unwrap());
-        create_type(&conn, "我的", "entity-character", "s").unwrap();
+        create_type(&conn, "我的", "entity-character", "circle").unwrap();
         let listed = list_effective_types(&conn).unwrap();
         assert_eq!(names(&listed), ["我的"]);
         assert_eq!(listed[0].source, TypeSource::Own);
@@ -322,7 +322,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (gpath, gid) = seeded_group(dir.path());
         let conn = attached_project(dir.path(), &gid, &gpath);
-        let own = create_type(&conn, "我的", "entity-character", "s").unwrap();
+        let own = create_type(&conn, "我的", "entity-character", "circle").unwrap();
         let group_id = list_types(&open_group(&gpath).unwrap()).unwrap()[0]
             .id
             .clone();
@@ -339,7 +339,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (gpath, gid) = seeded_group(dir.path());
         let g = open_group(&gpath).unwrap();
-        let gt = create_type(&g, "群型", "entity-character", "s").unwrap().id;
+        let gt = create_type(&g, "群型", "entity-character", "circle").unwrap().id;
         let a = create_slot(&g, &gt, "年齡", SlotKind::Number, false, false, None).unwrap();
         let b = create_slot(&g, &gt, "身高", SlotKind::Text, false, false, None).unwrap();
         reorder_slots(&g, &gt, &[b.id.clone(), a.id.clone()]).unwrap();
@@ -350,7 +350,7 @@ mod tests {
         assert_eq!(slot_names(&slots), ["身高", "年齡"]);
         assert_eq!(slots[1].kind, SlotKind::Number);
 
-        let own = create_type(&conn, "我的", "entity-character", "s").unwrap();
+        let own = create_type(&conn, "我的", "entity-character", "circle").unwrap();
         let c = create_slot(&conn, &own.id, "甲", SlotKind::Tags, true, true, None).unwrap();
         let d = create_slot(&conn, &own.id, "乙", SlotKind::Date, false, false, None).unwrap();
         reorder_slots(&conn, &own.id, &[d.id.clone(), c.id.clone()]).unwrap();
@@ -390,7 +390,7 @@ mod tests {
         let (conn, status) = open_project(&ppath).unwrap();
         assert_eq!(status, GroupStatus::Unavailable);
 
-        let own = create_type(&conn, "我的", "entity-character", "s").unwrap();
+        let own = create_type(&conn, "我的", "entity-character", "circle").unwrap();
         let listed = list_effective_types(&conn).unwrap();
         assert_eq!(names(&listed), ["事件", own.name.as_str()]);
         assert!(listed.iter().all(|t| t.source == TypeSource::Own));
@@ -411,7 +411,7 @@ mod tests {
         g.execute_batch("PRAGMA user_version = 99").unwrap();
         drop(g);
         let conn = attached_project(dir.path(), &gid, &gpath);
-        let own = create_type(&conn, "我的", "entity-character", "s").unwrap();
+        let own = create_type(&conn, "我的", "entity-character", "circle").unwrap();
         let supported = crate::db::schema::GROUP_MIGRATIONS.len() as i64;
 
         assert!(matches!(
