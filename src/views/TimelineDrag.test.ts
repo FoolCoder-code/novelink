@@ -620,7 +620,7 @@ describe('TimelineView drag edge cases', () => {
     await dragFrom(body, [200, 50], [440, 50])
     await evButton(wrapper, '長期戰').trigger('click')
     await evButton(wrapper, '長期戰').trigger('click')
-    await inspector().findAll('button').find((b) => b.text().startsWith('編輯'))!.trigger('click')
+    // The event opens ready to edit; submitting it while its drag still saves is refused.
     await inspector().find('.tef').trigger('submit')
     await flushPromises()
     expect(updateEvent).toHaveBeenCalledTimes(1)
