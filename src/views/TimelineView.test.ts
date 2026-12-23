@@ -126,6 +126,27 @@ function inspector(): DOMWrapper<Element> {
   return new DOMWrapper(document.querySelector('#shell-inspector') ?? document.body)
 }
 
+/** Opens the event panel's Time tab, which holds the date pickers. */
+async function openTimeTab() {
+  const tab = inspector().findAll('[role="tab"]').find((t) => t.text().startsWith('時間'))
+  if (tab && tab.attributes('aria-selected') !== 'true') await tab.trigger('click')
+  await flushPromises()
+}
+
+/** Opens the event panel's Data tab and finds a field on it. */
+async function dataField(selector: string) {
+  const tab = inspector().findAll('[role="tab"]').find((t) => t.text().startsWith('資料'))
+  if (tab && tab.attributes('aria-selected') !== 'true') await tab.trigger('click')
+  await flushPromises()
+  return inspector().find(selector)
+}
+
+/** Opens the event panel's Links tab. */
+async function openLinksTab() {
+  await inspector().findAll('[role="tab"]').find((t) => t.text().startsWith('連結'))?.trigger('click')
+  await flushPromises()
+}
+
 beforeEach(() => {
   document.body.innerHTML = '<aside id="shell-sidebar"></aside><aside id="shell-inspector"></aside>'
   vi.mocked(listLanes).mockResolvedValue([
@@ -226,6 +247,7 @@ describe('TimelineView rendering', () => {
     expect(wrapper.find('.tll__link').exists()).toBe(true)
     await wrapper.find('[data-event-id="a"]').trigger('click')
     await flushPromises()
+    await openLinksTab()
     expect(inspector().find('.tel__list .nl-item').text()).toContain('B')
   })
 
@@ -276,6 +298,7 @@ describe('TimelineView right panel', () => {
   it('closes the form through the panel close and drops the docked month wheel with it', async () => {
     const { wrapper } = await mountView()
     await addNewEvent(wrapper)
+    await openTimeTab()
     expect(document.querySelector('svg.mw.is-docked')).not.toBeNull()
     useInspectorStore().close()
     await flushPromises()
@@ -287,7 +310,7 @@ describe('TimelineView right panel', () => {
   it('keeps an unsaved draft when the panel close is refused', async () => {
     const { wrapper } = await mountView()
     await addNewEvent(wrapper)
-    await inspector().find('.tef input[type="text"]').setValue('草稿')
+    await (await dataField('.tef input[type="text"]')).setValue('草稿')
     const confirm = vi.spyOn(useDirtyStore(), 'confirmDiscard').mockResolvedValue(false)
 
     useInspectorStore().close()
@@ -299,12 +322,14 @@ describe('TimelineView right panel', () => {
 })
 
 describe('TimelineView create flow', () => {
-  it('docks the month wheel to the side panel only while the event form is open', async () => {
+  it('docks the month wheel to the side panel only while the Time tab of the event form is open', async () => {
     events = []
     const { wrapper } = await mountView()
     expect(document.querySelector('svg.mw.is-docked')).toBeNull()
     await wrapper.find('.nl-btn--primary').trigger('click')
     await flushPromises()
+    expect(document.querySelector('svg.mw.is-docked')).toBeNull()
+    await openTimeTab()
     expect(document.querySelector('svg.mw.is-docked')).not.toBeNull()
     await inspector().find('.tef').trigger('keydown', { key: 'Escape' })
     await flushPromises()
@@ -320,7 +345,7 @@ describe('TimelineView create flow', () => {
     vi.mocked(listEvents).mockImplementation(async () => events)
 
     await wrapper.find('.nl-btn--primary').trigger('click')
-    await inspector().find('.tef input[type="text"]').setValue('  倉庫之夜 ')
+    await (await dataField('.tef input[type="text"]')).setValue('  倉庫之夜 ')
     await setPart(0, 'year', 417)
     await setPart(0, 'month', 3)
     await setPart(0, 'day', 14)
@@ -344,9 +369,9 @@ describe('TimelineView create flow', () => {
     const { wrapper } = await mountView()
     useCalendarStore().rulesets = [gregorianCalendar, { ...gregorianCalendar, id: 'rs-dune', name: '沙丘曆' }]
     await wrapper.find('.nl-btn--primary').trigger('click')
-    await inspector().find('select[id$="-calendar"]').setValue('rs-dune')
-    await inspector().find('select[id$="-lane"]').setValue('l2')
-    await inspector().find('.tef input[type="text"]').setValue('夢')
+    await (await dataField('select[id$="-calendar"]')).setValue('rs-dune')
+    await (await dataField('select[id$="-lane"]')).setValue('l2')
+    await (await dataField('.tef input[type="text"]')).setValue('夢')
     await setPart(0, 'year', 417)
     await setPart(0, 'month', 3)
     await setPart(0, 'day', 14)
@@ -364,7 +389,7 @@ describe('TimelineView create flow', () => {
     document.querySelector<HTMLElement>('#shell-sidebar .tls__row')!.click()
     await flushPromises()
     await inspector().find('button.nl-btn--secondary').trigger('click')
-    await inspector().find('.tef input[type="text"]').setValue('A2')
+    await (await dataField('.tef input[type="text"]')).setValue('A2')
     await inspector().find('.tef').trigger('submit')
     await flushPromises()
 
@@ -418,13 +443,14 @@ describe('TimelineView create flow', () => {
     const { wrapper } = await mountView()
     await wrapper.find('.tlv__ev').trigger('click')
     await flushPromises()
+    await openTimeTab()
     expect(document.querySelectorAll('svg.mw.is-docked')).toHaveLength(1)
     expect(document.querySelector('svg.mw.is-docked')!.classList).toContain('is-off')
     expect(inspector().find('.tef svg.mw').exists()).toBe(false)
-    expect(inspector().find('.tef hr.tef__split').exists()).toBe(true)
 
-    await inspector().find('button.nl-btn--secondary').trigger('click')
+    await inspector().findAll('button.nl-btn--secondary').find((b) => b.text().startsWith('編輯'))!.trigger('click')
     await flushPromises()
+    await openTimeTab()
     expect(document.querySelectorAll('svg.mw.is-docked')).toHaveLength(1)
     expect(document.querySelector('svg.mw.is-docked')!.classList).not.toContain('is-off')
     expect(inspector().find('.tef svg.mw').exists()).toBe(false)
@@ -445,7 +471,7 @@ describe('TimelineView create flow', () => {
     vi.mocked(createEvent).mockRejectedValueOnce(new Error('disk full'))
     const { wrapper, pushError } = await mountView()
     await wrapper.find('.nl-btn--primary').trigger('click')
-    await inspector().find('.tef input[type="text"]').setValue('新事件')
+    await (await dataField('.tef input[type="text"]')).setValue('新事件')
     await inspector().find('.tef').trigger('submit')
     await flushPromises()
     expect(pushError).toHaveBeenCalled()
@@ -504,8 +530,10 @@ function wheelOf(picker: DOMWrapper<Element>): Element {
 /** Sets one part of one side of the form's picker, as a user does: a typed year, then the wheel or a ruler by keyboard. */
 async function setPart(side: 0 | 1, part: (typeof PART_ORDER)[number], text: number | string, monthCount = 12) {
   const value = Number(text)
-  await inspector().findAll('[role="tab"]')[side].trigger('click')
+  await openTimeTab()
   const picker = inspector().findAll('.vdr__side')[side]
+  // Both sides show, one above the other; the side in use keeps the docked wheel.
+  await picker.trigger('pointerdown')
   if (part === 'year') {
     const year = picker.get('input')
     await year.setValue(String(value))
@@ -598,6 +626,7 @@ describe('TimelineView group rules', () => {
     const { wrapper } = await mountView()
     await wrapper.find('.tlv__ev').trigger('click')
     await flushPromises()
+    await openTimeTab()
     await inspector().find('button[aria-label^="覆寫日期"]').trigger('click')
     await flushPromises()
 
@@ -615,7 +644,7 @@ describe('TimelineView group rules', () => {
     await wrapper.find('.tlv__ev').trigger('click')
     await flushPromises()
     await inspector().find('button.nl-btn--secondary').trigger('click')
-    await inspector().find('.tef input[type="text"]').setValue('新標題')
+    await (await dataField('.tef input[type="text"]')).setValue('新標題')
     await inspector().find('.tef').trigger('submit')
     await flushPromises()
 
@@ -815,6 +844,8 @@ describe('TimelineView scales, views and lanes', () => {
     await fire(track, 'pointerup', 240)
     await flushPromises()
     expect(inspector().find('.tef__mode').text()).toContain('新增事件')
+    expect(inspector().find('.tef__when dd').text()).toBe('Y416')
+    await openTimeTab()
     expect(inspector().find('.vdr__side input').element).toHaveProperty('value', '416')
   })
 
@@ -833,7 +864,7 @@ describe('TimelineView scales, views and lanes', () => {
     const created = ev('new', '長期戰', day(416, null), 'l1', 'own', [], day(419, null)).event
     vi.mocked(createEvent).mockResolvedValueOnce(created)
     events = [...events, ev('new', '長期戰', day(416, null), 'l1', 'own', [], day(419, null))]
-    await inspector().find('.tef input[type="text"]').setValue('長期戰')
+    await (await dataField('.tef input[type="text"]')).setValue('長期戰')
     await inspector().find('.tef').trigger('submit')
     await flushPromises()
     expect((wrapper.find('[data-lane-key="l1"] .tlv__ev[aria-pressed="true"]').element as HTMLElement).style.width).toBe(ghostWidth)
@@ -912,7 +943,7 @@ describe('TimelineView scales, views and lanes', () => {
         events = [ev('a', 'A', day(300, 1), 'l1'), ev('z', 'Z', day(600, 1), 'l1')]
         const { wrapper } = await mountView()
         await wrapper.find('.nl-btn--primary').trigger('click')
-        await inspector().find('.tef input[type="text"]').setValue('倉庫之夜')
+        await (await dataField('.tef input[type="text"]')).setValue('倉庫之夜')
         await setDate('450')
         const before = axisShift(wrapper)
         events = [...events, created]
@@ -1175,7 +1206,7 @@ describe('TimelineView draft ghost', () => {
     const { wrapper } = await mountView()
     await openCreate(wrapper)
     await setPart(0, 'year', '417')
-    await inspector().find('.tef input[type="text"]').setValue('倉庫之夜')
+    await (await dataField('.tef input[type="text"]')).setValue('倉庫之夜')
     expect(ghosts(wrapper)[0].text()).toBe('倉庫之夜')
     expect(ghosts(wrapper)[0].classes()).toContain('tlv__draft--point')
 
@@ -1195,7 +1226,7 @@ describe('TimelineView draft ghost', () => {
     await setPart(0, 'year', '417')
     expect(ghostLane(ghosts(wrapper)[0])).toBe(NO_LANE)
 
-    await inspector().find('select[id$="-lane"]').setValue('l2')
+    await (await dataField('select[id$="-lane"]')).setValue('l2')
     expect(ghosts(wrapper)).toHaveLength(1)
     expect(ghostLane(ghosts(wrapper)[0])).toBe('l2')
   })
@@ -1344,7 +1375,7 @@ describe('TimelineView inspector panel', () => {
   it('asks before an unsaved event draft is dropped for the lane form, and keeps it when refused', async () => {
     const { wrapper } = await mountView()
     await addNewEvent(wrapper)
-    await inspector().find('.tef input[type="text"]').setValue('草稿')
+    await (await dataField('.tef input[type="text"]')).setValue('草稿')
     const confirm = vi.spyOn(useDirtyStore(), 'confirmDiscard').mockResolvedValue(false)
 
     await addLaneButton(wrapper).trigger('click')
@@ -1600,7 +1631,7 @@ describe('TimelineView on a non-Gregorian calendar', () => {
       const { wrapper, pushError } = await mountThirteen()
       await wrapper.find('.nl-btn--primary').trigger('click')
       await flushPromises()
-      await inspector().find('select[id$="-calendar"]').setValue('rs-13')
+      await (await dataField('select[id$="-calendar"]')).setValue('rs-13')
       await setPart(0, 'year', 417)
       await setPart(0, 'month', 12, 13)
       await setPart(0, 'day', 5)
@@ -1609,7 +1640,7 @@ describe('TimelineView on a non-Gregorian calendar', () => {
       expect(ghost.element.closest('.tlv__scroll')!.querySelector('[data-lane-key="l13"]')).not.toBeNull()
       expect(pushError).not.toHaveBeenCalled()
 
-      await inspector().find('.tef input[type="text"]').setValue('新月')
+      await (await dataField('.tef input[type="text"]')).setValue('新月')
       await inspector().find('.tef').trigger('submit')
       await flushPromises()
       expect(createEvent).toHaveBeenCalledWith(

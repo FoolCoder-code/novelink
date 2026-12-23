@@ -28,6 +28,8 @@ const props = defineProps<{
   single?: boolean
   /** Element the active side's month wheel docks to. Unset draws both wheels in place. */
   dockTo?: HTMLElement | null
+  /** Start above end, no tabs, the `between` slot between them. The side last used keeps the docked wheel. */
+  stacked?: boolean
 }>()
 
 const emit = defineEmits<{ 'update:modelValue': [value: DateRangeValue] }>()
@@ -121,7 +123,7 @@ const SIDES: { which: Side; zh: string; en: string }[] = [
 
 <template>
   <div class="vdr" :class="{ 'is-off': disabled || locked }">
-    <div v-if="!single" class="vdr__tabs" role="tablist" :aria-label="label('開始 / 結束', 'Start / End')">
+    <div v-if="!single && !stacked" class="vdr__tabs" role="tablist" :aria-label="label('開始 / 結束', 'Start / End')">
       <button
         v-for="side in SIDES"
         :id="`${uid}-${side.which}-tab`"
@@ -137,16 +139,19 @@ const SIDES: { which: Side; zh: string; en: string }[] = [
         @keydown="onTabKey"
       >{{ label(side.zh, side.en) }}</button>
     </div>
+    <template v-for="side in shownSides" :key="side.which">
     <div
-      v-for="side in shownSides"
       :id="`${uid}-${side.which}-panel`"
-      :key="side.which"
-      v-show="active === side.which"
-      :role="single ? 'group' : 'tabpanel'"
+      v-show="stacked || active === side.which"
+      :role="single || stacked ? 'group' : 'tabpanel'"
       class="vdr__side"
       :class="{ 'is-invalid': side.which === 'end' && flagged('end') }"
-      :aria-labelledby="single ? undefined : `${uid}-${side.which}-tab`"
+      :aria-label="stacked ? label(side.zh, side.en) : undefined"
+      :aria-labelledby="single || stacked ? undefined : `${uid}-${side.which}-tab`"
+      @focusin="stacked && (active = side.which)"
+      @pointerdown="stacked && (active = side.which)"
     >
+      <p v-if="stacked" class="vdr__caption">{{ label(side.zh, side.en) }}</p>
       <YearField
         :model-value="date(side.which).year"
         :input-id="side.which === 'start' ? inputId : undefined"
@@ -188,6 +193,8 @@ const SIDES: { which: Side; zh: string; en: string }[] = [
         </div>
       </div>
     </div>
+    <slot v-if="stacked && side.which === 'start'" name="between" />
+    </template>
   </div>
 </template>
 
@@ -199,6 +206,7 @@ const SIDES: { which: Side; zh: string; en: string }[] = [
 .vdr__tab[aria-invalid='true'] { border-color: var(--danger); }
 .vdr__side { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); align-content: start; min-width: 0; padding: var(--space-2); border: 1px solid transparent; border-radius: var(--radius-md); }
 .vdr__side.is-invalid { border-color: var(--danger); }
+.vdr__caption { margin: 0; color: var(--ink-muted); font-size: 12px; line-height: 18px; }
 .vdr__dials { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .vdr__rules { display: grid; flex: 1 1 200px; gap: var(--space-2); min-width: 0; }
 </style>

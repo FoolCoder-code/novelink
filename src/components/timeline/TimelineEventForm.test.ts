@@ -60,6 +60,11 @@ function mountForm(
   })
 }
 
+/** Opens one of the panel's tabs by its Chinese name. */
+async function openTab(wrapper: { findAll: (selector: string) => { text: () => string; trigger: (event: string) => Promise<void> }[] }, name: '資料' | '連結' | '時間') {
+  await wrapper.findAll('[role="tab"]').find((t) => t.text().startsWith(name))!.trigger('click')
+}
+
 /** The year stepper of a side: the first button of its year field is the back-1000 jump, the last forward-1000. */
 function yearJump(wrapper: ReturnType<typeof mountForm>, side: 0 | 1, text: string) {
   return wrapper.findAll('.vdr__side')[side].findAll('button').find((b) => b.text() === text)!
@@ -160,16 +165,65 @@ describe('TimelineEventForm', () => {
     }
   })
 
-  it('shows the start and end pickers of the lane calendar, each side named', () => {
-    const wrapper = mountForm()
-    expect(wrapper.findAll('.vdr__side')).toHaveLength(2)
-    expect(wrapper.findAll('.tef__dates legend')).toHaveLength(0)
-    expect(wrapper.findAll('[role="tab"]').map((t) => t.text())).toEqual(['開始 Start', '結束 End'])
+  it('has a Data, a Links and a Time tab, and opens on Data', () => {
+    const wrapper = mountForm('edit')
+    expect(wrapper.findAll('[role="tab"]').map((t) => t.text())).toEqual(['資料 Data', '連結 Links', '時間 Time'])
+    expect(wrapper.find('[role="tab"][aria-selected="true"]').text()).toBe('資料 Data')
+    expect(wrapper.find('.vdr').exists()).toBe(false)
+  })
+
+  it('shows the dates as text on the Data tab', () => {
+    const draft = emptyDraft()
+    draft.start = { year: 417, month: 3, day: 2, hour: null }
+    const wrapper = mountForm('edit', draft)
+    expect(wrapper.findAll('.tef__when dd').map((d) => d.text())).toEqual(['Y417-03-02', '—'])
+  })
+
+  it('dims the Links tab of a new event, which has nothing to link yet', async () => {
+    const wrapper = mountForm('create', emptyDraft(), null, { slots: { links: '<p class="links">links</p>' } })
+    const links = wrapper.findAll('[role="tab"]')[1]!
+    expect(links.attributes('aria-disabled')).toBe('true')
+    expect(links.attributes('title')).toContain('建立事件後')
+    await links.trigger('click')
+    expect(wrapper.find('.links').exists()).toBe(false)
+  })
+
+  it('shows the links slot on the Links tab', async () => {
+    const wrapper = mountForm('edit', emptyDraft(), null, { slots: { links: '<p class="links">links</p>' } })
+    await openTab(wrapper, '連結')
+    expect(wrapper.find('.links').exists()).toBe(true)
+    expect(wrapper.find('input[type="text"]').exists()).toBe(false)
+  })
+
+  it('stacks the start above the end on the Time tab, with the time between them', async () => {
+    const draft = emptyDraft()
+    draft.start = { year: 312, month: 3, day: 5, hour: null }
+    draft.end = { year: 314, month: 5, day: 9, hour: null }
+    const wrapper = mountForm('edit', draft)
+    await openTab(wrapper, '時間')
+    expect(wrapper.findAll('.vdr__caption').map((c) => c.text())).toEqual(['開始 Start', '結束 End'])
+    const kids = [...wrapper.get('.vdr').element.children]
+    const between = kids.indexOf(wrapper.get('.tef__elapsed').element)
+    expect(kids.indexOf(wrapper.findAll('.vdr__side')[0]!.element)).toBeLessThan(between)
+    expect(kids.indexOf(wrapper.findAll('.vdr__side')[1]!.element)).toBeGreaterThan(between)
+    expect(wrapper.get('.tef__elapsed').text()).toContain('經過 2 年 2 個月 4 日')
+    draft.end = { year: null, month: null, day: null, hour: null }
+    await wrapper.setProps({ draft: { ...draft } })
+    expect(wrapper.get('.tef__elapsed').text()).toContain('沒有結束時間')
+  })
+
+  it('opens the tab that holds a flagged field', async () => {
+    const wrapper = mountForm('edit')
+    await wrapper.setProps({ invalidField: 'end' })
+    expect(wrapper.find('[role="tab"][aria-selected="true"]').text()).toBe('時間 Time')
+    await wrapper.setProps({ invalidField: 'title' })
+    expect(wrapper.find('[role="tab"][aria-selected="true"]').text()).toBe('資料 Data')
   })
 
   it('lists the months of the calendar of the event', async () => {
     const draft = emptyDraft()
     const wrapper = mountForm('create', draft)
+    await openTab(wrapper, '時間')
     expect(wrapper.findAll('svg.mw')[0].findAll('[role="radio"]')).toHaveLength(12)
     draft.rulesetId = 'moon'
     await wrapper.setProps({ draft: { ...draft } })
@@ -181,31 +235,35 @@ describe('TimelineEventForm', () => {
     draft.precision = 'day'
     const start = draft.start
     const wrapper = mountForm('create', draft)
+    await openTab(wrapper, '時間')
     await yearJump(wrapper, 0, '+10').trigger('click')
     expect(draft.start).toBe(start)
     expect(draft.start.year).toBe(10)
     expect(draft.precision).toBeNull()
   })
 
-  it('shows a stored date in the pickers', () => {
+  it('shows a stored date in the pickers', async () => {
     const draft = emptyDraft()
     draft.start = { year: 417, month: 3, day: 2, hour: 0 }
     const wrapper = mountForm('edit', draft)
+    await openTab(wrapper, '時間')
     expect(wrapper.findAll('.vdr__side')[0].get('input').element.value).toBe('417')
   })
 
-  it('takes the steppers out of the tab order, leaving the tabs, year and rulers of the shown side once both are scheduled', () => {
+  it('takes the steppers out of the tab order, leaving the year and rulers of both sides once both are scheduled', async () => {
     const draft = emptyDraft()
     draft.start = { year: 417, month: 3, day: 2, hour: 0 }
     draft.end = { year: 417, month: 3, day: 9, hour: 0 }
     const wrapper = mountForm('create', draft)
+    await openTab(wrapper, '時間')
     for (const button of wrapper.findAll('.vdr__side button')) expect(button.attributes('tabindex')).toBe('-1')
-    const stops = wrapper.findAll('.tef__dates [role="tab"], .tef__dates input:not([disabled]), .tef__dates [tabindex="0"]')
-    expect(stops.filter((el) => el.isVisible())).toHaveLength(5)
+    const stops = wrapper.findAll('.tef__dates input:not([disabled]), .tef__dates [role="slider"][tabindex="0"]')
+    expect(stops.filter((el) => el.isVisible())).toHaveLength(6)
   })
 
-  it('locks the pickers of a view-only event', () => {
+  it('locks the pickers of a view-only event', async () => {
     const wrapper = mountForm('view')
+    await openTab(wrapper, '時間')
     expect(yearJump(wrapper, 0, '+1').attributes('disabled')).toBeDefined()
     expect(wrapper.findAll('.tef__dates input').every((i) => i.attributes('disabled') !== undefined)).toBe(true)
   })
@@ -266,8 +324,9 @@ describe('TimelineEventForm calendar', () => {
     expect(draft.laneId).toBe('l1')
   })
 
-  it('draws the pickers on the event calendar even with no lane', () => {
+  it('draws the pickers on the event calendar even with no lane', async () => {
     const wrapper = mountForm('edit', emptyDraft(null, 'moon'))
+    await openTab(wrapper, '時間')
     expect(wrapper.findComponent(VisualDateRange).props('ruleset').id).toBe('moon')
   })
 
@@ -305,13 +364,14 @@ describe('TimelineEventForm panel layout', () => {
     }
   })
 
-  /** Mounts the form docked to a panel, with one link in the upper slot. */
-  function mountPanel(mode: (typeof modes)[number], draft = emptyDraft()) {
+  /** Mounts the form docked to a panel, on its Time tab. */
+  async function mountPanel(mode: (typeof modes)[number], draft = emptyDraft()) {
     const host = document.createElement('section')
     host.getBoundingClientRect = () => ({ left: 600, right: 800, top: 100, bottom: 500, width: 200, height: 400 }) as DOMRect
     document.body.append(host)
-    const wrapper = mountForm(mode, draft, null, { dockTo: host, slots: { default: '<a class="links">links</a>' } })
+    const wrapper = mountForm(mode, draft, null, { dockTo: host })
     mounted.push({ wrapper, host })
+    await openTab(wrapper, '時間')
     return wrapper
   }
 
@@ -332,45 +392,37 @@ describe('TimelineEventForm panel layout', () => {
     return draft
   }
 
-  it.each(modes)('puts the divider between the fields above and the picker below in %s mode', (mode) => {
-    const wrapper = mountPanel(mode)
-    const kids = [...wrapper.element.children]
-    const split = kids.indexOf(wrapper.get('hr.tef__split').element)
-    expect(split).toBeGreaterThan(kids.indexOf(wrapper.get('.links').element))
-    expect(split).toBeGreaterThan(kids.indexOf(wrapper.get('.nl-field').element))
-    expect(kids[split + 1]).toBe(wrapper.get('.tef__dates').element)
+  it.each(modes)('docks no disc while the Time tab is closed in %s mode', async (mode) => {
+    const wrapper = await mountPanel(mode)
+    await openTab(wrapper, '資料')
+    expect(document.querySelectorAll('svg.mw.is-docked')).toHaveLength(0)
   })
 
-  it.each(modes)('docks one half disc to the panel and draws no inline wheel in %s mode', (mode) => {
-    const wrapper = mountPanel(mode)
+  it.each(modes)('docks one half disc to the panel and draws no inline wheel in %s mode', async (mode) => {
+    const wrapper = await mountPanel(mode)
     expect(document.querySelectorAll('svg.mw.is-docked')).toHaveLength(1)
     expect(wrapper.find('svg.mw').exists()).toBe(false)
   })
 
-  it.each(modes)('locks the docked disc only in %s mode', (mode) => {
-    mountPanel(mode, scheduledDraft())
+  it.each(modes)('locks the docked disc only in %s mode', async (mode) => {
+    await mountPanel(mode, scheduledDraft())
     expect(docked().classList.contains('is-off')).toBe(mode === 'view')
   })
 
-  it.each(['create', 'edit'] as const)('picks a month on the docked disc in %s mode', (mode) => {
+  it.each(['create', 'edit'] as const)('picks a month on the docked disc in %s mode', async (mode) => {
     const draft = scheduledDraft()
-    mountPanel(mode, draft)
+    await mountPanel(mode, draft)
     clickDial(docked(), 2)
     expect(draft.start.month).toBe(3)
   })
 
   it('ignores clicks and the wheel on the docked disc in view mode, and still switches the tabs', async () => {
     const draft = scheduledDraft()
-    const wrapper = mountPanel('view', draft)
+    const wrapper = await mountPanel('view', draft)
     clickDial(docked(), 2)
     docked().dispatchEvent(new WheelEvent('wheel', { deltaY: 100, cancelable: true, bubbles: true }))
     expect(draft.start.month).toBe(1)
-    await wrapper.findAll('[role="tab"]')[1].trigger('click')
-    expect(wrapper.findAll('[role="tab"]')[1].attributes('aria-selected')).toBe('true')
-    expect(docked()).not.toBeNull()
-  })
-
-  it('draws the divider with the border token', () => {
-    expect(formSource).toMatch(/\.tef__split \{[^}]*border-top: 1px solid var\(--border\)/)
+    await openTab(wrapper, '資料')
+    expect(wrapper.findAll('[role="tab"]')[0].attributes('aria-selected')).toBe('true')
   })
 })

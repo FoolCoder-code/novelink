@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, useId } from 'vue'
+import { computed, onMounted, ref, useId, watch } from 'vue'
 import type { Lane } from '@/api/timeline'
 import VisualDateRange from '@/components/datepicker/VisualDateRange.vue'
+import SideTabs from '@/components/SideTabs.vue'
 import CalendarSelect from '@/components/timeline/CalendarSelect.vue'
 import LaneMark from '@/components/timeline/LaneMark.vue'
 import OriginBadge from '@/components/OriginBadge.vue'
@@ -9,7 +10,9 @@ import { DEFAULT_RULESET_ID, type DateRangeValue } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
 import { useCalendarStore } from '@/stores/calendar'
 import { useToastStore } from '@/stores/toast'
-import { dateDraft, laneRulesetId, toDate, type EventDraft, type EventField } from '@/timeline/draft'
+import { formatDate, finestPrecision } from '@/timeline/date'
+import { dateDraft, laneRulesetId, toDate, type DateDraft, type EventDraft, type EventField } from '@/timeline/draft'
+import { elapsedText } from '@/timeline/elapsed'
 
 export type EventFormMode = 'create' | 'edit' | 'view'
 
@@ -124,6 +127,47 @@ function invalid(field: EventField | 'start' | 'end'): boolean {
 function fieldClass(field: EventField) {
   return { 'nl-field--error': invalid(field) }
 }
+
+/**
+ * Data: title, lane and the dates as text. Links: what this event is linked to, then a search to add more; a new
+ * event has none until it is created. Time: start above end, the time between them in the middle.
+ */
+type Tab = 'data' | 'links' | 'time'
+const tab = ref<Tab>('data')
+const tabs = computed(() => [
+  { id: 'data' as const, label: label('資料', 'Data') },
+  { id: 'links' as const, label: label('連結', 'Links'), disabledReason: props.mode === 'create' ? label('建立事件後才能連結', 'Create the event first to link it') : undefined },
+  { id: 'time' as const, label: label('時間', 'Time') },
+])
+watch(
+  () => props.mode,
+  (mode) => {
+    if (mode === 'create') tab.value = 'data'
+  },
+  { immediate: true },
+)
+// A flagged field is shown, on the tab that holds it.
+watch(
+  () => props.invalidField,
+  (field) => {
+    if (field === 'start' || field === 'end') tab.value = 'time'
+    else if (field === 'title' || field === 'laneId') tab.value = 'data'
+  },
+)
+
+function shownDate(parts: DateDraft): string {
+  const date = toDate(parts)
+  return date ? formatDate(date, finestPrecision(date)) : '—'
+}
+
+const elapsedShown = computed(() => {
+  const start = toDate(props.draft.start)
+  if (!start || !ruleset.value) return ''
+  const end = toDate(props.draft.end)
+  if (!end) return label('沒有結束時間', 'No end')
+  const text = elapsedText(start, end, ruleset.value)
+  return text ? label(`經過 ${text[0]}`, `${text[1]} between`) : ''
+})
 </script>
 
 <template>
@@ -148,6 +192,16 @@ function fieldClass(field: EventField) {
       </button>
     </header>
 
+    <SideTabs
+      v-model="tab"
+      :tabs="tabs"
+      :label="label('事件面板分頁', 'Event panel tabs')"
+      :id-prefix="`${uid}-tab`"
+      :panel-id="`${uid}-panel`"
+    />
+
+    <div :id="`${uid}-panel`" class="tef__panel" role="tabpanel" :aria-labelledby="`${uid}-tab-${tab}`">
+    <template v-if="tab === 'data'">
     <div class="nl-field" :class="fieldClass('title')">
       <label class="nl-label" :for="`${uid}-title`">{{ fieldName('title') }}</label>
       <input
@@ -201,20 +255,22 @@ function fieldClass(field: EventField) {
       </div>
     </div>
 
+    <dl class="tef__when">
+      <dt>{{ fieldName('start') }}</dt>
+      <dd>{{ shownDate(draft.start) }}</dd>
+      <dt>{{ fieldName('end') }}</dt>
+      <dd>{{ shownDate(draft.end) }}</dd>
+    </dl>
+
     <slot />
+    </template>
 
-    <p v-if="mode === 'create'" class="tef__hint">{{ label('Enter 建立 · Esc 取消', 'Enter create · Esc cancel') }}</p>
-    <footer v-if="!isView" class="tef__foot">
-      <button type="button" class="nl-btn nl-btn--sm nl-btn--secondary" @click="emit('cancel')">
-        {{ label('取消', 'Cancel') }}
-      </button>
-      <button type="submit" class="nl-btn nl-btn--sm nl-btn--primary">{{ submitLabel }}</button>
-    </footer>
+    <slot v-else-if="tab === 'links'" name="links" />
 
-    <hr class="tef__split" />
-    <fieldset class="tef__dates" :class="{ 'nl-field--error': invalid('start') || invalid('end') }">
+    <fieldset v-else class="tef__dates" :class="{ 'nl-field--error': invalid('start') || invalid('end') }">
       <VisualDateRange
         v-if="ruleset"
+        stacked
         :model-value="range"
         :ruleset="ruleset"
         :disabled="locked('start')"
@@ -222,7 +278,11 @@ function fieldClass(field: EventField) {
         :invalid-end="invalid('end')"
         :dock-to="dockTo"
         @update:model-value="setRange"
-      />
+      >
+        <template #between>
+          <p class="tef__elapsed" aria-live="polite">{{ elapsedShown }}</p>
+        </template>
+      </VisualDateRange>
       <div class="tef__override">
         <button
           v-if="inherited && !overridden.includes('start')"
@@ -240,6 +300,15 @@ function fieldClass(field: EventField) {
         >{{ label('還原', 'Revert') }}</button>
       </div>
     </fieldset>
+    </div>
+
+    <p v-if="mode === 'create'" class="tef__hint">{{ label('Enter 建立 · Esc 取消', 'Enter create · Esc cancel') }}</p>
+    <footer v-if="!isView" class="tef__foot">
+      <button type="button" class="nl-btn nl-btn--sm nl-btn--secondary" @click="emit('cancel')">
+        {{ label('取消', 'Cancel') }}
+      </button>
+      <button type="submit" class="nl-btn nl-btn--sm nl-btn--primary">{{ submitLabel }}</button>
+    </footer>
   </form>
 </template>
 
@@ -251,13 +320,18 @@ function fieldClass(field: EventField) {
 .tef__head { display: flex; align-items: center; gap: var(--space-1); min-height: var(--control-sm); }
 .tef__mode { flex: 1 0 auto; font-size: 13px; font-weight: 600; color: var(--ink); white-space: nowrap; }
 .tef__delete { color: var(--danger); }
-.tef__split { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--border); }
+.tef__panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-content: start; min-width: 0; }
+.tef__panel > * { max-width: 100%; min-width: 0; box-sizing: border-box; }
+.tef__when { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-3); margin: 0; font-size: 12px; line-height: 18px; }
+.tef__when dt { color: var(--ink-muted); }
+.tef__when dd { margin: 0; color: var(--ink); font-family: var(--font-mono); font-size: 11px; }
+.tef__elapsed { margin: 0; padding: var(--space-1) var(--space-2); border-left: 2px solid var(--accent); color: var(--ink); font-size: 12px; line-height: 18px; }
 .tef__dates { display: grid; gap: var(--space-2); min-width: 0; margin: 0; padding: 0; border: 0; }
 .tef__override { display: flex; justify-content: flex-end; }
 .tef__hint { margin: 0; color: var(--ink-muted); font-size: 12px; line-height: 16px; }
 .tef__foot { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .tef__head .nl-btn { min-width: 76px; }
 .tef__foot .nl-btn { min-width: 96px; }
-.tef > .nl-field, .tef__dates .nl-field { width: 100%; }
+.tef__panel > .nl-field, .tef__dates .nl-field { width: 100%; }
 .tef .nl-input { width: 100%; box-sizing: border-box; }
 </style>
