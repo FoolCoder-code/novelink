@@ -29,10 +29,10 @@ function draftWith(patch: Partial<EventDraft>): EventDraft {
 }
 
 describe('ghostSpan on a 13-month calendar', () => {
-  it('draws a point on month 13 at its calendar position, year scale', () => {
+  it('centres a point on month 13 at its calendar position, year scale', () => {
     const ghost = ghostSpan(draftWith({ start: at(0, 13, 28) }), LANES, 'year', 1, -1, 3, [], CAL)
     expect(ghost).toMatchObject({ kind: 'point', laneId: 'l1', outside: null, width: 28 })
-    expect(ghost!.left).toBeCloseTo((387 / 388 + 1) * TICK_PX, 6)
+    expect(ghost!.left + 14).toBeCloseTo((387 / 388 + 1) * TICK_PX, 6)
   })
 
   it('draws a range from month 1 to the last day of month 13 by its calendar width', () => {

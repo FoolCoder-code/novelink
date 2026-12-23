@@ -71,9 +71,9 @@ describe('buildLayout on a 13-month, 20-hour calendar', () => {
     expect(ticks[1].position - ticks[0].position).toBeCloseTo(1 / 7760, 12)
   })
 
-  it('places a point in month 13 at its calendar position', () => {
+  it('centres a point in month 13 on its calendar position', () => {
     const [lane] = layoutOn([point], 'year').lanes
-    expect(lane.items[0].x).toBeCloseTo((360 / 388 + 1) * 120, 6)
+    expect(lane.items[0].x + lane.items[0].width / 2).toBeCloseTo((360 / 388 + 1) * 120, 6)
   })
 
   it('places a range from month 1 to the last day of month 13 by its calendar width', () => {

@@ -5,6 +5,8 @@ import { GREGORIAN } from './rulesetMath'
 import { clampStart, limitSpan, ticksBetween, ticksPerYearOn, TICK_PX, type Scale } from './scale'
 
 const MARKER_PX = 28
+/** The narrowest a range is drawn, so one far shorter than a pixel still shows where it is. */
+export const HAIR_PX = 2
 const GAP_PX = 8
 /** Outer height of a range bar and of a point marker. Names sit beside them, so a row needs no more. */
 export const RANGE_BLOCK_PX = 28
@@ -31,7 +33,7 @@ export interface PlacedEvent {
   span: { left: number; right: number }
   /** Stacking row inside its lane. Overlapping events move down, never shrink. */
   row: number
-  /** A range narrower than a marker at this scale. It draws as a point, and its ends cannot be dragged. */
+    /** A range narrower than a marker at this scale. It is drawn at its true place and width, at least HAIR_PX, with its name beside it and no ends to drag. */
   compact: boolean
 }
 
@@ -232,13 +234,23 @@ function rowHeight(rowPitch: number): number {
   return Math.max(RANGE_BLOCK_PX, rowPitch)
 }
 
-/** Names sit right of a marker, and right of a bar too short to hold them. The span covers both. */
+/**
+ * Where an event is drawn: `x` is its drawn left edge. A range starts exactly at its start; a point's marker is
+ * centred on its time. Names sit right of a marker, and right of a bar too short to hold them. The span covers both.
+ */
 function measure(event: EffectiveEvent, from: number, px: number, ruleset: Ruleset) {
   const start = event.event.start!
   const end = event.event.end
-  const x = (ordinal(start, ruleset) - from) * px
+  const at = (ordinal(start, ruleset) - from) * px
   const nameSpan = nameWidth(event.event.title) + GAP_PX
-  const trueWidth = end ? (ordinal(end, ruleset) - ordinal(start, ruleset)) * px : 0
-  if (!end || trueWidth < MARKER_PX) return { x, width: MARKER_PX, compact: !!end, span: { left: x, right: x + MARKER_PX + nameSpan } }
-  return { x, width: trueWidth, compact: false, span: { left: x, right: x + trueWidth + (nameFits(trueWidth, event.event.title) ? 0 : nameSpan) } }
+  if (!end) {
+    const x = at - MARKER_PX / 2
+    return { x, width: MARKER_PX, compact: false, span: { left: x, right: x + MARKER_PX + nameSpan } }
+  }
+  const trueWidth = (ordinal(end, ruleset) - ordinal(start, ruleset)) * px
+  if (trueWidth < MARKER_PX) {
+    const width = Math.max(HAIR_PX, trueWidth)
+    return { x: at, width, compact: true, span: { left: at, right: at + width + nameSpan } }
+  }
+  return { x: at, width: trueWidth, compact: false, span: { left: at, right: at + trueWidth + (nameFits(trueWidth, event.event.title) ? 0 : nameSpan) } }
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { EffectiveEvent, Event, EventDate, Lane } from '@/api/timeline'
-import { buildLayout, DEFAULT_ROW_PITCH, densestStart, emptyLane, RANGE_BLOCK_PX, roomyTicks } from './layout'
+import { buildLayout, DEFAULT_ROW_PITCH, densestStart, emptyLane, HAIR_PX, RANGE_BLOCK_PX, roomyTicks } from './layout'
+import { ordinal } from './date'
 import { GREGORIAN } from './rulesetMath'
 import { clampStart, limitSpan, pxPerYear, SCALES, ticksBetween, ticksPerYear, type Scale } from './scale'
 
@@ -313,11 +314,26 @@ describe('buildLayout row pitch', () => {
     expect(rail.height).toBe(3 * RANGE_BLOCK_PX)
   })
 
-  it('draws a range narrower than a marker at this scale as a point', () => {
-    // A ten-day range is 3px wide at year scale and 40px at month scale.
+  it('draws a range narrower than a marker at its true place and width, never thinner than a hair', () => {
+    // A ten-day range is about 3px wide at year scale and 40px at month scale; an hour is far under a pixel.
     const short = [ev('s', 'S', d(1, 1, 1), 'l1', d(1, 1, 11))]
-    expect(buildLayout(short, lanes, 'year').lanes[0]!.items[0]).toMatchObject({ compact: true, width: 28 })
+    const year = buildLayout(short, lanes, 'year')
+    const item = year.lanes[0]!.items[0]!
+    const px = year.pxPerYear
+    expect(item.compact).toBe(true)
+    expect(item.x).toBeCloseTo((ordinal(d(1, 1, 1)) - year.from) * px, 9)
+    expect(item.width).toBeCloseTo((ordinal(d(1, 1, 11)) - ordinal(d(1, 1, 1))) * px, 9)
     expect(buildLayout(short, lanes, 'month').lanes[0]!.items[0]!.compact).toBe(false)
+    const hour = buildLayout([ev('h', 'H', { year: 1, month: 6, day: 1, hour: 3 }, 'l1', { year: 1, month: 6, day: 1, hour: 4 })], lanes, 'year')
+    const tiny = hour.lanes[0]!.items[0]!
+    expect(tiny.x).toBeCloseTo((ordinal({ year: 1, month: 6, day: 1, hour: 3 }) - hour.from) * hour.pxPerYear, 9)
+    expect(tiny.width).toBe(HAIR_PX)
+  })
+
+  it('centres a point marker on its time', () => {
+    const at = buildLayout([ev('p', 'P', d(1, 6, 1), 'l1')], lanes, 'year')
+    const item = at.lanes[0]!.items[0]!
+    expect(item.x + item.width / 2).toBeCloseTo((ordinal(d(1, 6, 1)) - at.from) * at.pxPerYear, 9)
   })
 })
 

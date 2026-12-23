@@ -14,7 +14,7 @@ import { labelNow, useLabel } from '@/i18n/label'
 import { formatDate, ordinal } from '@/timeline/date'
 import { dateDraft, toInput, type EventDraft } from '@/timeline/draft'
 import { DRAFT_ID, ghostSpan } from '@/timeline/ghost'
-import { buildLayout, emptyLane, nameFits, RANGE_BLOCK_PX, roomyTicks, rowInset, SLIDE_SHARE, type LaneLayout, type PlacedEvent } from '@/timeline/layout'
+import { buildLayout, emptyLane, HAIR_PX, nameFits, RANGE_BLOCK_PX, roomyTicks, rowInset, SLIDE_SHARE, type LaneLayout, type PlacedEvent } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
 import type { LaneAppearance } from '@/timeline/lane'
 import { originOf } from '@/timeline/origin'
@@ -138,11 +138,24 @@ const gridTicks = computed(() => {
 /** The labels that fit before the next tick. */
 const visibleTicks = computed(() => roomyTicks(gridTicks.value, layout.value.pxPerYear))
 const tickLeft = (position: number) => `${(position - layout.value.from) * layout.value.pxPerYear}px`
+/**
+ * Where a chip is drawn. WebKit clamps layout lengths near 2^25 px, about 32 years at the hour scale, so a range
+ * reaching far past the view is cut to the view and a margin around it, which keeps its visible part exact.
+ */
+function drawn(item: PlacedEvent): { left: number; width: number } {
+  if (!item.event.event.end) return { left: item.x, width: item.width }
+  const viewLeft = (windowStart.value - layout.value.from) * layout.value.pxPerYear
+  const margin = 2 * Math.max(viewportPx.value, 1000)
+  const left = Math.max(item.x, viewLeft - margin)
+  const right = Math.min(item.x + item.width, viewLeft + viewportPx.value + margin)
+  return right > left ? { left, width: right - left } : { left: item.x, width: item.width }
+}
 /** A bar that starts left of the view moves its title in to the view's edge, as far as the bar still has room for it. */
 function titleInset(item: PlacedEvent): string | undefined {
   if (!item.event.event.end || item.compact) return undefined
   const viewLeft = (windowStart.value - layout.value.from) * layout.value.pxPerYear
-  const inset = Math.min(viewLeft - item.x, item.width - 80)
+  const { left, width } = drawn(item)
+  const inset = Math.min(viewLeft - left, width - 80)
   return inset > 0 ? `${inset + 10}px` : undefined
 }
 const unscheduledAll = computed(() => props.events.filter((e) => e.event.start === null))
@@ -467,15 +480,13 @@ function commitDraft(span: Span) {
   draft.precision = precisionOf(scale.value)
 }
 
-/** The preview's midpoint in years, drawn width included. Null while the draft has no valid date. */
+/** The preview's midpoint in years: a point's time, a range's middle. Null while the draft has no valid date. */
 const draftMid = computed(() => {
   if (!draftGhost.value || !props.draft) return null
   const { start, end } = toInput(props.draft, props.draft.rulesetId)
   if (!start) return null
   const from = ordinal(start, ruleset.value)
-  const px = layout.value.pxPerYear
-  const widthPx = end ? Math.max(MARKER_PX, (ordinal(end, ruleset.value) - from) * px) : MARKER_PX
-  return from + widthPx / px / 2
+  return end ? (from + ordinal(end, ruleset.value)) / 2 : from
 })
 watch(draftMid, (mid) => {
   if (mid === null || !props.centreDraft) return
@@ -491,9 +502,10 @@ function previewTop(lane: LaneLayout): number {
 
 function spanStyle(span: Span): { left: string; width: string } {
   const { from, pxPerYear: px } = layout.value
-  const left = (ordinal(span.start, ruleset.value) - from) * px
-  const width = span.end ? Math.max(MARKER_PX, (ordinal(span.end, ruleset.value) - ordinal(span.start, ruleset.value)) * px) : MARKER_PX
-  return { left: `${left}px`, width: `${width}px` }
+  // The same geometry as the chips: a range at its true place and width, a point's marker centred on its time.
+  const at = (ordinal(span.start, ruleset.value) - from) * px
+  if (!span.end) return { left: `${at - MARKER_PX / 2}px`, width: `${MARKER_PX}px` }
+  return { left: `${at}px`, width: `${Math.max(HAIR_PX, (ordinal(span.end, ruleset.value) - ordinal(span.start, ruleset.value)) * px)}px` }
 }
 
 /** While an event is edited, its ghost stands in for the chip, so the chip dims. */
@@ -841,7 +853,8 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
               class="nl-ev tlv__ev"
               :class="{
                 'nl-ev--range': item.event.event.end && !item.compact,
-                'tlv__ev--point': !item.event.event.end || item.compact,
+                'tlv__ev--point': !item.event.event.end,
+                'tlv__ev--hair': item.compact,
                 'tlv__ev--short': item.event.event.end && !item.compact && !nameFits(item.width, item.event.event.title),
                 'tlv__ev--ghosted': isDragging(item.event.event.id) || isShadowed(item.event.event.id),
                 'tlv__ev--moved': links.moved.includes(item.event.event.id),
@@ -849,9 +862,9 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
                 'tlv__ev--found': found === item.event.event.id,
               }"
               :style="{
-                left: `${item.x}px`,
+                left: `${drawn(item).left}px`,
                 top: `${lane.rowTops[item.row]! + 4}px`,
-                width: item.event.event.end && !item.compact ? `${item.width}px` : undefined,
+                width: item.event.event.end ? `${drawn(item).width}px` : undefined,
                 paddingLeft: titleInset(item),
               }"
               :aria-pressed="item.event.event.id === selectedId"
@@ -867,7 +880,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
               @click="onEventClick(item.event)"
               @keydown="onEventKey($event, item.event)"
             >
-              <span v-if="!item.event.event.end || item.compact" class="tlv__mark" aria-hidden="true" />
+              <span v-if="!item.event.event.end" class="tlv__mark" aria-hidden="true" />
               <!-- A range too short to see at this scale has no ends to drag; Alt+Shift+arrow still changes its end. -->
               <template v-if="!item.compact">
               <span
@@ -1064,6 +1077,11 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__ev--point .tlv__mark { box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 1.5px solid var(--entity-event); border-radius: var(--radius-md); background: var(--surface-3); }
 .tlv__ev--point .tlv__mark::after { content: ''; width: 8px; height: 8px; background: var(--entity-event); }
 .tlv__ev--point .tlv__text { position: absolute; top: 0; left: calc(100% + 8px); max-width: none; color: var(--ink); font-size: 12px; line-height: 28px; white-space: nowrap; overflow: visible; }
+/* A range too short to see at this scale: a thin bar at its true place and width, its name beside it. */
+.tlv__ev.tlv__ev--hair { min-width: 0; padding: 0; border: 0; border-radius: 1px; background: var(--entity-event); box-shadow: none; overflow: visible; }
+.tlv__ev--hair::before { content: ''; position: absolute; inset: 0 -6px; }
+.tlv__ev--hair .tlv__text { position: absolute; top: 0; left: calc(100% + 8px); max-width: none; color: var(--ink); font-size: 12px; line-height: 28px; white-space: nowrap; overflow: visible; }
+.tlv__ev--hair .tlv__origin { position: absolute; top: -4px; right: -6px; }
 .tlv__ev--point .tlv__origin, .tlv__ev--short .tlv__origin { position: absolute; top: -4px; right: -6px; }
 .tlv__ev { z-index: 1; }
 /* A bar too short for its name keeps only the bar; the name sits just past its right end. A range shorter than a marker is a point. */

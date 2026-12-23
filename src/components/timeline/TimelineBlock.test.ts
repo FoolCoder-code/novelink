@@ -202,14 +202,26 @@ describe('TimelineBlock', () => {
     wrapper.unmount()
   })
 
-  it('draws a range shorter than a marker at this scale as a point, with no ends to drag', () => {
+  it('cuts a range reaching far past the view to a margin around it, so the engine never clamps it', () => {
+    const long = ev('r', 'Centuries', { year: 1700, month: 1, day: 1, hour: 0 }, 'l1')
+    long.event.end = { year: 2300, month: 1, day: 1, hour: 0 }
+    const wrapper = mountBlock({ events: [long], scale: 'hour', viewStart: 2024.5 })
+    const style = (wrapper.find('[data-event-id="r"]').element as HTMLElement).style
+    expect(Math.abs(parseFloat(style.left))).toBeLessThan(1e7)
+    expect(parseFloat(style.width)).toBeLessThan(1e7)
+    expect(wrapper.find('[data-event-id="r"] .tlv__text').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('draws a range shorter than a marker as a thin bar at its true width, with no ends to drag', () => {
     const range = ev('r', '一天', day, 'l1')
     range.event.end = { year: 2024, month: 3, day: 6, hour: null }
     const wrapper = mountBlock({ events: [range], scale: 'month' })
     const chip = wrapper.find('.tlv__ev')
-    expect(chip.classes()).toContain('tlv__ev--point')
+    expect(chip.classes()).toContain('tlv__ev--hair')
     expect(chip.classes()).not.toContain('nl-ev--range')
-    expect(chip.find('.tlv__mark').exists()).toBe(true)
+    expect(chip.find('.tlv__mark').exists()).toBe(false)
+    expect(parseFloat((chip.element as HTMLElement).style.width)).toBeCloseTo(pxPerYear('month', GREGORIAN) / 366, 1)
     expect(chip.findAll('.tlv__handle')).toHaveLength(0)
     wrapper.unmount()
   })

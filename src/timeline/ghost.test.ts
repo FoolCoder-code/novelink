@@ -4,7 +4,7 @@ import type { EffectiveEvent, EventDate, Lane } from '@/api/timeline'
 import { ordinal } from './date'
 import { emptyDraft, type DateDraft, type EventDraft } from './draft'
 import { ghostSpan } from './ghost'
-import { DEFAULT_ROW_PITCH, RANGE_BLOCK_PX, rowInset } from './layout'
+import { DEFAULT_ROW_PITCH, HAIR_PX, RANGE_BLOCK_PX, rowInset } from './layout'
 
 /** Rows start half a row gap down the lane. */
 const INSET = rowInset(DEFAULT_ROW_PITCH)
@@ -86,10 +86,10 @@ describe('ghostSpan presence', () => {
 })
 
 describe('ghostSpan geometry', () => {
-  it('draws a point as a marker at the start, measured from the window edge', () => {
+  it('centres a point marker on its time, measured from the window edge', () => {
     const result = span(draftWith(), 'year', 1, 415)
     expect(result!.width).toBe(28)
-    expect(result!.left).toBeCloseTo((ordinal(START) - 415) * YEAR_PX, 6)
+    expect(result!.left + 14).toBeCloseTo((ordinal(START) - 415) * YEAR_PX, 6)
   })
 
   it('draws a range from its start to its end at the zoomed scale', () => {
@@ -99,8 +99,9 @@ describe('ghostSpan geometry', () => {
     expect(result!.left).toBeCloseTo((ordinal(START) - 410) * YEAR_PX * 2, 6)
   })
 
-  it('keeps a range at least one marker wide when it spans no visible unit', () => {
-    expect(span(draftWith({ end: at(417, 3, 15) }), 'year')!.width).toBe(28)
+  it('draws a range shorter than a marker at its true width', () => {
+    const end: EventDate = { year: 417, month: 3, day: 15, hour: null }
+    expect(span(draftWith({ end: at(417, 3, 15) }), 'year')!.width).toBeCloseTo(Math.max(HAIR_PX, (ordinal(end) - ordinal(START)) * YEAR_PX), 6)
   })
 
   it('draws the same range wider on a month scale', () => {
