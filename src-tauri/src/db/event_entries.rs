@@ -2186,9 +2186,9 @@ mod tests {
     /// Statements `read` runs on `conn`. The trace hook fires on the calling thread.
     fn statements_of<T>(conn: &mut Connection, read: impl FnOnce(&Connection) -> T) -> usize {
         STATEMENTS.with(|n| n.set(0));
-        conn.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(count_statement));
+        conn.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(count_statement)).unwrap();
         read(conn);
-        conn.trace_v2(TraceEventCodes::empty(), None);
+        conn.trace_v2(TraceEventCodes::empty(), None::<fn(TraceEvent<'_>)>).unwrap();
         STATEMENTS.with(|n| n.get())
     }
 
