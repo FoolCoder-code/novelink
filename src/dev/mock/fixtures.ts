@@ -25,7 +25,8 @@ import type {
   SlotKind,
   ValueSource,
 } from '@/api/world'
-import { countWords, encodeBody } from '@/utils/manuscriptText'
+import { encodeBody } from '@/utils/manuscriptText'
+import { countText } from '@/write/wordCount'
 
 export type WorldScope = 'project' | 'group'
 
@@ -321,8 +322,8 @@ function manuscriptNodes(): ManuscriptNode[] {
       kind: 'scene',
       title,
       bodyJson: text === '' ? null : encodeBody(text),
-      wordCount: countWords(text),
-      wordCountAll: [...text].filter((char) => !/\s/.test(char)).length,
+      wordCount: countText(text).withoutPunct,
+      wordCountAll: countText(text).withPunct,
       sort,
     }
   }

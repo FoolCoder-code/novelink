@@ -24,14 +24,6 @@ export function decodeBody(bodyJson: string | null): string | null {
   return parsed.text
 }
 
-/** Each CJK character and each Latin or digit run counts as one word. Punctuation does not count. */
-const CJK_CHAR = /[぀-ヿ㐀-䶿一-鿿豈-﫿가-힯]/g
-const LATIN_WORD = /[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g
-
-export function countWords(text: string): number {
-  return (text.match(CJK_CHAR)?.length ?? 0) + (text.match(LATIN_WORD)?.length ?? 0)
-}
-
 /** A path of titles. A scene that only holds its chapter's text has the chapter's name, which is not said twice. */
 export function pathText(titles: readonly string[]): string {
   return titles.filter((title, i) => title !== titles[i - 1]).join(' / ')

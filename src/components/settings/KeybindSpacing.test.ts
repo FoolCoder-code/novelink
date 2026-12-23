@@ -6,7 +6,7 @@ const source = readFileSync(resolve(process.cwd(), 'src/components/settings/Keyb
 const style = source.slice(source.indexOf('<style scoped>'))
 
 function ruleBody(selector: string): string {
-  const match = style.match(new RegExp(`${selector.replace(/[.]/g, '\\.')}\\s*\\{([^}]*)\\}`))
+  const match = style.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`))
   if (!match) throw new Error(`missing rule ${selector}`)
   return match[1]!
 }

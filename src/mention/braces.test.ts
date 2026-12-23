@@ -4,7 +4,7 @@ import { pairBraces } from './braces'
 /** `|` marks the caret. */
 function typed(marked: string, inputType = 'insertText'): string | null {
   const caret = marked.indexOf('|')
-  const out = pairBraces(marked.replace('|', ''), caret, inputType)
+  const out = pairBraces(marked.slice(0, caret) + marked.slice(caret + 1), caret, inputType)
   return out && `${out.text.slice(0, out.caret)}|${out.text.slice(out.caret)}`
 }
 
