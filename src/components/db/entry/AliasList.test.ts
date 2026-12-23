@@ -17,7 +17,7 @@ function mountList(props: Partial<InstanceType<typeof AliasList>['$props']> = {}
       expanded: false,
       editable: false,
       listId: 'list-1',
-      listLabel: '稱呼',
+      listLabel: '別名',
       mentionOf: (a: RelationAlias) => `@mention-${a.id}`,
       ...props,
     },
@@ -32,7 +32,7 @@ describe('AliasList', () => {
   it('shows the list with its id and label', () => {
     const list = mountList({ values: [alias('a1', '母')] })
     expect(list.find('ul').attributes('id')).toBe('list-1')
-    expect(list.find('ul').attributes('aria-label')).toBe('稱呼')
+    expect(list.find('ul').attributes('aria-label')).toBe('別名')
   })
 
   it('shows one name and a toggle when there are two or more', () => {

@@ -200,7 +200,8 @@ async function addRelation() {
           @click="bidirectional = !bidirectional"
         />
       </td>
-      <td colspan="2" />
+      <td class="rt__aliases-col" />
+      <td class="rt__names-col" />
       <td class="rt__actions-cell">
         <button type="submit" :form="formId" class="nl-btn nl-btn--secondary nl-btn--xs">＋ {{ label('新增關係', 'Add relation') }}</button>
       </td>

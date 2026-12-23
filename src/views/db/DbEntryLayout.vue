@@ -12,10 +12,11 @@ import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useLabel } from '@/i18n/label'
 import { systemTypeTitle } from '@/db/typeTitle'
 import type { ListOptions, TableOptions, Value } from '@/db/slots'
+import { convertValue } from '@/mention/convert'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
-import { useEntryTabStore } from '@/stores/entryTab'
+import { useEventLinksStore } from '@/stores/eventLinks'
 import { useToastStore } from '@/stores/toast'
 import { deleteNote } from '@/stores/undo'
 
@@ -32,8 +33,6 @@ const typeId = computed(() => String(route.params.typeId))
 const entryId = computed(() => String(route.params.entryId))
 const profilePath = computed(() => `${prefix.value}/${typeId.value}/${entryId.value}`)
 const tab = computed<EntryTab>(() => (route.meta.entryTab as EntryTab | undefined) ?? 'profile')
-const entryTabs = useEntryTabStore()
-watch(tab, (next) => entryTabs.remember(next), { immediate: true })
 const entryType = computed(() => db.typeById(typeId.value)?.entryType)
 const summary = computed(() => db.summaries.find((s) => s.id === entryId.value))
 
@@ -196,7 +195,13 @@ async function persist(): Promise<boolean> {
   if (changes.values.length === 0) return true
   saving.value = true
   try {
+    for (const change of changes.values) {
+      const field = draft.fieldList.value.find((f) => f.slot.id === change.slotId)
+      if (field && change.valueJson !== null) change.valueJson = await convertValue(field.slot.kind, change.valueJson)
+    }
     const saved = await saveEntry(entryId.value, changes)
+    // A new time can move the events linked to this one, as on the timeline.
+    useEventLinksStore().reportShift(saved)
     entry.value = saved.entry
     draft.reset({ source: saved.entry.source, values: saved.values })
     try {

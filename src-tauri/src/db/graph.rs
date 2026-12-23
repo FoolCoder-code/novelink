@@ -2,15 +2,16 @@
 //! Positions sit in the file the window writes to. A project keeps its group entries' positions in the project file.
 
 use std::collections::HashSet;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
 use super::effective_entries::EntrySource;
-use super::event_entries::event_type_ids;
+use super::event_entries::{event_ties, event_type_ids};
 use super::open::{DbError, Result};
 use super::tx::begin_write;
-use super::visible::{EntryRow, Which, entry_rows, existing_entries, files, relation_rows};
+use super::visible::{Which, entry_rows, existing_entries, files, relation_rows};
 
 /// Largest positions batch one call accepts.
 pub const MAX_POSITIONS: usize = 20_000;
@@ -59,13 +60,31 @@ pub struct GraphPosition {
     pub pinned: bool,
 }
 
-/// Events would flood the graph with isolated nodes, so nodes and edges leave them out.
+/// An event is tied to its participants and its place. One without any tie or relation stays out, or a
+/// long timeline would flood the graph with isolated nodes.
 fn nodes_and_edges(conn: &Connection) -> Result<(Vec<GraphNode>, Vec<GraphEdge>)> {
+    let ties = event_ties(conn)?.into_iter().map(|t| GraphEdge {
+        id: format!("{}:{}:{}", t.event_id, t.field, t.target_id),
+        source_id: t.event_id,
+        target_id: t.target_id,
+        kind: t.field,
+        bidirectional: false,
+        aliases_enabled: true,
+    });
+    let relations = relation_rows(conn, None)?.into_iter().map(|r| GraphEdge {
+        id: r.id,
+        source_id: r.source_entry_id,
+        target_id: r.target_entry_id,
+        kind: r.kind,
+        bidirectional: r.bidirectional,
+        aliases_enabled: r.aliases_enabled,
+    });
+    let edges: Vec<GraphEdge> = relations.chain(ties).collect();
+    let tied: HashSet<&String> = edges.iter().flat_map(|e| [&e.source_id, &e.target_id]).collect();
     let events = event_type_ids(conn)?;
-    let (event_rows, rows): (Vec<EntryRow>, Vec<EntryRow>) = entry_rows(conn, Which::All)?.into_iter().partition(|e| events.contains(&e.type_id));
-    let event_ids: HashSet<String> = event_rows.into_iter().map(|e| e.id).collect();
-    let nodes = rows
+    let nodes = entry_rows(conn, Which::All)?
         .into_iter()
+        .filter(|e| !events.contains(&e.type_id) || tied.contains(&e.id))
         .map(|e| GraphNode {
             id: e.id,
             name: e.name,
@@ -73,18 +92,6 @@ fn nodes_and_edges(conn: &Connection) -> Result<(Vec<GraphNode>, Vec<GraphEdge>)
             type_id: e.type_id,
             source: e.source,
             has_image: false,
-        })
-        .collect();
-    let edges = relation_rows(conn, None)?
-        .into_iter()
-        .filter(|r| !event_ids.contains(&r.source_entry_id) && !event_ids.contains(&r.target_entry_id))
-        .map(|r| GraphEdge {
-            id: r.id,
-            source_id: r.source_entry_id,
-            target_id: r.target_entry_id,
-            kind: r.kind,
-            bidirectional: r.bidirectional,
-            aliases_enabled: r.aliases_enabled,
         })
         .collect();
     Ok((nodes, edges))
@@ -131,8 +138,11 @@ fn version(conn: &Connection, schemas: &[&str]) -> Result<String> {
 
 /// Nodes, edges and version for the session.
 pub fn graph_data(conn: &Connection) -> Result<GraphData> {
-    let version = version(conn, files(conn)?)?;
     let (nodes, edges) = nodes_and_edges(conn)?;
+    // The ties of events are field values, which the counts do not see.
+    let mut ids = DefaultHasher::new();
+    edges.iter().for_each(|e| e.id.hash(&mut ids));
+    let version = format!("{};{:x}", version(conn, files(conn)?)?, ids.finish());
     Ok(GraphData { version, nodes, edges })
 }
 
@@ -256,6 +266,45 @@ mod tests {
         let rg1 = data.edges.iter().find(|e| e.id == "rg1").unwrap();
         assert!(!rg1.bidirectional);
         assert_eq!(rg1.kind, "knows");
+    }
+
+    #[test]
+    fn events_show_with_their_participants_and_place() {
+        use crate::db::event_entries::{EventInput, create_event, update_event};
+        use crate::db::types::create_type;
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_project(&dir.path().join("p.db"), "P", None).unwrap();
+        crate::db::types::ensure_event_type(&conn).unwrap();
+        let kind = create_type(&conn, "角色", "entity-character", "circle").unwrap().id;
+        let entry = |name: &str| crate::db::entries::create_entry(&conn, &kind, Some(name)).unwrap().id;
+        let (ann, pier) = (entry("ann"), entry("pier"));
+        let input = |title: &str, participants: Vec<String>, place: Option<String>| EventInput {
+            title: title.into(),
+            lane_id: None,
+            ruleset_id: Some("gregorian".into()),
+            start: None,
+            end: None,
+            precision: None,
+            location_entry_id: place,
+            scene_id: None,
+            description: None,
+            image: None,
+            participants,
+        };
+        let storm = create_event(&conn, &input("storm", vec![ann.clone()], Some(pier.clone()))).unwrap().id;
+        let lone = create_event(&conn, &input("lone", vec![], None)).unwrap().id;
+        let data = graph_data(&conn).unwrap();
+        assert!(data.nodes.iter().any(|n| n.id == storm) && data.nodes.iter().all(|n| n.id != lone));
+        let mut ends: Vec<_> = data.edges.iter().map(|e| (e.source_id.as_str(), e.target_id.as_str())).collect();
+        ends.sort();
+        let mut expected = vec![(storm.as_str(), ann.as_str()), (storm.as_str(), pier.as_str())];
+        expected.sort();
+        assert_eq!(ends, expected);
+        assert_ne!(data.edges[0].kind, data.edges[1].kind);
+        update_event(&conn, &lone, &input("lone", vec![], Some(pier.clone()))).unwrap();
+        let after = graph_data(&conn).unwrap();
+        assert_ne!(after.version, data.version);
+        positions_set(&conn, &[pos(&storm, 1.0, 1.0)]).unwrap();
     }
 
     #[test]

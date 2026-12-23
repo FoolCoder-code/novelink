@@ -177,9 +177,12 @@ describe('SlotField time slot', () => {
     expect(field.props('required')).toBe(true)
   })
 
-  it('locks the time field whatever its inherited or overridden state', () => {
-    const field = mountSlot({ kind: 'DATE_RANGE', timeline: true, state: 'overridden' }).findComponent({ name: 'TestInput' })
-    expect(field.props('locked')).toBe(true)
+  it('lets an own event change its time here, and locks the time of a group event to the timeline', () => {
+    const locked = (state: 'own' | 'inherited' | 'overridden') =>
+      mountSlot({ kind: 'DATE_RANGE', timeline: true, state }).findComponent({ name: 'TestInput' }).props('locked')
+    expect(locked('own')).toBe(false)
+    expect(locked('inherited')).toBe(true)
+    expect(locked('overridden')).toBe(true)
     expect(mountSlot({ kind: 'DATE_RANGE' }).findComponent({ name: 'TestInput' }).props('locked')).toBeFalsy()
   })
 })

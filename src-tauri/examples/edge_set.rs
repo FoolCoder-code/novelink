@@ -390,7 +390,7 @@ fn build_everything(conn: &Connection, g: &GroupCtx, rep: &mut Rng2) -> Res<()> 
     );
     rep.ok(
         "general",
-        general_patch(conn, &ProjectGeneralPatch { notes: Some("備註\n".repeat(400)), backup_enabled: Some(true), backup_interval_minutes: Some(5), name: None })
+        general_patch(conn, &ProjectGeneralPatch { notes: Some("備註\n".repeat(400)), use_scenes: None, backup_enabled: Some(true), backup_interval_minutes: Some(5), name: None })
             .map(|_| ())
             .map_err(Into::into),
     );

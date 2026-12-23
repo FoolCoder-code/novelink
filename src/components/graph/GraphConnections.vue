@@ -207,8 +207,6 @@ function onListKey(event: KeyboardEvent) {
   gap: 2px;
 }
 
-.graph-connections__rows :deep(.graph-connections__row) { width: 100%; background: none; font: inherit; text-align: left; cursor: pointer; }
-.graph-connections__rows :deep(.graph-connections__row:hover) { background: var(--surface-1); }
 
 .graph-connections :focus-visible {
   outline: 2px solid var(--focus-ring);

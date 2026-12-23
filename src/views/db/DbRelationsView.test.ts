@@ -5,7 +5,7 @@ import { h, type Component } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { getEntryNames, getTypeCounts } from '@/api/summary'
 import { getEntry, listEntryAliases, listTypes, type EffectiveAlias, type EffectiveEntry, type EffectiveType } from '@/api/world'
-import { listRelationEnds, listRelationKinds } from '@/api/timeline'
+import { listRelationEnds, listRelationKinds, listSharedAliases } from '@/api/timeline'
 import HandleField from '@/components/db/entry/HandleField.vue'
 import RelationsTable from '@/components/db/entry/RelationsTable.vue'
 import { useDbStore } from '@/stores/db'
@@ -91,6 +91,7 @@ beforeEach(() => {
   vi.mocked(listEntryAliases).mockResolvedValue(aliases)
   vi.mocked(listRelationEnds).mockResolvedValue([])
   vi.mocked(listRelationKinds).mockResolvedValue([])
+  vi.mocked(listSharedAliases).mockResolvedValue([])
   vi.mocked(getEntryNames).mockResolvedValue([])
 })
 

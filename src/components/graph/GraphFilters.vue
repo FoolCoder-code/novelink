@@ -162,7 +162,7 @@ const valueOf = (event: Event) => (event.target as HTMLInputElement | HTMLSelect
       </label>
       <label class="graph-filters__row">
         <input type="checkbox" data-testid="aliases-off" :checked="filters.showAliasOff" @change="emit('change', { showAliasOff: checked($event) })" />
-        <span class="graph-filters__name">{{ label('顯示停用稱呼的關係', 'Show relations with aliases off') }}</span>
+        <span class="graph-filters__name">{{ label('顯示停用別名的關係', 'Show relations with aliases off') }}</span>
       </label>
       <button type="button" class="nl-btn nl-btn--secondary nl-btn--sm graph-filters__reset" :disabled="active === 0" @click="reset">
         {{ label('重置過濾', 'Reset filters') }}

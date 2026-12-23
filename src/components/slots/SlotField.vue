@@ -3,6 +3,7 @@ import { computed, useId } from 'vue'
 import type { SlotKind } from '@/api/world'
 import { SLOT_KIND_LABELS, type Options, type Value } from '@/db/slots'
 import OriginBadge, { type Origin } from '@/components/OriginBadge.vue'
+import { useInterfaceLevel } from '@/composables/useInterfaceLevel'
 import { useSessionStore } from '@/stores/session'
 import { FIELD_COMPONENTS } from './index'
 import { useLabel } from '@/i18n/label'
@@ -23,7 +24,7 @@ const props = defineProps<{
   project?: boolean
   /** A group field whose definition this project overrides: shows the 欄位已覆寫 tag. */
   slotOverridden?: boolean
-  /** The event time field: shows the 時間軸 tag whatever its owner. */
+  /** The event time field: shows the 時間軸 tag whatever its owner. A group event's time changes on the timeline only. */
   timeline?: boolean
 }>()
 
@@ -36,6 +37,7 @@ const emit = defineEmits<{
 const bilingual = useLabel()
 const controlId = useId()
 const session = useSessionStore()
+const { tidy } = useInterfaceLevel()
 const inherited = computed(() => props.state === 'inherited')
 // Date fields draw their own name and required mark in the collapse toggle.
 const dated = computed(() => props.kind === 'DATE' || props.kind === 'DATE_RANGE')
@@ -69,7 +71,7 @@ const typeText = computed(() =>
         <button v-if="inherited" type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="emit('override')">{{ bilingual('覆寫', 'Override') }}</button>
         <button v-else-if="state === 'overridden'" type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="emit('revert')">{{ bilingual('還原', 'Revert') }}</button>
       </div>
-      <span class="nl-slot__type">{{ typeText }}</span>
+      <span v-if="!tidy" class="nl-slot__type">{{ typeText }}</span>
     </div>
     <div class="nl-slot__field" :class="{ 'nl-slot__field--invalid': !!error }">
       <component
@@ -82,7 +84,7 @@ const typeText = computed(() =>
         :lookup="lookup"
         :field-name="label"
         :required="required"
-        :locked="timeline"
+        :locked="timeline && state !== undefined && state !== 'own'"
         @update:model-value="emit('update:modelValue', $event)"
       />
     </div>

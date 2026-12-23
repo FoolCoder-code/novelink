@@ -591,6 +591,7 @@ onBeforeUnmount(() => {
           @view-change="saveView.call($event)"
         />
 
+        <p v-if="caption" class="graph-stage__caption">{{ caption }}</p>
         <p v-if="notice" class="nl-glass nl-glass--tip graph-stage__notice" role="status">
           {{ notice }}
           <button v-if="failed" type="button" class="nl-btn nl-btn--secondary nl-btn--sm" @click="load">
@@ -634,9 +635,6 @@ onBeforeUnmount(() => {
       />
     </Teleport>
 
-    <footer class="graph-status">
-      <span v-if="caption">{{ caption }}</span>
-    </footer>
   </main>
 </template>
 
@@ -686,13 +684,14 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 
-.graph-status {
-  height: 28px;
-  display: flex;
-  align-items: center;
-  padding: 0 12px;
-  border-top: 1px solid var(--border);
+/* Written on the canvas, which goes on under it and still takes the pointer. */
+.graph-stage__caption {
+  position: absolute;
+  bottom: 8px;
+  left: 12px;
+  margin: 0;
   font-size: 12px;
   color: var(--ink-muted);
+  pointer-events: none;
 }
 </style>

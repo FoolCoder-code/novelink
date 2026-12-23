@@ -556,6 +556,33 @@ pub fn list_events(conn: &Connection, lane_id: Option<&str>) -> Result<Vec<Effec
     Ok(events)
 }
 
+/// What an event names in its participants and place, with the name of the field that does.
+pub(crate) struct EventTie {
+    pub event_id: String,
+    pub target_id: String,
+    pub field: String,
+}
+
+/// The ties of every event the file sees. Only entries that exist are named.
+pub(crate) fn event_ties(conn: &Connection) -> Result<Vec<EventTie>> {
+    let mut ties = Vec::new();
+    for type_id in event_type_ids(conn)? {
+        let slots = slots_of(conn, &type_id)?;
+        let name = |key: &str| -> Result<String> { Ok(find_system_slot(conn, &type_id, key)?.map_or(String::new(), |s| s.name.clone())) };
+        let (participants, place) = (name("participants")?, name("place")?);
+        let entries = list_effective_entries(conn, Some(type_id.as_str()))?;
+        let facts = load_facts(conn, &entries, &slots)?;
+        for entry in entries {
+            let event = read_from(&facts, entry, &slots).event;
+            let named = event.participants.into_iter().map(|id| (id, &participants));
+            for (target_id, field) in named.chain(event.location_entry_id.map(|id| (id, &place))) {
+                ties.push(EventTie { event_id: event.id.clone(), target_id, field: field.clone() });
+            }
+        }
+    }
+    Ok(ties)
+}
+
 /// Ids that some event lists as a participant, in own or group events.
 pub fn participant_ids(conn: &Connection) -> Result<HashSet<String>> {
     Ok(list_events(conn, None)?

@@ -6,6 +6,7 @@ import EntityShape from '@/components/db/EntityShape.vue'
 import EntityTag from '@/components/EntityTag.vue'
 import { useLabel } from '@/i18n/label'
 import OriginBadge from '@/components/OriginBadge.vue'
+import { useInterfaceLevel } from '@/composables/useInterfaceLevel'
 import { formatMention } from '@/db/mention'
 
 export type EntryTab = 'profile' | 'relations' | 'appearances'
@@ -31,6 +32,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ save: []; delete: [] }>()
 
 const bilingual = useLabel()
+const { tidy, simple } = useInterfaceLevel()
 const COPIED_MS = 2000
 const route = useRoute()
 const copied = ref(false)
@@ -40,7 +42,7 @@ const prefix = computed(() => (route.path.startsWith('/group') ? '/group/db' : '
 const base = computed(() => `${prefix.value}/${props.typeId}/${props.entryId}`)
 const tabs = computed(() => [
   { key: 'profile' as const, label: bilingual('資料', 'Profile'), to: base.value },
-  { key: 'relations' as const, label: bilingual('關係與別名', 'Relations & aliases'), to: `${base.value}/relations` },
+  { key: 'relations' as const, label: simple.value ? bilingual('關係', 'Relations') : bilingual('關係與別名', 'Relations & aliases'), to: `${base.value}/relations` },
   { key: 'appearances' as const, label: bilingual('出現章節', 'Appearances'), to: `${base.value}/appearances` },
 ])
 const mention = computed(() => formatMention({ handle: props.handle || props.entryName }))
@@ -79,7 +81,7 @@ onUnmounted(() => {
           <EntityTag :shape="typeShape" :color="typeColor" :text="typeName" />
         </div>
         <div class="eh__meta">
-          <span class="eh__mention">{{ mention }}</span>
+          <span v-if="!tidy" class="eh__mention">{{ mention }}</span>
           <span v-if="handleConflict" class="eh__conflict">{{ bilingual('代號衝突', 'Handle conflict') }}</span>
           <OriginBadge v-if="source === 'group'" origin="group" />
           <span v-else-if="sourceMark" class="eh__mark">{{ sourceMark }}</span>
@@ -121,7 +123,7 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 24px 24px 0;
+  padding: var(--space-6) var(--space-6) 0;
   border-bottom: 1px solid var(--border);
 }
 .eh__top {

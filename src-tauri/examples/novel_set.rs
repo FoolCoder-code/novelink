@@ -360,7 +360,7 @@ fn build(source: &Path, out: &Path) -> Res<Build> {
     let mut b = Build { conn, mistakes: vec![], ids: HashMap::new(), names: HashMap::new(), mentioned: HashSet::new() };
     let meta = meta_patch(&b.conn, &project.meta);
     b.ok("project.json meta", meta);
-    let general = general_patch(&b.conn, &ProjectGeneralPatch { name: None, notes: Some(project.notes), backup_enabled: None, backup_interval_minutes: None });
+    let general = general_patch(&b.conn, &ProjectGeneralPatch { name: None, notes: Some(project.notes), use_scenes: None, backup_enabled: None, backup_interval_minutes: None });
     b.ok("project.json notes", general);
 
     // Calendars come first: date slots, lanes and events name them.

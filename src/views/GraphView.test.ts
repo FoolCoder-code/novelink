@@ -124,8 +124,8 @@ describe('GraphView states', () => {
   it('shows node and relation counts once loaded', async () => {
     const wrapper = mountView()
     await settle()
-    expect(wrapper.find('.graph-status').text()).toContain('3 節點')
-    expect(wrapper.find('.graph-status').text()).toContain('2 關係')
+    expect(wrapper.find('.graph-stage__caption').text()).toContain('3 節點')
+    expect(wrapper.find('.graph-stage__caption').text()).toContain('2 關係')
     expect(wrapper.attributes('aria-busy')).toBe('false')
   })
 
@@ -346,7 +346,7 @@ describe('GraphView right panel', () => {
     await rows()[0].trigger('click')
     useInspectorStore().close()
     await flushPromises()
-    expect(wrapper.find('.graph-status').text()).not.toContain('已選 Selected')
+    expect(wrapper.find('.graph-stage__caption').text()).not.toContain('已選 Selected')
     expect(useInspectorStore().hasContent).toBe(false)
   })
 })
@@ -358,7 +358,7 @@ describe('GraphView selection and navigation', () => {
     expect(listNames()).toEqual(['林默', '沈舟', '灰港'])
     await rows()[0].trigger('click')
     expect(inspectorPanel().querySelector('.graph-inspector h2')?.textContent).toBe('林默')
-    expect(wrapper.find('.graph-status').text()).toContain('已選 Selected 林默')
+    expect(wrapper.find('.graph-stage__caption').text()).toContain('已選 Selected 林默')
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await flushPromises()
     expect(inspectorPanel().querySelector('.graph-inspector h2')).toBeNull()

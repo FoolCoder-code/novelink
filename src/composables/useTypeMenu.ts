@@ -1,6 +1,7 @@
 import { onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { createEntry, deleteType, type EffectiveType } from '@/api/world'
+import { createUnplacedEvent } from '@/timeline/newEvent'
 import { useEntryNavigation } from '@/composables/useEntryNavigation'
 import { useMenuItem, arrangeMenu, type MenuRow } from '@/composables/menuModel'
 import { useVersionSwitch } from '@/composables/useVersionSwitch'
@@ -37,7 +38,7 @@ export function useTypeMenu() {
 
   async function newEntry(type: EffectiveType) {
     try {
-      const entry = await createEntry(type.entryType.id, '新條目')
+      const entry = type.entryType.systemKey === 'event' ? await createUnplacedEvent('新事件') : await createEntry(type.entryType.id, '新條目')
       await db.refresh()
       await router.push(entryPath(type.entryType.id, entry.id))
     } catch (e) {
@@ -60,12 +61,6 @@ export function useTypeMenu() {
     if (versions.mode.value === 'toGroup' && !db.isGroupType(type.entryType.id)) {
       return label('此類型不在群組中，沒有群組 View', 'This type is not in the group, so it has no group View')
     }
-    return undefined
-  }
-
-  // Event entries come from the timeline, so the type cannot take new entries here.
-  function newEntryReasonOf(type: EffectiveType): string | undefined {
-    if (type.entryType.systemKey === 'event') return label('事件請在時間軸新增', 'Add events from the timeline')
     return undefined
   }
 
@@ -114,7 +109,7 @@ export function useTypeMenu() {
   // Rows for one type. Items that do not apply stay in place, disabled, with the reason.
   function itemsFor(type: EffectiveType): MenuRow[] {
     return arrangeMenu([
-      menuItem('newEntry', () => newEntry(type), { disabledReason: newEntryReasonOf(type) }),
+      menuItem('newEntry', () => newEntry(type)),
       menuItem('copyHandle', () => undefined, { disabledReason: label('類型沒有代號', 'Types have no handle') }),
       menuItem('slots', () => openSlots(type)),
       menuItem('switchView', () => switchVersion(type), {

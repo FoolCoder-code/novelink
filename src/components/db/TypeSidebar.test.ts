@@ -349,7 +349,7 @@ describe('TypeSidebar context menu and delete', () => {
     expect(document.getElementById(remove.getAttribute('aria-describedby')!)?.textContent).toContain('群組類型不能在專案中刪除')
   })
 
-  it('disables New entry on the event type with the timeline reason and keeps delete out of that item', async () => {
+  it('offers New entry on the event type and keeps delete out of that item', async () => {
     const events: EffectiveType = {
       entryType: { id: 't-event', name: '事件', color: 'entity-event', shape: 'square', sort: 2, systemKey: 'event', undeletable: true },
       source: 'own',
@@ -358,8 +358,7 @@ describe('TypeSidebar context menu and delete', () => {
     wrapper.findAll('nav li')[0].trigger('contextmenu', { clientX: 40, clientY: 60 })
     await flushPromises()
     const create = document.querySelector<HTMLElement>('[data-id="newEntry"]')!
-    expect(create.getAttribute('aria-disabled')).toBe('true')
-    expect(document.getElementById(create.getAttribute('aria-describedby')!)?.textContent).toContain('事件請在時間軸新增')
+    expect(create.getAttribute('aria-disabled')).toBeNull()
     expect(document.querySelector('[data-id="delete"]')?.getAttribute('aria-disabled')).toBe('true')
   })
 

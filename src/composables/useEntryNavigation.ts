@@ -1,16 +1,11 @@
-import type { EntryTab } from '@/components/db/entry/EntryHeader.vue'
-import { resolveEntryTab, useEntryTabStore } from '@/stores/entryTab'
 import { useSessionStore } from '@/stores/session'
 
-// Builds entry paths that open on the last tab used, so every entry link agrees.
+/** Builds the path of an entry. It opens on its profile, whatever tab was open before. */
 export function useEntryNavigation() {
   const session = useSessionStore()
-  const tabs = useEntryTabStore()
 
-  function entryPath(typeId: string, entryId: string, allowed?: readonly EntryTab[]): string {
-    const base = `${session.kind === 'group' ? '/group/db' : '/db'}/${typeId}/${entryId}`
-    const tab = resolveEntryTab(tabs.tab, allowed)
-    return tab === 'profile' ? base : `${base}/${tab}`
+  function entryPath(typeId: string, entryId: string): string {
+    return `${session.kind === 'group' ? '/group/db' : '/db'}/${typeId}/${entryId}`
   }
 
   return { entryPath }

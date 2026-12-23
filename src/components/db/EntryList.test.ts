@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { getSetting, listRegistryProjects, setSetting } from '@/api/registry'
 import { getEntryNames, getTypeCounts, listEntrySummaries, type EntryName, type EntrySummary } from '@/api/summary'
+import { createEvent, listLanes, type Event, type Lane } from '@/api/timeline'
 import { createEntry, listSlots, listTypes, type EffectiveType, type Slot } from '@/api/world'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDbStore } from '@/stores/db'
@@ -17,6 +18,7 @@ import EntryList from './EntryList.vue'
 vi.mock('@/api/world')
 vi.mock('@/api/summary')
 vi.mock('@/api/registry')
+vi.mock('@/api/timeline')
 
 const characters: EffectiveType = {
   entryType: { id: 't-char', name: '角色', color: 'entity-character', shape: 'circle', sort: 0, systemKey: null, undeletable: false },
@@ -322,7 +324,7 @@ describe('EntryList search', () => {
 
   it('labels the search input', async () => {
     const { wrapper } = await setup()
-    expect(wrapper.find('input[type="search"]').attributes('aria-label')).toBe('搜尋條目或別名 Search')
+    expect(wrapper.find('input[type="search"]').attributes('aria-label')).toBe('搜尋條目 Search')
   })
 })
 
@@ -458,28 +460,28 @@ const events: EffectiveType = {
 }
 
 describe('EntryList event type', () => {
-  const reason = '事件請在時間軸新增 Add events from the timeline'
   const newEntryButton = (wrapper: VueWrapper) => wrapper.findAll('button').find((b) => b.text().includes('新增條目'))!
+  const lane = (id: string, rulesetId: string) => ({ id, name: id, sort: 0, shape: 'circle', color: null, origin: 'own', rulesetId }) as Lane
 
-  it('keeps New entry visible, focusable and dimmed, with the reason as its tooltip', async () => {
-    const { wrapper } = await setup('/db/t-event', { types: [characters, factions, events] })
-    const create = newEntryButton(wrapper)
-    expect(create.attributes('aria-disabled')).toBe('true')
-    expect(create.attributes('disabled')).toBeUndefined()
-    expect(create.attributes('title')).toBe(reason)
-  })
-
-  it('never creates an entry from the disabled New entry button', async () => {
+  it('makes an event with no lane or date on the calendar of the top lane, and opens it', async () => {
+    vi.mocked(listLanes).mockResolvedValue([lane('l1', 'dune'), lane('l2', 'gregorian')])
+    vi.mocked(createEvent).mockResolvedValue({ id: 'ev-new' } as Event)
     const { wrapper, router } = await setup('/db/t-event', { types: [characters, factions, events] })
-    await button(wrapper, '新增條目').trigger('click')
+    expect(newEntryButton(wrapper).attributes('aria-disabled')).toBeUndefined()
+    await newEntryButton(wrapper).trigger('click')
     await flushPromises()
+    expect(createEvent).toHaveBeenCalledWith({ title: '新事件', laneId: null, rulesetId: 'dune', start: null, end: null, precision: null })
     expect(createEntry).not.toHaveBeenCalled()
-    expect(router.currentRoute.value.path).toBe('/db/t-event')
+    expect(router.currentRoute.value.path).toContain('ev-new')
   })
 
-  it('leaves New entry enabled for an ordinary type', async () => {
-    const { wrapper } = await setup('/db/t-char', { types: [characters, factions, events] })
-    expect(newEntryButton(wrapper).attributes('aria-disabled')).toBeUndefined()
+  it('uses the Gregorian calendar when there is no lane', async () => {
+    vi.mocked(listLanes).mockResolvedValue([])
+    vi.mocked(createEvent).mockResolvedValue({ id: 'ev-new' } as Event)
+    const { wrapper } = await setup('/db/t-event', { types: [characters, factions, events] })
+    await newEntryButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(vi.mocked(createEvent).mock.calls[0]![0].rulesetId).toBe('gregorian')
   })
 })
 

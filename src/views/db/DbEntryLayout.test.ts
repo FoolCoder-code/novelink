@@ -11,7 +11,6 @@ import EntryHeader from '@/components/db/entry/EntryHeader.vue'
 import { useDbStore } from '@/stores/db'
 import { useEntryNavigation } from '@/composables/useEntryNavigation'
 import { useDirtyStore } from '@/stores/dirty'
-import { useEntryTabStore } from '@/stores/entryTab'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import DbEntryLayout from './DbEntryLayout.vue'
@@ -110,21 +109,12 @@ describe('DbEntryLayout with a type that no longer exists', () => {
   })
 })
 
-describe('DbEntryLayout remembered tab', () => {
-  it('remembers the open tab in the entry tab store', async () => {
-    const { router } = await mountAt('/db/t-char/e1')
-    expect(useEntryTabStore().tab).toBe('profile')
-    await router.push('/db/t-char/e1/relations')
-    await flushPromises()
-    expect(useEntryTabStore().tab).toBe('relations')
-  })
-
-  it('keeps the same tab when navigating to another entry', async () => {
+describe('DbEntryLayout tab', () => {
+  it('opens another entry on its profile, whatever tab was open', async () => {
     const { wrapper, router } = await mountAt('/db/t-char/e1/relations')
     await router.push(useEntryNavigation().entryPath('t-char', 'e2'))
     await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/db/t-char/e2/relations')
-    expect(header(wrapper).props('tab')).toBe('relations')
+    expect(header(wrapper).props('tab')).toBe('profile')
   })
 })
 

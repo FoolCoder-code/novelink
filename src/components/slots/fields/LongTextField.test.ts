@@ -22,13 +22,13 @@ describe('LongTextField', () => {
     expect(area.element.value).toBe('第一行\n第二行')
   })
 
-  it('emits the typed string when editing ends', async () => {
+  it('emits the typed string at once, and nothing more when editing ends', async () => {
     const wrapper = mountField()
     const area = wrapper.find('textarea')
     await area.trigger('focus')
     await flushPromises()
     await area.setValue('段落')
-    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    expect(wrapper.emitted('update:modelValue')).toEqual([['段落']])
     await area.trigger('blur')
     await flushPromises()
     expect(wrapper.emitted('update:modelValue')).toEqual([['段落']])
@@ -60,7 +60,7 @@ describe('LongTextField', () => {
   it('shows mention chips below the text when disabled', async () => {
     const { resolveMentionIds } = await import('@/api/mention')
     vi.mocked(resolveMentionIds).mockResolvedValueOnce([
-      { status: 'ok', displayText: '林默', handle: 'hero', name: '林默', typeId: 't', entryId: 'e1' },
+      { status: 'ok', displayText: '林默', handle: 'hero', name: '林默', typeId: 't', entryId: 'e1', literal: null },
     ])
     const wrapper = mountField({ modelValue: '見 \uE000e:e1\uE001', disabled: true })
     await vi.waitFor(() => expect(wrapper.find('.mt-chip__name').text()).toBe('林默'))
@@ -69,7 +69,7 @@ describe('LongTextField', () => {
   it('shows no mention chips for an editable field', async () => {
     const { resolveMentionIds } = await import('@/api/mention')
     vi.mocked(resolveMentionIds).mockImplementation(async (refs) =>
-      refs.map(() => ({ status: 'ok', displayText: '林默', handle: 'hero', name: '林默', typeId: 't', entryId: 'e1' })),
+      refs.map(() => ({ status: 'ok', displayText: '林默', handle: 'hero', name: '林默', typeId: 't', entryId: 'e1', literal: null })),
     )
     const wrapper = mountField({ modelValue: '見 \uE000e:e1\uE001' })
     await vi.waitFor(() => expect(wrapper.find('.mt-token').text()).toBe('林默'), { timeout: 3000 })

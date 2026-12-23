@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
+import { ChevronDown, ChevronRight } from 'lucide-vue-next'
 import { useEntryContext } from '@/components/db/entry/entryContext'
 import type { DraftField } from '@/components/db/entry/useEntryDraft'
 import HandleField from '@/components/db/entry/HandleField.vue'
@@ -10,9 +11,10 @@ import ContextMenu from '@/components/ContextMenu.vue'
 import { canResize, fitWidth, gridMetrics, useCellWidth } from '@/components/db/entry/useCellWidth'
 import { useMenuItem, type MenuItem } from '@/composables/menuModel'
 import type { EffectiveEntry, Slot } from '@/api/world'
+import { useInterfaceLevel } from '@/composables/useInterfaceLevel'
 import { useLabel } from '@/i18n/label'
 import { useDbStore } from '@/stores/db'
-import { GRID_EIGHTHS, TIME_SYSTEM_KEY, type RelationOptions } from '@/db/slots'
+import { GRID_EIGHTHS, TIME_SYSTEM_KEY, type RelationOptions, type Value } from '@/db/slots'
 
 const route = useRoute()
 const db = useDbStore()
@@ -46,6 +48,26 @@ function onNameChanged(next: EffectiveEntry, warning: string | null) {
   onIdentityChanged(next)
   if (warning) handleWarnTick.value += 1
 }
+
+const { tidy, simple, minimal } = useInterfaceLevel()
+const sizable = (slot: Slot) => !tidy.value && canResize(slot)
+
+/** Fields that were edited here stay, also when they are empty again. */
+const edited = ref(new Set<string>())
+watch(entryId, () => (edited.value = new Set()))
+function edit(id: string, value: Value) {
+  edited.value = new Set(edited.value).add(id)
+  ctx.edit(id, value)
+}
+const isEmpty = (value: unknown) => value == null || value === '' || (Array.isArray(value) && value.length === 0)
+const restOpen = ref(false)
+/** Fields that say nothing yet. A required one, one the project overrides and the first long text always show. */
+const rest = computed(() => {
+  if (!simple.value) return []
+  const story = draft.fieldList.value.find((f) => f.slot.kind === 'LONG_TEXT')
+  return draft.fieldList.value.filter((f) => f !== story && !f.slot.required && f.mode !== 'overridden' && isEmpty(f.value) && !edited.value.has(f.slot.id))
+})
+const shownFields = computed(() => (restOpen.value && !minimal.value ? draft.fieldList.value : draft.fieldList.value.filter((f) => !rest.value.includes(f))))
 
 const widths = useCellWidth(typeId)
 const menuItem = useMenuItem()
@@ -101,7 +123,7 @@ const menu = ref<OpenMenu | null>(null)
 // Text fields keep the browser's own menu.
 function onCellContext(event: MouseEvent, slot: Slot) {
   const target = event.target as HTMLElement
-  if (!canResize(slot) || target.closest('input, textarea, select, [contenteditable="true"]')) return
+  if (!sizable(slot) || target.closest('input, textarea, select, [contenteditable="true"]')) return
   event.preventDefault()
   menu.value = { slot, cell: event.currentTarget as HTMLElement, x: event.clientX, y: event.clientY }
 }
@@ -138,6 +160,7 @@ function onMenuSelect(item: MenuItem) {
         @changed="onNameChanged"
       />
       <HandleField
+        v-if="!tidy || ctx.handleConflict.value"
         :key="`handle-${entryId}`"
         :entry-id="entryId"
         :handle="entry.handle"
@@ -160,11 +183,11 @@ function onMenuSelect(item: MenuItem) {
       </div>
       <div v-else class="dbe-entry__grid">
         <div
-          v-for="f in draft.fieldList.value"
+          v-for="f in shownFields"
           :key="f.slot.id"
           :data-slot="f.slot.id"
           class="dbe-entry__cell"
-          :class="{ 'dbe-entry__cell--sizable': canResize(f.slot) }"
+          :class="{ 'dbe-entry__cell--sizable': sizable(f.slot) }"
           :style="spanStyle(f.slot)"
           @focusout="ctx.markTouched(f.slot.id)"
           @contextmenu="onCellContext($event, f.slot)"
@@ -182,13 +205,13 @@ function onMenuSelect(item: MenuItem) {
             :lookup="entryLookup"
             :relation-target-name="f.slot.kind === 'RELATION' ? targetName(f) : undefined"
             :error="ctx.shownErrors.value[f.slot.id] ?? null"
-            @update:model-value="ctx.edit(f.slot.id, $event)"
+            @update:model-value="edit(f.slot.id, $event)"
             @override="draft.override(f.slot.id)"
             @revert="draft.revert(f.slot.id)"
           />
           <p v-if="draft.isReverted(f.slot.id)" class="nl-help dbe-entry__revert">{{ label('儲存後套用群組值', 'Applies on save') }}</p>
           <span
-            v-if="canResize(f.slot)"
+            v-if="sizable(f.slot)"
             class="dbe-entry__grip"
             role="slider"
             tabindex="0"
@@ -203,6 +226,16 @@ function onMenuSelect(item: MenuItem) {
             <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M9 3 3 9M9 6.5 6.5 9" /></svg>
           </span>
         </div>
+        <button
+          v-if="rest.length > 0 && !minimal"
+          type="button"
+          class="nl-btn nl-btn--ghost nl-btn--sm dbe-entry__rest"
+          :aria-expanded="restOpen"
+          @click="restOpen = !restOpen"
+        >
+          <component :is="restOpen ? ChevronDown : ChevronRight" :size="14" aria-hidden="true" />
+          {{ restOpen ? label('收起空的欄位', 'Fold empty fields') : label(`其他 ${rest.length} 個欄位`, `${rest.length} more fields`) }}
+        </button>
       </div>
     </template>
     <ContextMenu
@@ -221,14 +254,14 @@ function onMenuSelect(item: MenuItem) {
 .dbe-entry {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-4);
   container-type: inline-size;
 }
 .dbe-entry__identity {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px 20px;
-  padding-bottom: 16px;
+  gap: var(--space-4) var(--space-5);
+  padding-bottom: var(--space-4);
   border-bottom: 1px solid var(--border);
 }
 .dbe-entry__status {
@@ -243,7 +276,7 @@ function onMenuSelect(item: MenuItem) {
 .dbe-entry__grid {
   display: grid;
   grid-template-columns: repeat(8, minmax(0, 1fr));
-  gap: 16px 20px;
+  gap: var(--space-4) var(--space-5);
 }
 .dbe-entry__empty {
   display: grid;
@@ -257,6 +290,7 @@ function onMenuSelect(item: MenuItem) {
 .dbe-entry__empty-text { margin: 0; color: var(--ink-muted); font-size: 13px; }
 .dbe-entry__empty-link { margin-top: 4px; text-decoration: none; }
 .dbe-entry__revert { margin: 4px 0 0; }
+.dbe-entry__rest { grid-column: 1 / -1; justify-self: start; }
 .dbe-entry__cell { position: relative; min-width: 0; grid-column: span var(--w, 4); }
 /* The grip takes the field's bottom-right corner, so that corner is square. */
 .dbe-entry__cell--sizable :deep(.nl-input) { border-bottom-right-radius: 0; }

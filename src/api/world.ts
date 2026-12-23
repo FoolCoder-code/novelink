@@ -210,12 +210,12 @@ export function getEntry(id: string): Promise<EffectiveEntry> {
   return call<EffectiveEntry>('entry_get', { id })
 }
 
-/** Reads the saved default. Missing or unreadable means off, as Rust creates entries unsynced. */
+/** Reads the saved default. The handle follows the name unless the user turned that off. */
 async function handleSyncByDefault(): Promise<boolean> {
   try {
-    return JSON.parse((await getSetting('handleSyncByDefault')) ?? 'false') === true
+    return JSON.parse((await getSetting('handleSyncByDefault')) ?? 'true') === true
   } catch {
-    return false
+    return true
   }
 }
 

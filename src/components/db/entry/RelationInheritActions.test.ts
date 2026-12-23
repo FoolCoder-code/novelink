@@ -29,8 +29,8 @@ describe('RelationInheritActions', () => {
   it('offers inherit with the help line when the relations are not inherited', () => {
     const wrapper = mountActions(false)
     expect(wrapper.find('.rt__inherited').exists()).toBe(false)
-    expect(wrapper.find('.rt__inherit').text()).toContain('繼承此條目的關係與稱呼')
-    expect(wrapper.find('.nl-help').text()).toContain('稱呼請在群組頁面或繼承後設定')
+    expect(wrapper.find('.rt__inherit').text()).toContain('繼承此條目的關係與別名')
+    expect(wrapper.find('.nl-help').text()).toContain('別名請在群組頁面或繼承後設定')
   })
 
   it('inherits and reports the change', async () => {

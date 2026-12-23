@@ -70,19 +70,19 @@ describe('createEntry', () => {
     })
   }
 
-  it.each([
-    ['absent', null],
-    ['false', 'false'],
-    ['unreadable', '{not json'],
-  ])('creates unsynced when the default is %s, as before', async (_name, setting) => {
-    answerWith(setting)
+  it('creates unsynced when the user turned the default off', async () => {
+    answerWith('false')
     await expect(world.createEntry('t1', 'Ann')).resolves.toEqual(entry)
     expect(call.mock.calls.map(([command]) => command)).toEqual(['setting_get', 'entry_create'])
     expect(call).toHaveBeenLastCalledWith('entry_create', { typeId: 't1', primaryAlias: 'Ann' })
   })
 
-  it('turns handle sync on right after creating when the default is true', async () => {
-    answerWith('true')
+  it.each([
+    ['absent', null],
+    ['true', 'true'],
+    ['unreadable', '{not json'],
+  ])('turns handle sync on right after creating when the default is %s', async (_name, setting) => {
+    answerWith(setting)
     const created = await world.createEntry('t1', 'Ann')
     expect(call.mock.calls.map(([command]) => command)).toEqual(['setting_get', 'entry_create', 'entry_handle_sync_set'])
     expect(call).toHaveBeenLastCalledWith('entry_handle_sync_set', { entryId: 'e1', sync: true })

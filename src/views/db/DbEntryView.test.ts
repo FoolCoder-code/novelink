@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { defineComponent, h } from 'vue'
+import { convertLiteralMentions } from '@/api/mention'
 import { saveEntry } from '@/api/save'
 import { getEntryNames, getTypeCounts, listEntrySummaries } from '@/api/summary'
 import {
@@ -23,6 +24,7 @@ import { requiredMessage } from '@/components/db/entry/useEntryDraft'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
+import { useSettingsStore, type InterfaceLevel } from '@/stores/settings'
 import { useToastStore } from '@/stores/toast'
 import EntryHeader from '@/components/db/entry/EntryHeader.vue'
 import DbEntryView from './DbEntryView.vue'
@@ -35,6 +37,7 @@ const entryChildren = [
 ]
 
 vi.mock('@/api/world')
+vi.mock('@/api/mention')
 vi.mock('@/api/summary')
 vi.mock('@/api/save')
 vi.mock('@tauri-apps/api/window', () => ({
@@ -737,3 +740,52 @@ describe('DbEntryView project fields on a group entry', () => {
   })
 })
 
+
+describe('DbEntryView at a reduced interface level', () => {
+  const labels = (wrapper: Awaited<ReturnType<typeof mountAt>>['wrapper']) => wrapper.findAll('.slot-stub').map((s) => s.attributes('data-label'))
+  const at = (level: InterfaceLevel) =>
+    mountAt('/db/t-char/e1', {
+      prepare: () => {
+        useSettingsStore().interfaceLevel = level
+        vi.mocked(listEntryValues).mockResolvedValue(ownValues.filter((v) => v.slotId === 'age'))
+      },
+    })
+
+  it('shows every field at the first level, without the handle and the width grips', async () => {
+    const { wrapper } = await at('tidy')
+    expect(labels(wrapper)).toHaveLength(4)
+    expect(wrapper.find('.hf').exists()).toBe(false)
+    expect(wrapper.find('.dbe-entry__grip').exists()).toBe(false)
+  })
+
+  it('keeps what is required or filled and the first long text, and folds the rest', async () => {
+    const { wrapper } = await at('simple')
+    expect(labels(wrapper)).toEqual(['全名', '年齡', '簡介'])
+    await wrapper.get('.dbe-entry__rest').trigger('click')
+    expect(labels(wrapper)).toEqual(['全名', '年齡', '簡介', '所屬勢力'])
+  })
+
+  it('keeps a field that is emptied while it is being edited', async () => {
+    const { wrapper } = await at('simple')
+    wrapper.findAllComponents(SlotStub)[1]!.vm.$emit('update:modelValue', null)
+    await flushPromises()
+    expect(labels(wrapper)).toContain('年齡')
+  })
+
+  it('does not list the empty fields at the last level', async () => {
+    const { wrapper } = await at('minimal')
+    expect(labels(wrapper)).toEqual(['全名', '年齡', '簡介'])
+    expect(wrapper.find('.dbe-entry__rest').exists()).toBe(false)
+  })
+})
+
+it('saves a long text while it is still being typed, with its links', async () => {
+  vi.mocked(convertLiteralMentions).mockImplementation(async (texts) => texts.map((text) => text.replace('{{ann}}', '\uE000e:e2\uE001')))
+  vi.mocked(saveEntry).mockResolvedValue({ entry: entryFixture('e1'), values: ownValues } as never)
+  const { wrapper } = await mountAt('/db/t-char/e1')
+  wrapper.findAllComponents(SlotStub)[2]!.vm.$emit('update:modelValue', '等 {{ann}}')
+  await flushPromises()
+  expect(useDirtyStore().isDirty).toBe(true)
+  await useDirtyStore().saveAll()
+  expect(vi.mocked(saveEntry).mock.calls[0]![1].values).toEqual([{ slotId: 'note', valueJson: JSON.stringify('等 \uE000e:e2\uE001') }])
+})

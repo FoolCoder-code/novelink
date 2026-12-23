@@ -8,7 +8,9 @@ import ContextMenu from '@/components/ContextMenu.vue'
 import ViewBar from '@/components/db/ViewBar.vue'
 import type { EntrySummary } from '@/api/summary'
 import { createEntry, type EntrySource, type Slot } from '@/api/world'
+import { createUnplacedEvent } from '@/timeline/newEvent'
 import { parseOptions, parseValue, summarizeValue, type Options, type Value } from '@/db/slots'
+import { useInterfaceLevel } from '@/composables/useInterfaceLevel'
 import { useLabel } from '@/i18n/label'
 import { systemTypeTitle } from '@/db/typeTitle'
 import type { MenuItem } from '@/composables/menuModel'
@@ -41,6 +43,7 @@ const db = useDbStore()
 const session = useSessionStore()
 const toast = useToastStore()
 const label = useLabel()
+const { tidy } = useInterfaceLevel()
 const route = useRoute()
 const router = useRouter()
 const entryNav = useEntryNavigation()
@@ -55,9 +58,6 @@ const prefix = computed(() => (session.kind === 'group' ? '/group/db' : '/db'))
 const typeId = computed(() => String(route.params.typeId ?? ''))
 const entryId = computed(() => (typeof route.params.entryId === 'string' ? route.params.entryId : null))
 const type = computed(() => db.typeById(typeId.value))
-const newEntryReason = computed(() =>
-  type.value?.entryType.systemKey === 'event' ? label('事件請在時間軸新增', 'Add events from the timeline') : undefined,
-)
 const slots = computed(() => db.slots[typeId.value] ?? [])
 const listSlots = computed(() => slots.value.filter((s) => s.showInList).sort((a, b) => a.sort - b.sort))
 const all = computed(() => db.summaries.filter((s) => s.typeId === typeId.value))
@@ -130,7 +130,7 @@ function inheritedLabel(n: number): string {
 function rowTip(s: EntrySummary): string {
   const detail = subtitle(s)
   const times = label(`提及 ${s.mentionCount} 次`, `${s.mentionCount} mentions`)
-  return [s.name, `@${s.handle}`, ...(detail ? [detail] : []), times].join('|')
+  return [s.name, ...(tidy.value ? [] : [`@${s.handle}`]), ...(detail ? [detail] : []), times].join('|')
 }
 
 function sourceLabel(source: EntrySource): string {
@@ -267,10 +267,9 @@ async function onMenuSelect(item: MenuItem) {
 }
 
 async function create() {
-  if (newEntryReason.value) return
   creating.value = true
   try {
-    const entry = await createEntry(typeId.value, '新條目')
+    const entry = type.value?.entryType.systemKey === 'event' ? await createUnplacedEvent('新事件') : await createEntry(typeId.value, '新條目')
     await db.refresh()
     await router.push(entryTo(entry.id))
   } catch (e) {
@@ -301,8 +300,6 @@ async function create() {
         <button
           type="button"
           class="nl-btn nl-btn--primary el__create"
-          :aria-disabled="newEntryReason ? 'true' : undefined"
-          :title="newEntryReason"
           :disabled="creating"
           @click="create"
         >
@@ -315,8 +312,8 @@ async function create() {
           v-model="query"
           type="search"
           class="nl-input el__search"
-          :aria-label="label('搜尋條目或別名', 'Search')"
-          :placeholder="label('搜尋條目或別名', 'Search')"
+          :aria-label="label('搜尋條目', 'Search')"
+          :placeholder="label('搜尋條目', 'Search')"
         />
         <ViewBar
           v-model:group="groupKey"
@@ -361,7 +358,7 @@ async function create() {
                     as="a"
                     :href="href"
                     :name="s.name"
-                    :end="`@${s.handle}`"
+                    :end="tidy ? undefined : `@${s.handle}`"
                     :tip="rowTip(s)"
                     :aria-current="s.id === entryId ? 'page' : undefined"
                     @click="navigate"
@@ -464,10 +461,9 @@ async function create() {
   height: 100%;
   min-height: 0;
   flex: none;
-  padding: 16px 12px 0;
+  padding: var(--space-4) var(--space-3) 0;
   border-radius: var(--radius-lg);
 }
-.el__create[aria-disabled='true'] { color: var(--ink-disabled); cursor: not-allowed; }
 .el__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .el__heading { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .el__title { margin: 0; color: var(--ink); font-size: 18px; font-weight: 600; }
@@ -479,7 +475,7 @@ async function create() {
   font-variant-numeric: tabular-nums;
 }
 .el__head .nl-btn svg { margin-right: 4px; }
-.el__tools { display: grid; gap: 8px; margin-bottom: 12px; }
+.el__tools { display: grid; gap: var(--space-2); margin-bottom: var(--space-3); }
 .el__search { width: 100%; }
 .el__body { flex: 1 1 auto; min-height: 0; overflow: auto; padding-bottom: 16px; }
 .el__state { margin: 16px 0; color: var(--ink-muted); font-size: 13px; }
@@ -506,7 +502,7 @@ async function create() {
 .el__inherited { display: inline-flex; align-items: center; gap: 2px; }
 .el__inherited--head { display: inline; }
 .el__card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.el__list, .el__grid { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.el__list, .el__grid { display: grid; gap: var(--row-gap); margin: 0; padding: 0; list-style: none; }
 .el__list { grid-template-columns: minmax(0, 1fr); }
 .el__name { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .el__sub { color: var(--ink-muted); font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -535,7 +531,7 @@ async function create() {
 .el__card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .el__table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .el__table th { padding: 4px 6px; border-bottom: 1px solid var(--border); color: var(--ink-muted); font-weight: 500; text-align: left; }
-.el__table td { padding: 6px; border-bottom: 1px solid var(--border); color: var(--ink); vertical-align: top; }
+.el__table td { padding: var(--cell-pad); border-bottom: 1px solid var(--border); color: var(--ink); vertical-align: top; }
 .el__table .el__mentions { text-align: right; }
 .el__link { color: var(--ink); text-decoration: none; }
 .el__link[aria-current='page'] { color: var(--accent-text); }

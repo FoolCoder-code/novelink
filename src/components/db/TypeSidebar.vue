@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { ArrowDown, Plus, SlidersHorizontal } from 'lucide-vue-next'
+import { ArrowDown, Ellipsis, Plus, SlidersHorizontal } from 'lucide-vue-next'
 import EntityShape from '@/components/db/EntityShape.vue'
 import ItemRow from '@/components/ItemRow.vue'
 import ContextMenu from '@/components/ContextMenu.vue'
@@ -10,6 +10,7 @@ import NewTypeDialog from '@/components/db/NewTypeDialog.vue'
 import type { EffectiveType } from '@/api/world'
 import type { MenuItem } from '@/composables/menuModel'
 import { useTypeMenu } from '@/composables/useTypeMenu'
+import { useInterfaceLevel } from '@/composables/useInterfaceLevel'
 import { useLabel } from '@/i18n/label'
 import { arrangeTypes } from '@/db/typeOrder'
 import { systemTypeTitle } from '@/db/typeTitle'
@@ -26,6 +27,8 @@ const typeHealth = useTypeHealthStore()
 const route = useRoute()
 const router = useRouter()
 const label = useLabel()
+const { simple } = useInterfaceLevel()
+const toolsOpen = ref(false)
 
 const dialogOpen = ref(false)
 const prefix = computed(() => (session.kind === 'group' ? '/group/db' : '/db'))
@@ -219,31 +222,37 @@ function deleteActive() {
       </ul>
     </nav>
     <div class="dbs__foot">
-      <button type="button" class="nl-btn nl-btn--secondary" @click="dialogOpen = true">
-        <Plus aria-hidden="true" />
-        {{ label('新增類型', 'New type') }}
+      <button v-if="simple" type="button" class="nl-btn nl-btn--secondary" :aria-expanded="toolsOpen" @click="toolsOpen = !toolsOpen">
+        <Ellipsis aria-hidden="true" />
+        {{ label('管理類型與欄位', 'Manage types and slots') }}
       </button>
-      <button
-        type="button"
-        class="nl-btn nl-btn--secondary"
-        :aria-pressed="onSlots"
-        :disabled="!activeTypeId"
-        @click="toggleSlots"
-      >
-        <SlidersHorizontal aria-hidden="true" />
-        {{ label('欄位設計', 'Slots') }}
-      </button>
-      <HoverTip :text="deleteReason">
+      <template v-if="!simple || toolsOpen">
+        <button type="button" class="nl-btn nl-btn--secondary" @click="dialogOpen = true">
+          <Plus aria-hidden="true" />
+          {{ label('新增類型', 'New type') }}
+        </button>
         <button
           type="button"
-          class="nl-btn nl-btn--secondary dbs__danger"
-          :class="{ 'dbs__danger--off': deleteReason }"
-          :aria-disabled="deleteReason ? 'true' : undefined"
-          @click="deleteActive"
+          class="nl-btn nl-btn--secondary"
+          :aria-pressed="onSlots"
+          :disabled="!activeTypeId"
+          @click="toggleSlots"
         >
-          {{ label('刪除類型', 'Delete type') }}
+          <SlidersHorizontal aria-hidden="true" />
+          {{ label('欄位設計', 'Slots') }}
         </button>
-      </HoverTip>
+        <HoverTip :text="deleteReason">
+          <button
+            type="button"
+            class="nl-btn nl-btn--secondary dbs__danger"
+            :class="{ 'dbs__danger--off': deleteReason }"
+            :aria-disabled="deleteReason ? 'true' : undefined"
+            @click="deleteActive"
+          >
+            {{ label('刪除類型', 'Delete type') }}
+          </button>
+        </HoverTip>
+      </template>
     </div>
     <NewTypeDialog :open="dialogOpen" @close="dialogOpen = false" @created="onCreated" />
     <ContextMenu
@@ -263,7 +272,7 @@ function deleteActive() {
   display: flex;
   flex-direction: column;
   height: 100%;
-  padding: 16px 8px 12px;
+  padding: var(--space-4) var(--space-2) var(--space-3);
 }
 .dbs__head {
   display: flex;
@@ -288,7 +297,7 @@ function deleteActive() {
 .dbs__list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 2px;
+  gap: var(--row-gap);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -328,8 +337,8 @@ function deleteActive() {
 }
 .dbs__foot {
   display: grid;
-  gap: 8px;
-  padding-top: 12px;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
   border-top: 1px solid var(--border);
 }
 .dbs__foot .nl-btn {
