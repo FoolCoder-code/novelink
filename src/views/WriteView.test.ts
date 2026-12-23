@@ -1,6 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { getProjectGeneral, PROJECT_GENERAL_EMPTY } from '@/api/projectGeneral'
 import { h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
 import {
@@ -18,11 +19,14 @@ import ChapterTree from '@/components/write/ChapterTree.vue'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
 import { usePageStatusStore } from '@/stores/pageStatus'
+import { useSessionStore } from '@/stores/session'
+import { useSettingsStore } from '@/stores/settings'
 import { useToastStore } from '@/stores/toast'
 import { encodeBody } from '@/utils/manuscriptText'
 import WriteView from './WriteView.vue'
 
 vi.mock('@/api/manuscript')
+vi.mock('@/api/projectGeneral', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/api/projectGeneral')>()), getProjectGeneral: vi.fn() }))
 vi.mock('@/components/write/aside/SceneAside.vue', () => ({ default: { name: 'SceneAside', render: () => null } }))
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({ onCloseRequested: async () => () => {} }),
@@ -89,6 +93,7 @@ function menuItemIds(): string[] {
 
 beforeEach(() => {
   document.body.innerHTML = '<aside id="shell-sidebar"></aside><aside id="shell-inspector"></aside>'
+  vi.mocked(getProjectGeneral).mockResolvedValue({ ...PROJECT_GENERAL_EMPTY })
   vi.mocked(getManuscriptTree).mockResolvedValue(tree)
   vi.mocked(getManuscriptWordCounts).mockResolvedValue(
     Object.fromEntries(Object.entries(counts).map(([id, n]) => [id, { words: n, all: n }])),
@@ -161,16 +166,17 @@ describe('WriteView page shell', () => {
     expect(document.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('雨從黃昏')
     const bar = document.querySelector('.nl-wordbar')!.textContent ?? ''
     expect(bar).toContain('12,480')
-    expect(bar).toContain('38,210')
+    expect(bar).not.toContain('38,210')
+    expect(document.querySelector('.nl-chapters__total')!.textContent).toContain('38,210')
     expect(bar).not.toContain('4,860')
     expect(bar).not.toContain('今日')
   })
 
-  it('renders three enabled segments and checks edit when the mode is absent', async () => {
+  it('renders two enabled segments and checks edit when the mode is absent', async () => {
     await mountAt('/write/s1')
     const segments = Array.from(document.querySelectorAll<HTMLButtonElement>('.nl-seg__item'))
-    expect(segments).toHaveLength(3)
-    expect(segments.map((segment) => segment.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false'])
+    expect(segments).toHaveLength(2)
+    expect(segments.map((segment) => segment.getAttribute('aria-checked'))).toEqual(['true', 'false'])
     expect(segments.some((segment) => segment.disabled)).toBe(false)
     expect(document.body.textContent).not.toContain('Coming soon')
   })
@@ -190,6 +196,14 @@ describe('WriteView page shell', () => {
     expect(router.currentRoute.value.path).toBe('/write/s1')
     expect(router.currentRoute.value.query.mode).toBe('preview')
     expect(document.querySelector('.nl-preview__title')?.textContent).toBe('場景 1.1')
+  })
+
+  it('goes into focus mode from the island at the foot', async () => {
+    await mountAt('/write/s1')
+    document.querySelector<HTMLButtonElement>('.nl-wordbar button[aria-label^="專注"]')!.click()
+    await flushPromises()
+    expect(router.currentRoute.value.query.mode).toBe('focus')
+    expect(document.querySelector('.nl-focus')).not.toBeNull()
   })
 
   it('drops the mode query when returning to edit', async () => {
@@ -354,7 +368,7 @@ describe('WriteView tree actions', () => {
 describe('WriteView context menu delete', () => {
   function rowOf(title: string): HTMLElement {
     return Array.from(document.querySelectorAll<HTMLElement>('[role="treeitem"]')).find(
-      (el) => el.querySelector('.nl-chapters__name')?.textContent === title,
+      (el) => el.querySelector('.nl-item__name')?.textContent === title,
     )!
   }
 
@@ -397,13 +411,26 @@ describe('WriteView word bar and page status', () => {
     expect(bar).toContain('4')
     expect(bar).not.toContain('4,860')
     expect(bar).toContain('12,480')
-    expect(bar).toContain('38,210')
     expect(bar).toContain('含標點')
   })
 
-  it('updates the scene figure from the editor and keeps chapter and book from the rollups', async () => {
+  it('adds the marks of the saved scenes to the words of the chapter, or shows the letters when asked to', async () => {
+    const mixed = [...tree]
+    mixed[2] = { ...tree[2]!, bodyJson: encodeBody('他說 Hello world，走了。') }
+    mixed[3] = { ...tree[3]!, bodyJson: encodeBody('「好」') }
+    vi.mocked(getManuscriptTree).mockResolvedValue(mixed)
+    vi.mocked(getManuscriptWordCounts).mockResolvedValue({ c1: { words: 7, all: 19 }, s1: { words: 6, all: 16 }, s2: { words: 1, all: 3 } })
+    await mountAt('/write/s1?mode=preview')
+    const figures = () => Array.from(document.querySelectorAll('.nl-wordbar__all')).map((el) => el.textContent!.replace(/\D/g, ''))
+    expect(figures()).toEqual(['8', '11'])
+    useSettingsStore().countLetters = true
+    await flushPromises()
+    expect(figures()).toEqual(['16', '19'])
+  })
+
+  it('updates the scene figure from the editor and keeps the chapter from the rollups', async () => {
     await mountAt('/write/s1')
-    wrapper!.findComponent({ name: 'SceneEditor' }).vm.$emit('count', { withoutPunct: 9, withPunct: 11 })
+    wrapper!.findComponent({ name: 'SceneEditor' }).vm.$emit('count', { withoutPunct: 9, withPunct: 30, marks: 2 })
     await flushPromises()
     const bar = document.querySelector('.nl-wordbar')!.textContent ?? ''
     expect(bar).toContain('9')
@@ -453,4 +480,83 @@ describe('WriteView unsaved guard', () => {
     expect(router.currentRoute.value.path).toBe('/write/s2')
     expect(document.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('')
   })
+})
+
+describe('WriteView without scenes', () => {
+  const lone: ManuscriptNode[] = [
+    { ...tree[0]! },
+    { ...tree[1]! },
+    { ...tree[2]!, title: '第 1 章' },
+    { ...tree[4]! },
+  ]
+  const rowTexts = () => Array.from(document.querySelectorAll('[role="treeitem"] .nl-item__name')).map((el) => el.textContent)
+  const row = (title: string) => Array.from(document.querySelectorAll<HTMLElement>('[role="treeitem"]')).find((el) => el.textContent?.includes(title))!
+
+  beforeEach(() => {
+    vi.mocked(getProjectGeneral).mockResolvedValue({ ...PROJECT_GENERAL_EMPTY, useScenes: false })
+    vi.mocked(getManuscriptTree).mockResolvedValue(lone)
+  })
+
+  it('lists chapters only and opens the text of one under the name of the chapter', async () => {
+    await mountAt('/write')
+    expect(rowTexts()).toEqual(['第一卷', '第 1 章', '第 2 章'])
+    row('第 1 章').click()
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/write/s1')
+    expect(row('第 1 章').getAttribute('aria-selected')).toBe('true')
+    expect(document.querySelector('.nl-write__crumbs')!.textContent).toMatch(/第一卷\s*\/\s*第 1 章\s*$/)
+    expect(document.querySelector('.nl-wordbar')!.textContent).not.toContain('本場景')
+    expect(document.querySelector('.nl-wordbar')!.textContent).toContain('本章')
+  })
+
+  it('does so for any project when the interface level asks for it', async () => {
+    vi.mocked(getProjectGeneral).mockResolvedValue(PROJECT_GENERAL_EMPTY)
+    await mountAt('/write')
+    expect(rowTexts()).toHaveLength(4)
+    useSettingsStore().interfaceLevel = 'simple'
+    await flushPromises()
+    expect(rowTexts()).toEqual(['第一卷', '第 1 章', '第 2 章'])
+  })
+
+  it('makes a place for the text of a chapter that has none yet', async () => {
+    vi.mocked(createManuscriptNode).mockResolvedValue({ ...tree[2]!, id: 's9', parentId: 'c2' })
+    await mountAt('/write')
+    vi.mocked(getManuscriptTree).mockResolvedValue([...lone, { ...tree[2]!, id: 's9', parentId: 'c2', title: '第 2 章' }])
+    row('第 2 章').click()
+    await flushPromises()
+    expect(createManuscriptNode).toHaveBeenCalledWith('c2', 'scene', '第 2 章')
+    expect(router.currentRoute.value.path).toBe('/write/s9')
+  })
+
+  it('still lists the scenes of a chapter that has several', async () => {
+    vi.mocked(getManuscriptTree).mockResolvedValue(tree)
+    await mountAt('/write')
+    expect(rowTexts()).toEqual(['第一卷', '第 1 章', '場景 1.1', '場景 1.2', '第 2 章'])
+  })
+
+  it('renames the text with its chapter', async () => {
+    await mountAt('/write/s1')
+    wrapper!.findComponent({ name: 'ChapterTree' }).vm.$emit('rename', 'c1', '夜航')
+    await flushPromises()
+    expect(vi.mocked(renameManuscriptNode).mock.calls).toEqual([['c1', '夜航'], ['s1', '夜航']])
+  })
+})
+
+it('comes back to the scene that was open last in this project, while it is there', async () => {
+  const open = async () => {
+    await mountAt('/elsewhere')
+    useSessionStore().info = { kind: 'project', path: '/p', id: 'p-last', name: 'N', groupStatus: null, groupId: null, groupFolder: null }
+  }
+  await open()
+  await router.push('/write/s1')
+  await flushPromises()
+  await router.push('/elsewhere')
+  await router.push('/write')
+  await flushPromises()
+  expect(router.currentRoute.value.path).toBe('/write/s1')
+  await router.push('/elsewhere')
+  vi.mocked(getManuscriptTree).mockResolvedValue(tree.filter((node) => node.id !== 's1'))
+  await router.push('/write')
+  await flushPromises()
+  expect(router.currentRoute.value.path).toBe('/write')
 })

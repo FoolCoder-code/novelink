@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { getManuscriptTree } from '@/api/manuscript'
-import { listDerivedAliases } from '@/api/timeline'
 import '@/components/mentionStyle.css'
 import { useBrokenLiterals, useMentionResolution } from '@/components/useMentionResolution'
 import { useLabel } from '@/i18n/label'
 import { fromStored, refKey, type AnchoredText, type Placeholders } from '@/mention/anchors'
+import { mentionOptions, type MentionOption } from '@/mention/options'
 import { spansOf } from '@/mention/spans'
+import { useSettingsStore } from '@/stores/settings'
+import { useInterfaceLevel } from '@/composables/useInterfaceLevel'
 import { useToastStore } from '@/stores/toast'
 import { decodeBody } from '@/utils/manuscriptText'
 
@@ -18,22 +20,19 @@ interface Segment {
   missing: boolean
 }
 
-interface MentionOption {
-  key: string
-  text: string
-  detail: string
-  current: boolean
-}
-
 interface OpenMention {
   title: string
-  options: MentionOption[]
+  options: (MentionOption & { current: boolean })[]
 }
 
-const props = defineProps<{ sceneId: string; title: string }>()
+/** Shows the stored text of the scene, or `text` when given, such as that of a snapshot. */
+const props = defineProps<{ sceneId: string; title?: string; text?: string }>()
+const emit = defineEmits<{ loaded: [] }>()
 
 const label = useLabel()
+const { minimal } = useInterfaceLevel()
 const toast = useToastStore()
+const settings = useSettingsStore()
 /** Stored text: the body with mention tokens, as the editor keeps it. */
 const stored = ref('')
 const byKey = useMentionResolution(stored)
@@ -42,6 +41,7 @@ const placeholders = computed<Placeholders>(() => ({
   pending: label('〔解析中〕', '〔Resolving〕'),
   entryMissing: label('〔已刪除條目〕', '〔Entry removed〕'),
   aliasMissing: label('〔已刪除別名〕', '〔Alias removed〕'),
+  relationMissing: label('〔已刪除關係〕', '〔Relation removed〕'),
 }))
 const model = computed<AnchoredText>(() => fromStored(stored.value, byKey.value, placeholders.value))
 
@@ -82,25 +82,10 @@ async function openMention(index: number) {
   if (!anchor) return
   const seq = ++openSeq
   const name = byKey.value[refKey(anchor.ref)]?.name || model.value.display.slice(anchor.start, anchor.start + anchor.length)
-  const options: MentionOption[] = [
-    { key: 'primary', text: name, detail: label('主要', 'Primary'), current: !anchor.ref.aliasValueId },
-  ]
-  try {
-    for (const alias of await listDerivedAliases(anchor.ref.entryId)) {
-      for (const value of alias.values) {
-        options.push({
-          key: value.id,
-          text: value.text,
-          detail: `${label('關係', 'Relation')}:${alias.otherHandle}`,
-          current: value.id === anchor.ref.aliasValueId,
-        })
-      }
-    }
-  } catch (error) {
-    toast.pushError(error, label('無法讀取別名', 'Could not load aliases'))
-  }
+  const current = refKey(anchor.ref)
+  const options = await mentionOptions(anchor.ref, name, !minimal.value, (error) => toast.pushError(error, label('無法讀取別名', 'Could not load aliases')))
   if (seq !== openSeq) return
-  opened.value = { title: label(`引用 ${name}`, `Mention ${name}`), options }
+  opened.value = { title: label(`引用 ${name}`, `Mention ${name}`), options: options.map((o) => ({ ...o, current: o.key === current })) }
   openedIndex.value = index
   await nextTick()
   cardEl.value?.querySelector<HTMLButtonElement>('button')?.focus()
@@ -115,6 +100,10 @@ function close() {
 async function load(id: string) {
   const seq = ++loadSeq
   close()
+  if (props.text !== undefined) {
+    stored.value = props.text
+    return
+  }
   stored.value = ''
   try {
     const tree = await getManuscriptTree()
@@ -126,22 +115,23 @@ async function load(id: string) {
       return
     }
     stored.value = body
+    emit('loaded')
   } catch (error) {
     if (seq === loadSeq) toast.pushError(error)
   }
 }
 
 watch(
-  () => props.sceneId,
-  (id) => load(id),
+  () => [props.sceneId, props.text] as const,
+  ([id]) => load(id),
 )
 
 onMounted(() => load(props.sceneId))
 </script>
 
 <template>
-  <article class="nl-preview">
-    <h1 class="nl-preview__title">{{ title }}</h1>
+  <article class="nl-preview" :style="{ maxWidth: `${settings.editorWidth}px` }">
+    <h1 v-if="title" class="nl-preview__title">{{ title }}</h1>
     <section v-if="opened" ref="cardEl" class="nl-preview__card" role="dialog" :aria-label="opened.title" @keydown.esc="close">
       <header class="nl-preview__card-head">
         <p class="nl-preview__card-title">{{ opened.title }}</p>
@@ -182,7 +172,6 @@ onMounted(() => load(props.sceneId))
 .nl-preview {
   box-sizing: border-box;
   width: 100%;
-  max-width: 640px;
   min-height: 100%;
   margin: 0 auto;
   font-family: var(--font-serif);

@@ -17,8 +17,8 @@ const full: EntryPreview = {
   aliases: ['默', '船夫'],
 }
 
-function mountCard(preview: EntryPreview = full) {
-  return mount(EntryPreviewCard, { props: { preview }, global: { plugins: [createPinia()] } })
+function mountCard(preview: EntryPreview = full, closable = false) {
+  return mount(EntryPreviewCard, { props: { preview, closable }, global: { plugins: [createPinia()] } })
 }
 
 describe('EntryPreviewCard', () => {
@@ -54,8 +54,12 @@ describe('EntryPreviewCard', () => {
     expect(without.findAll('.nl-aside__fact').some((f) => f.text().includes('別名'))).toBe(false)
   })
 
+  it('has no X where the panel has one', () => {
+    expect(mountCard().find('.nl-aside__close').exists()).toBe(false)
+  })
+
   it('emits close from the X button', async () => {
-    const wrapper = mountCard()
+    const wrapper = mountCard(undefined, true)
     await wrapper.find('.nl-aside__close').trigger('click')
     expect(wrapper.emitted('close')).toHaveLength(1)
   })

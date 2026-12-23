@@ -1,62 +1,77 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useId, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { ArrowLeft } from 'lucide-vue-next'
+import { ArrowLeft, Trash2 } from 'lucide-vue-next'
 import { getManuscriptTree } from '@/api/manuscript'
-import { createSnapshot, getSnapshot, listSnapshots, restoreSnapshot, type SnapshotSummary } from '@/api/snapshots'
+import { createSnapshot, deleteSnapshot, getSnapshot, listSnapshots, restoreSnapshot, type SnapshotSummary } from '@/api/snapshots'
+import SegControl from '@/components/db/slots-designer/SegControl.vue'
 import ViewBar, { type ViewBarOption } from '@/components/db/ViewBar.vue'
 import InfoTip from '@/components/InfoTip.vue'
 import SnapshotCompare from '@/components/snapshots/SnapshotCompare.vue'
 import SnapshotList from '@/components/snapshots/SnapshotList.vue'
 import { useMentionResolution } from '@/components/useMentionResolution'
+import ScenePreview from '@/components/write/ScenePreview.vue'
 import { useLabel } from '@/i18n/label'
+import { stampsOf } from '@/snapshots/stamp'
+import { useConfirmStore } from '@/stores/confirm'
 import { useSnapshotSettingsStore } from '@/stores/snapshotSettings'
 import { useToastStore } from '@/stores/toast'
-import { formatClock } from '@/utils/formatClock'
 import { decodeBody } from '@/utils/manuscriptText'
 
-type Pair = [string | null, string | null]
+/** What the selected snapshot is compared with: the one before it, the text as it is now, or another by its id. */
+const PREVIOUS = 'previous'
+const CURRENT = 'current'
+
+interface Side {
+  name: string
+  text: string
+}
 
 const label = useLabel()
 const route = useRoute()
 const toast = useToastStore()
+const confirm = useConfirmStore()
 const snapshotSettings = useSnapshotSettingsStore()
 const listId = useId()
 
 const sceneId = computed(() => String(route.params.sceneId))
 const sceneTitle = ref('')
+const currentText = ref('')
 /** Newest first. */
 const items = ref<SnapshotSummary[]>([])
-/** Older, then newer. A null slot is empty. */
-const picked = ref<Pair>([null, null])
+/** The one snapshot that the page shows, restores and deletes. */
 const selectedId = ref<string | null>(null)
 const selected = computed(() => items.value.find((item) => item.id === selectedId.value) ?? null)
-/** Both picked bodies as stored text, or null until they load. */
-const compared = ref<{ older: string; newer: string } | null>(null)
-const comparedText = ref('')
-const mentions = useMentionResolution(comparedText)
+const stamps = computed(() => stampsOf(items.value))
+const stampOf = (item: SnapshotSummary) => stamps.value.get(item.id) ?? ''
+const selectedStamp = computed(() => (selected.value ? stampOf(selected.value) : ''))
+const view = ref<'text' | 'compare'>('text')
+const views = computed(() => [
+  { value: 'text', label: label('內容', 'Text') },
+  { value: 'compare', label: label('比較', 'Compare') },
+])
+const against = ref(PREVIOUS)
+/** The text of the selected snapshot, or null until it loads. */
+const text = ref<string | null>(null)
+const compared = ref<{ older: Side; newer: Side } | null>(null)
+const mentions = useMentionResolution(computed(() => (compared.value ? compared.value.older.text + compared.value.newer.text : '')))
 const sortOptions = computed<ViewBarOption[]>(() => [{ value: 'newest', label: label('最新在前', 'Newest first') }])
-
-const pad = (n: number) => String(n).padStart(2, '0')
-function stampOf(ms: number): string {
-  const date = new Date(ms)
-  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${formatClock(ms)}`
-}
 
 function mentionLabel(token: string): string {
   return mentions.value[token]?.displayText || token
 }
 
-async function loadTitle() {
+async function loadScene() {
   try {
-    const tree = await getManuscriptTree()
-    sceneTitle.value = tree.find((node) => node.id === sceneId.value)?.title ?? ''
+    const scene = (await getManuscriptTree()).find((node) => node.id === sceneId.value)
+    sceneTitle.value = scene?.title ?? ''
+    currentText.value = decodeBody(scene?.bodyJson ?? null) ?? ''
   } catch (error) {
     toast.pushError(error)
   }
 }
 
-/** Reloads the list. The newest is selected, or `select` when given. The picks are the newest and the one before it. */
+/** Reloads the list and selects `select`, or the newest. */
 async function load(select?: string) {
   try {
     items.value = await listSnapshots(sceneId.value)
@@ -64,64 +79,102 @@ async function load(select?: string) {
     toast.pushError(error)
     return
   }
-  const [newest, previous] = items.value
-  selectedId.value = select ?? newest?.id ?? null
-  picked.value = newest ? [previous?.id ?? null, newest.id] : [null, null]
+  selectedId.value = (select && items.value.find((item) => item.id === select)?.id) ?? items.value[0]?.id ?? null
 }
 
-let compareSeq = 0
-watch(picked, async ([older, newer]) => {
-  const seq = ++compareSeq
+async function textOf(id: string): Promise<string | null> {
+  const body = decodeBody((await getSnapshot(id)).body)
+  if (body === null) toast.push(label('無法讀取此快照的內容', 'Could not read this snapshot'))
+  return body
+}
+
+/** The other side of the comparison, or null when the oldest one has none before it. */
+async function otherSide(): Promise<(Side & { at: number }) | null> {
+  if (against.value === CURRENT) return { name: label('目前內容', 'Current text'), text: currentText.value, at: Infinity }
+  const at = items.value.findIndex((item) => item.id === selectedId.value)
+  const other = against.value === PREVIOUS ? items.value[at + 1] : items.value.find((item) => item.id === against.value)
+  if (!other) return null
+  const body = await textOf(other.id)
+  // The list runs from the newest, so a lower index is a later one.
+  return body === null ? null : { name: stampOf(other), text: body, at: -items.value.indexOf(other) }
+}
+
+let seq = 0
+watch([selected, view, against, currentText], async ([item], [before]) => {
+  const run = ++seq
+  if (item?.id !== before?.id) {
+    text.value = null
+    if (against.value === item?.id) against.value = PREVIOUS
+  }
   compared.value = null
-  if (!older || !newer) return
+  if (!item) return
   try {
-    const [olderBody, newerBody] = await Promise.all([getSnapshot(older), getSnapshot(newer)])
-    const olderText = decodeBody(olderBody.body)
-    const newerText = decodeBody(newerBody.body)
-    if (seq !== compareSeq) return
-    if (olderText === null || newerText === null) {
-      toast.push(label('無法讀取此快照的內容', 'Could not read this snapshot'))
-      return
-    }
-    comparedText.value = olderText + newerText
-    compared.value = { older: olderText, newer: newerText }
+    const own = text.value ?? (await textOf(item.id))
+    if (run !== seq) return
+    text.value = own
+    if (own === null || view.value === 'text') return
+    const other = await otherSide()
+    if (run !== seq || !other) return
+    const mine = { name: stampOf(item), text: own }
+    compared.value = other.at > -items.value.indexOf(item) ? { older: mine, newer: other } : { older: other, newer: mine }
   } catch (error) {
-    if (seq === compareSeq) toast.pushError(error)
+    if (run === seq) toast.pushError(error)
   }
 })
+const oldestSelected = computed(() => items.value.at(-1)?.id === selectedId.value)
 
 async function create() {
   try {
-    const id = await createSnapshot(sceneId.value, snapshotSettings.settings)
-    await load(id)
+    await load(await createSnapshot(sceneId.value, snapshotSettings.settings))
   } catch (error) {
     toast.pushError(error)
   }
 }
 
-function askRestore() {
+async function restore() {
   const target = selected.value
   if (!target) return
-  const stamp = stampOf(target.createdAt)
-  toast.ask(label(`確認還原至 ${stamp}？`, `Restore to ${stamp}?`), {
-    confirmLabel: label('確認還原', 'Confirm restore'),
-    cancelLabel: label('取消', 'Cancel'),
-    onConfirm: () => restore(target.id),
+  const stamp = stampOf(target)
+  const ok = await confirm.ask({
+    title: label(`還原到 ${stamp}？`, `Restore ${stamp}?`),
+    text: label('場景的文字會換成這一份。目前的文字會留在版本歷程裡，之後可以再還原回來。', 'The scene takes the text of this snapshot. The current text stays in the history, so you can go back to it.'),
+    confirmLabel: label('還原', 'Restore'),
+    danger: false,
   })
+  if (!ok) return
+  try {
+    await restoreSnapshot(target.id, snapshotSettings.settings)
+    toast.push(label(`已還原到 ${stamp}`, `Restored ${stamp}`), 'success')
+    await Promise.all([loadScene(), load()])
+  } catch (error) {
+    toast.pushError(error)
+  }
 }
 
-async function restore(id: string) {
+async function remove() {
+  const target = selected.value
+  if (!target) return
+  const stamp = stampOf(target)
+  const ok = await confirm.ask({
+    title: label(`刪除 ${stamp} 的快照？`, `Delete the snapshot of ${stamp}?`),
+    text: label('刪除後無法復原。場景目前的文字不受影響。', 'This cannot be undone. The current text of the scene stays as it is.'),
+    confirmLabel: label('刪除', 'Delete'),
+    danger: true,
+  })
+  if (!ok) return
+  const at = items.value.findIndex((item) => item.id === target.id)
+  const next = items.value[at + 1] ?? items.value[at - 1]
   try {
-    await restoreSnapshot(id, snapshotSettings.settings)
-    toast.push(label('已還原此份快照', 'Snapshot restored'), 'success')
-    await load()
+    await deleteSnapshot(target.id)
+    toast.push(label(`已刪除 ${stamp} 的快照`, `Deleted the snapshot of ${stamp}`), 'success')
+    await load(next?.id)
   } catch (error) {
     toast.pushError(error)
   }
 }
 
 function init() {
-  void loadTitle()
+  void loadScene()
   void load()
 }
 
@@ -148,16 +201,13 @@ watch(sceneId, init)
             <span>
               {{ label(`每個場景保留份數：${snapshotSettings.retention}`, `Snapshots kept per scene: ${snapshotSettings.retention}`) }}
             </span>
-            <RouterLink :to="{ path: '/settings/global', query: { tab: 'editor' } }">
+            <RouterLink :to="{ path: '/settings/global', query: { tab: 'history' } }">
               {{ label('在設定中調整', 'Adjust in settings') }}
             </RouterLink>
           </span>
         </InfoTip>
         <button type="button" class="nl-btn nl-btn--primary nl-btn--sm" @click="create">
           {{ label('建立快照', 'New snapshot') }}
-        </button>
-        <button type="button" class="nl-btn nl-btn--secondary nl-btn--sm" :disabled="!selected" @click="askRestore">
-          {{ label('還原此份', 'Restore this one') }}
         </button>
       </div>
     </header>
@@ -171,29 +221,63 @@ watch(sceneId, init)
         <ViewBar :sort-options="sortOptions" sort="newest" compact />
         <SnapshotList
           :items="items"
-          :picked="picked"
           :selected-id="selectedId"
-          @update:picked="picked = $event"
           @select="selectedId = $event"
         />
       </aside>
 
-      <div class="nl-glass nl-glass--over-text nl-history__compare">
-        <p v-if="items.length === 1" class="nl-help">
-          {{ label('只有一份快照，沒有可比較的內容。', 'Only one snapshot. There is nothing to compare.') }}
+      <section class="nl-glass nl-glass--over-text nl-history__pane" :aria-label="label('選取的快照', 'Selected snapshot')">
+        <template v-if="selected">
+          <header class="nl-history__pane-head">
+            <h2 class="nl-history__which">
+              {{ selectedStamp }}
+              <span v-if="selected.manual" class="nl-tag">{{ label('手動', 'Manual') }}</span>
+            </h2>
+            <SegControl :label="label('檢視方式', 'View')" :items="views" :model-value="view" @update:model-value="view = $event as typeof view" />
+            <label v-if="view === 'compare'" class="nl-history__against">
+              <span>{{ label('對照', 'Against') }}</span>
+              <select v-model="against" class="nl-input">
+                <option :value="PREVIOUS">{{ label('上一份', 'The one before') }}</option>
+                <option :value="CURRENT">{{ label('目前內容', 'Current text') }}</option>
+                <option v-for="item in items.filter((other) => other.id !== selectedId)" :key="item.id" :value="item.id">{{ stampOf(item) }}</option>
+              </select>
+            </label>
+            <div class="nl-history__pane-actions">
+              <button type="button" class="nl-btn nl-btn--secondary nl-btn--sm" @click="restore">
+                {{ label(`還原到 ${selectedStamp}`, `Restore ${selectedStamp}`) }}
+              </button>
+              <button
+                type="button"
+                class="nl-btn nl-btn--ghost nl-btn--sm nl-history__delete"
+                :aria-label="label(`刪除 ${selectedStamp} 的快照`, `Delete the snapshot of ${selectedStamp}`)"
+                @click="remove"
+              >
+                <Trash2 :size="14" aria-hidden="true" />
+              </button>
+            </div>
+          </header>
+          <div class="nl-history__content">
+            <template v-if="view === 'text'">
+              <p v-if="text === ''" class="nl-help">{{ label('這一份沒有文字。', 'This snapshot has no text.') }}</p>
+              <ScenePreview v-else-if="text !== null" :scene-id="sceneId" :text="text" />
+            </template>
+            <p v-else-if="against === PREVIOUS && oldestSelected" class="nl-help">
+              {{ label('這是最早的一份，前面沒有可以對照的快照。', 'This is the oldest one. No snapshot comes before it.') }}
+            </p>
+            <SnapshotCompare
+              v-else-if="compared"
+              :older="compared.older.text"
+              :newer="compared.newer.text"
+              :older-label="compared.older.name"
+              :newer-label="compared.newer.name"
+              :mention-label="mentionLabel"
+            />
+          </div>
+        </template>
+        <p v-else class="nl-help nl-history__none">
+          {{ label('建立快照，或繼續寫作讓它自動留下，之後就能在這裡查看與還原。', 'Create a snapshot, or keep writing and one is kept for you. You can read and restore it here.') }}
         </p>
-        <p v-else-if="items.length > 1 && !(picked[0] && picked[1])" class="nl-help">
-          {{ label('勾選兩份快照以比較。', 'Pick two snapshots to compare.') }}
-        </p>
-        <SnapshotCompare
-          v-else-if="compared"
-          :older="compared.older"
-          :newer="compared.newer"
-          :older-label="stampOf(items.find((item) => item.id === picked[0])?.createdAt ?? 0)"
-          :newer-label="stampOf(items.find((item) => item.id === picked[1])?.createdAt ?? 0)"
-          :mention-label="mentionLabel"
-        />
-      </div>
+      </section>
     </div>
   </section>
 </template>
@@ -280,12 +364,66 @@ watch(sceneId, init)
   font-weight: 600;
 }
 
-.nl-history__compare {
+.nl-history__pane {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
-  overflow: auto;
-  padding: 16px;
   border-radius: var(--radius-lg);
+}
+
+.nl-history__pane-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.nl-history__which {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.nl-history__against {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.nl-history__against .nl-input {
+  width: auto;
+}
+
+.nl-history__pane-actions {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.nl-history__delete {
+  color: var(--danger);
+}
+
+.nl-history__content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 24px 16px;
+}
+
+.nl-history__none {
+  margin: auto;
+  max-width: 320px;
+  text-align: center;
 }
 
 .nl-history .nl-btn:focus-visible,

@@ -3,12 +3,15 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import SceneEditor from './SceneEditor.vue'
 import { useLabel } from '@/i18n/label'
+import { useSettingsStore } from '@/stores/settings'
 import { formatCount } from '@/utils/manuscriptText'
 import type { TextCounts } from '@/write/wordCount'
 
 const props = defineProps<{ sceneId: string; title: string; closing?: boolean }>()
+const emit = defineEmits<{ loaded: [] }>()
 
 const label = useLabel()
+const settings = useSettingsStore()
 const route = useRoute()
 const router = useRouter()
 const editor = ref<InstanceType<typeof SceneEditor> | null>(null)
@@ -38,10 +41,10 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
-  if (returnFocus instanceof HTMLElement && returnFocus.isConnected) returnFocus.focus()
+  if (returnFocus instanceof HTMLElement && returnFocus.isConnected) returnFocus.focus({ preventScroll: true })
 })
 
-defineExpose({ settle: () => editor.value?.settle() ?? Promise.resolve() })
+defineExpose({ root, settle: () => editor.value?.settle() ?? Promise.resolve() })
 </script>
 
 <template>
@@ -58,8 +61,8 @@ defineExpose({ settle: () => editor.value?.settle() ?? Promise.resolve() })
         <span class="nl-focus__title">{{ title }}</span>
         <span class="nl-focus__hint">{{ label('Esc 離開專注', 'Esc to exit focus') }}</span>
       </header>
-      <div class="nl-focus__stage">
-        <SceneEditor ref="editor" mode="focus" :scene-id="sceneId" :title="title" @count="counts = $event" />
+      <div class="nl-focus__stage" :style="{ maxWidth: `${settings.editorWidth + 48}px` }">
+        <SceneEditor ref="editor" mode="focus" :scene-id="sceneId" :title="title" @loaded="emit('loaded')" @count="counts = $event" />
       </div>
       <p v-if="wordsText" class="nl-focus__count">{{ wordsText }}</p>
     </div>
@@ -109,7 +112,6 @@ defineExpose({ settle: () => editor.value?.settle() ?? Promise.resolve() })
 .nl-focus__stage {
   box-sizing: border-box;
   width: 100%;
-  max-width: 680px;
   margin: 0 auto;
   padding: 160px 24px 120px;
 }

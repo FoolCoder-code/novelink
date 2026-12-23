@@ -46,11 +46,11 @@ function rows() {
 }
 
 function rowTitles(): string[] {
-  return rows().map((row) => row.find('.nl-chapters__name').text())
+  return rows().map((row) => row.find('.nl-item__name').text())
 }
 
 function focusedTitle(): string | undefined {
-  return document.activeElement?.querySelector('.nl-chapters__name')?.textContent ?? undefined
+  return document.activeElement?.querySelector('.nl-item__name')?.textContent ?? undefined
 }
 
 function focusAt(index: number) {

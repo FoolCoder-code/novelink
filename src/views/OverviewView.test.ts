@@ -140,10 +140,10 @@ describe('OverviewView', () => {
     const wrapper = mountView('project')
     await flushPromises()
 
-    const chapterRows = wrapper.findAll('[aria-labelledby="overview-chapters"] .list-link')
+    const chapterRows = wrapper.findAll('[aria-labelledby="overview-chapters"] .nl-item')
     expect(chapterRows.map((row) => row.text())).toEqual([expect.stringContaining('第 2 章'), expect.stringContaining('第 1 章')])
     await chapterRows[0]!.trigger('click')
-    await wrapper.find('[aria-labelledby="overview-recent"] .list-link').trigger('click')
+    await wrapper.find('[aria-labelledby="overview-recent"] .nl-item').trigger('click')
     expect(push.mock.calls).toEqual([['/write/s2'], ['/db/t1/e1']])
   })
 
@@ -193,7 +193,7 @@ describe('OverviewView', () => {
     const wrapper = mountView('project')
     await flushPromises()
 
-    const rows = wrapper.find('#overview-recent').element.parentElement!.querySelectorAll('.list-row')
+    const rows = wrapper.find('#overview-recent').element.parentElement!.querySelectorAll('.nl-item')
     expect(rows[0].textContent).toContain('Gray')
     expect(rows[0].textContent).toContain('12 分鐘前')
     expect(rows[1].textContent).toContain('Port')

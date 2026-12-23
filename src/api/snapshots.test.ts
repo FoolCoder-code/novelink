@@ -6,7 +6,7 @@ const { call } = vi.hoisted(() => ({ call: vi.fn() }))
 vi.mock('./ipc', () => ({ call }))
 
 import { resetSaveStamp } from '@/stores/saveStamp'
-import { createSnapshot, getSnapshot, listSnapshots, restoreSnapshot } from './snapshots'
+import { createSnapshot, deleteSnapshot, getSnapshot, listSnapshots, restoreSnapshot } from './snapshots'
 import { setManuscriptBody } from './manuscript'
 
 const readRepo = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
@@ -29,6 +29,7 @@ const cases: [string, () => Promise<unknown>, unknown[]][] = [
     () => createSnapshot('s', { mergeWindowMinutes: 5, retention: 50 }),
     ['snapshot_create', { sceneId: 's', mergeWindowMinutes: 5, retention: 50 }],
   ],
+  ['deleteSnapshot', () => deleteSnapshot('n'), ['snapshot_delete', { id: 'n' }]],
   ['restoreSnapshot', () => restoreSnapshot('n'), ['snapshot_restore', { id: 'n' }]],
 ]
 
@@ -58,7 +59,7 @@ it('returns the restored body from call unchanged', async () => {
 })
 
 it('wraps every snapshot command in commands/snapshots.rs', () => {
-  expect(rustCommands).toHaveLength(4)
+  expect(rustCommands).toHaveLength(5)
   for (const name of rustCommands) expect(wrapperCommands).toContain(name)
 })
 

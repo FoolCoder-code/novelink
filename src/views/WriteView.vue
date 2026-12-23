@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
-import { History, Pencil } from 'lucide-vue-next'
+import { Pencil } from 'lucide-vue-next'
 import {
   createManuscriptNode,
   deleteManuscriptNode,
@@ -14,21 +14,27 @@ import {
   type NodeKind,
   type WordCounts,
 } from '@/api/manuscript'
+import { getProjectGeneral } from '@/api/projectGeneral'
 import SceneAside from '@/components/write/aside/SceneAside.vue'
 import ChapterTree from '@/components/write/ChapterTree.vue'
 import FocusView from '@/components/write/FocusView.vue'
 import SceneEditor from '@/components/write/SceneEditor.vue'
 import ScenePreview from '@/components/write/ScenePreview.vue'
 import WordBar from '@/components/write/WordBar.vue'
+import { useMentionResolution } from '@/components/useMentionResolution'
 import { useFocusMode } from '@/components/write/useFocusMode'
+import { useInterfaceLevel } from '@/composables/useInterfaceLevel'
 import { useLabel } from '@/i18n/label'
+import { COUNT_PLACEHOLDERS, countableText } from '@/mention/anchors'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
+import { useSessionStore } from '@/stores/session'
+import { useSettingsStore } from '@/stores/settings'
 import { usePageStatusStore } from '@/stores/pageStatus'
 import { useToastStore } from '@/stores/toast'
 import { deleteNote, usePageReload } from '@/stores/undo'
-import { formatCount } from '@/utils/manuscriptText'
-import type { TextCounts } from '@/write/wordCount'
+import { decodeBody, formatCount } from '@/utils/manuscriptText'
+import { countMarks, type TextCounts } from '@/write/wordCount'
 
 const label = useLabel()
 const tree = ref<InstanceType<typeof ChapterTree> | null>(null)
@@ -36,6 +42,8 @@ const route = useRoute()
 const router = useRouter()
 const confirm = useConfirmStore()
 const dirty = useDirtyStore()
+const session = useSessionStore()
+const settings = useSettingsStore()
 const toast = useToastStore()
 const pageStatus = usePageStatusStore()
 
@@ -43,10 +51,12 @@ const nodes = ref<ManuscriptNode[]>([])
 const counts = ref<Record<string, number>>({})
 const rollups = ref<Record<string, WordCounts>>({})
 const bookTotal = ref(0)
-const bookRollup = ref<WordCounts>({ words: 0, all: 0 })
 /** Live counts of the open scene from the editor. Null until the editor reports them. */
 const liveCount = ref<TextCounts | null>(null)
 const loaded = ref(false)
+const projectScenes = ref(true)
+const { simple } = useInterfaceLevel()
+const useScenes = computed(() => projectScenes.value && !simple.value)
 const renamingId = ref<string | null>(null)
 const EMPTY_COUNTS: WordCounts = { words: 0, all: 0 }
 type ViewMode = 'edit' | 'focus' | 'preview'
@@ -61,23 +71,77 @@ const scene = computed(() => {
   return node?.kind === 'scene' ? node : null
 })
 
+/** The writing page comes back to where the writer was. Kept per project on this machine. */
+const lastSceneKey = computed(() => (session.info ? `novelink.lastScene.${session.info.id}` : null))
+watch([scene, loaded], () => {
+  const key = lastSceneKey.value
+  if (!key || !loaded.value) return
+  if (scene.value) return localStorage.setItem(key, scene.value.id)
+  const last = localStorage.getItem(key)
+  if (sceneId.value === null && last && byId.value.get(last)?.kind === 'scene') void router.replace(`/write/${last}`)
+})
+
 /** Volume, chapter and scene titles from the root down to the open scene. */
 const crumbs = computed(() => {
   const path: ManuscriptNode[] = []
-  let current = scene.value
+  let current = shown.value
   while (current) {
     path.unshift(current)
     current = current.parentId ? (byId.value.get(current.parentId) ?? null) : null
   }
   return path
 })
+/** Without scenes, the only scene of a chapter holds the chapter's text and does not show. Keyed by the chapter. */
+const hiddenScenes = computed(() => {
+  const only = new Map<string, string>()
+  if (useScenes.value) return only
+  const many = new Set<string>()
+  for (const { kind, id, parentId } of nodes.value) {
+    if (kind !== 'scene' || parentId === null) continue
+    if (only.has(parentId)) many.add(parentId)
+    else only.set(parentId, id)
+  }
+  for (const id of many) only.delete(id)
+  return only
+})
+const treeNodes = computed(() => {
+  const hidden = new Set(hiddenScenes.value.values())
+  return hidden.size === 0 ? nodes.value : nodes.value.filter((node) => !hidden.has(node.id))
+})
+/** What the user writes in: the scene, or the chapter that stands for it. */
+const shown = computed(() => {
+  const parent = scene.value?.parentId
+  return parent && hiddenScenes.value.get(parent) === scene.value?.id ? (byId.value.get(parent) ?? null) : scene.value
+})
 const chapter = computed(() => crumbs.value.find((node) => node.kind === 'chapter') ?? null)
 /** The open scene shows the editor's live count. Other figures come from the rollups. */
 const sceneWords = computed<WordCounts>(() => {
-  if (liveCount.value) return { words: liveCount.value.withoutPunct, all: liveCount.value.withPunct }
-  return (scene.value && rollups.value[scene.value.id]) || EMPTY_COUNTS
+  if (liveCount.value) {
+    const { withoutPunct: words, withPunct, marks } = liveCount.value
+    return { words, all: settings.countLetters ? withPunct : words + marks }
+  }
+  return savedCounts(scene.value)
 })
-const chapterWords = computed<WordCounts>(() => (chapter.value && rollups.value[chapter.value.id]) || EMPTY_COUNTS)
+const chapterWords = computed<WordCounts>(() => savedCounts(chapter.value))
+
+/** The saved text of the open chapter's scenes, or of the open scene alone. */
+const savedTexts = computed(() => {
+  const root = chapter.value ?? scene.value
+  if (!root) return new Map<string, string>()
+  const scenes = nodes.value.filter((node) => node.kind === 'scene' && isWithin(node.id, root.id))
+  return new Map(scenes.map((node) => [node.id, decodeBody(node.bodyJson) ?? '']))
+})
+const savedMentions = useMentionResolution(computed(() => [...savedTexts.value.values()].join('\n')))
+const savedMarks = computed(() => new Map([...savedTexts.value].map(([id, text]) => [id, countMarks(countableText(text, savedMentions.value, COUNT_PLACEHOLDERS))])))
+
+/** The database keeps the count per letter. The one per word is the words and the marks in the text. */
+function savedCounts(node: ManuscriptNode | null): WordCounts {
+  const kept = (node && rollups.value[node.id]) || EMPTY_COUNTS
+  if (!node || settings.countLetters) return kept
+  let marks = 0
+  for (const [id, count] of savedMarks.value) if (isWithin(id, node.id)) marks += count
+  return { words: kept.words, all: kept.words + marks }
+}
 const isEmpty = computed(() => loaded.value && nodes.value.length === 0)
 
 const pageEditor = ref<InstanceType<typeof SceneEditor> | null>(null)
@@ -104,7 +168,8 @@ const statusText = computed<string | null>(() => {
   const words = formatCount(sceneWords.value.words)
   const chapterPart = chapter.value ? label(`第 ${chapterOrdinal.value} 章`, `Ch. ${chapterOrdinal.value}`) : null
   const wordsPart = label(`${words} 字`, `${words} words`)
-  return [chapterPart, current.title, wordsPart].filter((part) => part !== null).join(' · ')
+  // An untitled chapter is called by its number, which is not said twice.
+  return [chapterPart, shown.value?.title, wordsPart].filter((part, i, parts) => part != null && part !== parts[i - 1]).join(' · ')
 })
 
 /** The page mode lives in the `mode` query. Absent means edit. */
@@ -112,16 +177,77 @@ const mode = computed<ViewMode>(() => {
   const value = route.query.mode
   return value === 'focus' || value === 'preview' ? value : 'edit'
 })
+const body = ref<HTMLElement | null>(null)
+/** How far down the text the writer was, from 0 to 1. Each mode shows the text in a box of its own. */
+let place: number | null = null
+watch(mode, (_, was) => {
+  const box = was === 'focus' ? overlay.value?.root : body.value
+  place = box ? box.scrollTop / Math.max(1, box.scrollHeight - box.clientHeight) : null
+})
+watch(sceneId, () => (place = null))
+
+/** The right panel comes and goes with a save, and the lines break anew: the page stays at the same share of the text. */
+let bodyWidth = 0
+let bodyShare = 0
+/** The share to come back to while the lines are being broken anew. */
+let held: number | null = null
+function noteScroll() {
+  const el = body.value
+  if (el && held === null && el.clientWidth === bodyWidth) bodyShare = el.scrollTop / Math.max(1, el.scrollHeight - el.clientHeight)
+}
+function holdPlace() {
+  if (held !== null) return
+  held = bodyShare
+  // The text box takes its new height at the end of the next frame.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const el = body.value
+    if (el) el.scrollTop = held! * (el.scrollHeight - el.clientHeight)
+    held = null
+  }))
+}
+function onBodyResize() {
+  const el = body.value
+  if (!el || el.clientWidth === bodyWidth) return
+  if (bodyWidth > 0) holdPlace()
+  bodyWidth = el.clientWidth
+}
+watch(() => settings.editorWidth, holdPlace)
+const bodyObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onBodyResize)
+watch(body, (el) => {
+  bodyObserver?.disconnect()
+  bodyWidth = 0
+  if (el) bodyObserver?.observe(el)
+})
+onBeforeUnmount(() => bodyObserver?.disconnect())
+
+/** Goes on where the last mode was, once the text of this one is laid out. */
+async function restorePlace(box: () => HTMLElement | null | undefined) {
+  const share = place
+  if (share === null) return
+  await nextTick()
+  await new Promise(requestAnimationFrame)
+  const el = box()
+  if (el) el.scrollTop = share * (el.scrollHeight - el.clientHeight)
+}
 const modes = computed<{ id: ViewMode; name: string }[]>(() => [
   { id: 'edit', name: label('編輯', 'Edit') },
-  { id: 'focus', name: label('專注', 'Focus') },
   { id: 'preview', name: label('預覽', 'Preview') },
 ])
 
-/** Leaving edit first writes the pending edit, so the next mode reads the saved text. */
+/**
+ * The preview and the history show the stored text, so the pending edit is written first. Without autosave
+ * the user decides. False means to stay.
+ */
+async function store(): Promise<boolean> {
+  if (settings.autosave === 'off') return dirty.confirmDiscard()
+  await pageEditor.value?.settle()
+  return true
+}
+
+/** Focus mode takes the text over as it is. */
 async function setMode(next: ViewMode) {
   if (next === mode.value) return
-  if (mode.value === 'edit') await pageEditor.value?.settle()
+  if (mode.value === 'edit' && next !== 'focus' && !(await store())) return
   const query = { ...route.query }
   if (next === 'edit') delete query.mode
   else query.mode = next
@@ -131,8 +257,7 @@ async function setMode(next: ViewMode) {
 /** Writes the pending edit first, so the history opens on the text as saved. */
 async function openHistory() {
   const id = scene.value?.id
-  if (!id) return
-  await pageEditor.value?.settle()
+  if (!id || !(await store())) return
   await router.push(`/write/${id}/history`)
 }
 
@@ -151,6 +276,15 @@ function isWithin(id: string, ancestorId: string): boolean {
   return false
 }
 
+/** A project that cannot tell writes in scenes, as every project did before. */
+async function readLevels() {
+  try {
+    projectScenes.value = (await getProjectGeneral()).useScenes !== false
+  } catch {
+    projectScenes.value = true
+  }
+}
+
 /** Reloads the tree, the word counts and the book total. */
 async function refresh() {
   try {
@@ -163,7 +297,6 @@ async function refresh() {
     rollups.value = wordCounts
     counts.value = Object.fromEntries(Object.entries(wordCounts).map(([id, c]) => [id, c.words]))
     bookTotal.value = book.words
-    bookRollup.value = book
   } catch (error) {
     toast.pushError(error)
   } finally {
@@ -191,8 +324,9 @@ watch(
 
 onBeforeUnmount(() => pageStatus.clear())
 
-onMounted(() => {
-  void refresh()
+onMounted(async () => {
+  await readLevels()
+  await refresh()
 })
 
 // An undone or redone action may take the open scene away.
@@ -210,12 +344,32 @@ function openScene(id: string) {
   void router.push({ path: `/write/${id}`, query: route.query })
 }
 
+/** Opens a row of the tree. A chapter that stands for its text gets a scene for it when it has none yet. */
+async function openNode(id: string) {
+  const node = byId.value.get(id)
+  if (useScenes.value || node?.kind !== 'chapter') return openScene(id)
+  try {
+    openScene(hiddenScenes.value.get(id) ?? (await addText(node)))
+  } catch (error) {
+    toast.pushError(error)
+  }
+}
+
+/** The scene has the name of its chapter, for the lists elsewhere that name a scene. */
+async function addText(node: ManuscriptNode): Promise<string> {
+  const { id } = await createManuscriptNode(node.id, 'scene', node.title)
+  await refresh()
+  return id
+}
+
 async function create(parentId: string | null, kind: NodeKind) {
   try {
     const node = await createManuscriptNode(parentId, kind, defaultTitle(kind))
     await refresh()
+    const text = kind === 'chapter' && !useScenes.value ? await addText(node) : null
     renamingId.value = node.id
     if (kind === 'scene') openScene(node.id)
+    else if (text !== null) openScene(text)
   } catch (error) {
     toast.pushError(error)
   }
@@ -223,8 +377,10 @@ async function create(parentId: string | null, kind: NodeKind) {
 
 async function rename(id: string, title: string) {
   renamingId.value = null
+  const text = byId.value.get(hiddenScenes.value.get(id) ?? '')
   try {
     await renameManuscriptNode(id, title)
+    if (text && text.title === byId.value.get(id)?.title) await renameManuscriptNode(text.id, title)
     await refresh()
   } catch (error) {
     toast.pushError(error)
@@ -277,12 +433,13 @@ async function move(id: string, delta: number) {
   <Teleport defer to="#shell-sidebar">
     <ChapterTree
       ref="tree"
-      :nodes="nodes"
+      :nodes="treeNodes"
       :counts="counts"
       :total="bookTotal"
-      :selected-id="sceneId"
+      :selected-id="shown?.id ?? sceneId"
+      :no-scenes="!useScenes"
       :renaming-id="renamingId"
-      @select="openScene"
+      @select="openNode"
       @create="create"
       @start-rename="renamingId = $event"
       @rename="rename"
@@ -294,21 +451,22 @@ async function move(id: string, delta: number) {
   </Teleport>
 
   <Teleport defer to="#shell-inspector">
-    <SceneAside :scene-id="sceneId" />
+    <SceneAside v-if="!settings.writeAsideHidden" :scene-id="sceneId" :no-scenes="shown !== scene" />
   </Teleport>
 
   <FocusView
     v-if="overlayOpen && scene"
     ref="overlay"
     :scene-id="scene.id"
-    :title="scene.title"
+    :title="shown?.title ?? scene.title"
     :closing="!focusing"
+    @loaded="restorePlace(() => overlay?.root)"
   />
 
   <section class="nl-write" :inert="focusing" :aria-label="label('寫作', 'Writing')">
     <div v-if="isEmpty" class="nl-write__empty">
       <span class="nl-write__tile" aria-hidden="true"><Pencil /></span>
-      <h2 class="nl-write__empty-title">{{ label('從第一個場景開始', 'Start with the first scene') }}</h2>
+      <h2 class="nl-write__empty-title">{{ useScenes ? label('從第一個場景開始', 'Start with the first scene') : label('從第一章開始', 'Start with the first chapter') }}</h2>
       <p class="nl-write__empty-text">
         {{
           label(
@@ -331,10 +489,6 @@ async function move(id: string, delta: number) {
           </li>
         </ol>
         <div class="nl-write__tools">
-          <button type="button" class="nl-btn nl-btn--secondary nl-btn--sm" @click="openHistory">
-            <History :size="14" aria-hidden="true" />
-            {{ label('版本歷程', 'History') }}
-          </button>
           <div class="nl-seg" role="radiogroup" :aria-label="label('檢視模式', 'View mode')">
             <button
               v-for="option in modes"
@@ -351,24 +505,25 @@ async function move(id: string, delta: number) {
         </div>
       </header>
 
-      <div class="nl-write__body">
-        <ScenePreview v-if="mode === 'preview'" :scene-id="scene.id" :title="scene.title" />
+      <div ref="body" class="nl-write__body" @scroll.passive="noteScroll">
+        <ScenePreview v-if="mode === 'preview'" :scene-id="scene.id" :title="shown?.title ?? scene.title" @loaded="restorePlace(() => body)" />
         <SceneEditor
           v-else
           :key="pageKey"
           ref="pageEditor"
           :scene-id="scene.id"
-          :title="scene.title"
+          :title="shown?.title ?? scene.title"
+          @loaded="restorePlace(() => body)"
           @saved="refresh"
           @count="liveCount = $event"
         />
       </div>
 
-      <WordBar :scene="sceneWords" :chapter="chapterWords" :book="bookRollup" />
+      <WordBar :scene="shown === scene ? sceneWords : undefined" :chapter="shown === scene ? chapterWords : sceneWords" :saved="!dirty.isDirty" :manual="settings.autosave === 'off'" @save="dirty.saveAll()" @focus="setMode('focus')" @history="openHistory" />
     </template>
 
     <p v-else-if="loaded" class="nl-write__hint">
-      {{ label('從左側選擇一個場景', 'Pick a scene on the left') }}
+      {{ useScenes ? label('從左側選擇一個場景', 'Pick a scene on the left') : label('從左側選擇一章', 'Pick a chapter on the left') }}
     </p>
   </section>
 </template>
@@ -429,6 +584,8 @@ async function move(id: string, delta: number) {
   min-height: 0;
   overflow-y: auto;
   padding: 48px 24px 72px;
+  /* The word island covers this much. */
+  scroll-padding-bottom: 72px;
 }
 
 .nl-write__hint {

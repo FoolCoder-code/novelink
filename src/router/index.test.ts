@@ -197,7 +197,8 @@ describe('app router', () => {
   it('gives every stub route a title taken from its nav label', () => {
     const router = createAppRouter(createMemoryHistory())
     for (const item of allItems()) {
-      if (item.to === '/overview') continue
+      // These two open their first page.
+      if (item.to === '/overview' || ['/settings/project', '/group/settings'].includes(item.to)) continue
       expect(router.resolve(item.to).meta.title, item.to).toBe(item.label)
     }
   })
@@ -227,11 +228,18 @@ describe('app router', () => {
     expect(router.currentRoute.value.path).toBe('/settings/global')
   })
 
-  it('routes the project and group settings paths to the calendar view with their owner', async () => {
+  it.each([['/settings/project', projectSession], ['/group/settings', groupSession]] as const)('opens %s on its general page', async (path, session) => {
+    withSession(session)
+    const router = createAppRouter(createMemoryHistory())
+    await router.push(path)
+    expect(router.currentRoute.value.path).toBe(`${path}/general`)
+  })
+
+  it('routes the calendar pages of project and group to one view with their owner', async () => {
     const router = createAppRouter(createMemoryHistory())
     for (const [path, own, title] of [
-      ['/settings/project', 'project', '專案設定 Project settings'],
-      ['/group/settings', 'group', '群組設定 Group settings'],
+      ['/settings/project/calendar', 'project', '專案設定 · 曆法 Project settings · Calendar'],
+      ['/group/settings/calendar', 'group', '群組設定 · 曆法 Group settings · Calendar'],
     ] as const) {
       const matched = router.resolve(path).matched
       expect(matched).toHaveLength(1)

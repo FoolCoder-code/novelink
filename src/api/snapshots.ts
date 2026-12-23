@@ -41,6 +41,11 @@ export function createSnapshot(sceneId: string, settings: SnapshotSettings = {})
   return recordSaved(call<string>('snapshot_create', { sceneId, ...settings }))
 }
 
+/** The scene's text stays as it is. This cannot be undone. */
+export function deleteSnapshot(id: string): Promise<void> {
+  return recordSaved(call<void>('snapshot_delete', { id }))
+}
+
 /** Resolves to the scene's body after the restore. */
 export function restoreSnapshot(id: string, settings: SnapshotSettings = {}): Promise<string> {
   return recordSaved(call<string>('snapshot_restore', { id, ...settings }))

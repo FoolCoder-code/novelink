@@ -53,9 +53,9 @@ describe('SceneAppearances grouping', () => {
 
   it('lists each entry with its mono count, most mentioned first inside a type', () => {
     const w = mountList({ rows })
-    const names = w.findAll('.nl-aside__row-name').map((n) => n.text())
+    const names = w.findAll('.nl-item__name').map((n) => n.text())
     expect(names).toEqual(['林默', '沈舟', '灰港'])
-    expect(w.findAll('.nl-aside__mono').map((n) => n.text())).toContain('×6')
+    expect(w.findAll('.nl-item__end').map((n) => n.text())).toContain('×6')
   })
 
   it('applies the count sort and the type filter from the ViewBar', async () => {
@@ -63,11 +63,11 @@ describe('SceneAppearances grouping', () => {
     const bar = w.findComponent(ViewBar)
     bar.vm.$emit('update:sort', 'count-asc')
     await w.vm.$nextTick()
-    expect(w.findAll('.nl-aside__row-name').map((n) => n.text())).toEqual(['沈舟', '林默', '灰港'])
+    expect(w.findAll('.nl-item__name').map((n) => n.text())).toEqual(['沈舟', '林默', '灰港'])
 
     bar.vm.$emit('update:group', 't-place')
     await w.vm.$nextTick()
-    expect(w.findAll('.nl-aside__row-name').map((n) => n.text())).toEqual(['灰港'])
+    expect(w.findAll('.nl-item__name').map((n) => n.text())).toEqual(['灰港'])
     expect(w.findAll('.nl-aside__group-title')).toHaveLength(1)
   })
 

@@ -3,12 +3,13 @@ import { computed, ref, useId } from 'vue'
 import type { Appearance } from '@/api/manuscript'
 import type { EffectiveType } from '@/api/world'
 import EntityShape from '@/components/db/EntityShape.vue'
+import ItemRow from '@/components/ItemRow.vue'
 import ViewBar, { type ViewBarOption } from '@/components/db/ViewBar.vue'
 import { useLabel } from '@/i18n/label'
 import { groupAppearances, type CountSort } from './asideModel'
 
 // rows is null while the scene is loading.
-const props = defineProps<{ rows: Appearance[] | null; types: EffectiveType[]; selectedId: string | null }>()
+const props = defineProps<{ rows: Appearance[] | null; types: EffectiveType[]; selectedId: string | null; noScenes?: boolean }>()
 const emit = defineEmits<{ select: [entryId: string] }>()
 
 const label = useLabel()
@@ -64,7 +65,7 @@ function onKeydown(event: KeyboardEvent) {
 <template>
   <section class="nl-aside__appearances" :aria-labelledby="titleId">
     <h3 :id="titleId" class="nl-aside__title">
-      {{ label('本場景出現', 'In this scene') }}
+      {{ noScenes ? label('本章出現', 'In this chapter') : label('本場景出現', 'In this scene') }}
       <span class="nl-aside__mono nl-aside__count">{{ props.rows?.length ?? 0 }}</span>
     </h3>
 
@@ -92,17 +93,18 @@ function onKeydown(event: KeyboardEvent) {
           <h4 class="nl-aside__group-title">{{ group.typeName }} · {{ group.rows.length }}</h4>
           <ul class="nl-aside__rows">
             <li v-for="row in group.rows" :key="row.entryId">
-              <button
+              <ItemRow
+                as="button"
                 type="button"
                 class="nl-aside__row"
+                :name="row.name ?? ''"
+                :end="`×${row.count}`"
                 :aria-current="row.entryId === props.selectedId ? 'true' : undefined"
                 @click="emit('select', row.entryId)"
                 @keydown.enter.prevent="emit('select', row.entryId)"
               >
-                <EntityShape :shape="group.shape" :color="group.color" :size="10" />
-                <span class="nl-aside__row-name">{{ row.name ?? '' }}</span>
-                <span class="nl-aside__mono">×{{ row.count }}</span>
-              </button>
+                <template #leading><EntityShape :shape="group.shape" :color="group.color" :size="10" /></template>
+              </ItemRow>
             </li>
           </ul>
         </section>
@@ -120,16 +122,17 @@ function onKeydown(event: KeyboardEvent) {
           <tbody>
             <tr v-for="{ row, group } in flatRows" :key="row.entryId">
               <td>
-                <button
+                <ItemRow
+                  as="button"
                   type="button"
                   class="nl-aside__row"
+                  :name="row.name ?? ''"
                   :aria-current="row.entryId === props.selectedId ? 'true' : undefined"
                   @click="emit('select', row.entryId)"
                   @keydown.enter.prevent="emit('select', row.entryId)"
                 >
-                  <EntityShape :shape="group.shape" :color="group.color" :size="10" />
-                  <span class="nl-aside__row-name">{{ row.name ?? '' }}</span>
-                </button>
+                  <template #leading><EntityShape :shape="group.shape" :color="group.color" :size="10" /></template>
+                </ItemRow>
               </td>
               <td>{{ group.typeName }}</td>
               <td class="nl-aside__mono">×{{ row.count }}</td>
@@ -145,8 +148,8 @@ function onKeydown(event: KeyboardEvent) {
 .nl-aside__appearances {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 16px;
+  gap: var(--space-2);
+  padding: var(--space-4);
   font-family: var(--font-sans);
   color: var(--ink);
 }
@@ -196,39 +199,6 @@ function onKeydown(event: KeyboardEvent) {
   list-style: none;
 }
 
-.nl-aside__row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 28px;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.nl-aside__row:hover {
-  background: var(--surface-0);
-}
-
-.nl-aside__row[aria-current='true'] {
-  background: var(--accent-tint);
-}
-
-.nl-aside__row-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .nl-aside__table {
   width: 100%;
   border-collapse: collapse;
@@ -248,7 +218,8 @@ function onKeydown(event: KeyboardEvent) {
   vertical-align: middle;
 }
 
-.nl-aside__appearances :focus-visible {
+/* The rows bring a ring of their own. */
+.nl-aside__appearances :focus-visible:not(.nl-item) {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }

@@ -47,7 +47,7 @@ function layout() {
 }
 
 function rowById(id: string) {
-  return wrapper!.findAll('[role="treeitem"]').find((row) => row.find('.nl-chapters__name').text() === id)!
+  return wrapper!.findAll('[role="treeitem"]').find((row) => row.find('.nl-item__name').text() === id)!
 }
 
 function rowY(index: number): number {

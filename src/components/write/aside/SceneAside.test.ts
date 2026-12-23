@@ -9,6 +9,7 @@ import { listSlots, listTypes, type EffectiveType, type Slot } from '@/api/world
 import { CLOSE, OPEN } from '@/db/mentionToken'
 import { useInspectorStore } from '@/stores/inspector'
 import { lastSavedAt } from '@/stores/saveStamp'
+import { useSettingsStore } from '@/stores/settings'
 import { useToastStore } from '@/stores/toast'
 import SceneAside from './SceneAside.vue'
 
@@ -91,7 +92,7 @@ function mountAside(sceneId: string | null = 's1') {
 }
 
 function rowNames(w: VueWrapper): string[] {
-  return w.findAll('.nl-aside__row-name').map((n) => n.text())
+  return w.findAll('.nl-item__name').map((n) => n.text())
 }
 
 beforeEach(() => {
@@ -184,8 +185,9 @@ describe('SceneAside selection and actions', () => {
     expect(w.find('.nl-aside__name').text()).toBe('灰港')
   })
 
-  it('closes the card with its X and brings it back on the next row click', async () => {
+  it('closes the card with its X in a panel that always stays open, and brings it back on the next row click', async () => {
     const w = mountAside()
+    useSettingsStore(pinia).inspectorPersistent = true
     await flushPromises()
     await w.find('.nl-aside__close').trigger('click')
     expect(w.find('.nl-aside__card').exists()).toBe(false)
@@ -288,6 +290,7 @@ describe('SceneAside right panel', () => {
   it('closes the preview through the panel close and reports no content', async () => {
     const w = mountAside()
     await flushPromises()
+    expect(w.find('.nl-aside__close').exists()).toBe(false)
     useInspectorStore(pinia).close()
     await flushPromises()
     expect(w.find('.nl-aside__card').exists()).toBe(false)

@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import EntityShape from '@/components/db/EntityShape.vue'
+import ItemRow from '@/components/ItemRow.vue'
 import { colorVar } from '@/db/entityVisual'
 import {
   getManuscriptBookWordCount,
@@ -276,13 +277,15 @@ onMounted(load)
       <div class="row">
         <section v-if="chapters.length" class="nl-glass nl-glass--panel card" aria-labelledby="overview-chapters">
           <h2 id="overview-chapters">{{ label('最近編輯章節', 'Recently edited chapters') }}</h2>
-          <ol class="list">
+          <ol class="list links">
             <li v-for="chapter in chapters" :key="chapter.id">
-              <button type="button" class="list-row list-link" @click="openChapter(chapter)">
-                <span>{{ chapter.title }}</span>
-                <span v-if="chapter.editedAt" class="caption">{{ formatAge(chapter.editedAt, now, label) }}</span>
-                <span class="num">{{ formatCount(chapter.wordCount) }}</span>
-              </button>
+              <ItemRow
+                as="button"
+                type="button"
+                :name="chapter.title"
+                :end="[chapter.editedAt && formatAge(chapter.editedAt, now, label), label(`${formatCount(chapter.wordCount)} 字`, `${formatCount(chapter.wordCount)} words`)].filter(Boolean).join(' · ')"
+                @click="openChapter(chapter)"
+              />
             </li>
           </ol>
         </section>
@@ -290,21 +293,19 @@ onMounted(load)
         <section class="nl-glass nl-glass--panel card" aria-labelledby="overview-recent">
           <h2 id="overview-recent">{{ label('最近編輯條目', 'Recently edited entries') }}</h2>
           <p v-if="recent.length === 0" class="caption">{{ label('尚無條目', 'No entries yet') }}</p>
-          <ol v-else class="list">
+          <ol v-else class="list links">
             <li v-for="entry in recent" :key="entry.id">
-              <button type="button" class="list-row list-link" @click="openEntry(entry)">
-              <span class="entry-name">
-                <EntityShape
-                  v-if="typeById.get(entry.typeId)"
-                  :shape="typeById.get(entry.typeId)?.shape ?? 'circle'"
-                  :color="typeById.get(entry.typeId)?.color ?? ''"
-                />
-                {{ entry.name }}
-                <span class="caption">{{ typeById.get(entry.typeId)?.name }}</span>
-                <span v-if="entry.source !== 'own'" class="caption">{{ label('群組', 'Group') }}</span>
-              </span>
-              <span class="caption">{{ formatAge(entry.updatedAt, now, label) }}</span>
-              </button>
+              <ItemRow
+                as="button"
+                type="button"
+                :name="entry.name"
+                :end="[typeById.get(entry.typeId)?.name, entry.source !== 'own' && label('群組', 'Group'), formatAge(entry.updatedAt, now, label)].filter(Boolean).join(' · ')"
+                @click="openEntry(entry)"
+              >
+                <template v-if="typeById.get(entry.typeId)" #leading>
+                  <EntityShape :shape="typeById.get(entry.typeId)?.shape ?? 'circle'" :color="typeById.get(entry.typeId)?.color ?? ''" />
+                </template>
+              </ItemRow>
             </li>
           </ol>
         </section>
@@ -343,7 +344,6 @@ onMounted(load)
 .overview h2 { margin: 0 0 var(--space-3); font-size: 13px; font-weight: 600; color: var(--ink-muted); }
 .head { display: flex; align-items: center; gap: var(--space-3); }
 .head .actions { display: flex; gap: var(--space-2); margin-inline-start: auto; }
-.entry-name { display: inline-flex; align-items: center; gap: var(--space-2); }
 .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--ink-muted); flex: none; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
 .tile, .card { display: grid; gap: var(--space-2); align-content: start; padding: var(--space-3); border-radius: var(--radius-lg); }
@@ -354,8 +354,7 @@ onMounted(load)
 .bar { height: 8px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
 .bar-fill { display: block; height: 100%; border-radius: 4px; }
 .list-row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); margin: 0; font-size: 13px; color: var(--ink); }
-.list-link { padding: 2px var(--space-2); margin: 0 calc(-1 * var(--space-2)); width: calc(100% + 2 * var(--space-2)); border: 0; border-radius: var(--radius-md); background: none; font: inherit; text-align: start; cursor: pointer; }
-.list-link:hover { background: var(--surface-1); }
+.links { gap: 0; margin: 0 calc(-1 * var(--space-2)); }
 .nested { margin-top: var(--space-2); padding-left: var(--space-4); }
 /* Count | text | chevron. Every row shares the grid, so text lines up whether or not it expands. */
 .attention-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) 16px; align-items: baseline; gap: var(--space-2); margin: 0; font-size: 13px; color: var(--ink); text-align: start; }

@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileText, Pencil, Plus, Trash2 } from 'lucide-vue-next'
 import { moveManuscriptNode, type ManuscriptNode, type NodeKind } from '@/api/manuscript'
 import ContextMenu from '@/components/ContextMenu.vue'
+import ItemRow from '@/components/ItemRow.vue'
 import { useTreeDrag, type DragRowHit } from '@/composables/useTreeDrag'
 import type { MenuId, MenuItem, MenuRow } from '@/composables/menuModel'
 import { useTreeMenu, type MoveState } from '@/composables/useTreeMenu'
@@ -34,6 +35,8 @@ const props = defineProps<{
   total: number
   selectedId: string | null
   renamingId: string | null
+  /** The project writes in chapters, so nothing here makes a scene. */
+  noScenes?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -57,7 +60,9 @@ const collapsed = ref(new Set<string>())
 const focusId = ref<string | null>(null)
 const draft = ref('')
 const menu = ref<OpenMenu | null>(null)
-const rowEls = new Map<string, HTMLElement>()
+const rowItems = new Map<string, InstanceType<typeof ItemRow>>()
+// Read when needed: a row's element is not there yet when its component is.
+const rowEl = (id: string) => rowItems.get(id)?.row
 let renameEl: HTMLInputElement | null = null
 let settled = false
 
@@ -116,9 +121,9 @@ function titleOf(id: string): string {
   return byId.value.get(id)?.title ?? ''
 }
 
-function setRowEl(id: string, el: unknown) {
-  if (el instanceof HTMLElement) rowEls.set(id, el)
-  else rowEls.delete(id)
+function setRowItem(id: string, item: unknown) {
+  if (item) rowItems.set(id, item as InstanceType<typeof ItemRow>)
+  else rowItems.delete(id)
 }
 
 function setRenameEl(el: unknown) {
@@ -127,7 +132,7 @@ function setRenameEl(el: unknown) {
 
 function focusRow(id: string) {
   focusId.value = id
-  rowEls.get(id)?.focus()
+  rowEl(id)?.focus()
 }
 
 function toggle(id: string) {
@@ -163,13 +168,13 @@ function anchorOf(el: HTMLElement, at?: { x: number; y: number }): { x: number; 
 
 function openCreateMenu(anchor: HTMLElement) {
   const subject = activeNode.value
-  menu.value = { rows: treeMenu.creationRows(subject, (id) => runMenuItem(id, subject)), ...anchorOf(anchor), returnTo: anchor }
+  menu.value = { rows: treeMenu.creationRows(subject, (id) => runMenuItem(id, subject), props.noScenes), ...anchorOf(anchor), returnTo: anchor }
 }
 
 function openNodeMenu(node: ManuscriptNode, anchor: HTMLElement, at?: { x: number; y: number }) {
   focusRow(node.id)
   menu.value = {
-    rows: treeMenu.nodeRows(node, moveStateOf(node), (id) => runMenuItem(id, node)),
+    rows: treeMenu.nodeRows(node, moveStateOf(node), (id) => runMenuItem(id, node), props.noScenes),
     ...anchorOf(anchor, at),
     returnTo: anchor,
   }
@@ -311,7 +316,7 @@ function expandRow(id: string) {
 
 function hitTest(_x: number, y: number): DragRowHit | null {
   for (const row of rows.value) {
-    const el = rowEls.get(row.node.id)
+    const el = rowEl(row.node.id)
     if (!el) continue
     const rect = el.getBoundingClientRect()
     if (y >= rect.top && y < rect.bottom) return { id: row.node.id, top: rect.top, height: rect.height }
@@ -418,19 +423,20 @@ function moveAmongSiblings(node: ManuscriptNode, delta: number) {
         class="nl-chapters__tree"
         :aria-label="label('章節樹', 'Chapter tree')"
       >
-        <div
+        <ItemRow
           v-for="(row, index) in rows"
           :key="row.node.id"
-          :ref="(el) => setRowEl(row.node.id, el)"
+          :ref="(item) => setRowItem(row.node.id, item)"
           role="treeitem"
           class="nl-chapters__row"
-          :class="{ 'is-selected': row.node.id === selectedId, 'is-dragged': draggedId === row.node.id, ...dropClass(row.node.id) }"
+          :class="{ 'is-dragged': draggedId === row.node.id, ...dropClass(row.node.id) }"
           :style="{ '--depth': row.depth }"
+          :name="row.node.title"
+          :selected="row.node.id === selectedId"
           :aria-level="row.depth + 1"
           :aria-setsize="row.setSize"
           :aria-posinset="row.position"
           :aria-expanded="row.branch ? row.expanded : undefined"
-          :aria-selected="row.node.id === selectedId"
           :tabindex="row.node.id === tabStop ? 0 : -1"
           @click="onRowClick(row)"
           @pointerdown="onRowPointerDown($event, row)"
@@ -438,25 +444,27 @@ function moveAmongSiblings(node: ManuscriptNode, delta: number) {
           @keydown="onKeydown($event, row, index)"
           @focus="focusId = row.node.id"
         >
-          <component
-            :is="row.branch ? (row.expanded ? ChevronDown : ChevronRight) : FileText"
-            class="nl-chapters__glyph"
-            aria-hidden="true"
-          />
-          <input
-            v-if="renamingId === row.node.id"
-            :ref="setRenameEl"
-            v-model="draft"
-            type="text"
-            class="nl-chapters__rename"
-            :aria-label="label('標題', 'Title')"
-            @keydown="onRenameKeydown"
-            @blur="finishRename(true)"
-            @click.stop
-          />
-          <span v-else class="nl-chapters__name">{{ row.node.title }}</span>
-          <span class="nl-chapters__count">{{ formatCount(countOf(row.node)) }}</span>
-        </div>
+          <template #leading>
+            <component
+              :is="row.branch ? (row.expanded ? ChevronDown : ChevronRight) : FileText"
+              class="nl-chapters__glyph"
+              aria-hidden="true"
+            />
+          </template>
+          <template v-if="renamingId === row.node.id" #name>
+            <input
+              :ref="setRenameEl"
+              v-model="draft"
+              type="text"
+              class="nl-chapters__rename"
+              :aria-label="label('標題', 'Title')"
+              @keydown="onRenameKeydown"
+              @blur="finishRename(true)"
+              @click.stop
+            />
+          </template>
+          <template #trailing><span class="nl-chapters__count">{{ formatCount(countOf(row.node)) }}</span></template>
+        </ItemRow>
       </div>
 
       <div
@@ -590,7 +598,6 @@ function moveAmongSiblings(node: ManuscriptNode, delta: number) {
 }
 
 .nl-chapters__icon-btn:focus-visible,
-.nl-chapters__row:focus-visible,
 .nl-chapters__rename:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
@@ -614,45 +621,30 @@ function moveAmongSiblings(node: ManuscriptNode, delta: number) {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 2px;
   padding: 2px 8px;
 }
 
-.nl-chapters__row {
-  position: relative;
-  display: flex;
-  align-items: center;
+/* The rows are ItemRow's own elements, out of reach of this scope. */
+.nl-chapters :deep(.nl-chapters__row) {
   gap: 6px;
-  height: 28px;
   padding: 0 8px 0 calc(8px + var(--depth) * 16px);
-  border-radius: var(--radius-md);
-  font-size: 13px;
   cursor: pointer;
   user-select: none;
 }
 
-.nl-chapters__row:hover {
-  background: var(--surface-1);
-}
-
-.nl-chapters__row.is-selected {
-  background: var(--accent-tint);
-  color: var(--accent-text);
-}
-
-.nl-chapters__row.is-dragged {
+.nl-chapters :deep(.nl-chapters__row.is-dragged) {
   opacity: 0.4;
 }
 
-.nl-chapters__row.is-drop-before {
+.nl-chapters :deep(.nl-chapters__row.is-drop-before) {
   box-shadow: inset 0 2px 0 var(--accent);
 }
 
-.nl-chapters__row.is-drop-after {
+.nl-chapters :deep(.nl-chapters__row.is-drop-after) {
   box-shadow: inset 0 -2px 0 var(--accent);
 }
 
-.nl-chapters__row.is-drop-inside {
+.nl-chapters :deep(.nl-chapters__row.is-drop-inside) {
   background: var(--accent-tint);
   box-shadow: inset 0 0 0 1px var(--accent);
 }
@@ -700,16 +692,9 @@ function moveAmongSiblings(node: ManuscriptNode, delta: number) {
   color: var(--ink-muted);
 }
 
-.nl-chapters__row.is-selected .nl-chapters__glyph {
+[aria-selected='true'] > .nl-chapters__glyph,
+[aria-selected='true'] .nl-chapters__count {
   color: var(--accent-text);
-}
-
-.nl-chapters__name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .nl-chapters__rename {
@@ -731,10 +716,6 @@ function moveAmongSiblings(node: ManuscriptNode, delta: number) {
   color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
   text-align: right;
-}
-
-.nl-chapters__row.is-selected .nl-chapters__count {
-  color: var(--accent-text);
 }
 
 .nl-chapters__actions {

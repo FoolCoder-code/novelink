@@ -131,6 +131,16 @@ pub fn create_manual(
     Ok(id)
 }
 
+/// Removes one snapshot. The scene's text stays as it is.
+pub fn delete(conn: &Connection, id: &str) -> Result<()> {
+    let tx = begin_write(conn)?;
+    if tx.execute("DELETE FROM scene_snapshots WHERE id = ?1", [id])? == 0 {
+        return Err(DbError::NotFound(format!("snapshot {id}")));
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 /// Replaces the scene's body and mention rows with the snapshot's. The current body is kept first
 /// when the latest snapshot lacks it, and the restored body is recorded as a new snapshot.
 pub fn restore(conn: &Connection, id: &str, policy: Policy, now: i64) -> Result<String> {
@@ -176,8 +186,8 @@ pub fn restore(conn: &Connection, id: &str, policy: Policy, now: i64) -> Result<
     Ok(body)
 }
 
-/// Records an autosaved body. A save within the window of the newest automatic snapshot updates
-/// that snapshot; otherwise it starts a new one. A body the latest snapshot already holds is skipped.
+/// Records an autosaved body. A save within the window of the newest snapshot updates that snapshot
+/// when it is an automatic one; otherwise it starts a new one, so the list stays in the order of the text. A body the latest snapshot already holds is skipped.
 pub(super) fn autosave(
     conn: &Connection,
     scene_id: &str,
@@ -190,16 +200,16 @@ pub(super) fn autosave(
     if latest_body(conn, scene_id)?.as_deref() == Some(body) {
         return Ok(());
     }
-    let newest_auto: Option<(String, i64)> = conn
+    let newest: Option<(String, i64, bool)> = conn
         .query_row(
-            "SELECT id, created_at FROM scene_snapshots
-             WHERE scene_id = ?1 AND manual = 0 ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            "SELECT id, created_at, manual FROM scene_snapshots
+             WHERE scene_id = ?1 ORDER BY created_at DESC, rowid DESC LIMIT 1",
             [scene_id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?;
-    match newest_auto {
-        Some((id, created_at)) if now - created_at <= policy.merge_window_ms => {
+    match newest {
+        Some((id, created_at, false)) if now - created_at <= policy.merge_window_ms => {
             conn.execute(
                 "UPDATE scene_snapshots SET body = ?2, word_count = ?3, word_count_all = ?4, merged = 1
                  WHERE id = ?1",
@@ -315,6 +325,31 @@ mod tests {
     }
 
     #[test]
+    fn a_save_after_a_manual_snapshot_is_newer_than_it() {
+        let (_dir, conn, scene) = project();
+        save(&conn, &scene, "one", 1, 0, Policy::default());
+        create_manual(&conn, &scene, Policy::default(), MIN).unwrap();
+        save(&conn, &scene, "two", 2, 2 * MIN, Policy::default());
+        assert_eq!(bodies(&conn, &scene), [body("two"), body("one"), body("one")]);
+    }
+
+    #[test]
+    fn delete_takes_one_snapshot_and_leaves_the_text() {
+        let (_dir, conn, scene) = project();
+        for (i, text) in ["a", "b", "c"].iter().enumerate() {
+            save(&conn, &scene, text, 1, i as i64 * 31 * MIN, Policy::default());
+        }
+        let rows = list(&conn, &scene).unwrap();
+        delete(&conn, &rows[1].id).unwrap();
+        assert_eq!(bodies(&conn, &scene), [body("c"), body("a")]);
+        delete(&conn, &rows[0].id).unwrap();
+        delete(&conn, &rows[2].id).unwrap();
+        assert!(list(&conn, &scene).unwrap().is_empty());
+        assert_eq!(scene_body(&conn, &scene).unwrap().0, Some(body("c")));
+        assert!(matches!(delete(&conn, &rows[0].id), Err(DbError::NotFound(_))));
+    }
+
+    #[test]
     fn save_after_the_window_starts_a_new_snapshot() {
         let (_dir, conn, scene) = project();
         save(&conn, &scene, "a", 1, 0, Policy::default());
@@ -341,12 +376,8 @@ mod tests {
         create_manual(&conn, &scene, Policy::default(), MIN).unwrap();
         save(&conn, &scene, "b", 2, 2 * MIN, Policy::default());
         let rows = list(&conn, &scene).unwrap();
-        assert_eq!(rows.len(), 2);
-        let manual = rows.iter().find(|s| s.manual).unwrap();
-        assert!(!manual.merged);
-        assert_eq!(get(&conn, &manual.id).unwrap().body, body("a"));
-        let auto = rows.iter().find(|s| !s.manual).unwrap();
-        assert_eq!(get(&conn, &auto.id).unwrap().body, body("b"));
+        assert_eq!(rows.iter().map(|s| (s.manual, s.merged)).collect::<Vec<_>>(), [(false, false), (true, false), (false, false)]);
+        assert_eq!(bodies(&conn, &scene), [body("b"), body("a"), body("a")]);
     }
 
     #[test]

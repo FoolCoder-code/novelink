@@ -10,16 +10,23 @@ import { useEntryNavigation } from '@/composables/useEntryNavigation'
 import { useInspectorPanel } from '@/composables/useInspectorPanel'
 import { useLabel } from '@/i18n/label'
 import { lastSavedAt } from '@/stores/saveStamp'
+import { useSettingsStore } from '@/stores/settings'
 import { useToastStore } from '@/stores/toast'
 import EntryPreviewCard from './EntryPreviewCard.vue'
 import SceneAppearances from './SceneAppearances.vue'
 import { firstLine, mostMentioned, plainText, type EntryPreview } from './asideModel'
 
-const props = defineProps<{ sceneId: string | null }>()
+const props = defineProps<{
+  sceneId: string | null
+  /** The page shows the chapter of this scene, so the panel speaks of the chapter too. */
+  noScenes?: boolean
+}>()
 
 const label = useLabel()
 const router = useRouter()
 const toast = useToastStore()
+// The panel has a close button of its own, unless it always stays open.
+const settings = useSettingsStore()
 const { entryPath } = useEntryNavigation()
 
 const rows = ref<Appearance[] | null>(null)
@@ -140,10 +147,12 @@ function openInDb() {
     <EntryPreviewCard
       v-if="preview && previewOpen"
       :preview="preview"
+      :no-scenes="noScenes"
+      :closable="settings.inspectorPersistent"
       @close="previewOpen = false"
       @open="openInDb"
     />
-    <SceneAppearances :rows="rows" :types="types" :selected-id="selectedId" @select="select" />
+    <SceneAppearances :no-scenes="noScenes" :rows="rows" :types="types" :selected-id="selectedId" @select="select" />
   </div>
 </template>
 

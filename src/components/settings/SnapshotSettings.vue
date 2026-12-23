@@ -29,7 +29,11 @@ async function commitRetention() {
 </script>
 
 <template>
-  <SettingsCard heading-id="settings-snapshots" :title="label('版本歷程', 'Version history')">
+  <SettingsCard
+    heading-id="settings-snapshots"
+    :title="label('版本歷程', 'Version history')"
+    :info="label('手動建立的快照不會被合併或優先刪除', 'Manual snapshots are never merged and are deleted last')"
+  >
     <div class="nl-snapshot-field">
       <label for="snapshot-merge-window" class="nl-label">{{ label('最大合併時間範圍(分鐘)', 'Max merge window (minutes)') }}</label>
       <input
@@ -64,9 +68,6 @@ async function commitRetention() {
         @blur="commitRetention"
       />
     </div>
-    <p class="nl-snapshot-note">
-      {{ label('手動建立的快照不會被合併或優先刪除', 'Manual snapshots are never merged and are deleted last') }}
-    </p>
   </SettingsCard>
 </template>
 
@@ -91,11 +92,5 @@ async function commitRetention() {
 .nl-snapshot-field__number:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
-}
-
-.nl-snapshot-note {
-  margin: 0;
-  font-size: 12px;
-  color: var(--ink-muted);
 }
 </style>

@@ -509,7 +509,7 @@ pub(super) fn write_mentions(conn: &Connection, scene_id: &str, mentions: &[Ment
     Ok(())
 }
 
-/// The rows the editor writes for a stored text: one per token, positioned by code point. Stray
+/// The rows the editor writes for a stored text: one per token that names an entry, positioned by code point. Stray
 /// markers are not counted, as the editor strips them. Mirrors `mentionRows` in `SceneEditor.vue`.
 pub(super) fn mention_rows(text: &str) -> Vec<MentionInput> {
     let mut rows = Vec::new();
@@ -520,13 +520,15 @@ pub(super) fn mention_rows(text: &str) -> Vec<MentionInput> {
                 offset += run.chars().filter(|c| *c != OPEN && *c != CLOSE).count() as i64;
             }
             Segment::Token(token) => {
-                let (entry_id, alias_id) = match &token {
-                    TokenRef::Entry { entry_id } => (entry_id.clone(), None),
-                    TokenRef::Alias { holder_id, alias_value_id } => {
-                        (holder_id.clone(), Some(alias_value_id.clone()))
-                    }
+                let named = match &token {
+                    TokenRef::Entry { entry_id } => Some((entry_id, None)),
+                    TokenRef::RelationTarget { holder_id, .. } => Some((holder_id, None)),
+                    TokenRef::Alias { holder_id, alias_value_id } => Some((holder_id, Some(alias_value_id.clone()))),
+                    TokenRef::RelationKind { .. } => None,
                 };
-                rows.push(MentionInput { entry_id, alias_id, position: offset });
+                if let Some((entry_id, alias_id)) = named {
+                    rows.push(MentionInput { entry_id: entry_id.clone(), alias_id, position: offset });
+                }
                 offset += token.format().chars().count() as i64;
             }
         }

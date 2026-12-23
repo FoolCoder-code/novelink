@@ -2,10 +2,11 @@ import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getManuscriptTree, replaceMentions, setManuscriptBody, type ManuscriptNode } from '@/api/manuscript'
-import { resolveMentionIds } from '@/api/mention'
+import { convertLiteralMentions, resolveMentionIds } from '@/api/mention'
 import { getSetting, setSetting } from '@/api/registry'
 import MentionTextarea from '@/components/MentionTextarea.vue'
 import { useDirtyStore } from '@/stores/dirty'
+import { useSettingsStore, type Autosave } from '@/stores/settings'
 import { useSnapshotSettingsStore } from '@/stores/snapshotSettings'
 import { useToastStore } from '@/stores/toast'
 import { encodeBody } from '@/utils/manuscriptText'
@@ -96,6 +97,7 @@ beforeEach(() => {
       name: '林默',
       typeId: 't',
       entryId: ref.entryId,
+      literal: null,
     })),
   )
 })
@@ -148,9 +150,9 @@ describe('SceneEditor load', () => {
 
   it('reports the live counts of the loaded text', async () => {
     await mountEditor('s1')
-    expect(wrapper!.emitted('count')!.at(-1)![0]).toEqual({ withoutPunct: 4, withPunct: 4 })
+    expect(wrapper!.emitted('count')!.at(-1)![0]).toEqual({ withoutPunct: 4, withPunct: 4, marks: 0 })
     await type('雨從黃昏，倉庫')
-    expect(wrapper!.emitted('count')!.at(-1)![0]).toEqual({ withoutPunct: 6, withPunct: 7 })
+    expect(wrapper!.emitted('count')!.at(-1)![0]).toEqual({ withoutPunct: 6, withPunct: 7, marks: 1 })
   })
 })
 
@@ -203,6 +205,31 @@ describe('SceneEditor autosave', () => {
     vi.advanceTimersByTime(2000)
     await flushPromises()
     expect(setManuscriptBody).toHaveBeenCalledTimes(1)
+  })
+
+  it('stores a link typed by hand as a mention, however the save comes about, and once only', async () => {
+    vi.mocked(convertLiteralMentions).mockImplementation(async (texts) => texts.map((text) => text.replace('{{hero}}', T('e:e1'))))
+    await mountEditor('s1')
+    await type('雨{{hero}}走')
+    // Ctrl+S, with the caret still in the text.
+    await useDirtyStore().saveAll()
+    expect(setManuscriptBody).toHaveBeenCalledWith('s1', encodeBody(`雨${T('e:e1')}走`), 4, 4, DEFAULT_SETTINGS)
+    expect(replaceMentions).toHaveBeenCalledWith('s1', [{ entryId: 'e1', aliasId: null, position: 1 }])
+    expect(textarea().element.value).toBe('雨{{hero}}走')
+    await textarea().trigger('blur')
+    await flushPromises()
+    vi.advanceTimersByTime(2000)
+    await flushPromises()
+    expect(useDirtyStore().isDirty).toBe(false)
+    expect(setManuscriptBody).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the text as typed when the links cannot be read', async () => {
+    vi.mocked(convertLiteralMentions).mockRejectedValue(new Error('down'))
+    await mountEditor('s1')
+    await type('雨{{hero}}走')
+    await useDirtyStore().saveAll()
+    expect(vi.mocked(setManuscriptBody).mock.calls[0]![1]).toBe(encodeBody('雨{{hero}}走'))
   })
 
   it('does not write when the text is unchanged on blur', async () => {
@@ -361,5 +388,60 @@ describe('SceneEditor scene switch', () => {
     await flushPromises()
     expect(lastSave()).toEqual(['legacy', encodeBody('舊格式，改'), 4, 5, DEFAULT_SETTINGS])
     expect(lastSave()![1]).toBe('{"v":1,"text":"舊格式，改"}')
+  })
+})
+
+describe('SceneEditor autosave setting', () => {
+  async function mountWith(autosave: Autosave, sceneId = 's1') {
+    await mountEditor(sceneId)
+    useSettingsStore().autosave = autosave
+  }
+
+  it('stores every so many seconds, counted from the first change', async () => {
+    await mountWith(5)
+    await type('一')
+    vi.advanceTimersByTime(3000)
+    await type('一二')
+    expect(setManuscriptBody).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(2100)
+    await flushPromises()
+    expect(lastSave()?.[1]).toBe(encodeBody('一二'))
+    expect(useDirtyStore().isDirty).toBe(false)
+  })
+
+  it('never stores by itself when off: not after a pause, on blur or on the way out', async () => {
+    await mountWith('off')
+    await type('沒存的字')
+    vi.advanceTimersByTime(120_000)
+    await textarea().trigger('blur')
+    await textarea().trigger('focusout')
+    await flushPromises()
+    expect(useDirtyStore().isDirty).toBe(true)
+    wrapper!.unmount()
+    wrapper = null
+    await flushPromises()
+    expect(setManuscriptBody).not.toHaveBeenCalled()
+  })
+
+  it('stores on demand when off', async () => {
+    await mountWith('off')
+    await type('存起來')
+    await useDirtyStore().saveAll()
+    expect(lastSave()?.[1]).toBe(encodeBody('存起來'))
+    expect(useDirtyStore().isDirty).toBe(false)
+  })
+
+  it('hands text that is not stored to the next editor of the same scene, still marked as not saved', async () => {
+    await mountWith('off')
+    await type('接著寫')
+    await (wrapper!.vm as unknown as { settle: () => Promise<void> }).settle()
+    wrapper!.unmount()
+    await mountEditor('s1')
+    expect(textarea().element.value).toBe('接著寫')
+    expect(useDirtyStore().isDirty).toBe(true)
+    expect(setManuscriptBody).not.toHaveBeenCalled()
+    wrapper!.unmount()
+    await mountEditor('s1')
+    expect(textarea().element.value).toBe('雨從黃昏')
   })
 })

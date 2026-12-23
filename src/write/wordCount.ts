@@ -1,17 +1,21 @@
 /**
  * Counts for manuscript text, taken from the countable form (mentions already resolved to their
- * display text). Two figures are kept:
+ * display text). Only the text decides: each script counts its own way, also within one sentence, and
+ * no language setting plays a part. Three figures are kept:
  *
  * - `withoutPunct`: each CJK ideograph, kana or hangul character counts 1. Each run of other
  *   letters and digits counts 1; apostrophes and hyphens inside a run do not split it. Whitespace
  *   and punctuation count 0.
  * - `withPunct`: each non-whitespace grapheme cluster counts 1, so punctuation and symbols count,
  *   and Latin words count per letter.
+ * - `marks`: punctuation and symbols alone. Added to `withoutPunct` they give a count with punctuation
+ *   that takes a Latin word as one.
  */
 
 export interface TextCounts {
   withPunct: number
   withoutPunct: number
+  marks: number
 }
 
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}々〇ー]/u
@@ -24,6 +28,7 @@ const LATIN_RUN = new RegExp(
   'gu',
 )
 const BLANK = /^[\s\p{C}]+$/u
+const NO_MARK = /^[\s\p{C}\p{M}]+$/u
 const EXTEND = /[\p{M}‍\u{1F3FB}-\u{1F3FF}]/u
 
 interface SegmenterLike {
@@ -55,7 +60,12 @@ export function countWithoutPunct(text: string): number {
   return (text.match(CJK_CHAR)?.length ?? 0) + (text.match(LATIN_RUN)?.length ?? 0)
 }
 
+/** What is left once the characters and words are out, an apostrophe or hyphen inside a word included. */
+export function countMarks(text: string): number {
+  return splitGraphemes(text.replace(LATIN_RUN, ' ').replace(CJK_CHAR, ' ')).filter((g) => !NO_MARK.test(g)).length
+}
+
 export function countText(text: string): TextCounts {
   const withPunct = splitGraphemes(text).filter((g) => !BLANK.test(g)).length
-  return { withPunct, withoutPunct: countWithoutPunct(text) }
+  return { withPunct, withoutPunct: countWithoutPunct(text), marks: countMarks(text) }
 }

@@ -2,16 +2,19 @@
 import { computed } from 'vue'
 import { X } from 'lucide-vue-next'
 import EntityShape from '@/components/db/EntityShape.vue'
+import { useInterfaceLevel } from '@/composables/useInterfaceLevel'
 import { useLabel } from '@/i18n/label'
+import { pathText } from '@/utils/manuscriptText'
 import type { EntryPreview } from './asideModel'
 
-const props = defineProps<{ preview: EntryPreview }>()
+const props = defineProps<{ preview: EntryPreview; closable?: boolean; noScenes?: boolean }>()
 const emit = defineEmits<{ close: []; open: [] }>()
 
 const label = useLabel()
+const { minimal } = useInterfaceLevel()
 
 const firstText = computed(() =>
-  props.preview.firstAppearance ? props.preview.firstAppearance.join(' / ') : label('尚未出現', 'Not yet'),
+  props.preview.firstAppearance ? pathText(props.noScenes ? props.preview.firstAppearance.slice(0, -1) : props.preview.firstAppearance) : label('尚未出現', 'Not yet'),
 )
 const countText = computed(() => (props.preview.mentionCount === null ? '—' : `${props.preview.mentionCount}`))
 </script>
@@ -20,7 +23,7 @@ const countText = computed(() => (props.preview.mentionCount === null ? '—' : 
   <section class="nl-aside__preview" :aria-label="label('條目預覽', 'Entry preview')">
     <header class="nl-aside__title-row">
       <h2 class="nl-aside__title">{{ label('條目預覽', 'Entry preview') }}</h2>
-      <button type="button" class="nl-aside__close" :aria-label="label('關閉', 'Close')" @click="emit('close')">
+      <button v-if="closable" type="button" class="nl-aside__close" :aria-label="label('關閉', 'Close')" @click="emit('close')">
         <X aria-hidden="true" />
       </button>
     </header>
@@ -44,7 +47,7 @@ const countText = computed(() => (props.preview.mentionCount === null ? '—' : 
           <dt>{{ label('出現次數', 'Appearances') }}</dt>
           <dd>{{ countText }}</dd>
         </div>
-        <div v-if="preview.aliases.length > 0" class="nl-aside__fact">
+        <div v-if="!minimal && preview.aliases.length > 0" class="nl-aside__fact">
           <dt>{{ label('別名', 'Aliases') }}</dt>
           <dd>{{ preview.aliases.join('、') }}</dd>
         </div>
@@ -63,8 +66,8 @@ const countText = computed(() => (props.preview.mentionCount === null ? '—' : 
 .nl-aside__preview {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 16px;
+  gap: var(--space-3);
+  padding: var(--space-4);
   font-family: var(--font-sans);
   color: var(--ink);
 }
@@ -105,8 +108,8 @@ const countText = computed(() => (props.preview.mentionCount === null ? '—' : 
 .nl-aside__card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 14px;
+  gap: var(--space-2);
+  padding: var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface-0);

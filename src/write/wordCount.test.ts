@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
+  countMarks,
   countText,
   countWithoutPunct,
   splitGraphemes,
@@ -21,18 +22,38 @@ const vectors: Vector[] = JSON.parse(
 
 describe('countText shared vectors', () => {
   it.each(vectors)('$name', ({ text, withPunct, withoutPunct }) => {
-    expect(countText(text)).toEqual({ withPunct, withoutPunct })
+    expect(countText(text)).toMatchObject({ withPunct, withoutPunct })
   })
 })
 
 describe('countText', () => {
   it('returns both figures under the documented keys', () => {
-    expect(Object.keys(countText('a'))).toEqual(['withPunct', 'withoutPunct'])
+    expect(Object.keys(countText('a'))).toEqual(['withPunct', 'withoutPunct', 'marks'])
   })
 
   it('counts a long Latin paragraph by letters with punctuation and by runs without', () => {
     const text = 'It was the best of times, it was the worst of times.'
-    expect(countText(text)).toEqual({ withPunct: 41, withoutPunct: 12 })
+    expect(countText(text)).toEqual({ withPunct: 41, withoutPunct: 12, marks: 2 })
+  })
+})
+
+describe('countMarks', () => {
+  it.each([
+    ['他說 Hello world，走了。', 2],
+    ['「你好」。', 3],
+    ["Don't, well-known", 1],
+    ["dogs' bowl", 1],
+    ['3.14', 1],
+    ['👨‍👩‍👧 👍🏽', 2],
+    ['か\u3099 cafe\u0301', 0],
+    [' \n\t\u200b', 0],
+  ])('%j has %i', (text, marks) => {
+    expect(countMarks(text)).toBe(marks)
+  })
+
+  it('makes both counts with punctuation the same for Chinese', () => {
+    const { withPunct, withoutPunct, marks } = countText('你好，世界！第3章。')
+    expect(withoutPunct + marks).toBe(withPunct)
   })
 })
 

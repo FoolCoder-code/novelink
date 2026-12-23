@@ -169,9 +169,13 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
       },
       {
         path: '/settings/project',
+        redirect: '/settings/project/general',
+      },
+      {
+        path: '/settings/project/calendar',
         component: () => import('@/views/settings/CalendarSettingsView.vue'),
         props: { own: 'project' },
-        meta: titledMeta(() => useLabel()('專案設定', 'Project settings')),
+        meta: titledMeta(() => useLabel()('專案設定 · 曆法', 'Project settings · Calendar')),
       },
       {
         path: '/settings/project/metadata',
@@ -185,9 +189,13 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
       },
       {
         path: '/group/settings',
+        redirect: '/group/settings/general',
+      },
+      {
+        path: '/group/settings/calendar',
         component: () => import('@/views/settings/CalendarSettingsView.vue'),
         props: { own: 'group' },
-        meta: titledMeta(() => useLabel()('群組設定', 'Group settings')),
+        meta: titledMeta(() => useLabel()('群組設定 · 曆法', 'Group settings · Calendar')),
       },
       {
         path: '/group/settings/general',

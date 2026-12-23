@@ -32,6 +32,11 @@ export function countWords(text: string): number {
   return (text.match(CJK_CHAR)?.length ?? 0) + (text.match(LATIN_WORD)?.length ?? 0)
 }
 
+/** A path of titles. A scene that only holds its chapter's text has the chapter's name, which is not said twice. */
+export function pathText(titles: readonly string[]): string {
+  return titles.filter((title, i) => title !== titles[i - 1]).join(' / ')
+}
+
 export function formatCount(value: number): string {
   return value.toLocaleString('en-US')
 }

@@ -1,37 +1,48 @@
+<script lang="ts">
+/** Text that is not stored yet, on its way from the page's editor to the one of focus mode or back. */
+let handover: { sceneId: string; text: string } | null = null
+</script>
+
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { getManuscriptTree, replaceMentions, setManuscriptBody, type MentionInput } from '@/api/manuscript'
+import PageResizer from './PageResizer.vue'
 import MentionTextarea from '@/components/MentionTextarea.vue'
 import { useMentionResolution } from '@/components/useMentionResolution'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useLabel } from '@/i18n/label'
 import {
+  COUNT_PLACEHOLDERS,
   countableText,
+  mentionRefs,
   refKey,
   storedParts,
-  type Placeholders,
   type ResolvedMap,
 } from '@/mention/anchors'
+import { convertStored, resolveRefs } from '@/mention/convert'
+import { useSettingsStore } from '@/stores/settings'
 import { useSnapshotSettingsStore } from '@/stores/snapshotSettings'
 import { useToastStore } from '@/stores/toast'
 import { debounce } from '@/utils/debounce'
 import { decodeBody, encodeBody } from '@/utils/manuscriptText'
 import { countText, type TextCounts } from '@/write/wordCount'
 
-const AUTOSAVE_MS = 800
-/** Unresolved and removed mentions count as no text, so a placeholder never adds words. */
-const COUNT_PLACEHOLDERS: Placeholders = { pending: '', entryMissing: '', aliasMissing: '' }
+const PAUSE_MS = 800
 
 const props = defineProps<{ sceneId: string; title: string; mode?: 'edit' | 'focus' | 'preview' }>()
-const emit = defineEmits<{ saved: []; count: [counts: TextCounts] }>()
+const emit = defineEmits<{ saved: []; loaded: []; count: [counts: TextCounts] }>()
 
 const label = useLabel()
 const toast = useToastStore()
 const snapshots = useSnapshotSettingsStore()
+const settings = useSettingsStore()
 const loadedId = ref<string | null>(null)
 /** Stored text: the body with mention tokens. The field shows its literal or rendered form. */
 const stored = ref('')
 const savedStored = ref('')
+/** `savedStored` as the database has it, with its literals turned into tokens. The field comes to the same text when it is left. */
+let savedTokens = ''
+const isSaved = (text: string) => text === savedStored.value || text === savedTokens
 /**
  * Bumped when the field must show new text. The field is keyed by it, so a field still editing an old
  * text is replaced, and its late edits are dropped by the revision they were sent with.
@@ -60,7 +71,7 @@ watch(live, (counts) => emit('count', counts))
 const { markDirty, markClean } = useUnsavedGuard('manuscript-scene-editor', { save, discard })
 
 function discard() {
-  stored.value = savedStored.value
+  stored.value = savedTokens
   markClean()
   revision.value++
 }
@@ -78,7 +89,7 @@ function codePoints(text: string): number {
 }
 
 /**
- * One row per mention token. The position is the code-point offset of the token start in the stored
+ * One row per mention token that names an entry. The position is the code-point offset of the token start in the stored
  * text, the same string the body keeps.
  */
 function mentionRows(text: string): MentionInput[] {
@@ -86,7 +97,8 @@ function mentionRows(text: string): MentionInput[] {
   let offset = 0
   for (const part of storedParts(text)) {
     if ('ref' in part) {
-      rows.push({ entryId: part.ref.entryId, aliasId: part.ref.aliasValueId ?? null, position: offset })
+      // The name of a relation is a word like any other: nobody appears in it.
+      if (part.ref.relation?.part !== 'kind') rows.push({ entryId: part.ref.entryId, aliasId: part.ref.aliasValueId ?? null, position: offset })
       offset += codePoints(refKey(part.ref)) + 2
     } else {
       offset += codePoints(part.text)
@@ -95,48 +107,79 @@ function mentionRows(text: string): MentionInput[] {
   return rows
 }
 
+/** The counts of a text whose mentions may be new to the editor. */
+async function countsOf(text: string): Promise<TextCounts> {
+  const fresh = await resolveRefs(mentionRefs(text).filter((ref) => !known.value[refKey(ref)]))
+  known.value = { ...known.value, ...fresh }
+  return countText(countable(text))
+}
+
 async function persist() {
   const id = loadedId.value
-  const text = stored.value
-  if (id === null || text === savedStored.value) {
+  const typed = stored.value
+  if (id === null || isSaved(typed)) {
     markClean()
     return
   }
-  const counts = live.value
+  // Without the conversion the text is still kept, literals and all.
+  const text = await convertStored(typed).catch(() => typed)
   try {
+    const counts = text === typed ? live.value : await countsOf(text)
     await setManuscriptBody(id, encodeBody(text), counts.withoutPunct, counts.withPunct, snapshots.settings)
     await replaceMentions(id, mentionRows(text))
   } catch (error) {
     toast.pushError(error)
     throw error
   }
-  savedStored.value = text
-  if (stored.value === text) markClean()
+  savedStored.value = typed
+  savedTokens = text
+  if (isSaved(stored.value)) markClean()
   emit('saved')
 }
 
-const autosave = debounce(() => {
+const saveSoon = debounce(() => {
   save().catch(() => undefined)
-}, AUTOSAVE_MS)
+}, PAUSE_MS)
+let saveLater: ReturnType<typeof setTimeout> | null = null
+
+/** Stores the text when the setting says so. A count of seconds runs from the first change, so typing on does not put it off. */
+function autosave() {
+  if (settings.autosave === 'off') return
+  if (settings.autosave === 'pause') return saveSoon.call()
+  saveLater ??= setTimeout(flush, settings.autosave * 1000)
+}
+
+/** Stores now what `autosave` would store later. */
+function flush() {
+  if (saveLater !== null) clearTimeout(saveLater)
+  if (saveLater !== null && settings.autosave !== 'off') saveSoon.call()
+  saveLater = null
+  saveSoon.flush()
+}
 
 function onUpdate(value: string, fromRevision: number) {
   if (fromRevision !== revision.value) return
   stored.value = value
-  if (value === savedStored.value) markClean()
+  if (isSaved(value)) markClean()
   else markDirty()
-  autosave.call()
+  autosave()
 }
 
-/** Writes any pending edit now and waits for every queued write. */
+/**
+ * Writes any pending edit now and waits for every queued write. Without autosave the text is not written:
+ * it is handed to the next editor of the scene.
+ */
 async function settle() {
-  autosave.flush()
+  flush()
   await queue.catch(() => undefined)
+  const id = loadedId.value
+  if (settings.autosave === 'off' && id !== null && !isSaved(stored.value)) handover = { sceneId: id, text: stored.value }
 }
 
 async function load(id: string) {
   loadedId.value = null
   stored.value = ''
-  savedStored.value = ''
+  savedStored.value = savedTokens = ''
   revision.value++
   try {
     const tree = await getManuscriptTree()
@@ -149,9 +192,15 @@ async function load(id: string) {
       return
     }
     stored.value = body
-    savedStored.value = body
+    savedStored.value = savedTokens = body
     loadedId.value = id
     markClean()
+    if (handover?.sceneId === id) {
+      stored.value = handover.text
+      markDirty()
+    }
+    handover = null
+    emit('loaded')
   } catch (error) {
     toast.pushError(error)
   }
@@ -167,17 +216,18 @@ watch(
 
 onMounted(() => load(props.sceneId))
 
-onBeforeUnmount(() => {
-  autosave.flush()
-})
+onBeforeUnmount(flush)
 
-defineExpose({ settle })
+defineExpose({ settle, save })
 </script>
 
 <template>
-  <article class="nl-scene">
+  <article
+    class="nl-scene"
+    :style="{ '--page-width': `${settings.editorWidth}px`, '--page-height': props.mode === 'focus' ? undefined : 'auto' }"
+  >
     <h1 class="nl-scene__title">{{ title }}</h1>
-    <div class="nl-scene__page" @focusout="autosave.flush()">
+    <div class="nl-scene__page" @focusout="flush">
       <MentionTextarea
         variant="prose"
         input-id="scene-text"
@@ -188,6 +238,7 @@ defineExpose({ settle })
         :focus-paragraph="props.mode === 'focus'"
         @update:model-value="onFieldUpdate"
       />
+      <PageResizer v-if="props.mode !== 'focus'" />
     </div>
   </article>
 </template>
@@ -196,7 +247,7 @@ defineExpose({ settle })
 .nl-scene {
   box-sizing: border-box;
   width: 100%;
-  max-width: 640px;
+  max-width: var(--page-width);
   min-height: 100%;
   margin: 0 auto;
   font-family: var(--font-serif);
@@ -211,6 +262,7 @@ defineExpose({ settle })
 }
 
 .nl-scene__page {
+  position: relative;
   min-height: 100%;
 }
 </style>

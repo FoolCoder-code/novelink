@@ -55,7 +55,7 @@ beforeEach(() => {
   vi.mocked(resolveMentionIds).mockImplementation(async (refs) =>
     refs.map((ref) =>
       ref.entryId === 'gone'
-        ? { status: 'entryMissing', displayText: null, handle: null, name: null, typeId: null, entryId: 'gone' }
+        ? { status: 'entryMissing', displayText: null, handle: null, name: null, typeId: null, entryId: 'gone', literal: null }
         : {
             status: 'ok',
             displayText: ref.aliasValueId ? '師父' : '林默',
@@ -63,6 +63,7 @@ beforeEach(() => {
             name: '林默',
             typeId: 't1',
             entryId: ref.entryId,
+            literal: null,
           },
     ),
   )
