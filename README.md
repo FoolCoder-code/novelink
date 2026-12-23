@@ -1,6 +1,28 @@
 # Novelink
 
-Desktop writing workbench for long-form novelists. Write, organize a world database, plan a timeline and explore relationships in one place. Windows and Linux; Traditional Chinese and English.
+English | [繁體中文](README.zh-TW.md)
+
+## About
+
+Novelink is a desktop writing workbench for long-form novelists. Write your scenes, keep a database of characters, places and things, plan events on timelines with your own calendars, and see how everything connects, all in one place.
+
+- **Writing.** Volumes, chapters and scenes. `{{mentions}}` link the text to database entries, so a renamed character is renamed everywhere.
+- **Database.** Your own entry types and fields, relations between entries, and the names each one goes by.
+- **Timeline.** Lanes of events on custom calendars, with links that move related events together.
+- **Graph.** Entries and relations as an interactive map.
+- **Your files.** Projects are folders on your computer. Groups share a world between several projects.
+
+Windows and Linux. Traditional Chinese and English.
+
+## Screenshots
+
+![Writing a scene with mentions](.github/screenshots/en/writing.webp)
+
+![An entry in the database](.github/screenshots/en/database.webp)
+
+![Events on a custom calendar](.github/screenshots/en/timeline.webp)
+
+![The relationship graph](.github/screenshots/en/graph.webp)
 
 ## Download
 
@@ -9,26 +31,26 @@ Get the latest version from [Releases](https://github.com/FoolCoder-code/novelin
 - Windows: the `x64-setup.exe` installer
 - Linux: the `.AppImage`
 
-Novelink checks for updates after it starts and installs a new version when you choose to restart. See [CHANGELOG.md](CHANGELOG.md) for what changed and [SECURITY.md](SECURITY.md) to report a vulnerability.
+Novelink checks for updates after it starts and installs a new version when you choose to restart. See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
-## Stack
+## Development
 
-Tauri 2, Vue 3, TypeScript, Pinia, Vue Router, SQLite.
+Built with Tauri 2, Vue 3, TypeScript, Pinia, Vue Router and SQLite.
 
-## Requirements
+### Requirements
 
 - Node.js and pnpm
 - Rust (stable)
 - Linux only: the [Tauri system dependencies](https://v2.tauri.app/start/prerequisites/) (WebKitGTK 4.1)
 
-## Quick start
+### Quick start
 
 ```sh
 pnpm install
 pnpm tauri dev
 ```
 
-## Commands
+### Commands
 
 | Task | Command |
 |---|---|
@@ -40,11 +62,15 @@ pnpm tauri dev
 | Package the app | `pnpm tauri build` |
 | Release | Set the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, add a `## vX.Y.Z` section to `CHANGELOG.md`, then push the tag `vX.Y.Z` |
 
-## Layout
+### Layout
 
 - `src/` Vue app (components, router, stores, views)
 - `src-tauri/` Rust shell
 - `.github/workflows/release.yml` builds, signs and drafts a release for each version tag
+
+## Security
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## License
 
