@@ -165,6 +165,20 @@ describe('TimelineBlock', () => {
     })
   })
 
+  it('moves the title of a bar that starts left of the view in to the view\'s edge', async () => {
+    const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(600)
+    const long = ev('r', '長年的修堤', { year: 2020, month: null, day: null, hour: null }, 'l1')
+    long.event.end = { year: 2030, month: null, day: null, hour: null }
+    const wrapper = mountBlock({ events: [long], viewStart: 2024 })
+    await nextTick()
+    await nextTick()
+    width.mockRestore()
+    expect(parseFloat((wrapper.find('.tlv__ev').element as HTMLElement).style.paddingLeft)).toBeCloseTo(4 * 120 + 10)
+    await wrapper.setProps({ viewStart: 2019 })
+    expect((wrapper.find('.tlv__ev').element as HTMLElement).style.paddingLeft).toBe('')
+    wrapper.unmount()
+  })
+
   it('moves the name outside a range too short to hold it', () => {
     const range = ev('r', '一個很長很長的事件名稱', day, 'l1')
     range.event.end = { year: 2024, month: 3, day: 6, hour: null }

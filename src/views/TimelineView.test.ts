@@ -692,21 +692,23 @@ describe('TimelineView scales, views and lanes', () => {
     expect(wrapper.findAll('.tlv__tick').map((t) => t.text())).toContain('Y414-01')
   })
 
-  it('zooms the axis, keeps the grid on the tick spacing, and stops at both ends', async () => {
+  it('zooms the axis, draws each gridline at its tick, and stops at both ends', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(416, 1), 'l1')]
     const { wrapper } = await mountView()
     const zoomIn = () => wrapper.find('button[aria-label^="放大"]')
     const zoomOut = () => wrapper.find('button[aria-label^="縮小"]')
-    const track = () => wrapper.find('[data-lane-key="l1"]').element as HTMLElement
+    const lefts = (selector: string) => wrapper.findAll(selector).map((t) => parseFloat((t.element as HTMLElement).style.left))
     const tickSpacing = () => {
-      const [first, second] = wrapper.findAll('.tlv__tick').map((t) => parseFloat((t.element as HTMLElement).style.left))
+      const [first, second] = lefts('.tlv__tick')
       return second - first
     }
-    expect(track().style.backgroundSize).toBe('120px 100%')
+    const linesOnTicks = () => lefts('.tlv__tick').every((x) => lefts('[data-lane-key="l1"] .tlv__line').includes(x))
+    expect(tickSpacing()).toBeCloseTo(120)
+    expect(linesOnTicks()).toBe(true)
     await zoomIn().trigger('click')
     expect(wrapper.find('.tlv__zoom-value').text()).toBe('150%')
-    expect(track().style.backgroundSize).toBe('180px 100%')
     expect(tickSpacing()).toBeCloseTo(180)
+    expect(linesOnTicks()).toBe(true)
     await zoomOut().trigger('click')
     await zoomOut().trigger('click')
     expect(wrapper.find('.tlv__zoom-value').text()).toBe('75%')
@@ -1475,7 +1477,11 @@ describe('TimelineView same-lane arrows', () => {
       id: 'rs-13', name: 'Thirteen', hoursPerDay: 20, minutesPerHour: 60, leap: 'none', origin: 'project', offsetHours: 0,
       yearHours: 13 * 28 * 20, months: Array.from({ length: 13 }, (_, i) => ({ name: `${i + 1}月`, days: 28 })),
     }
-    vi.mocked(listLanes).mockResolvedValue([{ rulesetId: 'rs-13', id: 'l13', name: '月軌', sort: 0, shape: 'circle', color: null, origin: 'own' }])
+    // The Gregorian block keeps a lane of its own, so it stays open beside the other.
+    vi.mocked(listLanes).mockResolvedValue([
+      { rulesetId: 'rs-13', id: 'l13', name: '月軌', sort: 0, shape: 'circle', color: null, origin: 'own' },
+      { rulesetId: 'gregorian', id: 'l1', name: '主線', sort: 1, shape: 'circle', color: null, origin: 'own' },
+    ])
     const onMoon = (item: EffectiveEvent) => ({ ...item, event: { ...item.event, rulesetId: 'rs-13' } })
     events = [onMoon(ev('a', 'A', day(417, 1, 5), 'l13')), onMoon(ev('b', 'B', day(417, 2, 5), 'l13'))]
     const { wrapper } = await mountView('project', null, [gregorianCalendar, thirteen])
@@ -1543,7 +1549,7 @@ describe('TimelineView resize cursor', () => {
   })
 
   it('keeps the axis arrows inside the right edge', () => {
-    expect(declarations('.tlv__nav--end')).toMatch(/margin-right: var\(--space-3\)/)
+    expect(declarations('.tlv__head-nav')).toMatch(/padding-right: var\(--space-2\)/)
   })
 })
 
@@ -1653,23 +1659,30 @@ describe('TimelineView on a non-Gregorian calendar', () => {
     })
   })
 
-  it('puts the calendar name on the arrow row, with the left arrows after it and smaller buttons', async () => {
+  it('puts the calendar name on the arrow row, the arrows over the track, with smaller buttons', async () => {
     const { wrapper } = await mountThirteen()
-    const name = wrapper.find('.tlv__calendar').element
-    expect(name.parentElement!.classList.contains('tlv__axis-head')).toBe(true)
-    expect(name.nextElementSibling!.classList.contains('tlv__nav')).toBe(true)
+    const head = wrapper.find('.tlv__axis-head')
+    expect(head.find('.tlv__head-name .tlv__calendar').exists()).toBe(true)
+    expect(head.findAll('.tlv__head-nav > .tlv__nav')).toHaveLength(2)
     const arrows = wrapper.findAll('.tlv__nav button')
     expect(arrows).toHaveLength(8)
     expect(arrows.every((b) => b.classes('nl-btn--xs'))).toBe(true)
   })
 
-  it('shows one block per calendar with its own footer count and name', async () => {
+  it('shows one block per calendar with its name, and a count only where there are events', async () => {
     await noErrors(async () => {
       const { wrapper } = await mountThirteen()
       expect(wrapper.findAll('.tlv__calendar').map((n) => n.text())).toEqual(['公曆 Gregorian', '十三月 Thirteen Moons'])
-      const [gregorian, lunar] = wrapper.findAll('.tlv__caption').map((n) => n.text())
-      expect(gregorian).toContain('0 事件 · 0 未排程')
-      expect(lunar).toContain('1 事件 · 0 未排程')
+      expect(wrapper.findAll('.tlv__caption').map((n) => n.text())).toEqual([expect.stringContaining('1 事件 · 0 未排程')])
+    })
+  })
+
+  it('folds a calendar that has neither lanes nor events of its own', async () => {
+    await noErrors(async () => {
+      vi.mocked(listLanes).mockResolvedValue([moonLane])
+      const { wrapper } = await mountThirteen()
+      expect(wrapper.find('.tlv__folded-block .tlv__calendar').text()).toBe('公曆 Gregorian')
+      expect(wrapper.findAll('.tlv__scroll .tlv__calendar').map((n) => n.text())).toEqual(['十三月 Thirteen Moons'])
     })
   })
 

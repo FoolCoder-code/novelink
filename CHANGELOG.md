@@ -6,6 +6,10 @@
 
 - **Timeline opening.** Without a view you moved to, a calendar opens centred on its busiest stretch of events, not on its first event. A story with old history now opens on its main events.
 - **Timeline labels.** A unit too short for its label, such as a five-day month on a custom calendar, keeps its line but no longer prints a label over the next one.
+- **Timeline gridlines.** Each gridline sits under its own label. Months and custom calendar units are not all the same length, and the lines used to drift away from their labels.
+- **Timeline layout.** Fold buttons, lane marks and calendar names share one left edge, and the arrows sit at the two edges of the track. The axis and each lane's name stay in view while a tall calendar scrolls, and a bar that starts left of the view keeps its title in view.
+- **Short events.** An event too short to hold its name is drawn as a thin bar, not as an empty box. Links between events run under the events, not across their names.
+- **Empty calendars.** A calendar with no lanes and no events of its own starts folded.
 
 ### Changed
 

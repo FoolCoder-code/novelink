@@ -18,7 +18,7 @@ import { sortEvents, type SortKey } from '@/timeline/list'
 import type { LaneAppearance } from '@/timeline/lane'
 import { originOf } from '@/timeline/origin'
 import { createSnapScale, DRAG_THRESHOLD_PX, scheduleDate, type Span } from '@/timeline/drag'
-import { clampStart, limitSpan, precisionOf, pxPerYear, rangeOf, stepStart, ticksPerYearOn, TICK_PX, unitName, type AxisSpan, type Scale } from '@/timeline/scale'
+import { clampStart, limitSpan, precisionOf, pxPerYear, rangeOf, stepStart, ticksPerYearOn, unitName, type AxisSpan, type Scale } from '@/timeline/scale'
 import { GREGORIAN } from '@/timeline/rulesetMath'
 import { NO_LANE, laneKeyOf } from '@/timeline/eventList'
 import { useDragController } from '@/timeline/useDragController'
@@ -109,7 +109,6 @@ const chipDragged = ref(false)
 
 const zoom = computed(() => props.zoom)
 const ruleset = computed(() => props.ruleset)
-const tickPx = computed(() => TICK_PX * zoom.value)
 const scale = computed({ get: () => props.scale, set: (next: Scale) => emit('update:scale', next) })
 const events = computed(() => props.events)
 const lanes = computed(() => props.lanes)
@@ -123,13 +122,23 @@ const layout = computed(() =>
 const axisSpan = computed<AxisSpan>(() => limitSpan(viewportPx.value / layout.value.pxPerYear))
 const windowStart = computed(() => layout.value.start)
 const trackTransform = computed(() => `translateX(${-(windowStart.value - layout.value.from) * layout.value.pxPerYear}px)`)
-/** Only the ticks near the window are drawn, since a day or hour axis holds far more ticks than fit, and only labels that fit. */
-const visibleTicks = computed(() => {
+/** Only the ticks near the window are drawn, since a day or hour axis holds far more ticks than fit. Each one draws its gridline. */
+const gridTicks = computed(() => {
   const edge = 1 / ticksPerYearOn(scale.value, ruleset.value)
   const lo = windowStart.value - edge
   const hi = windowStart.value + axisSpan.value.viewYears + edge
-  return roomyTicks(layout.value.ticks.filter((t) => t.position >= lo && t.position <= hi), layout.value.pxPerYear)
+  return layout.value.ticks.filter((t) => t.position >= lo && t.position <= hi)
 })
+/** The labels that fit before the next tick. */
+const visibleTicks = computed(() => roomyTicks(gridTicks.value, layout.value.pxPerYear))
+const tickLeft = (position: number) => `${(position - layout.value.from) * layout.value.pxPerYear}px`
+/** A bar that starts left of the view moves its title in to the view's edge, as far as the bar still has room for it. */
+function titleInset(item: PlacedEvent): string | undefined {
+  if (!item.event.event.end) return undefined
+  const viewLeft = (windowStart.value - layout.value.from) * layout.value.pxPerYear
+  const inset = Math.min(viewLeft - item.x, item.width - 80)
+  return inset > 0 ? `${inset + 10}px` : undefined
+}
 const unscheduledAll = computed(() => props.events.filter((e) => e.event.start === null))
 const unscheduled = computed(() => sortEvents(unscheduledAll.value, props.sort))
 /** Why the same-lane arrows are off, or '' when the selection on this calendar leaves them to the neighbours. */
@@ -251,8 +260,10 @@ const blockFolded = computed(
     manualFold.value.get(BLOCK_FOLD) ??
     (props.calendarName !== null &&
       props.draft === null &&
-      visibleLanes.value.some((lane) => lane.items.length > 0) &&
-      visibleLanes.value.every((lane) => autoFolded(lane) || lane.items.length === 0)),
+      // A calendar with no lanes and no events of its own only takes room beside the others.
+      ((props.lanes.length === 0 && props.events.length === 0) ||
+        (visibleLanes.value.some((lane) => lane.items.length > 0) &&
+          visibleLanes.value.every((lane) => autoFolded(lane) || lane.items.length === 0)))),
 )
 function toggleLane(lane: LaneLayout) {
   manualFold.value.set(laneKeyOf(lane.laneId, props.lanes), !laneFolded(lane))
@@ -429,6 +440,21 @@ function pick(item: EffectiveEvent) {
   revealEvent(item)
 }
 
+/** The axis row's height, which the sticky lane names stay under. */
+const axisRow = ref<HTMLElement | null>(null)
+const axisHeight = ref(0)
+let axisObserver: ResizeObserver | null = null
+watch(axisRow, (el) => {
+  axisObserver?.disconnect()
+  axisObserver = null
+  if (!el) return
+  axisHeight.value = el.offsetHeight
+  if (typeof ResizeObserver === 'undefined') return
+  axisObserver = new ResizeObserver(() => (axisHeight.value = el.offsetHeight))
+  axisObserver.observe(el)
+})
+onBeforeUnmount(() => axisObserver?.disconnect())
+
 let viewportObserver: ResizeObserver | null = null
 watch(viewportEl, (el) => {
   viewportObserver?.disconnect()
@@ -540,51 +566,55 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 
 <template>
   <div ref="root" :class="{ 'tlv--dragging': gestureActive }">
-    <div v-if="timeline && !blockFolded" class="nl-glass nl-glass--panel tlv__scroll">
-      <div class="tlv__row tlv__row--axis">
+    <div v-if="timeline && !blockFolded" class="nl-glass nl-glass--panel tlv__scroll" :style="{ '--tlv-axis-h': `${axisHeight}px` }">
+      <div ref="axisRow" class="tlv__row tlv__row--axis">
         <div class="tlv__axis-head">
-          <button
-            v-if="calendarName"
-            type="button"
-            class="nl-btn nl-btn--xs nl-btn--ghost tlv__fold"
-            aria-expanded="true"
-            :aria-label="label(`折疊 ${calendarName}`, `Fold ${calendarName}`)"
-            @click="toggleBlock"
-          ><ChevronDown :size="12" aria-hidden="true" /></button>
-          <p v-if="calendarName" class="tlv__calendar">{{ calendarName }}</p>
-          <div class="tlv__nav">
+          <div class="tlv__head-name">
             <button
+              v-if="calendarName"
               type="button"
-              class="nl-btn nl-btn--xs nl-btn--ghost"
-              :disabled="!nav.previous"
-              :aria-label="navLabels.previous"
-              :title="laneNavHint || navLabels.previous"
-              @click="nav.previous && pick(nav.previous)"
-            ><SkipBack :size="12" aria-hidden="true" /></button>
-            <button
-              type="button"
-              class="nl-btn nl-btn--xs nl-btn--ghost"
-              :disabled="!canScrollBy(-1)"
-              :aria-label="label(`往前 1 ${unitName(scale)[0]}`, `Back 1 ${unitName(scale)[1]}`)"
-              @click="scrollBy(-1)"
-            ><ChevronLeft :size="12" aria-hidden="true" /></button>
+              class="nl-btn nl-btn--xs nl-btn--ghost tlv__fold"
+              aria-expanded="true"
+              :aria-label="label(`折疊 ${calendarName}`, `Fold ${calendarName}`)"
+              @click="toggleBlock"
+            ><ChevronDown :size="12" aria-hidden="true" /></button>
+            <p v-if="calendarName" class="tlv__calendar">{{ calendarName }}</p>
           </div>
-          <div class="tlv__nav tlv__nav--end">
-            <button
-              type="button"
-              class="nl-btn nl-btn--xs nl-btn--ghost"
-              :disabled="!canScrollBy(1)"
-              :aria-label="label(`往後 1 ${unitName(scale)[0]}`, `Forward 1 ${unitName(scale)[1]}`)"
-              @click="scrollBy(1)"
-            ><ChevronRight :size="12" aria-hidden="true" /></button>
-            <button
-              type="button"
-              class="nl-btn nl-btn--xs nl-btn--ghost"
-              :disabled="!nav.next"
-              :aria-label="navLabels.next"
-              :title="laneNavHint || navLabels.next"
-              @click="nav.next && pick(nav.next)"
-            ><SkipForward :size="12" aria-hidden="true" /></button>
+          <div class="tlv__head-nav">
+            <div class="tlv__nav">
+              <button
+                type="button"
+                class="nl-btn nl-btn--xs nl-btn--ghost"
+                :disabled="!nav.previous"
+                :aria-label="navLabels.previous"
+                :title="laneNavHint || navLabels.previous"
+                @click="nav.previous && pick(nav.previous)"
+              ><SkipBack :size="12" aria-hidden="true" /></button>
+              <button
+                type="button"
+                class="nl-btn nl-btn--xs nl-btn--ghost"
+                :disabled="!canScrollBy(-1)"
+                :aria-label="label(`往前 1 ${unitName(scale)[0]}`, `Back 1 ${unitName(scale)[1]}`)"
+                @click="scrollBy(-1)"
+              ><ChevronLeft :size="12" aria-hidden="true" /></button>
+            </div>
+            <div class="tlv__nav">
+              <button
+                type="button"
+                class="nl-btn nl-btn--xs nl-btn--ghost"
+                :disabled="!canScrollBy(1)"
+                :aria-label="label(`往後 1 ${unitName(scale)[0]}`, `Forward 1 ${unitName(scale)[1]}`)"
+                @click="scrollBy(1)"
+              ><ChevronRight :size="12" aria-hidden="true" /></button>
+              <button
+                type="button"
+                class="nl-btn nl-btn--xs nl-btn--ghost"
+                :disabled="!nav.next"
+                :aria-label="navLabels.next"
+                :title="laneNavHint || navLabels.next"
+                @click="nav.next && pick(nav.next)"
+              ><SkipForward :size="12" aria-hidden="true" /></button>
+            </div>
           </div>
         </div>
         <div class="tlv__name" aria-hidden="true" />
@@ -595,7 +625,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
               v-for="t in visibleTicks"
               :key="t.label"
               class="tlv__tick"
-              :style="{ left: `${(t.position - layout.from) * layout.pxPerYear}px` }"
+              :style="{ left: tickLeft(t.position) }"
             >{{ t.label }}</span>
           </div>
         </div>
@@ -622,12 +652,13 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
             class="tlv__track"
             :data-lane-key="laneKeyOf(lane.laneId, lanes)"
             :class="{ 'tlv__track--target': isDragTarget(lane.laneId) }"
-            :style="{ width: `${layout.width}px`, height: `${railHeight(lane) + 8}px`, backgroundSize: `${tickPx}px 100%`, transform: trackTransform }"
+            :style="{ width: `${layout.width}px`, height: `${railHeight(lane) + 8}px`, transform: trackTransform }"
             @pointerdown="onTrackDown($event, lane.laneId)"
             @pointermove="onTrackMove"
             @pointerup="onTrackUp"
             @pointercancel="gesture = null"
           >
+            <span v-for="t in gridTicks" :key="t.label" class="tlv__line" :style="{ left: tickLeft(t.position) }" aria-hidden="true" />
             <div
               v-if="ghost && ghost.laneId === lane.laneId"
               class="tlv__ghost"
@@ -657,6 +688,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
                 left: `${item.x}px`,
                 top: `${lane.rowTops[item.row]! + 4}px`,
                 width: item.event.event.end ? `${item.width}px` : undefined,
+                paddingLeft: titleInset(item),
               }"
               :aria-pressed="item.event.event.id === selectedId"
               :data-event-id="item.event.event.id"
@@ -716,7 +748,6 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
             :aria-label="label('預覽在右側', 'Preview on the right')"
           ><ChevronRight :size="14" aria-hidden="true" /></span>
         </div>
-        <div class="tlv__pad" aria-hidden="true" />
       </div>
       <TimelineLinkLayer :links="links.links" :dragging-id="drag?.moved ? drag.eventId : null" />
     </div>
@@ -757,7 +788,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
       </ul>
     </section>
 
-    <p class="tlv__caption">{{ caption }}</p>
+    <p v-if="events.length > 0" class="tlv__caption">{{ caption }}</p>
     <div
       v-if="dragTip && drag"
       class="tlv__drag-tip"
@@ -770,24 +801,42 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 <style scoped>
 .tlv__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .tlv__scroll { position: relative; min-width: 0; border-radius: var(--radius-lg); }
-.tlv__row { display: grid; grid-template-columns: 160px minmax(0, 1fr) 96px; align-items: stretch; border-bottom: 1px solid var(--border); }
+.tlv__row { display: grid; grid-template-columns: 160px minmax(0, 1fr); align-items: stretch; border-bottom: 1px solid var(--border); }
 .tlv__viewport { position: relative; min-width: 0; overflow: hidden; }
 .tlv__nav { display: flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface-0); }
 .tlv__fold { flex: none; }
-.tlv__name .tlv__fold { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); }
-.tlv__lane { display: flex; align-items: center; justify-content: center; gap: 6px; max-width: 100%; min-width: 0; }
+/* Fold, mark and name keep one left edge in every row; the fold button centres on the first event row. */
+.tlv__name .tlv__fold, .tlv__head-name .tlv__fold { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); }
+.tlv__name .tlv__fold { top: 6px; transform: none; }
+.tlv__lane { display: flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; }
 .tlv__lane-text { flex: 0 1 auto; }
-.tlv__folded { margin: 0; align-self: center; color: var(--ink-muted); font-size: 12px; }
-.tlv__folded-block { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); }
-.tlv__row--folded { min-height: 44px; }
-.tlv__nav:not(.tlv__nav--end) { margin-left: var(--space-3); }
-.tlv__nav--end { margin-left: auto; margin-right: var(--space-3); }
-.tlv__axis-head { grid-row: 1; grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-2); padding-bottom: var(--space-2); }
+.tlv__folded { margin: 0; align-self: start; padding-top: 9px; color: var(--ink-muted); font-size: 12px; line-height: 18px; }
+.tlv__folded-block { position: relative; display: flex; align-items: center; gap: var(--space-2); min-height: 40px; padding-left: 33px; }
+.tlv__folded-block .tlv__fold { position: absolute; left: 5px; top: 50%; transform: translateY(-50%); }
+.tlv__row--folded { min-height: 36px; }
+/* The header shares the rows' columns: the calendar name over the lane names, the arrows at the two edges of the track. */
+.tlv__axis-head { grid-row: 1; grid-column: 1 / -1; display: grid; grid-template-columns: 160px minmax(0, 1fr); align-items: center; padding: var(--space-2) 0; }
+.tlv__head-name { position: relative; display: flex; align-items: center; min-width: 0; min-height: 30px; padding-left: 32px; }
+.tlv__head-name .tlv__calendar { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tlv__head-nav { display: flex; align-items: center; justify-content: space-between; padding-right: var(--space-2); }
 .tlv__row--axis > .tlv__viewport { grid-row: 2; grid-column: 2; }
-.tlv__row--axis { border-bottom-color: var(--border-strong); }
-.tlv__name { position: relative; display: flex; align-items: center; justify-content: center; padding: 0 28px; color: var(--ink); font-size: 13px; line-height: 18px; }
-.tlv__track { position: relative; background-image: linear-gradient(to right, var(--border) 1px, transparent 1px); background-size: 120px 100%; }
-.tlv__track--axis { height: 28px; background-image: none; }
+/* The axis stays in view over a tall calendar, and each lane's name stays under it while its lane scrolls.
+   The page pads its scroller by --space-3, so the axis sticks that far up to meet the scroller's top edge. */
+.tlv__row--axis {
+  position: sticky;
+  top: calc(-1 * var(--space-3));
+  z-index: 3;
+  border-bottom-color: var(--border-strong);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: color-mix(in srgb, var(--surface-2) var(--glass-bg-over-text), transparent);
+  -webkit-backdrop-filter: blur(var(--glass-blur-panel));
+  backdrop-filter: blur(var(--glass-blur-panel));
+}
+.tlv__name { position: sticky; top: calc(var(--tlv-axis-h, 0px) - var(--space-3)); z-index: 2; align-self: start; display: flex; align-items: center; min-width: 0; padding: 9px 8px 9px 32px; color: var(--ink); font-size: 13px; line-height: 18px; }
+.tlv__track { position: relative; }
+.tlv__track--axis { height: 28px; }
+/* One line per tick, at the tick's own place: months and custom calendar units are not all the same width. */
+.tlv__line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border); pointer-events: none; }
 .tlv__tick { position: absolute; top: 6px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tlv__ev { position: absolute; display: flex; align-items: center; gap: 6px; max-width: 100%; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; cursor: grab; }
 .tlv__ev--ghosted { opacity: 0.4; }
@@ -825,8 +874,9 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__ev--point .tlv__text { position: absolute; top: 0; left: calc(100% + 8px); max-width: none; color: var(--ink); font-size: 12px; line-height: 28px; white-space: nowrap; overflow: visible; }
 .tlv__ev--point .tlv__origin, .tlv__ev--short .tlv__origin { position: absolute; top: -4px; right: -6px; }
 .tlv__ev { z-index: 1; }
-/* A bar too short for its name keeps only the bar; the name sits just past its right end. */
-.tlv__ev--short { padding: 0; justify-content: center; overflow: visible; }
+/* A bar too short for its name keeps only the bar, drawn thin so it never reads as a checkbox; the name sits past its end. */
+.tlv__ev--short { padding: 0; justify-content: center; overflow: visible; border-color: transparent; background: transparent; box-shadow: none; }
+.tlv__ev--short::before { content: ''; position: absolute; inset: 9px 0; border: 1px solid var(--accent-text); border-radius: var(--radius-full); background: var(--accent-tint); }
 .tlv__ev--short .tlv__text { position: absolute; top: 0; left: calc(100% + 8px); max-width: none; overflow: visible; line-height: 26px; }
 .tlv__text { overflow: hidden; text-overflow: ellipsis; }
 .tlv__origin { color: var(--accent-text); }
@@ -839,7 +889,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__tray-list .nl-tag { touch-action: none; }
 .tlv__tray-list .nl-tag[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .tlv__calendar { margin: 0; color: var(--ink); font-size: 14px; font-weight: 600; line-height: 24px; }
-.tlv__caption { margin: var(--space-3) 0 0; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
+.tlv__caption { margin: var(--space-2) 0 var(--space-4); color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
 .nl-btn:focus-visible, .nl-tag:focus-visible, .tlv__ev:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   .tlv__ev, .tlv__handle, .nl-btn { transition: none; }

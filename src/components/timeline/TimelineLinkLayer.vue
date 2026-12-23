@@ -81,6 +81,7 @@ watch(() => [props.links, props.draggingId], refresh, { flush: 'post' })
 </template>
 
 <style scoped>
-.tll { position: absolute; top: 0; left: 0; z-index: 1; overflow: hidden; pointer-events: none; }
+/* Under the lanes, so an event's bar covers a link that reaches it and its name sits on top of the line. */
+.tll { position: absolute; top: 0; left: 0; z-index: -1; overflow: hidden; pointer-events: none; }
 .tll__link { fill: none; stroke: var(--accent); stroke-width: 1.5px; }
 </style>
