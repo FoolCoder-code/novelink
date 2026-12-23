@@ -384,12 +384,16 @@ function onFoldMenuDismiss(returnFocus: boolean) {
 }
 const lockedSuffix = (key: string) => (locks.value[key] ? label('（已鎖定）', ' (locked)') : '')
 
+// A click on a locked button turns it the other way and keeps it locked there.
 function toggleLane(lane: LaneLayout) {
   if (afterMiddle()) return
+  const key = laneLockKey(lane)
+  if (locks.value[key]) return setLock(key, laneFolded(lane) ? 'open' : 'closed')
   manualFold.value.set(laneKeyOf(lane.laneId, props.lanes), !laneFolded(lane))
 }
 function toggleBlock() {
   if (afterMiddle()) return
+  if (locks.value[blockLockKey.value]) return setLock(blockLockKey.value, blockFolded.value ? 'open' : 'closed')
   manualFold.value.set(BLOCK_FOLD, !blockFolded.value)
 }
 // Choosing an event opens whatever holds it.
@@ -959,7 +963,8 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv--still .tlv__chev { transition: none; }
 /* A locked fold state shows a small lock on its button. */
 .tlv__fold { position: relative; }
-.tlv__lock { position: absolute; right: 1px; bottom: 1px; color: var(--accent-text); }
+/* Left of the chevron glyph, clear of the lane mark; .nl-btn svg would make it 16px. */
+.tlv__fold .tlv__lock { position: absolute; left: 2px; top: 50%; width: 9px; height: 9px; stroke-width: 2; transform: translateY(-50%); color: var(--accent-text); }
 /* The folded note and the lane's track share one cell, so one shrinks while the other grows. */
 .tlv__cell { grid-row: 1; grid-column: 2; overflow: hidden; }
 /* Fold, mark and name keep one left edge in every row; the fold button centres on the first event row. */

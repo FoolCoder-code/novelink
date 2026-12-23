@@ -61,6 +61,16 @@ describe('TimelineLinkLayer', () => {
     ])
   })
 
+  it('starts a link from the end of a point after its name, not across it', async () => {
+    const point = chip('a', '150,20,170,40')
+    const name = document.createElement('span')
+    name.className = 'tlv__text'
+    name.setAttribute('data-box', '176,24,200,36')
+    point.append(name)
+    const wrapper = await mountLayer([link], null, [point, chip('b', '300,120,360,140')])
+    expect(wrapper.find('.tll__link').attributes('d')).toMatch(/^M 100 30 /)
+  })
+
   it('sizes itself to the viewport so nothing draws outside it', async () => {
     const wrapper = await mountLayer([link], null, [chip('a', '150,20,200,40'), chip('b', '300,120,360,140')])
     expect(wrapper.element.style.width).toBe('400px')

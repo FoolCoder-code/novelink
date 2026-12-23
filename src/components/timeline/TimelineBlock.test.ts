@@ -590,5 +590,39 @@ describe('TimelineBlock', () => {
       expect(laneFold(again).attributes('aria-expanded')).toBe('false')
       again.unmount()
     })
+
+    it('turns a locked lane the other way on a click and keeps it locked there', async () => {
+      const wrapper = mountBlock()
+      await laneFold(wrapper).trigger('contextmenu', { clientX: 20, clientY: 30 })
+      document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')[1]!.click()
+      await nextTick()
+      await laneFold(wrapper).trigger('click')
+      expect(laneFold(wrapper).attributes('aria-expanded')).toBe('false')
+      expect(JSON.parse(localStorage.getItem('novelink.timelineFoldLocks.p1')!)).toEqual({ 'gregorian:l1': 'closed' })
+      // Back to automatic, the lane shows its automatic state again.
+      await laneFold(wrapper).trigger('contextmenu', { clientX: 20, clientY: 30 })
+      document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')[0]!.click()
+      await nextTick()
+      expect(laneFold(wrapper).attributes('aria-expanded')).toBe('true')
+      wrapper.unmount()
+    })
+
+    it('opens the menu on a folded calendar and keeps the calendar open once chosen', async () => {
+      const wrapper = mountBlock({ calendarName: 'Lunar' })
+      await wrapper.find('.tlv__head-name .tlv__fold').trigger('click')
+      const folded = wrapper.find('.tlv__folded-block .tlv__fold')
+      await folded.trigger('contextmenu', { clientX: 20, clientY: 30 })
+      const items = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
+      expect(items).toHaveLength(3)
+      items[1]!.click()
+      await nextTick()
+      expect(wrapper.find('.tlv__folded-block').exists()).toBe(false)
+      expect(wrapper.find('.tlv__head-name .tlv__fold .tlv__lock').exists()).toBe(true)
+      // A middle press on the open calendar's button unlocks it.
+      await wrapper.find('.tlv__head-name .tlv__fold').trigger('mousedown', { button: 1 })
+      expect(wrapper.find('.tlv__head-name .tlv__fold .tlv__lock').exists()).toBe(false)
+      expect(JSON.parse(localStorage.getItem('novelink.timelineFoldLocks.p1')!)).toEqual({})
+      wrapper.unmount()
+    })
   })
 })
