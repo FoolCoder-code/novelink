@@ -6,6 +6,7 @@
 
 - **Timeline opening.** Without a view you moved to, a calendar opens centred on its busiest stretch of events, not on its first event. A story with old history now opens on its main events.
 - **Timeline labels.** A unit too short for its label, such as a five-day month on a custom calendar, keeps its line but no longer prints a label over the next one.
+- **Skip buttons.** With nothing selected, the buttons for the nearest event off screen bring it into view and mark it for a moment, without opening the side panel. With an event selected, they still step through its lane and keep the panel open.
 - **Timeline gridlines.** Each gridline sits under its own label. Months and custom calendar units are not all the same length, and the lines used to drift away from their labels.
 - **Timeline layout.** Fold buttons, lane marks and calendar names share one left edge, and the arrows sit at the two edges of the track. The axis and each lane's name stay in view while a tall calendar scrolls, and a bar that starts left of the view keeps its title in view.
 - **Short events.** An event shorter than a marker at the current scale is drawn as a point, and its start and end cannot be dragged there; zoom in, or use Alt+Shift+arrow keys, to change them. Links between events run under the events, and a link from a point starts after its name, not across it.
@@ -14,8 +15,9 @@
 
 ### Added
 
+- **Sideways scrolling.** Shift and the mouse wheel move the timeline left and right.
 - **Timeline motion.** The timeline slides to where you move it, and lanes and calendars fold and unfold in height, so you can see where things went. Turn it off in Global settings → Appearance → Interface → Motion; it is always off when the system asks for reduced motion.
-- **Fold locks.** Middle-click a lane's or a calendar's fold button to keep it as it is, open or folded, over scale changes and restarts; middle-click again to unlock. Right-click it (or press the Menu key) to choose: fold automatically, keep open, or keep folded. A click on a locked button turns it the other way and keeps it locked there. A small lock marks a locked button. Locks are kept per project.
+- **Fold locks.** Middle-click a lane's or a calendar's fold button to keep it as it is, open or folded, over scale changes and restarts; middle-click again to unlock. Right-click it (or press the Menu key) to choose: fold automatically, keep open, or keep folded. A click on a locked button turns it the other way and keeps it locked there. A locked button shows a lock in place of its arrow. Locks are kept per project.
 
 ### Changed
 

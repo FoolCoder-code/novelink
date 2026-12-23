@@ -214,6 +214,8 @@ const {
 })
 // Motion. The view slides to a new place and lanes fold and unfold in height, so it shows where things went.
 const SLIDE_MS = 260
+/** How long a skip button marks the event it brought into view. */
+const FOUND_MS = 1200
 const FOLD_MS = 220
 /** Even in and out, so a fold is seen shrinking rather than snapping shut. */
 const EASE_FOLD = 'cubic-bezier(0.4, 0, 0.2, 1)'
@@ -536,6 +538,17 @@ function scrollBy(units: number) {
   emit('update:viewStart', stepStart(windowStart.value, units, scale.value, axisSpan.value, ruleset.value))
 }
 
+/** Shift+wheel pans the view sideways. Engines differ on whether Shift turns deltaY into deltaX, so either counts. */
+function onWheel(event: WheelEvent) {
+  if (!event.shiftKey) return
+  const delta = event.deltaX || event.deltaY
+  if (!delta) return
+  event.preventDefault()
+  const px = delta * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewportPx.value : 1)
+  const start = clampStart(windowStart.value + px / layout.value.pxPerYear, axisSpan.value)
+  if (start !== windowStart.value) emit('update:viewStart', start)
+}
+
 function canScrollBy(units: number): boolean {
   return stepStart(windowStart.value, units, scale.value, axisSpan.value, ruleset.value) !== windowStart.value
 }
@@ -562,10 +575,25 @@ function revealLane(laneId: string | null) {
   })
 }
 
+/**
+ * The skip buttons. With a selection they step to the next event on its lane and select it, so the side panel
+ * stays open. With none they only bring the nearest event off screen into view and mark it, and open no panel.
+ */
+const found = ref<string | null>(null)
+let foundTimer = 0
 function pick(item: EffectiveEvent) {
-  emit('select', item)
   revealEvent(item)
+  if (props.hasSelection) {
+    emit('select', item)
+    return
+  }
+  manualFold.value.set(laneKeyOf(item.event.laneId, props.lanes), false)
+  revealLane(item.event.laneId)
+  found.value = item.event.id
+  window.clearTimeout(foundTimer)
+  foundTimer = window.setTimeout(() => (found.value = null), FOUND_MS)
 }
+onBeforeUnmount(() => window.clearTimeout(foundTimer))
 
 /** The axis row's height, which the sticky lane names stay under. */
 const axisRow = ref<HTMLElement | null>(null)
@@ -694,7 +722,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 <template>
   <div ref="root" :class="{ 'tlv--dragging': gestureActive, 'tlv--still': !settings.timelineMotion }">
     <Transition :css="false" mode="out-in" @enter="growIn" @leave="shrinkOut">
-    <div v-if="timeline && !blockFolded" key="open" class="nl-glass nl-glass--panel tlv__scroll" :style="{ '--tlv-axis-h': `${axisHeight}px`, '--tlv-inset': `${rowInset(timelineLayout.rowPitch)}px` }">
+    <div v-if="timeline && !blockFolded" key="open" class="nl-glass nl-glass--panel tlv__scroll" @wheel="onWheel" :style="{ '--tlv-axis-h': `${axisHeight}px`, '--tlv-inset': `${rowInset(timelineLayout.rowPitch)}px` }">
       <div ref="axisRow" class="tlv__row tlv__row--axis">
         <div class="tlv__axis-head">
           <div class="tlv__head-name">
@@ -708,7 +736,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
               @mousedown.middle.prevent="onFoldAux($event, blockLockKey, false)"
               @contextmenu="openFoldMenu($event, blockLockKey)"
               @keydown="onFoldKey($event, blockLockKey)"
-            ><ChevronRight :size="12" class="tlv__chev is-open" aria-hidden="true" /><Lock v-if="locks[blockLockKey]" :size="8" class="tlv__lock" aria-hidden="true" /></button>
+            ><Lock v-if="locks[blockLockKey]" :size="12" class="tlv__lock" aria-hidden="true" /><ChevronRight v-else :size="12" class="tlv__chev is-open" aria-hidden="true" /></button>
             <p v-if="calendarName" class="tlv__calendar">{{ calendarName }}</p>
           </div>
           <div class="tlv__head-nav">
@@ -773,7 +801,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
             @mousedown.middle.prevent="onFoldAux($event, laneLockKey(lane), laneFolded(lane))"
             @contextmenu="openFoldMenu($event, laneLockKey(lane))"
             @keydown="onFoldKey($event, laneLockKey(lane))"
-          ><ChevronRight :size="12" class="tlv__chev" :class="{ 'is-open': !laneFolded(lane) }" aria-hidden="true" /><Lock v-if="locks[laneLockKey(lane)]" :size="8" class="tlv__lock" aria-hidden="true" /></button>
+          ><Lock v-if="locks[laneLockKey(lane)]" :size="12" class="tlv__lock" aria-hidden="true" /><ChevronRight v-else :size="12" class="tlv__chev" :class="{ 'is-open': !laneFolded(lane) }" aria-hidden="true" /></button>
           <span class="tlv__lane" @pointerenter="nameRun = lane.laneId ?? ''" @pointerleave="nameRun = null">
             <LaneMark :lane="laneAppearanceOf(lane.laneId)" />
             <MarqueeText class="tlv__lane-text" :run="nameRun === (lane.laneId ?? '')">{{ laneName(lane.laneId) }}</MarqueeText>
@@ -818,6 +846,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
                 'tlv__ev--ghosted': isDragging(item.event.event.id) || isShadowed(item.event.event.id),
                 'tlv__ev--moved': links.moved.includes(item.event.event.id),
                 'tlv__ev--blocked': links.blocked.includes(item.event.event.id),
+                'tlv__ev--found': found === item.event.event.id,
               }"
               :style="{
                 left: `${item.x}px`,
@@ -901,7 +930,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
         @mousedown.middle.prevent="onFoldAux($event, blockLockKey, true)"
         @contextmenu="openFoldMenu($event, blockLockKey)"
         @keydown="onFoldKey($event, blockLockKey)"
-      ><ChevronRight :size="12" class="tlv__chev" aria-hidden="true" /><Lock v-if="locks[blockLockKey]" :size="8" class="tlv__lock" aria-hidden="true" /></button>
+      ><Lock v-if="locks[blockLockKey]" :size="12" class="tlv__lock" aria-hidden="true" /><ChevronRight v-else :size="12" class="tlv__chev" aria-hidden="true" /></button>
       <p class="tlv__calendar">{{ calendarName }}</p>
       <span v-if="timeline" class="tlv__folded">{{ label(`已折疊 · ${events.length} 個事件`, `Folded · ${events.length} events`) }}</span>
     </div>
@@ -961,10 +990,8 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__chev { transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1); }
 .tlv__chev.is-open { transform: rotate(90deg); }
 .tlv--still .tlv__chev { transition: none; }
-/* A locked fold state shows a small lock on its button. */
-.tlv__fold { position: relative; }
-/* Left of the chevron glyph, clear of the lane mark; .nl-btn svg would make it 16px. */
-.tlv__fold .tlv__lock { position: absolute; left: 2px; top: 50%; width: 9px; height: 9px; stroke-width: 2; transform: translateY(-50%); color: var(--accent-text); }
+/* A locked fold state shows a lock in place of the chevron. */
+.tlv__fold .tlv__lock { color: var(--accent-text); }
 /* The folded note and the lane's track share one cell, so one shrinks while the other grows. */
 .tlv__cell { grid-row: 1; grid-column: 2; overflow: hidden; }
 /* Fold, mark and name keep one left edge in every row; the fold button centres on the first event row. */
@@ -1003,6 +1030,10 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__ev--ghosted { opacity: 0.4; }
 @media (prefers-reduced-motion: no-preference) { .tlv__ev--moved { outline: 2px solid var(--accent); outline-offset: 2px; } }
 .tlv__ev--blocked { outline: 2px solid var(--danger); outline-offset: 2px; }
+/* The event a skip button brought into view, marked for a moment instead of selected. */
+.tlv__ev--found { outline: 2px solid var(--focus-ring); outline-offset: 2px; animation: tlv-found 1.2s ease-out both; }
+@keyframes tlv-found { 0%, 60% { outline-color: var(--focus-ring); } 100% { outline-color: transparent; } }
+@media (prefers-reduced-motion: reduce) { .tlv__ev--found { animation: none; } }
 .tlv__handle { position: absolute; top: 0; bottom: 0; z-index: 1; display: flex; align-items: center; justify-content: center; width: 8px; cursor: ew-resize; opacity: 0; }
 .tlv__handle--start { left: 0; }
 .tlv__handle--end { right: 0; }

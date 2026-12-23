@@ -128,16 +128,26 @@ describe('TimelineBlock', () => {
       wrapper.unmount()
     })
 
-    it('with nothing selected, the skip buttons pick the nearest event off screen on each side, on any lane', async () => {
+    it('with nothing selected, the skip buttons bring the nearest event off screen into view and mark it, without selecting it', async () => {
       const mid: EventDate = { year: 2200, month: 1, day: 1, hour: null }
       const wrapper = await mountFar({ events: [ev('a', 'Left', day, 'l1'), ev('b', 'Right', far, 'l2'), ev('m', 'Mid', mid, 'l1')], viewStart: 2150 })
       const buttons = wrapper.findAll('.tlv__nav button')
       const previous = buttons.find((b) => b.attributes('aria-label')?.includes('左側'))!
-      const next = buttons.find((b) => b.attributes('aria-label')?.includes('右側'))!
+      expect(buttons.find((b) => b.attributes('aria-label')?.includes('右側'))!.attributes('disabled')).toBeUndefined()
       expect(previous.attributes('disabled')).toBeUndefined()
       await previous.trigger('click')
-      await next.trigger('click')
-      expect(wrapper.emitted('select')!.map((e) => (e[0] as EffectiveEvent).event.id)).toEqual(['a', 'm'])
+      expect(wrapper.emitted('select')).toBeUndefined()
+      expect(wrapper.emitted('update:viewStart')).toHaveLength(1)
+      await wrapper.setProps({ viewStart: wrapper.emitted('update:viewStart')![0]![0] as number })
+      expect(wrapper.find('[data-event-id="a"]').classes()).toContain('tlv__ev--found')
+      wrapper.unmount()
+    })
+
+    it('with a selection, the skip buttons select the next event on its lane, so the side panel stays open', async () => {
+      const left = ev('a', 'Left', day, 'l1')
+      const wrapper = await mountFar({ events: [left, ev('m', 'Mid', far, 'l1')], hasSelection: true, selectedId: 'm', neighbors: { previous: left, next: null } })
+      await wrapper.findAll('.tlv__nav button').find((b) => b.attributes('aria-label')?.includes('上一個'))!.trigger('click')
+      expect(wrapper.emitted('select')!.map((e) => (e[0] as EffectiveEvent).event.id)).toEqual(['a'])
       wrapper.unmount()
     })
 
@@ -559,6 +569,7 @@ describe('TimelineBlock', () => {
       const wrapper = mountBlock()
       await laneFold(wrapper).trigger('mousedown', { button: 1 })
       expect(laneFold(wrapper).find('.tlv__lock').exists()).toBe(true)
+      expect(laneFold(wrapper).find('.tlv__chev').exists()).toBe(false)
       expect(laneFold(wrapper).attributes('aria-label')).toContain('已鎖定')
       expect(JSON.parse(localStorage.getItem('novelink.timelineFoldLocks.p1')!)).toEqual({ 'gregorian:l1': 'open' })
       // A click that follows the middle press at once is not a fold.
@@ -622,6 +633,24 @@ describe('TimelineBlock', () => {
       await wrapper.find('.tlv__head-name .tlv__fold').trigger('mousedown', { button: 1 })
       expect(wrapper.find('.tlv__head-name .tlv__fold .tlv__lock').exists()).toBe(false)
       expect(JSON.parse(localStorage.getItem('novelink.timelineFoldLocks.p1')!)).toEqual({})
+      wrapper.unmount()
+    })
+  })
+
+  describe('shift and wheel', () => {
+    it('pans the view sideways by the wheel distance, and leaves a plain wheel to scroll', async () => {
+      const wrapper = mountBlock({ viewStart: 2024 })
+      const scroll = wrapper.find('.tlv__scroll')
+      const px = pxPerYear('year', GREGORIAN)
+      const plain = new WheelEvent('wheel', { deltaY: 100, cancelable: true, bubbles: true })
+      scroll.element.dispatchEvent(plain)
+      expect(plain.defaultPrevented).toBe(false)
+      const shifted = new WheelEvent('wheel', { deltaY: px, shiftKey: true, cancelable: true, bubbles: true })
+      scroll.element.dispatchEvent(shifted)
+      expect(shifted.defaultPrevented).toBe(true)
+      const sideways = new WheelEvent('wheel', { deltaX: -px, shiftKey: true, cancelable: true, bubbles: true })
+      scroll.element.dispatchEvent(sideways)
+      expect(wrapper.emitted('update:viewStart')!.map((e) => e[0])).toEqual([2025, 2023])
       wrapper.unmount()
     })
   })
