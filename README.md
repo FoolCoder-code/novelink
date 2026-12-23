@@ -45,3 +45,7 @@ pnpm tauri dev
 - `src/` Vue app (components, router, stores, views)
 - `src-tauri/` Rust shell
 - `.github/workflows/release.yml` builds, signs and drafts a release for each version tag
+
+## License
+
+Novelink is free software under the [GNU General Public License v3.0 or later](LICENSE). You may use, change and share it, and anything you share that is built from it must stay under the same license. The bundled fonts keep their own licenses (SIL Open Font License), next to them in `src/assets/fonts/`.
