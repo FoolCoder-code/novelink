@@ -152,7 +152,8 @@ describe('TimelineBlock', () => {
 
     it('sizes a lane by the rows its events in reach need, not by the rows it has far away', async () => {
       const events = [ev('a', 'Near', day, 'l1'), ev('x', 'X', far, 'l1'), ev('y', 'Y', far, 'l1'), ev('z', 'Z', far, 'l1')]
-      const wrapper = await mountFar({ events, lanes: [lane] })
+      // The three far events are the densest place, so the view is put at the near one on purpose.
+      const wrapper = await mountFar({ events, lanes: [lane], viewStart: 2023 })
       expect(wrapper.find('[data-lane-key="l1"]').attributes('style')).toContain('height: 74px')
       wrapper.unmount()
     })

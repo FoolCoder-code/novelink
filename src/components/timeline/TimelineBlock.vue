@@ -13,7 +13,7 @@ import { labelNow, useLabel } from '@/i18n/label'
 import { formatDate, ordinal } from '@/timeline/date'
 import { dateDraft, toInput, type EventDraft } from '@/timeline/draft'
 import { DRAFT_ID, ghostSpan } from '@/timeline/ghost'
-import { buildLayout, emptyLane, nameFits, RANGE_BLOCK_PX, type LaneLayout, type PlacedEvent } from '@/timeline/layout'
+import { buildLayout, emptyLane, nameFits, RANGE_BLOCK_PX, roomyTicks, type LaneLayout, type PlacedEvent } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
 import type { LaneAppearance } from '@/timeline/lane'
 import { originOf } from '@/timeline/origin'
@@ -123,12 +123,12 @@ const layout = computed(() =>
 const axisSpan = computed<AxisSpan>(() => limitSpan(viewportPx.value / layout.value.pxPerYear))
 const windowStart = computed(() => layout.value.start)
 const trackTransform = computed(() => `translateX(${-(windowStart.value - layout.value.from) * layout.value.pxPerYear}px)`)
-/** Only the ticks near the window are drawn, since a day or hour axis holds far more ticks than fit. */
+/** Only the ticks near the window are drawn, since a day or hour axis holds far more ticks than fit, and only labels that fit. */
 const visibleTicks = computed(() => {
   const edge = 1 / ticksPerYearOn(scale.value, ruleset.value)
   const lo = windowStart.value - edge
   const hi = windowStart.value + axisSpan.value.viewYears + edge
-  return layout.value.ticks.filter((t) => t.position >= lo && t.position <= hi)
+  return roomyTicks(layout.value.ticks.filter((t) => t.position >= lo && t.position <= hi), layout.value.pxPerYear)
 })
 const unscheduledAll = computed(() => props.events.filter((e) => e.event.start === null))
 const unscheduled = computed(() => sortEvents(unscheduledAll.value, props.sort))

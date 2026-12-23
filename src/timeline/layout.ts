@@ -66,7 +66,7 @@ export interface TimelineLayout {
   lanes: LaneLayout[]
 }
 
-/** The visible window: its left edge (null opens at the first event) and its width in years. */
+/** The visible window: its left edge (null opens where the events are densest) and its width in years. */
 export interface TickWindow {
   start: number | null
   years: number
@@ -93,7 +93,8 @@ export function buildLayout(
   const extremes = scheduled.flatMap((e) => dateSpan(e.event.start, e.event.end, ruleset))
   const eventFrom = extremes.length ? Math.floor(Math.min(...extremes)) - 1 : null
   const eventTo = extremes.length ? Math.ceil(Math.max(...extremes)) + 1 : null
-  const start = clampStart(window?.start ?? eventFrom ?? 0, limitSpan(window?.years ?? 0))
+  const starts = scheduled.map((e) => ordinal(e.event.start!, ruleset))
+  const start = clampStart(window?.start ?? densestStart(starts, window?.years ?? 0) ?? eventFrom ?? 0, limitSpan(window?.years ?? 0))
   const from = window ? Math.floor(start) : (eventFrom ?? 0)
   const to = window ? Math.ceil(start + window.years) + 1 : (eventTo ?? 1)
 
@@ -116,6 +117,35 @@ export function buildLayout(
 
   const ticks = window ? windowTicks(start, window.years, scale, ruleset) : ticksBetween(from, to, scale, ruleset)
   return { from, to, start, eventFrom, eventTo, pxPerYear: px, width: (to - from) * px, ticks, lanes: laneLayouts }
+}
+
+/**
+ * A window `years` wide centred on the first stretch half that wide that holds the most event starts. A story often starts
+ * with some history long before its main events, and the view should open on the events, the busiest in the middle.
+ */
+export function densestStart(starts: number[], years: number): number | null {
+  if (starts.length === 0 || years <= 0) return null
+  const sorted = [...starts].sort((a, b) => a - b)
+  const reach = years / 2
+  let best = 0
+  let most = 0
+  for (let i = 0, j = 0; i < sorted.length; i++) {
+    while (j < sorted.length && sorted[j]! < sorted[i]! + reach) j++
+    if (j - i > most) [best, most] = [i, j - i]
+  }
+  return (sorted[best]! + sorted[best + most - 1]!) / 2 - years / 2
+}
+
+/** Mono 11px: the width of one character and the gap kept after a label. */
+const LABEL_CHAR_PX = 7
+const LABEL_GAP_PX = 8
+
+/** Ticks whose label fits before the next tick. A short unit, such as a five-day month, keeps its line but not its label. */
+export function roomyTicks(ticks: TimelineTick[], pxPerYear: number): TimelineTick[] {
+  return ticks.filter((t, i) => {
+    const next = ticks[i + 1]
+    return !next || (next.position - t.position) * pxPerYear >= t.label.length * LABEL_CHAR_PX + LABEL_GAP_PX
+  })
 }
 
 function windowTicks(start: number, years: number, scale: Scale, ruleset: Ruleset): TimelineTick[] {

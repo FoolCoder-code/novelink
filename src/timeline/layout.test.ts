@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { EffectiveEvent, Event, EventDate, Lane } from '@/api/timeline'
-import { buildLayout, DEFAULT_ROW_PITCH, emptyLane, RANGE_BLOCK_PX } from './layout'
+import { buildLayout, DEFAULT_ROW_PITCH, densestStart, emptyLane, RANGE_BLOCK_PX, roomyTicks } from './layout'
 import { GREGORIAN } from './rulesetMath'
 import { clampStart, limitSpan, pxPerYear, SCALES, ticksBetween, ticksPerYear, type Scale } from './scale'
 
@@ -316,5 +316,39 @@ describe('buildLayout row pitch', () => {
     const unassigned = [ev('a', 'A', d(1), null, d(3)), ev('b', 'B', d(1), null, d(3)), ev('c', 'C', d(1), null, d(3))]
     const rail = buildLayout(unassigned, lanes, 'year', 1, undefined, RANGE_BLOCK_PX).lanes.find((lane) => lane.laneId === null)!
     expect(rail.height).toBe(4 * RANGE_BLOCK_PX)
+  })
+})
+
+describe('buildLayout opening window', () => {
+  it('opens where the events are densest when no view start is kept', () => {
+    const events = [ev('a', 'Old', d(1), 'l1'), ev('b', 'B', d(301), 'l1'), ev('c', 'C', d(302), 'l1'), ev('e', 'E', d(304), 'l2')]
+    const layout = buildLayout(events, lanes, 'year', 1, { start: null, years: 8 })
+    expect(layout.start).toBeCloseTo((301 + 304) / 2 - 4, 0)
+    expect(buildLayout(events, lanes, 'year', 1, { start: 5, years: 8 }).start).toBe(5)
+  })
+})
+
+describe('densestStart', () => {
+  it('centres the window on the place that holds the most event starts', () => {
+    const starts = [1, 87, 186, 299, 302, 302.5, 303, 305]
+    expect(densestStart(starts, 8)).toBeCloseTo((302 + 305) / 2 - 4)
+  })
+
+  it('takes the first of equally dense places, and nothing without events or a measured window', () => {
+    expect(densestStart([10, 11, 50, 51], 5)).toBeCloseTo(10.5 - 2.5)
+    expect(densestStart([], 5)).toBeNull()
+    expect(densestStart([3], 0)).toBeNull()
+  })
+})
+
+describe('roomyTicks', () => {
+  it('drops the label of a unit too short for it, and keeps the last one', () => {
+    const ticks = [
+      { position: 0, label: 'Y0-12' },
+      { position: 0.98, label: 'Y0-13' },
+      { position: 1, label: 'Y1-01' },
+      { position: 1.1, label: 'Y1-02' },
+    ]
+    expect(roomyTicks(ticks, 1200).map((t) => t.label)).toEqual(['Y0-12', 'Y1-01', 'Y1-02'])
   })
 })
