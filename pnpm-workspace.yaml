@@ -1,0 +1,7 @@
+# Patched versions of dependencies of dependencies, for advisories their parents have not picked up yet.
+overrides:
+  undici@>=8.0.0 <8.12.2: ^8.12.2
+  parse5@>=7.0.0 <8.1.1: ^8.1.1
+  glob@>=9.0.0 <14.0.6: ^14.0.6
+  minimatch@>=7.0.0 <11.0.8: ^11.0.8
+  semver@>=7.0.0 <7.8.6: ^7.8.6
