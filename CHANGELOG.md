@@ -15,6 +15,7 @@
 ### Added
 
 - **Timeline motion.** The timeline slides to where you move it, and lanes and calendars fold and unfold in height, so you can see where things went. Turn it off in Global settings → Appearance → Interface → Motion; it is always off when the system asks for reduced motion.
+- **Fold locks.** Middle-click a lane's or a calendar's fold button to keep it as it is, open or folded, over scale changes and restarts; middle-click again to unlock. Right-click it (or press the Menu key) to choose: fold automatically, keep open, or keep folded. A small lock marks a locked button. Locks are kept per project.
 
 ### Changed
 

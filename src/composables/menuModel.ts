@@ -16,6 +16,9 @@ export type MenuId =
   | 'move'
   | 'widthAuto'
   | 'widthFit'
+  | 'foldAuto'
+  | 'foldOpen'
+  | 'foldClosed'
   | 'delete'
 
 export interface MenuItem {
@@ -24,6 +27,8 @@ export interface MenuItem {
   danger: boolean
   /** Set when the item cannot run here. It stays visible, dimmed, and says why. */
   disabledReason?: string
+  /** Set on an item of a one-of-several choice: the menu marks the chosen one. */
+  checked?: boolean
   run: () => void | Promise<void>
 }
 
@@ -40,6 +45,7 @@ const GROUPS: readonly (readonly MenuId[])[] = [
   ['copyHandle', 'slots', 'switchView'],
   ['rename', 'moveUp', 'moveDown', 'move'],
   ['widthAuto', 'widthFit'],
+  ['foldAuto', 'foldOpen', 'foldClosed'],
   ['delete'],
 ]
 
@@ -63,6 +69,8 @@ export interface MenuItemOptions {
   /** Where switchView and move go: the group or the project. Labels only. */
   target?: 'group' | 'project'
   disabledReason?: string
+  /** For one item of a one-of-several choice: whether it is the chosen one. */
+  checked?: boolean
 }
 
 /** Builds one item with the shared label and danger flag. A disabled item never runs. */
@@ -84,6 +92,9 @@ export function useMenuItem() {
     move: (toGroup) => (toGroup ? label('移到群組', 'Move to group') : label('移到專案', 'Move to project')),
     widthAuto: () => label('調回自動寬度', 'Reset to auto width'),
     widthFit: () => label('調至最適寬度', 'Fit width'),
+    foldAuto: () => label('自動折疊', 'Fold automatically'),
+    foldOpen: () => label('保持展開', 'Keep open'),
+    foldClosed: () => label('保持折疊', 'Keep folded'),
     delete: () => label('刪除', 'Delete'),
   }
 
@@ -94,6 +105,7 @@ export function useMenuItem() {
       label: names[id](options.target === 'group'),
       danger: id === 'delete',
       disabledReason,
+      ...(options.checked === undefined ? {} : { checked: options.checked }),
       run: disabledReason ? () => undefined : run,
     }
   }

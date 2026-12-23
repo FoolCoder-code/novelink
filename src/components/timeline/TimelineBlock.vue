@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, toRef, watch } from 'vue'
-import { ChevronLeft, ChevronRight, SkipBack, SkipForward } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, Lock, SkipBack, SkipForward } from 'lucide-vue-next'
 import type { EffectiveEvent, EventDate, Lane } from '@/api/timeline'
 import type { Ruleset } from '@/db/calendar'
+import ContextMenu from '@/components/ContextMenu.vue'
 import LaneMark from '@/components/timeline/LaneMark.vue'
 import MarqueeText from '@/components/MarqueeText.vue'
 import TimelineGuides from '@/components/timeline/TimelineGuides.vue'
@@ -17,6 +18,8 @@ import { buildLayout, emptyLane, nameFits, RANGE_BLOCK_PX, roomyTicks, rowInset,
 import { sortEvents, type SortKey } from '@/timeline/list'
 import type { LaneAppearance } from '@/timeline/lane'
 import { originOf } from '@/timeline/origin'
+import { readFoldLocks, writeFoldLocks, type FoldLock } from '@/timeline/foldLocks'
+import { useMenuItem, type MenuItem, type MenuRow } from '@/composables/menuModel'
 import { createSnapScale, DRAG_THRESHOLD_PX, scheduleDate, type Span } from '@/timeline/drag'
 import { clampStart, limitSpan, precisionOf, pxPerYear, rangeOf, stepStart, ticksPerYearOn, unitName, type AxisSpan, type Scale } from '@/timeline/scale'
 import { GREGORIAN } from '@/timeline/rulesetMath'
@@ -25,6 +28,7 @@ import { useDragController } from '@/timeline/useDragController'
 import { useKeyboardMove } from '@/timeline/useKeyboardMove'
 import type { useSpanSave } from '@/timeline/useSpanSave'
 import { useEventLinksStore } from '@/stores/eventLinks'
+import { useSessionStore } from '@/stores/session'
 import { useSettingsStore } from '@/stores/settings'
 import { isKeybindHeld, TIMELINE_CREATE_KEEP_SCALE, useKeybindsStore, type ModifierState } from '@/stores/keybinds'
 import { useTimelineLayoutStore } from '@/stores/timelineLayout'
@@ -307,9 +311,14 @@ function autoFolded(lane: LaneLayout): boolean {
 }
 // While something is dragged, every lane opens so it can be a drop target.
 const dragging = computed(() => chipDrag.value?.moved === true || drag.value?.moved === true)
-const laneFolded = (lane: LaneLayout): boolean => !dragging.value && (manualFold.value.get(laneKeyOf(lane.laneId, props.lanes)) ?? autoFolded(lane))
+const laneFolded = (lane: LaneLayout): boolean => {
+  if (dragging.value) return false
+  const lock = locks.value[laneLockKey(lane)]
+  return lock ? lock === 'closed' : (manualFold.value.get(laneKeyOf(lane.laneId, props.lanes)) ?? autoFolded(lane))
+}
 const blockFolded = computed(
   () =>
+    (locks.value[blockLockKey.value] ? locks.value[blockLockKey.value] === 'closed' : undefined) ??
     manualFold.value.get(BLOCK_FOLD) ??
     (props.calendarName !== null &&
       props.draft === null &&
@@ -318,10 +327,69 @@ const blockFolded = computed(
         (visibleLanes.value.some((lane) => lane.items.length > 0) &&
           visibleLanes.value.every((lane) => autoFolded(lane) || lane.items.length === 0)))),
 )
+// Locks: middle click keeps the current fold state over scale changes and restarts; the right-click menu picks one.
+// They are kept per project or group, keyed by calendar and lane, since every calendar has its own "No lane".
+const scope = computed(() => useSessionStore().info?.id ?? '')
+const locks = ref<Record<string, FoldLock>>({})
+watch(scope, (id) => (locks.value = id ? readFoldLocks(id) : {}), { immediate: true })
+const laneLockKey = (lane: LaneLayout) => `${props.ruleset.id}:${laneKeyOf(lane.laneId, props.lanes)}`
+const blockLockKey = computed(() => `${props.ruleset.id}:block`)
+function setLock(key: string, lock: FoldLock | null) {
+  const next = { ...locks.value }
+  if (lock) next[key] = lock
+  else delete next[key]
+  locks.value = next
+  if (scope.value) writeFoldLocks(scope.value, next)
+}
+/**
+ * Middle press: a locked control unlocks, an unlocked one keeps the state it shows now. It acts on the press, since
+ * some engines report the release as a left button and follow it with a click, which must not fold the lane too.
+ */
+let middleAt = -Infinity
+function onFoldAux(event: MouseEvent, key: string, folded: boolean) {
+  if (event.button !== 1) return
+  middleAt = performance.now()
+  setLock(key, locks.value[key] ? null : folded ? 'closed' : 'open')
+}
+const afterMiddle = () => performance.now() - middleAt < 400
+const menuItem = useMenuItem()
+const foldMenu = ref<{ x: number; y: number; key: string; returnTo: HTMLElement } | null>(null)
+function openFoldMenu(event: MouseEvent | KeyboardEvent, key: string) {
+  event.preventDefault()
+  const target = event.currentTarget as HTMLElement
+  const box = target.getBoundingClientRect()
+  const at = event instanceof MouseEvent && event.clientX ? { x: event.clientX, y: event.clientY } : { x: box.left, y: box.bottom }
+  foldMenu.value = { ...at, key, returnTo: target }
+}
+function onFoldKey(event: KeyboardEvent, key: string) {
+  if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) openFoldMenu(event, key)
+}
+const foldMenuRows = computed<MenuRow[]>(() => {
+  const open = foldMenu.value
+  if (!open) return []
+  const lock = locks.value[open.key] ?? null
+  const item = (id: MenuItem['id'], value: FoldLock | null) => menuItem(id, () => setLock(open.key, value), { checked: lock === value })
+  return [item('foldAuto', null), item('foldOpen', 'open'), item('foldClosed', 'closed')]
+})
+function onFoldMenuSelect(item: MenuItem) {
+  const open = foldMenu.value
+  foldMenu.value = null
+  void item.run()
+  if (open?.returnTo.isConnected) open.returnTo.focus()
+}
+function onFoldMenuDismiss(returnFocus: boolean) {
+  const returnTo = foldMenu.value?.returnTo
+  foldMenu.value = null
+  if (returnFocus && returnTo?.isConnected) void nextTick(() => returnTo.focus())
+}
+const lockedSuffix = (key: string) => (locks.value[key] ? label('（已鎖定）', ' (locked)') : '')
+
 function toggleLane(lane: LaneLayout) {
+  if (afterMiddle()) return
   manualFold.value.set(laneKeyOf(lane.laneId, props.lanes), !laneFolded(lane))
 }
 function toggleBlock() {
+  if (afterMiddle()) return
   manualFold.value.set(BLOCK_FOLD, !blockFolded.value)
 }
 // Choosing an event opens whatever holds it.
@@ -631,9 +699,12 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
               type="button"
               class="nl-btn nl-btn--xs nl-btn--ghost tlv__fold"
               aria-expanded="true"
-              :aria-label="label(`折疊 ${calendarName}`, `Fold ${calendarName}`)"
+              :aria-label="label(`折疊 ${calendarName}`, `Fold ${calendarName}`) + lockedSuffix(blockLockKey)"
               @click="toggleBlock"
-            ><ChevronRight :size="12" class="tlv__chev is-open" aria-hidden="true" /></button>
+              @mousedown.middle.prevent="onFoldAux($event, blockLockKey, false)"
+              @contextmenu="openFoldMenu($event, blockLockKey)"
+              @keydown="onFoldKey($event, blockLockKey)"
+            ><ChevronRight :size="12" class="tlv__chev is-open" aria-hidden="true" /><Lock v-if="locks[blockLockKey]" :size="8" class="tlv__lock" aria-hidden="true" /></button>
             <p v-if="calendarName" class="tlv__calendar">{{ calendarName }}</p>
           </div>
           <div class="tlv__head-nav">
@@ -693,9 +764,12 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
             type="button"
             class="nl-btn nl-btn--xs nl-btn--ghost tlv__fold"
             :aria-expanded="!laneFolded(lane)"
-            :aria-label="laneFolded(lane) ? label(`展開 ${laneName(lane.laneId)}`, `Expand ${laneName(lane.laneId)}`) : label(`折疊 ${laneName(lane.laneId)}`, `Fold ${laneName(lane.laneId)}`)"
+            :aria-label="(laneFolded(lane) ? label(`展開 ${laneName(lane.laneId)}`, `Expand ${laneName(lane.laneId)}`) : label(`折疊 ${laneName(lane.laneId)}`, `Fold ${laneName(lane.laneId)}`)) + lockedSuffix(laneLockKey(lane))"
             @click="toggleLane(lane)"
-          ><ChevronRight :size="12" class="tlv__chev" :class="{ 'is-open': !laneFolded(lane) }" aria-hidden="true" /></button>
+            @mousedown.middle.prevent="onFoldAux($event, laneLockKey(lane), laneFolded(lane))"
+            @contextmenu="openFoldMenu($event, laneLockKey(lane))"
+            @keydown="onFoldKey($event, laneLockKey(lane))"
+          ><ChevronRight :size="12" class="tlv__chev" :class="{ 'is-open': !laneFolded(lane) }" aria-hidden="true" /><Lock v-if="locks[laneLockKey(lane)]" :size="8" class="tlv__lock" aria-hidden="true" /></button>
           <span class="tlv__lane" @pointerenter="nameRun = lane.laneId ?? ''" @pointerleave="nameRun = null">
             <LaneMark :lane="laneAppearanceOf(lane.laneId)" />
             <MarqueeText class="tlv__lane-text" :run="nameRun === (lane.laneId ?? '')">{{ laneName(lane.laneId) }}</MarqueeText>
@@ -818,9 +892,12 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
         type="button"
         class="nl-btn nl-btn--xs nl-btn--ghost tlv__fold"
         aria-expanded="false"
-        :aria-label="label(`展開 ${calendarName}`, `Expand ${calendarName}`)"
+        :aria-label="label(`展開 ${calendarName}`, `Expand ${calendarName}`) + lockedSuffix(blockLockKey)"
         @click="toggleBlock"
-      ><ChevronRight :size="12" aria-hidden="true" /></button>
+        @mousedown.middle.prevent="onFoldAux($event, blockLockKey, true)"
+        @contextmenu="openFoldMenu($event, blockLockKey)"
+        @keydown="onFoldKey($event, blockLockKey)"
+      ><ChevronRight :size="12" class="tlv__chev" aria-hidden="true" /><Lock v-if="locks[blockLockKey]" :size="8" class="tlv__lock" aria-hidden="true" /></button>
       <p class="tlv__calendar">{{ calendarName }}</p>
       <span v-if="timeline" class="tlv__folded">{{ label(`已折疊 · ${events.length} 個事件`, `Folded · ${events.length} events`) }}</span>
     </div>
@@ -851,6 +928,15 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
     </section>
 
     <p v-if="events.length > 0" class="tlv__caption">{{ caption }}</p>
+    <ContextMenu
+      v-if="foldMenu"
+      :x="foldMenu.x"
+      :y="foldMenu.y"
+      :rows="foldMenuRows"
+      :label="label('折疊選單', 'Fold menu')"
+      @select="onFoldMenuSelect"
+      @dismiss="onFoldMenuDismiss"
+    />
     <div
       v-if="dragTip && drag"
       class="tlv__drag-tip"
@@ -871,6 +957,9 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__chev { transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1); }
 .tlv__chev.is-open { transform: rotate(90deg); }
 .tlv--still .tlv__chev { transition: none; }
+/* A locked fold state shows a small lock on its button. */
+.tlv__fold { position: relative; }
+.tlv__lock { position: absolute; right: 1px; bottom: 1px; color: var(--accent-text); }
 /* The folded note and the lane's track share one cell, so one shrinks while the other grows. */
 .tlv__cell { grid-row: 1; grid-column: 2; overflow: hidden; }
 /* Fold, mark and name keep one left edge in every row; the fold button centres on the first event row. */

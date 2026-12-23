@@ -5,6 +5,7 @@ import { nextTick } from 'vue'
 import type { EffectiveEvent, EventDate, Lane } from '@/api/timeline'
 import type { Ruleset } from '@/db/calendar'
 import { emptyDraft, type EventDraft } from '@/timeline/draft'
+import { useSessionStore } from '@/stores/session'
 import { useSettingsStore } from '@/stores/settings'
 import { useTimelineLayoutStore } from '@/stores/timelineLayout'
 import { pxPerYear } from '@/timeline/scale'
@@ -544,6 +545,50 @@ describe('TimelineBlock', () => {
       } finally {
         delete (Element.prototype as { animate?: unknown }).animate
       }
+    })
+  })
+
+  describe('fold locks', () => {
+    const laneFold = (w: ReturnType<typeof mountBlock>) => w.find('.tlv__row:not(.tlv__row--axis) .tlv__fold')
+    beforeEach(() => {
+      localStorage.clear()
+      useSessionStore().info = { kind: 'project', path: '/p', id: 'p1', name: 'N', groupStatus: null, groupId: null, groupFolder: null }
+    })
+
+    it('locks the state a lane shows on a middle click, keeps it over a scale change, and unlocks on the next', async () => {
+      const wrapper = mountBlock()
+      await laneFold(wrapper).trigger('mousedown', { button: 1 })
+      expect(laneFold(wrapper).find('.tlv__lock').exists()).toBe(true)
+      expect(laneFold(wrapper).attributes('aria-label')).toContain('已鎖定')
+      expect(JSON.parse(localStorage.getItem('novelink.timelineFoldLocks.p1')!)).toEqual({ 'gregorian:l1': 'open' })
+      // A click that follows the middle press at once is not a fold.
+      await laneFold(wrapper).trigger('click')
+      expect(laneFold(wrapper).attributes('aria-expanded')).toBe('true')
+      await wrapper.setProps({ scale: 'month' })
+      expect(laneFold(wrapper).attributes('aria-expanded')).toBe('true')
+      await laneFold(wrapper).trigger('mousedown', { button: 1 })
+      expect(laneFold(wrapper).find('.tlv__lock').exists()).toBe(false)
+      expect(JSON.parse(localStorage.getItem('novelink.timelineFoldLocks.p1')!)).toEqual({})
+      wrapper.unmount()
+    })
+
+    it('picks a state from the right-click menu, marking the current one', async () => {
+      const wrapper = mountBlock()
+      await laneFold(wrapper).trigger('contextmenu', { clientX: 20, clientY: 30 })
+      const items = () => [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
+      expect(items().map((i) => [i.textContent?.trim(), i.getAttribute('aria-checked')])).toEqual([
+        ['自動折疊', 'true'],
+        ['保持展開', 'false'],
+        ['保持折疊', 'false'],
+      ])
+      items()[2]!.click()
+      await nextTick()
+      expect(laneFold(wrapper).attributes('aria-expanded')).toBe('false')
+      // A locked lane stays folded over a click on another control and over a remount.
+      wrapper.unmount()
+      const again = mountBlock()
+      expect(laneFold(again).attributes('aria-expanded')).toBe('false')
+      again.unmount()
     })
   })
 })

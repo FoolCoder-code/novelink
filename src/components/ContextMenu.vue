@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import { Check } from 'lucide-vue-next'
 import type { MenuItem, MenuRow } from '@/composables/menuModel'
 
 const props = defineProps<{
@@ -29,7 +30,7 @@ function tipId(item: MenuItem): string {
 }
 
 function itemEls(): HTMLButtonElement[] {
-  return Array.from(rootEl.value?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])
+  return Array.from(rootEl.value?.querySelectorAll<HTMLButtonElement>('[role="menuitem"], [role="menuitemradio"]') ?? [])
 }
 
 // Keeps the menu inside the viewport once its size is known.
@@ -105,7 +106,8 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDo
         <button
           v-else
           type="button"
-          role="menuitem"
+          :role="row.checked === undefined ? 'menuitem' : 'menuitemradio'"
+          :aria-checked="row.checked === undefined ? undefined : row.checked"
           tabindex="-1"
           class="ecm__item"
           :class="{ 'ecm__item--danger': row.danger }"
@@ -120,6 +122,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDo
           @focus="showTip(row)"
           @blur="tipFor = null"
         >
+          <Check v-if="row.checked !== undefined" :size="14" class="ecm__check" :class="{ 'is-on': row.checked }" aria-hidden="true" />
           <span class="ecm__label">{{ row.label }}</span>
           <span v-if="row.disabledReason" :id="tipId(row)" v-show="tipFor === row.id" class="ecm__tip" aria-hidden="true">{{ row.disabledReason }}</span>
         </button>
@@ -142,6 +145,8 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDo
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-md);
 }
+.ecm__check { flex: none; margin-right: 6px; visibility: hidden; }
+.ecm__check.is-on { visibility: visible; }
 .ecm__item {
   position: relative;
   display: flex;
