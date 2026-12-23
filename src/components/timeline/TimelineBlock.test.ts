@@ -143,6 +143,18 @@ describe('TimelineBlock', () => {
       wrapper.unmount()
     })
 
+    it('skips events on a lane locked closed, which shows none of them', async () => {
+      localStorage.setItem('novelink.timelineFoldLocks.p1', JSON.stringify({ 'gregorian:l1': 'closed' }))
+      useSessionStore().info = { kind: 'project', path: '/p', id: 'p1', name: 'N', groupStatus: null, groupId: null, groupFolder: null }
+      const mid: EventDate = { year: 2200, month: 1, day: 1, hour: null }
+      const wrapper = await mountFar({ events: [ev('a', 'Left', day, 'l1'), ev('m', 'Mid', mid, 'l2')], viewStart: 2150 })
+      const previous = wrapper.findAll('.tlv__nav button').find((b) => b.attributes('aria-label')?.includes('左側'))!
+      expect(previous.attributes('disabled')).toBeDefined()
+      wrapper.unmount()
+      localStorage.clear()
+      useSessionStore().info = null
+    })
+
     it('with a selection, the skip buttons select the next event on its lane, so the side panel stays open', async () => {
       const left = ev('a', 'Left', day, 'l1')
       const wrapper = await mountFar({ events: [left, ev('m', 'Mid', far, 'l1')], hasSelection: true, selectedId: 'm', neighbors: { previous: left, next: null } })

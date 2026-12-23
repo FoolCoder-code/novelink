@@ -144,18 +144,19 @@ const tickLeft = (position: number) => `${(position - layout.value.from) * layou
  * reaching far past the view is cut to the view and a margin around it, which keeps its visible part exact.
  */
 function drawn(item: PlacedEvent): { left: number; width: number } {
+  const { from, pxPerYear: px } = layout.value
+  // A keyboard step in motion is drawn where its eased dates are, with the same geometry as the layout.
   const moving = keyMotion.shownOrds(item.event.event.id)
-  if (moving) {
-    const { from, pxPerYear: px } = layout.value
-    if (moving.end === null) return { left: (moving.start - from) * px - MARKER_PX / 2, width: MARKER_PX }
-    return { left: (moving.start - from) * px, width: Math.max(HAIR_PX, (moving.end - moving.start) * px) }
-  }
-  if (!item.event.event.end) return { left: item.x, width: item.width }
-  const viewLeft = (windowStart.value - layout.value.from) * layout.value.pxPerYear
+  if (moving?.end === null) return { left: (moving.start - from) * px - MARKER_PX / 2, width: MARKER_PX }
+  const raw = moving
+    ? { left: (moving.start - from) * px, width: Math.max(HAIR_PX, (moving.end! - moving.start) * px) }
+    : { left: item.x, width: item.width }
+  if (!item.event.event.end) return raw
+  const viewLeft = (windowStart.value - from) * px
   const margin = 2 * Math.max(viewportPx.value, 1000)
-  const left = Math.max(item.x, viewLeft - margin)
-  const right = Math.min(item.x + item.width, viewLeft + viewportPx.value + margin)
-  return right > left ? { left, width: right - left } : { left: item.x, width: item.width }
+  const left = Math.max(raw.left, viewLeft - margin)
+  const right = Math.min(raw.left + raw.width, viewLeft + viewportPx.value + margin)
+  return right > left ? { left, width: right - left } : raw
 }
 /** A bar that starts left of the view moves its title in to the view's edge, as far as the bar still has room for it. */
 function titleInset(item: PlacedEvent): string | undefined {
@@ -181,7 +182,9 @@ const edgeNeighbors = computed<LaneNeighbors>(() => {
   let next: { item: EffectiveEvent; at: number } | null = null
   for (const item of props.events) {
     const start = item.event.start
-    if (start === null || props.hiddenLanes.includes(laneKeyOf(item.event.laneId, props.lanes))) continue
+    const key = laneKeyOf(item.event.laneId, props.lanes)
+    // A lane locked closed shows none of its events, so the buttons skip them as they skip hidden lanes.
+    if (start === null || props.hiddenLanes.includes(key) || locks.value[`${props.ruleset.id}:${key}`] === 'closed') continue
     const first = ordinal(start, ruleset.value)
     const last = item.event.end ? ordinal(item.event.end, ruleset.value) : first
     if (last < lo && (!previous || first > previous.at)) previous = { item, at: first }
@@ -317,12 +320,16 @@ function reachBounds() {
 }
 const inReach = (item: PlacedEvent, bounds: { left: number; right: number }) => item.x + item.width >= bounds.left && item.x <= bounds.right
 const hasNearEvent = (lane: LaneLayout): boolean => lane.items.some((item) => inReach(item, reachBounds()))
-/** The strip a lane sizes itself to: the view and the set units on each side. In px of the track. */
+/**
+ * The strip a lane sizes itself to: the view and the set units on each side, in px of the track. It covers both
+ * the settled and the live view, so a lane grows at once while the view moves and shrinks only once it settles.
+ */
 function heightBounds() {
   const perYear = layout.value.pxPerYear
   const reach = timelineLayout.heightUnits * (perYear / ticksPerYearOn(scale.value, ruleset.value))
-  const left = (settledStart.value - layout.value.from) * perYear - reach
-  return { left, right: left + 2 * reach + viewportPx.value }
+  const settled = (settledStart.value - layout.value.from) * perYear
+  const live = (windowStart.value - layout.value.from) * perYear
+  return { left: Math.min(settled, live) - reach, right: Math.max(settled, live) + viewportPx.value + reach }
 }
 
 /** Rows the lane needs for the events near the view, so the lane is no taller than they are. Unmeasured or dragged lanes keep their full height. */
