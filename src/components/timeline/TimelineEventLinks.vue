@@ -176,7 +176,7 @@ async function add() {
 .tel__list { display: grid; gap: var(--space-1); max-height: 40vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 /* Linked events above, the search to add more below, each scrolling on its own. */
 .tel__add { display: grid; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--border); }
-.tel__label { font-size: 12px; color: var(--ink-muted); }
+.tel__label { color: var(--ink); font-size: 13px; font-weight: 600; }
 .tel__candidates { display: grid; gap: 2px; max-height: 30vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .tel__side { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 </style>

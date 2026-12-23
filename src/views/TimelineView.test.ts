@@ -388,7 +388,6 @@ describe('TimelineView create flow', () => {
     await mountView()
     document.querySelector<HTMLElement>('#shell-sidebar .tls__row')!.click()
     await flushPromises()
-    await inspector().find('button.nl-btn--secondary').trigger('click')
     await (await dataField('.tef input[type="text"]')).setValue('A2')
     await inspector().find('.tef').trigger('submit')
     await flushPromises()
@@ -407,7 +406,6 @@ describe('TimelineView create flow', () => {
     await mountView()
     document.querySelector<HTMLElement>('#shell-sidebar .tls__row')!.click()
     await flushPromises()
-    await inspector().find('button.nl-btn--secondary').trigger('click')
     expect(laneValues()).toEqual(['', 'l1'])
   })
 
@@ -422,33 +420,33 @@ describe('TimelineView create flow', () => {
     expect(inspector().findAll('select[id$="-lane"] option').map((option) => (option.element as HTMLOptionElement).value)).toEqual(['', 'l2'])
   })
 
-  it('opens the selected event in view mode, and Edit switches the same panel to edit', async () => {
+  it('opens the selected event ready to edit, with Save and Cancel only once it changes', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1')]
     const { wrapper } = await mountView()
     await wrapper.find('.tlv__ev').trigger('click')
     await flushPromises()
 
     expect(inspector().find('.tef__mode').text()).toContain('事件')
-    expect(inspector().find('.tef input[type="text"]').attributes('disabled')).toBeDefined()
+    expect(inspector().find('.tef input[type="text"]').attributes('disabled')).toBeUndefined()
     expect(inspector().findAll('.tef__delete')).toHaveLength(1)
+    expect(inspector().findAll('.tef__head button').some((b) => b.text().startsWith('編輯'))).toBe(false)
+    expect(inspector().find('.tef__foot').exists()).toBe(false)
     expect(wrapper.find('.tef').exists()).toBe(false)
 
-    await inspector().find('button.nl-btn--secondary').trigger('click')
+    await inspector().find('.tef input[type="text"]').setValue('A2')
+    expect(inspector().find('.tef__foot').exists()).toBe(true)
+    // Cancel drops the change, once confirmed, and keeps the event open.
+    vi.spyOn(useDirtyStore(), 'confirmDiscard').mockResolvedValue(true)
+    await inspector().findAll('.tef__foot button').find((b) => b.text().startsWith('取消'))!.trigger('click')
     await flushPromises()
-    expect(inspector().find('.tef input[type="text"]').attributes('disabled')).toBeUndefined()
+    expect((inspector().find('.tef input[type="text"]').element as HTMLInputElement).value).toBe('A')
+    expect(inspector().find('.tef__foot').exists()).toBe(false)
   })
 
-  it('docks the same half disc in view, edit and create, and draws no inline wheel in the panel', async () => {
+  it('docks one live half disc for an open event, and draws no inline wheel in the panel', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1')]
     const { wrapper } = await mountView()
     await wrapper.find('.tlv__ev').trigger('click')
-    await flushPromises()
-    await openTimeTab()
-    expect(document.querySelectorAll('svg.mw.is-docked')).toHaveLength(1)
-    expect(document.querySelector('svg.mw.is-docked')!.classList).toContain('is-off')
-    expect(inspector().find('.tef svg.mw').exists()).toBe(false)
-
-    await inspector().findAll('button.nl-btn--secondary').find((b) => b.text().startsWith('編輯'))!.trigger('click')
     await flushPromises()
     await openTimeTab()
     expect(document.querySelectorAll('svg.mw.is-docked')).toHaveLength(1)
@@ -643,7 +641,6 @@ describe('TimelineView group rules', () => {
     const { wrapper } = await mountView()
     await wrapper.find('.tlv__ev').trigger('click')
     await flushPromises()
-    await inspector().find('button.nl-btn--secondary').trigger('click')
     await (await dataField('.tef input[type="text"]')).setValue('新標題')
     await inspector().find('.tef').trigger('submit')
     await flushPromises()
@@ -677,13 +674,13 @@ describe('TimelineView group rules', () => {
     vi.mocked(listEntries).mockResolvedValue([{ id: 'a', typeId: 't-event', name: 'A' } as Awaited<ReturnType<typeof listEntries>>[number]])
     const project = await mountView('project')
     await project.wrapper.find('.tlv__ev').trigger('click')
-    await inspector().find('button[aria-label="前往條目 Go to entry"]').trigger('click')
+    await inspector().find('.tef__goto button').trigger('click')
     await flushPromises()
     expect(project.router.currentRoute.value.fullPath).toBe('/db/t-event/a')
     project.wrapper.unmount()
     const group = await mountView('group')
     await group.wrapper.find('.tlv__ev').trigger('click')
-    await inspector().find('button[aria-label="前往條目 Go to entry"]').trigger('click')
+    await inspector().find('.tef__goto button').trigger('click')
     await flushPromises()
     expect(group.router.currentRoute.value.fullPath).toBe('/group/db/t-event/a')
   })
@@ -1085,19 +1082,19 @@ describe('TimelineView scales, views and lanes', () => {
     vi.mocked(listEntries).mockResolvedValue([{ id: 'e1', typeId: 't-place', name: '灰港' } as Awaited<ReturnType<typeof listEntries>>[number]])
     const project = await mountView('project')
     await project.wrapper.find('.tlv__ev').trigger('click')
-    expect(inspector().find('a.tlv__open').attributes('href')).toBe('/db/t-place/e1')
-    expect(inspector().find('a.tlv__open').text()).toContain('前往地點：灰港')
+    expect(inspector().find('.tef__goto a').attributes('href')).toBe('/db/t-place/e1')
+    expect(inspector().find('.tef__goto a').text()).toContain('前往事件地點條目')
     project.wrapper.unmount()
     const group = await mountView('group')
     await group.wrapper.find('.tlv__ev').trigger('click')
-    expect(inspector().find('a.tlv__open').attributes('href')).toBe('/group/db/t-place/e1')
+    expect(inspector().find('.tef__goto a').attributes('href')).toBe('/group/db/t-place/e1')
   })
 
   it('hides the database link when the event has no location entry', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1')]
     const { wrapper } = await mountView()
     await wrapper.find('.tlv__ev').trigger('click')
-    expect(inspector().find('a.tlv__open').exists()).toBe(false)
+    expect(inspector().find('.tef__goto a').exists()).toBe(false)
   })
 
   it('reports the counts in the page caption', async () => {
@@ -1179,8 +1176,9 @@ describe('TimelineView draft ghost', () => {
     await wrapper.find('.nl-btn--primary').trigger('click')
     await flushPromises()
   }
+  /** Changes the open event's title, which puts its draft on the axis. */
   const openEditor = async () => {
-    await inspector().find('button.nl-btn--secondary').trigger('click')
+    await (await dataField('.tef input[type="text"]')).setValue('A2')
     await flushPromises()
   }
 
@@ -1292,13 +1290,13 @@ describe('TimelineView draft ghost', () => {
     expect(ghostLane(ghosts(wrapper)[0])).toBe('l2')
   })
 
-  it('draws the edit ghost on the lane a group event sits on', async () => {
+  it('keeps the chip of an unchanged group event and draws no ghost for it', async () => {
     events = [ev('g', 'G', day(415, 1, 1), 'l2', 'group')]
     const { wrapper } = await mountView()
     await wrapper.find('.tlv__ev').trigger('click')
     await flushPromises()
-    await openEditor()
-    expect(ghostLane(ghosts(wrapper)[0])).toBe('l2')
+    expect(ghosts(wrapper)).toHaveLength(0)
+    expect(wrapper.find('[data-event-id="g"]').classes()).not.toContain('tlv__ev--ghosted')
   })
 
   it('keeps the ghost out of the focus order, dragged by pointer only', async () => {

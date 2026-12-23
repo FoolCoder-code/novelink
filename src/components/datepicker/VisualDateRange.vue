@@ -122,7 +122,7 @@ const SIDES: { which: Side; zh: string; en: string }[] = [
 </script>
 
 <template>
-  <div class="vdr" :class="{ 'is-off': disabled || locked }">
+  <div class="vdr" :class="{ 'is-off': disabled || locked, 'vdr--stacked': stacked }">
     <div v-if="!single && !stacked" class="vdr__tabs" role="tablist" :aria-label="label('開始 / 結束', 'Start / End')">
       <button
         v-for="side in SIDES"
@@ -206,7 +206,9 @@ const SIDES: { which: Side; zh: string; en: string }[] = [
 .vdr__tab[aria-invalid='true'] { border-color: var(--danger); }
 .vdr__side { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); align-content: start; min-width: 0; padding: var(--space-2); border: 1px solid transparent; border-radius: var(--radius-md); }
 .vdr__side.is-invalid { border-color: var(--danger); }
-.vdr__caption { margin: 0; color: var(--ink-muted); font-size: 12px; line-height: 18px; }
+.vdr__caption { margin: 0; color: var(--ink); font-size: 13px; font-weight: 600; line-height: 18px; }
+/* Stacked: the start at the top, the end at the bottom, what sits between them in the middle. */
+.vdr--stacked { display: flex; flex-direction: column; }
 .vdr__dials { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .vdr__rules { display: grid; flex: 1 1 200px; gap: var(--space-2); min-width: 0; }
 </style>

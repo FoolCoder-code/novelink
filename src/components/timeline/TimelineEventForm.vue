@@ -31,12 +31,15 @@ const props = defineProps<{
   deletable: boolean
   /** The side panel the month wheel docks to. Set in every mode. */
   dockTo?: HTMLElement | null
+  /** The draft differs from the stored event, so Save and Cancel show. */
+  dirty?: boolean
+  /** The entry of the event's place, opened from the foot of the panel. */
+  place?: { name: string; path: string } | null
 }>()
 
 const emit = defineEmits<{
   submit: []
   cancel: []
-  edit: []
   delete: []
   entry: []
   override: [field: EventField]
@@ -175,19 +178,7 @@ const elapsedShown = computed(() => {
     <header class="tef__head">
       <OriginBadge v-if="inherited" origin="group" />
       <span class="tef__mode">{{ mode === 'create' ? label('新增事件', 'New event') : label('事件', 'Event') }}</span>
-      <button
-        v-if="entryPath && mode !== 'create'"
-        type="button"
-        class="nl-btn nl-btn--sm nl-btn--secondary"
-        :aria-label="label('前往條目', 'Go to entry')"
-        @click="emit('entry')"
-      >
-        {{ label('前往條目', 'Go to entry') }}
-      </button>
-      <button v-if="isView" type="button" class="nl-btn nl-btn--sm nl-btn--secondary" @click="emit('edit')">
-        {{ label('編輯', 'Edit') }}
-      </button>
-      <button v-if="isView && deletable" type="button" class="nl-btn nl-btn--sm nl-btn--ghost tef__delete" @click="emit('delete')">
+      <button v-if="mode !== 'create' && deletable" type="button" class="nl-btn nl-btn--sm nl-btn--ghost tef__delete" @click="emit('delete')">
         {{ label('刪除', 'Delete') }}
       </button>
     </header>
@@ -262,7 +253,6 @@ const elapsedShown = computed(() => {
       <dd>{{ shownDate(draft.end) }}</dd>
     </dl>
 
-    <slot />
     </template>
 
     <slot v-else-if="tab === 'links'" name="links" />
@@ -270,6 +260,7 @@ const elapsedShown = computed(() => {
     <fieldset v-else class="tef__dates" :class="{ 'nl-field--error': invalid('start') || invalid('end') }">
       <VisualDateRange
         v-if="ruleset"
+        class="tef__range"
         stacked
         :model-value="range"
         :ruleset="ruleset"
@@ -303,30 +294,46 @@ const elapsedShown = computed(() => {
     </div>
 
     <p v-if="mode === 'create'" class="tef__hint">{{ label('Enter 建立 · Esc 取消', 'Enter create · Esc cancel') }}</p>
-    <footer v-if="!isView" class="tef__foot">
+    <footer v-if="mode === 'create' || (!isView && dirty)" class="tef__foot">
       <button type="button" class="nl-btn nl-btn--sm nl-btn--secondary" @click="emit('cancel')">
         {{ label('取消', 'Cancel') }}
       </button>
       <button type="submit" class="nl-btn nl-btn--sm nl-btn--primary">{{ submitLabel }}</button>
     </footer>
+
+    <!-- Pinned under the tabs: the event's own entry, then the entry of its place. -->
+    <nav v-if="mode !== 'create' && (entryPath || place)" class="tef__goto" :aria-label="label('前往條目', 'Go to entries')">
+      <button v-if="entryPath" type="button" class="tef__link" @click="emit('entry')">{{ label('前往事件條目', 'Go to event entry') }}</button>
+      <RouterLink v-if="place" class="tef__link" :to="place.path" :title="place.name">{{ label('前往事件地點條目', 'Go to event place entry') }}</RouterLink>
+    </nav>
   </form>
 </template>
 
 <style scoped>
-.tef { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-content: start; min-width: 0; overflow-x: hidden; }
+.tef { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--space-3); min-width: 0; min-height: 0; overflow-x: hidden; }
 .tef > * { max-width: 100%; min-width: 0; box-sizing: border-box; }
 .tef__lane { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .tef__lane .nl-input { flex: 1; min-width: 0; }
 .tef__head { display: flex; align-items: center; gap: var(--space-1); min-height: var(--control-sm); }
 .tef__mode { flex: 1 0 auto; font-size: 13px; font-weight: 600; color: var(--ink); white-space: nowrap; }
 .tef__delete { color: var(--danger); }
-.tef__panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-content: start; min-width: 0; }
+/* Only the tab content scrolls, so the head, the tabs, Save and the entry links stay in place. */
+.tef__panel { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--space-3); min-width: 0; min-height: 0; overflow-y: auto; }
 .tef__panel > * { max-width: 100%; min-width: 0; box-sizing: border-box; }
 .tef__when { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-3); margin: 0; font-size: 12px; line-height: 18px; }
-.tef__when dt { color: var(--ink-muted); }
+.tef__when dt { color: var(--ink); font-size: 13px; font-weight: 600; }
+/* Section and field names stand out from the values and the pickers' own captions. */
+.tef .nl-label { color: var(--ink); font-size: 13px; font-weight: 600; }
+.tef__range { flex: 1 0 auto; }
+.tef__goto { display: grid; flex: none; gap: var(--space-2); }
+.tef__link { display: flex; align-items: center; justify-content: center; height: 32px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-1); color: var(--ink); font: inherit; font-size: 14px; font-weight: 500; text-decoration: none; cursor: pointer; }
+.tef__link:hover { border-color: var(--border-strong); }
+.tef__link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .tef__when dd { margin: 0; color: var(--ink); font-family: var(--font-mono); font-size: 11px; }
-.tef__elapsed { margin: 0; padding: var(--space-1) var(--space-2); border-left: 2px solid var(--accent); color: var(--ink); font-size: 12px; line-height: 18px; }
-.tef__dates { display: grid; gap: var(--space-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+/* The time between the two pickers, centred in the space left between them, with a rule on each side. */
+.tef__elapsed { display: flex; align-items: center; gap: var(--space-2); margin: auto 0; color: var(--ink); font-size: 13px; font-weight: 600; line-height: 18px; text-align: center; }
+.tef__elapsed::before, .tef__elapsed::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
+.tef__dates { display: flex; flex: 1 0 auto; flex-direction: column; gap: var(--space-2); min-width: 0; margin: 0; padding: 0; border: 0; }
 .tef__override { display: flex; justify-content: flex-end; }
 .tef__hint { margin: 0; color: var(--ink-muted); font-size: 12px; line-height: 16px; }
 .tef__foot { display: flex; justify-content: flex-end; gap: var(--space-2); }

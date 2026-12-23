@@ -39,12 +39,15 @@ function mountForm(
   mode: 'create' | 'edit' | 'view' = 'create',
   draft = emptyDraft(),
   entryPath: string | null = null,
-  options: { dockTo?: HTMLElement; slots?: Record<string, string> } = {},
+  options: { dockTo?: HTMLElement; slots?: Record<string, string>; dirty?: boolean; place?: { name: string; path: string } } = {},
 ) {
   return mount(TimelineEventForm, {
     slots: options.slots,
+    global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
     props: {
       dockTo: options.dockTo ?? null,
+      dirty: options.dirty ?? false,
+      place: options.place ?? null,
       draft,
       mode,
       entryPath,
@@ -112,26 +115,37 @@ describe('TimelineEventForm', () => {
   })
 
 
-  it('opens the event entry from the view and edit panels, by button', async () => {
-    for (const mode of ['view', 'edit'] as const) {
-      const wrapper = mountForm(mode, emptyDraft(), '/db/character/e1')
-      const button = wrapper.find('button[aria-label="前往條目 Go to entry"]')
-      expect(button.text()).toContain('前往條目 Go to entry')
-      await button.trigger('click')
-      expect(wrapper.emitted('entry')).toHaveLength(1)
-    }
+  it('opens the event entry from a button pinned under the tabs, the place entry below it', async () => {
+    const wrapper = mountForm('edit', emptyDraft(), '/db/character/e1', { place: { name: '灰港', path: '/db/t-place/e1' } })
+    const goto = wrapper.get('.tef__goto')
+    expect([...wrapper.element.children].indexOf(goto.element)).toBe(wrapper.element.children.length - 1)
+    const [entry, place] = goto.findAll('.tef__link')
+    expect(entry!.text()).toBe('前往事件條目 Go to event entry')
+    expect(place!.text()).toBe('前往事件地點條目 Go to event place entry')
+    expect(place!.attributes('title')).toBe('灰港')
+    await entry!.trigger('click')
+    expect(wrapper.emitted('entry')).toHaveLength(1)
+  })
+
+  it('shows Save and Cancel only once the draft changes, and always when creating', async () => {
+    const wrapper = mountForm('edit')
+    expect(wrapper.find('.tef__foot').exists()).toBe(false)
+    await wrapper.setProps({ dirty: true })
+    expect(wrapper.find('.tef__foot').exists()).toBe(true)
+    expect(mountForm('create').find('.tef__foot').exists()).toBe(true)
   })
 
 
   it('shows no entry button without an entry, or while creating', () => {
-    expect(mountForm('view').find('[aria-label="前往條目 Go to entry"]').exists()).toBe(false)
-    expect(mountForm('create', emptyDraft(), '/db/character/e1').find('[aria-label="前往條目 Go to entry"]').exists()).toBe(false)
+    expect(mountForm('edit').find('.tef__goto').exists()).toBe(false)
+    expect(mountForm('create', emptyDraft(), '/db/character/e1').find('.tef__goto').exists()).toBe(false)
   })
 
 
   it('gives every action button in the head and foot rows one size and no inline width', () => {
-    for (const mode of ['create', 'edit', 'view'] as const) {
-      const buttons = mountForm(mode, emptyDraft(), '/db/character/e1').findAll('.tef__head button, .tef__foot button')
+    for (const mode of ['create', 'edit'] as const) {
+      const wrapper = mountForm(mode, emptyDraft(), '/db/character/e1', { dirty: true })
+      const buttons = wrapper.findAll('.tef__head button, .tef__foot button')
       expect(buttons.length).toBeGreaterThan(0)
       for (const button of buttons) {
         expect(button.classes()).toContain('nl-btn--sm')
@@ -333,7 +347,6 @@ describe('TimelineEventForm calendar', () => {
   it('keeps the form and every block inside the panel width', () => {
     expect(formSource).toMatch(/\.tef \{[^}]*overflow-x: hidden/)
     expect(formSource).toMatch(/\.tef \{[^}]*min-width: 0/)
-    expect(formSource).toMatch(/\.tef \{[^}]*grid-template-columns: minmax\(0, 1fr\)/)
     expect(formSource).toMatch(/\.tef > \* \{[^}]*max-width: 100%[^}]*min-width: 0[^}]*box-sizing: border-box/)
     expect(formSource).toMatch(/\.tef__dates \{[^}]*min-width: 0/)
     expect(formSource).toMatch(/\.tef \.nl-input \{[^}]*box-sizing: border-box/)

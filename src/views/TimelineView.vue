@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { ZoomIn, ZoomOut } from 'lucide-vue-next'
 import {
   applyEventOverrides,
@@ -59,7 +59,7 @@ import { useKeyboardMove } from '@/timeline/useKeyboardMove'
 import { useLaneEditor } from '@/timeline/useLaneEditor'
 import { useSpanSave, writeOverrides } from '@/timeline/useSpanSave'
 
-type PanelMode = 'idle' | 'create' | 'view' | 'edit'
+type PanelMode = 'idle' | 'create' | 'edit'
 type ViewMode = 'timeline' | 'list' | 'table'
 type BlockInstance = InstanceType<typeof TimelineBlock>
 
@@ -143,8 +143,9 @@ const neighbors = computed(() => {
 })
 const showTimeline = computed(() => view.value === 'timeline' && (events.value.length > 0 || lanes.value.length > 0))
 /** The open draft and the event being edited, as the timeline block previews them. */
-const blockDraft = computed(() => (mode.value === 'create' || mode.value === 'edit' ? draft.value : null))
-const editingId = computed(() => (mode.value === 'edit' ? selectedId.value : null))
+// An open event shows its draft on the axis only once the draft differs; until then its own chip stands.
+const blockDraft = computed(() => (mode.value === 'create' || (mode.value === 'edit' && isDirty.value) ? draft.value : null))
+const editingId = computed(() => (mode.value === 'edit' && isDirty.value ? selectedId.value : null))
 const panelOpen = computed(() => mode.value !== 'idle')
 /** The open side panel, which the month wheel docks to. */
 const panel = ref<HTMLElement | null>(null)
@@ -162,7 +163,7 @@ const place = computed(() => {
   const entry = id ? entries.value.find((e) => e.id === id) : undefined
   return entry ? { name: entry.name, path: entryPath(entry.typeId, entry.id) } : null
 })
-const canDelete = computed(() => mode.value === 'view' && selected.value?.source === 'own')
+const canDelete = computed(() => mode.value === 'edit' && selected.value?.source === 'own')
 const overridden = computed<EventField[]>(() => (selected.value?.overriddenFields ?? []) as EventField[])
 const isDirty = computed(
   () => (mode.value === 'create' || mode.value === 'edit') && JSON.stringify(draft.value) !== snapshot.value,
@@ -251,9 +252,10 @@ function setDraft(next: EventDraft) {
   invalidField.value = null
 }
 
-function showView(item: EffectiveEvent) {
+/** A chosen event opens ready to edit; Save and Cancel show once its draft changes. */
+function showEvent(item: EffectiveEvent) {
   selectedId.value = item.event.id
-  mode.value = 'view'
+  mode.value = 'edit'
   setDraft(draftFromEvent(item.event))
 }
 
@@ -294,7 +296,7 @@ function openEntry() {
   if (selectedEntryPath.value) void router.push(selectedEntryPath.value)
 }
 
-/** After a write, reload and keep the selected event. Its draft follows the stored value only while viewing. */
+/** After a write, reload and keep the selected event. Its draft follows the stored value unless it has changes of its own. */
 async function afterWrite(reseed: boolean) {
   const id = selectedId.value
   await loadEvents()
@@ -303,7 +305,7 @@ async function afterWrite(reseed: boolean) {
     closePanel()
     return
   }
-  if (reseed || mode.value === 'view') showView(item)
+  if (reseed || (mode.value === 'edit' && !isDirty.value)) showEvent(item)
 }
 
 /** The create form's preview follows the author's dates only when the form was opened from the + menu. */
@@ -341,7 +343,7 @@ function openEvent(item: EffectiveEvent) {
   void (async () => {
     if (item.event.id === selectedId.value && mode.value !== 'idle') return
     if (!(await leavePanel())) return
-    showView(item)
+    showEvent(item)
   })()
 }
 
@@ -350,14 +352,12 @@ async function dismissPanel() {
   if (await leavePanel()) closePanel()
 }
 
+/** Cancel drops the changes and keeps the event open; with none to drop, it closes the panel. */
 async function cancel() {
+  const revert = mode.value === 'edit' && selected.value && isDirty.value
   if (!(await leavePanel())) return
-  if (mode.value === 'edit' && selected.value) showView(selected.value)
+  if (revert && selected.value) showEvent(selected.value)
   else closePanel()
-}
-
-function startEdit() {
-  if (selected.value) mode.value = 'edit'
 }
 
 /** Blocked marks stay until the selection moves, except onto the first blocked event that a shift selects. */
@@ -406,7 +406,7 @@ async function submit(): Promise<boolean> {
       const created = await createEvent(input)
       await Promise.all([loadEvents(), loadPeople()])
       const item = events.value.find((e) => e.event.id === created.id)
-      if (item) showView(item)
+      if (item) showEvent(item)
       else closePanel()
       return true
     }
@@ -517,7 +517,7 @@ async function writeSchedule(item: EffectiveEvent, start: EventDate, laneId: str
 function refreshSelected(id: string) {
   if (selectedId.value !== id) return
   const item = events.value.find((e) => e.event.id === id)
-  if (item) showView(item)
+  if (item) showEvent(item)
   else closePanel()
 }
 
@@ -717,9 +717,10 @@ onBeforeUnmount(() => {
           :invalid-field="invalidField"
           :deletable="canDelete"
           :dock-to="panel"
+          :dirty="isDirty"
+          :place="place"
           @submit="submit"
           @cancel="cancel"
-          @edit="startEdit"
           @delete="removeSelected"
           @entry="openEntry"
           @override="overrideField"
@@ -728,9 +729,6 @@ onBeforeUnmount(() => {
           <template #links>
             <TimelineEventLinks v-if="selected && mode !== 'create'" :event="selected" :events="events" :links="links.links" />
           </template>
-          <RouterLink v-if="place && formMode === 'view'" class="tlv__open" :to="place.path">
-            {{ label(`前往地點：${place.name}`, `Go to place: ${place.name}`) }}
-          </RouterLink>
         </TimelineEventForm>
       </template>
     </section>
@@ -764,7 +762,7 @@ onBeforeUnmount(() => {
 .tlv__scale-btn[aria-checked="true"] { background: var(--surface-2); color: var(--ink); box-shadow: var(--shadow-sm); }
 .tlv__body { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }
 .tlv__main { min-width: 0; min-height: 0; overflow: auto; padding: var(--space-3) var(--space-4); }
-.tlv__inspector { min-width: 0; padding: var(--space-4); overflow: auto; overflow-x: hidden; }
+.tlv__inspector { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; padding: var(--space-4); overflow: auto; overflow-x: hidden; }
 .tlv__inspector > * { max-width: 100%; min-width: 0; box-sizing: border-box; }
 .tlv--dragging, .tlv--dragging * { -webkit-user-select: none; user-select: none; cursor: grabbing; }
 .tlv__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
@@ -773,7 +771,6 @@ onBeforeUnmount(() => {
 .tlv__lane-field .nl-input { width: 100%; }
 .tlv__lane-field .nl-input[aria-invalid="true"] { border-color: var(--danger); }
 .tlv__lane-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
-.tlv__open { display: flex; align-items: center; justify-content: center; height: 32px; margin-top: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); color: var(--ink); font-size: 14px; font-weight: 500; text-decoration: none; }
 .nl-btn:focus-visible, .tlv__scale-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   .nl-btn { transition: none; }
