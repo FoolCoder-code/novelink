@@ -9,10 +9,11 @@ use serde_json::Value;
 
 use super::effective_entries::{EffectiveEntry, list_effective_entries};
 use super::handle::normalize_key;
-use super::mention::{CLOSERS, OPENERS, parse_mention};
+use super::mention::{CLOSERS, OPENERS, Part, parse_mention};
+use super::shared_aliases::shared_alias;
 use super::mention_token::{CLOSE, OPEN, Segment, TokenRef, segments, strip_stray};
 use super::open::Result as DbResult;
-use super::relations::list_alias_sources;
+use super::relations::{AliasSource, list_alias_sources};
 
 /// Characters that end a handle. Mirrors `PUNCT` in `src/db/mention.ts`.
 const PUNCT: &str = "@、，,。！!？?；;（）()[]{}\"“”'‘’<>「」";
@@ -23,14 +24,32 @@ pub enum IdStatus {
     Ok,
     EntryMissing,
     AliasMissing,
+    RelationMissing,
 }
 
-/// A stored reference: an entry, or one alias value the entry holds.
+/// A stored reference: an entry, one alias value the entry holds, or a part of a relation it holds.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IdRef {
     pub entry_id: String,
     pub alias_value_id: Option<String>,
+    #[serde(default)]
+    pub relation: Option<RelationRef>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelationRef {
+    pub id: String,
+    pub part: RelationPart,
+}
+
+/// What a mention shows of a relation: the entry at its other end, or its own name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RelationPart {
+    Target,
+    Kind,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -42,6 +61,8 @@ pub struct IdResolution {
     pub name: Option<String>,
     pub type_id: Option<String>,
     pub entry_id: String,
+    /// The text that names a relation reference in the editor. Null for the other references.
+    pub literal: Option<String>,
 }
 
 /// Visible entries indexed by id and by normalized handle, read once per call.
@@ -65,10 +86,28 @@ impl Resolver {
         let Some(entry) = self.by_id.get(&reference.entry_id) else {
             return Ok(missing(IdStatus::EntryMissing, &reference.entry_id));
         };
+        if let Some(relation) = &reference.relation {
+            let name = Some(entry.name.clone());
+            return Ok(match (held_relation(conn, &entry.id, &relation.id)?, relation.part) {
+                (Some(held), RelationPart::Target) => IdResolution {
+                    literal: Some(format!("{{{{{}:{}:{}}}}}", held.other_handle, held.head, entry.handle)),
+                    ..found(entry, Some(address(conn, &held, entry)?))
+                },
+                (Some(held), RelationPart::Kind) => IdResolution {
+                    literal: Some(format!("{{{{{}:{}:{}:#}}}}", held.other_handle, held.head, entry.handle)),
+                    ..found(entry, Some(held.head))
+                },
+                // The entry is still there, so its name stays readable.
+                (None, part) => IdResolution {
+                    status: IdStatus::RelationMissing,
+                    ..found(entry, name.filter(|_| part == RelationPart::Target))
+                },
+            });
+        }
         let Some(value_id) = &reference.alias_value_id else {
             return Ok(found(entry, Some(entry.name.clone())));
         };
-        Ok(match held_value(conn, &entry.id, value_id)? {
+        Ok(match held_value(conn, entry, value_id)? {
             Some(text) => found(entry, Some(text)),
             None => IdResolution {
                 status: IdStatus::AliasMissing,
@@ -85,10 +124,23 @@ impl Resolver {
                 holder_id,
                 alias_value_id,
             } => {
-                if !self.by_id.contains_key(holder_id) {
+                let Some(holder) = self.by_id.get(holder_id) else {
                     return Ok(None);
+                };
+                held_value(conn, holder, alias_value_id)
+            }
+            TokenRef::RelationTarget { holder_id, relation_id } => {
+                let Some(holder) = self.by_id.get(holder_id) else {
+                    return Ok(None);
+                };
+                // A relation that is gone still leaves the holder's name readable.
+                match held_relation(conn, holder_id, relation_id)? {
+                    Some(held) => address(conn, &held, holder).map(Some),
+                    None => Ok(Some(holder.name.clone())),
                 }
-                held_value(conn, holder_id, alias_value_id)
+            }
+            TokenRef::RelationKind { holder_id, relation_id } => {
+                Ok(held_relation(conn, holder_id, relation_id)?.map(|held| held.head))
             }
         }
     }
@@ -107,8 +159,8 @@ impl Resolver {
         Ok(out)
     }
 
-    /// The token a legacy literal (`@handle[:head:other[:idx]]`) resolves to, if any.
-    /// The one-based legacy index counts the holder's values for `head:other` in derived order.
+    /// The token a literal resolves to, if any. A one-based index counts the holder's values for `head:other` in
+    /// derived order.
     fn literal_token(&self, conn: &Connection, literal: &str) -> DbResult<Option<TokenRef>> {
         let Ok(mention) = parse_mention(literal) else {
             return Ok(None);
@@ -122,7 +174,19 @@ impl Resolver {
             }));
         };
         let other = normalize_key(&alias.other);
-        let mut remaining = alias.idx;
+        let Part::Value(mut remaining) = alias.part else {
+            let held = list_alias_sources(conn, holder_id)?
+                .into_iter()
+                .find(|s| s.head == alias.head && normalize_key(&s.other_handle) == other);
+            return Ok(held.map(|s| {
+                let (holder_id, relation_id) = (holder_id.clone(), s.relation_id);
+                if alias.part == Part::Kind {
+                    TokenRef::RelationKind { holder_id, relation_id }
+                } else {
+                    TokenRef::RelationTarget { holder_id, relation_id }
+                }
+            }));
+        };
         for source in list_alias_sources(conn, holder_id)? {
             if source.head != alias.head || normalize_key(&source.other_handle) != other {
                 continue;
@@ -164,6 +228,7 @@ fn found(entry: &EffectiveEntry, display_text: Option<String>) -> IdResolution {
         name: Some(entry.name.clone()),
         type_id: Some(entry.type_id.clone()),
         entry_id: entry.id.clone(),
+        literal: None,
     }
 }
 
@@ -175,17 +240,33 @@ fn missing(status: IdStatus, entry_id: &str) -> IdResolution {
         name: None,
         type_id: None,
         entry_id: entry_id.to_string(),
+        literal: None,
     }
 }
 
-/// Current text of an alias value the holder still holds. Hidden values (deleted, relation removed,
-/// or direction changed so the holder lost the side) give `None`.
-fn held_value(conn: &Connection, holder_id: &str, value_id: &str) -> DbResult<Option<String>> {
-    Ok(list_alias_sources(conn, holder_id)?
-        .into_iter()
-        .flat_map(|s| s.values)
-        .find(|v| v.id == value_id)
-        .map(|v| v.text))
+/// The relation as the holder's end of it sees it. `None` when it is gone or no longer leads to the holder.
+fn held_relation(conn: &Connection, holder_id: &str, relation_id: &str) -> DbResult<Option<AliasSource>> {
+    Ok(list_alias_sources(conn, holder_id)?.into_iter().find(|s| s.relation_id == relation_id))
+}
+
+/// Current text of an alias value the holder still holds; with the relation's names off, what its source calls the
+/// holder. Hidden values (deleted, relation removed, or direction changed so the holder lost the side) give `None`.
+fn held_value(conn: &Connection, holder: &EffectiveEntry, value_id: &str) -> DbResult<Option<String>> {
+    for source in list_alias_sources(conn, &holder.id)? {
+        let Some(value) = source.values.iter().find(|v| v.id == value_id) else {
+            continue;
+        };
+        if source.aliases_enabled {
+            return Ok(Some(value.text.clone()));
+        }
+        return address(conn, &source, holder).map(Some);
+    }
+    Ok(None)
+}
+
+/// What the relation's source calls the holder: the source's shared alias for it, or the holder's name.
+fn address(conn: &Connection, held: &AliasSource, holder: &EffectiveEntry) -> DbResult<String> {
+    Ok(shared_alias(conn, &held.other_entry_id, &holder.id)?.unwrap_or_else(|| holder.name.clone()))
 }
 
 /// Resolves stored references in order. Each gets its own result.
@@ -428,6 +509,7 @@ mod tests {
         IdRef {
             entry_id: entry.into(),
             alias_value_id: value.map(String::from),
+            relation: None,
         }
     }
 
@@ -470,7 +552,7 @@ mod tests {
     }
 
     #[test]
-    fn disabled_relation_values_still_resolve() {
+    fn disabled_relation_values_show_what_the_source_calls_the_holder() {
         let dir = tempfile::tempdir().unwrap();
         let f = fixture(dir.path(), true);
         let id = value(&f.conn, &f.ann, "弟子甲");
@@ -479,7 +561,10 @@ mod tests {
         assert!(!derived.is_empty() && derived.iter().all(|a| !a.aliases_enabled));
         let got = one(&f.conn, id_ref(&f.ann, Some(&id)));
         assert_eq!(got.status, IdStatus::Ok);
-        assert_eq!(got.display_text.as_deref(), Some("弟子甲"));
+        assert_eq!(got.display_text.as_deref(), Some("Ann"));
+        crate::db::shared_aliases::set_shared_alias(&f.conn, &f.hero, &f.ann, "小安").unwrap();
+        assert_eq!(one(&f.conn, id_ref(&f.ann, Some(&id))).display_text.as_deref(), Some("小安"));
+        assert_eq!(render(&f.conn, &format_alias(&f.ann, &id)), "小安");
     }
 
     #[test]
@@ -558,6 +643,30 @@ mod tests {
     }
 
     #[test]
+    fn relation_literals_store_the_relation_and_follow_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = fixture(dir.path(), true);
+        let text = convert(&f.conn, "我們是{{hero:弟子:ann:#}}。嘿！{{hero:弟子:ann}}。{{hero:弟子}}");
+        assert_eq!(render(&f.conn, &text), "我們是弟子。嘿！Ann。{{hero:弟子}}");
+        let part = |part| one(&f.conn, IdRef { relation: Some(RelationRef { id: f.own_rel.clone(), part }), ..id_ref(&f.ann, None) });
+        assert_eq!(part(RelationPart::Kind).literal.as_deref(), Some("{{hero:弟子:ann:#}}"));
+        assert_eq!(part(RelationPart::Target).literal.as_deref(), Some("{{hero:弟子:ann}}"));
+        crate::db::relations::update_relation_kind(&f.conn, &f.own_rel, "徒兒").unwrap();
+        assert_eq!(render(&f.conn, &text), "我們是徒兒。嘿！Ann。{{hero:弟子}}");
+        crate::db::shared_aliases::set_shared_alias(&f.conn, &f.hero, &f.ann, "小安").unwrap();
+        assert_eq!(render(&f.conn, &text), "我們是徒兒。嘿！小安。{{hero:弟子}}");
+        assert_eq!(part(RelationPart::Target).display_text.as_deref(), Some("小安"));
+        // Turning its aliases off hides those names only.
+        crate::db::relations::set_relation_aliases_enabled(&f.conn, &f.ann, &f.own_rel, false).unwrap();
+        assert_eq!(part(RelationPart::Kind).display_text.as_deref(), Some("徒兒"));
+        delete_relation(&f.conn, &f.own_rel).unwrap();
+        let (kind, target) = (part(RelationPart::Kind), part(RelationPart::Target));
+        assert_eq!((kind.status, kind.display_text), (IdStatus::RelationMissing, None));
+        assert_eq!((target.status, target.display_text.as_deref()), (IdStatus::RelationMissing, Some("Ann")));
+        assert_eq!(render(&f.conn, &text), "我們是。嘿！Ann。{{hero:弟子}}");
+    }
+
+    #[test]
     fn unresolvable_braced_literals_stay_as_written() {
         let dir = tempfile::tempdir().unwrap();
         let f = fixture(dir.path(), true);
@@ -565,7 +674,8 @@ mod tests {
             "{{nobody}}",
             "{{ann:師徒:bob:3}}",
             "{{ann:敵:bob}}",
-            "{{ann:師徒}}",
+            "{{bob:師徒}}",
+            "{{bob:師徒:ann}}",
             "{{hero}",
         ] {
             assert_eq!(convert(&f.conn, text), text, "{text}");

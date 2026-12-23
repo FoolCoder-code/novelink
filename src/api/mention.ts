@@ -1,7 +1,7 @@
 import type { MentionError } from '../db/mention'
 import { call } from './ipc'
 
-export type MentionKind = { type: 'name' } | { type: 'aliasValue'; key: string; idx: number }
+export type MentionKind = { type: 'name' } | { type: 'aliasValue'; key: string; idx: number } | { type: 'relationTarget' } | { type: 'relationKind' }
 
 export type UnresolvedReason =
   | { code: 'malformed'; error: MentionError }
@@ -22,13 +22,20 @@ export function resolveMentions(texts: string[]): Promise<Resolution[]> {
   return call<Resolution[]>('mention_resolve_many', { texts })
 }
 
-/** A stored token's target: an entry, or one alias value the entry holds. */
+/** What a mention shows of a relation: the entry at its other end, or its own name. */
+export interface RelationRef {
+  id: string
+  part: 'target' | 'kind'
+}
+
+/** A stored token's target: an entry, one alias value the entry holds, or a part of a relation it holds. */
 export interface IdRef {
   entryId: string
   aliasValueId?: string
+  relation?: RelationRef
 }
 
-export type IdStatus = 'ok' | 'entryMissing' | 'aliasMissing'
+export type IdStatus = 'ok' | 'entryMissing' | 'aliasMissing' | 'relationMissing'
 
 export interface IdResolution {
   status: IdStatus
@@ -37,6 +44,8 @@ export interface IdResolution {
   name: string | null
   typeId: string | null
   entryId: string
+  /** The text that names a relation reference in the editor. Null for the other references. */
+  literal: string | null
 }
 
 /** One result per ref, in the same order. Visibility is the project plus its attached group. */

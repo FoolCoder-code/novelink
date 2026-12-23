@@ -12,7 +12,7 @@ vi.mock('@/api/mention', () => ({
   resolveMentions: vi.fn(),
   convertLiteralMentions: vi.fn(),
 }))
-vi.mock('@/api/timeline', () => ({ listDerivedAliases: vi.fn(), listRelationEnds: vi.fn() }))
+vi.mock('@/api/timeline', () => ({ listDerivedAliases: vi.fn(), listRelationEnds: vi.fn(), listSharedAliases: vi.fn(async () => []) }))
 vi.mock('@/api/summary', () => ({ listEntrySummaries: vi.fn() }))
 
 const O = ''
@@ -48,14 +48,14 @@ function resolveIds(refs: { entryId: string; aliasValueId?: string }[]): IdResol
   return refs.map((ref): IdResolution => {
     const entry = NAMES[ref.entryId]
     if (!entry) {
-      return { status: 'entryMissing', displayText: null, handle: null, name: null, typeId: null, entryId: ref.entryId }
+      return { status: 'entryMissing', displayText: null, handle: null, name: null, typeId: null, entryId: ref.entryId, literal: null }
     }
     if (ref.aliasValueId) {
       const text = VALUES[ref.aliasValueId]
-      if (!text) return { status: 'aliasMissing', displayText: null, handle: null, name: null, typeId: null, entryId: ref.entryId }
-      return { status: 'ok', displayText: text, handle: entry.handle, name: entry.name, typeId: 't', entryId: ref.entryId }
+      if (!text) return { status: 'aliasMissing', displayText: null, handle: null, name: null, typeId: null, entryId: ref.entryId, literal: null }
+      return { status: 'ok', displayText: text, handle: entry.handle, name: entry.name, typeId: 't', entryId: ref.entryId, literal: null }
     }
-    return { status: 'ok', displayText: entry.name, handle: entry.handle, name: entry.name, typeId: 't', entryId: ref.entryId }
+    return { status: 'ok', displayText: entry.name, handle: entry.handle, name: entry.name, typeId: 't', entryId: ref.entryId, literal: null }
   })
 }
 
@@ -346,6 +346,15 @@ describe('MentionTextarea picker', () => {
     expect(optionTexts(wrapper)).toEqual(['@', '{{…}}'])
   })
 
+  it('offers the same after a full-width ＠, and keeps its width as plain text', async () => {
+    const wrapper = mountArea()
+    await focus(wrapper)
+    await type(wrapper, '見＠')
+    expect(optionTexts(wrapper)).toEqual(['＠', '{{…}}'])
+    await press(wrapper, 'Enter')
+    expect(text(wrapper)).toBe('見＠')
+  })
+
   it('lists every entry matching the name or the handle after {{', async () => {
     const wrapper = mountArea()
     await focus(wrapper)
@@ -378,30 +387,68 @@ describe('MentionTextarea picker', () => {
     expect(optionTexts(wrapper)).toEqual(['林默', '沈舟'])
   })
 
-  it('continues with the relation kinds after an entry is chosen, the plain entry first', async () => {
+  it('takes the entry on Enter, and its relations after a colon, the plain entry first', async () => {
     const wrapper = mountArea()
     await focus(wrapper)
     await type(wrapper, '{{a')
     await press(wrapper, 'Enter')
+    expect(text(wrapper)).toBe('{{ann}}')
+    expect(wrapper.find('.mt-picker').exists()).toBe(false)
+    await type(wrapper, '{{a')
+    await type(wrapper, '{{a:')
     expect(text(wrapper)).toBe('{{ann:}}')
     expect(optionTexts(wrapper)).toEqual(['{{ann}}', '師徒:hero'])
     await press(wrapper, 'Enter')
     expect(text(wrapper)).toBe('{{ann}}')
-    expect(wrapper.find('.mt-picker').exists()).toBe(false)
     await blur(wrapper)
     expect(emittedAt(wrapper)).toBe(T('e:e2'))
+  })
+
+  it('closes a typed {{ itself, and lists the entries for a name from an input method', async () => {
+    const wrapper = mountArea()
+    await focus(wrapper)
+    const area = wrapper.find('textarea')
+    const put = (value: string, caret: number) => {
+      area.element.value = value
+      area.element.setSelectionRange(caret, caret)
+    }
+    put('見{{', 3)
+    await area.trigger('input', { inputType: 'insertText' })
+    await flushPromises()
+    expect(text(wrapper)).toBe('見{{}}')
+    expect(area.element.selectionStart).toBe(3)
+    // The last input comes before the end of the composition in one engine, after it in another.
+    for (const inputLast of [false, true]) {
+      await area.trigger('compositionstart')
+      put('見{{林}}', 4)
+      if (!inputLast) await area.trigger('input', { isComposing: true, inputType: 'insertCompositionText' })
+      await area.trigger('compositionend')
+      if (inputLast) await area.trigger('input', { inputType: 'insertFromComposition' })
+      await flushPromises()
+      expect(optionTexts(wrapper)).toEqual(['林默'])
+    }
+    await press(wrapper, 'Enter')
+    expect(text(wrapper)).toBe('見{{hero}}')
+  })
+
+  it('hands prose with a picked mention to its editor at once, before any blur', async () => {
+    const wrapper = mountArea({ variant: 'prose' })
+    await focus(wrapper)
+    await type(wrapper, '見{{a')
+    await press(wrapper, 'Enter')
+    expect(emittedAt(wrapper)).toBe(`見${T('e:e2')}`)
   })
 
   it('lists every value of the chosen kind with its position, and inserts the index', async () => {
     const wrapper = mountArea()
     await focus(wrapper)
     await type(wrapper, '{{a')
-    await press(wrapper, 'Enter')
+    await type(wrapper, '{{a:')
     await press(wrapper, 'ArrowDown')
     await press(wrapper, 'Enter')
     expect(text(wrapper)).toBe('{{ann:師徒:hero:}}')
-    expect(optionTexts(wrapper)).toEqual(['師父', '徒弟'])
-    expect(wrapper.findAll('.mt-option small').map((s) => s.text())).toEqual(['1', '2'])
+    expect(optionTexts(wrapper)).toEqual(['師父', '徒弟', '師徒'])
+    expect(wrapper.findAll('.mt-option small').map((s) => s.text()).slice(0, 2)).toEqual(['1', '2'])
     await press(wrapper, 'ArrowDown')
     await press(wrapper, 'Enter')
     expect(text(wrapper)).toBe('{{ann:師徒:hero:2}}')
@@ -458,13 +505,13 @@ describe('MentionTextarea picker', () => {
 })
 
 describe('MentionTextarea edits', () => {
-  it('emits nothing for an edit until blur', async () => {
+  it('reports an edit at once, so a save needs no blur', async () => {
     const wrapper = mountArea()
     await focus(wrapper)
     await type(wrapper, '段落')
-    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    expect(wrapper.emitted('update:modelValue')).toEqual([['段落']])
     await blur(wrapper)
-    expect(emittedAt(wrapper)).toBe('段落')
+    expect(wrapper.emitted('update:modelValue')).toHaveLength(1)
   })
 
   it('takes an external value while not editing', async () => {

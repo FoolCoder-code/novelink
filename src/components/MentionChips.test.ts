@@ -19,8 +19,8 @@ beforeEach(() => {
 describe('MentionChips', () => {
   it('shows one chip per distinct stored ref with the resolved name', async () => {
     vi.mocked(resolveMentionIds).mockResolvedValue([
-      { status: 'ok', displayText: '林默', handle: 'hero', name: '林默', typeId: 't', entryId: 'e1' },
-      { status: 'ok', displayText: '甲', handle: 'ann', name: '沈舟', typeId: 't', entryId: 'e2' },
+      { status: 'ok', displayText: '林默', handle: 'hero', name: '林默', typeId: 't', entryId: 'e1', literal: null },
+      { status: 'ok', displayText: '甲', handle: 'ann', name: '沈舟', typeId: 't', entryId: 'e2', literal: null },
     ])
     const text = `見 ${O}e:e1${C} 與 ${O}a:e2:v1${C} 又 ${O}e:e1${C}`
     const wrapper = mount(MentionChips, { props: { text } })
@@ -33,7 +33,7 @@ describe('MentionChips', () => {
 
   it('marks a missing reference as broken', async () => {
     vi.mocked(resolveMentionIds).mockResolvedValue([
-      { status: 'entryMissing', displayText: '', handle: '', name: '', typeId: '', entryId: 'e9' },
+      { status: 'entryMissing', displayText: '', handle: '', name: '', typeId: '', entryId: 'e9', literal: null },
     ])
     const wrapper = mount(MentionChips, { props: { text: `${O}e:e9${C}` } })
     await vi.waitFor(() => expect(wrapper.find('.mt-chip.is-broken').exists()).toBe(true))

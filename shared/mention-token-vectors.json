@@ -23,6 +23,10 @@
         "aliasValueId": "0190a-1f"
       }
     },
+    { "body": "n:h1:r-1", "ok": { "kind": "relationTarget", "holderId": "h1", "relationId": "r-1" } },
+    { "body": "k:h1:r-1", "ok": { "kind": "relationKind", "holderId": "h1", "relationId": "r-1" } },
+    { "body": "n:h1", "ok": null },
+    { "body": "k:h1:r-1:2", "ok": null },
     {
       "body": "a:h1",
       "ok": null

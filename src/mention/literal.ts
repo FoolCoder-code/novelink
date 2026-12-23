@@ -24,8 +24,9 @@ export function literalOf(handle: string, alias?: LiteralAlias): string {
 
 /** The literal of one resolved reference, with the text its rendered view shows. */
 export function literalFor(ref: MentionRef, r: IdResolution, aliases: readonly DerivedAlias[], p: Placeholders): Literal {
-  const shown = r.displayText || (r.status === 'ok' ? r.name || p.pending : r.status === 'entryMissing' ? p.entryMissing : p.aliasMissing)
+  const shown = r.displayText || (r.status === 'ok' ? r.name || p.pending : p[r.status])
   if (r.status !== 'ok' || !r.handle) return { text: null, shown }
+  if (ref.relation) return { text: r.literal, shown }
   if (!ref.aliasValueId) return { text: literalOf(r.handle), shown }
   const id = ref.aliasValueId
   const alias = aliases.find((a) => a.valueIds.includes(id))

@@ -7,9 +7,11 @@ export interface MockSnapshot extends SnapshotBody {
   sceneId: string
 }
 
+let made = 0
+
 export function record(world: SampleWorld, sceneId: string, body: string, wordCount: number, manual: boolean): string {
   const snapshots = overlayOf(world).snapshots
-  const id = `snap-${snapshots.length + 1}`
+  const id = `snap-${(made += 1)}`
   snapshots.push({ id, sceneId, createdAt: Date.now(), body, wordCount, merged: false, manual })
   return id
 }
@@ -56,6 +58,14 @@ export const snapshotCreate: Handler = (args, world) => {
   if (node.kind !== 'scene') throw invalid('only scenes have a body')
   if (node.bodyJson === null) throw invalid('scene has no body')
   return record(world, sceneId, node.bodyJson, node.wordCount, true)
+}
+
+export const snapshotDelete: Handler = (args, world) => {
+  const rows = overlayOf(world).snapshots
+  const at = rows.findIndex((row) => row.id === arg<string>(args, 'id'))
+  if (at < 0) throw notFound('snapshot not found')
+  rows.splice(at, 1)
+  return undefined
 }
 
 /** Mirrors the backend: the restored body is recorded as a new snapshot. */

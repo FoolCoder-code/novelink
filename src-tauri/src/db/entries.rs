@@ -356,6 +356,7 @@ pub fn delete_entry(conn: &Connection, id: &str) -> Result<()> {
         [id],
     )?;
     remove_id_from_relation_values(&tx, id)?;
+    tx.execute("DELETE FROM shared_aliases WHERE entry_id = ?1 OR other_entry_id = ?1", [id])?;
     tx.execute("DELETE FROM event_placements WHERE entry_id = ?1", [id])?;
     if table_exists(&tx, "mentions")? {
         // Another entry's mention may use one of this entry's aliases; keep that mention, drop the alias.

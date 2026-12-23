@@ -1,10 +1,12 @@
 // Mirrors src-tauri/src/db/mention.rs. Parsing and formatting only; the backend resolves mentions.
 
+/** What a relation mention shows of the holder: what the source calls it, its name number n from 1, or the relation. */
+export type AliasPart = 'address' | 'kind' | number
+
 export interface AliasRef {
   head: string
   other: string
-  /** One-based. Omitted in text means 1. */
-  idx: number
+  part: AliasPart
 }
 
 export interface Mention {
@@ -21,7 +23,12 @@ const SEPARATOR = /[:：]/
 const OPENERS = ['{{', '｛｛']
 const CLOSERS = ['}}', '｝｝']
 
-/** `{{other:kind:holder[:idx]}}` (the source first, the holder last) or the legacy `@holder:kind:other[:idx]`. */
+/**
+ * `{{ann}}` is the entry. `{{ann:friend:bob}}` is what Ann calls Bob: her shared alias for him, or his name.
+ * `{{ann:friend:bob:1}}` is the first name Bob goes by on that relation, `{{ann:friend:bob:#}}` the relation's own name. A
+ * relation never comes without its other end. The legacy `@holder:kind:other[:idx]` still parses; there an omitted idx
+ * means 1.
+ */
 export function parseMention(text: string): ParseResult {
   if (text.startsWith('@')) return fromParts(text.slice(1).split(SEPARATOR), false)
   const open = OPENERS.find((o) => text.startsWith(o))
@@ -36,31 +43,39 @@ function fromParts(parts: string[], braced: boolean): ParseResult {
   if (parts.length === 1) return { ok: true, mention: { handle: parts[0] } }
   if (parts.length === 2) return { ok: false, error: 'incompleteAlias' }
   if (parts.length > 4) return { ok: false, error: 'tooManySegments' }
-  const [first, head, last, idxText] = parts
-  const idx = idxText === undefined ? 1 : parseIdx(idxText)
-  if (idx === null) return { ok: false, error: 'badIndex' }
+  const [first, head, last, partText] = parts
+  const part = partText === undefined ? (braced ? 'address' : 1) : parsePart(partText, braced)
+  if (part === null) return { ok: false, error: 'badIndex' }
   const [handle, other] = braced ? [last, first] : [first, last]
-  return { ok: true, mention: { handle, alias: { head, other, idx } } }
+  return { ok: true, mention: { handle, alias: { head, other, part } } }
 }
 
-/** ASCII digits only, at least 1. */
-function parseIdx(s: string): number | null {
-  if (!/^[0-9]+$/.test(s)) return null
-  const n = Number(s)
+/** `#` names the relation; otherwise an index from 1. A braced literal takes either width of both. */
+function parsePart(s: string, braced: boolean): AliasPart | null {
+  if (braced && (s === '#' || s === '＃')) return 'kind'
+  const digits = braced ? toHalfWidth(s) : s
+  if (!/^[0-9]+$/.test(digits)) return null
+  const n = Number(digits)
   return n >= 1 ? n : null
 }
 
+/** Full-width digits as ASCII ones. */
+export function toHalfWidth(s: string): string {
+  return s.replace(/[０-９]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 0xfee0))
+}
+
 /**
- * Canonical braced text. `idx` is written only when it is not 1. `head` and `other` go together.
+ * Canonical braced text. Without `idx` it is what the source calls the holder; `#` is the relation. `head` and `other` go
+ * together.
  */
-export function formatMention(m: { handle: string; head?: string; other?: string; idx?: number }): string {
+export function formatMention(m: { handle: string; head?: string; other?: string; idx?: number | '#' }): string {
   const hasHead = m.head !== undefined
   if (hasHead !== (m.other !== undefined)) throw new RangeError('head and other must be given together')
   if (m.idx !== undefined && !hasHead) throw new RangeError('idx needs head and other')
   if (!hasHead) return `{{${m.handle}}}`
   let idx = ''
-  if (m.idx !== undefined && m.idx !== 1) {
-    if (!Number.isInteger(m.idx) || m.idx < 1) throw new RangeError('idx must be an integer >= 1')
+  if (m.idx !== undefined) {
+    if (m.idx !== '#' && (!Number.isInteger(m.idx) || m.idx < 1)) throw new RangeError('idx must be an integer >= 1')
     idx = `:${m.idx}`
   }
   return `{{${m.other}:${m.head}:${m.handle}${idx}}}`
@@ -72,7 +87,8 @@ const SEPARATOR_CLASS = '[:：]'
 /** Brace literal body: no brace and no stored-token marker. Each opener and closer may use either width. */
 const BRACED = '(?:\\{\\{|｛｛)[^{}｛｝\uE000\uE001]*(?:\\}\\}|｝｝)'
 const TOKEN_RE = new RegExp(`(?<![\\p{L}\\p{N}_])@[^${PUNCT}:：]+(?:${SEPARATOR_CLASS}[^${PUNCT}:：]+)*|${BRACED}`, 'gu')
-const AT_RE = /(?<![\p{L}\p{N}_])@$/u
+/** Latin letters and digits mark an address like `mail@`. Chinese has no spaces, so its characters do not. A Chinese keyboard types `＠`. */
+const AT_RE = /(?<![\p{Script=Latin}\p{N}_])[@＠]$/u
 const BRACE_TRIGGER_RE = /(?:\{\{|｛｛)([^{}｛｝]*)$/u
 const CLOSE_AFTER_RE = /^(?:\}\}|｝｝)/
 
@@ -89,11 +105,11 @@ export function findMentions(text: string): MentionSpan[] {
 
 /**
  * The mention the caret is typing, from its opener (`start`) to the caret (`end`), or past a closing pair right
- * after the caret. `at` is a just-typed `@`. `entry` is the name being typed, `key` the source and the kind so far,
+ * after the caret. `at` is a just-typed `@` or `＠`, kept in `char`. `entry` is the name being typed, `key` the source and the kind so far,
  * `value` the complete key with the index typed.
  */
 export type MentionTrigger =
-  | { start: number; end: number; stage: 'at' }
+  | { start: number; end: number; stage: 'at'; char: string }
   | { start: number; end: number; stage: 'entry'; query: string }
   | { start: number; end: number; stage: 'key'; handle: string; query: string }
   | { start: number; end: number; stage: 'value'; handle: string; key: string; idx: string }
@@ -103,7 +119,7 @@ const SEPARATOR_RE = /[:：]/
 /** Null when the caret is not inside a mention being typed, or the text after the source has too many segments. */
 export function mentionTriggerAt(text: string, caret: number): MentionTrigger | null {
   const before = text.slice(0, caret)
-  if (AT_RE.test(before)) return { start: caret - 1, end: caret, stage: 'at' }
+  if (AT_RE.test(before)) return { start: caret - 1, end: caret, stage: 'at', char: before.slice(-1) }
   const m = BRACE_TRIGGER_RE.exec(before)
   if (!m) return null
   const start = caret - m[0].length
@@ -113,7 +129,7 @@ export function mentionTriggerAt(text: string, caret: number): MentionTrigger | 
   if (parts[0] === '') return null
   if (parts.length <= 3) return { start, end, stage: 'key', handle: parts[0], query: parts.slice(1).join(':') }
   const [source, head, holder, idx] = parts
-  if (parts.length > 4 || head === '' || holder === '' || !/^[0-9]*$/.test(idx)) return null
+  if (parts.length > 4 || head === '' || holder === '' || !/^(?:[0-9０-９]*|[#＃])$/.test(idx)) return null
   return { start, end, stage: 'value', handle: holder, key: `${head}:${source}`, idx }
 }
 

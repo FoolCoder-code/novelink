@@ -63,6 +63,7 @@ fn rules() -> Vec<Rule> {
             format!("{} OR {}", gone("source_entry_id"), gone("target_entry_id")),
         ),
         delete("main.graph_positions", gone("entry_id")),
+        delete("main.shared_aliases", format!("{} OR {}", gone("entry_id"), gone("other_entry_id"))),
         delete("mentions", gone("entry_id")),
         delete("entry_value_overrides", gone("group_entry_id")),
         delete("main.entry_name_overrides", gone("group_entry_id")),

@@ -15,6 +15,8 @@ import {
   listRelationAliases,
   listRelationEnds,
   listRelationKinds,
+  listSharedAliases,
+  setSharedAlias,
   previewRestoreEntryRelations,
   renameRelationAlias,
   restoreEntryRelations,
@@ -145,6 +147,7 @@ beforeEach(() => {
   vi.mocked(listRelationEnds).mockResolvedValue(relations.map(endOf))
   vi.mocked(listRelationAliases).mockImplementation((id) => Promise.resolve(relationAliases(id)))
   vi.mocked(listRelationKinds).mockResolvedValue(kindList)
+  vi.mocked(listSharedAliases).mockResolvedValue([])
   vi.mocked(getEntryNames).mockResolvedValue(names)
   vi.mocked(createRelation).mockResolvedValue(relations[0])
   vi.mocked(updateRelationKind).mockResolvedValue(relations[0])
@@ -522,7 +525,7 @@ describe('RelationsTable two-way', () => {
     const row = rowFor(wrapper, '隸屬')!
     expect(aliasCellOf(row).find(`[aria-label="${NO_ALIASES}"]`).exists()).toBe(true)
     expect(row.find('.rt__names--off').exists()).toBe(true)
-    expect(row.text()).toContain('稱呼已停用 Aliases are off')
+    expect(row.text()).toContain('別名已停用 Aliases are off')
     expect(row.text()).toContain('商會信差')
     expect(rowFor(wrapper, '同伴')!.find('.rt__names--off').exists()).toBe(false)
   })
@@ -532,7 +535,7 @@ describe('RelationsTable two-way', () => {
     const { wrapper } = await mountTable()
     const row = wrapper.findAll('tbody tr').find((tr) => tr.text().includes('隸屬'))!
     expect(aliasSwitchIn(row).exists()).toBe(false)
-    expect(row.text()).toContain('稱呼已停用 Aliases are off')
+    expect(row.text()).toContain('別名已停用 Aliases are off')
   })
 
   it('turns a relation two-way and reloads', async () => {
@@ -601,7 +604,7 @@ describe('RelationsTable two-way', () => {
     expect(otherPills.text()).toContain('舊友')
     expect(otherPills.find('input').exists()).toBe(false)
     expect(otherPills.find('.rt__name-remove').exists()).toBe(false)
-    expect(row.find('a.rt__hint').attributes('href')).toBe('/db/t-char/e3')
+    expect(row.find('a.rt__hint').attributes('href')).toBe('/db/t-char/e3/relations')
   })
 
   it('adds to the own side of a two-way relation', async () => {
@@ -820,15 +823,15 @@ describe('RelationsTable group relations', () => {
 describe('RelationsTable copy mention', () => {
   it('names the entry at the side as holder: own values on this entry, other values on the other', async () => {
     const { wrapper } = await mountTable()
-    expect(wrapper.find('button[aria-label="複製引用 Copy {{e3:同伴:mo}}"]').exists()).toBe(true)
-    expect(wrapper.find('button[aria-label="複製引用 Copy {{mo:同伴:e3}}"]').exists()).toBe(true)
-    expect(wrapper.find('button[aria-label="複製引用 Copy {{mo:隸屬:e2}}"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="複製引用 Copy {{e3:同伴:mo:1}}"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="複製引用 Copy {{mo:同伴:e3:1}}"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="複製引用 Copy {{mo:隸屬:e2:1}}"]').exists()).toBe(true)
   })
 
   it('uses the index among the side values', async () => {
     const { wrapper } = await mountTable()
     await rowFor(wrapper, '隸屬')!.find('.rt__side--other').find('button.rt__more').trigger('click')
-    expect(wrapper.find('button[aria-label="複製引用 Copy {{mo:隸屬:e2}}"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="複製引用 Copy {{mo:隸屬:e2:1}}"]').exists()).toBe(true)
     expect(wrapper.find('button[aria-label="複製引用 Copy {{mo:隸屬:e2:2}}"]').exists()).toBe(true)
   })
 
@@ -846,7 +849,7 @@ describe('RelationsTable copy mention', () => {
     const { wrapper } = await mountTable()
     const row = rowFor(wrapper, '同伴')!
     const copies = row.findAll('button').map((b) => b.attributes('aria-label') ?? '').filter((l) => l.startsWith('複製引用'))
-    expect(copies).toEqual(['複製引用 Copy {{e3:同伴:mo}}', '複製引用 Copy {{mo:同伴:e3}}'])
+    expect(copies).toEqual(['複製引用 Copy {{e3:同伴:mo:1}}', '複製引用 Copy {{mo:同伴:e3:1}}'])
   })
 
   it('writes the mention to the clipboard', async () => {
@@ -863,7 +866,7 @@ describe('RelationsTable copy mention', () => {
     const writeText = vi.fn().mockRejectedValue(new Error('denied'))
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     const { wrapper, pushError } = await mountTable()
-    await wrapper.find('button[aria-label="複製引用 Copy {{mo:隸屬:e2}}"]').trigger('click')
+    await wrapper.find('button[aria-label="複製引用 Copy {{mo:隸屬:e2:1}}"]').trigger('click')
     await flushPromises()
     expect(pushError).toHaveBeenCalled()
   })
@@ -974,7 +977,7 @@ describe('RelationsTable name lists', () => {
 
 describe('RelationsTable group names hint', () => {
   const groupOneWay: Relation = { id: 'g1', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '盟約', createdAt: 3, bidirectional: false, aliasesEnabled: true, origin: 'group' }
-  const hint = '稱呼請在群組頁面或繼承後設定 Set aliases in the group page or after inheriting'
+  const hint = '別名請在群組頁面或繼承後設定 Set aliases in the group page or after inheriting'
 
   it('leaves the names cell of a group relation without names empty', async () => {
     vi.mocked(listRelationEnds).mockResolvedValue([endOf(groupOneWay)])
@@ -1091,18 +1094,36 @@ describe('RelationsTable counterpart pairs', () => {
     expect(wrapper.find('.rt__dup').exists()).toBe(false)
   })
 
-  it('groups by target with a header that names the counterpart and counts its rows', async () => {
+  it('groups by target from the start, with a header that names the counterpart and counts its rows', async () => {
     vi.mocked(listRelationEnds).mockResolvedValue(pairRelations.map(endOf))
     const { wrapper } = await mountTable()
-    wrapper.findComponent(ViewBar).vm.$emit('update:group', 'target')
-    await flushPromises()
     const headers = wrapper.findAll('th[scope="rowgroup"]')
     expect(headers).toHaveLength(2)
     const pairHeader = headers.find((th) => th.text().includes('灰港商會'))!
-    expect(pairHeader.text().replace(/\s+/g, ' ').trim()).toMatch(/灰港商會 · 2$/)
-    expect(pairHeader.find('.rt__count').text().trim()).toBe('· 2')
+    expect(pairHeader.find('.rt__count').text().trim()).toBe('2')
     const soloHeader = headers.find((th) => th.text().includes('沈舟'))!
-    expect(soloHeader.find('.rt__count').text().trim()).toBe('· 1')
+    expect(soloHeader.find('.rt__count').text().trim()).toBe('1')
+  })
+
+  it('sets the shared alias once per entry this one points to, over all relations with it', async () => {
+    vi.mocked(listRelationEnds).mockResolvedValue(pairRelations.map(endOf))
+    vi.mocked(listSharedAliases).mockResolvedValue([{ otherEntryId: 'e2', text: '商會', origin: 'own' }])
+    vi.mocked(setSharedAlias).mockResolvedValue('老東家')
+    const { wrapper } = await mountTable()
+    const inputs = wrapper.findAll<HTMLInputElement>('.rt__shared-input')
+    expect(inputs).toHaveLength(2)
+    expect(inputs[0]!.element.value).toBe('商會')
+    expect(inputs[0]!.attributes('placeholder')).toBe('灰港商會')
+    await inputs[0]!.setValue('老東家')
+    await flushPromises()
+    expect(setSharedAlias).toHaveBeenCalledWith('e1', 'e2', '老東家')
+    expect(inputs[0]!.element.value).toBe('老東家')
+  })
+
+  it('gives no shared alias to an entry that only points here', async () => {
+    vi.mocked(listRelationEnds).mockResolvedValue([endOf(pairRelations[2]!)])
+    const { wrapper } = await mountTable()
+    expect(wrapper.find('.rt__shared-input').exists()).toBe(false)
   })
 
   it('puts each counterpart group in its own body with only its rows', async () => {
@@ -1136,8 +1157,8 @@ describe('RelationsTable add row fit', () => {
 
 describe('RelationsTable inheritance', () => {
   const groupRel: Relation = { id: 'g1', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '盟約', createdAt: 3, bidirectional: false, aliasesEnabled: true, origin: 'group' }
-  const inheritLabel = '繼承此條目的關係與稱呼 Inherit relations and aliases'
-  const hint = '稱呼請在群組頁面或繼承後設定 Set aliases in the group page or after inheriting'
+  const inheritLabel = '繼承此條目的關係與別名 Inherit relations and aliases'
+  const hint = '別名請在群組頁面或繼承後設定 Set aliases in the group page or after inheriting'
 
   function rowWithText(wrapper: VueWrapper, text: string) {
     return wrapper.findAll('tbody tr').find((tr) => tr.text().includes(text))!
@@ -1288,7 +1309,7 @@ function readRule(selector: string): string {
   return start < 0 ? '' : css.slice(start, css.indexOf('}', start))
 }
 
-const NO_ALIASES = '此端沒有稱呼 No aliases on this side'
+const NO_ALIASES = '此端沒有別名 No aliases on this side'
 
 function aliasCellOf(row: ReturnType<typeof rowFor>) {
   return row!.find('td.rt__aliases-cell')
@@ -1297,7 +1318,7 @@ function aliasCellOf(row: ReturnType<typeof rowFor>) {
 describe('RelationsTable aliases column', () => {
   it('gives the aliases switch its own column after the two-way column', async () => {
     const { wrapper } = await mountTable()
-    expect(wrapper.findAll('thead th')[2].text()).toBe('稱呼 Aliases')
+    expect(wrapper.findAll('thead th')[2].text()).toBe('別名 Aliases')
     const cell = aliasCellOf(rowFor(wrapper, '同伴'))
     expect(cell.find('button[role="switch"][data-testid="aliases-switch"]').exists()).toBe(true)
     expect(cell.find('.rt__sentence').exists()).toBe(false)
@@ -1306,7 +1327,7 @@ describe('RelationsTable aliases column', () => {
   it('names the relation and the other entry on the switch', async () => {
     const { wrapper } = await mountTable()
     const switchButton = aliasCellOf(rowFor(wrapper, '同伴')).find('button[role="switch"]')
-    expect(switchButton.attributes('aria-label')).toBe('同伴 · 沈舟 稱呼 Aliases')
+    expect(switchButton.attributes('aria-label')).toBe('同伴 · 沈舟 別名 Aliases')
     expect(switchButton.element.tagName).toBe('BUTTON')
   })
 
@@ -1352,12 +1373,12 @@ describe('RelationsTable aliases column', () => {
   it('has five header cells and five cells in each row, with both sides in one names cell', async () => {
     const { wrapper } = await mountTable()
     expect(wrapper.findAll('thead th')).toHaveLength(5)
-    expect(wrapper.findAll('thead th')[3].text()).toBe('雙方的稱呼 Names for each other')
+    expect(wrapper.findAll('thead th')[3].text()).toBe('雙方的別名 Names for each other')
     const row = rowFor(wrapper, '同伴')!
     expect(row.findAll('td')).toHaveLength(5)
     expect(row.findAll('td.rt__names-cell .rt__side-label').map((l) => l.text())).toEqual([
-      '對方對此條目的稱呼 Their names for this',
-      '此條目對對方的稱呼 Names here for them',
+      '對方對此條目的別名 Their names for this',
+      '此條目對對方的別名 Names here for them',
     ])
   })
 

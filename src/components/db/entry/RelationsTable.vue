@@ -6,6 +6,7 @@ import ViewBar from '@/components/db/ViewBar.vue'
 import { isIpcError } from '@/api/ipc'
 import { getEntryNames, type EntryName } from '@/api/summary'
 import { useEntryNavigation } from '@/composables/useEntryNavigation'
+import { useInterfaceLevel } from '@/composables/useInterfaceLevel'
 import { useLabel } from '@/i18n/label'
 import {
   addRelationAlias,
@@ -16,14 +17,17 @@ import {
   listRelationAliases,
   listRelationEnds,
   listRelationKinds,
+  listSharedAliases,
   renameRelationAlias,
   setRelationAliasesEnabled,
   setRelationBidirectional,
+  setSharedAlias,
   updateRelationKind,
   type RelationAlias,
 } from '@/api/timeline'
 import { useDbStore } from '@/stores/db'
 import { useToastStore } from '@/stores/toast'
+import InfoTip from '@/components/InfoTip.vue'
 import OriginBadge from '@/components/OriginBadge.vue'
 import { aliasMention, buildRelRows, otherOf, type RelRow } from './relationRows'
 import { editedOnOtherPage, isEditable, isGroupRow, isLocked } from './relationRules'
@@ -42,6 +46,9 @@ const emit = defineEmits<{ changed: [] }>()
 const db = useDbStore()
 const toast = useToastStore()
 const label = useLabel()
+const { simple, minimal } = useInterfaceLevel()
+/** A relation works without them, so a reduced interface shows them only where there are some, or never. */
+const showsNames = computed(() => !simple.value || (!minimal.value && rows.value.some((row) => row.ownValues.length + row.otherValues.length > 0)))
 const { entryPath } = useEntryNavigation()
 const uid = useId()
 
@@ -54,7 +61,8 @@ const invalid = ref<string | null>(null)
 const confirmingId = ref<string | null>(null)
 const aliasDrafts = reactive<Record<string, string>>({})
 
-const groupKey = ref('none')
+/** Relations with the same entry stay together first, so the shared alias for that entry sits over them. */
+const groupKey = ref('target')
 const sortKey = ref('target')
 
 const groupOptions = computed(() => [
@@ -107,11 +115,11 @@ function toggleList(row: RelRow, side: ListSide) {
 
 // A side with no names and nothing to do there takes no space.
 function showsOwnNames(row: RelRow): boolean {
-  return isEditable(row) || row.ownValues.length > 0
+  return (!simple.value && isEditable(row)) || row.ownValues.length > 0
 }
 
 function showsOtherNames(row: RelRow): boolean {
-  return editedOnOtherPage(row, props.entryId) || row.otherValues.length > 0
+  return (!simple.value && editedOnOtherPage(row, props.entryId)) || row.otherValues.length > 0
 }
 
 const kinds = ref<string[]>([])
@@ -135,6 +143,31 @@ function typeOf(id: string) {
 }
 
 const groups = computed(() => groupRows(rows.value, groupKey.value, sortKey.value, nameOf))
+
+/** This entry's shared alias for each entry it calls, by that entry's id. */
+const shared = ref<Record<string, string>>({})
+const sharedInvalid = ref<string | null>(null)
+
+/** Only an entry this one points to can be called anything: a one-way relation toward this entry gives no name. */
+function callsCounterpart(items: RelRow[]): boolean {
+  return items.some((row) => row.direction !== 'in')
+}
+
+async function commitShared(otherId: string, event: Event) {
+  const input = event.target as HTMLInputElement
+  const text = input.value.trim()
+  if (text === (shared.value[otherId] ?? '')) return
+  try {
+    const now = await setSharedAlias(props.entryId, otherId, text)
+    shared.value = { ...shared.value, [otherId]: now ?? '' }
+    input.value = now ?? ''
+    sharedInvalid.value = null
+    emit('changed')
+  } catch (e) {
+    sharedInvalid.value = otherId
+    reportError(e)
+  }
+}
 const counterpartCounts = computed(() => countCounterparts(rows.value))
 
 function sameCounterpartCount(row: RelRow): number {
@@ -144,10 +177,11 @@ function sameCounterpartCount(row: RelRow): number {
 async function load() {
   const id = props.entryId
   try {
-    const [ends, kindList, isInherited] = await Promise.all([
+    const [ends, kindList, isInherited, sharedList] = await Promise.all([
       listRelationEnds(id),
       listRelationKinds(),
       props.inheritable ? isEntryRelationsInherited(id) : false,
+      listSharedAliases(id),
     ])
     kinds.value = kindList
     const aliasLists = await Promise.all(ends.map((end) => listRelationAliases(end.relation.id)))
@@ -155,6 +189,7 @@ async function load() {
     const found = await getEntryNames([...new Set([id, ...others])])
     if (props.entryId !== id) return
     names.value = Object.fromEntries(found.map((n) => [n.id, n]))
+    shared.value = Object.fromEntries(sharedList.map((a) => [a.otherEntryId, a.text]))
     inherited.value = isInherited === true
     rows.value = buildRelRows(id, ends, aliasLists)
   } catch (e) {
@@ -328,7 +363,7 @@ watch(
 </script>
 
 <template>
-  <section class="rt" aria-labelledby="rt-title">
+  <section class="rt" :class="{ 'rt--plain': !showsNames, 'rt--no-switch': simple }" aria-labelledby="rt-title">
     <h2 id="rt-title" class="rt__sr">{{ label('關係', 'Relations') }}</h2>
     <div v-if="inheritable && inherited !== null" class="rt__head">
       <RelationInheritActions
@@ -357,8 +392,8 @@ watch(
         <tr>
           <th scope="col">{{ label('關係', 'Relation') }}</th>
           <th scope="col" class="rt__two-way">{{ label('雙向', 'Two-way') }}</th>
-          <th scope="col" class="rt__aliases-col">{{ label('稱呼', 'Aliases') }}</th>
-          <th scope="col" class="rt__names-col">{{ label('雙方的稱呼', 'Names for each other') }}</th>
+          <th scope="col" class="rt__aliases-col">{{ label('別名', 'Aliases') }}</th>
+          <th scope="col" class="rt__names-col">{{ label('雙方的別名', 'Names for each other') }}</th>
           <th scope="col" class="rt__actions-col"><span class="rt__sr">{{ label('操作', 'Actions') }}</span></th>
         </tr>
       </thead>
@@ -379,7 +414,20 @@ watch(
               />
               {{ nameOf(group.counterpartId) }}
             </span>
-            <span class="rt__count"> · {{ group.items.length }}</span>
+            <span class="rt__count">{{ group.items.length }}</span>
+            <span v-if="!minimal && callsCounterpart(group.items)" class="rt__shared">
+              <label class="rt__shared-label" :for="`${uid}-shared-${group.counterpartId}`">{{ label('共同別名', 'Shared alias') }}</label>
+              <InfoTip :text="label(`此條目怎麼稱呼${nameOf(group.counterpartId)}，不分哪一條關係；空白時用對方名稱`, 'What this entry calls them, whatever the relation; blank uses their name')" />
+              <input
+                :id="`${uid}-shared-${group.counterpartId}`"
+                class="nl-input rt__shared-input"
+                :value="shared[group.counterpartId] ?? ''"
+                :placeholder="nameOf(group.counterpartId)"
+                :aria-invalid="sharedInvalid === group.counterpartId ? 'true' : undefined"
+                @change="commitShared(group.counterpartId, $event)"
+                @keydown.enter="($event.target as HTMLInputElement).blur()"
+              />
+            </span>
           </th>
         </tr>
         <tr v-else-if="group.label">
@@ -449,16 +497,16 @@ watch(
           />
           <td class="rt__names-cell" :class="{ 'rt__names--off': !row.relation.aliasesEnabled }">
             <span v-if="!row.relation.aliasesEnabled" class="nl-help rt__aliases-off">
-              {{ label('稱呼已停用', 'Aliases are off') }}
+              {{ label('別名已停用', 'Aliases are off') }}
             </span>
             <div v-if="showsOwnNames(row)" class="rt__side rt__side--own">
-              <span class="rt__side-label">{{ label('對方對此條目的稱呼', 'Their names for this') }}</span>
+              <span class="rt__side-label">{{ label('對方對此條目的別名', 'Their names for this') }}</span>
               <AliasList
                 :values="row.ownValues"
                 :expanded="isListExpanded(row, 'own')"
                 :editable="isEditable(row)"
                 :list-id="listDomId(row, 'own')"
-                :list-label="label('對方對此條目的稱呼', 'Their names for this')"
+                :list-label="label('對方對此條目的別名', 'Their names for this')"
                 :mention-of="(alias, i) => mentionFor(row, alias, i)"
                 @toggle="toggleList(row, 'own')"
                 @rename="renameAlias"
@@ -477,13 +525,13 @@ watch(
               </AliasList>
             </div>
             <div v-if="showsOtherNames(row)" class="rt__side rt__side--other">
-              <span class="rt__side-label">{{ label('此條目對對方的稱呼', 'Names here for them') }}</span>
+              <span class="rt__side-label">{{ label('此條目對對方的別名', 'Names here for them') }}</span>
               <AliasList
                 :values="row.otherValues"
                 :expanded="isListExpanded(row, 'other')"
                 :editable="false"
                 :list-id="listDomId(row, 'other')"
-                :list-label="label('此條目對對方的稱呼', 'Names here for them')"
+                :list-label="label('此條目對對方的別名', 'Names here for them')"
                 :mention-of="(alias, i) => mentionFor(row, alias, i)"
                 @toggle="toggleList(row, 'other')"
                 @copy="copyMention"
@@ -491,7 +539,7 @@ watch(
               <RouterLink
                 v-if="names[row.otherId] && editedOnOtherPage(row, entryId)"
                 class="nl-btn nl-btn--secondary nl-btn--xs rt__hint"
-                :to="entryPath(names[row.otherId].typeId, row.otherId)"
+                :to="`${entryPath(names[row.otherId].typeId, row.otherId)}/relations`"
               >{{ label('到對方頁面設定', 'Set on their page') }}</RouterLink>
             </div>
           </td>
@@ -545,6 +593,8 @@ watch(
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
+.rt--no-switch :is(.rt__aliases-col, .rt__aliases-cell),
+.rt--plain :is(.rt__names-col, .rt__names-cell) { display: none; }
 .rt__head {
   display: flex;
   flex-wrap: wrap;
@@ -581,7 +631,7 @@ watch(
   white-space: nowrap;
 }
 .rt__table td {
-  padding: 8px;
+  padding: var(--space-2);
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
 }
@@ -661,6 +711,16 @@ watch(
   font-weight: 600;
   text-align: left;
 }
+.rt__group > * + * { margin-left: 8px; }
+.rt__shared {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 16px;
+  font-weight: 400;
+}
+.rt__shared-label { color: var(--ink-muted); }
+.rt__shared-input { width: 12em; height: var(--control-sm); }
 .rt__count,
 .rt__dup {
   flex: none;

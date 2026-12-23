@@ -1,13 +1,16 @@
-//! Text mentions: `{{handle}}` (the entry's name) and `{{other:head:handle[:idx]}}` (a derived alias value).
-//! The legacy `@handle` and `@handle:head:other[:idx]` forms still parse.
+//! Text mentions. `{{ann}}` is the entry. `{{ann:friend:bob}}` is what Ann calls Bob: her shared alias for him, or his
+//! name. `{{ann:friend:bob:1}}` is the first name Bob goes by on that relation, and `{{ann:friend:bob:#}}` the relation's
+//! own name. A relation never comes without its other end. The legacy `@handle` and `@handle:head:other[:idx]` forms
+//! still parse; there an omitted idx means 1.
 
 use rusqlite::Connection;
 use serde::Serialize;
 
-use super::effective_entries::{EffectiveEntry, list_effective_entries};
+use super::effective_entries::{EffectiveEntry, list_effective_entries, list_effective_relations};
 use super::handle::normalize_key;
 use super::open::Result as DbResult;
-use super::relations::list_derived_aliases;
+use super::relations::{DerivedAlias, list_derived_aliases};
+use super::shared_aliases::shared_alias;
 
 /// Full-width colon counts as a separator, like the ASCII colon.
 const SEPARATORS: [char; 2] = [':', '：'];
@@ -22,8 +25,18 @@ pub struct Mention {
 pub struct AliasRef {
     pub head: String,
     pub other: String,
-    /// One-based index into the alias values. Omitted means 1.
-    pub idx: usize,
+    pub part: Part,
+}
+
+/// What a relation mention shows of the holder, the relation's other end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    /// What the source calls the holder: its shared alias, or the holder's name.
+    Address,
+    /// One-based index into the names the holder goes by on the relation.
+    Value(usize),
+    /// The relation's own name.
+    Kind,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -31,7 +44,7 @@ pub struct AliasRef {
 pub enum MentionError {
     NoAt,
     EmptySegment,
-    /// `@handle:head` without the other handle. A head never comes alone.
+    /// A relation without its other end, as `{{ann:friend}}`. A head never comes alone.
     IncompleteAlias,
     TooManySegments,
     BadIndex,
@@ -69,7 +82,7 @@ fn mention_of(parts: &[&str], braced: bool) -> Result<Mention, MentionError> {
     if parts.iter().any(|p| p.is_empty()) {
         return Err(MentionError::EmptySegment);
     }
-    let (first, head, last, idx) = match parts {
+    let (first, head, last, part) = match parts {
         [handle] => {
             return Ok(Mention {
                 handle: handle.to_string(),
@@ -77,37 +90,41 @@ fn mention_of(parts: &[&str], braced: bool) -> Result<Mention, MentionError> {
             });
         }
         [_, _] => return Err(MentionError::IncompleteAlias),
-        [first, head, last] => (*first, *head, *last, "1"),
-        [first, head, last, idx] => (*first, *head, *last, *idx),
+        [first, head, last] => (*first, *head, *last, if braced { Part::Address } else { Part::Value(1) }),
+        [first, head, last, part] => (*first, *head, *last, parse_part(part, braced)?),
         _ => return Err(MentionError::TooManySegments),
     };
     let (handle, other) = if braced { (last, first) } else { (first, last) };
-    Ok(alias_mention(handle, head, other, parse_idx(idx)?))
-}
-
-fn alias_mention(handle: &str, head: &str, other: &str, idx: usize) -> Mention {
-    Mention {
+    Ok(Mention {
         handle: handle.to_string(),
         alias: Some(AliasRef {
             head: head.to_string(),
             other: other.to_string(),
-            idx,
+            part,
         }),
-    }
+    })
 }
 
-/// ASCII digits only, at least 1. Huge values saturate and fail later as out of range.
-fn parse_idx(s: &str) -> Result<usize, MentionError> {
-    if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(MentionError::BadIndex);
+/// `#` names the relation; otherwise an index from 1. A braced literal takes either width of both.
+fn parse_part(s: &str, braced: bool) -> Result<Part, MentionError> {
+    if braced && (s == "#" || s == "＃") {
+        return Ok(Part::Kind);
     }
-    let n = s.bytes().fold(0usize, |n, b| {
-        n.saturating_mul(10).saturating_add((b - b'0') as usize)
-    });
+    let digit = |c: char| match c {
+        '0'..='9' => Some(c as u32 - '0' as u32),
+        '０'..='９' if braced => Some(c as u32 - '０' as u32),
+        _ => None,
+    };
+    let digits: Option<Vec<u32>> = s.chars().map(digit).collect();
+    let Some(digits) = digits.filter(|d| !d.is_empty()) else {
+        return Err(MentionError::BadIndex);
+    };
+    // Huge values saturate and fail later as out of range.
+    let n = digits.iter().fold(0usize, |n, d| n.saturating_mul(10).saturating_add(*d as usize));
     if n == 0 {
         return Err(MentionError::BadIndex);
     }
-    Ok(n)
+    Ok(Part::Value(n))
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -136,6 +153,10 @@ pub enum Resolution {
 pub enum MentionKind {
     Name,
     AliasValue { key: String, idx: usize },
+    /// The name of the entry at the other end of a relation.
+    RelationTarget,
+    /// The name of a relation.
+    RelationKind,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -198,17 +219,21 @@ fn resolve_in(conn: &Connection, entries: &[EffectiveEntry], text: &str) -> DbRe
     else {
         return Ok(unresolved(UnresolvedReason::UnknownKey));
     };
-    let Some(value) = found.values.get(alias.idx - 1) else {
-        return Ok(unresolved(UnresolvedReason::IndexOutOfRange));
-    };
-    Ok(Resolution::Resolved {
-        entry_id: entry.id.clone(),
-        display: value.text.clone(),
-        kind: MentionKind::AliasValue {
-            key: found.key,
-            idx: alias.idx,
+    let resolved = |display: String, kind: MentionKind| Resolution::Resolved { entry_id: entry.id.clone(), display, kind };
+    Ok(match alias.part {
+        Part::Kind => resolved(found.head.clone(), MentionKind::RelationKind),
+        Part::Value(idx) if found.aliases_enabled => match found.values.get(idx - 1) {
+            Some(value) => resolved(value.text.clone(), MentionKind::AliasValue { key: found.key.clone(), idx }),
+            None => unresolved(UnresolvedReason::IndexOutOfRange),
         },
+        // With its names off, a relation falls back to what the source calls the holder.
+        Part::Address | Part::Value(_) => resolved(address(conn, &found, entry)?, MentionKind::RelationTarget),
     })
+}
+
+/// What the relation's source calls the holder: the source's shared alias for it, or the holder's name.
+pub(super) fn address(conn: &Connection, held: &DerivedAlias, holder: &EffectiveEntry) -> DbResult<String> {
+    Ok(shared_alias(conn, &held.other_entry_id, &holder.id)?.unwrap_or_else(|| holder.name.clone()))
 }
 
 #[cfg(test)]
@@ -293,6 +318,44 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (conn, _hero, _ann) = fixture(dir.path());
         assert_eq!(display(&conn, "@bob:師徒:ann"), "徒弟甲");
+    }
+
+    #[test]
+    fn a_relation_shows_what_its_source_calls_the_other_end_a_name_or_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, hero, ann) = fixture(dir.path());
+        assert_eq!(display(&conn, "{{hero}}"), "Hero");
+        assert_eq!(display(&conn, "{{hero:弟子:ann}}"), "Ann");
+        assert_eq!(display(&conn, "{{hero:弟子:ann:1}}"), "弟子甲");
+        assert_eq!(display(&conn, "{{hero:弟子:ann:#}}"), "弟子");
+        assert_eq!(display(&conn, "｛｛hero：弟子：ann：＃｝｝"), "弟子");
+        assert_eq!(display(&conn, "{{hero:弟子:ann:１}}"), "弟子甲");
+        assert_eq!(
+            resolve(&conn, "{{hero:弟子:ann}}"),
+            Resolution::Resolved { entry_id: ann.clone(), display: "Ann".into(), kind: MentionKind::RelationTarget }
+        );
+        // Hero's shared alias for Ann takes the place of her name.
+        crate::db::shared_aliases::set_shared_alias(&conn, &hero, &ann, "小安").unwrap();
+        assert_eq!(display(&conn, "{{hero:弟子:ann}}"), "小安");
+        assert_eq!(display(&conn, "{{hero:弟子:ann:1}}"), "弟子甲");
+        // The relation runs one way, so it does not lead from Ann; and it never comes without its other end.
+        for text in ["{{ann:弟子:hero}}", "{{hero:敵:ann}}"] {
+            assert_eq!(resolve(&conn, text), unresolved(UnresolvedReason::UnknownKey), "{text}");
+        }
+        assert_eq!(resolve(&conn, "{{hero:弟子}}"), unresolved(UnresolvedReason::Malformed { error: MentionError::IncompleteAlias }));
+    }
+
+    #[test]
+    fn a_relation_with_its_names_off_shows_the_shared_alias_for_every_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, hero, ann) = fixture(dir.path());
+        let rel: String = conn.query_row("SELECT id FROM main.relations WHERE kind = '弟子'", [], |r| r.get(0)).unwrap();
+        crate::db::relation_overlay::set_aliases_enabled(&conn, &ann, &rel, false).unwrap();
+        assert_eq!(display(&conn, "{{hero:弟子:ann:1}}"), "Ann");
+        crate::db::shared_aliases::set_shared_alias(&conn, &hero, &ann, "小安").unwrap();
+        assert_eq!(display(&conn, "{{hero:弟子:ann:1}}"), "小安");
+        assert_eq!(display(&conn, "{{hero:弟子:ann:9}}"), "小安");
+        assert_eq!(display(&conn, "{{hero:弟子:ann:#}}"), "弟子");
     }
 
     #[test]
@@ -426,8 +489,12 @@ mod tests {
         }
     }
 
+    fn part(handle: &str, head: &str, other: &str, part: Part) -> Mention {
+        Mention { handle: handle.into(), alias: Some(AliasRef { head: head.into(), other: other.into(), part }) }
+    }
+
     fn alias(handle: &str, head: &str, other: &str, idx: usize) -> Mention {
-        alias_mention(handle, head, other, idx)
+        part(handle, head, other, Part::Value(idx))
     }
 
     #[test]
@@ -474,7 +541,7 @@ mod tests {
     #[test]
     fn huge_index_parses_and_saturates() {
         let m = parse_mention("@a:b:c:99999999999999999999999999").unwrap();
-        assert_eq!(m.alias.unwrap().idx, usize::MAX);
+        assert_eq!(m.alias.unwrap().part, Part::Value(usize::MAX));
     }
 
     #[test]
@@ -530,9 +597,16 @@ mod tests {
                 continue;
             }
             let m = got.expect(text);
-            let alias = m.alias.map(|a| serde_json::json!({ "head": a.head, "other": a.other, "idx": a.idx }));
-            let alias = alias.unwrap_or(serde_json::Value::Null);
-            assert_eq!(serde_json::json!({ "handle": m.handle, "alias": alias }), case["ok"], "{text}");
+            let alias = m.alias.map(|a| {
+                let part = match a.part {
+                    Part::Address => serde_json::json!("address"),
+                    Part::Kind => serde_json::json!("kind"),
+                    Part::Value(n) => serde_json::json!(n),
+                };
+                serde_json::json!({ "head": a.head, "other": a.other, "part": part })
+            });
+            let got = serde_json::json!({ "handle": m.handle, "alias": alias.unwrap_or(serde_json::Value::Null) });
+            assert_eq!(got, case["ok"], "{text}");
         }
     }
 
@@ -541,7 +615,12 @@ mod tests {
         assert_eq!(parse_mention("{{hero}}"), Ok(name("hero")));
         assert_eq!(parse_mention("｛｛hero｝｝"), Ok(name("hero")));
         assert_eq!(parse_mention("{{ann:師徒:bob:2}}"), Ok(alias("bob", "師徒", "ann", 2)));
-        assert_eq!(parse_mention("{{ann:師徒:bob}}"), Ok(alias("bob", "師徒", "ann", 1)));
+        assert_eq!(parse_mention("{{ann:師徒:bob}}"), Ok(part("bob", "師徒", "ann", Part::Address)));
+        assert_eq!(parse_mention("{{ann:師徒:bob:#}}"), Ok(part("bob", "師徒", "ann", Part::Kind)));
+        assert_eq!(parse_mention("{{ann:師徒:bob:＃}}"), Ok(part("bob", "師徒", "ann", Part::Kind)));
+        assert_eq!(parse_mention("{{ann:師徒:bob:２}}"), Ok(alias("bob", "師徒", "ann", 2)));
+        assert_eq!(parse_mention("{{ann:師徒}}"), Err(MentionError::IncompleteAlias));
+        assert_eq!(parse_mention("@bob:師徒:ann:#"), Err(MentionError::BadIndex));
         assert_eq!(parse_mention("｛｛ann：師徒：bob：2｝｝"), Ok(alias("bob", "師徒", "ann", 2)));
     }
 

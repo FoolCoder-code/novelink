@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { EntrySummary } from '@/api/summary'
 import type { DerivedAlias } from '@/api/timeline'
-import { aliasByKey, entryItems, keyItems, valueItems } from './pickItems'
+import { entryItems, keyItems, linkByKey, valueItems } from './pickItems'
 
 const summary = (id: string, name: string, handle: string) => ({ id, name, handle }) as EntrySummary
 
@@ -28,11 +28,11 @@ describe('entryItems', () => {
     expect(entryItems(list, '林').map((i) => i.key)).toEqual(['e1'])
   })
 
-  it('writes the handle literal and opens the keys stage on pick', () => {
+  it('writes the handle literal, with the relations for a colon to open', () => {
     const [item] = entryItems(list, 'hero')
     expect(item).toMatchObject({
       label: '林默',
-      text: '{{hero:}}',
+      text: '{{hero}}',
       detail: '{{hero}}',
       ref: { entryId: 'e1' },
       next: { stage: 'keys', handle: 'hero', ref: { entryId: 'e1' } },
@@ -45,7 +45,7 @@ describe('entryItems', () => {
 })
 
 describe('keyItems', () => {
-  const LINK = { holder: 'bob', alias: ALIAS }
+  const LINK = { holder: 'bob', name: 'Bob', alias: ALIAS }
 
   it('lists the entry itself first, with the primary detail', () => {
     const [self] = keyItems('e1', 'ann', [LINK], '', '主要')
@@ -58,7 +58,7 @@ describe('keyItems', () => {
       {
         key: '師徒:bob',
         label: '師徒:bob',
-        detail: '師父、徒弟',
+        detail: 'Bob、師父、徒弟',
         text: '{{ann:師徒:bob:}}',
         next: { stage: 'values', handle: 'bob', key: '師徒:ann' },
       },
@@ -72,46 +72,63 @@ describe('keyItems', () => {
   it('drops keys that do not match the query', () => {
     expect(keyItems('e1', 'ann', [LINK], 'x', '主要')).toHaveLength(1)
   })
+
+  it('keeps the relations with one entry together, then orders them by kind', () => {
+    const link = (holder: string, name: string, head: string) => ({ holder, name, alias: { ...ALIAS, head } })
+    const keys = keyItems('e1', 'ann', [link('cid', 'Cid', '朋友'), link('bob', 'Bob', '師徒'), link('bob', 'Bob', '同門')], '', '主要')
+    expect(keys.slice(1).map((k) => k.key)).toEqual(['同門:bob', '師徒:bob', '朋友:cid'])
+  })
 })
 
 describe('valueItems', () => {
-  it('numbers the values from one', () => {
-    const items = valueItems('e1', 'hero', ALIAS, '')
-    expect(items.map((i) => [i.detail, i.text])).toEqual([
-      ['1', '{{ann:師徒:hero:1}}'],
-      ['2', '{{ann:師徒:hero:2}}'],
+  const HERO = { id: 'e1', handle: 'hero', name: '林默' }
+  const WORDS = { target: '對方名稱', shared: '共同別名', kind: '關係名稱' }
+
+  it('numbers the names from one and ends with the relation under #, offering no shared alias beside them', () => {
+    const items = valueItems(HERO, ALIAS, '', WORDS, '小默')
+    expect(items.map((i) => [i.label, i.detail, i.text])).toEqual([
+      ['師父', '1', '{{ann:師徒:hero:1}}'],
+      ['徒弟', '2', '{{ann:師徒:hero:2}}'],
+      ['師徒', '# 關係名稱', '{{ann:師徒:hero:#}}'],
     ])
+    expect(items[2].ref).toEqual({ entryId: 'e1', relation: { id: 'r', part: 'kind' } })
     expect(items[1].ref).toEqual({ entryId: 'e1', aliasValueId: 'v2' })
   })
 
-  it('keeps only the values whose number starts with the query', () => {
-    expect(valueItems('e1', 'hero', ALIAS, '2').map((i) => i.key)).toEqual(['v2'])
+  it('offers what the source calls the holder when the relation has no names, or has them off', () => {
+    for (const alias of [{ ...ALIAS, values: [], valueIds: [] }, { ...ALIAS, aliasesEnabled: false }]) {
+      const items = valueItems(HERO, alias, '', WORDS)
+      expect(items.map((i) => i.label)).toEqual(['林默', '師徒'])
+      expect(items[0].ref).toEqual({ entryId: 'e1', relation: { id: 'r', part: 'target' } })
+      expect(valueItems(HERO, alias, '', WORDS, '小默')[0]).toMatchObject({ label: '小默', detail: '共同別名', text: '{{ann:師徒:hero}}' })
+    }
+  })
+
+  it('keeps the names whose number starts with the query, in either width, and the relation for #', () => {
+    expect(valueItems(HERO, ALIAS, '2', WORDS).map((i) => i.key)).toEqual(['v2'])
+    expect(valueItems(HERO, ALIAS, '２', WORDS).map((i) => i.key)).toEqual(['v2'])
+    expect(valueItems(HERO, ALIAS, '#', WORDS).map((i) => i.key)).toEqual(['kind'])
+    expect(valueItems(HERO, ALIAS, '＃', WORDS).map((i) => i.key)).toEqual(['kind'])
   })
 
   it('drops blank values but keeps the number of each remaining value', () => {
     const alias = { ...ALIAS, values: [{ id: 'v0', text: '  ', sort: 0 }, ...ALIAS.values] }
-    const items = valueItems('e1', 'hero', alias, '')
-    expect(items.map((i) => [i.key, i.detail])).toEqual([
+    expect(valueItems(HERO, alias, '', WORDS).slice(0, 2).map((i) => [i.key, i.detail])).toEqual([
       ['v1', '2'],
       ['v2', '3'],
     ])
   })
 
-  it('returns nothing without an alias', () => {
-    expect(valueItems('e1', 'hero', undefined, '')).toEqual([])
+  it('returns nothing without a relation', () => {
+    expect(valueItems(HERO, undefined, '', WORDS)).toEqual([])
   })
 })
 
-describe('aliasByKey', () => {
-  it('finds the alias by its key without case', () => {
-    expect(aliasByKey([ALIAS], '師徒:ANN')).toBe(ALIAS)
-  })
-
-  it('finds nothing for an unknown key', () => {
-    expect(aliasByKey([ALIAS], '朋友:ann')).toBeUndefined()
-  })
-
-  it('finds nothing for an alias whose relation has its aliases off', () => {
-    expect(aliasByKey([{ ...ALIAS, aliasesEnabled: false }], '師徒:ann')).toBeUndefined()
+describe('linkByKey', () => {
+  it('finds the relation by its key without case, whether its aliases are on or not', () => {
+    const off = { ...ALIAS, aliasesEnabled: false }
+    expect(linkByKey([ALIAS], '師徒:ANN')).toBe(ALIAS)
+    expect(linkByKey([off], '師徒:ann')).toBe(off)
+    expect(linkByKey([ALIAS], '朋友:ann')).toBeUndefined()
   })
 })

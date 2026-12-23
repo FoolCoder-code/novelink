@@ -6,7 +6,7 @@ import { resolveMention } from '@/api/mention'
 import { listEntrySummaries, type EntrySummary } from '@/api/summary'
 import { resolveMentionIds } from '@/api/mention'
 import { listDerivedAliases, listRelationEnds, type DerivedAlias } from '@/api/timeline'
-import { useMentionPicker } from './useMentionPicker'
+import { useMentionPicker, type LineBox } from './useMentionPicker'
 
 vi.mock('@/api/mention', () => ({ resolveMention: vi.fn(), resolveMentionIds: vi.fn() }))
 vi.mock('@/api/timeline', () => ({ listDerivedAliases: vi.fn(), listRelationEnds: vi.fn() }))
@@ -17,6 +17,7 @@ const summary = (id: string, name: string, handle: string) => ({ id, name, handl
 function setup() {
   const host = {
     field: ref<HTMLElement | null>(null),
+    caretBox: vi.fn((): LineBox | null => null),
     replaceRange: vi.fn(() => 5),
     anchorRange: vi.fn(),
   }
@@ -109,24 +110,38 @@ describe('useMentionPicker refresh', () => {
 })
 
 describe('useMentionPicker accept', () => {
-  it('replaces the trigger with an open braced item and opens the keys stage for an entry with relations', async () => {
-    const { host, picker } = setup()
+  const withRelation = () => {
     vi.mocked(listRelationEnds).mockResolvedValue([{ relation: { id: 'r', sourceEntryId: 'e1', targetEntryId: 'e2', kind: '師徒' } }] as never)
     vi.mocked(listDerivedAliases).mockResolvedValue([alias()])
-    await picker.refresh('{{', 2)
-    picker.accept(picker.items.value[0])
-    expect(host.replaceRange).toHaveBeenCalledWith({ start: 0, end: 2 }, '{{hero:}}', 7)
-    await flushPromises()
-    expect(picker.items.value.map((i) => i.key)).toEqual(['self', '師徒:ann'])
-  })
+  }
 
-  it('anchors the entry when its keys stage is empty', async () => {
+  it('finishes the mention on the chosen entry, also when it has relations', async () => {
+    withRelation()
     const { host, picker } = setup()
     await picker.refresh('{{', 2)
+    expect(picker.hint.value).toContain('「:」')
     picker.accept(picker.items.value[0])
+    expect(host.anchorRange).toHaveBeenCalledWith({ start: 0, end: 2 }, '{{hero}}', { entryId: 'e1' })
+    expect(picker.open.value).toBe(false)
+  })
+
+  it('goes on to the relations of the active entry when a colon follows part of its name', async () => {
+    withRelation()
+    const { host, picker } = setup()
+    await picker.refresh('{{林}}', 3)
+    await picker.refresh('{{林：}}', 4)
+    await flushPromises()
+    expect(host.replaceRange).toHaveBeenCalledWith({ start: 0, end: 6 }, '{{hero:}}', 7)
+    expect(picker.items.value.map((i) => i.key)).toEqual(['self', '師徒:ann'])
+    expect(picker.hint.value).toBe('')
+  })
+
+  it('finishes on the entry when a colon asks for relations and it has none', async () => {
+    const { host, picker } = setup()
+    await picker.refresh('{{林}}', 3)
+    await picker.refresh('{{林:}}', 4)
     await flushPromises()
     expect(host.anchorRange).toHaveBeenCalledWith({ start: 0, end: 7 }, '{{hero}}', { entryId: 'e1' })
-    expect(picker.open.value).toBe(false)
   })
 
   it('anchors straight away for an item with a reference and no next stage', async () => {
@@ -189,7 +204,7 @@ describe('useMentionPicker keyboard', () => {
     await picker.refresh('{{', 2)
     picker.onKeydown(key('ArrowDown'))
     picker.onKeydown(key('Enter'))
-    expect(host.replaceRange).toHaveBeenCalledWith({ start: 0, end: 2 }, '{{ann:}}', 6)
+    expect(host.anchorRange).toHaveBeenCalledWith({ start: 0, end: 2 }, '{{ann}}', { entryId: 'e2' })
   })
 
   it('closes on Escape without touching the text', async () => {
@@ -209,23 +224,40 @@ describe('useMentionPicker keyboard', () => {
 })
 
 describe('useMentionPicker placement', () => {
-  it('places the picker below the field when it fits', async () => {
+  const at = (host: ReturnType<typeof setup>['host'], line: LineBox | null) => {
+    host.field.value = document.createElement('div')
+    host.field.value.getBoundingClientRect = () => ({ left: 100, top: 50, right: 900, bottom: 700, height: 650 }) as DOMRect
+    host.caretBox.mockReturnValue(line)
+  }
+
+  it('opens under the line the caret is on', () => {
     const { host, picker } = setup()
-    host.field.value = { offsetHeight: 40, getBoundingClientRect: () => ({ bottom: 100, left: 0 }) } as HTMLElement
+    at(host, { left: 300, top: 200, bottom: 230 })
     picker.placePicker()
-    expect(picker.pickerStyle.value).toEqual({ top: '44px', left: '0px' })
+    expect(picker.pickerStyle.value).toEqual({ left: '200px', top: '184px', maxHeight: '240px' })
   })
 
-  it('flips the picker above the field near the bottom of the viewport', async () => {
+  it('opens above a line near the bottom of the window, against that line', () => {
     const { host, picker } = setup()
-    host.field.value = { offsetHeight: 40, getBoundingClientRect: () => ({ bottom: 760, left: 0 }) } as HTMLElement
+    at(host, { left: 300, top: 650, bottom: 680 })
     picker.placePicker()
-    expect(picker.pickerStyle.value.top).toBe('-244px')
+    expect(picker.pickerStyle.value).toEqual({ left: '200px', bottom: '54px', maxHeight: '240px' })
   })
 
-  it('leaves the position alone without a field', () => {
-    const { picker } = setup()
+  it('stays inside the window at its right edge', () => {
+    const { host, picker } = setup()
+    at(host, { left: 1000, top: 200, bottom: 230 })
     picker.placePicker()
-    expect(picker.pickerStyle.value).toEqual({ top: '0px', left: '0px' })
+    expect(picker.pickerStyle.value.left).toBe(`${window.innerWidth - 240 - 8 - 100}px`)
+  })
+
+  it('goes under the field when the browser cannot place the caret, and nowhere without a field', () => {
+    const { host, picker } = setup()
+    picker.placePicker()
+    expect(picker.pickerStyle.value).toEqual({})
+    at(host, null)
+    host.field.value!.getBoundingClientRect = () => ({ left: 100, top: 50, bottom: 90 }) as DOMRect
+    picker.placePicker()
+    expect(picker.pickerStyle.value.top).toBe('44px')
   })
 })

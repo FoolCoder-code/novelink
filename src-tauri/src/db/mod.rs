@@ -33,6 +33,7 @@ pub mod project_slots;
 pub mod relation_overlay;
 pub mod relations;
 pub mod save;
+pub mod shared_aliases;
 pub mod snapshots;
 mod schema;
 pub mod slot_overrides;

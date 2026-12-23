@@ -52,6 +52,7 @@ const TRACKED: &[Tracked] = &[
     tracked("relation_aliases", "ROW.text"),
     tracked("relation_alias_additions", "ROW.text"),
     tracked("relation_alias_overrides", "ROW.text"),
+    tracked("shared_aliases", "ROW.text"),
     tracked("inherited_entries", "NULL"),
     tracked("entry_name_overrides", "ROW.name"),
     tracked("entry_value_overrides", "NULL"),

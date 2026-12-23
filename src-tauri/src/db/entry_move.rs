@@ -470,6 +470,13 @@ fn copy_to_project(conn: &Connection, id: &str) -> Result<()> {
          ON CONFLICT(id) DO NOTHING",
         [id],
     )?;
+    // Shared aliases go with the relations: a project row already set wins.
+    tx.execute(
+        "INSERT INTO main.shared_aliases (entry_id, other_entry_id, text)
+         SELECT entry_id, other_entry_id, text FROM grp.shared_aliases WHERE entry_id = ?1 OR other_entry_id = ?1
+         ON CONFLICT(entry_id, other_entry_id) DO NOTHING",
+        [id],
+    )?;
     tx.execute(
         "DELETE FROM main.relation_alias_overrides WHERE group_alias_id IN (
            SELECT a.id FROM grp.relation_aliases a JOIN grp.relations r ON r.id = a.relation_id
@@ -512,6 +519,7 @@ fn drop_group_source(group: &Connection, id: &str) -> Result<()> {
         "DELETE FROM relations WHERE source_entry_id = ?1 OR target_entry_id = ?1",
         [id],
     )?;
+    tx.execute("DELETE FROM shared_aliases WHERE entry_id = ?1 OR other_entry_id = ?1", [id])?;
     tx.execute(
         "UPDATE entry_values SET value_json = (
            SELECT json_group_array(j.value) FROM json_each(entry_values.value_json) j WHERE j.value <> ?1)

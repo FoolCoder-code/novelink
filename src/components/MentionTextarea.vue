@@ -23,11 +23,15 @@ import {
   type ResolvedMention,
 } from '@/mention/anchors'
 import { editModelOf, gapsOf, literalFor, storedOf, unanchorBeforeColon, type Literal } from '@/mention/literal'
+import { mentionOptions, type MentionOption } from '@/mention/options'
+import { useInterfaceLevel } from '@/composables/useInterfaceLevel'
 import { useToastStore } from '@/stores/toast'
 import { dimSpans, mirrorTail, spansOf, type Span } from '@/mention/spans'
+import { LITERAL_START } from '@/mention/convert'
+import { pairBraces } from '@/mention/braces'
 import { pickerAction } from '@/mention/pickerKeys'
 import MentionPicker from './MentionPicker.vue'
-import { useMentionPicker, type TextRange } from './useMentionPicker'
+import { useMentionPicker, type LineBox, type TextRange } from './useMentionPicker'
 import { useBrokenLiterals, useMentionResolution } from './useMentionResolution'
 
 const props = defineProps<{
@@ -36,28 +40,20 @@ const props = defineProps<{
   ariaLabel?: string
   disabled?: boolean
   invalid?: boolean
-  /** `prose` drops the field frame and grows with the text. Edits reach the parent as they are typed. */
+  /** `prose` drops the field frame and grows with the text. */
   variant?: 'field' | 'prose'
   /** Dims every paragraph but the caret's while editing. Used by focus mode. */
   focusParagraph?: boolean
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const label = useLabel()
-/** Text that may hold a literal: a legacy `@`, or a braced opener. Only these runs go to the backend on blur. */
-const LITERAL_START = /@|[{｛]{2}/
-
-interface AnchorOption {
-  key: string
-  text: string
-  detail: string
-  ref: MentionRef
-}
+const { minimal } = useInterfaceLevel()
 
 interface AnchorMenu {
   index: number
   title: string
   current: string
-  options: AnchorOption[]
+  options: MentionOption[]
 }
 
 const area = ref<HTMLTextAreaElement | null>(null)
@@ -68,6 +64,7 @@ const placeholders = computed<Placeholders>(() => ({
   pending: label('〔解析中〕', '〔Resolving〕'),
   entryMissing: label('〔已刪除條目〕', '〔Entry removed〕'),
   aliasMissing: label('〔已刪除別名〕', '〔Alias removed〕'),
+  relationMissing: label('〔已刪除關係〕', '〔Relation removed〕'),
 }))
 
 /** The stored string. Changes from the parent or from our own commit. */
@@ -90,18 +87,20 @@ let committing = false
 const caret = ref(0)
 const dimming = computed(() => props.focusParagraph === true && editing.value)
 
-const spans = computed<Span[]>(() =>
-  dimming.value
-    ? dimSpans(model.value.display, caret.value)
-    : spansOf(rendered.value.display, rendered.value.anchors, broken.value),
-)
-const mirrorText = computed(() => mirrorTail(dimming.value ? model.value.display : rendered.value.display))
+/** While editing, the mirror holds the literal text too: hidden, it still tells where the caret is. */
+const spans = computed<Span[]>(() => {
+  const text = model.value.display
+  if (dimming.value) return dimSpans(text, caret.value)
+  if (editing.value) return [{ text, start: 0, end: text.length, anchor: false, missing: false }]
+  return spansOf(rendered.value.display, rendered.value.anchors, broken.value)
+})
+const mirrorText = computed(() => mirrorTail(editing.value ? model.value.display : rendered.value.display))
 
 const listId = computed(() => `${props.inputId}-mentions`)
 const optionId = (i: number) => `${props.inputId}-mention-${i}`
 const menu = ref<AnchorMenu | null>(null)
-const picker = useMentionPicker({ field: wrap, replaceRange, anchorRange })
-const { open, items, active, pickerStyle, close, placePicker, refresh, accept, openBraces } = picker
+const picker = useMentionPicker({ field: wrap, caretBox, replaceRange, anchorRange })
+const { open, items, active, hint, pickerStyle, close, placePicker, refresh, accept, openBraces } = picker
 const activeId = computed(() => (open.value ? optionId(active.value) : undefined))
 
 let menuSeq = 0
@@ -122,9 +121,11 @@ function writeArea(text: string, caret?: number) {
 }
 
 /** Folds the textarea value into the edit model. Returns the caret in model text. */
-function applyTyped(raw: string, caret: number): number {
+function applyTyped(raw: string, caret: number, inputType: string): number {
   model.value = applyEdit(model.value, raw, caret)
   const at = stripStray(raw.slice(0, caret)).length
+  const paired = pairBraces(model.value.display, at, inputType)
+  if (paired) model.value = applyEdit(model.value, paired.text, paired.caret)
   if (raw !== model.value.display) writeArea(model.value.display, at)
   return at
 }
@@ -135,22 +136,49 @@ function commitStored(next: string) {
   emit('update:modelValue', next)
 }
 
-/** Prose reports each edit at once. Literal `@` text stays literal until blur converts it. */
-function syncProse() {
-  if (props.variant === 'prose') commitStored(toStored(model.value.display, model.value.anchors))
+/** Reports each edit at once, so the page knows of it before the field is left. Literals stay as typed until a blur or a save converts them. */
+function syncStored() {
+  commitStored(toStored(model.value.display, model.value.anchors))
 }
 
 /** Fits the height to the longer of the raw text and the rendered text. CSS max-height caps it. */
 function grow() {
   const el = area.value
-  if (!el) return
-  el.style.height = 'auto'
-  const shown = editing.value ? 0 : mirror.value?.scrollHeight ?? 0
-  el.style.height = `${Math.max(el.scrollHeight, shown)}px`
+  const box = wrap.value
+  if (!el || !box) return
+  // The field keeps its height while the text box is measured, or the page would shrink and scroll to its top.
+  box.style.minHeight = `${box.offsetHeight}px`
+  // The content alone is measured. The least height of the box is up to the style sheet.
+  Object.assign(el.style, { height: 'auto', minHeight: '0' })
+  let shown = 0
+  if (mirror.value && !editing.value) {
+    // Stretched to the field, the mirror would never report less than the field's own height.
+    Object.assign(mirror.value.style, { bottom: 'auto', minHeight: '0' })
+    shown = mirror.value.scrollHeight
+    Object.assign(mirror.value.style, { bottom: '', minHeight: '' })
+  }
+  Object.assign(el.style, { height: `${Math.max(el.scrollHeight, shown)}px`, minHeight: '' })
+  box.style.minHeight = ''
 }
 
 function syncScroll() {
   if (area.value && mirror.value) mirror.value.scrollTop = area.value.scrollTop
+}
+
+/** The caret's place, measured on the character before it in the mirror. */
+function caretBox(): LineBox | null {
+  const at = area.value?.selectionStart ?? 0
+  syncScroll()
+  for (const el of mirror.value?.querySelectorAll<HTMLElement>('[data-start]') ?? []) {
+    const start = Number(el.dataset.start)
+    if (at <= start || at > Number(el.dataset.end) || !el.firstChild) continue
+    const range = document.createRange()
+    range.setStart(el.firstChild, at - start - 1)
+    range.setEnd(el.firstChild, at - start)
+    const box = range.getBoundingClientRect?.()
+    return box?.height ? { left: box.right, top: box.top, bottom: box.bottom } : null
+  }
+  return null
 }
 
 function syncCaret() {
@@ -178,7 +206,7 @@ function onMirrorDown(event: MouseEvent) {
     return
   }
   pendingOffset = at
-  area.value?.focus()
+  area.value?.focus({ preventScroll: true })
 }
 
 function onFocus() {
@@ -269,6 +297,7 @@ function replaceRange(range: TextRange, text: string, at = text.length): number 
   const caret = range.start + at
   model.value = applyEdit(model.value, display, caret)
   writeArea(model.value.display, caret)
+  syncStored()
   return caret
 }
 
@@ -276,35 +305,23 @@ function replaceRange(range: TextRange, text: string, at = text.length): number 
 function anchorRange(range: TextRange, text: string, ref: MentionRef) {
   model.value = insertMention(model.value, range, ref, text)
   writeArea(model.value.display, range.start + text.length)
+  syncStored()
 }
 
-/** Lists the entry's own name, then one option per value of each relation alias. */
+/** Lists what the mention could show instead. */
 async function openMenu(index: number) {
   const a = rendered.value.anchors[index]
   if (!a) return
   const seq = ++menuSeq
-  const holder = a.ref.entryId
   const r: ResolvedMention | undefined = byKey.value[refKey(a.ref)]
   const name = r?.name || rendered.value.display.slice(a.start, a.start + a.length)
-  const options: AnchorOption[] = [
-    { key: refKey({ entryId: holder }), text: name, detail: label('主要', 'Primary'), ref: { entryId: holder } },
-  ]
-  try {
-    for (const alias of await listDerivedAliases(holder)) {
-      for (const v of alias.values) {
-        const ref = { entryId: holder, aliasValueId: v.id }
-        const detail = `${label('關係', 'Relation')}:${alias.otherHandle}`
-        options.push({ key: refKey(ref), text: v.text, detail, ref })
-      }
-    }
-  } catch (e) {
-    useToastStore().pushError(e, labelNow('無法讀取別名', 'Could not load aliases'))
-  }
+  const options = await mentionOptions(a.ref, name, !minimal.value, (e) => useToastStore().pushError(e, labelNow('無法讀取別名', 'Could not load aliases')))
   if (seq !== menuSeq) return
   menu.value = { index, title: label(`引用 ${name}`, `Mention ${name}`), current: refKey(a.ref), options }
-  placePicker(260, 240)
+  const token = mirror.value?.querySelector(`.mt-token[data-start="${a.start}"]`)?.getClientRects()[0]
+  placePicker(token ?? null, 260, 240)
   await nextTick()
-  menuEl.value?.querySelector<HTMLInputElement>('input:checked')?.focus()
+  menuEl.value?.querySelector<HTMLInputElement>('input:checked')?.focus({ preventScroll: true })
 }
 
 function onPressOutside(event: MouseEvent) {
@@ -312,7 +329,7 @@ function onPressOutside(event: MouseEvent) {
 }
 
 /** Points the token at the chosen reference. Its text shows at once, before the resolution arrives. */
-function choose(option: AnchorOption) {
+function choose(option: MentionOption) {
   const m = menu.value
   if (!m) return
   closeMenu()
@@ -348,9 +365,9 @@ function onInput(event: Event) {
   if (!editing.value) return
   const el = event.target as HTMLTextAreaElement
   if (composing || (event as InputEvent).isComposing) return close()
-  const at = applyTyped(el.value, el.selectionStart)
+  const at = applyTyped(el.value, el.selectionStart, (event as InputEvent).inputType ?? '')
   syncCaret()
-  syncProse()
+  syncStored()
   grow()
   void refresh(model.value.display, at)
 }
@@ -365,9 +382,9 @@ function onCompositionEnd() {
   composing = false
   const el = area.value
   if (!el || !editing.value) return
-  const at = applyTyped(el.value, el.selectionStart)
+  const at = applyTyped(el.value, el.selectionStart, 'insertCompositionText')
   syncCaret()
-  syncProse()
+  syncStored()
   void refresh(model.value.display, at)
 }
 
@@ -389,12 +406,24 @@ watch(
 )
 watch([rendered, model], () => nextTick(grow))
 watch(editing, () => nextTick(grow))
+/** A new width breaks the lines anew. */
+let width = 0
+let resized: ResizeObserver | undefined
 onMounted(() => {
   writeArea(rendered.value.display)
   grow()
+  if (wrap.value && typeof ResizeObserver !== 'undefined') {
+    resized = new ResizeObserver(([entry]) => {
+      if (entry!.contentRect.width === width) return
+      width = entry!.contentRect.width
+      grow()
+    })
+    resized.observe(wrap.value)
+  }
   document.addEventListener('selectionchange', syncCaret)
 })
 onBeforeUnmount(() => {
+  resized?.disconnect()
   document.removeEventListener('mousedown', onPressOutside)
   document.removeEventListener('selectionchange', syncCaret)
   if (editing.value) void onBlur()
@@ -450,6 +479,7 @@ onBeforeUnmount(() => {
       :active="active"
       :label="label('提及條目', 'Mention entries')"
       :placement="pickerStyle"
+      :hint="hint"
       @pick="accept"
     />
     <div
@@ -516,14 +546,14 @@ onBeforeUnmount(() => {
 
 /* Prose: a 1px frame outside the text box, so padding and width stay put. Bottom room keeps the empty area clickable. */
 .mt-field.is-prose {
-  min-height: 100%;
+  min-height: var(--page-height, 100%);
   border-radius: var(--radius-md);
   box-shadow: 0 0 0 1px var(--border-strong);
 }
 .mt-field.is-prose .nl-input.nl-textarea { box-shadow: none; }
 .mt-field.is-prose .nl-input.nl-textarea,
 .mt-field.is-prose .mt-mirror {
-  min-height: 100%;
+  min-height: var(--page-height, 100%);
   max-height: none;
   padding: var(--space-4) var(--space-5) 48px;
   border: 0;

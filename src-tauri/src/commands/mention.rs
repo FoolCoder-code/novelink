@@ -89,6 +89,7 @@ mod tests {
         let refs = vec![IdRef {
             entry_id: "e".into(),
             alias_value_id: None,
+            relation: None,
         }];
         assert!(mention_resolve_ids_impl(&sessions, "w", &refs).is_err());
         assert!(mention_convert_literals_impl(&sessions, "w", &["@x".to_string()]).is_err());

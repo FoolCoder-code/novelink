@@ -1,9 +1,10 @@
 import { onBeforeUnmount, ref, watch, type Ref } from 'vue'
-import { resolveMentionIds, resolveMentions } from '@/api/mention'
+import { resolveMentions } from '@/api/mention'
 import { findMentions } from '@/db/mention'
 import { splitSegments } from '@/db/mentionToken'
 import { labelNow } from '@/i18n/label'
-import { mentionRefs, refKey, type ResolvedMap } from '@/mention/anchors'
+import { mentionRefs, type ResolvedMap } from '@/mention/anchors'
+import { resolveRefs } from '@/mention/convert'
 import { useToastStore } from '@/stores/toast'
 
 /**
@@ -23,24 +24,8 @@ export function useMentionResolution(stored: Ref<string>, delayMs = 200) {
       return
     }
     try {
-      const results = await resolveMentionIds(refs)
-      if (current !== generation) return
-      byKey.value = Object.fromEntries(
-        refs.map((ref, i) => {
-          const r = results[i]
-          return [
-            refKey(ref),
-            {
-              status: r.status,
-              displayText: r.displayText ?? '',
-              handle: r.handle ?? '',
-              name: r.name ?? '',
-              typeId: r.typeId ?? '',
-              entryId: r.entryId,
-            },
-          ]
-        }),
-      )
+      const resolved = await resolveRefs(refs)
+      if (current === generation) byKey.value = resolved
     } catch (e) {
       if (current !== generation) return
       byKey.value = {}

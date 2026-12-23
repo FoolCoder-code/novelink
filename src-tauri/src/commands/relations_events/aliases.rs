@@ -4,6 +4,7 @@ use crate::db::effective_entries::{
     AliasOption, alias_options as effective_alias_options, list_effective_relation_aliases,
 };
 use crate::db::relation_overlay;
+use crate::db::shared_aliases::{SharedAlias, list_shared_aliases, set_shared_alias};
 use crate::db::relations::{
     DerivedAlias, RelationAlias, list_derived_aliases,
 };
@@ -82,6 +83,41 @@ pub fn entry_derived_aliases(
     entry_id: String,
 ) -> Result<Vec<DerivedAlias>, IpcError> {
     entry_derived_aliases_impl(&state, window.label(), &entry_id)
+}
+
+pub fn shared_aliases_list_impl(sessions: &Sessions, label: &str, entry_id: &str) -> Result<Vec<SharedAlias>, IpcError> {
+    sessions.with(label, |s| Ok(list_shared_aliases(s.conn(), entry_id)?))
+}
+
+pub fn shared_alias_set_impl(
+    sessions: &Sessions,
+    label: &str,
+    entry_id: &str,
+    other_entry_id: &str,
+    text: &str,
+) -> Result<Option<String>, IpcError> {
+    sessions.with(label, |s| Ok(set_shared_alias(s.conn(), entry_id, other_entry_id, text)?))
+}
+
+#[tauri::command(async)]
+pub fn shared_aliases_list(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    entry_id: String,
+) -> Result<Vec<SharedAlias>, IpcError> {
+    shared_aliases_list_impl(&state, window.label(), &entry_id)
+}
+
+/// Blank text removes this file's value; the result is the value now in effect.
+#[tauri::command(async)]
+pub fn shared_alias_set(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    entry_id: String,
+    other_entry_id: String,
+    text: String,
+) -> Result<Option<String>, IpcError> {
+    shared_alias_set_impl(&state, window.label(), &entry_id, &other_entry_id, &text)
 }
 
 #[tauri::command(async)]

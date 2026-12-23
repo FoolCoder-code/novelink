@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingsCard from '@/components/settings/SettingsCard.vue'
 import { computed } from 'vue'
 import { useLabel } from '@/i18n/label'
 import '@/components/mentionStyle.css'
@@ -23,12 +24,14 @@ const previewAttrs = computed(() => ({
 </script>
 
 <template>
-  <section class="nl-mention-style" aria-labelledby="settings-mention-style">
-    <h2 id="settings-mention-style" class="nl-mention-style__title">{{ label('提及樣式', 'Mention style') }}</h2>
+  <SettingsCard
+    heading-id="settings-mention-style"
+    :title="label('提及樣式', 'Mention style')"
+    :info="label('紅色虛線是找不到對象的提及，不受這些開關影響。', 'Red dashed marks a mention with no target. These switches do not change it.')"
+  >
     <span class="nl-mention-style__sample" v-bind="previewAttrs">
       <span class="mt-token">林默</span>把外套拉到下巴，<span class="mt-token">默</span>沒有回頭，<span class="mt-token is-missing">沈舟</span>還在碼頭等他。
     </span>
-    <p class="nl-mention-style__hint">{{ label('紅色虛線是找不到對象的提及，不受這些開關影響。', 'Red dashed marks a mention with no target. These switches do not change it.') }}</p>
     <p v-if="allOff" class="nl-mention-style__notice">{{ label('提及將無法區分', 'Mentions become indistinguishable') }}</p>
     <div v-for="item in switches" :key="item.key" class="nl-switch">
       <span>{{ item.name }}</span>
@@ -41,25 +44,10 @@ const previewAttrs = computed(() => ({
         @click="mentionStyle.effects[item.key] = !mentionStyle.effects[item.key]"
       />
     </div>
-  </section>
+  </SettingsCard>
 </template>
 
 <style scoped>
-.nl-mention-style {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 32px;
-}
-
-.nl-mention-style__title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.nl-mention-style__hint,
 .nl-mention-style__notice {
   margin: 0;
   font-size: 12px;

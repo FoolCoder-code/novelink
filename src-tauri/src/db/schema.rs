@@ -539,6 +539,17 @@ CREATE TABLE scene_snapshots (
 CREATE INDEX scene_snapshots_scene_time ON scene_snapshots(scene_id, created_at);
 ";
 
+/// Project version 23, group version 15: the one name an entry calls another by across every relation between
+/// them (共同別名). No foreign keys: either entry may live in the group file. A project row wins over the group's.
+const SHARED_ALIASES: &str = "
+CREATE TABLE shared_aliases (
+  entry_id TEXT NOT NULL,
+  other_entry_id TEXT NOT NULL,
+  text TEXT NOT NULL,
+  PRIMARY KEY (entry_id, other_entry_id)
+) STRICT;
+";
+
 /// Project version 21, group version 14: the calendar of each lane (old lanes read as Gregorian), and each
 /// calendar's offset in hours from the Gregorian origin.
 const LANE_CALENDAR: &str = "
@@ -589,6 +600,7 @@ pub const PROJECT_MIGRATIONS: &[Step] = &[
     Step::Sql(LANE_APPEARANCE),
     Step::Sql(LANE_CALENDAR),
     Step::Sql(SCENE_SNAPSHOTS),
+    Step::Sql(SHARED_ALIASES),
 ];
 
 /// Version 1 = shared DDL plus the group-only tables. Version 2 = unique indexes.
@@ -607,6 +619,7 @@ pub const PROJECT_MIGRATIONS: &[Step] = &[
 /// Version 20 (project) and 13 (group) = lane shape and color.
 /// Version 21 (project) and 14 (group) = lane calendar and ruleset offset.
 /// Version 22 (project) = scene snapshots.
+/// Version 23 (project) and 15 (group) = shared aliases.
 pub const GROUP_MIGRATIONS: &[Step] = &[
     Step::Sql(concat!(common_ddl!(), group_ddl!())),
     Step::Sql(shared_v2_ddl!()),
@@ -622,6 +635,7 @@ pub const GROUP_MIGRATIONS: &[Step] = &[
     Step::Sql(EVENT_LINKS),
     Step::Sql(LANE_APPEARANCE),
     Step::Sql(LANE_CALENDAR),
+    Step::Sql(SHARED_ALIASES),
 ];
 
 /// Applies pending steps, one transaction each, bumping `user_version`.
@@ -638,6 +652,9 @@ pub fn migrate(conn: &mut Connection, kind: Kind) -> Result<()> {
             found: current,
             supported,
         });
+    }
+    if current > 0 && current < supported {
+        backup_before_upgrade(conn, current)?;
     }
     for (index, step) in steps.iter().enumerate().skip(current as usize) {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -660,6 +677,35 @@ pub fn migrate(conn: &mut Connection, kind: Kind) -> Result<()> {
     }
     if current < supported {
         log::info!("schema migrated kind={kind:?} from={current} to={supported}");
+    }
+    Ok(())
+}
+
+/// Backups kept in a folder's `backups`; older ones go when a new one is made.
+const BACKUPS_KEPT: usize = 5;
+
+/// Copies the file to `backups/novelink-v<version>-<time>.db` beside it before an upgrade, since an older app cannot
+/// open the upgraded file. No backup, no upgrade. In-memory files have no folder and are skipped.
+fn backup_before_upgrade(conn: &Connection, version: i64) -> Result<()> {
+    let Some(file) = conn.path().filter(|p| !p.is_empty()).map(std::path::Path::new) else {
+        return Ok(());
+    };
+    let Some(folder) = file.parent() else {
+        return Ok(());
+    };
+    let dir = folder.join("backups");
+    std::fs::create_dir_all(&dir).map_err(|e| DbError::Invalid(format!("backup folder: {e}")))?;
+    let target = dir.join(format!("novelink-v{version}-{}-{}.db", super::now_ms(), super::new_id()));
+    conn.execute("VACUUM INTO ?1", [target.to_string_lossy()])?;
+    log::info!("schema backup before upgrade: {}", target.display());
+    let mut old: Vec<_> = std::fs::read_dir(&dir)
+        .map_err(|e| DbError::Invalid(format!("backup folder: {e}")))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("novelink-v") && n.ends_with(".db")))
+        .collect();
+    old.sort_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
+    for path in old.iter().take(old.len().saturating_sub(BACKUPS_KEPT)) {
+        let _ = std::fs::remove_file(path);
     }
     Ok(())
 }
@@ -707,6 +753,7 @@ mod tests {
         "calendar_months",
         "graph_positions",
         "graph_settings",
+        "shared_aliases",
     ];
     const PROJECT_ONLY: &[&str] = &[
         "manuscript_nodes",
@@ -768,13 +815,13 @@ mod tests {
     fn fresh_files_reach_current_version_and_migrate_is_noop() {
         let dir = tempfile::tempdir().unwrap();
         let mut g = create_group(&dir.path().join("g.db"), "G").unwrap();
-        assert_eq!(version(&g), 14);
+        assert_eq!(version(&g), 15);
         migrate(&mut g, Kind::Group).unwrap();
-        assert_eq!(version(&g), 14);
+        assert_eq!(version(&g), 15);
         let mut p = create_project(&dir.path().join("p.db"), "P", None).unwrap();
-        assert_eq!(version(&p), 22);
+        assert_eq!(version(&p), 23);
         migrate(&mut p, Kind::Project).unwrap();
-        assert_eq!(version(&p), 22);
+        assert_eq!(version(&p), 23);
     }
 
     #[test]
@@ -1008,8 +1055,8 @@ mod tests {
                 (a.join().unwrap(), b.join().unwrap())
             });
             let (a, b) = (a.unwrap(), b.unwrap());
-            assert_eq!(version(&a), 22);
-            assert_eq!(version(&b), 22);
+            assert_eq!(version(&a), 23);
+            assert_eq!(version(&b), 23);
             assert_eq!(handles(&a), handles(&b));
         }
     }
@@ -1115,8 +1162,8 @@ mod tests {
                 });
                 (a.join().unwrap(), b.join().unwrap())
             });
-            assert_eq!(version(&a.unwrap()), 22);
-            assert_eq!(version(&b.unwrap()), 22);
+            assert_eq!(version(&a.unwrap()), 23);
+            assert_eq!(version(&b.unwrap()), 23);
         }
     }
 
@@ -1216,7 +1263,7 @@ mod tests {
              INSERT INTO project_slot_values (group_entry_id, slot_id, value_json) VALUES ('e1', 'ps1', '\"x\"');
              INSERT INTO entry_values (entry_id, slot_id, value_json) VALUES ('e1', 's1', '\"v\"');
              ALTER TABLE manuscript_nodes DROP COLUMN word_count_all;
-             DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; DROP TABLE IF EXISTS event_links; DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key; ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key; ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system; ALTER TABLE relations DROP COLUMN alias_disabled; DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS entry_name_overrides; DROP TABLE IF EXISTS event_links; PRAGMA user_version = 10;",
+             DROP TABLE IF EXISTS shared_aliases; DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; DROP TABLE IF EXISTS event_links; DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key; ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key; ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system; ALTER TABLE relations DROP COLUMN alias_disabled; DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS entry_name_overrides; DROP TABLE IF EXISTS event_links; PRAGMA user_version = 10;",
         ))
         .unwrap();
         conn
@@ -1229,7 +1276,7 @@ mod tests {
         let mut conn = v10_project_with_additions(&path);
         migrate(&mut conn, Kind::Project).unwrap();
         assert!(!table_names(&conn).contains("entry_alias_additions"));
-        assert_eq!(version(&conn), 22);
+        assert_eq!(version(&conn), 23);
         let index_exists: i64 = conn
             .query_row(
                 "SELECT count(*) FROM sqlite_master WHERE name LIKE 'entry_alias_additions%'",
@@ -1281,7 +1328,7 @@ mod tests {
         migrate(&mut conn, Kind::Project).unwrap();
         drop(conn);
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 22);
+        assert_eq!(version(&conn), 23);
         assert_eq!(
             conn.query_row("SELECT count(*) FROM entry_aliases", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
@@ -1298,11 +1345,11 @@ mod tests {
         conn.execute_batch(
             "INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort) VALUES ('a0', 'e1', 'Name', 1, 0);
              INSERT INTO entry_aliases (id, entry_id, text, is_primary, sort) VALUES ('a1', 'e1', 'Old', 0, 1);
-             DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; DROP TABLE IF EXISTS event_links; DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key; ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key; ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system; ALTER TABLE relations DROP COLUMN alias_disabled; DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS entry_name_overrides; PRAGMA user_version = 7;",
+             DROP TABLE IF EXISTS shared_aliases; DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; DROP TABLE IF EXISTS event_links; DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key; ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key; ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system; ALTER TABLE relations DROP COLUMN alias_disabled; DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS entry_name_overrides; PRAGMA user_version = 7;",
         )
         .unwrap();
         migrate(&mut conn, Kind::Group).unwrap();
-        assert_eq!(version(&conn), 14);
+        assert_eq!(version(&conn), 15);
         let texts: Vec<String> = conn
             .prepare("SELECT text FROM entry_aliases")
             .unwrap()
@@ -1312,7 +1359,7 @@ mod tests {
             .collect();
         assert_eq!(texts, vec!["Name".to_string()]);
         migrate(&mut conn, Kind::Group).unwrap();
-        assert_eq!(version(&conn), 14);
+        assert_eq!(version(&conn), 15);
     }
 
     #[test]
@@ -1331,7 +1378,7 @@ mod tests {
                 }
             };
             conn.execute_batch(&format!(
-                "DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color;
+                "DROP TABLE IF EXISTS shared_aliases; DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color;
                  PRAGMA user_version = {};
                  INSERT INTO lanes (id, name, sort) VALUES ('l1', '主線', 0);",
                 if kind == Kind::Project { 19 } else { 12 }
@@ -1389,7 +1436,7 @@ mod tests {
     }
 
     /// Drops what version 15 (project) and 9 (group) added, so a file can be rebuilt as an older one.
-    const REWIND_V15: &str = "ALTER TABLE relations DROP COLUMN alias_disabled; DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; DROP TABLE IF EXISTS event_links; DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key;
+    const REWIND_V15: &str = "ALTER TABLE relations DROP COLUMN alias_disabled; DROP TABLE IF EXISTS shared_aliases; DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; DROP TABLE IF EXISTS event_links; DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key;
         ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key;
         ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system;
         DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides;";
@@ -1533,7 +1580,7 @@ mod tests {
         )
         .unwrap();
         migrate(&mut conn, Kind::Group).unwrap();
-        assert_eq!(version(&conn), 14);
+        assert_eq!(version(&conn), 15);
         let (key, undeletable): (Option<String>, i64) = conn
             .query_row("SELECT system_key, undeletable FROM entry_types WHERE id = 'e1'", [], |r| Ok((r.get(0)?, r.get(1)?)))
             .unwrap();
@@ -1635,7 +1682,7 @@ mod tests {
         conn.execute_batch(
             "DELETE FROM slots WHERE system_key IS NOT NULL;
              DELETE FROM entry_types WHERE system_key IS NOT NULL;
-             DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color;
+             DROP TABLE IF EXISTS shared_aliases; DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color;
              PRAGMA user_version = 18;",
         )
         .unwrap();
@@ -1647,7 +1694,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut conn = attached_v18_without_event_type(&dir.path().join("p.db"));
         migrate(&mut conn, Kind::Project).unwrap();
-        assert_eq!(version(&conn), 22);
+        assert_eq!(version(&conn), 23);
         let id = type_id_named(&conn, "事件").expect("event type seeded");
         let (key, undeletable): (Option<String>, i64) = conn
             .query_row(
@@ -1658,7 +1705,7 @@ mod tests {
             .unwrap();
         assert_eq!((key.as_deref(), undeletable), (Some("event"), 1));
         assert_eq!(slot_names(&conn, &id), event_system_slots());
-        conn.execute_batch("DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; PRAGMA user_version = 18").unwrap();
+        conn.execute_batch("DROP TABLE IF EXISTS shared_aliases; DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; PRAGMA user_version = 18").unwrap();
         migrate(&mut conn, Kind::Project).unwrap();
         assert_eq!(type_id_named(&conn, "事件").as_deref(), Some(id.as_str()));
         assert_eq!(slot_names(&conn, &id), event_system_slots());
@@ -1674,7 +1721,7 @@ mod tests {
         let mut conn = create_project(&dir.path().join("p.db"), "P", None).unwrap();
         crate::db::types::seed_builtin_types(&conn).unwrap();
         let id = type_id_named(&conn, "事件").expect("event type seeded");
-        conn.execute_batch("DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; PRAGMA user_version = 18").unwrap();
+        conn.execute_batch("DROP TABLE IF EXISTS shared_aliases; DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; PRAGMA user_version = 18").unwrap();
         migrate(&mut conn, Kind::Project).unwrap();
         assert_eq!(type_id_named(&conn, "事件").as_deref(), Some(id.as_str()));
         assert_eq!(slot_names(&conn, &id), event_system_slots());
@@ -1725,7 +1772,7 @@ mod tests {
             err,
             DbError::NewerSchema {
                 found: 99,
-                supported: 14
+                supported: 15
             }
         ));
         assert_eq!(version(&conn), 99);
@@ -1739,14 +1786,14 @@ mod tests {
         let conn = open_project(&path).unwrap().0;
         conn.execute_batch(ADDITIONS_DDL).unwrap();
         conn.execute_batch(
-            "DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; DROP TABLE IF EXISTS event_links; DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key; ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key; ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system; ALTER TABLE relations DROP COLUMN alias_disabled; DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE calendar_months; DROP TABLE calendar_rulesets; DROP TABLE entry_moves; DROP TABLE project_slot_values; DROP TABLE project_slots; DROP TABLE project_slot_overrides; DROP TABLE graph_positions; DROP TABLE graph_settings; ALTER TABLE manuscript_nodes DROP COLUMN word_count_all; DROP TABLE IF EXISTS entry_name_overrides; PRAGMA user_version = 5",
+            "DROP TABLE IF EXISTS shared_aliases; DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; DROP TABLE IF EXISTS event_links; DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key; ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key; ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system; ALTER TABLE relations DROP COLUMN alias_disabled; DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE calendar_months; DROP TABLE calendar_rulesets; DROP TABLE entry_moves; DROP TABLE project_slot_values; DROP TABLE project_slots; DROP TABLE project_slot_overrides; DROP TABLE graph_positions; DROP TABLE graph_settings; ALTER TABLE manuscript_nodes DROP COLUMN word_count_all; DROP TABLE IF EXISTS entry_name_overrides; PRAGMA user_version = 5",
         )
         .unwrap();
         insert_entry(&conn, "e1");
         drop(conn);
 
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 22);
+        assert_eq!(version(&conn), 23);
         let tables = table_names(&conn);
         assert!(tables.contains("project_slots") && tables.contains("project_slot_values"));
         let kept: i64 = conn
@@ -1762,13 +1809,13 @@ mod tests {
         drop(create_project(&path, "P", None).unwrap());
         let conn = open_project(&path).unwrap().0;
         conn.execute_batch(ADDITIONS_DDL).unwrap();
-        conn.execute_batch("DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; DROP TABLE IF EXISTS event_links; DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key; ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key; ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system; ALTER TABLE relations DROP COLUMN alias_disabled; DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE project_slot_overrides; ALTER TABLE manuscript_nodes DROP COLUMN word_count_all; DROP TABLE IF EXISTS entry_name_overrides; PRAGMA user_version = 9")
+        conn.execute_batch("DROP TABLE IF EXISTS shared_aliases; DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; DROP TABLE IF EXISTS event_links; DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key; ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key; ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system; ALTER TABLE relations DROP COLUMN alias_disabled; DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE project_slot_overrides; ALTER TABLE manuscript_nodes DROP COLUMN word_count_all; DROP TABLE IF EXISTS entry_name_overrides; PRAGMA user_version = 9")
             .unwrap();
         insert_entry(&conn, "e1");
         drop(conn);
 
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 22);
+        assert_eq!(version(&conn), 23);
         assert!(table_names(&conn).contains("project_slot_overrides"));
         let kept: i64 = conn
             .query_row("SELECT count(*) FROM entries", [], |r| r.get(0))
@@ -1799,7 +1846,7 @@ mod tests {
         )
         .unwrap();
         migrate(&mut conn, Kind::Project).unwrap();
-        assert_eq!(version(&conn), 22);
+        assert_eq!(version(&conn), 23);
         let rows: Vec<(String, i64, i64)> = conn
             .prepare("SELECT id, word_count, word_count_all FROM manuscript_nodes ORDER BY id")
             .unwrap()
@@ -1819,11 +1866,11 @@ mod tests {
         let path = dir.path().join("p.db");
         drop(create_project(&path, "P", None).unwrap());
         let conn = open_project(&path).unwrap().0;
-        conn.execute_batch("DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; DROP TABLE IF EXISTS event_links; DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key; ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key; ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system; ALTER TABLE relations DROP COLUMN alias_disabled; DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE entry_name_overrides; PRAGMA user_version = 12")
+        conn.execute_batch("DROP TABLE IF EXISTS shared_aliases; DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; DROP TABLE IF EXISTS event_links; DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key; ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key; ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system; ALTER TABLE relations DROP COLUMN alias_disabled; DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE IF EXISTS inherited_entries; DROP TABLE IF EXISTS relation_overrides; DROP TABLE IF EXISTS relation_alias_overrides; DROP TABLE IF EXISTS relation_alias_additions; DROP TABLE entry_name_overrides; PRAGMA user_version = 12")
             .unwrap();
         drop(conn);
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 22);
+        assert_eq!(version(&conn), 23);
         assert!(table_names(&conn).contains("entry_name_overrides"));
     }
 
@@ -1861,16 +1908,68 @@ mod tests {
         let path = dir.path().join("p.db");
         drop(create_project(&path, "P", None).unwrap());
         let mut conn = open_project(&path).unwrap().0;
-        conn.execute_batch("PRAGMA user_version = 23").unwrap();
+        conn.execute_batch("PRAGMA user_version = 24").unwrap();
         let err = migrate(&mut conn, Kind::Project).unwrap_err();
         assert!(matches!(
             err,
             DbError::NewerSchema {
-                found: 23,
-                supported: 22
+                found: 24,
+                supported: 23
             }
         ));
-        assert_eq!(version(&conn), 23);
+        assert_eq!(version(&conn), 24);
+    }
+
+    #[test]
+    fn an_upgrade_backs_the_file_up_first_and_keeps_the_last_five() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("novelink.db");
+        drop(create_project(&path, "P", None).unwrap());
+        let backups = || {
+            let mut names: Vec<String> = std::fs::read_dir(dir.path().join("backups"))
+                .map(|d| d.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect())
+                .unwrap_or_default();
+            names.sort();
+            names
+        };
+        assert!(backups().is_empty(), "a fresh file needs no backup");
+        for round in 0..7 {
+            let mut conn = open_project(&path).unwrap().0;
+            conn.execute_batch(&format!("DROP TABLE shared_aliases; INSERT INTO meta (key, value) VALUES ('r{round}', 'x'); PRAGMA user_version = 22;")).unwrap();
+            migrate(&mut conn, Kind::Project).unwrap();
+            let found = backups();
+            assert_eq!(found.len(), (round + 1).min(5));
+            assert!(found.iter().all(|n| n.starts_with("novelink-v22-")));
+        }
+        let newest = dir.path().join("backups").join(backups().last().unwrap());
+        let copy = Connection::open(newest).unwrap();
+        let version: i64 = copy.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        let kept: i64 = copy.query_row("SELECT count(*) FROM meta WHERE key = 'r6'", [], |r| r.get(0)).unwrap();
+        assert_eq!((version, kept), (22, 1));
+    }
+
+    #[test]
+    fn version_twenty_three_and_fifteen_add_shared_aliases_and_keep_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        for kind in [Kind::Project, Kind::Group] {
+            let path = dir.path().join(format!("{kind:?}.db"));
+            let mut conn = match kind {
+                Kind::Project => create_project(&path, "P", None).unwrap(),
+                Kind::Group => create_group(&path, "G").unwrap(),
+            };
+            let before = current(kind) - 1;
+            conn.execute_batch(&format!(
+                "DROP TABLE shared_aliases;
+                 INSERT INTO entries (id, type_id, created_at, updated_at) VALUES ('e1', 't1', 0, 0);
+                 PRAGMA user_version = {before};"
+            ))
+            .unwrap();
+            migrate(&mut conn, kind).unwrap();
+            assert_eq!(version(&conn), current(kind));
+            assert!(table_names(&conn).contains("shared_aliases"));
+            let kept: i64 = conn.query_row("SELECT count(*) FROM entries WHERE id = 'e1'", [], |r| r.get(0)).unwrap();
+            assert_eq!(kept, 1);
+        }
     }
 
     #[test]
@@ -1880,14 +1979,14 @@ mod tests {
         drop(create_project(&path, "P", None).unwrap());
         let mut conn = open_project(&path).unwrap().0;
         conn.execute_batch(
-            "DROP TABLE scene_snapshots;
+            "DROP TABLE shared_aliases; DROP TABLE scene_snapshots;
              INSERT INTO manuscript_nodes (id, parent_id, kind, title, body_json, word_count, word_count_all, sort)
              VALUES ('s1', NULL, 'scene', 'S', '{\"v\":1,\"text\":\"hi\"}', 1, 1, 0);
              PRAGMA user_version = 21;",
         )
         .unwrap();
         migrate(&mut conn, Kind::Project).unwrap();
-        assert_eq!(version(&conn), 22);
+        assert_eq!(version(&conn), 23);
         assert!(table_names(&conn).contains("scene_snapshots"));
         let body: String = conn
             .query_row("SELECT body_json FROM manuscript_nodes WHERE id = 's1'", [], |r| r.get(0))
@@ -2038,14 +2137,14 @@ mod tests {
             conn.execute_batch(
                 "INSERT INTO entries (id, type_id, created_at, updated_at) VALUES ('a', 't', 0, 0), ('b', 't', 0, 0);
                  INSERT INTO relations (id, source_entry_id, target_entry_id, kind, created_at) VALUES ('r1', 'a', 'b', 'k', 0);
-                 DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; DROP TABLE IF EXISTS event_links; DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key; ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key; ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system; ALTER TABLE relations DROP COLUMN alias_disabled; DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides; DROP TABLE inherited_entries; DROP TABLE relation_overrides;
+                 DROP TABLE IF EXISTS shared_aliases; DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; DROP TABLE IF EXISTS event_links; DROP INDEX IF EXISTS entry_types_system_key; ALTER TABLE entry_types DROP COLUMN system_key; ALTER TABLE entry_types DROP COLUMN undeletable; DROP INDEX IF EXISTS slots_system_key; ALTER TABLE slots DROP COLUMN system_key; ALTER TABLE slots DROP COLUMN system; ALTER TABLE relations DROP COLUMN alias_disabled; DROP TABLE IF EXISTS event_placements; DROP TABLE IF EXISTS event_placement_overrides; DROP TABLE inherited_entries; DROP TABLE relation_overrides;
                  DROP TABLE relation_alias_overrides; DROP TABLE relation_alias_additions;
                  PRAGMA user_version = 13;",
             )
             .unwrap();
         }
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 22);
+        assert_eq!(version(&conn), 23);
         let tables = table_names(&conn);
         for name in ["inherited_entries", "relation_overrides", "relation_alias_overrides", "relation_alias_additions"] {
             assert!(tables.contains(name), "{name}");
@@ -2072,11 +2171,11 @@ mod tests {
              INSERT INTO entries (id, type_id, created_at, updated_at) VALUES ('e2', 't', 0, 0);
              INSERT INTO relations (id, source_entry_id, target_entry_id, kind, created_at) VALUES ('r1', 'e1', 'e2', 'k', 0);
              INSERT INTO relation_overrides (group_relation_id, kind) VALUES ('g1', 'rival');
-             DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; DROP TABLE IF EXISTS event_links; PRAGMA user_version = 16;",
+             DROP TABLE IF EXISTS shared_aliases; DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; DROP TABLE IF EXISTS event_links; PRAGMA user_version = 16;",
         )
         .unwrap();
         migrate(&mut conn, Kind::Project).unwrap();
-        assert_eq!(version(&conn), 22);
+        assert_eq!(version(&conn), 23);
         let disabled: i64 = conn
             .query_row("SELECT alias_disabled FROM relations WHERE id = 'r1'", [], |r| r.get(0))
             .unwrap();
@@ -2091,7 +2190,7 @@ mod tests {
         assert_eq!((kind.as_str(), switch), ("rival", None));
         drop(conn);
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 22);
+        assert_eq!(version(&conn), 23);
     }
 
     #[test]
@@ -2105,11 +2204,11 @@ mod tests {
              INSERT INTO entries (id, type_id, created_at, updated_at) VALUES ('e1', 't', 0, 0);
              INSERT INTO entries (id, type_id, created_at, updated_at) VALUES ('e2', 't', 0, 0);
              INSERT INTO relations (id, source_entry_id, target_entry_id, kind, created_at) VALUES ('r1', 'e1', 'e2', 'k', 0);
-             DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; DROP TABLE IF EXISTS event_links; PRAGMA user_version = 10;",
+             DROP TABLE IF EXISTS shared_aliases; DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; DROP TABLE IF EXISTS event_links; PRAGMA user_version = 10;",
         )
         .unwrap();
         migrate(&mut conn, Kind::Group).unwrap();
-        assert_eq!(version(&conn), 14);
+        assert_eq!(version(&conn), 15);
         let disabled: i64 = conn
             .query_row("SELECT alias_disabled FROM relations WHERE id = 'r1'", [], |r| r.get(0))
             .unwrap();
@@ -2119,7 +2218,7 @@ mod tests {
             .unwrap();
         assert_eq!(kind, "k");
         migrate(&mut conn, Kind::Group).unwrap();
-        assert_eq!(version(&conn), 14);
+        assert_eq!(version(&conn), 15);
     }
 
 }

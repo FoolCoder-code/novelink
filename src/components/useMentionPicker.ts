@@ -1,21 +1,30 @@
-import { computed, ref, type Ref } from 'vue'
+import { computed, nextTick, ref, type Ref } from 'vue'
 import { resolveMention, resolveMentionIds } from '@/api/mention'
 import { listEntrySummaries, type EntrySummary } from '@/api/summary'
-import { listDerivedAliases, listRelationEnds } from '@/api/timeline'
+import { listDerivedAliases, listRelationEnds, listSharedAliases } from '@/api/timeline'
+import { edges } from '@/composables/useTipPlacement'
 import { mentionTriggerAt, type MentionTrigger } from '@/db/mention'
+import { useInterfaceLevel } from '@/composables/useInterfaceLevel'
 import { useLabel } from '@/i18n/label'
 import type { MentionRef } from '@/mention/anchors'
 import { literalOf } from '@/mention/literal'
 import { pickerAction } from '@/mention/pickerKeys'
-import { aliasByKey, entryItems, keyItems, valueItems, type KindLink, type Next, type PickItem } from '@/mention/pickItems'
+import { linkByKey, entryItems, keyItems, valueItems, type KindLink, type Next, type PickItem } from '@/mention/pickItems'
 
 export interface TextRange {
   start: number
   end: number
 }
 
+/** Where a line of text is, in window coordinates. */
+export type LineBox = Pick<DOMRect, 'left' | 'top' | 'bottom'>
+
+const GAP = 4
+
 interface PickerHost {
   field: Ref<HTMLElement | null>
+  /** The line the caret is on, at the caret. Null when the browser cannot say. */
+  caretBox: () => LineBox | null
   /** Replaces the range with the text, puts the caret at `at` in it, and returns the caret. */
   replaceRange: (range: TextRange, text: string, at?: number) => number
   /** Makes the range a mention anchor on the reference. */
@@ -23,20 +32,22 @@ interface PickerHost {
 }
 
 /**
- * Typing `@` offers the plain character or a `{{…}}` mention. The mention picker goes from entries, to relation
+ * Typing `@` or `＠` offers the plain character or a `{{…}}` mention. The mention picker goes from entries, to relation
  * kinds with their holders, to index values. Each pick opens the next stage until a mention is anchored.
  */
 export function useMentionPicker(host: PickerHost) {
   const label = useLabel()
+  const { minimal } = useInterfaceLevel()
   const open = ref(false)
   const items = ref<PickItem[]>([])
   const active = ref(0)
-  const pos = ref({ top: 0, left: 0 })
-  const pickerStyle = computed(() => ({ top: `${pos.value.top}px`, left: `${pos.value.left}px` }))
+  const pickerStyle = ref<Record<string, string>>({})
 
   /** The `@` to caret range the picker replaces. Null when no picker is open. */
   let pickRange: TextRange | null = null
   let requestSeq = 0
+  /** What was typed when the list of entries came up. A composition may close the list before its colon arrives. */
+  let entryQuery: string | null = null
   /** Entries for stage one. Fetched once per edit session, then kept until blur. */
   let entryList: EntrySummary[] | null = null
 
@@ -52,15 +63,22 @@ export function useMentionPicker(host: PickerHost) {
     close()
   }
 
-  /** Below the field, flipped above when that would leave the viewport, clamped to its width. */
-  function placePicker(width = 240, height = 240) {
+  /** Below the line, or above it when there is more room, and always inside the box that shows the field. */
+  function placePicker(line: LineBox | null = host.caretBox(), width = 240, height = 240) {
     const field = host.field.value
     if (!field) return
     const box = field.getBoundingClientRect()
-    const below = box.bottom + height > window.innerHeight
-    const top = below ? -height - 4 : field.offsetHeight + 4
-    const maxLeft = Math.max(0, window.innerWidth - box.left - width - 8)
-    pos.value = { top, left: Math.min(0, maxLeft) }
+    const at = line ?? box
+    const view = edges(field)
+    const under = view.bottom - at.bottom - GAP
+    const over = at.top - view.top - GAP
+    const above = under < height && over > under
+    const left = Math.max(view.left + GAP, Math.min(at.left, view.right - width - 2 * GAP))
+    pickerStyle.value = {
+      left: `${left - box.left}px`,
+      ...(above ? { bottom: `${box.bottom - at.top + GAP}px` } : { top: `${at.bottom - box.top + GAP}px` }),
+      maxHeight: `${Math.max(80, Math.min(height, above ? over : under))}px`,
+    }
   }
 
   /** Drops entries the resolver cannot find, such as ones deleted after the list was built. */
@@ -75,17 +93,23 @@ export function useMentionPicker(host: PickerHost) {
     return entryItems(entryList, query)
   }
 
-  /** The relations of the source entry, each with the holder's alias that names the source. */
+  /** Without aliases in the interface, a relation offers its two names only. */
+  async function derivedAliases(entryId: string) {
+    const list = await listDerivedAliases(entryId)
+    return minimal.value ? list.map((alias) => ({ ...alias, aliasesEnabled: false })) : list
+  }
+
+  /** The relations that lead away from the source entry, each as the entry at its other end holds it. */
   async function relationLinks(entryId: string, handle: string): Promise<KindLink[]> {
     const entries = (entryList ??= await listLiveEntries())
     const links: KindLink[] = []
     for (const { relation } of await listRelationEnds(entryId)) {
       const holderId = relation.sourceEntryId === entryId ? relation.targetEntryId : relation.sourceEntryId
       const holder = entries.find((e) => e.id === holderId)
-      const alias = (await listDerivedAliases(holderId)).find(
-        (a) => a.aliasesEnabled && a.head === relation.kind && a.otherHandle.toLowerCase() === handle.toLowerCase(),
+      const alias = (await derivedAliases(holderId)).find(
+        (a) => a.head === relation.kind && a.otherHandle.toLowerCase() === handle.toLowerCase(),
       )
-      if (holder && alias) links.push({ holder: holder.handle, alias })
+      if (holder && alias) links.push({ holder: holder.handle, name: holder.name, alias })
     }
     return links
   }
@@ -97,9 +121,10 @@ export function useMentionPicker(host: PickerHost) {
     return keyItems(found.entryId, handle, links, query, label('主要', 'Primary'))
   }
 
-  function atStage(): PickItem[] {
+  /** `char` is the sign that was typed, so the plain choice keeps its width. */
+  function atStage(char: string): PickItem[] {
     return [
-      { key: 'at', label: '@', detail: label('純文字', 'Plain text'), text: '@' },
+      { key: 'at', label: char, detail: label('純文字', 'Plain text'), text: char },
       { key: 'braces', label: '{{…}}', detail: label('提及條目', 'Mention an entry'), text: '{{}}', next: { stage: 'entries' } },
     ]
   }
@@ -107,12 +132,14 @@ export function useMentionPicker(host: PickerHost) {
   async function valueStage(handle: string, key: string, idxQuery: string): Promise<PickItem[]> {
     const found = await resolveMention(`@${handle}`)
     if (found.status !== 'resolved') return []
-    const aliases = await listDerivedAliases(found.entryId)
-    return valueItems(found.entryId, handle, aliasByKey(aliases, key), idxQuery)
+    const alias = linkByKey(await derivedAliases(found.entryId), key)
+    const shared = alias ? (await listSharedAliases(alias.otherEntryId)).find((s) => s.otherEntryId === found.entryId)?.text : undefined
+    const words = { target: label('對方名稱', 'The entry'), shared: label('共同別名', 'Shared alias'), kind: label('關係名稱', 'The relation') }
+    return valueItems({ id: found.entryId, handle, name: found.display }, alias, idxQuery, words, shared ?? null)
   }
 
   function loadStage(t: MentionTrigger): Promise<PickItem[]> {
-    if (t.stage === 'at') return Promise.resolve(atStage())
+    if (t.stage === 'at') return Promise.resolve(atStage(t.char))
     if (t.stage === 'entry') return entryStage(t.query)
     if (t.stage === 'key') return keyStage(t.handle, t.query)
     return valueStage(t.handle, t.key, t.idx)
@@ -128,16 +155,24 @@ export function useMentionPicker(host: PickerHost) {
       else close()
       return
     }
+    // The mirror shows the typed text from the next tick, and the place is measured on it.
+    await nextTick()
+    if (seq !== requestSeq) return
     items.value = found
     active.value = 0
-    open.value = true
     placePicker()
+    open.value = true
   }
 
   async function refresh(value: string, caret: number) {
     const t = mentionTriggerAt(value, caret)
     if (!t) return close()
-    pickRange = { start: t.start, end: t.end }
+    const range = { start: t.start, end: t.end }
+    // A colon after part of a name takes the entry that the list stands on, and goes on to its relations.
+    const chosen = t.stage === 'key' && t.query === '' && t.handle === entryQuery ? listedEntry(t.handle) : undefined
+    if (chosen) return openRelations(chosen, range)
+    entryQuery = t.stage === 'entry' ? t.query : null
+    pickRange = range
     await showItems(() => loadStage(t))
   }
 
@@ -146,9 +181,12 @@ export function useMentionPicker(host: PickerHost) {
     host.anchorRange(range, text, ref)
   }
 
+  const hint = computed(() => (items.value[active.value]?.next?.stage === 'keys' ? label('Enter 連結　「:」選關係', 'Enter links · “:” for relations') : ''))
+
   /** Opens the next stage in the braces that follow the chosen text. With no items, the entry itself becomes the anchor. */
   async function openStage(next: Next, range: TextRange) {
     pickRange = range
+    if (next.stage === 'entries') entryQuery = ''
     await showItems(
       () => {
         if (next.stage === 'entries') return entryStage('')
@@ -156,6 +194,20 @@ export function useMentionPicker(host: PickerHost) {
       },
       () => (next.stage === 'keys' ? finishRange(range, literalOf(next.handle), next.ref) : close()),
     )
+  }
+
+  /** The active entry of the list. One whose handle is typed in full goes first, unless the user moved in the list. */
+  function listedEntry(typed: string) {
+    const exact = active.value === 0 ? items.value.find((i) => i.next?.stage === 'keys' && i.next.handle === typed) : undefined
+    const next = (exact ?? items.value[active.value])?.next
+    return next?.stage === 'keys' ? next : undefined
+  }
+
+  async function openRelations(next: Extract<Next, { stage: 'keys' }>, range: TextRange) {
+    close()
+    entryQuery = null
+    const caret = host.replaceRange(range, `{{${next.handle}:}}`, next.handle.length + 3)
+    await openStage(next, { start: range.start, end: caret + 2 })
   }
 
   /** Inserts `{{}}` over the range with the caret inside it, and opens the entry stage. */
@@ -168,7 +220,7 @@ export function useMentionPicker(host: PickerHost) {
   function accept(item: PickItem) {
     const range = pickRange
     if (!range) return
-    if (item.next) {
+    if (item.next && !item.ref) {
       close()
       const caret = host.replaceRange(range, item.text, item.text.length - 2)
       void openStage(item.next, { start: range.start, end: caret + 2 })
@@ -196,5 +248,5 @@ export function useMentionPicker(host: PickerHost) {
     event.preventDefault()
   }
 
-  return { open, items, active, pickerStyle, placePicker, close, endSession, refresh, accept, openBraces, onKeydown }
+  return { open, items, active, hint, pickerStyle, placePicker, close, endSession, refresh, accept, openBraces, onKeydown }
 }

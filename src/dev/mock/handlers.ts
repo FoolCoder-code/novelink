@@ -17,7 +17,7 @@ import { overlayOf, viewOf, withOverlayReads } from './overlay'
 import { entryRelationsInherit, entryRelationsInherited, entryRelationsRestore, entryRelationsRestorePreview, relationAliasAdd, relationAliasDelete, relationAliasRename, relationDelete, relationSetAliasesEnabled } from './inherit'
 import { entryNameOverrideClear, entryNameOverrideSet, eventOverridesApply } from './overrides'
 import { eventLinkCreate, eventLinkDelete, eventLinkList } from './eventLinks'
-import { manuscriptSetBody, snapshotCreate, snapshotGet, snapshotList, snapshotRestore } from './snapshots'
+import { manuscriptSetBody, snapshotCreate, snapshotDelete, snapshotGet, snapshotList, snapshotRestore } from './snapshots'
 
 export type Args = Record<string, unknown>
 export type Handler = (args: Args, world: SampleWorld) => unknown
@@ -171,8 +171,15 @@ function resolveMention(world: SampleWorld, text: string): Resolution {
 /** `entryId` is the holder for an alias ref, as in the `a:<holder>:<value>` token. */
 function resolveId(world: SampleWorld, ref: IdRef): IdResolution {
   const entry = world.entries.find((candidate) => candidate.id === ref.entryId)
-  const base = { entryId: ref.entryId, handle: entry?.handle ?? null, name: entry?.name ?? null, typeId: entry?.typeId ?? null }
+  const base = { entryId: ref.entryId, handle: entry?.handle ?? null, name: entry?.name ?? null, typeId: entry?.typeId ?? null, literal: null }
   if (!entry) return { ...base, status: 'entryMissing', displayText: null }
+  if (ref.relation) {
+    const held = (world.derivedAliases[entry.id] ?? []).find((alias) => alias.relationId === ref.relation!.id)
+    if (!held) return { ...base, status: 'relationMissing', displayText: ref.relation.part === 'target' ? entry.name : null }
+    const path = `${held.otherHandle}:${held.head}:${entry.handle}`
+    if (ref.relation.part === 'kind') return { ...base, status: 'ok', displayText: held.head, literal: `{{${path}:#}}` }
+    return { ...base, status: 'ok', displayText: entry.name, literal: `{{${path}}}` }
+  }
   if (ref.aliasValueId === undefined) return { ...base, status: 'ok', displayText: entry.name }
   const value = (world.derivedAliases[entry.id] ?? [])
     .flatMap((alias) => alias.values.map((item, index) => ({ item, id: alias.valueIds[index] })))
@@ -321,24 +328,33 @@ function scanReport(world: SampleWorld): ScanReport {
 }
 
 function graphData(world: SampleWorld): GraphData {
+  const events = viewOf(world).events.map(({ event, source }) => ({ event, source }))
+  const ties = events.flatMap(({ event }) => [
+    ...event.participants.map((id) => ({ event, id, kind: '參與者' })),
+    ...(event.locationEntryId ? [{ event, id: event.locationEntryId, kind: '地點' }] : []),
+  ])
+  const tied = new Set(ties.map((tie) => tie.event.id))
+  const eventNodes = events
+    .filter(({ event }) => tied.has(event.id))
+    .map(({ event, source }) => ({ id: event.id, name: event.title, handle: event.id, typeId: 't-event', source, hasImage: false }))
   return {
     version: '1',
-    nodes: world.entries.map((entry) => ({
+    nodes: [...eventNodes, ...world.entries.map((entry) => ({
       id: entry.id,
       name: entry.name,
       handle: entry.handle,
       typeId: entry.typeId,
       source: entry.source,
       hasImage: entry.id === 'e-linmo',
-    })),
-    edges: viewOf(world).relations.map((relation) => ({
+    }))],
+    edges: [...ties.map(({ event, id, kind }) => ({ id: `${event.id}:${kind}:${id}`, sourceId: event.id, targetId: id, kind, bidirectional: false, aliasesEnabled: true })), ...viewOf(world).relations.map((relation) => ({
       id: relation.id,
       sourceId: relation.sourceEntryId,
       targetId: relation.targetEntryId,
       kind: relation.kind,
       bidirectional: relation.bidirectional,
       aliasesEnabled: relation.aliasesEnabled,
-    })),
+    }))],
   }
 }
 
@@ -519,6 +535,9 @@ const BASE_HANDLERS: Record<string, Handler> = {
   entry_relations_inherited: entryRelationsInherited,
   alias_options: (args, world) => world.aliasOptions[arg<string>(args, 'entryId')] ?? [],
   entry_derived_aliases: (args, world) => world.derivedAliases[arg<string>(args, 'entryId')] ?? [],
+  // shortcut: the mock keeps no shared aliases; the app reads and writes them through the backend.
+  shared_aliases_list: () => [],
+  shared_alias_set: (args) => arg<string>(args, 'text').trim() || null,
 
   event_create: (args) => {
     const input = arg<EventInput>(args, 'input')
@@ -585,6 +604,7 @@ const BASE_HANDLERS: Record<string, Handler> = {
   snapshot_list: snapshotList,
   snapshot_get: snapshotGet,
   snapshot_create: snapshotCreate,
+  snapshot_delete: snapshotDelete,
   snapshot_restore: snapshotRestore,
   scene_appearances: (args, world): Appearance[] =>
     (world.mentionsByScene[arg<string>(args, 'sceneId')] ?? []).map((row) => {
@@ -641,6 +661,9 @@ const BASE_HANDLERS: Record<string, Handler> = {
   graph_settings_set: (args, world) => mergeGraphSettings(world.graphSettings, arg<GraphSettingsPatch>(args, 'patch')),
   project_meta_get: () => structuredClone(PROJECT_META_EMPTY),
   project_meta_set: (args) => ({ ...PROJECT_META_EMPTY, ...arg<ProjectMetaPatch>(args, 'patch') }),
+  background_get: () => new ArrayBuffer(0),
+  background_set: () => null,
+  background_clear: () => null,
   project_general_get: () => structuredClone(PROJECT_GENERAL_EMPTY),
   project_general_set: (args) => ({ ...PROJECT_GENERAL_EMPTY, ...arg<ProjectGeneralPatch>(args, 'patch') }),
 }

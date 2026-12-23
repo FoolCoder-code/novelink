@@ -326,6 +326,26 @@ fn group_side_is_cleared_and_overrides_are_folded_away() {
 }
 
 #[test]
+fn shared_aliases_of_a_group_entry_move_with_it_and_a_project_value_wins() {
+    let fx = fixture();
+    let a = seed_ann(&fx);
+    fx.group
+        .execute_batch(&format!(
+            "INSERT INTO shared_aliases (entry_id, other_entry_id, text) VALUES ('{ann}', '{bob}', '阿博'), ('{bob}', '{ann}', '安安');",
+            ann = a.ann,
+            bob = a.bob
+        ))
+        .unwrap();
+    crate::db::shared_aliases::set_shared_alias(&fx.project, &a.bob, &a.ann, "小安").unwrap();
+    move_to_project(&fx.project, &fx.group, &a.ann).unwrap();
+    let text = |conn: &Connection, from: &str, to: &str| crate::db::shared_aliases::shared_alias(conn, from, to).unwrap();
+    assert_eq!(text(&fx.project, &a.ann, &a.bob).as_deref(), Some("阿博"));
+    assert_eq!(text(&fx.project, &a.bob, &a.ann).as_deref(), Some("小安"));
+    let left: i64 = fx.group.query_row("SELECT count(*) FROM shared_aliases", [], |r| r.get(0)).unwrap();
+    assert_eq!(left, 0);
+}
+
+#[test]
 fn group_entry_with_no_relations_moves_cleanly() {
     let fx = fixture();
     let solo = create_entry(&fx.group, "t1", Some("Solo")).unwrap().id;

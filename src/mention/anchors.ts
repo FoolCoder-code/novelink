@@ -6,14 +6,18 @@
  * Undo: a browser undo is a plain edit. If it touches an anchor, the anchor becomes plain text.
  */
 
+import type { RelationRef } from '@/api/mention'
+
 export interface MentionRef {
   entryId: string
   /** An alias value the entry holds, by its id. Omitted means the entry itself. */
   aliasValueId?: string
+  /** A part of a relation the entry holds. Never together with an alias value. */
+  relation?: RelationRef
 }
 
 export interface ResolvedMention {
-  status: 'ok' | 'entryMissing' | 'aliasMissing'
+  status: 'ok' | 'entryMissing' | 'aliasMissing' | 'relationMissing'
   displayText: string
   handle: string
   name: string
@@ -41,12 +45,14 @@ export interface Placeholders {
   pending: string
   entryMissing: string
   aliasMissing: string
+  relationMissing: string
 }
 
 export const DEFAULT_PLACEHOLDERS: Placeholders = {
   pending: '〔解析中〕',
   entryMissing: '〔已刪除條目〕',
   aliasMissing: '〔已刪除別名〕',
+  relationMissing: '〔已刪除關係〕',
 }
 
 export interface Edit {
@@ -61,17 +67,19 @@ const STRAY = /[]/g
 const TOKEN = /([^]*)|[]/g
 const ENTRY_BODY = /^e:([^:]+)$/
 const ALIAS_BODY = /^a:([^:]+):([^:]+)$/
+const RELATION_BODY = /^([nk]):([^:]+):([^:]+)$/
 
 function isId(s: string): boolean {
   return s.length > 0 && !/[:]/.test(s)
 }
 
-/** Canonical token body: `e:<entryId>`, or `a:<entryId>:<aliasValueId>`. */
+/** Canonical token body: `e:<entryId>`, `a:<entryId>:<aliasValueId>`, or `n:` or `k:<entryId>:<relationId>`. */
 export function refKey(ref: MentionRef): string {
-  const { entryId, aliasValueId } = ref
-  if (!isId(entryId) || (aliasValueId !== undefined && !isId(aliasValueId))) {
+  const { entryId, aliasValueId, relation } = ref
+  if (!isId(entryId) || (aliasValueId !== undefined && !isId(aliasValueId)) || (relation && !isId(relation.id))) {
     throw new RangeError('mention ids must be non-empty and free of colons and private-use characters')
   }
+  if (relation) return `${relation.part === 'target' ? 'n' : 'k'}:${entryId}:${relation.id}`
   return aliasValueId === undefined ? `e:${entryId}` : `a:${entryId}:${aliasValueId}`
 }
 
@@ -80,6 +88,8 @@ function parseBody(body: string): MentionRef | null {
   if (entry) return { entryId: entry[1] }
   const alias = ALIAS_BODY.exec(body)
   if (alias) return { entryId: alias[1], aliasValueId: alias[2] }
+  const relation = RELATION_BODY.exec(body)
+  if (relation) return { entryId: relation[2], relation: { id: relation[3], part: relation[1] === 'n' ? 'target' : 'kind' } }
   return null
 }
 
@@ -104,6 +114,7 @@ export function mentionRefs(stored: string): MentionRef[] {
 function shownText(r: ResolvedMention, p: Placeholders): string {
   if (r.status === 'entryMissing') return r.displayText || p.entryMissing
   if (r.status === 'aliasMissing') return r.displayText || p.aliasMissing
+  if (r.status === 'relationMissing') return r.displayText || p.relationMissing
   return r.displayText || r.name || p.pending
 }
 
@@ -268,6 +279,9 @@ export function relabelAnchors(
 export function anchorAt(model: AnchoredText, offset: number): number {
   return model.anchors.findIndex((a) => a.start <= offset && offset < a.start + a.length)
 }
+
+/** Unresolved and removed mentions count as no text, so a placeholder never adds words. */
+export const COUNT_PLACEHOLDERS: Placeholders = { pending: '', entryMissing: '', aliasMissing: '', relationMissing: '' }
 
 /** Text a word counter should see: each mention counts as its displayed text. */
 export function countableText(

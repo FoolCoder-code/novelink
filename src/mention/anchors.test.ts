@@ -69,7 +69,7 @@ describe('fromStored', () => {
   })
 
   it('shows a pending placeholder until the ref is resolved', () => {
-    const m = fromStored(token('e:e1'), {}, { pending: '…', entryMissing: 'x', aliasMissing: 'y' })
+    const m = fromStored(token('e:e1'), {}, { pending: '…', entryMissing: 'x', aliasMissing: 'y', relationMissing: 'z' })
     expect(m.display).toBe('…')
     expect(m.anchors[0]).toMatchObject({ start: 0, length: 1, missing: false })
   })

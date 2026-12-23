@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { findMentions, formatMention, highlightSegments, mentionTriggerAt, parseMention, spliceMention } from './mention'
 
 interface Vectors {
-  parse: Array<{ text: string; ok?: { handle: string; alias: null | { head: string; other: string; idx: number } }; error?: string }>
+  parse: Array<{ text: string; ok?: { handle: string; alias: null | { head: string; other: string; part: 'address' | 'kind' | number } }; error?: string }>
   literals: Array<{ text: string; found: string[] }>
 }
 
@@ -18,7 +18,7 @@ describe('shared vectors', () => {
       expect(r).toEqual({ ok: false, error: c.error })
       return
     }
-    expect(r).toEqual({ ok: true, mention: c.ok?.alias ? { handle: c.ok.handle, alias: c.ok.alias } : { handle: c.ok?.handle } })
+    expect(r).toEqual({ ok: true, mention: { handle: c.ok?.handle, ...(c.ok?.alias && { alias: c.ok.alias }) } })
   })
 
   it.each(vectors.literals.map((c) => [c.text, c] as const))('finds the literals in %j', (_, c) => {
@@ -30,14 +30,14 @@ describe('parseMention', () => {
   it('reads a braced alias with the holder last and the source first', () => {
     expect(parseMention('{{ann:師徒:bob:2}}')).toEqual({
       ok: true,
-      mention: { handle: 'bob', alias: { head: '師徒', other: 'ann', idx: 2 } },
+      mention: { handle: 'bob', alias: { head: '師徒', other: 'ann', part: 2 } },
     })
   })
 
   it('reads the legacy @ alias with the holder first', () => {
     expect(parseMention('@bob:師徒:ann:2')).toEqual({
       ok: true,
-      mention: { handle: 'bob', alias: { head: '師徒', other: 'ann', idx: 2 } },
+      mention: { handle: 'bob', alias: { head: '師徒', other: 'ann', part: 2 } },
     })
   })
 
@@ -51,9 +51,9 @@ describe('formatMention', () => {
     expect(formatMention({ handle: 'hero' })).toBe('{{hero}}')
   })
 
-  it('writes the source first and the holder last, and omits idx 1', () => {
+  it('writes the source first and the holder last. Without an idx it is the name of the holder', () => {
     expect(formatMention({ handle: 'bob', head: '師徒', other: 'ann' })).toBe('{{ann:師徒:bob}}')
-    expect(formatMention({ handle: 'bob', head: '師徒', other: 'ann', idx: 1 })).toBe('{{ann:師徒:bob}}')
+    expect(formatMention({ handle: 'bob', head: '師徒', other: 'ann', idx: 1 })).toBe('{{ann:師徒:bob:1}}')
     expect(formatMention({ handle: 'bob', head: '師徒', other: 'ann', idx: 2 })).toBe('{{ann:師徒:bob:2}}')
   })
 
@@ -64,14 +64,14 @@ describe('formatMention', () => {
   })
 
   it('round-trips canonical text through parseMention', () => {
-    for (const s of ['{{hero}}', '{{ann:弟子:hero:2}}', '{{a:b:c}}']) {
+    for (const s of ['{{hero}}', '{{ann:弟子:hero:2}}', '{{a:b:c}}', '{{a:b:c:#}}']) {
       const r = parseMention(s)
       if (!r.ok) throw new Error(s)
       const alias = r.mention.alias
       expect(
         formatMention(
           alias
-            ? { handle: r.mention.handle, head: alias.head, other: alias.other, idx: alias.idx }
+            ? { handle: r.mention.handle, head: alias.head, other: alias.other, idx: alias.part === 'address' ? undefined : alias.part === 'kind' ? '#' : alias.part }
             : { handle: r.mention.handle },
         ),
       ).toBe(s)
@@ -87,8 +87,11 @@ describe('mention text helpers', () => {
   })
 
   it('opens the at trigger right after a typed @', () => {
-    expect(mentionTriggerAt('見 @', 3)).toEqual({ start: 2, end: 3, stage: 'at' })
+    expect(mentionTriggerAt('見 @', 3)).toEqual({ start: 2, end: 3, stage: 'at', char: '@' })
     expect(mentionTriggerAt('mail@', 5)).toBeNull()
+    expect(mentionTriggerAt('他看著@', 4)).toEqual({ start: 3, end: 4, stage: 'at', char: '@' })
+    expect(mentionTriggerAt('他看著＠', 4)).toEqual({ start: 3, end: 4, stage: 'at', char: '＠' })
+    expect(mentionTriggerAt('mail＠', 5)).toBeNull()
     expect(mentionTriggerAt('見 @he', 5)).toBeNull()
   })
 
@@ -119,6 +122,9 @@ describe('mention text helpers', () => {
       idx: '',
     })
     expect(mentionTriggerAt('{{hero:title:mira:12', 20)).toMatchObject({ stage: 'value', handle: 'mira', idx: '12' })
+    expect(mentionTriggerAt('{{hero:title:mira:#', 19)).toMatchObject({ stage: 'value', idx: '#' })
+    expect(mentionTriggerAt('｛｛hero：title：mira：＃', 19)).toMatchObject({ stage: 'value', idx: '＃' })
+    expect(mentionTriggerAt('{{hero:title:mira:１', 19)).toMatchObject({ stage: 'value', idx: '１' })
   })
 
   it('closes the trigger for an empty source, an empty key part, or a non-digit index', () => {

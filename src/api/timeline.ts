@@ -9,7 +9,7 @@ export interface Relation {
   kind: string
   createdAt: number
   bidirectional: boolean
-  /** False hides the relation's alias values from new links. Existing mentions still resolve. */
+  /** False hides the relation's alias values. Mentions of them show the source's shared alias for the holder instead. */
   aliasesEnabled: boolean
   /** Where the relation lives. Absent means own; `group` is read-only in a project. */
   origin?: 'own' | 'group'
@@ -194,6 +194,23 @@ export async function listAliasOptions(entryId: string): Promise<AliasOption[]> 
 
 export async function listDerivedAliases(entryId: string): Promise<DerivedAlias[]> {
   return call<DerivedAlias[]>('entry_derived_aliases', { entryId })
+}
+
+/** The one name an entry calls another by, across every relation between them (共同別名). */
+export interface SharedAlias {
+  otherEntryId: string
+  text: string
+  /** `group` when the value comes from the group and this project sets none of its own. */
+  origin: 'own' | 'group'
+}
+
+export async function listSharedAliases(entryId: string): Promise<SharedAlias[]> {
+  return call<SharedAlias[]>('shared_aliases_list', { entryId })
+}
+
+/** Blank text removes this file's value. Resolves to the value now in effect. */
+export async function setSharedAlias(entryId: string, otherEntryId: string, text: string): Promise<string | null> {
+  return recordSaved(call<string | null>('shared_alias_set', { entryId, otherEntryId, text }))
 }
 
 export async function listRelationKinds(): Promise<string[]> {

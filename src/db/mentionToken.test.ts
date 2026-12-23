@@ -4,19 +4,13 @@ import { describe, expect, it } from 'vitest'
 import { CLOSE, OPEN, formatToken, parseBody, splitSegments, stripStray, type Segment, type TokenRef } from './mentionToken'
 
 interface Vectors {
-  parseBody: Array<{ body: string; ok: null | { kind: 'entry'; entryId: string } | { kind: 'alias'; holderId: string; aliasValueId: string } }>
+  parseBody: Array<{ body: string; ok: null | TokenRef }>
   segments: Array<{ text: string; segments: Array<string | { body: string }> }>
   strip: Array<{ input: string; output: string }>
 }
 
 // Same file as the Rust tests in src-tauri/src/db/mention_token.rs.
 const vectors: Vectors = JSON.parse(readFileSync(join(process.cwd(), 'shared/mention-token-vectors.json'), 'utf8'))
-
-function expectedToken(ok: NonNullable<Vectors['parseBody'][number]['ok']>): TokenRef {
-  return ok.kind === 'entry'
-    ? { kind: 'entry', entryId: ok.entryId }
-    : { kind: 'alias', holderId: ok.holderId, aliasValueId: ok.aliasValueId }
-}
 
 describe('shared vectors', () => {
   it.each(vectors.parseBody.map((c) => [c.body, c] as const))('parses body %j', (_, c) => {
@@ -25,7 +19,7 @@ describe('shared vectors', () => {
       return
     }
     const token = parseBody(c.body)
-    expect(token).toEqual(expectedToken(c.ok))
+    expect(token).toEqual(c.ok)
     expect(formatToken(token as TokenRef)).toBe(`${OPEN}${c.body}${CLOSE}`)
   })
 

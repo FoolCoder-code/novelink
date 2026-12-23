@@ -1,5 +1,5 @@
-//! Stored mention tokens: `U+E000` + body + `U+E001`, where body is `e:<entryId>` or
-//! `a:<holderId>:<aliasValueId>`. Ids are UUIDs, so bodies need no escaping.
+//! Stored mention tokens: `U+E000` + body + `U+E001`, where body is `e:<entryId>`,
+//! `a:<holderId>:<aliasValueId>`, `n:<holderId>:<relationId>` or `k:<holderId>:<relationId>`. Ids are UUIDs, so bodies need no escaping.
 
 pub const OPEN: char = '\u{E000}';
 pub const CLOSE: char = '\u{E001}';
@@ -13,6 +13,16 @@ pub enum TokenRef {
     Alias {
         holder_id: String,
         alias_value_id: String,
+    },
+    /// The holder's own name, reached through a relation that it holds.
+    RelationTarget {
+        holder_id: String,
+        relation_id: String,
+    },
+    /// The name of the relation itself. It names no entry.
+    RelationKind {
+        holder_id: String,
+        relation_id: String,
     },
 }
 
@@ -30,6 +40,8 @@ impl TokenRef {
                 holder_id,
                 alias_value_id,
             } => format!("a:{holder_id}:{alias_value_id}"),
+            TokenRef::RelationTarget { holder_id, relation_id } => format!("n:{holder_id}:{relation_id}"),
+            TokenRef::RelationKind { holder_id, relation_id } => format!("k:{holder_id}:{relation_id}"),
         }
     }
 
@@ -55,7 +67,7 @@ pub fn format_alias(holder_id: &str, alias_value_id: &str) -> String {
     .format()
 }
 
-/// Strict: the body must be exactly one of the two canonical forms.
+/// Strict: the body must be exactly one of the canonical forms.
 pub fn parse_body(body: &str) -> Option<TokenRef> {
     let parts: Vec<&str> = body.split(':').collect();
     match parts.as_slice() {
@@ -66,6 +78,13 @@ pub fn parse_body(body: &str) -> Option<TokenRef> {
             Some(TokenRef::Alias {
                 holder_id: holder_id.to_string(),
                 alias_value_id: alias_value_id.to_string(),
+            })
+        }
+        [part @ ("n" | "k"), holder_id, relation_id] if valid_id(holder_id) && valid_id(relation_id) => {
+            let (holder_id, relation_id) = (holder_id.to_string(), relation_id.to_string());
+            Some(match *part {
+                "n" => TokenRef::RelationTarget { holder_id, relation_id },
+                _ => TokenRef::RelationKind { holder_id, relation_id },
             })
         }
         _ => None,
@@ -148,14 +167,14 @@ mod tests {
     }
 
     fn expected_token(ok: &Value) -> TokenRef {
-        if ok["kind"] == "entry" {
-            TokenRef::Entry {
-                entry_id: ok["entryId"].as_str().unwrap().into(),
-            }
-        } else {
-            TokenRef::Alias {
-                holder_id: ok["holderId"].as_str().unwrap().into(),
-                alias_value_id: ok["aliasValueId"].as_str().unwrap().into(),
+        let id = |key: &str| ok[key].as_str().unwrap().to_string();
+        match ok["kind"].as_str().unwrap() {
+            "entry" => TokenRef::Entry { entry_id: id("entryId") },
+            "alias" => TokenRef::Alias { holder_id: id("holderId"), alias_value_id: id("aliasValueId") },
+            "relationTarget" => TokenRef::RelationTarget { holder_id: id("holderId"), relation_id: id("relationId") },
+            kind => {
+                assert_eq!(kind, "relationKind");
+                TokenRef::RelationKind { holder_id: id("holderId"), relation_id: id("relationId") }
             }
         }
     }

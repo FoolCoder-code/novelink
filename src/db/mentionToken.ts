@@ -1,5 +1,6 @@
 // Mirrors src-tauri/src/db/mention_token.rs. A stored token is U+E000 + body + U+E001.
-// Body: `e:<entryId>` or `a:<holderId>:<aliasValueId>`. Ids are UUIDs, so bodies need no escaping.
+// Body: `e:<entryId>`, `a:<holderId>:<aliasValueId>`, `n:<holderId>:<relationId>` or `k:<holderId>:<relationId>`.
+// Ids are UUIDs, so bodies need no escaping.
 // Shared vectors: shared/mention-token-vectors.json.
 
 export const OPEN = ''
@@ -8,22 +9,26 @@ export const CLOSE = ''
 export type TokenRef =
   | { kind: 'entry'; entryId: string }
   | { kind: 'alias'; holderId: string; aliasValueId: string }
+  /** The holder's own name, reached through a relation that it holds. */
+  | { kind: 'relationTarget'; holderId: string; relationId: string }
+  /** The name of the relation itself. It names no entry. */
+  | { kind: 'relationKind'; holderId: string; relationId: string }
 
 export type Segment = { text: string } | { token: TokenRef }
 
 const ID = /^[0-9A-Za-z-]+$/
 
 export function tokenBody(token: TokenRef): string {
-  return token.kind === 'entry'
-    ? `e:${token.entryId}`
-    : `a:${token.holderId}:${token.aliasValueId}`
+  if (token.kind === 'entry') return `e:${token.entryId}`
+  if (token.kind === 'alias') return `a:${token.holderId}:${token.aliasValueId}`
+  return `${token.kind === 'relationTarget' ? 'n' : 'k'}:${token.holderId}:${token.relationId}`
 }
 
 export function formatToken(token: TokenRef): string {
   return `${OPEN}${tokenBody(token)}${CLOSE}`
 }
 
-/** Strict: the body must be exactly one of the two canonical forms. */
+/** Strict: the body must be exactly one of the canonical forms. */
 export function parseBody(body: string): TokenRef | null {
   const parts = body.split(':')
   if (parts.length === 2 && parts[0] === 'e' && ID.test(parts[1])) {
@@ -31,6 +36,9 @@ export function parseBody(body: string): TokenRef | null {
   }
   if (parts.length === 3 && parts[0] === 'a' && ID.test(parts[1]) && ID.test(parts[2])) {
     return { kind: 'alias', holderId: parts[1], aliasValueId: parts[2] }
+  }
+  if (parts.length === 3 && (parts[0] === 'n' || parts[0] === 'k') && ID.test(parts[1]) && ID.test(parts[2])) {
+    return { kind: parts[0] === 'n' ? 'relationTarget' : 'relationKind', holderId: parts[1], relationId: parts[2] }
   }
   return null
 }
