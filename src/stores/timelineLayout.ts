@@ -9,16 +9,15 @@ export const MAX_ROW_GAP = 16
 /** The default gap, 10px: a 38px pitch. */
 export const DEFAULT_ROW_GAP = DEFAULT_ROW_PITCH - RANGE_BLOCK_PX
 
-export const MIN_FOLD_UNITS = 0
-export const MAX_FOLD_UNITS = 100
-export const DEFAULT_FOLD_UNITS = 3
-const FOLD_KEY = 'timelineFoldUnitsV1'
-/** Units past each side of the view whose events a lane makes room for. */
-export const DEFAULT_HEIGHT_UNITS = 1
-const HEIGHT_KEY = 'timelineHeightUnitsV1'
+export const MIN_LANE_UNITS = 0
+export const MAX_LANE_UNITS = 100
+/** Units past each side of the view that a lane looks at: it folds without events there, and makes room for those it has. */
+export const DEFAULT_LANE_UNITS = 1
+// The fold and height counts of earlier builds measured other ranges, so they are not read.
+const LANE_KEY = 'timelineLaneUnitsV1'
 
-export function isFoldUnits(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= MIN_FOLD_UNITS && value <= MAX_FOLD_UNITS
+export function isLaneUnits(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= MIN_LANE_UNITS && value <= MAX_LANE_UNITS
 }
 
 const KEY = 'timelineRowGapV4'
@@ -81,13 +80,10 @@ export const useTimelineLayoutStore = defineStore('timelineLayout', () => {
   const toast = useToastStore()
   const rowGap = ref(DEFAULT_ROW_GAP)
   const rowPitch = computed(() => RANGE_BLOCK_PX + rowGap.value)
-  /** How many axis units past one screen on each side a lane may sit without events before it folds itself. */
-  const foldUnits = ref(DEFAULT_FOLD_UNITS)
-  /** How many axis units past each side of the view a lane counts when it sizes itself to its events. */
-  const heightUnits = ref(DEFAULT_HEIGHT_UNITS)
+  /** How many axis units past each side of the view a lane looks at, for folding and for its height. */
+  const laneUnits = ref(DEFAULT_LANE_UNITS)
   let chosen = false
-  let foldChosen = false
-  let heightChosen = false
+  let unitsChosen = false
 
   /** Reads the newest key that is saved. A read that finishes after the user chose a gap leaves that gap in place. Old keys are read, never rewritten. */
   async function load() {
@@ -105,36 +101,19 @@ export const useTimelineLayoutStore = defineStore('timelineLayout', () => {
     }
     if (!chosen) rowGap.value = saved
     try {
-      const raw = await getSetting(FOLD_KEY)
+      const raw = await getSetting(LANE_KEY)
       const units: unknown = raw === null ? null : JSON.parse(raw)
-      if (!foldChosen && isFoldUnits(units)) foldUnits.value = units
-    } catch {
-      // keeps the default
-    }
-    try {
-      const raw = await getSetting(HEIGHT_KEY)
-      const units: unknown = raw === null ? null : JSON.parse(raw)
-      if (!heightChosen && isFoldUnits(units)) heightUnits.value = units
+      if (!unitsChosen && isLaneUnits(units)) laneUnits.value = units
     } catch {
       // keeps the default
     }
   }
 
-  async function setHeightUnits(value: number) {
-    heightChosen = true
-    heightUnits.value = value
+  async function setLaneUnits(value: number) {
+    unitsChosen = true
+    laneUnits.value = value
     try {
-      await setSetting(HEIGHT_KEY, JSON.stringify(value))
-    } catch (error) {
-      toast.pushError(error)
-    }
-  }
-
-  async function setFoldUnits(value: number) {
-    foldChosen = true
-    foldUnits.value = value
-    try {
-      await setSetting(FOLD_KEY, JSON.stringify(value))
+      await setSetting(LANE_KEY, JSON.stringify(value))
     } catch (error) {
       toast.pushError(error)
     }
@@ -152,5 +131,5 @@ export const useTimelineLayoutStore = defineStore('timelineLayout', () => {
 
   void load()
 
-  return { rowGap, rowPitch, foldUnits, heightUnits, load, setRowGap, setFoldUnits, setHeightUnits }
+  return { rowGap, rowPitch, laneUnits, load, setRowGap, setLaneUnits }
 })

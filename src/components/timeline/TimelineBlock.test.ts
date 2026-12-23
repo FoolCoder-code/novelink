@@ -119,13 +119,27 @@ describe('TimelineBlock', () => {
       wrapper.unmount()
     })
 
-    it('folds a whole calendar block when none of its lanes has an event in reach, and opens it again on request', async () => {
+    it('keeps a calendar open with its axis when none of its lanes has an event near, folding only the lanes', async () => {
       const wrapper = await mountFar({ events: [ev('b', 'Far one', far, 'l2'), ev('a', 'Near', day, 'l1')].slice(0, 2), calendarName: 'Moon', viewStart: 3000 })
-      expect(wrapper.find('.tlv__scroll').exists()).toBe(false)
-      expect(wrapper.find('.tlv__folded-block').text()).toContain('Moon')
-      await wrapper.find('.tlv__folded-block .tlv__fold').trigger('click')
-      expect(wrapper.find('.tlv__scroll').exists()).toBe(true)
+      expect(wrapper.find('.tlv__folded-block').exists()).toBe(false)
+      expect(wrapper.find('.tlv__track--axis').exists()).toBe(true)
+      expect(wrapper.findAll('.tlv__folded').map((note) => note.text()).length).toBeGreaterThan(0)
       wrapper.unmount()
+    })
+
+    it('folds and sizes a lane by the same range: an event past the set units folds it', async () => {
+      // Five years in view from 2023; the only event of l1 sits three years past the right edge.
+      const past: EventDate = { year: 2031, month: 1, day: 1, hour: null }
+      const store = useTimelineLayoutStore()
+      store.laneUnits = 1
+      const folded = await mountFar({ events: [ev('x', 'X', past, 'l1')], lanes: [lane], viewStart: 2023 })
+      expect(folded.find('[data-lane-key="l1"]').exists()).toBe(false)
+      folded.unmount()
+      store.laneUnits = 4
+      const open = await mountFar({ events: [ev('x', 'X', past, 'l1')], lanes: [lane], viewStart: 2023 })
+      expect(open.find('[data-lane-key="l1"]').exists()).toBe(true)
+      open.unmount()
+      store.laneUnits = 1
     })
 
     it('with nothing selected, the skip buttons bring the nearest event off screen into view and mark it, without selecting it', async () => {
@@ -189,11 +203,11 @@ describe('TimelineBlock', () => {
       const past: EventDate = { year: 2029, month: 1, day: 1, hour: null }
       const events = [ev('a', 'Near', day, 'l1'), ev('x', 'X', past, 'l1'), ev('y', 'Y', past, 'l1'), ev('z', 'Z', past, 'l1')]
       const store = useTimelineLayoutStore()
-      store.heightUnits = 1
+      store.laneUnits = 1
       const wide = await mountFar({ events, lanes: [lane], viewStart: 2023 })
       expect(wide.find('[data-lane-key="l1"]').attributes('style')).toContain('height: 122px')
       wide.unmount()
-      store.heightUnits = 0
+      store.laneUnits = 0
       const tight = await mountFar({ events, lanes: [lane], viewStart: 2023 })
       expect(tight.find('[data-lane-key="l1"]').attributes('style')).toContain('height: 46px')
       tight.unmount()

@@ -313,31 +313,25 @@ watch([windowStart, busy, viewportPx], () => {
 })
 onBeforeUnmount(() => clearTimeout(settleTimer))
 
-/** The strip a lane keeps its events visible for: the view, one screen on each side, and the set units. In px of the track. */
-function reachBounds() {
-  const perYear = layout.value.pxPerYear
-  const reach = viewportPx.value + timelineLayout.foldUnits * (perYear / ticksPerYearOn(scale.value, ruleset.value))
-  const left = (settledStart.value - layout.value.from) * perYear - reach
-  return { left, right: left + 2 * reach + viewportPx.value }
-}
-const inReach = (item: PlacedEvent, bounds: { left: number; right: number }) => item.x + item.width >= bounds.left && item.x <= bounds.right
-const hasNearEvent = (lane: LaneLayout): boolean => lane.items.some((item) => inReach(item, reachBounds()))
 /**
- * The strip a lane sizes itself to: the view and the set units on each side, in px of the track. It covers both
- * the settled and the live view, so a lane grows at once while the view moves and shrinks only once it settles.
+ * The strip a lane looks at, in px of the track: the view and the set units on each side. Without events there it
+ * folds; with some it makes room for their rows. It covers both the settled and the live view, so a lane opens and
+ * grows at once while the view moves, and folds or shrinks only once it settles.
  */
-function heightBounds() {
+function nearBounds() {
   const perYear = layout.value.pxPerYear
-  const reach = timelineLayout.heightUnits * (perYear / ticksPerYearOn(scale.value, ruleset.value))
+  const reach = timelineLayout.laneUnits * (perYear / ticksPerYearOn(scale.value, ruleset.value))
   const settled = (settledStart.value - layout.value.from) * perYear
   const live = (windowStart.value - layout.value.from) * perYear
   return { left: Math.min(settled, live) - reach, right: Math.max(settled, live) + viewportPx.value + reach }
 }
+const inReach = (item: PlacedEvent, bounds: { left: number; right: number }) => item.x + item.width >= bounds.left && item.x <= bounds.right
+const hasNearEvent = (lane: LaneLayout): boolean => lane.items.some((item) => inReach(item, nearBounds()))
 
 /** Rows the lane needs for the events near the view, so the lane is no taller than they are. Unmeasured or dragged lanes keep their full height. */
 function shownHeight(lane: LaneLayout): number {
   if (viewportPx.value === 0 || dragging.value || lane.items.length === 0) return lane.height
-  const bounds = heightBounds()
+  const bounds = nearBounds()
   const rows = Math.max(0, ...lane.items.filter((item) => inReach(item, bounds) || item.event.event.id === props.selectedId).map((item) => item.row)) + 1
   return Math.min(lane.height, rows * Math.max(RANGE_BLOCK_PX, timelineLayout.rowPitch))
 }
@@ -359,12 +353,9 @@ const blockFolded = computed(
   () =>
     (locks.value[blockLockKey.value] ? locks.value[blockLockKey.value] === 'closed' : undefined) ??
     manualFold.value.get(BLOCK_FOLD) ??
-    (props.calendarName !== null &&
-      props.draft === null &&
-      // A calendar with no lanes and no events of its own only takes room beside the others.
-      ((props.lanes.length === 0 && props.events.length === 0) ||
-        (visibleLanes.value.some((lane) => lane.items.length > 0) &&
-          visibleLanes.value.every((lane) => autoFolded(lane) || lane.items.length === 0)))),
+    // A calendar folds itself only with no lanes and no events of its own. Otherwise only its lanes fold, so its
+    // name, arrows and axis stay to move the view with.
+    (props.calendarName !== null && props.draft === null && props.lanes.length === 0 && props.events.length === 0),
 )
 // Locks: middle click keeps the current fold state over scale changes and restarts; the right-click menu picks one.
 // They are kept per project or group, keyed by calendar and lane, since every calendar has its own "No lane".
@@ -623,7 +614,6 @@ function pick(item: EffectiveEvent) {
     emit('select', item)
     return
   }
-  manualFold.value.set(laneKeyOf(item.event.laneId, props.lanes), false)
   revealLane(item.event.laneId)
   found.value = item.event.id
   window.clearTimeout(foundTimer)

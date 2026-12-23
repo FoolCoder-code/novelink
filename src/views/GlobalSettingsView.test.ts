@@ -120,7 +120,7 @@ describe('GlobalSettingsView pages', () => {
       words: ['#count-letters'],
       history: ['#snapshot-retention'],
       entries: ['#handle-sync-default'],
-      timeline: ['#settings-row-gap', '#settings-fold'],
+      timeline: ['#settings-row-gap', '#settings-lane-range'],
       graph: ['#graph-performance'],
       keybinds: ['.nl-keybind__row'],
     }

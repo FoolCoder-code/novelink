@@ -126,7 +126,6 @@ const title = computed(() => `${label('全域設定', 'Global settings')} · ${c
     <div v-show="active === 'timeline'" id="settings-page-timeline" class="nl-settings-page">
       <TimelineRowGapSwitch />
       <TimelineFoldSetting />
-      <TimelineFoldSetting kind="height" />
     </div>
     <div v-show="active === 'graph'" id="settings-page-graph" class="nl-settings-page">
       <GraphPerformanceSetting />

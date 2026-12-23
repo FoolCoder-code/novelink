@@ -67,27 +67,27 @@ describe('old gap migration', () => {
   })
 })
 
-describe('fold units', () => {
-  it('starts at 3 and reads the saved count', async () => {
-    vi.mocked(getSetting).mockImplementation(async (key) => (key === 'timelineFoldUnitsV1' ? '7' : null))
+describe('lane units', () => {
+  it('starts at 1 and reads the saved count, not the fold count of earlier builds', async () => {
+    vi.mocked(getSetting).mockImplementation(async (key) => (key === 'timelineLaneUnitsV1' ? '7' : key === 'timelineFoldUnitsV1' ? '9' : null))
     const store = useTimelineLayoutStore()
-    expect(store.foldUnits).toBe(3)
+    expect(store.laneUnits).toBe(1)
     await store.load()
-    expect(store.foldUnits).toBe(7)
+    expect(store.laneUnits).toBe(7)
   })
 
   it('ignores a saved count that is not a whole number in range', async () => {
-    vi.mocked(getSetting).mockImplementation(async (key) => (key === 'timelineFoldUnitsV1' ? '101' : null))
+    vi.mocked(getSetting).mockImplementation(async (key) => (key === 'timelineLaneUnitsV1' ? '101' : null))
     const store = useTimelineLayoutStore()
     await store.load()
-    expect(store.foldUnits).toBe(3)
+    expect(store.laneUnits).toBe(1)
   })
 
   it('saves a chosen count', async () => {
     const store = useTimelineLayoutStore()
-    await store.setFoldUnits(12)
-    expect(store.foldUnits).toBe(12)
-    expect(setSetting).toHaveBeenCalledWith('timelineFoldUnitsV1', '12')
+    await store.setLaneUnits(12)
+    expect(store.laneUnits).toBe(12)
+    expect(setSetting).toHaveBeenCalledWith('timelineLaneUnitsV1', '12')
   })
 })
 
