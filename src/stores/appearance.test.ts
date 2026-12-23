@@ -27,7 +27,7 @@ describe('parseAppearance', () => {
     expect(parseAppearance('not json')).toEqual(DEFAULT_APPEARANCE)
     const p = parseAppearance(JSON.stringify({ mode: 'plaid', density: { grain: 400, contour: -3 }, grainPx: 99, animate: 'yes' }))
     expect(p.mode).toBe('grain')
-    expect(p.density).toEqual({ grain: 100, contour: 0, marble: 30 })
+    expect(p.density).toEqual({ grain: 100, contour: 0, marble: 30, image: 40 })
     expect(p.grainPx).toBe(6)
     expect(p.animate).toBe(false)
   })

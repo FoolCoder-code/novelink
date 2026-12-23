@@ -99,7 +99,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <SettingsLayout :nav-title="navTitle" :title="title" :items="items">
+  <SettingsLayout :nav-title="navTitle" :title="title" :items="items" current="general">
     <template #actions>
       <button type="button" class="nl-btn nl-btn--secondary" :disabled="!dirty || saving" @click="revert">
         {{ label('還原', 'Revert') }}
@@ -113,7 +113,7 @@ onMounted(async () => {
       <SettingsCard
         heading-id="group-general-title"
         :title="label('群組', 'Group')"
-        :subtitle="label('名稱與簡介；群組擁有自己的設定庫與時間軸', 'Name and description. The group owns its own DB and timeline')"
+        :info="label('名稱與簡介；群組擁有自己的設定庫與時間軸', 'Name and description. The group owns its own DB and timeline')"
       >
         <div class="nl-field">
           <label class="nl-label" for="group-name">{{ label('群組名稱', 'Group name') }}</label>
@@ -127,7 +127,7 @@ onMounted(async () => {
           />
         </div>
 
-        <div class="nl-field">
+        <div class="nl-field nl-group-general__wide">
           <label class="nl-label" for="group-description">{{ label('簡介', 'Description') }}</label>
           <textarea
             id="group-description"
@@ -142,7 +142,8 @@ onMounted(async () => {
       <SettingsCard
         heading-id="group-sharing-title"
         :title="label('共用規則', 'Shared rules')"
-        :subtitle="label('專案新增條目與事件時的預設範圍', 'Default scope when a member project creates an entry or an event')"
+        not-active
+        :info="label('專案新增條目與事件時的預設範圍', 'Default scope when a member project creates an entry or an event')"
       >
         <div class="nl-field">
           <label class="nl-label" for="group-entry-scope">{{ label('專案新增條目時預設', 'Default for new entries') }}</label>
@@ -161,10 +162,6 @@ onMounted(async () => {
             </option>
           </select>
         </div>
-
-        <p class="nl-group-general__note">
-          {{ label('尚未套用於新增流程', 'Not applied to creation yet') }}
-        </p>
       </SettingsCard>
     </div>
   </SettingsLayout>
@@ -172,11 +169,13 @@ onMounted(async () => {
 
 <style scoped>
 .nl-group-general {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  display: flex;
+  flex-direction: column;
   gap: 16px;
-  align-items: start;
-  max-width: 960px;
+}
+
+.nl-group-general .nl-group-general__wide {
+  width: auto;
 }
 
 .nl-group-general__textarea {
@@ -184,10 +183,4 @@ onMounted(async () => {
   min-height: 72px;
 }
 
-.nl-group-general__note {
-  margin: 0;
-  font-size: 13px;
-  line-height: 22px;
-  color: var(--ink-muted);
-}
 </style>

@@ -32,7 +32,7 @@ function toggleFollows() {
     class="nl-defaults"
     heading-id="settings-paths"
     :title="label('預設位置', 'Default locations')"
-    :subtitle="label('新專案與群組的預設資料夾', 'Default folders for new projects and groups')"
+    :info="label('新專案與群組的預設資料夾', 'Default folders for new projects and groups')"
   >
     <div class="nl-field">
       <label class="nl-label" for="default-project-folder">{{ label('專案資料夾', 'Project folder') }}</label>
@@ -71,12 +71,10 @@ function toggleFollows() {
     </div>
 
     <div class="nl-switch">
+      <label for="group-follows-project">{{ label('群組沿用專案資料夾', 'Group follows project folder') }}</label>
       <InfoTip
         :text="label('開啟時，群組預設位置與專案相同；關閉時使用群組自己的位置', 'On: the group default is the project folder. Off: the group’s own folder is used')"
       />
-      <label for="group-follows-project" class="nl-defaults__label">
-        {{ label('群組沿用專案資料夾', 'Group follows project folder') }}
-      </label>
       <button
         id="group-follows-project"
         type="button"
@@ -100,8 +98,7 @@ function toggleFollows() {
   min-width: 0;
 }
 
-.nl-defaults__label {
-  color: var(--ink);
-  cursor: pointer;
+.nl-defaults .nl-field {
+  width: auto;
 }
 </style>

@@ -25,9 +25,17 @@ describe('LanguageSwitch', () => {
 
   it('lists Disabled first and omits the current primary from the secondary menu', async () => {
     const w = mount(LanguageSwitch)
-    expect(optionTexts(w, 'language-secondary')).toEqual(['停用', '英文'])
+    expect(optionTexts(w, 'language-secondary')).toEqual(['停用', 'English'])
     await select(w, 'language-primary').setValue('en')
-    expect(optionTexts(w, 'language-secondary')).toEqual(['Disabled', 'Traditional Chinese'])
+    expect(optionTexts(w, 'language-secondary')).toEqual(['Disabled', '繁體中文'])
+  })
+
+  it('calls each language by its own name in every interface language', async () => {
+    const w = mount(LanguageSwitch)
+    expect(optionTexts(w, 'language-primary')).toEqual(['繁體中文', 'English'])
+    await select(w, 'language-primary').setValue('en')
+    await select(w, 'language-secondary').setValue('zh-Hant')
+    expect(optionTexts(w, 'language-primary')).toEqual(['繁體中文', 'English'])
   })
 
   it('shows both languages in its own labels when a secondary is active', async () => {

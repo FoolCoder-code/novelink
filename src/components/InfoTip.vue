@@ -4,7 +4,8 @@ import { Info } from 'lucide-vue-next'
 import { useTipPlacement } from '@/composables/useTipPlacement'
 import { useLabel } from '@/i18n/label'
 
-defineProps<{ text?: string; triggerLabel?: string }>()
+/** `id` names the text, for a control that points at it with aria-describedby. */
+const props = defineProps<{ text?: string; triggerLabel?: string; id?: string }>()
 
 const label = useLabel()
 
@@ -13,7 +14,7 @@ const hovered = ref(false)
 const focused = ref(false)
 const dismissed = ref(false)
 const visible = computed(() => !dismissed.value && (hovered.value || focused.value))
-const tipId = `${useId()}-tip`
+const tipId = props.id ?? `${useId()}-tip`
 
 const root = ref<HTMLElement | null>(null)
 const trigger = ref<HTMLButtonElement | null>(null)
@@ -56,7 +57,7 @@ function onEscape(event: KeyboardEvent) {
       :id="tipId"
       ref="tip"
       role="tooltip"
-      class="info-tip__tip"
+      class="info-tip__tip nl-glass nl-glass--tip"
       :class="{ 'info-tip__tip--end': alignEnd, 'info-tip__tip--above': placeAbove }"
       v-show="visible"
     >
@@ -103,15 +104,12 @@ function onEscape(event: KeyboardEvent) {
   z-index: 10;
   box-sizing: border-box;
   width: max-content;
-  max-width: min(240px, calc(100vw - 32px));
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-3);
-  box-shadow: var(--shadow-popover);
+  max-width: min(280px, calc(100vw - 32px));
+  padding: 6px 10px;
+  border-radius: var(--radius-lg);
   color: var(--ink);
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 13px;
+  line-height: 20px;
   font-weight: 400;
   animation: info-tip-in var(--dur-fast) var(--ease-out);
 }

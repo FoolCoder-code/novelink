@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingsCard from '@/components/settings/SettingsCard.vue'
 import { ref } from 'vue'
 import { labelNow, useLabel } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
@@ -26,11 +27,11 @@ async function commit() {
 </script>
 
 <template>
-  <div class="nl-fold">
-    <h3 id="settings-fold" class="nl-fold__title">{{ label('自動折疊', 'Auto fold') }}</h3>
-    <p id="settings-fold-note" class="nl-fold__note">
-      {{ label('軌道或曆法在畫面前後各一個畫面寬、再加上這麼多個當前刻度單位內都沒有事件時，自動折疊', 'A lane or calendar folds itself when it has no events within one screen plus this many current-scale units on either side') }}
-    </p>
+  <SettingsCard
+    heading-id="settings-fold"
+    :title="label('自動折疊', 'Auto fold')"
+    :info="label('軌道或曆法在畫面前後各一個畫面寬、再加上這麼多個當前刻度單位內都沒有事件時，自動折疊', 'A lane or calendar folds itself when it has no events within one screen plus this many current-scale units on either side')"
+  >
     <input
       ref="field"
       type="number"
@@ -40,17 +41,14 @@ async function commit() {
       step="1"
       :value="layout.foldUnits"
       :aria-label="label('自動折疊的額外單位數', 'Extra units before auto fold')"
-      :aria-describedby="'settings-fold-note'"
+      aria-describedby="settings-fold-info"
       :aria-invalid="invalid"
       @keydown.enter.prevent="commit"
       @blur="commit"
     />
-  </div>
+  </SettingsCard>
 </template>
 
 <style scoped>
-.nl-fold { display: flex; flex-direction: column; gap: 8px; }
-.nl-fold__title { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
-.nl-fold__note { margin: 0; font-size: 12px; color: var(--ink-muted); }
-.nl-fold__number { width: 96px; }
+.nl-fold__number { width: 72px; height: 32px; font-family: var(--font-mono); font-size: 11px; }
 </style>

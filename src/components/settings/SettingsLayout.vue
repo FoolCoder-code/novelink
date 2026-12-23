@@ -1,47 +1,51 @@
 <script setup lang="ts">
+import { onMounted, ref, watch } from 'vue'
 import { useLabel } from '@/i18n/label'
+import SettingsNav, { type SettingsNavItem } from './SettingsNav.vue'
 
-export interface SettingsNavItem {
-  id: string
-  to: string
-  label: string
-}
-
-defineProps<{
+const props = defineProps<{
   navTitle: string
   title: string
   items: SettingsNavItem[]
+  /** The id of the open page. */
+  current: string
+  /** The global settings: pages of one route, with no way to themselves at the foot. */
+  global?: boolean
+  /** Takes the whole width, for a page with columns of its own. */
+  wide?: boolean
 }>()
 
 const label = useLabel()
+
+// A link from elsewhere can open a page far down the tree. The test DOM cannot scroll.
+const nav = ref<HTMLElement | null>(null)
+const showCurrent = () => nav.value?.querySelector('[aria-current]')?.scrollIntoView?.({ block: 'nearest' })
+onMounted(showCurrent)
+watch(() => props.current, showCurrent, { flush: 'post' })
 </script>
 
 <template>
   <div class="nl-settings-layout">
     <aside class="nl-glass nl-glass--panel nl-settings-layout__aside">
       <h2 class="nl-settings-layout__nav-title">{{ navTitle }}</h2>
-      <nav :aria-label="navTitle" class="nl-settings-layout__nav">
-        <ul class="nl-settings-layout__list">
-          <li v-for="item in items" :key="item.id">
-            <RouterLink :to="item.to" class="nl-settings-layout__link">{{ item.label }}</RouterLink>
-          </li>
-        </ul>
+      <nav ref="nav" :aria-label="navTitle" class="nl-settings-layout__nav nl-scroll">
+        <SettingsNav :items="items" :current="current" :replace="global" />
       </nav>
-      <div class="nl-settings-layout__foot">
-        <RouterLink to="/settings/global" class="nl-settings-layout__link">
-          {{ label('全域設定', 'Global settings') }}
-        </RouterLink>
+      <div v-if="!global" class="nl-settings-layout__foot">
+        <SettingsNav :items="[{ id: 'global', to: '/settings/global', label: label('全域設定', 'Global settings') }]" current="" />
       </div>
     </aside>
 
     <main class="nl-glass nl-glass--panel nl-settings-layout__main">
-      <header class="nl-settings-layout__head">
+      <header class="nl-settings-layout__head" :class="{ 'nl-settings-layout__head--wide': wide }">
         <h1 class="nl-settings-layout__title">{{ title }}</h1>
         <div class="nl-settings-layout__actions">
           <slot name="actions" />
         </div>
       </header>
-      <slot />
+      <div class="nl-settings-layout__body" :class="{ 'nl-settings-layout__body--wide': wide }">
+        <slot />
+      </div>
     </main>
   </div>
 </template>
@@ -72,37 +76,14 @@ const label = useLabel()
   color: var(--ink);
 }
 
-.nl-settings-layout__list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-  padding: 0 8px;
-  list-style: none;
-}
-
-.nl-settings-layout__link {
-  display: flex;
-  align-items: center;
-  height: 28px;
-  padding: 0 8px;
-  border-radius: var(--radius-md);
-  font-size: 13px;
-  color: var(--ink);
-  text-decoration: none;
-}
-
-.nl-settings-layout__link[aria-current='page'] {
-  background: var(--accent-tint);
-  color: var(--accent-text);
-}
-
-.nl-settings-layout__link:hover {
-  background: var(--surface-1);
+.nl-settings-layout__nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 8px 8px;
 }
 
 .nl-settings-layout__foot {
-  margin-top: auto;
   padding: 8px;
   border-top: 1px solid var(--border);
 }
@@ -121,6 +102,7 @@ const label = useLabel()
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  max-width: 760px;
   margin-bottom: 24px;
 }
 
@@ -137,9 +119,16 @@ const label = useLabel()
   gap: 8px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .nl-settings-layout__link {
-    transition: none;
-  }
+/* Every page is a stack of cards of one width, with the same space between them. */
+.nl-settings-layout__body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 760px;
+}
+
+.nl-settings-layout__head--wide,
+.nl-settings-layout__body--wide {
+  max-width: none;
 }
 </style>

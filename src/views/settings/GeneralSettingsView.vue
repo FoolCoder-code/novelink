@@ -1,14 +1,18 @@
 <script setup lang="ts">
+import { projectSettingsNav } from './projectSettingsNav'
 import { computed, onMounted, ref, watch } from 'vue'
 import { BACKUP_INTERVALS, PROJECT_GENERAL_EMPTY, projectGeneralErrors, type ProjectGeneral, type ProjectGeneralField } from '@/api/projectGeneral'
+import InfoTip from '@/components/InfoTip.vue'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
 import SettingsLayout from '@/components/settings/SettingsLayout.vue'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
+import { useInterfaceLevel } from '@/composables/useInterfaceLevel'
 import { useLabel } from '@/i18n/label'
 import { useProjectGeneralStore } from '@/stores/projectGeneral'
 import { useToastStore } from '@/stores/toast'
 
 const label = useLabel()
+const { simple } = useInterfaceLevel()
 const store = useProjectGeneralStore()
 const toast = useToastStore()
 
@@ -24,11 +28,7 @@ const errors = computed<Set<ProjectGeneralField>>(() =>
 )
 const navTitle = computed(() => label('專案設定', 'Project'))
 const title = computed(() => label('專案設定 · 一般', 'Project settings · General'))
-const items = computed(() => [
-  { id: 'calendar', to: '/settings/project', label: label('曆法', 'Calendar') },
-  { id: 'metadata', to: '/settings/project/metadata', label: label('中繼資料', 'Metadata') },
-  { id: 'general', to: '/settings/project/general', label: label('一般', 'General') },
-])
+const items = computed(() => projectSettingsNav(label))
 
 function copyOf(settings: ProjectGeneral): ProjectGeneral {
   return { ...settings }
@@ -92,7 +92,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <SettingsLayout :nav-title="navTitle" :title="title" :items="items">
+  <SettingsLayout :nav-title="navTitle" :title="title" :items="items" current="general">
     <template #actions>
       <button type="button" class="nl-btn nl-btn--secondary" :disabled="!dirty || saving" @click="revert">
         {{ label('還原', 'Revert') }}
@@ -106,7 +106,7 @@ onMounted(async () => {
       <SettingsCard
         heading-id="general-title"
         :title="label('一般', 'General')"
-        :subtitle="label('專案名稱與備註；僅在 Novelink 內使用', 'Project name and notes. Used only inside Novelink')"
+        :info="label('專案名稱與備註；僅在 Novelink 內使用', 'Project name and notes. Used only inside Novelink')"
       >
         <div class="nl-field">
           <label class="nl-label" for="general-name">{{ label('專案名稱', 'Name') }}</label>
@@ -119,7 +119,7 @@ onMounted(async () => {
           />
         </div>
 
-        <div class="nl-field">
+        <div class="nl-field nl-general-settings__wide">
           <label class="nl-label" for="general-notes">{{ label('專案備註', 'Notes') }}</label>
           <textarea
             id="general-notes"
@@ -131,15 +131,24 @@ onMounted(async () => {
         </div>
       </SettingsCard>
 
+      <SettingsCard heading-id="general-writing-title" :title="label('寫作層級', 'Writing levels')">
+        <div class="nl-switch">
+          <label for="general-use-scenes">{{ label('在章之下使用場景', 'Use scenes inside chapters') }}</label>
+          <InfoTip
+            :text="label('關閉後，寫作頁只有卷與章，直接在章裡寫。已經有多個場景的章，場景會照舊列出', 'Off: the writing page has volumes and chapters only, and you write in the chapter. A chapter that already has several scenes still lists them')"
+          />
+          <button id="general-use-scenes" type="button" role="switch" class="nl-switch__track" :aria-checked="draft.useScenes" @click="draft.useScenes = !draft.useScenes" />
+        </div>
+        <p v-if="simple" class="nl-help">{{ label('目前的介面程度一律只用卷與章。', 'The interface level in use shows volumes and chapters only.') }}</p>
+      </SettingsCard>
+
       <SettingsCard
         heading-id="general-backup-title"
         :title="label('備份', 'Backup')"
-        :subtitle="label('自動備份與間隔', 'Automatic backup and interval')"
+        not-active
       >
-        <p class="nl-general-settings__note">{{ label('備份功能尚未啟用', 'Backup is not active yet') }}</p>
-
         <div class="nl-switch">
-          <label for="general-backup-enabled" class="nl-general-settings__label">
+          <label for="general-backup-enabled">
             {{ label('自動備份', 'Automatic backup') }}
           </label>
           <button
@@ -175,7 +184,6 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  max-width: 640px;
 }
 
 .nl-general-settings .nl-field {
@@ -188,6 +196,10 @@ onMounted(async () => {
   border-color: var(--danger);
 }
 
+.nl-general-settings .nl-general-settings__wide {
+  width: auto;
+}
+
 .nl-general-settings__notes {
   height: auto;
   min-height: 96px;
@@ -197,15 +209,4 @@ onMounted(async () => {
   line-height: 22px;
 }
 
-.nl-general-settings__note {
-  margin: 0;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--ink-muted);
-}
-
-.nl-general-settings__label {
-  color: var(--ink);
-  cursor: pointer;
-}
 </style>

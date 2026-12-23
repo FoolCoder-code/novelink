@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted } from 'vue'
+import { computed } from 'vue'
+import FlashInvert from '@/components/shell/FlashInvert.vue'
 import { useLabel } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
 import type { ToastKind } from '@/stores/toast'
@@ -8,19 +9,6 @@ import { formatClock } from '@/utils/formatClock'
 const toast = useToastStore()
 const label = useLabel()
 const message = computed(() => toast.current)
-
-function runConfirm() {
-  const action = message.value?.action
-  toast.clear()
-  void action?.onConfirm()
-}
-
-function onWindowKey(event: KeyboardEvent) {
-  if (event.key === 'Escape' && message.value?.action) toast.clear()
-}
-
-onMounted(() => window.addEventListener('keydown', onWindowKey))
-onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
 
 function labelOf(kind: ToastKind) {
   if (kind === 'error') return label('錯誤：', 'Error:')
@@ -41,24 +29,17 @@ function labelOf(kind: ToastKind) {
         :title="message.text"
         @click="toast.clear()"
       >
-        <span class="nl-status-message__text">
-          <span class="nl-status-message__label">{{ labelOf('error') }}</span>{{ message.text }}
-          <span class="nl-status-message__time" :title="label('時間', 'Time')">· {{ formatClock(message.at) }}</span>
-        </span>
+        <FlashInvert :stamp="message.at" color="var(--danger)">
+          <span class="nl-status-message__text">
+            <span class="nl-status-message__label">{{ labelOf('error') }}</span>{{ message.text }}
+            <time class="nl-status-message__time">{{ formatClock(message.at) }}</time>
+          </span>
+        </FlashInvert>
       </button>
     </span>
     <span role="status" aria-live="polite" aria-atomic="true">
-      <span v-if="message?.action" class="nl-status-message__ask">
-        <span class="nl-status-message__text">{{ message.text }}</span>
-        <button type="button" class="nl-btn nl-btn--secondary nl-btn--xs" @click="runConfirm">
-          {{ message.action.confirmLabel }}
-        </button>
-        <button type="button" class="nl-btn nl-btn--ghost nl-btn--xs" @click="toast.clear()">
-          {{ message.action.cancelLabel }}
-        </button>
-      </span>
       <button
-        v-else-if="message && message.kind !== 'error'"
+        v-if="message && message.kind !== 'error'"
         type="button"
         class="nl-status-message__button"
         :class="`nl-status-message__button--${message.kind}`"
@@ -66,10 +47,12 @@ function labelOf(kind: ToastKind) {
         :title="message.text"
         @click="toast.clear()"
       >
-        <span class="nl-status-message__text">
-          <span v-if="labelOf(message.kind)" class="nl-status-message__label">{{ labelOf(message.kind) }}</span>{{ message.text }}
-          <span class="nl-status-message__time" :title="label('時間', 'Time')">· {{ formatClock(message.at) }}</span>
-        </span>
+        <FlashInvert :stamp="message.at" :color="message.kind === 'success' ? 'var(--success)' : 'var(--ink)'">
+          <span class="nl-status-message__text">
+            <span v-if="labelOf(message.kind)" class="nl-status-message__label">{{ labelOf(message.kind) }}</span>{{ message.text }}
+            <time class="nl-status-message__time">{{ formatClock(message.at) }}</time>
+          </span>
+        </FlashInvert>
       </button>
     </span>
   </span>
@@ -111,18 +94,9 @@ function labelOf(kind: ToastKind) {
   margin-right: 4px;
 }
 
-.nl-status-message__ask {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  max-width: 50vw;
-  font-family: var(--font-mono);
-  font-size: 11px;
-}
-
-.nl-status-message__ask .nl-status-message__text {
-  min-width: 0;
+.nl-status-message__time {
+  margin-left: 8px;
+  color: var(--ink-muted);
 }
 
 .nl-status-message__button--error .nl-status-message__label {

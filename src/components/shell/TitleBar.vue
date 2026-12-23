@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Copy, Minus, Search, Square, X } from 'lucide-vue-next'
+import { ArrowLeft, ArrowRight, Copy, Minus, Search, Square, X } from 'lucide-vue-next'
 import { useLabel } from '@/i18n/label'
 
 const props = defineProps<{
@@ -9,10 +9,14 @@ const props = defineProps<{
   windowKind?: 'project' | 'group'
   /** Current project name, shown after the brand. */
   projectName?: string
+  canBack?: boolean
+  canForward?: boolean
 }>()
 
 const emit = defineEmits<{
   search: []
+  back: []
+  forward: []
 }>()
 
 const label = useLabel()
@@ -96,6 +100,10 @@ onBeforeUnmount(() => {
       >{{ scopeTag.text }}</span>
     </div>
     <span v-if="projectName" class="nl-titlebar__project" data-tauri-drag-region>{{ projectName }}</span>
+    <div class="nl-titlebar__steps">
+      <button type="button" :aria-label="label('上一頁', 'Back')" :disabled="!canBack" @click="emit('back')"><ArrowLeft aria-hidden="true" /></button>
+      <button type="button" :aria-label="label('下一頁', 'Forward')" :disabled="!canForward" @click="emit('forward')"><ArrowRight aria-hidden="true" /></button>
+    </div>
     <button
       type="button"
       class="nl-titlebar__search"
@@ -157,6 +165,46 @@ onBeforeUnmount(() => {
   font-size: 11px;
   letter-spacing: .02em;
   color: var(--ink-muted);
+}
+
+.nl-titlebar__steps {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin-left: 12px;
+}
+
+.nl-titlebar__steps button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.nl-titlebar__steps button:hover:not(:disabled) {
+  background: var(--border);
+}
+
+.nl-titlebar__steps button:disabled {
+  color: var(--ink-disabled);
+  cursor: default;
+}
+
+.nl-titlebar__steps button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.nl-titlebar__steps svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.5;
 }
 
 .nl-titlebar__search {

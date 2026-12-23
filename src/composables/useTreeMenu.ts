@@ -40,21 +40,24 @@ export function useTreeMenu() {
   }
 
   /** Toolbar creation items for the focused node. A volume is always possible, a scene needs a chapter in context. */
-  function creationRows(focus: ManuscriptNode | null, act: (id: MenuId) => void): MenuRow[] {
+  function creationRows(focus: ManuscriptNode | null, act: (id: MenuId) => void, noScenes = false): MenuRow[] {
     const sceneReason = creationTarget('newScene', focus) ? undefined : label('請先選擇一章或一個場景', 'Select a chapter or scene first')
     return arrangeMenu([
       menuItem('newVolume', () => act('newVolume')),
       menuItem('newChapter', () => act('newChapter')),
-      menuItem('newScene', () => act('newScene'), { disabledReason: sceneReason }),
+      ...(noScenes ? [] : [menuItem('newScene', () => act('newScene'), { disabledReason: sceneReason })]),
     ])
   }
 
   /** Node menu rows in the shared order. Items a node cannot use stay in place, disabled, with the reason. */
-  function nodeRows(node: ManuscriptNode, moves: MoveState, act: (id: MenuId) => void): MenuRow[] {
+  function nodeRows(node: ManuscriptNode, moves: MoveState, act: (id: MenuId) => void, noScenes = false): MenuRow[] {
     const noView = label('章節不分 View，沒有可切換的 View', 'Manuscript nodes have no View to switch to')
     return arrangeMenu([
       menuItem('newChild', () => act('newChild'), {
-        disabledReason: childKindOf(node.kind) ? undefined : label('場景之下不能新增子項', 'Scenes cannot have children'),
+        disabledReason:
+          noScenes && node.kind === 'chapter'
+            ? label('這個專案不使用場景', 'This project does not use scenes')
+            : childKindOf(node.kind) ? undefined : label('場景之下不能新增子項', 'Scenes cannot have children'),
       }),
       menuItem('copyHandle', () => undefined, {
         disabledReason: label('卷、章與場景沒有代號', 'Volumes, chapters and scenes have no handle'),

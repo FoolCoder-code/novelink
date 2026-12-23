@@ -7,30 +7,35 @@ import MarqueeText from '@/components/MarqueeText.vue'
  * One 32px list row: optional leading mark, the name, and a mono value at the right.
  * `as` picks the element (a link, a button); extra attributes such as `role` and `href` go to it.
  * `selected` sets aria-selected, so give the row a role that supports it; a link marks its page with aria-current instead.
+ * The `name` slot takes the place of the name, for a field that renames the row.
  * The `trailing` slot sits after the value, for a marker or a count. `tip` is a HoverTip text.
  */
 defineOptions({ inheritAttrs: false })
 withDefaults(defineProps<{ name: string; end?: string; selected?: boolean; tip?: string; as?: string }>(), { as: 'div', selected: undefined })
 
 const run = ref(false)
+const row = ref<HTMLElement | null>(null)
+/** The row itself, inside its tip. For focus and hit tests. */
+defineExpose({ row })
 </script>
 
 <template>
   <HoverTip :text="tip" v-slot="{ describedBy }">
     <component
       :is="as"
+      ref="row"
       v-bind="$attrs"
       class="nl-item"
       :aria-selected="selected === undefined ? undefined : selected"
       :aria-describedby="describedBy"
-      :tabindex="as === 'div' ? 0 : undefined"
+      :tabindex="($attrs.tabindex as number | undefined) ?? (as === 'div' ? 0 : undefined)"
       @mouseenter="run = true"
       @mouseleave="run = false"
       @focus="run = true"
       @blur="run = false"
     >
       <slot name="leading" />
-      <MarqueeText class="nl-item__name" :run="run">{{ name }}</MarqueeText>
+      <slot name="name"><MarqueeText class="nl-item__name" :run="run">{{ name }}</MarqueeText></slot>
       <span v-if="end" class="nl-item__end">{{ end }}</span>
       <span v-if="$slots.trailing" class="nl-item__trail" :class="{ 'nl-item__trail--solo': !end }"><slot name="trailing" /></span>
     </component>
@@ -42,14 +47,23 @@ const run = ref(false)
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 32px;
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--row-h);
   padding: 0 10px;
   border: 1px solid transparent;
   border-radius: var(--radius-md);
+  background: transparent;
   color: var(--ink);
+  font-family: inherit;
   font-size: 13px;
+  text-align: start;
   line-height: 20px;
   text-decoration: none;
+}
+
+button.nl-item:not(:disabled) {
+  cursor: pointer;
 }
 
 .nl-item:hover {
@@ -62,7 +76,7 @@ const run = ref(false)
 }
 
 .nl-item[aria-selected='true'],
-.nl-item[aria-current='page'] {
+.nl-item[aria-current] {
   border-color: color-mix(in srgb, var(--accent-text) 18%, var(--border));
   background: var(--accent-tint);
   color: var(--accent-text);

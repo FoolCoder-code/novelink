@@ -82,6 +82,10 @@ function fromMenu(action: () => void) {
     </p>
     <p class="pc__time">{{ formatLastOpened(project.lastOpened) }}</p>
 
+    <button v-if="!project.missing" type="button" class="nl-btn nl-btn--secondary nl-btn--sm pc__go" :aria-label="label(`開啟 ${project.name}`, `Open ${project.name}`)" @click="emit('open', project)">
+      {{ label('開啟', 'Open') }}
+    </button>
+
     <div v-if="project.missing" class="pc__actions">
       <button type="button" class="nl-btn nl-btn--xs nl-btn--secondary" @click="emit('locate', project)">
         {{ label('重新定位', 'Locate') }}
@@ -210,6 +214,9 @@ function fromMenu(action: () => void) {
 
 .pc__time { margin: 0; color: var(--ink-muted); font-size: 12px; line-height: 16px; }
 
+/* Above the stretched name, so it shows its own hover. */
+.pc__go { position: relative; z-index: 1; align-self: flex-start; }
+
 .pc__actions {
   position: relative;
   z-index: 1;
@@ -234,7 +241,7 @@ function fromMenu(action: () => void) {
 
 .pc--list {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto auto auto;
   align-items: center;
   gap: 0 var(--space-4);
   min-height: 40px;
@@ -255,8 +262,9 @@ function fromMenu(action: () => void) {
 .pc--list .pc__meta { order: 2; }
 .pc--list .pc__time { order: 3; }
 .pc--list .pc__tags { order: 4; }
-.pc--list .pc__more { order: 5; margin-left: 0; }
-.pc--list .pc__actions { order: 6; grid-column: 1 / -1; margin: var(--space-2) 0 0; }
+.pc--list .pc__go { order: 5; align-self: center; }
+.pc--list .pc__more { order: 6; margin-left: 0; }
+.pc--list .pc__actions { order: 7; grid-column: 1 / -1; margin: var(--space-2) 0 0; }
 
 .pc--missing .pc__title { color: var(--ink-muted); }
 </style>

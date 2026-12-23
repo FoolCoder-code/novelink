@@ -142,7 +142,6 @@ async function submit() {
           projectName,
           groupOptions.value.find((g) => g.id === groupId.value)?.path ?? null,
           template.value,
-          false,
         )
     if (!done) return
     toast.push(

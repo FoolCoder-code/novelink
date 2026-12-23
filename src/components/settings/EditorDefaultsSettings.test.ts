@@ -27,7 +27,6 @@ describe('EditorDefaultsSettings', () => {
     const wrapper = await mountCard()
     expect((wrapper.get('#editor-line-height').element as HTMLInputElement).value).toBe('30')
     expect(wrapper.get('#editor-paragraph-indent').attributes('aria-checked')).toBe('true')
-    expect(wrapper.get('#editor-autosave').text()).toContain('每 5 秒 Every 5 s')
     expect(wrapper.text()).toContain('尚未啟用 Not active yet')
   })
 

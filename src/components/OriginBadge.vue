@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { ArrowDownToLine, Bookmark, Clock, PenLine } from 'lucide-vue-next'
+import { useInterfaceLevel } from '@/composables/useInterfaceLevel'
 import { useLabel } from '@/i18n/label'
+import { useSessionStore } from '@/stores/session'
 
 export type Origin = 'group' | 'project' | 'overridden' | 'timeline'
 
@@ -17,6 +19,10 @@ const props = withDefaults(
 )
 
 const label = useLabel()
+const session = useSessionStore()
+const { tidy } = useInterfaceLevel()
+/** In a project without a group everything is the project's. */
+const obvious = computed(() => tidy.value && props.origin === 'project' && session.info?.kind === 'project' && !session.info.groupId)
 const originName = computed(() => {
   if (props.origin === 'group') return label('群組', 'Group')
   if (props.origin === 'project') return label('專案', 'Project')
@@ -28,7 +34,7 @@ const shown = computed(() => props.text ?? originName.value)
 </script>
 
 <template>
-  <span class="ob" :class="[`ob--${origin}`, { 'ob--current': current }]">
+  <span v-if="!obvious" class="ob" :class="[`ob--${origin}`, { 'ob--current': current }]">
     <component :is="icon" class="ob__icon" :size="11" aria-hidden="true" />
     <span v-if="text" class="ob__sr">{{ originName }}: </span>
     <span class="ob__text">{{ shown }}</span>

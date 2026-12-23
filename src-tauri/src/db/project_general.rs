@@ -1,4 +1,5 @@
 //! Project general settings: the name shown in the app, notes, and the backup switch and interval.
+//! `use_scenes` off means that the writing page shows volumes and chapters only. The text still lives in scenes.
 //! The name lives in the `name` key that `create_project` writes. The rest are `general.*` keys.
 //! Backup values are stored only. No backup runs yet.
 
@@ -15,6 +16,7 @@ const DEFAULT_INTERVAL: u32 = 30;
 
 const NAME_KEY: &str = "name";
 const NOTES_KEY: &str = "general.notes";
+const USE_SCENES_KEY: &str = "general.use_scenes";
 const BACKUP_ENABLED_KEY: &str = "general.backup_enabled";
 const BACKUP_INTERVAL_KEY: &str = "general.backup_interval_minutes";
 
@@ -23,6 +25,7 @@ const BACKUP_INTERVAL_KEY: &str = "general.backup_interval_minutes";
 pub struct ProjectGeneral {
     pub name: String,
     pub notes: String,
+    pub use_scenes: bool,
     pub backup_enabled: bool,
     pub backup_interval_minutes: u32,
 }
@@ -33,6 +36,7 @@ pub struct ProjectGeneral {
 pub struct ProjectGeneralPatch {
     pub name: Option<String>,
     pub notes: Option<String>,
+    pub use_scenes: Option<bool>,
     pub backup_enabled: Option<bool>,
     pub backup_interval_minutes: Option<u32>,
 }
@@ -53,6 +57,7 @@ pub fn general_read(conn: &Connection) -> Result<ProjectGeneral> {
     Ok(ProjectGeneral {
         name: meta_get(conn, NAME_KEY)?.unwrap_or_default(),
         notes: meta_get(conn, NOTES_KEY)?.unwrap_or_default(),
+        use_scenes: meta_get(conn, USE_SCENES_KEY)?.is_none_or(|v| v != "false"),
         backup_enabled,
         backup_interval_minutes,
     })
@@ -76,6 +81,9 @@ fn apply(general: &mut ProjectGeneral, patch: &ProjectGeneralPatch) {
     }
     if let Some(notes) = &patch.notes {
         general.notes = notes.trim().to_string();
+    }
+    if let Some(use_scenes) = patch.use_scenes {
+        general.use_scenes = use_scenes;
     }
     if let Some(enabled) = patch.backup_enabled {
         general.backup_enabled = enabled;
@@ -107,6 +115,8 @@ impl ProjectGeneral {
 fn write_all(conn: &Connection, general: &ProjectGeneral) -> Result<()> {
     meta_set(conn, NAME_KEY, &general.name)?;
     meta_set(conn, NOTES_KEY, &general.notes)?;
+    let use_scenes = if general.use_scenes { "true" } else { "false" };
+    meta_set(conn, USE_SCENES_KEY, use_scenes)?;
     let enabled = if general.backup_enabled { "true" } else { "false" };
     meta_set(conn, BACKUP_ENABLED_KEY, enabled)?;
     meta_set(conn, BACKUP_INTERVAL_KEY, &general.backup_interval_minutes.to_string())
@@ -135,6 +145,15 @@ mod tests {
         assert_eq!(general.notes, "");
         assert!(!general.backup_enabled);
         assert_eq!(general.backup_interval_minutes, 30);
+        assert!(general.use_scenes);
+    }
+
+    #[test]
+    fn the_scene_level_can_be_turned_off_and_on() {
+        let (_dir, conn) = fixture();
+        assert!(!general_patch(&conn, &patch(r#"{"useScenes":false}"#)).unwrap().use_scenes);
+        assert!(!general_patch(&conn, &patch(r#"{"notes":"x"}"#)).unwrap().use_scenes);
+        assert!(general_patch(&conn, &patch(r#"{"useScenes":true}"#)).unwrap().use_scenes);
     }
 
     #[test]

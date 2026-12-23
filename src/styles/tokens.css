@@ -86,6 +86,10 @@
   --control-sm: 28px;
   --control-md: 32px;
   --control-lg: 40px;
+  /* One line of a list, the space between two, and the inset of a table cell. */
+  --row-h: 32px;
+  --row-gap: 2px;
+  --cell-pad: 6px;
   --titlebar-height: 36px;
   --navrail-width: 48px;
   --statusbar-height: 24px;
@@ -128,4 +132,22 @@
   --shadow-layered: 0 1px 1px #00000040, 0 2px 2px #00000040, 0 4px 4px #00000040, 0 8px 8px #00000040, 0 16px 16px #00000040, 0 32px 32px #00000030;
   --glass-hl-edge: #ffffff57;
   --glass-hl-sheen: #ffffff1f;
+}
+
+/* The roomier density: the same layout with more air. The sizes above are the compact one. */
+:root[data-density="comfortable"] {
+  --space-1: 6px;
+  --space-2: 10px;
+  --space-3: 16px;
+  --space-4: 20px;
+  --space-5: 26px;
+  --space-6: 30px;
+  --space-8: 40px;
+  --control-xs: 26px;
+  --control-sm: 32px;
+  --control-md: 38px;
+  --control-lg: 46px;
+  --row-h: 40px;
+  --row-gap: 4px;
+  --cell-pad: 10px;
 }

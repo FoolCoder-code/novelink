@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingsCard from '@/components/settings/SettingsCard.vue'
 import { useLabel } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
 
@@ -20,31 +21,17 @@ async function copyPath() {
 </script>
 
 <template>
-  <section class="nl-developer" aria-labelledby="settings-log">
-    <h2 id="settings-log" class="nl-developer__heading">{{ label('日誌檔', 'Log file') }}</h2>
+  <SettingsCard heading-id="settings-log" :title="label('日誌檔', 'Log file')">
     <p class="nl-developer__path">{{ logPath }}</p>
     <div>
       <button type="button" class="nl-btn nl-btn--secondary" @click="copyPath">
         {{ label('複製路徑', 'Copy path') }}
       </button>
     </div>
-  </section>
+  </SettingsCard>
 </template>
 
 <style scoped>
-.nl-developer {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.nl-developer__heading {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
 .nl-developer__path {
   margin: 0;
   font-family: var(--font-mono);

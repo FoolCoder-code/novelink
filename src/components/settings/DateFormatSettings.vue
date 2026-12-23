@@ -18,24 +18,14 @@ function onChange(event: Event) {
   <SettingsCard
     heading-id="settings-date-format"
     :title="label('日期格式', 'Date format')"
-    :subtitle="label('日期的顯示方式', 'How dates are shown')"
     not-active
   >
-    <div class="nl-date-format__field">
-      <label for="date-format" class="nl-label">{{ label('日期格式', 'Date format') }}</label>
-      <select id="date-format" :value="dates.format" class="nl-input" @change="onChange">
-        <option v-for="format in DATE_FORMATS" :key="format" :value="format">
-          {{ format }}
-        </option>
-      </select>
-    </div>
+    <select id="date-format" :value="dates.format" class="nl-input nl-date-format__select" aria-labelledby="settings-date-format" @change="onChange">
+      <option v-for="format in DATE_FORMATS" :key="format" :value="format">{{ format }}</option>
+    </select>
   </SettingsCard>
 </template>
 
 <style scoped>
-.nl-date-format__field {
-  display: grid;
-  gap: 6px;
-  max-width: 280px;
-}
+.nl-date-format__select { width: 280px; }
 </style>

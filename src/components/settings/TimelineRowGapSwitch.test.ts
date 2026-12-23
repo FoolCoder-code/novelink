@@ -96,7 +96,7 @@ describe('TimelineRowGapSwitch', () => {
 
   it('shows the explanation and a preview whose spacing follows the gap', async () => {
     const wrapper = mount(TimelineRowGapSwitch)
-    expect(wrapper.get('.nl-row-gap__note').text()).toContain('between')
+    expect(wrapper.get('#settings-row-gap-info').text()).toContain('between')
     const preview = () => wrapper.get('.nl-row-gap__preview').element as HTMLElement
     expect(preview().style.gap).toBe('10px')
     await radios(wrapper)[0]!.trigger('click')

@@ -25,7 +25,7 @@ async function mountLayout(items = [{ id: 'calendar', to: '/settings/project', l
   const router = makeRouter()
   await router.push('/settings/project')
   const wrapper = mount(SettingsLayout, {
-    props: { navTitle: 'Project settings', title: 'Project settings · Calendar', items },
+    props: { navTitle: 'Project settings', title: 'Project settings · Calendar', items, current: 'calendar' },
     slots: {
       actions: '<button type="button" class="nl-btn nl-btn--primary">Save</button>',
       default: '<p class="body">Body</p>',
@@ -48,13 +48,13 @@ describe('SettingsLayout', () => {
     const wrapper = await mountLayout([
       { id: 'calendar', to: '/settings/project', label: 'Calendar' },
     ])
-    const links = wrapper.findAll('.nl-settings-layout__list a')
+    const links = wrapper.findAll('.nl-settings-layout__nav a')
     expect(links.map((link) => link.text())).toEqual(['Calendar'])
   })
 
   it('marks the current section as the current page', async () => {
     const wrapper = await mountLayout()
-    expect(wrapper.find('.nl-settings-layout__list a').attributes('aria-current')).toBe('page')
+    expect(wrapper.find('.nl-settings-layout__nav a').attributes('aria-current')).toBe('page')
   })
 
   it('links the nav title and global settings in the footer', async () => {
@@ -66,19 +66,21 @@ describe('SettingsLayout', () => {
 })
 
 describe('SettingsCard', () => {
-  it('shows the title, optional subtitle and body, labelled by its heading', () => {
+  it('shows the title, an optional explanation behind an icon and the body, labelled by its heading', () => {
     const wrapper = mount(SettingsCard, {
-      props: { title: 'Calendar', subtitle: 'Units and months', headingId: 'cal-title' },
+      props: { title: 'Calendar', info: 'Units and months', headingId: 'cal-title' },
       slots: { default: '<span class="inner">Inside</span>' },
     })
     expect(wrapper.attributes('aria-labelledby')).toBe('cal-title')
     expect(wrapper.find('h2').attributes('id')).toBe('cal-title')
-    expect(wrapper.find('.nl-settings-card__subtitle').text()).toBe('Units and months')
+    expect(wrapper.find('h2').text()).toBe('Calendar')
+    expect(wrapper.find('#cal-title-info').text()).toBe('Units and months')
+    expect(wrapper.find('.info-tip button').attributes('aria-describedby')).toBe('cal-title-info')
     expect(wrapper.find('.inner').exists()).toBe(true)
   })
 
-  it('omits the subtitle when none is given', () => {
+  it('has no icon when there is nothing to explain', () => {
     const wrapper = mount(SettingsCard, { props: { title: 'Danger', headingId: 'd' } })
-    expect(wrapper.find('.nl-settings-card__subtitle').exists()).toBe(false)
+    expect(wrapper.find('.info-tip').exists()).toBe(false)
   })
 })

@@ -7,13 +7,13 @@ const props = defineProps<{ run?: boolean }>()
 
 const box = ref<HTMLElement | null>(null)
 const inner = ref<HTMLElement | null>(null)
-const { running, shift, duration, start, stop } = useMarquee(box, inner)
+const { running, sliding, shift, duration, start, stop } = useMarquee(box, inner)
 
 watch(() => props.run, (on) => (on ? start() : stop()))
 </script>
 
 <template>
-  <span ref="box" class="nl-mq" :class="{ 'nl-mq--run': running }" :style="{ '--mq-shift': `${shift}px`, '--mq-dur': `${duration}s` }">
+  <span ref="box" class="nl-mq" :class="{ 'nl-mq--run': running, 'nl-mq--slides': sliding }" :style="{ '--mq-shift': `${shift}px`, '--mq-dur': `${duration}s` }">
     <span ref="inner" class="nl-mq__in"><slot /></span>
   </span>
 </template>
@@ -27,7 +27,7 @@ watch(() => props.run, (on) => (on ? start() : stop()))
   white-space: nowrap;
 }
 
-.nl-mq__in {
+.nl-mq--slides .nl-mq__in {
   display: inline-block;
   transition: transform 180ms ease-out;
 }
@@ -42,7 +42,7 @@ watch(() => props.run, (on) => (on ? start() : stop()))
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .nl-mq__in {
+  .nl-mq--slides .nl-mq__in {
     transition: none;
   }
 }

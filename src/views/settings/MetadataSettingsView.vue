@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { projectSettingsNav } from './projectSettingsNav'
 import { computed, onMounted, ref, watch } from 'vue'
 import { projectMetaErrors, type ProjectMeta, type ProjectMetaField } from '@/api/projectMeta'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
@@ -42,11 +43,7 @@ const languageChoice = computed({
 })
 const navTitle = computed(() => label('專案設定', 'Project'))
 const title = computed(() => label('專案設定 · 中繼資料', 'Project settings · Metadata'))
-const items = computed(() => [
-  { id: 'calendar', to: '/settings/project', label: label('曆法', 'Calendar') },
-  { id: 'metadata', to: '/settings/project/metadata', label: label('中繼資料', 'Metadata') },
-  { id: 'general', to: '/settings/project/general', label: label('一般', 'General') },
-])
+const items = computed(() => projectSettingsNav(label))
 
 function copyOf(meta: ProjectMeta): ProjectMeta {
   return { ...meta, subjects: [...meta.subjects] }
@@ -118,7 +115,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <SettingsLayout :nav-title="navTitle" :title="title" :items="items">
+  <SettingsLayout :nav-title="navTitle" :title="title" :items="items" current="metadata">
     <template #actions>
       <button type="button" class="nl-btn nl-btn--secondary" :disabled="!dirty || saving" @click="revert">
         {{ label('還原', 'Revert') }}
@@ -131,7 +128,7 @@ onMounted(async () => {
     <SettingsCard
       heading-id="metadata-title"
       :title="label('中繼資料', 'Metadata')"
-      :subtitle="label('寫入匯出檔案（如 EPUB）的書籍資訊', 'Book information written to exported files such as EPUB')"
+      :info="label('寫入匯出檔案（如 EPUB）的書籍資訊', 'Book information written to exported files such as EPUB')"
     >
       <div class="nl-metadata__grid">
         <div class="nl-field nl-metadata__field">
@@ -231,6 +228,7 @@ onMounted(async () => {
 }
 
 .nl-metadata__field {
+  align-content: start;
   width: auto;
   min-width: 0;
 }

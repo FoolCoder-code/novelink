@@ -56,12 +56,12 @@ describe('GeneralSettingsView', () => {
     const wrapper = await mountView()
     expect(wrapper.find('h1').text()).toBe('專案設定 · 一般 Project settings · General')
     expect(wrapper.find('.nl-settings-layout__nav-title').text()).toBe('專案設定 Project')
-    const links = wrapper.findAll('.nl-settings-layout__list a')
-    expect(links.map((link) => link.text())).toEqual(['曆法 Calendar', '中繼資料 Metadata', '一般 General'])
+    const links = wrapper.findAll('.nl-settings-layout__nav a')
+    expect(links.map((link) => link.text())).toEqual(['一般 General', '中繼資料 Metadata', '曆法 Calendar'])
     expect(links.map((link) => link.attributes('href'))).toEqual([
-      '/settings/project',
-      '/settings/project/metadata',
       '/settings/project/general',
+      '/settings/project/metadata',
+      '/settings/project/calendar',
     ])
   })
 
@@ -73,9 +73,9 @@ describe('GeneralSettingsView', () => {
     expect(field(wrapper, '#general-backup-interval').element.value).toBe('30')
   })
 
-  it('shows the backup note that the backup feature is not active yet', async () => {
+  it('tags the backup as not active yet', async () => {
     const wrapper = await mountView()
-    expect(wrapper.find('.nl-general-settings__note').text()).toBe('備份功能尚未啟用 Backup is not active yet')
+    expect(wrapper.get('[aria-labelledby="general-backup-title"] .nl-settings-card__off').text()).toBe('尚未啟用 Not active yet')
   })
 
   it('keeps Revert and Save disabled while clean', async () => {
@@ -101,6 +101,14 @@ describe('GeneralSettingsView', () => {
     expect(button(wrapper, 'Save').attributes('disabled')).toBeUndefined()
   })
 
+  it('turns the scene level off for the project', async () => {
+    const wrapper = await mountView()
+    await wrapper.get('#general-use-scenes').trigger('click')
+    await button(wrapper, 'Save').trigger('click')
+    await flushPromises()
+    expect(setProjectGeneral).toHaveBeenCalledWith(expect.objectContaining({ useScenes: false }))
+  })
+
   it('saves the whole draft, including the chosen backup interval, and returns to clean', async () => {
     const wrapper = await mountView()
     await field(wrapper, '#general-notes').setValue('新備註')
@@ -110,6 +118,7 @@ describe('GeneralSettingsView', () => {
     expect(setProjectGeneral).toHaveBeenCalledWith({
       name: '灰港之夜',
       notes: '新備註',
+      useScenes: true,
       backupEnabled: true,
       backupIntervalMinutes: 60,
     })

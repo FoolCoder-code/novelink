@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import FlashInvert from '@/components/shell/FlashInvert.vue'
 import { useLabel } from '@/i18n/label'
 import { lastSavedAt } from '@/stores/saveStamp'
 import { formatClock } from '@/utils/formatClock'
@@ -20,10 +21,12 @@ const savedClock = computed(() => (lastSavedAt.value === null ? null : formatClo
 
 <template>
   <footer class="nl-status">
-    <span v-if="saved" class="nl-status__ok" role="status">
-      <span class="nl-status__dot" aria-hidden="true" />
-      {{ label('已儲存', 'Saved') }}<span v-if="savedClock"> · <time>{{ savedClock }}</time></span>
-    </span>
+    <FlashInvert v-if="saved" :stamp="lastSavedAt" color="var(--success)">
+      <span class="nl-status__ok" role="status">
+        <span class="nl-status__dot" aria-hidden="true" />
+        {{ label('已儲存', 'Saved') }} <time v-if="savedClock">{{ savedClock }}</time>
+      </span>
+    </FlashInvert>
     <span v-else class="nl-status__warn" role="status">
       <span class="nl-status__tri" aria-hidden="true" />
       {{ label('未儲存', 'Unsaved') }}

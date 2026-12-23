@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingsCard from '@/components/settings/SettingsCard.vue'
 import { nextTick, ref } from 'vue'
 import { labelNow, useLabel } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
@@ -52,11 +53,11 @@ async function onSlide(e: Event) {
 </script>
 
 <template>
-  <div class="nl-row-gap">
-    <h3 id="settings-row-gap" class="nl-row-gap__title">{{ label('列與列的空隙', 'Row gap') }}</h3>
-    <p id="settings-row-gap-note" class="nl-row-gap__note">
-      {{ label('同一軌道上，相鄰兩列之間的空隙（px）', 'Empty space between stacked rows on one lane, in px') }}
-    </p>
+  <SettingsCard
+    heading-id="settings-row-gap"
+    :title="label('列與列的空隙', 'Row gap')"
+    :info="label('同一軌道上，相鄰兩列之間的空隙（px）', 'Empty space between stacked rows on one lane, in px')"
+  >
     <div class="nl-row-gap__entry">
       <input
         ref="field"
@@ -87,7 +88,7 @@ async function onSlide(e: Event) {
       class="nl-row-gap__options"
       role="radiogroup"
       aria-labelledby="settings-row-gap"
-      aria-describedby="settings-row-gap-note"
+      aria-describedby="settings-row-gap-info"
     >
       <button
         v-for="(gap, index) in PRESETS"
@@ -106,29 +107,10 @@ async function onSlide(e: Event) {
       <span class="nl-row-gap__ev" />
       <span class="nl-row-gap__ev" />
     </div>
-  </div>
+  </SettingsCard>
 </template>
 
 <style scoped>
-.nl-row-gap {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.nl-row-gap__title {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.nl-row-gap__note {
-  margin: 0;
-  font-size: 12px;
-  color: var(--ink-muted);
-}
-
 .nl-row-gap__entry {
   display: flex;
   align-items: center;
@@ -149,7 +131,7 @@ async function onSlide(e: Event) {
 .nl-row-gap__slider {
   flex: 1;
   min-width: 0;
-  accent-color: var(--accent-text);
+  accent-color: var(--accent);
 }
 
 .nl-row-gap__options {

@@ -28,11 +28,26 @@ html[data-glass='solid'] { --glass-bg: 94%; --glass-bg-folder: 94%; --glass-bg-p
 .nl-backdrop { position: fixed; inset: 0; z-index: 0; width: 100%; height: 100%; pointer-events: none; }
 .nl-backdrop--contour { opacity: calc(var(--bgv, .5) * var(--contour-k)); }
 .nl-backdrop--marble { opacity: calc(var(--bgv, .3) * var(--marble-k)); }
+/* Larger than the window by its blur, which would let the edges fade otherwise. */
+.nl-backdrop--image {
+  inset: calc(var(--bg-blur, 0px) * -2);
+  width: calc(100% + var(--bg-blur, 0px) * 4);
+  height: calc(100% + var(--bg-blur, 0px) * 4);
+  object-fit: cover;
+  opacity: var(--bgv, .4);
+  filter: blur(var(--bg-blur, 0px));
+}
 .fx-spot .nl-backdrop--contour {
   opacity: calc(var(--bgv, .5) * var(--contour-k) * 3);
   -webkit-mask-image: radial-gradient(circle 240px at var(--mx, 70%) var(--my, 30%), #000 0, rgba(0, 0, 0, .3) 100%);
   mask-image: radial-gradient(circle 240px at var(--mx, 70%) var(--my, 30%), #000 0, rgba(0, 0, 0, .3) 100%);
 }
+/* A picture can be of any colour, so the text of the book never stands right on it. */
+[data-bg="image"] :is(.mt-field.is-prose, .nl-write__head, .nl-preview) {
+  --under: color-mix(in srgb, var(--surface-1) 82%, transparent);
+  background: var(--under);
+}
+[data-bg="image"] .nl-preview { box-shadow: 0 0 0 24px var(--under); }
 /* The shell sits above the layer; its main area lets the layer show through. */
 .nl-shell { position: relative; z-index: 1; }
 [data-bg]:not([data-bg="none"]) .nl-shell,

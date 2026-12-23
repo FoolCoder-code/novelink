@@ -50,11 +50,17 @@ describe('MarqueeText', () => {
     expect((await mountRunning(true)).classes()).not.toContain('nl-mq--run')
   })
 
-  it('returns to the start as soon as run turns off, mid-scroll or not', async () => {
+  it('returns to the start as soon as run turns off, mid-scroll or not, and then shows its ellipsis again', async () => {
+    vi.useFakeTimers()
     measure(200, 120)
     const w = await mountRunning(true)
     await w.setProps({ run: false })
     expect(w.classes()).not.toContain('nl-mq--run')
+    expect(w.classes()).toContain('nl-mq--slides')
+    vi.advanceTimersByTime(300)
+    await nextTick()
+    expect(w.classes()).not.toContain('nl-mq--slides')
+    vi.useRealTimers()
   })
 
   it('takes at least 0.8s and about 45px a second', () => {

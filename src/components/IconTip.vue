@@ -4,7 +4,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 /**
  * One shared tip for every icon-only control. A button, link or radio with an `aria-label` and no visible text
  * shows that label after 350ms of hover or keyboard focus. An element with `data-tip-clipped` shows its text
- * (or the attribute's value) only while it is cut off. Anything inside a HoverTip keeps its own tip.
+ * (or the attribute's value) only while it is cut off. Anything inside a HoverTip or an InfoTip keeps its own tip.
  */
 const DELAY_MS = 350
 const GAP = 6
@@ -21,12 +21,13 @@ let current: HTMLElement | null = null
 function candidate(node: EventTarget | null): { el: HTMLElement; text: string } | null {
   const start = node instanceof Element ? node : null
   const el = start?.closest<HTMLElement>('[data-tip-clipped], button[aria-label], a[aria-label], [role="radio"][aria-label]')
-  if (!el || el.closest('.nl-hovertip')) return null
+  if (!el || el.closest('.nl-hovertip, .info-tip')) return null
   if (el.dataset.tipClipped !== undefined) {
     const own = el.dataset.tipClipped || el.textContent?.trim() || ''
     return own && el.scrollWidth > el.clientWidth ? { el, text: own } : null
   }
-  if ((el.textContent ?? '').trim() !== '') return null
+  // `innerText` leaves out a label that a narrow page hides. The test DOM does not have it.
+  if ((el.innerText ?? el.textContent ?? '').trim() !== '') return null
   const label = el.getAttribute('aria-label')
   return label ? { el, text: label } : null
 }

@@ -57,7 +57,7 @@ describe('StatusBar', () => {
     vi.setSystemTime(new Date(2026, 9, 17, 14, 32))
     await recordSaved(Promise.resolve())
     const w = mount(StatusBar, { props: { saved: true } })
-    expect(w.get('[role="status"]').text()).toBe('已儲存 Saved · 14:32')
+    expect(w.get('[role="status"]').text()).toBe('已儲存 Saved 14:32')
     expect(w.get('time').text()).toBe('14:32')
   })
 

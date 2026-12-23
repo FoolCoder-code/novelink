@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -30,218 +28,124 @@ async function mountView(query = '') {
   return { wrapper, router }
 }
 
-const tabs = (w: Awaited<ReturnType<typeof mountView>>['wrapper']) => w.findAll('.nl-settings__tab')
-const selectedText = (w: Awaited<ReturnType<typeof mountView>>['wrapper']) =>
-  w.get('.nl-settings__tab[aria-selected="true"]').text()
+type View = Awaited<ReturnType<typeof mountView>>['wrapper']
+const pages = (w: View) => w.findAll('.nl-settings-nav a')
+const branches = (w: View) => w.findAll('.nl-settings-nav button')
+const open = (w: View) => w.findAll('.nl-settings-page').filter((page) => page.isVisible()).map((page) => page.attributes('id'))
+const current = (w: View) => w.findAll('.nl-settings-nav [aria-current]').map((row) => row.text())
+const zh = (text: string) => text.split(' ')[0]
 
-describe('GlobalSettingsView tabs', () => {
-  it('renders the heading and nine bilingual tabs', async () => {
+describe('GlobalSettingsView tree', () => {
+  it('goes from what everyone needs to what few need, in branches and pages', async () => {
     const { wrapper } = await mountView()
-    expect(wrapper.get('h1').text()).toBe('全域設定 Global settings')
-    expect(tabs(wrapper).map((t) => t.text())).toEqual(['一般 General', '外觀 Appearance', '編輯器 Editor', '欄位預設 Slot presets', '快捷鍵 Keybinds', '檔案與更新 Files & updates', '開發 Developer', '關於 About', 'AI'])
-    expect(wrapper.get('[role="tablist"]').attributes('aria-label')).toBe('全域設定分頁 Global settings tabs')
+    const top = wrapper.findAll('nav > ul > li').map((li) => [zh(li.get('.nl-item').text()), li.findAll('.nl-settings-nav--in a').map((a) => zh(a.text()))])
+    expect(top).toEqual([
+      ['一般', ['檔案位置', '更新']],
+      ['外觀', ['介面', '主題與背景', '文字大小']],
+      ['寫作', ['編輯器', '字數', '版本歷程']],
+      ['設定庫', ['條目', '欄位預設']],
+      ['時間軸', []],
+      ['關係圖', []],
+      ['快捷鍵', []],
+      ['AI', ['Advisor', 'MCP']],
+      ['進階', []],
+      ['關於', []],
+    ])
   })
 
-  it('selects General by default and shows only its panel', async () => {
-    const { wrapper } = await mountView()
-    expect(selectedText(wrapper)).toBe('一般 General')
-    expect(tabs(wrapper)[0]!.attributes('tabindex')).toBe('0')
-    expect(tabs(wrapper)[1]!.attributes('tabindex')).toBe('-1')
-    const panels = wrapper.findAll('.nl-settings__main > [role="tabpanel"]')
-    expect(panels).toHaveLength(9)
-    panels.forEach((panel, index) => expect(panel.isVisible()).toBe(index === 0))
-  })
-
-  it('links every tab to its panel and every panel back to its tab', async () => {
-    const { wrapper } = await mountView()
-    for (const key of ['general', 'appearance', 'editor', 'presets', 'keybinds', 'files', 'developer', 'about', 'ai']) {
-      expect(wrapper.get(`#settings-tab-${key}`).attributes('aria-controls')).toBe(`settings-panel-${key}`)
-      expect(wrapper.get(`#settings-panel-${key}`).attributes('aria-labelledby')).toBe(`settings-tab-${key}`)
+  it('opens 介面 by default and for an unknown name, and the named one otherwise', async () => {
+    for (const [query, id, name] of [['', 'interface', '介面 Interface'], ['?tab=nope', 'interface', '介面 Interface'], ['?tab=history', 'history', '版本歷程 Version history']]) {
+      const { wrapper } = await mountView(query)
+      expect(open(wrapper)).toEqual([`settings-page-${id}`])
+      expect(current(wrapper)).toEqual([name])
+      expect(wrapper.get('h1').text()).toBe(`全域設定 Global settings · ${name}`)
+      wrapper.unmount()
     }
   })
 
-  it('switches panel and route query when a tab is clicked', async () => {
+  it('has a page with at least one card behind every entry, in the same order', async () => {
+    const { wrapper } = await mountView()
+    const ids = pages(wrapper).map((a) => `settings-page-${new URL(a.attributes('href')!, 'http://x').searchParams.get('tab')}`)
+    expect(wrapper.findAll('.nl-settings-page').map((page) => page.attributes('id'))).toEqual(ids)
+    for (const page of wrapper.findAll('.nl-settings-page')) expect(page.findAll('.nl-settings-card').length).toBeGreaterThan(0)
+  })
+
+  it('switches the page and the route on a click', async () => {
     const { wrapper, router } = await mountView()
-    await tabs(wrapper)[1]!.trigger('click')
+    await pages(wrapper).find((a) => a.text().startsWith('文字大小'))!.trigger('click')
     await flushPromises()
-    expect(selectedText(wrapper)).toBe('外觀 Appearance')
-    expect(router.currentRoute.value.query.tab).toBe('appearance')
-    expect(wrapper.get('#settings-panel-appearance').isVisible()).toBe(true)
-    expect(wrapper.get('#settings-panel-general').isVisible()).toBe(false)
+    expect(router.currentRoute.value.query.tab).toBe('text')
+    expect(open(wrapper)).toEqual(['settings-page-text'])
   })
 
-  it('restores the tab named in the route query and falls back to General for unknown names', async () => {
-    expect(selectedText((await mountView('?tab=developer')).wrapper)).toBe('開發 Developer')
-    expect(selectedText((await mountView('?tab=nope')).wrapper)).toBe('一般 General')
-  })
-
-  it('moves with arrow keys, wrapping at the ends, and moves focus with the selection', async () => {
+  it('folds a branch without leaving the page, and marks it while it hides the open page', async () => {
     const { wrapper } = await mountView()
-    await tabs(wrapper)[0]!.trigger('keydown', { key: 'ArrowRight' })
-    await flushPromises()
-    expect(selectedText(wrapper)).toBe('外觀 Appearance')
-    expect(document.activeElement).toBe(tabs(wrapper)[1]!.element)
-    await tabs(wrapper)[1]!.trigger('keydown', { key: 'ArrowLeft' })
-    await flushPromises()
-    expect(selectedText(wrapper)).toBe('一般 General')
-    await tabs(wrapper)[0]!.trigger('keydown', { key: 'ArrowLeft' })
-    await flushPromises()
-    expect(selectedText(wrapper)).toBe('AI')
-    expect(document.activeElement).toBe(tabs(wrapper)[8]!.element)
-    await tabs(wrapper)[8]!.trigger('keydown', { key: 'ArrowRight' })
-    await flushPromises()
-    expect(selectedText(wrapper)).toBe('一般 General')
+    const appearance = branches(wrapper)[1]!
+    expect(appearance.attributes('aria-expanded')).toBe('true')
+    await appearance.trigger('click')
+    expect(appearance.attributes('aria-expanded')).toBe('false')
+    expect(pages(wrapper).some((a) => a.text().startsWith('介面'))).toBe(false)
+    expect(current(wrapper)).toEqual(['外觀 Appearance'])
+    expect(open(wrapper)).toEqual(['settings-page-interface'])
+    await appearance.trigger('click')
+    expect(current(wrapper)).toEqual(['介面 Interface'])
   })
 
-  it('jumps to the first and last tab with Home and End', async () => {
-    const { wrapper } = await mountView()
-    await tabs(wrapper)[0]!.trigger('keydown', { key: 'End' })
+  it('keeps a half-filled form while another page is open', async () => {
+    const { wrapper, router } = await mountView('?tab=presets')
+    await wrapper.get('#settings-page-presets input[type="text"]').setValue('年齡')
+    await router.replace('/settings/global?tab=about')
+    await router.replace('/settings/global?tab=presets')
     await flushPromises()
-    expect(selectedText(wrapper)).toBe('AI')
-    await tabs(wrapper)[2]!.trigger('keydown', { key: 'Home' })
-    await flushPromises()
-    expect(selectedText(wrapper)).toBe('一般 General')
-  })
-
-  it('ignores other keys', async () => {
-    const { wrapper } = await mountView()
-    await tabs(wrapper)[0]!.trigger('keydown', { key: 'a' })
-    await flushPromises()
-    expect(selectedText(wrapper)).toBe('一般 General')
+    expect(wrapper.get<HTMLInputElement>('#settings-page-presets input[type="text"]').element.value).toBe('年齡')
   })
 
   it('renders one primary button, the Slot presets save', async () => {
     const { wrapper } = await mountView()
-    const primary = wrapper.findAll('.nl-btn--primary')
-    expect(primary).toHaveLength(1)
-    expect(wrapper.get('#settings-panel-presets').find('.nl-btn--primary').exists()).toBe(true)
+    expect(wrapper.findAll('.nl-btn--primary')).toHaveLength(1)
+    expect(wrapper.get('#settings-page-presets').find('.nl-btn--primary').exists()).toBe(true)
   })
 })
 
-describe('GlobalSettingsView tab contents', () => {
-  it('General holds the layout, entry default and default locations', async () => {
+describe('GlobalSettingsView pages', () => {
+  it('puts each setting where its name says', async () => {
     const { wrapper } = await mountView()
-    const general = wrapper.get('#settings-panel-general')
-    expect(general.find('#inspector-persistent').exists()).toBe(true)
-    expect(general.find('#handle-sync-default').exists()).toBe(true)
-    expect(general.find('#default-project-folder').exists()).toBe(true)
-    expect(general.find('[role="radiogroup"]').exists()).toBe(false)
+    const homes: Record<string, string[]> = {
+      interface: ['#language-primary', '#date-format', '#inspector-persistent', '#status-flash-gradual'],
+      locations: ['#default-project-folder'],
+      updates: ['#updates-auto-check'],
+      theme: ['[aria-labelledby="settings-theme"] [role="radio"]', '#bg-animate'],
+      text: ['#settings-font-size', '#settings-editor-font-size'],
+      editor: ['#settings-mention-style', '#editor-line-height'],
+      words: ['#count-letters'],
+      history: ['#snapshot-retention'],
+      entries: ['#handle-sync-default'],
+      timeline: ['#settings-row-gap', '#settings-fold'],
+      graph: ['#graph-performance'],
+      keybinds: ['.nl-keybind__row'],
+    }
+    for (const [id, inside] of Object.entries(homes)) for (const selector of inside) expect(wrapper.get(`#settings-page-${id}`).find(selector).exists(), `${id} ${selector}`).toBe(true)
   })
 
-  it('Appearance holds the theme and language switches', async () => {
-    const { wrapper } = await mountView('?tab=appearance')
-    const appearance = wrapper.get('#settings-panel-appearance')
-    expect(appearance.findAll('[role="radiogroup"]').length).toBeGreaterThanOrEqual(1)
-    expect(appearance.find('#inspector-persistent').exists()).toBe(false)
-  })
-
-  it('Appearance ends with a timeline card that holds the event row gap', async () => {
-    const { wrapper } = await mountView('?tab=appearance')
-    const card = wrapper.get('#settings-panel-appearance section[aria-labelledby="settings-timeline"]')
-    expect(card.get('#settings-timeline').text()).toBe('時間軸 Timeline')
-    expect(card.findAll('[role="radio"]')).toHaveLength(4)
-  })
-
-  it('splits Appearance into subpages, one visible at a time, in a tree under the tab', async () => {
-    const { wrapper } = await mountView('?tab=appearance')
-    const subs = wrapper.findAll('.nl-settings__sub')
-    expect(subs.map((sub) => sub.text())).toHaveLength(5)
-    expect(subs[0]!.attributes('aria-current')).toBe('page')
-    expect(wrapper.get('#settings-timeline').isVisible()).toBe(false)
-
-    await subs[3]!.trigger('click')
-    await flushPromises()
-    expect(wrapper.findAll('.nl-settings__sub')[3]!.attributes('aria-current')).toBe('page')
-    expect(wrapper.get('#settings-timeline').isVisible()).toBe(true)
-  })
-
-  it('shows the Appearance title once, in the tab', async () => {
-    const { wrapper } = await mountView('?tab=appearance')
-    const appearance = wrapper.get('#settings-panel-appearance')
-    const titles = appearance.findAll('*').filter((el) => el.text() === '外觀 Appearance')
-    expect(titles.map((el) => el.classes())).toEqual([['nl-appearance__sr']])
-    const named = wrapper.get('#settings-panel-appearance [role="radiogroup"]').attributes('aria-labelledby')
-    expect(wrapper.get(`[id="${named}"]`).text()).toBe('外觀 Appearance')
-  })
-
-  it('Developer shows the log path with a copy button', async () => {
-    const { wrapper } = await mountView('?tab=developer')
-    expect(wrapper.get('#settings-panel-developer').text()).toContain('novelink.log')
-  })
-
-  it('Editor holds the new-project defaults, each with a not-active note', async () => {
-    const { wrapper } = await mountView('?tab=editor')
-    const editor = wrapper.get('#settings-panel-editor')
-    expect(editor.find('#editor-line-height').exists()).toBe(true)
-    expect(editor.find('#editor-paragraph-indent').exists()).toBe(true)
-    expect(editor.find('#editor-autosave').exists()).toBe(true)
-    expect(editor.find('#editor-spellcheck').exists()).toBe(true)
-    expect(editor.find('#editor-spell-language').exists()).toBe(true)
-    expect(editor.text()).toContain('尚未啟用 Not active yet')
-  })
-
-  it('Files & updates holds the auto-check switch', async () => {
-    const { wrapper } = await mountView('?tab=files')
-    expect(selectedText(wrapper)).toBe('檔案與更新 Files & updates')
-    expect(wrapper.find('#settings-panel-files #updates-auto-check').exists()).toBe(true)
-  })
-
-  it('General holds the date format with a not-active note', async () => {
+  it('tags what is saved but has no effect yet', async () => {
     const { wrapper } = await mountView()
-    const general = wrapper.get('#settings-panel-general')
-    expect(general.find('#date-format').exists()).toBe(true)
-    expect(general.text()).toContain('尚未啟用 Not active yet')
+    const off = wrapper.findAll('.nl-settings-card__off').map((tag) => tag.element.closest('section')!.getAttribute('aria-labelledby'))
+    expect(off).toEqual(['settings-date-format', 'settings-editor-defaults', 'settings-ai-advisor', 'settings-ai-mcp'])
   })
 
-  it('About names the app and says the version is not wired', async () => {
-    const { wrapper } = await mountView('?tab=about')
-    expect(selectedText(wrapper)).toBe('關於 About')
-    expect(wrapper.get('#settings-panel-about').text()).toContain('NOVELINK')
+  it('has no key or endpoint field on the AI pages', async () => {
+    const { wrapper } = await mountView()
+    for (const id of ['advisor', 'mcp']) expect(wrapper.get(`#settings-page-${id}`).findAll('input, select, textarea')).toHaveLength(0)
   })
 
-  it('AI holds the Advisor and MCP shells and no key or endpoint field', async () => {
-    const { wrapper } = await mountView('?tab=ai')
-    const ai = wrapper.get('#settings-panel-ai')
-    expect(ai.findAll('[role="tab"]').map((t) => t.text())).toEqual(['Advisor', 'MCP'])
-    expect(ai.findAll('input, select, textarea')).toHaveLength(0)
-    expect(ai.text()).toContain('尚未啟用 Not active yet')
-  })
-})
-
-describe('GlobalSettingsView slot presets tab', () => {
-  it('sits after Editor and opens from the tab query', async () => {
-    const { wrapper } = await mountView('?tab=presets')
-    expect(selectedText(wrapper)).toBe('欄位預設 Slot presets')
-    expect(wrapper.get('#settings-panel-presets').isVisible()).toBe(true)
-    expect(wrapper.get('#settings-panel-presets').text()).toContain('新增欄位預設')
-  })
-})
-
-describe('GlobalSettingsView keybinds tab', () => {
-  it('shows the link picker keybind card in the Keybinds tab', async () => {
-    const { wrapper } = await mountView('?tab=keybinds')
-    expect(selectedText(wrapper)).toBe('快捷鍵 Keybinds')
-    expect(wrapper.get('#settings-panel-keybinds').isVisible()).toBe(true)
-    expect(wrapper.get('#settings-panel-keybinds').text()).toContain('連結選單 Link picker')
+  it('shows the log path under Advanced', async () => {
+    const { wrapper } = await mountView('?tab=advanced')
+    expect(wrapper.get('#settings-page-advanced').text()).toContain('novelink.log')
   })
 
   it('shows the timeline create-drag keybind with its Shift default', async () => {
     const { wrapper } = await mountView('?tab=keybinds')
-    const row = wrapper.get('#settings-panel-keybinds').findAll('.nl-keybind__row').find((r) => r.text().includes('時間軸建立'))
+    const row = wrapper.get('#settings-page-keybinds').findAll('.nl-keybind__row').find((r) => r.text().includes('時間軸建立'))
     expect(row?.text()).toContain('Shift')
   })
 })
-
-describe('GlobalSettingsView fit', () => {
-  it('keeps the vertical nav at a fixed width and lets the main column scroll', () => {
-    expect(readRule('.nl-settings__aside')).toMatch(/width:\s*220px/)
-    expect(readRule('.nl-settings__main')).toMatch(/min-width:\s*0/)
-    expect(readRule('.nl-settings__main')).toMatch(/overflow:\s*auto/)
-  })
-})
-
-function readRule(selector: string): string {
-  const css = readFileSync(resolve(process.cwd(), 'src/views/GlobalSettingsView.vue'), 'utf8')
-  const start = css.indexOf(`${selector} {`)
-  return start < 0 ? '' : css.slice(start, css.indexOf('}', start))
-}

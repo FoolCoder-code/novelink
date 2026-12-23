@@ -177,8 +177,5 @@ async function add() {
 .tel__add { display: grid; gap: var(--space-2); }
 .tel__label { font-size: 12px; color: var(--ink-muted); }
 .tel__candidates { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
-.tel__candidates :deep(.nl-item) { width: 100%; background: transparent; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
-.tel__candidates :deep(.nl-item:hover) { background: var(--surface-1); }
-.tel__candidates :deep(.nl-item[aria-selected='true']) { background: var(--accent-tint); }
 .tel__side { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 </style>

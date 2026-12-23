@@ -6,20 +6,12 @@ import { logError, logInfo } from '@/log'
 
 export type ToastKind = 'error' | 'info' | 'success'
 
-/** Two buttons under an asked message. Cancel and Escape only clear it. */
-export interface ToastAction {
-  confirmLabel: string
-  cancelLabel: string
-  onConfirm: () => void | Promise<void>
-}
-
 export interface ToastMessage {
   id: number
   text: string
   kind: ToastKind
   /** Epoch milliseconds when the message was pushed. */
   at: number
-  action?: ToastAction
 }
 
 /** Read at call time so the fallback follows the saved language. */
@@ -38,11 +30,6 @@ export const useToastStore = defineStore('toast', () => {
     else logInfo(text)
   }
 
-  /** Asks for one confirmation at the status bar. The next message replaces it. */
-  function ask(text: string, action: ToastAction) {
-    current.value = { id: next++, text, kind: 'info', at: Date.now(), action }
-  }
-
   function pushError(error: unknown, fallback = genericError()) {
     push(isIpcError(error) && error.message ? error.message : fallback, 'error')
   }
@@ -51,5 +38,5 @@ export const useToastStore = defineStore('toast', () => {
     current.value = null
   }
 
-  return { current, push, ask, pushError, clear }
+  return { current, push, pushError, clear }
 })

@@ -27,8 +27,6 @@ const STEP = 32
 const HEIGHT = 120
 // A missing front folder also shows where the project was and what to do, so it is taller.
 const HEIGHT_MISSING = 156
-const TAB_STEP = 112
-const TAB_INSET = 16
 
 // Last item is the front. The first project in the list (the most recent) starts at the front,
 // and a changed list order (a new sort, a project just opened) starts over from there.
@@ -44,10 +42,9 @@ watch(
 const folders = computed(() => {
   const byId = new Map(props.projects.map((p) => [p.id, p]))
   const list = order.value.map((id) => byId.get(id)!).filter(Boolean)
-  let back = 0
   return list.map((project, i) => {
     const front = i === list.length - 1
-    return { project, front, height: front && project.missing ? HEIGHT_MISSING : HEIGHT, top: i * STEP, left: TAB_INSET + (front ? 0 : back++ * TAB_STEP) }
+    return { project, front, height: front && project.missing ? HEIGHT_MISSING : HEIGHT, top: i * STEP }
   })
 })
 const stackHeight = computed(() => {
@@ -84,7 +81,7 @@ function bringForward(id: string) {
       @focusin="hovered = f.project.id"
       @focusout="hovered = null"
     >
-      <span class="pfs__tab nl-folder-tab" :style="{ left: `${f.left}px` }" aria-hidden="true">
+      <span class="pfs__tab nl-folder-tab" aria-hidden="true">
         <StatusDot :status="statusOf(f.project)" />
         <MarqueeText :run="hovered === f.project.id">{{ f.project.name }}</MarqueeText>
       </span>
@@ -106,9 +103,10 @@ function bringForward(id: string) {
           <span class="pfs__line">{{ statusText(statusOf(f.project), label) }} · {{ formatLastOpened(f.project.lastOpened) }}</span>
         </div>
         <div class="pfs__acts">
-          <template v-if="f.project.missing">
-            <button type="button" class="nl-btn nl-btn--secondary nl-btn--sm" @click="emit('locate', f.project)">{{ label('重新定位', 'Locate') }}</button>
-          </template>
+          <button v-if="f.project.missing" type="button" class="nl-btn nl-btn--secondary nl-btn--sm" @click="emit('locate', f.project)">{{ label('重新定位', 'Locate') }}</button>
+          <button v-else type="button" class="nl-btn nl-btn--secondary nl-btn--sm" :aria-label="label(`開啟 ${f.project.name}`, `Open ${f.project.name}`)" @click="emit('open', f.project)">
+            {{ label('開啟專案', 'Open project') }}
+          </button>
           <button type="button" class="nl-btn nl-btn--secondary nl-btn--sm" @click="emit('toggleArchive', f.project)">
             {{ f.project.archived ? label('還原', 'Restore') : label('封存', 'Archive') }}
           </button>
@@ -158,13 +156,14 @@ function bringForward(id: string) {
 .pfs__tab {
   position: absolute;
   top: 0;
-  width: 104px;
+  left: 16px;
+  max-width: 240px;
   margin: 0;
   padding: 0 10px;
   overflow: hidden;
   font-size: 12px;
   font-weight: 500;
-  transition: transform 220ms ease-out, opacity 160ms ease-out, left 220ms ease-out;
+  transition: transform 220ms ease-out, opacity 160ms ease-out;
 }
 
 .pfs__tab > .nl-mq {

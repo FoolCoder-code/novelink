@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { projectSettingsNav } from './projectSettingsNav'
 import { computed, ref } from 'vue'
 import CalendarSettings from '@/components/settings/calendar/CalendarSettings.vue'
 import SettingsLayout from '@/components/settings/SettingsLayout.vue'
@@ -18,19 +19,11 @@ const navTitle = computed(() => (isProject.value ? label('專案設定', 'Projec
 const title = computed(() =>
   isProject.value ? label('專案設定 · 曆法', 'Project settings · Calendar') : label('群組設定 · 曆法', 'Group settings · Calendar'),
 )
-const items = computed(() =>
-  isProject.value
-    ? [
-        { id: 'calendar', to: '/settings/project', label: label('曆法', 'Calendar') },
-        { id: 'metadata', to: '/settings/project/metadata', label: label('中繼資料', 'Metadata') },
-        { id: 'general', to: '/settings/project/general', label: label('一般', 'General') },
-      ]
-    : groupSettingsNav(label),
-)
+const items = computed(() => (isProject.value ? projectSettingsNav(label) : groupSettingsNav(label)))
 </script>
 
 <template>
-  <SettingsLayout :nav-title="navTitle" :title="title" :items="items">
+  <SettingsLayout :nav-title="navTitle" :title="title" :items="items" current="calendar" wide>
     <template #actions>
       <button type="button" class="nl-btn nl-btn--secondary" :disabled="!dirty || saving" @click="section?.revert()">
         {{ label('還原', 'Revert') }}

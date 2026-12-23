@@ -21,23 +21,20 @@ describe('ThemeSwitch', () => {
     const w = mount(ThemeSwitch)
     const labels = radios(w).map((r) => r.text())
     expect(labels).toEqual(['淺色 Light', '深色 Dark', '跟隨系統 System'])
-    expect(w.get('[role="radiogroup"]').attributes('aria-labelledby')).toBe('settings-appearance')
-    expect(radios(w)[0]!.attributes('aria-checked')).toBe('true')
-    expect(radios(w)[1]!.attributes('aria-checked')).toBe('false')
+    expect(w.get('[role="radiogroup"]').attributes('aria-labelledby')).toBe('settings-theme')
+    expect(radios(w)[0]!.attributes('aria-checked')).toBe('false')
+    expect(radios(w)[1]!.attributes('aria-checked')).toBe('true')
     expect(w.find('.nl-btn--primary').exists()).toBe(false)
   })
 
-  it('names the group with a visually hidden heading instead of a visible one', () => {
-    const w = mount(ThemeSwitch)
-    expect(w.find('.nl-appearance__heading').exists()).toBe(false)
-    const heading = w.get('#settings-appearance')
-    expect(heading.classes()).toContain('nl-appearance__sr')
-    expect(heading.text()).toBe('外觀 Appearance')
+  it('sits in a card with a title of its own', () => {
+    expect(mount(ThemeSwitch).get('#settings-theme').text()).toBe('主題 Theme')
   })
 
   it('selecting an option changes the store and <html> immediately', async () => {
     const w = mount(ThemeSwitch)
     const theme = useThemeStore()
+    await radios(w)[0]!.trigger('click')
     await radios(w)[1]!.trigger('click')
     expect(theme.choice).toBe('dark')
     expect(document.documentElement.dataset.theme).toBe('dark')

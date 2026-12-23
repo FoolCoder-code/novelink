@@ -142,16 +142,14 @@ export async function runSmoke({ driverUrl, application, outDir, log = console.l
 
     await check('global settings tabs switch', async () => {
       await go(SETTINGS_TABS)
-      const tabs = await session.findAll('[role="tab"]')
-      assert(tabs.length > 1, `only ${tabs.length} tab(s)`)
+      const tabs = await session.findAll('.nl-settings-nav a')
+      assert(tabs.length > 1, `only ${tabs.length} page(s)`)
       for (const tab of tabs) {
         await session.click(tab)
-        const selected = await session.execute(
-          "return [...document.querySelectorAll('[role=\"tab\"]')].some((t) => t.getAttribute('aria-selected') === 'true')",
-        )
-        assert(selected, 'no tab selected after click')
+        const shown = await session.execute("return document.querySelectorAll('.nl-settings-nav [aria-current=\"page\"]').length")
+        assert(shown === 1, `${shown} pages marked as open after a click`)
       }
-      return { detail: `${tabs.length} tabs`, screenshot: await shoot('settings-global') }
+      return { detail: `${tabs.length} pages`, screenshot: await shoot('settings-global') }
     })
 
     await page('overview', 'overview')

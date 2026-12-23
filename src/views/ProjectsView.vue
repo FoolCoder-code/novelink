@@ -193,8 +193,10 @@ async function deleteGroup(group: GroupRecord) {
   if (confirmed) await registry.deleteGroup(group.id)
 }
 
-async function onCreated() {
+async function onCreated(kind: 'project' | 'group') {
   dialogOpen.value = false
+  // A new project is there to be written in. A group is there to be chosen by projects.
+  if (kind === 'project') return void (await router.push('/overview'))
   await registry.load()
   reportRegistryError()
 }

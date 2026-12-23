@@ -27,6 +27,17 @@ describe('ItemRow', () => {
     expect(row.attributes('aria-describedby')).toBe(w.get('[role="tooltip"]').attributes('id'))
   })
 
+  it('leaves the tab order to a list that keeps one stop', () => {
+    expect(mount(ItemRow, { props: { name: 'a' }, attrs: { tabindex: -1 } }).get('.nl-item').attributes('tabindex')).toBe('-1')
+  })
+
+  it('takes a field in place of the name and gives out its own element', () => {
+    const w = mount(ItemRow, { props: { name: 'a', end: '3' }, slots: { name: '<input />' } })
+    expect(w.find('.nl-item__name').exists()).toBe(false)
+    expect(w.find('.nl-item input').exists()).toBe(true)
+    expect((w.vm as unknown as { row: HTMLElement }).row).toBe(w.get('.nl-item').element)
+  })
+
   it('takes a leading mark', () => {
     const w = mount(ItemRow, { props: { name: 'a' }, slots: { leading: '<i class="mark" />' } })
     expect(w.find('.mark').exists()).toBe(true)

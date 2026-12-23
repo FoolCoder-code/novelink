@@ -48,11 +48,11 @@ onMounted(async () => {
 </script>
 
 <template>
-  <SettingsLayout :nav-title="navTitle" :title="title" :items="items">
+  <SettingsLayout :nav-title="navTitle" :title="title" :items="items" current="members">
     <SettingsCard
       heading-id="group-members-title"
       :title="label('成員專案', 'Members')"
-      :subtitle="label('加入群組的專案。加入與移出由專案端管理', 'Projects in this group. Projects join and leave from their own side')"
+      :info="label('加入群組的專案。加入與移出由專案端管理', 'Projects in this group. Projects join and leave from their own side')"
     >
       <ViewBar :sort-options="sortOptions" :sort="sort" @update:sort="sort = $event" />
 

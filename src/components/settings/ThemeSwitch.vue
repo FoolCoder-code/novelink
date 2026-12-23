@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingsCard from '@/components/settings/SettingsCard.vue'
 import { computed, nextTick, ref } from 'vue'
 import { useLabel } from '@/i18n/label'
 import { type ThemeChoice, useThemeStore } from '@/stores/theme'
@@ -31,9 +32,8 @@ function onKeydown(e: KeyboardEvent, index: number) {
 </script>
 
 <template>
-  <section class="nl-appearance" aria-labelledby="settings-appearance">
-    <h2 id="settings-appearance" class="nl-appearance__sr">{{ label('外觀', 'Appearance') }}</h2>
-    <div ref="group" class="nl-seg" role="radiogroup" aria-labelledby="settings-appearance">
+  <SettingsCard heading-id="settings-theme" :title="label('主題', 'Theme')">
+    <div ref="group" class="nl-seg" role="radiogroup" aria-labelledby="settings-theme">
       <button
         v-for="(option, index) in options"
         :key="option.value"
@@ -48,27 +48,5 @@ function onKeydown(e: KeyboardEvent, index: number) {
         {{ option.label }}
       </button>
     </div>
-  </section>
+  </SettingsCard>
 </template>
-
-<style scoped>
-.nl-appearance {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-/* The tab already shows the title; this heading only names the group for screen readers. */
-.nl-appearance__sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
-.nl-appearance .nl-seg {
-  align-self: flex-start;
-}
-</style>

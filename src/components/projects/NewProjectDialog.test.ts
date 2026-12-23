@@ -302,12 +302,12 @@ async function readyForm(props: Partial<Props> = {}) {
 }
 
 describe('NewProjectDialog submit', () => {
-  it('creates a blank project without opening it, then toasts and emits created', async () => {
+  it('creates a blank project and opens it, then toasts and emits created', async () => {
     const { wrapper, session, toast } = await readyForm()
     const spy = vi.spyOn(session, 'createProject').mockResolvedValue(true)
     await wrapper.find('form').trigger('submit')
     await flushPromises()
-    expect(spy).toHaveBeenCalledWith('/home/me/Novelink/My Novel', 'My Novel', null, 'blank', false)
+    expect(spy).toHaveBeenCalledWith('/home/me/Novelink/My Novel', 'My Novel', null, 'blank')
     expect(toast.current).toMatchObject({ text: '已建立專案「My Novel」 Created project "My Novel"', kind: 'success' })
     expect(wrapper.emitted('created')).toEqual([['project']])
   })
@@ -320,7 +320,7 @@ describe('NewProjectDialog submit', () => {
     const spy = vi.spyOn(session, 'createProject').mockResolvedValue(true)
     await wrapper.findAll('.nl-newproj__card')[index].trigger('click')
     await wrapper.find('form').trigger('submit')
-    expect(spy).toHaveBeenCalledWith('/home/me/Novelink/My Novel', 'My Novel', null, template, false)
+    expect(spy).toHaveBeenCalledWith('/home/me/Novelink/My Novel', 'My Novel', null, template)
   })
 
   it('passes the selected group path and trims the name', async () => {
@@ -330,7 +330,7 @@ describe('NewProjectDialog submit', () => {
     await wrapper.find('#np-name').setValue('  My Novel  ')
     await wrapper.find('#np-group').setValue('g1')
     await wrapper.find('form').trigger('submit')
-    expect(spy).toHaveBeenCalledWith('/home/me/Novelink/My Novel', 'My Novel', '/home/me/World', 'blank', false)
+    expect(spy).toHaveBeenCalledWith('/home/me/Novelink/My Novel', 'My Novel', '/home/me/World', 'blank')
   })
 
   it('creates a group without opening it in group mode', async () => {

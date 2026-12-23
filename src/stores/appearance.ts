@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { reactive, watch } from 'vue'
 
-export const BG_MODES = ['none', 'grain', 'contour', 'marble'] as const
+export const BG_MODES = ['none', 'grain', 'contour', 'marble', 'image'] as const
 export type BgMode = (typeof BG_MODES)[number]
 export type DensityMode = Exclude<BgMode, 'none'>
 
@@ -9,6 +9,7 @@ export type DensityMode = Exclude<BgMode, 'none'>
 export const GLASS_LEVELS = ['clear', 'mid', 'solid'] as const
 export type GlassLevel = (typeof GLASS_LEVELS)[number]
 
+export const IMAGE_BLUR = { min: 0, max: 40 } as const
 export const GRAIN_PX = { min: 2, max: 6 } as const
 
 export interface Appearance {
@@ -18,6 +19,8 @@ export interface Appearance {
   grainPx: number
   /** Marble light-against-dark spread, 0..100. */
   marbleContrast: number
+  /** Picture only: how far it is blurred, in px. */
+  imageBlur: number
   /** Contour only: lines glow around the pointer. */
   spotlight: boolean
   animate: boolean
@@ -30,7 +33,8 @@ export interface Appearance {
 
 export const DEFAULT_APPEARANCE: Appearance = {
   mode: 'grain',
-  density: { grain: 35, contour: 50, marble: 30 },
+  density: { grain: 35, contour: 50, marble: 30, image: 40 },
+  imageBlur: 4,
   grainPx: 3,
   marbleContrast: 40,
   spotlight: false,
@@ -68,8 +72,10 @@ export function parseAppearance(raw: string | null): Appearance {
       grain: clamp(density.grain, 0, 100, d.density.grain),
       contour: clamp(density.contour, 0, 100, d.density.contour),
       marble: clamp(density.marble, 0, 100, d.density.marble),
+      image: clamp(density.image, 0, 100, d.density.image),
     },
     grainPx: clamp(saved.grainPx, GRAIN_PX.min, GRAIN_PX.max, d.grainPx),
+    imageBlur: clamp(saved.imageBlur, IMAGE_BLUR.min, IMAGE_BLUR.max, d.imageBlur),
     marbleContrast: clamp(saved.marbleContrast, 0, 100, d.marbleContrast),
     spotlight: bool(saved.spotlight, d.spotlight),
     animate: bool(saved.animate, d.animate),
@@ -89,6 +95,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
     root.dataset.bg = state.mode
     const density = state.mode === 'none' ? 0 : state.density[state.mode]
     root.style.setProperty('--bgv', String(density / 100))
+    root.style.setProperty('--bg-blur', `${state.imageBlur}px`)
     root.dataset.glass = state.glassLevel
     root.classList.toggle('fx-spec', state.glassHighlight)
     root.classList.toggle('fx-shadow', state.layeredShadow)

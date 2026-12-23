@@ -1,9 +1,13 @@
 <script setup lang="ts">
+import SettingsCard from '@/components/settings/SettingsCard.vue'
 import { computed, nextTick, ref } from 'vue'
+import { pickPicture } from '@/api/dialog'
 import { useLabel } from '@/i18n/label'
-import { BG_MODES, type BgMode, GLASS_LEVELS, type GlassLevel, GRAIN_PX, useAppearanceStore } from '@/stores/appearance'
+import { useBackgroundImageStore } from '@/stores/backgroundImage'
+import { BG_MODES, type BgMode, GLASS_LEVELS, type GlassLevel, GRAIN_PX, IMAGE_BLUR, useAppearanceStore } from '@/stores/appearance'
 
 const appearance = useAppearanceStore()
+const image = useBackgroundImageStore()
 const s = appearance.state
 const label = useLabel()
 const group = ref<HTMLElement>()
@@ -13,6 +17,7 @@ const modeText = computed<Record<BgMode, string>>(() => ({
   grain: label('顆粒', 'Grain'),
   contour: label('等高線', 'Contour'),
   marble: label('大理石紋', 'Marble'),
+  image: label('圖片', 'Picture'),
 }))
 
 const glassText = computed<Record<GlassLevel, string>>(() => ({
@@ -40,6 +45,11 @@ async function onKeydown(event: KeyboardEvent, index: number) {
   group.value?.querySelectorAll<HTMLElement>('[role="radio"]')[next]?.focus()
 }
 
+async function choosePicture() {
+  const path = await pickPicture(label('選擇背景圖片', 'Choose a background picture'))
+  if (path !== null) await image.choose(path)
+}
+
 const glassGroup = ref<HTMLElement>()
 
 async function onGlassKey(event: KeyboardEvent, index: number) {
@@ -54,9 +64,11 @@ async function onGlassKey(event: KeyboardEvent, index: number) {
 </script>
 
 <template>
-  <section class="nl-bg" aria-labelledby="settings-background">
-    <h2 id="settings-background" class="nl-bg__title">{{ label('背景與玻璃', 'Background and glass') }}</h2>
-    <p class="nl-bg__note">{{ label('只影響畫面外觀；不會寫進專案', 'Changes only how the app looks. Nothing is written to a project') }}</p>
+  <SettingsCard
+    heading-id="settings-background"
+    :title="label('背景與玻璃', 'Background and glass')"
+    :info="label('只影響畫面外觀；不會寫進專案。圖片會複製一份到程式的資料夾', 'Changes only how the app looks. Nothing is written to a project. A picture is copied to the app folder')"
+  >
     <div ref="group" class="nl-seg nl-bg__modes" role="radiogroup" :aria-label="label('背景', 'Background')">
       <button
         v-for="(mode, index) in BG_MODES"
@@ -73,11 +85,22 @@ async function onGlassKey(event: KeyboardEvent, index: number) {
       </button>
     </div>
 
-    <template v-if="s.mode !== 'none'">
+    <div v-if="s.mode === 'image'" class="nl-bg__picture">
+      <img v-if="image.url" :src="image.url" class="nl-bg__thumb" :alt="label('目前的背景圖片', 'The background picture in use')" />
+      <button type="button" class="nl-btn nl-btn--secondary" @click="choosePicture">{{ image.url ? label('更換圖片', 'Change picture') : label('選擇圖片', 'Choose a picture') }}</button>
+      <button v-if="image.url" type="button" class="nl-btn nl-btn--ghost" @click="image.remove()">{{ label('移除', 'Remove') }}</button>
+    </div>
+
+    <template v-if="s.mode !== 'none' && (s.mode !== 'image' || image.url)">
       <label class="nl-bg__range">
-        <span>{{ label('濃度', 'Density') }}</span>
+        <span>{{ s.mode === 'image' ? label('不透明度', 'Opacity') : label('濃度', 'Density') }}</span>
         <output>{{ density }}%</output>
         <input v-model.number="density" type="range" min="0" max="100" step="1" />
+      </label>
+      <label v-if="s.mode === 'image'" class="nl-bg__range">
+        <span>{{ label('模糊度', 'Blur') }}</span>
+        <output>{{ s.imageBlur }}px</output>
+        <input v-model.number="s.imageBlur" type="range" :min="IMAGE_BLUR.min" :max="IMAGE_BLUR.max" step="1" />
       </label>
       <label v-if="s.mode === 'grain'" class="nl-bg__range">
         <span>{{ label('點大小', 'Dot size') }}</span>
@@ -93,7 +116,7 @@ async function onGlassKey(event: KeyboardEvent, index: number) {
         <label for="bg-spotlight" class="nl-bg__label">{{ label('聚光燈', 'Spotlight') }}</label>
         <button id="bg-spotlight" type="button" role="switch" class="nl-switch__track" :aria-checked="s.spotlight" @click="s.spotlight = !s.spotlight" />
       </div>
-      <div class="nl-switch">
+      <div v-if="s.mode !== 'image'" class="nl-switch">
         <label for="bg-animate" class="nl-bg__label">{{ label('動態', 'Motion') }}</label>
         <button id="bg-animate" type="button" role="switch" class="nl-switch__track" :aria-checked="s.animate" @click="s.animate = !s.animate" />
       </div>
@@ -125,38 +148,30 @@ async function onGlassKey(event: KeyboardEvent, index: number) {
       <label for="bg-shadow" class="nl-bg__label">{{ label('層疊陰影', 'Layered shadow') }}</label>
       <button id="bg-shadow" type="button" role="switch" class="nl-switch__track" :aria-checked="s.layeredShadow" @click="s.layeredShadow = !s.layeredShadow" />
     </div>
-  </section>
+  </SettingsCard>
 </template>
 
 <style scoped>
-.nl-bg {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 32px;
-}
-
-.nl-bg__title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
 .nl-bg__field {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 16px;
 }
 
-.nl-bg__note {
-  margin: 0;
-  font-size: 13px;
-  color: var(--ink-muted);
+.nl-bg__picture {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
-.nl-bg__modes {
-  align-self: flex-start;
+.nl-bg__thumb {
+  width: 128px;
+  height: 72px;
+  margin-right: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  object-fit: cover;
 }
 
 .nl-bg__label {

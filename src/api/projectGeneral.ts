@@ -4,6 +4,8 @@ import { recordSaved } from '@/stores/saveStamp'
 export interface ProjectGeneral {
   name: string
   notes: string
+  /** Off: the writing page shows volumes and chapters only. The text still lives in scenes. */
+  useScenes: boolean
   backupEnabled: boolean
   backupIntervalMinutes: number
 }
@@ -21,6 +23,7 @@ export const BACKUP_INTERVALS = [5, 15, 30, 60] as const
 export const PROJECT_GENERAL_EMPTY: ProjectGeneral = {
   name: '',
   notes: '',
+  useScenes: true,
   backupEnabled: false,
   backupIntervalMinutes: 30,
 }

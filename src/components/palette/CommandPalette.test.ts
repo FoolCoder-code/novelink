@@ -190,7 +190,7 @@ describe('CommandPalette actions', () => {
     await input.setValue('theme')
     await vi.waitFor(() => expect(optionTexts()).toHaveLength(1))
     await input.trigger('keydown', { key: 'Enter' })
-    expect(theme.choice).toBe('dark')
+    expect(theme.choice).toBe('light')
     expect(palette.isOpen).toBe(false)
   })
 

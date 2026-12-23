@@ -60,22 +60,21 @@ describe('GroupGeneralSettingsView', () => {
   it('shows the group header, the group sub-nav and the stored fields', async () => {
     const wrapper = await mountView()
     expect(wrapper.find('h1').text()).toBe('群組設定 · 灰港宇宙 Group settings · 灰港宇宙')
-    const links = wrapper.findAll('.nl-settings-layout__list a')
-    expect(links.map((link) => link.text())).toEqual(['曆法 Calendar', '一般 General', '成員專案 Members'])
+    const links = wrapper.findAll('.nl-settings-layout__nav a')
+    expect(links.map((link) => link.text())).toEqual(['一般 General', '成員專案 Members', '曆法 Calendar'])
     expect(links.map((link) => link.attributes('href'))).toEqual([
-      '/group/settings',
       '/group/settings/general',
       '/group/settings/members',
+      '/group/settings/calendar',
     ])
     expect((input(wrapper, 'group-name').element as HTMLInputElement).value).toBe('灰港宇宙')
     expect((input(wrapper, 'group-description').element as HTMLTextAreaElement).value).toBe('共用灰港世界觀的系列專案')
     expect((input(wrapper, 'group-event-scope').element as HTMLSelectElement).value).toBe('group')
   })
 
-  it('shows the sharing note that the scopes are not applied to creation yet', async () => {
+  it('tags the shared rules as not active yet', async () => {
     const wrapper = await mountView()
-    expect(wrapper.text()).toContain('Not applied to creation yet')
-    expect(wrapper.text()).toContain('尚未套用於新增流程')
+    expect(wrapper.get('[aria-labelledby="group-sharing-title"] .nl-settings-card__off').text()).toBe('尚未啟用 Not active yet')
   })
 
   it('keeps Revert and Save disabled until a field changes', async () => {

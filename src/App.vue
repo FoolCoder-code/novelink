@@ -8,9 +8,11 @@ import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import IconTip from '@/components/IconTip.vue'
 import SidebarFoot from '@/components/shell/SidebarFoot.vue'
 import StatusMessage from '@/components/StatusMessage.vue'
+import { useHistorySteps } from '@/composables/useHistorySteps'
 import { useKeybindShortcut, useShortcut } from '@/composables/useShortcut'
 import { useUndo } from '@/composables/useUndo'
 import { setPickerKeyMap } from '@/mention/pickerKeys'
+import { useAppUpdateStore } from '@/stores/appUpdate'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
 import { type KeybindAction, PAGE_SWITCH_ACTIONS, type PageSwitchAction, UNDO_ACTIONS, useKeybindsStore } from '@/stores/keybinds'
@@ -21,6 +23,7 @@ import { usePaletteStore } from '@/stores/palette'
 import { useSessionStore } from '@/stores/session'
 import { useSettingsStore } from '@/stores/settings'
 import { useTypeHealthStore } from '@/stores/typeHealth'
+import { useInterfaceLevel } from '@/composables/useInterfaceLevel'
 import { useUndoStore } from '@/stores/undo'
 import { currentNavId, navigationFor } from '@/shell/navigation'
 
@@ -37,20 +40,26 @@ const typeHealth = useTypeHealthStore()
 const pageStatus = usePageStatusStore()
 const inspector = useInspectorStore()
 const undo = useUndoStore()
+const { simple } = useInterfaceLevel()
 const runUndo = useUndo()
+const { canBack, canForward, back, forward } = useHistorySteps()
 
 onMounted(() => {
   void settings.load()
   void keybinds.load()
+  void useAppUpdateStore().checkOnStart()
 })
 
 watch(() => keybinds.keyMap, (map) => setPickerKeyMap(map), { immediate: true })
 
 const sessionlessIds = ['projects', 'global-settings']
+/** A page that never shows the right panel does not keep an empty one either. */
+const keepInspector = computed(() => settings.inspectorPersistent && !(settings.writeAsideHidden && route.path.startsWith('/write')))
 /** Focus hides the shell only on a scene route, where the focus overlay is shown. */
 const focusing = computed(() => route.query.mode === 'focus' && route.path.startsWith('/write/'))
 const nav = computed(() => {
-  const full = navigationFor(session.scope)
+  const every = navigationFor(session.scope)
+  const full = simple.value ? { ...every, top: every.top.filter((i) => !['timeline', 'graph'].includes(i.id)) } : every
   if (session.hasSession) return full
   return { top: [], bottom: full.bottom.filter((i) => sessionlessIds.includes(i.id)) }
 })
@@ -106,6 +115,9 @@ function onUndoKey(action: KeybindAction, event: KeyboardEvent) {
 
 useKeybindShortcut(UNDO_ACTIONS, onUndoKey)
 useShortcut('mod+k', openPalette)
+useShortcut('mod+s', () => {
+  if (!dirty.confirmOpen && !confirm.request) void dirty.saveAll()
+})
 useKeybindShortcut(PAGE_SWITCH_ACTIONS, switchPage)
 </script>
 
@@ -121,9 +133,13 @@ useKeybindShortcut(PAGE_SWITCH_ACTIONS, switchPage)
     :project-name="session.title"
     :focus="focusing"
     :show-sidebar="route.meta.sidebar === true"
-    :inspector-persistent="settings.inspectorPersistent"
+    :inspector-persistent="keepInspector"
     :inspector-content="inspector.hasContent"
     :status-items="pageStatus.statusItems"
+    :can-back="canBack"
+    :can-forward="canForward"
+    @back="back"
+    @forward="forward"
     @navigate="navigate"
     @search="openPalette"
     @close-inspector="inspector.close()"

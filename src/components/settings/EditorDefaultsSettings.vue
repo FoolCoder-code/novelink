@@ -3,9 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
 import { useLabel } from '@/i18n/label'
 import {
-  AUTOSAVE_SECONDS,
   LINE_HEIGHT_RANGE,
-  type AutosaveSeconds,
   type SpellLanguage,
   useEditorDefaultsStore,
 } from '@/stores/editorDefaults'
@@ -28,10 +26,6 @@ watch(
   },
 )
 
-const autosaveOptions = computed<{ value: AutosaveSeconds; text: string }[]>(() =>
-  AUTOSAVE_SECONDS.map((seconds) => ({ value: seconds, text: label(`每 ${seconds} 秒`, `Every ${seconds} s`) })),
-)
-
 const spellOptions = computed<{ value: SpellLanguage; text: string }[]>(() => [
   { value: 'follow', text: label('跟隨專案寫作語言', 'Follow project writing language') },
   { value: 'zh-TW', text: label('繁體中文 zh-TW', 'Traditional Chinese zh-TW') },
@@ -48,11 +42,6 @@ function commitLineHeight() {
   }
   lineHeightInvalid.value = false
   return editor.setLineHeight(value)
-}
-
-function onAutosaveChange(event: Event) {
-  const value = Number((event.target as HTMLSelectElement).value) as AutosaveSeconds
-  return editor.setAutosave(value)
 }
 
 function onSpellLanguageChange(event: Event) {
@@ -72,7 +61,7 @@ function toggleSpellcheck() {
   <SettingsCard
     heading-id="settings-editor-defaults"
     :title="label('編輯器預設', 'Editor defaults')"
-    :subtitle="label('新專案的預設值，可在專案內覆寫', 'Defaults for new projects. Each project can override them')"
+    :info="label('新專案的預設值，可在專案內覆寫', 'Defaults for new projects. Each project can override them')"
     not-active
   >
     <div class="nl-editor-defaults__field" :class="{ 'nl-field--error': lineHeightInvalid }">
@@ -90,7 +79,7 @@ function toggleSpellcheck() {
     </div>
 
     <div class="nl-switch">
-      <label for="editor-paragraph-indent" class="nl-editor-defaults__label">
+      <label for="editor-paragraph-indent">
         {{ label('段落首行縮排', 'Paragraph first-line indent') }}
       </label>
       <button
@@ -103,17 +92,8 @@ function toggleSpellcheck() {
       />
     </div>
 
-    <div class="nl-editor-defaults__field">
-      <label for="editor-autosave" class="nl-label">{{ label('自動儲存', 'Autosave') }}</label>
-      <select id="editor-autosave" :value="editor.autosave" class="nl-input" @change="onAutosaveChange">
-        <option v-for="option in autosaveOptions" :key="option.value" :value="option.value">
-          {{ option.text }}
-        </option>
-      </select>
-    </div>
-
     <div class="nl-switch">
-      <label for="editor-spellcheck" class="nl-editor-defaults__label">
+      <label for="editor-spellcheck">
         {{ label('啟用拼字檢查', 'Enable spell check') }}
       </label>
       <button
@@ -142,10 +122,5 @@ function toggleSpellcheck() {
   display: grid;
   gap: 6px;
   max-width: 280px;
-}
-
-.nl-editor-defaults__label {
-  color: var(--ink);
-  cursor: pointer;
 }
 </style>

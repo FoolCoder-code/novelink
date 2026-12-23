@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingsCard from '@/components/settings/SettingsCard.vue'
 import { computed, nextTick, ref } from 'vue'
 import { useLabel } from '@/i18n/label'
 import { EDITOR_FONT_SIZES, type EditorFontSizeKey, useEditorFontSizeStore } from '@/stores/editorFontSize'
@@ -33,17 +34,13 @@ function onKeydown(e: KeyboardEvent, index: number) {
 </script>
 
 <template>
-  <section class="nl-editor-font" aria-labelledby="settings-editor-font-size">
-    <h2 id="settings-editor-font-size" class="nl-editor-font__title">{{ label('編輯器字體大小', 'Editor font size') }}</h2>
-    <p id="settings-editor-font-note" class="nl-editor-font__note">
-      {{ label('寫作頁與專注模式的散文，專注模式另加 2px', 'Prose on the write page and in focus mode; focus adds 2px') }}
-    </p>
+  <SettingsCard heading-id="settings-editor-font-size" :title="label('編輯器字體大小', 'Editor font size')" :info="label('寫作頁與專注模式的散文，專注模式另加 2px', 'Prose on the write page and in focus mode; focus adds 2px')">
     <div
       ref="group"
       class="nl-editor-font__options"
       role="radiogroup"
       aria-labelledby="settings-editor-font-size"
-      aria-describedby="settings-editor-font-note"
+      aria-describedby="settings-editor-font-size-info"
     >
       <button
         v-for="(option, index) in options"
@@ -66,33 +63,13 @@ function onKeydown(e: KeyboardEvent, index: number) {
         </span>
       </button>
     </div>
-  </section>
+  </SettingsCard>
 </template>
 
 <style scoped>
-.nl-editor-font {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 32px;
-}
-
-.nl-editor-font__title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.nl-editor-font__note {
-  margin: 0;
-  font-size: 13px;
-  color: var(--ink-muted);
-}
-
 .nl-editor-font__options {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   gap: 12px;
 }
 
@@ -100,7 +77,6 @@ function onKeydown(e: KeyboardEvent, index: number) {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  width: 240px;
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);

@@ -1,13 +1,34 @@
 import { defineStore } from 'pinia'
 import { computed, ref, type Ref } from 'vue'
+import { documentDir, homeDir } from '@tauri-apps/api/path'
 import { getSetting, setSetting } from '@/api/registry'
 import { useToastStore } from '@/stores/toast'
 
 const INSPECTOR_KEY = 'inspectorPersistent'
+const WRITE_ASIDE_HIDDEN_KEY = 'writeAsideHidden'
 const PROJECT_FOLDER_KEY = 'defaultProjectsFolder'
 const GROUP_FOLDER_KEY = 'defaultGroupFolder'
 const GROUP_FOLLOWS_KEY = 'groupFolderFollowsProject'
 const HANDLE_SYNC_KEY = 'handleSyncByDefault'
+const AUTOSAVE_KEY = 'editorAutosaveSeconds'
+const INTERFACE_LEVEL_KEY = 'interfaceLevel'
+const EDITOR_WIDTH_KEY = 'editorWidth'
+const COUNT_LETTERS_KEY = 'countLettersWithPunctuation'
+const FLASH_GRADUAL_KEY = 'statusFlashGradual'
+
+/** The width of the box a scene is written in, in px. Its height follows the text. */
+export const EDITOR_WIDTH = { min: 360, max: 1600, initial: 640 }
+
+/**
+ * When the scene being written is stored: never by itself, as soon as the typing pauses, or at most this many
+ * seconds after a change.
+ */
+export const AUTOSAVE = ['off', 'pause', 5, 15, 30, 60] as const
+export type Autosave = (typeof AUTOSAVE)[number]
+
+/** How much of the app shows. Each level hides more than the one before it. It changes no data and no other setting. */
+export const INTERFACE_LEVELS = ['full', 'tidy', 'simple', 'minimal'] as const
+export type InterfaceLevel = (typeof INTERFACE_LEVELS)[number]
 
 export type FolderKind = 'project' | 'group'
 
@@ -18,6 +39,25 @@ function parseBoolean(raw: unknown): boolean {
   } catch {
     return false
   }
+}
+
+function parseAutosave(raw: unknown): Autosave {
+  try {
+    const parsed: unknown = typeof raw === 'string' ? JSON.parse(raw) : null
+    return AUTOSAVE.find((value) => value === parsed) ?? 'pause'
+  } catch {
+    return 'pause'
+  }
+}
+
+function parseLevel(raw: unknown): InterfaceLevel {
+  return INTERFACE_LEVELS.find((level) => raw === JSON.stringify(level)) ?? 'full'
+}
+
+function parseWidth(raw: unknown): number {
+  const { min, max, initial } = EDITOR_WIDTH
+  const value = typeof raw === 'string' ? Number(raw) : NaN
+  return value >= min && value <= max ? value : initial
 }
 
 function parsePath(raw: unknown): string {
@@ -38,13 +78,27 @@ async function readOr<T>(key: string, parse: (raw: unknown) => T, fallback: T): 
   }
 }
 
+/** The user's documents folder, wherever the system keeps it. A Linux system may have none; then the home folder. */
+function documents(): Promise<string> {
+  return documentDir().catch(homeDir).catch(() => '')
+}
+
 /** App-level settings kept in the registry. */
 export const useSettingsStore = defineStore('settings', () => {
   const inspectorPersistent = ref(false)
+  /** The writing page never shows its right panel. The timeline and the graph need theirs for details. */
+  const writeAsideHidden = ref(false)
   const projectFolder = ref('')
   const groupFolder = ref('')
   const groupFollowsProject = ref(false)
-  const handleSyncByDefault = ref(false)
+  const handleSyncByDefault = ref(true)
+  /** The count with punctuation takes a Latin word per letter, not as one. */
+  const countLetters = ref(false)
+  const autosave = ref<Autosave>('pause')
+  const interfaceLevel = ref<InterfaceLevel>('full')
+  const editorWidth = ref(EDITOR_WIDTH.initial)
+  /** A save or a message turns its status-bar text inverted; this makes it turn back gradually, not at once. */
+  const flashGradual = ref(true)
 
   /** The group default in effect: the project folder while synced, otherwise the group's own path. */
   const effectiveGroupFolder = computed(() => (groupFollowsProject.value ? projectFolder.value : groupFolder.value))
@@ -54,8 +108,9 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   async function loadDefaultPaths() {
-    projectFolder.value = await readOr(PROJECT_FOLDER_KEY, parsePath, '')
-    groupFolder.value = await readOr(GROUP_FOLDER_KEY, parsePath, '')
+    const fallback = await documents()
+    projectFolder.value = (await readOr(PROJECT_FOLDER_KEY, parsePath, '')) || fallback
+    groupFolder.value = (await readOr(GROUP_FOLDER_KEY, parsePath, '')) || fallback
     groupFollowsProject.value = await readOr(GROUP_FOLLOWS_KEY, parseBoolean, false)
   }
 
@@ -65,7 +120,13 @@ export const useSettingsStore = defineStore('settings', () => {
     } catch {
       inspectorPersistent.value = false
     }
-    handleSyncByDefault.value = await readOr(HANDLE_SYNC_KEY, parseBoolean, false)
+    writeAsideHidden.value = await readOr(WRITE_ASIDE_HIDDEN_KEY, parseBoolean, false)
+    handleSyncByDefault.value = await readOr(HANDLE_SYNC_KEY, (raw) => raw == null || parseBoolean(raw), true)
+    autosave.value = await readOr(AUTOSAVE_KEY, parseAutosave, 'pause')
+    interfaceLevel.value = await readOr(INTERFACE_LEVEL_KEY, parseLevel, 'full')
+    editorWidth.value = await readOr(EDITOR_WIDTH_KEY, parseWidth, EDITOR_WIDTH.initial)
+    flashGradual.value = await readOr(FLASH_GRADUAL_KEY, (raw) => raw == null || parseBoolean(raw), true)
+    countLetters.value = await readOr(COUNT_LETTERS_KEY, parseBoolean, false)
     await loadDefaultPaths()
   }
 
@@ -109,20 +170,56 @@ export const useSettingsStore = defineStore('settings', () => {
     return write(handleSyncByDefault, HANDLE_SYNC_KEY, value)
   }
 
+  function setWriteAsideHidden(value: boolean) {
+    return write(writeAsideHidden, WRITE_ASIDE_HIDDEN_KEY, value)
+  }
+
+  function setCountLetters(value: boolean) {
+    return write(countLetters, COUNT_LETTERS_KEY, value)
+  }
+
+  function setInterfaceLevel(value: InterfaceLevel) {
+    return write(interfaceLevel, INTERFACE_LEVEL_KEY, value)
+  }
+
+  function setEditorWidth(value: number) {
+    return write(editorWidth, EDITOR_WIDTH_KEY, value)
+  }
+
+  function setFlashGradual(value: boolean) {
+    return write(flashGradual, FLASH_GRADUAL_KEY, value)
+  }
+
+  function setAutosave(value: Autosave) {
+    return write(autosave, AUTOSAVE_KEY, value)
+  }
+
   return {
     inspectorPersistent,
+    writeAsideHidden,
     projectFolder,
     groupFolder,
     groupFollowsProject,
     handleSyncByDefault,
+    countLetters,
+    autosave,
+    interfaceLevel,
+    editorWidth,
     effectiveGroupFolder,
     effectiveFolder,
     load,
     loadDefaultPaths,
     setInspectorPersistent,
+    setWriteAsideHidden,
     setProjectFolder,
     setGroupFolder,
     setGroupFollowsProject,
     setHandleSyncByDefault,
+    setCountLetters,
+    setAutosave,
+    setEditorWidth,
+    flashGradual,
+    setFlashGradual,
+    setInterfaceLevel,
   }
 })

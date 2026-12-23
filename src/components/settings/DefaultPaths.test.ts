@@ -45,8 +45,9 @@ describe('DefaultPaths', () => {
   it('renders a labelled switch that starts off, with its description in an info tip', async () => {
     const w = await mountSection()
     expect(switchEl(w).attributes('aria-checked')).toBe('false')
-    expect(w.get('.info-tip button').attributes('aria-describedby')).toBe(w.get('[role="tooltip"]').attributes('id'))
-    expect(w.get('[role="tooltip"]').text()).toContain('開啟時，群組預設位置與專案相同')
+    const tip = w.get('.nl-switch .info-tip')
+    expect(tip.get('button').attributes('aria-describedby')).toBe(tip.get('[role="tooltip"]').attributes('id'))
+    expect(tip.get('[role="tooltip"]').text()).toContain('開啟時，群組預設位置與專案相同')
   })
 
   it('has no primary button', async () => {
@@ -57,7 +58,7 @@ describe('DefaultPaths', () => {
   it('leaves the group field enabled when sync is off', async () => {
     const w = await mountSection({ defaultGroupFolder: JSON.stringify('/g') })
     expect(groupInput(w).disabled).toBe(false)
-    expect(w.findAll('button')[1]!.attributes('disabled')).toBeUndefined()
+    expect(w.findAll('.nl-btn')[1]!.attributes('disabled')).toBeUndefined()
   })
 
   it('disables the group field and shows the project path when sync is on', async () => {
@@ -69,7 +70,7 @@ describe('DefaultPaths', () => {
     expect(switchEl(w).attributes('aria-checked')).toBe('true')
     expect(groupInput(w).disabled).toBe(true)
     expect(groupInput(w).value).toBe('/p')
-    expect(w.findAll('button')[1]!.attributes('disabled')).toBeDefined()
+    expect(w.findAll('.nl-btn')[1]!.attributes('disabled')).toBeDefined()
   })
 
   it('toggles sync on and then off without changing the stored group path', async () => {
@@ -92,7 +93,7 @@ describe('DefaultPaths', () => {
   it('browses the project folder and saves it under the existing key', async () => {
     vi.mocked(pickFolder).mockResolvedValue('/picked/p')
     const w = await mountSection()
-    await w.findAll('button')[0]!.trigger('click')
+    await w.findAll('.nl-btn')[0]!.trigger('click')
     await flushPromises()
     expect(pickFolder).toHaveBeenCalledWith('選擇專案資料夾 Choose project folder')
     expect(setSetting).toHaveBeenCalledWith('defaultProjectsFolder', '"/picked/p"')
@@ -102,7 +103,7 @@ describe('DefaultPaths', () => {
   it('browses the group folder and saves it under its own key', async () => {
     vi.mocked(pickFolder).mockResolvedValue('/picked/g')
     const w = await mountSection()
-    await w.findAll('button')[1]!.trigger('click')
+    await w.findAll('.nl-btn')[1]!.trigger('click')
     await flushPromises()
     expect(pickFolder).toHaveBeenCalledWith('選擇群組資料夾 Choose group folder')
     expect(setSetting).toHaveBeenCalledWith('defaultGroupFolder', '"/picked/g"')
@@ -110,7 +111,7 @@ describe('DefaultPaths', () => {
 
   it('keeps the group path when browse is cancelled', async () => {
     const w = await mountSection({ defaultGroupFolder: JSON.stringify('/g') })
-    await w.findAll('button')[1]!.trigger('click')
+    await w.findAll('.nl-btn')[1]!.trigger('click')
     await flushPromises()
     expect(setSetting).not.toHaveBeenCalled()
     expect(groupInput(w).value).toBe('/g')

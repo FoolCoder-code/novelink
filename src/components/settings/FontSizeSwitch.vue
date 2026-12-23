@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingsCard from '@/components/settings/SettingsCard.vue'
 import { computed, nextTick, ref } from 'vue'
 import { useLabel } from '@/i18n/label'
 import { type FontScaleKey, scaleOf, useFontSizeStore } from '@/stores/fontSize'
@@ -37,15 +38,13 @@ function percent(key: FontScaleKey): string {
 </script>
 
 <template>
-  <section class="nl-font-size" aria-labelledby="settings-font-size">
-    <h2 id="settings-font-size" class="nl-font-size__title">{{ label('介面縮放', 'Interface scale') }}</h2>
-    <p id="settings-font-size-note" class="nl-font-size__note">{{ label('縮放整個介面', 'Scales the whole interface') }}</p>
+  <SettingsCard heading-id="settings-font-size" :title="label('介面縮放', 'Interface scale')" :info="label('縮放整個介面', 'Scales the whole interface')">
     <div
       ref="group"
       class="nl-font-size__options"
       role="radiogroup"
       aria-labelledby="settings-font-size"
-      aria-describedby="settings-font-size-note"
+      aria-describedby="settings-font-size-info"
     >
       <button
         v-for="(option, index) in options"
@@ -68,33 +67,13 @@ function percent(key: FontScaleKey): string {
         </span>
       </button>
     </div>
-  </section>
+  </SettingsCard>
 </template>
 
 <style scoped>
-.nl-font-size {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 32px;
-}
-
-.nl-font-size__title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.nl-font-size__note {
-  margin: 0;
-  font-size: 13px;
-  color: var(--ink-muted);
-}
-
 .nl-font-size__options {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   gap: 12px;
 }
 
@@ -102,7 +81,6 @@ function percent(key: FontScaleKey): string {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  width: 240px;
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);

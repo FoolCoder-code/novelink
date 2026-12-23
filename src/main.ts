@@ -3,6 +3,7 @@ import { createApp } from 'vue'
 import App from './App.vue'
 import { router } from './router'
 import { useAppearanceStore } from './stores/appearance'
+import { useDensityStore } from './stores/density'
 import { useEditorFontSizeStore } from './stores/editorFontSize'
 import { useFontSizeStore } from './stores/fontSize'
 import { useLanguageStore } from './stores/language'
@@ -29,6 +30,8 @@ async function start() {
   useLanguageStore(pinia)
   // Apply the saved mention style before the first render.
   useMentionStyleStore(pinia)
+  // Apply the saved density before the first render.
+  useDensityStore(pinia)
   // Apply the saved font scale before the first render.
   useFontSizeStore(pinia)
   // Apply the saved background and glass effects before the first render.

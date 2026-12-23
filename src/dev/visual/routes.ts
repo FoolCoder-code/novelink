@@ -71,7 +71,7 @@ export const ROUTES: Route[] = [
   { name: 'projects', kind: 'project', hash: '/projects', design: 'Projects' },
   { name: 'new-project', kind: 'project', hash: '/projects', mock: { clickText: '新增專案' }, design: 'NewProject' },
   { name: 'global-settings', kind: 'project', hash: '/settings/global', design: 'GlobalSettings' },
-  { name: 'global-settings-appearance', kind: 'project', hash: '/settings/global?tab=appearance', design: null },
+  { name: 'global-settings-appearance', kind: 'project', hash: '/settings/global?tab=theme', design: null },
   { name: 'project-settings', kind: 'project', hash: '/settings/project', design: 'Settings' },
   { name: 'group-settings', kind: 'group', hash: '/group/settings', design: 'GroupSettings' },
 ]

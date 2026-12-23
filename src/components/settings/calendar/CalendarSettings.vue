@@ -172,7 +172,7 @@ defineExpose({ save, revert, dirty, saving })
       <SettingsCard
         heading-id="calendar-list-title"
         :title="label('曆法', 'Calendar')"
-        :subtitle="label('專案可用的曆法。內建與群組曆法唯讀。', 'Rulesets this project can use. Built-in and group rulesets are read-only.')"
+        :info="label('專案可用的曆法。內建與群組曆法唯讀。', 'Rulesets this project can use. Built-in and group rulesets are read-only.')"
       >
         <ul class="nl-calendar-settings__list" :aria-label="label('曆法列表', 'Rulesets')">
           <li v-for="ruleset in calendar.rulesets" :key="ruleset.id">
@@ -201,7 +201,7 @@ defineExpose({ save, revert, dirty, saving })
           v-if="draft"
           heading-id="calendar-editor-title"
           :title="editorTitle"
-          :subtitle="label('名稱、每日時數、每時分數與月份順序。', 'Name, hours per day, minutes per hour and the month order.')"
+          :info="label('名稱、每日時數、每時分數與月份順序。', 'Name, hours per day, minutes per hour and the month order.')"
         >
           <RulesetEditor v-model="draft" :errors="errors" :year-hours="editing?.yearHours ?? null" />
         </SettingsCard>
@@ -209,7 +209,7 @@ defineExpose({ save, revert, dirty, saving })
         <SettingsCard
           heading-id="calendar-test-title"
           :title="label('測試日期', 'Test a date')"
-          :subtitle="label('未填的部分不檢查。測試使用已儲存的曆法。', 'Empty parts are not checked. Tests use the saved ruleset.')"
+          :info="label('未填的部分不檢查。測試使用已儲存的曆法。', 'Empty parts are not checked. Tests use the saved ruleset.')"
         >
           <RulesetTester :ruleset="selected" />
         </SettingsCard>

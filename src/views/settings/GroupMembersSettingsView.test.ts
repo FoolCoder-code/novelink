@@ -48,10 +48,10 @@ describe('GroupMembersSettingsView', () => {
     const wrapper = await mountWith([ann])
     expect(call).toHaveBeenCalledWith('group_settings_get')
     expect(wrapper.find('h1').text()).toBe('群組設定 · 成員專案 Group settings · Members')
-    expect(wrapper.findAll('.nl-settings-layout__list a').map((link) => link.text())).toEqual([
-      '曆法 Calendar',
+    expect(wrapper.findAll('.nl-settings-layout__nav a').map((link) => link.text())).toEqual([
       '一般 General',
       '成員專案 Members',
+      '曆法 Calendar',
     ])
     expect(wrapper.find('a[href="/group/settings/members"]').attributes('aria-current')).toBe('page')
   })

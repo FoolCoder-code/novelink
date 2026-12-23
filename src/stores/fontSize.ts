@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
+import { getCurrentWebview } from '@tauri-apps/api/webview'
 
 export const FONT_SCALES = [
   { key: 'small', scale: 0.9 },
@@ -22,13 +23,25 @@ function isFontScaleKey(value: unknown): value is FontScaleKey {
   return FONT_SCALES.some((step) => step.key === value)
 }
 
-/** Whole-UI scale, published as --ui-scale; base.css applies the zoom and sizes the root. Persisted like the theme. */
+function getCurrentWebviewOrNull() {
+  try {
+    return getCurrentWebview()
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Whole-UI scale, persisted like the theme. The window zooms its page, as a browser does with Ctrl and +.
+ * A zoom in CSS would leave pointer positions and element boxes in two different units, and every menu and tip off its control.
+ */
 export const useFontSizeStore = defineStore('fontSize', () => {
   const saved = localStorage.getItem(KEY)
   const choice = ref<FontScaleKey>(isFontScaleKey(saved) ? saved : DEFAULT_KEY)
 
   function apply() {
-    document.documentElement.style.setProperty('--ui-scale', String(scaleOf(choice.value)))
+    // A plain browser has no window to ask, and a zoom of its own.
+    getCurrentWebviewOrNull()?.setZoom(scaleOf(choice.value)).catch((error) => console.warn('Could not scale the interface', error))
   }
   watch(choice, (value) => { localStorage.setItem(KEY, value); apply() }, { immediate: true })
 

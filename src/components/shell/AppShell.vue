@@ -17,6 +17,8 @@ const props = withDefaults(defineProps<{
   saved: boolean
   windowKind?: 'project' | 'group'
   projectName?: string
+  canBack?: boolean
+  canForward?: boolean
   statusItems?: StatusItem[]
   showSidebar?: boolean
   showInspector?: boolean
@@ -35,7 +37,7 @@ const props = withDefaults(defineProps<{
   focus: false,
 })
 
-const emit = defineEmits<{ navigate: [id: string]; search: []; 'close-inspector': [] }>()
+const emit = defineEmits<{ navigate: [id: string]; search: []; 'close-inspector': []; back: []; forward: [] }>()
 
 const slots = useSlots()
 const label = useLabel()
@@ -62,6 +64,10 @@ function inspectorHasContent(): boolean {
       v-show="!props.focus"
       :window-kind="props.windowKind"
       :project-name="props.projectName"
+      :can-back="props.canBack"
+      :can-forward="props.canForward"
+      @back="emit('back')"
+      @forward="emit('forward')"
       @search="emit('search')"
     />
     <div class="nl-shell__body">
@@ -128,9 +134,8 @@ function inspectorHasContent(): boolean {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
+  /* As wide as the window at any scale, or the window buttons would leave it. */
   height: 100%;
-  min-width: 960px;
-  min-height: 600px;
   margin: 0;
   padding: 0;
   /* The shell fills the window and scrolls inside. Clip, unlike hidden, also refuses scrollIntoView and focus(). */
@@ -147,6 +152,8 @@ function inspectorHasContent(): boolean {
   display: flex;
   flex: 1 1 auto;
   min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 
 .nl-shell__body > :not(.nl-shell__main) {
@@ -155,9 +162,10 @@ function inspectorHasContent(): boolean {
 
 .nl-shell__main {
   flex: 1 1 0;
+  /* What the smallest window leaves between both panels. A large scale scrolls the body sideways below that. */
   /* Anchors absolutely placed children, so they scroll with the page and cannot stretch the window. */
   position: relative;
-  min-width: 0;
+  min-width: 340px;
   overflow: auto;
   background: var(--surface-1);
 }

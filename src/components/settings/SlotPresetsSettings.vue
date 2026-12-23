@@ -94,7 +94,7 @@ function canMove(index: number, delta: number): boolean {
 
 <template>
   <div class="sp">
-    <SettingsCard heading-id="slot-presets-list" :title="label('欄位預設', 'Slot presets')" :subtitle="label('預先填好的欄位。套用時複製一份，之後與預設各自獨立', 'Pre-filled slots. Applying copies the preset; the copy and the preset then stay independent')">
+    <SettingsCard heading-id="slot-presets-list" :title="label('欄位預設', 'Slot presets')" :info="label('預先填好的欄位。套用時複製一份，之後與預設各自獨立', 'Pre-filled slots. Applying copies the preset; the copy and the preset then stay independent')">
       <div class="sp__bar">
         <ViewBar :sort-options="sortOptions" :sort="sort" @update:sort="sort = $event" />
         <button type="button" class="nl-btn nl-btn--secondary" @click="openNew">{{ label('新增欄位預設', 'New slot preset') }}</button>

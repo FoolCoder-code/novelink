@@ -3,8 +3,10 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { shouldAnimate } from '@/background/animate'
 import { drawContour, drawGrain, drawMarble, FRAME_MS } from '@/background/renderers'
 import { useAppearanceStore } from '@/stores/appearance'
+import { useBackgroundImageStore } from '@/stores/backgroundImage'
 
 const appearance = useAppearanceStore()
+const image = useBackgroundImageStore()
 const canvas = ref<HTMLCanvasElement | null>(null)
 
 // Absent in some test environments (jsdom).
@@ -26,7 +28,7 @@ function draw() {
 function tick(now: number) {
   frame = requestAnimationFrame(tick)
   const mode = appearance.state.mode
-  if (mode === 'none' || now - lastDraw < FRAME_MS[mode]) return
+  if (mode === 'none' || mode === 'image' || now - lastDraw < FRAME_MS[mode]) return
   lastDraw = now
   seconds = now / 1000
   draw()
@@ -59,6 +61,8 @@ async function refresh() {
 
 watch(() => [appearance.state.mode, appearance.state.grainPx, appearance.state.density.grain, appearance.state.marbleContrast], refresh)
 watch(() => appearance.state.animate, syncLoop)
+// Read once, when it is first wanted.
+watch(() => appearance.state.mode, (mode) => mode === 'image' && image.url === null && image.load(), { immediate: true })
 // A theme change redraws in the new ink colour, whichever way it came.
 const themeObserver = new MutationObserver(draw)
 
@@ -82,8 +86,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <template v-if="appearance.state.mode === 'image'">
+    <img v-if="image.url" :src="image.url" class="nl-backdrop nl-backdrop--image" alt="" />
+  </template>
   <canvas
-    v-if="appearance.state.mode !== 'none'"
+    v-else-if="appearance.state.mode !== 'none'"
     :key="appearance.state.mode"
     ref="canvas"
     class="nl-backdrop"

@@ -19,7 +19,6 @@ describe('editor defaults store', () => {
     await store.load()
     expect(store.lineHeight).toBe(30)
     expect(store.paragraphIndent).toBe(true)
-    expect(store.autosave).toBe(5)
     expect(store.spellcheck).toBe(true)
     expect(store.spellLanguage).toBe('follow')
   })
@@ -28,7 +27,6 @@ describe('editor defaults store', () => {
     const stored: Record<string, string> = {
       editorLineHeight: '24',
       editorParagraphIndent: 'false',
-      editorAutosaveSeconds: '30',
       editorSpellcheck: 'false',
       editorSpellLanguage: '"en-US"',
     }
@@ -37,7 +35,6 @@ describe('editor defaults store', () => {
     await store.load()
     expect(store.lineHeight).toBe(24)
     expect(store.paragraphIndent).toBe(false)
-    expect(store.autosave).toBe(30)
     expect(store.spellcheck).toBe(false)
     expect(store.spellLanguage).toBe('en-US')
   })
@@ -46,7 +43,6 @@ describe('editor defaults store', () => {
     const stored: Record<string, string> = {
       editorLineHeight: '99',
       editorParagraphIndent: '"yes"',
-      editorAutosaveSeconds: '7',
       editorSpellcheck: '{not json',
       editorSpellLanguage: '"fr-FR"',
     }
@@ -55,7 +51,6 @@ describe('editor defaults store', () => {
     await store.load()
     expect(store.lineHeight).toBe(30)
     expect(store.paragraphIndent).toBe(true)
-    expect(store.autosave).toBe(5)
     expect(store.spellcheck).toBe(true)
     expect(store.spellLanguage).toBe('follow')
   })
@@ -70,11 +65,9 @@ describe('editor defaults store', () => {
   it('saves a changed value as JSON under its own key', async () => {
     const store = useEditorDefaultsStore()
     await store.setLineHeight(26)
-    await store.setAutosave(60)
     await store.setSpellLanguage('zh-TW')
     expect(store.lineHeight).toBe(26)
     expect(setSetting).toHaveBeenCalledWith('editorLineHeight', '26')
-    expect(setSetting).toHaveBeenCalledWith('editorAutosaveSeconds', '60')
     expect(setSetting).toHaveBeenCalledWith('editorSpellLanguage', '"zh-TW"')
   })
 

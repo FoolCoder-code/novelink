@@ -70,6 +70,9 @@ export const useDirtyStore = defineStore('dirty', () => {
     return shared
   }
 
+  /** Saves what is not saved yet, as the save button of its page does. A failure keeps the rest and has told why. */
+  const saveAll = () => settle('save')
+
   return {
     sources,
     pending,
@@ -81,5 +84,6 @@ export const useDirtyStore = defineStore('dirty', () => {
     setDirty,
     answer,
     confirmDiscard,
+    saveAll,
   }
 })

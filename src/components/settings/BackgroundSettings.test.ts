@@ -1,8 +1,13 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { mount } from '@vue/test-utils'
-import { beforeEach, expect, it } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { getBackground, setBackground } from '@/api/background'
+import { pickPicture } from '@/api/dialog'
 import { useAppearanceStore } from '@/stores/appearance'
 import BackgroundSettings from './BackgroundSettings.vue'
+
+vi.mock('@/api/background')
+vi.mock('@/api/dialog')
 
 beforeEach(() => {
   localStorage.clear()
@@ -14,7 +19,7 @@ it('switches the background mode and shows that mode\'s own options', async () =
   const wrapper = mount(BackgroundSettings)
   expect(wrapper.text()).toContain('Dot size')
   const radios = wrapper.findAll('.nl-bg__modes [role="radio"]')
-  expect(radios).toHaveLength(4)
+  expect(radios).toHaveLength(5)
   await radios[2]!.trigger('click')
   expect(useAppearanceStore().state.mode).toBe('contour')
   expect(wrapper.text()).toContain('Spotlight')
@@ -44,4 +49,31 @@ it('sets the glass level and puts it on the page root', async () => {
   await levels[2]!.trigger('click')
   expect(useAppearanceStore().state.glassLevel).toBe('solid')
   expect(document.documentElement.dataset.glass).toBe('solid')
+})
+
+it('asks for a picture first, and then offers its opacity and blur but no motion', async () => {
+  vi.mocked(pickPicture).mockResolvedValue('/a.png')
+  vi.mocked(getBackground).mockResolvedValue(new Blob(['x']))
+  URL.createObjectURL = () => 'blob:1'
+  const wrapper = mount(BackgroundSettings)
+  await wrapper.findAll('.nl-bg__modes [role="radio"]')[4]!.trigger('click')
+  expect(wrapper.find('input[type="range"]').exists()).toBe(false)
+  await wrapper.get('.nl-bg__picture button').trigger('click')
+  await flushPromises()
+  expect(setBackground).toHaveBeenCalledWith('/a.png')
+  expect(wrapper.get('.nl-bg__thumb').attributes('src')).toBe('blob:1')
+  expect(wrapper.findAll('.nl-bg__range').map((r) => r.text().split(' ')[0])).toEqual(['不透明度', '模糊度'])
+  expect(wrapper.find('#bg-animate').exists()).toBe(false)
+  await wrapper.findAll('input[type="range"]')[1]!.setValue('12')
+  expect(document.documentElement.style.getPropertyValue('--bg-blur')).toBe('12px')
+})
+
+it('changes nothing when the picture dialog is cancelled', async () => {
+  vi.mocked(pickPicture).mockResolvedValue(null)
+  vi.mocked(setBackground).mockClear()
+  const wrapper = mount(BackgroundSettings)
+  await wrapper.findAll('.nl-bg__modes [role="radio"]')[4]!.trigger('click')
+  await wrapper.get('.nl-bg__picture button').trigger('click')
+  await flushPromises()
+  expect(setBackground).not.toHaveBeenCalled()
 })

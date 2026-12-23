@@ -17,7 +17,7 @@ function resolve(choice: ThemeChoice): 'light' | 'dark' {
 }
 
 export const useThemeStore = defineStore('theme', () => {
-  const choice = ref<ThemeChoice>((localStorage.getItem(KEY) as ThemeChoice) || 'light')
+  const choice = ref<ThemeChoice>((localStorage.getItem(KEY) as ThemeChoice) || 'dark')
 
   function apply() {
     document.documentElement.dataset.theme = resolve(choice.value)

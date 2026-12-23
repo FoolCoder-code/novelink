@@ -139,6 +139,22 @@ describe('InfoTip', () => {
     vi.unstubAllGlobals()
   })
 
+  it('places the bubble above when the box that scrolls around it would cut it off', async () => {
+    const box = document.createElement('div')
+    box.style.overflowY = 'auto'
+    box.getBoundingClientRect = () => rect({ right: 500, bottom: 200 })
+    document.body.append(box)
+    const w = mount(InfoTip, { props: { text: 'x' }, attachTo: box })
+    const bubble = tooltipOf(w).element as HTMLElement
+    w.get('button').element.getBoundingClientRect = () => rect({ left: 10, bottom: 190 })
+    bubble.getBoundingClientRect = () => rect({ width: 120, height: 40 })
+    await w.get('button').trigger('focus')
+    await flushPromises()
+    expect(bubble.classList).toContain('info-tip__tip--above')
+    w.unmount()
+    box.remove()
+  })
+
   it('places the bubble above when it would overflow the bottom edge', async () => {
     vi.stubGlobal('innerHeight', 300)
     const w = mountTip()
@@ -153,10 +169,10 @@ describe('InfoTip', () => {
   })
 })
 
-function rect(p: Partial<{ left: number; bottom: number; width: number; height: number }>): DOMRect {
+function rect(p: Partial<{ left: number; right: number; bottom: number; width: number; height: number }>): DOMRect {
   const left = p.left ?? 0
   const width = p.width ?? 0
   const height = p.height ?? 0
   const bottom = p.bottom ?? height
-  return { x: left, y: bottom - height, left, top: bottom - height, right: left + width, bottom, width, height, toJSON: () => ({}) } as DOMRect
+  return { x: left, y: bottom - height, left, top: bottom - height, right: p.right ?? left + width, bottom, width, height, toJSON: () => ({}) } as DOMRect
 }

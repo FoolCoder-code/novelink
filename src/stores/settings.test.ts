@@ -1,9 +1,11 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { documentDir, homeDir } from '@tauri-apps/api/path'
 import { getSetting, setSetting } from '@/api/registry'
 import { useToastStore } from '@/stores/toast'
 import { useSettingsStore } from './settings'
 
+vi.mock('@tauri-apps/api/path', () => ({ documentDir: vi.fn(async () => ''), homeDir: vi.fn(async () => '') }))
 vi.mock('@/api/registry')
 
 beforeEach(() => {
@@ -159,9 +161,12 @@ describe('settings store default paths', () => {
 })
 
 describe('handle sync default', () => {
-  it('is off by default, matching entries created without sync', async () => {
+  it('is on unless it was turned off', async () => {
     vi.mocked(getSetting).mockResolvedValue(null)
     const settings = useSettingsStore()
+    await settings.load()
+    expect(settings.handleSyncByDefault).toBe(true)
+    vi.mocked(getSetting).mockResolvedValue('false')
     await settings.load()
     expect(settings.handleSyncByDefault).toBe(false)
   })
@@ -184,9 +189,41 @@ describe('handle sync default', () => {
   it('rolls back and toasts when the write fails', async () => {
     vi.mocked(setSetting).mockRejectedValue({ code: 'sqlite', message: '寫入失敗' })
     const settings = useSettingsStore()
-    await settings.setHandleSyncByDefault(true)
-    expect(settings.handleSyncByDefault).toBe(false)
+    await settings.setHandleSyncByDefault(false)
+    expect(settings.handleSyncByDefault).toBe(true)
     expect(useToastStore().current).toMatchObject({ text: '寫入失敗', kind: 'error' })
     useToastStore().clear()
+  })
+})
+
+describe('autosave', () => {
+  it('stores as soon as the typing pauses unless told otherwise, and reads what was chosen', async () => {
+    for (const [raw, value] of [[null, 'pause'], ['"off"', 'off'], ['30', 30], ['7', 'pause'], ['{x', 'pause']] as const) {
+      setActivePinia(createPinia())
+      vi.mocked(getSetting).mockImplementation(async (key) => (key === 'editorAutosaveSeconds' ? raw : null))
+      const store = useSettingsStore()
+      await store.load()
+      expect(store.autosave).toBe(value)
+    }
+  })
+})
+
+describe('default folders', () => {
+  it('are the documents folder of the system until the user picks one', async () => {
+    vi.mocked(documentDir).mockResolvedValue('/home/a/文件')
+    vi.mocked(getSetting).mockImplementation(async (key) => (key === 'defaultGroupFolder' ? '"/g"' : null))
+    const store = useSettingsStore()
+    await store.loadDefaultPaths()
+    expect([store.projectFolder, store.groupFolder]).toEqual(['/home/a/文件', '/g'])
+    expect(setSetting).not.toHaveBeenCalled()
+  })
+
+  it('are the home folder where the system has no such folder', async () => {
+    vi.mocked(documentDir).mockRejectedValueOnce(new Error('none'))
+    vi.mocked(homeDir).mockResolvedValueOnce('/home/a')
+    vi.mocked(getSetting).mockResolvedValue(null)
+    const store = useSettingsStore()
+    await store.loadDefaultPaths()
+    expect(store.projectFolder).toBe('/home/a')
   })
 })
