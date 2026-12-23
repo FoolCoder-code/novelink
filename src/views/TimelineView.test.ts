@@ -31,7 +31,7 @@ import { useInspectorStore } from '@/stores/inspector'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import { sliceCount, stepsBetween } from '@/components/datepicker/logic'
-import { DEFAULT_ROW_PITCH } from '@/timeline/layout'
+import { DEFAULT_ROW_PITCH, rowInset } from '@/timeline/layout'
 import { NO_LANE } from '@/timeline/eventList'
 import TimelineView from './TimelineView.vue'
 
@@ -1207,7 +1207,7 @@ describe('TimelineView draft ghost', () => {
     await setPart(0, 'year', '417')
     await setPart(0, 'month', '3')
     await setPart(0, 'day', '14')
-    expect((ghosts(wrapper)[0].element as HTMLElement).style.top).toBe(`${DEFAULT_ROW_PITCH + 4}px`)
+    expect((ghosts(wrapper)[0].element as HTMLElement).style.top).toBe(`${rowInset(DEFAULT_ROW_PITCH) + DEFAULT_ROW_PITCH + 4}px`)
   })
 
   it('has no precision control, and the ghost follows the typed year alone', async () => {
@@ -1425,10 +1425,10 @@ describe('timeline event list and row gap', () => {
     }
   })
 
-  it('stacks a second row 38px below the first by default', async () => {
+  it('stacks a second row 38px below the first by default, half a gap from the lane top', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(415, 1), 'l1')]
     const { wrapper } = await mountView()
-    expect((wrapper.find('[data-event-id="b"]').element as HTMLElement).style.top).toBe('42px')
+    expect((wrapper.find('[data-event-id="b"]').element as HTMLElement).style.top).toBe('47px')
     wrapper.unmount()
   })
 
@@ -1436,8 +1436,8 @@ describe('timeline event list and row gap', () => {
     vi.mocked(getSetting).mockImplementation(async (key) => (key === 'timelineRowGapV4' ? '14' : '72'))
     events = [ev('a', 'A', day(415, 1), 'l1'), ev('b', 'B', day(415, 1), 'l1')]
     const { wrapper } = await mountView()
-    expect((wrapper.find('[data-event-id="b"]').element as HTMLElement).style.top).toBe('46px')
-    expect((wrapper.find('[data-lane-key="l1"]').element as HTMLElement).style.height).toBe('120px')
+    expect((wrapper.find('[data-event-id="b"]').element as HTMLElement).style.top).toBe('53px')
+    expect((wrapper.find('[data-lane-key="l1"]').element as HTMLElement).style.height).toBe('92px')
     wrapper.unmount()
   })
 })

@@ -31,6 +31,8 @@ export interface PlacedEvent {
   span: { left: number; right: number }
   /** Stacking row inside its lane. Overlapping events move down, never shrink. */
   row: number
+  /** A range narrower than a marker at this scale. It draws as a point, and its ends cannot be dragged. */
+  compact: boolean
 }
 
 export interface LaneLayout {
@@ -40,7 +42,7 @@ export interface LaneLayout {
   rows: number
   /** Top of each stacking row, measured from the lane top. */
   rowTops: number[]
-  /** Height of all rows plus the blank row below them, without the track padding. */
+  /** Height of all rows with half a row gap above the first and below the last, without the track padding. */
   height: number
 }
 
@@ -194,8 +196,8 @@ function layoutLane(
   const ordered = pending ? [...sorted, pending] : sorted
   const rows: (PlacedEvent & { occupancy: Occupancy })[][] = []
   const items = ordered.map((event) => {
-    const { x, width, span } = measure(event, from, px, ruleset)
-    const item = { event, x, width, span, row: 0, occupancy: occupancyOf(event, ruleset) }
+    const { x, width, span, compact } = measure(event, from, px, ruleset)
+    const item = { event, x, width, span, compact, row: 0, occupancy: occupancyOf(event, ruleset) }
     item.row = rows.findIndex((row) => row.every((other) => !clashes(item, other)))
     if (item.row < 0) {
       item.row = rows.length
@@ -204,24 +206,25 @@ function layoutLane(
     rows[item.row].push(item)
     return item
   })
-  const stacked = rows.length ? rows : [[]]
-  const rowTops: number[] = []
-  let rowsHeight = 0
-  for (let i = 0; i < stacked.length; i++) {
-    rowTops.push(rowsHeight)
-    rowsHeight += rowHeight(rowPitch)
-  }
-  return { laneId, items: items.map(({ occupancy: _, ...placed }) => placed), rows: stacked.length, rowTops, height: laneHeight(rowsHeight) }
+  const rowCount = rows.length || 1
+  return { laneId, items: items.map(({ occupancy: _, ...placed }) => placed), rows: rowCount, rowTops: rowTopsOf(rowCount, rowPitch), height: rowCount * rowHeight(rowPitch) }
 }
 
 /** A rail with no events: one empty row, sized as the layout sizes it. */
 export function emptyLane(laneId: string | null, rowPitch = DEFAULT_ROW_PITCH): LaneLayout {
-  return { laneId, items: [], rows: 1, rowTops: [0], height: laneHeight(rowHeight(rowPitch)) }
+  return { laneId, items: [], rows: 1, rowTops: rowTopsOf(1, rowPitch), height: rowHeight(rowPitch) }
 }
 
-/** Every lane keeps one blank row, a range event tall, below its last row, so events never fill it edge to edge. */
-function laneHeight(rowsHeight: number): number {
-  return rowsHeight + RANGE_BLOCK_PX
+/**
+ * Half the row gap above the first row. Each row is an event tall plus a gap, so the last row's gap leaves the same half
+ * below it: a lane is only as tall as its rows, with even space at top and bottom, and an empty lane is one row tall.
+ */
+export function rowInset(rowPitch: number): number {
+  return (rowHeight(rowPitch) - RANGE_BLOCK_PX) / 2
+}
+
+function rowTopsOf(count: number, rowPitch: number): number[] {
+  return Array.from({ length: count }, (_, i) => rowInset(rowPitch) + i * rowHeight(rowPitch))
 }
 
 /** A row is at least as tall as a marker or bar. */
@@ -235,7 +238,7 @@ function measure(event: EffectiveEvent, from: number, px: number, ruleset: Rules
   const end = event.event.end
   const x = (ordinal(start, ruleset) - from) * px
   const nameSpan = nameWidth(event.event.title) + GAP_PX
-  if (!end) return { x, width: MARKER_PX, span: { left: x, right: x + MARKER_PX + nameSpan } }
-  const width = Math.max(MARKER_PX, (ordinal(end, ruleset) - ordinal(start, ruleset)) * px)
-  return { x, width, span: { left: x, right: x + width + (nameFits(width, event.event.title) ? 0 : nameSpan) } }
+  const trueWidth = end ? (ordinal(end, ruleset) - ordinal(start, ruleset)) * px : 0
+  if (!end || trueWidth < MARKER_PX) return { x, width: MARKER_PX, compact: !!end, span: { left: x, right: x + MARKER_PX + nameSpan } }
+  return { x, width: trueWidth, compact: false, span: { left: x, right: x + trueWidth + (nameFits(trueWidth, event.event.title) ? 0 : nameSpan) } }
 }

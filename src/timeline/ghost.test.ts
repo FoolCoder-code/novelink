@@ -4,7 +4,10 @@ import type { EffectiveEvent, EventDate, Lane } from '@/api/timeline'
 import { ordinal } from './date'
 import { emptyDraft, type DateDraft, type EventDraft } from './draft'
 import { ghostSpan } from './ghost'
-import { DEFAULT_ROW_PITCH, RANGE_BLOCK_PX } from './layout'
+import { DEFAULT_ROW_PITCH, RANGE_BLOCK_PX, rowInset } from './layout'
+
+/** Rows start half a row gap down the lane. */
+const INSET = rowInset(DEFAULT_ROW_PITCH)
 import { GREGORIAN } from './rulesetMath'
 import { pxPerYear, type Scale } from './scale'
 
@@ -190,41 +193,41 @@ describe('ghostSpan row on the unassigned rail', () => {
   const FAR: EventDate = { year: 100, month: null, day: null, hour: null }
 
   it('moves a lane draft under a lane event it overlaps', () => {
-    expect(span(draftWith({ laneId: 'l1' }), 'year', 1, 400, 100, [saved('a', 'l1', START_EVENT)])!.rowTop).toBe(DEFAULT_ROW_PITCH)
+    expect(span(draftWith({ laneId: 'l1' }), 'year', 1, 400, 100, [saved('a', 'l1', START_EVENT)])!.rowTop).toBe(INSET + DEFAULT_ROW_PITCH)
   })
 
   it('keeps a lane draft on row 0 over a free range', () => {
-    expect(span(draftWith({ laneId: 'l1' }), 'year', 1, 400, 100, [saved('a', 'l1', FAR)])!.rowTop).toBe(0)
+    expect(span(draftWith({ laneId: 'l1' }), 'year', 1, 400, 100, [saved('a', 'l1', FAR)])!.rowTop).toBe(INSET)
   })
 
   it('ignores events of other lanes when packing a lane draft', () => {
-    expect(span(draftWith({ laneId: 'l1' }), 'year', 1, 400, 100, [saved('a', 'l2', START_EVENT)])!.rowTop).toBe(0)
+    expect(span(draftWith({ laneId: 'l1' }), 'year', 1, 400, 100, [saved('a', 'l2', START_EVENT)])!.rowTop).toBe(INSET)
   })
 
   it('grows the lane height when the draft needs a new row', () => {
     const height = span(draftWith({ laneId: 'l1' }), 'year', 1, 400, 100, [saved('a', 'l1', START_EVENT)])!.height
-    expect(height).toBe(2 * DEFAULT_ROW_PITCH + RANGE_BLOCK_PX)
+    expect(height).toBe(2 * DEFAULT_ROW_PITCH)
   })
 
   it('does not collide with the event it edits once that event is left out', () => {
-    expect(span(draftWith({ laneId: 'l1' }), 'year', 1, 400, 100, [])!.rowTop).toBe(0)
+    expect(span(draftWith({ laneId: 'l1' }), 'year', 1, 400, 100, [])!.rowTop).toBe(INSET)
   })
 
   it('ignores lane events when packing an unassigned draft', () => {
-    expect(span(draftWith({ laneId: null }), 'year', 1, 400, 100, [saved('a', 'l1', START_EVENT)])!.rowTop).toBe(0)
+    expect(span(draftWith({ laneId: null }), 'year', 1, 400, 100, [saved('a', 'l1', START_EVENT)])!.rowTop).toBe(INSET)
   })
 
   it('takes row 0 when no unassigned event is in its way', () => {
-    expect(span(draftWith({ laneId: null }), 'year', 1, 400, 100, [saved('a', null, FAR)])!.rowTop).toBe(0)
+    expect(span(draftWith({ laneId: null }), 'year', 1, 400, 100, [saved('a', null, FAR)])!.rowTop).toBe(INSET)
   })
 
   it('sits under an unassigned event it clashes with at the same time', () => {
-    expect(span(draftWith({ laneId: null }), 'year', 1, 400, 100, [saved('a', null, START_EVENT)])!.rowTop).toBe(DEFAULT_ROW_PITCH)
+    expect(span(draftWith({ laneId: null }), 'year', 1, 400, 100, [saved('a', null, START_EVENT)])!.rowTop).toBe(INSET + DEFAULT_ROW_PITCH)
   })
 
   it('takes the first row free at its own time', () => {
     const others = [saved('a', null, START_EVENT), saved('b', null, START_EVENT), saved('c', null, FAR)]
-    expect(span(draftWith({ laneId: null }), 'year', 1, 400, 100, others)!.rowTop).toBe(2 * DEFAULT_ROW_PITCH)
+    expect(span(draftWith({ laneId: null }), 'year', 1, 400, 100, others)!.rowTop).toBe(INSET + 2 * DEFAULT_ROW_PITCH)
   })
 })
 
@@ -234,7 +237,7 @@ describe('ghostSpan packs against every overlap shape', () => {
     return { event: { ...event, end }, source: 'own', overriddenFields: [] }
   }
   const draftAt = (start: DateDraft, end: DateDraft | null = null) => draftWith({ laneId: 'l1', start, end: end ?? at(null) })
-  const rowOf = (ghost: ReturnType<typeof span>) => ghost!.rowTop / DEFAULT_ROW_PITCH
+  const rowOf = (ghost: ReturnType<typeof span>) => (ghost!.rowTop - INSET) / DEFAULT_ROW_PITCH
 
   it('moves a ranged ghost that contains a point event onto a new row', () => {
     const event = saved('p', 'l1', { year: 418, month: null, day: null, hour: null })
@@ -286,11 +289,11 @@ describe('ghostSpan packs against every overlap shape', () => {
 })
 
 describe('ghostSpan at the lane row pitch', () => {
-  it('packs the draft at the lane pitch, with one blank row below its rows', () => {
+  it('packs the draft at the lane pitch, half a gap from the lane top', () => {
     const range = (id: string): EffectiveEvent => ({ ...saved(id, 'l1', START), event: { ...saved(id, 'l1', START).event, end: { year: 420, month: null, day: null, hour: null } } })
     const others = [range('r0'), range('r1'), range('r2')]
     const pitch = RANGE_BLOCK_PX + 2
     const ghost = ghostSpan(draftWith({ laneId: 'l1' }), LANES, 'year', 1, 400, 100, others, GREGORIAN, pitch)
-    expect(ghost).toMatchObject({ rowTop: 3 * pitch, height: 4 * pitch + RANGE_BLOCK_PX })
+    expect(ghost).toMatchObject({ rowTop: rowInset(pitch) + 3 * pitch, height: 4 * pitch })
   })
 })

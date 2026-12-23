@@ -8,7 +8,8 @@
 - **Timeline labels.** A unit too short for its label, such as a five-day month on a custom calendar, keeps its line but no longer prints a label over the next one.
 - **Timeline gridlines.** Each gridline sits under its own label. Months and custom calendar units are not all the same length, and the lines used to drift away from their labels.
 - **Timeline layout.** Fold buttons, lane marks and calendar names share one left edge, and the arrows sit at the two edges of the track. The axis and each lane's name stay in view while a tall calendar scrolls, and a bar that starts left of the view keeps its title in view.
-- **Short events.** An event too short to hold its name is drawn as a thin bar, not as an empty box. Links between events run under the events, not across their names.
+- **Short events.** An event shorter than a marker at the current scale is drawn as a point, and its start and end cannot be dragged there; zoom in, or use Alt+Shift+arrow keys, to change them. Links between events run under the events, not across their names.
+- **Lane spacing.** A lane is only as tall as its rows, with even space above and below them set by the row gap. The empty row kept below every lane is gone.
 - **Empty calendars.** A calendar with no lanes and no events of its own starts folded.
 
 ### Added

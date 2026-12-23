@@ -157,7 +157,7 @@ describe('TimelineBlock', () => {
       const events = [ev('a', 'Near', day, 'l1'), ev('x', 'X', far, 'l1'), ev('y', 'Y', far, 'l1'), ev('z', 'Z', far, 'l1')]
       // The three far events are the densest place, so the view is put at the near one on purpose.
       const wrapper = await mountFar({ events, lanes: [lane], viewStart: 2023 })
-      expect(wrapper.find('[data-lane-key="l1"]').attributes('style')).toContain('height: 74px')
+      expect(wrapper.find('[data-lane-key="l1"]').attributes('style')).toContain('height: 46px')
       wrapper.unmount()
     })
 
@@ -184,9 +184,22 @@ describe('TimelineBlock', () => {
 
   it('moves the name outside a range too short to hold it', () => {
     const range = ev('r', '一個很長很長的事件名稱', day, 'l1')
-    range.event.end = { year: 2024, month: 3, day: 6, hour: null }
+    range.event.end = { year: 2024, month: 3, day: 15, hour: null }
     const wrapper = mountBlock({ events: [range], scale: 'month' })
     expect(wrapper.find('.tlv__ev').classes()).toContain('tlv__ev--short')
+    expect(wrapper.findAll('.tlv__ev .tlv__handle')).toHaveLength(2)
+    wrapper.unmount()
+  })
+
+  it('draws a range shorter than a marker at this scale as a point, with no ends to drag', () => {
+    const range = ev('r', '一天', day, 'l1')
+    range.event.end = { year: 2024, month: 3, day: 6, hour: null }
+    const wrapper = mountBlock({ events: [range], scale: 'month' })
+    const chip = wrapper.find('.tlv__ev')
+    expect(chip.classes()).toContain('tlv__ev--point')
+    expect(chip.classes()).not.toContain('nl-ev--range')
+    expect(chip.find('.tlv__mark').exists()).toBe(true)
+    expect(chip.findAll('.tlv__handle')).toHaveLength(0)
     wrapper.unmount()
   })
 
@@ -246,7 +259,7 @@ describe('TimelineBlock', () => {
   it('grows a lane to fit the draft row it packs onto', () => {
     const draft = { ...emptyDraft('l1', 'gregorian'), title: 'Draft', start: day, precision: 'day' as const }
     const wrapper = mountBlock({ draft })
-    expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 112px')
+    expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 84px')
     wrapper.unmount()
   })
 
@@ -259,41 +272,41 @@ describe('TimelineBlock', () => {
     const threeRanges = [range('a'), range('b'), range('c')]
     const draftAt = (start: EventDate): EventDraft => ({ ...emptyDraft('l1', 'gregorian'), title: 'Draft', start, precision: 'day' })
 
-    it('leaves a blank row below a full lane at the chosen pitch', () => {
+    it('makes a full lane only as tall as its rows at the chosen pitch', () => {
       useTimelineLayoutStore().setRowGap(2)
       const wrapper = mountBlock({ events: threeRanges })
-      expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 126px')
+      expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 98px')
       wrapper.unmount()
     })
 
     it('sizes the empty unassigned rail at the pitch, as an empty lane is', () => {
       useTimelineLayoutStore().setRowGap(2)
       const wrapper = mountBlock({ events: threeRanges })
-      expect(wrapper.find('.tlv__track[data-lane-key="__none"]').attributes('style')).toContain('height: 66px')
+      expect(wrapper.find('.tlv__track[data-lane-key="__none"]').attributes('style')).toContain('height: 38px')
       wrapper.unmount()
     })
 
     it('keeps the unassigned rail at the pitch while a draft is open on the lane', () => {
       useTimelineLayoutStore().setRowGap(2)
       const wrapper = mountBlock({ events: threeRanges, draft: draftAt(day) })
-      expect(wrapper.find('.tlv__track[data-lane-key="__none"]').attributes('style')).toContain('height: 66px')
+      expect(wrapper.find('.tlv__track[data-lane-key="__none"]').attributes('style')).toContain('height: 38px')
       wrapper.unmount()
     })
 
     it('packs a draft onto the first free row and grows the lane by that row only', () => {
       useTimelineLayoutStore().setRowGap(2)
       const wrapper = mountBlock({ events: threeRanges, draft: draftAt(day) })
-      expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 156px')
-      expect(wrapper.find('.tlv__draft').attributes('style')).toContain('top: 94px')
+      expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 128px')
+      expect(wrapper.find('.tlv__draft').attributes('style')).toContain('top: 95px')
       wrapper.unmount()
     })
 
-    it('keeps the blank row below a lane when the draft fits a free row', () => {
+    it('keeps the lane height when the draft fits a free row', () => {
       useTimelineLayoutStore().setRowGap(2)
       const free = { ...draftAt({ year: 2030, month: 3, day: 5, hour: null }), end: { year: 2031, month: 3, day: 5, hour: null } }
       const wrapper = mountBlock({ events: threeRanges, draft: free })
-      expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 126px')
-      expect(wrapper.find('.tlv__draft').attributes('style')).toContain('top: 4px')
+      expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 98px')
+      expect(wrapper.find('.tlv__draft').attributes('style')).toContain('top: 5px')
       wrapper.unmount()
     })
   })
@@ -314,7 +327,7 @@ describe('TimelineBlock', () => {
       chip.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: 100, clientY: 10 }))
       chip.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, cancelable: true, button: 0, clientX: 140, clientY: 10 }))
       await nextTick()
-      expect(wrapper.find('.tlv__ghost--move').attributes('style')).toContain('top: 34px')
+      expect(wrapper.find('.tlv__ghost--move').attributes('style')).toContain('top: 35px')
       wrapper.unmount()
     })
   })

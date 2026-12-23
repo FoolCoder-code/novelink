@@ -273,12 +273,12 @@ describe('buildLayout row pitch', () => {
   const mixed = [ev('p', 'P', d(1), 'l1'), ev('r', 'R', d(1), 'l1', d(3))]
   const tops = (events: EffectiveEvent[], pitch?: number) => buildLayout(events, lanes, 'year', 1, undefined, pitch).lanes[0]!.rowTops
 
-  it('defaults to 38px a row for range, point, mixed and empty lanes', () => {
+  it('defaults to 38px a row for range, point, mixed and empty lanes, starting half a gap down', () => {
     expect(DEFAULT_ROW_PITCH).toBe(38)
-    expect(tops(ranges)).toEqual([0, 38])
-    expect(tops(points)).toEqual([0, 38])
-    expect(tops(mixed)).toEqual([0, 38])
-    expect(buildLayout([], lanes).lanes[0]!.height).toBe(38 + RANGE_BLOCK_PX)
+    expect(tops(ranges)).toEqual([5, 43])
+    expect(tops(points)).toEqual([5, 43])
+    expect(tops(mixed)).toEqual([5, 43])
+    expect(buildLayout([], lanes).lanes[0]!.height).toBe(38)
   })
 
   it('lets zero-pitch range rows touch edge to edge', () => {
@@ -291,31 +291,33 @@ describe('buildLayout row pitch', () => {
   })
 
   it('follows the chosen pitch above the minimum', () => {
-    expect(tops(ranges, 32)).toEqual([0, 32])
-    expect(tops(points, 64)).toEqual([0, 64])
+    expect(tops(ranges, 32)).toEqual([2, 34])
+    expect(tops(points, 64)).toEqual([18, 82])
   })
 
-  it('sizes each row by its own content, not by the lane', () => {
+  it('sizes a lane by its rows alone, with even space above and below', () => {
     const lane = buildLayout([ev('r', 'R', d(1), 'l1', d(3)), ev('p', 'P', d(2), 'l1')], lanes, 'year', 1, undefined, 0).lanes[0]!
     expect(lane.rowTops).toEqual([0, RANGE_BLOCK_PX])
-    expect(lane.height).toBe(RANGE_BLOCK_PX + RANGE_BLOCK_PX + RANGE_BLOCK_PX)
+    expect(lane.height).toBe(2 * RANGE_BLOCK_PX)
+    const loose = buildLayout([ev('a', 'A', d(1), 'l1', d(3)), ev('b', 'B', d(1), 'l1', d(3)), ev('c', 'C', d(1), 'l1', d(3))], lanes).lanes[0]!
+    expect(loose.rowTops).toEqual([5, 43, 81])
+    expect(loose.height).toBe(3 * 38)
+    // Space above the first row equals space below the last one.
+    expect(loose.rowTops[0]).toBe(loose.height - (loose.rowTops[2]! + RANGE_BLOCK_PX))
   })
 
-  it('leaves one range-event row blank below three stacked events at gap 0 and the default gap', () => {
-    const stacked = [ev('a', 'A', d(1), 'l1', d(3)), ev('b', 'B', d(1), 'l1', d(3)), ev('c', 'C', d(1), 'l1', d(3))]
-    const tight = buildLayout(stacked, lanes, 'year', 1, undefined, RANGE_BLOCK_PX).lanes[0]!
-    expect(tight.rowTops).toEqual([0, RANGE_BLOCK_PX, 2 * RANGE_BLOCK_PX])
-    expect(tight.height).toBe(4 * RANGE_BLOCK_PX)
-    const loose = buildLayout(stacked, lanes).lanes[0]!
-    expect(loose.rowTops).toEqual([0, 38, 76])
-    expect(loose.height).toBe(3 * 38 + RANGE_BLOCK_PX)
-  })
-
-  it('keeps the spare row in an empty lane and in the unassigned lane', () => {
-    expect(emptyLane('l1', RANGE_BLOCK_PX).height).toBe(RANGE_BLOCK_PX + RANGE_BLOCK_PX)
+  it('makes an empty lane and the unassigned lane only as tall as their rows', () => {
+    expect(emptyLane('l1', RANGE_BLOCK_PX).height).toBe(RANGE_BLOCK_PX)
     const unassigned = [ev('a', 'A', d(1), null, d(3)), ev('b', 'B', d(1), null, d(3)), ev('c', 'C', d(1), null, d(3))]
     const rail = buildLayout(unassigned, lanes, 'year', 1, undefined, RANGE_BLOCK_PX).lanes.find((lane) => lane.laneId === null)!
-    expect(rail.height).toBe(4 * RANGE_BLOCK_PX)
+    expect(rail.height).toBe(3 * RANGE_BLOCK_PX)
+  })
+
+  it('draws a range narrower than a marker at this scale as a point', () => {
+    // A ten-day range is 3px wide at year scale and 40px at month scale.
+    const short = [ev('s', 'S', d(1, 1, 1), 'l1', d(1, 1, 11))]
+    expect(buildLayout(short, lanes, 'year').lanes[0]!.items[0]).toMatchObject({ compact: true, width: 28 })
+    expect(buildLayout(short, lanes, 'month').lanes[0]!.items[0]!.compact).toBe(false)
   })
 })
 

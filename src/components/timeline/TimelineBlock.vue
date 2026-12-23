@@ -13,7 +13,7 @@ import { labelNow, useLabel } from '@/i18n/label'
 import { formatDate, ordinal } from '@/timeline/date'
 import { dateDraft, toInput, type EventDraft } from '@/timeline/draft'
 import { DRAFT_ID, ghostSpan } from '@/timeline/ghost'
-import { buildLayout, emptyLane, nameFits, RANGE_BLOCK_PX, roomyTicks, SLIDE_SHARE, type LaneLayout, type PlacedEvent } from '@/timeline/layout'
+import { buildLayout, emptyLane, nameFits, RANGE_BLOCK_PX, roomyTicks, rowInset, SLIDE_SHARE, type LaneLayout, type PlacedEvent } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
 import type { LaneAppearance } from '@/timeline/lane'
 import { originOf } from '@/timeline/origin'
@@ -136,7 +136,7 @@ const visibleTicks = computed(() => roomyTicks(gridTicks.value, layout.value.pxP
 const tickLeft = (position: number) => `${(position - layout.value.from) * layout.value.pxPerYear}px`
 /** A bar that starts left of the view moves its title in to the view's edge, as far as the bar still has room for it. */
 function titleInset(item: PlacedEvent): string | undefined {
-  if (!item.event.event.end) return undefined
+  if (!item.event.event.end || item.compact) return undefined
   const viewLeft = (windowStart.value - layout.value.from) * layout.value.pxPerYear
   const inset = Math.min(viewLeft - item.x, item.width - 80)
   return inset > 0 ? `${inset + 10}px` : undefined
@@ -296,8 +296,7 @@ function shownHeight(lane: LaneLayout): number {
   if (viewportPx.value === 0 || dragging.value || lane.items.length === 0) return lane.height
   const bounds = reachBounds()
   const rows = Math.max(0, ...lane.items.filter((item) => inReach(item, bounds) || item.event.event.id === props.selectedId).map((item) => item.row)) + 1
-  const rowHeight = lane.rowTops.length > 1 ? lane.rowTops[1]! - lane.rowTops[0]! : Math.max(RANGE_BLOCK_PX, timelineLayout.rowPitch)
-  return Math.min(lane.height, rows * rowHeight + RANGE_BLOCK_PX)
+  return Math.min(lane.height, rows * Math.max(RANGE_BLOCK_PX, timelineLayout.rowPitch))
 }
 
 /** A lane with events but none near folds itself. The lane of the selection or the open draft never does. */
@@ -413,7 +412,7 @@ watch(draftMid, (mid) => {
 /** The move preview keeps the row its event holds in this lane. An event dragged from another lane starts on row 0. */
 function previewTop(lane: LaneLayout): number {
   const placed = lane.items.find((item) => item.event.event.id === drag.value?.eventId)
-  return (placed ? lane.rowTops[placed.row]! : 0) + 4
+  return lane.rowTops[placed?.row ?? 0]! + 4
 }
 
 function spanStyle(span: Span): { left: string; width: string } {
@@ -623,7 +622,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 <template>
   <div ref="root" :class="{ 'tlv--dragging': gestureActive, 'tlv--still': !settings.timelineMotion }">
     <Transition :css="false" mode="out-in" @enter="growIn" @leave="shrinkOut">
-    <div v-if="timeline && !blockFolded" key="open" class="nl-glass nl-glass--panel tlv__scroll" :style="{ '--tlv-axis-h': `${axisHeight}px` }">
+    <div v-if="timeline && !blockFolded" key="open" class="nl-glass nl-glass--panel tlv__scroll" :style="{ '--tlv-axis-h': `${axisHeight}px`, '--tlv-inset': `${rowInset(timelineLayout.rowPitch)}px` }">
       <div ref="axisRow" class="tlv__row tlv__row--axis">
         <div class="tlv__axis-head">
           <div class="tlv__head-name">
@@ -720,7 +719,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
             <div
               v-if="ghost && ghost.laneId === lane.laneId"
               class="tlv__ghost"
-              :style="{ left: `${ghost.left}px`, width: `${ghost.width}px` }"
+              :style="{ left: `${ghost.left}px`, width: `${ghost.width}px`, top: `${lane.rowTops[0]! + 4}px` }"
             ><span class="tlv__hint">{{ hintFor(ghost.units, ghost.unit) }}</span></div>
             <div
               v-if="dragPreview && dragPreview.result.laneId === lane.laneId"
@@ -735,9 +734,9 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
               type="button"
               class="nl-ev tlv__ev"
               :class="{
-                'nl-ev--range': item.event.event.end,
-                'tlv__ev--point': !item.event.event.end,
-                'tlv__ev--short': item.event.event.end && !nameFits(item.width, item.event.event.title),
+                'nl-ev--range': item.event.event.end && !item.compact,
+                'tlv__ev--point': !item.event.event.end || item.compact,
+                'tlv__ev--short': item.event.event.end && !item.compact && !nameFits(item.width, item.event.event.title),
                 'tlv__ev--ghosted': isDragging(item.event.event.id) || isShadowed(item.event.event.id),
                 'tlv__ev--moved': links.moved.includes(item.event.event.id),
                 'tlv__ev--blocked': links.blocked.includes(item.event.event.id),
@@ -745,7 +744,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
               :style="{
                 left: `${item.x}px`,
                 top: `${lane.rowTops[item.row]! + 4}px`,
-                width: item.event.event.end ? `${item.width}px` : undefined,
+                width: item.event.event.end && !item.compact ? `${item.width}px` : undefined,
                 paddingLeft: titleInset(item),
               }"
               :aria-pressed="item.event.event.id === selectedId"
@@ -761,7 +760,9 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
               @click="onEventClick(item.event)"
               @keydown="onEventKey($event, item.event)"
             >
-              <span v-if="!item.event.event.end" class="tlv__mark" aria-hidden="true" />
+              <span v-if="!item.event.event.end || item.compact" class="tlv__mark" aria-hidden="true" />
+              <!-- A range too short to see at this scale has no ends to drag; Alt+Shift+arrow still changes its end. -->
+              <template v-if="!item.compact">
               <span
                 class="tlv__handle tlv__handle--start"
                 aria-hidden="true"
@@ -772,6 +773,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
                 aria-hidden="true"
                 @pointerdown.stop="onEventDown($event, item.event, 'end')"
               />
+              </template>
               <span class="tlv__text" data-tip-clipped>{{ item.event.event.title }}</span>
               <span v-if="originOfItem(item.event)" class="tlv__origin"><TimelineOrigin :origin="originOfItem(item.event)!" /></span>
               <span class="tlv__sr">
@@ -873,10 +875,10 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__cell { grid-row: 1; grid-column: 2; overflow: hidden; }
 /* Fold, mark and name keep one left edge in every row; the fold button centres on the first event row. */
 .tlv__name .tlv__fold, .tlv__head-name .tlv__fold { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); }
-.tlv__name .tlv__fold { top: 6px; transform: none; }
+.tlv__name .tlv__fold { top: calc(6px + var(--tlv-inset, 0px)); transform: none; }
 .tlv__lane { display: flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; }
 .tlv__lane-text { flex: 0 1 auto; }
-.tlv__folded { margin: 0; align-self: start; padding-top: 9px; color: var(--ink-muted); font-size: 12px; line-height: 18px; }
+.tlv__folded { margin: 0; align-self: start; padding-top: calc(9px + var(--tlv-inset, 0px)); color: var(--ink-muted); font-size: 12px; line-height: 18px; }
 .tlv__folded-block { position: relative; display: flex; align-items: center; gap: var(--space-2); min-height: 40px; padding-left: 33px; }
 .tlv__folded-block .tlv__fold { position: absolute; left: 5px; top: 50%; transform: translateY(-50%); }
 .tlv__row--folded { min-height: 36px; }
@@ -897,7 +899,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
   /* The panel's own tone over the page colour, opaque, so nothing scrolled under the axis shows through. */
   background: color-mix(in srgb, var(--surface-2) var(--glass-bg-panel), var(--surface-0));
 }
-.tlv__name { position: sticky; top: calc(var(--tlv-axis-h, 0px) - var(--space-3)); z-index: 2; align-self: start; display: flex; align-items: center; min-width: 0; padding: 9px 8px 9px 32px; color: var(--ink); font-size: 13px; line-height: 18px; }
+.tlv__name { position: sticky; top: calc(var(--tlv-axis-h, 0px) - var(--space-3)); z-index: 2; align-self: start; display: flex; align-items: center; min-width: 0; padding: calc(9px + var(--tlv-inset, 0px)) 8px 9px 32px; color: var(--ink); font-size: 13px; line-height: 18px; }
 .tlv__track { position: relative; }
 .tlv__track--axis { height: 28px; }
 /* One line per tick, at the tick's own place: months and custom calendar units are not all the same width. */
@@ -939,9 +941,8 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__ev--point .tlv__text { position: absolute; top: 0; left: calc(100% + 8px); max-width: none; color: var(--ink); font-size: 12px; line-height: 28px; white-space: nowrap; overflow: visible; }
 .tlv__ev--point .tlv__origin, .tlv__ev--short .tlv__origin { position: absolute; top: -4px; right: -6px; }
 .tlv__ev { z-index: 1; }
-/* A bar too short for its name keeps only the bar, drawn thin so it never reads as a checkbox; the name sits past its end. */
-.tlv__ev--short { padding: 0; justify-content: center; overflow: visible; border-color: transparent; background: transparent; box-shadow: none; }
-.tlv__ev--short::before { content: ''; position: absolute; inset: 9px 0; border: 1px solid var(--accent-text); border-radius: var(--radius-full); background: var(--accent-tint); }
+/* A bar too short for its name keeps only the bar; the name sits just past its right end. A range shorter than a marker is a point. */
+.tlv__ev--short { padding: 0; justify-content: center; overflow: visible; }
 .tlv__ev--short .tlv__text { position: absolute; top: 0; left: calc(100% + 8px); max-width: none; overflow: visible; line-height: 26px; }
 .tlv__text { overflow: hidden; text-overflow: ellipsis; }
 .tlv__origin { color: var(--accent-text); }
