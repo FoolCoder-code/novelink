@@ -16,7 +16,7 @@
 ### Added
 
 - **Sideways scrolling.** Shift and the mouse wheel move the timeline left and right.
-- **Timeline motion.** The timeline slides to where you move it, and lanes and calendars fold and unfold in height, so you can see where things went. Turn it off in Global settings → Appearance → Interface → Motion; it is always off when the system asks for reduced motion.
+- **Timeline motion.** The timeline slides to where you move it, and lanes and calendars fold and unfold in height, and an event moved or stretched with Alt+arrow keys slides or stretches to its new place, so you can see where things went. Each keyboard step also marks the stretch of time it changed for a moment, with the step beside it, such as +1 month; the mark shows even with motion off. Turn it off in Global settings → Appearance → Interface → Motion; it is always off when the system asks for reduced motion.
 - **Fold locks.** Middle-click a lane's or a calendar's fold button to keep it as it is, open or folded, over scale changes and restarts; middle-click again to unlock. Right-click it (or press the Menu key) to choose: fold automatically, keep open, or keep folded. A click on a locked button turns it the other way and keeps it locked there. A locked button shows a lock in place of its arrow. Locks are kept per project.
 
 ### Changed

@@ -1,5 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import type { EffectiveEvent, EventDate, Lane } from '@/api/timeline'
@@ -663,6 +663,69 @@ describe('TimelineBlock', () => {
       const sideways = new WheelEvent('wheel', { deltaX: -px, shiftKey: true, cancelable: true, bubbles: true })
       scroll.element.dispatchEvent(sideways)
       expect(wrapper.emitted('update:viewStart')!.map((e) => e[0])).toEqual([2025, 2023])
+      wrapper.unmount()
+    })
+  })
+
+  describe('keyboard step motion', () => {
+    const range = (end: EventDate): EffectiveEvent => {
+      const item = ev('r', 'Range', day, 'l1')
+      return { ...item, event: { ...item.event, end } }
+    }
+    const start = { year: 2024, month: 3, day: 5, hour: null }
+    const moved = (span: { start: EventDate; end: EventDate | null }): EffectiveEvent => {
+      const item = range(span.end!)
+      return { ...item, event: { ...item.event, start: span.start, end: span.end } }
+    }
+    function setup() {
+      let saved: { start: EventDate; end: EventDate | null } | null = null
+      const commitSpan = vi.fn(async (_id: string, span: { start: EventDate; end: EventDate | null }) => ((saved = span), true))
+      const wrapper = mountBlock({ events: [range({ year: 2024, month: 4, day: 5, hour: null })], scale: 'month', viewStart: 2024, spanSave: { waitIfSaving: () => false, formBlocks: () => false, saveIssue: () => null, commitSpan } })
+      return { wrapper, commitSpan, saved: () => saved! }
+    }
+    const frames: FrameRequestCallback[] = []
+    beforeEach(() => {
+      frames.length = 0
+      vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb))
+      vi.stubGlobal('cancelAnimationFrame', () => {})
+    })
+    afterEach(() => vi.unstubAllGlobals())
+    const left = (w: ReturnType<typeof mountBlock>) => parseFloat((w.find('[data-event-id="r"]').element as HTMLElement).style.left)
+
+    it('eases a moved event from where it was to its new place, and marks the edge with the step', async () => {
+      const { wrapper, saved } = setup()
+      const before = left(wrapper)
+      await wrapper.find('[data-event-id="r"]').trigger('keydown', { key: 'ArrowRight', altKey: true })
+      await flushPromises()
+      await wrapper.setProps({ events: [moved(saved())] })
+      // The first frame after the save still draws it where it was.
+      expect(left(wrapper)).toBeCloseTo(before, 6)
+      expect(wrapper.find('.tlv__delta').text()).toContain('+1 個月')
+      const t0 = performance.now()
+      frames.shift()!(t0 + 100)
+      await nextTick()
+      const mid = left(wrapper)
+      frames.shift()!(t0 + 1000)
+      await nextTick()
+      const after = left(wrapper)
+      expect(mid).toBeGreaterThan(before)
+      expect(mid).toBeLessThan(after)
+      wrapper.unmount()
+    })
+
+    it('moves at once with motion off, and still marks the change', async () => {
+      useSettingsStore().timelineMotion = false
+      const { wrapper, saved } = setup()
+      const before = left(wrapper)
+      const width = parseFloat((wrapper.find('[data-event-id="r"]').element as HTMLElement).style.width)
+      await wrapper.find('[data-event-id="r"]').trigger('keydown', { key: 'ArrowRight', altKey: true, shiftKey: true })
+      await flushPromises()
+      await wrapper.setProps({ events: [moved(saved())] })
+      expect(left(wrapper)).toBeCloseTo(before, 6)
+      expect(parseFloat((wrapper.find('[data-event-id="r"]').element as HTMLElement).style.width)).toBeGreaterThan(width)
+      expect(frames).toHaveLength(0)
+      expect(wrapper.find('.tlv__delta').classes()).toContain('tlv__delta--end')
+      expect(wrapper.find('.tlv__delta').text()).toContain('+1 個月')
       wrapper.unmount()
     })
   })

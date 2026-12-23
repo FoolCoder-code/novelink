@@ -13,6 +13,9 @@ export interface KeyboardMoveDeps {
   /** The calendar the steps count in. Gregorian when omitted. */
   ruleset?: Ref<Ruleset>
   commitSpan: (id: string, span: Span, laneId: string | null, precision: Precision) => Promise<boolean>
+  /** Called before a move or end step is saved, and with false after a save that failed. */
+  onStep?: (item: EffectiveEvent, action: KeyboardAction & { kind: 'move' | 'end' }) => void
+  onStepFailed?: () => void
 }
 
 /** Keyboard steps on the axis. Arrow keys change the scale. Alt+arrow moves, resizes or changes the lane of an event, saved as a drag does. */
@@ -52,7 +55,10 @@ export function useKeyboardMove(deps: KeyboardMoveDeps) {
     }
     const span = keyboardSpan(action.kind, { start, end }, action.units, deps.scale.value, ruleset.value)
     const precision = keptPrecision(item.event.precision, span.start, deps.scale.value)
-    if (!sameSpan(span, { start, end }) && (await deps.commitSpan(item.event.id, span, laneId, precision))) await focusEvent(item.event.id)
+    if (sameSpan(span, { start, end })) return
+    deps.onStep?.(item, action)
+    if (await deps.commitSpan(item.event.id, span, laneId, precision)) await focusEvent(item.event.id)
+    else deps.onStepFailed?.()
   }
 
   function visibleOwnLaneIds(): string[] {

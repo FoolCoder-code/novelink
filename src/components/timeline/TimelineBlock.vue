@@ -18,9 +18,10 @@ import { buildLayout, emptyLane, HAIR_PX, nameFits, RANGE_BLOCK_PX, roomyTicks, 
 import { sortEvents, type SortKey } from '@/timeline/list'
 import type { LaneAppearance } from '@/timeline/lane'
 import { originOf } from '@/timeline/origin'
+import { useKeyMotion } from '@/timeline/useKeyMotion'
 import { readFoldLocks, writeFoldLocks, type FoldLock } from '@/timeline/foldLocks'
 import { useMenuItem, type MenuItem, type MenuRow } from '@/composables/menuModel'
-import { createSnapScale, DRAG_THRESHOLD_PX, scheduleDate, type Span } from '@/timeline/drag'
+import { createSnapScale, deltaText, DRAG_THRESHOLD_PX, scheduleDate, type Span } from '@/timeline/drag'
 import { clampStart, limitSpan, precisionOf, pxPerYear, rangeOf, stepStart, ticksPerYearOn, unitName, type AxisSpan, type Scale } from '@/timeline/scale'
 import { GREGORIAN } from '@/timeline/rulesetMath'
 import { NO_LANE, laneKeyOf } from '@/timeline/eventList'
@@ -143,6 +144,12 @@ const tickLeft = (position: number) => `${(position - layout.value.from) * layou
  * reaching far past the view is cut to the view and a margin around it, which keeps its visible part exact.
  */
 function drawn(item: PlacedEvent): { left: number; width: number } {
+  const moving = keyMotion.shownOrds(item.event.event.id)
+  if (moving) {
+    const { from, pxPerYear: px } = layout.value
+    if (moving.end === null) return { left: (moving.start - from) * px - MARKER_PX / 2, width: MARKER_PX }
+    return { left: (moving.start - from) * px, width: Math.max(HAIR_PX, (moving.end - moving.start) * px) }
+  }
   if (!item.event.event.end) return { left: item.x, width: item.width }
   const viewLeft = (windowStart.value - layout.value.from) * layout.value.pxPerYear
   const margin = 2 * Math.max(viewportPx.value, 1000)
@@ -236,6 +243,7 @@ const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(pre
 /** True for a moment while a choice reveals an event, whose scroll target must be measured on the final heights. */
 let still = false
 const moving = () => settings.timelineMotion && !reducedMotion() && !still && !dragging.value
+const keyMotion = useKeyMotion({ events: computed(() => props.events), ruleset, moving })
 
 /** The px the tracks are still shifted from where the view now is, eased to 0. A new move adds to it, so a slide can be cut short. */
 const slide = ref(0)
@@ -726,7 +734,37 @@ function onEventClick(item: EffectiveEvent) {
   emit('select', item)
 }
 
-const { onEventKey } = useKeyboardMove({ lanes: computed(() => props.allLanes ?? props.lanes), hiddenLanes, mainEl: root, scale, commitSpan, ruleset })
+const { onEventKey } = useKeyboardMove({
+  lanes: computed(() => props.allLanes ?? props.lanes),
+  hiddenLanes,
+  mainEl: root,
+  scale,
+  commitSpan,
+  ruleset,
+  onStep: (item, action) => keyMotion.arm(item, action),
+  onStepFailed: () => keyMotion.disarm(),
+})
+
+/** The edge a run of keyboard steps moved, drawn between where it was and where it is, with the step count. */
+const keyMark = computed(() => {
+  const m = keyMotion.mark.value
+  if (!m || m.from === m.to) return null
+  const lane = layout.value.lanes.find((candidate) => candidate.items.some((item) => item.event.event.id === m.id))
+  const item = lane?.items.find((candidate) => candidate.event.event.id === m.id)
+  if (!lane || !item) return null
+  const { from, pxPerYear: px } = layout.value
+  const a = (Math.min(m.from, m.to) - from) * px
+  const b = (Math.max(m.from, m.to) - from) * px
+  const [zh, en] = deltaText(m.units, scale.value)
+  return {
+    laneId: lane.laneId,
+    serial: m.serial,
+    // The label sits on the side away from the bar: left of a moved start, right of a moved end.
+    side: m.kind === 'move' ? 'start' : 'end',
+    style: { left: `${a}px`, width: `${Math.max(1, b - a)}px`, top: `${lane.rowTops[item.row]! + 4}px` },
+    text: label(zh, en),
+  }
+})
 
 defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved) })
 </script>
@@ -846,6 +884,14 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
               :style="{ ...spanStyle(dragPreview.result.span), top: `${previewTop(lane)}px` }"
             ><span class="tlv__ghost-title">{{ dragPreview.title }}</span></div>
             <TimelineGuides v-if="guidesReach(lane.laneId)" :item="hovered!.item" :marker-px="MARKER_PX" :times="hovered!.laneId === lane.laneId" />
+            <span
+              v-if="keyMark && keyMark.laneId === lane.laneId"
+              :key="keyMark.serial"
+              class="tlv__delta"
+              :class="`tlv__delta--${keyMark.side}`"
+              :style="keyMark.style"
+              aria-hidden="true"
+            ><span class="tlv__delta-text">{{ keyMark.text }}</span></span>
             <button
               v-for="item in lane.items"
               :key="item.event.event.id"
@@ -1043,6 +1089,14 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__ev--ghosted { opacity: 0.4; }
 @media (prefers-reduced-motion: no-preference) { .tlv__ev--moved { outline: 2px solid var(--accent); outline-offset: 2px; } }
 .tlv__ev--blocked { outline: 2px solid var(--danger); outline-offset: 2px; }
+/* What a keyboard step changed: a band from the old edge to the new one, with the step count beside it. */
+.tlv__delta { position: absolute; z-index: 2; height: 28px; border-inline: 1px dashed var(--accent-text); background: color-mix(in srgb, var(--accent) 22%, transparent); pointer-events: none; animation: tlv-delta 1.4s ease-in both; }
+.tlv__delta-text { position: absolute; top: 50%; padding: 0 4px; border-radius: var(--radius-sm); background: var(--surface-3); color: var(--accent-text); font-family: var(--font-mono); font-size: 11px; line-height: 16px; white-space: nowrap; transform: translateY(-50%); }
+.tlv__delta--start .tlv__delta-text { right: calc(100% + 4px); }
+.tlv__delta--end .tlv__delta-text { left: calc(100% + 4px); }
+@keyframes tlv-delta { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .tlv__delta { animation: none; } }
+.tlv--still .tlv__delta { animation: none; }
 /* The event a skip button brought into view, marked for a moment instead of selected. */
 .tlv__ev--found { outline: 2px solid var(--focus-ring); outline-offset: 2px; animation: tlv-found 1.2s ease-out both; }
 @keyframes tlv-found { 0%, 60% { outline-color: var(--focus-ring); } 100% { outline-color: transparent; } }

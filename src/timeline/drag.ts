@@ -425,6 +425,13 @@ function durationOf(units: number, scale: Scale): [string, string] {
   return [`${units} ${zh}`, `${units} ${units === 1 ? en[0] : en[1]}`]
 }
 
+/** A signed step in scale units, as `[zh, en]`, for example 「+1 個月」 or 「−2 days」. */
+export function deltaText(units: number, scale: Scale): [string, string] {
+  const sign = units < 0 ? '−' : '+'
+  const [zh, en] = durationOf(Math.abs(units), scale)
+  return [`${sign}${zh}`, `${sign}${en}`]
+}
+
 /** The tooltip text for a span, as `[zh, en]`, for example 「Y417-03 → Y418-01 · 10 個月」. Points have no duration. */
 export function describeSpan(span: Span, scale: Scale, ruleset: Ruleset = GREGORIAN): [string, string] {
   const shown = (date: EventDate) => formatDate(date, precisionOf(scale))
