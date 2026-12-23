@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Timeline opening.** Without a view you moved to, a calendar opens centred on its busiest stretch of events, not on its first event. A story with old history now opens on its main events.
+- **Timeline labels.** A unit too short for its label, such as a five-day month on a custom calendar, keeps its line but no longer prints a label over the next one.
+
+### Changed
+
+- **License.** Novelink is free software under the GNU General Public License v3.0 or later.
+- **Security.** The bundled SQLite and other dependencies are updated to patched versions. Release builds pin every build step and keep the signing key in a protected environment.
+- **README.** The README has screenshots and a Traditional Chinese version.
+
 ## v0.1.1
 
 The first build with installers and in-app updates. Write, organize a world database, plan a timeline and explore relationships in one place, on Windows and Linux, in Traditional Chinese and English.

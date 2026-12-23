@@ -60,7 +60,7 @@ pnpm tauri dev
 | Rust 測試 | `cargo test --manifest-path src-tauri/Cargo.toml` |
 | 建置前端 | `pnpm build` |
 | 打包 app | `pnpm tauri build` |
-| 發行 | 在 `package.json`、`src-tauri/Cargo.toml` 與 `src-tauri/tauri.conf.json` 設定版本號，在 `CHANGELOG.md` 加上 `## vX.Y.Z` 一段，再推送標籤 `vX.Y.Z` |
+| 發行 | 在 `package.json`、`src-tauri/Cargo.toml` 與 `src-tauri/tauri.conf.json` 設定版本號，把 `CHANGELOG.md` 的 `## Unreleased` 改成 `## vX.Y.Z`，再推送標籤 `vX.Y.Z` |
 
 ### 目錄
 

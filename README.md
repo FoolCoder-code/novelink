@@ -60,7 +60,7 @@ pnpm tauri dev
 | Test Rust | `cargo test --manifest-path src-tauri/Cargo.toml` |
 | Build frontend | `pnpm build` |
 | Package the app | `pnpm tauri build` |
-| Release | Set the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, add a `## vX.Y.Z` section to `CHANGELOG.md`, then push the tag `vX.Y.Z` |
+| Release | Set the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, rename `## Unreleased` in `CHANGELOG.md` to `## vX.Y.Z`, then push the tag `vX.Y.Z` |
 
 ### Layout
 
