@@ -172,6 +172,21 @@ describe('TimelineBlock', () => {
       wrapper.unmount()
     })
 
+    it('makes room for events within the set units past the view, and only those', async () => {
+      // Five years in view from 2023; three stacked events a year past its right edge.
+      const past: EventDate = { year: 2029, month: 1, day: 1, hour: null }
+      const events = [ev('a', 'Near', day, 'l1'), ev('x', 'X', past, 'l1'), ev('y', 'Y', past, 'l1'), ev('z', 'Z', past, 'l1')]
+      const store = useTimelineLayoutStore()
+      store.heightUnits = 1
+      const wide = await mountFar({ events, lanes: [lane], viewStart: 2023 })
+      expect(wide.find('[data-lane-key="l1"]').attributes('style')).toContain('height: 122px')
+      wide.unmount()
+      store.heightUnits = 0
+      const tight = await mountFar({ events, lanes: [lane], viewStart: 2023 })
+      expect(tight.find('[data-lane-key="l1"]').attributes('style')).toContain('height: 46px')
+      tight.unmount()
+    })
+
     it('keeps the lane of the selected event open', async () => {
       const wrapper = await mountFar({ selectedId: 'b', hasSelection: true })
       expect(wrapper.find('[data-lane-key="l2"]').exists()).toBe(true)
@@ -672,7 +687,6 @@ describe('TimelineBlock', () => {
       const item = ev('r', 'Range', day, 'l1')
       return { ...item, event: { ...item.event, end } }
     }
-    const start = { year: 2024, month: 3, day: 5, hour: null }
     const moved = (span: { start: EventDate; end: EventDate | null }): EffectiveEvent => {
       const item = range(span.end!)
       return { ...item, event: { ...item.event, start: span.start, end: span.end } }

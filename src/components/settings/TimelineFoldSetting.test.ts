@@ -36,4 +36,15 @@ describe('TimelineFoldSetting', () => {
     expect(wrapper.get('input').attributes('aria-invalid')).toBe('true')
     expect(useToastStore().current?.kind).toBe('error')
   })
+
+  it('as the lane height card, starts at one unit and saves its own count', async () => {
+    const wrapper = mount(TimelineFoldSetting, { props: { kind: 'height' } })
+    expect(wrapper.text()).toContain('軌道高度')
+    expect((wrapper.get('input').element as HTMLInputElement).value).toBe('1')
+    await wrapper.get('input').setValue('4')
+    await wrapper.get('input').trigger('keydown', { key: 'Enter' })
+    expect(useTimelineLayoutStore().heightUnits).toBe(4)
+    expect(useTimelineLayoutStore().foldUnits).toBe(3)
+    expect(setSetting).toHaveBeenCalledWith('timelineHeightUnitsV1', '4')
+  })
 })

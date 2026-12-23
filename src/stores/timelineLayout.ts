@@ -13,6 +13,9 @@ export const MIN_FOLD_UNITS = 0
 export const MAX_FOLD_UNITS = 100
 export const DEFAULT_FOLD_UNITS = 3
 const FOLD_KEY = 'timelineFoldUnitsV1'
+/** Units past each side of the view whose events a lane makes room for. */
+export const DEFAULT_HEIGHT_UNITS = 1
+const HEIGHT_KEY = 'timelineHeightUnitsV1'
 
 export function isFoldUnits(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= MIN_FOLD_UNITS && value <= MAX_FOLD_UNITS
@@ -80,8 +83,11 @@ export const useTimelineLayoutStore = defineStore('timelineLayout', () => {
   const rowPitch = computed(() => RANGE_BLOCK_PX + rowGap.value)
   /** How many axis units past one screen on each side a lane may sit without events before it folds itself. */
   const foldUnits = ref(DEFAULT_FOLD_UNITS)
+  /** How many axis units past each side of the view a lane counts when it sizes itself to its events. */
+  const heightUnits = ref(DEFAULT_HEIGHT_UNITS)
   let chosen = false
   let foldChosen = false
+  let heightChosen = false
 
   /** Reads the newest key that is saved. A read that finishes after the user chose a gap leaves that gap in place. Old keys are read, never rewritten. */
   async function load() {
@@ -104,6 +110,23 @@ export const useTimelineLayoutStore = defineStore('timelineLayout', () => {
       if (!foldChosen && isFoldUnits(units)) foldUnits.value = units
     } catch {
       // keeps the default
+    }
+    try {
+      const raw = await getSetting(HEIGHT_KEY)
+      const units: unknown = raw === null ? null : JSON.parse(raw)
+      if (!heightChosen && isFoldUnits(units)) heightUnits.value = units
+    } catch {
+      // keeps the default
+    }
+  }
+
+  async function setHeightUnits(value: number) {
+    heightChosen = true
+    heightUnits.value = value
+    try {
+      await setSetting(HEIGHT_KEY, JSON.stringify(value))
+    } catch (error) {
+      toast.pushError(error)
     }
   }
 
@@ -129,5 +152,5 @@ export const useTimelineLayoutStore = defineStore('timelineLayout', () => {
 
   void load()
 
-  return { rowGap, rowPitch, foldUnits, load, setRowGap, setFoldUnits }
+  return { rowGap, rowPitch, foldUnits, heightUnits, load, setRowGap, setFoldUnits, setHeightUnits }
 })

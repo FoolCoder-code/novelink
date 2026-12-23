@@ -317,11 +317,18 @@ function reachBounds() {
 }
 const inReach = (item: PlacedEvent, bounds: { left: number; right: number }) => item.x + item.width >= bounds.left && item.x <= bounds.right
 const hasNearEvent = (lane: LaneLayout): boolean => lane.items.some((item) => inReach(item, reachBounds()))
+/** The strip a lane sizes itself to: the view and the set units on each side. In px of the track. */
+function heightBounds() {
+  const perYear = layout.value.pxPerYear
+  const reach = timelineLayout.heightUnits * (perYear / ticksPerYearOn(scale.value, ruleset.value))
+  const left = (settledStart.value - layout.value.from) * perYear - reach
+  return { left, right: left + 2 * reach + viewportPx.value }
+}
 
-/** Rows the lane needs for the events in reach, so the lane is no taller than they are. Unmeasured or dragged lanes keep their full height. */
+/** Rows the lane needs for the events near the view, so the lane is no taller than they are. Unmeasured or dragged lanes keep their full height. */
 function shownHeight(lane: LaneLayout): number {
   if (viewportPx.value === 0 || dragging.value || lane.items.length === 0) return lane.height
-  const bounds = reachBounds()
+  const bounds = heightBounds()
   const rows = Math.max(0, ...lane.items.filter((item) => inReach(item, bounds) || item.event.event.id === props.selectedId).map((item) => item.row)) + 1
   return Math.min(lane.height, rows * Math.max(RANGE_BLOCK_PX, timelineLayout.rowPitch))
 }

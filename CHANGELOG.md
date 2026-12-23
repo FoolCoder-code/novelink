@@ -10,7 +10,7 @@
 - **Timeline gridlines.** Each gridline sits under its own label. Months and custom calendar units are not all the same length, and the lines used to drift away from their labels.
 - **Timeline layout.** Fold buttons, lane marks and calendar names share one left edge, and the arrows sit at the two edges of the track. The axis and each lane's name stay in view while a tall calendar scrolls, and a bar that starts left of the view keeps its title in view.
 - **True scale.** Every event is drawn at its exact place on the axis. A range shorter than a marker is a thin bar at its true width, at least 2 px, with its name beside it; its ends cannot be dragged at that scale, so zoom in or use Alt+Shift+arrow keys. A point's marker is centred on its time. A range reaching decades past the view stays exact at the hour scale. Links between events run under the events, and a link from a point starts after its name, not across it.
-- **Lane spacing.** A lane is only as tall as its rows, with even space above and below them set by the row gap. The empty row kept below every lane is gone.
+- **Lane spacing.** A lane is only as tall as the rows its events need within the view and one unit past each side; change how many units in Global settings → Lane height. The space above and below the rows is even and set by the row gap, and the empty row kept below every lane is gone.
 - **Empty calendars.** A calendar with no lanes and no events of its own starts folded.
 
 ### Added
