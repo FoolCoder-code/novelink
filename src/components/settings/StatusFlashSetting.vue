@@ -22,5 +22,17 @@ const label = useLabel()
         @click="settings.setFlashGradual(!settings.flashGradual)"
       />
     </div>
+    <div class="nl-switch">
+      <label for="timeline-motion">{{ label('時間軸的折疊、展開與滑動動畫', 'Timeline folds, unfolds and slides with motion') }}</label>
+      <InfoTip :text="label('關閉時直接到位；系統要求減少動態時一律直接到位', 'Off: everything moves at once, as it always does when the system asks for less motion')" />
+      <button
+        id="timeline-motion"
+        type="button"
+        role="switch"
+        class="nl-switch__track"
+        :aria-checked="settings.timelineMotion"
+        @click="settings.setTimelineMotion(!settings.timelineMotion)"
+      />
+    </div>
   </SettingsCard>
 </template>

@@ -24,6 +24,7 @@ import type { EffectiveRuleset } from '@/api/calendar'
 import { getSetting, setSetting } from '@/api/registry'
 import { listEntries } from '@/api/world'
 import { useCalendarStore } from '@/stores/calendar'
+import { useSettingsStore } from '@/stores/settings'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
 import { useInspectorStore } from '@/stores/inspector'
@@ -98,6 +99,8 @@ async function mountView(
   const pinia = createPinia()
   setActivePinia(pinia)
   useCalendarStore().rulesets = rulesets
+  // These tests read where the view lands; the slide that eases into it has its own tests.
+  useSettingsStore().timelineMotion = false
   const toast = useToastStore()
   const pushError = vi.spyOn(toast, 'pushError')
   const push = vi.spyOn(toast, 'push')

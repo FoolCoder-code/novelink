@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, toRef, watch } from 'vue'
-import { ChevronDown, ChevronLeft, ChevronRight, SkipBack, SkipForward } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, SkipBack, SkipForward } from 'lucide-vue-next'
 import type { EffectiveEvent, EventDate, Lane } from '@/api/timeline'
 import type { Ruleset } from '@/db/calendar'
 import LaneMark from '@/components/timeline/LaneMark.vue'
@@ -13,7 +13,7 @@ import { labelNow, useLabel } from '@/i18n/label'
 import { formatDate, ordinal } from '@/timeline/date'
 import { dateDraft, toInput, type EventDraft } from '@/timeline/draft'
 import { DRAFT_ID, ghostSpan } from '@/timeline/ghost'
-import { buildLayout, emptyLane, nameFits, RANGE_BLOCK_PX, roomyTicks, type LaneLayout, type PlacedEvent } from '@/timeline/layout'
+import { buildLayout, emptyLane, nameFits, RANGE_BLOCK_PX, roomyTicks, SLIDE_SHARE, type LaneLayout, type PlacedEvent } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
 import type { LaneAppearance } from '@/timeline/lane'
 import { originOf } from '@/timeline/origin'
@@ -25,6 +25,7 @@ import { useDragController } from '@/timeline/useDragController'
 import { useKeyboardMove } from '@/timeline/useKeyboardMove'
 import type { useSpanSave } from '@/timeline/useSpanSave'
 import { useEventLinksStore } from '@/stores/eventLinks'
+import { useSettingsStore } from '@/stores/settings'
 import { isKeybindHeld, TIMELINE_CREATE_KEEP_SCALE, useKeybindsStore, type ModifierState } from '@/stores/keybinds'
 import { useTimelineLayoutStore } from '@/stores/timelineLayout'
 import { useToastStore } from '@/stores/toast'
@@ -98,6 +99,7 @@ const emit = defineEmits<{
 const label = useLabel()
 const links = useEventLinksStore()
 const timelineLayout = useTimelineLayoutStore()
+const settings = useSettingsStore()
 const toast = useToastStore()
 const root = ref<HTMLElement | null>(null)
 const viewportEl = ref<HTMLElement | null>(null)
@@ -121,10 +123,10 @@ const layout = computed(() =>
 )
 const axisSpan = computed<AxisSpan>(() => limitSpan(viewportPx.value / layout.value.pxPerYear))
 const windowStart = computed(() => layout.value.start)
-const trackTransform = computed(() => `translateX(${-(windowStart.value - layout.value.from) * layout.value.pxPerYear}px)`)
+const trackTransform = computed(() => `translateX(${-(windowStart.value - layout.value.from) * layout.value.pxPerYear + slide.value}px)`)
 /** Only the ticks near the window are drawn, since a day or hour axis holds far more ticks than fit. Each one draws its gridline. */
 const gridTicks = computed(() => {
-  const edge = 1 / ticksPerYearOn(scale.value, ruleset.value)
+  const edge = Math.max(1 / ticksPerYearOn(scale.value, ruleset.value), axisSpan.value.viewYears * SLIDE_SHARE)
   const lo = windowStart.value - edge
   const hi = windowStart.value + axisSpan.value.viewYears + edge
   return layout.value.ticks.filter((t) => t.position >= lo && t.position <= hi)
@@ -206,6 +208,58 @@ const {
   saveIssue,
   commitSpan,
 })
+// Motion. The view slides to a new place and lanes fold and unfold in height, so it shows where things went.
+const SLIDE_MS = 260
+const FOLD_MS = 220
+/** Even in and out, so a fold is seen shrinking rather than snapping shut. */
+const EASE_FOLD = 'cubic-bezier(0.4, 0, 0.2, 1)'
+const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+/** True for a moment while a choice reveals an event, whose scroll target must be measured on the final heights. */
+let still = false
+const moving = () => settings.timelineMotion && !reducedMotion() && !still && !dragging.value
+
+/** The px the tracks are still shifted from where the view now is, eased to 0. A new move adds to it, so a slide can be cut short. */
+const slide = ref(0)
+let slideFrom = 0
+let slideAt = 0
+let slideFrame = 0
+function slideStep(now: number) {
+  const t = Math.min(1, (now - slideAt) / SLIDE_MS)
+  slide.value = slideFrom * (1 - t) ** 3
+  slideFrame = t < 1 ? requestAnimationFrame(slideStep) : 0
+}
+watch([windowStart, () => layout.value.pxPerYear], ([start, px], [before, pxBefore]) => {
+  if (px !== pxBefore || busy.value || !moving() || typeof requestAnimationFrame !== 'function') {
+    cancelAnimationFrame(slideFrame)
+    slide.value = 0
+    return
+  }
+  const cap = viewportPx.value * SLIDE_SHARE
+  slideFrom = Math.max(-cap, Math.min(cap, slide.value + (start - before) * px))
+  // Shifted at once, in the same render as the new view, so the content never jumps before it slides.
+  slide.value = slideFrom
+  slideAt = performance.now()
+  cancelAnimationFrame(slideFrame)
+  slideFrame = requestAnimationFrame(slideStep)
+})
+onBeforeUnmount(() => cancelAnimationFrame(slideFrame))
+
+/** Grows a lane or block from no height to its own; the folded note fades out in the same cell meanwhile. */
+function growIn(el: Element, done: () => void) {
+  const box = el as HTMLElement
+  if (!moving() || typeof box.animate !== 'function') return done()
+  const run = box.animate([{ height: '0px', opacity: 0 }, { height: `${box.offsetHeight}px`, opacity: 1 }], { duration: FOLD_MS, easing: EASE_FOLD })
+  run.onfinish = done
+  run.oncancel = done
+}
+function shrinkOut(el: Element, done: () => void) {
+  const box = el as HTMLElement
+  if (!moving() || typeof box.animate !== 'function') return done()
+  const run = box.animate([{ height: `${box.offsetHeight}px`, opacity: 1 }, { height: '0px', opacity: 0 }], { duration: FOLD_MS, easing: EASE_FOLD })
+  run.onfinish = done
+  run.oncancel = done
+}
+
 // Folding. A manual choice beats the automatic one until the scale changes.
 const BLOCK_FOLD = '\0block'
 const manualFold = ref(new Map<string, boolean>())
@@ -277,6 +331,8 @@ watch(
   (id) => {
     const found = props.events.find((e) => e.event.id === id)
     if (!found) return
+    still = true
+    void nextTick(() => requestAnimationFrame?.(() => (still = false)))
     manualFold.value.delete(laneKeyOf(found.event.laneId, props.lanes))
     manualFold.value.delete(BLOCK_FOLD)
   },
@@ -565,8 +621,9 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 </script>
 
 <template>
-  <div ref="root" :class="{ 'tlv--dragging': gestureActive }">
-    <div v-if="timeline && !blockFolded" class="nl-glass nl-glass--panel tlv__scroll" :style="{ '--tlv-axis-h': `${axisHeight}px` }">
+  <div ref="root" :class="{ 'tlv--dragging': gestureActive, 'tlv--still': !settings.timelineMotion }">
+    <Transition :css="false" mode="out-in" @enter="growIn" @leave="shrinkOut">
+    <div v-if="timeline && !blockFolded" key="open" class="nl-glass nl-glass--panel tlv__scroll" :style="{ '--tlv-axis-h': `${axisHeight}px` }">
       <div ref="axisRow" class="tlv__row tlv__row--axis">
         <div class="tlv__axis-head">
           <div class="tlv__head-name">
@@ -577,7 +634,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
               aria-expanded="true"
               :aria-label="label(`折疊 ${calendarName}`, `Fold ${calendarName}`)"
               @click="toggleBlock"
-            ><ChevronDown :size="12" aria-hidden="true" /></button>
+            ><ChevronRight :size="12" class="tlv__chev is-open" aria-hidden="true" /></button>
             <p v-if="calendarName" class="tlv__calendar">{{ calendarName }}</p>
           </div>
           <div class="tlv__head-nav">
@@ -639,15 +696,16 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
             :aria-expanded="!laneFolded(lane)"
             :aria-label="laneFolded(lane) ? label(`展開 ${laneName(lane.laneId)}`, `Expand ${laneName(lane.laneId)}`) : label(`折疊 ${laneName(lane.laneId)}`, `Fold ${laneName(lane.laneId)}`)"
             @click="toggleLane(lane)"
-          ><component :is="laneFolded(lane) ? ChevronRight : ChevronDown" :size="12" aria-hidden="true" /></button>
+          ><ChevronRight :size="12" class="tlv__chev" :class="{ 'is-open': !laneFolded(lane) }" aria-hidden="true" /></button>
           <span class="tlv__lane" @pointerenter="nameRun = lane.laneId ?? ''" @pointerleave="nameRun = null">
             <LaneMark :lane="laneAppearanceOf(lane.laneId)" />
             <MarqueeText class="tlv__lane-text" :run="nameRun === (lane.laneId ?? '')">{{ laneName(lane.laneId) }}</MarqueeText>
             <span v-if="laneIsGroup(lane.laneId)" class="tlv__origin"><TimelineOrigin origin="inherited" /></span>
           </span>
         </div>
-        <p v-if="laneFolded(lane)" class="tlv__folded">{{ lane.items.length ? label(`已折疊 · ${lane.items.length} 個事件`, `Folded · ${lane.items.length} events`) : label('沒有事件', 'No events') }}</p>
-        <div v-else class="tlv__viewport">
+        <Transition :css="false" @enter="growIn" @leave="shrinkOut">
+        <p v-if="laneFolded(lane)" key="folded" class="tlv__folded tlv__cell">{{ lane.items.length ? label(`已折疊 · ${lane.items.length} 個事件`, `Folded · ${lane.items.length} events`) : label('沒有事件', 'No events') }}</p>
+        <div v-else key="open" class="tlv__viewport tlv__cell">
           <div
             class="tlv__track"
             :data-lane-key="laneKeyOf(lane.laneId, lanes)"
@@ -748,10 +806,11 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
             :aria-label="label('預覽在右側', 'Preview on the right')"
           ><ChevronRight :size="14" aria-hidden="true" /></span>
         </div>
+        </Transition>
       </div>
       <TimelineLinkLayer :links="links.links" :dragging-id="drag?.moved ? drag.eventId : null" />
     </div>
-    <div v-else-if="calendarName" class="tlv__folded-block">
+    <div v-else-if="calendarName" key="folded" class="tlv__folded-block">
       <button
         v-if="timeline"
         type="button"
@@ -763,6 +822,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
       <p class="tlv__calendar">{{ calendarName }}</p>
       <span v-if="timeline" class="tlv__folded">{{ label(`已折疊 · ${events.length} 個事件`, `Folded · ${events.length} events`) }}</span>
     </div>
+    </Transition>
 
     <section v-if="unscheduledAll.length" class="nl-glass nl-glass--panel tlv__tray" :aria-label="label('未排程事件', 'Unscheduled events')">
       <div class="tlv__tray-head">
@@ -805,6 +865,12 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__viewport { position: relative; min-width: 0; overflow: hidden; }
 .tlv__nav { display: flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface-0); }
 .tlv__fold { flex: none; }
+/* One chevron that turns, so folding reads as the same control changing state. */
+.tlv__chev { transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1); }
+.tlv__chev.is-open { transform: rotate(90deg); }
+.tlv--still .tlv__chev { transition: none; }
+/* The folded note and the lane's track share one cell, so one shrinks while the other grows. */
+.tlv__cell { grid-row: 1; grid-column: 2; overflow: hidden; }
 /* Fold, mark and name keep one left edge in every row; the fold button centres on the first event row. */
 .tlv__name .tlv__fold, .tlv__head-name .tlv__fold { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); }
 .tlv__name .tlv__fold { top: 6px; transform: none; }
@@ -828,9 +894,8 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
   z-index: 3;
   border-bottom-color: var(--border-strong);
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  background: color-mix(in srgb, var(--surface-2) var(--glass-bg-over-text), transparent);
-  -webkit-backdrop-filter: blur(var(--glass-blur-panel));
-  backdrop-filter: blur(var(--glass-blur-panel));
+  /* The panel's own tone over the page colour, opaque, so nothing scrolled under the axis shows through. */
+  background: color-mix(in srgb, var(--surface-2) var(--glass-bg-panel), var(--surface-0));
 }
 .tlv__name { position: sticky; top: calc(var(--tlv-axis-h, 0px) - var(--space-3)); z-index: 2; align-self: start; display: flex; align-items: center; min-width: 0; padding: 9px 8px 9px 32px; color: var(--ink); font-size: 13px; line-height: 18px; }
 .tlv__track { position: relative; }
@@ -892,6 +957,6 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__caption { margin: var(--space-2) 0 var(--space-4); color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
 .nl-btn:focus-visible, .nl-tag:focus-visible, .tlv__ev:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
-  .tlv__ev, .tlv__handle, .nl-btn { transition: none; }
+  .tlv__ev, .tlv__handle, .nl-btn, .tlv__chev { transition: none; }
 }
 </style>

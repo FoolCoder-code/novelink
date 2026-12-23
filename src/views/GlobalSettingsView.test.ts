@@ -111,7 +111,7 @@ describe('GlobalSettingsView pages', () => {
   it('puts each setting where its name says', async () => {
     const { wrapper } = await mountView()
     const homes: Record<string, string[]> = {
-      interface: ['#language-primary', '#date-format', '#inspector-persistent', '#status-flash-gradual'],
+      interface: ['#language-primary', '#date-format', '#inspector-persistent', '#status-flash-gradual', '#timeline-motion'],
       locations: ['#default-project-folder'],
       updates: ['#updates-auto-check'],
       theme: ['[aria-labelledby="settings-theme"] [role="radio"]', '#bg-animate'],

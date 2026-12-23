@@ -15,6 +15,7 @@ const INTERFACE_LEVEL_KEY = 'interfaceLevel'
 const EDITOR_WIDTH_KEY = 'editorWidth'
 const COUNT_LETTERS_KEY = 'countLettersWithPunctuation'
 const FLASH_GRADUAL_KEY = 'statusFlashGradual'
+const TIMELINE_MOTION_KEY = 'timelineMotion'
 
 /** The width of the box a scene is written in, in px. Its height follows the text. */
 export const EDITOR_WIDTH = { min: 360, max: 1600, initial: 640 }
@@ -99,6 +100,8 @@ export const useSettingsStore = defineStore('settings', () => {
   const editorWidth = ref(EDITOR_WIDTH.initial)
   /** A save or a message turns its status-bar text inverted; this makes it turn back gradually, not at once. */
   const flashGradual = ref(true)
+  /** The timeline folds, unfolds and slides with motion, so it shows where things go. The system's reduced motion still wins. */
+  const timelineMotion = ref(true)
 
   /** The group default in effect: the project folder while synced, otherwise the group's own path. */
   const effectiveGroupFolder = computed(() => (groupFollowsProject.value ? projectFolder.value : groupFolder.value))
@@ -126,6 +129,7 @@ export const useSettingsStore = defineStore('settings', () => {
     interfaceLevel.value = await readOr(INTERFACE_LEVEL_KEY, parseLevel, 'full')
     editorWidth.value = await readOr(EDITOR_WIDTH_KEY, parseWidth, EDITOR_WIDTH.initial)
     flashGradual.value = await readOr(FLASH_GRADUAL_KEY, (raw) => raw == null || parseBoolean(raw), true)
+    timelineMotion.value = await readOr(TIMELINE_MOTION_KEY, (raw) => raw == null || parseBoolean(raw), true)
     countLetters.value = await readOr(COUNT_LETTERS_KEY, parseBoolean, false)
     await loadDefaultPaths()
   }
@@ -190,6 +194,10 @@ export const useSettingsStore = defineStore('settings', () => {
     return write(flashGradual, FLASH_GRADUAL_KEY, value)
   }
 
+  function setTimelineMotion(value: boolean) {
+    return write(timelineMotion, TIMELINE_MOTION_KEY, value)
+  }
+
   function setAutosave(value: Autosave) {
     return write(autosave, AUTOSAVE_KEY, value)
   }
@@ -219,6 +227,8 @@ export const useSettingsStore = defineStore('settings', () => {
     setAutosave,
     setEditorWidth,
     flashGradual,
+    timelineMotion,
+    setTimelineMotion,
     setFlashGradual,
     setInterfaceLevel,
   }

@@ -5,6 +5,7 @@ import { nextTick } from 'vue'
 import type { EffectiveEvent, EventDate, Lane } from '@/api/timeline'
 import type { Ruleset } from '@/db/calendar'
 import { emptyDraft, type EventDraft } from '@/timeline/draft'
+import { useSettingsStore } from '@/stores/settings'
 import { useTimelineLayoutStore } from '@/stores/timelineLayout'
 import { pxPerYear } from '@/timeline/scale'
 import { GREGORIAN } from '@/timeline/rulesetMath'
@@ -42,8 +43,10 @@ const LUNAR: Ruleset = {
   offsetHours: 0,
 }
 
-function mountBlock(props: Partial<InstanceType<typeof TimelineBlock>['$props']> = {}) {
+function mountBlock(props: Partial<InstanceType<typeof TimelineBlock>['$props']> = {}, transitions = false) {
   return mount(TimelineBlock, {
+    // Test Utils stubs transitions unless a test asks for the real ones.
+    global: { stubs: { transition: !transitions } },
     props: {
       events: [ev('a', 'Dated', day, 'l1'), ev('b', 'Loose', null, null)],
       lanes: [lane],
@@ -460,5 +463,74 @@ describe('TimelineBlock', () => {
     await wrapper.findAll('button').find((b) => b.attributes('aria-label')?.startsWith('往後 1 年'))!.trigger('click')
     expect(wrapper.emitted('update:viewStart')?.[0]?.[0]).toEqual(expect.any(Number))
     wrapper.unmount()
+  })
+
+  describe('motion', () => {
+    /** Where the tick of a year sits on screen: its place on the track plus the track's shift. */
+    const yearAt = (w: ReturnType<typeof mountBlock>, year: number) => {
+      const axis = w.find('.tlv__track--axis').element as HTMLElement
+      const tick = w.findAll('.tlv__tick').find((t) => t.text() === `Y${year}`)!.element as HTMLElement
+      return parseFloat(tick.style.left) + parseFloat(/translateX\((-?[\d.]+)px\)/.exec(axis.style.transform)![1]!)
+    }
+    async function mountWide(props: Parameters<typeof mountBlock>[0] = {}, transitions = false) {
+      const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(600)
+      const wrapper = mountBlock({ viewStart: 2024, ...props }, transitions)
+      await nextTick()
+      await nextTick()
+      width.mockRestore()
+      return wrapper
+    }
+    afterEach(() => vi.useRealTimers())
+
+    it('slides from where the view was to where it is now, and settles there', async () => {
+      vi.useFakeTimers()
+      const wrapper = await mountWide()
+      const before = yearAt(wrapper, 2026)
+      await wrapper.setProps({ viewStart: 2025 })
+      expect(yearAt(wrapper, 2026)).toBeCloseTo(before)
+      vi.advanceTimersByTime(400)
+      await nextTick()
+      expect(yearAt(wrapper, 2026)).toBeCloseTo(before - 120)
+      wrapper.unmount()
+    })
+
+    it('starts a long jump only a quarter view away, and moves at once with motion off', async () => {
+      vi.useFakeTimers()
+      const wrapper = await mountWide()
+      const home = yearAt(wrapper, 2026)
+      await wrapper.setProps({ viewStart: 2034 })
+      vi.advanceTimersByTime(400)
+      await nextTick()
+      await wrapper.setProps({ viewStart: 2024 })
+      // Ten years back would start 1200px away; the slide starts at most 150px (a quarter of 600) away.
+      expect(yearAt(wrapper, 2026)).toBeCloseTo(home - 150)
+      vi.advanceTimersByTime(400)
+      await nextTick()
+      expect(yearAt(wrapper, 2026)).toBeCloseTo(home)
+      useSettingsStore().timelineMotion = false
+      await wrapper.setProps({ viewStart: 2025 })
+      expect(yearAt(wrapper, 2026)).toBeCloseTo(home - 120)
+      wrapper.unmount()
+    })
+
+    it('folds and unfolds a lane in height, unless motion is off', async () => {
+      const animate = vi.fn(() => ({ onfinish: null, oncancel: null }))
+      Object.defineProperty(Element.prototype, 'animate', { value: animate, configurable: true })
+      try {
+        const wrapper = await mountWide({}, true)
+        await wrapper.find('.tlv__row:not(.tlv__row--axis) .tlv__fold').trigger('click')
+        expect(animate).toHaveBeenCalledWith(
+          [{ height: expect.any(String), opacity: 1 }, { height: '0px', opacity: 0 }],
+          expect.objectContaining({ duration: 220 }),
+        )
+        animate.mockClear()
+        useSettingsStore().timelineMotion = false
+        await wrapper.find('.tlv__row:not(.tlv__row--axis) .tlv__fold').trigger('click')
+        expect(animate).not.toHaveBeenCalled()
+        wrapper.unmount()
+      } finally {
+        delete (Element.prototype as { animate?: unknown }).animate
+      }
+    })
   })
 })

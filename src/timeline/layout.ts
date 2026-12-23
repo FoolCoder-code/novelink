@@ -148,8 +148,11 @@ export function roomyTicks(ticks: TimelineTick[], pxPerYear: number): TimelineTi
   })
 }
 
+/** A quarter view past each edge: a slide shows that much of where the view was before it settles. */
+export const SLIDE_SHARE = 0.25
+
 function windowTicks(start: number, years: number, scale: Scale, ruleset: Ruleset): TimelineTick[] {
-  const edge = 1 / ticksPerYearOn(scale, ruleset)
+  const edge = Math.max(1 / ticksPerYearOn(scale, ruleset), years * SLIDE_SHARE)
   return ticksBetween(start - edge, start + years + edge, scale, ruleset)
 }
 

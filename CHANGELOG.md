@@ -11,6 +11,10 @@
 - **Short events.** An event too short to hold its name is drawn as a thin bar, not as an empty box. Links between events run under the events, not across their names.
 - **Empty calendars.** A calendar with no lanes and no events of its own starts folded.
 
+### Added
+
+- **Timeline motion.** The timeline slides to where you move it, and lanes and calendars fold and unfold in height, so you can see where things went. Turn it off in Global settings → Appearance → Interface → Motion; it is always off when the system asks for reduced motion.
+
 ### Changed
 
 - **License.** Novelink is free software under the GNU General Public License v3.0 or later.
