@@ -156,11 +156,11 @@ const selectedEntryPath = computed(() => {
   const entry = entries.value.find((e) => e.id === selected.value?.event.id)
   return entry ? entryPath(entry.typeId, entry.id) : null
 })
-const openInDb = computed(() => {
+/** The event's place, opened in the database. Named, so it is not taken for the event's own entry. */
+const place = computed(() => {
   const id = selected.value?.event.locationEntryId
   const entry = id ? entries.value.find((e) => e.id === id) : undefined
-  if (!entry) return null
-  return `${isGroup.value ? '/group/db' : '/db'}/${entry.typeId}/${entry.id}`
+  return entry ? { name: entry.name, path: entryPath(entry.typeId, entry.id) } : null
 })
 const canDelete = computed(() => mode.value === 'view' && selected.value?.source === 'own')
 const overridden = computed<EventField[]>(() => (selected.value?.overriddenFields ?? []) as EventField[])
@@ -728,8 +728,8 @@ onBeforeUnmount(() => {
           <template #links>
             <TimelineEventLinks v-if="selected && mode !== 'create'" :event="selected" :events="events" :links="links.links" />
           </template>
-          <RouterLink v-if="openInDb && formMode === 'view'" class="tlv__open" :to="openInDb">
-            {{ isGroup ? label('在群組設定庫開啟', 'Open in group database') : label('在設定庫開啟', 'Open in database') }}
+          <RouterLink v-if="place && formMode === 'view'" class="tlv__open" :to="place.path">
+            {{ label(`前往地點：${place.name}`, `Go to place: ${place.name}`) }}
           </RouterLink>
         </TimelineEventForm>
       </template>

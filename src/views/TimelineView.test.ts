@@ -1086,6 +1086,7 @@ describe('TimelineView scales, views and lanes', () => {
     const project = await mountView('project')
     await project.wrapper.find('.tlv__ev').trigger('click')
     expect(inspector().find('a.tlv__open').attributes('href')).toBe('/db/t-place/e1')
+    expect(inspector().find('a.tlv__open').text()).toContain('前往地點：灰港')
     project.wrapper.unmount()
     const group = await mountView('group')
     await group.wrapper.find('.tlv__ev').trigger('click')

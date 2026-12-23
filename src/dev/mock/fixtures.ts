@@ -738,7 +738,10 @@ export function buildSampleWorld(scope: WorldScope, variant: 'full' | 'empty' = 
   for (const [typeId, seeds] of Object.entries(OTHER_SLOTS)) {
     slotsByType[typeId] = slotsFor(typeId, seeds, scope === 'group' ? 'own' : 'group')
   }
-  const entries = ENTRY_SEEDS.map((seed) => entryFromSeed(seed, scope))
+  const eventEntries = eventEntriesFor(scope)
+  // Each timeline event is an entry of the event type too, as in the database, so the panel can open it.
+  const eventSeeds: EntrySeed[] = eventEntries.map((event) => ({ id: event.id, typeId: 't-event', name: event.name, handle: event.id, source: event.source }))
+  const entries = [...ENTRY_SEEDS, ...eventSeeds].map((seed) => entryFromSeed(seed, scope))
   const valuesByEntry: Record<string, EffectiveValue[]> = {}
   const aliasesByEntry: Record<string, EffectiveAlias[]> = {}
   const overridesByEntry: Record<string, string[]> = {}
@@ -786,7 +789,7 @@ export function buildSampleWorld(scope: WorldScope, variant: 'full' | 'empty' = 
       ],
     },
     lanes: lanesFor(scope),
-    eventEntries: eventEntriesFor(scope),
+    eventEntries,
     events: [],
     manuscript,
     mentionsByScene,
