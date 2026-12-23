@@ -147,16 +147,18 @@ function drawn(item: PlacedEvent): { left: number; width: number } {
   const { from, pxPerYear: px } = layout.value
   // A keyboard step in motion is drawn where its eased dates are, with the same geometry as the layout.
   const moving = keyMotion.shownOrds(item.event.event.id)
-  if (moving?.end === null) return { left: (moving.start - from) * px - MARKER_PX / 2, width: MARKER_PX }
-  const raw = moving
-    ? { left: (moving.start - from) * px, width: Math.max(HAIR_PX, (moving.end! - moving.start) * px) }
-    : { left: item.x, width: item.width }
-  if (!item.event.event.end) return raw
-  const viewLeft = (windowStart.value - from) * px
-  const margin = 2 * Math.max(viewportPx.value, 1000)
-  const left = Math.max(raw.left, viewLeft - margin)
-  const right = Math.min(raw.left + raw.width, viewLeft + viewportPx.value + margin)
-  return right > left ? { left, width: right - left } : raw
+  const raw = !moving
+    ? { left: item.x, width: item.width }
+    : moving.end === null
+      ? { left: (moving.start - from) * px - MARKER_PX / 2, width: MARKER_PX }
+      : { left: (moving.start - from) * px, width: Math.max(HAIR_PX, (moving.end - moving.start) * px) }
+  const lo = (windowStart.value - from) * px - 2 * Math.max(viewportPx.value, 1000)
+  const hi = (windowStart.value - from) * px + viewportPx.value + 2 * Math.max(viewportPx.value, 1000)
+  // A point far off screen stays off screen, just past the margin.
+  if (!item.event.event.end) return { left: Math.min(Math.max(raw.left, lo - raw.width), hi), width: raw.width }
+  const left = Math.max(raw.left, lo)
+  const right = Math.min(raw.left + raw.width, hi)
+  return right > left ? { left, width: right - left } : { left: raw.left < lo ? lo - raw.width : hi, width: raw.width }
 }
 /** A bar that starts left of the view moves its title in to the view's edge, as far as the bar still has room for it. */
 function titleInset(item: PlacedEvent): string | undefined {
