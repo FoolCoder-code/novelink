@@ -1,0 +1,70 @@
+# Builds Novelink for Windows and Linux when a version tag (v0.1.1, ...) is pushed, or when run by hand after a fix,
+# signs the update files with the author's key, and puts everything in a draft release named after the app version.
+# Publishing the draft is what lets installed copies update.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        # An older Linux keeps the AppImage working on older systems.
+        platform: [windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # A copy built without the public key could never update, and a tag must name the version it builds.
+      - name: Check the key and the version
+        shell: bash
+        run: |
+          pubkey=$(node -p "require('./src-tauri/tauri.conf.json').plugins.updater.pubkey")
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          if [ -z "$pubkey" ]; then echo "::error::plugins.updater.pubkey is empty; run internal/release-setup.sh"; exit 1; fi
+          if [ "${{ github.ref_type }}" = "tag" ] && [ "${{ github.ref_name }}" != "v$version" ]; then
+            echo "::error::tag ${{ github.ref_name }} does not match version $version"; exit 1
+          fi
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Linux libraries
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - run: pnpm install --frozen-lockfile
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: v__VERSION__
+          releaseName: Novelink v__VERSION__
+          releaseBody: 'Windows：下載 .exe 安裝檔。Linux：下載 .AppImage（.deb 也能用，但不會自動更新）。已安裝的版本會在「全域設定 → 一般 → 更新」提示新版。'
+          releaseDraft: true
+          prerelease: false
+          updaterJsonPreferNsis: true

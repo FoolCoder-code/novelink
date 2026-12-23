@@ -1,6 +1,6 @@
 [package]
 name = "novelink"
-version = "0.1.0"
+version = "0.1.1"
 description = "Desktop writing workbench for long-form novelists"
 edition = "2024"
 rust-version = "1.90"
@@ -25,6 +25,8 @@ uuid = { version = "1.28.0", features = ["v7"] }
 tauri-plugin-dialog = "2.8.3"
 unicode-normalization = "0.1.25"
 unicode-segmentation = "1.13.3"
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
 
 [dev-dependencies]
 tempfile = "3.27.0"

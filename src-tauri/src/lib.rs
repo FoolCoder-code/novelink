@@ -16,9 +16,13 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
         .plugin(logging::plugin())
         .manage(Sessions::default())
         .invoke_handler(tauri::generate_handler![
+            commands::background::background_set,
+            commands::background::background_get,
+            commands::background::background_clear,
             commands::session::session_create_group,
             commands::session::session_create_project,
             commands::session::session_open_group,
@@ -93,6 +97,8 @@ pub fn run() {
             commands::relations_events::relation_ends_for_entry,
             commands::relations_events::alias_options,
             commands::relations_events::entry_derived_aliases,
+            commands::relations_events::shared_aliases_list,
+            commands::relations_events::shared_alias_set,
             commands::relations_events::entry_relations_inherit,
             commands::relations_events::entry_relations_restore,
             commands::relations_events::entry_relations_inherited,
@@ -131,6 +137,7 @@ pub fn run() {
             commands::snapshots::snapshot_list,
             commands::snapshots::snapshot_get,
             commands::snapshots::snapshot_create,
+            commands::snapshots::snapshot_delete,
             commands::snapshots::snapshot_restore,
             commands::mention::mention_resolve,
             commands::calendar::calendar_rulesets_list,
@@ -164,6 +171,9 @@ pub fn run() {
         })
         .setup(move |app| {
             logging::log_start(&app.package_info().version.to_string());
+            // New versions come from the GitHub releases; the page asks before it installs one.
+            #[cfg(desktop)]
+            app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             #[cfg(target_os = "linux")]
             log::debug!("WebKit workaround: {:?}", webkit_workaround);
             Ok(())

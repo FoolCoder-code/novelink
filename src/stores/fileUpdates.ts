@@ -8,7 +8,7 @@ function isBoolean(value: unknown): value is boolean {
   return typeof value === 'boolean'
 }
 
-/** Update-check preference. Stored only; no update check runs yet. */
+/** Whether the app looks for a new version once after it starts. `useAppUpdateStore` does the looking. */
 export const useFileUpdatesStore = defineStore('fileUpdates', () => {
   const autoCheck = ref(true)
 
