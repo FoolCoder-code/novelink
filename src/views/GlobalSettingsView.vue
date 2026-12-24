@@ -27,6 +27,7 @@ import SnapshotSettings from '@/components/settings/SnapshotSettings.vue'
 import StatusFlashSetting from '@/components/settings/StatusFlashSetting.vue'
 import ThemeSwitch from '@/components/settings/ThemeSwitch.vue'
 import TimelineFoldSetting from '@/components/settings/TimelineFoldSetting.vue'
+import TimelineEventStyleSetting from '@/components/settings/TimelineEventStyleSetting.vue'
 import TimelineRowGapSwitch from '@/components/settings/TimelineRowGapSwitch.vue'
 import WordCountSettings from '@/components/settings/WordCountSettings.vue'
 import { useLabel } from '@/i18n/label'
@@ -126,6 +127,7 @@ const title = computed(() => `${label('全域設定', 'Global settings')} · ${c
     <div v-show="active === 'timeline'" id="settings-page-timeline" class="nl-settings-page">
       <TimelineRowGapSwitch />
       <TimelineFoldSetting />
+      <TimelineEventStyleSetting />
     </div>
     <div v-show="active === 'graph'" id="settings-page-graph" class="nl-settings-page">
       <GraphPerformanceSetting />

@@ -61,14 +61,24 @@ describe('TimelineLinkLayer', () => {
     ])
   })
 
-  it('starts a link from the end of a point after its name, not across it', async () => {
+  it('joins the core, not the name in its tag', async () => {
     const point = chip('a', '150,20,170,40')
-    const name = document.createElement('span')
-    name.className = 'tlv__text'
-    name.setAttribute('data-box', '176,24,200,36')
-    point.append(name)
+    const tag = document.createElement('span')
+    tag.className = 'tlv__tag'
+    tag.setAttribute('data-box', '174,23,240,37')
+    point.append(tag)
     const wrapper = await mountLayer([link], null, [point, chip('b', '300,120,360,140')])
-    expect(wrapper.find('.tll__link').attributes('d')).toMatch(/^M 100 30 /)
+    expect(wrapper.find('.tll__link').attributes('d')).toMatch(/^M 70 30 /)
+  })
+
+  it('joins a card at its rail, which holds the time', async () => {
+    const card = chip('a', '150,20,260,40')
+    const rail = document.createElement('span')
+    rail.className = 'tlv__rail'
+    rail.setAttribute('data-box', '150,36,170,40')
+    card.append(rail)
+    const wrapper = await mountLayer([link], null, [card, chip('b', '300,120,360,140')])
+    expect(wrapper.find('.tll__link').attributes('d')).toMatch(/^M 70 38 /)
   })
 
   it('sizes itself to the viewport so nothing draws outside it', async () => {

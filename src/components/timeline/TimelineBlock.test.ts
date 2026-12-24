@@ -234,13 +234,51 @@ describe('TimelineBlock', () => {
     wrapper.unmount()
   })
 
-  it('moves the name outside a range too short to hold it', () => {
+  it('moves the name of a range too short to hold it into a framed tag beside the core', () => {
     const range = ev('r', '一個很長很長的事件名稱', day, 'l1')
     range.event.end = { year: 2024, month: 3, day: 15, hour: null }
     const wrapper = mountBlock({ events: [range], scale: 'month' })
-    expect(wrapper.find('.tlv__ev').classes()).toContain('tlv__ev--short')
-    expect(wrapper.findAll('.tlv__ev .tlv__handle')).toHaveLength(2)
+    const chip = wrapper.find('.tlv__ev')
+    expect(chip.classes()).toContain('tlv__ev--tagged')
+    expect(chip.find('.tlv__tag .tlv__text').text()).toBe('一個很長很長的事件名稱')
+    expect(chip.findAll('.tlv__handle')).toHaveLength(2)
     wrapper.unmount()
+  })
+
+  it('draws every name in a card, the time a rail under it, in the card design', () => {
+    useTimelineLayoutStore().eventDesign = 'card'
+    const range = ev('r', '一個很長很長的事件名稱', day, 'l1')
+    range.event.end = { year: 2024, month: 3, day: 15, hour: null }
+    const wrapper = mountBlock({ events: [range], scale: 'month' })
+    const chip = wrapper.find('.tlv__ev')
+    expect(chip.classes()).toContain('tlv__ev--card')
+    expect(chip.find('.tlv__tag').exists()).toBe(false)
+    expect(chip.find('.tlv__text').text()).toBe('一個很長很長的事件名稱')
+    const style = (chip.element as HTMLElement).style
+    // The card is as wide as its name; the rail is the event's own width.
+    expect(parseFloat(style.width)).toBeGreaterThan(parseFloat(style.getPropertyValue('--rail')))
+    expect(chip.find('.tlv__rail').exists()).toBe(true)
+    wrapper.unmount()
+    useTimelineLayoutStore().eventDesign = 'core'
+  })
+
+  it('leaves a name with no room to the tooltip when packed by time', async () => {
+    useTimelineLayoutStore().crowding = 'time'
+    const a = ev('a', '第一個名字很長的事件', day, 'l1')
+    a.event.end = { year: 2024, month: 3, day: 5, hour: null }
+    const b = ev('b', 'B', { year: 2024, month: 3, day: 7, hour: null }, 'l1')
+    b.event.end = { year: 2024, month: 3, day: 7, hour: null }
+    const wrapper = mountBlock({ events: [a, b], scale: 'month' })
+    const first = wrapper.find('[data-event-id="a"]')
+    // Both share a row; the first one's name would run into the second, so it moves to the tooltip.
+    expect(first.attributes('style')).toContain(wrapper.find('[data-event-id="b"]').attributes('style')!.match(/top: [\d.]+px/)![0])
+    expect(first.find('.tlv__tag').exists()).toBe(false)
+    expect(first.find('.tlv__sr').text()).toContain('第一個名字很長的事件')
+    await first.trigger('pointerenter')
+    expect(wrapper.find('.tlv__tip').text()).toContain('第一個名字很長的事件')
+    expect(wrapper.find('.tlv__tip').text()).toContain('1 日')
+    wrapper.unmount()
+    useTimelineLayoutStore().crowding = 'stack'
   })
 
   it('cuts a range reaching far past the view to a margin around it, so the engine never clamps it', () => {
@@ -261,8 +299,9 @@ describe('TimelineBlock', () => {
     const wrapper = mountBlock({ events: [range], scale: 'month' })
     const chip = wrapper.find('.tlv__ev')
     expect(chip.classes()).toContain('tlv__ev--hair')
-    expect(chip.classes()).not.toContain('nl-ev--range')
+    expect(chip.classes()).toContain('tlv__ev--solid')
     expect(chip.find('.tlv__mark').exists()).toBe(false)
+    expect(chip.find('.tlv__tag .tlv__text').text()).toBe('一天')
     expect(parseFloat((chip.element as HTMLElement).style.width)).toBeCloseTo(pxPerYear('month', GREGORIAN) / 366, 1)
     expect(chip.findAll('.tlv__handle')).toHaveLength(0)
     wrapper.unmount()
