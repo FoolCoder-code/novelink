@@ -75,8 +75,6 @@ export type DrawCommand =
       arrowAlpha: number
       /** Its arrows are drawn by `paintFlow`. */
       flows: boolean
-      /** The relation's id, so a moving arrow keeps its place along it from frame to frame. */
-      key?: string
     }
   | { op: 'edgeLabel'; at: Point; text: string; px: number; alpha: number; crowded?: boolean }
   | {
@@ -172,7 +170,6 @@ export function buildDrawPlan(input: PlanInput, view: Viewport, size: PlanSize):
       arrowSize: near || flows ? Math.max(sizes.arrowSize, FOCUSED_ARROW_PX) : sizes.arrowSize,
       arrowAlpha: near ? 1 : arrowAlpha,
       flows,
-      key: edge.id,
     })
     if (input.display.edgeLabels && (fade > 0 || near)) {
       const at = (t: number) => (control ? quadraticAt(from, control, to, t) : { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t })
@@ -549,42 +546,19 @@ const FLOW_MAX_S = 2.6
 const FLOW_FADE = 0.12
 
 /** One arrow on each edge, on its way from the start of the relation to its end, again and again. */
-/**
- * Where each moving arrow is along its relation, from 0 to 1, by relation key. Each frame moves an arrow by the
- * time since the last one over its trip time. A relation that grows or shrinks, as when a node is dragged or the
- * view zooms, then only changes the arrow's speed, and the arrow never jumps along it.
- */
-export type FlowPhases = Map<string, number>
-
-/** Moves the arrows on by `dt` seconds and draws them. `seconds` places an arrow the first time its relation appears. */
-export function paintFlow(
-  ctx: CanvasRenderingContext2D,
-  edges: EdgeCommand[],
-  seconds: number,
-  size: PlanSize,
-  resolveColor: (color: string) => string,
-  phases: FlowPhases = new Map(),
-  dt = 0,
-): void {
+export function paintFlow(ctx: CanvasRenderingContext2D, edges: EdgeCommand[], seconds: number, size: PlanSize, resolveColor: (color: string) => string): void {
   ctx.clearRect(0, 0, size.width, size.height)
   ctx.fillStyle = resolveColor('--accent')
-  const seen = new Set<string>()
-  for (const [index, edge] of edges.entries()) {
+  for (const edge of edges) {
     const { from, to, control = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 } } = edge
     const length = Math.hypot(control.x - from.x, control.y - from.y) + Math.hypot(to.x - control.x, to.y - control.y)
-    const trip = Math.min(FLOW_MAX_S, Math.max(FLOW_MIN_S, length / FLOW_SPEED))
-    const key = edge.key ?? String(index)
-    seen.add(key)
-    const before = phases.get(key)
-    const t = before === undefined ? (seconds / trip) % 1 : (before + dt / trip) % 1
-    phases.set(key, t)
+    const t = (seconds / Math.min(FLOW_MAX_S, Math.max(FLOW_MIN_S, length / FLOW_SPEED))) % 1
     ctx.globalAlpha = edge.alpha * Math.min(1, t / FLOW_FADE, (1 - t) / FLOW_FADE)
     ctx.beginPath()
     flowHead(ctx, from, control, to, t, edge.arrowSize * 1.3)
     if (edge.arrows === 'both') flowHead(ctx, to, control, from, t, edge.arrowSize * 1.3)
     ctx.fill()
   }
-  for (const key of phases.keys()) if (!seen.has(key)) phases.delete(key)
 }
 
 function flowHead(ctx: CanvasRenderingContext2D, from: Point, control: Point, to: Point, t: number, size: number) {

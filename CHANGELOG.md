@@ -4,7 +4,6 @@
 
 ### Fixed
 
-- **Graph arrows.** The moving arrows on the graph's relations sped up, slowed down and jumped while a node was dragged or the view zoomed. Each arrow now keeps its place along its relation, and only its speed follows the relation's length.
 - **Closing the window.** On the timeline, an entry page or the project settings, the close button did nothing, because the window was not allowed to finish closing after checking for unsaved changes. It now closes.
 - **Motion switches.** When the system asks for less motion (on Windows, Animation effects turned off), the motion switches in Global settings could be turned on but nothing moved. They are now dimmed while the system setting is on, and say where to change it.
 - **Timeline opening.** Without a view you moved to, a calendar opens centred on its busiest stretch of events, not on its first event. A story with old history now opens on its main events.
