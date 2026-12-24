@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import SettingsCard from '@/components/settings/SettingsCard.vue'
+import InfoTip from '@/components/InfoTip.vue'
+import { REDUCED_MOTION_REASON, useReducedMotion } from '@/composables/useReducedMotion'
 import { computed, nextTick, ref } from 'vue'
 import { pickPicture } from '@/api/dialog'
 import { useLabel } from '@/i18n/label'
@@ -10,6 +12,8 @@ const appearance = useAppearanceStore()
 const image = useBackgroundImageStore()
 const s = appearance.state
 const label = useLabel()
+// While the system asks for less motion the switch changes nothing, so it dims and says why.
+const reduced = useReducedMotion()
 const group = ref<HTMLElement>()
 
 const modeText = computed<Record<BgMode, string>>(() => ({
@@ -116,9 +120,19 @@ async function onGlassKey(event: KeyboardEvent, index: number) {
         <label for="bg-spotlight" class="nl-bg__label">{{ label('聚光燈', 'Spotlight') }}</label>
         <button id="bg-spotlight" type="button" role="switch" class="nl-switch__track" :aria-checked="s.spotlight" @click="s.spotlight = !s.spotlight" />
       </div>
-      <div v-if="s.mode !== 'image'" class="nl-switch">
+      <div v-if="s.mode !== 'image'" class="nl-switch" :class="{ 'nl-locked': reduced }" :aria-disabled="reduced ? 'true' : undefined">
         <label for="bg-animate" class="nl-bg__label">{{ label('動態', 'Motion') }}</label>
-        <button id="bg-animate" type="button" role="switch" class="nl-switch__track" :aria-checked="s.animate" @click="s.animate = !s.animate" />
+        <InfoTip v-if="reduced" :text="label(...REDUCED_MOTION_REASON)" />
+        <button
+          id="bg-animate"
+          type="button"
+          role="switch"
+          class="nl-switch__track"
+          :aria-checked="s.animate"
+          :aria-disabled="reduced ? 'true' : undefined"
+          :inert="reduced"
+          @click="s.animate = !s.animate"
+        />
       </div>
     </template>
 
