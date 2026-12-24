@@ -71,6 +71,15 @@ describe('TimelineLinkLayer', () => {
     expect(wrapper.find('.tll__link').attributes('d')).toMatch(/^M 70 40 /)
   })
 
+  it('joins a merged event at its group, and leaves out a link inside one group', async () => {
+    const group = document.createElement('button')
+    group.className = 'tlv__group'
+    group.dataset.eventIds = 'b c'
+    group.setAttribute('data-box', '300,120,330,140')
+    const wrapper = await mountLayer([link, { id: 'l2', aEntryId: 'b', aSide: 'end', bEntryId: 'c', bSide: 'start' }], null, [chip('a', '150,20,200,40'), group])
+    expect(wrapper.findAll('.tll__link').map((p) => p.attributes('d'))).toEqual(['M 100 40 C 100 80, 200 80, 200 120'])
+  })
+
   it('joins a card at its rail, which holds the time', async () => {
     const card = chip('a', '150,20,260,40')
     const rail = document.createElement('span')

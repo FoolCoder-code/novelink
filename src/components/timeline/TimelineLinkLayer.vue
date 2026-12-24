@@ -32,19 +32,23 @@ function refresh() {
 
   const chips = new Map<string, Element>()
   for (const el of scroll.querySelectorAll<HTMLElement>('[data-event-id]')) chips.set(el.dataset.eventId ?? '', el)
+  // A merged event's link joins its group.
+  for (const el of scroll.querySelectorAll<HTMLElement>('[data-event-ids]')) for (const id of (el.dataset.eventIds ?? '').split(' ')) chips.set(id, el)
   const ghost = scroll.querySelector('.tlv__ghost--move')
   const elementOf = (id: string) => (id === props.draggingId && ghost ? ghost : chips.get(id))
   const anchor = (id: string, side: EventSide): LinkAnchor | null => {
     const el = elementOf(id)
     if (!el) return null
     // Links join the core, the part that holds the event's time: the chip itself, or a card's rail.
-    const r = (el.querySelector('.tlv__rail') ?? el).getBoundingClientRect()
+    const r = (el.querySelector('.tlv__rail, .tlv__beam') ?? el).getBoundingClientRect()
     const x = (side === 'end' ? r.right : r.left) - bounds.left
     if (x < 0 || x > bounds.width) return null
     return { x, top: r.top - before.top, bottom: r.bottom - before.top, side }
   }
 
   paths.value = props.links.flatMap((link) => {
+    // Two events merged into one group: the link would join the group to itself.
+    if (elementOf(link.aEntryId) === elementOf(link.bEntryId)) return []
     const from = anchor(link.aEntryId, link.aSide)
     const to = anchor(link.bEntryId, link.bSide)
     return from && to ? [{ key: link.id, d: linkPath(from, to) }] : []

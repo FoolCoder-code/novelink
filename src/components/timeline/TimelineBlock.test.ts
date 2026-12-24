@@ -203,6 +203,8 @@ describe('TimelineBlock', () => {
       const past: EventDate = { year: 2029, month: 1, day: 1, hour: null }
       const events = [ev('a', 'Near', day, 'l1'), ev('x', 'X', past, 'l1'), ev('y', 'Y', past, 'l1'), ev('z', 'Z', past, 'l1')]
       const store = useTimelineLayoutStore()
+      // Three events on one day would merge at this scale; this is about rows, so merging is off.
+      store.grouping = 'off'
       store.laneUnits = 1
       const wide = await mountFar({ events, lanes: [lane], viewStart: 2023 })
       expect(wide.find('[data-lane-key="l1"]').attributes('style')).toContain('height: 122px')
@@ -211,6 +213,7 @@ describe('TimelineBlock', () => {
       const tight = await mountFar({ events, lanes: [lane], viewStart: 2023 })
       expect(tight.find('[data-lane-key="l1"]').attributes('style')).toContain('height: 46px')
       tight.unmount()
+      store.grouping = 'beam'
     })
 
     it('keeps the lane of the selected event open', async () => {
@@ -810,6 +813,50 @@ describe('TimelineBlock', () => {
       expect(frames).toHaveLength(0)
       expect(wrapper.find('.tlv__delta').classes()).toContain('tlv__delta--end')
       expect(wrapper.find('.tlv__delta').text()).toContain('+1 個月')
+      wrapper.unmount()
+    })
+  })
+
+  describe('merged short events', () => {
+    const shortRun = (count: number) =>
+      Array.from({ length: count }, (_, i) => {
+        const item = ev(`s${i}`, `短${i}`, { year: 2024, month: 3, day: 2 + i * 3, hour: null }, 'l1')
+        return { ...item, event: { ...item.event, end: item.event.start } }
+      })
+
+    it('draws a run of day events at year scale as one I-beam with a count, at the top of the lane', () => {
+      const wrapper = mountBlock({ events: shortRun(5), scale: 'year' })
+      const group = wrapper.find('.tlv__group')
+      expect(group.classes()).toContain('tlv__group--beam')
+      expect(group.find('.tlv__beam').exists()).toBe(true)
+      expect(group.find('.tlv__count').text()).toContain('5 個事件')
+      expect(wrapper.findAll('.tlv__ev')).toHaveLength(0)
+      wrapper.unmount()
+    })
+
+    it('draws a count chip in the chip look', () => {
+      useTimelineLayoutStore().grouping = 'chip'
+      const wrapper = mountBlock({ events: shortRun(5), scale: 'year' })
+      expect(wrapper.find('.tlv__group').classes()).toContain('tlv__group--chip')
+      expect(wrapper.find('.tlv__group').text()).toContain('5 個事件')
+      wrapper.unmount()
+      useTimelineLayoutStore().grouping = 'beam'
+    })
+
+    it('zooms in to the scale of its events, from its first one, on a click', async () => {
+      const wrapper = mountBlock({ events: shortRun(5), scale: 'year' })
+      await wrapper.find('.tlv__group').trigger('click')
+      await nextTick()
+      expect(wrapper.emitted('update:scale')![0]).toEqual(['day'])
+      const start = wrapper.emitted('update:viewStart')!.at(-1)![0] as number
+      expect(start).toBeLessThan(2024 + 61 / 366)
+      expect(start).toBeGreaterThan(2024 + 55 / 366)
+      wrapper.unmount()
+    })
+
+    it('shows each event on its own once the view is at their scale', () => {
+      const wrapper = mountBlock({ events: shortRun(5), scale: 'day', viewStart: 2024.16 })
+      expect(wrapper.find('.tlv__group').exists()).toBe(false)
       wrapper.unmount()
     })
   })

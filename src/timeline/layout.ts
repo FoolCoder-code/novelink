@@ -1,8 +1,9 @@
-import type { EffectiveEvent, Lane } from '@/api/timeline'
+import type { EffectiveEvent, Lane, Precision } from '@/api/timeline'
 import type { Ruleset } from '@/db/calendar'
-import { compareDates, endEdge, indexAt, ordinal } from './date'
+import { compareDates, endEdge, endPrecision, indexAt, ordinal } from './date'
+import { elapsed } from './elapsed'
 import { GREGORIAN } from './rulesetMath'
-import { clampStart, limitSpan, ticksBetween, ticksPerYearOn, TICK_PX, type Scale } from './scale'
+import { clampStart, limitSpan, precisionOf, ticksBetween, ticksPerYearOn, TICK_PX, type Scale } from './scale'
 
 const MARKER_PX = 28
 /** The narrowest a range is drawn, so one far shorter than a pixel still shows where it is. */
@@ -35,11 +36,23 @@ export type EventDesign = 'core' | 'triangle' | 'card'
  * events that overlap in time move down, so lanes stay short, and a name with no room is left for the tooltip.
  */
 export type Crowding = 'stack' | 'time'
+/**
+ * How a run of short events merges. `off`: never. `beam`: one I-beam from the run's first start to its last end,
+ * with a count beside it. `chip`: one count chip.
+ */
+export type Grouping = 'off' | 'beam' | 'chip'
 export interface LayoutStyle {
   design: EventDesign
   crowding: Crowding
+  grouping: Grouping
+  /** The text a group of `count` events shows, so its width can be measured. */
+  groupText?: (count: number) => string
 }
-export const DEFAULT_STYLE: LayoutStyle = { design: 'core', crowding: 'stack' }
+export const DEFAULT_STYLE: LayoutStyle = { design: 'core', crowding: 'stack', grouping: 'beam' }
+/** The fewest short events that merge into a group. */
+export const GROUP_MIN = 3
+/** A count chip's padding and border on top of its text. */
+const CHIP_PAD_PX = 22
 
 /** Drawn width of a name at 12px: 13px per CJK character, 7px otherwise. */
 export function nameWidth(title: string): number {
@@ -64,6 +77,8 @@ export interface PlacedEvent {
   extent: number
   /** Whether the name has no room and is left for the tooltip, as packing by time can leave it. */
   nameHidden: boolean
+  /** The key of the group this event is merged into, which draws it; null when it is drawn on its own. */
+  group: string | null
   /** Horizontal footprint of the block and its label, on the same axis as `x`. Stacking uses it. */
   span: { left: number; right: number }
   /** Stacking row inside its lane. Overlapping events move down, never shrink. */
@@ -72,10 +87,27 @@ export interface PlacedEvent {
   compact: boolean
 }
 
+/** A run of short events drawn as one: at the top of its lane, from its first start to where its last one ends. */
+export interface PlacedGroup {
+  /** The first member's id, which names the group. */
+  key: string
+  members: EffectiveEvent[]
+  /** The unit every member's length fills, finer than the view's. */
+  level: Precision
+  x: number
+  width: number
+  /** How far right of `x` it is drawn, its count included. */
+  extent: number
+  row: number
+  text: string
+}
+
 export interface LaneLayout {
   /** Null collects scheduled events whose lane is missing or unknown. */
   laneId: string | null
+  /** Every event, merged ones included, which name their group; groups draw those. */
   items: PlacedEvent[]
+  groups: PlacedGroup[]
   rows: number
   /** Top of each stacking row, measured from the lane top. */
   rowTops: number[]
@@ -148,11 +180,11 @@ export function buildLayout(
   const pendingLane = pending ? laneKey(pending) : undefined
 
   const laneLayouts = lanes.map((lane) =>
-    layoutLane(lane.id, byLane.get(lane.id) ?? [], from, px, rowPitch, ruleset, pendingLane === lane.id ? pending : null, style),
+    layoutLane(lane.id, byLane.get(lane.id) ?? [], from, px, rowPitch, ruleset, pendingLane === lane.id ? pending : null, style, scale),
   )
   const unlaned = byLane.get(null)
   if (unlaned?.length || pendingLane === null) {
-    laneLayouts.push(layoutLane(null, unlaned ?? [], from, px, rowPitch, ruleset, pendingLane === null ? pending : null, style))
+    laneLayouts.push(layoutLane(null, unlaned ?? [], from, px, rowPitch, ruleset, pendingLane === null ? pending : null, style, scale))
   }
 
   const ticks = window ? windowTicks(start, window.years, scale, ruleset) : ticksBetween(from, to, scale, ruleset)
@@ -250,12 +282,61 @@ function occupancyOf(event: EffectiveEvent, ruleset: Ruleset): Occupancy {
  * Two items clash when their time overlaps. Stacked, they also clash when what is drawn of them, names included,
  * would reach each other on screen; a name keeps a gap from what follows it.
  */
-function clashes(a: PlacedEvent & { occupancy: Occupancy }, b: PlacedEvent & { occupancy: Occupancy }, crowding: Crowding): boolean {
+type Clashing = Pick<PlacedEvent, 'width' | 'extent' | 'span'> & { occupancy: Occupancy }
+function clashes(a: Clashing, b: Clashing, crowding: Crowding): boolean {
   if (a.occupancy.from < b.occupancy.to && b.occupancy.from < a.occupancy.to) return true
   if (crowding === 'time') return false
   // The gap follows a name or a point mark; a bare core may touch what comes after it.
-  const gap = (item: PlacedEvent & { occupancy: Occupancy }) => (item.extent > item.width || item.occupancy.point ? GAP_PX : 0)
+  const gap = (item: Clashing) => (item.extent > item.width || item.occupancy.point ? GAP_PX : 0)
   return a.span.left < b.span.right + gap(b) && b.span.left < a.span.right + gap(a)
+}
+
+const LEVELS: Precision[] = ['hour', 'day', 'month', 'year']
+
+/** The largest unit an event's length fills at least once, in its own calendar. A point counts at its precision. */
+export function eventLevel(event: EffectiveEvent, ruleset: Ruleset): Precision {
+  const { start, end, precision } = event.event
+  if (!start) return 'year'
+  if (!end) return endPrecision(start, precision)
+  const span = elapsed(start, end, ruleset, precision)
+  if (!span) return 'hour'
+  return span.years > 0 ? 'year' : span.months > 0 ? 'month' : span.days > 0 ? 'day' : 'hour'
+}
+
+/**
+ * Runs of short events to merge: of one level, finer than the view's unit, each within a quarter unit of the one
+ * before, the whole run within one unit, and at least GROUP_MIN of them. A longer event never joins a shorter
+ * one's run. Runs come from the lane's own events, not the window, so panning does not regroup them.
+ */
+function groupRuns(events: EffectiveEvent[], scale: Scale, ruleset: Ruleset): EffectiveEvent[][] {
+  const unit = 1 / ticksPerYearOn(scale, ruleset)
+  const view = LEVELS.indexOf(precisionOf(scale))
+  const runs: EffectiveEvent[][] = []
+  const byLevel = new Map<Precision, EffectiveEvent[]>()
+  for (const event of events) {
+    const level = eventLevel(event, ruleset)
+    if (LEVELS.indexOf(level) >= view) continue
+    byLevel.set(level, [...(byLevel.get(level) ?? []), event])
+  }
+  for (const members of byLevel.values()) {
+    const edgeOf = (e: EffectiveEvent) => (e.event.end ? ordinal(endEdge(e.event.end, e.event.precision, ruleset), ruleset) : ordinal(e.event.start!, ruleset))
+    let run: EffectiveEvent[] = []
+    let first = 0
+    let last = 0
+    const flush = () => {
+      if (run.length >= GROUP_MIN) runs.push(run)
+      run = []
+    }
+    for (const event of members) {
+      const start = ordinal(event.event.start!, ruleset)
+      if (run.length > 0 && (start - last > unit / 4 || edgeOf(event) - first > unit)) flush()
+      if (run.length === 0) first = start
+      run.push(event)
+      last = Math.max(run.length === 1 ? start : last, edgeOf(event))
+    }
+    flush()
+  }
+  return runs
 }
 
 function layoutLane(
@@ -267,36 +348,61 @@ function layoutLane(
   ruleset: Ruleset,
   pending: EffectiveEvent | null,
   style: LayoutStyle,
+  scale: Scale,
 ): LaneLayout {
   const sorted = [...events].sort((a, b) => compareDates(a.event.start!, b.event.start!))
   const ordered = pending ? [...sorted, pending] : sorted
-  const rows: (PlacedEvent & { occupancy: Occupancy })[][] = []
+  // Merged runs are packed first, so each takes the topmost row it fits; other events may share that row where no
+  // group is. The draft never merges, so it always shows where it goes.
+  const runs = style.grouping === 'off' ? [] : groupRuns(sorted, scale, ruleset)
+  type Packed = Pick<PlacedEvent, 'x' | 'width' | 'extent' | 'span'> & { occupancy: Occupancy }
+  const rows: Packed[][] = []
+  const place = (entry: Packed): number => {
+    let row = rows.findIndex((r) => r.every((other) => !clashes(entry, other, style.crowding)))
+    if (row < 0) {
+      row = rows.length
+      rows.push([])
+    }
+    rows[row]!.push(entry)
+    return row
+  }
+  const memberOf = new Map<string, PlacedGroup>()
+  const groups = runs.map((members) => {
+    const start = ordinal(members[0]!.event.start!, ruleset)
+    const edge = Math.max(...members.map((e) => (e.event.end ? ordinal(endEdge(e.event.end, e.event.precision, ruleset), ruleset) : ordinal(e.event.start!, ruleset))))
+    const x = (start - from) * px
+    const width = Math.max(HAIR_PX, (edge - start) * px)
+    const text = style.groupText?.(members.length) ?? `${members.length} 個事件`
+    const extent = style.grouping === 'chip' ? Math.max(width, nameWidth(text) + CHIP_PAD_PX) : width + TAG_GAP_PX + nameWidth(text) + TAG_PAD_PX
+    const group: PlacedGroup = { key: members[0]!.event.id, members, level: eventLevel(members[0]!, ruleset), x, width, extent, row: 0, text }
+    const hours = members.map((m) => occupancyOf(m, ruleset))
+    const occupancy = { from: Math.min(...hours.map((o) => o.from)), to: Math.max(...hours.map((o) => o.to)), point: false }
+    group.row = place({ x, width, extent, span: { left: x, right: x + extent }, occupancy })
+    for (const member of members) memberOf.set(member.event.id, group)
+    return group
+  })
   const items = ordered.map((event) => {
     const { x, width, compact, inside, extent } = measure(event, from, px, ruleset, style.design)
     const span = { left: x, right: x + extent }
-    const item = { event, x, width, span, compact, inside, extent, nameHidden: false, row: 0, occupancy: occupancyOf(event, ruleset) }
-    item.row = rows.findIndex((row) => row.every((other) => !clashes(item, other, style.crowding)))
-    if (item.row < 0) {
-      item.row = rows.length
-      rows.push([])
-    }
-    rows[item.row].push(item)
+    const group = memberOf.get(event.event.id)
+    const item = { event, x, width, span, compact, inside, extent, nameHidden: false, group: group?.key ?? null, row: group?.row ?? 0, occupancy: occupancyOf(event, ruleset) }
+    if (!group) item.row = place(item)
     return item
   })
   // Packed by time, a name that would run into the next event on its row has no room: the tooltip shows it.
   if (style.crowding === 'time') {
     for (const item of items) {
-      if (item.inside && style.design !== 'card') continue
+      if (item.group !== null || (item.inside && style.design !== 'card')) continue
       item.nameHidden = rows[item.row]!.some((other) => other !== item && other.x > item.x - 0.5 && other.x < item.x + item.extent + GAP_PX)
     }
   }
   const rowCount = rows.length || 1
-  return { laneId, items: items.map(({ occupancy: _, ...placed }) => placed), rows: rowCount, rowTops: rowTopsOf(rowCount, rowPitch), height: rowCount * rowHeight(rowPitch) }
+  return { laneId, items: items.map(({ occupancy: _, ...placed }) => placed), groups, rows: rowCount, rowTops: rowTopsOf(rowCount, rowPitch), height: rowCount * rowHeight(rowPitch) }
 }
 
 /** A rail with no events: one empty row, sized as the layout sizes it. */
 export function emptyLane(laneId: string | null, rowPitch = DEFAULT_ROW_PITCH): LaneLayout {
-  return { laneId, items: [], rows: 1, rowTops: rowTopsOf(1, rowPitch), height: rowHeight(rowPitch) }
+  return { laneId, items: [], groups: [], rows: 1, rowTops: rowTopsOf(1, rowPitch), height: rowHeight(rowPitch) }
 }
 
 /**

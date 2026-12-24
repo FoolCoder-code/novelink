@@ -15,7 +15,7 @@ import { endEdge, formatDate, lastIncluded, ordinal, truncateTo } from '@/timeli
 import { elapsedText } from '@/timeline/elapsed'
 import { dateDraft, toInput, type EventDraft } from '@/timeline/draft'
 import { DRAFT_ID, ghostSpan } from '@/timeline/ghost'
-import { buildLayout, emptyLane, HAIR_PX, POINT_PX, RANGE_BLOCK_PX, roomyTicks, shownTicks, rowInset, SLIDE_SHARE, type LaneLayout, type PlacedEvent } from '@/timeline/layout'
+import { buildLayout, emptyLane, HAIR_PX, POINT_PX, RANGE_BLOCK_PX, roomyTicks, shownTicks, rowInset, SLIDE_SHARE, type LaneLayout, type PlacedEvent, type PlacedGroup } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
 import type { LaneAppearance } from '@/timeline/lane'
 import { originOf } from '@/timeline/origin'
@@ -117,6 +117,8 @@ const chipDragged = ref(false)
 const zoom = computed(() => props.zoom)
 const ruleset = computed(() => props.ruleset)
 const scale = computed({ get: () => props.scale, set: (next: Scale) => emit('update:scale', next) })
+/** The layout style, with a group's count text in the reader's languages so its width is measured right. */
+const layoutStyle = computed(() => ({ ...timelineLayout.style, groupText: (n: number) => label(`${n} 個事件`, `${n} events`) }))
 const events = computed(() => props.events)
 const lanes = computed(() => props.lanes)
 const hiddenLanes = computed(() => props.hiddenLanes)
@@ -124,7 +126,7 @@ const viewStart = computed(() => props.viewStart)
 const { waitIfSaving, formBlocks, saveIssue, commitSpan } = props.spanSave
 
 const layout = computed(() =>
-  buildLayout(props.events, props.lanes, scale.value, zoom.value, { start: props.viewStart, years: viewportPx.value / (pxPerYear(scale.value, ruleset.value) * zoom.value) }, timelineLayout.rowPitch, ruleset.value, null, timelineLayout.style),
+  buildLayout(props.events, props.lanes, scale.value, zoom.value, { start: props.viewStart, years: viewportPx.value / (pxPerYear(scale.value, ruleset.value) * zoom.value) }, timelineLayout.rowPitch, ruleset.value, null, layoutStyle.value),
 )
 const axisSpan = computed<AxisSpan>(() => limitSpan(viewportPx.value / layout.value.pxPerYear))
 const windowStart = computed(() => layout.value.start)
@@ -184,6 +186,22 @@ function chipWidth(item: PlacedEvent): number {
  * It is drawn over the whole page, under the event's chip, so no lane or scroll area cuts it off.
  */
 const tip = computed(() => {
+  const g = hoveredGroup.value
+  if (g && !drag.value?.moved) {
+    const el = root.value?.querySelector<HTMLElement>(`[data-group="${g.key}"]`)
+    if (!el) return null
+    const r = el.getBoundingClientRect()
+    const shown = g.members.slice(0, GROUP_LIST)
+    return {
+      title: g.text,
+      length: null,
+      list: shown.map((m) => ({ id: m.event.id, name: m.event.title, when: m.event.start ? formatDate(m.event.start, m.event.precision) : '' })),
+      more: g.members.length > GROUP_LIST ? label(`還有 ${g.members.length - GROUP_LIST} 個`, `${g.members.length - GROUP_LIST} more`) : null,
+      hint: label('點一下放大到能逐一顯示的尺度', 'Click to zoom in to where each one shows'),
+      left: Math.max(4, r.left),
+      top: r.bottom + 6,
+    }
+  }
   const h = hovered.value
   if (!h || drag.value?.moved || !(h.item.nameHidden || h.item.compact)) return null
   const { id, start, end, precision, title } = h.item.event.event
@@ -191,8 +209,33 @@ const tip = computed(() => {
   if (!chip) return null
   const r = chip.getBoundingClientRect()
   const length = start && end ? elapsedText(start, end, ruleset.value, precision) : null
-  return { title, length: length && label(...length), left: Math.max(4, r.left), top: r.bottom + 6 }
+  return { title, length: length && label(...length), list: [], more: null, hint: null, left: Math.max(4, r.left), top: r.bottom + 6 }
 })
+
+/** How many members a group's tooltip lists before it says how many more. */
+const GROUP_LIST = 8
+const hoveredGroup = ref<PlacedGroup | null>(null)
+const SCALE_OF: Record<Precision, Scale> = { hour: 'hour', day: 'day', month: 'month', year: 'year' }
+/** Groups near the view; one far away is not drawn, so no length nears the engine's limit. */
+function shownGroups(lane: LaneLayout): PlacedGroup[] {
+  const { from, pxPerYear: px } = layout.value
+  const lo = (windowStart.value - from) * px - 2 * Math.max(viewportPx.value, 1000)
+  const hi = (windowStart.value - from) * px + viewportPx.value + 2 * Math.max(viewportPx.value, 1000)
+  return lane.groups.filter((g) => g.x + g.extent >= lo && g.x <= hi)
+}
+const groupWidth = (g: PlacedGroup) => (timelineLayout.grouping === 'chip' ? g.extent : g.width)
+const groupSelected = (g: PlacedGroup) => g.members.some((m) => m.event.id === props.selectedId)
+/**
+ * Opens a group where its events show one by one: at their own scale, from its first event, to be read
+ * rightwards, since the whole run may be wider than the view there.
+ */
+function openGroup(g: PlacedGroup) {
+  const next = SCALE_OF[g.level]
+  const first = ordinal(g.members[0]!.event.start!, ruleset.value)
+  hoveredGroup.value = null
+  scale.value = next
+  void nextTick(() => emit('update:viewStart', clampStart(first - 40 / (pxPerYear(next, ruleset.value) * zoom.value), limitSpan(viewportPx.value / (pxPerYear(next, ruleset.value) * zoom.value)))))
+}
 
 /** A bar that starts left of the view moves its title in to the view's edge, as far as the bar still has room for it. */
 function titleInset(item: PlacedEvent): string | undefined {
@@ -514,7 +557,7 @@ const draftGhost = computed(() =>
         props.events.filter((e) => e.event.id !== props.editingId),
         props.ruleset,
         timelineLayout.rowPitch,
-        timelineLayout.style,
+        layoutStyle.value,
       )
     : null,
 )
@@ -824,6 +867,11 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
       <div v-if="tip" class="tlv__tip" role="tooltip" :style="{ left: `${tip.left}px`, top: `${tip.top}px` }">
         <strong>{{ tip.title }}</strong>
         <span v-if="tip.length">{{ tip.length }}</span>
+        <ul v-if="tip.list.length" class="tlv__tip-list">
+          <li v-for="m in tip.list" :key="m.id">{{ m.name }}<span>{{ m.when }}</span></li>
+        </ul>
+        <span v-if="tip.more">{{ tip.more }}</span>
+        <span v-if="tip.hint" class="tlv__tip-hint">{{ tip.hint }}</span>
       </div>
     </Teleport>
     <Transition :css="false" mode="out-in" @enter="growIn" @leave="shrinkOut">
@@ -948,7 +996,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
               aria-hidden="true"
             ><span class="tlv__delta-text">{{ keyMark.text }}</span></span>
             <button
-              v-for="item in lane.items"
+              v-for="item in lane.items.filter((placed) => placed.group === null)"
               :key="item.event.event.id"
               type="button"
               class="tlv__ev"
@@ -1016,6 +1064,30 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
                 {{ item.nameHidden ? `${item.event.event.title} ` : '' }}
                 {{ item.event.event.start ? formatDate(item.event.event.start, item.event.event.precision) : '' }}
               </span>
+            </button>
+            <!-- A run of short events, merged at the top of the lane until the view is fine enough to show each. -->
+            <button
+              v-for="g in shownGroups(lane)"
+              :key="g.key"
+              type="button"
+              class="tlv__group"
+              :class="`tlv__group--${timelineLayout.grouping}`"
+              :style="{ left: `${g.x}px`, top: `${lane.rowTops[g.row]! + 4}px`, width: `${groupWidth(g)}px` }"
+              :aria-pressed="groupSelected(g)"
+              :aria-label="label(`${g.text}，放大顯示`, `${g.text}, zoom in`)"
+              :data-group="g.key"
+              :data-event-ids="g.members.map((m) => m.event.id).join(' ')"
+              @pointerenter="hoveredGroup = g"
+              @pointerleave="hoveredGroup = null"
+              @focus="hoveredGroup = g"
+              @blur="hoveredGroup = null"
+              @click="openGroup(g)"
+            >
+              <template v-if="timelineLayout.grouping === 'beam'">
+                <span class="tlv__beam" aria-hidden="true" />
+                <span class="tlv__tag tlv__count" aria-hidden="true">{{ g.text }}</span>
+              </template>
+              <span v-else aria-hidden="true">{{ g.text }}</span>
             </button>
 
           </div>
@@ -1231,6 +1303,20 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 /* The tooltip of an event whose name or length does not show in full. */
 .tlv__tip { position: fixed; z-index: 30; display: flex; flex-direction: column; padding: 6px 9px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-3); box-shadow: var(--shadow-md); color: var(--ink); font-size: 12px; line-height: 18px; white-space: nowrap; pointer-events: none; }
 .tlv__tip strong { font-size: 13px; }
+.tlv__tip-list { margin: 2px 0 0; padding: 0; list-style: none; color: var(--ink); }
+.tlv__tip-list li span { margin-left: 8px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; }
+.tlv__tip-hint { margin-top: 4px; }
+/* A merged run of short events. Click to zoom in; it never drags. */
+.tlv__group { position: absolute; z-index: 1; height: 28px; padding: 0; border: 0; background: transparent; color: var(--ink); cursor: zoom-in; }
+.tlv__group::before { content: ''; position: absolute; inset: 0 -6px; }
+.tlv__group:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.tlv__group[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
+/* An I-beam from the run's first start to where its last event ends: a bar at each end, a line between. */
+.tlv__beam { position: absolute; inset: 5px 0; box-sizing: border-box; border-left: 2px solid var(--accent); border-right: 2px solid var(--accent); }
+.tlv__beam::after { content: ''; position: absolute; left: 0; right: 0; top: calc(50% - 1px); height: 2px; background: var(--accent); }
+.tlv__count { font-weight: 600; }
+/* A count chip from the run's first start, at least as wide as the run. */
+.tlv__group--chip { box-sizing: border-box; padding: 0 10px; border: 1px solid var(--accent); border-radius: 14px; background: var(--accent-tint); font-size: 12px; font-weight: 600; line-height: 26px; white-space: nowrap; }
 .tlv__tip span { color: var(--ink-muted); }
 .tlv__text { overflow: hidden; text-overflow: ellipsis; }
 .tlv__origin { color: var(--accent-text); }
