@@ -14,7 +14,7 @@ import { labelNow, useLabel } from '@/i18n/label'
 import { endEdge, formatDate, lastIncluded, ordinal, truncateTo } from '@/timeline/date'
 import { dateDraft, toInput, type EventDraft } from '@/timeline/draft'
 import { DRAFT_ID, ghostSpan } from '@/timeline/ghost'
-import { buildLayout, emptyLane, HAIR_PX, nameFits, RANGE_BLOCK_PX, roomyTicks, rowInset, SLIDE_SHARE, type LaneLayout, type PlacedEvent } from '@/timeline/layout'
+import { buildLayout, emptyLane, HAIR_PX, nameFits, RANGE_BLOCK_PX, roomyTicks, shownTicks, rowInset, SLIDE_SHARE, type LaneLayout, type PlacedEvent } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
 import type { LaneAppearance } from '@/timeline/lane'
 import { originOf } from '@/timeline/origin'
@@ -136,8 +136,9 @@ const gridTicks = computed(() => {
   const hi = windowStart.value + axisSpan.value.viewYears + edge
   return layout.value.ticks.filter((t) => t.position >= lo && t.position <= hi)
 })
-/** The labels that fit before the next tick. */
-const visibleTicks = computed(() => roomyTicks(gridTicks.value, layout.value.pxPerYear))
+/** The labels that fit before the next tick, each showing only the fields that changed. */
+// A label a few pixels past the left edge still reads whole, so it counts as in view.
+const visibleTicks = computed(() => shownTicks(roomyTicks(gridTicks.value, layout.value.pxPerYear), windowStart.value - LABEL_EDGE_PX / layout.value.pxPerYear))
 const tickLeft = (position: number) => `${(position - layout.value.from) * layout.value.pxPerYear}px`
 /**
  * Where a chip is drawn. WebKit clamps layout lengths near 2^25 px, about 32 years at the hour scale, so a range
@@ -241,6 +242,8 @@ const {
 const SLIDE_MS = 260
 /** How long a skip button marks the event it brought into view. */
 const FOUND_MS = 1200
+/** How far left of the view a tick label may start and still count as in view. */
+const LABEL_EDGE_PX = 4
 const FOLD_MS = 220
 /** Even in and out, so a fold is seen shrinking rather than snapping shut. */
 const EASE_FOLD = 'cubic-bezier(0.4, 0, 0.2, 1)'
@@ -847,7 +850,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
               :key="t.label"
               class="tlv__tick"
               :style="{ left: tickLeft(t.position) }"
-            >{{ t.label }}</span>
+            >{{ t.shown }}</span>
           </div>
         </div>
     </div>
@@ -1144,8 +1147,11 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__ev--point .tlv__mark::after { content: ''; width: 8px; height: 8px; background: var(--entity-event); }
 .tlv__ev--point .tlv__text { position: absolute; top: 0; left: calc(100% + 8px); max-width: none; color: var(--ink); font-size: 12px; line-height: 28px; white-space: nowrap; overflow: visible; }
 /* A range too short to see at this scale: a thin bar at its true place and width, its name beside it. */
-.tlv__ev.tlv__ev--hair { min-width: 0; padding: 0; border: 0; border-radius: 1px; background: var(--entity-event); box-shadow: none; overflow: visible; }
-.tlv__ev--hair::before { content: ''; position: absolute; inset: 0 -6px; }
+.tlv__ev.tlv__ev--hair { min-width: 0; padding: 0; border: 0; border-radius: 1px; background: var(--accent); box-shadow: none; overflow: visible; }
+/* The hit area covers the bar, a little to each side, and the triangle below it. */
+.tlv__ev--hair::before { content: ''; position: absolute; inset: 0 -6px -7px; }
+/* A triangle under the bar, in the colour of range ends, as something to aim at. */
+.tlv__ev--hair::after { content: ''; position: absolute; top: calc(100% + 1px); left: 50%; width: 10px; height: 6px; transform: translateX(-50%); background: var(--accent); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .tlv__ev--hair .tlv__text { position: absolute; top: 0; left: calc(100% + 8px); max-width: none; color: var(--ink); font-size: 12px; line-height: 28px; white-space: nowrap; overflow: visible; }
 .tlv__ev--hair .tlv__origin { position: absolute; top: -4px; right: -6px; }
 .tlv__ev--point .tlv__origin, .tlv__ev--short .tlv__origin { position: absolute; top: -4px; right: -6px; }

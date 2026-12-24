@@ -152,6 +152,38 @@ export function roomyTicks(ticks: TimelineTick[], pxPerYear: number): TimelineTi
   })
 }
 
+const LABEL_PARTS = /^(Y-?\d+)(?:-(\d+))?(?:-(\d+))?(?: (\d+:00))?$/
+
+/**
+ * A tick label with the leading fields it shares with `before` left out, so the axis shows what changes: `20:00`
+ * after `Y301-07-16 19:00`, `07-17 00:00` when the day turns. A changed day keeps its month beside it, and a
+ * changed year shows the whole date. Without `before` the label is whole.
+ */
+export function changedLabel(label: string, before: string | null): string {
+  const now = LABEL_PARTS.exec(label)
+  const prev = before === null ? null : LABEL_PARTS.exec(before)
+  if (!now || !prev || now[1] !== prev[1]) return label
+  const [, , month, day, hour] = now
+  if (month !== prev[2] || day !== prev[3]) return [month, day].filter(Boolean).join('-') + (hour ? ` ${hour}` : '')
+  return hour ?? label
+}
+
+/**
+ * The labels as the axis shows them: the first one fully in view, from `viewStart` on, is whole, and every other
+ * shows only what changes. Those left of the view are cut by its edge, so they stay short too.
+ */
+export function shownTicks(ticks: TimelineTick[], viewStart: number): (TimelineTick & { shown: string })[] {
+  let before: string | null = null
+  let whole = false
+  return ticks.map((t) => {
+    const first = !whole && t.position >= viewStart
+    if (first) whole = true
+    const shown = first || before === null ? t.label : changedLabel(t.label, before)
+    before = t.label
+    return { ...t, shown }
+  })
+}
+
 /** A quarter view past each edge: a slide shows that much of where the view was before it settles. */
 export const SLIDE_SHARE = 0.25
 
