@@ -86,7 +86,7 @@ describe('buildLayout placement', () => {
   it('makes a range as wide as the units it includes and keeps a point at marker width', () => {
     const layout = buildLayout([ev('point', 'P', d(415), 'l1'), ev('range', 'R', d(416), 'l1', d(418))], lanes)
     const [point, range] = layout.lanes[0].items
-    expect(point.width).toBe(28)
+    expect(point.width).toBe(10)
     // Y416 through Y418 is three years.
     expect(range.width).toBeCloseTo(3 * PX_PER_YEAR)
   })
@@ -94,14 +94,15 @@ describe('buildLayout placement', () => {
   it('reports the horizontal footprint used for stacking', () => {
     const layout = buildLayout([ev('a', 'ABCD', d(417), 'l1'), ev('b', 'B', d(418), 'l1', d(419))], lanes)
     const [point, range] = layout.lanes[0].items
-    // The name sits right of the marker: 28px marker, 8px gap, 4 Latin letters at 7px.
-    expect(point.span).toEqual({ left: point.x, right: point.x + 28 + 8 + 4 * 7 })
+    // The name sits in a tag right of the 10px mark: a 4px gap, then 4 Latin letters at 7px and the tag's 16px of padding and border.
+    expect(point.span).toEqual({ left: point.x, right: point.x + 10 + 4 + 4 * 7 + 16 })
+    expect(point).toMatchObject({ inside: false, extent: 10 + 4 + 4 * 7 + 16 })
     expect(range.span).toEqual({ left: range.x, right: range.x + range.width })
   })
 
   it('counts the name of a range too short to hold it in its footprint', () => {
     const [range] = buildLayout([ev('r', '一個很長很長的名稱', d(416), 'l1', d(416, 1, 2))], lanes, 'month').lanes[0].items
-    expect(range.span.right).toBe(range.x + range.width + 8 + 9 * 13)
+    expect(range.span.right).toBe(range.x + range.width + 4 + 9 * 13 + 16)
   })
 
   it('keeps a point with a short label beside a long label that reaches back over it', () => {

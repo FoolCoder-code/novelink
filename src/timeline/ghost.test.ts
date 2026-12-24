@@ -88,8 +88,8 @@ describe('ghostSpan presence', () => {
 describe('ghostSpan geometry', () => {
   it('centres a point marker on its time, measured from the window edge', () => {
     const result = span(draftWith(), 'year', 1, 415)
-    expect(result!.width).toBe(28)
-    expect(result!.left + 14).toBeCloseTo((ordinal(START) - 415) * YEAR_PX, 6)
+    expect(result!.width).toBe(10)
+    expect(result!.left + 5).toBeCloseTo((ordinal(START) - 415) * YEAR_PX, 6)
   })
 
   it('draws a range from its start through its last year at the zoomed scale', () => {

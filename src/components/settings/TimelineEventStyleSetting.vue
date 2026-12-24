@@ -1,0 +1,76 @@
+<script setup lang="ts">
+import { computed, nextTick, ref } from 'vue'
+import SettingsCard from '@/components/settings/SettingsCard.vue'
+import { useLabel } from '@/i18n/label'
+import { CROWDINGS, EVENT_DESIGNS, useTimelineLayoutStore } from '@/stores/timelineLayout'
+import type { Crowding, EventDesign } from '@/timeline/layout'
+
+const layout = useTimelineLayoutStore()
+const label = useLabel()
+const designs = ref<HTMLElement>()
+const packings = ref<HTMLElement>()
+
+const designText = computed<Record<EventDesign, string>>(() => ({
+  core: label('核心＋標籤', 'Core and tag'),
+  triangle: label('核心＋標籤＋三角形', 'Core, tag and triangle'),
+  card: label('名稱卡＋時間軌', 'Card and rail'),
+}))
+const crowdingText = computed<Record<Crowding, string>>(() => ({
+  stack: label('堆疊成多列', 'Stack rows'),
+  time: label('按時間排列', 'Pack by time'),
+}))
+
+const keys: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }
+
+/** Arrow keys move the choice in a group of radios and focus it, as the segmented controls do elsewhere. */
+async function onKeydown<T>(e: KeyboardEvent, options: readonly T[], index: number, pick: (value: T) => Promise<void>, group: HTMLElement | undefined) {
+  const step = keys[e.key]
+  if (step === undefined) return
+  e.preventDefault()
+  const next = (index + step + options.length) % options.length
+  await pick(options[next]!)
+  await nextTick()
+  group?.querySelectorAll<HTMLElement>('[role="radio"]')[next]?.focus()
+}
+</script>
+
+<template>
+  <SettingsCard
+    heading-id="settings-event-style"
+    :title="label('事件外觀', 'Event look')"
+    :info="label('核心是事件的確切時間；名稱放不進核心時放在旁邊的框裡。按時間排列時，軌道較矮，放不下的名稱改在滑過時顯示', 'The core is the event\'s exact time; a name with no room in it goes in a frame beside it. Packed by time, lanes stay short and a name with no room shows on hover')"
+  >
+    <div class="nl-event-style">
+      <div ref="designs" class="nl-seg" role="radiogroup" :aria-label="label('事件設計', 'Event design')">
+        <button
+          v-for="(value, index) in EVENT_DESIGNS"
+          :key="value"
+          type="button"
+          role="radio"
+          class="nl-seg__item"
+          :aria-checked="layout.eventDesign === value"
+          :tabindex="layout.eventDesign === value ? 0 : -1"
+          @click="layout.setEventDesign(value)"
+          @keydown="onKeydown($event, EVENT_DESIGNS, index, layout.setEventDesign, designs)"
+        >{{ designText[value] }}</button>
+      </div>
+      <div ref="packings" class="nl-seg" role="radiogroup" :aria-label="label('擁擠時', 'When crowded')">
+        <button
+          v-for="(value, index) in CROWDINGS"
+          :key="value"
+          type="button"
+          role="radio"
+          class="nl-seg__item"
+          :aria-checked="layout.crowding === value"
+          :tabindex="layout.crowding === value ? 0 : -1"
+          @click="layout.setCrowding(value)"
+          @keydown="onKeydown($event, CROWDINGS, index, layout.setCrowding, packings)"
+        >{{ crowdingText[value] }}</button>
+      </div>
+    </div>
+  </SettingsCard>
+</template>
+
+<style scoped>
+.nl-event-style { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+</style>

@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { getSetting, setSetting } from '@/api/registry'
 import { useToastStore } from '@/stores/toast'
-import { DEFAULT_ROW_PITCH, RANGE_BLOCK_PX } from '@/timeline/layout'
+import { DEFAULT_ROW_PITCH, DEFAULT_STYLE, RANGE_BLOCK_PX, type Crowding, type EventDesign, type LayoutStyle } from '@/timeline/layout'
 
 export const MIN_ROW_GAP = 0
 export const MAX_ROW_GAP = 16
@@ -15,6 +15,10 @@ export const MAX_LANE_UNITS = 100
 export const DEFAULT_LANE_UNITS = 1
 // The fold and height counts of earlier builds measured other ranges, so they are not read.
 const LANE_KEY = 'timelineLaneUnitsV1'
+const DESIGN_KEY = 'timelineEventDesignV1'
+const CROWDING_KEY = 'timelineCrowdingV1'
+export const EVENT_DESIGNS: readonly EventDesign[] = ['core', 'triangle', 'card']
+export const CROWDINGS: readonly Crowding[] = ['stack', 'time']
 
 export function isLaneUnits(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= MIN_LANE_UNITS && value <= MAX_LANE_UNITS
@@ -82,8 +86,13 @@ export const useTimelineLayoutStore = defineStore('timelineLayout', () => {
   const rowPitch = computed(() => RANGE_BLOCK_PX + rowGap.value)
   /** How many axis units past each side of the view a lane looks at, for folding and for its height. */
   const laneUnits = ref(DEFAULT_LANE_UNITS)
+  /** How events look, and how a crowded lane packs. See `LayoutStyle`. */
+  const eventDesign = ref<EventDesign>(DEFAULT_STYLE.design)
+  const crowding = ref<Crowding>(DEFAULT_STYLE.crowding)
+  const style = computed<LayoutStyle>(() => ({ design: eventDesign.value, crowding: crowding.value }))
   let chosen = false
   let unitsChosen = false
+  const styleChosen = { design: false, crowding: false }
 
   /** Reads the newest key that is saved. A read that finishes after the user chose a gap leaves that gap in place. Old keys are read, never rewritten. */
   async function load() {
@@ -106,6 +115,34 @@ export const useTimelineLayoutStore = defineStore('timelineLayout', () => {
       if (!unitsChosen && isLaneUnits(units)) laneUnits.value = units
     } catch {
       // keeps the default
+    }
+    try {
+      const design: unknown = JSON.parse((await getSetting(DESIGN_KEY)) ?? 'null')
+      if (!styleChosen.design && EVENT_DESIGNS.includes(design as EventDesign)) eventDesign.value = design as EventDesign
+      const packing: unknown = JSON.parse((await getSetting(CROWDING_KEY)) ?? 'null')
+      if (!styleChosen.crowding && CROWDINGS.includes(packing as Crowding)) crowding.value = packing as Crowding
+    } catch {
+      // keeps the defaults
+    }
+  }
+
+  async function setEventDesign(value: EventDesign) {
+    styleChosen.design = true
+    eventDesign.value = value
+    try {
+      await setSetting(DESIGN_KEY, JSON.stringify(value))
+    } catch (error) {
+      toast.pushError(error)
+    }
+  }
+
+  async function setCrowding(value: Crowding) {
+    styleChosen.crowding = true
+    crowding.value = value
+    try {
+      await setSetting(CROWDING_KEY, JSON.stringify(value))
+    } catch (error) {
+      toast.pushError(error)
     }
   }
 
@@ -131,5 +168,5 @@ export const useTimelineLayoutStore = defineStore('timelineLayout', () => {
 
   void load()
 
-  return { rowGap, rowPitch, laneUnits, load, setRowGap, setLaneUnits }
+  return { rowGap, rowPitch, laneUnits, eventDesign, crowding, style, load, setRowGap, setLaneUnits, setEventDesign, setCrowding }
 })

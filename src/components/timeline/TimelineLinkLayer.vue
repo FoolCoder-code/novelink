@@ -37,10 +37,9 @@ function refresh() {
   const anchor = (id: string, side: EventSide): LinkAnchor | null => {
     const el = elementOf(id)
     if (!el) return null
-    const r = el.getBoundingClientRect()
-    // A point's name sits right of its marker, outside the chip: a link from its end starts after the name.
-    const right = Math.max(r.right, el.querySelector('.tlv__text')?.getBoundingClientRect().right ?? r.right)
-    const x = (side === 'end' ? right : r.left) - bounds.left
+    // Links join the core, the part that holds the event's time: the chip itself, or a card's rail.
+    const r = (el.querySelector('.tlv__rail') ?? el).getBoundingClientRect()
+    const x = (side === 'end' ? r.right : r.left) - bounds.left
     if (x < 0 || x > bounds.width) return null
     return { x, y: (r.top + r.bottom) / 2 - before.top, side }
   }

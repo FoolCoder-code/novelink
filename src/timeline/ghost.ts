@@ -1,7 +1,7 @@
 import type { EffectiveEvent, Lane } from '@/api/timeline'
 import type { Ruleset } from '@/db/calendar'
 import { draftIssue, toInput, type EventDraft } from './draft'
-import { buildLayout, DEFAULT_ROW_PITCH } from './layout'
+import { buildLayout, DEFAULT_ROW_PITCH, DEFAULT_STYLE, type LayoutStyle } from './layout'
 import { GREGORIAN } from './rulesetMath'
 import type { Scale } from './scale'
 
@@ -39,6 +39,7 @@ export function ghostSpan(
   others: EffectiveEvent[] = [],
   ruleset: Ruleset = GREGORIAN,
   rowPitch = DEFAULT_ROW_PITCH,
+  style: LayoutStyle = DEFAULT_STYLE,
 ): GhostSpan | null {
   if (draft.start.year === null) return null
   const title = draft.title.trim() || PLACEHOLDER_TITLE
@@ -63,7 +64,7 @@ export function ghostSpan(
     source: 'own',
     overriddenFields: [],
   }
-  const layout = buildLayout(others, lanes, scale, zoom, { start: windowStart, years: viewYears }, rowPitch, ruleset, ghost)
+  const layout = buildLayout(others, lanes, scale, zoom, { start: windowStart, years: viewYears }, rowPitch, ruleset, ghost, style)
   const rail = layout.lanes.find((candidate) => candidate.laneId === (lane?.id ?? null))!
   const item = rail.items.find((placed) => placed.event.event.id === DRAFT_ID)!
   const px = layout.pxPerYear
