@@ -384,12 +384,12 @@ describe('parallel edges', () => {
 
 describe('paintFlow', () => {
   /** Where the tips of the arrows are, in the order they are drawn. */
-  function tips(edge: Partial<EdgeCommand>, seconds: number) {
+  function tips(edge: Partial<EdgeCommand>, seconds: number, phases?: Map<string, number>, dt = 0) {
     const out: { x: number; y: number }[] = []
     const alpha: number[] = []
     const ctx = { clearRect() {}, beginPath() {}, lineTo() {}, closePath() {}, fill() { alpha.push(this.globalAlpha) }, moveTo: (x: number, y: number) => out.push({ x, y }), globalAlpha: 1, fillStyle: '' }
-    const base: EdgeCommand = { op: 'edge', from: { x: 0, y: 0 }, to: { x: 140, y: 0 }, width: 1, alpha: 1, color: '--ink', arrows: 'end', arrowSize: 8, arrowAlpha: 1, flows: true }
-    paintFlow(ctx as unknown as CanvasRenderingContext2D, [{ ...base, ...edge }], seconds, size, (c) => c)
+    const base: EdgeCommand = { op: 'edge', from: { x: 0, y: 0 }, to: { x: 140, y: 0 }, width: 1, alpha: 1, color: '--ink', arrows: 'end', arrowSize: 8, arrowAlpha: 1, flows: true, key: 'r1' }
+    paintFlow(ctx as unknown as CanvasRenderingContext2D, [{ ...base, ...edge }], seconds, size, (c) => c, phases, dt)
     return { out, alpha: alpha[0] }
   }
 
@@ -411,6 +411,22 @@ describe('paintFlow', () => {
     expect(tips({}, 0.001).alpha).toBeLessThan(0.05)
     expect(tips({}, 0.5).alpha).toBe(1)
     expect(tips({}, 0.999).alpha).toBeLessThan(0.05)
+  })
+
+  it('keeps an arrow where it was along a relation that stretches between frames, as when a node is dragged', () => {
+    const phases = new Map<string, number>()
+    // 30% of the way along a 140px relation, deep into the session.
+    expect(tips({}, 1000.3, phases).out[0].x).toBeCloseTo(42)
+    // The relation doubles; one frame later the arrow is still about 30% along it, not thrown to another place.
+    const next = tips({ to: { x: 280, y: 0 } }, 1000.316, phases, 0.016).out[0].x / 280
+    expect(next).toBeCloseTo(0.308, 3)
+  })
+
+  it('forgets relations that stop flowing', () => {
+    const phases = new Map<string, number>()
+    tips({}, 1, phases)
+    tips({ key: 'r2' }, 1.1, phases, 0.1)
+    expect([...phases.keys()]).toEqual(['r2'])
   })
 
   it('takes neither too long on a long relation nor too short on a short one', () => {
