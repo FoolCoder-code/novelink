@@ -54,10 +54,10 @@ async function mountLayer(links: EventLink[], draggingId: string | null = null, 
 }
 
 describe('TimelineLinkLayer', () => {
-  it('draws a curve from the end of one event to the start of the other', async () => {
+  it('leaves the end of one event downward and enters the start of the other from above', async () => {
     const wrapper = await mountLayer([link], null, [chip('a', '150,20,200,40'), chip('b', '300,120,360,140')])
     expect(wrapper.findAll('.tll__link').map((p) => p.attributes('d'))).toEqual([
-      'M 100 30 C 150 30, 150 130, 200 130',
+      'M 100 40 C 100 80, 200 80, 200 120',
     ])
   })
 
@@ -68,7 +68,7 @@ describe('TimelineLinkLayer', () => {
     tag.setAttribute('data-box', '174,23,240,37')
     point.append(tag)
     const wrapper = await mountLayer([link], null, [point, chip('b', '300,120,360,140')])
-    expect(wrapper.find('.tll__link').attributes('d')).toMatch(/^M 70 30 /)
+    expect(wrapper.find('.tll__link').attributes('d')).toMatch(/^M 70 40 /)
   })
 
   it('joins a card at its rail, which holds the time', async () => {
@@ -78,7 +78,7 @@ describe('TimelineLinkLayer', () => {
     rail.setAttribute('data-box', '150,36,170,40')
     card.append(rail)
     const wrapper = await mountLayer([link], null, [card, chip('b', '300,120,360,140')])
-    expect(wrapper.find('.tll__link').attributes('d')).toMatch(/^M 70 38 /)
+    expect(wrapper.find('.tll__link').attributes('d')).toMatch(/^M 70 40 /)
   })
 
   it('sizes itself to the viewport so nothing draws outside it', async () => {
@@ -102,7 +102,7 @@ describe('TimelineLinkLayer', () => {
     ghost.setAttribute('data-box', '250,220,310,240')
     const wrapper = await mountLayer([link], 'b', [chip('a', '150,20,200,40'), chip('b', '300,120,360,140'), ghost])
     expect(wrapper.findAll('.tll__link').map((p) => p.attributes('d'))).toEqual([
-      'M 100 30 C 125 30, 125 230, 150 230',
+      'M 100 40 C 100 130, 150 130, 150 220',
     ])
   })
 

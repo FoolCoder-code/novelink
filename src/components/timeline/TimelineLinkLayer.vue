@@ -41,7 +41,7 @@ function refresh() {
     const r = (el.querySelector('.tlv__rail') ?? el).getBoundingClientRect()
     const x = (side === 'end' ? r.right : r.left) - bounds.left
     if (x < 0 || x > bounds.width) return null
-    return { x, y: (r.top + r.bottom) / 2 - before.top, side }
+    return { x, top: r.top - before.top, bottom: r.bottom - before.top, side }
   }
 
   paths.value = props.links.flatMap((link) => {

@@ -275,8 +275,11 @@ describe('TimelineBlock', () => {
     expect(first.find('.tlv__tag').exists()).toBe(false)
     expect(first.find('.tlv__sr').text()).toContain('第一個名字很長的事件')
     await first.trigger('pointerenter')
-    expect(wrapper.find('.tlv__tip').text()).toContain('第一個名字很長的事件')
-    expect(wrapper.find('.tlv__tip').text()).toContain('1 日')
+    // Drawn over the whole page, so no lane cuts it off.
+    const tip = document.body.querySelector('.tlv__tip')!
+    expect(tip.textContent).toContain('第一個名字很長的事件')
+    expect(tip.textContent).toContain('1 日')
+    expect(wrapper.find('.tlv__tip').exists()).toBe(false)
     wrapper.unmount()
     useTimelineLayoutStore().crowding = 'stack'
   })
