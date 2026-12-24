@@ -2,13 +2,14 @@
 import { computed, nextTick, ref } from 'vue'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
 import { useLabel } from '@/i18n/label'
-import { CROWDINGS, EVENT_DESIGNS, useTimelineLayoutStore } from '@/stores/timelineLayout'
-import type { Crowding, EventDesign } from '@/timeline/layout'
+import { CROWDINGS, EVENT_DESIGNS, GROUPINGS, useTimelineLayoutStore } from '@/stores/timelineLayout'
+import type { Crowding, EventDesign, Grouping } from '@/timeline/layout'
 
 const layout = useTimelineLayoutStore()
 const label = useLabel()
 const designs = ref<HTMLElement>()
 const packings = ref<HTMLElement>()
+const merges = ref<HTMLElement>()
 
 const designText = computed<Record<EventDesign, string>>(() => ({
   core: label('核心＋標籤', 'Core and tag'),
@@ -18,6 +19,12 @@ const designText = computed<Record<EventDesign, string>>(() => ({
 const crowdingText = computed<Record<Crowding, string>>(() => ({
   stack: label('堆疊成多列', 'Stack rows'),
   time: label('按時間排列', 'Pack by time'),
+}))
+
+const groupingText = computed<Record<Grouping, string>>(() => ({
+  beam: label('合併成 I 字', 'Merge as an I-beam'),
+  chip: label('合併成計數塊', 'Merge as a count'),
+  off: label('不合併', 'Do not merge'),
 }))
 
 const keys: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }
@@ -38,7 +45,7 @@ async function onKeydown<T>(e: KeyboardEvent, options: readonly T[], index: numb
   <SettingsCard
     heading-id="settings-event-style"
     :title="label('事件外觀', 'Event look')"
-    :info="label('核心是事件的確切時間；名稱放不進核心時放在旁邊的框裡。按時間排列時，軌道較矮，放不下的名稱改在滑過時顯示', 'The core is the event\'s exact time; a name with no room in it goes in a frame beside it. Packed by time, lanes stay short and a name with no room shows on hover')"
+    :info="label('核心是事件的確切時間；名稱放不進核心時放在旁邊的框裡。按時間排列時，軌道較矮，放不下的名稱改在滑過時顯示。合併時，比目前尺度短、彼此相近的 3 個以上同類事件，在軌道最上方合成一個，放大到它們自己的尺度才逐一顯示', 'The core is the event\'s exact time; a name with no room in it goes in a frame beside it. Packed by time, lanes stay short and a name with no room shows on hover. Merged, three or more close events of one length, shorter than the view\'s unit, become one at the top of the lane until you zoom in to their own scale')"
   >
     <div class="nl-event-style">
       <div ref="designs" class="nl-seg" role="radiogroup" :aria-label="label('事件設計', 'Event design')">
@@ -66,6 +73,19 @@ async function onKeydown<T>(e: KeyboardEvent, options: readonly T[], index: numb
           @click="layout.setCrowding(value)"
           @keydown="onKeydown($event, CROWDINGS, index, layout.setCrowding, packings)"
         >{{ crowdingText[value] }}</button>
+      </div>
+      <div ref="merges" class="nl-seg" role="radiogroup" :aria-label="label('短事件', 'Short events')">
+        <button
+          v-for="(value, index) in GROUPINGS"
+          :key="value"
+          type="button"
+          role="radio"
+          class="nl-seg__item"
+          :aria-checked="layout.grouping === value"
+          :tabindex="layout.grouping === value ? 0 : -1"
+          @click="layout.setGrouping(value)"
+          @keydown="onKeydown($event, GROUPINGS, index, layout.setGrouping, merges)"
+        >{{ groupingText[value] }}</button>
       </div>
     </div>
   </SettingsCard>

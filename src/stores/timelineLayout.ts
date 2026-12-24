@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { getSetting, setSetting } from '@/api/registry'
 import { useToastStore } from '@/stores/toast'
-import { DEFAULT_ROW_PITCH, DEFAULT_STYLE, RANGE_BLOCK_PX, type Crowding, type EventDesign, type LayoutStyle } from '@/timeline/layout'
+import { DEFAULT_ROW_PITCH, DEFAULT_STYLE, RANGE_BLOCK_PX, type Crowding, type EventDesign, type Grouping, type LayoutStyle } from '@/timeline/layout'
 
 export const MIN_ROW_GAP = 0
 export const MAX_ROW_GAP = 16
@@ -17,6 +17,8 @@ export const DEFAULT_LANE_UNITS = 1
 const LANE_KEY = 'timelineLaneUnitsV1'
 const DESIGN_KEY = 'timelineEventDesignV1'
 const CROWDING_KEY = 'timelineCrowdingV1'
+const GROUPING_KEY = 'timelineGroupingV1'
+export const GROUPINGS: readonly Grouping[] = ['beam', 'chip', 'off']
 export const EVENT_DESIGNS: readonly EventDesign[] = ['core', 'triangle', 'card']
 export const CROWDINGS: readonly Crowding[] = ['stack', 'time']
 
@@ -89,10 +91,12 @@ export const useTimelineLayoutStore = defineStore('timelineLayout', () => {
   /** How events look, and how a crowded lane packs. See `LayoutStyle`. */
   const eventDesign = ref<EventDesign>(DEFAULT_STYLE.design)
   const crowding = ref<Crowding>(DEFAULT_STYLE.crowding)
-  const style = computed<LayoutStyle>(() => ({ design: eventDesign.value, crowding: crowding.value }))
+  /** How runs of short events merge. See `Grouping`. */
+  const grouping = ref<Grouping>(DEFAULT_STYLE.grouping)
+  const style = computed<LayoutStyle>(() => ({ design: eventDesign.value, crowding: crowding.value, grouping: grouping.value }))
   let chosen = false
   let unitsChosen = false
-  const styleChosen = { design: false, crowding: false }
+  const styleChosen = { design: false, crowding: false, grouping: false }
 
   /** Reads the newest key that is saved. A read that finishes after the user chose a gap leaves that gap in place. Old keys are read, never rewritten. */
   async function load() {
@@ -121,6 +125,8 @@ export const useTimelineLayoutStore = defineStore('timelineLayout', () => {
       if (!styleChosen.design && EVENT_DESIGNS.includes(design as EventDesign)) eventDesign.value = design as EventDesign
       const packing: unknown = JSON.parse((await getSetting(CROWDING_KEY)) ?? 'null')
       if (!styleChosen.crowding && CROWDINGS.includes(packing as Crowding)) crowding.value = packing as Crowding
+      const merge: unknown = JSON.parse((await getSetting(GROUPING_KEY)) ?? 'null')
+      if (!styleChosen.grouping && GROUPINGS.includes(merge as Grouping)) grouping.value = merge as Grouping
     } catch {
       // keeps the defaults
     }
@@ -131,6 +137,16 @@ export const useTimelineLayoutStore = defineStore('timelineLayout', () => {
     eventDesign.value = value
     try {
       await setSetting(DESIGN_KEY, JSON.stringify(value))
+    } catch (error) {
+      toast.pushError(error)
+    }
+  }
+
+  async function setGrouping(value: Grouping) {
+    styleChosen.grouping = true
+    grouping.value = value
+    try {
+      await setSetting(GROUPING_KEY, JSON.stringify(value))
     } catch (error) {
       toast.pushError(error)
     }
@@ -168,5 +184,5 @@ export const useTimelineLayoutStore = defineStore('timelineLayout', () => {
 
   void load()
 
-  return { rowGap, rowPitch, laneUnits, eventDesign, crowding, style, load, setRowGap, setLaneUnits, setEventDesign, setCrowding }
+  return { rowGap, rowPitch, laneUnits, eventDesign, crowding, grouping, style, load, setRowGap, setLaneUnits, setEventDesign, setCrowding, setGrouping }
 })
