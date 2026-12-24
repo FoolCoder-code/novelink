@@ -1147,11 +1147,12 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__ev--point .tlv__mark::after { content: ''; width: 8px; height: 8px; background: var(--entity-event); }
 .tlv__ev--point .tlv__text { position: absolute; top: 0; left: calc(100% + 8px); max-width: none; color: var(--ink); font-size: 12px; line-height: 28px; white-space: nowrap; overflow: visible; }
 /* A range too short to see at this scale: a thin bar at its true place and width, its name beside it. */
-.tlv__ev.tlv__ev--hair { min-width: 0; padding: 0; border: 0; border-radius: 1px; background: var(--accent); box-shadow: none; overflow: visible; }
-/* The hit area covers the bar, a little to each side, and the triangle below it. */
-.tlv__ev--hair::before { content: ''; position: absolute; inset: 0 -6px -7px; }
-/* A triangle under the bar, in the colour of range ends, as something to aim at. */
-.tlv__ev--hair::after { content: ''; position: absolute; top: calc(100% + 1px); left: 50%; width: 10px; height: 6px; transform: translateX(-50%); background: var(--accent); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.tlv__ev.tlv__ev--hair { min-width: 0; padding: 0; border: 0; border-radius: 1px; box-shadow: none; overflow: visible; background: linear-gradient(var(--accent), var(--accent)) top / 100% calc(100% - 8px) no-repeat; }
+/* The hit area: the mark's own box, a little wider each side. */
+.tlv__ev--hair::before { content: ''; position: absolute; inset: 0 -6px; }
+/* A triangle under the bar, inside the mark's own height so it takes none of the gap between rows. It is as
+   wide as the bar, or 10px when the bar is narrower, centred on it. */
+.tlv__ev--hair::after { content: ''; position: absolute; bottom: 0; left: 50%; width: max(10px, 100%); height: 7px; transform: translateX(-50%); background: var(--accent); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .tlv__ev--hair .tlv__text { position: absolute; top: 0; left: calc(100% + 8px); max-width: none; color: var(--ink); font-size: 12px; line-height: 28px; white-space: nowrap; overflow: visible; }
 .tlv__ev--hair .tlv__origin { position: absolute; top: -4px; right: -6px; }
 .tlv__ev--point .tlv__origin, .tlv__ev--short .tlv__origin { position: absolute; top: -4px; right: -6px; }
