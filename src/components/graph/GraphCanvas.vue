@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { GraphDisplay } from '@/api/graph'
-import { buildDrawPlan, paint, paintFlow, splitPlan, type EdgeCommand, type PlanEdge, type PlanNode } from '@/graph/drawPlan'
+import { buildDrawPlan, paint, paintFlow, splitPlan, type EdgeCommand, type FlowPhases, type PlanEdge, type PlanNode } from '@/graph/drawPlan'
 import type { Point } from '@/graph/layout'
 import { nodeRadius, screenSizes } from '@/graph/scale'
 import { DEFAULT_VIEWPORT, fitView, hitTest, toWorld, wheelFactor, zoomAt, type Viewport } from '@/graph/viewport'
@@ -161,14 +161,23 @@ function draw() {
 /** The relations that arrows travel on, as they were drawn last. */
 let flowing: EdgeCommand[] = []
 let flowFrame: number | null = null
+/** Each arrow's place along its relation, carried from frame to frame. */
+const phases: FlowPhases = new Map()
+let lastFlow: number | null = null
 
 /** Moves only the arrows. The rest of the graph is not drawn again for them. */
 function flow(now: number) {
   flowFrame = null
-  if (flowing.length === 0) return
+  if (flowing.length === 0) {
+    lastFlow = null
+    return
+  }
+  // A long gap, as after the tab was hidden, moves the arrows by one frame only, not by the whole gap.
+  const dt = lastFlow === null ? 0 : Math.min(0.1, (now - lastFlow) / 1000)
+  lastFlow = now
   const ctx = layer(flowLayer.value)
   if (!ctx) return
-  paintFlow(ctx, flowing, now / 1000, size.value, resolveColor)
+  paintFlow(ctx, flowing, now / 1000, size.value, resolveColor, phases, dt)
   flowFrame = requestAnimationFrame(flow)
 }
 
