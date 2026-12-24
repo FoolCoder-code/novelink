@@ -1,6 +1,6 @@
-import type { EffectiveEvent, EventDate, Lane } from '@/api/timeline'
+import type { EffectiveEvent, Lane } from '@/api/timeline'
 import type { Ruleset } from '@/db/calendar'
-import { compareDates, indexAt, ordinal } from './date'
+import { compareDates, endEdge, indexAt, ordinal } from './date'
 import { GREGORIAN } from './rulesetMath'
 import { clampStart, limitSpan, ticksBetween, ticksPerYearOn, TICK_PX, type Scale } from './scale'
 
@@ -94,7 +94,7 @@ export function buildLayout(
 ): TimelineLayout {
   const px = TICK_PX * ticksPerYearOn(scale, ruleset) * zoom
   const scheduled = events.filter((e) => e.event.start !== null)
-  const extremes = scheduled.flatMap((e) => dateSpan(e.event.start, e.event.end, ruleset))
+  const extremes = scheduled.flatMap((e) => dateSpan(e, ruleset))
   const eventFrom = extremes.length ? Math.floor(Math.min(...extremes)) - 1 : null
   const eventTo = extremes.length ? Math.ceil(Math.max(...extremes)) + 1 : null
   const starts = scheduled.map((e) => ordinal(e.event.start!, ruleset))
@@ -160,9 +160,9 @@ function windowTicks(start: number, years: number, scale: Scale, ruleset: Rulese
   return ticksBetween(start - edge, start + years + edge, scale, ruleset)
 }
 
-function dateSpan(start: EventDate | null, end: EventDate | null, ruleset: Ruleset): number[] {
-  if (!start) return []
-  return end ? [ordinal(start, ruleset), ordinal(end, ruleset)] : [ordinal(start, ruleset)]
+function dateSpan({ event }: EffectiveEvent, ruleset: Ruleset): number[] {
+  if (!event.start) return []
+  return event.end ? [ordinal(event.start, ruleset), ordinal(endEdge(event.end, event.precision, ruleset), ruleset)] : [ordinal(event.start, ruleset)]
 }
 
 /** Half-open hour span [from, to) that an event occupies. A point occupies its hour. */
@@ -174,7 +174,7 @@ interface Occupancy {
 
 function occupancyOf(event: EffectiveEvent, ruleset: Ruleset): Occupancy {
   const from = indexAt(event.event.start!, 'hour', ruleset)
-  const to = event.event.end ? indexAt(event.event.end, 'hour', ruleset) : from
+  const to = event.event.end ? indexAt(endEdge(event.event.end, event.event.precision, ruleset), 'hour', ruleset) : from
   return to > from ? { from, to, point: false } : { from, to: from + 1, point: true }
 }
 
@@ -247,7 +247,7 @@ function measure(event: EffectiveEvent, from: number, px: number, ruleset: Rules
     const x = at - MARKER_PX / 2
     return { x, width: MARKER_PX, compact: false, span: { left: x, right: x + MARKER_PX + nameSpan } }
   }
-  const trueWidth = (ordinal(end, ruleset) - ordinal(start, ruleset)) * px
+  const trueWidth = (ordinal(endEdge(end, event.event.precision, ruleset), ruleset) - ordinal(start, ruleset)) * px
   if (trueWidth < MARKER_PX) {
     const width = Math.max(HAIR_PX, trueWidth)
     return { x: at, width, compact: true, span: { left: at, right: at + width + nameSpan } }

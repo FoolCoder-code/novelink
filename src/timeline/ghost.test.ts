@@ -92,8 +92,9 @@ describe('ghostSpan geometry', () => {
     expect(result!.left + 14).toBeCloseTo((ordinal(START) - 415) * YEAR_PX, 6)
   })
 
-  it('draws a range from its start to its end at the zoomed scale', () => {
-    const end: EventDate = { year: 420, month: null, day: null, hour: null }
+  it('draws a range from its start through its last year at the zoomed scale', () => {
+    // Through Y420 stops where Y421 starts.
+    const end: EventDate = { year: 421, month: null, day: null, hour: null }
     const result = span(draftWith({ end: at(420) }), 'year', 2, 410)
     expect(result!.width).toBeCloseTo((ordinal(end) - ordinal(START)) * YEAR_PX * 2, 6)
     expect(result!.left).toBeCloseTo((ordinal(START) - 410) * YEAR_PX * 2, 6)
@@ -168,7 +169,8 @@ describe('ghostSpan outside the window', () => {
   })
 
   it('reports left when a range ends exactly at the window edge', () => {
-    expect(span(draftWith({ start: at(410), end: at(416) }), 'year', 1, 416, 10)!.outside).toBe('left')
+    // Through Y415 stops at Y416, the window's left edge.
+    expect(span(draftWith({ start: at(410), end: at(415) }), 'year', 1, 416, 10)!.outside).toBe('left')
   })
 
   it('reports no edge before the viewport has a width', () => {
@@ -270,9 +272,11 @@ describe('ghostSpan packs against every overlap shape', () => {
     expect(rowOf(span(draftAt(at(417), at(419)), 'year', 1, 400, 100, [event]))).toBe(1)
   })
 
-  it('keeps a ghost on row 0 when a range only touches an event end to start', () => {
+  it('keeps a ghost on row 0 when a range ends the day before an event starts', () => {
     const event = savedRange('r', { year: 417, month: 3, day: 14, hour: null }, { year: 419, month: null, day: null, hour: null })
-    expect(rowOf(span(draftAt(at(416), at(417, 3, 14)), 'year', 1, 400, 100, [event]))).toBe(0)
+    expect(rowOf(span(draftAt(at(416), at(417, 3, 13)), 'year', 1, 400, 100, [event]))).toBe(0)
+    // Ending on the day the event starts shares that day.
+    expect(rowOf(span(draftAt(at(416), at(417, 3, 14)), 'year', 1, 400, 100, [event]))).toBe(1)
   })
 
   it('moves a point ghost off a range it touches at the end, as a saved point would', () => {

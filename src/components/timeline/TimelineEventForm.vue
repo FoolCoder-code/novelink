@@ -10,8 +10,8 @@ import { DEFAULT_RULESET_ID, type DateRangeValue } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
 import { useCalendarStore } from '@/stores/calendar'
 import { useToastStore } from '@/stores/toast'
-import { formatDate, finestPrecision } from '@/timeline/date'
-import { dateDraft, laneRulesetId, toDate, type DateDraft, type EventDraft, type EventField } from '@/timeline/draft'
+import { endPrecision, formatDate, truncateTo } from '@/timeline/date'
+import { dateDraft, laneRulesetId, toDate, toInput, type DateDraft, type EventDraft, type EventField } from '@/timeline/draft'
 import { elapsedText } from '@/timeline/elapsed'
 
 export type EventFormMode = 'create' | 'edit' | 'view'
@@ -102,7 +102,15 @@ function setCalendar(rulesetId: string) {
   if (laneRulesetId(props.lanes, props.draft.laneId) !== rulesetId) props.draft.laneId = null
 }
 
-const range = computed<DateRangeValue>(() => ({ start: toDate(props.draft.start), end: toDate(props.draft.end), precision: null }))
+/**
+ * The draft's dates as the pickers show them: cut to the event's precision, so a day event's filled hour does not
+ * show, and a pick keeps it a day event instead of turning it into an hour one.
+ */
+const cut = (parts: DateDraft) => {
+  const date = toDate(parts)
+  return date && props.draft.precision ? truncateTo(date, endPrecision(date, props.draft.precision)) : date
+}
+const range = computed<DateRangeValue>(() => ({ start: cut(props.draft.start), end: cut(props.draft.end), precision: null }))
 
 /** Writes the picked range into the draft in place, so the timeline's preview and ghost follow it. */
 function setRange(value: DateRangeValue) {
@@ -159,8 +167,8 @@ watch(
 )
 
 function shownDate(parts: DateDraft): string {
-  const date = toDate(parts)
-  return date ? formatDate(date, finestPrecision(date)) : '—'
+  const date = cut(parts)
+  return date ? formatDate(date) : '—'
 }
 
 const elapsedShown = computed(() => {
@@ -168,7 +176,7 @@ const elapsedShown = computed(() => {
   if (!start || !ruleset.value) return ''
   const end = toDate(props.draft.end)
   if (!end) return label('沒有結束時間', 'No end')
-  const text = elapsedText(start, end, ruleset.value)
+  const text = elapsedText(start, end, ruleset.value, props.draft.precision ?? toInput(props.draft, props.draft.rulesetId).precision)
   return text ? label(`經過 ${text[0]}`, `${text[1]} between`) : ''
 })
 </script>

@@ -858,9 +858,9 @@ describe('TimelineView scales, views and lanes', () => {
     const ghostWidth = (wrapper.find('.tlv__ghost').element as HTMLElement).style.width
     await fire(track, 'pointerup', 600)
     await flushPromises()
-    const created = ev('new', '長期戰', day(416, null), 'l1', 'own', [], day(419, null)).event
+    const created = ev('new', '長期戰', day(416, 1), 'l1', 'own', [], day(418, 12)).event
     vi.mocked(createEvent).mockResolvedValueOnce(created)
-    events = [...events, ev('new', '長期戰', day(416, null), 'l1', 'own', [], day(419, null))]
+    events = [...events, ev('new', '長期戰', day(416, 1), 'l1', 'own', [], day(418, 12))]
     await (await dataField('.tef input[type="text"]')).setValue('長期戰')
     await inspector().find('.tef').trigger('submit')
     await flushPromises()
@@ -870,7 +870,8 @@ describe('TimelineView scales, views and lanes', () => {
         title: '長期戰',
         laneId: 'l1',
         start: { year: 416, month: 1, day: null, hour: null },
-        end: { year: 419, month: 1, day: null, hour: null },
+        // 36 months, January 416 through December 418.
+        end: { year: 418, month: 12, day: null, hour: null },
         precision: 'month',
       }),
     )

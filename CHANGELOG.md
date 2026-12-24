@@ -26,6 +26,7 @@
 
 ### Changed
 
+- **Event ends.** An end date now includes its whole day, month or year: an event from 2 to 4 October lasts three days, and one that starts and ends on the same day lasts that day. Hour ends stay exact times. Bars, lengths, overlaps, drags, key steps and linked events all follow this, so existing ranges now draw one unit longer, including ones made by dragging in earlier versions. A drag or key step saves at the finer of the event's precision and the view's, so moving an hour event at year scale keeps its hours.
 - **License.** Novelink is free software under the GNU General Public License v3.0 or later.
 - **Security.** The bundled SQLite and other dependencies are updated to patched versions. Release builds pin every build step and keep the signing key in a protected environment.
 - **README.** The README has screenshots and a Traditional Chinese version.

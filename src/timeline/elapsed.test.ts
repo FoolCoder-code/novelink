@@ -11,10 +11,10 @@ describe('elapsed', () => {
     expect(elapsed(d(312, 3, 5, 6), d(314, 5, 9, 10))).toEqual({ years: 2, months: 2, days: 4, hours: 4 })
   })
 
-  it('keeps a month-end start within a shorter month', () => {
-    // From 31 January: one month on is 28 February, then one day to 1 March.
-    expect(elapsed(d(2023, 1, 31), d(2023, 3, 1))).toEqual({ years: 0, months: 1, days: 1, hours: 0 })
-    expect(elapsed(d(2023, 1, 31), d(2023, 2, 28))).toEqual({ years: 0, months: 1, days: 0, hours: 0 })
+  it('keeps a month-end start within a shorter month, counting the end day', () => {
+    // 31 January through 1 March stops on 2 March: one month on is 28 February, then two days.
+    expect(elapsed(d(2023, 1, 31), d(2023, 3, 1))).toEqual({ years: 0, months: 1, days: 2, hours: 0 })
+    expect(elapsed(d(2023, 1, 31), d(2023, 2, 28))).toEqual({ years: 0, months: 1, days: 1, hours: 0 })
   })
 
   it('counts in the calendar of the event', () => {
@@ -29,12 +29,14 @@ describe('elapsed', () => {
 
 describe('elapsedText', () => {
   it('stops at the finer precision of the two dates and leaves out zero parts', () => {
-    expect(elapsedText(d(312, 3), d(314, 3))).toEqual(['2 年', '2 years'])
-    expect(elapsedText(d(312, 3, 5), d(312, 4, 5))).toEqual(['1 個月', '1 month'])
+    // March 312 through March 314 includes the last March.
+    expect(elapsedText(d(312, 3), d(314, 3))).toEqual(['2 年 1 個月', '2 years 1 month'])
+    expect(elapsedText(d(312, 3, 5), d(312, 4, 4))).toEqual(['1 個月', '1 month'])
     expect(elapsedText(d(312, 6, 1, 3), d(312, 6, 1, 4))).toEqual(['1 小時', '1 hour'])
   })
 
-  it('says zero in the finest unit when the dates are the same', () => {
-    expect(elapsedText(d(312, 6, 1), d(312, 6, 1))).toEqual(['0 日', '0 days'])
+  it('counts a range that starts and ends on the same day as that day', () => {
+    expect(elapsedText(d(312, 6, 1), d(312, 6, 1))).toEqual(['1 日', '1 day'])
+    expect(elapsedText(d(312, 6, 1, 3), d(312, 6, 1, 3))).toEqual(['0 小時', '0 hours'])
   })
 })

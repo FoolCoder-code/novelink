@@ -76,11 +76,11 @@ describe('buildLayout on a 13-month, 20-hour calendar', () => {
     expect(lane.items[0].x + lane.items[0].width / 2).toBeCloseTo((360 / 388 + 1) * 120, 6)
   })
 
-  it('places a range from month 1 to the last day of month 13 by its calendar width', () => {
+  it('places a range from month 1 through the last day of month 13 as the whole calendar year', () => {
     const range = ev('r', at(0, 1, 1), at(0, 13, 28))
     const [item] = layoutOn([range], 'year').lanes[0].items
     expect(item.x).toBeCloseTo(120, 6)
-    expect(item.width).toBeCloseTo((387 / 388) * 120, 6)
+    expect(item.width).toBeCloseTo(120, 6)
   })
 
   it.each(SCALES)('never throws for events dated in month 13 at %s scale', (scale) => {

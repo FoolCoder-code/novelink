@@ -255,8 +255,9 @@ describe('TimelineBlock', () => {
   })
 
   it('draws a range shorter than a marker as a thin bar at its true width, with no ends to drag', () => {
+    // Starts and ends on 5 March: one whole day.
     const range = ev('r', '一天', day, 'l1')
-    range.event.end = { year: 2024, month: 3, day: 6, hour: null }
+    range.event.end = { year: 2024, month: 3, day: 5, hour: null }
     const wrapper = mountBlock({ events: [range], scale: 'month' })
     const chip = wrapper.find('.tlv__ev')
     expect(chip.classes()).toContain('tlv__ev--hair')
@@ -466,7 +467,8 @@ describe('TimelineBlock', () => {
       drag(wrapper, '.tlv__draft .tlv__handle--end', YEAR_PX)
       expect(document.body.classList.contains('tlv-resizing')).toBe(false)
       await nextTick()
-      expect(draft.end).toMatchObject({ year: 2025, month: 9 })
+      // Through 5 September stops on the 6th; a year on, the edge snaps to 1 September, so the end is 31 August.
+      expect(draft.end).toMatchObject({ year: 2025, month: 8, day: 31 })
       expect(draft.start).toMatchObject({ year: 2024, month: 3 })
       wrapper.unmount()
     })

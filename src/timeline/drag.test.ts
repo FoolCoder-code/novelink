@@ -15,7 +15,6 @@ import {
   draftForSpan,
   dragResult,
   hitLane,
-  savePrecision,
   keyboardAction,
   keyboardSpan,
   keptPrecision,
@@ -35,6 +34,7 @@ import {
   type Span,
 } from './drag'
 import { draftIssue, emptyDraft, toInput, type SavePlan } from './draft'
+import { GREGORIAN } from './rulesetMath'
 import { pxPerYear, ticksPerYear, unitOfDate, type Scale } from './scale'
 
 setActivePinia(createPinia())
@@ -225,7 +225,12 @@ describe('candidateSpan for a border', () => {
   })
 
   it('lets an end move before the start, which the caller then refuses', () => {
-    expect(candidateSpan('end', span(d(417), d(419)), -360, axis('year'))).toEqual(span(d(417, 1, 1, 0), d(416, 1, 1, 0)))
+    // Y417 through Y419 stops at Y420; four years back it stops at Y416, so its last year is Y415.
+    expect(candidateSpan('end', span(d(417), d(419)), -480, axis('year'))).toEqual(span(d(417, 1, 1, 0), d(415, 1, 1, 0)))
+  })
+
+  it('keeps the start year when the end edge lands on the start', () => {
+    expect(candidateSpan('end', span(d(417), d(419)), -360, axis('year'))).toEqual(span(d(417, 1, 1, 0), d(417, 1, 1, 0)))
   })
 
 })
@@ -238,7 +243,8 @@ describe('keyboardSpan', () => {
   })
 
   it('moves the end to the next unit and fills its finer slots', () => {
-    expect(keyboardSpan('end', span(d(417, 3), d(419, 3, 9)), 1, 'month')).toEqual(span(d(417, 3, 1, 0), d(419, 4, 1, 0)))
+    // Through 9 March stops on the 10th; a month step takes the edge to 1 April, so the end is 31 March.
+    expect(keyboardSpan('end', span(d(417, 3), d(419, 3, 9)), 1, 'month')).toEqual(span(d(417, 3, 1, 0), d(419, 3, 31, 0)))
     expect(keyboardSpan('end', span(d(417, 3), d(418, 1)), -1, 'month')).toEqual(span(d(417, 3, 1, 0), d(417, 12, 1, 0)))
   })
 
@@ -332,13 +338,13 @@ describe('drag state machine', () => {
 
   it('reports a click as unchanged', () => {
     const click = beginDrag('e1', 'move', origin, 'l1', { x: 100, y: 10 })
-    expect(dragResult(click, ax)).toEqual({ span: origin, laneId: 'l1', changed: false, datesChanged: false })
+    expect(dragResult(click, ax)).toMatchObject({ span: origin, laneId: 'l1', changed: false, datesChanged: false })
   })
 
   it('moves the event to the own lane under the pointer and fills the finer slots', () => {
     const moved = trackDrag(beginDrag('e1', 'move', origin, 'l1', { x: 0, y: 0 }), { x: 130, y: 60 }, { laneId: 'l2', own: true })
     expect(moved.laneId).toBe('l2')
-    expect(dragResult(moved, ax)).toEqual({ span: span(d(417, 4, 1, 0), d(418, 2, 1, 0)), laneId: 'l2', changed: true, datesChanged: true })
+    expect(dragResult(moved, ax)).toMatchObject({ span: span(d(417, 4, 1, 0), d(418, 2, 1, 0)), laneId: 'l2', changed: true, datesChanged: true })
   })
 
   it('keeps the origin lane when the pointer is over a group lane, a gap or the unlaned row', () => {
@@ -354,7 +360,7 @@ describe('drag state machine', () => {
 
   it('reports a border drag as the resized span', () => {
     const resize = trackDrag(beginDrag('e1', 'end', origin, 'l1', { x: 0, y: 0 }), { x: 360, y: 0 }, null)
-    expect(dragResult(resize, ax)).toEqual({ span: span(d(417, 3, 1, 0), d(418, 4, 1, 0)), laneId: 'l1', changed: true, datesChanged: true })
+    expect(dragResult(resize, ax)).toMatchObject({ span: span(d(417, 3, 1, 0), d(418, 4, 1, 0)), laneId: 'l1', changed: true, datesChanged: true })
   })
 
   it('reports nothing changed when the snapped result covers the origin units', () => {
@@ -370,21 +376,23 @@ describe('drag state machine', () => {
 
   it('keeps the origin span as stored on a lane-only change', () => {
     const laneOnly = trackDrag(beginDrag('e1', 'move', span(d(417, 3, 14, 9)), 'l1', { x: 0, y: 0 }), { x: 10, y: 60 }, { laneId: 'l2', own: true })
-    expect(dragResult(laneOnly, ax)).toEqual({ span: span(d(417, 3, 14, 9)), laneId: 'l2', changed: true, datesChanged: false })
+    expect(dragResult(laneOnly, ax)).toMatchObject({ span: span(d(417, 3, 14, 9)), laneId: 'l2', changed: true, datesChanged: false })
   })
 
-  it('saves the view precision for moved dates and the event precision for a lane-only change', () => {
-    const moved = dragResult({ ...beginDrag('e1', 'move', origin, 'l1', { x: 0, y: 0 }), moved: true, x: 130 }, ax)
-    expect(savePrecision(moved, 'hour', 'month')).toBe('month')
-    const laneOnly = dragResult({ ...beginDrag('e1', 'move', span(d(417, 3, 14, 9)), 'l1', { x: 0, y: 0 }), moved: true, laneId: 'l2' }, ax)
-    expect(savePrecision(laneOnly, 'hour', 'month')).toBe('hour')
-    expect(savePrecision(laneOnly, null, 'month')).toBe('month')
+  it('saves the finer of the event and view precision for moved dates, and the event precision for a lane-only change', () => {
+    const moved = (precision: Precision | null) => dragResult({ ...beginDrag('e1', 'move', origin, 'l1', { x: 0, y: 0 }, precision), moved: true, x: 130 }, ax)
+    expect(moved('year').precision).toBe('month')
+    // An hour event stays an hour event at month scale, so it keeps its length.
+    expect(moved('hour').precision).toBe('hour')
+    const laneOnly = (precision: Precision | null) => dragResult({ ...beginDrag('e1', 'move', span(d(417, 3, 14, 9)), 'l1', { x: 0, y: 0 }, precision), moved: true, laneId: 'l2' }, ax)
+    expect(laneOnly('hour').precision).toBe('hour')
+    expect(laneOnly(null).precision).toBe('month')
   })
 
   it('cancels with the origin and no change, even after movement', () => {
     const moved = trackDrag(beginDrag('e1', 'move', origin, 'l1', { x: 0, y: 0 }), { x: 360, y: 60 }, { laneId: 'l2', own: true })
     const cancelled = cancelDrag(moved)
-    expect(dragResult(cancelled, ax)).toEqual({ span: origin, laneId: 'l1', changed: false, datesChanged: false })
+    expect(dragResult(cancelled, ax)).toMatchObject({ span: origin, laneId: 'l1', changed: false, datesChanged: false })
     expect(trackDrag(cancelled, { x: 0, y: 0 }, null)).toBe(cancelled)
   })
 
@@ -457,9 +465,10 @@ describe('moves keep the duration', () => {
 describe('point borders', () => {
   it('turn a point into a range from the point to the pointer unit, in either direction', () => {
     const point = span(d(417, 3))
-    expect(candidateSpan('end', point, 240, axis('month'))).toEqual(span(d(417, 3, 1, 0), d(417, 5, 1, 0)))
-    expect(candidateSpan('start', point, 240, axis('month'))).toEqual(span(d(417, 3, 1, 0), d(417, 5, 1, 0)))
-    expect(candidateSpan('start', point, -120, axis('month'))).toEqual(span(d(417, 2, 1, 0), d(417, 3, 1, 0)))
+    // Two months of travel make a two-month range, March and April.
+    expect(candidateSpan('end', point, 240, axis('month'))).toEqual(span(d(417, 3, 1, 0), d(417, 4, 1, 0)))
+    expect(candidateSpan('start', point, 240, axis('month'))).toEqual(span(d(417, 3, 1, 0), d(417, 4, 1, 0)))
+    expect(candidateSpan('start', point, -120, axis('month'))).toEqual(span(d(417, 2, 1, 0), d(417, 2, 1, 0)))
   })
 
   it('stays a point below one unit of travel', () => {
@@ -599,9 +608,10 @@ describe('adjacentOwnLane', () => {
 
 describe('describeSpan', () => {
   it('describes a range with its duration in scale units', () => {
+    // March through January includes January.
     expect(describeSpan(span(d(417, 3), d(418, 1)), 'month')).toEqual([
-      'Y417-03 → Y418-01 · 10 個月',
-      'Y417-03 → Y418-01 · 10 months',
+      'Y417-03 → Y418-01 · 11 個月',
+      'Y417-03 → Y418-01 · 11 months',
     ])
   })
 
@@ -610,8 +620,8 @@ describe('describeSpan', () => {
   })
 
   it('uses the scale word and the singular for one unit', () => {
-    expect(describeSpan(span(d(417), d(419)), 'year')[0]).toBe('Y417 → Y419 · 2 年')
-    expect(describeSpan(span(d(417), d(418)), 'year')[1]).toBe('Y417 → Y418 · 1 year')
+    expect(describeSpan(span(d(417), d(419)), 'year')[0]).toBe('Y417 → Y419 · 3 年')
+    expect(describeSpan(span(d(417), d(417)), 'year')[1]).toBe('Y417 → Y417 · 1 year')
   })
 
   it('describes days and hours, and shows only the fields the scale resolves', () => {
@@ -643,10 +653,10 @@ function applyPlan(stored: EffectiveEvent, plan: SavePlan): { valid: boolean; st
 function dropPlan(item: EffectiveEvent, scale: Scale, kind: DragKind, dx: number, keepFine: boolean) {
   const axis: DragAxis = { from: 415, pxPerYear: pxPerYear(scale), scale }
   const origin = { start: item.event.start!, end: item.event.end }
-  const state = withKeepFine(trackDrag(beginDrag(item.event.id, kind, origin, item.event.laneId, { x: 0, y: 0 }), { x: dx, y: 0 }, null), keepFine)
+  const state = withKeepFine(trackDrag(beginDrag(item.event.id, kind, origin, item.event.laneId, { x: 0, y: 0 }, item.event.precision), { x: dx, y: 0 }, null), keepFine)
   const result = dragResult(state, axis)
   if (!result.changed) return null
-  const draft = draftForSpan(item.event, result.span, result.laneId, savePrecision(result, item.event.precision, scale))
+  const draft = draftForSpan(item.event, result.span, result.laneId, result.precision)
   return { result, issue: rangeIssue(result.span) ?? draftIssue(draft), plan: planDragSave(item, toInput(draft, 'gregorian')) }
 }
 
@@ -819,5 +829,37 @@ describe('draftDragResult', () => {
     const cancelled = { ...state('move', 100), cancelled: true }
     expect(draftDragResult(cancelled, axis).span).toEqual(range)
     expect(draftDragResult({ ...state('move', 100), moved: false }, axis).datesChanged).toBe(false)
+  })
+})
+
+describe('ends include their last unit', () => {
+  it('moves a month range by a month and keeps all of its months', () => {
+    // January through March, moved a month, is February through April.
+    expect(candidateSpan('move', span(d(417, 1), d(417, 3)), 120, axis('month'), false, GREGORIAN, 'month')).toEqual(
+      span(d(417, 2, 1, 0), d(417, 4, 1, 0)),
+    )
+  })
+
+  it('moves a year range at year scale and keeps all of its years, across a leap year', () => {
+    expect(candidateSpan('move', span(d(1), d(3)), 120, axis('year'), false, GREGORIAN, 'year')).toEqual(span(d(2, 1, 1, 0), d(4, 1, 1, 0)))
+  })
+
+  it('keeps an hour event an hour event, and its length, when moved at year scale', () => {
+    const moved = candidateSpan('move', span(d(417, 3, 2, 14), d(417, 3, 2, 15)), 120, axis('year'), false, GREGORIAN, 'hour')
+    expect(moved).toEqual(span(d(418, 1, 1, 0), d(418, 1, 1, 1)))
+  })
+
+  it('leaves the end where it stops when the start of a month range is dragged at day scale', () => {
+    // Stored in days from then on: January through March ends on 31 March.
+    const dragged = candidateSpan('start', span(d(417, 1), d(417, 3)), 10 * unitWidth('day'), axis('day'), false, GREGORIAN, 'month')
+    expect(dragged.end).toEqual(d(417, 3, 31, 0))
+    expect(dragged.start).toEqual(d(417, 1, 11, 0))
+  })
+
+  it('reads a filled day end as the whole day, as a typed one', () => {
+    const typed = keyboardSpan('move', span(d(417, 10, 2), d(417, 10, 4)), 1, 'day', GREGORIAN, 'day')
+    const filled = keyboardSpan('move', span(d(417, 10, 2, 0), d(417, 10, 4, 0)), 1, 'day', GREGORIAN, 'day')
+    expect(typed).toEqual(span(d(417, 10, 3, 0), d(417, 10, 5, 0)))
+    expect(filled).toEqual(typed)
   })
 })

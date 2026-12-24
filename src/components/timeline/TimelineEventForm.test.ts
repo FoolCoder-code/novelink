@@ -220,7 +220,7 @@ describe('TimelineEventForm', () => {
     const between = kids.indexOf(wrapper.get('.tef__elapsed').element)
     expect(kids.indexOf(wrapper.findAll('.vdr__side')[0]!.element)).toBeLessThan(between)
     expect(kids.indexOf(wrapper.findAll('.vdr__side')[1]!.element)).toBeGreaterThan(between)
-    expect(wrapper.get('.tef__elapsed').text()).toContain('經過 2 年 2 個月 4 日')
+    expect(wrapper.get('.tef__elapsed').text()).toContain('經過 2 年 2 個月 5 日')
     draft.end = { year: null, month: null, day: null, hour: null }
     await wrapper.setProps({ draft: { ...draft } })
     expect(wrapper.get('.tef__elapsed').text()).toContain('沒有結束時間')

@@ -238,7 +238,7 @@ fn validate_date(ruleset: &Ruleset, d: &EventDate) -> Result<()> {
     Ok(())
 }
 
-fn finest_precision(d: &EventDate) -> Precision {
+pub(crate) fn finest_precision(d: &EventDate) -> Precision {
     if d.hour.is_some() {
         Precision::Hour
     } else if d.day.is_some() {

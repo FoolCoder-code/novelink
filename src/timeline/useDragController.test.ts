@@ -186,7 +186,7 @@ describe('useDragController', () => {
     const { deps, drag } = setup()
     drag.onGhostDown(pointer(0, 0), 'move')
     drag.onDragMove(pointer(100, 0))
-    expect(drag.draftDrag.value?.start.year).toBe(6)
+    expect(drag.draftDrag.value?.span.start.year).toBe(6)
     await drag.onDragUp(pointer(100, 0))
 
     expect(deps.commitDraft).toHaveBeenCalledOnce()

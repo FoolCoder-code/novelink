@@ -11,7 +11,7 @@ use super::calendar::{date_at_index, event_ruleset, index_at, GREGORIAN_ID};
 use super::date_range::DateRange;
 use super::entries::touch_entry;
 use super::event_entries::{event_when, get_effective_event, write_when, Event, EventSource};
-use super::events::{EventDate, Precision};
+use super::events::{finest_precision, EventDate, Precision};
 use super::ids::new_id;
 use super::open::{DbError, Result};
 use super::tx::begin_write;
@@ -184,6 +184,30 @@ fn side_delta(ruleset: &super::calendar::Ruleset, before: Option<&EventDate>, af
     }
 }
 
+/// Where a range stops. A stored end is the last unit the range includes: a year, month or day end covers that
+/// whole unit, counted in the event's precision but no finer than the end's fields. An hour end is an instant.
+/// Matches `endEdge` in `src/timeline/date.ts`.
+fn end_edge(ruleset: &super::calendar::Ruleset, end: &EventDate, precision: Option<Precision>) -> EventDate {
+    let own = finest_precision(end);
+    let unit = precision.map_or(own, |p| p.min(own));
+    if unit == Precision::Hour {
+        return end.clone();
+    }
+    date_at_index(ruleset, index_at(ruleset, end, unit) + 1, unit)
+}
+
+/// Hours that the end side moved, measured where the range stops, so a change of precision counts too.
+fn end_delta(ruleset: &super::calendar::Ruleset, before: &DateRange, after: &DateRange) -> i64 {
+    match (&before.end, &after.end) {
+        (Some(b), Some(a)) if is_complete(b) && is_complete(a) => {
+            let b = end_edge(ruleset, b, before.precision);
+            let a = end_edge(ruleset, a, after.precision);
+            index_at(ruleset, &a, Precision::Hour) - index_at(ruleset, &b, Precision::Hour)
+        }
+        _ => 0,
+    }
+}
+
 /// Every side at the other end of a link from `(entry, side)`.
 fn linked_sides(tx: &Connection, entry: &str, side: Side) -> Result<Vec<(String, Side)>> {
     let mut stmt = tx.prepare(
@@ -228,7 +252,7 @@ pub fn propagate_when(
     let ruleset = event_ruleset(tx, before.ruleset_id.as_deref())?;
     let origin_deltas = [
         side_delta(&ruleset, before.start.as_ref(), after.start.as_ref()),
-        side_delta(&ruleset, before.end.as_ref(), after.end.as_ref()),
+        end_delta(&ruleset, before, after),
     ];
     let mut out = Propagation::default();
     let mut moved_by: HashMap<String, i64> = HashMap::new();
@@ -283,6 +307,24 @@ mod tests {
     use crate::db::open::{create_group, open_group};
     use crate::db::types::seed_builtin_types;
     use tempfile::TempDir;
+
+    #[test]
+    fn an_end_counts_its_whole_unit_and_its_move_is_measured_where_the_range_stops() {
+        let g = crate::db::calendar::gregorian();
+        let range = |end: EventDate, precision: Precision| DateRange {
+            start: Some(hour(2024, 1, 1, 0)),
+            end: Some(end),
+            precision: Some(precision),
+            ruleset_id: None,
+        };
+        // A day end stops where the next day starts; an hour end is an instant.
+        assert_eq!(end_edge(&g, &hour(2024, 2, 29, 0), Some(Precision::Day)), hour(2024, 3, 1, 0));
+        assert_eq!(end_edge(&g, &hour(2024, 2, 29, 15), Some(Precision::Hour)), hour(2024, 2, 29, 15));
+        // Through March as a month end, then through 15 April as a day end: the edge moves from 1 April to 16 April.
+        let before = range(hour(2024, 3, 1, 0), Precision::Month);
+        let after = range(hour(2024, 4, 15, 0), Precision::Day);
+        assert_eq!(end_delta(&g, &before, &after), 15 * 24);
+    }
 
     fn hour(year: i64, month: i64, day: i64, hour: i64) -> EventDate {
         EventDate {

@@ -35,10 +35,10 @@ describe('ghostSpan on a 13-month calendar', () => {
     expect(ghost!.left + 14).toBeCloseTo((387 / 388 + 1) * TICK_PX, 6)
   })
 
-  it('draws a range from month 1 to the last day of month 13 by its calendar width', () => {
+  it('draws a range from month 1 through the last day of month 13 as the whole calendar year', () => {
     const ghost = ghostSpan(draftWith({ start: at(0, 1, 1), end: at(0, 13, 28) }), LANES, 'year', 1, -1, 3, [], CAL)
     expect(ghost).toMatchObject({ kind: 'range', left: TICK_PX })
-    expect(ghost!.width).toBeCloseTo((387 / 388) * TICK_PX, 6)
+    expect(ghost!.width).toBeCloseTo(TICK_PX, 6)
   })
 
   it('accepts a month-13 draft, since it validates against the calendar it is laid out on', () => {
@@ -80,9 +80,10 @@ describe('ghostSpan packs against overlaps on a 13-month calendar', () => {
     expect(ghost!.rowTop).toBeGreaterThan(rowInset(DEFAULT_ROW_PITCH))
   })
 
-  it('keeps a ghost on row 0 when a range only touches a month-13 range end', () => {
+  it('keeps a ghost on row 0 when a range starts the day after a month-13 range ends', () => {
+    // The other range includes 13/1, so a range from 13/2 only touches it.
     const others = [ev('r', at(0, 1, 1), at(0, 13, 1))]
-    const ghost = ghostSpan(draftWith({ start: at(0, 13, 1), end: at(0, 13, 2) }), LANES, 'month', 1, -1, 3, others, CAL)
+    const ghost = ghostSpan(draftWith({ start: at(0, 13, 2), end: at(0, 13, 3) }), LANES, 'month', 1, -1, 3, others, CAL)
     expect(ghost!.rowTop).toBe(rowInset(DEFAULT_ROW_PITCH))
   })
 })

@@ -3,10 +3,12 @@ import type { Ruleset } from '@/db/calendar'
 import {
   compareDates,
   dateAtIndex,
+  endEdge,
   finerPrecision,
   finestPrecision,
   formatDate,
   indexAt,
+  lastIncluded,
   ordinal,
   precisionFits,
 } from './date'
@@ -60,6 +62,8 @@ export interface DragState {
   cancelled: boolean
   /** Whether the keep-finer modifier is held. A held modifier keeps the origin's finer units. */
   keepFine: boolean
+  /** The event's precision, which says how much of its end date the range includes. */
+  precision: Precision | null
 }
 
 export interface DragResult {
@@ -68,6 +72,8 @@ export interface DragResult {
   changed: boolean
   /** Whether the drag moved the dates. A lane-only change keeps the origin span as it is stored. */
   datesChanged: boolean
+  /** The precision the span's end is stored in, which is the one to save it with. */
+  precision: Precision
 }
 
 /** Lowers a day that its month does not have. A month past the ruleset's last counts as the last month. */
@@ -112,18 +118,52 @@ export function shiftDate(date: EventDate, units: number, scale: Scale, keepFine
   return dateAtUnit(unitOfDate(date, scale, ruleset) + units, scale, keepFine ? date : null, ruleset)
 }
 
-/** The end that keeps `origin`'s duration from `start`. The duration counts in the finer precision of the two dates. */
-export function endAfter(origin: Span, start: EventDate, ruleset: Ruleset = GREGORIAN): EventDate | null {
+/**
+ * The end that keeps `origin`'s duration from `start`. The duration counts in `unit`, the event's precision, or
+ * without one in the finer precision of the two dates.
+ */
+export function endAfter(origin: Span, start: EventDate, ruleset: Ruleset = GREGORIAN, unit?: Precision): EventDate | null {
   if (origin.end === null) return null
-  const precision = finerPrecision(finestPrecision(origin.start), finestPrecision(origin.end))
+  const precision = unit ?? finerPrecision(finestPrecision(origin.start), finestPrecision(origin.end))
   const duration = indexAt(origin.end, precision, ruleset) - indexAt(origin.start, precision, ruleset)
   return dateAtIndex(indexAt(start, precision, ruleset) + duration, precision, ruleset)
 }
 
-/** Moves a span by whole scale units. The start moves first, then the end keeps the original duration from it. */
-export function shiftSpan(span: Span, units: number, scale: Scale, keepFine = false, ruleset: Ruleset = GREGORIAN): Span {
+/** Moves a span by whole scale units. The start moves first, then the end keeps the original duration from it, counted in `unit`. */
+export function shiftSpan(span: Span, units: number, scale: Scale, keepFine = false, ruleset: Ruleset = GREGORIAN, unit?: Precision): Span {
   const start = shiftDate(span.start, units, scale, keepFine, ruleset)
-  return { start, end: endAfter(span, start, ruleset) }
+  return { start, end: endAfter(span, start, ruleset, unit) }
+}
+
+/** A span's precision: the event's, or without one the finer precision of its two dates. */
+function spanPrecision(span: Span, precision: Precision | null): Precision {
+  if (precision) return precision
+  return span.end ? finerPrecision(finestPrecision(span.start), finestPrecision(span.end)) : finestPrecision(span.start)
+}
+
+/**
+ * The precision a drag or a key step stores: the finer of the event's and the view's. Dates then land on the
+ * view's units, and an hour event moved at year scale stays an hour event instead of growing to a year.
+ */
+export function dragPrecision(span: Span, current: Precision | null, scale: Scale): Precision {
+  return finerPrecision(spanPrecision(span, current), precisionOf(scale))
+}
+
+/** The span with its end as the edge where it stops on the axis. Drags snap edges, not stored ends. */
+function toEdges(span: Span, precision: Precision | null, ruleset: Ruleset): Span {
+  return { start: span.start, end: span.end && endEdge(span.end, precision, ruleset) }
+}
+
+/**
+ * The stored span for a span of edges: its end is the last whole unit of `precision` before the edge. An edge on
+ * the start keeps the start's unit, the shortest a range can be. An edge before the start stays before it, for
+ * the caller to refuse.
+ */
+function fromEdges(span: Span, precision: Precision, ruleset: Ruleset, shortest = true): Span {
+  if (span.end === null) return span
+  const first = indexAt(span.start, precision, ruleset)
+  if (shortest && indexAt(span.end, precision, ruleset) === first) return { start: span.start, end: dateAtIndex(first, precision, ruleset) }
+  return { start: span.start, end: lastIncluded(span.end, precision, ruleset) }
 }
 
 /** The range a point becomes when its border is dragged: from the point to the pointer's unit, in order. */
@@ -155,10 +195,10 @@ function clampUnits(units: number, fits: (candidate: number) => boolean): number
   return sign * fitting
 }
 
-/** The span that `units` whole scale units of pointer travel give, before the years are clamped. */
-function spanAt(kind: DragKind, origin: Span, units: number, scale: Scale, keepFine: boolean, ruleset: Ruleset): Span {
+/** The span of edges that `units` whole scale units of pointer travel give, before the years are clamped. */
+function spanAt(kind: DragKind, origin: Span, units: number, scale: Scale, keepFine: boolean, ruleset: Ruleset, unit: Precision): Span {
   if (units === 0) return completeSpan(origin, scale, ruleset)
-  if (kind === 'move') return shiftSpan(origin, units, scale, keepFine, ruleset)
+  if (kind === 'move') return shiftSpan(origin, units, scale, keepFine, ruleset, unit)
   if (origin.end === null) return pointRange(origin.start, units, scale, keepFine, ruleset)
   const edge = kind === 'start' ? origin.start : origin.end
   const snapped = dateAtUnit(unitOfDate(edge, scale, ruleset) + units, scale, keepFine ? edge : null, ruleset)
@@ -179,11 +219,15 @@ export function candidateSpan(
   axis: DragAxis,
   keepFine = false,
   ruleset: Ruleset = GREGORIAN,
+  precision: Precision | null = null,
 ): Span {
   const { scale } = axis
-  const anchor = kind === 'end' && origin.end ? origin.end : origin.start
+  // The stored end includes its last unit; the drag works on the edge where the bar stops, then stores it back.
+  const unit = dragPrecision(origin, precision, scale)
+  const edges = toEdges(origin, precision, ruleset)
+  const anchor = kind === 'end' && edges.end ? edges.end : edges.start
   const units = unitsTravelled(anchor, dx, axis, ruleset)
-  const at = (candidate: number) => spanAt(kind, origin, candidate, scale, keepFine, ruleset)
+  const at = (candidate: number) => fromEdges(spanAt(kind, edges, candidate, scale, keepFine, ruleset, unit), unit, ruleset)
   return at(clampUnits(units, (candidate) => inYearRange(at(candidate))))
 }
 
@@ -239,25 +283,41 @@ function stepDate(date: EventDate, units: number, scale: Scale, ruleset: Ruleset
   return dateAtUnit(unit, scale, date, ruleset)
 }
 
-/** The span a keyboard step gives. Moves shift by whole units. End steps snap the end to the unit it lands in. */
-export function keyboardSpan(kind: 'move' | 'end', origin: Span, units: number, scale: Scale, ruleset: Ruleset = GREGORIAN): Span {
+/**
+ * The span a keyboard step gives. Moves shift by whole units. End steps snap the edge where the range stops to
+ * the unit it lands in. The result is stored in `dragPrecision`'s precision for the step.
+ */
+export function keyboardSpan(
+  kind: 'move' | 'end',
+  origin: Span,
+  units: number,
+  scale: Scale,
+  ruleset: Ruleset = GREGORIAN,
+  precision: Precision | null = null,
+): Span {
+  const unit = dragPrecision(origin, precision, scale)
+  const edges = toEdges(origin, precision, ruleset)
   if (kind === 'move') {
     const start = stepDate(origin.start, units, scale, ruleset)
-    return { start, end: endAfter(origin, start, ruleset) }
+    return fromEdges({ start, end: endAfter(edges, start, ruleset, unit) }, unit, ruleset)
   }
-  if (origin.end === null) return completeSpan(origin, scale, ruleset)
-  const unit = validUnit(unitOfDate(origin.end, scale, ruleset) + units, scale, units > 0 ? 1 : -1, null, ruleset)
-  return { start: complete(origin.start, scale, ruleset), end: dateAtUnit(unit, scale, null, ruleset) }
+  if (edges.end === null) return completeSpan(origin, scale, ruleset)
+  const step = validUnit(unitOfDate(edges.end, scale, ruleset) + units, scale, units > 0 ? 1 : -1, null, ruleset)
+  // A step that would leave no time at all is refused like one past the start, so a one-unit range stays as it is.
+  return fromEdges({ start: complete(origin.start, scale, ruleset), end: dateAtUnit(step, scale, null, ruleset) }, unit, ruleset, false)
 }
 
 export function sameSpan(a: Span, b: Span): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
-/** Whether two spans cover the same scale units. Finer fields do not count. */
-function sameUnits(a: Span, b: Span, scale: Scale, ruleset: Ruleset): boolean {
-  const endUnit = (span: Span) => (span.end ? unitOfDate(span.end, scale, ruleset) : null)
-  return unitOfDate(a.start, scale, ruleset) === unitOfDate(b.start, scale, ruleset) && endUnit(a) === endUnit(b)
+/**
+ * Whether two spans cover the same scale units, each end read in its own precision, so a span stored in another
+ * precision but stopping at the same place counts as the same. Finer fields do not count.
+ */
+function sameUnits(a: Span, aPrecision: Precision | null, b: Span, bPrecision: Precision | null, scale: Scale, ruleset: Ruleset): boolean {
+  const endUnit = (span: Span, precision: Precision | null) => (span.end ? unitOfDate(endEdge(span.end, precision, ruleset), scale, ruleset) : null)
+  return unitOfDate(a.start, scale, ruleset) === unitOfDate(b.start, scale, ruleset) && endUnit(a, aPrecision) === endUnit(b, bPrecision)
 }
 
 /** The lane whose band holds `y`. The top edge is inside a lane, the bottom edge is not. */
@@ -273,6 +333,7 @@ export function beginDrag(
   origin: Span,
   laneId: string | null,
   point: { x: number; y: number },
+  precision: Precision | null = null,
 ): DragState {
   return {
     eventId,
@@ -287,6 +348,7 @@ export function beginDrag(
     moved: false,
     cancelled: false,
     keepFine: false,
+    precision,
   }
 }
 
@@ -311,16 +373,19 @@ export function cancelDrag(state: DragState): DragState {
 
 /** What releasing the pointer would save. A click or a cancelled drag reports the origin, unchanged. */
 export function dragResult(state: DragState, axis: DragAxis, ruleset: Ruleset = GREGORIAN): DragResult {
-  const origin = { span: state.origin, laneId: state.originLaneId, changed: false, datesChanged: false }
+  const kept = keptPrecision(state.precision, state.origin.start, axis.scale)
+  const origin = { span: state.origin, laneId: state.originLaneId, changed: false, datesChanged: false, precision: kept }
   if (state.cancelled || !state.moved) return origin
-  const dragged = candidateSpan(state.kind, state.origin, state.x - state.originX, axis, state.keepFine, ruleset)
-  const datesChanged = !sameUnits(dragged, state.origin, axis.scale, ruleset)
+  const dragged = candidateSpan(state.kind, state.origin, state.x - state.originX, axis, state.keepFine, ruleset, state.precision)
+  const unit = dragPrecision(state.origin, state.precision, axis.scale)
+  const datesChanged = !sameUnits(dragged, unit, state.origin, state.precision, axis.scale, ruleset)
   const laneChanged = state.laneId !== state.originLaneId
   return {
     span: datesChanged ? dragged : state.origin,
     laneId: state.laneId,
     changed: datesChanged || laneChanged,
     datesChanged,
+    precision: datesChanged ? unit : kept,
   }
 }
 
@@ -337,12 +402,15 @@ export function clampDraftSpan(span: Span): Span {
 
 /** What a draft drag would leave. It snaps one unit finer than the view, or to the view's unit while `keepFine` is held. */
 export function draftDragResult(state: DragState, axis: DragAxis, ruleset: Ruleset = GREGORIAN): DragResult {
-  const origin = { span: state.origin, laneId: state.originLaneId, changed: false, datesChanged: false }
-  if (state.cancelled || !state.moved) return origin
   const snap = { ...axis, scale: createSnapScale(axis.scale, state.keepFine) }
-  const dragged = clampDraftSpan(candidateSpan(state.kind, state.origin, state.x - state.originX, snap, false, ruleset))
-  const datesChanged = !sameUnits(dragged, state.origin, snap.scale, ruleset)
-  return { span: datesChanged ? dragged : state.origin, laneId: state.originLaneId, changed: datesChanged, datesChanged }
+  const kept = keptPrecision(state.precision, state.origin.start, snap.scale)
+  const origin = { span: state.origin, laneId: state.originLaneId, changed: false, datesChanged: false, precision: kept }
+  if (state.cancelled || !state.moved) return origin
+  const dragged = clampDraftSpan(candidateSpan(state.kind, state.origin, state.x - state.originX, snap, false, ruleset, state.precision))
+  const unit = dragPrecision(state.origin, state.precision, snap.scale)
+  const datesChanged = !sameUnits(dragged, unit, state.origin, state.precision, snap.scale, ruleset)
+  const precision = datesChanged ? unit : kept
+  return { span: datesChanged ? dragged : state.origin, laneId: state.originLaneId, changed: datesChanged, datesChanged, precision }
 }
 
 /** Whether a span has a year the stored value can hold. Returns the message, or null. */
@@ -359,10 +427,6 @@ export function keptPrecision(current: Precision | null, start: EventDate, scale
   return current !== null && precisionFits(current, start) ? current : precisionOf(scale)
 }
 
-/** The precision a drag saves. Moved dates take the view's precision. A lane-only change keeps the event's own. */
-export function savePrecision(result: DragResult, current: Precision | null, scale: Scale): Precision {
-  return result.datesChanged ? precisionOf(scale) : keptPrecision(current, result.span.start, scale)
-}
 
 /** The draft a span would save. The event's title carries over. Call `draftIssue` on the result. */
 export function draftForSpan(event: Event, span: Span, laneId: string | null, precision: Precision): EventDraft {
@@ -433,11 +497,12 @@ export function deltaText(units: number, scale: Scale): [string, string] {
 }
 
 /** The tooltip text for a span, as `[zh, en]`, for example 「Y417-03 → Y418-01 · 10 個月」. Points have no duration. */
-export function describeSpan(span: Span, scale: Scale, ruleset: Ruleset = GREGORIAN): [string, string] {
+export function describeSpan(span: Span, scale: Scale, ruleset: Ruleset = GREGORIAN, precision: Precision | null = null): [string, string] {
   const shown = (date: EventDate) => formatDate(date, precisionOf(scale))
   const from = shown(span.start)
   if (!span.end) return [from, from]
-  const units = unitOfDate(span.end, scale, ruleset) - unitOfDate(span.start, scale, ruleset)
+  // The end is the last unit included, so the count runs to where the range stops.
+  const units = unitOfDate(endEdge(span.end, precision, ruleset), scale, ruleset) - unitOfDate(span.start, scale, ruleset)
   const [zh, en] = durationOf(units, scale)
   const to = shown(span.end)
   return [`${from} → ${to} · ${zh}`, `${from} → ${to} · ${en}`]

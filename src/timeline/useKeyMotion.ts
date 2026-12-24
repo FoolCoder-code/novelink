@@ -1,7 +1,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch, type Ref } from 'vue'
-import type { EffectiveEvent, EventDate } from '@/api/timeline'
+import type { EffectiveEvent, EventDate, Precision } from '@/api/timeline'
 import type { Ruleset } from '@/db/calendar'
-import { ordinal } from '@/timeline/date'
+import { endEdge, ordinal } from '@/timeline/date'
 
 /** Where an event is, in years on the axis. A point has no end. */
 export interface Ords {
@@ -31,9 +31,10 @@ const ease = (t: number) => 1 - (1 - t) ** 3
  * that moved is marked for a moment. With motion off the event moves at once and only the mark shows.
  */
 export function useKeyMotion(deps: { events: Ref<EffectiveEvent[]>; ruleset: Ref<Ruleset>; moving: () => boolean }) {
-  const ords = (start: EventDate, end: EventDate | null): Ords => ({
+  // The end is where the range stops: the end of its last included unit.
+  const ords = (start: EventDate, end: EventDate | null, precision: Precision | null): Ords => ({
     start: ordinal(start, deps.ruleset.value),
-    end: end ? ordinal(end, deps.ruleset.value) : null,
+    end: end ? ordinal(endEdge(end, precision, deps.ruleset.value), deps.ruleset.value) : null,
   })
 
   const anim = shallowRef<{ id: string; from: Ords; to: Ords; at: number } | null>(null)
@@ -60,9 +61,9 @@ export function useKeyMotion(deps: { events: Ref<EffectiveEvent[]>; ruleset: Ref
 
   const armed = shallowRef<{ id: string; kind: 'move' | 'end'; units: number; from: Ords; before: Ords } | null>(null)
   function arm(item: EffectiveEvent, action: { kind: 'move' | 'end'; units: number }) {
-    const { id, start, end } = item.event
+    const { id, start, end, precision } = item.event
     if (start === null) return
-    const before = ords(start, end)
+    const before = ords(start, end, precision)
     armed.value = { id, kind: action.kind, units: action.units, from: shownOrds(id) ?? before, before }
   }
   function disarm() {
@@ -77,7 +78,7 @@ export function useKeyMotion(deps: { events: Ref<EffectiveEvent[]>; ruleset: Ref
     () => {
       const a = armed.value
       const event = a && deps.events.value.find((e) => e.event.id === a.id)?.event
-      return event?.start ? JSON.stringify(ords(event.start, event.end)) : null
+      return event?.start ? JSON.stringify(ords(event.start, event.end, event.precision)) : null
     },
     (key) => {
       const a = armed.value

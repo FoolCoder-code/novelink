@@ -1,7 +1,7 @@
 import { nextTick, ref, type Ref } from 'vue'
 import type { EffectiveEvent, Lane, Precision } from '@/api/timeline'
 import type { Ruleset } from '@/db/calendar'
-import { adjacentOwnLane, keyboardAction, keyboardSpan, keptPrecision, sameSpan, type KeyboardAction, type Span } from '@/timeline/drag'
+import { adjacentOwnLane, dragPrecision, keyboardAction, keyboardSpan, keptPrecision, sameSpan, type KeyboardAction, type Span } from '@/timeline/drag'
 import { GREGORIAN } from '@/timeline/rulesetMath'
 import { SCALES, type Scale } from '@/timeline/scale'
 
@@ -53,8 +53,8 @@ export function useKeyboardMove(deps: KeyboardMoveDeps) {
       if (next !== null && (await deps.commitSpan(item.event.id, { start, end }, next, precision))) await focusEvent(item.event.id)
       return
     }
-    const span = keyboardSpan(action.kind, { start, end }, action.units, deps.scale.value, ruleset.value)
-    const precision = keptPrecision(item.event.precision, span.start, deps.scale.value)
+    const span = keyboardSpan(action.kind, { start, end }, action.units, deps.scale.value, ruleset.value, item.event.precision)
+    const precision = dragPrecision({ start, end }, item.event.precision, deps.scale.value)
     if (sameSpan(span, { start, end })) return
     deps.onStep?.(item, action)
     if (await deps.commitSpan(item.event.id, span, laneId, precision)) await focusEvent(item.event.id)

@@ -84,7 +84,7 @@ export function useSpanSave(deps: SpanSaveDeps) {
     await deps.reload()
     if (write) deps.onShift?.(write)
     deps.refreshSelected(id)
-    const [zh, en] = describeSpan(span, deps.scale.value)
+    const [zh, en] = describeSpan(span, deps.scale.value, undefined, precision)
     announcement.value = label(`已更新 ${zh}`, `Updated ${en}`)
     return true
   }

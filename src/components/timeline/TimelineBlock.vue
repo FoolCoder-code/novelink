@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, toRef, watch } from 'vue'
 import { ChevronLeft, ChevronRight, Lock, SkipBack, SkipForward } from 'lucide-vue-next'
-import type { EffectiveEvent, EventDate, Lane } from '@/api/timeline'
+import type { EffectiveEvent, EventDate, Lane, Precision } from '@/api/timeline'
 import type { Ruleset } from '@/db/calendar'
 import ContextMenu from '@/components/ContextMenu.vue'
 import LaneMark from '@/components/timeline/LaneMark.vue'
@@ -11,7 +11,7 @@ import TimelineLinkLayer from '@/components/timeline/TimelineLinkLayer.vue'
 import TimelineOrigin from '@/components/timeline/TimelineOrigin.vue'
 import type { LaneNeighbors } from '@/timeline/neighbors'
 import { labelNow, useLabel } from '@/i18n/label'
-import { formatDate, ordinal } from '@/timeline/date'
+import { endEdge, formatDate, lastIncluded, ordinal, truncateTo } from '@/timeline/date'
 import { dateDraft, toInput, type EventDraft } from '@/timeline/draft'
 import { DRAFT_ID, ghostSpan } from '@/timeline/ghost'
 import { buildLayout, emptyLane, HAIR_PX, nameFits, RANGE_BLOCK_PX, roomyTicks, rowInset, SLIDE_SHARE, type LaneLayout, type PlacedEvent } from '@/timeline/layout'
@@ -188,7 +188,7 @@ const edgeNeighbors = computed<LaneNeighbors>(() => {
     // A lane locked closed shows none of its events, so the buttons skip them as they skip hidden lanes.
     if (start === null || props.hiddenLanes.includes(key) || locks.value[`${props.ruleset.id}:${key}`] === 'closed') continue
     const first = ordinal(start, ruleset.value)
-    const last = item.event.end ? ordinal(item.event.end, ruleset.value) : first
+    const last = item.event.end ? ordinal(endEdge(item.event.end, item.event.precision, ruleset.value), ruleset.value) : first
     if (last < lo && (!previous || first > previous.at)) previous = { item, at: first }
     if (first > hi && (!next || first < next.at)) next = { item, at: first }
   }
@@ -459,8 +459,10 @@ const gestureActive = computed(() => gesture.value !== null || drag.value?.event
 
 /** The draft as the ghost shows it: where a drag of the ghost would leave its dates, else the form's own. */
 const shownDraft = computed<EventDraft | null>(() => {
-  const span = draftDrag.value
-  return props.draft && span ? { ...props.draft, start: dateDraft(span.start), end: dateDraft(span.end) } : props.draft
+  const dragged = draftDrag.value
+  return props.draft && dragged
+    ? { ...props.draft, start: dateDraft(dragged.span.start), end: dateDraft(dragged.span.end), precision: dragged.precision }
+    : props.draft
 })
 
 /** The open draft, drawn on its lane. Null unless its calendar is this block's. */
@@ -487,21 +489,22 @@ function railHeight(lane: LaneLayout): number {
 const draftTitle = computed(() => props.draft?.title.trim() || label('新事件', 'New event'))
 
 /** Writes a dragged span into the open draft in place, as the form's pickers do. The form saves it. */
-function commitDraft(span: Span) {
+function commitDraft(span: Span, precision: Precision) {
   const draft = props.draft
   if (!draft) return
   Object.assign(draft.start, dateDraft(span.start))
   Object.assign(draft.end, dateDraft(span.end))
-  draft.precision = precisionOf(scale.value)
+  // The snap unit's precision, which the span's end is stored in.
+  draft.precision = precision
 }
 
 /** The preview's midpoint in years: a point's time, a range's middle. Null while the draft has no valid date. */
 const draftMid = computed(() => {
   if (!draftGhost.value || !props.draft) return null
-  const { start, end } = toInput(props.draft, props.draft.rulesetId)
+  const { start, end, precision } = toInput(props.draft, props.draft.rulesetId)
   if (!start) return null
   const from = ordinal(start, ruleset.value)
-  return end ? (from + ordinal(end, ruleset.value)) / 2 : from
+  return end ? (from + ordinal(endEdge(end, precision, ruleset.value), ruleset.value)) / 2 : from
 })
 watch(draftMid, (mid) => {
   if (mid === null || !props.centreDraft) return
@@ -515,12 +518,13 @@ function previewTop(lane: LaneLayout): number {
   return lane.rowTops[placed?.row ?? 0]! + 4
 }
 
-function spanStyle(span: Span): { left: string; width: string } {
+function spanStyle(span: Span, precision: Precision): { left: string; width: string } {
   const { from, pxPerYear: px } = layout.value
-  // The same geometry as the chips: a range at its true place and width, a point's marker centred on its time.
+  // The same geometry as the chips: a range from its start to where its last unit ends, a point's marker centred on its time.
   const at = (ordinal(span.start, ruleset.value) - from) * px
   if (!span.end) return { left: `${at - MARKER_PX / 2}px`, width: `${MARKER_PX}px` }
-  return { left: `${at}px`, width: `${Math.max(HAIR_PX, (ordinal(span.end, ruleset.value) - ordinal(span.start, ruleset.value)) * px)}px` }
+  const width = (ordinal(endEdge(span.end, precision, ruleset.value), ruleset.value) - ordinal(span.start, ruleset.value)) * px
+  return { left: `${at}px`, width: `${Math.max(HAIR_PX, width)}px` }
 }
 
 /** While an event is edited, its ghost stands in for the chip, so the chip dims. */
@@ -683,7 +687,9 @@ function onTrackUp(event: PointerEvent) {
   if (!g) return
   const unit = g.moved ? createSnapScale(scale.value, keepsScale(event)) : scale.value
   const range = rangeOf(positionAt(g.x0), positionAt(g.moved ? g.x1 : g.x0), unit, ruleset.value)
-  emit('create', range.start, range.end, g.laneId, unit)
+  // The gesture covers whole units up to the pointer's; the stored end is the last of them.
+  const last = range.end && truncateTo(lastIncluded(range.end, precisionOf(unit), ruleset.value), precisionOf(unit))
+  emit('create', range.start, last, g.laneId, unit)
 }
 
 function onChipDown(event: PointerEvent, item: EffectiveEvent) {
@@ -887,7 +893,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
               v-if="dragPreview && dragPreview.result.laneId === lane.laneId"
               class="tlv__ghost tlv__ghost--move"
               :class="{ 'tlv__ghost--invalid': dragPreview.issue }"
-              :style="{ ...spanStyle(dragPreview.result.span), top: `${previewTop(lane)}px` }"
+              :style="{ ...spanStyle(dragPreview.result.span, dragPreview.result.precision), top: `${previewTop(lane)}px` }"
             ><span class="tlv__ghost-title">{{ dragPreview.title }}</span></div>
             <TimelineGuides v-if="guidesReach(lane.laneId)" :item="hovered!.item" :marker-px="MARKER_PX" :times="hovered!.laneId === lane.laneId" />
             <span

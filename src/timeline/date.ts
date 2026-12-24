@@ -92,6 +92,26 @@ export function finerPrecision(a: Precision, b: Precision): Precision {
   return PRECISION_ORDER.indexOf(a) >= PRECISION_ORDER.indexOf(b) ? a : b
 }
 
+/** The unit an end counts in: the event's precision, but no finer than the end's own fields. */
+export function endPrecision(end: EventDate, precision: Precision | null): Precision {
+  const own = finestPrecision(end)
+  return precision && PRECISION_ORDER.indexOf(precision) <= PRECISION_ORDER.indexOf(own) ? precision : own
+}
+
+/**
+ * Where a range stops on the axis. A stored end is the last unit the range includes: a year, month or day end
+ * covers that whole unit, so the range stops where the next one starts. An hour end is an instant.
+ */
+export function endEdge(end: EventDate, precision: Precision | null, ruleset: Ruleset = GREGORIAN): EventDate {
+  const unit = endPrecision(end, precision)
+  return unit === 'hour' ? end : dateAtIndex(indexAt(end, unit, ruleset) + 1, unit, ruleset)
+}
+
+/** The stored end of a range that stops at `edge`: the last whole unit of `precision` before it. An hour edge is itself. */
+export function lastIncluded(edge: EventDate, precision: Precision, ruleset: Ruleset = GREGORIAN): EventDate {
+  return precision === 'hour' ? edge : dateAtIndex(indexAt(edge, precision, ruleset) - 1, precision, ruleset)
+}
+
 /** Days from 1970-01-01 to a proleptic Gregorian date. Negative before that day, so every year works. */
 export function daysFromCivil(year: number, month: number, day: number): number {
   return rulesetIndexAt(GREGORIAN, { year, month, day, hour: 0 }) / GREGORIAN.hoursPerDay

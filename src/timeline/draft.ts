@@ -2,7 +2,7 @@ import type { EffectiveEvent, Event, EventDate, EventInput, Lane, Precision } fr
 import type { Ruleset } from '@/db/calendar'
 import { DEFAULT_RULESET_ID } from '@/db/slots'
 import { useCalendarStore } from '@/stores/calendar'
-import { compareDates, finestPrecision, precisionFits } from './date'
+import { compareDates, finerPrecision, finestPrecision, precisionFits } from './date'
 import { daysIn, GREGORIAN } from './rulesetMath'
 
 /** Fields a group event can carry an override for. Same names as the backend's override list. */
@@ -170,6 +170,10 @@ export function calendarIssue(lanes: Lane[], laneId: string | null, rulesetId: s
 }
 
 /** The payload for a valid draft. Call `draftIssue` first. */
+function finestOf(start: EventDate, end: EventDate | null): Precision {
+  return end ? finerPrecision(finestPrecision(start), finestPrecision(end)) : finestPrecision(start)
+}
+
 export function toInput(draft: EventDraft, rulesetId: string): EventInput {
   const start = toDate(draft.start)
   return {
@@ -178,7 +182,8 @@ export function toInput(draft: EventDraft, rulesetId: string): EventInput {
     rulesetId,
     start,
     end: start ? toDate(draft.end) : null,
-    precision: start ? (draft.precision ?? finestPrecision(start)) : null,
+    // A typed end finer than the start, such as an end hour, sets the precision too.
+    precision: start ? (draft.precision ?? finestOf(start, toDate(draft.end))) : null,
   }
 }
 

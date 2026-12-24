@@ -83,11 +83,12 @@ describe('buildLayout placement', () => {
     expect(layout.width).toBe((layout.to - layout.from) * PX_PER_YEAR)
   })
 
-  it('makes a range as wide as its span and keeps a point at marker width', () => {
+  it('makes a range as wide as the units it includes and keeps a point at marker width', () => {
     const layout = buildLayout([ev('point', 'P', d(415), 'l1'), ev('range', 'R', d(416), 'l1', d(418))], lanes)
     const [point, range] = layout.lanes[0].items
     expect(point.width).toBe(28)
-    expect(range.width).toBeCloseTo(2 * PX_PER_YEAR)
+    // Y416 through Y418 is three years.
+    expect(range.width).toBeCloseTo(3 * PX_PER_YEAR)
   })
 
   it('reports the horizontal footprint used for stacking', () => {
@@ -264,7 +265,8 @@ describe('buildLayout unbounded window', () => {
   it('reports the first and last event years, with the one-year pad', () => {
     const layout = buildLayout([ev('a', 'A', d(415), 'l1'), ev('b', 'B', d(417, 2), 'l1', d(418))], lanes)
     expect(layout.eventFrom).toBe(414)
-    expect(layout.eventTo).toBe(419)
+    // Through Y418 stops at Y419, padded by a year.
+    expect(layout.eventTo).toBe(420)
   })
 })
 
@@ -315,8 +317,8 @@ describe('buildLayout row pitch', () => {
   })
 
   it('draws a range narrower than a marker at its true place and width, never thinner than a hair', () => {
-    // A ten-day range is about 3px wide at year scale and 40px at month scale; an hour is far under a pixel.
-    const short = [ev('s', 'S', d(1, 1, 1), 'l1', d(1, 1, 11))]
+    // 1 to 10 January, ten days, is about 3px wide at year scale and 40px at month scale; an hour is far under a pixel.
+    const short = [ev('s', 'S', d(1, 1, 1), 'l1', d(1, 1, 10))]
     const year = buildLayout(short, lanes, 'year')
     const item = year.lanes[0]!.items[0]!
     const px = year.pxPerYear

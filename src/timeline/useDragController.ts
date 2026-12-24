@@ -13,7 +13,6 @@ import {
   draftSpan,
   dragResult,
   hitLane,
-  savePrecision,
   trackDrag,
   withKeepFine,
   type DragKind,
@@ -41,7 +40,7 @@ export interface DragDeps {
   mainEl: Ref<HTMLElement | null>
   /** The open draft, which its ghost drags. Its dates are written by `commitDraft` on release. */
   draft: Ref<EventDraft | null>
-  commitDraft: (span: Span) => void
+  commitDraft: (span: Span, precision: Precision) => void
   laneIsGroup: (laneId: string | null) => boolean
   waitIfSaving: (id: string | null) => boolean
   formBlocks: (id: string) => boolean
@@ -64,16 +63,16 @@ export function useDragController(deps: DragDeps) {
     const item = state && deps.events.value.find((e) => e.event.id === state.eventId)
     if (!state?.moved || !item) return null
     const result = dragResult(state, dragAxis.value, ruleset.value)
-    return { result, title: item.event.title, issue: deps.saveIssue(item, result.span, result.laneId, savePrecision(result, item.event.precision, deps.scale.value)) }
+    return { result, title: item.event.title, issue: deps.saveIssue(item, result.span, result.laneId, result.precision) }
   })
   /** The span a draft's ghost would take while it is dragged. Null otherwise. */
   const draftDrag = computed(() => {
     const state = drag.value
-    return state?.moved && state.eventId === DRAFT_ID ? draftDragResult(state, dragAxis.value, ruleset.value).span : null
+    return state?.moved && state.eventId === DRAFT_ID ? draftDragResult(state, dragAxis.value, ruleset.value) : null
   })
   const dragTip = computed(() => {
-    const span = dragPreview.value?.result.span ?? draftDrag.value
-    return span ? label(...describeSpan(span, deps.scale.value, ruleset.value)) : ''
+    const result = dragPreview.value?.result ?? draftDrag.value
+    return result ? label(...describeSpan(result.span, deps.scale.value, ruleset.value, result.precision)) : ''
   })
 
   function isDragging(id: string): boolean {
@@ -99,7 +98,7 @@ export function useDragController(deps: DragDeps) {
     const { start, end } = item.event
     if (event.button !== 0 || start === null) return
     if (deps.waitIfSaving(item.event.id)) return
-    startDrag(item.event.id, kind, { start, end }, item.event.laneId, event)
+    startDrag(item.event.id, kind, { start, end }, item.event.laneId, event, item.event.precision)
   }
 
   /** Starts a drag on the open draft's body or border. Its dates are written on release, and the form saves them. */
@@ -109,13 +108,13 @@ export function useDragController(deps: DragDeps) {
     if (event.button !== 0 || !draft || !span) return
     event.preventDefault()
     window.getSelection()?.removeAllRanges()
-    startDrag(DRAFT_ID, kind, span, draft.laneId, event)
+    startDrag(DRAFT_ID, kind, span, draft.laneId, event, draft.precision)
   }
 
-  function startDrag(id: string, kind: DragKind, span: Span, laneId: string | null, event: PointerEvent) {
+  function startDrag(id: string, kind: DragKind, span: Span, laneId: string | null, event: PointerEvent, precision: Precision | null) {
     dragClickSuppressed.value = false
     ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
-    drag.value = withKeepFine(beginDrag(id, kind, span, laneId, { x: event.clientX, y: event.clientY }), heldNow(id, event))
+    drag.value = withKeepFine(beginDrag(id, kind, span, laneId, { x: event.clientX, y: event.clientY }, precision), heldNow(id, event))
     window.addEventListener('keydown', onDragKey, true)
     window.addEventListener('keyup', onDragKeyUp, true)
     window.addEventListener('blur', onDragBlur)
@@ -161,7 +160,7 @@ export function useDragController(deps: DragDeps) {
     if (!state.moved) return
     if (state.eventId === DRAFT_ID) {
       const result = draftDragResult(state, dragAxis.value, ruleset.value)
-      if (result.datesChanged) deps.commitDraft(result.span)
+      if (result.datesChanged) deps.commitDraft(result.span, result.precision)
       return
     }
     dragClickSuppressed.value = true
@@ -170,8 +169,7 @@ export function useDragController(deps: DragDeps) {
       toast.push(labelNow('群組軌道唯讀，事件留在原軌道', 'Group lanes are read-only, the event stays in its lane'), 'info')
     }
     const result = dragResult(state, dragAxis.value, ruleset.value)
-    const eventPrecision = deps.events.value.find((e) => e.event.id === state.eventId)?.event.precision ?? null
-    if (result.changed) await deps.commitSpan(state.eventId, result.span, result.laneId, savePrecision(result, eventPrecision, deps.scale.value))
+    if (result.changed) await deps.commitSpan(state.eventId, result.span, result.laneId, result.precision)
   }
 
   function onDragCancel() {

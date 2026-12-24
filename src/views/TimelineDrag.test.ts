@@ -20,7 +20,7 @@ import { listEntries } from '@/api/world'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import { MAX_YEAR } from '@/timeline/drag'
-import { compareDates, dateAtPosition, truncateTo } from '@/timeline/date'
+import { compareDates, dateAtIndex, dateAtPosition, indexAt, truncateTo } from '@/timeline/date'
 import { pxPerYear, type Scale } from '@/timeline/scale'
 import { TIMELINE_KEEP_FINE, useKeybindsStore } from '@/stores/keybinds'
 import TimelineView from './TimelineView.vue'
@@ -167,7 +167,8 @@ describe('TimelineView border resize', () => {
     const { wrapper, push } = await mountView()
     stubBands()
     const handle = evButton(wrapper, '長期戰').find('.tlv__handle--end').element
-    await dragFrom(handle, [360, 50], [0, 50])
+    // Y415 through Y417 stops at Y418; four years back its last year would be Y413.
+    await dragFrom(handle, [480, 50], [0, 50])
     expect(updateEvent).not.toHaveBeenCalled()
     expect(push).toHaveBeenCalledTimes(1)
     expect(push).toHaveBeenCalledWith(expect.stringContaining('結束'), 'error')
@@ -235,7 +236,7 @@ describe('TimelineView move and lane change', () => {
     await pointer(body, 'pointerdown', 200, 50)
     await pointer(body, 'pointermove', 320, 50)
     expect(wrapper.find('.tlv__ghost-title').text()).toBe('長期戰')
-    expect(wrapper.find('.tlv__drag-tip').text()).toContain('Y416 → Y418 · 2 年')
+    expect(wrapper.find('.tlv__drag-tip').text()).toContain('Y416 → Y418 · 3 年')
     await pointer(body, 'pointerup', 320, 50)
   })
 
@@ -430,7 +431,8 @@ describe('TimelineView keep-finer drag', () => {
   it('keeps the day and hour of the start while Alt is held', async () => {
     const wrapper = await mountAtMonth()
     await dragOneMonth(evButton(wrapper, '長期戰').element, { altKey: true })
-    expect(updateEvent).toHaveBeenLastCalledWith('a', expect.objectContaining({ start: { year: 417, month: 4, day: 17, hour: 9 }, precision: 'month' }))
+    // An hour event stays an hour event when moved at month scale.
+    expect(updateEvent).toHaveBeenLastCalledWith('a', expect.objectContaining({ start: { year: 417, month: 4, day: 17, hour: 9 }, precision: 'hour' }))
   })
 
   it('drops the kept fields at once when the window blurs, before the next pointer move', async () => {
@@ -451,7 +453,7 @@ describe('TimelineView keep-finer drag', () => {
   it('fills the finer units with their first values without the modifier', async () => {
     const wrapper = await mountAtMonth()
     await dragOneMonth(evButton(wrapper, '長期戰').element, {})
-    expect(updateEvent).toHaveBeenLastCalledWith('a', expect.objectContaining({ start: { year: 417, month: 4, day: 1, hour: 0 }, precision: 'month' }))
+    expect(updateEvent).toHaveBeenLastCalledWith('a', expect.objectContaining({ start: { year: 417, month: 4, day: 1, hour: 0 }, precision: 'hour' }))
   })
 
   it('clamps the kept day to the length of the target month', async () => {
@@ -504,6 +506,12 @@ describe('TimelineView drag-create snaps one scale finer', () => {
   const LABEL: Record<Scale, string> = { hour: '時', day: '日', month: '月', year: '年' }
 
   /** Switches to `scale`, drags a new range on lane l1 from `from` to `to` years, and saves it. Returns the createEvent input. */
+  /** The stored end of a range that stops where the unit at `position` starts: the unit before it, or that hour itself. */
+  const lastBefore = (position: number, precision: Precision) =>
+    precision === 'hour'
+      ? truncateTo(dateAtPosition(position), precision)
+      : truncateTo(dateAtIndex(indexAt(dateAtPosition(position), precision) - 1, precision), precision)
+
   async function createByDrag(scale: Scale, from: number, to: number, shiftKey = false) {
     const { wrapper } = await mountView()
     stubBands()
@@ -541,7 +549,8 @@ describe('TimelineView drag-create snaps one scale finer', () => {
     expect(created).toEqual(
       expect.objectContaining({
         start: truncateTo(dateAtPosition(from), finer),
-        end: truncateTo(dateAtPosition(to), finer),
+        // The range covers the units up to the pointer's, so it ends on the unit before it.
+        end: lastBefore(to, finer),
         precision: finer,
       }),
     )
@@ -554,7 +563,7 @@ describe('TimelineView drag-create snaps one scale finer', () => {
   ] as const)('snaps to the current $scale unit while Shift is held', async ({ scale, from, to, unit }) => {
     const created = await createByDrag(scale, from, to, true)
     expect(created).toEqual(
-      expect.objectContaining({ start: truncateTo(dateAtPosition(from), unit), end: truncateTo(dateAtPosition(to), unit), precision: unit }),
+      expect.objectContaining({ start: truncateTo(dateAtPosition(from), unit), end: lastBefore(to, unit), precision: unit }),
     )
   })
 
@@ -594,7 +603,8 @@ describe('TimelineView drag edge cases', () => {
     const { wrapper } = await mountView()
     stubBands()
     await dragFrom(evButton(wrapper, '點').find('.tlv__handle--end').element, [200, 50], [440, 50])
-    expect(updateEvent).toHaveBeenLastCalledWith('p', expect.objectContaining({ start: full(417), end: full(419), precision: 'year' }))
+    // Two years of travel make a two-year range, Y417 through Y418.
+    expect(updateEvent).toHaveBeenLastCalledWith('p', expect.objectContaining({ start: full(417), end: full(418), precision: 'year' }))
   })
 
   it('clamps a drag to the visible window edge, so the write matches a drop on the edge', async () => {
