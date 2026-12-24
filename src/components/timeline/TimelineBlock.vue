@@ -179,14 +179,19 @@ function chipWidth(item: PlacedEvent): number {
   return cardOf(item) && item.extent > item.width ? Math.max(core, item.extent) : core
 }
 
-/** The tooltip for an event whose name or length does not show in full: a thin one, or one whose name has no room. */
+/**
+ * The tooltip for an event whose name or length does not show in full: a thin one, or one whose name has no room.
+ * It is drawn over the whole page, under the event's chip, so no lane or scroll area cuts it off.
+ */
 const tip = computed(() => {
   const h = hovered.value
   if (!h || drag.value?.moved || !(h.item.nameHidden || h.item.compact)) return null
-  const { start, end, precision, title } = h.item.event.event
+  const { id, start, end, precision, title } = h.item.event.event
+  const chip = root.value?.querySelector<HTMLElement>(`[data-event-id="${id}"]`)
+  if (!chip) return null
+  const r = chip.getBoundingClientRect()
   const length = start && end ? elapsedText(start, end, ruleset.value, precision) : null
-  const lane = layout.value.lanes.find((candidate) => candidate.items.includes(h.item))
-  return { laneId: h.laneId, title, length: length && label(...length), left: drawn(h.item).left, top: (lane?.rowTops[h.item.row] ?? 0) + 4 + RANGE_BLOCK_PX + 6 }
+  return { title, length: length && label(...length), left: Math.max(4, r.left), top: r.bottom + 6 }
 })
 
 /** A bar that starts left of the view moves its title in to the view's edge, as far as the bar still has room for it. */
@@ -815,6 +820,12 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 
 <template>
   <div ref="root" :class="{ 'tlv--dragging': gestureActive, 'tlv--still': !settings.timelineMotion }">
+    <Teleport to="body">
+      <div v-if="tip" class="tlv__tip" role="tooltip" :style="{ left: `${tip.left}px`, top: `${tip.top}px` }">
+        <strong>{{ tip.title }}</strong>
+        <span v-if="tip.length">{{ tip.length }}</span>
+      </div>
+    </Teleport>
     <Transition :css="false" mode="out-in" @enter="growIn" @leave="shrinkOut">
     <div v-if="timeline && !blockFolded" key="open" class="nl-glass nl-glass--panel tlv__scroll" @wheel="onWheel" :style="{ '--tlv-axis-h': `${axisHeight}px`, '--tlv-inset': `${rowInset(timelineLayout.rowPitch)}px` }">
       <div ref="axisRow" class="tlv__row tlv__row--axis">
@@ -1006,10 +1017,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
                 {{ item.event.event.start ? formatDate(item.event.event.start, item.event.event.precision) : '' }}
               </span>
             </button>
-            <div v-if="tip && tip.laneId === lane.laneId" class="tlv__tip" role="tooltip" :style="{ left: `${tip.left}px`, top: `${tip.top}px` }">
-              <strong>{{ tip.title }}</strong>
-              <span v-if="tip.length">{{ tip.length }}</span>
-            </div>
+
           </div>
           <div
             v-if="draftGhost && draftGhost.laneId === lane.laneId"
@@ -1221,7 +1229,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__ev--card .tlv__handle--end { right: auto; left: calc(var(--rail) - 8px); }
 .tlv__ev { z-index: 1; }
 /* The tooltip of an event whose name or length does not show in full. */
-.tlv__tip { position: absolute; z-index: 4; display: flex; flex-direction: column; padding: 6px 9px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-3); box-shadow: var(--shadow-md); color: var(--ink); font-size: 12px; line-height: 18px; white-space: nowrap; pointer-events: none; }
+.tlv__tip { position: fixed; z-index: 30; display: flex; flex-direction: column; padding: 6px 9px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-3); box-shadow: var(--shadow-md); color: var(--ink); font-size: 12px; line-height: 18px; white-space: nowrap; pointer-events: none; }
 .tlv__tip strong { font-size: 13px; }
 .tlv__tip span { color: var(--ink-muted); }
 .tlv__text { overflow: hidden; text-overflow: ellipsis; }
