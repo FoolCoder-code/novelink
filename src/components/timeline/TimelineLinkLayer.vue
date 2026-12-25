@@ -8,10 +8,12 @@ const props = defineProps<{
   links: EventLink[]
   /** The event being dragged. Its links follow the drag ghost, where it will land. */
   draggingId: string | null
+  /** The selected event, when it has links: its links are drawn over the events and the others fade. */
+  focusId?: string | null
 }>()
 
 const svgEl = ref<SVGSVGElement | null>(null)
-const paths = ref<{ key: string; d: string }[]>([])
+const paths = ref<{ key: string; d: string; focus: boolean }[]>([])
 let observer: MutationObserver | null = null
 let sizer: ResizeObserver | null = null
 
@@ -51,8 +53,11 @@ function refresh() {
     if (elementOf(link.aEntryId) === elementOf(link.bEntryId)) return []
     const from = anchor(link.aEntryId, link.aSide)
     const to = anchor(link.bEntryId, link.bSide)
-    return from && to ? [{ key: link.id, d: linkPath(from, to) }] : []
+    const focus = props.focusId != null && (link.aEntryId === props.focusId || link.bEntryId === props.focusId)
+    return from && to ? [{ key: link.id, d: linkPath(from, to), focus }] : []
   })
+  // The focused links last, so they are drawn over the faded ones.
+  paths.value.sort((a, b) => Number(a.focus) - Number(b.focus))
 }
 
 onMounted(() => {
@@ -76,12 +81,12 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', refresh)
 })
 
-watch(() => [props.links, props.draggingId], refresh, { flush: 'post' })
+watch(() => [props.links, props.draggingId, props.focusId], refresh, { flush: 'post' })
 </script>
 
 <template>
-  <svg ref="svgEl" class="tll" aria-hidden="true" focusable="false">
-    <path v-for="p in paths" :key="p.key" class="tll__link" :d="p.d" />
+  <svg ref="svgEl" class="tll" :class="{ 'tll--focus': focusId }" aria-hidden="true" focusable="false">
+    <path v-for="p in paths" :key="p.key" class="tll__link" :class="{ 'tll__link--focus': p.focus }" :d="p.d" />
   </svg>
 </template>
 
@@ -89,4 +94,8 @@ watch(() => [props.links, props.draggingId], refresh, { flush: 'post' })
 /* Under the lanes, so an event's bar covers a link that reaches it and its name sits on top of the line. */
 .tll { position: absolute; top: 0; left: 0; z-index: -1; overflow: hidden; pointer-events: none; }
 .tll__link { fill: none; stroke: var(--accent); stroke-width: 1.5px; }
+/* With a linked event selected, its links go over the events, under the axis, and the other links fade. */
+.tll--focus { z-index: 2; }
+.tll--focus .tll__link:not(.tll__link--focus) { opacity: 0.25; }
+.tll__link--focus { stroke-width: 2px; }
 </style>
