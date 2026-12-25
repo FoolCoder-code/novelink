@@ -148,11 +148,12 @@ function fieldClass(field: EventField) {
  */
 type Tab = 'data' | 'links' | 'time'
 const tab = ref<Tab>('data')
-const tabs = computed(() => [
-  { id: 'data' as const, label: label('資料', 'Data') },
-  { id: 'links' as const, label: label('連結', 'Links'), disabledReason: props.mode === 'create' ? label('建立事件後才能連結', 'Create the event first to link it') : undefined },
-  { id: 'time' as const, label: label('時間', 'Time') },
-])
+const tabs = computed(() => {
+  const links = { id: 'links' as const, label: label('連結', 'Links'), disabledReason: props.mode === 'create' ? label('建立事件後才能連結', 'Create the event first to link it') : undefined }
+  // The summary holds the time too, so links, which can grow without end, get the only other tab.
+  if (design.value === 'summary') return [{ id: 'data' as const, label: label('摘要', 'Summary') }, links]
+  return [{ id: 'data' as const, label: label('資料', 'Data') }, links, { id: 'time' as const, label: label('時間', 'Time') }]
+})
 watch(
   () => props.mode,
   (mode) => {
@@ -165,7 +166,7 @@ watch(
   () => props.invalidField,
   (field) => {
     if (field === 'start' || field === 'end') {
-      tab.value = 'time'
+      tab.value = design.value === 'tabs' ? 'time' : 'data'
       timeOpen.value = true
     }
     else if (field === 'title' || field === 'laneId') tab.value = 'data'
@@ -180,21 +181,23 @@ type PanelDesign = 'tabs' | 'page' | 'summary'
 const DESIGN_KEY = 'timelinePanelDesignV1'
 const DESIGNS: readonly PanelDesign[] = ['tabs', 'page', 'summary']
 const stored = localStorage.getItem(DESIGN_KEY) as PanelDesign | null
-const design = ref<PanelDesign>(stored && DESIGNS.includes(stored) ? stored : import.meta.env.MODE === 'test' ? 'tabs' : 'page')
-watch(design, (value) => localStorage.setItem(DESIGN_KEY, value))
+const design = ref<PanelDesign>(stored && DESIGNS.includes(stored) ? stored : import.meta.env.MODE === 'test' ? 'tabs' : 'summary')
+watch(design, (value) => {
+  localStorage.setItem(DESIGN_KEY, value)
+  if (value === 'summary' && tab.value === 'time') tab.value = 'data'
+})
 const showDesignSwitch = import.meta.env.DEV && import.meta.env.MODE !== 'test'
 const designChoices = computed(() => [
   { value: 'tabs' as const, label: label('現行', 'Current') },
   { value: 'page' as const, label: label('A 單頁', 'A page') },
   { value: 'summary' as const, label: label('B 摘要', 'B summary') },
 ])
-/** In A the date editor opens under the time; elsewhere it has its own tab. */
-const timeOpen = ref(false)
-const showDates = computed(() => (design.value === 'page' ? timeOpen.value : tab.value === 'time'))
+/** In A and B the date editor opens under the time bar; in the current design it has its own tab. */
+const timeOpen = ref(true)
+const showDates = computed(() => (design.value === 'tabs' ? tab.value === 'time' : onData.value && timeOpen.value))
 const onData = computed(() => design.value === 'page' || tab.value === 'data')
 function openTime() {
-  if (design.value === 'page') timeOpen.value = !timeOpen.value
-  else tab.value = 'time'
+  timeOpen.value = !timeOpen.value
 }
 const spanKind = computed(() => (!toDate(props.draft.start) ? 'none' : toDate(props.draft.end) ? 'range' : 'point'))
 const spanText = computed(() => (spanKind.value === 'range' ? elapsedShown.value : spanKind.value === 'point' ? label('時間點', 'A point in time') : label('還沒有開始時間', 'No start yet')))
@@ -362,7 +365,7 @@ const elapsedShown = computed(() => {
       type="button"
       class="tef__span"
       :class="[`tef__span--${spanKind}`, { 'tef__span--error': invalid('start') || invalid('end') }]"
-      :aria-expanded="design === 'page' ? timeOpen : undefined"
+      :aria-expanded="timeOpen"
       @click="openTime"
     >
       <span class="tef__bar" aria-hidden="true">
@@ -371,11 +374,10 @@ const elapsedShown = computed(() => {
         <span v-if="spanKind === 'range'" class="tef__date">{{ shownDate(draft.end) }}</span>
       </span>
       <span class="tef__span-meta">
-        <span>{{ spanText }}</span>
+        <span>{{ timeOpen && spanKind === 'range' ? '' : spanText }}</span>
         <span class="tef__span-open">
-          {{ design === 'page' ? (timeOpen ? label('收起', 'Close') : label('編輯時間', 'Edit time')) : label('時間', 'Time') }}
-          <ChevronRight v-if="design === 'summary'" :size="14" aria-hidden="true" />
-          <ChevronDown v-else :size="14" aria-hidden="true" :class="{ 'tef__chev--open': timeOpen }" />
+          {{ timeOpen ? label('收起', 'Close') : label('編輯時間', 'Edit time') }}
+          <ChevronDown :size="14" aria-hidden="true" :class="{ 'tef__chev--open': timeOpen }" />
         </span>
       </span>
     </button>

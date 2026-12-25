@@ -443,14 +443,16 @@ describe('TimelineView create flow', () => {
     expect(inspector().find('.tef__foot').exists()).toBe(false)
   })
 
-  it('docks one live half disc for an open event, and draws no inline wheel in the panel', async () => {
+  it('docks a live half disc for each side of an open event, and draws no inline wheel in the panel', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1')]
     const { wrapper } = await mountView()
     await wrapper.find('.tlv__ev').trigger('click')
     await flushPromises()
     await openTimeTab()
-    expect(document.querySelectorAll('svg.mw.is-docked')).toHaveLength(1)
-    expect(document.querySelector('svg.mw.is-docked')!.classList).not.toContain('is-off')
+    const discs = [...document.querySelectorAll('svg.mw.is-docked')]
+    expect(discs.map((d) => d.getAttribute('aria-label'))).toEqual(['開始月份 Start month', '結束月份 End month'])
+    // The event has no end yet, so only the start's disc can turn.
+    expect(discs.map((d) => d.classList.contains('is-off'))).toEqual([false, true])
     expect(inspector().find('.tef svg.mw').exists()).toBe(false)
   })
 
@@ -520,9 +522,10 @@ function clickSlice(wheel: Element, offset: number, slices: number) {
 }
 
 /** The month wheel of a side. A docked wheel is teleported out of the picker, so the active side looks on the page root. */
-function wheelOf(picker: DOMWrapper<Element>): Element {
-  // Earlier tests may leave their discs mounted, so the newest docked disc is the last one.
-  return picker.find('svg.mw').exists() ? picker.get('svg.mw').element : [...document.querySelectorAll('svg.mw.is-docked')].at(-1)!
+function wheelOf(picker: DOMWrapper<Element>, side: 0 | 1): Element {
+  // Each side docks its own disc. Earlier tests may leave theirs mounted, so the newest one of the side is the last.
+  const name = side === 0 ? '開始' : '結束'
+  return picker.find('svg.mw').exists() ? picker.get('svg.mw').element : [...document.querySelectorAll(`svg.mw.is-docked[aria-label^="${name}"]`)].at(-1)!
 }
 
 /** Sets one part of one side of the form's picker, as a user does: a typed year, then the wheel or a ruler by keyboard. */
@@ -530,7 +533,7 @@ async function setPart(side: 0 | 1, part: (typeof PART_ORDER)[number], text: num
   const value = Number(text)
   await openTimeTab()
   const picker = inspector().findAll('.vdr__side')[side]
-  // Both sides show, one above the other; the side in use keeps the docked wheel.
+  // Both sides show, one above the other, each with its own docked wheel.
   await picker.trigger('pointerdown')
   if (part === 'year') {
     const year = picker.get('input')
@@ -539,7 +542,7 @@ async function setPart(side: 0 | 1, part: (typeof PART_ORDER)[number], text: num
   } else if (part === 'month') {
     // A month beyond the visible five-back, six-forward window is reached in two clicks.
     for (let guard = 0; guard < 3; guard++) {
-      const wheel = wheelOf(picker)
+      const wheel = wheelOf(picker, side)
       const current = Number(wheel.querySelector('[aria-checked="true"]')!.getAttribute('aria-label')!.replace('月', '')) - 1
       const d = stepsBetween(current, value - 1, monthCount)
       if (d === 0) break

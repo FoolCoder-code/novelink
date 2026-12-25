@@ -21,6 +21,10 @@ const props = defineProps<{
   locked?: boolean
   /** Element whose right edge the half disc docks to. Without it the wheel is drawn in place, whole. */
   dockTo?: HTMLElement | null
+  /** Docked: the element whose visible middle the disc centres on. Unset docks it at the target's bottom. */
+  dockRow?: HTMLElement | null
+  /** The wheel's name, when two wheels show at once. */
+  name?: string
 }>()
 
 const emit = defineEmits<{ 'update:modelValue': [value: number] }>()
@@ -104,23 +108,49 @@ function onWheel(e: WheelEvent) {
 }
 
 const anchor = ref<DOMRect | null>(null)
+const row = ref<DOMRect | null>(null)
+/** The box the row scrolls in, which may cut it off above the target's own edges. */
+const box = ref<DOMRect | null>(null)
 let observer: ResizeObserver | undefined
+
+function scroller(el: HTMLElement): HTMLElement | null {
+  for (let up = el.parentElement; up; up = up.parentElement) {
+    const overflow = getComputedStyle(up).overflowY
+    if (overflow === 'auto' || overflow === 'scroll') return up
+  }
+  return null
+}
 
 function measure() {
   anchor.value = props.dockTo?.getBoundingClientRect() ?? null
+  row.value = props.dockRow?.getBoundingClientRect() ?? null
+  box.value = (props.dockRow && scroller(props.dockRow)?.getBoundingClientRect()) || null
 }
 
-/** Docked, the disc's centre sits on the target's left edge, at its bottom. Only the left half shows. */
-const dockStyle = computed(() =>
-  props.dockTo && anchor.value ? { left: `${anchor.value.left - CENTRE}px`, top: `${anchor.value.bottom - 2 * CENTRE}px` } : undefined,
-)
+/**
+ * Docked, the disc's centre sits on the target's left edge. Only the left half shows. With a row, the centre is the
+ * middle of the part of the row inside the target, and the disc hides while the row is scrolled out of it.
+ */
+const dockStyle = computed(() => {
+  const dock = anchor.value
+  if (!props.dockTo || !dock) return undefined
+  const left = `${dock.left - CENTRE}px`
+  const r = row.value
+  if (!props.dockRow || !r) return { left, top: `${dock.bottom - 2 * CENTRE}px` }
+  const top = Math.max(r.top, dock.top, box.value?.top ?? -Infinity)
+  const bottom = Math.min(r.bottom, dock.bottom, box.value?.bottom ?? Infinity)
+  if (bottom <= top) return { left, top: `${r.top}px`, visibility: 'hidden' as const }
+  return { left, top: `${(top + bottom) / 2 - CENTRE}px` }
+})
 
 watch(
-  () => props.dockTo,
-  (el) => {
+  () => [props.dockTo, props.dockRow] as const,
+  (els) => {
     observer?.disconnect()
     measure()
-    if (el && typeof ResizeObserver !== 'undefined') {
+    if (typeof ResizeObserver === 'undefined') return
+    for (const el of els) {
+      if (!el) continue
       observer ??= new ResizeObserver(measure)
       observer.observe(el)
     }
@@ -132,6 +162,8 @@ onMounted(() => {
   dial.value!.addEventListener('wheel', onWheel, { passive: false })
   window.addEventListener('resize', measure)
   window.addEventListener('scroll', measure, true)
+  // The row settles once the panel around it has laid out.
+  requestAnimationFrame(measure)
 })
 
 onBeforeUnmount(() => {
@@ -151,7 +183,7 @@ onBeforeUnmount(() => {
       :style="dockStyle"
       viewBox="0 0 220 220"
       role="radiogroup"
-      :aria-label="label('月', 'Month')"
+      :aria-label="name ?? label('月', 'Month')"
       :aria-disabled="off"
       @click="onClick"
     >

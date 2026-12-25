@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue'
+import { computed, reactive, ref, useId } from 'vue'
 import type { Ruleset } from '@/db/calendar'
 import type { DateRangeValue } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
@@ -28,7 +28,7 @@ const props = defineProps<{
   single?: boolean
   /** Element the active side's month wheel docks to. Unset draws both wheels in place. */
   dockTo?: HTMLElement | null
-  /** Start above end, no tabs, the `between` slot between them. The side last used keeps the docked wheel. */
+  /** Start above end, no tabs, the `between` slot between them. Each side docks its own wheel beside it. */
   stacked?: boolean
 }>()
 
@@ -37,6 +37,8 @@ const label = useLabel()
 const toast = useToastStore()
 const uid = useId()
 const active = ref<Side>('start')
+/** The side blocks, which their docked wheels centre on when stacked. */
+const sideEls = reactive<Partial<Record<Side, HTMLElement>>>({})
 const shownSides = computed(() => (props.single ? SIDES.slice(0, 1) : SIDES))
 
 const start = computed(() => dateDraft(props.modelValue.start))
@@ -142,6 +144,7 @@ const SIDES: { which: Side; zh: string; en: string }[] = [
     <template v-for="side in shownSides" :key="side.which">
     <div
       :id="`${uid}-${side.which}-panel`"
+      :ref="(el) => { if (el) sideEls[side.which] = el as HTMLElement }"
       v-show="stacked || active === side.which"
       :role="single || stacked ? 'group' : 'tabpanel'"
       class="vdr__side"
@@ -162,12 +165,14 @@ const SIDES: { which: Side; zh: string; en: string }[] = [
       />
       <div class="vdr__dials">
         <MonthWheel
-          v-if="!dockTo || active === side.which"
+          v-if="!dockTo || stacked || active === side.which"
           :months="ruleset.months"
           :model-value="date(side.which).month === null ? null : monthIndex(date(side.which).month)"
           :disabled="partsOff(side.which)"
           :locked="locked"
           :dock-to="dockTo"
+          :dock-row="stacked ? sideEls[side.which] : null"
+          :name="stacked && dockTo ? label(`${side.zh}月份`, `${side.en} month`) : undefined"
           @update:model-value="pick(side.which, { month: $event + 1 })"
         />
         <div class="vdr__rules">

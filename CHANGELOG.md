@@ -20,6 +20,7 @@
 
 ### Changed
 
+- **Month wheels.** The event panel docks a month wheel beside the start and another beside the end, each centred on its own dates and hidden while they are scrolled out of view, instead of one wheel for the side last used.
 - **Link sides.** Each link in the Links tab names both sides, as in "this start · their end", since a link has no direction.
 - **Thin ranges.** The triangle under a thin range is now its own design in Global settings → Timeline → Event look; the default design draws none.
 

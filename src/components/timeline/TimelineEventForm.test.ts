@@ -1,5 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EffectiveRuleset } from '@/api/calendar'
 import TimelineEventForm from './TimelineEventForm.vue'
@@ -389,7 +389,7 @@ describe('TimelineEventForm panel layout', () => {
   }
 
   /** The half disc docked to the panel. Teleported, so it is looked up on the page root. */
-  const docked = () => document.querySelector('svg.mw.is-docked') as SVGSVGElement
+  const docked = () => document.querySelector('svg.mw.is-docked[aria-label^="開始"]') as SVGSVGElement
 
   /** Clicks the disc's slice `offset` steps from the 9 o'clock position, as MonthWheel's own tests do. */
   function clickDial(svg: SVGSVGElement, offset: number, slices = 12) {
@@ -411,9 +411,9 @@ describe('TimelineEventForm panel layout', () => {
     expect(document.querySelectorAll('svg.mw.is-docked')).toHaveLength(0)
   })
 
-  it.each(modes)('docks one half disc to the panel and draws no inline wheel in %s mode', async (mode) => {
+  it.each(modes)('docks a half disc for each side to the panel and draws no inline wheel in %s mode', async (mode) => {
     const wrapper = await mountPanel(mode)
-    expect(document.querySelectorAll('svg.mw.is-docked')).toHaveLength(1)
+    expect(document.querySelectorAll('svg.mw.is-docked')).toHaveLength(2)
     expect(wrapper.find('svg.mw').exists()).toBe(false)
   })
 
@@ -437,5 +437,36 @@ describe('TimelineEventForm panel layout', () => {
     expect(draft.start.month).toBe(1)
     await openTab(wrapper, '資料')
     expect(wrapper.findAll('[role="tab"]')[0].attributes('aria-selected')).toBe('true')
+  })
+})
+
+describe('TimelineEventForm summary design', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    useCalendarStore().rulesets = [gregorian, moon]
+    localStorage.setItem('timelinePanelDesignV1', 'summary')
+  })
+
+  afterEach(() => {
+    localStorage.removeItem('timelinePanelDesignV1')
+  })
+
+  it('has a Summary and a Links tab, and edits the time on the summary', async () => {
+    const wrapper = mountForm('edit', emptyDraft())
+    await flushPromises()
+    expect(wrapper.findAll('[role="tab"]').map((t) => t.text())).toEqual(['摘要 Summary', '連結 Links'])
+    expect(wrapper.find('.tef__name').exists()).toBe(true)
+    expect(wrapper.findAll('.vdr__side')).toHaveLength(2)
+  })
+
+  it('folds the date editor under the time bar and opens it again', async () => {
+    const wrapper = mountForm('edit', emptyDraft())
+    await flushPromises()
+    const bar = wrapper.get('.tef__span')
+    await bar.trigger('click')
+    expect(bar.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('.vdr').exists()).toBe(false)
+    await bar.trigger('click')
+    expect(wrapper.find('.vdr').exists()).toBe(true)
   })
 })
