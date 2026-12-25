@@ -839,7 +839,7 @@ describe('TimelineBlock', () => {
       const group = wrapper.find('.tlv__group')
       expect(group.classes()).toContain('tlv__group--beam')
       expect(group.find('.tlv__beam').exists()).toBe(true)
-      expect(group.find('.tlv__count').text()).toContain('5 個事件')
+      expect(group.find('.tlv__group-count').text()).toContain('5 個事件')
       expect(wrapper.findAll('.tlv__ev')).toHaveLength(0)
       wrapper.unmount()
     })
