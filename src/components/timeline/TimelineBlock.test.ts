@@ -870,6 +870,18 @@ describe('TimelineBlock', () => {
       useTimelineLayoutStore().grouping = 'beam'
     })
 
+    it('takes a press on the group as its own, so it never starts a new event on the track', async () => {
+      const wrapper = mountBlock({ events: shortRun(5), scale: 'year' })
+      const group = wrapper.find('.tlv__group')
+      group.element.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 10 }))
+      group.element.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, button: 0, clientX: 10 }))
+      await group.trigger('click')
+      await nextTick()
+      expect(wrapper.emitted('create')).toBeUndefined()
+      expect(wrapper.emitted('update:scale')![0]).toEqual(['day'])
+      wrapper.unmount()
+    })
+
     it('zooms in to the scale of its events, from its first one, on a click', async () => {
       const wrapper = mountBlock({ events: shortRun(5), scale: 'year' })
       await wrapper.find('.tlv__group').trigger('click')
