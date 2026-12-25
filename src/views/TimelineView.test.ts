@@ -847,6 +847,22 @@ describe('TimelineView scales, views and lanes', () => {
     expect(sides.map((input) => (input.element as HTMLInputElement).value)).toEqual(['416', '416'])
   })
 
+  it('makes a click at the hour scale last that hour, since an hour end is an instant', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1')]
+    const { wrapper } = await mountView()
+    await wrapper.findAll('.tlv__scale-btn').find((b) => b.text().startsWith('時'))!.trigger('click')
+    await flushPromises()
+    stubTracks()
+    const track = wrapper.find('[data-lane-key="l1"]')
+    await fire(track, 'pointerdown', 240)
+    await fire(track, 'pointerup', 240)
+    await flushPromises()
+    const [start, end] = inspector().findAll('.tef__when dd').map((dd) => dd.text())
+    const hour = (text: string) => Number(text.match(/(\d\d):00$/)![1])
+    expect(end).not.toBe(start)
+    expect(hour(end!)).toBe((hour(start!) + 1) % 24)
+  })
+
   it('shows a ghost while dragging and creates a range from the snapped span', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1')]
     const { wrapper } = await mountView()

@@ -479,8 +479,7 @@ async function revertField(field: EventField) {
 function createAt(start: EventDate, end: EventDate | null, laneId: string | null, unit: Scale, rulesetId: string) {
   const next = emptyDraft(laneId, rulesetId)
   next.start = { ...start }
-  // A click makes an event of one unit: it ends where it starts, and the stored end includes that whole unit.
-  next.end = { ...(end ?? start) }
+  next.end = end ? { ...end } : emptyDraft().start
   next.precision = precisionOf(unit)
   startCreate(next)
 }
