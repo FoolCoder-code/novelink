@@ -154,7 +154,25 @@ const OTHER_SLOTS: Record<string, Omit<Slot, 'typeId' | 'sort'>[]> = {
       '{"choices":[{"id":"merchant","label":"商會"},{"id":"guild","label":"公會"},{"id":"state","label":"官署"}]}',
     ),
   ],
-  't-event': [slotSeed('s-ev-desc', '簡介', 'LONG_TEXT', false, false, null)],
+  // The event type: its time, the one system slot, then fields an author added.
+  't-event': [
+    { ...slotSeed('s-ev-when', '時間', 'DATE_RANGE', false, false, null), systemKey: 'when', system: true },
+    slotSeed('s-ev-people', '參與者', 'RELATION', false, false, '{"targetTypeId":null,"multiple":true}'),
+    slotSeed('s-ev-place', '地點', 'RELATION', false, false, '{"targetTypeId":null,"multiple":false}'),
+    slotSeed('s-ev-desc', '簡介', 'LONG_TEXT', false, false, null),
+  ],
+}
+
+/** An event entry's values, read from the event itself, so the entry page shows what the timeline last saved. */
+export function eventValues(event: EventEntry, scope: WorldScope): EffectiveValue[] {
+  const source: ValueSource = scope === 'group' || event.source === 'own' ? 'own' : 'group'
+  const rows: [string, unknown][] = [
+    ['s-ev-when', event.when],
+    ['s-ev-people', event.participants],
+    ['s-ev-place', event.place],
+    ['s-ev-desc', event.description],
+  ]
+  return rows.filter(([, value]) => value !== null).map(([slotId, value]) => ({ slotId, valueJson: JSON.stringify(value), source }))
 }
 
 function slotSeed(

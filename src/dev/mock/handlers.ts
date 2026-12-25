@@ -1,4 +1,4 @@
-import type { EntryMovePreview } from '@/api/world'
+import type { EffectiveValue, EntryMovePreview } from '@/api/world'
 import type { Shape } from '@/db/entityVisual'
 import type { Event, EventDate, EventInput, Lane, Relation, RelationEnds } from '@/api/timeline'
 import type { Appearance, FirstAppearance, ManuscriptNode, WordCounts } from '@/api/manuscript'
@@ -12,7 +12,7 @@ import type { ScanReport, SettingEntry } from '@/api/registry'
 import type { IdRef, IdResolution, Resolution } from '@/api/mention'
 import type { EffectiveEntry, EntryType, Slot, TypeHealth } from '@/api/world'
 import { validateDatetime, type DateTimeParts, type Ruleset } from '@/db/calendar'
-import { buildSampleWorld, sceneOrder, type SampleWorld } from './fixtures'
+import { buildSampleWorld, eventValues, sceneOrder, type SampleWorld } from './fixtures'
 import { overlayOf, viewOf, withOverlayReads } from './overlay'
 import { entryRelationsInherit, entryRelationsInherited, entryRelationsRestore, entryRelationsRestorePreview, relationAliasAdd, relationAliasDelete, relationAliasRename, relationDelete, relationSetAliasesEnabled } from './inherit'
 import { entryNameOverrideClear, entryNameOverrideSet, eventOverridesApply } from './overrides'
@@ -261,6 +261,12 @@ function eventFromInput(id: string, input: EventInput, stored?: Event): Event {
   return { ...kept, id, ...input, rulesetId: input.rulesetId ?? stored?.rulesetId ?? null, ...filledSpan(input), createdAt: now, updatedAt: now }
 }
 
+/** An event entry's values come from the event; any other entry's from the sample values. */
+function valuesOf(world: SampleWorld, entryId: string): EffectiveValue[] {
+  const event = world.eventEntries.find((candidate) => candidate.id === entryId)
+  return event ? eventValues(event, world.scope) : (world.valuesByEntry[entryId] ?? [])
+}
+
 function laneFrom(id: string, name: string, sort: number, shape: Shape, color: string | null, rulesetId: string): Lane {
   return { id, name, sort, shape, color, origin: 'own', rulesetId }
 }
@@ -408,7 +414,7 @@ const BASE_HANDLERS: Record<string, Handler> = {
     const entry = requireEntry(world, arg<string>(args, 'entryId'))
     return {
       entry,
-      values: world.valuesByEntry[entry.id] ?? [],
+      values: valuesOf(world, entry.id),
       aliases: world.aliasesByEntry[entry.id] ?? [],
       moved: [],
       blocked: [],
@@ -454,7 +460,7 @@ const BASE_HANDLERS: Record<string, Handler> = {
     warning: null,
   }),
   entry_aliases: (args, world) => world.aliasesByEntry[arg<string>(args, 'entryId')] ?? [],
-  entry_values: (args, world) => world.valuesByEntry[arg<string>(args, 'entryId')] ?? [],
+  entry_values: (args, world) => valuesOf(world, arg<string>(args, 'entryId')),
   entry_value_set: () => undefined,
   entry_value_clear: () => undefined,
   entry_overrides: (args, world) => world.overridesByEntry[arg<string>(args, 'entryId')] ?? [],
