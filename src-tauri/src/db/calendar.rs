@@ -452,10 +452,14 @@ fn check_units(what: &str, value: i64) -> Result<()> {
 /// Names are unique across the built-in, the group's and the project's rulesets. `except` is the id being renamed.
 fn ensure_name_free(conn: &Connection, name: &str, except: Option<&str>) -> Result<()> {
     let mut taken = vec![(GREGORIAN_ID.to_string(), GREGORIAN_NAME.to_string())];
-    taken.extend(GREGORIAN_SHOWN.iter().map(|shown| (GREGORIAN_ID.to_string(), shown.to_string())));
     taken.extend(names_in(conn, "main")?);
     if group_available(conn)? {
         taken.extend(names_in(conn, "grp")?);
+    }
+    // A calendar named so before the names were reserved keeps its name through later edits; no other may take it.
+    let keeps = except.is_some_and(|id| taken.iter().any(|(own, own_name)| own == id && own_name == name));
+    if !keeps {
+        taken.extend(GREGORIAN_SHOWN.iter().map(|shown| (GREGORIAN_ID.to_string(), shown.to_string())));
     }
     let clash = taken
         .iter()
@@ -695,6 +699,17 @@ mod tests {
         invalid(create_ruleset(&conn, &input("公曆 Gregorian", vec![month("a", 1)])));
         invalid(create_ruleset(&conn, &input("公曆", vec![month("a", 1)])));
         invalid(create_ruleset(&conn, &input("Gregorian", vec![month("a", 1)])));
+    }
+
+    #[test]
+    fn a_calendar_already_named_like_gregorian_keeps_its_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
+        let old = create_ruleset(&conn, &input("Old", vec![month("a", 1)])).unwrap().id;
+        conn.execute("UPDATE calendar_rulesets SET name = '公曆' WHERE id = ?1", [&old]).unwrap();
+        update_ruleset(&conn, &old, &input("公曆", vec![month("a", 2)])).unwrap();
+        let other = create_ruleset(&conn, &input("Other", vec![month("a", 1)])).unwrap().id;
+        invalid(update_ruleset(&conn, &other, &input("Gregorian", vec![month("a", 1)])));
     }
 
     #[test]
