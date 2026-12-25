@@ -39,8 +39,9 @@ const sideChoices = computed(() => [
   { value: 'end' as const, label: label('結束', 'End') },
 ])
 const SIDE_WORDS = { start: ['開始', 'start'], end: ['結束', 'end'] } as const
+/** Both sides named, since a link has no direction: "this start · their end". */
 const shortSides = (mine: EventSide, theirs: EventSide) =>
-  label(`${SIDE_WORDS[mine][0]} · ${SIDE_WORDS[theirs][0]}`, `${SIDE_WORDS[mine][1]} · ${SIDE_WORDS[theirs][1]}`)
+  label(`本事件${SIDE_WORDS[mine][0]} · 對方${SIDE_WORDS[theirs][0]}`, `this ${SIDE_WORDS[mine][1]} · their ${SIDE_WORDS[theirs][1]}`)
 /** One phrase per row: "this event's start · target's end". */
 const sidesText = (mine: EventSide, theirs: EventSide) =>
   label(`本事件的${SIDE_WORDS[mine][0]} · 對象的${SIDE_WORDS[theirs][0]}`, `this event's ${SIDE_WORDS[mine][1]} · target's ${SIDE_WORDS[theirs][1]}`)

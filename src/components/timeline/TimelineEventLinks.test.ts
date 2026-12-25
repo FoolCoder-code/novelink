@@ -54,7 +54,7 @@ describe('TimelineEventLinks', () => {
   it('lists the links of the selected event with their sides', () => {
     const wrapper = mountLinks()
     expect(wrapper.find('.nl-item__name').text()).toBe('Storm')
-    expect(wrapper.find('.nl-item__end').text()).toBe('開始 · 結束 start · end')
+    expect(wrapper.find('.nl-item__end').text()).toBe('本事件開始 · 對方結束 this start · their end')
   })
 
   it('offers only the four events nearest in time, nearest first', () => {

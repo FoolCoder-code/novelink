@@ -721,6 +721,7 @@ onBeforeUnmount(() => {
           :dock-to="panel"
           :dirty="isDirty"
           :place="place"
+          :link-count="selected ? links.links.filter((l) => l.aEntryId === selected!.event.id || l.bEntryId === selected!.event.id).length : 0"
           @submit="submit"
           @cancel="cancel"
           @delete="removeSelected"

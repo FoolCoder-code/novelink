@@ -20,6 +20,7 @@
 
 ### Changed
 
+- **Link sides.** Each link in the Links tab names both sides, as in "this start · their end", since a link has no direction.
 - **Thin ranges.** The triangle under a thin range is now its own design in Global settings → Timeline → Event look; the default design draws none.
 
 ## v0.1.2

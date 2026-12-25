@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useId, watch } from 'vue'
+import { ChevronDown, ChevronRight } from 'lucide-vue-next'
 import type { Lane } from '@/api/timeline'
 import VisualDateRange from '@/components/datepicker/VisualDateRange.vue'
 import SideTabs from '@/components/SideTabs.vue'
@@ -35,6 +36,8 @@ const props = defineProps<{
   dirty?: boolean
   /** The entry of the event's place, opened from the foot of the panel. */
   place?: { name: string; path: string } | null
+  /** How many links the event has, for the summary design's Links row. */
+  linkCount?: number
 }>()
 
 const emit = defineEmits<{
@@ -161,10 +164,40 @@ watch(
 watch(
   () => props.invalidField,
   (field) => {
-    if (field === 'start' || field === 'end') tab.value = 'time'
+    if (field === 'start' || field === 'end') {
+      tab.value = 'time'
+      timeOpen.value = true
+    }
     else if (field === 'title' || field === 'laneId') tab.value = 'data'
   },
 )
+
+/**
+ * shortcut: a prototype switch between the current tabs, A (one page, no tabs) and B (tabs under a summary), kept
+ * in localStorage and shown only in a dev build. Drop it once the author picks one.
+ */
+type PanelDesign = 'tabs' | 'page' | 'summary'
+const DESIGN_KEY = 'timelinePanelDesignV1'
+const DESIGNS: readonly PanelDesign[] = ['tabs', 'page', 'summary']
+const stored = localStorage.getItem(DESIGN_KEY) as PanelDesign | null
+const design = ref<PanelDesign>(stored && DESIGNS.includes(stored) ? stored : import.meta.env.MODE === 'test' ? 'tabs' : 'page')
+watch(design, (value) => localStorage.setItem(DESIGN_KEY, value))
+const showDesignSwitch = import.meta.env.DEV && import.meta.env.MODE !== 'test'
+const designChoices = computed(() => [
+  { value: 'tabs' as const, label: label('現行', 'Current') },
+  { value: 'page' as const, label: label('A 單頁', 'A page') },
+  { value: 'summary' as const, label: label('B 摘要', 'B summary') },
+])
+/** In A the date editor opens under the time; elsewhere it has its own tab. */
+const timeOpen = ref(false)
+const showDates = computed(() => (design.value === 'page' ? timeOpen.value : tab.value === 'time'))
+const onData = computed(() => design.value === 'page' || tab.value === 'data')
+function openTime() {
+  if (design.value === 'page') timeOpen.value = !timeOpen.value
+  else tab.value = 'time'
+}
+const spanKind = computed(() => (!toDate(props.draft.start) ? 'none' : toDate(props.draft.end) ? 'range' : 'point'))
+const spanText = computed(() => (spanKind.value === 'range' ? elapsedShown.value : spanKind.value === 'point' ? label('時間點', 'A point in time') : label('還沒有開始時間', 'No start yet')))
 
 function shownDate(parts: DateDraft): string {
   const date = cut(parts)
@@ -183,7 +216,7 @@ const elapsedShown = computed(() => {
 
 <template>
   <form class="tef" novalidate @submit.prevent="emit('submit')" @keydown.esc.prevent="emit('cancel')">
-    <header class="tef__head">
+    <header v-if="design === 'tabs'" class="tef__head">
       <OriginBadge v-if="inherited" origin="group" />
       <span class="tef__mode">{{ mode === 'create' ? label('新增事件', 'New event') : label('事件', 'Event') }}</span>
       <button v-if="mode !== 'create' && deletable" type="button" class="nl-btn nl-btn--sm nl-btn--ghost tef__delete" @click="emit('delete')">
@@ -191,7 +224,57 @@ const elapsedShown = computed(() => {
       </button>
     </header>
 
+    <!-- The event's name heads the panel, with its lane under it. -->
+    <header v-else class="tef__id">
+      <div class="tef__name-row">
+        <input
+          :id="`${uid}-title`"
+          class="tef__name"
+          type="text"
+          autofocus
+          :value="draft.title"
+          :placeholder="label('事件名稱', 'Event name')"
+          :aria-label="fieldName('title')"
+          :disabled="locked('title')"
+          :aria-invalid="invalid('title')"
+          @input="setTitle($event)"
+        />
+        <OriginBadge v-if="inherited" origin="group" />
+      </div>
+      <div class="tef__lane tef__lane--quiet">
+        <LaneMark v-if="draftLane" :lane="draftLane" />
+        <select
+          :id="`${uid}-lane`"
+          class="nl-input"
+          :value="draft.laneId ?? ''"
+          :aria-label="fieldName('laneId')"
+          :disabled="locked('laneId')"
+          @change="setLane($event)"
+        >
+          <option value="">{{ label('未分軌', 'No lane') }}</option>
+          <option v-for="lane in calendarLanes" :key="lane.id" :value="lane.id">{{ lane.name }}</option>
+        </select>
+      </div>
+      <div class="tef__override">
+        <button
+          v-if="inherited && !overridden.includes('title')"
+          type="button"
+          class="nl-btn nl-btn--xs nl-btn--ghost"
+          :aria-label="label('覆寫標題', 'Override title')"
+          @click="emit('override', 'title')"
+        >{{ label('覆寫', 'Override') }}</button>
+        <button
+          v-if="inherited && overridden.includes('title')"
+          type="button"
+          class="nl-btn nl-btn--xs nl-btn--ghost"
+          :aria-label="label('還原標題', 'Revert title')"
+          @click="emit('revert', 'title')"
+        >{{ label('還原', 'Revert') }}</button>
+      </div>
+    </header>
+
     <SideTabs
+      v-if="design !== 'page'"
       v-model="tab"
       :tabs="tabs"
       :label="label('事件面板分頁', 'Event panel tabs')"
@@ -199,8 +282,13 @@ const elapsedShown = computed(() => {
       :panel-id="`${uid}-panel`"
     />
 
-    <div :id="`${uid}-panel`" class="tef__panel" role="tabpanel" :aria-labelledby="`${uid}-tab-${tab}`">
-    <template v-if="tab === 'data'">
+    <div
+      :id="`${uid}-panel`"
+      class="tef__panel"
+      :role="design === 'page' ? undefined : 'tabpanel'"
+      :aria-labelledby="design === 'page' ? undefined : `${uid}-tab-${tab}`"
+    >
+    <template v-if="design === 'tabs' && tab === 'data'">
     <div class="nl-field" :class="fieldClass('title')">
       <label class="nl-label" :for="`${uid}-title`">{{ fieldName('title') }}</label>
       <input
@@ -263,9 +351,36 @@ const elapsedShown = computed(() => {
 
     </template>
 
-    <slot v-else-if="tab === 'links'" name="links" />
+    <div v-if="design !== 'tabs' && mode === 'create' && onData" class="nl-field">
+      <label class="nl-label" :for="`${uid}-calendar`">{{ label('曆法', 'Calendar') }}</label>
+      <CalendarSelect :id="`${uid}-calendar`" :model-value="draft.rulesetId" @update:model-value="setCalendar" />
+    </div>
 
-    <fieldset v-else class="tef__dates" :class="{ 'nl-field--error': invalid('start') || invalid('end') }">
+    <!-- The event's time drawn as the timeline draws it, its dates at its ends. A click opens the date editor. -->
+    <button
+      v-if="design !== 'tabs' && onData"
+      type="button"
+      class="tef__span"
+      :class="[`tef__span--${spanKind}`, { 'tef__span--error': invalid('start') || invalid('end') }]"
+      :aria-expanded="design === 'page' ? timeOpen : undefined"
+      @click="openTime"
+    >
+      <span class="tef__bar" aria-hidden="true">
+        <span v-if="spanKind === 'point'" class="tef__mark" />
+        <span class="tef__date">{{ spanKind === 'none' ? label('未排程', 'Unscheduled') : shownDate(draft.start) }}</span>
+        <span v-if="spanKind === 'range'" class="tef__date">{{ shownDate(draft.end) }}</span>
+      </span>
+      <span class="tef__span-meta">
+        <span>{{ spanText }}</span>
+        <span class="tef__span-open">
+          {{ design === 'page' ? (timeOpen ? label('收起', 'Close') : label('編輯時間', 'Edit time')) : label('時間', 'Time') }}
+          <ChevronRight v-if="design === 'summary'" :size="14" aria-hidden="true" />
+          <ChevronDown v-else :size="14" aria-hidden="true" :class="{ 'tef__chev--open': timeOpen }" />
+        </span>
+      </span>
+    </button>
+
+    <fieldset v-if="showDates" class="tef__dates" :class="{ 'nl-field--error': invalid('start') || invalid('end') }">
       <VisualDateRange
         v-if="ruleset"
         class="tef__range"
@@ -299,6 +414,29 @@ const elapsedShown = computed(() => {
         >{{ label('還原', 'Revert') }}</button>
       </div>
     </fieldset>
+
+    <RouterLink v-if="design !== 'tabs' && onData && place" class="tef__row" :to="place.path">
+      <span class="tef__row-key">{{ label('地點', 'Place') }}</span>
+      <span class="tef__row-value">{{ place.name }}</span>
+      <ChevronRight :size="14" aria-hidden="true" />
+    </RouterLink>
+
+    <button v-if="design === 'summary' && tab === 'data' && mode !== 'create'" type="button" class="tef__row" @click="tab = 'links'">
+      <span class="tef__row-key">{{ label('連結', 'Links') }}</span>
+      <span class="tef__row-value">{{ linkCount ? label(`${linkCount} 個`, `${linkCount}`) : label('尚無連結', 'None yet') }}</span>
+      <ChevronRight :size="14" aria-hidden="true" />
+    </button>
+
+    <slot v-if="design === 'page' ? mode !== 'create' : tab === 'links'" name="links" />
+    <section
+      v-if="design === 'page' && mode === 'create'"
+      class="tef__locked nl-locked"
+      aria-disabled="true"
+      inert
+    >
+      <h3 class="tef__locked-title">{{ label('連結', 'Links') }}</h3>
+      <p>{{ label('建立事件後才能連結', 'Create the event first to link it') }}</p>
+    </section>
     </div>
 
     <p v-if="mode === 'create'" class="tef__hint">{{ label('Enter 建立 · Esc 取消', 'Enter create · Esc cancel') }}</p>
@@ -310,10 +448,26 @@ const elapsedShown = computed(() => {
     </footer>
 
     <!-- Pinned under the tabs: the event's own entry, then the entry of its place. -->
-    <nav v-if="mode !== 'create' && (entryPath || place)" class="tef__goto" :aria-label="label('前往條目', 'Go to entries')">
+    <nav v-if="design === 'tabs' && mode !== 'create' && (entryPath || place)" class="tef__goto" :aria-label="label('前往條目', 'Go to entries')">
       <button v-if="entryPath" type="button" class="tef__link" @click="emit('entry')">{{ label('前往事件條目', 'Go to event entry') }}</button>
       <RouterLink v-if="place" class="tef__link" :to="place.path" :title="place.name">{{ label('前往事件地點條目', 'Go to event place entry') }}</RouterLink>
     </nav>
+    <div v-if="design !== 'tabs' && mode !== 'create' && (entryPath || deletable)" class="tef__actions">
+      <button v-if="entryPath" type="button" class="nl-btn nl-btn--sm nl-btn--ghost" @click="emit('entry')">{{ label('前往事件條目', 'Go to event entry') }}</button>
+      <button v-if="deletable" type="button" class="nl-btn nl-btn--sm nl-btn--ghost tef__remove" @click="emit('delete')">{{ label('刪除事件', 'Delete event') }}</button>
+    </div>
+
+    <div v-if="showDesignSwitch" class="nl-seg tef__dev" role="radiogroup" :aria-label="label('面板設計（開發用）', 'Panel design (dev only)')">
+      <button
+        v-for="c in designChoices"
+        :key="c.value"
+        type="button"
+        role="radio"
+        class="nl-seg__item"
+        :aria-checked="design === c.value"
+        @click="design = c.value"
+      >{{ c.label }}</button>
+    </div>
   </form>
 </template>
 
@@ -349,4 +503,50 @@ const elapsedShown = computed(() => {
 .tef__foot .nl-btn { min-width: 96px; }
 .tef__panel > .nl-field, .tef__dates .nl-field { width: 100%; }
 .tef .nl-input { width: 100%; box-sizing: border-box; }
+
+/* The name heads the panel: it reads as a heading and shows its field only on hover and focus. */
+.tef__id { display: grid; gap: var(--space-1); }
+.tef__name-row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.tef__name { flex: 1; min-width: 0; box-sizing: border-box; height: 36px; margin-left: -7px; padding: 0 6px; border: 1px solid transparent; border-radius: var(--radius-md); background: transparent; color: var(--ink); font: inherit; font-size: 18px; font-weight: 600; line-height: 26px; text-overflow: ellipsis; }
+.tef__name::placeholder { color: var(--ink-muted); font-weight: 500; }
+.tef__name:hover:not(:disabled) { border-color: var(--border); }
+.tef__name:focus-visible { border-color: var(--focus-ring); outline: 2px solid var(--focus-ring); outline-offset: 0; }
+.tef__name[aria-invalid='true'] { border-color: var(--danger); }
+.tef__name:disabled { color: var(--ink); }
+.tef__lane--quiet .nl-input { height: 28px; margin-left: -1px; padding-left: 6px; border-color: transparent; background-color: transparent; color: var(--ink-muted); font-size: 13px; }
+.tef__lane--quiet .nl-input:hover:not(:disabled) { border-color: var(--border); }
+
+/* The time, drawn as the timeline draws the event: a tinted bar with accent ends, or a point's mark. */
+.tef__span { display: grid; gap: 6px; width: 100%; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.tef__span:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-md); }
+.tef__bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); box-sizing: border-box; height: 28px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface-3); }
+.tef__span--range .tef__bar { border-left: 2px solid var(--accent); border-right: 2px solid var(--accent); background: var(--accent-tint); }
+.tef__span--point .tef__bar { justify-content: flex-start; }
+.tef__span--none .tef__bar { border-style: dashed; color: var(--ink-muted); }
+.tef__span--none .tef__date { font-family: inherit; font-size: 12px; }
+.tef__span--error .tef__bar { border-color: var(--danger); }
+.tef__span:hover .tef__bar { border-color: var(--ink); }
+.tef__span--range:hover .tef__bar { border-left-color: var(--accent); border-right-color: var(--accent); }
+.tef__mark { flex: none; width: 4px; height: 14px; border-radius: 1px; background: var(--accent); }
+.tef__date { font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tef__span-meta { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); color: var(--ink-muted); font-size: 12px; line-height: 16px; }
+.tef__span-open { display: inline-flex; align-items: center; gap: 2px; color: var(--ink); }
+.tef__chev--open { transform: rotate(180deg); }
+
+/* A summary row that opens what it names. */
+.tef__row { display: flex; align-items: center; gap: var(--space-3); min-height: 32px; padding: 0 var(--space-2); margin: 0 calc(-1 * var(--space-2)); border: 0; border-radius: var(--radius-md); background: none; color: var(--ink); font: inherit; font-size: 13px; text-align: left; text-decoration: none; cursor: pointer; }
+.tef__row:hover { background: var(--surface-0); }
+.tef__row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+.tef__row-key { flex: none; width: 3em; color: var(--ink-muted); font-size: 12px; }
+.tef__row-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tef__locked { display: grid; gap: var(--space-1); padding-top: var(--space-3); border-top: 1px solid var(--border); }
+.tef__locked-title { margin: 0; font-size: 13px; font-weight: 600; }
+.tef__locked p { margin: 0; font-size: 12px; }
+
+/* The entry and deleting are quiet actions at the foot, out of the heading. */
+.tef__actions { display: flex; flex: none; justify-content: space-between; gap: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--border); }
+.tef__remove { color: var(--ink-muted); }
+.tef__remove:hover { color: var(--danger); }
+.tef__dev { flex: none; align-self: center; }
+@media (prefers-reduced-motion: no-preference) { .tef__chev--open, .tef__span-open svg { transition: transform var(--dur-snap) var(--ease-out); } }
 </style>
