@@ -35,7 +35,8 @@ const props = defineProps<{
   /** The draft differs from the stored event, so Save and Cancel show. */
   dirty?: boolean
   /** The entry of the event's place, opened from the foot of the panel. */
-  place?: { name: string; path: string } | null
+  /** `field` is the place field's current name, which the author may have changed. */
+  place?: { name: string; path: string; field?: string | null } | null
 }>()
 
 const emit = defineEmits<{
@@ -426,7 +427,7 @@ const elapsedShown = computed(() => {
     </div>
 
     <RouterLink v-if="design !== 'tabs' && onData && place" class="tef__row" :to="place.path">
-      <span class="tef__row-key">{{ label('地點', 'Place') }}</span>
+      <span class="tef__row-key" :title="place.field ?? undefined">{{ place.field || label('地點', 'Place') }}</span>
       <span class="tef__row-value">{{ place.name }}</span>
       <ChevronRight :size="14" aria-hidden="true" />
     </RouterLink>
@@ -541,7 +542,7 @@ const elapsedShown = computed(() => {
 .tef__row { display: flex; align-items: center; gap: var(--space-3); min-height: 32px; padding: 0 var(--space-2); margin: 0 calc(-1 * var(--space-2)); border: 0; border-radius: var(--radius-md); background: none; color: var(--ink); font: inherit; font-size: 13px; text-align: left; text-decoration: none; cursor: pointer; }
 .tef__row:hover { background: var(--surface-0); }
 .tef__row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
-.tef__row-key { flex: none; width: 3em; color: var(--ink-muted); font-size: 12px; }
+.tef__row-key { flex: none; min-width: 3em; max-width: 7em; overflow: hidden; color: var(--ink-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .tef__row-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tef__locked { display: grid; gap: var(--space-1); padding-top: var(--space-3); border-top: 1px solid var(--border); }
 .tef__locked-title { margin: 0; font-size: 13px; font-weight: 600; }
