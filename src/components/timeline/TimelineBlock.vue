@@ -763,7 +763,8 @@ function keepsScale(flags: ModifierState): boolean {
 }
 
 function onTrackDown(event: PointerEvent, laneId: string | null) {
-  if (event.button !== 0 || laneIsGroup(laneId) || (event.target as HTMLElement).closest('.tlv__ev')) return
+  // A press on an event or a merged group is its own; only empty track starts a new event.
+  if (event.button !== 0 || laneIsGroup(laneId) || (event.target as HTMLElement).closest('.tlv__ev, .tlv__group')) return
   event.preventDefault()
   window.getSelection()?.removeAllRanges()
   const track = event.currentTarget as HTMLElement
@@ -1089,7 +1090,6 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
                 <span v-if="originOfItem(item.event)" class="tlv__origin"><TimelineOrigin :origin="originOfItem(item.event)!" /></span>
               </span>
               <span v-if="cardOf(item)" class="tlv__rail" aria-hidden="true" />
-              <span v-if="tagged(item)" class="tlv__sel" aria-hidden="true" />
               <span class="tlv__sr">
                 {{ item.nameHidden ? `${item.event.event.title} ` : '' }}
                 {{ item.event.event.start ? formatDate(item.event.event.start, item.event.event.precision) : '' }}
@@ -1329,9 +1329,8 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__tag .tlv__text { overflow: visible; }
 .tlv__ev--point .tlv__tag { left: calc(100% + 3px); }
 /* One outline around a selected event, its core and its tag together. */
-.tlv__ev--tagged[aria-pressed="true"] { outline: none; }
-.tlv__sel { display: none; position: absolute; top: -3px; bottom: -3px; left: -4px; width: calc(var(--extent) + 8px); box-sizing: border-box; border: 2px solid var(--focus-ring); border-radius: 8px; pointer-events: none; }
-.tlv__ev--tagged[aria-pressed="true"] .tlv__sel { display: block; }
+/* A selected event with its name beside it: the core and the tag each get the selection outline at their own edge. */
+.tlv__ev--tagged[aria-pressed="true"] .tlv__tag { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 /* The card design: a framed name card, the exact time a rail along its bottom. */
 .tlv__ev.tlv__ev--card { box-sizing: border-box; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface-3); }
 .tlv__rail { position: absolute; left: 0; bottom: 0; width: var(--rail); height: 4px; border-radius: 1px; background: var(--accent); pointer-events: none; }
