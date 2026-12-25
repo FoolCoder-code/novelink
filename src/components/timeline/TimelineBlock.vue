@@ -1092,7 +1092,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
             >
               <template v-if="timelineLayout.grouping === 'beam'">
                 <span class="tlv__beam" aria-hidden="true" />
-                <span class="tlv__tag tlv__count" aria-hidden="true">{{ g.text }}</span>
+                <span class="tlv__tag tlv__group-count" aria-hidden="true">{{ g.text }}</span>
               </template>
               <span v-else aria-hidden="true">{{ g.text }}</span>
             </button>
@@ -1319,11 +1319,11 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__group:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .tlv__group[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
 /* An I-beam from the run's first start to where its last event ends: a bar at each end, a line between. */
-.tlv__beam { position: absolute; inset: 5px 0; box-sizing: border-box; border-left: 2px solid var(--accent); border-right: 2px solid var(--accent); }
+/* A long, thin I: short ends, so the bar between them reads as the run's length. */
+.tlv__beam { position: absolute; inset: 10px 0; box-sizing: border-box; border-left: 2px solid var(--accent); border-right: 2px solid var(--accent); }
 .tlv__beam::after { content: ''; position: absolute; left: 0; right: 0; top: calc(50% - 1px); height: 2px; background: var(--accent); }
-.tlv__count { font-weight: 600; }
 /* A count chip from the run's first start, at least as wide as the run. */
-.tlv__group--chip { box-sizing: border-box; padding: 0 10px; border: 1px solid var(--accent); border-radius: 14px; background: var(--accent-tint); font-size: 12px; font-weight: 600; line-height: 26px; white-space: nowrap; }
+.tlv__group--chip { box-sizing: border-box; padding: 0 10px; border: 1px solid var(--accent); border-radius: 14px; background: var(--accent-tint); font-size: 12px; line-height: 26px; white-space: nowrap; }
 .tlv__tip span { color: var(--ink-muted); }
 .tlv__text { overflow: hidden; text-overflow: ellipsis; }
 .tlv__origin { color: var(--accent-text); }
