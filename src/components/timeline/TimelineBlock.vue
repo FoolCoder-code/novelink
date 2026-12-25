@@ -1282,6 +1282,9 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__ev.tlv__ev--range { box-sizing: border-box; border-left: 2px solid var(--accent); border-right: 2px solid var(--accent); }
 .tlv__ev.tlv__ev--solid { border: 0; border-radius: 1px; background: var(--accent); box-shadow: none; }
 .tlv__ev.tlv__ev--hair { min-width: 0; padding: 0; overflow: visible; }
+/* A core too short for its name: only its accent ends on the faint tint, with no outline or rounded box, so it
+   reads as the same mark as its thinner neighbours. */
+.tlv__ev.tlv__ev--hair.tlv__ev--range { border-top: 0; border-bottom: 0; border-radius: 2px; box-shadow: none; }
 /* A point: a line at its exact time with a head, centred on the time. */
 .tlv__ev.tlv__ev--point { height: 28px; padding: 0; border: 0; background: transparent; box-shadow: none; overflow: visible; }
 .tlv__mark { position: absolute; top: 0; bottom: 0; left: calc(50% - 1px); width: 2px; background: var(--accent); }
