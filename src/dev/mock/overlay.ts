@@ -64,7 +64,12 @@ export function overlayOf(world: SampleWorld): Overlay {
     eventFields,
     entryNames: new Map(),
     aliasSwitches: new Map(),
-    eventLinks: [],
+    // A short chain, so the web preview shows links, link focus and the panel's Links tab with something in it.
+    eventLinks: [
+      { id: 'ln-seed-1', aEntryId: 'ev-arrive', aSide: 'end', bEntryId: 'ev-hire', bSide: 'start' },
+      { id: 'ln-seed-2', aEntryId: 'ev-hire', aSide: 'end', bEntryId: 'ev-siege', bSide: 'start' },
+      { id: 'ln-seed-3', aEntryId: 'ev-siege', aSide: 'end', bEntryId: 'ev-stone', bSide: 'start' },
+    ],
     snapshots: [],
   }
   overlays.set(world, overlay)
