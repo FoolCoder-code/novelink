@@ -13,6 +13,8 @@ use super::types::clean_name;
 
 pub const GREGORIAN_ID: &str = "gregorian";
 const GREGORIAN_NAME: &str = "公曆 Gregorian";
+/// The interface shows the built-in calendar as either of these, by language, so no other calendar may take them.
+const GREGORIAN_SHOWN: [&str; 2] = ["公曆", "Gregorian"];
 const MAX_MONTHS: usize = 99;
 /// Matches the CHECK bounds in the migration.
 const MAX_UNITS: i64 = 999;
@@ -450,6 +452,7 @@ fn check_units(what: &str, value: i64) -> Result<()> {
 /// Names are unique across the built-in, the group's and the project's rulesets. `except` is the id being renamed.
 fn ensure_name_free(conn: &Connection, name: &str, except: Option<&str>) -> Result<()> {
     let mut taken = vec![(GREGORIAN_ID.to_string(), GREGORIAN_NAME.to_string())];
+    taken.extend(GREGORIAN_SHOWN.iter().map(|shown| (GREGORIAN_ID.to_string(), shown.to_string())));
     taken.extend(names_in(conn, "main")?);
     if group_available(conn)? {
         taken.extend(names_in(conn, "grp")?);
@@ -690,6 +693,8 @@ mod tests {
         invalid(delete_ruleset(&conn, GREGORIAN_ID));
         invalid(reorder_rulesets(&conn, &[GREGORIAN_ID.to_string()]));
         invalid(create_ruleset(&conn, &input("公曆 Gregorian", vec![month("a", 1)])));
+        invalid(create_ruleset(&conn, &input("公曆", vec![month("a", 1)])));
+        invalid(create_ruleset(&conn, &input("Gregorian", vec![month("a", 1)])));
     }
 
     #[test]
