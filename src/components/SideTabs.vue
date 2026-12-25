@@ -75,5 +75,6 @@ function onKeydown(event: KeyboardEvent, index: number) {
 .side-tabs__tab:hover { color: var(--ink); }
 .side-tabs__tab[aria-selected='true'] { border-bottom-color: var(--accent); color: var(--ink); font-weight: 600; }
 .side-tabs__tab:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--radius-sm); }
-.side-tabs__tab[aria-disabled='true'] { cursor: default; }
+/* A tab that cannot be used here: dimmed like other locked controls, and hover does not light it. */
+.side-tabs__tab[aria-disabled='true'], .side-tabs__tab[aria-disabled='true']:hover { color: var(--ink-disabled); cursor: default; }
 </style>

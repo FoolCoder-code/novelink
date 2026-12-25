@@ -7,6 +7,9 @@
 - **Gregorian's name.** The built-in calendar is named in your interface languages, as 公曆, Gregorian or both, not always as 公曆 Gregorian. No other calendar can take either name.
 - **Click to create.** A click on a lane opens a new event that lasts the clicked unit, with its end set to its start, not one without an end. At the hour scale it ends one hour later, since an hour end is an exact time.
 - **Calendar names.** A calendar already named 公曆 or Gregorian keeps its name when it is edited.
+- **Selecting a short event.** A selected event whose name sits beside it outlines its core and its name tag each at their own edge, as a long bar is outlined, not in one loose box around both.
+- **Locked tabs.** A side-panel tab that cannot be used, such as Links while an event is being created, is now dimmed. It looked like any other tab before.
+- **Opening merged events.** A click on merged short events zooms in to them. It used to start a new event on the lane instead.
 
 ### Added
 

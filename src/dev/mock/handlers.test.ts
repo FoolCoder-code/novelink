@@ -174,10 +174,13 @@ describe('mock invoke', () => {
 describe('mock event links', () => {
   it('keeps links between own events and removes them on delete', async () => {
     const [a, b] = world.eventEntries.filter((e) => e.source === 'own')
+    // The sample world starts with a short chain of links.
+    const seeded = (await invoke('event_link_list')) as unknown[]
+    expect(seeded.length).toBeGreaterThan(0)
     const link = (await invoke('event_link_create', { aEntryId: a.id, aSide: 'end', bEntryId: b.id, bSide: 'start' })) as { id: string }
-    expect(await invoke('event_link_list')).toEqual([{ id: link.id, aEntryId: a.id, aSide: 'end', bEntryId: b.id, bSide: 'start' }])
+    expect(await invoke('event_link_list')).toEqual([...seeded, { id: link.id, aEntryId: a.id, aSide: 'end', bEntryId: b.id, bSide: 'start' }])
     await invoke('event_link_delete', { id: link.id })
-    expect(await invoke('event_link_list')).toEqual([])
+    expect(await invoke('event_link_list')).toEqual(seeded)
   })
 
   it('refuses a link to a group event, as the backend does', async () => {
