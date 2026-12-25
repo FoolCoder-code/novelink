@@ -2,7 +2,8 @@
 import { computed, nextTick, ref } from 'vue'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
 import { useLabel } from '@/i18n/label'
-import { CROWDINGS, EVENT_DESIGNS, GROUPINGS, useTimelineLayoutStore } from '@/stores/timelineLayout'
+import InfoTip from '@/components/InfoTip.vue'
+import { CORE_FILLS, CROWDINGS, EVENT_DESIGNS, GROUPINGS, useTimelineLayoutStore, type CoreFill } from '@/stores/timelineLayout'
 import type { Crowding, EventDesign, Grouping } from '@/timeline/layout'
 
 const layout = useTimelineLayoutStore()
@@ -10,6 +11,10 @@ const label = useLabel()
 const designs = ref<HTMLElement>()
 const packings = ref<HTMLElement>()
 const merges = ref<HTMLElement>()
+const fills = ref<HTMLElement>()
+/** The card design draws no core box, so the core's fill and tint do nothing there. */
+const cardDesign = computed(() => layout.eventDesign === 'card')
+const cardReason = computed(() => label('名稱卡設計沒有核心框，這兩項不影響它', 'The card design has no core box, so these two do not change it'))
 
 const designText = computed<Record<EventDesign, string>>(() => ({
   core: label('核心＋標籤', 'Core and tag'),
@@ -25,6 +30,12 @@ const groupingText = computed<Record<Grouping, string>>(() => ({
   beam: label('合併成 I 字', 'Merge as an I-beam'),
   chip: label('合併成計數塊', 'Merge as a count'),
   off: label('不合併', 'Do not merge'),
+}))
+
+const fillText = computed<Record<CoreFill, string>>(() => ({
+  ends: label('短核心：只留兩端', 'Short core: ends only'),
+  solid: label('短核心：實心', 'Short core: solid'),
+  outline: label('短核心：外框', 'Short core: framed'),
 }))
 
 const keys: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }
@@ -86,6 +97,41 @@ async function onKeydown<T>(e: KeyboardEvent, options: readonly T[], index: numb
           @click="layout.setGrouping(value)"
           @keydown="onKeydown($event, GROUPINGS, index, layout.setGrouping, merges)"
         >{{ groupingText[value] }}</button>
+      </div>
+      <div
+        ref="fills"
+        class="nl-seg"
+        :class="{ 'nl-locked': cardDesign }"
+        role="radiogroup"
+        :aria-label="label('放不下名稱的核心', 'A core too short for its name')"
+        :aria-disabled="cardDesign ? 'true' : undefined"
+        :inert="cardDesign"
+      >
+        <button
+          v-for="(value, index) in CORE_FILLS"
+          :key="value"
+          type="button"
+          role="radio"
+          class="nl-seg__item"
+          :aria-checked="layout.coreFill === value"
+          :tabindex="layout.coreFill === value ? 0 : -1"
+          @click="layout.setCoreFill(value)"
+          @keydown="onKeydown($event, CORE_FILLS, index, layout.setCoreFill, fills)"
+        >{{ fillText[value] }}</button>
+      </div>
+      <div class="nl-switch" :class="{ 'nl-locked': cardDesign }" :aria-disabled="cardDesign ? 'true' : undefined">
+        <label for="timeline-deep-tint">{{ label('核心加深底色', 'Deeper core tint') }}</label>
+        <InfoTip :text="cardDesign ? cardReason : label('區間核心的底色改深，寬窄一致', 'Range cores get a deeper tint, the same at every width')" />
+        <button
+          id="timeline-deep-tint"
+          type="button"
+          role="switch"
+          class="nl-switch__track"
+          :aria-checked="layout.deepTint"
+          :aria-disabled="cardDesign ? 'true' : undefined"
+          :inert="cardDesign"
+          @click="layout.setDeepTint(!layout.deepTint)"
+        />
       </div>
     </div>
   </SettingsCard>

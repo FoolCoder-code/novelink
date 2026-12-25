@@ -827,6 +827,22 @@ describe('TimelineBlock', () => {
     })
   })
 
+  describe('core fill', () => {
+    it('marks the block with the chosen short-core fill and the deeper tint', async () => {
+      const store = useTimelineLayoutStore()
+      const wrapper = mountBlock({})
+      expect(wrapper.classes()).toContain('tlv--fill-ends')
+      expect(wrapper.classes()).not.toContain('tlv--deep')
+      store.coreFill = 'solid'
+      store.deepTint = true
+      await nextTick()
+      expect(wrapper.classes()).toEqual(expect.arrayContaining(['tlv--fill-solid', 'tlv--deep']))
+      wrapper.unmount()
+      store.coreFill = 'ends'
+      store.deepTint = false
+    })
+  })
+
   describe('merged short events', () => {
     const shortRun = (count: number) =>
       Array.from({ length: count }, (_, i) => {

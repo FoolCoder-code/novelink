@@ -866,7 +866,10 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 </script>
 
 <template>
-  <div ref="root" :class="{ 'tlv--dragging': gestureActive, 'tlv--still': !settings.timelineMotion }">
+  <div
+    ref="root"
+    :class="[`tlv--fill-${timelineLayout.coreFill}`, { 'tlv--dragging': gestureActive, 'tlv--still': !settings.timelineMotion, 'tlv--deep': timelineLayout.deepTint }]"
+  >
     <Teleport to="body">
       <div v-if="tip" class="tlv__tip" role="tooltip" :style="{ left: `${tip.left}px`, top: `${tip.top}px` }">
         <strong>{{ tip.title }}</strong>
@@ -1284,7 +1287,12 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__ev.tlv__ev--hair { min-width: 0; padding: 0; overflow: visible; }
 /* A core too short for its name: only its accent ends on the faint tint, with no outline or rounded box, so it
    reads as the same mark as its thinner neighbours. */
-.tlv__ev.tlv__ev--hair.tlv__ev--range { border-top: 0; border-bottom: 0; border-radius: 2px; box-shadow: none; }
+.tlv--fill-ends .tlv__ev.tlv__ev--hair.tlv__ev--range { border-top: 0; border-bottom: 0; border-radius: 2px; box-shadow: none; }
+/* The solid look: every core too short for its name is a solid accent bar. */
+.tlv--fill-solid .tlv__ev.tlv__ev--hair.tlv__ev--range { border: 0; border-radius: 2px; background: var(--accent); box-shadow: none; }
+/* The deeper tint, for every range core that is not already solid. */
+.tlv--deep .tlv__ev.tlv__ev--range:not(.tlv__ev--solid) { background: color-mix(in srgb, var(--accent) 32%, transparent); }
+.tlv--deep.tlv--fill-solid .tlv__ev.tlv__ev--hair.tlv__ev--range { background: var(--accent); }
 /* A point: a line at its exact time with a head, centred on the time. */
 .tlv__ev.tlv__ev--point { height: 28px; padding: 0; border: 0; background: transparent; box-shadow: none; overflow: visible; }
 .tlv__mark { position: absolute; top: 0; bottom: 0; left: calc(50% - 1px); width: 2px; background: var(--accent); }
