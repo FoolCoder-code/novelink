@@ -427,7 +427,7 @@ function rowHeight(rowPitch: number): number {
  * least HAIR_PX wide, or a point's mark centred on its time. Its name goes in the core when it fits there, else in a
  * tag beside it; the card design holds every name in a card at least as wide as the core.
  */
-function measure(event: EffectiveEvent, from: number, px: number, ruleset: Ruleset, design: EventDesign) {
+export function measure(event: EffectiveEvent, from: number, px: number, ruleset: Ruleset, design: EventDesign) {
   const start = event.event.start!
   const end = event.event.end
   const at = (ordinal(start, ruleset) - from) * px

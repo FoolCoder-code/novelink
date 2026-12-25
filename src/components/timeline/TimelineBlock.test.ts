@@ -419,6 +419,16 @@ describe('TimelineBlock', () => {
       expect(wrapper.find('.tlv__draft').attributes('style')).toContain('top: 5px')
       wrapper.unmount()
     })
+    it('puts a short draft name in a tag beside its core, as a saved event does, and a long one inside', () => {
+      const short = mountBlock({ events: [], draft: draftAt(day) })
+      expect(short.find('.tlv__draft .tlv__tag').text()).toBe(short.find('.tlv__draft-title').text())
+      short.unmount()
+      const long = { ...draftAt({ year: 2030, month: 3, day: 5, hour: null }), end: { year: 2034, month: 3, day: 5, hour: null } }
+      const wide = mountBlock({ events: [], draft: long })
+      expect(wide.find('.tlv__draft .tlv__tag').exists()).toBe(false)
+      expect(wide.find('.tlv__draft-title').exists()).toBe(true)
+      wide.unmount()
+    })
   })
 
   describe('drag preview', () => {

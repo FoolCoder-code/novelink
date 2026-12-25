@@ -117,6 +117,18 @@ describe('ghostSpan geometry', () => {
   })
 })
 
+describe('ghostSpan name', () => {
+  it('puts the name of a draft too short for it in a tag, and reaches to the end of the tag', () => {
+    const result = span(draftWith({ end: at(417, 3, 20) }))!
+    expect(result.inside).toBe(false)
+    expect(result.extent).toBeGreaterThan(result.width + 40)
+  })
+
+  it('keeps the name inside a draft long enough for it', () => {
+    expect(span(draftWith({ end: at(440) }))!.inside).toBe(true)
+  })
+})
+
 describe('ghostSpan live updates', () => {
   it('moves when the start year changes', () => {
     const before = span(draftWith(), 'year', 1, 400)!

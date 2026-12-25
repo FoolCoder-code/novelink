@@ -15,7 +15,7 @@ import { endEdge, formatDate, lastIncluded, ordinal, truncateTo } from '@/timeli
 import { elapsedText } from '@/timeline/elapsed'
 import { dateDraft, toInput, type EventDraft } from '@/timeline/draft'
 import { DRAFT_ID, ghostSpan } from '@/timeline/ghost'
-import { buildLayout, emptyLane, HAIR_PX, POINT_PX, RANGE_BLOCK_PX, roomyTicks, shownTicks, rowInset, SLIDE_SHARE, type LaneLayout, type PlacedEvent, type PlacedGroup } from '@/timeline/layout'
+import { buildLayout, emptyLane, HAIR_PX, measure, POINT_PX, RANGE_BLOCK_PX, roomyTicks, shownTicks, rowInset, SLIDE_SHARE, type LaneLayout, type PlacedEvent, type PlacedGroup } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
 import type { LaneAppearance } from '@/timeline/lane'
 import { originOf } from '@/timeline/origin'
@@ -598,13 +598,17 @@ function previewTop(lane: LaneLayout): number {
   return lane.rowTops[placed?.row ?? 0]! + 4
 }
 
-function spanStyle(span: Span, precision: Precision): { left: string; width: string } {
-  const { from, pxPerYear: px } = layout.value
-  // The same geometry as the chips: a range from its start to where its last unit ends, a point's marker centred on its time.
-  const at = (ordinal(span.start, ruleset.value) - from) * px
-  if (!span.end) return { left: `${at - POINT_PX / 2}px`, width: `${POINT_PX}px` }
-  const width = (ordinal(endEdge(span.end, precision, ruleset.value), ruleset.value) - ordinal(span.start, ruleset.value)) * px
-  return { left: `${at}px`, width: `${Math.max(HAIR_PX, width)}px` }
+/** The move preview, in its event's own shape at the dragged dates: its core, its name inside it or in a tag beside it. */
+const moveShape = computed(() => {
+  const p = dragPreview.value
+  if (!p) return null
+  const { span, precision } = p.result
+  const shape = measure({ ...p.event, event: { ...p.event.event, start: span.start, end: span.end, precision } }, layout.value.from, layout.value.pxPerYear, ruleset.value, design.value)
+  return { left: shape.x, width: previewWidth(shape.width, shape.extent), inside: shape.inside, point: span.end === null }
+})
+/** A preview's box: its core, or in the card design its card, which holds the name. */
+function previewWidth(core: number, extent: number): number {
+  return design.value === 'card' ? Math.max(core, extent) : core
 }
 
 /** While an event is edited, its ghost stands in for the chip, so the chip dims. */
@@ -981,11 +985,14 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
               :style="{ left: `${ghost.left}px`, width: `${ghost.width}px`, top: `${lane.rowTops[0]! + 4}px` }"
             ><span class="tlv__hint">{{ hintFor(ghost.units, ghost.unit) }}</span></div>
             <div
-              v-if="dragPreview && dragPreview.result.laneId === lane.laneId"
+              v-if="dragPreview && moveShape && dragPreview.result.laneId === lane.laneId"
               class="tlv__ghost tlv__ghost--move"
-              :class="{ 'tlv__ghost--invalid': dragPreview.issue }"
-              :style="{ ...spanStyle(dragPreview.result.span, dragPreview.result.precision), top: `${previewTop(lane)}px` }"
-            ><span class="tlv__ghost-title">{{ dragPreview.title }}</span></div>
+              :class="{ 'tlv__ghost--invalid': dragPreview.issue, 'tlv__ghost--point': moveShape.point }"
+              :style="{ left: `${moveShape.left}px`, width: `${moveShape.width}px`, top: `${previewTop(lane)}px` }"
+            >
+              <span v-if="moveShape.inside" class="tlv__ghost-title">{{ dragPreview.title }}</span>
+              <span v-else class="tlv__tag"><span class="tlv__ghost-title">{{ dragPreview.title }}</span></span>
+            </div>
             <TimelineGuides v-if="guidesReach(lane.laneId)" :item="hovered!.item" :marker-px="POINT_PX" :times="hovered!.laneId === lane.laneId" />
             <span
               v-if="keyMark && keyMark.laneId === lane.laneId"
@@ -1095,7 +1102,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
             v-if="draftGhost && draftGhost.laneId === lane.laneId"
             class="tlv__draft"
             :class="`tlv__draft--${draftGhost.kind}`"
-            :style="{ left: `${draftGhost.left}px`, width: `${draftGhost.width}px`, top: `${draftGhost.rowTop + 4}px` }"
+            :style="{ left: `${draftGhost.left}px`, width: `${previewWidth(draftGhost.width, draftGhost.extent)}px`, top: `${draftGhost.rowTop + 4}px` }"
             @pointerdown="onGhostDown($event, 'move')"
             @pointermove="onDragMove"
             @pointerup="onDragUp"
@@ -1103,7 +1110,8 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
           >
             <span class="tlv__handle tlv__handle--start" aria-hidden="true" @pointerdown.stop="onGhostDown($event, 'start')" />
             <span class="tlv__handle tlv__handle--end" aria-hidden="true" @pointerdown.stop="onGhostDown($event, 'end')" />
-            <span class="tlv__draft-title">{{ draftTitle }}</span>
+            <span v-if="draftGhost.inside" class="tlv__draft-title">{{ draftTitle }}</span>
+            <span v-else class="tlv__tag"><span class="tlv__draft-title">{{ draftTitle }}</span></span>
           </div>
           <span
             v-if="draftGhost && draftGhost.laneId === lane.laneId && draftGhost.outside === 'left'"
@@ -1258,11 +1266,10 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__ghost--invalid { border-color: var(--danger); background: transparent; }
 .tlv__draft { position: absolute; top: 4px; height: 28px; box-sizing: border-box; border: 1.5px dashed var(--entity-event); border-radius: var(--radius-md); opacity: 0.7; cursor: grab; touch-action: none; }
 .tlv__draft:hover .tlv__handle { opacity: 1; }
-.tlv__draft--point { width: 28px; }
-.tlv__draft--range { overflow: hidden; }
-.tlv__draft-title { display: block; color: var(--ink); font-size: 12px; line-height: 16px; white-space: nowrap; }
-.tlv__draft--range .tlv__draft-title { padding: 0 6px; overflow: hidden; text-overflow: ellipsis; }
-.tlv__draft--point .tlv__draft-title { position: absolute; top: -1.5px; left: calc(100% + 8px); line-height: 28px; }
+.tlv__draft-title { display: block; padding: 0 6px; overflow: hidden; color: var(--ink); font-size: 12px; line-height: 25px; text-overflow: ellipsis; white-space: nowrap; }
+/* A preview's name that does not fit its core sits in a dashed tag beside it, where the saved event's would. */
+.tlv__ghost .tlv__tag, .tlv__draft .tlv__tag { top: 1.5px; border-style: dashed; box-shadow: none; pointer-events: none; }
+.tlv__tag .tlv__ghost-title, .tlv__tag .tlv__draft-title { padding: 0; overflow: visible; line-height: 20px; }
 .tlv__draft-edge { position: absolute; top: 0; bottom: 0; z-index: 3; display: flex; align-items: center; justify-content: center; width: 16px; color: var(--accent-text); background: var(--accent-tint); pointer-events: none; }
 .tlv__draft-edge--left { left: 0; }
 .tlv__draft-edge--right { right: 0; }
