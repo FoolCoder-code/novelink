@@ -63,7 +63,7 @@ export function useDragController(deps: DragDeps) {
     const item = state && deps.events.value.find((e) => e.event.id === state.eventId)
     if (!state?.moved || !item) return null
     const result = dragResult(state, dragAxis.value, ruleset.value)
-    return { result, title: item.event.title, issue: deps.saveIssue(item, result.span, result.laneId, result.precision) }
+    return { result, event: item, title: item.event.title, issue: deps.saveIssue(item, result.span, result.laneId, result.precision) }
   })
   /** The span a draft's ghost would take while it is dragged. Null otherwise. */
   const draftDrag = computed(() => {

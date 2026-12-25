@@ -18,6 +18,10 @@ export interface GhostSpan {
   rowTop: number
   /** Height of its whole rail with the draft in it, so the lane grows to fit the draft. */
   height: number
+  /** Whether its name fits in its core; else it goes in a tag beside it, as a saved event's would. */
+  inside: boolean
+  /** Px from its left to the end of its name: its tag's end, or its card's. */
+  extent: number
 }
 
 /** The id a draft's drag carries, which no saved event uses. */
@@ -79,6 +83,8 @@ export function ghostSpan(
     outside: outsideOf(left, item.width, viewWidth),
     rowTop: rail.rowTops[item.row]!,
     height: rail.height,
+    inside: item.inside,
+    extent: item.extent,
   }
 }
 
