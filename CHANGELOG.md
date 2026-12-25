@@ -2,9 +2,13 @@
 
 ## Unreleased
 
+## v0.1.2
+
+A patch release: the window closes again on Windows, the timeline draws every event at its true place and length, and end dates include their whole day, month or year.
+
 ### Fixed
 
-- **Closing the window.** On the timeline, an entry page or the project settings, the close button did nothing, because the window was not allowed to finish closing after checking for unsaved changes. It now closes.
+- **Closing the window.** On the writing page, the timeline, an entry page or a settings page, the close button did nothing, because the window was not allowed to finish closing after checking for unsaved changes. It now closes.
 - **Motion switches.** When the system asks for less motion (on Windows, Animation effects turned off), the motion switches in Global settings could be turned on but nothing moved. They are now dimmed while the system setting is on, and say where to change it.
 - **Timeline opening.** Without a view you moved to, a calendar opens centred on its busiest stretch of events, not on its first event. A story with old history now opens on its main events.
 - **Timeline labels.** A unit too short for its label, such as a five-day month on a custom calendar, keeps its line but no longer prints a label over the next one.

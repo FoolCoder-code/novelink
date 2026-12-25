@@ -1,6 +1,6 @@
 [package]
 name = "novelink"
-version = "0.1.1"
+version = "0.1.2"
 description = "Desktop writing workbench for long-form novelists"
 license = "GPL-3.0-or-later"
 edition = "2024"
