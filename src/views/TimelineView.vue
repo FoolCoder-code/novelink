@@ -45,6 +45,7 @@ import { legendOrigins } from '@/timeline/origin'
 import { sortEvents, type SortKey } from '@/timeline/list'
 import { precisionOf, SCALES, unitName, ZOOM_LEVELS, type Scale } from '@/timeline/scale'
 import { GREGORIAN } from '@/timeline/rulesetMath'
+import { useRulesetName } from '@/timeline/rulesetName'
 import { useCalendarBlocks } from '@/timeline/useCalendarBlocks'
 import { useCalendarStore } from '@/stores/calendar'
 import { useConfirmStore } from '@/stores/confirm'
@@ -69,6 +70,7 @@ const NO_NEIGHBORS: LaneNeighbors = { previous: null, next: null }
 const DATE_FIELDS: EventField[] = ['start', 'end', 'precision']
 
 const label = useLabel()
+const nameOf = useRulesetName()
 const session = useSessionStore()
 const toast = useToastStore()
 const dirtyStore = useDirtyStore()
@@ -134,7 +136,7 @@ const { blocks, lanesOf, eventsOf, viewStartOf, zoomOf, pan } = useCalendarBlock
   zoom,
   sync: syncOn,
 })
-const calendarNames = computed(() => Object.fromEntries(calendars.rulesets.map((ruleset) => [ruleset.id, ruleset.name])))
+const calendarNames = computed(() => Object.fromEntries(calendars.rulesets.map((ruleset) => [ruleset.id, nameOf(ruleset)])))
 const selectedCalendar = computed(() => (selected.value ? eventRulesetId(selected.value.event) : null))
 /** The same-lane events either side of the selection, on its own calendar. Both are null until an event is selected. */
 const neighbors = computed(() => {
@@ -477,7 +479,8 @@ async function revertField(field: EventField) {
 function createAt(start: EventDate, end: EventDate | null, laneId: string | null, unit: Scale, rulesetId: string) {
   const next = emptyDraft(laneId, rulesetId)
   next.start = { ...start }
-  next.end = end ? { ...end } : emptyDraft().start
+  // A click makes an event of one unit: it ends where it starts, and the stored end includes that whole unit.
+  next.end = { ...(end ?? start) }
   next.precision = precisionOf(unit)
   startCreate(next)
 }
@@ -638,7 +641,7 @@ onBeforeUnmount(() => {
           :lanes="lanesOf(b.id)"
           :all-lanes="lanes"
           :ruleset="b.ruleset"
-          :calendar-name="blocks.length > 1 ? b.name : null"
+          :calendar-name="blocks.length > 1 ? nameOf(b.ruleset) : null"
           :hidden-lanes="hiddenLanes"
           :timeline="showTimeline"
           :selected-id="selectedId"

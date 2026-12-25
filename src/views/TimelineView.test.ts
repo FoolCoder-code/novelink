@@ -832,7 +832,7 @@ describe('TimelineView scales, views and lanes', () => {
     expect(createEvent).not.toHaveBeenCalled()
   })
 
-  it('opens a point at the clicked unit on a lane', async () => {
+  it('opens an event of the clicked unit on a lane, ending where it starts', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1')]
     const { wrapper } = await mountView()
     stubTracks()
@@ -841,9 +841,10 @@ describe('TimelineView scales, views and lanes', () => {
     await fire(track, 'pointerup', 240)
     await flushPromises()
     expect(inspector().find('.tef__mode').text()).toContain('新增事件')
-    expect(inspector().find('.tef__when dd').text()).toBe('Y416')
+    expect(inspector().find('.tef__when dd').text()).toContain('Y416')
     await openTimeTab()
-    expect(inspector().find('.vdr__side input').element).toHaveProperty('value', '416')
+    const sides = inspector().findAll('.vdr__side input')
+    expect(sides.map((input) => (input.element as HTMLInputElement).value)).toEqual(['416', '416'])
   })
 
   it('shows a ghost while dragging and creates a range from the snapped span', async () => {

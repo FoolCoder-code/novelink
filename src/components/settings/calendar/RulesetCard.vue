@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { ArrowDown, ArrowUp, Pencil, Trash2 } from 'lucide-vue-next'
 import type { EffectiveRuleset } from '@/api/calendar'
 import { useLabel } from '@/i18n/label'
+import { useRulesetName } from '@/timeline/rulesetName'
 import { originText } from './text'
 
 const props = defineProps<{
@@ -13,6 +14,7 @@ const props = defineProps<{
   selected: boolean
 }>()
 
+const nameOf = useRulesetName()
 const emit = defineEmits<{
   test: []
   edit: []
@@ -37,7 +39,7 @@ const summary = computed(() => {
 <template>
   <article class="nl-ruleset-card" :class="{ 'nl-ruleset-card--selected': selected }" :aria-labelledby="`ruleset-${ruleset.id}`">
     <div class="nl-ruleset-card__head">
-      <h3 :id="`ruleset-${ruleset.id}`" class="nl-ruleset-card__name">{{ ruleset.name }}</h3>
+      <h3 :id="`ruleset-${ruleset.id}`" class="nl-ruleset-card__name">{{ nameOf(ruleset) }}</h3>
       <span class="nl-tag">{{ tag }}</span>
     </div>
     <p class="nl-ruleset-card__meta">{{ summary }}</p>

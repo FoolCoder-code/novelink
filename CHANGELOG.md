@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Gregorian's name.** The built-in calendar is named in your interface languages, as 公曆, Gregorian or both, not always as 公曆 Gregorian. No other calendar can take either name.
+- **Click to create.** A click on a lane opens a new event that lasts the clicked unit, with its end set to its start, not one without an end.
+
 ### Added
 
 - **Event look.** Every event's time is drawn as one core at its exact place and width, a range with accent edges or a point's mark, and a name that does not fit in it sits in a framed tag beside it. Links leave the core from its top or bottom, toward the other event's row, so they never run under a name, and a thin event or one whose name has no room shows its name and length in a tooltip that no lane cuts off. Global settings → Timeline → Event look offers three designs (core and tag, the same with a triangle under thin cores, or a name card with the time as a rail along its bottom) and two ways to handle crowding: stack rows so every name shows, or pack by time so lanes stay short.
