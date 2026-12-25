@@ -31,7 +31,7 @@ import { countText } from '@/write/wordCount'
 export type WorldScope = 'project' | 'group'
 
 /** Every table the mock answers from. Built once per page load and never written to. */
-/** An event entry: the `when` range, the RELATION values and the description, plus its lane. */
+/** An event entry: the `when` range, plus its lane, and the values of the people, place and summary fields an author added. */
 export interface EventEntry {
   id: string
   name: string

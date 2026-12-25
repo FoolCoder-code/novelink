@@ -28,11 +28,8 @@ function ev(id: string, start: EventDate, end: EventDate | null = null): Effecti
     start,
     end,
     precision: 'day',
-    locationEntryId: null,
     sceneId: null,
-    description: null,
     image: null,
-    participants: [],
     createdAt: 0,
     updatedAt: 0,
   }

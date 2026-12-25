@@ -14,7 +14,7 @@ import {
   type EventWrite,
   type Lane,
 } from '@/api/timeline'
-import { listEntries, listSlots, listTypes } from '@/api/world'
+import { listEntries } from '@/api/world'
 import ViewBar, { type ViewBarOption } from '@/components/db/ViewBar.vue'
 import CalendarSelect from '@/components/timeline/CalendarSelect.vue'
 import LaneAppearancePicker from '@/components/timeline/LaneAppearancePicker.vue'
@@ -90,8 +90,6 @@ const pageTitle = computed(() => (isGroup.value ? label('群組時間軸', 'Grou
 const events = ref<EffectiveEvent[]>([])
 const lanes = ref<Lane[]>([])
 const entries = ref<{ id: string; name: string; typeId: string }[]>([])
-/** The current name of the event type's place field, a system field the author may rename. */
-const placeField = ref<string | null>(null)
 
 const selectedId = ref<string | null>(null)
 const mode = ref<PanelMode>('idle')
@@ -162,11 +160,6 @@ const selectedEntryPath = computed(() => {
   return entry ? entryPath(entry.typeId, entry.id) : null
 })
 /** The event's place, opened in the database. Named, so it is not taken for the event's own entry. */
-const place = computed(() => {
-  const id = selected.value?.event.locationEntryId
-  const entry = id ? entries.value.find((e) => e.id === id) : undefined
-  return entry ? { name: entry.name, path: entryPath(entry.typeId, entry.id), field: placeField.value } : null
-})
 const canDelete = computed(() => mode.value === 'edit' && selected.value?.source === 'own')
 const overridden = computed<EventField[]>(() => (selected.value?.overriddenFields ?? []) as EventField[])
 const isDirty = computed(
@@ -285,17 +278,6 @@ async function loadEvents(): Promise<void> {
     await links.load()
   } catch (e) {
     toast.pushError(e, labelNow('時間軸載入失敗。', 'Could not load the timeline.'))
-  }
-}
-
-/** Reads the place field's name. Without it the panel names the row by the built-in name. */
-async function loadPlaceField(): Promise<void> {
-  try {
-    const type = (await listTypes()).find((t) => t.entryType.systemKey === 'event')
-    const slot = type && (await listSlots(type.entryType.id)).find((s) => s.systemKey === 'place')
-    placeField.value = slot?.name ?? null
-  } catch {
-    placeField.value = null
   }
 }
 
@@ -553,9 +535,9 @@ async function loadCalendars(): Promise<void> {
 }
 
 onMounted(async () => {
-  await Promise.all([loadEvents(), loadPeople(), loadPlaceField(), loadCalendars(), syncPrefs.load(scopeId.value)])
+  await Promise.all([loadEvents(), loadPeople(), loadCalendars(), syncPrefs.load(scopeId.value)])
 })
-usePageReload(() => Promise.all([afterWrite(true), loadPeople(), loadPlaceField()]))
+usePageReload(() => Promise.all([afterWrite(true), loadPeople()]))
 onBeforeUnmount(() => {
   document.body.classList.remove('tlv-resizing')
 })
@@ -739,7 +721,6 @@ onBeforeUnmount(() => {
           :deletable="canDelete"
           :dock-to="panel"
           :dirty="isDirty"
-          :place="place"
           @submit="submit"
           @cancel="cancel"
           @delete="removeSelected"

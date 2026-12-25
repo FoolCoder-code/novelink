@@ -12,11 +12,8 @@ function ev(id: string, start: EventDate | null, laneId: string | null, source: 
     start,
     end: null,
     precision: start ? 'day' : null,
-    locationEntryId: null,
     sceneId: null,
-    description: null,
     image: null,
-    participants: [],
     createdAt: 0,
     updatedAt: 0,
   } as EffectiveEvent['event']

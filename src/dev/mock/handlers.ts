@@ -224,7 +224,8 @@ function typeHealth(world: SampleWorld): TypeHealth {
 
 function attention(world: SampleWorld): OverviewAttention {
   const linked = new Set(world.relations.flatMap((relation) => [relation.sourceEntryId, relation.targetEntryId]))
-  const participants = new Set(world.events.flatMap((event) => event.event.participants))
+  // Every entry an event names in its relation fields (the sample's people and place).
+  const participants = new Set(world.eventEntries.flatMap((entry) => [...entry.participants, ...(entry.place ? [entry.place] : [])]))
   const toName = (entry: EffectiveEntry): EntryName => ({
     id: entry.id,
     name: entry.name,
@@ -256,7 +257,7 @@ function filledSpan(input: EventInput): Pick<EventInput, 'start' | 'end'> {
 /** The panel sets only `input`. Fields it does not send stay as `stored`, or start empty for a new event. */
 function eventFromInput(id: string, input: EventInput, stored?: Event): Event {
   const now = Date.now()
-  const kept = stored ?? { locationEntryId: null, sceneId: null, description: null, image: null, participants: [] }
+  const kept = stored ?? { sceneId: null, image: null }
   return { ...kept, id, ...input, rulesetId: input.rulesetId ?? stored?.rulesetId ?? null, ...filledSpan(input), createdAt: now, updatedAt: now }
 }
 
@@ -329,10 +330,16 @@ function scanReport(world: SampleWorld): ScanReport {
 
 function graphData(world: SampleWorld): GraphData {
   const events = viewOf(world).events.map(({ event, source }) => ({ event, source }))
-  const ties = events.flatMap(({ event }) => [
-    ...event.participants.map((id) => ({ event, id, kind: '參與者' })),
-    ...(event.locationEntryId ? [{ event, id: event.locationEntryId, kind: '地點' }] : []),
-  ])
+  // The sample's people and place stand for relation fields an author added to the event type.
+  const fieldsOf = new Map(world.eventEntries.map((entry) => [entry.id, entry]))
+  const ties = events.flatMap(({ event }) => {
+    const entry = fieldsOf.get(event.id)
+    if (!entry) return []
+    return [
+      ...entry.participants.map((id) => ({ event, id, kind: '參與者' })),
+      ...(entry.place ? [{ event, id: entry.place, kind: '地點' }] : []),
+    ]
+  })
   const tied = new Set(ties.map((tie) => tie.event.id))
   const eventNodes = events
     .filter(({ event }) => tied.has(event.id))

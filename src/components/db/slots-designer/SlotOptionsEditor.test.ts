@@ -154,7 +154,7 @@ describe('SlotOptionsEditor SELECT, MULTI_SELECT and RELATION', () => {
   it('passes relation type choices through and emits the new target', async () => {
     const typeChoices = [{ id: 't1', name: '角色 Character' }]
     const wrapper = make('RELATION', { targetTypeId: null, multiple: false }, { typeChoices })
-    expect(wrapper.findAll('option').map((o) => o.text())).toEqual(['—（請選擇） — (select)', '角色 Character'])
+    expect(wrapper.findAll('option').map((o) => o.text())).toEqual(['任意類型 Any type', '角色 Character'])
     await wrapper.find('select').setValue('t1')
     expect(wrapper.emitted('update:options')).toEqual([[{ targetTypeId: 't1', multiple: false }]])
   })

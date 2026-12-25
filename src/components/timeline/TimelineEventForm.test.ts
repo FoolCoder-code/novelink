@@ -115,15 +115,13 @@ describe('TimelineEventForm', () => {
   })
 
 
-  it('opens the event entry from a button pinned under the tabs, the place entry below it', async () => {
-    const wrapper = mountForm('edit', emptyDraft(), '/db/character/e1', { place: { name: '灰港', path: '/db/t-place/e1' } })
+  it('opens the event entry, which holds its other fields, from a button pinned under the tabs', async () => {
+    const wrapper = mountForm('edit', emptyDraft(), '/db/character/e1')
     const goto = wrapper.get('.tef__goto')
     expect([...wrapper.element.children].indexOf(goto.element)).toBe(wrapper.element.children.length - 1)
-    const [entry, place] = goto.findAll('.tef__link')
-    expect(entry!.text()).toBe('前往事件條目 Go to event entry')
-    expect(place!.text()).toBe('前往事件地點條目 Go to event place entry')
-    expect(place!.attributes('title')).toBe('灰港')
-    await entry!.trigger('click')
+    const links = goto.findAll('.tef__link')
+    expect(links.map((l) => l.text())).toEqual(['前往事件條目 Go to event entry'])
+    await links[0]!.trigger('click')
     expect(wrapper.emitted('entry')).toHaveLength(1)
   })
 

@@ -22,7 +22,7 @@ import {
 } from '@/api/timeline'
 import type { EffectiveRuleset } from '@/api/calendar'
 import { getSetting, setSetting } from '@/api/registry'
-import { listEntries, listSlots, listTypes } from '@/api/world'
+import { listEntries } from '@/api/world'
 import { useCalendarStore } from '@/stores/calendar'
 import { useSettingsStore } from '@/stores/settings'
 import { useConfirmStore } from '@/stores/confirm'
@@ -59,11 +59,8 @@ function ev(
     start,
     end,
     precision: start ? 'day' : null,
-    locationEntryId: null,
     sceneId: null,
-    description: null,
     image: null,
-    participants: [],
     createdAt: 0,
     updatedAt: 0,
   }
@@ -1098,36 +1095,7 @@ describe('TimelineView scales, views and lanes', () => {
     expect(inspector().findAll('.tef button').some((b) => b.text().includes('刪除'))).toBe(false)
   })
 
-  it('opens the event location in the database for the project or the group', async () => {
-    events = [{ ...ev('a', 'A', day(415, 1), 'l1'), event: { ...ev('a', 'A', day(415, 1), 'l1').event, locationEntryId: 'e1' } }]
-    vi.mocked(listEntries).mockResolvedValue([{ id: 'e1', typeId: 't-place', name: '灰港' } as Awaited<ReturnType<typeof listEntries>>[number]])
-    const project = await mountView('project')
-    await project.wrapper.find('.tlv__ev').trigger('click')
-    expect(inspector().find('.tef__goto a').attributes('href')).toBe('/db/t-place/e1')
-    expect(inspector().find('.tef__goto a').text()).toContain('前往事件地點條目')
-    project.wrapper.unmount()
-    const group = await mountView('group')
-    await group.wrapper.find('.tlv__ev').trigger('click')
-    expect(inspector().find('.tef__goto a').attributes('href')).toBe('/group/db/t-place/e1')
-  })
-
-  it('names the place row in the summary by the place field as the author renamed it', async () => {
-    localStorage.setItem('timelinePanelDesignV1', 'summary')
-    events = [{ ...ev('a', 'A', day(415, 1), 'l1'), event: { ...ev('a', 'A', day(415, 1), 'l1').event, locationEntryId: 'e1' } }]
-    vi.mocked(listEntries).mockResolvedValue([{ id: 'e1', typeId: 't-place', name: '灰港' } as Awaited<ReturnType<typeof listEntries>>[number]])
-    vi.mocked(listTypes).mockResolvedValue([{ entryType: { id: 't-event', systemKey: 'event' }, source: 'own' } as Awaited<ReturnType<typeof listTypes>>[number]])
-    vi.mocked(listSlots).mockResolvedValue([{ id: 's1', systemKey: 'place', name: '場所' } as Awaited<ReturnType<typeof listSlots>>[number]])
-    try {
-      const { wrapper } = await mountView()
-      await wrapper.find('.tlv__ev').trigger('click')
-      expect(inspector().find('a.tef__row').text()).toContain('場所')
-      expect(inspector().find('a.tef__row').text()).toContain('灰港')
-    } finally {
-      localStorage.removeItem('timelinePanelDesignV1')
-    }
-  })
-
-  it('hides the database link when the event has no location entry', async () => {
+  it('links no place entry from the panel: a place is an ordinary entry field', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1')]
     const { wrapper } = await mountView()
     await wrapper.find('.tlv__ev').trigger('click')

@@ -25,11 +25,8 @@ function ev(id: string, start: EventDate): EffectiveEvent {
     start,
     end: null,
     precision: 'day',
-    locationEntryId: null,
     sceneId: null,
-    description: null,
     image: null,
-    participants: [],
     createdAt: 0,
     updatedAt: 0,
   } as EffectiveEvent['event']

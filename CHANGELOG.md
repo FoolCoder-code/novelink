@@ -4,7 +4,6 @@
 
 ### Fixed
 
-- **Place field name.** The event panel names an event's place by the event type's place field as you named it, not always as 地點.
 - **Gregorian's name.** The built-in calendar is named in your interface languages, as 公曆, Gregorian or both, not always as 公曆 Gregorian. No other calendar can take either name.
 - **Click to create.** A click on a lane opens a new event that lasts the clicked unit, with its end set to its start, not one without an end. At the hour scale it ends one hour later, since an hour end is an exact time.
 - **Calendar names.** A calendar already named 公曆 or Gregorian keeps its name when it is edited.
@@ -22,6 +21,8 @@
 
 ### Changed
 
+- **Event fields.** The timeline sets only an event's time. Its participants, place and summary are now ordinary fields of the event type, with their values kept: rename, retarget or delete them, or add your own relation fields, in the database. The graph ties an event to every entry named in any of its relation fields, by the field's name, and the event panel no longer shows a place or links to it. Opening a file upgrades it to project version 24 or group version 16, which older versions of Novelink cannot open.
+- **Any type.** A relation field with no target type is labelled Any type, and takes an entry of any type.
 - **Adding a link.** Pick the other event in one searchable list, nearest in time first, then one of the four pairs of sides, each named in full, such as "this end · their start".
 - **Month wheels.** The event panel docks a month wheel beside the start and another beside the end, each scrolling with its own dates and cut off where they are, instead of one wheel for the side last used. The date editor folds open and closed under the time.
 - **Link sides.** Each link in the Links tab names both sides, as in "this start · their end", since a link has no direction.

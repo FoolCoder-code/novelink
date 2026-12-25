@@ -9,7 +9,7 @@ use super::handle::{
     MAX_HANDLE_GRAPHEMES, fallback_handle, normalize_key, sanitize, unique_handle,
 };
 use super::open::{DbError, Kind, Result};
-use super::types::{ensure_event_type, upgrade_event_type};
+use super::types::{ensure_event_type_v19, upgrade_event_type};
 
 macro_rules! common_ddl {
     () => {
@@ -569,8 +569,17 @@ fn upgrade_v19_project(tx: &Transaction) -> Result<()> {
     if !existing {
         return Ok(());
     }
-    ensure_event_type(tx)
+    ensure_event_type_v19(tx)
 }
+
+/// Project version 24, group version 16: the event type keeps only its time as a system slot. Its
+/// participants, place and description become ordinary slots, with their values, which the author may
+/// rename, retarget or delete like any other.
+const EVENT_FIELDS_ORDINARY: &str = "
+UPDATE slots SET system = 0, system_key = NULL
+WHERE system_key IN ('participants', 'place', 'description')
+  AND type_id IN (SELECT id FROM entry_types WHERE system_key = 'event');
+";
 
 fn upgrade_v9_group(tx: &Transaction) -> Result<()> {
     tx.execute_batch(V15_SHARED)?;
@@ -601,6 +610,7 @@ pub const PROJECT_MIGRATIONS: &[Step] = &[
     Step::Sql(LANE_CALENDAR),
     Step::Sql(SCENE_SNAPSHOTS),
     Step::Sql(SHARED_ALIASES),
+    Step::Sql(EVENT_FIELDS_ORDINARY),
 ];
 
 /// Version 1 = shared DDL plus the group-only tables. Version 2 = unique indexes.
@@ -620,6 +630,7 @@ pub const PROJECT_MIGRATIONS: &[Step] = &[
 /// Version 21 (project) and 14 (group) = lane calendar and ruleset offset.
 /// Version 22 (project) = scene snapshots.
 /// Version 23 (project) and 15 (group) = shared aliases.
+/// Version 24 (project) and 16 (group) = event fields other than the time become ordinary slots.
 pub const GROUP_MIGRATIONS: &[Step] = &[
     Step::Sql(concat!(common_ddl!(), group_ddl!())),
     Step::Sql(shared_v2_ddl!()),
@@ -636,6 +647,7 @@ pub const GROUP_MIGRATIONS: &[Step] = &[
     Step::Sql(LANE_APPEARANCE),
     Step::Sql(LANE_CALENDAR),
     Step::Sql(SHARED_ALIASES),
+    Step::Sql(EVENT_FIELDS_ORDINARY),
 ];
 
 /// Applies pending steps, one transaction each, bumping `user_version`.
@@ -815,13 +827,13 @@ mod tests {
     fn fresh_files_reach_current_version_and_migrate_is_noop() {
         let dir = tempfile::tempdir().unwrap();
         let mut g = create_group(&dir.path().join("g.db"), "G").unwrap();
-        assert_eq!(version(&g), 15);
+        assert_eq!(version(&g), 16);
         migrate(&mut g, Kind::Group).unwrap();
-        assert_eq!(version(&g), 15);
+        assert_eq!(version(&g), 16);
         let mut p = create_project(&dir.path().join("p.db"), "P", None).unwrap();
-        assert_eq!(version(&p), 23);
+        assert_eq!(version(&p), 24);
         migrate(&mut p, Kind::Project).unwrap();
-        assert_eq!(version(&p), 23);
+        assert_eq!(version(&p), 24);
     }
 
     #[test]
@@ -1055,8 +1067,8 @@ mod tests {
                 (a.join().unwrap(), b.join().unwrap())
             });
             let (a, b) = (a.unwrap(), b.unwrap());
-            assert_eq!(version(&a), 23);
-            assert_eq!(version(&b), 23);
+            assert_eq!(version(&a), 24);
+            assert_eq!(version(&b), 24);
             assert_eq!(handles(&a), handles(&b));
         }
     }
@@ -1162,8 +1174,8 @@ mod tests {
                 });
                 (a.join().unwrap(), b.join().unwrap())
             });
-            assert_eq!(version(&a.unwrap()), 23);
-            assert_eq!(version(&b.unwrap()), 23);
+            assert_eq!(version(&a.unwrap()), 24);
+            assert_eq!(version(&b.unwrap()), 24);
         }
     }
 
@@ -1276,7 +1288,7 @@ mod tests {
         let mut conn = v10_project_with_additions(&path);
         migrate(&mut conn, Kind::Project).unwrap();
         assert!(!table_names(&conn).contains("entry_alias_additions"));
-        assert_eq!(version(&conn), 23);
+        assert_eq!(version(&conn), 24);
         let index_exists: i64 = conn
             .query_row(
                 "SELECT count(*) FROM sqlite_master WHERE name LIKE 'entry_alias_additions%'",
@@ -1328,7 +1340,7 @@ mod tests {
         migrate(&mut conn, Kind::Project).unwrap();
         drop(conn);
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 23);
+        assert_eq!(version(&conn), 24);
         assert_eq!(
             conn.query_row("SELECT count(*) FROM entry_aliases", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
@@ -1349,7 +1361,7 @@ mod tests {
         )
         .unwrap();
         migrate(&mut conn, Kind::Group).unwrap();
-        assert_eq!(version(&conn), 15);
+        assert_eq!(version(&conn), 16);
         let texts: Vec<String> = conn
             .prepare("SELECT text FROM entry_aliases")
             .unwrap()
@@ -1359,7 +1371,7 @@ mod tests {
             .collect();
         assert_eq!(texts, vec!["Name".to_string()]);
         migrate(&mut conn, Kind::Group).unwrap();
-        assert_eq!(version(&conn), 15);
+        assert_eq!(version(&conn), 16);
     }
 
     #[test]
@@ -1556,12 +1568,10 @@ mod tests {
             .collect()
     }
 
-    fn event_system_slots() -> Vec<(String, Option<String>)> {
-        ["時間", "參與者", "地點", "簡介"]
-            .iter()
-            .zip(["when", "participants", "place", "description"])
-            .map(|(n, k)| (n.to_string(), Some(k.to_string())))
-            .collect()
+    /// The event slots an upgrade from before version 15 leaves: version 15 adds four system slots and
+    /// version 24 (16 in a group) keeps only the time as one.
+    fn upgraded_event_slots() -> Vec<(String, Option<String>)> {
+        vec![("時間".into(), Some("when".into())), ("參與者".into(), None), ("地點".into(), None), ("簡介".into(), None)]
     }
 
     #[test]
@@ -1580,7 +1590,7 @@ mod tests {
         )
         .unwrap();
         migrate(&mut conn, Kind::Group).unwrap();
-        assert_eq!(version(&conn), 15);
+        assert_eq!(version(&conn), 16);
         let (key, undeletable): (Option<String>, i64) = conn
             .query_row("SELECT system_key, undeletable FROM entry_types WHERE id = 'e1'", [], |r| Ok((r.get(0)?, r.get(1)?)))
             .unwrap();
@@ -1588,11 +1598,11 @@ mod tests {
         let slots = slot_names(&conn, "e1");
         assert!(slots.contains(&("簡介 (備份)".into(), None)));
         assert!(slots.contains(&("時間 (備份)".into(), None)));
-        let mut system: Vec<_> = slots.iter().filter(|(_, k)| k.is_some()).cloned().collect();
-        system.sort();
-        let mut expected = event_system_slots();
-        expected.sort();
-        assert_eq!(system, expected);
+        let system: Vec<_> = slots.iter().filter(|(_, k)| k.is_some()).cloned().collect();
+        assert_eq!(system, [("時間".to_string(), Some("when".to_string()))]);
+        for name in ["參與者", "地點", "簡介"] {
+            assert!(slots.contains(&(name.into(), None)), "{name} is not an ordinary slot in {slots:?}");
+        }
         let kept: String = conn
             .query_row("SELECT value_json FROM entry_values WHERE slot_id = 's1'", [], |r| r.get(0))
             .unwrap();
@@ -1648,7 +1658,7 @@ mod tests {
             .unwrap();
         assert_eq!((key.as_deref(), undeletable), (Some("event"), 1));
         assert_eq!((color.as_str(), shape.as_str()), ("entity-event", "rounded-square"));
-        assert_eq!(slot_names(&conn, &id), event_system_slots());
+        assert_eq!(slot_names(&conn, &id), upgraded_event_slots());
     }
 
     #[test]
@@ -1657,7 +1667,7 @@ mod tests {
         let mut empty = previous_version_file(&dir.path().join("g.db"), Kind::Group);
         migrate(&mut empty, Kind::Group).unwrap();
         let id = type_id_named(&empty, "事件").expect("event type added to an empty file");
-        assert_eq!(slot_names(&empty, &id), event_system_slots());
+        assert_eq!(slot_names(&empty, &id), upgraded_event_slots());
 
         let path = dir.path().join("p.db");
         let mut attached = previous_version_file(&path, Kind::Project);
@@ -1694,7 +1704,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut conn = attached_v18_without_event_type(&dir.path().join("p.db"));
         migrate(&mut conn, Kind::Project).unwrap();
-        assert_eq!(version(&conn), 23);
+        assert_eq!(version(&conn), 24);
         let id = type_id_named(&conn, "事件").expect("event type seeded");
         let (key, undeletable): (Option<String>, i64) = conn
             .query_row(
@@ -1704,11 +1714,11 @@ mod tests {
             )
             .unwrap();
         assert_eq!((key.as_deref(), undeletable), (Some("event"), 1));
-        assert_eq!(slot_names(&conn, &id), event_system_slots());
+        assert_eq!(slot_names(&conn, &id), upgraded_event_slots());
         conn.execute_batch("DROP TABLE IF EXISTS shared_aliases; DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; PRAGMA user_version = 18").unwrap();
         migrate(&mut conn, Kind::Project).unwrap();
         assert_eq!(type_id_named(&conn, "事件").as_deref(), Some(id.as_str()));
-        assert_eq!(slot_names(&conn, &id), event_system_slots());
+        assert_eq!(slot_names(&conn, &id), upgraded_event_slots());
         assert_eq!(
             conn.query_row("SELECT count(*) FROM entry_types WHERE system_key IS NOT NULL", [], |r| r.get::<_, i64>(0)).unwrap(),
             1
@@ -1724,7 +1734,7 @@ mod tests {
         conn.execute_batch("DROP TABLE IF EXISTS shared_aliases; DROP TABLE IF EXISTS scene_snapshots; ALTER TABLE lanes DROP COLUMN ruleset_id; ALTER TABLE calendar_rulesets DROP COLUMN offset_hours; ALTER TABLE lanes DROP COLUMN shape; ALTER TABLE lanes DROP COLUMN color; PRAGMA user_version = 18").unwrap();
         migrate(&mut conn, Kind::Project).unwrap();
         assert_eq!(type_id_named(&conn, "事件").as_deref(), Some(id.as_str()));
-        assert_eq!(slot_names(&conn, &id), event_system_slots());
+        assert_eq!(slot_names(&conn, &id), [("時間".to_string(), Some("when".to_string())), ("簡介".to_string(), None)]);
         assert_eq!(list_types_count(&conn), 5);
     }
 
@@ -1772,7 +1782,7 @@ mod tests {
             err,
             DbError::NewerSchema {
                 found: 99,
-                supported: 15
+                supported: 16
             }
         ));
         assert_eq!(version(&conn), 99);
@@ -1793,7 +1803,7 @@ mod tests {
         drop(conn);
 
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 23);
+        assert_eq!(version(&conn), 24);
         let tables = table_names(&conn);
         assert!(tables.contains("project_slots") && tables.contains("project_slot_values"));
         let kept: i64 = conn
@@ -1815,7 +1825,7 @@ mod tests {
         drop(conn);
 
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 23);
+        assert_eq!(version(&conn), 24);
         assert!(table_names(&conn).contains("project_slot_overrides"));
         let kept: i64 = conn
             .query_row("SELECT count(*) FROM entries", [], |r| r.get(0))
@@ -1846,7 +1856,7 @@ mod tests {
         )
         .unwrap();
         migrate(&mut conn, Kind::Project).unwrap();
-        assert_eq!(version(&conn), 23);
+        assert_eq!(version(&conn), 24);
         let rows: Vec<(String, i64, i64)> = conn
             .prepare("SELECT id, word_count, word_count_all FROM manuscript_nodes ORDER BY id")
             .unwrap()
@@ -1870,7 +1880,7 @@ mod tests {
             .unwrap();
         drop(conn);
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 23);
+        assert_eq!(version(&conn), 24);
         assert!(table_names(&conn).contains("entry_name_overrides"));
     }
 
@@ -1908,16 +1918,16 @@ mod tests {
         let path = dir.path().join("p.db");
         drop(create_project(&path, "P", None).unwrap());
         let mut conn = open_project(&path).unwrap().0;
-        conn.execute_batch("PRAGMA user_version = 24").unwrap();
+        conn.execute_batch("PRAGMA user_version = 25").unwrap();
         let err = migrate(&mut conn, Kind::Project).unwrap_err();
         assert!(matches!(
             err,
             DbError::NewerSchema {
-                found: 24,
-                supported: 23
+                found: 25,
+                supported: 24
             }
         ));
-        assert_eq!(version(&conn), 24);
+        assert_eq!(version(&conn), 25);
     }
 
     #[test]
@@ -1949,6 +1959,51 @@ mod tests {
     }
 
     #[test]
+    fn version_twenty_four_and_sixteen_make_event_fields_ordinary_and_keep_their_values() {
+        let dir = tempfile::tempdir().unwrap();
+        for kind in [Kind::Project, Kind::Group] {
+            let path = dir.path().join(format!("{kind:?}.db"));
+            let mut conn = match kind {
+                Kind::Project => create_project(&path, "P", None).unwrap(),
+                Kind::Group => create_group(&path, "G").unwrap(),
+            };
+            crate::db::types::seed_builtin_types(&conn).unwrap();
+            let event = type_id_named(&conn, "事件").unwrap();
+            // The event type as the step before left it: four system slots, with values.
+            conn.execute_batch(&format!(
+                "UPDATE slots SET system_key = 'description', system = 1 WHERE type_id = '{event}' AND name = '簡介';
+                 INSERT INTO slots (id, type_id, name, kind, options_json, sort, system_key, system) VALUES
+                   ('sp', '{event}', '參與者', 'RELATION', '{{\"targetTypeId\":null,\"multiple\":true}}', 5, 'participants', 1),
+                   ('sl', '{event}', '地點', 'RELATION', '{{\"targetTypeId\":null,\"multiple\":false}}', 6, 'place', 1);
+                 INSERT INTO entries (id, type_id, created_at, updated_at) VALUES ('ev', '{event}', 0, 0), ('ann', 'x', 0, 0);
+                 INSERT INTO entry_values (entry_id, slot_id, value_json) VALUES ('ev', 'sp', '[\"ann\"]'), ('ev', 'sl', '\"ann\"');
+                 PRAGMA user_version = {};",
+                current(kind) - 1
+            ))
+            .unwrap();
+            migrate(&mut conn, kind).unwrap();
+            assert_eq!(version(&conn), current(kind));
+            let slots = slot_names(&conn, &event);
+            assert_eq!(slots.iter().filter(|(_, key)| key.is_some()).count(), 1, "{slots:?}");
+            for name in ["參與者", "地點", "簡介"] {
+                assert!(slots.contains(&(name.into(), None)), "{name} is not an ordinary slot in {slots:?}");
+            }
+            let system: i64 = conn.query_row("SELECT count(*) FROM slots WHERE id IN ('sp', 'sl') AND system = 1", [], |r| r.get(0)).unwrap();
+            assert_eq!(system, 0);
+            let kept: Vec<String> = conn
+                .prepare("SELECT value_json FROM entry_values WHERE entry_id = 'ev' AND slot_id IN ('sp', 'sl') ORDER BY slot_id")
+                .unwrap()
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect();
+            assert_eq!(kept, ["\"ann\"", "[\"ann\"]"]);
+            // An ordinary slot can now be deleted like any other.
+            crate::db::types::delete_slot(&conn, "sl").unwrap();
+        }
+    }
+
+    #[test]
     fn version_twenty_three_and_fifteen_add_shared_aliases_and_keep_entries() {
         let dir = tempfile::tempdir().unwrap();
         for kind in [Kind::Project, Kind::Group] {
@@ -1957,7 +2012,8 @@ mod tests {
                 Kind::Project => create_project(&path, "P", None).unwrap(),
                 Kind::Group => create_group(&path, "G").unwrap(),
             };
-            let before = current(kind) - 1;
+            // Two below the current version: the file before the shared aliases' step.
+            let before = current(kind) - 2;
             conn.execute_batch(&format!(
                 "DROP TABLE shared_aliases;
                  INSERT INTO entries (id, type_id, created_at, updated_at) VALUES ('e1', 't1', 0, 0);
@@ -1986,7 +2042,7 @@ mod tests {
         )
         .unwrap();
         migrate(&mut conn, Kind::Project).unwrap();
-        assert_eq!(version(&conn), 23);
+        assert_eq!(version(&conn), 24);
         assert!(table_names(&conn).contains("scene_snapshots"));
         let body: String = conn
             .query_row("SELECT body_json FROM manuscript_nodes WHERE id = 's1'", [], |r| r.get(0))
@@ -2144,7 +2200,7 @@ mod tests {
             .unwrap();
         }
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 23);
+        assert_eq!(version(&conn), 24);
         let tables = table_names(&conn);
         for name in ["inherited_entries", "relation_overrides", "relation_alias_overrides", "relation_alias_additions"] {
             assert!(tables.contains(name), "{name}");
@@ -2175,7 +2231,7 @@ mod tests {
         )
         .unwrap();
         migrate(&mut conn, Kind::Project).unwrap();
-        assert_eq!(version(&conn), 23);
+        assert_eq!(version(&conn), 24);
         let disabled: i64 = conn
             .query_row("SELECT alias_disabled FROM relations WHERE id = 'r1'", [], |r| r.get(0))
             .unwrap();
@@ -2190,7 +2246,7 @@ mod tests {
         assert_eq!((kind.as_str(), switch), ("rival", None));
         drop(conn);
         let (conn, _) = open_project(&path).unwrap();
-        assert_eq!(version(&conn), 23);
+        assert_eq!(version(&conn), 24);
     }
 
     #[test]
@@ -2208,7 +2264,7 @@ mod tests {
         )
         .unwrap();
         migrate(&mut conn, Kind::Group).unwrap();
-        assert_eq!(version(&conn), 15);
+        assert_eq!(version(&conn), 16);
         let disabled: i64 = conn
             .query_row("SELECT alias_disabled FROM relations WHERE id = 'r1'", [], |r| r.get(0))
             .unwrap();
@@ -2218,7 +2274,7 @@ mod tests {
             .unwrap();
         assert_eq!(kind, "k");
         migrate(&mut conn, Kind::Group).unwrap();
-        assert_eq!(version(&conn), 15);
+        assert_eq!(version(&conn), 16);
     }
 
 }

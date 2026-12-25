@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue'
 import type { SlotDraft } from '@/api/save'
 import type { Slot, SlotKind, SlotOrigin } from '@/api/world'
-import { defaultOptions, parseOptions, serializeOptions, slotWidth, TIME_SYSTEM_KEY, validateSlotName, type Options, type RelationOptions } from '@/db/slots'
+import { defaultOptions, parseOptions, serializeOptions, slotWidth, TIME_SYSTEM_KEY, validateSlotName, type Options } from '@/db/slots'
 
 export interface DraftRow {
   key: string
@@ -34,16 +34,6 @@ export interface ProjectSlotPlan {
   savedOrder: string[]
 }
 
-const LOCKED_RELATION_FIELDS: Record<string, (keyof RelationOptions)[]> = {
-  participants: ['targetTypeId', 'multiple'],
-  place: ['targetTypeId'],
-}
-
-/** Relation settings a system field fixes. Other settings stay editable. */
-export function lockedRelationFields(systemKey: string | null): (keyof RelationOptions)[] {
-  return (systemKey && LOCKED_RELATION_FIELDS[systemKey]) || []
-}
-
 let seq = 0
 
 function newKey(): string {
@@ -65,13 +55,6 @@ function toRows(slots: Slot[]): DraftRow[] {
     system: slot.system,
     systemKey: slot.systemKey,
   }))
-}
-
-// A system field keeps the relation settings its key fixes.
-function keepLocked(row: DraftRow, options: Options): Options {
-  if (row.kind !== 'RELATION') return options
-  const locked = lockedRelationFields(row.systemKey).map((field) => [field, (row.options as RelationOptions)[field]])
-  return { ...options, ...Object.fromEntries(locked) }
 }
 
 function cloneRows(rows: DraftRow[]): DraftRow[] {
@@ -151,7 +134,7 @@ export function useSlotsDraft(slots: Slot[] = []) {
       }
       return
     }
-    if (options !== undefined) row.options = keepLocked(row, options)
+    if (options !== undefined) row.options = options
   }
 
   // Moves only among the editable rows; group rows keep their places.

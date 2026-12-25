@@ -22,11 +22,8 @@ function ev(id: string, title: string, start: EventDate | null, laneId: string |
     start,
     end: null,
     precision: start ? 'year' : null,
-    locationEntryId: null,
     sceneId: null,
-    description: null,
     image: null,
-    participants: [],
     createdAt,
     updatedAt: 0,
   }

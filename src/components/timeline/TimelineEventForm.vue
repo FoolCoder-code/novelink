@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useId, watch } from 'vue'
-import { ChevronDown, ChevronRight } from 'lucide-vue-next'
+import { ChevronDown } from 'lucide-vue-next'
 import type { Lane } from '@/api/timeline'
 import VisualDateRange from '@/components/datepicker/VisualDateRange.vue'
 import SideTabs from '@/components/SideTabs.vue'
@@ -35,8 +35,6 @@ const props = defineProps<{
   /** The draft differs from the stored event, so Save and Cancel show. */
   dirty?: boolean
   /** The entry of the event's place, opened from the foot of the panel. */
-  /** `field` is the place field's current name, which the author may have changed. */
-  place?: { name: string; path: string; field?: string | null } | null
 }>()
 
 const emit = defineEmits<{
@@ -59,11 +57,6 @@ const names: Record<EventField, [string, string]> = {
   end: ['結束', 'End'],
   precision: ['精度', 'Precision'],
   laneId: ['軌道', 'Lane'],
-  locationEntryId: ['地點', 'Location'],
-  sceneId: ['對應稿件', 'Scene'],
-  description: ['描述', 'Description'],
-  image: ['圖片', 'Image'],
-  participants: ['參與者', 'Participants'],
 }
 
 const isView = computed(() => props.mode === 'view')
@@ -426,12 +419,6 @@ const elapsedShown = computed(() => {
     </div>
     </div>
 
-    <RouterLink v-if="design !== 'tabs' && onData && place" class="tef__row" :to="place.path">
-      <span class="tef__row-key" :title="place.field ?? undefined">{{ place.field || label('地點', 'Place') }}</span>
-      <span class="tef__row-value">{{ place.name }}</span>
-      <ChevronRight :size="14" aria-hidden="true" />
-    </RouterLink>
-
     <slot v-if="design === 'page' ? mode !== 'create' : tab === 'links'" name="links" />
     <section
       v-if="design === 'page' && mode === 'create'"
@@ -452,10 +439,9 @@ const elapsedShown = computed(() => {
       <button type="submit" class="nl-btn nl-btn--sm nl-btn--primary">{{ submitLabel }}</button>
     </footer>
 
-    <!-- Pinned under the tabs: the event's own entry, then the entry of its place. -->
-    <nav v-if="design === 'tabs' && mode !== 'create' && (entryPath || place)" class="tef__goto" :aria-label="label('前往條目', 'Go to entries')">
-      <button v-if="entryPath" type="button" class="tef__link" @click="emit('entry')">{{ label('前往事件條目', 'Go to event entry') }}</button>
-      <RouterLink v-if="place" class="tef__link" :to="place.path" :title="place.name">{{ label('前往事件地點條目', 'Go to event place entry') }}</RouterLink>
+    <!-- Pinned under the tabs: the event's own entry, which holds every other field. -->
+    <nav v-if="design === 'tabs' && mode !== 'create' && entryPath" class="tef__goto" :aria-label="label('前往條目', 'Go to entries')">
+      <button type="button" class="tef__link" @click="emit('entry')">{{ label('前往事件條目', 'Go to event entry') }}</button>
     </nav>
     <div v-if="design !== 'tabs' && mode !== 'create' && (entryPath || deletable)" class="tef__actions">
       <button v-if="entryPath" type="button" class="nl-btn nl-btn--sm nl-btn--ghost" @click="emit('entry')">{{ label('前往事件條目', 'Go to event entry') }}</button>
