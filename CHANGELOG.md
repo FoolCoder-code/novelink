@@ -2,9 +2,23 @@
 
 ## Unreleased
 
+### Added
+
+- **Event look.** Every event's time is drawn as one core at its exact place and width, a range with accent edges or a point's mark, and a name that does not fit in it sits in a framed tag beside it. Links leave the core from its top or bottom, toward the other event's row, so they never run under a name, and a thin event or one whose name has no room shows its name and length in a tooltip that no lane cuts off. Global settings → Timeline → Event look offers three designs (core and tag, the same with a triangle under thin cores, or a name card with the time as a rail along its bottom) and two ways to handle crowding: stack rows so every name shows, or pack by time so lanes stay short.
+- **Previews in the event's shape.** Dragging an event, or the preview of a new one, now draws it as the event itself is drawn: its true length, with a name that does not fit beside it in a dashed tag, so a short preview's name is no longer cut off. In the card design the preview is a card.
+- **Merged short events.** Three or more close events of one length, shorter than the view's unit, merge at the top of their lane into one I-beam from the first start to the last end, or a count chip, with how many there are. Hover lists them; a click opens them at their own scale, where each shows. A longer event never joins a shorter run, and fewer than three show as usual. Choose the look, or turn it off, in Global settings → Timeline → Event look.
+
+### Changed
+
+- **Thin ranges.** The triangle under a thin range is now its own design in Global settings → Timeline → Event look; the default design draws none.
+
+## v0.1.2
+
+A patch release: the window closes again on Windows, the timeline draws every event at its true place and length, and end dates include their whole day, month or year.
+
 ### Fixed
 
-- **Closing the window.** On the timeline, an entry page or the project settings, the close button did nothing, because the window was not allowed to finish closing after checking for unsaved changes. It now closes.
+- **Closing the window.** On the writing page, the timeline, an entry page or a settings page, the close button did nothing, because the window was not allowed to finish closing after checking for unsaved changes. It now closes.
 - **Motion switches.** When the system asks for less motion (on Windows, Animation effects turned off), the motion switches in Global settings could be turned on but nothing moved. They are now dimmed while the system setting is on, and say where to change it.
 - **Timeline opening.** Without a view you moved to, a calendar opens centred on its busiest stretch of events, not on its first event. A story with old history now opens on its main events.
 - **Timeline labels.** A unit too short for its label, such as a five-day month on a custom calendar, keeps its line but no longer prints a label over the next one.
@@ -12,7 +26,7 @@
 - **Event place link.** The link below an event in the timeline panel said "Open in database" but opened the event's place. The panel now ends with two links, Go to event entry and Go to event place entry, always in view.
 - **Timeline gridlines.** Each gridline sits under its own label. Months and custom calendar units are not all the same length, and the lines used to drift away from their labels.
 - **Timeline layout.** Fold buttons, lane marks and calendar names share one left edge, and the arrows sit at the two edges of the track. The axis and each lane's name stay in view while a tall calendar scrolls, and a bar that starts left of the view keeps its title in view.
-- **True scale.** Every event is drawn at its exact place on the axis. A range shorter than a marker is a thin bar at its true width, at least 2 px, with its name beside it; its ends cannot be dragged at that scale, so zoom in or use Alt+Shift+arrow keys. A point's marker is centred on its time. A range reaching decades past the view stays exact at the hour scale. Links between events run under the events, and a link from a point starts after its name, not across it.
+- **True scale.** Every event is drawn at its exact place on the axis. A range shorter than a marker is a thin bar at its true width, at least 2 px, with its name beside it; its ends cannot be dragged at that scale, so zoom in or use Alt+Shift+arrow keys. A point's marker is centred on its time. A range reaching decades past the view stays exact at the hour scale. Links between events run under the events, and a link from a point starts after its name, not across it. A range that thin has a small triangle under it to aim at, and it shares the accent of other ranges' ends.
 - **Lane range.** A lane looks at the view and one unit past each side, the same range for folding and for its height: with no events there it folds, and with some it is only as tall as their rows. Change how many units in Global settings → Lane range. A calendar no longer folds itself because its lanes did, so its axis and arrows stay; only a calendar with no lanes and no events starts folded.
 - **Lane spacing.** The space above and below the rows is even and set by the row gap, and the empty row kept below every lane is gone.
 - **Empty calendars.** A calendar with no lanes and no events of its own starts folded.
@@ -20,9 +34,6 @@
 ### Added
 
 - **Event panel tabs.** The timeline's side panel has three tabs. Data holds the title and lane, with the dates as text. Links lists the linked events above and the search to add one below. Time shows the start at the top and the end at the bottom, with the time between them in the middle, such as 2 years 3 months, counted in the event's calendar. A chosen event opens ready to edit, without an Edit button; Save and Cancel show once something changes. Section names in the panel stand out more. A new event's Links tab opens once it is created, and a date that needs fixing opens the Time tab.
-- **Event look.** Every event's time is drawn as one core at its exact place and width, a range with accent edges or a point's mark, and a name that does not fit in it sits in a framed tag beside it. Links leave the core from its top or bottom, toward the other event's row, so they never run under a name, and a thin event or one whose name has no room shows its name and length in a tooltip that no lane cuts off. Global settings → Timeline → Event look offers three designs (core and tag, the same with a triangle under thin cores, or a name card with the time as a rail along its bottom) and two ways to handle crowding: stack rows so every name shows, or pack by time so lanes stay short.
-- **Previews in the event's shape.** Dragging an event, or the preview of a new one, now draws it as the event itself is drawn: its true length, with a name that does not fit beside it in a dashed tag, so a short preview's name is no longer cut off. In the card design the preview is a card.
-- **Merged short events.** Three or more close events of one length, shorter than the view's unit, merge at the top of their lane into one I-beam from the first start to the last end, or a count chip, with how many there are. Hover lists them; a click opens them at their own scale, where each shows. A longer event never joins a shorter run, and fewer than three show as usual. Choose the look, or turn it off, in Global settings → Timeline → Event look.
 - **Axis labels.** The timeline's axis shows the whole date once, on the first label in view, and after that only what changes, such as 19:00 then 20:00, or 07-17 00:00 when the day turns.
 - **Sideways scrolling.** Shift and the mouse wheel move the timeline left and right.
 - **Timeline motion.** The timeline slides to where you move it, and lanes and calendars fold and unfold in height, and an event moved or stretched with Alt+arrow keys slides or stretches to its new place, so you can see where things went. Each keyboard step also marks the stretch of time it changed for a moment, with the step beside it, such as +1 month; the mark shows even with motion off. Turn it off in Global settings → Appearance → Interface → Motion; it is always off when the system asks for reduced motion.
