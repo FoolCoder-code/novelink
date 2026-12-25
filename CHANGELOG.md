@@ -2,8 +2,15 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Gregorian's name.** The built-in calendar is named in your interface languages, as 公曆, Gregorian or both, not always as 公曆 Gregorian. No other calendar can take either name.
+- **Click to create.** A click on a lane opens a new event that lasts the clicked unit, with its end set to its start, not one without an end. At the hour scale it ends one hour later, since an hour end is an exact time.
+- **Calendar names.** A calendar already named 公曆 or Gregorian keeps its name when it is edited.
+
 ### Added
 
+- **Link focus.** Selecting an event that has links fades every event it does not link to and draws its links over the events, so a long bar no longer hides them. An event with no links fades nothing.
 - **Event look.** Every event's time is drawn as one core at its exact place and width, a range with accent edges or a point's mark, and a name that does not fit in it sits in a framed tag beside it. Links leave the core from its top or bottom, toward the other event's row, so they never run under a name, and a thin event or one whose name has no room shows its name and length in a tooltip that no lane cuts off. Global settings → Timeline → Event look offers three designs (core and tag, the same with a triangle under thin cores, or a name card with the time as a rail along its bottom) and two ways to handle crowding: stack rows so every name shows, or pack by time so lanes stay short. A core too short for its name can be drawn as its accent ends only, as a solid bar, or framed like a wide one, and a switch gives every range core a deeper tint.
 - **Previews in the event's shape.** Dragging an event, or the preview of a new one, now draws it as the event itself is drawn: its true length, with a name that does not fit beside it in a dashed tag, so a short preview's name is no longer cut off. In the card design the preview is a card.
 - **Merged short events.** Three or more close events of one length, shorter than the view's unit, merge at the top of their lane into one I-beam from the first start to the last end, or a count chip, with how many there are. Hover lists them; a click opens them at their own scale, where each shows. A longer event never joins a shorter run, and fewer than three show as usual. Choose the look, or turn it off, in Global settings → Timeline → Event look.

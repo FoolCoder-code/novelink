@@ -11,7 +11,7 @@ import TimelineLinkLayer from '@/components/timeline/TimelineLinkLayer.vue'
 import TimelineOrigin from '@/components/timeline/TimelineOrigin.vue'
 import type { LaneNeighbors } from '@/timeline/neighbors'
 import { labelNow, useLabel } from '@/i18n/label'
-import { endEdge, formatDate, lastIncluded, ordinal, truncateTo } from '@/timeline/date'
+import { dateAtIndex, endEdge, formatDate, indexAt, lastIncluded, ordinal, truncateTo } from '@/timeline/date'
 import { elapsedText } from '@/timeline/elapsed'
 import { dateDraft, toInput, type EventDraft } from '@/timeline/draft'
 import { DRAFT_ID, ghostSpan } from '@/timeline/ghost'
@@ -225,6 +225,21 @@ function shownGroups(lane: LaneLayout): PlacedGroup[] {
 }
 const groupWidth = (g: PlacedGroup) => (timelineLayout.grouping === 'chip' ? g.extent : g.width)
 const groupSelected = (g: PlacedGroup) => g.members.some((m) => m.event.id === props.selectedId)
+/**
+ * With a linked event selected: it and the events it links to. Every other event fades and its links come to the
+ * top. Null when nothing is selected or the selection has no links, so nothing fades.
+ */
+const linkFocus = computed<Set<string> | null>(() => {
+  const id = props.selectedId
+  if (!id) return null
+  const ids = new Set<string>()
+  for (const link of links.links) {
+    if (link.aEntryId === id) ids.add(link.bEntryId)
+    else if (link.bEntryId === id) ids.add(link.aEntryId)
+  }
+  return ids.size === 0 ? null : ids.add(id)
+})
+const faded = (id: string) => linkFocus.value !== null && !linkFocus.value.has(id)
 /**
  * Opens a group where its events show one by one: at their own scale, from its first event, to be read
  * rightwards, since the whole run may be wider than the view there.
@@ -771,8 +786,12 @@ function onTrackUp(event: PointerEvent) {
   if (!g) return
   const unit = g.moved ? createSnapScale(scale.value, keepsScale(event)) : scale.value
   const range = rangeOf(positionAt(g.x0), positionAt(g.moved ? g.x1 : g.x0), unit, ruleset.value)
-  // The gesture covers whole units up to the pointer's; the stored end is the last of them.
-  const last = range.end && truncateTo(lastIncluded(range.end, precisionOf(unit), ruleset.value), precisionOf(unit))
+  const precision = precisionOf(unit)
+  // The gesture covers whole units up to the pointer's; the stored end is the last of them. A click covers the clicked
+  // unit: its end is its start, which includes that whole unit, except that an hour end is an instant, so it is the next hour.
+  const last = !g.moved
+    ? precision === 'hour' ? dateAtIndex(indexAt(range.start, 'hour', ruleset.value) + 1, 'hour', ruleset.value) : range.start
+    : range.end && truncateTo(lastIncluded(range.end, precision, ruleset.value), precision)
   emit('create', range.start, last, g.laneId, unit)
 }
 
@@ -1023,6 +1042,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
                 'tlv__ev--moved': links.moved.includes(item.event.event.id),
                 'tlv__ev--blocked': links.blocked.includes(item.event.event.id),
                 'tlv__ev--found': found === item.event.event.id,
+                'tlv__ev--faded': faded(item.event.event.id),
               }"
               :style="{
                 left: `${drawn(item).left}px`,
@@ -1081,7 +1101,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
               :key="g.key"
               type="button"
               class="tlv__group"
-              :class="`tlv__group--${timelineLayout.grouping}`"
+              :class="[`tlv__group--${timelineLayout.grouping}`, { 'tlv__group--faded': g.members.every((m) => faded(m.event.id)) }]"
               :style="{ left: `${g.x}px`, top: `${lane.rowTops[g.row]! + 4}px`, width: `${groupWidth(g)}px` }"
               :aria-pressed="groupSelected(g)"
               :aria-label="label(`${g.text}，放大顯示`, `${g.text}, zoom in`)"
@@ -1131,7 +1151,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
         </div>
         </Transition>
       </div>
-      <TimelineLinkLayer :links="links.links" :dragging-id="drag?.moved ? drag.eventId : null" />
+      <TimelineLinkLayer :links="links.links" :dragging-id="drag?.moved ? drag.eventId : null" :focus-id="linkFocus ? selectedId : null" />
     </div>
     <div v-else-if="calendarName" key="folded" class="tlv__folded-block">
       <button
@@ -1318,6 +1338,8 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__ev--card.tlv__ev--point .tlv__rail { width: 10px; height: 8px; border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .tlv__ev--card .tlv__handle--end { right: auto; left: calc(var(--rail) - 8px); }
 .tlv__ev { z-index: 1; }
+/* Events the selected one does not link to step back, so its links read through. */
+.tlv__ev--faded, .tlv__group--faded { opacity: 0.3; }
 /* The tooltip of an event whose name or length does not show in full. */
 .tlv__tip { position: fixed; z-index: 30; display: flex; flex-direction: column; padding: 6px 9px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-3); box-shadow: var(--shadow-md); color: var(--ink); font-size: 12px; line-height: 18px; white-space: nowrap; pointer-events: none; }
 .tlv__tip strong { font-size: 13px; }

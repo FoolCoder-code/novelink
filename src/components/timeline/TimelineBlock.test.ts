@@ -7,6 +7,7 @@ import type { Ruleset } from '@/db/calendar'
 import { emptyDraft, type EventDraft } from '@/timeline/draft'
 import { useSessionStore } from '@/stores/session'
 import { useSettingsStore } from '@/stores/settings'
+import { useEventLinksStore } from '@/stores/eventLinks'
 import { useTimelineLayoutStore } from '@/stores/timelineLayout'
 import { pxPerYear } from '@/timeline/scale'
 import { GREGORIAN } from '@/timeline/rulesetMath'
@@ -824,6 +825,22 @@ describe('TimelineBlock', () => {
       expect(wrapper.find('.tlv__delta').classes()).toContain('tlv__delta--end')
       expect(wrapper.find('.tlv__delta').text()).toContain('+1 個月')
       wrapper.unmount()
+    })
+  })
+
+  describe('link focus', () => {
+    it('fades the events a selected event does not link to, and nothing when it has no links', async () => {
+      const store = useEventLinksStore()
+      const events = [ev('a', 'A', { year: 2024, month: 1, day: 1, hour: null }, 'l1'), ev('b', 'B', { year: 2025, month: 1, day: 1, hour: null }, 'l1'), ev('c', 'C', { year: 2026, month: 1, day: 1, hour: null }, 'l1')]
+      const fadedIds = (w: ReturnType<typeof mountBlock>) => w.findAll('.tlv__ev--faded').map((e) => e.attributes('data-event-id'))
+      const lone = mountBlock({ events, selectedId: 'a', hasSelection: true })
+      expect(fadedIds(lone)).toEqual([])
+      lone.unmount()
+      store.links = [{ id: 'k', aEntryId: 'a', aSide: 'end', bEntryId: 'b', bSide: 'start' }]
+      const linked = mountBlock({ events, selectedId: 'a', hasSelection: true })
+      expect(fadedIds(linked)).toEqual(['c'])
+      linked.unmount()
+      store.links = []
     })
   })
 

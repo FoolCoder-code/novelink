@@ -71,6 +71,17 @@ describe('TimelineLinkLayer', () => {
     expect(wrapper.find('.tll__link').attributes('d')).toMatch(/^M 70 40 /)
   })
 
+  it('raises the selected event links over the events and draws them last', async () => {
+    const other: EventLink = { id: 'l2', aEntryId: 'c', aSide: 'end', bEntryId: 'd', bSide: 'start' }
+    const wrapper = await mountLayer([link, other], null, [chip('a', '150,20,200,40'), chip('b', '250,80,300,100'), chip('c', '150,120,200,140'), chip('d', '250,180,300,200')])
+    expect(wrapper.find('svg').classes()).not.toContain('tll--focus')
+    await wrapper.setProps({ focusId: 'a' })
+    await flushPromises()
+    expect(wrapper.find('svg').classes()).toContain('tll--focus')
+    const paths = wrapper.findAll('.tll__link')
+    expect(paths.map((p) => p.classes().includes('tll__link--focus'))).toEqual([false, true])
+  })
+
   it('joins a merged event at its group, and leaves out a link inside one group', async () => {
     const group = document.createElement('button')
     group.className = 'tlv__group'

@@ -18,6 +18,7 @@ import {
 } from '@/timeline/eventList'
 import { originOf, type TimelineOrigin as Origin } from '@/timeline/origin'
 import { GREGORIAN } from '@/timeline/rulesetMath'
+import { useRulesetName } from '@/timeline/rulesetName'
 
 /** `calendarNames` maps a ruleset id to its display name. Missing ids show the id, Gregorian its built-in name. */
 const props = withDefaults(defineProps<{
@@ -30,6 +31,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ select: [item: EffectiveEvent] }>()
 
 const label = useLabel()
+const nameOf = useRulesetName()
 const query = reactive<ListQuery>({ ...DEFAULT_QUERY })
 const buckets = computed(() => arrangeEvents(props.events, query, props.lanes, props.projectScope))
 const count = computed(() => buckets.value.reduce((total, bucket) => total + bucket.items.length, 0))
@@ -72,7 +74,7 @@ const scheduleOptions = computed<{ value: ScheduleFilter; name: string }[]>(() =
 ])
 
 function calendarName(id: string): string {
-  return props.calendarNames[id] ?? (id === GREGORIAN.id ? GREGORIAN.name : id)
+  return id === GREGORIAN.id ? nameOf(GREGORIAN) : (props.calendarNames[id] ?? id)
 }
 
 watch(() => query.calendar, () => {
