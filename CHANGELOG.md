@@ -13,6 +13,7 @@
 
 ### Added
 
+- **Open a linked event.** A click on a link in the Links tab selects the event at its other end and scrolls the timeline to it.
 - **Link focus.** Selecting an event that has links fades every event it does not link to and draws its links over the events, so a long bar no longer hides them. An event with no links fades nothing.
 - **Event look.** Every event's time is drawn as one core at its exact place and width, a range with accent edges or a point's mark, and a name that does not fit in it sits in a framed tag beside it. Links leave the core from its top or bottom, toward the other event's row, so they never run under a name, and a thin event or one whose name has no room shows its name and length in a tooltip that no lane cuts off. Global settings → Timeline → Event look offers three designs (core and tag, the same with a triangle under thin cores, or a name card with the time as a rail along its bottom) and two ways to handle crowding: stack rows so every name shows, or pack by time so lanes stay short.
 - **Previews in the event's shape.** Dragging an event, or the preview of a new one, now draws it as the event itself is drawn: its true length, with a name that does not fit beside it in a dashed tag, so a short preview's name is no longer cut off. In the card design the preview is a card.
@@ -20,7 +21,8 @@
 
 ### Changed
 
-- **Month wheels.** The event panel docks a month wheel beside the start and another beside the end, each centred on its own dates and hidden while they are scrolled out of view, instead of one wheel for the side last used.
+- **Adding a link.** Pick the other event in one searchable list, nearest in time first, then one of the four pairs of sides, each named in full, such as "this end · their start".
+- **Month wheels.** The event panel docks a month wheel beside the start and another beside the end, each scrolling with its own dates and cut off where they are, instead of one wheel for the side last used. The date editor folds open and closed under the time.
 - **Link sides.** Each link in the Links tab names both sides, as in "this start · their end", since a link has no direction.
 - **Thin ranges.** The triangle under a thin range is now its own design in Global settings → Timeline → Event look; the default design draws none.
 

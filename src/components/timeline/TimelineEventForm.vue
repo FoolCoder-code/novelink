@@ -36,8 +36,6 @@ const props = defineProps<{
   dirty?: boolean
   /** The entry of the event's place, opened from the foot of the panel. */
   place?: { name: string; path: string } | null
-  /** How many links the event has, for the summary design's Links row. */
-  linkCount?: number
 }>()
 
 const emit = defineEmits<{
@@ -382,7 +380,15 @@ const elapsedShown = computed(() => {
       </span>
     </button>
 
-    <fieldset v-if="showDates" class="tef__dates" :class="{ 'nl-field--error': invalid('start') || invalid('end') }">
+    <!-- In A and B the editor folds under the time bar. It stays mounted, so its wheels follow the fold. -->
+    <div
+      v-if="design === 'tabs' ? showDates : onData"
+      class="tef__fold"
+      :class="{ 'is-open': design === 'tabs' || timeOpen, 'tef__fold--tab': design === 'tabs' }"
+      :inert="(design !== 'tabs' && !timeOpen) || undefined"
+    >
+    <div class="tef__fold-in">
+    <fieldset class="tef__dates" :class="{ 'nl-field--error': invalid('start') || invalid('end') }">
       <VisualDateRange
         v-if="ruleset"
         class="tef__range"
@@ -416,18 +422,14 @@ const elapsedShown = computed(() => {
         >{{ label('還原', 'Revert') }}</button>
       </div>
     </fieldset>
+    </div>
+    </div>
 
     <RouterLink v-if="design !== 'tabs' && onData && place" class="tef__row" :to="place.path">
       <span class="tef__row-key">{{ label('地點', 'Place') }}</span>
       <span class="tef__row-value">{{ place.name }}</span>
       <ChevronRight :size="14" aria-hidden="true" />
     </RouterLink>
-
-    <button v-if="design === 'summary' && tab === 'data' && mode !== 'create'" type="button" class="tef__row" @click="tab = 'links'">
-      <span class="tef__row-key">{{ label('連結', 'Links') }}</span>
-      <span class="tef__row-value">{{ linkCount ? label(`${linkCount} 個`, `${linkCount}`) : label('尚無連結', 'None yet') }}</span>
-      <ChevronRight :size="14" aria-hidden="true" />
-    </button>
 
     <slot v-if="design === 'page' ? mode !== 'create' : tab === 'links'" name="links" />
     <section
@@ -550,5 +552,10 @@ const elapsedShown = computed(() => {
 .tef__remove { color: var(--ink-muted); }
 .tef__remove:hover { color: var(--danger); }
 .tef__dev { flex: none; align-self: center; }
+/* The date editor folds by its row height, so what is under it slides up with it. */
+.tef__fold { display: grid; grid-template-rows: 0fr; min-width: 0; transition: grid-template-rows var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out); opacity: 0; }
+.tef__fold.is-open { grid-template-rows: 1fr; opacity: 1; }
+.tef__fold--tab { flex: 1 0 auto; }
+.tef__fold-in { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
 @media (prefers-reduced-motion: no-preference) { .tef__chev--open, .tef__span-open svg { transition: transform var(--dur-snap) var(--ease-out); } }
 </style>

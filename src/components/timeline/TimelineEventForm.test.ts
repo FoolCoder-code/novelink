@@ -465,8 +465,11 @@ describe('TimelineEventForm summary design', () => {
     const bar = wrapper.get('.tef__span')
     await bar.trigger('click')
     expect(bar.attributes('aria-expanded')).toBe('false')
-    expect(wrapper.find('.vdr').exists()).toBe(false)
+    // Folded, it stays mounted for the animation, but closed and out of reach.
+    expect(wrapper.get('.tef__fold').classes()).not.toContain('is-open')
+    expect(wrapper.get('.tef__fold').attributes('inert')).toBeDefined()
     await bar.trigger('click')
-    expect(wrapper.find('.vdr').exists()).toBe(true)
+    expect(wrapper.get('.tef__fold').classes()).toContain('is-open')
+    expect(wrapper.get('.tef__fold').attributes('inert')).toBeUndefined()
   })
 })

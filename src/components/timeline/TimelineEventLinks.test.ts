@@ -39,6 +39,8 @@ const events = [
 
 const links: EventLink[] = [{ id: 'l1', aEntryId: 'b', aSide: 'end', bEntryId: 'a', bSide: 'start' }]
 
+const options = (wrapper: ReturnType<typeof mountLinks>) => wrapper.findAll('.tel__option-name').map((o) => o.text())
+
 function mountLinks(item = selected, list: EventLink[] = links) {
   return mount(TimelineEventLinks, { props: { event: item, events, links: list } })
 }
@@ -57,10 +59,18 @@ describe('TimelineEventLinks', () => {
     expect(wrapper.find('.nl-item__end').text()).toBe('本事件開始 · 對方結束 this start · their end')
   })
 
-  it('offers only the four events nearest in time, nearest first', () => {
-    const many = [selected, ...[2, 40, 3, 9, 6, 30].map((y) => ev(`e${y}`, `E${y}`, d(y)))]
+  it('offers the eight events nearest in time, nearest first, once the search opens', async () => {
+    const many = [selected, ...[2, 40, 3, 9, 6, 30, 12, 15, 20, 50].map((y) => ev(`e${y}`, `E${y}`, d(y)))]
     const wrapper = mount(TimelineEventLinks, { props: { event: selected, events: many, links: [] } })
-    expect(wrapper.findAll('.tel__candidates .nl-item__name').map((b) => b.text())).toEqual(['E2', 'E3', 'E6', 'E9'])
+    expect(wrapper.find('[role="listbox"]').exists()).toBe(false)
+    await wrapper.find('[role="combobox"]').trigger('focus')
+    expect(options(wrapper)).toEqual(['E2', 'E3', 'E6', 'E9', 'E12', 'E15', 'E20', 'E30'])
+  })
+
+  it('opens the linked event from its row', async () => {
+    const wrapper = mountLinks()
+    await wrapper.find('.tel__row').trigger('click')
+    expect(wrapper.emitted('open')).toEqual([['b']])
   })
 
   it('removes a link through its labelled button', async () => {
@@ -70,24 +80,40 @@ describe('TimelineEventLinks', () => {
     expect(useEventLinksStore().remove).toHaveBeenCalledWith('l1')
   })
 
-  it('offers only scheduled events of this project as link targets', () => {
-    const names = mountLinks().findAll('.tel__candidates .nl-item__name').map((b) => b.text())
-    expect(names).toEqual(['Storm', 'Storehouse'])
+  it('offers only scheduled events of this project as link targets', async () => {
+    const wrapper = mountLinks()
+    await wrapper.find('[role="combobox"]').trigger('focus')
+    expect(options(wrapper)).toEqual(['Storm', 'Storehouse'])
   })
 
   it('filters the targets by name', async () => {
     const wrapper = mountLinks()
-    await wrapper.find('input[type="search"]').setValue('store')
-    expect(wrapper.findAll('.tel__candidates .nl-item__name').map((b) => b.text())).toEqual(['Storehouse'])
+    await wrapper.find('[role="combobox"]').setValue('store')
+    expect(options(wrapper)).toEqual(['Storehouse'])
   })
 
-  it('creates a link with the chosen sides', async () => {
+  it('picks a target by keyboard and shows its name in the field', async () => {
     const wrapper = mountLinks()
-    await wrapper.find('input[type="search"]').setValue('store')
-    await wrapper.find('.tel__candidates button').trigger('click')
-    const radios = wrapper.findAll('[role="radio"]')
-    await radios[1].trigger('click')
-    await radios[2].trigger('click')
+    const box = wrapper.find('[role="combobox"]')
+    await box.setValue('st')
+    await box.trigger('keydown', { key: 'ArrowDown' })
+    await box.trigger('keydown', { key: 'Enter' })
+    expect((box.element as HTMLInputElement).value).toBe('Storehouse')
+    expect(wrapper.find('[role="listbox"]').exists()).toBe(false)
+  })
+
+  it('creates a link with the chosen pair of sides', async () => {
+    const wrapper = mountLinks()
+    await wrapper.find('[role="combobox"]').setValue('store')
+    await wrapper.find('[role="option"]').trigger('click')
+    const pairs = wrapper.findAll('[role="radio"]')
+    expect(pairs.map((p) => p.text())).toEqual([
+      '本事件開始 · 對方開始 this start · their start',
+      '本事件開始 · 對方結束 this start · their end',
+      '本事件結束 · 對方開始 this end · their start',
+      '本事件結束 · 對方結束 this end · their end',
+    ])
+    await pairs[2].trigger('click')
     await wrapper.findAll('button').find((b) => b.text().includes('Add link'))!.trigger('click')
     expect(useEventLinksStore().create).toHaveBeenCalledWith('a', 'end', 'c', 'start')
   })

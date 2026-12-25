@@ -21,7 +21,7 @@ const props = defineProps<{
   locked?: boolean
   /** Element whose right edge the half disc docks to. Without it the wheel is drawn in place, whole. */
   dockTo?: HTMLElement | null
-  /** Docked: the element whose visible middle the disc centres on. Unset docks it at the target's bottom. */
+  /** Docked: the element the disc centres on and scrolls with. Unset docks it at the target's bottom. */
   dockRow?: HTMLElement | null
   /** The wheel's name, when two wheels show at once. */
   name?: string
@@ -109,38 +109,52 @@ function onWheel(e: WheelEvent) {
 
 const anchor = ref<DOMRect | null>(null)
 const row = ref<DOMRect | null>(null)
-/** The box the row scrolls in, which may cut it off above the target's own edges. */
-const box = ref<DOMRect | null>(null)
+/** Where the boxes the row scrolls or folds in let it show, top and bottom. */
+const shown = ref<{ top: number; bottom: number } | null>(null)
 let observer: ResizeObserver | undefined
 
-function scroller(el: HTMLElement): HTMLElement | null {
-  for (let up = el.parentElement; up; up = up.parentElement) {
-    const overflow = getComputedStyle(up).overflowY
-    if (overflow === 'auto' || overflow === 'scroll') return up
+/** The row's ancestors up to the target that cut off what overflows them: scroll boxes and folds. */
+function clippers(el: HTMLElement, stop: HTMLElement | null | undefined): HTMLElement[] {
+  const out: HTMLElement[] = []
+  for (let up = el.parentElement; up && up !== document.body; up = up.parentElement) {
+    if (/auto|scroll|hidden|clip/.test(getComputedStyle(up).overflowY)) out.push(up)
+    if (up === stop) break
   }
-  return null
+  return out
 }
 
 function measure() {
   anchor.value = props.dockTo?.getBoundingClientRect() ?? null
   row.value = props.dockRow?.getBoundingClientRect() ?? null
-  box.value = (props.dockRow && scroller(props.dockRow)?.getBoundingClientRect()) || null
+  if (!props.dockRow || !anchor.value) return void (shown.value = null)
+  let top = anchor.value.top
+  let bottom = anchor.value.bottom
+  for (const el of clippers(props.dockRow, props.dockTo)) {
+    // A fold animates its height: follow it frame by frame.
+    observer?.observe(el)
+    const r = el.getBoundingClientRect()
+    top = Math.max(top, r.top)
+    bottom = Math.min(bottom, r.bottom)
+  }
+  shown.value = { top, bottom }
 }
 
 /**
- * Docked, the disc's centre sits on the target's left edge. Only the left half shows. With a row, the centre is the
- * middle of the part of the row inside the target, and the disc hides while the row is scrolled out of it.
+ * Docked, the disc's centre sits on the target's left edge. Only the left half shows. With a row, the disc centres
+ * on the row and scrolls with it, cut where the row is cut, and hides once the row is out of sight.
  */
 const dockStyle = computed(() => {
   const dock = anchor.value
   if (!props.dockTo || !dock) return undefined
   const left = `${dock.left - CENTRE}px`
   const r = row.value
-  if (!props.dockRow || !r) return { left, top: `${dock.bottom - 2 * CENTRE}px` }
-  const top = Math.max(r.top, dock.top, box.value?.top ?? -Infinity)
-  const bottom = Math.min(r.bottom, dock.bottom, box.value?.bottom ?? Infinity)
-  if (bottom <= top) return { left, top: `${r.top}px`, visibility: 'hidden' as const }
-  return { left, top: `${(top + bottom) / 2 - CENTRE}px` }
+  const box = shown.value
+  if (!props.dockRow || !r || !box) return { left, top: `${dock.bottom - 2 * CENTRE}px` }
+  const top = (r.top + r.bottom) / 2 - CENTRE
+  const cutTop = Math.min(2 * CENTRE, Math.max(0, box.top - top))
+  const cutBottom = Math.min(2 * CENTRE, Math.max(0, top + 2 * CENTRE - box.bottom))
+  const hidden = cutTop + cutBottom >= 2 * CENTRE
+  return { left, top: `${top}px`, clipPath: `inset(${cutTop}px 50% ${cutBottom}px 0)`, visibility: hidden ? ('hidden' as const) : undefined }
 })
 
 watch(

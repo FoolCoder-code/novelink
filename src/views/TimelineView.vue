@@ -332,6 +332,12 @@ function selectFromList(item: EffectiveEvent) {
   blockRefs[eventRulesetId(item.event)]?.reveal(item)
 }
 
+/** A linked event picked in the Links tab: selected and brought into view, as from the list. */
+function openLinked(entryId: string) {
+  const item = events.value.find((e) => e.event.id === entryId)
+  if (item) selectFromList(item)
+}
+
 function setBlockRef(id: string, el: BlockInstance | null) {
   if (el) blockRefs[id] = el
   else delete blockRefs[id]
@@ -721,7 +727,6 @@ onBeforeUnmount(() => {
           :dock-to="panel"
           :dirty="isDirty"
           :place="place"
-          :link-count="selected ? links.links.filter((l) => l.aEntryId === selected!.event.id || l.bEntryId === selected!.event.id).length : 0"
           @submit="submit"
           @cancel="cancel"
           @delete="removeSelected"
@@ -730,7 +735,7 @@ onBeforeUnmount(() => {
           @revert="revertField"
         >
           <template #links>
-            <TimelineEventLinks v-if="selected && mode !== 'create'" :event="selected" :events="events" :links="links.links" />
+            <TimelineEventLinks v-if="selected && mode !== 'create'" :event="selected" :events="events" :links="links.links" @open="openLinked" />
           </template>
         </TimelineEventForm>
       </template>
