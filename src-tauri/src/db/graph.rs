@@ -307,6 +307,15 @@ mod tests {
         let after = graph_data(&conn).unwrap();
         assert_ne!(after.version, data.version);
         assert!(after.nodes.iter().any(|n| n.id == lone));
+        // Renaming or deleting a field changes the ties, so a cached graph is redrawn.
+        crate::db::types::update_slot(&conn, &place, "場所", false, false, Some(r#"{"targetTypeId":null,"multiple":false}"#)).unwrap();
+        let renamed = graph_data(&conn).unwrap();
+        assert_ne!(renamed.version, after.version);
+        assert!(renamed.edges.iter().any(|e| e.kind == "場所"));
+        crate::db::types::delete_slot(&conn, &place).unwrap();
+        let deleted = graph_data(&conn).unwrap();
+        assert_ne!(deleted.version, renamed.version);
+        assert!(deleted.nodes.iter().all(|n| n.id != lone));
         positions_set(&conn, &[pos(&storm, 1.0, 1.0)]).unwrap();
     }
 

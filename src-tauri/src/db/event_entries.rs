@@ -1422,6 +1422,30 @@ mod tests {
     }
 
     #[test]
+    fn a_relation_field_added_in_the_project_ties_group_and_own_events() {
+        let f = fixture();
+        let conn = attached(&f);
+        let event_type = event_type_id(&conn).unwrap().unwrap();
+        let options = r#"{"targetTypeId":null,"multiple":true}"#;
+        let witness = crate::db::project_slots::create_project_slot(&conn, &event_type, "見證者", SlotKind::Relation, false, false, Some(options))
+            .unwrap()
+            .id;
+        let bob = create_entry(&f.group, &character_type(&f.group), Some("Bob")).unwrap().id;
+        crate::db::effective_entries::set_override(&conn, &f.event, &witness, &format!(r#"["{bob}"]"#)).unwrap();
+        let own = create_event(&conn, &input("Own")).unwrap().id;
+        crate::db::entries::set_value(&conn, &own, &witness, &format!(r#"["{}"]"#, f.ann)).unwrap();
+        let mut ties: Vec<(String, String, String)> = event_ties(&conn).unwrap().into_iter().map(|t| (t.event_id, t.target_id, t.field)).collect();
+        ties.sort();
+        let mut expected = vec![
+            (f.event.clone(), f.ann.clone(), "參與者".to_string()),
+            (f.event.clone(), bob.clone(), "見證者".to_string()),
+            (own.clone(), f.ann.clone(), "見證者".to_string()),
+        ];
+        expected.sort();
+        assert_eq!(ties, expected);
+    }
+
+    #[test]
     fn a_deleted_entry_leaves_no_tie() {
         let f = fixture();
         delete_entry(&f.group, &f.ann).unwrap();
