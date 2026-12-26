@@ -8,7 +8,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use crate::db::registry::{list_groups, open_registry};
-use crate::db::{GroupStatus, meta_get, now_ms, undo};
+use crate::db::{GroupStatus, backup, meta_get, now_ms, undo};
 use crate::ipc_error::IpcError;
 
 pub enum Session {
@@ -37,6 +37,19 @@ pub struct SessionInfo {
 
 impl Session {
     pub fn conn(&self) -> &Connection {
+        match self {
+            Session::Project { conn, .. } | Session::Group { conn, .. } => conn,
+        }
+    }
+
+    pub fn kind(&self) -> crate::db::Kind {
+        match self {
+            Session::Project { .. } => crate::db::Kind::Project,
+            Session::Group { .. } => crate::db::Kind::Group,
+        }
+    }
+
+    pub fn conn_mut(&mut self) -> &mut Connection {
         match self {
             Session::Project { conn, .. } | Session::Group { conn, .. } => conn,
         }
@@ -110,6 +123,13 @@ fn project_group(
     Ok((Some(group_id), folder))
 }
 
+/// Backs the file up if it changed and backups are on, then logs the close. The file closes when the last handle drops.
+fn close(slot: &Arc<Mutex<Session>>) {
+    let session = slot.lock().unwrap_or_else(PoisonError::into_inner);
+    backup::on_close(session.conn());
+    log::info!("session closed {}", session.describe());
+}
+
 fn status_name(status: GroupStatus) -> &'static str {
     match status {
         GroupStatus::None => "none",
@@ -125,7 +145,7 @@ type Map = HashMap<String, Arc<Mutex<Session>>>;
 pub struct Sessions(Mutex<Map>);
 
 impl Sessions {
-    /// Replaces any session of this label. The old one is dropped, which closes its file.
+    /// Replaces any session of this label. The old one is closed as `remove` closes it.
     /// A project starts its undo history here.
     pub fn insert(&self, label: &str, session: Session) {
         if let Session::Project { conn, .. } = &session {
@@ -133,16 +153,26 @@ impl Sessions {
                 log::error!("undo history not started: {e}");
             }
         }
-        let _ = self
-            .map()
-            .insert(label.to_string(), Arc::new(Mutex::new(session)));
+        let old = self.map().insert(label.to_string(), Arc::new(Mutex::new(session)));
+        if let Some(slot) = old {
+            close(&slot);
+        }
     }
 
     /// Logs the close only when a session of this label was actually removed.
     pub fn remove(&self, label: &str) {
-        if let Some(slot) = self.map().remove(label) {
-            let session = slot.lock().unwrap_or_else(PoisonError::into_inner);
-            log::info!("session closed {}", session.describe());
+        // The map lock is released before the close, which may take a while to back up the file.
+        let removed = self.map().remove(label);
+        if let Some(slot) = removed {
+            close(&slot);
+        }
+    }
+
+    /// Runs `f` on every open session in turn, with its window label, without touching the undo history.
+    pub fn for_each(&self, mut f: impl FnMut(&str, &Session)) {
+        let slots: Vec<_> = self.map().iter().map(|(label, slot)| (label.clone(), slot.clone())).collect();
+        for (label, slot) in slots {
+            f(&label, &slot.lock().unwrap_or_else(PoisonError::into_inner));
         }
     }
 

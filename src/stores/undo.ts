@@ -85,16 +85,10 @@ export const useUndoStore = defineStore('undo', () => {
         toast.push(redo ? labelNow('沒有可以重做的操作。', 'Nothing to redo.') : labelNow('沒有可以復原的操作。', 'Nothing to undo.'), 'info')
         return
       }
-      const calendars = useCalendarStore()
-      if (calendars.rulesets.length > 0) await calendars.load()
+      await loadCalendars()
       const page = pageAfter(done, redo)
       if (page && page !== current()) await go(page)
-      if (reloads.size > 0) await Promise.all([...reloads].map((reload) => reload()))
-      else {
-        useDbStore().reset()
-        generation.value++
-      }
-      void useTypeHealthStore().refresh()
+      await reloadPage()
       const what = describeUndone(done)
       toast.push(redo ? labelNow(`已重做：${what}`, `Redone: ${what}`) : labelNow(`已復原：${what}`, `Undone: ${what}`), 'success')
     } catch (error) {
@@ -104,12 +98,32 @@ export const useUndoStore = defineStore('undo', () => {
     }
   }
 
+  async function loadCalendars() {
+    const calendars = useCalendarStore()
+    if (calendars.rulesets.length > 0) await calendars.load()
+  }
+
+  async function reloadPage() {
+    if (reloads.size > 0) await Promise.all([...reloads].map((reload) => reload()))
+    else {
+      useDbStore().reset()
+      generation.value++
+    }
+    void useTypeHealthStore().refresh()
+  }
+
+  /** Reloads what the open page shows, and drops cached data, after the file changed under it. */
+  async function refresh() {
+    await loadCalendars()
+    await reloadPage()
+  }
+
   /** Tells the history where the next actions happen. A group window has no history. */
   function visit(page: string) {
     if (useSessionStore().kind === 'project') setUndoPage(page).catch(() => undefined)
   }
 
-  return { generation, register, run, visit }
+  return { generation, register, refresh, run, visit }
 })
 
 /** Lets undo refresh this page in place, so its scroll, zoom and open text stay. */

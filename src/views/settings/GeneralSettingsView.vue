@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { projectSettingsNav } from './projectSettingsNav'
 import { computed, onMounted, ref, watch } from 'vue'
-import { BACKUP_INTERVALS, PROJECT_GENERAL_EMPTY, projectGeneralErrors, type ProjectGeneral, type ProjectGeneralField } from '@/api/projectGeneral'
+import { PROJECT_GENERAL_EMPTY, projectGeneralErrors, type ProjectGeneral, type ProjectGeneralField } from '@/api/projectGeneral'
 import InfoTip from '@/components/InfoTip.vue'
+import BackupCard from '@/components/settings/BackupCard.vue'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
 import SettingsLayout from '@/components/settings/SettingsLayout.vue'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
@@ -44,14 +45,6 @@ function revert() {
   showGeneral(JSON.parse(opened.value) as ProjectGeneral)
 }
 
-function toggleBackup() {
-  draft.value.backupEnabled = !draft.value.backupEnabled
-}
-
-function intervalLabel(minutes: number): string {
-  return label(`每 ${minutes} 分鐘`, `Every ${minutes} min`)
-}
-
 // Throws when nothing was saved, so the unsaved-changes flow keeps the draft.
 async function commit(): Promise<void> {
   if (projectGeneralErrors(draft.value).size > 0) {
@@ -82,13 +75,15 @@ const guard = useUnsavedGuard('project:general', { save: commit, discard: revert
 
 watch(dirty, (isDirty) => (isDirty ? guard.markDirty() : guard.markClean()))
 
-onMounted(async () => {
+async function load() {
   try {
     showGeneral(await store.load())
   } catch (error) {
     toast.pushError(error)
   }
-})
+}
+
+onMounted(load)
 </script>
 
 <template>
@@ -142,39 +137,8 @@ onMounted(async () => {
         <p v-if="simple" class="nl-help">{{ label('目前的介面程度一律只用卷與章。', 'The interface level in use shows volumes and chapters only.') }}</p>
       </SettingsCard>
 
-      <SettingsCard
-        heading-id="general-backup-title"
-        :title="label('備份', 'Backup')"
-        not-active
-      >
-        <div class="nl-switch">
-          <label for="general-backup-enabled">
-            {{ label('自動備份', 'Automatic backup') }}
-          </label>
-          <button
-            id="general-backup-enabled"
-            type="button"
-            role="switch"
-            class="nl-switch__track"
-            :aria-checked="draft.backupEnabled"
-            @click="toggleBackup"
-          />
-        </div>
-
-        <div class="nl-field">
-          <label class="nl-label" for="general-backup-interval">{{ label('備份間隔', 'Interval') }}</label>
-          <select
-            id="general-backup-interval"
-            v-model.number="draft.backupIntervalMinutes"
-            class="nl-input"
-            :aria-invalid="errors.has('backupIntervalMinutes')"
-          >
-            <option v-for="minutes in BACKUP_INTERVALS" :key="minutes" :value="minutes">
-              {{ intervalLabel(minutes) }}
-            </option>
-          </select>
-        </div>
-      </SettingsCard>
+      <!-- A restore replaces the name and notes too: the form reloads them. -->
+      <BackupCard @restored="load" />
     </div>
   </SettingsLayout>
 </template>

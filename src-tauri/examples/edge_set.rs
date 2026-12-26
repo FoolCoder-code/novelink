@@ -391,7 +391,8 @@ fn build_everything(conn: &Connection, g: &GroupCtx, rep: &mut Rng2) -> Res<()> 
     );
     rep.ok(
         "general",
-        general_patch(conn, &ProjectGeneralPatch { notes: Some("備註\n".repeat(400)), use_scenes: None, backup_enabled: Some(true), backup_interval_minutes: Some(5), name: None })
+        general_patch(conn, &ProjectGeneralPatch { notes: Some("備註\n".repeat(400)), use_scenes: None, name: None })
+            .and_then(|_| db::backup::settings_patch(conn, &db::backup::BackupPatch { enabled: Some(true), interval_minutes: Some(5) }))
             .map(|_| ())
             .map_err(Into::into),
     );

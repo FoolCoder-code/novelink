@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  BACKUP_INTERVALS,
   PROJECT_GENERAL_EMPTY,
   PROJECT_GENERAL_LIMITS,
   getProjectGeneral,
@@ -33,7 +32,7 @@ describe('project general wrappers', () => {
 
   it('sends the patch and stamps the save', async () => {
     vi.mocked(call).mockResolvedValue(PROJECT_GENERAL_EMPTY)
-    const patch = { name: '灰港之夜', backupIntervalMinutes: 15 }
+    const patch = { name: '灰港之夜', useScenes: false }
     await setProjectGeneral(patch)
     expect(call).toHaveBeenLastCalledWith('project_general_set', { patch })
     expect(lastSavedAt.value).not.toBeNull()
@@ -59,12 +58,6 @@ describe('project general validation', () => {
     expect(projectGeneralErrors(general({ notes: '字'.repeat(PROJECT_GENERAL_LIMITS.notes + 1) })).has('notes')).toBe(true)
   })
 
-  it('accepts only the four backup intervals', () => {
-    for (const minutes of BACKUP_INTERVALS) {
-      expect(projectGeneralErrors(general({ backupIntervalMinutes: minutes })).has('backupIntervalMinutes')).toBe(false)
-    }
-    expect(projectGeneralErrors(general({ backupIntervalMinutes: 45 })).has('backupIntervalMinutes')).toBe(true)
-  })
 })
 
 describe('project general contract', () => {
@@ -74,14 +67,10 @@ describe('project general contract', () => {
     expect(lib).toContain('commands::project_general::project_general_set,')
   })
 
-  it('matches the limits and intervals in project_general.rs', () => {
+  it('matches the limits in project_general.rs', () => {
     const rust = read('src-tauri/src/db/project_general.rs')
     const constant = (name: string) => Number(rust.match(new RegExp(`const ${name}: usize = (\\d+);`))![1])
     expect(PROJECT_GENERAL_LIMITS.name).toBe(constant('MAX_NAME'))
     expect(PROJECT_GENERAL_LIMITS.notes).toBe(constant('MAX_NOTES'))
-    const intervals = rust.match(/const INTERVALS: \[u32; 4\] = \[([\d, ]+)\];/)![1]!
-    expect([...BACKUP_INTERVALS]).toEqual(intervals.split(',').map((item) => Number(item.trim())))
-    const fallback = Number(rust.match(/const DEFAULT_INTERVAL: u32 = (\d+);/)![1])
-    expect(PROJECT_GENERAL_EMPTY.backupIntervalMinutes).toBe(fallback)
   })
 })

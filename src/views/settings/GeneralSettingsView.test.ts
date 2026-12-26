@@ -11,13 +11,16 @@ vi.mock('@/api/projectGeneral', async (importOriginal) => ({
   getProjectGeneral: vi.fn(),
   setProjectGeneral: vi.fn(),
 }))
+vi.mock('@/api/backup', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/backup')>()),
+  getBackupState: vi.fn(async () => ({ enabled: false, intervalMinutes: 30, backups: [] })),
+  setBackup: vi.fn(async () => ({ enabled: true, intervalMinutes: 30, backups: [] })),
+}))
 
 const stored: ProjectGeneral = {
   ...PROJECT_GENERAL_EMPTY,
   name: '灰港之夜',
   notes: '北方潮汐的夜班信差',
-  backupEnabled: true,
-  backupIntervalMinutes: 30,
 }
 
 beforeEach(() => {
@@ -65,17 +68,17 @@ describe('GeneralSettingsView', () => {
     ])
   })
 
-  it('loads the stored name, notes and backup settings', async () => {
+  it('loads the stored name and notes', async () => {
     const wrapper = await mountView()
     expect(field(wrapper, '#general-name').element.value).toBe('灰港之夜')
     expect(field(wrapper, '#general-notes').element.value).toBe('北方潮汐的夜班信差')
-    expect(wrapper.get('#general-backup-enabled').attributes('aria-checked')).toBe('true')
-    expect(field(wrapper, '#general-backup-interval').element.value).toBe('30')
   })
 
-  it('tags the backup as not active yet', async () => {
+  it('shows the backup card, active, outside the draft', async () => {
     const wrapper = await mountView()
-    expect(wrapper.get('[aria-labelledby="general-backup-title"] .nl-settings-card__off').text()).toBe('尚未啟用 Not active yet')
+    expect(wrapper.find('[aria-labelledby="backup-title"] .nl-settings-card__off').exists()).toBe(false)
+    await wrapper.get('#backup-enabled').trigger('click')
+    expect(button(wrapper, 'Save').attributes('disabled')).toBeDefined()
   })
 
   it('keeps Revert and Save disabled while clean', async () => {
@@ -94,13 +97,6 @@ describe('GeneralSettingsView', () => {
     expect(button(wrapper, 'Save').attributes('disabled')).toBeDefined()
   })
 
-  it('toggles the backup switch and marks the draft dirty', async () => {
-    const wrapper = await mountView()
-    await wrapper.get('#general-backup-enabled').trigger('click')
-    expect(wrapper.get('#general-backup-enabled').attributes('aria-checked')).toBe('false')
-    expect(button(wrapper, 'Save').attributes('disabled')).toBeUndefined()
-  })
-
   it('turns the scene level off for the project', async () => {
     const wrapper = await mountView()
     await wrapper.get('#general-use-scenes').trigger('click')
@@ -109,18 +105,15 @@ describe('GeneralSettingsView', () => {
     expect(setProjectGeneral).toHaveBeenCalledWith(expect.objectContaining({ useScenes: false }))
   })
 
-  it('saves the whole draft, including the chosen backup interval, and returns to clean', async () => {
+  it('saves the whole draft and returns to clean', async () => {
     const wrapper = await mountView()
     await field(wrapper, '#general-notes').setValue('新備註')
-    await field(wrapper, '#general-backup-interval').setValue('60')
     await button(wrapper, 'Save').trigger('click')
     await flushPromises()
     expect(setProjectGeneral).toHaveBeenCalledWith({
       name: '灰港之夜',
       notes: '新備註',
       useScenes: true,
-      backupEnabled: true,
-      backupIntervalMinutes: 60,
     })
     expect(button(wrapper, 'Save').attributes('disabled')).toBeDefined()
   })

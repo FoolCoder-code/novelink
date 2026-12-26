@@ -6,8 +6,6 @@ export interface ProjectGeneral {
   notes: string
   /** Off: the writing page shows volumes and chapters only. The text still lives in scenes. */
   useScenes: boolean
-  backupEnabled: boolean
-  backupIntervalMinutes: number
 }
 
 /** Each field is optional. Missing fields keep their stored value. */
@@ -18,14 +16,10 @@ export type ProjectGeneralField = keyof ProjectGeneral
 /** Mirrors the limits in `src-tauri/src/db/project_general.rs`. */
 export const PROJECT_GENERAL_LIMITS = { name: 200, notes: 5000 } as const
 
-export const BACKUP_INTERVALS = [5, 15, 30, 60] as const
-
 export const PROJECT_GENERAL_EMPTY: ProjectGeneral = {
   name: '',
   notes: '',
   useScenes: true,
-  backupEnabled: false,
-  backupIntervalMinutes: 30,
 }
 
 export function getProjectGeneral(): Promise<ProjectGeneral> {
@@ -42,9 +36,6 @@ export function projectGeneralErrors(general: ProjectGeneral): Set<ProjectGenera
   const name = general.name.trim()
   if (name === '' || codePoints(name) > PROJECT_GENERAL_LIMITS.name) errors.add('name')
   if (codePoints(general.notes) > PROJECT_GENERAL_LIMITS.notes) errors.add('notes')
-  if (!(BACKUP_INTERVALS as readonly number[]).includes(general.backupIntervalMinutes)) {
-    errors.add('backupIntervalMinutes')
-  }
   return errors
 }
 

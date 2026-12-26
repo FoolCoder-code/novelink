@@ -650,13 +650,22 @@ pub const GROUP_MIGRATIONS: &[Step] = &[
     Step::Sql(EVENT_FIELDS_ORDINARY),
 ];
 
+/// The newest `user_version` this build knows for a kind of file.
+pub fn supported(kind: Kind) -> i64 {
+    steps_of(kind).len() as i64
+}
+
+fn steps_of(kind: Kind) -> &'static [Step] {
+    match kind {
+        Kind::Project => PROJECT_MIGRATIONS,
+        Kind::Group => GROUP_MIGRATIONS,
+    }
+}
+
 /// Applies pending steps, one transaction each, bumping `user_version`.
 /// Errors with `NewerSchema` if the file is newer than this build. Never downgrades.
 pub fn migrate(conn: &mut Connection, kind: Kind) -> Result<()> {
-    let steps = match kind {
-        Kind::Project => PROJECT_MIGRATIONS,
-        Kind::Group => GROUP_MIGRATIONS,
-    };
+    let steps = steps_of(kind);
     let supported = steps.len() as i64;
     let current: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if current > supported {
