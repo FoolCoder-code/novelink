@@ -504,7 +504,7 @@ const elapsedShown = computed(() => {
 .tef__span--point .tef__date { margin-right: auto; }
 .tef__date { font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tef__span--none .tef__date { font-family: inherit; font-size: 12px; }
-.tef__span-note { min-width: 0; overflow: hidden; color: var(--ink-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.tef__span-note { min-width: 0; color: var(--ink-muted); font-size: 12px; line-height: 16px; text-align: right; }
 .tef__split { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--border); }
 
 /* A summary row that opens what it names. */
