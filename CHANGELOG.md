@@ -2,11 +2,11 @@
 
 ## Unreleased
 
-## v0.2.0
+## v0.1.3
 
 A timeline release: a new event look with three designs, link dots you drag between events, a reworked event panel, and an event type whose only fixed field is its time.
 
-Projects and groups opened with v0.2.0 are upgraded (project version 24, group version 16) and can no longer be opened by v0.1.2. The old file is copied to `backups/` first.
+Projects and groups opened with v0.1.3 are upgraded (project version 24, group version 16) and can no longer be opened by v0.1.2. The old file is copied to `backups/` first.
 
 ### Fixed
 
