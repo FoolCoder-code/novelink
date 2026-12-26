@@ -21,6 +21,14 @@ describe('WordBar', () => {
     expect(text.indexOf('5,230')).toBeLessThan(text.indexOf('12,480'))
   })
 
+  it('puts the unit after every figure, and gives the accent to the scene figure alone', () => {
+    const wrapper = mount(WordBar, { props: counts, global: { plugins: [createPinia()] } })
+    const parts = wrapper.findAll('.nl-wordbar__count > span, .nl-wordbar__all > span').map((n) => n.text())
+    expect(parts.filter((t) => /^[\d,]+$/.test(t))).toEqual(['4,860', '5,230', '12,480', '13,410'])
+    parts.forEach((t, i) => { if (/^[\d,]+$/.test(t)) expect(parts[i + 1]).toMatch(/^字/) })
+    expect(wrapper.findAll('.nl-wordbar__num--scene').map((n) => n.text())).toEqual(['4,860'])
+  })
+
   it('tells whether the text is saved, and asks for focus mode and the history', async () => {
     const wrapper = mount(WordBar, { props: counts, global: { plugins: [createPinia()] } })
     expect(wrapper.text()).toContain('已儲存')

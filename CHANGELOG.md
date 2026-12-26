@@ -5,6 +5,7 @@
 ### Fixed
 
 - **Smoke test.** `pnpm e2e` finds a project's open button on the redesigned projects page again, so its checks after opening the project run.
+- **Word count island.** On the writing page, every figure is followed by its unit, the with-punctuation figures too, and they all sit one gap apart. Only the scene figure is in the accent color; the others are in the text color.
 
 ## v0.1.3
 
