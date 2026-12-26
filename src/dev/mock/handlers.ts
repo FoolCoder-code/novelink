@@ -5,6 +5,7 @@ import type { Appearance, FirstAppearance, ManuscriptNode, WordCounts } from '@/
 import type { EffectiveRuleset, RulesetInput } from '@/api/calendar'
 import type { GraphData, GraphPosition, GraphSettingsPatch, GraphSettings } from '@/api/graph'
 import { PROJECT_GENERAL_EMPTY, type ProjectGeneralPatch } from '@/api/projectGeneral'
+import type { BackupPatch, BackupState } from '@/api/backup'
 import { PROJECT_META_EMPTY, type ProjectMetaPatch } from '@/api/projectMeta'
 import { GROUP_SETTINGS_EMPTY, type GroupSettings, type GroupSettingsPatch } from '@/api/groupSettings'
 import type { EntryName, EntrySummary, OverviewAttention, TypeCount } from '@/api/summary'
@@ -679,6 +680,23 @@ const BASE_HANDLERS: Record<string, Handler> = {
   background_clear: () => null,
   project_general_get: () => structuredClone(PROJECT_GENERAL_EMPTY),
   project_general_set: (args) => ({ ...PROJECT_GENERAL_EMPTY, ...arg<ProjectGeneralPatch>(args, 'patch') }),
+  backup_state: () => ({ ...mockBackup, backups: [...mockBackup.backups] }),
+  backup_set: (args) => {
+    Object.assign(mockBackup, arg<BackupPatch>(args, 'patch'))
+    return { ...mockBackup, backups: [...mockBackup.backups] }
+  },
+  // The browser preview has no file to restore into: it only shows the list.
+  backup_restore: () => ({ ...mockBackup, backups: [...mockBackup.backups] }),
+}
+
+/** Sample backups for the browser preview: an hour and a day ago. */
+const mockBackup: BackupState = {
+  enabled: true,
+  intervalMinutes: 30,
+  backups: [
+    { name: 'novelink-1-a.db', createdMs: Date.now() - 3_600_000, size: 412_000 },
+    { name: 'novelink-0-b.db', createdMs: Date.now() - 86_400_000, size: 398_000 },
+  ],
 }
 
 /** Stateful overlay on top of the base table. `event_overrides_apply` below shadows the stub in the base. */

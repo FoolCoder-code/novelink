@@ -33,6 +33,7 @@ beforeEach(() => {
       current = { ...current, ...(args as { patch: Partial<GroupSettings> }).patch }
       return { ...current }
     }
+    if (command === 'backup_state') return { enabled: false, intervalMinutes: 30, backups: [] }
     throw new Error(`unexpected ${command}`)
   })
 })
@@ -153,5 +154,11 @@ describe('GroupGeneralSettingsView', () => {
     expect(wrapper.text()).not.toContain('解散')
     expect(wrapper.text()).not.toContain('Dissolve')
     expect(wrapper.find('input[type="file"]').exists()).toBe(false)
+  })
+
+  it('has its own backup card, as a project has', async () => {
+    const wrapper = await mountView()
+    expect(wrapper.find('#backup-enabled').exists()).toBe(true)
+    expect(call).toHaveBeenCalledWith('backup_state')
   })
 })

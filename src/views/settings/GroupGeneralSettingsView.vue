@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { groupSettingsErrors, type GroupFieldName, type GroupFields, type GroupSettings } from '@/api/groupSettings'
+import BackupCard from '@/components/settings/BackupCard.vue'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
 import SettingsLayout from '@/components/settings/SettingsLayout.vue'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
@@ -89,13 +90,15 @@ const guard = useUnsavedGuard('group:general', { save: commit, discard: revert }
 
 watch(dirty, (isDirty) => (isDirty ? guard.markDirty() : guard.markClean()))
 
-onMounted(async () => {
+async function load() {
   try {
     showFields(fieldsOf(await store.load()))
   } catch (error) {
     toast.pushError(error)
   }
-})
+}
+
+onMounted(load)
 </script>
 
 <template>
@@ -163,6 +166,8 @@ onMounted(async () => {
           </select>
         </div>
       </SettingsCard>
+
+      <BackupCard @restored="load" />
     </div>
   </SettingsLayout>
 </template>

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Automatic backups.** Turn them on in Project settings → General, or in a group's settings. At the chosen interval, and when the file closes, Novelink keeps a copy of the database in `backups/auto/` beside it if it changed, and keeps the last 20, apart from the copies made before an upgrade. Pictures in `assets/` are not copied. The same card lists the backups and restores one in place, after backing up the current content first; the undo history is cleared.
+
 ### Fixed
 
 - **Smoke test.** `pnpm e2e` finds a project's open button on the redesigned projects page again, so its checks after opening the project run.
