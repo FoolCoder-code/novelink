@@ -87,10 +87,11 @@ export async function runSmoke({ driverUrl, application, outDir, log = console.l
 
     await check('opening the project loads the overview', async () => {
       await session.execute(
-        "const card = [...document.querySelectorAll('article.pc')].find((a) => a.innerText.includes(arguments[0])); if (card) card.setAttribute('data-e2e', 'target')",
+        // The open button names the project itself in the folder stack, and sits in its card in the list view.
+        "const open = [...document.querySelectorAll('button.pc__open')].find((b) => b.innerText.includes(arguments[0]) || b.closest('article.pc')?.innerText.includes(arguments[0])); if (open) open.setAttribute('data-e2e', 'target')",
         [PROJECT],
       )
-      const button = await session.find('article[data-e2e="target"] button.pc__open')
+      const button = await session.find('button[data-e2e="target"]')
       assert(button, `no open button for "${PROJECT}"`)
       await session.click(button)
       await waitFor(async () => (await session.execute('return location.hash')).startsWith('#/overview'), 'overview route')
