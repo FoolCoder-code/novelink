@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Smoke test.** `pnpm e2e` finds a project's open button on the redesigned projects page again, so its checks after opening the project run.
+
 ## v0.1.3
 
 A timeline release: a new event look with three designs, link dots you drag between events, a reworked event panel, and an event type whose only fixed field is its time.
