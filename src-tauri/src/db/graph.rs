@@ -269,8 +269,8 @@ mod tests {
     }
 
     #[test]
-    fn events_show_with_their_participants_and_place() {
-        use crate::db::event_entries::{EventInput, create_event, update_event};
+    fn events_show_tied_through_their_relation_fields() {
+        use crate::db::event_entries::{create_event, fields, EventInput};
         use crate::db::types::create_type;
         let dir = tempfile::tempdir().unwrap();
         let conn = create_project(&dir.path().join("p.db"), "P", None).unwrap();
@@ -278,32 +278,44 @@ mod tests {
         let kind = create_type(&conn, "角色", "entity-character", "circle").unwrap().id;
         let entry = |name: &str| crate::db::entries::create_entry(&conn, &kind, Some(name)).unwrap().id;
         let (ann, pier) = (entry("ann"), entry("pier"));
-        let input = |title: &str, participants: Vec<String>, place: Option<String>| EventInput {
+        let input = |title: &str| EventInput {
             title: title.into(),
             lane_id: None,
             ruleset_id: Some("gregorian".into()),
             start: None,
             end: None,
             precision: None,
-            location_entry_id: place,
             scene_id: None,
-            description: None,
             image: None,
-            participants,
         };
-        let storm = create_event(&conn, &input("storm", vec![ann.clone()], Some(pier.clone()))).unwrap().id;
-        let lone = create_event(&conn, &input("lone", vec![], None)).unwrap().id;
+        // Fields the author made: the graph names each tie by its field.
+        let people = fields::relation(&conn, "見證者", true);
+        let place = fields::relation(&conn, "地點", false);
+        let storm = create_event(&conn, &input("storm")).unwrap().id;
+        let lone = create_event(&conn, &input("lone")).unwrap().id;
+        fields::write(&conn, &storm, &people, &format!(r#"["{ann}","{ann}"]"#));
+        fields::write(&conn, &storm, &place, &format!(r#""{pier}""#));
         let data = graph_data(&conn).unwrap();
         assert!(data.nodes.iter().any(|n| n.id == storm) && data.nodes.iter().all(|n| n.id != lone));
-        let mut ends: Vec<_> = data.edges.iter().map(|e| (e.source_id.as_str(), e.target_id.as_str())).collect();
-        ends.sort();
-        let mut expected = vec![(storm.as_str(), ann.as_str()), (storm.as_str(), pier.as_str())];
+        let mut ties: Vec<_> = data.edges.iter().map(|e| (e.source_id.as_str(), e.target_id.as_str(), e.kind.as_str())).collect();
+        ties.sort();
+        let mut expected = vec![(storm.as_str(), ann.as_str(), "見證者"), (storm.as_str(), pier.as_str(), "地點")];
         expected.sort();
-        assert_eq!(ends, expected);
-        assert_ne!(data.edges[0].kind, data.edges[1].kind);
-        update_event(&conn, &lone, &input("lone", vec![], Some(pier.clone()))).unwrap();
+        assert_eq!(ties, expected);
+        fields::write(&conn, &lone, &place, &format!(r#""{pier}""#));
+        crate::db::entries::touch_entry(&conn, &lone).unwrap();
         let after = graph_data(&conn).unwrap();
         assert_ne!(after.version, data.version);
+        assert!(after.nodes.iter().any(|n| n.id == lone));
+        // Renaming or deleting a field changes the ties, so a cached graph is redrawn.
+        crate::db::types::update_slot(&conn, &place, "場所", false, false, Some(r#"{"targetTypeId":null,"multiple":false}"#)).unwrap();
+        let renamed = graph_data(&conn).unwrap();
+        assert_ne!(renamed.version, after.version);
+        assert!(renamed.edges.iter().any(|e| e.kind == "場所"));
+        crate::db::types::delete_slot(&conn, &place).unwrap();
+        let deleted = graph_data(&conn).unwrap();
+        assert_ne!(deleted.version, renamed.version);
+        assert!(deleted.nodes.iter().all(|n| n.id != lone));
         positions_set(&conn, &[pos(&storm, 1.0, 1.0)]).unwrap();
     }
 

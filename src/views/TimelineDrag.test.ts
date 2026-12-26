@@ -55,11 +55,8 @@ function evt(
     start,
     end,
     precision,
-    locationEntryId: null,
     sceneId: null,
-    description: null,
     image: null,
-    participants: [],
     createdAt: 0,
     updatedAt: 0,
   }

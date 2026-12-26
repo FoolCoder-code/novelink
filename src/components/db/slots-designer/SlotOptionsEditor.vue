@@ -32,7 +32,6 @@ const props = defineProps<{
   typeChoices?: TypeChoice[]
   disabled?: boolean
   /** Relation settings a system field fixes. */
-  lockedFields?: (keyof RelationOptions)[]
 }>()
 
 const emit = defineEmits<{ 'update:options': [options: Options] }>()
@@ -264,7 +263,6 @@ const hasNoOptions = computed(() => ['TEXT', 'LONG_TEXT', 'TAGS'].includes(props
       :options="relationOptions"
       :type-choices="typeChoices ?? []"
       :disabled="disabled"
-      :locked-fields="lockedFields"
       @update:options="emitOptions"
     />
 

@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import type { RelationOptions } from '@/db/slots'
 import { useLanguageStore } from '@/stores/language'
 import RelationEditor from './RelationEditor.vue'
-import SegControl from './SegControl.vue'
 
 const typeChoices = [
   { id: 't1', name: '角色 Character' },
@@ -20,11 +19,11 @@ function make(options: RelationOptions, disabled = false) {
 }
 
 describe('RelationEditor', () => {
-  it('lists the type choices with an empty placeholder option', () => {
+  it('lists the type choices after an any-type option', () => {
     const wrapper = make({ targetTypeId: 't2', multiple: false })
     const select = wrapper.find('select')
     expect(wrapper.find('label').attributes('for')).toBe(select.attributes('id'))
-    expect(select.findAll('option').map((o) => o.text())).toEqual(['—（請選擇） — (select)', '角色 Character', '地點 Location'])
+    expect(select.findAll('option').map((o) => o.text())).toEqual(['任意類型 Any type', '角色 Character', '地點 Location'])
     expect((select.element as HTMLSelectElement).value).toBe('t2')
   })
 
@@ -78,24 +77,5 @@ describe('RelationEditor language', () => {
     expect(wrapper.text()).toContain('Single')
     language.setPrimary('zh-Hant')
     language.setSecondary('en')
-  })
-
-  it('locks the target type and count of participants and says why', () => {
-    const wrapper = mount(RelationEditor, {
-      props: { options: { targetTypeId: 't1', multiple: true }, typeChoices, lockedFields: ['targetTypeId', 'multiple'] },
-    })
-    expect(wrapper.find('select').attributes('disabled')).toBeDefined()
-    expect(wrapper.findComponent(SegControl).props('disabled')).toBe(true)
-    expect(wrapper.find('.nl-help').text()).toBe('系統欄位已固定此設定 This setting is fixed for a system field')
-  })
-
-  it('locks only the target type of place and keeps its count editable', async () => {
-    const wrapper = mount(RelationEditor, {
-      props: { options: { targetTypeId: 't2', multiple: false }, typeChoices, lockedFields: ['targetTypeId'] },
-    })
-    expect(wrapper.find('select').attributes('disabled')).toBeDefined()
-    expect(wrapper.findComponent(SegControl).props('disabled')).toBe(false)
-    await wrapper.findComponent(SegControl).vm.$emit('update:model-value', 'multiple')
-    expect(wrapper.emitted('update:options')).toEqual([[{ targetTypeId: 't2', multiple: true }]])
   })
 })

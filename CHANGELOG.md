@@ -13,6 +13,7 @@
 
 ### Added
 
+- **Open a linked event.** A click on a link in the Links tab selects the event at its other end and scrolls the timeline to it.
 - **Link focus.** Selecting an event that has links fades every event it does not link to and draws its links over the events, so a long bar no longer hides them. An event with no links fades nothing.
 - **Event look.** Every event's time is drawn as one core at its exact place and width, a range with accent edges or a point's mark, and a name that does not fit in it sits in a framed tag beside it. Links leave the core from its top or bottom, toward the other event's row, so they never run under a name, and a thin event or one whose name has no room shows its name and length in a tooltip that no lane cuts off. Global settings → Timeline → Event look offers three designs (core and tag, the same with a triangle under thin cores, or a name card with the time as a rail along its bottom) and two ways to handle crowding: stack rows so every name shows, or pack by time so lanes stay short.
 - **Previews in the event's shape.** Dragging an event, or the preview of a new one, now draws it as the event itself is drawn: its true length, with a name that does not fit beside it in a dashed tag, so a short preview's name is no longer cut off. In the card design the preview is a card.
@@ -20,6 +21,12 @@
 
 ### Changed
 
+- **Event fields.** The timeline sets only an event's time. Its participants, place and summary are now ordinary fields of the event type, with their values kept: rename, retarget or delete them, or add your own relation fields, in the database. The graph ties an event to every entry named in any of its relation fields, by the field's name, and the event panel no longer shows a place or links to it. Opening a file upgrades it to project version 24 or group version 16, which older versions of Novelink cannot open.
+- **Any type.** A relation field with no target type is labelled Any type, and takes an entry of any type.
+- **Adding a link.** Pick the other event in one searchable list, nearest in time first, then one of the four pairs of sides. Each pair is drawn, this event above the other with the link between the chosen ends, and named beside its bars, such as "this end" over "their start".
+- **Month wheels.** The event panel docks a month wheel beside the start and another beside the end, each scrolling with its own dates instead of one wheel for the side last used. Near the panel's edge a wheel fades out with its dates rather than being cut off in a straight line.
+- **Event time.** The event panel pins the event's time above what scrolls: how long it lasts on a line, its start and end under the line's ends. The date editor stays open under it.
+- **Link sides.** Each link in the Links tab names both sides, as in "this start · their end", since a link has no direction.
 - **Thin ranges.** The triangle under a thin range is now its own design in Global settings → Timeline → Event look; the default design draws none.
 
 ## v0.1.2

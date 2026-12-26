@@ -27,7 +27,7 @@ struct Case {
     scene: String,
 }
 
-fn event_input(title: &str, people: Vec<String>) -> EventInput {
+fn event_input(title: &str) -> EventInput {
     EventInput {
         title: title.into(),
         lane_id: None,
@@ -35,11 +35,8 @@ fn event_input(title: &str, people: Vec<String>) -> EventInput {
         start: None,
         end: None,
         precision: None,
-        location_entry_id: None,
         scene_id: None,
-        description: None,
         image: None,
-        participants: people,
     }
 }
 
@@ -70,7 +67,7 @@ fn case() -> Case {
     let hero = create_entry(&conn, &character, Some("Hero")).unwrap().id;
     create_entry(&conn, &character, Some("Loner")).unwrap();
     create_relation(&conn, &hero, &plain, "同伴").unwrap();
-    let event = create_event(&conn, &event_input("Battle", vec![])).unwrap().id;
+    let event = create_event(&conn, &event_input("Battle")).unwrap().id;
     // A move between the files that was cut short leaves the entry in both.
     conn.execute(
         "INSERT INTO main.entries (id, type_id, created_at, updated_at, handle, handle_key, name) VALUES (?1, ?2, 1, 1, 'twin', 'twin', 'Twin of the project')",

@@ -7,7 +7,7 @@ const d = (year: number, month: number | null = null, day: number | null = null,
 const lanes: Lane[] = [{ rulesetId: 'gregorian', id: 'l1', name: 'L', sort: 0, shape: 'circle', color: null, origin: 'own' }]
 function ev(id: string, start: EventDate, end: EventDate | null, precision: EffectiveEvent['event']['precision'] = 'day'): EffectiveEvent {
   return {
-    event: { id, title: id, laneId: 'l1', rulesetId: 'gregorian', start, end, precision, locationEntryId: null, sceneId: null, description: null, image: null, participants: [], createdAt: 0, updatedAt: 0 },
+    event: { id, title: id, laneId: 'l1', rulesetId: 'gregorian', start, end, precision, sceneId: null, image: null, createdAt: 0, updatedAt: 0 },
     source: 'own',
     overriddenFields: [],
   }

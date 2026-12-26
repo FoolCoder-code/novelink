@@ -166,11 +166,8 @@ mod tests {
             }),
             end: None,
             precision: Some(Precision::Year),
-            location_entry_id: None,
             scene_id: None,
-            description: None,
             image: None,
-            participants: Vec::new(),
         }
     }
 
@@ -359,19 +356,13 @@ mod tests {
             Some(&gpath),
         );
 
-        let set = set_of(&[
-            ("title", serde_json::json!("專案")),
-            ("description", serde_json::json!("說明")),
-        ]);
+        let set = set_of(&[("title", serde_json::json!("專案"))]);
         event_overrides_apply_impl(&sessions, "p", &group_event, &set, &[]).unwrap();
         let got = event_get_impl(&sessions, "p", &group_event).unwrap();
         assert_eq!(got.event.title, "專案");
-        assert_eq!(
-            got.overridden_fields,
-            ["description", "title"]
-        );
+        assert_eq!(got.overridden_fields, ["title"]);
 
-        let clear = ["description", "title"].map(String::from);
+        let clear = ["title"].map(String::from);
         event_overrides_apply_impl(&sessions, "p", &group_event, &BTreeMap::new(), &clear).unwrap();
         let got = event_get_impl(&sessions, "p", &group_event).unwrap();
         assert_eq!(got.event.title, "群組");

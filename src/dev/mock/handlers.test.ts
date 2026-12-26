@@ -202,3 +202,27 @@ describe('mock snapshots', () => {
     expect(await call('snapshot_list', { sceneId: 'sc-3-1' })).toEqual([])
   })
 })
+
+describe('mock event entries', () => {
+  it('lists the time as the event type\'s one system slot, then ordinary relation fields', async () => {
+    const own = buildSampleWorld('project')
+    const call = createInvoke(HANDLERS, own, UNSUPPORTED)
+    const slots = (await call('slots_list', { typeId: 't-event' })) as { name: string; systemKey: string | null; system: boolean }[]
+    expect(slots.map((s) => [s.name, s.systemKey, s.system])).toEqual([
+      ['時間', 'when', true],
+      ['參與者', null, false],
+      ['地點', null, false],
+      ['簡介', null, false],
+    ])
+  })
+
+  it('reads an event entry\'s values from the event, so the entry page shows its time', async () => {
+    const own = buildSampleWorld('project')
+    const call = createInvoke(HANDLERS, own, UNSUPPORTED)
+    const event = own.eventEntries.find((e) => e.when.start !== null && e.participants.length > 0)!
+    const values = (await call('entry_values', { entryId: event.id })) as { slotId: string; valueJson: string }[]
+    const byId = Object.fromEntries(values.map((v) => [v.slotId, JSON.parse(v.valueJson)]))
+    expect(byId['s-ev-when']).toEqual(event.when)
+    expect(byId['s-ev-people']).toEqual(event.participants)
+  })
+})

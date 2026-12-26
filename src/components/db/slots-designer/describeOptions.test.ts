@@ -42,9 +42,9 @@ describe('describeOptions', () => {
     )
   })
 
-  it('shows an unset relation target', () => {
+  it('shows a relation with no target type as taking any type', () => {
     expect(describeOptions('RELATION', { targetTypeId: null, multiple: false }, bilingual, names)).toBe(
-      '→ （未設定） (not set)',
+      '→ 任意類型 Any type（單選） (single)',
     )
   })
 
@@ -75,7 +75,7 @@ describe('describeOptions', () => {
   it('follows the language choice', () => {
     expect(describeOptions('TEXT', {}, english)).toBe('Single line')
     expect(describeOptions('NUMBER', { integer: true, min: null, max: null, unit: null }, english)).toBe('Integer')
-    expect(describeOptions('RELATION', { targetTypeId: null, multiple: false }, english)).toBe('→ (not set)')
+    expect(describeOptions('RELATION', { targetTypeId: null, multiple: false }, english)).toBe('→ Any type(single)')
     expect(describeOptions('TABLE', { columns: [], defaultView: 'table' }, english)).toBe('0 columns')
   })
 

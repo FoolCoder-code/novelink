@@ -340,7 +340,6 @@ describe('useSlotsDraft on system fields', () => {
     optionsJson: '{"targetTypeId":"t1","multiple":true}',
     sort: 1,
   })
-  const place = slot('pl', '地點', { system: true, systemKey: 'place', kind: 'RELATION', optionsJson: '{"targetTypeId":"t2","multiple":false}', sort: 2 })
 
   it('carries the system flag and key onto the rows', () => {
     const rows = useSlotsDraft([when, participants]).rows.value
@@ -369,19 +368,6 @@ describe('useSlotsDraft on system fields', () => {
       ['pl', '地點'],
       ['pa', '同行'],
     ])
-  })
-
-  it('keeps the target type and count of participants when their options change', () => {
-    const draft = useSlotsDraft([participants])
-    draft.update('pa', { options: { targetTypeId: 't2', multiple: false } })
-    expect(draft.rows.value[0].options).toEqual({ targetTypeId: 't1', multiple: true })
-    expect(draft.dirty.value).toBe(false)
-  })
-
-  it('keeps only the target type of place when its options change', () => {
-    const draft = useSlotsDraft([place])
-    draft.update('pl', { options: { targetTypeId: 't3', multiple: true } })
-    expect(draft.rows.value[0].options).toEqual({ targetTypeId: 't2', multiple: true })
   })
 
   it('reports a name that collides with a system field of the group, on the editable row only', () => {

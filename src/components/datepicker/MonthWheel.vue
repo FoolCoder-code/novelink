@@ -21,6 +21,10 @@ const props = defineProps<{
   locked?: boolean
   /** Element whose right edge the half disc docks to. Without it the wheel is drawn in place, whole. */
   dockTo?: HTMLElement | null
+  /** Docked: the element the disc centres on and scrolls with. Unset docks it at the target's bottom. */
+  dockRow?: HTMLElement | null
+  /** The wheel's name, when two wheels show at once. */
+  name?: string
 }>()
 
 const emit = defineEmits<{ 'update:modelValue': [value: number] }>()
@@ -104,23 +108,82 @@ function onWheel(e: WheelEvent) {
 }
 
 const anchor = ref<DOMRect | null>(null)
+const row = ref<DOMRect | null>(null)
+/** Where the boxes the row scrolls in let it show, top and bottom. */
+const shown = ref<{ top: number; bottom: number } | null>(null)
 let observer: ResizeObserver | undefined
+
+/** The row's ancestors up to the target that cut off what overflows them. */
+function clippers(el: HTMLElement, stop: HTMLElement | null | undefined): HTMLElement[] {
+  const out: HTMLElement[] = []
+  for (let up = el.parentElement; up && up !== document.body; up = up.parentElement) {
+    if (/auto|scroll|hidden|clip/.test(getComputedStyle(up).overflowY)) out.push(up)
+    if (up === stop) break
+  }
+  return out
+}
 
 function measure() {
   anchor.value = props.dockTo?.getBoundingClientRect() ?? null
+  row.value = props.dockRow?.getBoundingClientRect() ?? null
+  if (!props.dockRow || !anchor.value) return void (shown.value = null)
+  let top = anchor.value.top
+  let bottom = anchor.value.bottom
+  for (const el of clippers(props.dockRow, props.dockTo)) {
+    // A box that changes size, such as when the save bar appears, moves the cut.
+    observer?.observe(el)
+    const r = el.getBoundingClientRect()
+    top = Math.max(top, r.top)
+    bottom = Math.min(bottom, r.bottom)
+  }
+  shown.value = { top, bottom }
 }
 
-/** Docked, the disc's centre sits on the target's left edge, at its bottom. Only the left half shows. */
-const dockStyle = computed(() =>
-  props.dockTo && anchor.value ? { left: `${anchor.value.left - CENTRE}px`, top: `${anchor.value.bottom - 2 * CENTRE}px` } : undefined,
-)
+/** How far from the edge the row's centre starts to fade the disc, and how soft the cut edge grows, in px. */
+const FADE = 64
+const FEATHER = 48
+
+/**
+ * Docked, the disc's centre sits on the target's left edge. Only the left half shows. With a row, the disc centres
+ * on the row and scrolls with it. Near the edge of what the row shows in, it fades with the row's distance to that
+ * edge, its cut side feathered, and it hides once the row's centre is out of sight. The clip stays under the mask, so
+ * the faded part does not take clicks. No transition: the fade follows the scroll.
+ */
+const dockStyle = computed(() => {
+  const dock = anchor.value
+  if (!props.dockTo || !dock) return undefined
+  const left = `${dock.left - CENTRE}px`
+  const r = row.value
+  const box = shown.value
+  if (!props.dockRow || !r || !box) return { left, top: `${dock.bottom - 2 * CENTRE}px` }
+  const top = (r.top + r.bottom) / 2 - CENTRE
+  const cutTop = Math.min(2 * CENTRE, Math.max(0, box.top - top))
+  const cutBottom = Math.min(2 * CENTRE, Math.max(0, top + 2 * CENTRE - box.bottom))
+  const centre = top + CENTRE
+  const edge = Math.min(centre - box.top, box.bottom - centre)
+  const hidden = edge <= 0 || cutTop + cutBottom >= 2 * CENTRE
+  const featherTop = Math.min(cutTop, FEATHER)
+  const featherBottom = Math.min(cutBottom, FEATHER)
+  const mask = `linear-gradient(to bottom, transparent ${cutTop}px, black ${cutTop + featherTop}px, black ${2 * CENTRE - cutBottom - featherBottom}px, transparent ${2 * CENTRE - cutBottom}px)`
+  return {
+    left,
+    top: `${top}px`,
+    clipPath: `inset(${cutTop}px 50% ${cutBottom}px 0)`,
+    maskImage: mask,
+    WebkitMaskImage: mask,
+    opacity: Math.min(1, Math.max(0, edge / FADE)),
+    visibility: hidden ? ('hidden' as const) : undefined,
+  }
+})
 
 watch(
-  () => props.dockTo,
-  (el) => {
+  () => [props.dockTo, props.dockRow] as const,
+  (els) => {
     observer?.disconnect()
     measure()
-    if (el && typeof ResizeObserver !== 'undefined') {
+    if (typeof ResizeObserver === 'undefined') return
+    for (const el of els) {
+      if (!el) continue
       observer ??= new ResizeObserver(measure)
       observer.observe(el)
     }
@@ -132,6 +195,8 @@ onMounted(() => {
   dial.value!.addEventListener('wheel', onWheel, { passive: false })
   window.addEventListener('resize', measure)
   window.addEventListener('scroll', measure, true)
+  // The row settles once the panel around it has laid out.
+  requestAnimationFrame(measure)
 })
 
 onBeforeUnmount(() => {
@@ -151,7 +216,7 @@ onBeforeUnmount(() => {
       :style="dockStyle"
       viewBox="0 0 220 220"
       role="radiogroup"
-      :aria-label="label('月', 'Month')"
+      :aria-label="name ?? label('月', 'Month')"
       :aria-disabled="off"
       @click="onClick"
     >

@@ -516,20 +516,23 @@ mod tests {
         matches!(r, Err(DbError::Invalid(_)))
     }
 
-    fn event_with_participant(entry_id: &str) -> crate::db::event_entries::EventInput {
-        crate::db::event_entries::EventInput {
+    /// Creates an event that names `entry_id` in a participants field, a relation field the author added.
+    fn event_with_participant(conn: &Connection, entry_id: &str) -> String {
+        use crate::db::event_entries::{create_event, fields, EventInput};
+        let input = EventInput {
             ruleset_id: Some("gregorian".into()),
             title: "E".into(),
             lane_id: None,
             start: None,
             end: None,
             precision: None,
-            location_entry_id: None,
             scene_id: None,
-            description: None,
             image: None,
-            participants: vec![entry_id.into()],
-        }
+        };
+        let id = create_event(conn, &input).unwrap().id;
+        let people = fields::relation(conn, "參與者", true);
+        fields::write(conn, &id, &people, &format!(r#"["{entry_id}"]"#));
+        id
     }
 
     fn is_not_found<T>(r: Result<T>) -> bool {
@@ -776,7 +779,7 @@ mod tests {
         let rel = crate::db::relations::create_relation(&conn, &a, &b, "knows").unwrap();
         crate::db::relations::add_relation_alias_side(&conn, &rel.id, "source", "Friend").unwrap();
         crate::db::types::seed_builtin_types(&conn).unwrap();
-        let ev = crate::db::event_entries::create_event(&conn, &event_with_participant(&a)).unwrap().id;
+        let _ev = event_with_participant(&conn, &a);
         conn.execute(
             "INSERT INTO manuscript_nodes (id, parent_id, kind, title, word_count, sort)
              VALUES ('sc', NULL, 'scene', 'S', 0, 0)",
@@ -793,7 +796,7 @@ mod tests {
         delete_entry(&conn, &a).unwrap();
         assert_eq!(count(&conn, "SELECT count(*) FROM relations"), 0);
         assert_eq!(count(&conn, "SELECT count(*) FROM relation_aliases"), 0);
-        assert!(crate::db::event_entries::get_event(&conn, &ev).unwrap().participants.is_empty());
+        assert!(!crate::db::event_entries::tied_entry_ids(&conn).unwrap().contains(&a));
         assert_eq!(count(&conn, "SELECT count(*) FROM mentions"), 0);
         assert_eq!(count(&conn, "SELECT count(*) FROM entries"), 2);
         assert!(is_not_found(delete_entry(&conn, &a)));
@@ -837,11 +840,11 @@ mod tests {
         let b = create_entry(&conn, "t1", Some("B")).unwrap().id;
         crate::db::relations::create_relation(&conn, &b, &a, "knows").unwrap();
         crate::db::types::seed_builtin_types(&conn).unwrap();
-        let ev = crate::db::event_entries::create_event(&conn, &event_with_participant(&a)).unwrap().id;
+        let _ev = event_with_participant(&conn, &a);
 
         delete_entry(&conn, &a).unwrap();
         assert_eq!(count(&conn, "SELECT count(*) FROM relations"), 0);
-        assert!(crate::db::event_entries::get_event(&conn, &ev).unwrap().participants.is_empty());
+        assert!(!crate::db::event_entries::tied_entry_ids(&conn).unwrap().contains(&a));
         assert_eq!(count(&conn, "SELECT count(*) FROM entries"), 2);
     }
 
@@ -873,13 +876,13 @@ mod tests {
         let b = create_entry(&conn, &t, Some("B")).unwrap().id;
         let c = create_entry(&conn, &t, Some("C")).unwrap().id;
         let (single, multi) = relation_values_holding(&conn, &t, &a, &b, &c);
-        let ev = crate::db::event_entries::create_event(&conn, &event_with_participant(&a)).unwrap().id;
+        let _ev = event_with_participant(&conn, &a);
 
         delete_entry(&conn, &a).unwrap();
         assert_eq!(value_of(&conn, &b, &single), "null");
         assert_eq!(value_of(&conn, &b, &multi), format!(r#"["{c}"]"#));
         assert_eq!(count(&conn, &format!("SELECT count(*) FROM entry_values WHERE instr(value_json, '{a}') > 0")), 0);
-        assert!(crate::db::event_entries::get_event(&conn, &ev).unwrap().participants.is_empty());
+        assert!(!crate::db::event_entries::tied_entry_ids(&conn).unwrap().contains(&a));
     }
 
     #[test]
@@ -891,13 +894,13 @@ mod tests {
         let b = create_entry(&conn, &t, Some("B")).unwrap().id;
         let c = create_entry(&conn, &t, Some("C")).unwrap().id;
         let (single, multi) = relation_values_holding(&conn, &t, &a, &b, &c);
-        let ev = crate::db::event_entries::create_event(&conn, &event_with_participant(&a)).unwrap().id;
+        let _ev = event_with_participant(&conn, &a);
 
         delete_entry(&conn, &a).unwrap();
         assert_eq!(value_of(&conn, &b, &single), "null");
         assert_eq!(value_of(&conn, &b, &multi), format!(r#"["{c}"]"#));
         assert_eq!(count(&conn, &format!("SELECT count(*) FROM entry_values WHERE instr(value_json, '{a}') > 0")), 0);
-        assert!(crate::db::event_entries::get_event(&conn, &ev).unwrap().participants.is_empty());
+        assert!(!crate::db::event_entries::tied_entry_ids(&conn).unwrap().contains(&a));
     }
 
     #[test]

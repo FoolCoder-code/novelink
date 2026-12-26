@@ -94,16 +94,13 @@ export interface Event {
   start: EventDate | null
   end: EventDate | null
   precision: Precision | null
-  locationEntryId: string | null
   sceneId: string | null
-  description: string | null
   image: string | null
-  participants: string[]
   createdAt: number
   updatedAt: number
 }
 
-/** The fields the timeline writes. Update keeps participants, place and description; create leaves them empty. */
+/** The fields the timeline writes. Every other field of an event is an ordinary entry field, kept as stored. */
 export interface EventInput {
   title: string
   laneId: string | null

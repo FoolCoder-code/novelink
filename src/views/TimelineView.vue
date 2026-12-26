@@ -160,11 +160,6 @@ const selectedEntryPath = computed(() => {
   return entry ? entryPath(entry.typeId, entry.id) : null
 })
 /** The event's place, opened in the database. Named, so it is not taken for the event's own entry. */
-const place = computed(() => {
-  const id = selected.value?.event.locationEntryId
-  const entry = id ? entries.value.find((e) => e.id === id) : undefined
-  return entry ? { name: entry.name, path: entryPath(entry.typeId, entry.id) } : null
-})
 const canDelete = computed(() => mode.value === 'edit' && selected.value?.source === 'own')
 const overridden = computed<EventField[]>(() => (selected.value?.overriddenFields ?? []) as EventField[])
 const isDirty = computed(
@@ -330,6 +325,12 @@ function openCreate() {
 function selectFromList(item: EffectiveEvent) {
   openEvent(item)
   blockRefs[eventRulesetId(item.event)]?.reveal(item)
+}
+
+/** A linked event picked in the Links tab: selected and brought into view, as from the list. */
+function openLinked(entryId: string) {
+  const item = events.value.find((e) => e.event.id === entryId)
+  if (item) selectFromList(item)
 }
 
 function setBlockRef(id: string, el: BlockInstance | null) {
@@ -720,7 +721,6 @@ onBeforeUnmount(() => {
           :deletable="canDelete"
           :dock-to="panel"
           :dirty="isDirty"
-          :place="place"
           @submit="submit"
           @cancel="cancel"
           @delete="removeSelected"
@@ -729,7 +729,7 @@ onBeforeUnmount(() => {
           @revert="revertField"
         >
           <template #links>
-            <TimelineEventLinks v-if="selected && mode !== 'create'" :event="selected" :events="events" :links="links.links" />
+            <TimelineEventLinks v-if="selected && mode !== 'create'" :event="selected" :events="events" :links="links.links" @open="openLinked" />
           </template>
         </TimelineEventForm>
       </template>
