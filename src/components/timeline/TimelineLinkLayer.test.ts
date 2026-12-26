@@ -82,6 +82,18 @@ describe('TimelineLinkLayer', () => {
     expect(wrapper.find('.tll__link').attributes('d')).toMatch(/^M 70 30 C /)
   })
 
+  it('draws a link previewed in the Links tab as a ghost, under a name it has no room before', async () => {
+    const a = chip('a', '150,20,170,40')
+    const tag = document.createElement('span')
+    tag.className = 'tlv__tag'
+    a.append(tag)
+    const wrapper = await mountLayer([], null, [a, chip('b', '300,120,360,140')])
+    await wrapper.setProps({ ghost: { aEntryId: 'a', aSide: 'end', bEntryId: 'b', bSide: 'start' } })
+    await flushPromises()
+    const ghost = wrapper.get('.tll__link--ghost')
+    expect(ghost.attributes('d')).toMatch(/^M 70 30 C /)
+  })
+
   it('leaves out the link a drag would remove', async () => {
     const wrapper = await mountLayer([link], null, [chip('a', '150,20,200,40'), chip('b', '300,120,360,140')])
     await wrapper.setProps({ hideId: 'l1' })

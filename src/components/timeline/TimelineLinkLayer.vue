@@ -17,10 +17,12 @@ const props = withDefaults(defineProps<{
   turnAtName?: boolean
   /** A link left out for now: a drag is showing that releasing removes it. */
   hideId?: string | null
-}>(), { focusId: null, slides: () => ({}), turnAtName: true, hideId: null })
+  /** A link not made yet, previewed in the Links tab: drawn as a ghost. */
+  ghost?: Omit<EventLink, 'id'> | null
+}>(), { focusId: null, slides: () => ({}), turnAtName: true, hideId: null, ghost: null })
 
 const svgEl = ref<SVGSVGElement | null>(null)
-const paths = ref<{ key: string; d: string; focus: boolean }[]>([])
+const paths = ref<{ key: string; d: string; focus: boolean; ghost?: boolean }[]>([])
 /** Names a raised link must not cross when links run under names: cut out of the lines. */
 const names = ref<{ x: number; y: number; w: number; h: number }[]>([])
 const maskId = `tll-names-${useId()}`
@@ -48,7 +50,7 @@ function refresh() {
   for (const el of scroll.querySelectorAll<HTMLElement>('[data-event-ids]')) for (const id of (el.dataset.eventIds ?? '').split(' ')) chips.set(id, el)
   const ghost = scroll.querySelector('.tlv__ghost--move')
   const elementOf = (id: string) => (id === props.draggingId && ghost ? ghost : chips.get(id))
-  const anchor = (id: string, side: EventSide): LinkAnchor | null => {
+  const anchor = (id: string, side: EventSide, ghost = false): LinkAnchor | null => {
     const el = elementOf(id)
     if (!el) return null
     // Links join the middle of the event's sides: its core, a card (not the rail along its bottom), or a group's beam.
@@ -58,8 +60,10 @@ function refresh() {
     if (x < 0 || x > bounds.width) return null
     const top = r.top - before.top
     const bottom = r.bottom - before.top
-    // A name beside the end: the link turns in the room left before it.
-    const turn = props.turnAtName && side === 'end' && el.querySelector('.tlv__tag') ? TURN_PX : undefined
+    // A name beside the end: the link turns in the room left before it. A ghost has no room made for it unless a real
+    // link already ends there, so it runs under the name.
+    const roomy = !ghost || linkedEnds.has(id)
+    const turn = props.turnAtName && roomy && side === 'end' && el.querySelector('.tlv__tag') ? TURN_PX : undefined
     return { x, y: (top + bottom) / 2, top, bottom, side, turn }
   }
 
@@ -70,14 +74,17 @@ function refresh() {
       return { x: r.left - before.left, y: r.top - before.top, w: r.width, h: r.height }
     })
     : []
-  paths.value = props.links.flatMap((link) => {
-    if (link.id === props.hideId) return []
+  const preview = props.ghost ? [{ ...props.ghost, id: '' }] : []
+  const linkedEnds = new Set(props.links.flatMap((l) => [l.aSide === 'end' ? l.aEntryId : '', l.bSide === 'end' ? l.bEntryId : '']))
+  paths.value = [...props.links, ...preview].flatMap((link) => {
+    if (link.id && link.id === props.hideId) return []
     // Two events merged into one group: the link would join the group to itself.
     if (elementOf(link.aEntryId) === elementOf(link.bEntryId)) return []
-    const from = anchor(link.aEntryId, link.aSide)
-    const to = anchor(link.bEntryId, link.bSide)
+    const isGhost = link.id === ''
+    const from = anchor(link.aEntryId, link.aSide, isGhost)
+    const to = anchor(link.bEntryId, link.bSide, isGhost)
     const focus = props.focusId != null && (link.aEntryId === props.focusId || link.bEntryId === props.focusId)
-    return from && to ? [{ key: link.id, d: linkPath(from, to), focus }] : []
+    return from && to ? [{ key: link.id || 'ghost', d: linkPath(from, to), focus, ghost: isGhost }] : []
   })
   // The focused links last, so they are drawn over the faded ones.
   paths.value.sort((a, b) => Number(a.focus) - Number(b.focus))
@@ -104,7 +111,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', refresh)
 })
 
-watch(() => [props.links, props.draggingId, props.focusId, props.slides, props.turnAtName, props.hideId], refresh, { flush: 'post' })
+watch(() => [props.links, props.draggingId, props.focusId, props.slides, props.turnAtName, props.hideId, props.ghost], refresh, { flush: 'post' })
 </script>
 
 <template>
@@ -114,7 +121,7 @@ watch(() => [props.links, props.draggingId, props.focusId, props.slides, props.t
       <rect v-for="(n, i) in names" :key="i" class="tll__mask-cut" :x="n.x" :y="n.y" :width="n.w" :height="n.h" rx="6" />
     </mask>
     <g :mask="names.length ? `url(#${maskId})` : undefined">
-      <path v-for="p in paths" :key="p.key" class="tll__link" :class="{ 'tll__link--focus': p.focus }" :d="p.d" />
+      <path v-for="p in paths" :key="p.key" class="tll__link" :class="{ 'tll__link--focus': p.focus, 'tll__link--ghost': p.ghost }" :d="p.d" />
     </g>
   </svg>
 </template>
@@ -127,6 +134,8 @@ watch(() => [props.links, props.draggingId, props.focusId, props.slides, props.t
 .tll--focus { z-index: 2; }
 .tll--focus .tll__link:not(.tll__link--focus) { opacity: 0.25; }
 .tll__link--focus { stroke-width: 2px; }
+/* A link only being considered: a faint dash, so it reads as not made yet. */
+.tll__link.tll__link--ghost { stroke-dasharray: 5 4; opacity: 0.7; }
 /* Mask luminance: white keeps the line, black cuts it. */
 .tll__mask-keep { fill: white; }
 .tll__mask-cut { fill: black; }

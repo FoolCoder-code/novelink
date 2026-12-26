@@ -136,6 +136,24 @@ describe('TimelineEventLinks', () => {
     expect(wrapper.get('.tel__pairs').classes()).toContain('tel__pairs--one')
   })
 
+  it('previews the link on the timeline: the event the list is on, then the picked one, with the pair pointed at or chosen', async () => {
+    const wrapper = mountLinks()
+    const store = useEventLinksStore()
+    expect(store.preview).toBeNull()
+    const box = wrapper.find('[role="combobox"]')
+    await box.setValue('store')
+    expect(store.preview).toEqual({ aEntryId: 'a', aSide: 'start', bEntryId: 'c', bSide: 'start' })
+    await wrapper.find('[role="option"]').trigger('click')
+    const pairs = wrapper.findAll('[role="radio"]')
+    await pairs[3].trigger('pointerenter')
+    expect(store.preview).toEqual({ aEntryId: 'a', aSide: 'end', bEntryId: 'c', bSide: 'end' })
+    await pairs[3].trigger('pointerleave')
+    await pairs[1].trigger('click')
+    expect(store.preview).toEqual({ aEntryId: 'a', aSide: 'start', bEntryId: 'c', bSide: 'end' })
+    wrapper.unmount()
+    expect(store.preview).toBeNull()
+  })
+
   it('keeps the add button disabled until a target is picked', () => {
     const add = mountLinks().findAll('button').find((b) => b.text().includes('Add link'))!
     expect(add.attributes('disabled')).toBeDefined()

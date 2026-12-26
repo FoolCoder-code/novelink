@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nameFinder } from '@/utils/names'
-import { computed, ref, useId, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { X } from 'lucide-vue-next'
 import type { EffectiveEvent, EventDate, EventLink, EventSide } from '@/api/timeline'
 import { useLabel } from '@/i18n/label'
@@ -99,6 +99,24 @@ const candidates = computed(() => {
 const listShown = computed(() => listOpen.value && candidates.value.length > 0)
 const { place } = useFixedList(inputEl, listEl, listShown)
 watch(candidates, place, { flush: 'post' })
+
+/** The pair under the pointer or keyboard focus: the timeline previews it before it is picked. */
+const pairAt = ref<number | null>(null)
+/**
+ * The link the timeline draws as a ghost: to the picked event, or to the one the list is on, with the pair being
+ * pointed at or the chosen one.
+ */
+watch(
+  () => {
+    const other = picked.value ?? (listShown.value ? (candidates.value[at.value]?.event.id ?? null) : null)
+    if (other === null || blocked.value) return null
+    const [mine, theirs] = PAIRS[pairAt.value ?? pair.value]!
+    return { aEntryId: id.value, aSide: mine, bEntryId: other, bSide: theirs }
+  },
+  (ghost) => (store.preview = ghost),
+  { immediate: true, deep: true },
+)
+onBeforeUnmount(() => (store.preview = null))
 
 function onQuery(event: Event) {
   query.value = (event.target as HTMLInputElement).value
@@ -237,6 +255,10 @@ async function add() {
           :aria-label="shortSides(p[0], p[1])"
           :disabled="blocked"
           @click="pair = i"
+          @pointerenter="pairAt = i"
+          @pointerleave="pairAt = null"
+          @focus="pairAt = i"
+          @blur="pairAt = null"
         >
           <!-- This event on top, the other below, the link between the chosen ends. -->
           <svg class="tel__glyph" viewBox="0 0 48 36" width="48" height="36" aria-hidden="true" focusable="false">

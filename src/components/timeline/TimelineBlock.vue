@@ -258,7 +258,8 @@ const linkFocus = computed<Set<string> | null>(() => {
   const id = props.selectedId
   if (!id) return null
   const ids = new Set<string>()
-  for (const link of links.links) {
+  // The link previewed in the Links tab counts, so its other event stands out.
+  for (const link of links.preview ? [...links.links, links.preview] : links.links) {
     if (link.aEntryId === id) ids.add(link.bEntryId)
     else if (link.bEntryId === id) ids.add(link.aEntryId)
   }
@@ -1185,7 +1186,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
         </div>
         </Transition>
       </div>
-      <TimelineLinkLayer :links="links.links" :dragging-id="drag?.moved ? drag.eventId : null" :focus-id="linkFocus ? selectedId : null" :slides="slides" :turn-at-name="timelineLayout.linkByName === 'gap'" :hide-id="removingLink" />
+      <TimelineLinkLayer :links="links.links" :dragging-id="drag?.moved ? drag.eventId : null" :focus-id="linkFocus ? selectedId : null" :slides="slides" :turn-at-name="timelineLayout.linkByName === 'gap'" :hide-id="removingLink" :ghost="links.preview" />
       <TimelineLinkDots
         :events="events"
         :hover-id="pointerOn"
