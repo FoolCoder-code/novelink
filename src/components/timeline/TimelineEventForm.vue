@@ -447,7 +447,9 @@ const elapsedShown = computed(() => {
 </template>
 
 <style scoped>
-.tef { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--space-3); min-width: 0; min-height: 0; overflow-x: hidden; }
+/* The clip reaches 10px past each side (padding undone by margin), so the name field, which sits 7px out to line its
+   text up with the rows below, keeps its border and focus ring. */
+.tef { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--space-3); min-width: 0; min-height: 0; margin-inline: -10px; padding-inline: 10px; overflow-x: hidden; }
 .tef > * { max-width: 100%; min-width: 0; box-sizing: border-box; }
 .tef__lane { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .tef__lane .nl-input { flex: 1; min-width: 0; }
