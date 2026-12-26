@@ -56,10 +56,10 @@ const shortSides = (mine: EventSide, theirs: EventSide) =>
   label(`本事件${SIDE_WORDS[mine][0]} · 對方${SIDE_WORDS[theirs][0]}`, `this ${SIDE_WORDS[mine][1]} · their ${SIDE_WORDS[theirs][1]}`)
 /** Where a side sits on a pair's picture: the bar's left end for the start, its right end for the end, as on the timeline. */
 const GLYPH_X = { start: 9, end: 39 } as const
-/** The link leaves each end outward, so two starts or two ends bow out past the bars instead of running along them. */
+/** The link joins the middle of each bar's side and leaves it outward, as on the timeline. */
 const glyphPath = (mine: EventSide, theirs: EventSide) => {
-  const out = (side: EventSide) => GLYPH_X[side] + (side === 'start' ? -7 : 7)
-  return `M${GLYPH_X[mine]} 12 C${out(mine)} 17 ${out(theirs)} 19 ${GLYPH_X[theirs]} 24`
+  const out = (side: EventSide) => GLYPH_X[side] + (side === 'start' ? -8 : 8)
+  return `M${GLYPH_X[mine]} 9 C${out(mine)} 9 ${out(theirs)} 27 ${GLYPH_X[theirs]} 27`
 }
 const pairLines = (mine: EventSide, theirs: EventSide) =>
   [label(`本事件${SIDE_WORDS[mine][0]}`, `this ${SIDE_WORDS[mine][1]}`), label(`對方${SIDE_WORDS[theirs][0]}`, `their ${SIDE_WORDS[theirs][1]}`)] as const
@@ -243,8 +243,8 @@ async function add() {
             <rect class="tel__glyph-mine" x="9" y="6" width="30" height="6" rx="2" />
             <rect class="tel__glyph-theirs" x="9.5" y="24.5" width="29" height="5" rx="2" />
             <path class="tel__glyph-link" :d="glyphPath(p[0], p[1])" />
-            <circle class="tel__glyph-dot" :cx="GLYPH_X[p[0]]" cy="12" r="2.5" />
-            <circle class="tel__glyph-dot" :cx="GLYPH_X[p[1]]" cy="24" r="2.5" />
+            <circle class="tel__glyph-dot" :cx="GLYPH_X[p[0]]" cy="9" r="2.5" />
+            <circle class="tel__glyph-dot" :cx="GLYPH_X[p[1]]" cy="27" r="2.5" />
           </svg>
           <span class="tel__pair-text" aria-hidden="true">
             <span v-for="line in pairLines(p[0], p[1])" :key="line">{{ line }}</span>
