@@ -18,14 +18,26 @@ const language = useLanguageStore()
 <template>
   <div class="nl-wordbar-dock">
   <footer class="nl-glass nl-glass--over-text nl-wordbar" :class="{ 'nl-wordbar--both': effectiveSecondary(language.primary, language.secondary) !== 'off' }" :aria-label="label('字數與工具', 'Word count and tools')">
-    <span v-if="scene">
-      {{ label('本場景', 'Scene') }} <span class="nl-wordbar__num nl-wordbar__num--scene">{{ formatCount(scene.words) }}</span> {{ label('字', 'words') }}
-      <small class="nl-wordbar__all">{{ label('含標點', 'with punctuation') }} {{ formatCount(scene.all) }}</small>
+    <span v-if="scene" class="nl-wordbar__count">
+      <span>{{ label('本場景', 'Scene') }}</span>
+      <span class="nl-wordbar__num nl-wordbar__num--scene">{{ formatCount(scene.words) }}</span>
+      <span>{{ label('字', 'words') }}</span>
+      <small class="nl-wordbar__all">
+        <span>{{ label('含標點', 'with punctuation') }}</span>
+        <span class="nl-wordbar__num">{{ formatCount(scene.all) }}</span>
+        <span>{{ label('字', 'words') }}</span>
+      </small>
     </span>
     <span v-if="scene" class="nl-wordbar__sep nl-wordbar__chapter" aria-hidden="true" />
-    <span :class="{ 'nl-wordbar__chapter': scene }">
-      {{ label('本章', 'Chapter') }} <span class="nl-wordbar__num" :class="{ 'nl-wordbar__num--scene': !scene }">{{ formatCount(chapter.words) }}</span>
-      <small class="nl-wordbar__all">{{ label('含標點', 'with punctuation') }} {{ formatCount(chapter.all) }}</small>
+    <span class="nl-wordbar__count" :class="{ 'nl-wordbar__chapter': scene }">
+      <span>{{ label('本章', 'Chapter') }}</span>
+      <span class="nl-wordbar__num" :class="{ 'nl-wordbar__num--scene': !scene }">{{ formatCount(chapter.words) }}</span>
+      <span>{{ label('字', 'words') }}</span>
+      <small class="nl-wordbar__all">
+        <span>{{ label('含標點', 'with punctuation') }}</span>
+        <span class="nl-wordbar__num">{{ formatCount(chapter.all) }}</span>
+        <span>{{ label('字', 'words') }}</span>
+      </small>
     </span>
     <span class="nl-wordbar__sep" aria-hidden="true" />
     <span class="nl-wordbar__saved" :class="{ 'nl-wordbar__saved--no': !saved }">
@@ -85,6 +97,11 @@ const language = useLanguageStore()
   font-variant-numeric: tabular-nums;
 }
 
+/* Label, figure and unit sit one gap apart, the with-punctuation figure too. */
+.nl-wordbar__count,
+.nl-wordbar__all { display: inline-flex; align-items: baseline; gap: 6px; }
+.nl-wordbar__all { font-size: 11px; }
+
 /* The scene being written is the one number that carries the accent. */
 .nl-wordbar__num--scene { color: var(--accent-text); }
 
@@ -120,12 +137,5 @@ const language = useLanguageStore()
 @container (max-width: 480px) {
   /* The chapter tree has this figure too. */
   .nl-wordbar--both .nl-wordbar__chapter { display: none; }
-}
-
-.nl-wordbar__all {
-  margin-left: 4px;
-  font-size: 11px;
-  color: var(--ink-muted);
-  font-variant-numeric: tabular-nums;
 }
 </style>
