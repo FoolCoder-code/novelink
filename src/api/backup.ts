@@ -1,3 +1,4 @@
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { call } from './ipc'
 
 /** Mirrors `db::backup::INTERVALS`. */
@@ -32,4 +33,9 @@ export function setBackup(patch: BackupPatch): Promise<BackupState> {
 /** Replaces the open file's content with the named backup. The current content is backed up first. */
 export function restoreBackup(name: string): Promise<BackupState> {
   return call<BackupState>('backup_restore', { name })
+}
+
+/** Calls `handle` with the reason each time a scheduled backup of this window's file fails. */
+export function onBackupFailed(handle: (reason: string) => void): Promise<UnlistenFn> {
+  return listen<string>('backup-failed', (event) => handle(event.payload))
 }

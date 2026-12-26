@@ -12,7 +12,10 @@ import { useHistorySteps } from '@/composables/useHistorySteps'
 import { useKeybindShortcut, useShortcut } from '@/composables/useShortcut'
 import { useUndo } from '@/composables/useUndo'
 import { setPickerKeyMap } from '@/mention/pickerKeys'
+import { onBackupFailed } from '@/api/backup'
+import { labelNow } from '@/i18n/label'
 import { useAppUpdateStore } from '@/stores/appUpdate'
+import { useToastStore } from '@/stores/toast'
 import { useDbStore } from '@/stores/db'
 import { useDirtyStore } from '@/stores/dirty'
 import { type KeybindAction, PAGE_SWITCH_ACTIONS, type PageSwitchAction, UNDO_ACTIONS, useKeybindsStore } from '@/stores/keybinds'
@@ -48,6 +51,7 @@ onMounted(() => {
   void settings.load()
   void keybinds.load()
   void useAppUpdateStore().checkOnStart()
+  void onBackupFailed((reason) => useToastStore().push(labelNow(`自動備份失敗：${reason}`, `Automatic backup failed: ${reason}`), 'error')).catch(() => undefined)
 })
 
 watch(() => keybinds.keyMap, (map) => setPickerKeyMap(map), { immediate: true })

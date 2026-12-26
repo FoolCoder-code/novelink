@@ -42,6 +42,13 @@ impl Session {
         }
     }
 
+    pub fn kind(&self) -> crate::db::Kind {
+        match self {
+            Session::Project { .. } => crate::db::Kind::Project,
+            Session::Group { .. } => crate::db::Kind::Group,
+        }
+    }
+
     pub fn conn_mut(&mut self) -> &mut Connection {
         match self {
             Session::Project { conn, .. } | Session::Group { conn, .. } => conn,
@@ -161,11 +168,11 @@ impl Sessions {
         }
     }
 
-    /// Runs `f` on every open session in turn, without touching the undo history.
-    pub fn for_each(&self, mut f: impl FnMut(&Session)) {
-        let slots: Vec<_> = self.map().values().cloned().collect();
-        for slot in slots {
-            f(&slot.lock().unwrap_or_else(PoisonError::into_inner));
+    /// Runs `f` on every open session in turn, with its window label, without touching the undo history.
+    pub fn for_each(&self, mut f: impl FnMut(&str, &Session)) {
+        let slots: Vec<_> = self.map().iter().map(|(label, slot)| (label.clone(), slot.clone())).collect();
+        for (label, slot) in slots {
+            f(&label, &slot.lock().unwrap_or_else(PoisonError::into_inner));
         }
     }
 

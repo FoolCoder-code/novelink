@@ -1,7 +1,6 @@
-//! Automatic backups of an open project or group file, and restoring one in place.
-//! Copies live in `backups/auto/` beside the file, apart from the copies made before a schema upgrade (in
-//! `backups/` itself), so the two keep separate counts. A copy is made from the open connection with
-//! `VACUUM INTO`, never by copying the file. `assets/` is not copied.
+//! Automatic backups of an open project or group file, made with `VACUUM INTO`, and restoring one in place.
+//! They live in `backups/auto/`, apart from the pre-upgrade copies in `backups/`, so each keeps its own count.
+//! `assets/` is not copied.
 
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -131,7 +130,10 @@ fn copy(conn: &Connection) -> Result<Option<BackupFile>> {
     let created_ms = now_ms();
     let name = format!("{PREFIX}{created_ms}-{}.db", new_id());
     let target = dir.join(&name);
-    conn.execute("VACUUM main INTO ?1", [target.to_string_lossy()])?;
+    // Written under another name first, so a copy cut short never shows up as a backup.
+    let partial = dir.join(format!("{name}.part"));
+    conn.execute("VACUUM main INTO ?1", [partial.to_string_lossy()])?;
+    std::fs::rename(&partial, &target).map_err(|e| invalid(format!("rename {e}")))?;
     log::info!("backup made: {}", target.display());
     let size = std::fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
     Ok(Some(BackupFile { name, created_ms, size }))
@@ -148,39 +150,35 @@ fn written_after(file: &Path, after_ms: i64) -> bool {
     [file, wal.as_path()].iter().filter_map(|p| modified_ms(p)).any(|at| at > after_ms)
 }
 
-/// True when backups are on, the interval has passed since the newest backup, and the file changed since then.
-pub fn due(conn: &Connection, now: i64) -> Result<bool> {
-    let Some(file) = file_of(conn) else { return Ok(false) };
+/// With backups on, the time of the newest backup if the file changed after it, `Some(None)` if there is none yet,
+/// or None when no backup is wanted.
+fn wanted(conn: &Connection) -> Result<Option<Option<(i64, BackupSettings)>>> {
+    let Some(file) = file_of(conn) else { return Ok(None) };
     let settings = settings_read(conn)?;
     if !settings.enabled {
-        return Ok(false);
+        return Ok(None);
     }
     Ok(match list(conn)?.first() {
-        None => true,
-        Some(newest) => {
-            now - newest.created_ms >= i64::from(settings.interval_minutes) * 60_000
-                && written_after(&file, newest.created_ms)
-        }
+        None => Some(None),
+        Some(newest) if written_after(&file, newest.created_ms) => Some(Some((newest.created_ms, settings))),
+        Some(_) => None,
     })
 }
 
-/// When a file closes, backs it up if backups are on and it changed since the newest backup.
+/// True when backups are on, the interval has passed since the newest backup, and the file changed since then.
+pub fn due(conn: &Connection, now: i64) -> Result<bool> {
+    Ok(match wanted(conn)? {
+        None => false,
+        Some(None) => true,
+        Some(Some((newest, settings))) => now - newest >= i64::from(settings.interval_minutes) * 60_000,
+    })
+}
+
+/// When a file closes, backs it up if backups are on and it changed since the newest backup. Failures are logged:
+/// the window is gone, so there is nowhere to say so.
 pub fn on_close(conn: &Connection) {
-    let changed = || -> Result<bool> {
-        let Some(file) = file_of(conn) else { return Ok(false) };
-        if !settings_read(conn)?.enabled {
-            return Ok(false);
-        }
-        Ok(list(conn)?.first().is_none_or(|newest| written_after(&file, newest.created_ms)))
-    };
-    match changed() {
-        Ok(true) => {
-            if let Err(e) = make(conn) {
-                log::error!("backup on close failed: {e}");
-            }
-        }
-        Ok(false) => {}
-        Err(e) => log::error!("backup on close skipped: {e}"),
+    if let Err(e) = wanted(conn).and_then(|w| if w.is_some() { make(conn).map(|_| ()) } else { Ok(()) }) {
+        log::error!("backup on close failed: {e}");
     }
 }
 
@@ -194,15 +192,25 @@ pub fn restore(conn: &mut Connection, kind: Kind, name: &str) -> Result<()> {
         return Err(DbError::NotFound(format!("backup {name}")));
     }
     let source = dir.join(name);
-    let id = meta_get(conn, "id")?;
-    let source_id: Option<String> = Connection::open_with_flags(&source, OpenFlags::SQLITE_OPEN_READ_ONLY)?
-        .query_row("SELECT value FROM meta WHERE key = 'id'", [], |r| r.get(0))
-        .ok();
-    if source_id != id {
+    let backup = Connection::open_with_flags(&source, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let read = |key: &str| backup.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get::<_, String>(0)).ok();
+    // A backup from a newer build would be swapped in before `migrate` could refuse it.
+    let version: i64 = backup.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    let supported = schema::supported(kind);
+    if version > supported {
+        return Err(DbError::NewerSchema { found: version, supported });
+    }
+    if read("id") != meta_get(conn, "id")? {
         return Err(invalid("the backup belongs to another file"));
     }
+    // The open session's group link was made for the current group; a backup from another group would not match it.
+    if read("group_id") != meta_get(conn, "group_id")? {
+        return Err(invalid("the backup belongs to another group"));
+    }
+    drop(backup);
     // Pruned only after the restore, so the copy of the current content never pushes out the one being restored.
     copy(conn)?;
+    // The backup API copies whole pages under its own lock, so this write needs no `begin_write` transaction.
     conn.restore(rusqlite::MAIN_DB, &source, None::<fn(rusqlite::backup::Progress)>)?;
     schema::migrate(conn, kind)?;
     prune(conn)?;
@@ -292,6 +300,39 @@ mod tests {
         restore(&mut conn, Kind::Project, &oldest.name).unwrap();
         assert_eq!(entries(&conn), 0);
         assert_eq!(list(&conn).unwrap().len(), KEPT);
+    }
+
+    #[test]
+    fn a_backup_taken_while_another_connection_writes_holds_only_committed_content() {
+        let (dir, conn) = project();
+        create_entry(&conn, &a_type(&conn), Some("Ann")).unwrap();
+        let (writer, _) = open_project(&dir.path().join("novelink.db")).unwrap();
+        let tx = crate::db::tx::begin_write(&writer).unwrap();
+        tx.execute("INSERT INTO meta (key, value) VALUES ('probe', 'open')", []).unwrap();
+        let backup = make(&conn).unwrap().unwrap();
+        tx.commit().unwrap();
+        let copy = Connection::open(dir.path().join("backups/auto").join(&backup.name)).unwrap();
+        assert_eq!(entries(&copy), 1, "the committed entry is in the backup");
+        assert_eq!(meta_get(&copy, "probe").unwrap(), None, "the write still open is not");
+        assert_eq!(meta_get(&conn, "probe").unwrap().as_deref(), Some("open"));
+    }
+
+    #[test]
+    fn a_backup_from_another_group_is_refused() {
+        let (_dir, mut conn) = project();
+        let backup = make(&conn).unwrap().unwrap();
+        meta_set(&conn, "group_id", "another").unwrap();
+        assert!(matches!(restore(&mut conn, Kind::Project, &backup.name), Err(DbError::Invalid(_))));
+    }
+
+    #[test]
+    fn a_backup_from_a_newer_build_is_refused_before_anything_changes() {
+        let (dir, mut conn) = project();
+        let backup = make(&conn).unwrap().unwrap();
+        let path = dir.path().join("backups/auto").join(&backup.name);
+        Connection::open(&path).unwrap().execute_batch(&format!("PRAGMA user_version = {}", schema::supported(Kind::Project) + 1)).unwrap();
+        assert!(matches!(restore(&mut conn, Kind::Project, &backup.name), Err(DbError::NewerSchema { .. })));
+        assert_eq!(list(&conn).unwrap().len(), 1, "no copy of the current content was needed");
     }
 
     #[test]

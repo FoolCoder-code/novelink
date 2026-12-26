@@ -6,11 +6,12 @@ import ItemRow from '@/components/ItemRow.vue'
 import ViewBar from '@/components/db/ViewBar.vue'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
 import { useLabel } from '@/i18n/label'
+import { stampsOf } from '@/snapshots/stamp'
 import { useConfirmStore } from '@/stores/confirm'
+import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import { useUndoStore } from '@/stores/undo'
-import { formatClock } from '@/utils/formatClock'
 
 /**
  * The open project's or group's automatic backups: the switch, the interval, and the list of copies, each of which
@@ -34,10 +35,10 @@ const rows = computed(() => {
   return sort.value === 'newest' ? list : [...list].reverse()
 })
 
+/** Named as snapshots are: `12-23 00:12`, with the seconds where two share a minute. */
+const stamps = computed(() => stampsOf((state.value?.backups ?? []).map((b) => ({ id: b.name, createdAt: b.createdMs }))))
 function stampOf(file: BackupFile): string {
-  const date = new Date(file.createdMs)
-  const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-  return `${day} ${formatClock(file.createdMs)}`
+  return stamps.value.get(file.name) ?? ''
 }
 
 function sizeOf(bytes: number): string {
@@ -65,6 +66,11 @@ async function save(patch: BackupPatch) {
 }
 
 async function restore(file: BackupFile) {
+  // The page's own form would reload over unsaved edits.
+  if (useDirtyStore().isDirty) {
+    toast.push(label('有未儲存的變更，請先儲存或捨棄。', 'Save or discard the open changes first.'), 'info')
+    return
+  }
   const stamp = stampOf(file)
   const ok = await confirm.ask({
     title: label(`還原到 ${stamp} 的備份？`, `Restore the backup from ${stamp}?`),
@@ -90,10 +96,11 @@ onMounted(load)
 </script>
 
 <template>
+  <!-- 20 mirrors `db::backup::KEPT`. -->
   <SettingsCard
     heading-id="backup-title"
     :title="label('備份', 'Backup')"
-    :info="label('每隔一段時間，以及關閉檔案時，若內容有變動就留一份資料庫的複本，保留最近 20 份。圖片與 assets 資料夾不在備份裡', 'At each interval, and when the file closes, a copy of the database is kept if it changed. The last 20 are kept. Pictures and the assets folder are not backed up')"
+    :info="label('每隔一段時間，以及關閉檔案時，若內容有變動就留一份資料庫的複本，保留最近 20 份', 'At each interval, and when the file closes, a copy of the database is kept if it changed. The last 20 are kept')"
   >
     <div class="nl-switch">
       <label for="backup-enabled">{{ label('自動備份', 'Automatic backup') }}</label>
@@ -113,13 +120,15 @@ onMounted(load)
       <select
         id="backup-interval"
         class="nl-input"
-        :value="state?.intervalMinutes ?? 30"
+        :value="state?.intervalMinutes"
         :disabled="!state"
         @change="save({ intervalMinutes: Number(($event.target as HTMLSelectElement).value) })"
       >
         <option v-for="minutes in BACKUP_INTERVALS" :key="minutes" :value="minutes">{{ intervalLabel(minutes) }}</option>
       </select>
     </div>
+
+    <p class="nl-help">{{ label('圖片（assets 資料夾）不在備份裡。', 'Pictures (the assets folder) are not backed up.') }}</p>
 
     <div class="nl-backup__list">
       <ViewBar compact :sort-options="sortOptions" :sort="sort" @update:sort="sort = $event as 'newest' | 'oldest'" />

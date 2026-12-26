@@ -7,7 +7,7 @@ mod logging;
 mod session;
 
 use session::Sessions;
-use tauri::{Manager, WindowEvent};
+use tauri::{Emitter, Manager, WindowEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -183,7 +183,9 @@ pub fn run() {
             let handle = app.handle().clone();
             std::thread::spawn(move || loop {
                 std::thread::sleep(std::time::Duration::from_secs(60));
-                commands::backup::backup_due_impl(&handle.state::<Sessions>(), crate::db::now_ms());
+                for (label, reason) in commands::backup::backup_due_impl(&handle.state::<Sessions>(), crate::db::now_ms()) {
+                    let _ = handle.emit_to(label.as_str(), "backup-failed", reason);
+                }
             });
             Ok(())
         })

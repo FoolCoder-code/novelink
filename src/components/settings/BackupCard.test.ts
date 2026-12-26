@@ -47,7 +47,7 @@ describe('BackupCard', () => {
     const wrapper = await mountCard()
     expect(wrapper.get('#backup-enabled').attributes('aria-checked')).toBe('true')
     expect((wrapper.get('#backup-interval').element as HTMLSelectElement).value).toBe('15')
-    expect(rowNames(wrapper)).toEqual(['2026-12-26 09:05', '2026-12-25 21:30'])
+    expect(rowNames(wrapper)).toEqual(['12-26 09:05', '12-25 21:30'])
     expect(wrapper.findAll('.nl-item__end').map((n) => n.text())).toEqual(['2.4 MB', '293 KB'])
     expect(wrapper.find('.nl-settings-card__off').exists()).toBe(false)
   })
@@ -87,10 +87,27 @@ describe('BackupCard', () => {
     expect(useToastStore().current?.kind).toBe('success')
   })
 
+  it('refuses to restore over unsaved edits on the page', async () => {
+    const wrapper = await mountCard()
+    const { useDirtyStore } = await import('@/stores/dirty')
+    const dirty = useDirtyStore()
+    dirty.register('form', { save: async () => {}, discard: () => {} })
+    dirty.setDirty('form', true)
+    const ask = vi.spyOn(useConfirmStore(), 'ask')
+    await wrapper.findAll('.nl-item button')[0]!.trigger('click')
+    expect(ask).not.toHaveBeenCalled()
+    expect(restoreBackup).not.toHaveBeenCalled()
+  })
+
+  it('shows in one line that pictures are not backed up', async () => {
+    const wrapper = await mountCard()
+    expect(wrapper.text()).toContain('assets')
+  })
+
   it('lists the oldest first when asked', async () => {
     const wrapper = await mountCard()
     wrapper.findComponent({ name: 'ViewBar' }).vm.$emit('update:sort', 'oldest')
     await flushPromises()
-    expect(rowNames(wrapper)).toEqual(['2026-12-25 21:30', '2026-12-26 09:05'])
+    expect(rowNames(wrapper)).toEqual(['12-25 21:30', '12-26 09:05'])
   })
 })

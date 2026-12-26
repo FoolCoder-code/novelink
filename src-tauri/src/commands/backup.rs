@@ -34,34 +34,35 @@ pub fn backup_set_impl(sessions: &Sessions, label: &str, patch: &BackupPatch) ->
 /// Restores a backup in place. A project starts a fresh undo history, since the old one names content that is gone.
 pub fn backup_restore_impl(sessions: &Sessions, label: &str, name: &str) -> Result<BackupState, IpcError> {
     sessions.with(label, |s| {
-        let project = matches!(s, Session::Project { .. });
-        let kind = if project { Kind::Project } else { Kind::Group };
+        let kind = s.kind();
+        let project = kind == Kind::Project;
         if project {
             undo::stop(s.conn())?;
         }
         let restored = backup::restore(s.conn_mut(), kind, name);
+        // The content is already replaced or kept; a history that fails to start is logged, not reported as a failed restore.
         if project {
-            undo::start(s.conn())?;
+            if let Err(e) = undo::start(s.conn()) {
+                log::error!("undo history not started after a restore: {e}");
+            }
         }
         restored?;
         state_of(s)
     })
 }
 
-/// Backs up every open file whose backup is due. Runs on a timer; a failure is logged and the others still run.
-pub fn backup_due_impl(sessions: &Sessions, now: i64) {
-    sessions.for_each(|session| {
+/// Backs up every open file whose backup is due. Runs on a timer; one failure does not stop the others.
+/// Returns the window label and the reason of each failure, so its window can say so.
+pub fn backup_due_impl(sessions: &Sessions, now: i64) -> Vec<(String, String)> {
+    let mut failed = Vec::new();
+    sessions.for_each(|label, session| {
         let conn = session.conn();
-        match backup::due(conn, now) {
-            Ok(true) => {
-                if let Err(e) = backup::make(conn) {
-                    log::error!("scheduled backup failed {}: {e}", session.describe());
-                }
-            }
-            Ok(false) => {}
-            Err(e) => log::error!("scheduled backup skipped {}: {e}", session.describe()),
+        if let Err(e) = backup::due(conn, now).and_then(|due| if due { backup::make(conn).map(|_| ()) } else { Ok(()) }) {
+            log::error!("scheduled backup failed {}: {e}", session.describe());
+            failed.push((label.to_string(), e.to_string()));
         }
     });
+    failed
 }
 
 #[tauri::command(async)]
