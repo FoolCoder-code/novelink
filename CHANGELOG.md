@@ -2,9 +2,14 @@
 
 ## Unreleased
 
+## v0.2.0
+
+A timeline release: a new event look with three designs, link dots you drag between events, a reworked event panel, and an event type whose only fixed field is its time.
+
+Projects and groups opened with v0.2.0 are upgraded (project version 24, group version 16) and can no longer be opened by v0.1.2. The old file is copied to `backups/` first.
+
 ### Fixed
 
-- **Event name field.** The event panel no longer cuts off the left edge of the name field's border and focus ring.
 - **Gregorian's name.** The built-in calendar is named in your interface languages, as 公曆, Gregorian or both, not always as 公曆 Gregorian. No other calendar can take either name.
 - **Click to create.** A click on a lane opens a new event that lasts the clicked unit, with its end set to its start, not one without an end. At the hour scale it ends one hour later, since an hour end is an exact time.
 - **Calendar names.** A calendar already named 公曆 or Gregorian keeps its name when it is edited.
