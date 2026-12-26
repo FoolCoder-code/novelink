@@ -107,15 +107,33 @@ describe('TimelineEventLinks', () => {
     await wrapper.find('[role="combobox"]').setValue('store')
     await wrapper.find('[role="option"]').trigger('click')
     const pairs = wrapper.findAll('[role="radio"]')
-    expect(pairs.map((p) => p.text())).toEqual([
+    expect(pairs.map((p) => p.attributes('aria-label'))).toEqual([
       '本事件開始 · 對方開始 this start · their start',
       '本事件開始 · 對方結束 this start · their end',
       '本事件結束 · 對方開始 this end · their start',
       '本事件結束 · 對方結束 this end · their end',
     ])
+    // Each picture joins the ends its name gives: the left end for a start, the right end for an end.
+    const ends = (d: string) => { const n = d.match(/[\d.]+/g)!; return [n[0], n.at(-2)] }
+    expect(pairs.map((p) => ends(p.get('.tel__glyph-link').attributes('d')!))).toEqual([
+      ['9', '9'],
+      ['9', '39'],
+      ['39', '9'],
+      ['39', '39'],
+    ])
     await pairs[2].trigger('click')
     await wrapper.findAll('button').find((b) => b.text().includes('Add link'))!.trigger('click')
     expect(useEventLinksStore().create).toHaveBeenCalledWith('a', 'end', 'c', 'start')
+  })
+
+  it('lays the pairs out in one column when a second language makes their names longer', async () => {
+    const { useLanguageStore } = await import('@/stores/language')
+    useLanguageStore().secondary = 'off'
+    const wrapper = mountLinks()
+    expect(wrapper.get('.tel__pairs').classes()).not.toContain('tel__pairs--one')
+    useLanguageStore().secondary = 'en'
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('.tel__pairs').classes()).toContain('tel__pairs--one')
   })
 
   it('keeps the add button disabled until a target is picked', () => {
