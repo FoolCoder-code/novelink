@@ -677,6 +677,8 @@ function laneName(laneId: string | null): string {
 const hovered = ref<{ laneId: string | null; item: PlacedEvent } | null>(null)
 /** The event under the pointer. Only it puts out link dots: keyboard focus links in the Links tab. */
 const pointerOn = ref<string | null>(null)
+/** The link a link drag would remove on release: hidden while the drag shows that. */
+const removingLink = ref<string | null>(null)
 
 // The guides run from the axis down to the hovered lane, so a lane further down still shows them at the top.
 function guidesReach(laneId: string | null): boolean {
@@ -1183,12 +1185,13 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
         </div>
         </Transition>
       </div>
-      <TimelineLinkLayer :links="links.links" :dragging-id="drag?.moved ? drag.eventId : null" :focus-id="linkFocus ? selectedId : null" :slides="slides" :turn-at-name="timelineLayout.linkByName === 'gap'" />
+      <TimelineLinkLayer :links="links.links" :dragging-id="drag?.moved ? drag.eventId : null" :focus-id="linkFocus ? selectedId : null" :slides="slides" :turn-at-name="timelineLayout.linkByName === 'gap'" :hide-id="removingLink" />
       <TimelineLinkDots
         :events="events"
         :hover-id="pointerOn"
         :slides="slides"
         @out="dotsOut = $event"
+        @removing="removingLink = $event"
         :disabled="!!draft || gestureActive || !!drag?.moved"
       />
     </div>

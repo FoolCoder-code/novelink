@@ -82,6 +82,29 @@ describe('TimelineLinkLayer', () => {
     expect(wrapper.find('.tll__link').attributes('d')).toMatch(/^M 70 30 C /)
   })
 
+  it('leaves out the link a drag would remove', async () => {
+    const wrapper = await mountLayer([link], null, [chip('a', '150,20,200,40'), chip('b', '300,120,360,140')])
+    await wrapper.setProps({ hideId: 'l1' })
+    await flushPromises()
+    expect(wrapper.findAll('.tll__link')).toHaveLength(0)
+  })
+
+  it('cuts names out of raised links when links run under names', async () => {
+    const a = chip('a', '150,20,170,40')
+    const tag = document.createElement('span')
+    tag.className = 'tlv__tag'
+    tag.setAttribute('data-box', '174,23,240,37')
+    a.append(tag)
+    const wrapper = await mountLayer([link], null, [a, chip('b', '300,120,360,140')])
+    await wrapper.setProps({ focusId: 'a' })
+    await flushPromises()
+    expect(wrapper.find('mask').exists()).toBe(false)
+    await wrapper.setProps({ turnAtName: false })
+    await flushPromises()
+    expect(wrapper.findAll('.tll__mask-cut').map((r) => [r.attributes('x'), r.attributes('width')])).toEqual([['174', '66']])
+    expect(wrapper.find('g').attributes('mask')).toMatch(/^url\(#tll-names-/)
+  })
+
   it('raises the selected event links over the events and draws them last', async () => {
     const other: EventLink = { id: 'l2', aEntryId: 'c', aSide: 'end', bEntryId: 'd', bSide: 'start' }
     const wrapper = await mountLayer([link, other], null, [chip('a', '150,20,200,40'), chip('b', '250,80,300,100'), chip('c', '150,120,200,140'), chip('d', '250,180,300,200')])

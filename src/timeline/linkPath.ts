@@ -58,6 +58,15 @@ function tailOf(a: LinkAnchor, exit: Exit): string {
 export function linkPath(from: LinkAnchor, to: LinkAnchor): string {
   const a = exitOf(from, to)
   const b = exitOf(to, from)
+  // Two sides on one row that do not face each other across the gap between them: bow below the row, so the line
+  // shows instead of running behind the cores.
+  const facing = a.dx !== 0 && b.dx === -a.dx && Math.sign(b.x - a.x) === a.dx
+  if (Math.abs(a.y - b.y) < 1 && a.dx !== 0 && b.dx !== 0 && !facing) {
+    const reach = Math.max(MIN_REACH_PX, Math.abs(b.x - a.x) / 2)
+    // A cubic reaches three quarters of the way to its control points.
+    const dip = (Math.max(from.bottom - from.y, to.bottom - to.y) + CLEAR_PX) / 0.75
+    return `M ${from.x} ${from.y} C ${a.x + a.dx * reach} ${a.y + dip}, ${b.x + b.dx * reach} ${b.y + dip}, ${b.x} ${b.y}`
+  }
   // A target behind the side reaches further out, so the loop clears both cores' corners.
   const behind = a.dx !== 0 && Math.sign(b.x - a.x) === -a.dx
   const reach = Math.max(MIN_REACH_PX, Math.abs(b.x - a.x) / 2 + (behind ? MIN_REACH_PX : 0), Math.abs(b.y - a.y) / 2)

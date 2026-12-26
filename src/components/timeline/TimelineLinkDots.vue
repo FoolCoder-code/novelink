@@ -4,6 +4,7 @@ import type { EffectiveEvent, EventSide } from '@/api/timeline'
 import { useLabel } from '@/i18n/label'
 import { useEventLinksStore } from '@/stores/eventLinks'
 import { DOT_OUT_PX } from '@/timeline/linkGeometry'
+import { linkPath } from '@/timeline/linkPath'
 
 /**
  * A pair of link dots that slide out from behind the hovered event's core, one past its start and one past its end.
@@ -22,6 +23,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** The events whose dots should be out. */
   out: [ids: string[]]
+  /** The link a release would remove, hidden while the drag previews that, or null. */
+  removing: [id: string | null]
 }>()
 
 const label = useLabel()
@@ -136,6 +139,8 @@ const existing = computed(() => {
   return store.links.find((l) => same(l.aEntryId, l.aSide, l.bEntryId, l.bSide) || same(l.bEntryId, l.bSide, l.aEntryId, l.aSide)) ?? null
 })
 
+watch(() => existing.value?.id ?? null, (id) => emit('removing', id))
+
 const target = computed(() => {
   const t = drag.value?.target
   const a = t ? anchorsOf(t.id) : null
@@ -158,12 +163,13 @@ const line = computed(() => {
   const from = d && anchorsOf(d.fromId)?.[d.fromSide]
   if (!d || !from) return ''
   const base = rootEl.value?.getBoundingClientRect()
-  const to = target.value ?? { x: d.x - (base?.left ?? 0), y: d.y - (base?.top ?? 0) }
+  // On a dot it is drawn as the link will be.
+  const t = target.value
+  if (t) return linkPath({ ...from, top: from.y - 14, bottom: from.y + 14, side: d.fromSide }, { ...t, top: t.y - 14, bottom: t.y + 14 })
+  const to = { x: d.x - (base?.left ?? 0), y: d.y - (base?.top ?? 0) }
   const reach = Math.max(20, Math.abs(to.x - from.x) / 2)
   const dir = d.fromSide === 'start' ? -1 : 1
-  // On a dot it comes into that side from outside, as the link will be drawn.
-  const into = target.value ? (target.value.side === 'start' ? -reach : reach) : 0
-  return `M ${from.x} ${from.y} C ${from.x + dir * reach} ${from.y}, ${to.x + into} ${to.y}, ${to.x} ${to.y}`
+  return `M ${from.x} ${from.y} C ${from.x + dir * reach} ${from.y}, ${to.x} ${to.y}, ${to.x} ${to.y}`
 })
 
 function onDotEnter() {
@@ -202,9 +208,9 @@ function nearAt(x: number, y: number): string | null {
   return best?.id ?? null
 }
 
-/** The near event's dot the pointer is on, where the dot is now. */
+/** The near event's dot the pointer is on, where the dot sits once fully out, so a still pointer need not wait. */
 function dotAt(id: string | null, x: number, y: number): Drag['target'] {
-  const a = id ? anchorsOf(id) : null
+  const a = id ? anchorsOf(id, 1) : null
   const base = rootEl.value?.getBoundingClientRect()
   if (!id || !a || !base) return null
   const side = (['start', 'end'] as const).find((s) => Math.hypot(a[s].x - (x - base.left), a[s].y - (y - base.top)) <= DROP_PX)
@@ -216,8 +222,10 @@ function onMove(event: PointerEvent) {
   if (!d) return
   d.x = event.clientX
   d.y = event.clientY
-  d.near = nearAt(d.x, d.y)
-  d.target = dotAt(d.near, d.x, d.y)
+  // A dot of the event already out wins over a neighbour it lies over.
+  const kept = dotAt(d.near, d.x, d.y)
+  d.near = kept ? d.near : nearAt(d.x, d.y)
+  d.target = kept ?? dotAt(d.near, d.x, d.y)
 }
 
 async function onUp(event: PointerEvent) {
@@ -236,6 +244,13 @@ function onKey(event: KeyboardEvent) {
 }
 
 function stop() {
+  // The source's dots slide back unless the pointer rests on one of them.
+  const from = drag.value?.fromId
+  if (from && !overDot) {
+    lingering.value = from
+    clearTimeout(timer)
+    timer = setTimeout(() => !overDot && (lingering.value = null), LINGER_MS)
+  }
   drag.value = null
   window.removeEventListener('pointermove', onMove)
   window.removeEventListener('pointerup', onUp)

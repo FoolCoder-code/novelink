@@ -37,4 +37,15 @@ describe('linkPath', () => {
     const d = linkPath(at(120, 31, 'start'), at(46, 151, 'end', 14))
     expect(d).toBe('M 120 31 C 69 31, 60 82, 60 133 V 144 Q 60 151, 53 151 H 46')
   })
+
+  it('runs straight between an end and a later start on one row', () => {
+    expect(linkPath(at(100, 50, 'end'), at(200, 50, 'start'))).toBe('M 100 50 C 150 50, 150 50, 200 50')
+  })
+
+  it('bows below the row between two sides on one row that do not face each other', () => {
+    // Two starts: out to the left of each, under the cores, by enough that the curve clears their bottoms.
+    expect(linkPath(at(100, 50, 'start'), at(200, 50, 'start'))).toBe('M 100 50 C 50 74, 150 74, 200 50')
+    // An end to an earlier start loops under too.
+    expect(linkPath(at(200, 50, 'end'), at(100, 50, 'start'))).toBe('M 200 50 C 250 74, 50 74, 100 50')
+  })
 })

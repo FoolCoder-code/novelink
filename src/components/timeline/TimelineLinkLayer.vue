@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import type { EventLink, EventSide } from '@/api/timeline'
 import { linkPath, type LinkAnchor } from '@/timeline/linkPath'
 import { DOT_OUT_PX, TURN_PX } from '@/timeline/linkGeometry'
@@ -15,10 +15,15 @@ const props = withDefaults(defineProps<{
   slides?: Record<string, number>
   /** A link at an end with a name beside it turns before the name; otherwise it runs under it. */
   turnAtName?: boolean
-}>(), { focusId: null, slides: () => ({}), turnAtName: true })
+  /** A link left out for now: a drag is showing that releasing removes it. */
+  hideId?: string | null
+}>(), { focusId: null, slides: () => ({}), turnAtName: true, hideId: null })
 
 const svgEl = ref<SVGSVGElement | null>(null)
 const paths = ref<{ key: string; d: string; focus: boolean }[]>([])
+/** Names a raised link must not cross when links run under names: cut out of the lines. */
+const names = ref<{ x: number; y: number; w: number; h: number }[]>([])
+const maskId = `tll-names-${useId()}`
 let observer: MutationObserver | null = null
 let sizer: ResizeObserver | null = null
 
@@ -58,7 +63,15 @@ function refresh() {
     return { x, y: (top + bottom) / 2, top, bottom, side, turn }
   }
 
+  // Raised over the events, a link that runs under names would cross them: cut the names out of it.
+  names.value = props.focusId && !props.turnAtName
+    ? [...scroll.querySelectorAll('.tlv__tag')].map((tag) => {
+      const r = tag.getBoundingClientRect()
+      return { x: r.left - before.left, y: r.top - before.top, w: r.width, h: r.height }
+    })
+    : []
   paths.value = props.links.flatMap((link) => {
+    if (link.id === props.hideId) return []
     // Two events merged into one group: the link would join the group to itself.
     if (elementOf(link.aEntryId) === elementOf(link.bEntryId)) return []
     const from = anchor(link.aEntryId, link.aSide)
@@ -91,12 +104,18 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', refresh)
 })
 
-watch(() => [props.links, props.draggingId, props.focusId, props.slides, props.turnAtName], refresh, { flush: 'post' })
+watch(() => [props.links, props.draggingId, props.focusId, props.slides, props.turnAtName, props.hideId], refresh, { flush: 'post' })
 </script>
 
 <template>
   <svg ref="svgEl" class="tll" :class="{ 'tll--focus': focusId }" aria-hidden="true" focusable="false">
-    <path v-for="p in paths" :key="p.key" class="tll__link" :class="{ 'tll__link--focus': p.focus }" :d="p.d" />
+    <mask v-if="names.length" :id="maskId" maskUnits="userSpaceOnUse">
+      <rect class="tll__mask-keep" x="0" y="0" width="100%" height="100%" />
+      <rect v-for="(n, i) in names" :key="i" class="tll__mask-cut" :x="n.x" :y="n.y" :width="n.w" :height="n.h" rx="6" />
+    </mask>
+    <g :mask="names.length ? `url(#${maskId})` : undefined">
+      <path v-for="p in paths" :key="p.key" class="tll__link" :class="{ 'tll__link--focus': p.focus }" :d="p.d" />
+    </g>
   </svg>
 </template>
 
@@ -108,4 +127,7 @@ watch(() => [props.links, props.draggingId, props.focusId, props.slides, props.t
 .tll--focus { z-index: 2; }
 .tll--focus .tll__link:not(.tll__link--focus) { opacity: 0.25; }
 .tll__link--focus { stroke-width: 2px; }
+/* Mask luminance: white keeps the line, black cuts it. */
+.tll__mask-keep { fill: white; }
+.tll__mask-cut { fill: black; }
 </style>

@@ -136,4 +136,41 @@ describe('TimelineLinkDots', () => {
     await flushPromises()
     expect(create).not.toHaveBeenCalled()
   })
+
+  it('keeps the dot of the event already out when a neighbour lies under it', async () => {
+    const wrapper = await mountDots({ hoverId: 'a' })
+    const create = vi.spyOn(useEventLinksStore(), 'create').mockResolvedValue(true)
+    // A neighbour right after b, under b's end dot (14px past b's end, at 374).
+    chips.short!.setAttribute('data-box', '368,60,420,88')
+    await dragTo(wrapper, 'end', 330, 100)
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 374, clientY: 74 }))
+    await flushPromises()
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 374, clientY: 74 }))
+    await flushPromises()
+    expect(create).toHaveBeenCalledWith('a', 'end', 'b', 'end')
+  })
+
+  it('slides the source dots back after a release away from them', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const wrapper = await mountDots({ hoverId: 'a' })
+    await dragTo(wrapper, 'end', 330, 110)
+    await wrapper.setProps({ hoverId: null })
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 330, clientY: 110 }))
+    await flushPromises()
+    expect(wrapper.emitted('out')?.at(-1)).toEqual([['a']])
+    vi.advanceTimersByTime(300)
+    await flushPromises()
+    expect(wrapper.emitted('out')?.at(-1)).toEqual([[]])
+    vi.useRealTimers()
+  })
+
+  it('names the link a release would remove, so the timeline can hide it meanwhile', async () => {
+    const wrapper = await mountDots({ hoverId: 'a' })
+    useEventLinksStore().links = [{ id: 'l1', aEntryId: 'b', aSide: 'start', bEntryId: 'a', bSide: 'end' }]
+    await dragTo(wrapper, 'end', 287, 75)
+    expect(wrapper.emitted('removing')?.at(-1)).toEqual(['l1'])
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(wrapper.emitted('removing')?.at(-1)).toEqual([null])
+  })
 })
