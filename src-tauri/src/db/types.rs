@@ -156,7 +156,7 @@ const BUILTIN_SLOTS: [BuiltinSlot; 6] = [
     },
 ];
 
-/// The system slots of the event type. Their keys are what the code finds them by, never their names.
+/// A system slot of the event type. Its key is what the code finds it by, never its name.
 struct SystemSlot {
     key: &'static str,
     name: &'static str,
@@ -164,7 +164,9 @@ struct SystemSlot {
     options_json: Option<&'static str>,
 }
 
-const EVENT_SYSTEM_SLOTS: [SystemSlot; 4] = [
+/// The event type's system slots as upgrades before project version 24 and group version 16 added them.
+/// Frozen, since those steps must not change: version 24 and 16 make all but the time ordinary slots.
+const V15_EVENT_SYSTEM_SLOTS: [SystemSlot; 4] = [
     SystemSlot {
         key: TIME_SYSTEM_KEY,
         name: "時間",
@@ -190,6 +192,18 @@ const EVENT_SYSTEM_SLOTS: [SystemSlot; 4] = [
         options_json: None,
     },
 ];
+
+/// The event type's system slots now: only its time, which the timeline sets. Any other field of an event is
+/// the author's own, as on every other type.
+const EVENT_SYSTEM_SLOTS: [SystemSlot; 1] = [SystemSlot {
+    key: TIME_SYSTEM_KEY,
+    name: "時間",
+    kind: SlotKind::DateRange,
+    options_json: None,
+}];
+
+/// The ordinary slots a new event type starts with, as the other built-in types have theirs.
+const EVENT_STARTER_SLOTS: [(&str, SlotKind); 1] = [("簡介", SlotKind::LongText)];
 
 const PALETTE_TOKENS: [&str; 5] = [
     "entity-character",
@@ -589,8 +603,8 @@ pub fn seed_builtin_types(conn: &Connection) -> Result<()> {
 }
 
 /// Appends the event type's system slots to `type_id`, after its existing slots.
-fn insert_system_slots(conn: &Connection, type_id: &str) -> Result<()> {
-    for slot in &EVENT_SYSTEM_SLOTS {
+fn insert_system_slots(conn: &Connection, type_id: &str, list: &[SystemSlot]) -> Result<()> {
+    for slot in list {
         conn.execute(
             "INSERT INTO slots (id, type_id, name, kind, required, show_in_list, options_json, sort, system_key, system)
              VALUES (?1, ?2, ?3, ?4, 0, 0, ?5,
@@ -648,24 +662,49 @@ fn find_event_type(conn: &Connection) -> Result<Option<String>> {
 
 /// Adds the built-in event type with its system slots. Never claims an existing type.
 fn add_event_type(conn: &Connection) -> Result<()> {
+    let id = insert_event_type(conn)?;
+    insert_system_slots(conn, &id, &EVENT_SYSTEM_SLOTS)?;
+    for (name, kind) in EVENT_STARTER_SLOTS {
+        conn.execute(
+            "INSERT INTO slots (id, type_id, name, kind, required, show_in_list, options_json, sort)
+             VALUES (?1, ?2, ?3, ?4, 0, 0, NULL, (SELECT COALESCE(MAX(sort), -1) + 1 FROM slots WHERE type_id = ?2))",
+            params![new_id(), id, name, kind.as_str()],
+        )?;
+    }
+    Ok(())
+}
+
+fn insert_event_type(conn: &Connection) -> Result<String> {
     let id = new_id();
     conn.execute(
         "INSERT INTO entry_types (id, name, color, shape, sort, system_key, undeletable)
          VALUES (?1, ?2, ?3, ?4, (SELECT COALESCE(MAX(sort), -1) + 1 FROM entry_types), ?5, 1)",
         params![id, EVENT_TYPE.0, EVENT_TYPE.1, EVENT_TYPE.2, EVENT_SYSTEM_KEY],
     )?;
-    insert_system_slots(conn, &id)
+    Ok(id)
+}
+
+/// The event type as project version 19 added it, for that frozen step.
+pub(crate) fn ensure_event_type_v19(conn: &Connection) -> Result<()> {
+    if has_event_type(conn)? {
+        return Ok(());
+    }
+    let id = insert_event_type(conn)?;
+    insert_system_slots(conn, &id, &V15_EVENT_SYSTEM_SLOTS)
+}
+
+fn has_event_type(conn: &Connection) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM entry_types WHERE system_key = ?1)",
+        [EVENT_SYSTEM_KEY],
+        |r| r.get(0),
+    )?)
 }
 
 /// Gives a project its own event type when it has none. Used by an attached project, which
 /// otherwise has no event type while its group is unavailable.
 pub(crate) fn ensure_event_type(conn: &Connection) -> Result<()> {
-    let has: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM entry_types WHERE system_key = ?1)",
-        [EVENT_SYSTEM_KEY],
-        |r| r.get(0),
-    )?;
-    if has {
+    if has_event_type(conn)? {
         return Ok(());
     }
     add_event_type(conn)
@@ -684,13 +723,14 @@ pub(crate) fn upgrade_event_type(conn: &Connection) -> Result<()> {
         return Ok(());
     }
     let Some(type_id) = find_event_type(conn)? else {
-        return add_event_type(conn);
+        let id = insert_event_type(conn)?;
+        return insert_system_slots(conn, &id, &V15_EVENT_SYSTEM_SLOTS);
     };
     conn.execute(
         "UPDATE entry_types SET system_key = ?2, undeletable = 1 WHERE id = ?1",
         params![type_id, EVENT_SYSTEM_KEY],
     )?;
-    for slot in &EVENT_SYSTEM_SLOTS {
+    for slot in &V15_EVENT_SYSTEM_SLOTS {
         let clashing: Vec<String> = {
             let mut stmt = conn.prepare("SELECT id FROM slots WHERE type_id = ?1 AND name = ?2")?;
             let rows = stmt.query_map(params![type_id, slot.name], |r| r.get(0))?;
@@ -701,7 +741,7 @@ pub(crate) fn upgrade_event_type(conn: &Connection) -> Result<()> {
             conn.execute("UPDATE slots SET name = ?2 WHERE id = ?1", params![id, backup])?;
         }
     }
-    insert_system_slots(conn, &type_id)
+    insert_system_slots(conn, &type_id, &V15_EVENT_SYSTEM_SLOTS)
 }
 
 #[cfg(test)]
@@ -1128,20 +1168,6 @@ mod tests {
             row("物品", "簡介", SlotKind::LongText, false, None),
             row("勢力", "簡介", SlotKind::LongText, false, None),
             row("事件", "時間", SlotKind::DateRange, false, None),
-            row(
-                "事件",
-                "參與者",
-                SlotKind::Relation,
-                false,
-                Some(r#"{"targetTypeId":null,"multiple":true}"#),
-            ),
-            row(
-                "事件",
-                "地點",
-                SlotKind::Relation,
-                false,
-                Some(r#"{"targetTypeId":null,"multiple":false}"#),
-            ),
             row("事件", "簡介", SlotKind::LongText, false, None),
         ]
     }
@@ -1270,7 +1296,7 @@ mod tests {
     }
 
     #[test]
-    fn system_slots_are_seeded_and_cannot_be_deleted() {
+    fn only_the_time_is_a_system_slot_and_it_cannot_be_deleted() {
         let (_dir, conn) = fresh_group();
         seed_builtin_types(&conn).unwrap();
         let event = list_types(&conn)
@@ -1280,13 +1306,14 @@ mod tests {
             .unwrap();
         let slots = list_slots(&conn, &event.id).unwrap();
         let keys: Vec<Option<&str>> = slots.iter().map(|s| s.system_key.as_deref()).collect();
-        assert_eq!(keys, [Some("when"), Some("participants"), Some("place"), Some("description")]);
-        assert!(slots.iter().all(|s| s.system));
+        assert_eq!(keys, [Some("when"), None]);
+        assert_eq!(slots.iter().map(|s| s.system).collect::<Vec<_>>(), [true, false]);
         assert_eq!(slots[0].kind, SlotKind::DateRange);
         let err = delete_slot(&conn, &slots[0].id).unwrap_err();
         assert!(matches!(&err, DbError::Invalid(m) if m.contains("系統欄位不可刪除")), "{err:?}");
-        assert_eq!(list_slots(&conn, &event.id).unwrap().len(), 4);
-        update_slot(&conn, &slots[1].id, "同行", true, true, slots[1].options_json.as_deref()).unwrap();
+        // The summary the type starts with is the author's, as on every other type.
+        delete_slot(&conn, &slots[1].id).unwrap();
+        assert_eq!(list_slots(&conn, &event.id).unwrap().len(), 1);
     }
 
     /// The event type of a seeded group, with its slots in order. The time slot is first.
@@ -1329,7 +1356,7 @@ mod tests {
         let (_dir, conn) = fresh_group();
         let t = create_type(&conn, "事件", "entity-event", "rounded-square").unwrap();
         create_slot(&conn, &t.id, "甲", SlotKind::Text, false, false, None).unwrap();
-        insert_system_slots(&conn, &t.id).unwrap();
+        insert_system_slots(&conn, &t.id, &EVENT_SYSTEM_SLOTS).unwrap();
         assert_eq!(list_slots(&conn, &t.id).unwrap()[0].system_key.as_deref(), Some("when"));
     }
 

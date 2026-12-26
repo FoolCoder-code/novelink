@@ -32,11 +32,8 @@ function eventOf(source: EffectiveEvent['source'], overridden: string[] = []): E
     start: { year: 417, month: 3, day: 14, hour: null },
     end: null,
     precision: 'day',
-    locationEntryId: null,
     sceneId: null,
-    description: null,
     image: null,
-    participants: ['p1'],
     createdAt: 0,
     updatedAt: 0,
   }
@@ -125,7 +122,7 @@ describe('edit routing for inherited events', () => {
   it('makes an inherited field editable only once it is overridden', () => {
     const event = eventOf('overridden', ['title'])
     expect(isEditable(event, 'title')).toBe(true)
-    expect(isEditable(event, 'description')).toBe(false)
+    expect(isEditable(event, 'laneId')).toBe(false)
     expect(isEditable(eventOf('group'), 'title')).toBe(false)
   })
 

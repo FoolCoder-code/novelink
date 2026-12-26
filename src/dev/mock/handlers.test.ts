@@ -174,10 +174,13 @@ describe('mock invoke', () => {
 describe('mock event links', () => {
   it('keeps links between own events and removes them on delete', async () => {
     const [a, b] = world.eventEntries.filter((e) => e.source === 'own')
+    // The sample world starts with a short chain of links.
+    const seeded = (await invoke('event_link_list')) as unknown[]
+    expect(seeded.length).toBeGreaterThan(0)
     const link = (await invoke('event_link_create', { aEntryId: a.id, aSide: 'end', bEntryId: b.id, bSide: 'start' })) as { id: string }
-    expect(await invoke('event_link_list')).toEqual([{ id: link.id, aEntryId: a.id, aSide: 'end', bEntryId: b.id, bSide: 'start' }])
+    expect(await invoke('event_link_list')).toEqual([...seeded, { id: link.id, aEntryId: a.id, aSide: 'end', bEntryId: b.id, bSide: 'start' }])
     await invoke('event_link_delete', { id: link.id })
-    expect(await invoke('event_link_list')).toEqual([])
+    expect(await invoke('event_link_list')).toEqual(seeded)
   })
 
   it('refuses a link to a group event, as the backend does', async () => {
@@ -197,5 +200,29 @@ describe('mock snapshots', () => {
     await call('snapshot_restore', { id })
     expect(await call('snapshot_list', { sceneId: 'sc-1-1' })).toHaveLength(2)
     expect(await call('snapshot_list', { sceneId: 'sc-3-1' })).toEqual([])
+  })
+})
+
+describe('mock event entries', () => {
+  it('lists the time as the event type\'s one system slot, then ordinary relation fields', async () => {
+    const own = buildSampleWorld('project')
+    const call = createInvoke(HANDLERS, own, UNSUPPORTED)
+    const slots = (await call('slots_list', { typeId: 't-event' })) as { name: string; systemKey: string | null; system: boolean }[]
+    expect(slots.map((s) => [s.name, s.systemKey, s.system])).toEqual([
+      ['時間', 'when', true],
+      ['參與者', null, false],
+      ['地點', null, false],
+      ['簡介', null, false],
+    ])
+  })
+
+  it('reads an event entry\'s values from the event, so the entry page shows its time', async () => {
+    const own = buildSampleWorld('project')
+    const call = createInvoke(HANDLERS, own, UNSUPPORTED)
+    const event = own.eventEntries.find((e) => e.when.start !== null && e.participants.length > 0)!
+    const values = (await call('entry_values', { entryId: event.id })) as { slotId: string; valueJson: string }[]
+    const byId = Object.fromEntries(values.map((v) => [v.slotId, JSON.parse(v.valueJson)]))
+    expect(byId['s-ev-when']).toEqual(event.when)
+    expect(byId['s-ev-people']).toEqual(event.participants)
   })
 })

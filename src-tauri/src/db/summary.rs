@@ -277,10 +277,10 @@ pub fn isolated_entries(conn: &Connection) -> Result<Vec<EntryName>> {
     )
 }
 
-/// Own entries of a character type (its color is `entity-character`) that no event lists, in own or
-/// group events.
+/// Own entries of a character type (its color is `entity-character`) that no event names in a relation
+/// field, in own or group events.
 pub fn characters_outside_events(conn: &Connection) -> Result<Vec<EntryName>> {
-    let listed = event_entries::participant_ids(conn)?;
+    let listed = event_entries::tied_entry_ids(conn)?;
     let types = list_effective_types(conn)?;
     let characters: Vec<String> = types.into_iter().map(|t| t.entry_type).filter(|t| t.color == "entity-character").map(|t| t.id).collect();
     let mut found = own_entries(conn, "e.type_id IN (SELECT value FROM json_each(?1))".to_string(), &characters)?;
@@ -341,7 +341,7 @@ mod tests {
             .id;
         create_relation(&conn, &gray, &hal, "師徒").unwrap();
         create_relation(&conn, &gray, &port, "居住").unwrap();
-        event_entries::create_event(
+        let event = event_entries::create_event(
             &conn,
             &event_entries::EventInput {
                 ruleset_id: Some("gregorian".into()),
@@ -350,14 +350,15 @@ mod tests {
                 start: None,
                 end: None,
                 precision: None,
-                location_entry_id: None,
                 scene_id: None,
-                description: None,
                 image: None,
-                participants: vec![gray.clone()],
             },
         )
-        .unwrap();
+        .unwrap()
+        .id;
+        // Gray takes part through a relation field the author added.
+        let people = event_entries::fields::relation(&conn, "參與者", true);
+        event_entries::fields::write(&conn, &event, &people, &format!(r#"["{gray}"]"#));
 
         assert_eq!(relation_count(&conn).unwrap(), 2);
         let attention = overview_attention(&conn).unwrap();

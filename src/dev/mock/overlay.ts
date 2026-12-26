@@ -10,7 +10,7 @@ export const ONE_WAY_SOURCE = '這一側不可編輯 (this side is read-only for
 export const DUPLICATE_ALIAS = '別名已存在 (alias already exists)'
 
 export const DATE_FIELDS = ['start', 'end', 'precision']
-export const EVENT_FIELDS = [...DATE_FIELDS, 'title', 'laneId', 'locationEntryId', 'sceneId', 'description', 'image', 'participants']
+export const EVENT_FIELDS = [...DATE_FIELDS, 'title', 'laneId']
 
 /** What the harness changed on top of the sample world. Kept per world, so each built world starts clean. */
 export interface Overlay {
@@ -64,7 +64,12 @@ export function overlayOf(world: SampleWorld): Overlay {
     eventFields,
     entryNames: new Map(),
     aliasSwitches: new Map(),
-    eventLinks: [],
+    // A short chain, so the web preview shows links, link focus and the panel's Links tab with something in it.
+    eventLinks: [
+      { id: 'ln-seed-1', aEntryId: 'ev-arrive', aSide: 'end', bEntryId: 'ev-hire', bSide: 'start' },
+      { id: 'ln-seed-2', aEntryId: 'ev-hire', aSide: 'end', bEntryId: 'ev-siege', bSide: 'start' },
+      { id: 'ln-seed-3', aEntryId: 'ev-siege', aSide: 'end', bEntryId: 'ev-stone', bSide: 'start' },
+    ],
     snapshots: [],
   }
   overlays.set(world, overlay)
@@ -137,11 +142,8 @@ export function effectiveEvent(world: SampleWorld, overlay: Overlay, entry: Even
     start: pick('start', entry.when.start),
     end: pick('end', entry.when.end),
     precision: pick('precision', entry.when.precision),
-    locationEntryId: pick('locationEntryId', entry.place),
     sceneId: null,
-    description: pick('description', entry.description),
     image: null,
-    participants: pick('participants', entry.participants),
     createdAt: entry.createdAt,
     updatedAt: entry.updatedAt,
   }

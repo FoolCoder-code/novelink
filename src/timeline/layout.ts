@@ -1,8 +1,9 @@
-import type { EffectiveEvent, Lane } from '@/api/timeline'
+import type { EffectiveEvent, Lane, Precision } from '@/api/timeline'
 import type { Ruleset } from '@/db/calendar'
-import { compareDates, endEdge, indexAt, ordinal } from './date'
+import { compareDates, endEdge, endPrecision, indexAt, ordinal } from './date'
+import { elapsed } from './elapsed'
 import { GREGORIAN } from './rulesetMath'
-import { clampStart, limitSpan, ticksBetween, ticksPerYearOn, TICK_PX, type Scale } from './scale'
+import { clampStart, limitSpan, precisionOf, ticksBetween, ticksPerYearOn, TICK_PX, type Scale } from './scale'
 
 const MARKER_PX = 28
 /** The narrowest a range is drawn, so one far shorter than a pixel still shows where it is. */
@@ -13,6 +14,47 @@ export const RANGE_BLOCK_PX = 28
 export const DEFAULT_ROW_PITCH = 38
 /** Padding and handles a range bar needs on top of its name. */
 const BAR_PAD_PX = 28
+/** A point's mark: as wide as this, centred on its time. */
+export const POINT_PX = 10
+/** Space between a core and the tag that holds its name. */
+export const TAG_GAP_PX = 4
+/** A name tag's padding and border on top of its name. */
+const TAG_PAD_PX = 16
+/** A name card's padding and border on top of its name. */
+const CARD_PAD_PX = 18
+/** An origin badge beside a name, with its gap. */
+const BADGE_PX = 16
+
+/**
+ * How events look. `core`: the exact time as one bar at every width, the name inside it or in a framed tag beside
+ * it. `triangle`: the same, with a triangle under bars too thin to aim at. `card`: a framed name card, with the
+ * exact time as a rail along its bottom.
+ */
+export type EventDesign = 'core' | 'triangle' | 'card'
+/**
+ * How a crowded lane packs. `stack`: an event moves down a row until all of it, name included, fits. `time`: only
+ * events that overlap in time move down, so lanes stay short, and a name with no room is left for the tooltip.
+ */
+export type Crowding = 'stack' | 'time'
+/**
+ * How a run of short events merges. `off`: never. `beam`: one I-beam from the run's first start to its last end,
+ * with a count beside it. `chip`: one count chip.
+ */
+export type Grouping = 'off' | 'beam' | 'chip'
+export interface LayoutStyle {
+  design: EventDesign
+  crowding: Crowding
+  grouping: Grouping
+  /** The text a group of `count` events shows, so its width can be measured. */
+  groupText?: (count: number) => string
+  /** The room before an outside name, when it is more than TAG_GAP_PX: a link at that end turns in it. */
+  roomBeforeName?: (eventId: string) => number
+}
+export const DEFAULT_STYLE: LayoutStyle = { design: 'core', crowding: 'stack', grouping: 'beam' }
+/** The fewest short events that merge into a group. */
+export const GROUP_MIN = 3
+/** A count chip's padding and border on top of its text. */
+const CHIP_PAD_PX = 22
 
 /** Drawn width of a name at 12px: 13px per CJK character, 7px otherwise. */
 export function nameWidth(title: string): number {
@@ -27,8 +69,18 @@ export function nameFits(width: number, title: string): boolean {
 
 export interface PlacedEvent {
   event: EffectiveEvent
+  /** Left of the core: the exact start of a range, or a point's mark, centred on its time. */
   x: number
+  /** Width of the core: a range's exact width, at least HAIR_PX, or a point's mark. */
   width: number
+  /** Whether the name is drawn in the core, or in the card, rather than in a tag beside the core. */
+  inside: boolean
+  /** How far right of `x` the event is drawn: its core and its tag, or its card. */
+  extent: number
+  /** Whether the name has no room and is left for the tooltip, as packing by time can leave it. */
+  nameHidden: boolean
+  /** The key of the group this event is merged into, which draws it; null when it is drawn on its own. */
+  group: string | null
   /** Horizontal footprint of the block and its label, on the same axis as `x`. Stacking uses it. */
   span: { left: number; right: number }
   /** Stacking row inside its lane. Overlapping events move down, never shrink. */
@@ -37,10 +89,27 @@ export interface PlacedEvent {
   compact: boolean
 }
 
+/** A run of short events drawn as one: at the top of its lane, from its first start to where its last one ends. */
+export interface PlacedGroup {
+  /** The first member's id, which names the group. */
+  key: string
+  members: EffectiveEvent[]
+  /** The unit every member's length fills, finer than the view's. */
+  level: Precision
+  x: number
+  width: number
+  /** How far right of `x` it is drawn, its count included. */
+  extent: number
+  row: number
+  text: string
+}
+
 export interface LaneLayout {
   /** Null collects scheduled events whose lane is missing or unknown. */
   laneId: string | null
+  /** Every event, merged ones included, which name their group; groups draw those. */
   items: PlacedEvent[]
+  groups: PlacedGroup[]
   rows: number
   /** Top of each stacking row, measured from the lane top. */
   rowTops: number[]
@@ -91,6 +160,7 @@ export function buildLayout(
   rowPitch = DEFAULT_ROW_PITCH,
   ruleset: Ruleset = GREGORIAN,
   pending: EffectiveEvent | null = null,
+  style: LayoutStyle = DEFAULT_STYLE,
 ): TimelineLayout {
   const px = TICK_PX * ticksPerYearOn(scale, ruleset) * zoom
   const scheduled = events.filter((e) => e.event.start !== null)
@@ -112,11 +182,11 @@ export function buildLayout(
   const pendingLane = pending ? laneKey(pending) : undefined
 
   const laneLayouts = lanes.map((lane) =>
-    layoutLane(lane.id, byLane.get(lane.id) ?? [], from, px, rowPitch, ruleset, pendingLane === lane.id ? pending : null),
+    layoutLane(lane.id, byLane.get(lane.id) ?? [], from, px, rowPitch, ruleset, pendingLane === lane.id ? pending : null, style, scale),
   )
   const unlaned = byLane.get(null)
   if (unlaned?.length || pendingLane === null) {
-    laneLayouts.push(layoutLane(null, unlaned ?? [], from, px, rowPitch, ruleset, pendingLane === null ? pending : null))
+    laneLayouts.push(layoutLane(null, unlaned ?? [], from, px, rowPitch, ruleset, pendingLane === null ? pending : null, style, scale))
   }
 
   const ticks = window ? windowTicks(start, window.years, scale, ruleset) : ticksBetween(from, to, scale, ruleset)
@@ -210,11 +280,65 @@ function occupancyOf(event: EffectiveEvent, ruleset: Ruleset): Occupancy {
   return to > from ? { from, to, point: false } : { from, to: from + 1, point: true }
 }
 
-/** Two items clash when their time overlaps or their drawn footprints, names included, reach each other on screen. */
-function clashes(a: PlacedEvent & { occupancy: Occupancy }, b: PlacedEvent & { occupancy: Occupancy }): boolean {
+/**
+ * Two items clash when their time overlaps. Stacked, they also clash when what is drawn of them, names included,
+ * would reach each other on screen; a name keeps a gap from what follows it.
+ */
+type Clashing = Pick<PlacedEvent, 'width' | 'extent' | 'span'> & { occupancy: Occupancy }
+function clashes(a: Clashing, b: Clashing, crowding: Crowding): boolean {
   if (a.occupancy.from < b.occupancy.to && b.occupancy.from < a.occupancy.to) return true
-  const gap = a.occupancy.point || b.occupancy.point ? GAP_PX : 0
-  return a.span.left < b.span.right + gap && b.span.left < a.span.right + gap
+  if (crowding === 'time') return false
+  // The gap follows a name or a point mark; a bare core may touch what comes after it.
+  const gap = (item: Clashing) => (item.extent > item.width || item.occupancy.point ? GAP_PX : 0)
+  return a.span.left < b.span.right + gap(b) && b.span.left < a.span.right + gap(a)
+}
+
+const LEVELS: Precision[] = ['hour', 'day', 'month', 'year']
+
+/** The largest unit an event's length fills at least once, in its own calendar. A point counts at its precision. */
+export function eventLevel(event: EffectiveEvent, ruleset: Ruleset): Precision {
+  const { start, end, precision } = event.event
+  if (!start) return 'year'
+  if (!end) return endPrecision(start, precision)
+  const span = elapsed(start, end, ruleset, precision)
+  if (!span) return 'hour'
+  return span.years > 0 ? 'year' : span.months > 0 ? 'month' : span.days > 0 ? 'day' : 'hour'
+}
+
+/**
+ * Runs of short events to merge: of one level, finer than the view's unit, each within a quarter unit of the one
+ * before, the whole run within one unit, and at least GROUP_MIN of them. A longer event never joins a shorter
+ * one's run. Runs come from the lane's own events, not the window, so panning does not regroup them.
+ */
+function groupRuns(events: EffectiveEvent[], scale: Scale, ruleset: Ruleset): EffectiveEvent[][] {
+  const unit = 1 / ticksPerYearOn(scale, ruleset)
+  const view = LEVELS.indexOf(precisionOf(scale))
+  const runs: EffectiveEvent[][] = []
+  const byLevel = new Map<Precision, EffectiveEvent[]>()
+  for (const event of events) {
+    const level = eventLevel(event, ruleset)
+    if (LEVELS.indexOf(level) >= view) continue
+    byLevel.set(level, [...(byLevel.get(level) ?? []), event])
+  }
+  for (const members of byLevel.values()) {
+    const edgeOf = (e: EffectiveEvent) => (e.event.end ? ordinal(endEdge(e.event.end, e.event.precision, ruleset), ruleset) : ordinal(e.event.start!, ruleset))
+    let run: EffectiveEvent[] = []
+    let first = 0
+    let last = 0
+    const flush = () => {
+      if (run.length >= GROUP_MIN) runs.push(run)
+      run = []
+    }
+    for (const event of members) {
+      const start = ordinal(event.event.start!, ruleset)
+      if (run.length > 0 && (start - last > unit / 4 || edgeOf(event) - first > unit)) flush()
+      if (run.length === 0) first = start
+      run.push(event)
+      last = Math.max(run.length === 1 ? start : last, edgeOf(event))
+    }
+    flush()
+  }
+  return runs
 }
 
 function layoutLane(
@@ -225,28 +349,66 @@ function layoutLane(
   rowPitch: number,
   ruleset: Ruleset,
   pending: EffectiveEvent | null,
+  style: LayoutStyle,
+  scale: Scale,
 ): LaneLayout {
   const sorted = [...events].sort((a, b) => compareDates(a.event.start!, b.event.start!))
   const ordered = pending ? [...sorted, pending] : sorted
-  const rows: (PlacedEvent & { occupancy: Occupancy })[][] = []
-  const items = ordered.map((event) => {
-    const { x, width, span, compact } = measure(event, from, px, ruleset)
-    const item = { event, x, width, span, compact, row: 0, occupancy: occupancyOf(event, ruleset) }
-    item.row = rows.findIndex((row) => row.every((other) => !clashes(item, other)))
-    if (item.row < 0) {
-      item.row = rows.length
+  // Merged runs are packed first, so each takes the topmost row it fits; other events may share that row where no
+  // group is. The draft never merges, so it always shows where it goes.
+  const runs = style.grouping === 'off' ? [] : groupRuns(sorted, scale, ruleset)
+  type Packed = Pick<PlacedEvent, 'x' | 'width' | 'extent' | 'span'> & { occupancy: Occupancy }
+  const rows: Packed[][] = []
+  const place = (entry: Packed): number => {
+    let row = rows.findIndex((r) => r.every((other) => !clashes(entry, other, style.crowding)))
+    if (row < 0) {
+      row = rows.length
       rows.push([])
     }
-    rows[item.row].push(item)
+    rows[row]!.push(entry)
+    return row
+  }
+  const memberOf = new Map<string, PlacedGroup>()
+  const groups = runs.map((members) => {
+    const start = ordinal(members[0]!.event.start!, ruleset)
+    const edge = Math.max(...members.map((e) => (e.event.end ? ordinal(endEdge(e.event.end, e.event.precision, ruleset), ruleset) : ordinal(e.event.start!, ruleset))))
+    const x = (start - from) * px
+    const width = Math.max(HAIR_PX, (edge - start) * px)
+    const text = style.groupText?.(members.length) ?? `${members.length} 個事件`
+    const room = Math.max(TAG_GAP_PX, ...members.map((m) => style.roomBeforeName?.(m.event.id) ?? TAG_GAP_PX))
+    const extent = style.grouping === 'chip' ? Math.max(width, nameWidth(text) + CHIP_PAD_PX) : width + room + nameWidth(text) + TAG_PAD_PX
+    const group: PlacedGroup = { key: members[0]!.event.id, members, level: eventLevel(members[0]!, ruleset), x, width, extent, row: 0, text }
+    const hours = members.map((m) => occupancyOf(m, ruleset))
+    const occupancy = { from: Math.min(...hours.map((o) => o.from)), to: Math.max(...hours.map((o) => o.to)), point: false }
+    group.row = place({ x, width, extent, span: { left: x, right: x + extent }, occupancy })
+    for (const member of members) memberOf.set(member.event.id, group)
+    return group
+  })
+  const items = ordered.map((event) => {
+    const measured = measure(event, from, px, ruleset, style.design)
+    const { x, width, compact, inside } = measured
+    const room = inside ? TAG_GAP_PX : (style.roomBeforeName?.(event.event.id) ?? TAG_GAP_PX)
+    const extent = measured.extent + Math.max(0, room - TAG_GAP_PX)
+    const span = { left: x, right: x + extent }
+    const group = memberOf.get(event.event.id)
+    const item = { event, x, width, span, compact, inside, extent, nameHidden: false, group: group?.key ?? null, row: group?.row ?? 0, occupancy: occupancyOf(event, ruleset) }
+    if (!group) item.row = place(item)
     return item
   })
+  // Packed by time, a name that would run into the next event on its row has no room: the tooltip shows it.
+  if (style.crowding === 'time') {
+    for (const item of items) {
+      if (item.group !== null || (item.inside && style.design !== 'card')) continue
+      item.nameHidden = rows[item.row]!.some((other) => other !== item && other.x > item.x - 0.5 && other.x < item.x + item.extent + GAP_PX)
+    }
+  }
   const rowCount = rows.length || 1
-  return { laneId, items: items.map(({ occupancy: _, ...placed }) => placed), rows: rowCount, rowTops: rowTopsOf(rowCount, rowPitch), height: rowCount * rowHeight(rowPitch) }
+  return { laneId, items: items.map(({ occupancy: _, ...placed }) => placed), groups, rows: rowCount, rowTops: rowTopsOf(rowCount, rowPitch), height: rowCount * rowHeight(rowPitch) }
 }
 
 /** A rail with no events: one empty row, sized as the layout sizes it. */
 export function emptyLane(laneId: string | null, rowPitch = DEFAULT_ROW_PITCH): LaneLayout {
-  return { laneId, items: [], rows: 1, rowTops: rowTopsOf(1, rowPitch), height: rowHeight(rowPitch) }
+  return { laneId, items: [], groups: [], rows: 1, rowTops: rowTopsOf(1, rowPitch), height: rowHeight(rowPitch) }
 }
 
 /**
@@ -267,22 +429,21 @@ function rowHeight(rowPitch: number): number {
 }
 
 /**
- * Where an event is drawn: `x` is its drawn left edge. A range starts exactly at its start; a point's marker is
- * centred on its time. Names sit right of a marker, and right of a bar too short to hold them. The span covers both.
+ * Where an event is drawn. Its core holds its exact time: a range from its start to where its last unit ends, at
+ * least HAIR_PX wide, or a point's mark centred on its time. Its name goes in the core when it fits there, else in a
+ * tag beside it; the card design holds every name in a card at least as wide as the core.
  */
-function measure(event: EffectiveEvent, from: number, px: number, ruleset: Ruleset) {
+export function measure(event: EffectiveEvent, from: number, px: number, ruleset: Ruleset, design: EventDesign) {
   const start = event.event.start!
   const end = event.event.end
   const at = (ordinal(start, ruleset) - from) * px
-  const nameSpan = nameWidth(event.event.title) + GAP_PX
-  if (!end) {
-    const x = at - MARKER_PX / 2
-    return { x, width: MARKER_PX, compact: false, span: { left: x, right: x + MARKER_PX + nameSpan } }
-  }
-  const trueWidth = (ordinal(endEdge(end, event.event.precision, ruleset), ruleset) - ordinal(start, ruleset)) * px
-  if (trueWidth < MARKER_PX) {
-    const width = Math.max(HAIR_PX, trueWidth)
-    return { x: at, width, compact: true, span: { left: at, right: at + width + nameSpan } }
-  }
-  return { x: at, width: trueWidth, compact: false, span: { left: at, right: at + trueWidth + (nameFits(trueWidth, event.event.title) ? 0 : nameSpan) } }
+  const name = nameWidth(event.event.title) + (event.source === 'own' ? 0 : BADGE_PX)
+  const point = end === null
+  const trueWidth = point ? 0 : (ordinal(endEdge(end, event.event.precision, ruleset), ruleset) - ordinal(start, ruleset)) * px
+  const x = point ? at - POINT_PX / 2 : at
+  const width = point ? POINT_PX : Math.max(HAIR_PX, trueWidth)
+  const compact = !point && trueWidth < MARKER_PX
+  if (design === 'card') return { x, width, compact, inside: true, extent: Math.max(width, name + CARD_PAD_PX) }
+  const inside = !point && width >= name + BAR_PAD_PX
+  return { x, width, compact, inside, extent: inside ? width : width + TAG_GAP_PX + name + TAG_PAD_PX }
 }

@@ -343,11 +343,8 @@ mod tests {
             start: Some(start),
             end,
             precision: Some(Precision::Hour),
-            location_entry_id: None,
             scene_id: None,
-            description: None,
             image: None,
-            participants: Vec::new(),
         }
     }
 

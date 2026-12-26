@@ -85,7 +85,11 @@ fn build(work: &Path, config_dir: &Path) -> Res<()> {
     create_entry(&gconn, &location, Some("舊車站"))?;
 
     let history = create_lane(&gconn, "歷史", "circle", None, "gregorian")?;
-    create_event(
+    // The event type keeps only its time as a system field: participants are a relation field an author adds.
+    let event_type = type_id(&gconn, "事件")?;
+    let summary = slot_id(&gconn, &event_type, "簡介")?;
+    let people = db::types::create_slot(&gconn, &event_type, "參與者", db::SlotKind::Relation, false, false, Some(r#"{"targetTypeId":null,"multiple":true}"#))?.id;
+    let fire = create_event(
         &gconn,
         &EventInput {
             ruleset_id: Some("gregorian".into()),
@@ -94,13 +98,11 @@ fn build(work: &Path, config_dir: &Path) -> Res<()> {
             start: Some(EventDate { year: 1919, month: Some(7), day: None, hour: None }),
             end: None,
             precision: Some(Precision::Month),
-            location_entry_id: None,
             scene_id: None,
-            description: Some("群組共用的背景事件".into()),
             image: None,
-            participants: vec![],
         },
     )?;
+    set_value(&gconn, &fire.id, &summary, "\"群組共用的背景事件\"")?;
     drop(gconn);
 
     let project_file = project_dir.join("novelink.db");
@@ -145,7 +147,7 @@ fn build(work: &Path, config_dir: &Path) -> Res<()> {
 
     let timeline = create_lane(&pconn, "主線", "circle", None, "gregorian")?;
     for (title, day, scene) in [("雨夜抵達車站", 3, &scene_ids[0]), ("旅館重逢", 4, &scene_ids[1])] {
-        create_event(
+        let made = create_event(
             &pconn,
             &EventInput {
                 ruleset_id: Some("gregorian".into()),
@@ -154,13 +156,11 @@ fn build(work: &Path, config_dir: &Path) -> Res<()> {
                 start: Some(EventDate { year: 1921, month: Some(10), day: Some(day), hour: None }),
                 end: None,
                 precision: Some(Precision::Day),
-                location_entry_id: None,
                 scene_id: Some(scene.clone()),
-                description: None,
                 image: None,
-                participants: vec![lin.id.clone()],
             },
         )?;
+        set_value(&pconn, &made.id, &people, &format!("[\"{}\"]", lin.id))?;
     }
 
     let words = db::manuscript::book_word_count(&pconn)?.words;

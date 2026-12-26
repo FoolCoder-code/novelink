@@ -1,7 +1,7 @@
 import type { EffectiveEvent, Lane } from '@/api/timeline'
 import type { Ruleset } from '@/db/calendar'
 import { draftIssue, toInput, type EventDraft } from './draft'
-import { buildLayout, DEFAULT_ROW_PITCH } from './layout'
+import { buildLayout, DEFAULT_ROW_PITCH, DEFAULT_STYLE, type LayoutStyle } from './layout'
 import { GREGORIAN } from './rulesetMath'
 import type { Scale } from './scale'
 
@@ -18,6 +18,10 @@ export interface GhostSpan {
   rowTop: number
   /** Height of its whole rail with the draft in it, so the lane grows to fit the draft. */
   height: number
+  /** Whether its name fits in its core; else it goes in a tag beside it, as a saved event's would. */
+  inside: boolean
+  /** Px from its left to the end of its name: its tag's end, or its card's. */
+  extent: number
 }
 
 /** The id a draft's drag carries, which no saved event uses. */
@@ -39,6 +43,7 @@ export function ghostSpan(
   others: EffectiveEvent[] = [],
   ruleset: Ruleset = GREGORIAN,
   rowPitch = DEFAULT_ROW_PITCH,
+  style: LayoutStyle = DEFAULT_STYLE,
 ): GhostSpan | null {
   if (draft.start.year === null) return null
   const title = draft.title.trim() || PLACEHOLDER_TITLE
@@ -52,18 +57,15 @@ export function ghostSpan(
       id: DRAFT_ID,
       laneId: lane?.id ?? null,
     rulesetId: input.rulesetId ?? null,
-      locationEntryId: null,
       sceneId: null,
-      description: null,
       image: null,
-      participants: [],
       createdAt: 0,
       updatedAt: 0,
     },
     source: 'own',
     overriddenFields: [],
   }
-  const layout = buildLayout(others, lanes, scale, zoom, { start: windowStart, years: viewYears }, rowPitch, ruleset, ghost)
+  const layout = buildLayout(others, lanes, scale, zoom, { start: windowStart, years: viewYears }, rowPitch, ruleset, ghost, style)
   const rail = layout.lanes.find((candidate) => candidate.laneId === (lane?.id ?? null))!
   const item = rail.items.find((placed) => placed.event.event.id === DRAFT_ID)!
   const px = layout.pxPerYear
@@ -78,6 +80,8 @@ export function ghostSpan(
     outside: outsideOf(left, item.width, viewWidth),
     rowTop: rail.rowTops[item.row]!,
     height: rail.height,
+    inside: item.inside,
+    extent: item.extent,
   }
 }
 

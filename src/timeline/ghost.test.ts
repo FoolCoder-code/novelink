@@ -88,8 +88,8 @@ describe('ghostSpan presence', () => {
 describe('ghostSpan geometry', () => {
   it('centres a point marker on its time, measured from the window edge', () => {
     const result = span(draftWith(), 'year', 1, 415)
-    expect(result!.width).toBe(28)
-    expect(result!.left + 14).toBeCloseTo((ordinal(START) - 415) * YEAR_PX, 6)
+    expect(result!.width).toBe(10)
+    expect(result!.left + 5).toBeCloseTo((ordinal(START) - 415) * YEAR_PX, 6)
   })
 
   it('draws a range from its start through its last year at the zoomed scale', () => {
@@ -114,6 +114,18 @@ describe('ghostSpan geometry', () => {
   it('scales the width with zoom', () => {
     const base = span(draftWith({ end: at(419) }), 'year', 1)!.width
     expect(span(draftWith({ end: at(419) }), 'year', 1.5)!.width).toBeCloseTo(base * 1.5, 6)
+  })
+})
+
+describe('ghostSpan name', () => {
+  it('puts the name of a draft too short for it in a tag, and reaches to the end of the tag', () => {
+    const result = span(draftWith({ end: at(417, 3, 20) }))!
+    expect(result.inside).toBe(false)
+    expect(result.extent).toBeGreaterThan(result.width + 40)
+  })
+
+  it('keeps the name inside a draft long enough for it', () => {
+    expect(span(draftWith({ end: at(440) }))!.inside).toBe(true)
   })
 })
 

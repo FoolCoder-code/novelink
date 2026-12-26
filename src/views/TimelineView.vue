@@ -45,6 +45,7 @@ import { legendOrigins } from '@/timeline/origin'
 import { sortEvents, type SortKey } from '@/timeline/list'
 import { precisionOf, SCALES, unitName, ZOOM_LEVELS, type Scale } from '@/timeline/scale'
 import { GREGORIAN } from '@/timeline/rulesetMath'
+import { useRulesetName } from '@/timeline/rulesetName'
 import { useCalendarBlocks } from '@/timeline/useCalendarBlocks'
 import { useCalendarStore } from '@/stores/calendar'
 import { useConfirmStore } from '@/stores/confirm'
@@ -69,6 +70,7 @@ const NO_NEIGHBORS: LaneNeighbors = { previous: null, next: null }
 const DATE_FIELDS: EventField[] = ['start', 'end', 'precision']
 
 const label = useLabel()
+const nameOf = useRulesetName()
 const session = useSessionStore()
 const toast = useToastStore()
 const dirtyStore = useDirtyStore()
@@ -134,7 +136,7 @@ const { blocks, lanesOf, eventsOf, viewStartOf, zoomOf, pan } = useCalendarBlock
   zoom,
   sync: syncOn,
 })
-const calendarNames = computed(() => Object.fromEntries(calendars.rulesets.map((ruleset) => [ruleset.id, ruleset.name])))
+const calendarNames = computed(() => Object.fromEntries(calendars.rulesets.map((ruleset) => [ruleset.id, nameOf(ruleset)])))
 const selectedCalendar = computed(() => (selected.value ? eventRulesetId(selected.value.event) : null))
 /** The same-lane events either side of the selection, on its own calendar. Both are null until an event is selected. */
 const neighbors = computed(() => {
@@ -158,11 +160,6 @@ const selectedEntryPath = computed(() => {
   return entry ? entryPath(entry.typeId, entry.id) : null
 })
 /** The event's place, opened in the database. Named, so it is not taken for the event's own entry. */
-const place = computed(() => {
-  const id = selected.value?.event.locationEntryId
-  const entry = id ? entries.value.find((e) => e.id === id) : undefined
-  return entry ? { name: entry.name, path: entryPath(entry.typeId, entry.id) } : null
-})
 const canDelete = computed(() => mode.value === 'edit' && selected.value?.source === 'own')
 const overridden = computed<EventField[]>(() => (selected.value?.overriddenFields ?? []) as EventField[])
 const isDirty = computed(
@@ -328,6 +325,12 @@ function openCreate() {
 function selectFromList(item: EffectiveEvent) {
   openEvent(item)
   blockRefs[eventRulesetId(item.event)]?.reveal(item)
+}
+
+/** A linked event picked in the Links tab: selected and brought into view, as from the list. */
+function openLinked(entryId: string) {
+  const item = events.value.find((e) => e.event.id === entryId)
+  if (item) selectFromList(item)
 }
 
 function setBlockRef(id: string, el: BlockInstance | null) {
@@ -638,7 +641,7 @@ onBeforeUnmount(() => {
           :lanes="lanesOf(b.id)"
           :all-lanes="lanes"
           :ruleset="b.ruleset"
-          :calendar-name="blocks.length > 1 ? b.name : null"
+          :calendar-name="blocks.length > 1 ? nameOf(b.ruleset) : null"
           :hidden-lanes="hiddenLanes"
           :timeline="showTimeline"
           :selected-id="selectedId"
@@ -718,7 +721,6 @@ onBeforeUnmount(() => {
           :deletable="canDelete"
           :dock-to="panel"
           :dirty="isDirty"
-          :place="place"
           @submit="submit"
           @cancel="cancel"
           @delete="removeSelected"
@@ -727,7 +729,7 @@ onBeforeUnmount(() => {
           @revert="revertField"
         >
           <template #links>
-            <TimelineEventLinks v-if="selected && mode !== 'create'" :event="selected" :events="events" :links="links.links" />
+            <TimelineEventLinks v-if="selected && mode !== 'create'" :event="selected" :events="events" :links="links.links" @open="openLinked" />
           </template>
         </TimelineEventForm>
       </template>

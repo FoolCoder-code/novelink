@@ -7,6 +7,7 @@ import type { Ruleset } from '@/db/calendar'
 import { emptyDraft, type EventDraft } from '@/timeline/draft'
 import { useSessionStore } from '@/stores/session'
 import { useSettingsStore } from '@/stores/settings'
+import { useEventLinksStore } from '@/stores/eventLinks'
 import { useTimelineLayoutStore } from '@/stores/timelineLayout'
 import { pxPerYear } from '@/timeline/scale'
 import { GREGORIAN } from '@/timeline/rulesetMath'
@@ -21,11 +22,8 @@ function ev(id: string, title: string, start: EventDate | null, laneId: string |
     start,
     end: null,
     precision: start ? 'day' : null,
-    locationEntryId: null,
     sceneId: null,
-    description: null,
     image: null,
-    participants: [],
     createdAt: 0,
     updatedAt: 0,
   }
@@ -203,6 +201,8 @@ describe('TimelineBlock', () => {
       const past: EventDate = { year: 2029, month: 1, day: 1, hour: null }
       const events = [ev('a', 'Near', day, 'l1'), ev('x', 'X', past, 'l1'), ev('y', 'Y', past, 'l1'), ev('z', 'Z', past, 'l1')]
       const store = useTimelineLayoutStore()
+      // Three events on one day would merge at this scale; this is about rows, so merging is off.
+      store.grouping = 'off'
       store.laneUnits = 1
       const wide = await mountFar({ events, lanes: [lane], viewStart: 2023 })
       expect(wide.find('[data-lane-key="l1"]').attributes('style')).toContain('height: 122px')
@@ -211,6 +211,7 @@ describe('TimelineBlock', () => {
       const tight = await mountFar({ events, lanes: [lane], viewStart: 2023 })
       expect(tight.find('[data-lane-key="l1"]').attributes('style')).toContain('height: 46px')
       tight.unmount()
+      store.grouping = 'beam'
     })
 
     it('keeps the lane of the selected event open', async () => {
@@ -234,13 +235,54 @@ describe('TimelineBlock', () => {
     wrapper.unmount()
   })
 
-  it('moves the name outside a range too short to hold it', () => {
+  it('moves the name of a range too short to hold it into a framed tag beside the core', () => {
     const range = ev('r', '一個很長很長的事件名稱', day, 'l1')
     range.event.end = { year: 2024, month: 3, day: 15, hour: null }
     const wrapper = mountBlock({ events: [range], scale: 'month' })
-    expect(wrapper.find('.tlv__ev').classes()).toContain('tlv__ev--short')
-    expect(wrapper.findAll('.tlv__ev .tlv__handle')).toHaveLength(2)
+    const chip = wrapper.find('.tlv__ev')
+    expect(chip.classes()).toContain('tlv__ev--tagged')
+    expect(chip.find('.tlv__tag .tlv__text').text()).toBe('一個很長很長的事件名稱')
+    expect(chip.findAll('.tlv__handle')).toHaveLength(2)
     wrapper.unmount()
+  })
+
+  it('draws every name in a card, the time a rail under it, in the card design', () => {
+    useTimelineLayoutStore().eventDesign = 'card'
+    const range = ev('r', '一個很長很長的事件名稱', day, 'l1')
+    range.event.end = { year: 2024, month: 3, day: 15, hour: null }
+    const wrapper = mountBlock({ events: [range], scale: 'month' })
+    const chip = wrapper.find('.tlv__ev')
+    expect(chip.classes()).toContain('tlv__ev--card')
+    expect(chip.find('.tlv__tag').exists()).toBe(false)
+    expect(chip.find('.tlv__text').text()).toBe('一個很長很長的事件名稱')
+    const style = (chip.element as HTMLElement).style
+    // The card is as wide as its name; the rail is the event's own width.
+    expect(parseFloat(style.width)).toBeGreaterThan(parseFloat(style.getPropertyValue('--rail')))
+    expect(chip.find('.tlv__rail').exists()).toBe(true)
+    wrapper.unmount()
+    useTimelineLayoutStore().eventDesign = 'core'
+  })
+
+  it('leaves a name with no room to the tooltip when packed by time', async () => {
+    useTimelineLayoutStore().crowding = 'time'
+    const a = ev('a', '第一個名字很長的事件', day, 'l1')
+    a.event.end = { year: 2024, month: 3, day: 5, hour: null }
+    const b = ev('b', 'B', { year: 2024, month: 3, day: 7, hour: null }, 'l1')
+    b.event.end = { year: 2024, month: 3, day: 7, hour: null }
+    const wrapper = mountBlock({ events: [a, b], scale: 'month' })
+    const first = wrapper.find('[data-event-id="a"]')
+    // Both share a row; the first one's name would run into the second, so it moves to the tooltip.
+    expect(first.attributes('style')).toContain(wrapper.find('[data-event-id="b"]').attributes('style')!.match(/top: [\d.]+px/)![0])
+    expect(first.find('.tlv__tag').exists()).toBe(false)
+    expect(first.find('.tlv__sr').text()).toContain('第一個名字很長的事件')
+    await first.trigger('pointerenter')
+    // Drawn over the whole page, so no lane cuts it off.
+    const tip = document.body.querySelector('.tlv__tip')!
+    expect(tip.textContent).toContain('第一個名字很長的事件')
+    expect(tip.textContent).toContain('1 日')
+    expect(wrapper.find('.tlv__tip').exists()).toBe(false)
+    wrapper.unmount()
+    useTimelineLayoutStore().crowding = 'stack'
   })
 
   it('cuts a range reaching far past the view to a margin around it, so the engine never clamps it', () => {
@@ -261,8 +303,9 @@ describe('TimelineBlock', () => {
     const wrapper = mountBlock({ events: [range], scale: 'month' })
     const chip = wrapper.find('.tlv__ev')
     expect(chip.classes()).toContain('tlv__ev--hair')
-    expect(chip.classes()).not.toContain('nl-ev--range')
+    expect(chip.classes()).toContain('tlv__ev--solid')
     expect(chip.find('.tlv__mark').exists()).toBe(false)
+    expect(chip.find('.tlv__tag .tlv__text').text()).toBe('一天')
     expect(parseFloat((chip.element as HTMLElement).style.width)).toBeCloseTo(pxPerYear('month', GREGORIAN) / 366, 1)
     expect(chip.findAll('.tlv__handle')).toHaveLength(0)
     wrapper.unmount()
@@ -373,6 +416,16 @@ describe('TimelineBlock', () => {
       expect(wrapper.find('.tlv__track[data-lane-key="l1"]').attributes('style')).toContain('height: 98px')
       expect(wrapper.find('.tlv__draft').attributes('style')).toContain('top: 5px')
       wrapper.unmount()
+    })
+    it('puts a short draft name in a tag beside its core, as a saved event does, and a long one inside', () => {
+      const short = mountBlock({ events: [], draft: draftAt(day) })
+      expect(short.find('.tlv__draft .tlv__tag').text()).toBe(short.find('.tlv__draft-title').text())
+      short.unmount()
+      const long = { ...draftAt({ year: 2030, month: 3, day: 5, hour: null }), end: { year: 2034, month: 3, day: 5, hour: null } }
+      const wide = mountBlock({ events: [], draft: long })
+      expect(wide.find('.tlv__draft .tlv__tag').exists()).toBe(false)
+      expect(wide.find('.tlv__draft-title').exists()).toBe(true)
+      wide.unmount()
     })
   })
 
@@ -768,6 +821,94 @@ describe('TimelineBlock', () => {
       expect(frames).toHaveLength(0)
       expect(wrapper.find('.tlv__delta').classes()).toContain('tlv__delta--end')
       expect(wrapper.find('.tlv__delta').text()).toContain('+1 個月')
+      wrapper.unmount()
+    })
+  })
+
+  describe('link focus', () => {
+    it('fades the events a selected event does not link to, and nothing when it has no links', async () => {
+      const store = useEventLinksStore()
+      const events = [ev('a', 'A', { year: 2024, month: 1, day: 1, hour: null }, 'l1'), ev('b', 'B', { year: 2025, month: 1, day: 1, hour: null }, 'l1'), ev('c', 'C', { year: 2026, month: 1, day: 1, hour: null }, 'l1')]
+      const fadedIds = (w: ReturnType<typeof mountBlock>) => w.findAll('.tlv__ev--faded').map((e) => e.attributes('data-event-id'))
+      const lone = mountBlock({ events, selectedId: 'a', hasSelection: true })
+      expect(fadedIds(lone)).toEqual([])
+      lone.unmount()
+      store.links = [{ id: 'k', aEntryId: 'a', aSide: 'end', bEntryId: 'b', bSide: 'start' }]
+      const linked = mountBlock({ events, selectedId: 'a', hasSelection: true })
+      expect(fadedIds(linked)).toEqual(['c'])
+      linked.unmount()
+      store.links = []
+    })
+  })
+
+  describe('core fill', () => {
+    it('marks the block with the chosen short-core fill and the deeper tint', async () => {
+      const store = useTimelineLayoutStore()
+      const wrapper = mountBlock({})
+      expect(wrapper.classes()).toContain('tlv--fill-ends')
+      expect(wrapper.classes()).not.toContain('tlv--deep')
+      store.coreFill = 'solid'
+      store.deepTint = true
+      await nextTick()
+      expect(wrapper.classes()).toEqual(expect.arrayContaining(['tlv--fill-solid', 'tlv--deep']))
+      wrapper.unmount()
+      store.coreFill = 'ends'
+      store.deepTint = false
+    })
+  })
+
+  describe('merged short events', () => {
+    const shortRun = (count: number) =>
+      Array.from({ length: count }, (_, i) => {
+        const item = ev(`s${i}`, `短${i}`, { year: 2024, month: 3, day: 2 + i * 3, hour: null }, 'l1')
+        return { ...item, event: { ...item.event, end: item.event.start } }
+      })
+
+    it('draws a run of day events at year scale as one I-beam with a count, at the top of the lane', () => {
+      const wrapper = mountBlock({ events: shortRun(5), scale: 'year' })
+      const group = wrapper.find('.tlv__group')
+      expect(group.classes()).toContain('tlv__group--beam')
+      expect(group.find('.tlv__beam').exists()).toBe(true)
+      expect(group.find('.tlv__group-count').text()).toContain('5 個事件')
+      expect(wrapper.findAll('.tlv__ev')).toHaveLength(0)
+      wrapper.unmount()
+    })
+
+    it('draws a count chip in the chip look', () => {
+      useTimelineLayoutStore().grouping = 'chip'
+      const wrapper = mountBlock({ events: shortRun(5), scale: 'year' })
+      expect(wrapper.find('.tlv__group').classes()).toContain('tlv__group--chip')
+      expect(wrapper.find('.tlv__group').text()).toContain('5 個事件')
+      wrapper.unmount()
+      useTimelineLayoutStore().grouping = 'beam'
+    })
+
+    it('takes a press on the group as its own, so it never starts a new event on the track', async () => {
+      const wrapper = mountBlock({ events: shortRun(5), scale: 'year' })
+      const group = wrapper.find('.tlv__group')
+      group.element.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 10 }))
+      group.element.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, button: 0, clientX: 10 }))
+      await group.trigger('click')
+      await nextTick()
+      expect(wrapper.emitted('create')).toBeUndefined()
+      expect(wrapper.emitted('update:scale')![0]).toEqual(['day'])
+      wrapper.unmount()
+    })
+
+    it('zooms in to the scale of its events, from its first one, on a click', async () => {
+      const wrapper = mountBlock({ events: shortRun(5), scale: 'year' })
+      await wrapper.find('.tlv__group').trigger('click')
+      await nextTick()
+      expect(wrapper.emitted('update:scale')![0]).toEqual(['day'])
+      const start = wrapper.emitted('update:viewStart')!.at(-1)![0] as number
+      expect(start).toBeLessThan(2024 + 61 / 366)
+      expect(start).toBeGreaterThan(2024 + 55 / 366)
+      wrapper.unmount()
+    })
+
+    it('shows each event on its own once the view is at their scale', () => {
+      const wrapper = mountBlock({ events: shortRun(5), scale: 'day', viewStart: 2024.16 })
+      expect(wrapper.find('.tlv__group').exists()).toBe(false)
       wrapper.unmount()
     })
   })

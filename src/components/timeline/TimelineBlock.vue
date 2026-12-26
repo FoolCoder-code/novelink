@@ -8,13 +8,17 @@ import LaneMark from '@/components/timeline/LaneMark.vue'
 import MarqueeText from '@/components/MarqueeText.vue'
 import TimelineGuides from '@/components/timeline/TimelineGuides.vue'
 import TimelineLinkLayer from '@/components/timeline/TimelineLinkLayer.vue'
+import TimelineLinkDots from '@/components/timeline/TimelineLinkDots.vue'
+import { nameOffset, TURN_PX } from '@/timeline/linkGeometry'
+import { useDotSlide } from '@/timeline/useDotSlide'
 import TimelineOrigin from '@/components/timeline/TimelineOrigin.vue'
 import type { LaneNeighbors } from '@/timeline/neighbors'
 import { labelNow, useLabel } from '@/i18n/label'
-import { endEdge, formatDate, lastIncluded, ordinal, truncateTo } from '@/timeline/date'
+import { dateAtIndex, endEdge, formatDate, indexAt, lastIncluded, ordinal, truncateTo } from '@/timeline/date'
+import { elapsedText } from '@/timeline/elapsed'
 import { dateDraft, toInput, type EventDraft } from '@/timeline/draft'
 import { DRAFT_ID, ghostSpan } from '@/timeline/ghost'
-import { buildLayout, emptyLane, HAIR_PX, nameFits, RANGE_BLOCK_PX, roomyTicks, shownTicks, rowInset, SLIDE_SHARE, type LaneLayout, type PlacedEvent } from '@/timeline/layout'
+import { buildLayout, emptyLane, HAIR_PX, measure, POINT_PX, RANGE_BLOCK_PX, roomyTicks, shownTicks, rowInset, SLIDE_SHARE, type LaneLayout, type PlacedEvent, type PlacedGroup } from '@/timeline/layout'
 import { sortEvents, type SortKey } from '@/timeline/list'
 import type { LaneAppearance } from '@/timeline/lane'
 import { originOf } from '@/timeline/origin'
@@ -55,7 +59,6 @@ interface ChipDrag {
 type SpanSave = Pick<ReturnType<typeof useSpanSave>, 'waitIfSaving' | 'formBlocks' | 'saveIssue' | 'commitSpan'>
 
 /** Width of a point marker. A range can never be drawn narrower. */
-const MARKER_PX = 28
 
 const props = withDefaults(defineProps<{
   /** The events of this block's calendar. */
@@ -117,6 +120,30 @@ const chipDragged = ref(false)
 const zoom = computed(() => props.zoom)
 const ruleset = computed(() => props.ruleset)
 const scale = computed({ get: () => props.scale, set: (next: Scale) => emit('update:scale', next) })
+/** The layout style, with a group's count text in the reader's languages so its width is measured right. */
+/** Events whose end has a link: a name beside that end leaves the link room to turn. */
+const endLinked = computed(() => {
+  const ids = new Set<string>()
+  for (const l of links.links) {
+    if (l.aSide === 'end') ids.add(l.aEntryId)
+    if (l.bSide === 'end') ids.add(l.bEntryId)
+  }
+  return ids
+})
+const layoutStyle = computed(() => ({
+  ...timelineLayout.style,
+  groupText: (n: number) => label(`${n} 個事件`, `${n} events`),
+  roomBeforeName: (id: string) => (timelineLayout.linkByName === 'gap' && endLinked.value.has(id) ? TURN_PX : 0),
+}))
+/**
+ * Where an outside name sits past its core: left to the stylesheet unless a link at that end needs room, or the
+ * event's dots are sliding out and the name moves with them.
+ */
+function tagX(ids: string[]): string | undefined {
+  const linked = timelineLayout.linkByName === 'gap' && ids.some((id) => endLinked.value.has(id))
+  const slide = Math.max(0, ...ids.map((id) => slides.value[id] ?? 0))
+  return linked || slide > 0 ? `${nameOffset(linked, slide)}px` : undefined
+}
 const events = computed(() => props.events)
 const lanes = computed(() => props.lanes)
 const hiddenLanes = computed(() => props.hiddenLanes)
@@ -124,7 +151,7 @@ const viewStart = computed(() => props.viewStart)
 const { waitIfSaving, formBlocks, saveIssue, commitSpan } = props.spanSave
 
 const layout = computed(() =>
-  buildLayout(props.events, props.lanes, scale.value, zoom.value, { start: props.viewStart, years: viewportPx.value / (pxPerYear(scale.value, ruleset.value) * zoom.value) }, timelineLayout.rowPitch, ruleset.value),
+  buildLayout(props.events, props.lanes, scale.value, zoom.value, { start: props.viewStart, years: viewportPx.value / (pxPerYear(scale.value, ruleset.value) * zoom.value) }, timelineLayout.rowPitch, ruleset.value, null, layoutStyle.value),
 )
 const axisSpan = computed<AxisSpan>(() => limitSpan(viewportPx.value / layout.value.pxPerYear))
 const windowStart = computed(() => layout.value.start)
@@ -151,7 +178,7 @@ function drawn(item: PlacedEvent): { left: number; width: number } {
   const raw = !moving
     ? { left: item.x, width: item.width }
     : moving.end === null
-      ? { left: (moving.start - from) * px - MARKER_PX / 2, width: MARKER_PX }
+      ? { left: (moving.start - from) * px - POINT_PX / 2, width: POINT_PX }
       : { left: (moving.start - from) * px, width: Math.max(HAIR_PX, (moving.end - moving.start) * px) }
   const lo = (windowStart.value - from) * px - 2 * Math.max(viewportPx.value, 1000)
   const hi = (windowStart.value - from) * px + viewportPx.value + 2 * Math.max(viewportPx.value, 1000)
@@ -161,9 +188,99 @@ function drawn(item: PlacedEvent): { left: number; width: number } {
   const right = Math.min(raw.left + raw.width, hi)
   return right > left ? { left, width: right - left } : { left: raw.left < lo ? lo - raw.width : hi, width: raw.width }
 }
+const design = computed(() => timelineLayout.eventDesign)
+/** The card design draws a card, unless packing by time left its name no room: then it draws the bare core. */
+const cardOf = (item: PlacedEvent) => design.value === 'card' && !item.nameHidden
+/**
+ * Whether the name sits in a tag beside the core. A core cut off by the view's left edge shows no tag, which would
+ * stand where the event is not.
+ */
+function tagged(item: PlacedEvent): boolean {
+  if (design.value === 'card' || item.inside || item.nameHidden) return false
+  const { left, width } = drawn(item)
+  return left + width >= (windowStart.value - layout.value.from) * layout.value.pxPerYear
+}
+/** The chip's width: its core, or its card, which is at least as wide as its name. */
+function chipWidth(item: PlacedEvent): number {
+  const core = drawn(item).width
+  return cardOf(item) && item.extent > item.width ? Math.max(core, item.extent) : core
+}
+
+/**
+ * The tooltip for an event whose name or length does not show in full: a thin one, or one whose name has no room.
+ * It is drawn over the whole page, under the event's chip, so no lane or scroll area cuts it off.
+ */
+const tip = computed(() => {
+  const g = hoveredGroup.value
+  if (g && !drag.value?.moved) {
+    const el = root.value?.querySelector<HTMLElement>(`[data-group="${g.key}"]`)
+    if (!el) return null
+    const r = el.getBoundingClientRect()
+    const shown = g.members.slice(0, GROUP_LIST)
+    return {
+      title: g.text,
+      length: null,
+      list: shown.map((m) => ({ id: m.event.id, name: m.event.title, when: m.event.start ? formatDate(m.event.start, m.event.precision) : '' })),
+      more: g.members.length > GROUP_LIST ? label(`還有 ${g.members.length - GROUP_LIST} 個`, `${g.members.length - GROUP_LIST} more`) : null,
+      hint: label('點一下放大到能逐一顯示的尺度', 'Click to zoom in to where each one shows'),
+      left: Math.max(4, r.left),
+      top: r.bottom + 6,
+    }
+  }
+  const h = hovered.value
+  if (!h || drag.value?.moved || !(h.item.nameHidden || h.item.compact)) return null
+  const { id, start, end, precision, title } = h.item.event.event
+  const chip = root.value?.querySelector<HTMLElement>(`[data-event-id="${id}"]`)
+  if (!chip) return null
+  const r = chip.getBoundingClientRect()
+  const length = start && end ? elapsedText(start, end, ruleset.value, precision) : null
+  return { title, length: length && label(...length), list: [], more: null, hint: null, left: Math.max(4, r.left), top: r.bottom + 6 }
+})
+
+/** How many members a group's tooltip lists before it says how many more. */
+const GROUP_LIST = 8
+const hoveredGroup = ref<PlacedGroup | null>(null)
+const SCALE_OF: Record<Precision, Scale> = { hour: 'hour', day: 'day', month: 'month', year: 'year' }
+/** Groups near the view; one far away is not drawn, so no length nears the engine's limit. */
+function shownGroups(lane: LaneLayout): PlacedGroup[] {
+  const { from, pxPerYear: px } = layout.value
+  const lo = (windowStart.value - from) * px - 2 * Math.max(viewportPx.value, 1000)
+  const hi = (windowStart.value - from) * px + viewportPx.value + 2 * Math.max(viewportPx.value, 1000)
+  return lane.groups.filter((g) => g.x + g.extent >= lo && g.x <= hi)
+}
+const groupWidth = (g: PlacedGroup) => (timelineLayout.grouping === 'chip' ? g.extent : g.width)
+const groupSelected = (g: PlacedGroup) => g.members.some((m) => m.event.id === props.selectedId)
+/**
+ * With a linked event selected: it and the events it links to. Every other event fades and its links come to the
+ * top. Null when nothing is selected or the selection has no links, so nothing fades.
+ */
+const linkFocus = computed<Set<string> | null>(() => {
+  const id = props.selectedId
+  if (!id) return null
+  const ids = new Set<string>()
+  // The link previewed in the Links tab counts, so its other event stands out.
+  for (const link of links.preview ? [...links.links, links.preview] : links.links) {
+    if (link.aEntryId === id) ids.add(link.bEntryId)
+    else if (link.bEntryId === id) ids.add(link.aEntryId)
+  }
+  return ids.size === 0 ? null : ids.add(id)
+})
+const faded = (id: string) => linkFocus.value !== null && !linkFocus.value.has(id)
+/**
+ * Opens a group where its events show one by one: at their own scale, from its first event, to be read
+ * rightwards, since the whole run may be wider than the view there.
+ */
+function openGroup(g: PlacedGroup) {
+  const next = SCALE_OF[g.level]
+  const first = ordinal(g.members[0]!.event.start!, ruleset.value)
+  hoveredGroup.value = null
+  scale.value = next
+  void nextTick(() => emit('update:viewStart', clampStart(first - 40 / (pxPerYear(next, ruleset.value) * zoom.value), limitSpan(viewportPx.value / (pxPerYear(next, ruleset.value) * zoom.value)))))
+}
+
 /** A bar that starts left of the view moves its title in to the view's edge, as far as the bar still has room for it. */
 function titleInset(item: PlacedEvent): string | undefined {
-  if (!item.event.event.end || item.compact) return undefined
+  if (!item.event.event.end || item.compact || !item.inside || cardOf(item)) return undefined
   const viewLeft = (windowStart.value - layout.value.from) * layout.value.pxPerYear
   const { left, width } = drawn(item)
   const inset = Math.min(viewLeft - left, width - 80)
@@ -248,6 +365,9 @@ const FOLD_MS = 220
 /** Even in and out, so a fold is seen shrinking rather than snapping shut. */
 const EASE_FOLD = 'cubic-bezier(0.4, 0, 0.2, 1)'
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+/** The events whose link dots are out, and how far each has slid: the dots, their lines and names move as one. */
+const dotsOut = ref<string[]>([])
+const slides = useDotSlide(() => dotsOut.value, () => settings.timelineMotion && !reducedMotion())
 /** True for a moment while a choice reveals an event, whose scroll target must be measured on the final heights. */
 let still = false
 const moving = () => settings.timelineMotion && !reducedMotion() && !still && !dragging.value
@@ -481,6 +601,7 @@ const draftGhost = computed(() =>
         props.events.filter((e) => e.event.id !== props.editingId),
         props.ruleset,
         timelineLayout.rowPitch,
+        layoutStyle.value,
       )
     : null,
 )
@@ -521,13 +642,17 @@ function previewTop(lane: LaneLayout): number {
   return lane.rowTops[placed?.row ?? 0]! + 4
 }
 
-function spanStyle(span: Span, precision: Precision): { left: string; width: string } {
-  const { from, pxPerYear: px } = layout.value
-  // The same geometry as the chips: a range from its start to where its last unit ends, a point's marker centred on its time.
-  const at = (ordinal(span.start, ruleset.value) - from) * px
-  if (!span.end) return { left: `${at - MARKER_PX / 2}px`, width: `${MARKER_PX}px` }
-  const width = (ordinal(endEdge(span.end, precision, ruleset.value), ruleset.value) - ordinal(span.start, ruleset.value)) * px
-  return { left: `${at}px`, width: `${Math.max(HAIR_PX, width)}px` }
+/** The move preview, in its event's own shape at the dragged dates: its core, its name inside it or in a tag beside it. */
+const moveShape = computed(() => {
+  const p = dragPreview.value
+  if (!p) return null
+  const { span, precision } = p.result
+  const shape = measure({ ...p.event, event: { ...p.event.event, start: span.start, end: span.end, precision } }, layout.value.from, layout.value.pxPerYear, ruleset.value, design.value)
+  return { left: shape.x, width: previewWidth(shape.width, shape.extent), inside: shape.inside, point: span.end === null }
+})
+/** A preview's box: its core, or in the card design its card, which holds the name. */
+function previewWidth(core: number, extent: number): number {
+  return design.value === 'card' ? Math.max(core, extent) : core
 }
 
 /** While an event is edited, its ghost stands in for the chip, so the chip dims. */
@@ -551,6 +676,10 @@ function laneName(laneId: string | null): string {
 
 /** The event under the pointer or focus. Its start and end get dashed guides in its own lane. */
 const hovered = ref<{ laneId: string | null; item: PlacedEvent } | null>(null)
+/** The event under the pointer. Only it puts out link dots: keyboard focus links in the Links tab. */
+const pointerOn = ref<string | null>(null)
+/** The link a link drag would remove on release: hidden while the drag shows that. */
+const removingLink = ref<string | null>(null)
 
 // The guides run from the axis down to the hovered lane, so a lane further down still shows them at the top.
 function guidesReach(laneId: string | null): boolean {
@@ -667,7 +796,8 @@ function keepsScale(flags: ModifierState): boolean {
 }
 
 function onTrackDown(event: PointerEvent, laneId: string | null) {
-  if (event.button !== 0 || laneIsGroup(laneId) || (event.target as HTMLElement).closest('.tlv__ev')) return
+  // A press on an event or a merged group is its own; only empty track starts a new event.
+  if (event.button !== 0 || laneIsGroup(laneId) || (event.target as HTMLElement).closest('.tlv__ev, .tlv__group')) return
   event.preventDefault()
   window.getSelection()?.removeAllRanges()
   const track = event.currentTarget as HTMLElement
@@ -690,8 +820,12 @@ function onTrackUp(event: PointerEvent) {
   if (!g) return
   const unit = g.moved ? createSnapScale(scale.value, keepsScale(event)) : scale.value
   const range = rangeOf(positionAt(g.x0), positionAt(g.moved ? g.x1 : g.x0), unit, ruleset.value)
-  // The gesture covers whole units up to the pointer's; the stored end is the last of them.
-  const last = range.end && truncateTo(lastIncluded(range.end, precisionOf(unit), ruleset.value), precisionOf(unit))
+  const precision = precisionOf(unit)
+  // The gesture covers whole units up to the pointer's; the stored end is the last of them. A click covers the clicked
+  // unit: its end is its start, which includes that whole unit, except that an hour end is an instant, so it is the next hour.
+  const last = !g.moved
+    ? precision === 'hour' ? dateAtIndex(indexAt(range.start, 'hour', ruleset.value) + 1, 'hour', ruleset.value) : range.start
+    : range.end && truncateTo(lastIncluded(range.end, precision, ruleset.value), precision)
   emit('create', range.start, last, g.laneId, unit)
 }
 
@@ -785,7 +919,21 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 </script>
 
 <template>
-  <div ref="root" :class="{ 'tlv--dragging': gestureActive, 'tlv--still': !settings.timelineMotion }">
+  <div
+    ref="root"
+    :class="[`tlv--fill-${timelineLayout.coreFill}`, { 'tlv--dragging': gestureActive, 'tlv--still': !settings.timelineMotion, 'tlv--deep': timelineLayout.deepTint }]"
+  >
+    <Teleport to="body">
+      <div v-if="tip" class="tlv__tip" role="tooltip" :style="{ left: `${tip.left}px`, top: `${tip.top}px` }">
+        <strong>{{ tip.title }}</strong>
+        <span v-if="tip.length">{{ tip.length }}</span>
+        <ul v-if="tip.list.length" class="tlv__tip-list">
+          <li v-for="m in tip.list" :key="m.id">{{ m.name }}<span>{{ m.when }}</span></li>
+        </ul>
+        <span v-if="tip.more">{{ tip.more }}</span>
+        <span v-if="tip.hint" class="tlv__tip-hint">{{ tip.hint }}</span>
+      </div>
+    </Teleport>
     <Transition :css="false" mode="out-in" @enter="growIn" @leave="shrinkOut">
     <div v-if="timeline && !blockFolded" key="open" class="nl-glass nl-glass--panel tlv__scroll" @wheel="onWheel" :style="{ '--tlv-axis-h': `${axisHeight}px`, '--tlv-inset': `${rowInset(timelineLayout.rowPitch)}px` }">
       <div ref="axisRow" class="tlv__row tlv__row--axis">
@@ -844,7 +992,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
         <div class="tlv__name" aria-hidden="true" />
         <div ref="viewportEl" class="tlv__viewport">
           <div class="tlv__track tlv__track--axis" :style="{ width: `${layout.width}px`, transform: trackTransform }">
-            <TimelineGuides v-if="hovered" :item="hovered.item" :marker-px="MARKER_PX" :times="false" />
+            <TimelineGuides v-if="hovered" :item="hovered.item" :marker-px="POINT_PX" :times="false" />
             <span
               v-for="t in visibleTicks"
               :key="t.label"
@@ -893,12 +1041,15 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
               :style="{ left: `${ghost.left}px`, width: `${ghost.width}px`, top: `${lane.rowTops[0]! + 4}px` }"
             ><span class="tlv__hint">{{ hintFor(ghost.units, ghost.unit) }}</span></div>
             <div
-              v-if="dragPreview && dragPreview.result.laneId === lane.laneId"
+              v-if="dragPreview && moveShape && dragPreview.result.laneId === lane.laneId"
               class="tlv__ghost tlv__ghost--move"
-              :class="{ 'tlv__ghost--invalid': dragPreview.issue }"
-              :style="{ ...spanStyle(dragPreview.result.span, dragPreview.result.precision), top: `${previewTop(lane)}px` }"
-            ><span class="tlv__ghost-title">{{ dragPreview.title }}</span></div>
-            <TimelineGuides v-if="guidesReach(lane.laneId)" :item="hovered!.item" :marker-px="MARKER_PX" :times="hovered!.laneId === lane.laneId" />
+              :class="{ 'tlv__ghost--invalid': dragPreview.issue, 'tlv__ghost--point': moveShape.point }"
+              :style="{ left: `${moveShape.left}px`, width: `${moveShape.width}px`, top: `${previewTop(lane)}px` }"
+            >
+              <span v-if="moveShape.inside" class="tlv__ghost-title">{{ dragPreview.title }}</span>
+              <span v-else class="tlv__tag"><span class="tlv__ghost-title">{{ dragPreview.title }}</span></span>
+            </div>
+            <TimelineGuides v-if="guidesReach(lane.laneId)" :item="hovered!.item" :marker-px="POINT_PX" :times="hovered!.laneId === lane.laneId" />
             <span
               v-if="keyMark && keyMark.laneId === lane.laneId"
               :key="keyMark.serial"
@@ -908,30 +1059,39 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
               aria-hidden="true"
             ><span class="tlv__delta-text">{{ keyMark.text }}</span></span>
             <button
-              v-for="item in lane.items"
+              v-for="item in lane.items.filter((placed) => placed.group === null)"
               :key="item.event.event.id"
               type="button"
-              class="nl-ev tlv__ev"
+              class="tlv__ev"
               :class="{
-                'nl-ev--range': item.event.event.end && !item.compact,
+                'nl-ev': item.event.event.end || cardOf(item),
+                'nl-ev--range tlv__ev--range': item.event.event.end && !cardOf(item),
                 'tlv__ev--point': !item.event.event.end,
-                'tlv__ev--hair': item.compact,
-                'tlv__ev--short': item.event.event.end && !item.compact && !nameFits(item.width, item.event.event.title),
+                'tlv__ev--hair': item.compact && !cardOf(item),
+                'tlv__ev--solid': item.event.event.end && !cardOf(item) && drawn(item).width < 5,
+                'tlv__ev--tagged': tagged(item),
+                'tlv__ev--card': cardOf(item),
+                'tlv__ev--triangle': design === 'triangle' && item.compact && item.width < 10,
                 'tlv__ev--ghosted': isDragging(item.event.event.id) || isShadowed(item.event.event.id),
                 'tlv__ev--moved': links.moved.includes(item.event.event.id),
                 'tlv__ev--blocked': links.blocked.includes(item.event.event.id),
                 'tlv__ev--found': found === item.event.event.id,
+                'tlv__ev--faded': faded(item.event.event.id),
+                'tlv__ev--out': !!slides[item.event.event.id],
               }"
               :style="{
                 left: `${drawn(item).left}px`,
                 top: `${lane.rowTops[item.row]! + 4}px`,
-                width: item.event.event.end ? `${drawn(item).width}px` : undefined,
+                width: `${chipWidth(item)}px`,
                 paddingLeft: titleInset(item),
+                '--rail': `${drawn(item).width}px`,
+                '--tag-x': tagX([item.event.event.id]),
+                '--extent': `${drawn(item).width + item.extent - item.width}px`,
               }"
               :aria-pressed="item.event.event.id === selectedId"
               :data-event-id="item.event.event.id"
-              @pointerenter="hovered = { laneId: lane.laneId, item }"
-              @pointerleave="hovered = null"
+              @pointerenter="(hovered = { laneId: lane.laneId, item }), (pointerOn = item.event.event.id)"
+              @pointerleave="(hovered = null), (pointerOn = null)"
               @focus="hovered = { laneId: lane.laneId, item }"
               @blur="hovered = null"
               @pointerdown="onEventDown($event, item.event, 'move')"
@@ -941,7 +1101,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
               @click="onEventClick(item.event)"
               @keydown="onEventKey($event, item.event)"
             >
-              <span v-if="!item.event.event.end" class="tlv__mark" aria-hidden="true" />
+              <span v-if="!item.event.event.end && !cardOf(item)" class="tlv__mark" aria-hidden="true" />
               <!-- A range too short to see at this scale has no ends to drag; Alt+Shift+arrow still changes its end. -->
               <template v-if="!item.compact">
               <span
@@ -955,18 +1115,52 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
                 @pointerdown.stop="onEventDown($event, item.event, 'end')"
               />
               </template>
-              <span class="tlv__text" data-tip-clipped>{{ item.event.event.title }}</span>
-              <span v-if="originOfItem(item.event)" class="tlv__origin"><TimelineOrigin :origin="originOfItem(item.event)!" /></span>
+              <!-- The name: in the core or the card when it fits there, else in a framed tag beside the core. -->
+              <template v-if="item.inside && !item.nameHidden">
+                <span class="tlv__text" data-tip-clipped>{{ item.event.event.title }}</span>
+                <span v-if="originOfItem(item.event)" class="tlv__origin"><TimelineOrigin :origin="originOfItem(item.event)!" /></span>
+              </template>
+              <span v-else-if="tagged(item)" class="tlv__tag">
+                <span class="tlv__text">{{ item.event.event.title }}</span>
+                <span v-if="originOfItem(item.event)" class="tlv__origin"><TimelineOrigin :origin="originOfItem(item.event)!" /></span>
+              </span>
+              <span v-if="cardOf(item)" class="tlv__rail" aria-hidden="true" />
               <span class="tlv__sr">
+                {{ item.nameHidden ? `${item.event.event.title} ` : '' }}
                 {{ item.event.event.start ? formatDate(item.event.event.start, item.event.event.precision) : '' }}
               </span>
             </button>
+            <!-- A run of short events, merged at the top of the lane until the view is fine enough to show each. -->
+            <button
+              v-for="g in shownGroups(lane)"
+              :key="g.key"
+              type="button"
+              class="tlv__group"
+              :class="[`tlv__group--${timelineLayout.grouping}`, { 'tlv__group--faded': g.members.every((m) => faded(m.event.id)) }]"
+              :style="{ left: `${g.x}px`, top: `${lane.rowTops[g.row]! + 4}px`, width: `${groupWidth(g)}px`, '--tag-x': tagX(g.members.map((m) => m.event.id)) }"
+              :aria-pressed="groupSelected(g)"
+              :aria-label="label(`${g.text}，放大顯示`, `${g.text}, zoom in`)"
+              :data-group="g.key"
+              :data-event-ids="g.members.map((m) => m.event.id).join(' ')"
+              @pointerenter="hoveredGroup = g"
+              @pointerleave="hoveredGroup = null"
+              @focus="hoveredGroup = g"
+              @blur="hoveredGroup = null"
+              @click="openGroup(g)"
+            >
+              <template v-if="timelineLayout.grouping === 'beam'">
+                <span class="tlv__beam" aria-hidden="true" />
+                <span class="tlv__tag tlv__group-count" aria-hidden="true">{{ g.text }}</span>
+              </template>
+              <span v-else aria-hidden="true">{{ g.text }}</span>
+            </button>
+
           </div>
           <div
             v-if="draftGhost && draftGhost.laneId === lane.laneId"
             class="tlv__draft"
             :class="`tlv__draft--${draftGhost.kind}`"
-            :style="{ left: `${draftGhost.left}px`, width: `${draftGhost.width}px`, top: `${draftGhost.rowTop + 4}px` }"
+            :style="{ left: `${draftGhost.left}px`, width: `${previewWidth(draftGhost.width, draftGhost.extent)}px`, top: `${draftGhost.rowTop + 4}px` }"
             @pointerdown="onGhostDown($event, 'move')"
             @pointermove="onDragMove"
             @pointerup="onDragUp"
@@ -974,7 +1168,8 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
           >
             <span class="tlv__handle tlv__handle--start" aria-hidden="true" @pointerdown.stop="onGhostDown($event, 'start')" />
             <span class="tlv__handle tlv__handle--end" aria-hidden="true" @pointerdown.stop="onGhostDown($event, 'end')" />
-            <span class="tlv__draft-title">{{ draftTitle }}</span>
+            <span v-if="draftGhost.inside" class="tlv__draft-title">{{ draftTitle }}</span>
+            <span v-else class="tlv__tag"><span class="tlv__draft-title">{{ draftTitle }}</span></span>
           </div>
           <span
             v-if="draftGhost && draftGhost.laneId === lane.laneId && draftGhost.outside === 'left'"
@@ -991,7 +1186,15 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
         </div>
         </Transition>
       </div>
-      <TimelineLinkLayer :links="links.links" :dragging-id="drag?.moved ? drag.eventId : null" />
+      <TimelineLinkLayer :links="links.links" :dragging-id="drag?.moved ? drag.eventId : null" :focus-id="linkFocus ? selectedId : null" :slides="slides" :turn-at-name="timelineLayout.linkByName === 'gap'" :hide-id="removingLink" :ghost="links.preview" />
+      <TimelineLinkDots
+        :events="events"
+        :hover-id="pointerOn"
+        :slides="slides"
+        @out="dotsOut = $event"
+        @removing="removingLink = $event"
+        :disabled="!!draft || gestureActive || !!drag?.moved"
+      />
     </div>
     <div v-else-if="calendarName" key="folded" class="tlv__folded-block">
       <button
@@ -1129,11 +1332,10 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__ghost--invalid { border-color: var(--danger); background: transparent; }
 .tlv__draft { position: absolute; top: 4px; height: 28px; box-sizing: border-box; border: 1.5px dashed var(--entity-event); border-radius: var(--radius-md); opacity: 0.7; cursor: grab; touch-action: none; }
 .tlv__draft:hover .tlv__handle { opacity: 1; }
-.tlv__draft--point { width: 28px; }
-.tlv__draft--range { overflow: hidden; }
-.tlv__draft-title { display: block; color: var(--ink); font-size: 12px; line-height: 16px; white-space: nowrap; }
-.tlv__draft--range .tlv__draft-title { padding: 0 6px; overflow: hidden; text-overflow: ellipsis; }
-.tlv__draft--point .tlv__draft-title { position: absolute; top: -1.5px; left: calc(100% + 8px); line-height: 28px; }
+.tlv__draft-title { display: block; padding: 0 6px; overflow: hidden; color: var(--ink); font-size: 12px; line-height: 25px; text-overflow: ellipsis; white-space: nowrap; }
+/* A preview's name that does not fit its core sits in a dashed tag beside it, where the saved event's would. */
+.tlv__ghost .tlv__tag, .tlv__draft .tlv__tag { top: 1.5px; border-style: dashed; box-shadow: none; pointer-events: none; }
+.tlv__tag .tlv__ghost-title, .tlv__tag .tlv__draft-title { padding: 0; overflow: visible; line-height: 20px; }
 .tlv__draft-edge { position: absolute; top: 0; bottom: 0; z-index: 3; display: flex; align-items: center; justify-content: center; width: 16px; color: var(--accent-text); background: var(--accent-tint); pointer-events: none; }
 .tlv__draft-edge--left { left: 0; }
 .tlv__draft-edge--right { right: 0; }
@@ -1141,24 +1343,67 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__ev[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .tlv__ghost { position: absolute; top: 4px; height: 28px; display: flex; align-items: center; justify-content: center; border: 1.5px dashed var(--accent-text); border-radius: var(--radius-md); background: var(--accent-tint); pointer-events: none; }
 .tlv__hint { color: var(--accent-text); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
-.tlv__mark { display: inline-block; width: 8px; height: 8px; background: var(--entity-event); }
-.tlv__ev.tlv__ev--point { width: 28px; height: 28px; padding: 0; border: 0; background: transparent; box-shadow: none; overflow: visible; justify-content: center; }
-.tlv__ev--point .tlv__mark { box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 1.5px solid var(--entity-event); border-radius: var(--radius-md); background: var(--surface-3); }
-.tlv__ev--point .tlv__mark::after { content: ''; width: 8px; height: 8px; background: var(--entity-event); }
-.tlv__ev--point .tlv__text { position: absolute; top: 0; left: calc(100% + 8px); max-width: none; color: var(--ink); font-size: 12px; line-height: 28px; white-space: nowrap; overflow: visible; }
-/* A range too short to see at this scale: a thin bar at its true place and width, its name beside it. */
-.tlv__ev.tlv__ev--hair { min-width: 0; padding: 0; border: 0; border-radius: 1px; background: var(--accent); box-shadow: none; overflow: visible; }
-/* The hit area covers the bar, a little to each side, and the triangle below it. */
-.tlv__ev--hair::before { content: ''; position: absolute; inset: 0 -6px -7px; }
-/* A triangle under the bar, in the colour of range ends, as something to aim at. */
-.tlv__ev--hair::after { content: ''; position: absolute; top: calc(100% + 1px); left: 50%; width: 10px; height: 6px; transform: translateX(-50%); background: var(--accent); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
-.tlv__ev--hair .tlv__text { position: absolute; top: 0; left: calc(100% + 8px); max-width: none; color: var(--ink); font-size: 12px; line-height: 28px; white-space: nowrap; overflow: visible; }
-.tlv__ev--hair .tlv__origin { position: absolute; top: -4px; right: -6px; }
-.tlv__ev--point .tlv__origin, .tlv__ev--short .tlv__origin { position: absolute; top: -4px; right: -6px; }
+/* The core holds an event's exact time, in one look at every width: a tinted range with an accent edge at its
+   exact start and end. Thinner than 5px the edges meet, so it is a solid accent bar. */
+.tlv__ev.tlv__ev--range { box-sizing: border-box; border-left: 2px solid var(--accent); border-right: 2px solid var(--accent); }
+.tlv__ev.tlv__ev--solid { border: 0; border-radius: 1px; background: var(--accent); box-shadow: none; }
+.tlv__ev.tlv__ev--hair { min-width: 0; padding: 0; overflow: visible; }
+/* A core too short for its name: only its accent ends on the faint tint, with no outline or rounded box, so it
+   reads as the same mark as its thinner neighbours. */
+.tlv--fill-ends .tlv__ev.tlv__ev--hair.tlv__ev--range { border-top: 0; border-bottom: 0; border-radius: 2px; box-shadow: none; }
+/* The solid look: every core too short for its name is a solid accent bar. */
+.tlv--fill-solid .tlv__ev.tlv__ev--hair.tlv__ev--range { border: 0; border-radius: 2px; background: var(--accent); box-shadow: none; }
+/* The deeper tint, for every range core that is not already solid. */
+.tlv--deep .tlv__ev.tlv__ev--range:not(.tlv__ev--solid) { background: color-mix(in srgb, var(--accent) 32%, transparent); }
+.tlv--deep.tlv--fill-solid .tlv__ev.tlv__ev--hair.tlv__ev--range { background: var(--accent); }
+/* A point: a line at its exact time with a head, centred on the time. */
+.tlv__ev.tlv__ev--point { height: 28px; padding: 0; border: 0; background: transparent; box-shadow: none; overflow: visible; }
+.tlv__mark { position: absolute; top: 0; bottom: 0; left: calc(50% - 1px); width: 2px; background: var(--accent); }
+.tlv__mark::after { content: ''; position: absolute; top: 9px; left: -4px; width: 10px; height: 10px; border-radius: 3px; background: var(--accent); }
+/* Thin cores and points get a wider hit area than they look. */
+.tlv__ev--hair::before, .tlv__ev--point::before { content: ''; position: absolute; inset: 0 -6px; }
+/* The triangle design: a triangle under a bar too thin to aim at, inside the bar's own height. */
+.tlv__ev--triangle { background: linear-gradient(var(--accent), var(--accent)) top / 100% calc(100% - 8px) no-repeat !important; }
+.tlv__ev--triangle::after { content: ''; position: absolute; bottom: 0; left: 50%; width: max(10px, 100%); height: 7px; transform: translateX(-50%); background: var(--accent); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+/* A name with no room in its core sits in a framed tag 4px past it (TAG_GAP_PX); it is part of the button, so it
+   can be clicked and dragged as the event. */
+.tlv__ev--tagged { overflow: visible; }
+.tlv__tag { position: absolute; top: 3px; left: calc(100% + var(--tag-x, 4px)); display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: 22px; padding: 0 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-3); box-shadow: var(--shadow-sm); color: var(--ink); font-size: 12px; line-height: 20px; white-space: nowrap; }
+.tlv__tag .tlv__text { overflow: visible; }
+.tlv__ev--point .tlv__tag { left: calc(100% + var(--tag-x, 3px)); }
+/* The gap before a tag still belongs to the event, so the pointer keeps it hovered while the tag slides away. */
+.tlv__tag::before { content: ''; position: absolute; top: 0; bottom: 0; right: 100%; width: calc(var(--tag-x, 4px) + 1px); }
+/* An event with its dots out rises over its neighbours; nothing else moves. */
+.tlv__ev--out { z-index: 2; }
+/* One outline around a selected event, its core and its tag together. */
+/* A selected event with its name beside it: the core and the tag each get the selection outline at their own edge. */
+.tlv__ev--tagged[aria-pressed="true"] .tlv__tag { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+/* The card design: a framed name card, the exact time a rail along its bottom. */
+.tlv__ev.tlv__ev--card { box-sizing: border-box; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface-3); }
+.tlv__rail { position: absolute; left: 0; bottom: 0; width: var(--rail); height: 4px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+.tlv__ev--card.tlv__ev--point .tlv__rail { width: 10px; height: 8px; border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.tlv__ev--card .tlv__handle--end { right: auto; left: calc(var(--rail) - 8px); }
 .tlv__ev { z-index: 1; }
-/* A bar too short for its name keeps only the bar; the name sits just past its right end. A range shorter than a marker is a point. */
-.tlv__ev--short { padding: 0; justify-content: center; overflow: visible; }
-.tlv__ev--short .tlv__text { position: absolute; top: 0; left: calc(100% + 8px); max-width: none; overflow: visible; line-height: 26px; }
+/* Events the selected one does not link to step back, so its links read through. */
+.tlv__ev--faded, .tlv__group--faded { opacity: 0.3; }
+/* The tooltip of an event whose name or length does not show in full. */
+.tlv__tip { position: fixed; z-index: 30; display: flex; flex-direction: column; padding: 6px 9px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-3); box-shadow: var(--shadow-md); color: var(--ink); font-size: 12px; line-height: 18px; white-space: nowrap; pointer-events: none; }
+.tlv__tip strong { font-size: 13px; }
+.tlv__tip-list { margin: 2px 0 0; padding: 0; list-style: none; color: var(--ink); }
+.tlv__tip-list li span { margin-left: 8px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; }
+.tlv__tip-hint { margin-top: 4px; }
+/* A merged run of short events. Click to zoom in; it never drags. */
+.tlv__group { position: absolute; z-index: 1; height: 28px; padding: 0; border: 0; background: transparent; color: var(--ink); cursor: zoom-in; }
+.tlv__group::before { content: ''; position: absolute; inset: 0 -6px; }
+.tlv__group:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.tlv__group[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
+/* An I-beam from the run's first start to where its last event ends: a bar at each end, a line between. */
+/* A long, thin I: short ends, so the bar between them reads as the run's length. */
+.tlv__beam { position: absolute; inset: 10px 0; box-sizing: border-box; border-left: 2px solid var(--accent); border-right: 2px solid var(--accent); }
+.tlv__beam::after { content: ''; position: absolute; left: 0; right: 0; top: calc(50% - 1px); height: 2px; background: var(--accent); }
+/* A count chip from the run's first start, at least as wide as the run. */
+.tlv__group--chip { box-sizing: border-box; padding: 0 10px; border: 1px solid var(--accent); border-radius: 14px; background: var(--accent-tint); font-size: 12px; line-height: 26px; white-space: nowrap; }
+.tlv__tip span { color: var(--ink-muted); }
 .tlv__text { overflow: hidden; text-overflow: ellipsis; }
 .tlv__origin { color: var(--accent-text); }
 .tlv__tray { margin-top: var(--space-4); padding: var(--space-3); border-radius: var(--radius-lg); }

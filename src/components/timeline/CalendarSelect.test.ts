@@ -19,7 +19,8 @@ describe('CalendarSelect', () => {
   it('lists every calendar the project can see by name', () => {
     const wrapper = mount(CalendarSelect, { props: { modelValue: 'gregorian' } })
     const options = wrapper.findAll('option').map((option) => option.text())
-    expect(options).toEqual(['格里曆', '灰港曆'])
+    // The built-in calendar is named in the interface languages (both, in tests), not by the name the backend sends.
+    expect(options).toEqual(['公曆 Gregorian', '灰港曆'])
     expect((wrapper.element as HTMLSelectElement).value).toBe('gregorian')
   })
 

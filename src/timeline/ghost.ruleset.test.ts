@@ -31,8 +31,8 @@ function draftWith(patch: Partial<EventDraft>): EventDraft {
 describe('ghostSpan on a 13-month calendar', () => {
   it('centres a point on month 13 at its calendar position, year scale', () => {
     const ghost = ghostSpan(draftWith({ start: at(0, 13, 28) }), LANES, 'year', 1, -1, 3, [], CAL)
-    expect(ghost).toMatchObject({ kind: 'point', laneId: 'l1', outside: null, width: 28 })
-    expect(ghost!.left + 14).toBeCloseTo((387 / 388 + 1) * TICK_PX, 6)
+    expect(ghost).toMatchObject({ kind: 'point', laneId: 'l1', outside: null, width: 10 })
+    expect(ghost!.left + 5).toBeCloseTo((387 / 388 + 1) * TICK_PX, 6)
   })
 
   it('draws a range from month 1 through the last day of month 13 as the whole calendar year', () => {
@@ -56,11 +56,8 @@ describe('ghostSpan packs against overlaps on a 13-month calendar', () => {
       start: { year: start.year!, month: start.month, day: start.day, hour: start.hour },
       end: end && { year: end.year!, month: end.month, day: end.day, hour: end.hour },
       precision: 'day',
-      locationEntryId: null,
       sceneId: null,
-      description: null,
       image: null,
-      participants: [],
       createdAt: 0,
       updatedAt: 0,
     },

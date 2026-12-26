@@ -126,11 +126,8 @@ fn ev(title: &str, lane: Option<&str>, ruleset: &str, start: Option<EventDate>, 
         start,
         end,
         precision,
-        location_entry_id: None,
         scene_id: None,
-        description: None,
         image: None,
-        participants: vec![],
     }
 }
 
@@ -311,6 +308,10 @@ fn harbor_ruleset(conn: &Connection, name: &str) -> Res<String> {
 
 fn build_group(conn: &Connection, rep: &mut Rep) -> Res<GroupCtx> {
     db::seed_builtin_types(conn)?;
+    // The event type keeps only its time as a system field: people and place are relation fields an author adds.
+    let event_type = type_id(conn, "事件")?;
+    create_slot(conn, &event_type, "參與者", SlotKind::Relation, false, false, Some(r#"{"targetTypeId":null,"multiple":true}"#))?;
+    create_slot(conn, &event_type, "地點", SlotKind::Relation, false, false, Some(r#"{"targetTypeId":null,"multiple":false}"#))?;
     let character = type_id(conn, "角色")?;
     let location = type_id(conn, "地點")?;
     let faction = type_id(conn, "勢力")?;
@@ -663,11 +664,15 @@ fn build_everything(conn: &Connection, g: &GroupCtx, rep: &mut Rng2) -> Res<()> 
     let g_main = Some(main.as_str());
     let participants: Vec<String> = people.iter().cloned().chain(crowd.iter().take(17).cloned()).collect();
     let mut with_everything = ev("事件・參與者很多、有地點與場景", g_main, "gregorian", Some(day(1921, 10, 3)), Some(day(1921, 10, 5)), Some(Precision::Day));
-    with_everything.participants = participants;
-    with_everything.location_entry_id = Some(g.places[0].clone());
     with_everything.scene_id = scenes.first().cloned();
-    with_everything.description = Some(prose(rng, 3000));
-    ev_mk(rep, "everything", with_everything);
+    if let Some(id) = ev_mk(rep, "everything", with_everything) {
+        let event_type = db::effective_types::find_system_type(conn, "event")?.ok_or("no event type")?.entry_type.id;
+        let fields = db::effective_types::list_effective_slots(conn, &event_type)?;
+        let field = |name: &str| fields.iter().find(|s| s.name == name).map(|s| s.id.clone()).ok_or(format!("no event field {name}"));
+        for (name, value) in [("參與者", json!(participants)), ("地點", json!(g.places[0])), ("簡介", json!(prose(rng, 3000)))] {
+            rep.ok(&format!("event field {name}"), set_value(conn, &id, &field(name)?, &value.to_string()).map_err(Into::into));
+        }
+    }
     for i in 0..12 {
         let m = 1 + (i % 12);
         let span = i % 3 == 0;

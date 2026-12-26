@@ -1389,7 +1389,7 @@ mod tests {
             options_json: None,
         });
         assert!(is_invalid(save_slots(&conn, &t, &range)));
-        assert_eq!(crate::db::types::list_slots(&conn, &t).unwrap().len(), 4);
+        assert_eq!(crate::db::types::list_slots(&conn, &t).unwrap().len(), keep.len());
     }
 
     #[test]
@@ -1483,11 +1483,8 @@ mod tests {
                 start: Some(EventDate { year: 1200, month: Some(1), day: Some(2), hour: None }),
                 end: None,
                 precision: Some(Precision::Day),
-                location_entry_id: None,
                 scene_id: None,
-                description: None,
                 image: None,
-                participants: Vec::new(),
                 ruleset_id: Some("gregorian".into()),
             },
         )
@@ -1555,9 +1552,8 @@ mod tests {
         let who = create_entry(&conn, &character, Some("Ann")).unwrap().id;
         let place = create_entry(&conn, &character, Some("Hall")).unwrap().id;
         let battle = create_entry(&conn, &event, Some("Battle")).unwrap().id;
-        let slots = crate::db::types::list_slots(&conn, &event).unwrap();
-        let slot = |key: &str| slots.iter().find(|s| s.system_key.as_deref() == Some(key)).unwrap().id.clone();
-        let (participants, place_slot) = (slot("participants"), slot("place"));
+        use crate::db::event_entries::fields;
+        let (participants, place_slot) = (fields::relation(&conn, "參與者", true), fields::relation(&conn, "地點", false));
         let save = |slot_id: &str, json: &str| {
             save_entry(&conn, &battle, &changes(vec![value(slot_id, Some(json))], None))
         };
@@ -1579,12 +1575,7 @@ mod tests {
         let gid = meta_get(&g, "id").unwrap().unwrap();
         crate::db::types::seed_builtin_types(&g).unwrap();
         let event = event_type(&g);
-        let participants = crate::db::types::list_slots(&g, &event).unwrap()
-            .iter()
-            .find(|s| s.system_key.as_deref() == Some("participants"))
-            .unwrap()
-            .id
-            .clone();
+        let participants = crate::db::event_entries::fields::relation(&g, "參與者", true);
         let character = create_type(&g, "人物", "entity-character", "circle").unwrap().id;
         let who = create_entry(&g, &character, Some("Ann")).unwrap().id;
         drop(g);
@@ -1604,13 +1595,7 @@ mod tests {
         let gone = create_entry(&conn, &character, Some("Ann")).unwrap().id;
         let added = create_entry(&conn, &character, Some("Bob")).unwrap().id;
         let battle = create_entry(&conn, &event, Some("Battle")).unwrap().id;
-        let participants = list_slots(&conn, &event)
-            .unwrap()
-            .iter()
-            .find(|s| s.system_key.as_deref() == Some("participants"))
-            .unwrap()
-            .id
-            .clone();
+        let participants = crate::db::event_entries::fields::relation(&conn, "參與者", true);
         let save = |json: String| save_entry(&conn, &battle, &changes(vec![value(&participants, Some(&json))], None));
         save(format!(r#"["{gone}"]"#)).unwrap();
         delete_entry(&conn, &gone).unwrap();

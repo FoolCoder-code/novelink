@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Event name field.** The event panel no longer cuts off the left edge of the name field's border and focus ring.
+- **Gregorian's name.** The built-in calendar is named in your interface languages, as 公曆, Gregorian or both, not always as 公曆 Gregorian. No other calendar can take either name.
+- **Click to create.** A click on a lane opens a new event that lasts the clicked unit, with its end set to its start, not one without an end. At the hour scale it ends one hour later, since an hour end is an exact time.
+- **Calendar names.** A calendar already named 公曆 or Gregorian keeps its name when it is edited.
+- **Selecting a short event.** A selected event whose name sits beside it outlines its core and its name tag each at their own edge, as a long bar is outlined, not in one loose box around both.
+- **Locked tabs.** A side-panel tab that cannot be used, such as Links while an event is being created, is now dimmed. It looked like any other tab before.
+- **Opening merged events.** A click on merged short events zooms in to them. It used to start a new event on the lane instead.
+
+### Added
+
+- **Open a linked event.** A click on a link in the Links tab selects the event at its other end and scrolls the timeline to it.
+- **Link dots.** Hovering an event slides a dot out past each side of its core; its links move onto the dots and a name beside it moves aside with them, and all of it slides back when the pointer leaves. Drag a dot toward another event and it puts out its dots too; release on one to link those two ends, or to unlink them if they are already linked. Before the release the line says which: solid for a new link, a red dash for removing one. Release elsewhere or press Escape to cancel. The Links tab still adds links by keyboard.
+- **Link focus.** Selecting an event that has links fades every event it does not link to and draws its links over the events, so a long bar no longer hides them. An event with no links fades nothing.
+- **Event look.** Every event's time is drawn as one core at its exact place and width, a range with accent edges or a point's mark, and a name that does not fit in it sits in a framed tag beside it. Links join the middle of the core's start or end side, and a link to an event partly or wholly outside the view runs off its edge instead of disappearing. Beside a name, a link either turns in a small gap the name leaves for it or runs under the name: choose in Global settings → Timeline → Event look. A thin event or one whose name has no room shows its name and length in a tooltip that no lane cuts off. Global settings → Timeline → Event look offers three designs (core and tag, the same with a triangle under thin cores, or a name card with the time as a rail along its bottom) and two ways to handle crowding: stack rows so every name shows, or pack by time so lanes stay short. A core too short for its name can be drawn as its accent ends only, as a solid bar, or framed like a wide one, and a switch gives every range core a deeper tint.
+- **Previews in the event's shape.** Dragging an event, or the preview of a new one, now draws it as the event itself is drawn: its true length, with a name that does not fit beside it in a dashed tag, so a short preview's name is no longer cut off. In the card design the preview is a card.
+- **Merged short events.** Three or more close events of one length, shorter than the view's unit, merge at the top of their lane into one I-beam from the first start to the last end, or a count chip, with how many there are. Hover lists them; a click opens them at their own scale, where each shows. A longer event never joins a shorter run, and fewer than three show as usual. Choose the look, or turn it off, in Global settings → Timeline → Event look.
+
+### Changed
+
+- **Event fields.** The timeline sets only an event's time. Its participants, place and summary are now ordinary fields of the event type, with their values kept: rename, retarget or delete them, or add your own relation fields, in the database. The graph ties an event to every entry named in any of its relation fields, by the field's name, and the event panel no longer shows a place or links to it. Opening a file upgrades it to project version 24 or group version 16, which older versions of Novelink cannot open.
+- **Any type.** A relation field with no target type is labelled Any type, and takes an entry of any type.
+- **Adding a link.** Pick the other event in one searchable list, nearest in time first, then one of the four pairs of sides. While you choose, the timeline draws the link as a faint dashed ghost: to the event the list is on, then to the picked one, with the pair under the pointer or the chosen one. Each pair is drawn, this event above the other with the link between the chosen ends, and named beside its bars, such as "this end" over "their start".
+- **Month wheels.** The event panel docks a month wheel beside the start and another beside the end, each scrolling with its own dates instead of one wheel for the side last used. Near the panel's edge a wheel fades out with its dates rather than being cut off in a straight line.
+- **Event time.** The event panel pins the event's time above what scrolls: how long it lasts on a line, its start and end under the line's ends. The date editor stays open under it.
+- **Link sides.** Each link in the Links tab names both sides, as in "this start · their end", since a link has no direction.
+- **Thin ranges.** The triangle under a thin range is now its own design in Global settings → Timeline → Event look; the default design draws none.
+
 ## v0.1.2
 
 A patch release: the window closes again on Windows, the timeline draws every event at its true place and length, and end dates include their whole day, month or year.

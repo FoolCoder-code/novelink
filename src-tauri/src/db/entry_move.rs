@@ -507,7 +507,7 @@ fn copy_to_project(conn: &Connection, id: &str) -> Result<()> {
 }
 
 /// Step 3b (group file): removes the entry and everything the group holds for it. Idempotent.
-/// Group events lose the participation and the location, since a project cannot write group events.
+/// Group events lose it from their relation fields, since a project cannot write group events.
 fn drop_group_source(group: &Connection, id: &str) -> Result<()> {
     let tx = begin_write(group)?;
     tx.execute(
@@ -523,13 +523,17 @@ fn drop_group_source(group: &Connection, id: &str) -> Result<()> {
     tx.execute(
         "UPDATE entry_values SET value_json = (
            SELECT json_group_array(j.value) FROM json_each(entry_values.value_json) j WHERE j.value <> ?1)
-         WHERE slot_id IN (SELECT id FROM slots WHERE system_key = 'participants')
+         WHERE slot_id IN (SELECT id FROM slots WHERE kind = 'RELATION'
+                             AND type_id IN (SELECT id FROM entry_types WHERE system_key = 'event'))
+           AND json_type(entry_values.value_json) = 'array'
            AND EXISTS (SELECT 1 FROM json_each(entry_values.value_json) j WHERE j.value = ?1)",
         [id],
     )?;
     tx.execute(
         "UPDATE entry_values SET value_json = 'null'
-         WHERE slot_id IN (SELECT id FROM slots WHERE system_key = 'place') AND value_json = json_quote(?1)",
+         WHERE slot_id IN (SELECT id FROM slots WHERE kind = 'RELATION'
+                             AND type_id IN (SELECT id FROM entry_types WHERE system_key = 'event'))
+           AND value_json = json_quote(?1)",
         [id],
     )?;
     tx.execute("DELETE FROM entry_values WHERE entry_id = ?1", [id])?;
@@ -649,7 +653,8 @@ pub fn preview(conn: &Connection, id: &str) -> Result<MovePreview> {
     let events = count(
         conn,
         "SELECT count(DISTINCT v.entry_id) FROM grp.entry_values v
-         WHERE v.slot_id IN (SELECT id FROM grp.slots WHERE system_key IN ('participants', 'place'))
+         WHERE v.slot_id IN (SELECT id FROM grp.slots WHERE kind = 'RELATION'
+                               AND type_id IN (SELECT id FROM grp.entry_types WHERE system_key = 'event'))
            AND EXISTS (SELECT 1 FROM json_each(v.value_json) j WHERE j.value = ?1)",
         id,
     )?;

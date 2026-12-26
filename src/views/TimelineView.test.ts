@@ -59,11 +59,8 @@ function ev(
     start,
     end,
     precision: start ? 'day' : null,
-    locationEntryId: null,
     sceneId: null,
-    description: null,
     image: null,
-    participants: [],
     createdAt: 0,
     updatedAt: 0,
   }
@@ -443,14 +440,16 @@ describe('TimelineView create flow', () => {
     expect(inspector().find('.tef__foot').exists()).toBe(false)
   })
 
-  it('docks one live half disc for an open event, and draws no inline wheel in the panel', async () => {
+  it('docks a live half disc for each side of an open event, and draws no inline wheel in the panel', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1')]
     const { wrapper } = await mountView()
     await wrapper.find('.tlv__ev').trigger('click')
     await flushPromises()
     await openTimeTab()
-    expect(document.querySelectorAll('svg.mw.is-docked')).toHaveLength(1)
-    expect(document.querySelector('svg.mw.is-docked')!.classList).not.toContain('is-off')
+    const discs = [...document.querySelectorAll('svg.mw.is-docked')]
+    expect(discs.map((d) => d.getAttribute('aria-label'))).toEqual(['開始月份 Start month', '結束月份 End month'])
+    // The event has no end yet, so only the start's disc can turn.
+    expect(discs.map((d) => d.classList.contains('is-off'))).toEqual([false, true])
     expect(inspector().find('.tef svg.mw').exists()).toBe(false)
   })
 
@@ -520,9 +519,10 @@ function clickSlice(wheel: Element, offset: number, slices: number) {
 }
 
 /** The month wheel of a side. A docked wheel is teleported out of the picker, so the active side looks on the page root. */
-function wheelOf(picker: DOMWrapper<Element>): Element {
-  // Earlier tests may leave their discs mounted, so the newest docked disc is the last one.
-  return picker.find('svg.mw').exists() ? picker.get('svg.mw').element : [...document.querySelectorAll('svg.mw.is-docked')].at(-1)!
+function wheelOf(picker: DOMWrapper<Element>, side: 0 | 1): Element {
+  // Each side docks its own disc. Earlier tests may leave theirs mounted, so the newest one of the side is the last.
+  const name = side === 0 ? '開始' : '結束'
+  return picker.find('svg.mw').exists() ? picker.get('svg.mw').element : [...document.querySelectorAll(`svg.mw.is-docked[aria-label^="${name}"]`)].at(-1)!
 }
 
 /** Sets one part of one side of the form's picker, as a user does: a typed year, then the wheel or a ruler by keyboard. */
@@ -530,7 +530,7 @@ async function setPart(side: 0 | 1, part: (typeof PART_ORDER)[number], text: num
   const value = Number(text)
   await openTimeTab()
   const picker = inspector().findAll('.vdr__side')[side]
-  // Both sides show, one above the other; the side in use keeps the docked wheel.
+  // Both sides show, one above the other, each with its own docked wheel.
   await picker.trigger('pointerdown')
   if (part === 'year') {
     const year = picker.get('input')
@@ -539,7 +539,7 @@ async function setPart(side: 0 | 1, part: (typeof PART_ORDER)[number], text: num
   } else if (part === 'month') {
     // A month beyond the visible five-back, six-forward window is reached in two clicks.
     for (let guard = 0; guard < 3; guard++) {
-      const wheel = wheelOf(picker)
+      const wheel = wheelOf(picker, side)
       const current = Number(wheel.querySelector('[aria-checked="true"]')!.getAttribute('aria-label')!.replace('月', '')) - 1
       const d = stepsBetween(current, value - 1, monthCount)
       if (d === 0) break
@@ -832,7 +832,7 @@ describe('TimelineView scales, views and lanes', () => {
     expect(createEvent).not.toHaveBeenCalled()
   })
 
-  it('opens a point at the clicked unit on a lane', async () => {
+  it('opens an event of the clicked unit on a lane, ending where it starts', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1')]
     const { wrapper } = await mountView()
     stubTracks()
@@ -841,9 +841,26 @@ describe('TimelineView scales, views and lanes', () => {
     await fire(track, 'pointerup', 240)
     await flushPromises()
     expect(inspector().find('.tef__mode').text()).toContain('新增事件')
-    expect(inspector().find('.tef__when dd').text()).toBe('Y416')
+    expect(inspector().find('.tef__when dd').text()).toContain('Y416')
     await openTimeTab()
-    expect(inspector().find('.vdr__side input').element).toHaveProperty('value', '416')
+    const sides = inspector().findAll('.vdr__side input')
+    expect(sides.map((input) => (input.element as HTMLInputElement).value)).toEqual(['416', '416'])
+  })
+
+  it('makes a click at the hour scale last that hour, since an hour end is an instant', async () => {
+    events = [ev('a', 'A', day(415, 1), 'l1')]
+    const { wrapper } = await mountView()
+    await wrapper.findAll('.tlv__scale-btn').find((b) => b.text().startsWith('時'))!.trigger('click')
+    await flushPromises()
+    stubTracks()
+    const track = wrapper.find('[data-lane-key="l1"]')
+    await fire(track, 'pointerdown', 240)
+    await fire(track, 'pointerup', 240)
+    await flushPromises()
+    const [start, end] = inspector().findAll('.tef__when dd').map((dd) => dd.text())
+    const hour = (text: string) => Number(text.match(/(\d\d):00$/)![1])
+    expect(end).not.toBe(start)
+    expect(hour(end!)).toBe((hour(start!) + 1) % 24)
   })
 
   it('shows a ghost while dragging and creates a range from the snapped span', async () => {
@@ -1078,20 +1095,7 @@ describe('TimelineView scales, views and lanes', () => {
     expect(inspector().findAll('.tef button').some((b) => b.text().includes('刪除'))).toBe(false)
   })
 
-  it('opens the event location in the database for the project or the group', async () => {
-    events = [{ ...ev('a', 'A', day(415, 1), 'l1'), event: { ...ev('a', 'A', day(415, 1), 'l1').event, locationEntryId: 'e1' } }]
-    vi.mocked(listEntries).mockResolvedValue([{ id: 'e1', typeId: 't-place', name: '灰港' } as Awaited<ReturnType<typeof listEntries>>[number]])
-    const project = await mountView('project')
-    await project.wrapper.find('.tlv__ev').trigger('click')
-    expect(inspector().find('.tef__goto a').attributes('href')).toBe('/db/t-place/e1')
-    expect(inspector().find('.tef__goto a').text()).toContain('前往事件地點條目')
-    project.wrapper.unmount()
-    const group = await mountView('group')
-    await group.wrapper.find('.tlv__ev').trigger('click')
-    expect(inspector().find('.tef__goto a').attributes('href')).toBe('/group/db/t-place/e1')
-  })
-
-  it('hides the database link when the event has no location entry', async () => {
+  it('links no place entry from the panel: a place is an ordinary entry field', async () => {
     events = [ev('a', 'A', day(415, 1), 'l1')]
     const { wrapper } = await mountView()
     await wrapper.find('.tlv__ev').trigger('click')

@@ -1,5 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EffectiveRuleset } from '@/api/calendar'
 import TimelineEventForm from './TimelineEventForm.vue'
@@ -115,15 +115,13 @@ describe('TimelineEventForm', () => {
   })
 
 
-  it('opens the event entry from a button pinned under the tabs, the place entry below it', async () => {
-    const wrapper = mountForm('edit', emptyDraft(), '/db/character/e1', { place: { name: '灰港', path: '/db/t-place/e1' } })
+  it('opens the event entry, which holds its other fields, from a button pinned under the tabs', async () => {
+    const wrapper = mountForm('edit', emptyDraft(), '/db/character/e1')
     const goto = wrapper.get('.tef__goto')
     expect([...wrapper.element.children].indexOf(goto.element)).toBe(wrapper.element.children.length - 1)
-    const [entry, place] = goto.findAll('.tef__link')
-    expect(entry!.text()).toBe('前往事件條目 Go to event entry')
-    expect(place!.text()).toBe('前往事件地點條目 Go to event place entry')
-    expect(place!.attributes('title')).toBe('灰港')
-    await entry!.trigger('click')
+    const links = goto.findAll('.tef__link')
+    expect(links.map((l) => l.text())).toEqual(['前往事件條目 Go to event entry'])
+    await links[0]!.trigger('click')
     expect(wrapper.emitted('entry')).toHaveLength(1)
   })
 
@@ -344,6 +342,12 @@ describe('TimelineEventForm calendar', () => {
     expect(wrapper.findComponent(VisualDateRange).props('ruleset').id).toBe('moon')
   })
 
+  it('clips far enough out that the name field, set 7px out, keeps its border and 2px focus ring', () => {
+    const reach = Number(formSource.match(/\.tef \{[^}]*margin-inline: -(\d+)px; padding-inline: \1px/)?.[1])
+    const out = Number(formSource.match(/\.tef__name \{[^}]*margin-left: -(\d+)px/)?.[1])
+    expect(reach).toBeGreaterThanOrEqual(out + 2)
+  })
+
   it('keeps the form and every block inside the panel width', () => {
     expect(formSource).toMatch(/\.tef \{[^}]*overflow-x: hidden/)
     expect(formSource).toMatch(/\.tef \{[^}]*min-width: 0/)
@@ -389,7 +393,7 @@ describe('TimelineEventForm panel layout', () => {
   }
 
   /** The half disc docked to the panel. Teleported, so it is looked up on the page root. */
-  const docked = () => document.querySelector('svg.mw.is-docked') as SVGSVGElement
+  const docked = () => document.querySelector('svg.mw.is-docked[aria-label^="開始"]') as SVGSVGElement
 
   /** Clicks the disc's slice `offset` steps from the 9 o'clock position, as MonthWheel's own tests do. */
   function clickDial(svg: SVGSVGElement, offset: number, slices = 12) {
@@ -411,9 +415,9 @@ describe('TimelineEventForm panel layout', () => {
     expect(document.querySelectorAll('svg.mw.is-docked')).toHaveLength(0)
   })
 
-  it.each(modes)('docks one half disc to the panel and draws no inline wheel in %s mode', async (mode) => {
+  it.each(modes)('docks a half disc for each side to the panel and draws no inline wheel in %s mode', async (mode) => {
     const wrapper = await mountPanel(mode)
-    expect(document.querySelectorAll('svg.mw.is-docked')).toHaveLength(1)
+    expect(document.querySelectorAll('svg.mw.is-docked')).toHaveLength(2)
     expect(wrapper.find('svg.mw').exists()).toBe(false)
   })
 
@@ -437,5 +441,46 @@ describe('TimelineEventForm panel layout', () => {
     expect(draft.start.month).toBe(1)
     await openTab(wrapper, '資料')
     expect(wrapper.findAll('[role="tab"]')[0].attributes('aria-selected')).toBe('true')
+  })
+})
+
+describe('TimelineEventForm summary design', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    useCalendarStore().rulesets = [gregorian, moon]
+    localStorage.setItem('timelinePanelDesignV1', 'summary')
+  })
+
+  afterEach(() => {
+    localStorage.removeItem('timelinePanelDesignV1')
+  })
+
+  it('has a Summary and a Links tab, and edits the time on the summary', async () => {
+    const wrapper = mountForm('edit', emptyDraft())
+    await flushPromises()
+    expect(wrapper.findAll('[role="tab"]').map((t) => t.text())).toEqual(['摘要 Summary', '連結 Links'])
+    expect(wrapper.find('.tef__name').exists()).toBe(true)
+    expect(wrapper.findAll('.vdr__side')).toHaveLength(2)
+  })
+
+  it('pins the time above the scroller: how long it lasts on the line, its dates under the ends', async () => {
+    const draft = emptyDraft()
+    draft.start = { year: 312, month: 3, day: 5, hour: null }
+    draft.end = { year: 314, month: 5, day: 9, hour: null }
+    const wrapper = mountForm('edit', draft)
+    await flushPromises()
+    const block = wrapper.get('.tef__span')
+    expect(block.element.tagName).toBe('DIV')
+    expect(block.element.closest('.tef__scroll')).toBeNull()
+    expect(block.get('.tef__span-line').text()).toContain('經過 2 年 2 個月 5 日')
+    expect(block.findAll('.tef__date')).toHaveLength(2)
+    // The editor is always open under it; the line between the two ends is a plain rule.
+    expect(wrapper.findAll('.vdr__side')).toHaveLength(2)
+    expect(wrapper.find('.vdr .tef__elapsed').exists()).toBe(false)
+    expect(wrapper.find('.tef__split').exists()).toBe(true)
+    draft.end = { year: null, month: null, day: null, hour: null }
+    await wrapper.setProps({ draft: { ...draft } })
+    expect(wrapper.find('.tef__span-line').exists()).toBe(false)
+    expect(wrapper.get('.tef__span-note').text()).toContain('時間點')
   })
 })

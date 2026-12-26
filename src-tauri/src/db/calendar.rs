@@ -13,6 +13,8 @@ use super::types::clean_name;
 
 pub const GREGORIAN_ID: &str = "gregorian";
 const GREGORIAN_NAME: &str = "公曆 Gregorian";
+/// The interface shows the built-in calendar as either of these, by language, so no other calendar may take them.
+const GREGORIAN_SHOWN: [&str; 2] = ["公曆", "Gregorian"];
 const MAX_MONTHS: usize = 99;
 /// Matches the CHECK bounds in the migration.
 const MAX_UNITS: i64 = 999;
@@ -454,6 +456,11 @@ fn ensure_name_free(conn: &Connection, name: &str, except: Option<&str>) -> Resu
     if group_available(conn)? {
         taken.extend(names_in(conn, "grp")?);
     }
+    // A calendar named so before the names were reserved keeps its name through later edits; no other may take it.
+    let keeps = except.is_some_and(|id| taken.iter().any(|(own, own_name)| own == id && own_name == name));
+    if !keeps {
+        taken.extend(GREGORIAN_SHOWN.iter().map(|shown| (GREGORIAN_ID.to_string(), shown.to_string())));
+    }
     let clash = taken
         .iter()
         .any(|(id, taken_name)| taken_name == name && Some(id.as_str()) != except);
@@ -690,6 +697,19 @@ mod tests {
         invalid(delete_ruleset(&conn, GREGORIAN_ID));
         invalid(reorder_rulesets(&conn, &[GREGORIAN_ID.to_string()]));
         invalid(create_ruleset(&conn, &input("公曆 Gregorian", vec![month("a", 1)])));
+        invalid(create_ruleset(&conn, &input("公曆", vec![month("a", 1)])));
+        invalid(create_ruleset(&conn, &input("Gregorian", vec![month("a", 1)])));
+    }
+
+    #[test]
+    fn a_calendar_already_named_like_gregorian_keeps_its_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_group(&dir.path().join("g.db"), "G").unwrap();
+        let old = create_ruleset(&conn, &input("Old", vec![month("a", 1)])).unwrap().id;
+        conn.execute("UPDATE calendar_rulesets SET name = '公曆' WHERE id = ?1", [&old]).unwrap();
+        update_ruleset(&conn, &old, &input("公曆", vec![month("a", 2)])).unwrap();
+        let other = create_ruleset(&conn, &input("Other", vec![month("a", 1)])).unwrap().id;
+        invalid(update_ruleset(&conn, &other, &input("Gregorian", vec![month("a", 1)])));
     }
 
     #[test]
@@ -873,8 +893,8 @@ mod tests {
     #[test]
     fn tables_arrive_on_both_files_and_keep_data() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(GROUP_MIGRATIONS.len(), 15);
-        assert_eq!(PROJECT_MIGRATIONS.len(), 23);
+        assert_eq!(GROUP_MIGRATIONS.len(), 16);
+        assert_eq!(PROJECT_MIGRATIONS.len(), 24);
         let group_path = dir.path().join("g.db");
         let g = create_group(&group_path, "G").unwrap();
         drop(create_ruleset(&g, &input("Old", vec![month("a", 1)])).unwrap());
@@ -884,7 +904,7 @@ mod tests {
         let g = crate::db::open::open_group(&group_path).unwrap();
         assert_eq!(list_rulesets(&g, Origin::Group).unwrap().len(), 1);
         let version: i64 = g.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 15);
+        assert_eq!(version, 16);
         let p = create_project(&dir.path().join("p.db"), "P", None).unwrap();
         p.execute_batch("CREATE TABLE entry_alias_additions (id TEXT PRIMARY KEY NOT NULL, group_entry_id TEXT NOT NULL, text TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0, key TEXT) STRICT;")
             .unwrap();
@@ -894,7 +914,7 @@ mod tests {
         let (p, _) = open_project(&dir.path().join("p.db")).unwrap();
         assert_eq!(list_rulesets(&p, Origin::Project).unwrap().len(), 1);
         let version: i64 = p.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 23);
+        assert_eq!(version, 24);
     }
 
     #[test]

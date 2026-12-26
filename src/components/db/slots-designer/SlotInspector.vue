@@ -6,7 +6,7 @@ import { useLabel } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
 import InfoTip from '@/components/InfoTip.vue'
 import SlotOptionsEditor from '@/components/db/slots-designer/SlotOptionsEditor.vue'
-import { isTimelineRow, lockedRelationFields, type DraftPatch, type DraftRow } from './useSlotsDraft'
+import { isTimelineRow, type DraftPatch, type DraftRow } from './useSlotsDraft'
 
 const props = defineProps<{
   row: DraftRow | null
@@ -46,7 +46,6 @@ const confirming = ref(false)
 const timeLocked = computed(() => props.row !== null && isTimelineRow(props.row))
 const locked = computed(() => props.disabled || timeLocked.value)
 const kindLocked = computed(() => props.row?.id != null || props.row?.system === true)
-const relationLocks = computed(() => lockedRelationFields(props.row?.systemKey ?? null))
 
 watch(
   () => props.row?.key,
@@ -148,7 +147,6 @@ function onKind(event: Event) {
         :options="row.options"
         :type-choices="typeChoices"
         :disabled="locked"
-        :locked-fields="relationLocks"
         @update:options="(options) => emit('update', { options })"
       />
 
