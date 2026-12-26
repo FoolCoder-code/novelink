@@ -8,6 +8,7 @@ import LaneMark from '@/components/timeline/LaneMark.vue'
 import MarqueeText from '@/components/MarqueeText.vue'
 import TimelineGuides from '@/components/timeline/TimelineGuides.vue'
 import TimelineLinkLayer from '@/components/timeline/TimelineLinkLayer.vue'
+import TimelineLinkDots from '@/components/timeline/TimelineLinkDots.vue'
 import TimelineOrigin from '@/components/timeline/TimelineOrigin.vue'
 import type { LaneNeighbors } from '@/timeline/neighbors'
 import { labelNow, useLabel } from '@/i18n/label'
@@ -1152,6 +1153,12 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
         </Transition>
       </div>
       <TimelineLinkLayer :links="links.links" :dragging-id="drag?.moved ? drag.eventId : null" :focus-id="linkFocus ? selectedId : null" />
+      <TimelineLinkDots
+        :events="events"
+        :hover-id="hovered?.item.event.event.id ?? null"
+        :selected-id="selectedId"
+        :disabled="!!draft || gestureActive || !!drag?.moved"
+      />
     </div>
     <div v-else-if="calendarName" key="folded" class="tlv__folded-block">
       <button
