@@ -104,8 +104,8 @@ function anchorsOf(id: string, slide = props.slides[id] ?? 0): Record<EventSide,
   if (!root || !chip || !view) return null
   const base = root.getBoundingClientRect()
   const bounds = view.getBoundingClientRect()
-  // The core holds the event's time: the chip itself, or a card's rail.
-  const r = (chip.querySelector('.tlv__rail') ?? chip).getBoundingClientRect()
+  // The event's sides: its core, or its whole card, where its links join.
+  const r = chip.getBoundingClientRect()
   if (r.right < bounds.left || r.left > bounds.right) return null
   const y = (r.top + r.bottom) / 2 - base.top
   const centre = (r.left + r.right) / 2 - base.left

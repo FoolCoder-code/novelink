@@ -125,14 +125,14 @@ describe('TimelineLinkLayer', () => {
     expect(wrapper.findAll('.tll__link').map((p) => p.attributes('d'))).toEqual(['M 100 30 C 150 30, 150 130, 200 130'])
   })
 
-  it('joins a card at its rail, which holds the time', async () => {
+  it('joins a card at the middle of its sides, not at the rail along its bottom', async () => {
     const card = chip('a', '150,20,260,40')
     const rail = document.createElement('span')
     rail.className = 'tlv__rail'
     rail.setAttribute('data-box', '150,36,170,40')
     card.append(rail)
     const wrapper = await mountLayer([link], null, [card, chip('b', '300,120,360,140')])
-    expect(wrapper.find('.tll__link').attributes('d')).toMatch(/^M 70 38 /)
+    expect(wrapper.find('.tll__link').attributes('d')).toMatch(/^M 160 30 /)
   })
 
   it('ends a link on the dot of an event whose dots have slid out', async () => {

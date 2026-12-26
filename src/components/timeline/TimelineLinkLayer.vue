@@ -51,8 +51,8 @@ function refresh() {
   const anchor = (id: string, side: EventSide): LinkAnchor | null => {
     const el = elementOf(id)
     if (!el) return null
-    // Links join the core, the part that holds the event's time: the chip itself, or a card's rail.
-    const r = (el.querySelector('.tlv__rail, .tlv__beam') ?? el).getBoundingClientRect()
+    // Links join the middle of the event's sides: its core, a card (not the rail along its bottom), or a group's beam.
+    const r = (el.querySelector('.tlv__beam') ?? el).getBoundingClientRect()
     const out = DOT_OUT_PX * (props.slides?.[id] ?? 0)
     const x = (side === 'end' ? r.right + out : r.left - out) - bounds.left
     if (x < 0 || x > bounds.width) return null
