@@ -40,15 +40,15 @@ afterEach(() => {
 })
 
 /** Mounts the dots in a scroll area holding a viewport and chips, as the timeline does. */
-async function mountDots(props: Partial<{ hoverId: string | null; selectedId: string | null; disabled: boolean }> = {}) {
-  const wrapper = mount(TimelineLinkDots, { props: { events, hoverId: null, selectedId: null, disabled: false } })
+async function mountDots(props: Partial<{ hoverId: string | null; disabled: boolean; slides: Record<string, number> }> = {}) {
+  const wrapper = mount(TimelineLinkDots, { props: { events, hoverId: null, disabled: false, slides: {} } })
   const host = wrapper.element.parentElement as HTMLElement
   const viewport = document.createElement('div')
   viewport.className = 'tlv__viewport'
   viewport.setAttribute('data-box', '0,0,500,300')
   chips = { a: chip('a', '100,10,200,38'), b: chip('b', '300,60,360,88'), short: chip('short', '250,10,254,38'), g: chip('g', '400,10,450,38') }
   host.append(viewport, ...Object.values(chips))
-  await wrapper.setProps({ hoverId: null, selectedId: null, disabled: false, ...props })
+  await wrapper.setProps({ hoverId: null, disabled: false, slides: props.hoverId ? { [props.hoverId]: 1 } : {}, ...props })
   await flushPromises()
   return wrapper
 }
@@ -57,56 +57,120 @@ const dotsOf = (wrapper: Awaited<ReturnType<typeof mountDots>>) =>
   wrapper.findAll('.tld__dot').map((dot) => [dot.attributes('data-side'), dot.attributes('style')])
 
 describe('TimelineLinkDots', () => {
-  it('puts a dot under each end of the hovered event core', async () => {
+  it('asks for the hovered event dots to come out, and puts them past the middle of its sides', async () => {
     const wrapper = await mountDots({ hoverId: 'a' })
+    expect(wrapper.emitted('out')?.at(-1)).toEqual([['a']])
     expect(dotsOf(wrapper)).toEqual([
-      ['start', 'left: 100px; top: 43px;'],
-      ['end', 'left: 200px; top: 43px;'],
+      ['start', 'left: 86px; top: 24px; opacity: 1;'],
+      ['end', 'left: 214px; top: 24px; opacity: 1;'],
     ])
   })
 
-  it('keeps the two dots of a short core apart', async () => {
-    const wrapper = await mountDots({ hoverId: 'short' })
+  it('draws the dots part way out, fading in, while they slide', async () => {
+    const wrapper = await mountDots({ hoverId: 'a', slides: { a: 0.5 } })
     expect(dotsOf(wrapper)).toEqual([
-      ['start', 'left: 246px; top: 43px;'],
-      ['end', 'left: 258px; top: 43px;'],
+      ['start', 'left: 93px; top: 24px; opacity: 0.75;'],
+      ['end', 'left: 207px; top: 24px; opacity: 0.75;'],
     ])
   })
 
-  it('shows the selected event dots when nothing is hovered', async () => {
-    const wrapper = await mountDots({ selectedId: 'b' })
-    expect(dotsOf(wrapper).map(([side]) => side)).toEqual(['start', 'end'])
+  it('asks for no dots on a group event, or while another gesture runs', async () => {
+    expect((await mountDots({ hoverId: 'g', slides: {} })).emitted('out')?.at(-1)).toEqual([[]])
+    expect((await mountDots({ hoverId: 'a', disabled: true, slides: {} })).emitted('out')?.at(-1)).toEqual([[]])
   })
 
-  it('shows no dots on a group event, or while another gesture runs', async () => {
-    expect((await mountDots({ hoverId: 'g' })).findAll('.tld__dot')).toHaveLength(0)
-    expect((await mountDots({ hoverId: 'a', disabled: true })).findAll('.tld__dot')).toHaveLength(0)
-  })
-
-  it('links the dragged side to the nearer side of the event it is dropped on', async () => {
-    const wrapper = await mountDots({ hoverId: 'a' })
-    const store = useEventLinksStore()
-    const create = vi.spyOn(store, 'create').mockResolvedValue(true)
-    document.elementFromPoint = vi.fn(() => chips.b)
-    await wrapper.find('.tld__dot[data-side="end"]').trigger('pointerdown', { button: 0, clientX: 200, clientY: 43 })
-    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 310, clientY: 70 }))
+  /** Presses the hovered event's dot and moves the pointer, with the near event's dots out as the timeline puts them. */
+  async function dragTo(wrapper: Awaited<ReturnType<typeof mountDots>>, side: 'start' | 'end', x: number, y: number) {
+    await wrapper.find(`.tld__dot[data-event="a"][data-side="${side}"]`).trigger('pointerdown', { button: 0, clientX: side === 'end' ? 214 : 86, clientY: 24 })
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: x, clientY: y }))
     await flushPromises()
-    expect(wrapper.find('.tld__drop').text()).toContain('結束 → 開始')
-    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 310, clientY: 70 }))
+    await wrapper.setProps({ slides: { a: 1, b: 1 } })
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: x, clientY: y }))
+    await flushPromises()
+  }
+
+  it('puts out the dots of the event nearest the pointer while dragging', async () => {
+    const wrapper = await mountDots({ hoverId: 'a' })
+    await dragTo(wrapper, 'end', 330, 110)
+    expect(wrapper.emitted('out')?.at(-1)).toEqual([['a', 'b']])
+    expect(wrapper.find('.tld__drop').exists()).toBe(false)
+  })
+
+  it('links the dragged side to the side whose dot it is released on', async () => {
+    const wrapper = await mountDots({ hoverId: 'a' })
+    const create = vi.spyOn(useEventLinksStore(), 'create').mockResolvedValue(true)
+    // b's start dot: 14px left of its core, at its middle.
+    await dragTo(wrapper, 'end', 287, 75)
+    expect(wrapper.find('.tld__drop').text()).toContain('連結：結束 → 開始')
+    expect(wrapper.find('.tld__line').classes()).toContain('tld__line--set')
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 287, clientY: 75 }))
     await flushPromises()
     expect(create).toHaveBeenCalledWith('a', 'end', 'b', 'start')
     expect(wrapper.find('.tld__line').exists()).toBe(false)
   })
 
-  it('cancels the drag on Escape without linking', async () => {
+  it('unlinks two sides that are already linked, and says so before the release', async () => {
+    const wrapper = await mountDots({ hoverId: 'a' })
+    const store = useEventLinksStore()
+    store.links = [{ id: 'l1', aEntryId: 'b', aSide: 'start', bEntryId: 'a', bSide: 'end' }]
+    const create = vi.spyOn(store, 'create').mockResolvedValue(true)
+    const remove = vi.spyOn(store, 'remove').mockResolvedValue(true)
+    await dragTo(wrapper, 'end', 287, 75)
+    expect(wrapper.find('.tld__drop').text()).toContain('取消連結')
+    expect(wrapper.find('.tld').classes()).toContain('tld--remove')
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 287, clientY: 75 }))
+    await flushPromises()
+    expect(remove).toHaveBeenCalledWith('l1')
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('does nothing when released away from a dot, or after Escape', async () => {
     const wrapper = await mountDots({ hoverId: 'a' })
     const create = vi.spyOn(useEventLinksStore(), 'create').mockResolvedValue(true)
-    document.elementFromPoint = vi.fn(() => chips.b)
-    await wrapper.find('.tld__dot[data-side="start"]').trigger('pointerdown', { button: 0, clientX: 100, clientY: 43 })
-    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 350, clientY: 70 }))
+    await dragTo(wrapper, 'end', 330, 110)
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 330, clientY: 110 }))
+    await flushPromises()
+    await dragTo(wrapper, 'start', 287, 75)
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
-    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 350, clientY: 70 }))
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 287, clientY: 75 }))
     await flushPromises()
     expect(create).not.toHaveBeenCalled()
+  })
+
+  it('keeps the dot of the event already out when a neighbour lies under it', async () => {
+    const wrapper = await mountDots({ hoverId: 'a' })
+    const create = vi.spyOn(useEventLinksStore(), 'create').mockResolvedValue(true)
+    // A neighbour right after b, under b's end dot (14px past b's end, at 374).
+    chips.short!.setAttribute('data-box', '368,60,420,88')
+    await dragTo(wrapper, 'end', 330, 100)
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 374, clientY: 74 }))
+    await flushPromises()
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 374, clientY: 74 }))
+    await flushPromises()
+    expect(create).toHaveBeenCalledWith('a', 'end', 'b', 'end')
+  })
+
+  it('slides the source dots back after a release away from them', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const wrapper = await mountDots({ hoverId: 'a' })
+    await dragTo(wrapper, 'end', 330, 110)
+    await wrapper.setProps({ hoverId: null })
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 330, clientY: 110 }))
+    await flushPromises()
+    expect(wrapper.emitted('out')?.at(-1)).toEqual([['a']])
+    vi.advanceTimersByTime(300)
+    await flushPromises()
+    expect(wrapper.emitted('out')?.at(-1)).toEqual([[]])
+    vi.useRealTimers()
+  })
+
+  it('names the link a release would remove, so the timeline can hide it meanwhile', async () => {
+    const wrapper = await mountDots({ hoverId: 'a' })
+    useEventLinksStore().links = [{ id: 'l1', aEntryId: 'b', aSide: 'start', bEntryId: 'a', bSide: 'end' }]
+    await dragTo(wrapper, 'end', 287, 75)
+    expect(wrapper.emitted('removing')?.at(-1)).toEqual(['l1'])
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(wrapper.emitted('removing')?.at(-1)).toEqual([null])
   })
 })

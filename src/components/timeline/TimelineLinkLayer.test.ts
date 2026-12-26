@@ -54,21 +54,67 @@ async function mountLayer(links: EventLink[], draggingId: string | null = null, 
 }
 
 describe('TimelineLinkLayer', () => {
-  it('leaves the end of one event downward and enters the start of the other from above', async () => {
+  it('joins the end of one event at the middle of its right side and the start of the other at its left', async () => {
     const wrapper = await mountLayer([link], null, [chip('a', '150,20,200,40'), chip('b', '300,120,360,140')])
     expect(wrapper.findAll('.tll__link').map((p) => p.attributes('d'))).toEqual([
-      'M 100 40 C 100 80, 200 80, 200 120',
+      'M 100 30 C 150 30, 150 130, 200 130',
     ])
   })
 
-  it('joins the core, not the name in its tag', async () => {
+  it('joins the core, not the name in its tag, and turns in the room before the name', async () => {
     const point = chip('a', '150,20,170,40')
     const tag = document.createElement('span')
     tag.className = 'tlv__tag'
     tag.setAttribute('data-box', '174,23,240,37')
     point.append(tag)
     const wrapper = await mountLayer([link], null, [point, chip('b', '300,120,360,140')])
-    expect(wrapper.find('.tll__link').attributes('d')).toMatch(/^M 70 40 /)
+    expect(wrapper.find('.tll__link').attributes('d')).toMatch(/^M 70 30 H 77 Q 84 30, 84 37 /)
+  })
+
+  it('runs under the name instead of turning before it when told so', async () => {
+    const point = chip('a', '150,20,170,40')
+    const tag = document.createElement('span')
+    tag.className = 'tlv__tag'
+    point.append(tag)
+    const wrapper = await mountLayer([link], null, [point, chip('b', '300,120,360,140')])
+    await wrapper.setProps({ turnAtName: false })
+    await flushPromises()
+    expect(wrapper.find('.tll__link').attributes('d')).toMatch(/^M 70 30 C /)
+  })
+
+  it('draws a link previewed in the Links tab as a ghost, under a name it has no room before', async () => {
+    const a = chip('a', '150,20,170,40')
+    const tag = document.createElement('span')
+    tag.className = 'tlv__tag'
+    a.append(tag)
+    const wrapper = await mountLayer([], null, [a, chip('b', '300,120,360,140')])
+    await wrapper.setProps({ ghost: { aEntryId: 'a', aSide: 'end', bEntryId: 'b', bSide: 'start' } })
+    await flushPromises()
+    const ghost = wrapper.get('.tll__link--ghost')
+    expect(ghost.attributes('d')).toMatch(/^M 70 30 C /)
+  })
+
+  it('leaves out the link a drag would remove', async () => {
+    const wrapper = await mountLayer([link], null, [chip('a', '150,20,200,40'), chip('b', '300,120,360,140')])
+    await wrapper.setProps({ hideId: 'l1' })
+    await flushPromises()
+    expect(wrapper.findAll('.tll__link')).toHaveLength(0)
+  })
+
+  it('cuts names out of raised links when links run under names', async () => {
+    const a = chip('a', '150,20,170,40')
+    const tag = document.createElement('span')
+    tag.className = 'tlv__tag'
+    tag.setAttribute('data-box', '174,23,240,37')
+    a.append(tag)
+    const wrapper = await mountLayer([link], null, [a, chip('b', '300,120,360,140')])
+    await wrapper.setProps({ focusId: 'a' })
+    await flushPromises()
+    expect(wrapper.find('mask').exists()).toBe(false)
+    await wrapper.setProps({ turnAtName: false })
+    await flushPromises()
+    expect(wrapper.findAll('.tll__mask-cut').map((r) => [r.attributes('x'), r.attributes('width')])).toEqual([['174', '66']])
+    expect(wrapper.find('g').attributes('mask')).toMatch(/^url\(#tll-names-/)
   })
 
   it('raises the selected event links over the events and draws them last', async () => {
@@ -88,17 +134,24 @@ describe('TimelineLinkLayer', () => {
     group.dataset.eventIds = 'b c'
     group.setAttribute('data-box', '300,120,330,140')
     const wrapper = await mountLayer([link, { id: 'l2', aEntryId: 'b', aSide: 'end', bEntryId: 'c', bSide: 'start' }], null, [chip('a', '150,20,200,40'), group])
-    expect(wrapper.findAll('.tll__link').map((p) => p.attributes('d'))).toEqual(['M 100 40 C 100 80, 200 80, 200 120'])
+    expect(wrapper.findAll('.tll__link').map((p) => p.attributes('d'))).toEqual(['M 100 30 C 150 30, 150 130, 200 130'])
   })
 
-  it('joins a card at its rail, which holds the time', async () => {
+  it('joins a card at the middle of its sides, not at the rail along its bottom', async () => {
     const card = chip('a', '150,20,260,40')
     const rail = document.createElement('span')
     rail.className = 'tlv__rail'
     rail.setAttribute('data-box', '150,36,170,40')
     card.append(rail)
     const wrapper = await mountLayer([link], null, [card, chip('b', '300,120,360,140')])
-    expect(wrapper.find('.tll__link').attributes('d')).toMatch(/^M 70 40 /)
+    expect(wrapper.find('.tll__link').attributes('d')).toMatch(/^M 160 30 /)
+  })
+
+  it('ends a link on the dot of an event whose dots have slid out', async () => {
+    const wrapper = await mountLayer([link], null, [chip('a', '150,20,200,40'), chip('b', '300,120,360,140')])
+    await wrapper.setProps({ slides: { a: 1, b: 0.5 } })
+    await flushPromises()
+    expect(wrapper.find('.tll__link').attributes('d')).toMatch(/^M 114 30 .* 193 130$/)
   })
 
   it('sizes itself to the viewport so nothing draws outside it', async () => {
@@ -106,9 +159,16 @@ describe('TimelineLinkLayer', () => {
     expect(wrapper.element.style.width).toBe('400px')
   })
 
-  it('hides a link while either event is off screen', async () => {
+  it('runs a link off the edge of the view toward an event outside it', async () => {
     const wrapper = await mountLayer([link], null, [chip('a', '150,20,200,40'), chip('b', '600,120,660,140')])
-    expect(wrapper.findAll('.tll__link')).toHaveLength(0)
+    expect(wrapper.find('.tll__link').attributes('d')).toMatch(/^M 100 30 .* 500 130$/)
+  })
+
+  it('previews a link whose own side is outside the view', async () => {
+    const wrapper = await mountLayer([], null, [chip('a', '60,20,200,40'), chip('b', '300,120,360,140')])
+    await wrapper.setProps({ ghost: { aEntryId: 'a', aSide: 'start', bEntryId: 'b', bSide: 'end' } })
+    await flushPromises()
+    expect(wrapper.get('.tll__link--ghost').attributes('d')).toMatch(/^M -40 30 /)
   })
 
   it('hides a link when an event is filtered out of the view', async () => {
@@ -122,16 +182,18 @@ describe('TimelineLinkLayer', () => {
     ghost.setAttribute('data-box', '250,220,310,240')
     const wrapper = await mountLayer([link], 'b', [chip('a', '150,20,200,40'), chip('b', '300,120,360,140'), ghost])
     expect(wrapper.findAll('.tll__link').map((p) => p.attributes('d'))).toEqual([
-      'M 100 40 C 100 130, 150 130, 150 220',
+      'M 100 30 C 200 30, 50 230, 150 230',
     ])
   })
 
   it('redraws when a chip moves', async () => {
     const wrapper = await mountLayer([link], null, [chip('a', '150,20,200,40'), chip('b', '300,120,360,140')])
     const moved = host.querySelector<HTMLElement>('[data-event-id="b"]')!
-    moved.setAttribute('data-box', '600,120,660,140')
-    moved.setAttribute('style', 'left: 500px')
+    const before = wrapper.find('.tll__link').attributes('d')
+    moved.setAttribute('data-box', '320,160,380,180')
+    moved.setAttribute('style', 'left: 220px')
     await flushPromises()
-    expect(wrapper.findAll('.tll__link')).toHaveLength(0)
+    expect(wrapper.find('.tll__link').attributes('d')).not.toBe(before)
+    expect(wrapper.find('.tll__link').attributes('d')).toMatch(/ 220 170$/)
   })
 })

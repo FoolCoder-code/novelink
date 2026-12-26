@@ -18,6 +18,8 @@ export const useEventLinksStore = defineStore('eventLinks', () => {
   const links = ref<EventLink[]>([])
   const moved = ref<string[]>([])
   const blocked = ref<string[]>([])
+  /** A link being considered in the Links tab, drawn on the timeline as a ghost until it is added or dropped. */
+  const preview = ref<Omit<EventLink, 'id'> | null>(null)
   let clearMoved: ReturnType<typeof setTimeout> | undefined
 
   async function load(): Promise<void> {
@@ -79,5 +81,5 @@ export const useEventLinksStore = defineStore('eventLinks', () => {
     clearMoved = setTimeout(() => (moved.value = []), MOVED_MS)
   }
 
-  return { links, moved, blocked, load, create, remove, reportShift, clearBlocked }
+  return { links, moved, blocked, preview, load, create, remove, reportShift, clearBlocked }
 })

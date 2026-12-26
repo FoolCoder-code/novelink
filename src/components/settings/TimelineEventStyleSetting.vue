@@ -3,7 +3,7 @@ import { computed, nextTick, ref } from 'vue'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
 import { useLabel } from '@/i18n/label'
 import InfoTip from '@/components/InfoTip.vue'
-import { CORE_FILLS, CROWDINGS, EVENT_DESIGNS, GROUPINGS, useTimelineLayoutStore, type CoreFill } from '@/stores/timelineLayout'
+import { CORE_FILLS, CROWDINGS, EVENT_DESIGNS, GROUPINGS, LINK_BY_NAMES, useTimelineLayoutStore, type CoreFill, type LinkByName } from '@/stores/timelineLayout'
 import type { Crowding, EventDesign, Grouping } from '@/timeline/layout'
 
 const layout = useTimelineLayoutStore()
@@ -12,6 +12,7 @@ const designs = ref<HTMLElement>()
 const packings = ref<HTMLElement>()
 const merges = ref<HTMLElement>()
 const fills = ref<HTMLElement>()
+const byNames = ref<HTMLElement>()
 /** The card design draws no core box, so the core's fill and tint do nothing there. */
 const cardDesign = computed(() => layout.eventDesign === 'card')
 const cardReason = computed(() => label('名稱卡設計沒有核心框，這兩項不影響它', 'The card design has no core box, so these two do not change it'))
@@ -37,6 +38,12 @@ const fillText = computed<Record<CoreFill, string>>(() => ({
   solid: label('短核心：實心', 'Short core: solid'),
   outline: label('短核心：外框', 'Short core: framed'),
 }))
+
+const byNameText = computed<Record<LinkByName, string>>(() => ({
+  gap: label('連結線：名稱讓開', 'Links: name moves aside'),
+  behind: label('連結線：從名稱下穿過', 'Links: run under the name'),
+}))
+const byNameReason = computed(() => label('名稱卡設計的名稱都在卡片裡，旁邊沒有名稱', 'In the card design every name is in its card, none beside a core'))
 
 const keys: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }
 
@@ -118,6 +125,28 @@ async function onKeydown<T>(e: KeyboardEvent, options: readonly T[], index: numb
           @click="layout.setCoreFill(value)"
           @keydown="onKeydown($event, CORE_FILLS, index, layout.setCoreFill, fills)"
         >{{ fillText[value] }}</button>
+      </div>
+      <div
+        ref="byNames"
+        class="nl-seg"
+        :class="{ 'nl-locked': cardDesign }"
+        role="radiogroup"
+        :aria-label="label('名稱在旁邊時的連結線', 'Links beside a name')"
+        :aria-disabled="cardDesign ? 'true' : undefined"
+        :title="cardDesign ? byNameReason : undefined"
+        :inert="cardDesign"
+      >
+        <button
+          v-for="(value, index) in LINK_BY_NAMES"
+          :key="value"
+          type="button"
+          role="radio"
+          class="nl-seg__item"
+          :aria-checked="layout.linkByName === value"
+          :tabindex="layout.linkByName === value ? 0 : -1"
+          @click="layout.setLinkByName(value)"
+          @keydown="onKeydown($event, LINK_BY_NAMES, index, layout.setLinkByName, byNames)"
+        >{{ byNameText[value] }}</button>
       </div>
       <div class="nl-switch" :class="{ 'nl-locked': cardDesign }" :aria-disabled="cardDesign ? 'true' : undefined">
         <label for="timeline-deep-tint">{{ label('核心加深底色', 'Deeper core tint') }}</label>
