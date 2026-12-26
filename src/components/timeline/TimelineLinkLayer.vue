@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { EventLink, EventSide } from '@/api/timeline'
 import { linkPath, type LinkAnchor } from '@/timeline/linkPath'
+import { TURN_PX } from '@/timeline/linkGeometry'
 
 /** Draws event links over the timeline's rows. Redraws when chips, ghosts or the viewport change. */
 const props = defineProps<{
@@ -45,7 +46,11 @@ function refresh() {
     const r = (el.querySelector('.tlv__rail, .tlv__beam') ?? el).getBoundingClientRect()
     const x = (side === 'end' ? r.right : r.left) - bounds.left
     if (x < 0 || x > bounds.width) return null
-    return { x, top: r.top - before.top, bottom: r.bottom - before.top, side }
+    const top = r.top - before.top
+    const bottom = r.bottom - before.top
+    // A name beside the end: the link turns in the room left before it.
+    const turn = side === 'end' && el.querySelector('.tlv__tag') ? TURN_PX : undefined
+    return { x, y: (top + bottom) / 2, top, bottom, side, turn }
   }
 
   paths.value = props.links.flatMap((link) => {

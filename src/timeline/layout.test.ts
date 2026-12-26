@@ -97,6 +97,14 @@ describe('buildLayout placement', () => {
     expect(range.span).toEqual({ left: range.x, right: range.x + range.width })
   })
 
+  it('reserves the room a link turns in before an outside name, and none for a name inside its core', () => {
+    const style = { design: 'core' as const, crowding: 'stack' as const, grouping: 'off' as const, roomBeforeName: () => 14 }
+    const layout = buildLayout([ev('a', 'ABCD', d(417), 'l1'), ev('b', 'B', d(418), 'l1', d(419))], lanes, 'year', 1, undefined, DEFAULT_ROW_PITCH, GREGORIAN, null, style)
+    const [point, range] = layout.lanes[0].items
+    expect(point).toMatchObject({ inside: false, extent: 10 + 14 + 4 * 7 + 16 })
+    expect(range.extent).toBe(range.width)
+  })
+
   it('counts the name of a range too short to hold it in its footprint', () => {
     const [range] = buildLayout([ev('r', '一個很長很長的名稱', d(416), 'l1', d(416, 1, 2))], lanes, 'month').lanes[0].items
     expect(range.span.right).toBe(range.x + range.width + 4 + 9 * 13 + 16)

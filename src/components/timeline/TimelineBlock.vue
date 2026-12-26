@@ -9,6 +9,7 @@ import MarqueeText from '@/components/MarqueeText.vue'
 import TimelineGuides from '@/components/timeline/TimelineGuides.vue'
 import TimelineLinkLayer from '@/components/timeline/TimelineLinkLayer.vue'
 import TimelineLinkDots from '@/components/timeline/TimelineLinkDots.vue'
+import { nameOffset, TURN_PX } from '@/timeline/linkGeometry'
 import TimelineOrigin from '@/components/timeline/TimelineOrigin.vue'
 import type { LaneNeighbors } from '@/timeline/neighbors'
 import { labelNow, useLabel } from '@/i18n/label'
@@ -119,7 +120,24 @@ const zoom = computed(() => props.zoom)
 const ruleset = computed(() => props.ruleset)
 const scale = computed({ get: () => props.scale, set: (next: Scale) => emit('update:scale', next) })
 /** The layout style, with a group's count text in the reader's languages so its width is measured right. */
-const layoutStyle = computed(() => ({ ...timelineLayout.style, groupText: (n: number) => label(`${n} 個事件`, `${n} events`) }))
+/** Events whose end has a link: a name beside that end leaves the link room to turn. */
+const endLinked = computed(() => {
+  const ids = new Set<string>()
+  for (const l of links.links) {
+    if (l.aSide === 'end') ids.add(l.aEntryId)
+    if (l.bSide === 'end') ids.add(l.bEntryId)
+  }
+  return ids
+})
+const layoutStyle = computed(() => ({
+  ...timelineLayout.style,
+  groupText: (n: number) => label(`${n} 個事件`, `${n} events`),
+  roomBeforeName: (id: string) => (endLinked.value.has(id) ? TURN_PX : 0),
+}))
+/** Where an outside name sits past its core: left to the stylesheet unless a link at that end needs room. */
+function tagX(ids: string[]): string | undefined {
+  return ids.some((id) => endLinked.value.has(id)) ? `${nameOffset(true)}px` : undefined
+}
 const events = computed(() => props.events)
 const lanes = computed(() => props.lanes)
 const hiddenLanes = computed(() => props.hiddenLanes)
@@ -1052,6 +1070,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
                 width: `${chipWidth(item)}px`,
                 paddingLeft: titleInset(item),
                 '--rail': `${drawn(item).width}px`,
+                '--tag-x': tagX([item.event.event.id]),
                 '--extent': `${drawn(item).width + item.extent - item.width}px`,
               }"
               :aria-pressed="item.event.event.id === selectedId"
@@ -1103,7 +1122,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
               type="button"
               class="tlv__group"
               :class="[`tlv__group--${timelineLayout.grouping}`, { 'tlv__group--faded': g.members.every((m) => faded(m.event.id)) }]"
-              :style="{ left: `${g.x}px`, top: `${lane.rowTops[g.row]! + 4}px`, width: `${groupWidth(g)}px` }"
+              :style="{ left: `${g.x}px`, top: `${lane.rowTops[g.row]! + 4}px`, width: `${groupWidth(g)}px`, '--tag-x': tagX(g.members.map((m) => m.event.id)) }"
               :aria-pressed="groupSelected(g)"
               :aria-label="label(`${g.text}，放大顯示`, `${g.text}, zoom in`)"
               :data-group="g.key"
@@ -1332,9 +1351,9 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 /* A name with no room in its core sits in a framed tag 4px past it (TAG_GAP_PX); it is part of the button, so it
    can be clicked and dragged as the event. */
 .tlv__ev--tagged { overflow: visible; }
-.tlv__tag { position: absolute; top: 3px; left: calc(100% + 4px); display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: 22px; padding: 0 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-3); box-shadow: var(--shadow-sm); color: var(--ink); font-size: 12px; line-height: 20px; white-space: nowrap; }
+.tlv__tag { position: absolute; top: 3px; left: calc(100% + var(--tag-x, 4px)); display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: 22px; padding: 0 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-3); box-shadow: var(--shadow-sm); color: var(--ink); font-size: 12px; line-height: 20px; white-space: nowrap; }
 .tlv__tag .tlv__text { overflow: visible; }
-.tlv__ev--point .tlv__tag { left: calc(100% + 3px); }
+.tlv__ev--point .tlv__tag { left: calc(100% + var(--tag-x, 3px)); }
 /* One outline around a selected event, its core and its tag together. */
 /* A selected event with its name beside it: the core and the tag each get the selection outline at their own edge. */
 .tlv__ev--tagged[aria-pressed="true"] .tlv__tag { outline: 2px solid var(--focus-ring); outline-offset: 1px; }

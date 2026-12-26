@@ -47,6 +47,8 @@ export interface LayoutStyle {
   grouping: Grouping
   /** The text a group of `count` events shows, so its width can be measured. */
   groupText?: (count: number) => string
+  /** The room before an outside name, when it is more than TAG_GAP_PX: a link at that end turns in it. */
+  roomBeforeName?: (eventId: string) => number
 }
 export const DEFAULT_STYLE: LayoutStyle = { design: 'core', crowding: 'stack', grouping: 'beam' }
 /** The fewest short events that merge into a group. */
@@ -373,7 +375,8 @@ function layoutLane(
     const x = (start - from) * px
     const width = Math.max(HAIR_PX, (edge - start) * px)
     const text = style.groupText?.(members.length) ?? `${members.length} 個事件`
-    const extent = style.grouping === 'chip' ? Math.max(width, nameWidth(text) + CHIP_PAD_PX) : width + TAG_GAP_PX + nameWidth(text) + TAG_PAD_PX
+    const room = Math.max(TAG_GAP_PX, ...members.map((m) => style.roomBeforeName?.(m.event.id) ?? TAG_GAP_PX))
+    const extent = style.grouping === 'chip' ? Math.max(width, nameWidth(text) + CHIP_PAD_PX) : width + room + nameWidth(text) + TAG_PAD_PX
     const group: PlacedGroup = { key: members[0]!.event.id, members, level: eventLevel(members[0]!, ruleset), x, width, extent, row: 0, text }
     const hours = members.map((m) => occupancyOf(m, ruleset))
     const occupancy = { from: Math.min(...hours.map((o) => o.from)), to: Math.max(...hours.map((o) => o.to)), point: false }
@@ -382,7 +385,10 @@ function layoutLane(
     return group
   })
   const items = ordered.map((event) => {
-    const { x, width, compact, inside, extent } = measure(event, from, px, ruleset, style.design)
+    const measured = measure(event, from, px, ruleset, style.design)
+    const { x, width, compact, inside } = measured
+    const room = inside ? TAG_GAP_PX : (style.roomBeforeName?.(event.event.id) ?? TAG_GAP_PX)
+    const extent = measured.extent + Math.max(0, room - TAG_GAP_PX)
     const span = { left: x, right: x + extent }
     const group = memberOf.get(event.event.id)
     const item = { event, x, width, span, compact, inside, extent, nameHidden: false, group: group?.key ?? null, row: group?.row ?? 0, occupancy: occupancyOf(event, ruleset) }
