@@ -56,8 +56,9 @@ function refresh() {
     // Links join the middle of the event's sides: its core, a card (not the rail along its bottom), or a group's beam.
     const r = (el.querySelector('.tlv__beam') ?? el).getBoundingClientRect()
     const out = DOT_OUT_PX * (props.slides?.[id] ?? 0)
+    // A side outside the view still anchors: the line runs off the edge, where the layer cuts it, so a link (or a
+    // preview) to an event partly or wholly out of sight still shows which way it goes.
     const x = (side === 'end' ? r.right + out : r.left - out) - bounds.left
-    if (x < 0 || x > bounds.width) return null
     const top = r.top - before.top
     const bottom = r.bottom - before.top
     // A name beside the end: the link turns in the room left before it. A ghost has no room made for it unless a real

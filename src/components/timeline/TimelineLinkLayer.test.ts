@@ -159,9 +159,16 @@ describe('TimelineLinkLayer', () => {
     expect(wrapper.element.style.width).toBe('400px')
   })
 
-  it('hides a link while either event is off screen', async () => {
+  it('runs a link off the edge of the view toward an event outside it', async () => {
     const wrapper = await mountLayer([link], null, [chip('a', '150,20,200,40'), chip('b', '600,120,660,140')])
-    expect(wrapper.findAll('.tll__link')).toHaveLength(0)
+    expect(wrapper.find('.tll__link').attributes('d')).toMatch(/^M 100 30 .* 500 130$/)
+  })
+
+  it('previews a link whose own side is outside the view', async () => {
+    const wrapper = await mountLayer([], null, [chip('a', '60,20,200,40'), chip('b', '300,120,360,140')])
+    await wrapper.setProps({ ghost: { aEntryId: 'a', aSide: 'start', bEntryId: 'b', bSide: 'end' } })
+    await flushPromises()
+    expect(wrapper.get('.tll__link--ghost').attributes('d')).toMatch(/^M -40 30 /)
   })
 
   it('hides a link when an event is filtered out of the view', async () => {
@@ -182,9 +189,11 @@ describe('TimelineLinkLayer', () => {
   it('redraws when a chip moves', async () => {
     const wrapper = await mountLayer([link], null, [chip('a', '150,20,200,40'), chip('b', '300,120,360,140')])
     const moved = host.querySelector<HTMLElement>('[data-event-id="b"]')!
-    moved.setAttribute('data-box', '600,120,660,140')
-    moved.setAttribute('style', 'left: 500px')
+    const before = wrapper.find('.tll__link').attributes('d')
+    moved.setAttribute('data-box', '320,160,380,180')
+    moved.setAttribute('style', 'left: 220px')
     await flushPromises()
-    expect(wrapper.findAll('.tll__link')).toHaveLength(0)
+    expect(wrapper.find('.tll__link').attributes('d')).not.toBe(before)
+    expect(wrapper.find('.tll__link').attributes('d')).toMatch(/ 220 170$/)
   })
 })
