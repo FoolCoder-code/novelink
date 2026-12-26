@@ -101,6 +101,13 @@ describe('TimelineLinkLayer', () => {
     expect(wrapper.find('.tll__link').attributes('d')).toMatch(/^M 70 38 /)
   })
 
+  it('ends a link on the dot of an event whose dots have slid out', async () => {
+    const wrapper = await mountLayer([link], null, [chip('a', '150,20,200,40'), chip('b', '300,120,360,140')])
+    await wrapper.setProps({ slides: { a: 1, b: 0.5 } })
+    await flushPromises()
+    expect(wrapper.find('.tll__link').attributes('d')).toMatch(/^M 114 30 .* 193 130$/)
+  })
+
   it('sizes itself to the viewport so nothing draws outside it', async () => {
     const wrapper = await mountLayer([link], null, [chip('a', '150,20,200,40'), chip('b', '300,120,360,140')])
     expect(wrapper.element.style.width).toBe('400px')

@@ -2,7 +2,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { EventLink, EventSide } from '@/api/timeline'
 import { linkPath, type LinkAnchor } from '@/timeline/linkPath'
-import { TURN_PX } from '@/timeline/linkGeometry'
+import { DOT_OUT_PX, TURN_PX } from '@/timeline/linkGeometry'
 
 /** Draws event links over the timeline's rows. Redraws when chips, ghosts or the viewport change. */
 const props = defineProps<{
@@ -11,6 +11,8 @@ const props = defineProps<{
   draggingId: string | null
   /** The selected event, when it has links: its links are drawn over the events and the others fade. */
   focusId?: string | null
+  /** How far each event's link dots have slid out: a link at that event ends on its dot. */
+  slides?: Record<string, number>
 }>()
 
 const svgEl = ref<SVGSVGElement | null>(null)
@@ -44,7 +46,8 @@ function refresh() {
     if (!el) return null
     // Links join the core, the part that holds the event's time: the chip itself, or a card's rail.
     const r = (el.querySelector('.tlv__rail, .tlv__beam') ?? el).getBoundingClientRect()
-    const x = (side === 'end' ? r.right : r.left) - bounds.left
+    const out = DOT_OUT_PX * (props.slides?.[id] ?? 0)
+    const x = (side === 'end' ? r.right + out : r.left - out) - bounds.left
     if (x < 0 || x > bounds.width) return null
     const top = r.top - before.top
     const bottom = r.bottom - before.top
@@ -86,7 +89,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', refresh)
 })
 
-watch(() => [props.links, props.draggingId, props.focusId], refresh, { flush: 'post' })
+watch(() => [props.links, props.draggingId, props.focusId, props.slides], refresh, { flush: 'post' })
 </script>
 
 <template>

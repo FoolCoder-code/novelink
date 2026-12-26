@@ -10,6 +10,7 @@ import TimelineGuides from '@/components/timeline/TimelineGuides.vue'
 import TimelineLinkLayer from '@/components/timeline/TimelineLinkLayer.vue'
 import TimelineLinkDots from '@/components/timeline/TimelineLinkDots.vue'
 import { nameOffset, TURN_PX } from '@/timeline/linkGeometry'
+import { useDotSlide } from '@/timeline/useDotSlide'
 import TimelineOrigin from '@/components/timeline/TimelineOrigin.vue'
 import type { LaneNeighbors } from '@/timeline/neighbors'
 import { labelNow, useLabel } from '@/i18n/label'
@@ -134,9 +135,14 @@ const layoutStyle = computed(() => ({
   groupText: (n: number) => label(`${n} 個事件`, `${n} events`),
   roomBeforeName: (id: string) => (endLinked.value.has(id) ? TURN_PX : 0),
 }))
-/** Where an outside name sits past its core: left to the stylesheet unless a link at that end needs room. */
+/**
+ * Where an outside name sits past its core: left to the stylesheet unless a link at that end needs room, or the
+ * event's dots are sliding out and the name moves with them.
+ */
 function tagX(ids: string[]): string | undefined {
-  return ids.some((id) => endLinked.value.has(id)) ? `${nameOffset(true)}px` : undefined
+  const linked = ids.some((id) => endLinked.value.has(id))
+  const slide = Math.max(0, ...ids.map((id) => slides.value[id] ?? 0))
+  return linked || slide > 0 ? `${nameOffset(linked, slide)}px` : undefined
 }
 const events = computed(() => props.events)
 const lanes = computed(() => props.lanes)
@@ -358,6 +364,9 @@ const FOLD_MS = 220
 /** Even in and out, so a fold is seen shrinking rather than snapping shut. */
 const EASE_FOLD = 'cubic-bezier(0.4, 0, 0.2, 1)'
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+/** The events whose link dots are out, and how far each has slid: the dots, their lines and names move as one. */
+const dotsOut = ref<string[]>([])
+const slides = useDotSlide(() => dotsOut.value, () => settings.timelineMotion && !reducedMotion())
 /** True for a moment while a choice reveals an event, whose scroll target must be measured on the final heights. */
 let still = false
 const moving = () => settings.timelineMotion && !reducedMotion() && !still && !dragging.value
@@ -666,6 +675,8 @@ function laneName(laneId: string | null): string {
 
 /** The event under the pointer or focus. Its start and end get dashed guides in its own lane. */
 const hovered = ref<{ laneId: string | null; item: PlacedEvent } | null>(null)
+/** The event under the pointer. Only it puts out link dots: keyboard focus links in the Links tab. */
+const pointerOn = ref<string | null>(null)
 
 // The guides run from the axis down to the hovered lane, so a lane further down still shows them at the top.
 function guidesReach(laneId: string | null): boolean {
@@ -1063,6 +1074,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
                 'tlv__ev--blocked': links.blocked.includes(item.event.event.id),
                 'tlv__ev--found': found === item.event.event.id,
                 'tlv__ev--faded': faded(item.event.event.id),
+                'tlv__ev--out': !!slides[item.event.event.id],
               }"
               :style="{
                 left: `${drawn(item).left}px`,
@@ -1075,8 +1087,8 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
               }"
               :aria-pressed="item.event.event.id === selectedId"
               :data-event-id="item.event.event.id"
-              @pointerenter="hovered = { laneId: lane.laneId, item }"
-              @pointerleave="hovered = null"
+              @pointerenter="(hovered = { laneId: lane.laneId, item }), (pointerOn = item.event.event.id)"
+              @pointerleave="(hovered = null), (pointerOn = null)"
               @focus="hovered = { laneId: lane.laneId, item }"
               @blur="hovered = null"
               @pointerdown="onEventDown($event, item.event, 'move')"
@@ -1171,11 +1183,12 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
         </div>
         </Transition>
       </div>
-      <TimelineLinkLayer :links="links.links" :dragging-id="drag?.moved ? drag.eventId : null" :focus-id="linkFocus ? selectedId : null" />
+      <TimelineLinkLayer :links="links.links" :dragging-id="drag?.moved ? drag.eventId : null" :focus-id="linkFocus ? selectedId : null" :slides="slides" />
       <TimelineLinkDots
         :events="events"
-        :hover-id="hovered?.item.event.event.id ?? null"
-        :selected-id="selectedId"
+        :hover-id="pointerOn"
+        :slides="slides"
+        @out="dotsOut = $event"
         :disabled="!!draft || gestureActive || !!drag?.moved"
       />
     </div>
@@ -1354,6 +1367,10 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__tag { position: absolute; top: 3px; left: calc(100% + var(--tag-x, 4px)); display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: 22px; padding: 0 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-3); box-shadow: var(--shadow-sm); color: var(--ink); font-size: 12px; line-height: 20px; white-space: nowrap; }
 .tlv__tag .tlv__text { overflow: visible; }
 .tlv__ev--point .tlv__tag { left: calc(100% + var(--tag-x, 3px)); }
+/* The gap before a tag still belongs to the event, so the pointer keeps it hovered while the tag slides away. */
+.tlv__tag::before { content: ''; position: absolute; top: 0; bottom: 0; right: 100%; width: calc(var(--tag-x, 4px) + 1px); }
+/* An event with its dots out rises over its neighbours; nothing else moves. */
+.tlv__ev--out { z-index: 2; }
 /* One outline around a selected event, its core and its tag together. */
 /* A selected event with its name beside it: the core and the tag each get the selection outline at their own edge. */
 .tlv__ev--tagged[aria-pressed="true"] .tlv__tag { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
