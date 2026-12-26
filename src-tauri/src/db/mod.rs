@@ -7,6 +7,7 @@ pub mod event_entries;
 pub mod event_links;
 pub mod effective_types;
 pub mod entry_move;
+pub mod backup;
 pub mod calendar;
 pub mod date_range;
 pub mod entries;
