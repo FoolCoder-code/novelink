@@ -342,6 +342,12 @@ describe('TimelineEventForm calendar', () => {
     expect(wrapper.findComponent(VisualDateRange).props('ruleset').id).toBe('moon')
   })
 
+  it('clips far enough out that the name field, set 7px out, keeps its border and 2px focus ring', () => {
+    const reach = Number(formSource.match(/\.tef \{[^}]*margin-inline: -(\d+)px; padding-inline: \1px/)?.[1])
+    const out = Number(formSource.match(/\.tef__name \{[^}]*margin-left: -(\d+)px/)?.[1])
+    expect(reach).toBeGreaterThanOrEqual(out + 2)
+  })
+
   it('keeps the form and every block inside the panel width', () => {
     expect(formSource).toMatch(/\.tef \{[^}]*overflow-x: hidden/)
     expect(formSource).toMatch(/\.tef \{[^}]*min-width: 0/)
