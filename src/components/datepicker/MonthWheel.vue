@@ -109,11 +109,11 @@ function onWheel(e: WheelEvent) {
 
 const anchor = ref<DOMRect | null>(null)
 const row = ref<DOMRect | null>(null)
-/** Where the boxes the row scrolls or folds in let it show, top and bottom. */
+/** Where the boxes the row scrolls in let it show, top and bottom. */
 const shown = ref<{ top: number; bottom: number } | null>(null)
 let observer: ResizeObserver | undefined
 
-/** The row's ancestors up to the target that cut off what overflows them: scroll boxes and folds. */
+/** The row's ancestors up to the target that cut off what overflows them. */
 function clippers(el: HTMLElement, stop: HTMLElement | null | undefined): HTMLElement[] {
   const out: HTMLElement[] = []
   for (let up = el.parentElement; up && up !== document.body; up = up.parentElement) {
@@ -130,7 +130,7 @@ function measure() {
   let top = anchor.value.top
   let bottom = anchor.value.bottom
   for (const el of clippers(props.dockRow, props.dockTo)) {
-    // A fold animates its height: follow it frame by frame.
+    // A box that changes size, such as when the save bar appears, moves the cut.
     observer?.observe(el)
     const r = el.getBoundingClientRect()
     top = Math.max(top, r.top)
@@ -139,9 +139,15 @@ function measure() {
   shown.value = { top, bottom }
 }
 
+/** How far from the edge the row's centre starts to fade the disc, and how soft the cut edge grows, in px. */
+const FADE = 64
+const FEATHER = 48
+
 /**
  * Docked, the disc's centre sits on the target's left edge. Only the left half shows. With a row, the disc centres
- * on the row and scrolls with it, cut where the row is cut, and hides once the row is out of sight.
+ * on the row and scrolls with it. Near the edge of what the row shows in, it fades with the row's distance to that
+ * edge, its cut side feathered, and it hides once the row's centre is out of sight. The clip stays under the mask, so
+ * the faded part does not take clicks. No transition: the fade follows the scroll.
  */
 const dockStyle = computed(() => {
   const dock = anchor.value
@@ -153,8 +159,21 @@ const dockStyle = computed(() => {
   const top = (r.top + r.bottom) / 2 - CENTRE
   const cutTop = Math.min(2 * CENTRE, Math.max(0, box.top - top))
   const cutBottom = Math.min(2 * CENTRE, Math.max(0, top + 2 * CENTRE - box.bottom))
-  const hidden = cutTop + cutBottom >= 2 * CENTRE
-  return { left, top: `${top}px`, clipPath: `inset(${cutTop}px 50% ${cutBottom}px 0)`, visibility: hidden ? ('hidden' as const) : undefined }
+  const centre = top + CENTRE
+  const edge = Math.min(centre - box.top, box.bottom - centre)
+  const hidden = edge <= 0 || cutTop + cutBottom >= 2 * CENTRE
+  const featherTop = Math.min(cutTop, FEATHER)
+  const featherBottom = Math.min(cutBottom, FEATHER)
+  const mask = `linear-gradient(to bottom, transparent ${cutTop}px, black ${cutTop + featherTop}px, black ${2 * CENTRE - cutBottom - featherBottom}px, transparent ${2 * CENTRE - cutBottom}px)`
+  return {
+    left,
+    top: `${top}px`,
+    clipPath: `inset(${cutTop}px 50% ${cutBottom}px 0)`,
+    maskImage: mask,
+    WebkitMaskImage: mask,
+    opacity: Math.min(1, Math.max(0, edge / FADE)),
+    visibility: hidden ? ('hidden' as const) : undefined,
+  }
 })
 
 watch(

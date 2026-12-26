@@ -14,7 +14,7 @@ const months5 = monthsOf(5)
 type Wheel = VueWrapper<InstanceType<typeof MonthWheel>>
 const wheels: Wheel[] = []
 
-function mountWheel(props: Partial<{ months: { name: string; days: number }[]; modelValue: number | null; disabled: boolean; locked: boolean; dockTo: HTMLElement | null }> = {}) {
+function mountWheel(props: Partial<{ months: { name: string; days: number }[]; modelValue: number | null; disabled: boolean; locked: boolean; dockTo: HTMLElement | null; dockRow: HTMLElement | null }> = {}) {
   const w = mount(MonthWheel, { props: { months: months12, modelValue: null, ...props } })
   wheels.push(w)
   return w
@@ -230,6 +230,31 @@ describe('MonthWheel', () => {
     expect(docked.style.left).toBe('490px')
     expect(docked.style.top).toBe('280px')
     expect(docked.closest('section')).toBeNull()
+  })
+
+  it('fades a disc docked to a row as the row nears the panel edge, and hides it once the row centre leaves', async () => {
+    const panel = document.createElement('section')
+    const row = document.createElement('div')
+    panel.append(row)
+    document.body.append(panel)
+    panel.getBoundingClientRect = () => ({ left: 600, right: 800, top: 100, bottom: 500, width: 200, height: 400 }) as DOMRect
+    const rowAt = (centre: number) => {
+      row.getBoundingClientRect = () => ({ left: 600, right: 800, top: centre - 10, bottom: centre + 10, width: 200, height: 20 }) as DOMRect
+      window.dispatchEvent(new Event('resize'))
+    }
+    rowAt(300)
+    const w = mountWheel({ modelValue: 0, dockTo: panel, dockRow: row })
+    await w.vm.$nextTick()
+    const docked = document.body.querySelector('svg.mw.is-docked') as SVGElement
+    expect(docked.style.opacity).toBe('1')
+    // 32px from the top edge: half of the 64px fade.
+    rowAt(132)
+    await w.vm.$nextTick()
+    expect(docked.style.opacity).toBe('0.5')
+    expect(docked.style.visibility).toBe('')
+    rowAt(95)
+    await w.vm.$nextTick()
+    expect(docked.style.visibility).toBe('hidden')
   })
 
   it('draws a locked docked disc dimmed, and it ignores clicks and the wheel', () => {
