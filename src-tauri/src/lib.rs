@@ -158,6 +158,9 @@ pub fn run() {
             commands::project_meta::project_meta_set,
             commands::project_general::project_general_get,
             commands::project_general::project_general_set,
+            commands::backup::backup_state,
+            commands::backup::backup_set,
+            commands::backup::backup_restore,
             commands::undo::undo_run,
             commands::undo::undo_page_set,
             commands::mention::mention_resolve_many,
@@ -176,6 +179,12 @@ pub fn run() {
             app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             #[cfg(target_os = "linux")]
             log::debug!("WebKit workaround: {:?}", webkit_workaround);
+            // Automatic backups: once a minute, each open file whose interval has passed and that changed.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_secs(60));
+                commands::backup::backup_due_impl(&handle.state::<Sessions>(), crate::db::now_ms());
+            });
             Ok(())
         })
         .run(tauri::generate_context!())

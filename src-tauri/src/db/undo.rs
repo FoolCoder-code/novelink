@@ -168,6 +168,18 @@ pub fn start(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Drops the history and its triggers, for content about to be replaced; `start` builds them again.
+pub fn stop(conn: &Connection) -> Result<()> {
+    let objects: Vec<(String, String)> = conn
+        .prepare("SELECT type, name FROM temp.sqlite_master WHERE type IN ('trigger', 'table') AND name LIKE 'undo%' ORDER BY type = 'table'")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (kind, name) in objects {
+        conn.execute_batch(&format!("DROP {} IF EXISTS temp.\"{name}\";", kind.to_uppercase()))?;
+    }
+    Ok(())
+}
+
 fn started(conn: &Connection) -> Result<bool> {
     Ok(conn.query_row("SELECT EXISTS(SELECT 1 FROM temp.sqlite_master WHERE name = 'undo_state')", [], |r| r.get(0))?)
 }
