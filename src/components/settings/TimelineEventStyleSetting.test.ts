@@ -37,4 +37,30 @@ describe('TimelineEventStyleSetting', () => {
     await store.load()
     expect(store.style).toEqual({ design: 'triangle', crowding: 'stack', grouping: 'off' })
   })
+
+  it('saves the short-core fill and the deeper tint, and dims both in the card design', async () => {
+    const wrapper = mount(TimelineEventStyleSetting)
+    const store = useTimelineLayoutStore()
+    const fills = wrapper.findAll('[role="radiogroup"]')[3]!
+    expect(fills.find('[aria-checked="true"]').text()).toContain('只留兩端')
+    await fills.findAll('[role="radio"]')[1]!.trigger('click')
+    await wrapper.find('#timeline-deep-tint').trigger('click')
+    expect(store.coreFill).toBe('solid')
+    expect(store.deepTint).toBe(true)
+    expect(setSetting).toHaveBeenCalledWith('timelineCoreFillV1', '"solid"')
+    expect(setSetting).toHaveBeenCalledWith('timelineDeepTintV1', 'true')
+    await store.setEventDesign('card')
+    await wrapper.vm.$nextTick()
+    expect(fills.attributes('aria-disabled')).toBe('true')
+    expect(wrapper.find('#timeline-deep-tint').attributes('aria-disabled')).toBe('true')
+  })
+
+  it('reads a saved fill and tint, and ignores unknown ones', async () => {
+    const saved: Record<string, string> = { timelineCoreFillV1: '"outline"', timelineDeepTintV1: '"yes"' }
+    vi.mocked(getSetting).mockImplementation(async (key) => saved[key] ?? null)
+    const store = useTimelineLayoutStore()
+    await store.load()
+    expect(store.coreFill).toBe('outline')
+    expect(store.deepTint).toBe(false)
+  })
 })

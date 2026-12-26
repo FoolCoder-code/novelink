@@ -19,6 +19,14 @@ const DESIGN_KEY = 'timelineEventDesignV1'
 const CROWDING_KEY = 'timelineCrowdingV1'
 const GROUPING_KEY = 'timelineGroupingV1'
 export const GROUPINGS: readonly Grouping[] = ['beam', 'chip', 'off']
+const CORE_FILL_KEY = 'timelineCoreFillV1'
+const DEEP_TINT_KEY = 'timelineDeepTintV1'
+/**
+ * How a range core too short for its name is drawn. `ends`: its accent ends on the tint, with no outline. `solid`:
+ * a solid accent bar. `outline`: the same framed box as a wide bar, solid only once thinner than 5px.
+ */
+export type CoreFill = 'ends' | 'solid' | 'outline'
+export const CORE_FILLS: readonly CoreFill[] = ['ends', 'solid', 'outline']
 export const EVENT_DESIGNS: readonly EventDesign[] = ['core', 'triangle', 'card']
 export const CROWDINGS: readonly Crowding[] = ['stack', 'time']
 
@@ -93,10 +101,13 @@ export const useTimelineLayoutStore = defineStore('timelineLayout', () => {
   const crowding = ref<Crowding>(DEFAULT_STYLE.crowding)
   /** How runs of short events merge. See `Grouping`. */
   const grouping = ref<Grouping>(DEFAULT_STYLE.grouping)
+  /** How a short range core is drawn, and whether every range core has the deeper tint. Drawing only, not layout. */
+  const coreFill = ref<CoreFill>('ends')
+  const deepTint = ref(false)
   const style = computed<LayoutStyle>(() => ({ design: eventDesign.value, crowding: crowding.value, grouping: grouping.value }))
   let chosen = false
   let unitsChosen = false
-  const styleChosen = { design: false, crowding: false, grouping: false }
+  const styleChosen = { design: false, crowding: false, grouping: false, coreFill: false, deepTint: false }
 
   /** Reads the newest key that is saved. A read that finishes after the user chose a gap leaves that gap in place. Old keys are read, never rewritten. */
   async function load() {
@@ -127,6 +138,10 @@ export const useTimelineLayoutStore = defineStore('timelineLayout', () => {
       if (!styleChosen.crowding && CROWDINGS.includes(packing as Crowding)) crowding.value = packing as Crowding
       const merge: unknown = JSON.parse((await getSetting(GROUPING_KEY)) ?? 'null')
       if (!styleChosen.grouping && GROUPINGS.includes(merge as Grouping)) grouping.value = merge as Grouping
+      const fill: unknown = JSON.parse((await getSetting(CORE_FILL_KEY)) ?? 'null')
+      if (!styleChosen.coreFill && CORE_FILLS.includes(fill as CoreFill)) coreFill.value = fill as CoreFill
+      const deep: unknown = JSON.parse((await getSetting(DEEP_TINT_KEY)) ?? 'null')
+      if (!styleChosen.deepTint && typeof deep === 'boolean') deepTint.value = deep
     } catch {
       // keeps the defaults
     }
@@ -147,6 +162,26 @@ export const useTimelineLayoutStore = defineStore('timelineLayout', () => {
     grouping.value = value
     try {
       await setSetting(GROUPING_KEY, JSON.stringify(value))
+    } catch (error) {
+      toast.pushError(error)
+    }
+  }
+
+  async function setCoreFill(value: CoreFill) {
+    styleChosen.coreFill = true
+    coreFill.value = value
+    try {
+      await setSetting(CORE_FILL_KEY, JSON.stringify(value))
+    } catch (error) {
+      toast.pushError(error)
+    }
+  }
+
+  async function setDeepTint(value: boolean) {
+    styleChosen.deepTint = true
+    deepTint.value = value
+    try {
+      await setSetting(DEEP_TINT_KEY, JSON.stringify(value))
     } catch (error) {
       toast.pushError(error)
     }
@@ -184,5 +219,5 @@ export const useTimelineLayoutStore = defineStore('timelineLayout', () => {
 
   void load()
 
-  return { rowGap, rowPitch, laneUnits, eventDesign, crowding, grouping, style, load, setRowGap, setLaneUnits, setEventDesign, setCrowding, setGrouping }
+  return { rowGap, rowPitch, laneUnits, eventDesign, crowding, grouping, coreFill, deepTint, style, load, setRowGap, setLaneUnits, setEventDesign, setCrowding, setGrouping, setCoreFill, setDeepTint }
 })
