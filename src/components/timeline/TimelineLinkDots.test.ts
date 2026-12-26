@@ -79,29 +79,60 @@ describe('TimelineLinkDots', () => {
     expect((await mountDots({ hoverId: 'a', disabled: true, slides: {} })).emitted('out')?.at(-1)).toEqual([[]])
   })
 
-  it('links the dragged side to the nearer side of the event it is dropped on', async () => {
-    const wrapper = await mountDots({ hoverId: 'a' })
-    const store = useEventLinksStore()
-    const create = vi.spyOn(store, 'create').mockResolvedValue(true)
-    document.elementFromPoint = vi.fn(() => chips.b)
-    await wrapper.find('.tld__dot[data-side="end"]').trigger('pointerdown', { button: 0, clientX: 214, clientY: 24 })
-    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 310, clientY: 70 }))
+  /** Presses the hovered event's dot and moves the pointer, with the near event's dots out as the timeline puts them. */
+  async function dragTo(wrapper: Awaited<ReturnType<typeof mountDots>>, side: 'start' | 'end', x: number, y: number) {
+    await wrapper.find(`.tld__dot[data-event="a"][data-side="${side}"]`).trigger('pointerdown', { button: 0, clientX: side === 'end' ? 214 : 86, clientY: 24 })
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: x, clientY: y }))
     await flushPromises()
-    expect(wrapper.find('.tld__drop').text()).toContain('結束 → 開始')
-    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 310, clientY: 70 }))
+    await wrapper.setProps({ slides: { a: 1, b: 1 } })
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: x, clientY: y }))
+    await flushPromises()
+  }
+
+  it('puts out the dots of the event nearest the pointer while dragging', async () => {
+    const wrapper = await mountDots({ hoverId: 'a' })
+    await dragTo(wrapper, 'end', 330, 110)
+    expect(wrapper.emitted('out')?.at(-1)).toEqual([['a', 'b']])
+    expect(wrapper.find('.tld__drop').exists()).toBe(false)
+  })
+
+  it('links the dragged side to the side whose dot it is released on', async () => {
+    const wrapper = await mountDots({ hoverId: 'a' })
+    const create = vi.spyOn(useEventLinksStore(), 'create').mockResolvedValue(true)
+    // b's start dot: 14px left of its core, at its middle.
+    await dragTo(wrapper, 'end', 287, 75)
+    expect(wrapper.find('.tld__drop').text()).toContain('連結：結束 → 開始')
+    expect(wrapper.find('.tld__line').classes()).toContain('tld__line--set')
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 287, clientY: 75 }))
     await flushPromises()
     expect(create).toHaveBeenCalledWith('a', 'end', 'b', 'start')
     expect(wrapper.find('.tld__line').exists()).toBe(false)
   })
 
-  it('cancels the drag on Escape without linking', async () => {
+  it('unlinks two sides that are already linked, and says so before the release', async () => {
+    const wrapper = await mountDots({ hoverId: 'a' })
+    const store = useEventLinksStore()
+    store.links = [{ id: 'l1', aEntryId: 'b', aSide: 'start', bEntryId: 'a', bSide: 'end' }]
+    const create = vi.spyOn(store, 'create').mockResolvedValue(true)
+    const remove = vi.spyOn(store, 'remove').mockResolvedValue(true)
+    await dragTo(wrapper, 'end', 287, 75)
+    expect(wrapper.find('.tld__drop').text()).toContain('取消連結')
+    expect(wrapper.find('.tld').classes()).toContain('tld--remove')
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 287, clientY: 75 }))
+    await flushPromises()
+    expect(remove).toHaveBeenCalledWith('l1')
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('does nothing when released away from a dot, or after Escape', async () => {
     const wrapper = await mountDots({ hoverId: 'a' })
     const create = vi.spyOn(useEventLinksStore(), 'create').mockResolvedValue(true)
-    document.elementFromPoint = vi.fn(() => chips.b)
-    await wrapper.find('.tld__dot[data-side="start"]').trigger('pointerdown', { button: 0, clientX: 86, clientY: 24 })
-    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 350, clientY: 70 }))
+    await dragTo(wrapper, 'end', 330, 110)
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 330, clientY: 110 }))
+    await flushPromises()
+    await dragTo(wrapper, 'start', 287, 75)
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
-    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 350, clientY: 70 }))
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 287, clientY: 75 }))
     await flushPromises()
     expect(create).not.toHaveBeenCalled()
   })
