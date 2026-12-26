@@ -1,4 +1,4 @@
-import type { EntryMovePreview } from '@/api/world'
+import type { EffectiveValue, EntryMovePreview } from '@/api/world'
 import type { Shape } from '@/db/entityVisual'
 import type { Event, EventDate, EventInput, Lane, Relation, RelationEnds } from '@/api/timeline'
 import type { Appearance, FirstAppearance, ManuscriptNode, WordCounts } from '@/api/manuscript'
@@ -12,7 +12,7 @@ import type { ScanReport, SettingEntry } from '@/api/registry'
 import type { IdRef, IdResolution, Resolution } from '@/api/mention'
 import type { EffectiveEntry, EntryType, Slot, TypeHealth } from '@/api/world'
 import { validateDatetime, type DateTimeParts, type Ruleset } from '@/db/calendar'
-import { buildSampleWorld, sceneOrder, type SampleWorld } from './fixtures'
+import { buildSampleWorld, eventValues, sceneOrder, type SampleWorld } from './fixtures'
 import { overlayOf, viewOf, withOverlayReads } from './overlay'
 import { entryRelationsInherit, entryRelationsInherited, entryRelationsRestore, entryRelationsRestorePreview, relationAliasAdd, relationAliasDelete, relationAliasRename, relationDelete, relationSetAliasesEnabled } from './inherit'
 import { entryNameOverrideClear, entryNameOverrideSet, eventOverridesApply } from './overrides'
@@ -224,7 +224,8 @@ function typeHealth(world: SampleWorld): TypeHealth {
 
 function attention(world: SampleWorld): OverviewAttention {
   const linked = new Set(world.relations.flatMap((relation) => [relation.sourceEntryId, relation.targetEntryId]))
-  const participants = new Set(world.events.flatMap((event) => event.event.participants))
+  // Every entry an event names in its relation fields (the sample's people and place).
+  const participants = new Set(world.eventEntries.flatMap((entry) => [...entry.participants, ...(entry.place ? [entry.place] : [])]))
   const toName = (entry: EffectiveEntry): EntryName => ({
     id: entry.id,
     name: entry.name,
@@ -256,8 +257,14 @@ function filledSpan(input: EventInput): Pick<EventInput, 'start' | 'end'> {
 /** The panel sets only `input`. Fields it does not send stay as `stored`, or start empty for a new event. */
 function eventFromInput(id: string, input: EventInput, stored?: Event): Event {
   const now = Date.now()
-  const kept = stored ?? { locationEntryId: null, sceneId: null, description: null, image: null, participants: [] }
+  const kept = stored ?? { sceneId: null, image: null }
   return { ...kept, id, ...input, rulesetId: input.rulesetId ?? stored?.rulesetId ?? null, ...filledSpan(input), createdAt: now, updatedAt: now }
+}
+
+/** An event entry's values come from the event; any other entry's from the sample values. */
+function valuesOf(world: SampleWorld, entryId: string): EffectiveValue[] {
+  const event = world.eventEntries.find((candidate) => candidate.id === entryId)
+  return event ? eventValues(event, world.scope) : (world.valuesByEntry[entryId] ?? [])
 }
 
 function laneFrom(id: string, name: string, sort: number, shape: Shape, color: string | null, rulesetId: string): Lane {
@@ -329,10 +336,16 @@ function scanReport(world: SampleWorld): ScanReport {
 
 function graphData(world: SampleWorld): GraphData {
   const events = viewOf(world).events.map(({ event, source }) => ({ event, source }))
-  const ties = events.flatMap(({ event }) => [
-    ...event.participants.map((id) => ({ event, id, kind: '參與者' })),
-    ...(event.locationEntryId ? [{ event, id: event.locationEntryId, kind: '地點' }] : []),
-  ])
+  // The sample's people and place stand for relation fields an author added to the event type.
+  const fieldsOf = new Map(world.eventEntries.map((entry) => [entry.id, entry]))
+  const ties = events.flatMap(({ event }) => {
+    const entry = fieldsOf.get(event.id)
+    if (!entry) return []
+    return [
+      ...entry.participants.map((id) => ({ event, id, kind: '參與者' })),
+      ...(entry.place ? [{ event, id: entry.place, kind: '地點' }] : []),
+    ]
+  })
   const tied = new Set(ties.map((tie) => tie.event.id))
   const eventNodes = events
     .filter(({ event }) => tied.has(event.id))
@@ -401,7 +414,7 @@ const BASE_HANDLERS: Record<string, Handler> = {
     const entry = requireEntry(world, arg<string>(args, 'entryId'))
     return {
       entry,
-      values: world.valuesByEntry[entry.id] ?? [],
+      values: valuesOf(world, entry.id),
       aliases: world.aliasesByEntry[entry.id] ?? [],
       moved: [],
       blocked: [],
@@ -447,7 +460,7 @@ const BASE_HANDLERS: Record<string, Handler> = {
     warning: null,
   }),
   entry_aliases: (args, world) => world.aliasesByEntry[arg<string>(args, 'entryId')] ?? [],
-  entry_values: (args, world) => world.valuesByEntry[arg<string>(args, 'entryId')] ?? [],
+  entry_values: (args, world) => valuesOf(world, arg<string>(args, 'entryId')),
   entry_value_set: () => undefined,
   entry_value_clear: () => undefined,
   entry_overrides: (args, world) => world.overridesByEntry[arg<string>(args, 'entryId')] ?? [],

@@ -6,6 +6,7 @@ import type { EffectiveEvent, EventDate, EventLink, EventSide } from '@/api/time
 import { useLabel } from '@/i18n/label'
 import ItemRow from '@/components/ItemRow.vue'
 import { useEventLinksStore } from '@/stores/eventLinks'
+import { useLanguageStore } from '@/stores/language'
 import { formatDate } from '@/timeline/date'
 import { useFixedList } from '@/components/db/entry/useFixedList'
 
@@ -19,6 +20,7 @@ const props = defineProps<{
 const emit = defineEmits<{ open: [entryId: string] }>()
 
 const label = useLabel()
+const language = useLanguageStore()
 const store = useEventLinksStore()
 const uid = useId()
 
@@ -52,6 +54,15 @@ const SIDE_WORDS = { start: ['開始', 'start'], end: ['結束', 'end'] } as con
 /** Both sides named, since a link has no direction: "this start · their end". */
 const shortSides = (mine: EventSide, theirs: EventSide) =>
   label(`本事件${SIDE_WORDS[mine][0]} · 對方${SIDE_WORDS[theirs][0]}`, `this ${SIDE_WORDS[mine][1]} · their ${SIDE_WORDS[theirs][1]}`)
+/** Where a side sits on a pair's picture: the bar's left end for the start, its right end for the end, as on the timeline. */
+const GLYPH_X = { start: 9, end: 39 } as const
+/** The link leaves each end outward, so two starts or two ends bow out past the bars instead of running along them. */
+const glyphPath = (mine: EventSide, theirs: EventSide) => {
+  const out = (side: EventSide) => GLYPH_X[side] + (side === 'start' ? -7 : 7)
+  return `M${GLYPH_X[mine]} 12 C${out(mine)} 17 ${out(theirs)} 19 ${GLYPH_X[theirs]} 24`
+}
+const pairLines = (mine: EventSide, theirs: EventSide) =>
+  [label(`本事件${SIDE_WORDS[mine][0]}`, `this ${SIDE_WORDS[mine][1]}`), label(`對方${SIDE_WORDS[theirs][0]}`, `their ${SIDE_WORDS[theirs][1]}`)] as const
 /** One phrase per row: "this event's start · the other's end". */
 const sidesText = (mine: EventSide, theirs: EventSide) =>
   label(`本事件的${SIDE_WORDS[mine][0]} · 對方的${SIDE_WORDS[theirs][0]}`, `this event's ${SIDE_WORDS[mine][1]} · the other's ${SIDE_WORDS[theirs][1]}`)
@@ -215,7 +226,7 @@ async function add() {
       </ul>
 
       <span class="tel__label" :id="`${uid}-pair`">{{ label('連結的端點', 'Sides to link') }}</span>
-      <div class="tel__pairs" role="radiogroup" :aria-labelledby="`${uid}-pair`">
+      <div class="tel__pairs" :class="{ 'tel__pairs--one': language.secondary !== 'off' }" role="radiogroup" :aria-labelledby="`${uid}-pair`">
         <button
           v-for="(p, i) in PAIRS"
           :key="i"
@@ -223,9 +234,22 @@ async function add() {
           role="radio"
           class="tel__pair"
           :aria-checked="pair === i"
+          :aria-label="shortSides(p[0], p[1])"
           :disabled="blocked"
           @click="pair = i"
-        >{{ shortSides(p[0], p[1]) }}</button>
+        >
+          <!-- This event on top, the other below, the link between the chosen ends. -->
+          <svg class="tel__glyph" viewBox="0 0 48 36" width="48" height="36" aria-hidden="true" focusable="false">
+            <rect class="tel__glyph-mine" x="9" y="6" width="30" height="6" rx="2" />
+            <rect class="tel__glyph-theirs" x="9.5" y="24.5" width="29" height="5" rx="2" />
+            <path class="tel__glyph-link" :d="glyphPath(p[0], p[1])" />
+            <circle class="tel__glyph-dot" :cx="GLYPH_X[p[0]]" cy="12" r="2.5" />
+            <circle class="tel__glyph-dot" :cx="GLYPH_X[p[1]]" cy="24" r="2.5" />
+          </svg>
+          <span class="tel__pair-text" aria-hidden="true">
+            <span v-for="line in pairLines(p[0], p[1])" :key="line">{{ line }}</span>
+          </span>
+        </button>
       </div>
 
       <button
@@ -254,9 +278,23 @@ async function add() {
 .tel__option[aria-selected='true'] { background: var(--accent-tint); color: var(--accent-text); }
 .tel__option-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tel__option-date { flex: none; font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; }
-/* The four side pairs, two by two, each named in full. */
-.tel__pairs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-1); }
-.tel__pair { min-width: 0; height: 28px; padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); color: var(--ink); font: inherit; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+/* The four side pairs, two by two, each drawn and named, its two words level with the two bars. */
+.tel__pairs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1); }
+/* Two languages make each name too long for two columns. */
+.tel__pairs--one { grid-template-columns: minmax(0, 1fr); }
+.tel__pair { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 4px 6px 4px 2px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); color: var(--ink); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.tel__pair-text { display: grid; min-width: 0; line-height: 18px; }
+.tel__pair-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tel__glyph { flex: none; }
+.tel__glyph-mine { fill: var(--ink-muted); }
+.tel__glyph-theirs { fill: none; stroke: var(--ink-muted); stroke-width: 1; }
+.tel__glyph-link { fill: none; stroke: var(--ink); stroke-width: 1.5; }
+.tel__glyph-dot { fill: var(--ink); }
+.tel__pair[aria-checked='true'] .tel__glyph-link { stroke: var(--accent); }
+.tel__pair[aria-checked='true'] .tel__glyph-dot { fill: var(--accent); }
+.tel__pair:disabled .tel__glyph-link { stroke: var(--ink-disabled); }
+.tel__pair:disabled .tel__glyph-dot, .tel__pair:disabled .tel__glyph-mine { fill: var(--ink-disabled); }
+.tel__pair:disabled .tel__glyph-theirs { stroke: var(--ink-disabled); }
 .tel__pair:hover:not(:disabled) { border-color: var(--border-strong); }
 .tel__pair[aria-checked='true'] { border-color: var(--accent); background: var(--accent-tint); color: var(--accent-text); }
 .tel__pair:disabled { color: var(--ink-disabled); cursor: default; }

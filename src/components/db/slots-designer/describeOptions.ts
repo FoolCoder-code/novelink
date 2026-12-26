@@ -38,9 +38,9 @@ export function describeOptions(
       return label('自由輸入', 'Free text')
     case 'RELATION': {
       const { targetTypeId, multiple } = options as RelationOptions
-      if (targetTypeId === null) return `→ ${label('（未設定）', '(not set)')}`
       const cardinality = multiple ? label('（多選）', '(multiple)') : label('（單選）', '(single)')
-      const target = typeNames[targetTypeId] ?? label('（未知類型）', '(unknown type)')
+      // No target type takes an entry of any type.
+      const target = targetTypeId === null ? label('任意類型', 'Any type') : (typeNames[targetTypeId] ?? label('（未知類型）', '(unknown type)'))
       return `→ ${target}${cardinality}`
     }
     case 'LIST':

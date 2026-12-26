@@ -161,7 +161,7 @@ fn seed_ann(fx: &Fx) -> Ann {
                ('ra1', 'r1', 'mentor', 0, 'source'), ('ra2', 'r1', 'mentee', 0, 'target');"
         ))
         .unwrap();
-    create_event(
+    let party = create_event(
         &fx.group,
         &EventInput {
             ruleset_id: Some("gregorian".into()),
@@ -170,14 +170,15 @@ fn seed_ann(fx: &Fx) -> Ann {
             start: None,
             end: None,
             precision: None,
-            location_entry_id: Some(ann.clone()),
             scene_id: None,
-            description: None,
             image: None,
-            participants: vec![ann.clone()],
         },
     )
-    .unwrap();
+    .unwrap()
+    .id;
+    // Ann takes part through a relation field the author added to the event type.
+    let people = crate::db::event_entries::fields::relation(&fx.group, "參與者", true);
+    crate::db::event_entries::fields::write(&fx.group, &party, &people, &format!(r#"["{ann}"]"#));
     let cy = create_entry(&fx.project, "t1", Some("Cy")).unwrap().id;
     fx.project
         .execute_batch(&format!(
@@ -583,11 +584,8 @@ fn event_on_a_project_only_calendar_cannot_move_to_group() {
             start: Some(EventDate { year: 417, month: Some(1), day: Some(2), hour: None }),
             end: None,
             precision: Some(Precision::Day),
-            location_entry_id: None,
             scene_id: None,
-            description: None,
             image: None,
-            participants: Vec::new(),
         },
     )
     .unwrap()
@@ -951,11 +949,8 @@ fn timed_event(conn: &Connection, title: &str, day: i64) -> String {
         start: Some(at(day)),
         end: Some(at(day + 1)),
         precision: Some(Precision::Hour),
-        location_entry_id: None,
         scene_id: None,
-        description: None,
         image: None,
-        participants: Vec::new(),
     };
     create_event(conn, &input).unwrap().id
 }

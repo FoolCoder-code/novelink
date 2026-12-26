@@ -14,11 +14,8 @@ function item(id: string, title: string, start: EventDate | null, source: Effect
     start,
     end: null,
     precision: start ? 'year' : null,
-    locationEntryId: null,
     sceneId: null,
-    description: null,
     image: null,
-    participants: [],
     createdAt: 0,
     updatedAt: 0,
   }

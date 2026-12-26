@@ -115,15 +115,13 @@ describe('TimelineEventForm', () => {
   })
 
 
-  it('opens the event entry from a button pinned under the tabs, the place entry below it', async () => {
-    const wrapper = mountForm('edit', emptyDraft(), '/db/character/e1', { place: { name: '灰港', path: '/db/t-place/e1' } })
+  it('opens the event entry, which holds its other fields, from a button pinned under the tabs', async () => {
+    const wrapper = mountForm('edit', emptyDraft(), '/db/character/e1')
     const goto = wrapper.get('.tef__goto')
     expect([...wrapper.element.children].indexOf(goto.element)).toBe(wrapper.element.children.length - 1)
-    const [entry, place] = goto.findAll('.tef__link')
-    expect(entry!.text()).toBe('前往事件條目 Go to event entry')
-    expect(place!.text()).toBe('前往事件地點條目 Go to event place entry')
-    expect(place!.attributes('title')).toBe('灰港')
-    await entry!.trigger('click')
+    const links = goto.findAll('.tef__link')
+    expect(links.map((l) => l.text())).toEqual(['前往事件條目 Go to event entry'])
+    await links[0]!.trigger('click')
     expect(wrapper.emitted('entry')).toHaveLength(1)
   })
 
@@ -459,17 +457,24 @@ describe('TimelineEventForm summary design', () => {
     expect(wrapper.findAll('.vdr__side')).toHaveLength(2)
   })
 
-  it('folds the date editor under the time bar and opens it again', async () => {
-    const wrapper = mountForm('edit', emptyDraft())
+  it('pins the time above the scroller: how long it lasts on the line, its dates under the ends', async () => {
+    const draft = emptyDraft()
+    draft.start = { year: 312, month: 3, day: 5, hour: null }
+    draft.end = { year: 314, month: 5, day: 9, hour: null }
+    const wrapper = mountForm('edit', draft)
     await flushPromises()
-    const bar = wrapper.get('.tef__span')
-    await bar.trigger('click')
-    expect(bar.attributes('aria-expanded')).toBe('false')
-    // Folded, it stays mounted for the animation, but closed and out of reach.
-    expect(wrapper.get('.tef__fold').classes()).not.toContain('is-open')
-    expect(wrapper.get('.tef__fold').attributes('inert')).toBeDefined()
-    await bar.trigger('click')
-    expect(wrapper.get('.tef__fold').classes()).toContain('is-open')
-    expect(wrapper.get('.tef__fold').attributes('inert')).toBeUndefined()
+    const block = wrapper.get('.tef__span')
+    expect(block.element.tagName).toBe('DIV')
+    expect(block.element.closest('.tef__scroll')).toBeNull()
+    expect(block.get('.tef__span-line').text()).toContain('經過 2 年 2 個月 5 日')
+    expect(block.findAll('.tef__date')).toHaveLength(2)
+    // The editor is always open under it; the line between the two ends is a plain rule.
+    expect(wrapper.findAll('.vdr__side')).toHaveLength(2)
+    expect(wrapper.find('.vdr .tef__elapsed').exists()).toBe(false)
+    expect(wrapper.find('.tef__split').exists()).toBe(true)
+    draft.end = { year: null, month: null, day: null, hour: null }
+    await wrapper.setProps({ draft: { ...draft } })
+    expect(wrapper.find('.tef__span-line').exists()).toBe(false)
+    expect(wrapper.get('.tef__span-note').text()).toContain('時間點')
   })
 })

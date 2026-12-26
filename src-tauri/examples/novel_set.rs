@@ -496,6 +496,14 @@ fn build(source: &Path, out: &Path) -> Res<Build> {
         }
     }
 
+    // The event type keeps only its time as a system field. Place and people are relation fields an author
+    // adds, and the summary is an ordinary field the type starts with.
+    let event_type = list_types(&b.conn)?.into_iter().find(|t| t.name == "事件").ok_or("no event type")?.id;
+    let relation = |name: &str, multiple: bool| -> Result<String, Box<dyn std::error::Error>> {
+        let options = format!(r#"{{"targetTypeId":null,"multiple":{multiple}}}"#);
+        Ok(db::types::create_slot(&b.conn, &event_type, name, db::SlotKind::Relation, false, false, Some(&options))?.id)
+    };
+    let (place_field, people_field) = (relation("地點", false)?, relation("參與者", true)?);
     let mut events = Vec::new();
     let mut links = Vec::new();
     for path in files(&source.join("events"), "json")? {
@@ -507,7 +515,7 @@ fn build(source: &Path, out: &Path) -> Res<Build> {
             let lane = e.lane.as_ref().and_then(|name| { let lane = lanes.get(name).cloned(); if lane.is_none() { b.mistake(&at, format!("no lane 「{name}」")); } lane });
             let scene_id = e.scene.as_ref().and_then(|key| { let id = scenes.get(key).cloned(); if id.is_none() { b.mistake(&at, format!("no scene 「{key}」")); } id });
             let location = e.place.as_ref().and_then(|name| b.id(&at, name));
-            let participants = e.people.iter().filter_map(|name| b.id(&at, name)).collect();
+            let participants: Vec<String> = e.people.iter().filter_map(|name| b.id(&at, name)).collect();
             let input = EventInput {
                 title: e.title.clone(),
                 ruleset_id: Some(lane.as_ref().map_or("gregorian".into(), |l| l.1.clone())),
@@ -515,14 +523,19 @@ fn build(source: &Path, out: &Path) -> Res<Build> {
                 precision: start.as_ref().map(|s| s.1),
                 start: start.map(|s| s.0),
                 end: end.map(|s| s.0),
-                location_entry_id: location,
                 scene_id,
-                description: None,
                 image: None,
-                participants,
             };
             let made = create_event(&b.conn, &input);
             if let Some(made) = b.ok(&at, made) {
+                if let Some(place) = &location {
+                    let set = set_value(&b.conn, &made.id, &place_field, &json!(place).to_string());
+                    b.ok(&at, set);
+                }
+                if !participants.is_empty() {
+                    let set = set_value(&b.conn, &made.id, &people_field, &json!(participants).to_string());
+                    b.ok(&at, set);
+                }
                 b.add_name(&at, &e.title, made.id.clone());
                 events.push((at, made.id, e.description));
             }
@@ -552,7 +565,7 @@ fn build(source: &Path, out: &Path) -> Res<Build> {
             }
         }
     }
-    let description = list_types(&b.conn)?.into_iter().find(|t| t.name == "事件").map(|t| list_slots(&b.conn, &t.id)).transpose()?.into_iter().flatten().find(|s| s.system_key.as_deref() == Some("description")).ok_or("the event type has no description slot")?;
+    let description = list_slots(&b.conn, &event_type)?.into_iter().find(|s| s.name == "簡介").ok_or("the event type has no 簡介 slot")?;
     for (at, id, text) in events {
         if let Some(text) = text {
             let stored = json!(b.stored(&at, &text)).to_string();

@@ -10,7 +10,7 @@ export const ONE_WAY_SOURCE = '這一側不可編輯 (this side is read-only for
 export const DUPLICATE_ALIAS = '別名已存在 (alias already exists)'
 
 export const DATE_FIELDS = ['start', 'end', 'precision']
-export const EVENT_FIELDS = [...DATE_FIELDS, 'title', 'laneId', 'locationEntryId', 'sceneId', 'description', 'image', 'participants']
+export const EVENT_FIELDS = [...DATE_FIELDS, 'title', 'laneId']
 
 /** What the harness changed on top of the sample world. Kept per world, so each built world starts clean. */
 export interface Overlay {
@@ -142,11 +142,8 @@ export function effectiveEvent(world: SampleWorld, overlay: Overlay, entry: Even
     start: pick('start', entry.when.start),
     end: pick('end', entry.when.end),
     precision: pick('precision', entry.when.precision),
-    locationEntryId: pick('locationEntryId', entry.place),
     sceneId: null,
-    description: pick('description', entry.description),
     image: null,
-    participants: pick('participants', entry.participants),
     createdAt: entry.createdAt,
     updatedAt: entry.updatedAt,
   }

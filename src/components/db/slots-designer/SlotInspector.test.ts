@@ -10,10 +10,10 @@ import type { DraftRow } from './useSlotsDraft'
 
 const EditorStub = defineComponent({
   name: 'SlotOptionsEditor',
-  props: ['kind', 'options', 'typeChoices', 'disabled', 'lockedFields'],
+  props: ['kind', 'options', 'typeChoices', 'disabled'],
   emits: ['update:options'],
   render() {
-    return h('div', { class: 'editor-stub', 'data-kind': this.kind, 'data-count': this.typeChoices?.length ?? 0, 'data-locked': this.lockedFields?.join(',') })
+    return h('div', { class: 'editor-stub', 'data-kind': this.kind, 'data-count': this.typeChoices?.length ?? 0 })
   },
 })
 
@@ -113,11 +113,6 @@ describe('SlotInspector', () => {
     expect(wrapper.text()).toContain('系統欄位不可刪除 System fields cannot be deleted')
     expect(remove.attributes('aria-describedby')).toBeDefined()
     expect(wrapper.emitted('delete')).toBeUndefined()
-  })
-
-  it('passes the locked relation fields of a system field to the options editor', () => {
-    const wrapper = mountInspector({ row: { ...saved, kind: 'RELATION', system: true, systemKey: 'participants' } })
-    expect(wrapper.find('.editor-stub').attributes('data-locked')).toBe('targetTypeId,multiple')
   })
 
   it('lists every kind in the type select', () => {

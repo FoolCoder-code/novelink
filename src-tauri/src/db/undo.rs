@@ -466,11 +466,8 @@ mod tests {
             start: Some(day(from)),
             end: Some(day(to)),
             precision: Some(Precision::Hour),
-            location_entry_id: None,
             scene_id: None,
-            description: Some("說明 'quoted' \"雙引號\"\n換行".into()),
             image: None,
-            participants: vec![],
         }
     }
 

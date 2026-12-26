@@ -6,18 +6,7 @@ import { compareDates, finerPrecision, finestPrecision, precisionFits } from './
 import { daysIn, GREGORIAN } from './rulesetMath'
 
 /** Fields a group event can carry an override for. Same names as the backend's override list. */
-export const OVERRIDABLE_FIELDS = [
-  'title',
-  'laneId',
-  'start',
-  'end',
-  'precision',
-  'locationEntryId',
-  'sceneId',
-  'description',
-  'image',
-  'participants',
-] as const
+export const OVERRIDABLE_FIELDS = ['title', 'laneId', 'start', 'end', 'precision'] as const
 export type EventField = (typeof OVERRIDABLE_FIELDS)[number]
 
 /** The fields the timeline panel sets. Its save leaves every other field of the event as stored. */

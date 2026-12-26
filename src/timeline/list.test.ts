@@ -10,11 +10,8 @@ function item(id: string, title: string, createdAt: number, start: EventDate | n
     start,
     end: null,
     precision: start ? 'year' : null,
-    locationEntryId: null,
     sceneId: null,
-    description: null,
     image: null,
-    participants: [],
     createdAt,
     updatedAt: createdAt,
   }
