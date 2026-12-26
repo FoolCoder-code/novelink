@@ -71,6 +71,17 @@ describe('TimelineLinkLayer', () => {
     expect(wrapper.find('.tll__link').attributes('d')).toMatch(/^M 70 30 H 77 Q 84 30, 84 37 /)
   })
 
+  it('runs under the name instead of turning before it when told so', async () => {
+    const point = chip('a', '150,20,170,40')
+    const tag = document.createElement('span')
+    tag.className = 'tlv__tag'
+    point.append(tag)
+    const wrapper = await mountLayer([link], null, [point, chip('b', '300,120,360,140')])
+    await wrapper.setProps({ turnAtName: false })
+    await flushPromises()
+    expect(wrapper.find('.tll__link').attributes('d')).toMatch(/^M 70 30 C /)
+  })
+
   it('raises the selected event links over the events and draws them last', async () => {
     const other: EventLink = { id: 'l2', aEntryId: 'c', aSide: 'end', bEntryId: 'd', bSide: 'start' }
     const wrapper = await mountLayer([link, other], null, [chip('a', '150,20,200,40'), chip('b', '250,80,300,100'), chip('c', '150,120,200,140'), chip('d', '250,180,300,200')])

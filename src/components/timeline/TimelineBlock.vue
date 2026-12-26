@@ -133,14 +133,14 @@ const endLinked = computed(() => {
 const layoutStyle = computed(() => ({
   ...timelineLayout.style,
   groupText: (n: number) => label(`${n} 個事件`, `${n} events`),
-  roomBeforeName: (id: string) => (endLinked.value.has(id) ? TURN_PX : 0),
+  roomBeforeName: (id: string) => (timelineLayout.linkByName === 'gap' && endLinked.value.has(id) ? TURN_PX : 0),
 }))
 /**
  * Where an outside name sits past its core: left to the stylesheet unless a link at that end needs room, or the
  * event's dots are sliding out and the name moves with them.
  */
 function tagX(ids: string[]): string | undefined {
-  const linked = ids.some((id) => endLinked.value.has(id))
+  const linked = timelineLayout.linkByName === 'gap' && ids.some((id) => endLinked.value.has(id))
   const slide = Math.max(0, ...ids.map((id) => slides.value[id] ?? 0))
   return linked || slide > 0 ? `${nameOffset(linked, slide)}px` : undefined
 }
@@ -1183,7 +1183,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
         </div>
         </Transition>
       </div>
-      <TimelineLinkLayer :links="links.links" :dragging-id="drag?.moved ? drag.eventId : null" :focus-id="linkFocus ? selectedId : null" :slides="slides" />
+      <TimelineLinkLayer :links="links.links" :dragging-id="drag?.moved ? drag.eventId : null" :focus-id="linkFocus ? selectedId : null" :slides="slides" :turn-at-name="timelineLayout.linkByName === 'gap'" />
       <TimelineLinkDots
         :events="events"
         :hover-id="pointerOn"

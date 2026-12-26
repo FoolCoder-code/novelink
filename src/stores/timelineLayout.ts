@@ -28,6 +28,10 @@ const DEEP_TINT_KEY = 'timelineDeepTintV1'
 export type CoreFill = 'ends' | 'solid' | 'outline'
 export const CORE_FILLS: readonly CoreFill[] = ['ends', 'solid', 'outline']
 export const EVENT_DESIGNS: readonly EventDesign[] = ['core', 'triangle', 'card']
+const LINK_BY_NAME_KEY = 'timelineLinkByNameV1'
+/** Where a link at an end with a name beside it goes. `gap`: the name moves aside and the link turns before it. `behind`: the name stays and the link runs under it. */
+export type LinkByName = 'gap' | 'behind'
+export const LINK_BY_NAMES: readonly LinkByName[] = ['gap', 'behind']
 export const CROWDINGS: readonly Crowding[] = ['stack', 'time']
 
 export function isLaneUnits(value: unknown): value is number {
@@ -104,10 +108,11 @@ export const useTimelineLayoutStore = defineStore('timelineLayout', () => {
   /** How a short range core is drawn, and whether every range core has the deeper tint. Drawing only, not layout. */
   const coreFill = ref<CoreFill>('ends')
   const deepTint = ref(false)
+  const linkByName = ref<LinkByName>('gap')
   const style = computed<LayoutStyle>(() => ({ design: eventDesign.value, crowding: crowding.value, grouping: grouping.value }))
   let chosen = false
   let unitsChosen = false
-  const styleChosen = { design: false, crowding: false, grouping: false, coreFill: false, deepTint: false }
+  const styleChosen = { design: false, crowding: false, grouping: false, coreFill: false, deepTint: false, linkByName: false }
 
   /** Reads the newest key that is saved. A read that finishes after the user chose a gap leaves that gap in place. Old keys are read, never rewritten. */
   async function load() {
@@ -142,6 +147,8 @@ export const useTimelineLayoutStore = defineStore('timelineLayout', () => {
       if (!styleChosen.coreFill && CORE_FILLS.includes(fill as CoreFill)) coreFill.value = fill as CoreFill
       const deep: unknown = JSON.parse((await getSetting(DEEP_TINT_KEY)) ?? 'null')
       if (!styleChosen.deepTint && typeof deep === 'boolean') deepTint.value = deep
+      const byName: unknown = JSON.parse((await getSetting(LINK_BY_NAME_KEY)) ?? 'null')
+      if (!styleChosen.linkByName && LINK_BY_NAMES.includes(byName as LinkByName)) linkByName.value = byName as LinkByName
     } catch {
       // keeps the defaults
     }
@@ -162,6 +169,16 @@ export const useTimelineLayoutStore = defineStore('timelineLayout', () => {
     grouping.value = value
     try {
       await setSetting(GROUPING_KEY, JSON.stringify(value))
+    } catch (error) {
+      toast.pushError(error)
+    }
+  }
+
+  async function setLinkByName(value: LinkByName) {
+    styleChosen.linkByName = true
+    linkByName.value = value
+    try {
+      await setSetting(LINK_BY_NAME_KEY, JSON.stringify(value))
     } catch (error) {
       toast.pushError(error)
     }
@@ -219,5 +236,5 @@ export const useTimelineLayoutStore = defineStore('timelineLayout', () => {
 
   void load()
 
-  return { rowGap, rowPitch, laneUnits, eventDesign, crowding, grouping, coreFill, deepTint, style, load, setRowGap, setLaneUnits, setEventDesign, setCrowding, setGrouping, setCoreFill, setDeepTint }
+  return { rowGap, rowPitch, laneUnits, eventDesign, crowding, grouping, coreFill, deepTint, linkByName, style, load, setRowGap, setLaneUnits, setEventDesign, setCrowding, setGrouping, setCoreFill, setDeepTint, setLinkByName }
 })

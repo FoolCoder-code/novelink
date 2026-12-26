@@ -63,4 +63,22 @@ describe('TimelineEventStyleSetting', () => {
     expect(store.coreFill).toBe('outline')
     expect(store.deepTint).toBe(false)
   })
+
+  it('saves how links pass a name beside them, reads it back, and dims it in the card design', async () => {
+    const wrapper = mount(TimelineEventStyleSetting)
+    const store = useTimelineLayoutStore()
+    const byName = wrapper.findAll('[role="radiogroup"]')[4]!
+    expect(byName.find('[aria-checked="true"]').text()).toContain('名稱讓開')
+    await byName.findAll('[role="radio"]')[1]!.trigger('click')
+    expect(store.linkByName).toBe('behind')
+    expect(setSetting).toHaveBeenCalledWith('timelineLinkByNameV1', '"behind"')
+    await store.setEventDesign('card')
+    await wrapper.vm.$nextTick()
+    expect(byName.attributes('aria-disabled')).toBe('true')
+    setActivePinia(createPinia())
+    vi.mocked(getSetting).mockImplementation(async (key) => (key === 'timelineLinkByNameV1' ? '"behind"' : null))
+    const fresh = useTimelineLayoutStore()
+    await fresh.load()
+    expect(fresh.linkByName).toBe('behind')
+  })
 })

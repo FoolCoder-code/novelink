@@ -5,7 +5,7 @@ import { linkPath, type LinkAnchor } from '@/timeline/linkPath'
 import { DOT_OUT_PX, TURN_PX } from '@/timeline/linkGeometry'
 
 /** Draws event links over the timeline's rows. Redraws when chips, ghosts or the viewport change. */
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   links: EventLink[]
   /** The event being dragged. Its links follow the drag ghost, where it will land. */
   draggingId: string | null
@@ -13,7 +13,9 @@ const props = defineProps<{
   focusId?: string | null
   /** How far each event's link dots have slid out: a link at that event ends on its dot. */
   slides?: Record<string, number>
-}>()
+  /** A link at an end with a name beside it turns before the name; otherwise it runs under it. */
+  turnAtName?: boolean
+}>(), { focusId: null, slides: () => ({}), turnAtName: true })
 
 const svgEl = ref<SVGSVGElement | null>(null)
 const paths = ref<{ key: string; d: string; focus: boolean }[]>([])
@@ -52,7 +54,7 @@ function refresh() {
     const top = r.top - before.top
     const bottom = r.bottom - before.top
     // A name beside the end: the link turns in the room left before it.
-    const turn = side === 'end' && el.querySelector('.tlv__tag') ? TURN_PX : undefined
+    const turn = props.turnAtName && side === 'end' && el.querySelector('.tlv__tag') ? TURN_PX : undefined
     return { x, y: (top + bottom) / 2, top, bottom, side, turn }
   }
 
@@ -89,7 +91,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', refresh)
 })
 
-watch(() => [props.links, props.draggingId, props.focusId, props.slides], refresh, { flush: 'post' })
+watch(() => [props.links, props.draggingId, props.focusId, props.slides, props.turnAtName], refresh, { flush: 'post' })
 </script>
 
 <template>
