@@ -32,7 +32,7 @@ pnpm test
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-The Rust tests are needed only when `src-tauri/` changed. See [README.md](README.md#development) for the setup.
+A pull request runs them on Linux too. The Rust tests are needed only when `src-tauri/` changed. See [README.md](README.md#development) for the setup.
 
 ## Pull requests
 
