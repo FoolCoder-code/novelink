@@ -184,7 +184,7 @@ pub fn on_close(conn: &Connection) {
 
 /// Replaces the open file's content with a backup, in place: the connection stays open and keeps its `meta.id`.
 /// The current content is backed up first. A backup from an older version is upgraded after it is restored.
-/// The caller resets anything built on the old content, such as the undo history.
+/// The caller resets anything built on the old content, such as the undo history and the group link.
 pub fn restore(conn: &mut Connection, kind: Kind, name: &str) -> Result<()> {
     let file = file_of(conn).ok_or_else(|| invalid("the file is not on disk"))?;
     let dir = folder_of(&file).ok_or_else(|| invalid("no folder"))?;
@@ -202,10 +202,6 @@ pub fn restore(conn: &mut Connection, kind: Kind, name: &str) -> Result<()> {
     }
     if read("id") != meta_get(conn, "id")? {
         return Err(invalid("the backup belongs to another file"));
-    }
-    // The open session's group link was made for the current group; a backup from another group would not match it.
-    if read("group_id") != meta_get(conn, "group_id")? {
-        return Err(invalid("the backup belongs to another group"));
     }
     drop(backup);
     // Pruned only after the restore, so the copy of the current content never pushes out the one being restored.
@@ -318,11 +314,12 @@ mod tests {
     }
 
     #[test]
-    fn a_backup_from_another_group_is_refused() {
+    fn a_backup_brings_back_the_group_link_it_was_made_with() {
         let (_dir, mut conn) = project();
         let backup = make(&conn).unwrap().unwrap();
         meta_set(&conn, "group_id", "another").unwrap();
-        assert!(matches!(restore(&mut conn, Kind::Project, &backup.name), Err(DbError::Invalid(_))));
+        restore(&mut conn, Kind::Project, &backup.name).unwrap();
+        assert_eq!(meta_get(&conn, "group_id").unwrap(), None);
     }
 
     #[test]

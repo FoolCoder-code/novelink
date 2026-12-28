@@ -1,9 +1,11 @@
 //! Backup commands for the open project or group. Logic lives in `db::backup`.
 
+use std::path::PathBuf;
+
 use serde::Serialize;
 
 use crate::db::backup::{self, BackupFile, BackupPatch, BackupSettings};
-use crate::db::{Kind, undo};
+use crate::db::{DbError, Kind, open_project, undo};
 use crate::ipc_error::IpcError;
 use crate::session::{Session, Sessions};
 
@@ -31,7 +33,8 @@ pub fn backup_set_impl(sessions: &Sessions, label: &str, patch: &BackupPatch) ->
     })
 }
 
-/// Restores a backup in place. A project starts a fresh undo history, since the old one names content that is gone.
+/// Restores a backup in place. A project starts a fresh undo history, since the old one names content that is gone,
+/// and attaches the group that the backup links to.
 pub fn backup_restore_impl(sessions: &Sessions, label: &str, name: &str) -> Result<BackupState, IpcError> {
     sessions.with(label, |s| {
         let kind = s.kind();
@@ -40,6 +43,18 @@ pub fn backup_restore_impl(sessions: &Sessions, label: &str, name: &str) -> Resu
             undo::stop(s.conn())?;
         }
         let restored = backup::restore(s.conn_mut(), kind, name);
+        // The backup may hold another group link, such as one made before leaving the group: open the file again.
+        if restored.is_ok() {
+            if let Session::Project { conn, group_status, .. } = s {
+                match conn.path().map(PathBuf::from).ok_or_else(|| DbError::Invalid("the file is not on disk".into())).and_then(|file| open_project(&file)) {
+                    Ok((fresh, status)) => {
+                        *conn = fresh;
+                        *group_status = status;
+                    }
+                    Err(e) => log::error!("project not opened again after a restore: {e}"),
+                }
+            }
+        }
         // The content is already replaced or kept; a history that fails to start is logged, not reported as a failed restore.
         if project {
             if let Err(e) = undo::start(s.conn()) {
