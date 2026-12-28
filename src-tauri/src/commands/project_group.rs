@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 
 use crate::commands::session::{add_member, record_project};
-use crate::db::join_group::join_group;
+use crate::db::join_group::{SameNames, SameNamesFound, join_group, refuse_before_change, same_names};
 use crate::db::leave_group::leave_group;
 use crate::db::{DbError, GroupStatus, Kind, backup, meta_get, open_group, open_project, undo};
 use crate::ipc_error::IpcError;
@@ -123,9 +123,17 @@ pub fn project_open_elsewhere(window: tauri::Window, state: tauri::State<'_, Ses
     project_open_elsewhere_impl(&state, window.label())
 }
 
-/// Joins the group in `group_folder`. Refuses before any change while another window has the project open, while
-/// the project is in a group, or when the folder holds no group.
-pub fn project_join_group_impl(sessions: &Sessions, label: &str, registry: Option<&Path>, group_folder: &str) -> Result<SessionInfo, IpcError> {
+/// The type and calendar names that the project shares with the group in `group_folder`, for the join dialog. A
+/// project in a group counts its group's names too, since changing group copies them first.
+pub fn project_group_preview_impl(sessions: &Sessions, label: &str, group_folder: &str) -> Result<SameNamesFound, IpcError> {
+    let (group_file, _) = target_group(group_folder)?;
+    let target = open_group(&group_file)?;
+    sessions.with(label, |s| Ok(same_names(s.conn(), &target)?))
+}
+
+/// Joins the group in `group_folder`, keeping or merging same-name types as `mode` says. Refuses before any change
+/// while another window has the project open, while the project is in a group, or when the folder holds no group.
+pub fn project_join_group_impl(sessions: &Sessions, label: &str, registry: Option<&Path>, group_folder: &str, mode: SameNames) -> Result<SessionInfo, IpcError> {
     let (id, status) = project_state(sessions, label)?;
     if sessions.project_open_elsewhere(&id, label) {
         return Err(refusal("projectInUse"));
@@ -136,7 +144,7 @@ pub fn project_join_group_impl(sessions: &Sessions, label: &str, registry: Optio
     let (group_file, group_id) = target_group(group_folder)?;
     sessions.with(label, |s| {
         if let Session::Project { conn, group_status, path } = s {
-            change_membership(conn, group_status, path, |c| join_group(c, &group_file, &group_id))?;
+            change_membership(conn, group_status, path, |c| join_group(c, &group_file, &group_id, mode))?;
             record_member(&group_file, &id, path);
             record_project(registry, conn, path);
         }
@@ -144,9 +152,9 @@ pub fn project_join_group_impl(sessions: &Sessions, label: &str, registry: Optio
     })
 }
 
-/// Leaves the group, then joins the one in `group_folder`, as one action with one backup. A join that fails puts
-/// the backup back, so the project stays in its old group.
-pub fn project_change_group_impl(sessions: &Sessions, label: &str, registry: Option<&Path>, group_folder: &str) -> Result<SessionInfo, IpcError> {
+/// Leaves the group, then joins the one in `group_folder`, as one action with one backup. The new group's refusals
+/// are checked before leaving; a join that still fails puts the backup back, so the project stays in its old group.
+pub fn project_change_group_impl(sessions: &Sessions, label: &str, registry: Option<&Path>, group_folder: &str, mode: SameNames) -> Result<SessionInfo, IpcError> {
     let (id, status) = project_state(sessions, label)?;
     if sessions.project_open_elsewhere(&id, label) {
         return Err(refusal("projectInUse"));
@@ -160,9 +168,10 @@ pub fn project_change_group_impl(sessions: &Sessions, label: &str, registry: Opt
             if meta_get(conn, "group_id")?.as_deref() == Some(group_id.as_str()) {
                 return Err(refusal("sameGroup"));
             }
+            refuse_before_change(conn, &open_group(&group_file)?, mode)?;
             change_membership(conn, group_status, path, |c| {
                 leave_group(c)?;
-                join_group(c, &group_file, &group_id)
+                join_group(c, &group_file, &group_id, mode)
             })?;
             record_member(&group_file, &id, path);
             record_project(registry, conn, path);
@@ -177,9 +186,20 @@ pub fn project_join_group(
     state: tauri::State<'_, Sessions>,
     app: tauri::AppHandle,
     group_folder: String,
+    mode: SameNames,
 ) -> Result<SessionInfo, IpcError> {
     let registry = crate::commands::registry_path(&app).ok();
-    project_join_group_impl(&state, window.label(), registry.as_deref(), &group_folder)
+    project_join_group_impl(&state, window.label(), registry.as_deref(), &group_folder, mode)
+}
+
+/// The names that a join or change to the group in `group_folder` would find twice.
+#[tauri::command(async)]
+pub fn project_group_preview(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    group_folder: String,
+) -> Result<SameNamesFound, IpcError> {
+    project_group_preview_impl(&state, window.label(), &group_folder)
 }
 
 #[tauri::command(async)]
@@ -188,9 +208,10 @@ pub fn project_change_group(
     state: tauri::State<'_, Sessions>,
     app: tauri::AppHandle,
     group_folder: String,
+    mode: SameNames,
 ) -> Result<SessionInfo, IpcError> {
     let registry = crate::commands::registry_path(&app).ok();
-    project_change_group_impl(&state, window.label(), registry.as_deref(), &group_folder)
+    project_change_group_impl(&state, window.label(), registry.as_deref(), &group_folder, mode)
 }
 
 /// Copies the group's data into the window's project and clears its group link.
@@ -291,7 +312,7 @@ mod tests {
         project_leave_group_impl(&fx.sessions, "main", None).unwrap();
         let h = second_group(&fx, "Wanderer");
 
-        let info = project_join_group_impl(&fx.sessions, "main", Some(&fx.reg), h.to_str().unwrap()).unwrap();
+        let info = project_join_group_impl(&fx.sessions, "main", Some(&fx.reg), h.to_str().unwrap(), SameNames::Keep).unwrap();
 
         assert_eq!(info.group_status.as_deref(), Some("attached"));
         let mut names = group_names(&fx.sessions);
@@ -317,13 +338,13 @@ mod tests {
     fn joining_refuses_a_shared_handle_a_grouped_project_or_a_folder_that_is_no_group() {
         let fx = fixture();
         let h = second_group(&fx, "Hero");
-        let err = project_join_group_impl(&fx.sessions, "main", None, h.to_str().unwrap()).unwrap_err();
+        let err = project_join_group_impl(&fx.sessions, "main", None, h.to_str().unwrap(), SameNames::Keep).unwrap_err();
         assert_eq!(err.code, "alreadyGrouped");
         project_leave_group_impl(&fx.sessions, "main", None).unwrap();
-        let err = project_join_group_impl(&fx.sessions, "main", None, fx.pfolder.to_str().unwrap()).unwrap_err();
+        let err = project_join_group_impl(&fx.sessions, "main", None, fx.pfolder.to_str().unwrap(), SameNames::Keep).unwrap_err();
         assert_eq!(err.code, "notGroup");
         // Leaving copied the first group's Hero, and the second group has a Hero too.
-        let err = project_join_group_impl(&fx.sessions, "main", None, h.to_str().unwrap()).unwrap_err();
+        let err = project_join_group_impl(&fx.sessions, "main", None, h.to_str().unwrap(), SameNames::Keep).unwrap_err();
         assert_eq!((err.code.as_str(), err.message.as_str()), ("handleClash", "@Hero"));
         let info = fx.sessions.with("main", |s| s.info(None)).unwrap();
         assert_eq!(info.group_id, None);
@@ -334,7 +355,7 @@ mod tests {
         let fx = fixture();
         let h = second_group(&fx, "Wanderer");
 
-        let info = project_change_group_impl(&fx.sessions, "main", Some(&fx.reg), h.to_str().unwrap()).unwrap();
+        let info = project_change_group_impl(&fx.sessions, "main", Some(&fx.reg), h.to_str().unwrap(), SameNames::Keep).unwrap();
 
         assert_eq!(info.group_folder.as_deref(), h.to_str());
         let mut names = group_names(&fx.sessions);
@@ -351,7 +372,7 @@ mod tests {
         let h = second_group(&fx, "Hero");
         let before = fx.sessions.with("main", |s| s.info(None)).unwrap();
 
-        let err = project_change_group_impl(&fx.sessions, "main", None, h.to_str().unwrap()).unwrap_err();
+        let err = project_change_group_impl(&fx.sessions, "main", None, h.to_str().unwrap(), SameNames::Keep).unwrap_err();
 
         assert_eq!((err.code.as_str(), err.message.as_str()), ("handleClash", "@Hero"));
         let after = fx.sessions.with("main", |s| s.info(None)).unwrap();
@@ -367,7 +388,7 @@ mod tests {
         project_leave_group_impl(&fx.sessions, "main", None).unwrap();
         let h = second_group(&fx, "Hero");
         fx.sessions.with("main", |s| Ok(crate::db::types::create_type(s.conn(), "魔法", "entity-item", "circle")?)).unwrap();
-        assert_eq!(project_join_group_impl(&fx.sessions, "main", None, h.to_str().unwrap()).unwrap_err().code, "handleClash");
+        assert_eq!(project_join_group_impl(&fx.sessions, "main", None, h.to_str().unwrap(), SameNames::Keep).unwrap_err().code, "handleClash");
         let kept = fx.sessions.with("main", |s| Ok(backup::list(s.conn())?)).unwrap();
         assert_eq!(kept.len(), 1, "only the backup made before leaving");
         let undone = fx.sessions.with("main", |s| Ok(undo::run(s.conn(), false)?)).unwrap();

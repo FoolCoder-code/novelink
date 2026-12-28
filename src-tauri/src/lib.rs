@@ -168,6 +168,7 @@ pub fn run() {
             commands::project_group::project_open_elsewhere,
             commands::project_group::project_join_group,
             commands::project_group::project_change_group,
+            commands::project_group::project_group_preview,
             commands::editor::editor_spellcheck_set,
             commands::undo::undo_run,
             commands::undo::undo_page_set,

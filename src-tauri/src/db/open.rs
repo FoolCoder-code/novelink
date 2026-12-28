@@ -50,6 +50,8 @@ pub enum DbError {
     Invalid(String),
     /// Own entries whose handles the group's entries have too, so the project cannot join or leave it.
     HandlesInUse(Vec<String>),
+    /// Own calendars whose names the group's calendars have too, so the project cannot join it.
+    CalendarsInUse(Vec<String>),
     /// A refusal the frontend explains in its own words. The text is its IPC code.
     Refused(&'static str),
 }
@@ -72,6 +74,7 @@ impl fmt::Display for DbError {
             DbError::Invalid(why) => write!(f, "invalid: {why}"),
             DbError::HandlesInUse(handles) => write!(f, "handles in use: {}", handles.join(", ")),
             DbError::Refused(code) => write!(f, "refused: {code}"),
+            DbError::CalendarsInUse(names) => write!(f, "calendars in use: {}", names.join(", ")),
         }
     }
 }

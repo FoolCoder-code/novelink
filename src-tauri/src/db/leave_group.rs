@@ -2,10 +2,13 @@
 //! project's overrides folded in and every id kept, then the group link is cleared. One write
 //! transaction on the project file; the group file is attached read-only and never written.
 
+use std::collections::{HashMap, HashSet};
+
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::effective_entries::group_available;
 use super::entry_move::NO_GROUP;
+use super::join_group::{fits, free_name_among, remap_choices};
 use super::open::{DbError, Result};
 use super::relation_overlay::GROUP_RELATION_VIEW;
 use super::tx::begin_write;
@@ -152,48 +155,65 @@ fn copy_types(tx: &Connection) -> Result<Option<(String, String)>> {
 }
 
 /// Moves the entries of type `from` onto type `into`, then removes `from`. A slot of `from` that `into` has too, by
-/// system key or by name and kind, gives its values to that slot; any other slot moves to `into` with its values.
+/// system key or by name and kind, with options that keep the values' meaning, gives it its values; any other slot
+/// moves to `into` with its values, renamed when `into` has its name. The rules are the join's.
 fn merge_type_into(tx: &Connection, from: &str, into: &str) -> Result<()> {
-    let slots: Vec<(String, Option<String>, String, String)> = tx
-        .prepare("SELECT id, system_key, name, kind FROM main.slots WHERE type_id = ?1 ORDER BY sort, id")?
-        .query_map([from], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+    let slots: Vec<(String, Option<String>, String, String, Option<String>)> = tx
+        .prepare("SELECT id, system_key, name, kind, options_json FROM main.slots WHERE type_id = ?1 ORDER BY sort, id")?
+        .query_map([from], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
         .collect::<rusqlite::Result<_>>()?;
-    for (id, system_key, name, kind) in slots {
-        let target: Option<String> = tx
+    let types = HashMap::from([(from.to_string(), into.to_string())]);
+    let mut taken = HashSet::new();
+    for (id, system_key, name, kind, options) in slots {
+        let target: Option<(String, Option<String>)> = tx
             .query_row(
-                "SELECT id FROM main.slots WHERE type_id = ?1
+                "SELECT id, options_json FROM main.slots WHERE type_id = ?1
                    AND CASE WHEN ?2 IS NULL THEN system_key IS NULL AND name = ?3 AND kind = ?4 ELSE system_key = ?2 END
                  ORDER BY sort, id LIMIT 1",
                 params![into, system_key, name, kind],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
-        match target {
-            Some(target) => {
-                tx.execute("UPDATE main.entry_values SET slot_id = ?2 WHERE slot_id = ?1", params![id, target])?;
-                rewrite_id(tx, &id, &target)?;
+        let matched = target
+            .filter(|(target, _)| !taken.contains(target))
+            .and_then(|(target, target_options)| fits(&kind, options.as_deref(), target_options.as_deref(), &types).map(|c| (target, c)));
+        match matched {
+            Some((target, choices)) => {
+                remap_choices(tx, &id, &kind, &choices)?;
                 tx.execute("DELETE FROM main.slots WHERE id = ?1", [&id])?;
+                rewrite_everywhere(tx, &id, &target)?;
+                taken.insert(target);
             }
             None => {
-                tx.execute("UPDATE main.slots SET type_id = ?2 WHERE id = ?1", params![id, into])?;
+                let names: HashSet<String> = tx
+                    .prepare("SELECT name FROM main.slots WHERE type_id = ?1")?
+                    .query_map([into], |r| r.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                tx.execute(
+                    "UPDATE main.slots SET type_id = ?2, name = ?3 WHERE id = ?1",
+                    params![id, into, free_name_among(&names, &name)],
+                )?;
             }
         }
     }
-    tx.execute("UPDATE main.entries SET type_id = ?2 WHERE type_id = ?1", params![from, into])?;
-    tx.execute(
-        "UPDATE main.slots SET options_json = json_set(options_json, '$.targetTypeId', ?2)
-         WHERE json_valid(options_json) AND json_extract(options_json, '$.targetTypeId') = ?1",
-        params![from, into],
-    )?;
     tx.execute("DELETE FROM main.entry_types WHERE id = ?1", [from])?;
-    Ok(())
+    rewrite_everywhere(tx, from, into)
 }
 
-/// Field links name a slot by id. Ids are UUIDs, so a plain replace touches only that slot's links.
-pub(crate) fn rewrite_id(tx: &Connection, old: &str, new: &str) -> Result<()> {
-    for (table, column) in [("manuscript_nodes", "body_json"), ("scene_snapshots", "body"), ("entry_values", "value_json")] {
+/// Replaces `old` with `new` in every text cell of the project file: field links in scene text and snapshots, values,
+/// type and slot references in options and settings. Ids are UUIDs, so a plain replace touches only that id. Delete
+/// the row that `old` names first, or its own id would be replaced too.
+pub(crate) fn rewrite_everywhere(tx: &Connection, old: &str, new: &str) -> Result<()> {
+    let columns: Vec<(String, String)> = tx
+        .prepare(
+            "SELECT t.name, c.name FROM main.sqlite_master t JOIN pragma_table_info(t.name, 'main') c
+             WHERE t.type = 'table' AND t.name NOT LIKE 'sqlite_%' AND c.type = 'TEXT'",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (table, column) in columns {
         tx.execute(
-            &format!("UPDATE main.{table} SET {column} = replace({column}, ?1, ?2) WHERE instr({column}, ?1) > 0"),
+            &format!("UPDATE main.\"{table}\" SET \"{column}\" = replace(\"{column}\", ?1, ?2) WHERE instr(\"{column}\", ?1) > 0"),
             params![old, new],
         )?;
     }

@@ -41,6 +41,7 @@ impl From<DbError> for IpcError {
                 return Self::logged("handleClash", named.join("、"));
             }
             DbError::Refused(code) => return Self::logged(code, String::new()),
+            DbError::CalendarsInUse(ref names) => return Self::logged("calendarClash", names.join("、")),
         };
         Self::logged(code, e.to_string())
     }
@@ -73,6 +74,7 @@ mod tests {
             (DbError::Invalid("name is empty".into()), "invalid"),
             (DbError::HandlesInUse(vec!["Hero".into()]), "handleClash"),
             (DbError::Refused("holdsGroupData"), "holdsGroupData"),
+            (DbError::CalendarsInUse(vec!["星曆".into()]), "calendarClash"),
         ];
         for (err, code) in cases {
             let v = serde_json::to_value(IpcError::from(err)).unwrap();
