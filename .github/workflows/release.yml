@@ -37,7 +37,7 @@ jobs:
         run: |
           pubkey=$(node -p "require('./src-tauri/tauri.conf.json').plugins.updater.pubkey")
           version=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          if [ -z "$pubkey" ]; then echo "::error::plugins.updater.pubkey is empty; run internal/release-setup.sh"; exit 1; fi
+          if [ -z "$pubkey" ]; then echo "::error::plugins.updater.pubkey is empty in src-tauri/tauri.conf.json"; exit 1; fi
           if [ "$REF_TYPE" = "tag" ] && [ "$REF_NAME" != "v$version" ]; then
             echo "::error::tag $REF_NAME does not match version $version"; exit 1
           fi
