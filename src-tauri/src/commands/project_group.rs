@@ -2,12 +2,88 @@
 
 use std::path::Path;
 
-use crate::db::DbError;
-use crate::ipc_error::IpcError;
-use crate::session::{SessionInfo, Sessions};
+use rusqlite::Connection;
 
-pub fn project_leave_group_impl(_sessions: &Sessions, _label: &str, _registry: Option<&Path>) -> Result<SessionInfo, IpcError> {
-    Err(DbError::Invalid("not built".into()).into())
+use crate::commands::session::record_project;
+use crate::db::leave_group::leave_group;
+use crate::db::{DbError, GroupStatus, backup, meta_get, open_project, undo};
+use crate::ipc_error::IpcError;
+use crate::session::{Session, SessionInfo, Sessions};
+
+const DB_FILE: &str = "novelink.db";
+const PROJECT_ONLY: &str = "only a project window can do this";
+
+fn refusal(code: &str) -> IpcError {
+    IpcError { code: code.into(), message: String::new() }
+}
+
+/// The window's project id and group status. A group window is refused.
+fn project_state(sessions: &Sessions, label: &str) -> Result<(String, GroupStatus), IpcError> {
+    sessions.with(label, |s| match s {
+        Session::Project { conn, group_status, .. } => Ok((meta_get(conn, "id")?.unwrap_or_default(), *group_status)),
+        Session::Group { .. } => Err(DbError::Invalid(PROJECT_ONLY.into()).into()),
+    })
+}
+
+/// Backs the file up, runs `change` with the undo history off, then opens the file again so the session's group
+/// link and status are the file's. The history starts fresh either way, as after a restore.
+fn change_membership(
+    conn: &mut Connection,
+    status: &mut GroupStatus,
+    folder: &Path,
+    change: impl FnOnce(&Connection) -> Result<(), DbError>,
+) -> Result<(), IpcError> {
+    backup::make(conn)?;
+    undo::stop(conn)?;
+    let changed = change(conn).and_then(|()| open_project(&folder.join(DB_FILE)));
+    match changed {
+        Ok((fresh, fresh_status)) => {
+            *conn = fresh;
+            *status = fresh_status;
+        }
+        Err(e) => {
+            restart_history(conn);
+            return Err(e.into());
+        }
+    }
+    restart_history(conn);
+    Ok(())
+}
+
+fn restart_history(conn: &Connection) {
+    if let Err(e) = undo::start(conn) {
+        log::error!("undo history not started after a group change: {e}");
+    }
+}
+
+/// Leaves the group: its data becomes the project's own. Refuses before any change while another window has the
+/// project open, or while the group is not attached.
+pub fn project_leave_group_impl(sessions: &Sessions, label: &str, registry: Option<&Path>) -> Result<SessionInfo, IpcError> {
+    let (id, status) = project_state(sessions, label)?;
+    if sessions.project_open_elsewhere(&id, label) {
+        return Err(refusal("projectInUse"));
+    }
+    if status != GroupStatus::Attached {
+        return Err(refusal("groupUnavailable"));
+    }
+    sessions.with(label, |s| {
+        if let Session::Project { conn, group_status, path } = s {
+            change_membership(conn, group_status, path, leave_group)?;
+            record_project(registry, conn, path);
+        }
+        s.info(registry)
+    })
+}
+
+/// Copies the group's data into the window's project and clears its group link.
+#[tauri::command(async)]
+pub fn project_leave_group(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    app: tauri::AppHandle,
+) -> Result<SessionInfo, IpcError> {
+    let registry = crate::commands::registry_path(&app).ok();
+    project_leave_group_impl(&state, window.label(), registry.as_deref())
 }
 
 #[cfg(test)]

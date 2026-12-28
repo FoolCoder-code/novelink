@@ -164,6 +164,7 @@ pub fn run() {
             commands::project_folder::project_open_folder,
             commands::project_folder::project_export_entries,
             commands::project_folder::project_trash,
+            commands::project_group::project_leave_group,
             commands::editor::editor_spellcheck_set,
             commands::undo::undo_run,
             commands::undo::undo_page_set,
