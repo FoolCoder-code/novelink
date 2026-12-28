@@ -163,8 +163,8 @@ onMounted(async () => {
   <SettingsLayout :nav-title="navTitle" :title="title" :items="items" current="location">
     <div class="nl-location">
       <SettingsCard heading-id="location-group-title" :title="label('所屬群組', 'Group')">
-        <dl class="nl-location__facts">
-          <div v-if="info?.groupId" class="nl-location__fact">
+        <dl v-if="info?.groupId" class="nl-location__facts">
+          <div class="nl-location__fact">
             <dt>{{ label('群組', 'Group') }}</dt>
             <dd>{{ shownGroupName }}</dd>
           </div>
@@ -175,22 +175,21 @@ onMounted(async () => {
         </p>
         <div
           class="nl-location__membership"
-          :class="{ 'nl-locked': locked }"
           :aria-disabled="locked ? 'true' : undefined"
           :inert="locked || undefined"
         >
           <template v-if="candidates.length > 0">
-            <select id="location-group-pick" v-model="picked" class="nl-input nl-location__pick" :aria-label="label('選擇群組', 'Choose a group')">
+            <select id="location-group-pick" v-model="picked" class="nl-input nl-location__pick" :aria-label="label('選擇群組', 'Choose a group')" :disabled="locked">
               <option v-for="g in candidates" :key="g.id" :value="g.path">{{ g.name }}</option>
             </select>
-            <button v-if="info?.groupId" type="button" class="nl-btn nl-btn--secondary nl-location__change" @click="change">
+            <button v-if="info?.groupId" type="button" class="nl-btn nl-btn--secondary nl-location__change" :disabled="locked" @click="change">
               {{ label('更換群組', 'Change group') }}
             </button>
-            <button v-else type="button" class="nl-btn nl-btn--secondary nl-location__join" @click="join">
+            <button v-else type="button" class="nl-btn nl-btn--secondary nl-location__join" :disabled="locked" @click="join">
               {{ label('加入群組', 'Join group') }}
             </button>
           </template>
-          <button v-if="info?.groupId" type="button" class="nl-btn nl-btn--secondary nl-location__leave" @click="leave">
+          <button v-if="info?.groupId" type="button" class="nl-btn nl-btn--secondary nl-location__leave" :disabled="locked" @click="leave">
             {{ label('退出群組', 'Leave group') }}
           </button>
         </div>
