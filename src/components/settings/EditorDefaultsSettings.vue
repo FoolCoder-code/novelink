@@ -77,7 +77,12 @@ function toggleSpellcheck() {
       />
     </div>
 
-    <div class="nl-switch">
+    <div
+      class="nl-switch"
+      data-setting="paragraph-indent"
+      :aria-disabled="!editor.paragraphIndentWorks || undefined"
+      :inert="!editor.paragraphIndentWorks || undefined"
+    >
       <label for="editor-paragraph-indent">
         {{ label('段落首行縮排', 'Paragraph first-line indent') }}
       </label>
@@ -86,10 +91,14 @@ function toggleSpellcheck() {
         type="button"
         role="switch"
         class="nl-switch__track"
-        :aria-checked="editor.paragraphIndent"
+        :aria-checked="editor.paragraphIndent && editor.paragraphIndentWorks"
+        :disabled="!editor.paragraphIndentWorks"
         @click="toggleParagraphIndent"
       />
     </div>
+    <p v-if="!editor.paragraphIndentWorks" class="nl-help">
+      {{ label('這個系統的編輯框無法逐段縮排，所以不縮排。', 'The editor on this system cannot indent each paragraph, so it does not indent.') }}
+    </p>
 
     <div class="nl-switch">
       <label for="editor-spellcheck">
@@ -117,6 +126,9 @@ function toggleSpellcheck() {
 </template>
 
 <style scoped>
+/* A switch that cannot work here: dimmed and shown off. */
+.nl-switch[aria-disabled='true'] { color: var(--ink-disabled); }
+.nl-switch[aria-disabled='true'] .nl-switch__track { cursor: default; }
 .nl-editor-defaults__field {
   display: grid;
   gap: 6px;
