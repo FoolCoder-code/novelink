@@ -378,8 +378,27 @@ mod tests {
         let after = fx.sessions.with("main", |s| s.info(None)).unwrap();
         assert_eq!((after.group_id, after.group_status), (before.group_id, before.group_status));
         assert_eq!(entry_count(&fx.sessions), 0, "nothing was copied");
-        let kept = fx.sessions.with("main", |s| Ok(backup::list(s.conn())?)).unwrap();
-        assert!(kept.iter().all(|b| !b.name.starts_with("novelink-group-change-")), "a change that did not happen keeps no backup");
+        let backups = fx.sessions.with("main", |s| Ok(backup::list(s.conn())?)).unwrap();
+        assert!(backups.is_empty(), "the new group's refusal is found before leaving, so nothing is backed up or put back");
+    }
+
+    #[test]
+    fn the_preview_names_what_a_change_would_find_twice_and_a_merge_change_keeps_one_of_each() {
+        let fx = fixture();
+        let h = second_group(&fx, "Wanderer");
+        let found = project_group_preview_impl(&fx.sessions, "main", h.to_str().unwrap()).unwrap();
+        assert!(found.types.contains(&"角色".to_string()), "{found:?}");
+
+        project_change_group_impl(&fx.sessions, "main", None, h.to_str().unwrap(), SameNames::Merge).unwrap();
+
+        let own_characters: i64 = fx
+            .sessions
+            .with("main", |s| Ok(s.conn().query_row("SELECT count(*) FROM main.entry_types WHERE name = '角色'", [], |r| r.get(0)).map_err(DbError::from)?))
+            .unwrap();
+        assert_eq!(own_characters, 0, "the copied 角色 merged into the new group's");
+        let mut names = group_names(&fx.sessions);
+        names.sort();
+        assert_eq!(names, ["Hero", "Wanderer"]);
     }
 
     #[test]
