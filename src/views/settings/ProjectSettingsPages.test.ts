@@ -32,6 +32,7 @@ const project: SessionInfo = {
 }
 
 let info: SessionInfo
+let openElsewhere = false
 const calls: { command: string; args?: unknown }[] = []
 
 beforeEach(() => {
@@ -41,12 +42,18 @@ beforeEach(() => {
   vi.clearAllMocks()
   calls.length = 0
   info = { ...project }
+  openElsewhere = false
   vi.mocked(call).mockImplementation(async (command: string, args?: unknown) => {
     calls.push({ command, args })
     if (command === 'session_info') return { ...info }
     if (command === 'registry_projects') return []
     if (command === 'registry_groups') return [{ id: 'g1', path: '/books/灰港宇宙', name: '灰港宇宙', lastOpened: 0, projectCount: 1, missing: false }]
-    if (['project_open_folder', 'project_export_entries', 'session_close', 'registry_forget_project', 'project_trash'].includes(command)) return undefined
+    if (command === 'project_open_elsewhere') return openElsewhere
+    if (command === 'project_leave_group') {
+      info = { ...info, groupStatus: 'none', groupId: null, groupFolder: null }
+      return { ...info }
+    }
+    if (['project_open_folder', 'project_export_entries', 'session_close', 'registry_forget_project', 'project_trash', 'undo_page_set'].includes(command)) return undefined
     throw new Error(`unexpected ${command}`)
   })
 })
@@ -86,10 +93,63 @@ describe('群組與位置', () => {
     expect(wrapper.text()).toContain('未加入群組')
   })
 
-  it('says when the group file cannot be reached', async () => {
+  it('says when the group file cannot be reached, and cannot leave it', async () => {
     info = { ...project, groupStatus: 'unavailable' }
     const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
     expect(wrapper.text()).toContain('找不到群組檔案')
+    const controls = wrapper.get('.nl-location__membership')
+    expect(controls.attributes('aria-disabled')).toBe('true')
+    expect(controls.attributes('inert')).toBeDefined()
+  })
+
+  it('leaves the group after one confirmation and shows the project on its own', async () => {
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    expect(wrapper.get('.nl-location__membership').attributes('aria-disabled')).toBeUndefined()
+    await wrapper.get('button.nl-location__leave').trigger('click')
+    const confirm = useConfirmStore()
+    expect(confirm.request?.title).toContain('灰港宇宙')
+    expect(confirm.request?.text).toContain('備份')
+    expect(commands()).not.toContain('project_leave_group')
+    confirm.answer(true)
+    await flushPromises()
+    expect(commands().filter((c) => c === 'project_leave_group')).toHaveLength(1)
+    expect(useSessionStore().info?.groupId).toBeNull()
+    expect(wrapper.text()).toContain('未加入群組')
+    expect(wrapper.find('button.nl-location__leave').exists()).toBe(false)
+    expect(useToastStore().current).toMatchObject({ kind: 'success' })
+    expect(useToastStore().current?.text).toContain('灰港宇宙')
+  })
+
+  it('does not leave when the confirmation is cancelled', async () => {
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    await wrapper.get('button.nl-location__leave').trigger('click')
+    useConfirmStore().answer(false)
+    await flushPromises()
+    expect(commands()).not.toContain('project_leave_group')
+  })
+
+  it('dims the group controls while another window has the project open', async () => {
+    openElsewhere = true
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    const controls = wrapper.get('.nl-location__membership')
+    expect(controls.attributes('aria-disabled')).toBe('true')
+    expect(controls.attributes('inert')).toBeDefined()
+    expect(wrapper.text()).toContain('另一個視窗')
+  })
+
+  it('explains a refused leave in the status bar', async () => {
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    vi.mocked(call).mockImplementation(async (command: string) => {
+      calls.push({ command })
+      if (command === 'project_leave_group') throw { code: 'projectInUse', message: '' }
+      return []
+    })
+    await wrapper.get('button.nl-location__leave').trigger('click')
+    useConfirmStore().answer(true)
+    await flushPromises()
+    expect(useToastStore().current).toMatchObject({ kind: 'error' })
+    expect(useToastStore().current?.text).toContain('另一個視窗')
+    expect(useSessionStore().info?.groupId).toBe('g1')
   })
 })
 
