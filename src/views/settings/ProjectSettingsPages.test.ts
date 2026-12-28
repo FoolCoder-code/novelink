@@ -33,6 +33,7 @@ const project: SessionInfo = {
 
 let info: SessionInfo
 let openElsewhere = false
+let preview: { types: string[]; calendars: { name: string; sameSettings: boolean }[] } = { types: [], calendars: [] }
 const group = (id: string, name: string, missing = false) => ({ id, path: `/books/${name}`, name, lastOpened: 0, projectCount: 1, missing })
 let groups = [group('g1', '灰港宇宙')]
 const calls: { command: string; args?: unknown }[] = []
@@ -45,6 +46,7 @@ beforeEach(() => {
   calls.length = 0
   info = { ...project }
   openElsewhere = false
+  preview = { types: [], calendars: [] }
   groups = [group('g1', '灰港宇宙'), group('g2', '霧城'), group('g3', '遺失的群組', true)]
   vi.mocked(call).mockImplementation(async (command: string, args?: unknown) => {
     calls.push({ command, args })
@@ -52,6 +54,7 @@ beforeEach(() => {
     if (command === 'registry_projects') return []
     if (command === 'registry_groups') return groups
     if (command === 'project_open_elsewhere') return openElsewhere
+    if (command === 'project_group_preview') return preview
     if (command === 'project_join_group' || command === 'project_change_group') {
       const folder = (args as { groupFolder: string }).groupFolder
       info = { ...info, groupStatus: 'attached', groupId: groups.find((g) => g.path === folder)!.id, groupFolder: folder }
@@ -147,7 +150,7 @@ describe('群組與位置', () => {
     expect(confirm.request?.title).toContain('霧城')
     confirm.answer(true)
     await flushPromises()
-    expect(calls.find((c) => c.command === 'project_join_group')!.args).toEqual({ groupFolder: '/books/霧城' })
+    expect(calls.find((c) => c.command === 'project_join_group')!.args).toEqual({ groupFolder: '/books/霧城', mode: 'keep' })
     expect(useSessionStore().info?.groupId).toBe('g2')
     expect(wrapper.text()).toContain('霧城')
     expect(useToastStore().current).toMatchObject({ kind: 'success' })
@@ -167,11 +170,61 @@ describe('群組與位置', () => {
     expect(useSessionStore().info?.groupId).toBe('g2')
   })
 
+  it('asks how to handle same-name types, listing them, and joins as chosen', async () => {
+    info = { ...project, groupStatus: 'none', groupId: null, groupFolder: null }
+    preview = { types: ['角色', '地點'], calendars: [] }
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    await wrapper.get('button.nl-location__join').trigger('click')
+    await flushPromises()
+    const confirm = useConfirmStore()
+    expect(confirm.request?.text).toContain('角色、地點')
+    expect(confirm.request?.text).toContain('形狀與顏色')
+    expect(confirm.request?.choices?.map((c) => [c.value, !!c.disabled])).toEqual([['merge', false], ['keep', false]])
+    confirm.pick('merge')
+    await flushPromises()
+    expect(calls.find((c) => c.command === 'project_join_group')!.args).toEqual({ groupFolder: '/books/灰港宇宙', mode: 'merge' })
+  })
+
+  it('changes nothing when the same-name question is cancelled', async () => {
+    preview = { types: ['角色'], calendars: [] }
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    await wrapper.get('button.nl-location__change').trigger('click')
+    await flushPromises()
+    useConfirmStore().pick(null)
+    await flushPromises()
+    expect(commands()).not.toContain('project_change_group')
+  })
+
+  it('offers only merging when a calendar has the same name and settings', async () => {
+    info = { ...project, groupStatus: 'none', groupId: null, groupFolder: null }
+    preview = { types: [], calendars: [{ name: '星曆', sameSettings: true }] }
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    await wrapper.get('button.nl-location__join').trigger('click')
+    await flushPromises()
+    const confirm = useConfirmStore()
+    expect(confirm.request?.text).toContain('星曆')
+    expect(confirm.request?.choices?.find((c) => c.value === 'keep')?.disabled).toBe(true)
+    confirm.pick(null)
+  })
+
+  it('refuses at once, naming it, a calendar of the same name with other settings', async () => {
+    info = { ...project, groupStatus: 'none', groupId: null, groupFolder: null }
+    preview = { types: ['角色'], calendars: [{ name: '星曆', sameSettings: false }] }
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    await wrapper.get('button.nl-location__join').trigger('click')
+    await flushPromises()
+    expect(useConfirmStore().request).toBeNull()
+    expect(useToastStore().current).toMatchObject({ kind: 'error' })
+    expect(useToastStore().current?.text).toContain('星曆')
+    expect(commands()).not.toContain('project_join_group')
+  })
+
   it('names the shared handles that refuse a join', async () => {
     info = { ...project, groupStatus: 'none', groupId: null, groupFolder: null }
     const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
     vi.mocked(call).mockImplementation(async (command: string) => {
       calls.push({ command })
+      if (command === 'project_group_preview') return { types: [], calendars: [] }
       if (command === 'project_join_group') throw { code: 'handleClash', message: '@Hero、@林' }
       return []
     })
@@ -188,6 +241,7 @@ describe('群組與位置', () => {
     const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
     vi.mocked(call).mockImplementation(async (command: string) => {
       calls.push({ command })
+      if (command === 'project_group_preview') return { types: [], calendars: [] }
       if (command === 'project_join_group') throw { code: 'holdsGroupData', message: '' }
       return []
     })
@@ -218,6 +272,7 @@ describe('群組與位置', () => {
     const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
     vi.mocked(call).mockImplementation(async (command: string) => {
       calls.push({ command })
+      if (command === 'project_group_preview') return { types: [], calendars: [] }
       if (command === 'project_leave_group') throw { code: 'projectInUse', message: '' }
       return []
     })
@@ -281,6 +336,7 @@ describe('危險區', () => {
   it('explains a refused move and keeps the project open', async () => {
     vi.mocked(call).mockImplementation(async (command: string) => {
       calls.push({ command })
+      if (command === 'project_group_preview') return { types: [], calendars: [] }
       if (command === 'session_info') return { ...info }
       if (command === 'project_trash') throw { code: 'projectInUse', message: '' }
       return []

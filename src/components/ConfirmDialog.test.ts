@@ -184,6 +184,33 @@ describe('ConfirmDialog request mode', () => {
     wrapper.unmount()
   })
 
+  it('offers each choice of a choose request, resolving the one picked, or null on cancel and Escape', async () => {
+    const wrapper = mount(ConfirmDialog, { attachTo: document.body })
+    const confirm = useConfirmStore()
+    const choices = [
+      { value: 'merge', label: '合併 Merge' },
+      { value: 'keep', label: '兩份都留 Keep both', disabled: true },
+    ]
+    const picked = confirm.choose({ title: '加入群組 Join', text: '同名 Same names', choices })
+    await flushPromises()
+    const buttons = wrapper.findAll('button')
+    expect(buttons.map((b) => b.text())).toEqual(['取消 Cancel', '合併 Merge', '兩份都留 Keep both'])
+    expect(buttons[2].attributes('disabled')).toBeDefined()
+    expect(document.activeElement?.textContent?.trim()).toBe('取消 Cancel')
+    await buttons[1].trigger('click')
+    await expect(picked).resolves.toBe('merge')
+
+    const cancelled = confirm.choose({ title: 'T', text: 'X', choices })
+    await flushPromises()
+    await wrapper.findAll('button')[0].trigger('click')
+    await expect(cancelled).resolves.toBeNull()
+    const escaped = confirm.choose({ title: 'T', text: 'X', choices })
+    await flushPromises()
+    await wrapper.find('[role="alertdialog"]').trigger('keydown', { key: 'Escape' })
+    await expect(escaped).resolves.toBeNull()
+    wrapper.unmount()
+  })
+
   it('has no text field for a request without required text', async () => {
     const wrapper = mount(ConfirmDialog, { attachTo: document.body })
     const result = useConfirmStore().ask(request)
