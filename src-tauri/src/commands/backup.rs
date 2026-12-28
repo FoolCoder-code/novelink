@@ -6,7 +6,7 @@ use serde::Serialize;
 
 use crate::commands::session::record_project;
 use crate::db::backup::{self, BackupFile, BackupPatch, BackupSettings};
-use crate::db::{DbError, Kind, open_project, undo};
+use crate::db::{DbError, Kind, meta_get, open_project, undo};
 use crate::ipc_error::IpcError;
 use crate::session::{Session, Sessions};
 
@@ -37,6 +37,17 @@ pub fn backup_set_impl(sessions: &Sessions, label: &str, patch: &BackupPatch) ->
 /// Restores a backup in place. A project starts a fresh undo history, since the old one names content that is gone,
 /// and attaches the group that the backup links to.
 pub fn backup_restore_impl(sessions: &Sessions, label: &str, name: &str, registry: Option<&Path>) -> Result<BackupState, IpcError> {
+    // Another window's connection would keep the old group attached, so a restore that changes the link waits for it.
+    let relinks = sessions.with(label, |s| match s {
+        Session::Project { conn, .. } => {
+            let id = meta_get(conn, "id")?.unwrap_or_default();
+            Ok((backup::group_of(conn, name)? != meta_get(conn, "group_id")?).then_some(id))
+        }
+        Session::Group { .. } => Ok(None),
+    })?;
+    if relinks.is_some_and(|id| sessions.project_open_elsewhere(&id, label)) {
+        return Err(IpcError { code: "projectInUse".into(), message: String::new() });
+    }
     sessions.with(label, |s| {
         let kind = s.kind();
         let project = kind == Kind::Project;

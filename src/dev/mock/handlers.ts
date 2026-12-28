@@ -718,8 +718,9 @@ const mockBackup: BackupState = {
   enabled: true,
   intervalMinutes: 30,
   backups: [
-    { name: 'novelink-1-a.db', createdMs: Date.now() - 3_600_000, size: 412_000 },
-    { name: 'novelink-0-b.db', createdMs: Date.now() - 86_400_000, size: 398_000 },
+    { name: 'novelink-1-a.db', createdMs: Date.now() - 3_600_000, size: 412_000, kept: false },
+    { name: 'novelink-0-b.db', createdMs: Date.now() - 86_400_000, size: 398_000, kept: false },
+    { name: 'novelink-group-change-0-c.db', createdMs: Date.now() - 172_800_000, size: 391_000, kept: true },
   ],
 }
 

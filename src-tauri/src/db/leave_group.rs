@@ -5,7 +5,7 @@
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::effective_entries::group_available;
-use super::entry_move::{IN_PROGRESS, NO_GROUP, RELATION_COLLIDES};
+use super::entry_move::NO_GROUP;
 use super::open::{DbError, Result};
 use super::relation_overlay::GROUP_RELATION_VIEW;
 use super::tx::begin_write;
@@ -38,9 +38,13 @@ pub fn leave_group(conn: &Connection) -> Result<()> {
         "CREATE TEMP TABLE leaving (id TEXT PRIMARY KEY NOT NULL);
          INSERT INTO temp.leaving SELECT id FROM grp.entries g WHERE NOT EXISTS (SELECT 1 FROM main.entries m WHERE m.id = g.id);",
     )?;
-    copy_types(&tx)?;
+    let merge = copy_types(&tx)?;
     copy_timeline_setup(&tx)?;
     copy_entries(&tx)?;
+    // After the entries, so the values folded in from overrides have their field links rewritten too.
+    if let Some((own, group)) = merge {
+        merge_type_into(&tx, &own, &group)?;
+    }
     copy_relations(&tx)?;
     fold_placements(&tx)?;
     renumber_all(&tx)?;
@@ -61,7 +65,7 @@ pub fn leave_group(conn: &Connection) -> Result<()> {
 fn refuse_conflicts(tx: &Connection) -> Result<()> {
     let moving: bool = tx.query_row("SELECT EXISTS (SELECT 1 FROM main.entry_moves)", [], |r| r.get(0))?;
     if moving {
-        return Err(DbError::Invalid(IN_PROGRESS.into()));
+        return Err(DbError::Refused("moveInProgress"));
     }
     refuse_shared_handles(tx)?;
     let doubled: bool = tx.query_row(
@@ -76,7 +80,25 @@ fn refuse_conflicts(tx: &Connection) -> Result<()> {
         |r| r.get(0),
     )?;
     if doubled {
-        return Err(DbError::Invalid(RELATION_COLLIDES.into()));
+        return Err(DbError::Refused("relationClash"));
+    }
+    // Alias texts are unique per relation side, and the group may have added one that the project added too.
+    let doubled_alias: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM (
+           SELECT a.relation_id, a.side, COALESCE(o.text, a.text) AS text FROM grp.relation_aliases a
+           LEFT JOIN main.relation_alias_overrides o ON o.group_alias_id = a.id
+           LEFT JOIN main.relation_overrides ro ON ro.group_relation_id = a.relation_id
+           WHERE COALESCE(o.deleted, 0) = 0 AND COALESCE(ro.deleted, 0) = 0
+           UNION ALL
+           SELECT ad.group_relation_id, ad.side, ad.text FROM main.relation_alias_additions ad
+           LEFT JOIN main.relation_overrides ro ON ro.group_relation_id = ad.group_relation_id
+           WHERE COALESCE(ro.deleted, 0) = 0
+         ) GROUP BY relation_id, side, text HAVING count(*) > 1)",
+        [],
+        |r| r.get(0),
+    )?;
+    if doubled_alias {
+        return Err(DbError::Refused("aliasClash"));
     }
     Ok(())
 }
@@ -96,8 +118,9 @@ pub(crate) fn refuse_shared_handles(tx: &Connection) -> Result<()> {
     Err(DbError::HandlesInUse(handles))
 }
 
-/// The group's types with their slots, the slot overrides applied, then the project's slots on them.
-fn copy_types(tx: &Connection) -> Result<()> {
+/// The group's types with their slots, the slot overrides applied, then the project's slots on them. Returns the own
+/// and the group's event type when both exist: the own one is merged into the copy once the entries are in.
+fn copy_types(tx: &Connection) -> Result<Option<(String, String)>> {
     let event_type = |schema: &str| -> Result<Option<String>> {
         Ok(tx
             .query_row(&format!("SELECT id FROM {schema}.entry_types WHERE system_key = ?1"), [EVENT_SYSTEM_KEY], |r| r.get(0))
@@ -125,10 +148,7 @@ fn copy_types(tx: &Connection) -> Result<()> {
            SELECT id, group_type_id, name, kind, required, show_in_list, options_json, sort FROM main.project_slots
            WHERE group_type_id IN (SELECT id FROM grp.entry_types);",
     )?;
-    if let Some((own, group)) = merge {
-        merge_type_into(tx, &own, &group)?;
-    }
-    Ok(())
+    Ok(merge)
 }
 
 /// Moves the entries of type `from` onto type `into`, then removes `from`. A slot of `from` that `into` has too, by

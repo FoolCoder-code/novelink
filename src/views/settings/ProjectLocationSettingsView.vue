@@ -70,6 +70,9 @@ function refusal(error: unknown): string | null {
   if (error.code === 'notGroup') return label('那個資料夾裡沒有群組。', 'That folder holds no group.')
   if (error.code === 'alreadyGrouped') return label('這個專案已在群組中。', 'This project is already in a group.')
   if (error.code === 'holdsGroupData') return label('這個專案已經有這個群組的資料，可能是之前退出過它，所以不能再加入。要回到這個群組，請還原退出前的備份。', 'This project already holds this group’s data, perhaps because it left the group before, so it cannot join it again. To go back to the group, restore the backup made before leaving.')
+  if (error.code === 'moveInProgress') return label('有條目正在專案與群組之間移動，請重新開啟專案讓它完成後再試。', 'An entry is still moving between the project and the group. Open the project again to finish it, then try again.')
+  if (error.code === 'relationClash') return label('專案有一條關係與群組的關係完全相同，請先刪掉其中一條。', 'A relation of the project is the same as one of the group’s. Delete one of them first.')
+  if (error.code === 'aliasClash') return label('群組的關係裡有與專案加的相同的稱呼，請先改掉其中一個。', 'A name that the project added to a group relation is also in the group. Change one of them first.')
   if (error.code === 'sameGroup') return label('專案已在這個群組中。', 'The project is already in this group.')
   return null
 }

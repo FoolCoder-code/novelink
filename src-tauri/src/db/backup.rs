@@ -44,6 +44,8 @@ pub struct BackupFile {
     pub name: String,
     pub created_ms: i64,
     pub size: u64,
+    /// Made before a group change, and never pruned.
+    pub kept: bool,
 }
 
 fn invalid(reason: impl std::fmt::Display) -> DbError {
@@ -104,7 +106,7 @@ pub fn list(conn: &Connection) -> Result<Vec<BackupFile>> {
         .filter_map(|e| {
             let name = e.file_name().into_string().ok()?;
             let created_ms = created_of(&name)?;
-            Some(BackupFile { size: e.metadata().ok()?.len(), name, created_ms })
+            Some(BackupFile { size: e.metadata().ok()?.len(), kept: name.starts_with(KEEP_PREFIX), name, created_ms })
         })
         .collect();
     files.sort_by(|a, b| b.created_ms.cmp(&a.created_ms).then(b.name.cmp(&a.name)));
@@ -121,6 +123,16 @@ pub fn make(conn: &Connection) -> Result<Option<BackupFile>> {
 /// Copies the open file into `backups/auto/` as a backup that no automatic backup pushes out.
 pub fn make_kept(conn: &Connection) -> Result<Option<BackupFile>> {
     copy(conn, KEEP_PREFIX)
+}
+
+/// The group id a backup of the open file links to, so a restore can tell whether the group link would change.
+pub fn group_of(conn: &Connection, name: &str) -> Result<Option<String>> {
+    let dir = file_of(conn).as_deref().and_then(folder_of).ok_or_else(|| invalid("no folder"))?;
+    if !list(conn)?.iter().any(|b| b.name == name) {
+        return Err(DbError::NotFound(format!("backup {name}")));
+    }
+    let backup = Connection::open_with_flags(dir.join(name), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    meta_get(&backup, "group_id")
 }
 
 /// Deletes one backup of the open file, such as a kept one made for a change that did not happen.
@@ -153,7 +165,7 @@ fn copy(conn: &Connection, prefix: &str) -> Result<Option<BackupFile>> {
     std::fs::rename(&partial, &target).map_err(|e| invalid(format!("rename {e}")))?;
     log::info!("backup made: {}", target.display());
     let size = std::fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
-    Ok(Some(BackupFile { name, created_ms, size }))
+    Ok(Some(BackupFile { kept: prefix == KEEP_PREFIX, name, created_ms, size }))
 }
 
 fn modified_ms(path: &Path) -> Option<i64> {
