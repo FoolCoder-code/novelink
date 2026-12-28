@@ -10,7 +10,7 @@ Novelink is a desktop writing workbench for long-form novelists. Write your scen
 - **Database.** Your own entry types and fields, relations between entries, and the names each one goes by.
 - **Timeline.** Lanes of events on custom calendars, with links that move related events together.
 - **Graph.** Entries and relations as an interactive map.
-- **Your files.** Projects are folders on your computer. Groups share a world between several projects.
+- **Your files.** Projects are folders on your computer. Groups share a world between several projects, and a project can join, leave or change its group.
 
 Windows and Linux. Traditional Chinese and English.
 

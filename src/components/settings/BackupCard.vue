@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { RotateCcw } from 'lucide-vue-next'
+import { isIpcError } from '@/api/ipc'
 import { BACKUP_INTERVALS, getBackupState, restoreBackup, setBackup, type BackupFile, type BackupPatch, type BackupState } from '@/api/backup'
 import ItemRow from '@/components/ItemRow.vue'
 import ViewBar from '@/components/db/ViewBar.vue'
@@ -43,6 +44,12 @@ function stampOf(file: BackupFile): string {
   return stamps.value.get(file.name) ?? ''
 }
 
+/** The row's name: its time, and for the one made before a group change, that too. */
+function nameOf(file: BackupFile): string {
+  const stamp = stampOf(file)
+  return file.kept ? label(`${stamp}（群組變更前）`, `${stamp} (before a group change)`) : stamp
+}
+
 function sizeOf(bytes: number): string {
   return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
 }
@@ -76,7 +83,7 @@ async function restore(file: BackupFile) {
   const stamp = stampOf(file)
   const ok = await confirm.ask({
     title: label(`還原到 ${stamp} 的備份？`, `Restore the backup from ${stamp}?`),
-    text: label('整個檔案的內容會換成這一份。目前的內容會先另存成一份備份，之後可以再還原回來；復原紀錄會清空。', 'The whole file takes the content of this backup. The current content is backed up first, so you can go back to it; the undo history is cleared.'),
+    text: label('整個檔案的內容會換成這一份，專案所屬的群組也回到備份當時的樣子。目前的內容會先另存成一份備份，之後可以再還原回來；復原紀錄會清空。', 'The whole file takes the content of this backup, and the project’s group goes back to what it was then. The current content is backed up first, so you can go back to it; the undo history is cleared.'),
     confirmLabel: label('還原', 'Restore'),
     danger: false,
   })
@@ -88,7 +95,8 @@ async function restore(file: BackupFile) {
     emit('restored')
     toast.push(label(`已還原到 ${stamp} 的備份`, `Restored the backup from ${stamp}`), 'success')
   } catch (error) {
-    toast.pushError(error)
+    if (isIpcError(error) && error.code === 'projectInUse') toast.push(label('這個專案也開在另一個視窗，而這份備份會改變它的群組。請先關閉另一個視窗。', 'This project is open in another window, and this backup changes its group. Close the other window first.'), 'error')
+    else toast.pushError(error)
   } finally {
     busy.value = false
   }
@@ -137,7 +145,7 @@ onMounted(load)
       <p v-if="rows.length === 0" class="nl-help">{{ label('還沒有備份', 'No backups yet') }}</p>
       <ul v-else class="nl-backup__rows" :aria-label="label('備份清單', 'Backups')">
         <li v-for="file in rows" :key="file.name">
-          <ItemRow :name="stampOf(file)" :end="sizeOf(file.size)">
+          <ItemRow :name="nameOf(file)" :end="sizeOf(file.size)">
             <template #trailing>
               <button
                 type="button"

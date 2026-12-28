@@ -21,8 +21,8 @@ const state: BackupState = {
   enabled: true,
   intervalMinutes: 15,
   backups: [
-    { name: 'novelink-2-b.db', createdMs: newer, size: 2_500_000 },
-    { name: 'novelink-1-a.db', createdMs: older, size: 300_000 },
+    { name: 'novelink-2-b.db', createdMs: newer, size: 2_500_000, kept: false },
+    { name: 'novelink-1-a.db', createdMs: older, size: 300_000, kept: false },
   ],
 }
 
@@ -50,6 +50,26 @@ describe('BackupCard', () => {
     expect(rowNames(wrapper)).toEqual(['2026/12/26 09:05', '2026/12/25 21:30'])
     expect(wrapper.findAll('.nl-item__end').map((n) => n.text())).toEqual(['2.4 MB', '293 KB'])
     expect(wrapper.find('.nl-settings-card__off').exists()).toBe(false)
+  })
+
+  it('lists and marks the backup made before a group change, with automatic backups off', async () => {
+    const kept = { name: 'novelink-group-change-0-c.db', createdMs: older - 3_600_000, size: 1024, kept: true }
+    vi.mocked(getBackupState).mockResolvedValue({ ...structuredClone(state), enabled: false, backups: [...structuredClone(state).backups, kept] })
+    const wrapper = await mountCard()
+    const names = rowNames(wrapper)
+    expect(names.slice(0, 2)).toEqual(['2026/12/26 09:05', '2026/12/25 21:30'])
+    expect(names[2]).toContain('2026/12/25 20:30（群組變更前）')
+  })
+
+  it('says the group link returns with the backup, and explains a restore that waits for another window', async () => {
+    const wrapper = await mountCard()
+    vi.mocked(restoreBackup).mockRejectedValue({ code: 'projectInUse', message: '' })
+    await wrapper.get('.nl-item__trail button').trigger('click')
+    const confirm = useConfirmStore()
+    expect(confirm.request?.text).toContain('群組')
+    confirm.answer(true)
+    await flushPromises()
+    expect(useToastStore().current?.text).toContain('另一個視窗')
   })
 
   it('saves the switch and the interval at once', async () => {

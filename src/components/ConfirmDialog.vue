@@ -110,7 +110,20 @@ function trapTab(e: KeyboardEvent) {
         <button ref="cancelBtn" type="button" class="nl-btn nl-btn--secondary" @click="confirm.answer(false)">
           {{ label('取消', 'Cancel') }}
         </button>
+        <template v-if="confirm.request.choices">
+          <button
+            v-for="choice in confirm.request.choices"
+            :key="choice.value"
+            type="button"
+            class="nl-btn nl-btn--secondary"
+            :disabled="choice.disabled"
+            @click="confirm.pick(choice.value)"
+          >
+            {{ choice.label }}
+          </button>
+        </template>
         <button
+          v-else
           type="button"
           class="nl-btn nl-btn--secondary"
           :class="{ 'nl-confirm__danger': confirm.request.danger }"
@@ -167,6 +180,8 @@ function trapTab(e: KeyboardEvent) {
 .nl-confirm__text {
   margin: 0;
   color: var(--ink-muted);
+  /* A long question puts each of its parts on a line of its own. */
+  white-space: pre-line;
 }
 
 .nl-confirm__field {

@@ -1,9 +1,12 @@
 //! Backup commands for the open project or group. Logic lives in `db::backup`.
 
+use std::path::{Path, PathBuf};
+
 use serde::Serialize;
 
+use crate::commands::session::record_project;
 use crate::db::backup::{self, BackupFile, BackupPatch, BackupSettings};
-use crate::db::{Kind, undo};
+use crate::db::{DbError, Kind, meta_get, open_project, undo};
 use crate::ipc_error::IpcError;
 use crate::session::{Session, Sessions};
 
@@ -31,8 +34,20 @@ pub fn backup_set_impl(sessions: &Sessions, label: &str, patch: &BackupPatch) ->
     })
 }
 
-/// Restores a backup in place. A project starts a fresh undo history, since the old one names content that is gone.
-pub fn backup_restore_impl(sessions: &Sessions, label: &str, name: &str) -> Result<BackupState, IpcError> {
+/// Restores a backup in place. A project starts a fresh undo history, since the old one names content that is gone,
+/// and attaches the group that the backup links to.
+pub fn backup_restore_impl(sessions: &Sessions, label: &str, name: &str, registry: Option<&Path>) -> Result<BackupState, IpcError> {
+    // Another window's connection would keep the old group attached, so a restore that changes the link waits for it.
+    let relinks = sessions.with(label, |s| match s {
+        Session::Project { conn, .. } => {
+            let id = meta_get(conn, "id")?.unwrap_or_default();
+            Ok((backup::group_of(conn, name)? != meta_get(conn, "group_id")?).then_some(id))
+        }
+        Session::Group { .. } => Ok(None),
+    })?;
+    if relinks.is_some_and(|id| sessions.project_open_elsewhere(&id, label)) {
+        return Err(IpcError { code: "projectInUse".into(), message: String::new() });
+    }
     sessions.with(label, |s| {
         let kind = s.kind();
         let project = kind == Kind::Project;
@@ -40,6 +55,19 @@ pub fn backup_restore_impl(sessions: &Sessions, label: &str, name: &str) -> Resu
             undo::stop(s.conn())?;
         }
         let restored = backup::restore(s.conn_mut(), kind, name);
+        // The backup may hold another group link, such as one made before leaving the group: open the file again.
+        if restored.is_ok() {
+            if let Session::Project { conn, group_status, path } = s {
+                match conn.path().map(PathBuf::from).ok_or_else(|| DbError::Invalid("the file is not on disk".into())).and_then(|file| open_project(&file)) {
+                    Ok((fresh, status)) => {
+                        *conn = fresh;
+                        *group_status = status;
+                        record_project(registry, conn, path);
+                    }
+                    Err(e) => log::error!("project not opened again after a restore: {e}"),
+                }
+            }
+        }
         // The content is already replaced or kept; a history that fails to start is logged, not reported as a failed restore.
         if project {
             if let Err(e) = undo::start(s.conn()) {
@@ -83,9 +111,10 @@ pub fn backup_set(
 pub fn backup_restore(
     window: tauri::Window,
     state: tauri::State<'_, Sessions>,
+    app: tauri::AppHandle,
     name: String,
 ) -> Result<BackupState, IpcError> {
-    backup_restore_impl(&state, window.label(), &name)
+    backup_restore_impl(&state, window.label(), &name, crate::commands::registry_path(&app).ok().as_deref())
 }
 
 #[cfg(test)]
@@ -155,7 +184,7 @@ mod tests {
         let name = backup_state_impl(&sessions, "p").unwrap().backups[0].name.clone();
         add_entry(&sessions, "p");
         assert_eq!(entries(&sessions, "p"), 1);
-        let state = backup_restore_impl(&sessions, "p", &name).unwrap();
+        let state = backup_restore_impl(&sessions, "p", &name, None).unwrap();
         assert_eq!(entries(&sessions, "p"), 0);
         assert_eq!(state.backups.len(), 2, "the content before the restore was backed up");
         let undone = sessions.with("p", |s| Ok(undo::run(s.conn(), false)?)).unwrap();

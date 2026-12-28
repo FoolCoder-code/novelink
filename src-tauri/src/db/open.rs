@@ -48,6 +48,12 @@ pub enum DbError {
     PathExists,
     NotFound(String),
     Invalid(String),
+    /// Own entries whose handles the group's entries have too, so the project cannot join or leave it.
+    HandlesInUse(Vec<String>),
+    /// Own calendars whose names the group's calendars have too, so the project cannot join it.
+    CalendarsInUse(Vec<String>),
+    /// A refusal the frontend explains in its own words. The text is its IPC code.
+    Refused(&'static str),
 }
 
 impl fmt::Display for DbError {
@@ -66,6 +72,9 @@ impl fmt::Display for DbError {
             DbError::PathExists => write!(f, "file already exists"),
             DbError::NotFound(what) => write!(f, "not found: {what}"),
             DbError::Invalid(why) => write!(f, "invalid: {why}"),
+            DbError::HandlesInUse(handles) => write!(f, "handles in use: {}", handles.join(", ")),
+            DbError::Refused(code) => write!(f, "refused: {code}"),
+            DbError::CalendarsInUse(names) => write!(f, "calendars in use: {}", names.join(", ")),
         }
     }
 }
@@ -158,7 +167,7 @@ pub fn meta_set(conn: &Connection, key: &str, value: &str) -> Result<()> {
 
 /// Attaches the group read-only. Keeps it only when its `meta.id` matches `group_id`.
 /// The `file:` URI escapes `%` first, then `?` and `#`.
-fn attach_group(conn: &Connection, path: &Path, group_id: &str) -> GroupStatus {
+pub(crate) fn attach_group(conn: &Connection, path: &Path, group_id: &str) -> GroupStatus {
     let Some(uri) = group_uri(path) else {
         return GroupStatus::Unavailable;
     };

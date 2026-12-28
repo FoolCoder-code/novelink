@@ -8,6 +8,8 @@ export interface BackupFile {
   name: string
   createdMs: number
   size: number
+  /** Made before the project joined, left or changed its group. Automatic backups never push it out. */
+  kept: boolean
 }
 
 /** The open project's or group's backup settings and its automatic backups, newest first. */

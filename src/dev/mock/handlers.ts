@@ -396,6 +396,12 @@ function mergeGraphSettings(current: GraphSettings, patch: GraphSettingsPatch): 
   }
 }
 
+/** The session of the sample project once it is in the group at `groupFolder`. */
+const joinedSession: Handler = (args, world) => {
+  const folder = arg<string>(args, 'groupFolder')
+  return { ...world.session, groupStatus: 'attached', groupId: world.groups.find((g) => g.path === folder)?.id ?? null, groupFolder: folder }
+}
+
 /** Read answers come from the sample world. Writes succeed and return the value they would, without changing the sample. */
 const BASE_HANDLERS: Record<string, Handler> = {
   session_info: (_args, world) => world.session,
@@ -700,6 +706,12 @@ const BASE_HANDLERS: Record<string, Handler> = {
   project_open_folder: () => undefined,
   project_export_entries: () => undefined,
   project_trash: () => undefined,
+  project_open_elsewhere: () => false,
+  project_leave_group: (_args, world) => ({ ...world.session, groupStatus: 'none', groupId: null, groupFolder: null }),
+  // The sample world's types are the built-in ones, so a group seeded alike shares their names.
+  project_group_preview: () => ({ types: ['角色', '地點'], calendars: [] }),
+  project_join_group: joinedSession,
+  project_change_group: joinedSession,
   editor_spellcheck_set: () => undefined,
 }
 
@@ -708,8 +720,9 @@ const mockBackup: BackupState = {
   enabled: true,
   intervalMinutes: 30,
   backups: [
-    { name: 'novelink-1-a.db', createdMs: Date.now() - 3_600_000, size: 412_000 },
-    { name: 'novelink-0-b.db', createdMs: Date.now() - 86_400_000, size: 398_000 },
+    { name: 'novelink-1-a.db', createdMs: Date.now() - 3_600_000, size: 412_000, kept: false },
+    { name: 'novelink-0-b.db', createdMs: Date.now() - 86_400_000, size: 398_000, kept: false },
+    { name: 'novelink-group-change-0-c.db', createdMs: Date.now() - 172_800_000, size: 391_000, kept: true },
   ],
 }
 

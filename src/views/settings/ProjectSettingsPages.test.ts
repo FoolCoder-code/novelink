@@ -32,6 +32,10 @@ const project: SessionInfo = {
 }
 
 let info: SessionInfo
+let openElsewhere = false
+let preview: { types: string[]; calendars: { name: string; sameSettings: boolean }[] } = { types: [], calendars: [] }
+const group = (id: string, name: string, missing = false) => ({ id, path: `/books/${name}`, name, lastOpened: 0, projectCount: 1, missing })
+let groups = [group('g1', '灰港宇宙')]
 const calls: { command: string; args?: unknown }[] = []
 
 beforeEach(() => {
@@ -41,12 +45,26 @@ beforeEach(() => {
   vi.clearAllMocks()
   calls.length = 0
   info = { ...project }
+  openElsewhere = false
+  preview = { types: [], calendars: [] }
+  groups = [group('g1', '灰港宇宙'), group('g2', '霧城'), group('g3', '遺失的群組', true)]
   vi.mocked(call).mockImplementation(async (command: string, args?: unknown) => {
     calls.push({ command, args })
     if (command === 'session_info') return { ...info }
     if (command === 'registry_projects') return []
-    if (command === 'registry_groups') return [{ id: 'g1', path: '/books/灰港宇宙', name: '灰港宇宙', lastOpened: 0, projectCount: 1, missing: false }]
-    if (['project_open_folder', 'project_export_entries', 'session_close', 'registry_forget_project', 'project_trash'].includes(command)) return undefined
+    if (command === 'registry_groups') return groups
+    if (command === 'project_open_elsewhere') return openElsewhere
+    if (command === 'project_group_preview') return preview
+    if (command === 'project_join_group' || command === 'project_change_group') {
+      const folder = (args as { groupFolder: string }).groupFolder
+      info = { ...info, groupStatus: 'attached', groupId: groups.find((g) => g.path === folder)!.id, groupFolder: folder }
+      return { ...info }
+    }
+    if (command === 'project_leave_group') {
+      info = { ...info, groupStatus: 'none', groupId: null, groupFolder: null }
+      return { ...info }
+    }
+    if (['project_open_folder', 'project_export_entries', 'session_close', 'registry_forget_project', 'project_trash', 'undo_page_set'].includes(command)) return undefined
     throw new Error(`unexpected ${command}`)
   })
 })
@@ -86,10 +104,200 @@ describe('群組與位置', () => {
     expect(wrapper.text()).toContain('未加入群組')
   })
 
-  it('says when the group file cannot be reached', async () => {
+  it('says when the group file cannot be reached, and cannot leave it', async () => {
     info = { ...project, groupStatus: 'unavailable' }
     const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
     expect(wrapper.text()).toContain('找不到群組檔案')
+    const controls = wrapper.get('.nl-location__membership')
+    expect(controls.attributes('aria-disabled')).toBe('true')
+    expect(controls.attributes('inert')).toBeDefined()
+  })
+
+  it('leaves the group after one confirmation and shows the project on its own', async () => {
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    expect(wrapper.get('.nl-location__membership').attributes('aria-disabled')).toBeUndefined()
+    await wrapper.get('button.nl-location__leave').trigger('click')
+    const confirm = useConfirmStore()
+    expect(confirm.request?.title).toContain('灰港宇宙')
+    expect(confirm.request?.text).toContain('備份')
+    expect(commands()).not.toContain('project_leave_group')
+    confirm.answer(true)
+    await flushPromises()
+    expect(commands().filter((c) => c === 'project_leave_group')).toHaveLength(1)
+    expect(useSessionStore().info?.groupId).toBeNull()
+    expect(wrapper.text()).toContain('未加入群組')
+    expect(wrapper.find('button.nl-location__leave').exists()).toBe(false)
+    expect(useToastStore().current).toMatchObject({ kind: 'success' })
+    expect(useToastStore().current?.text).toContain('灰港宇宙')
+  })
+
+  it('does not leave when the confirmation is cancelled', async () => {
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    await wrapper.get('button.nl-location__leave').trigger('click')
+    useConfirmStore().answer(false)
+    await flushPromises()
+    expect(commands()).not.toContain('project_leave_group')
+  })
+
+  it('joins a chosen group after one confirmation', async () => {
+    info = { ...project, groupStatus: 'none', groupId: null, groupFolder: null }
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    const options = wrapper.findAll('#location-group-pick option').map((o) => o.text())
+    expect(options).toEqual(['灰港宇宙', '霧城'])
+    await wrapper.get('#location-group-pick').setValue('/books/霧城')
+    await wrapper.get('button.nl-location__join').trigger('click')
+    const confirm = useConfirmStore()
+    expect(confirm.request?.title).toContain('霧城')
+    confirm.answer(true)
+    await flushPromises()
+    expect(calls.find((c) => c.command === 'project_join_group')!.args).toEqual({ groupFolder: '/books/霧城', mode: 'keep' })
+    expect(useSessionStore().info?.groupId).toBe('g2')
+    expect(wrapper.text()).toContain('霧城')
+    expect(useToastStore().current).toMatchObject({ kind: 'success' })
+  })
+
+  it('changes to another group as one action with one confirmation', async () => {
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    const options = wrapper.findAll('#location-group-pick option').map((o) => o.text())
+    expect(options).toEqual(['霧城'])
+    await wrapper.get('button.nl-location__change').trigger('click')
+    const confirm = useConfirmStore()
+    expect(confirm.request?.title).toContain('灰港宇宙')
+    expect(confirm.request?.title).toContain('霧城')
+    confirm.answer(true)
+    await flushPromises()
+    expect(commands().filter((c) => c.startsWith('project_') && c.endsWith('_group'))).toEqual(['project_change_group'])
+    expect(useSessionStore().info?.groupId).toBe('g2')
+  })
+
+  it('asks how to handle same-name types, listing them, and joins as chosen', async () => {
+    info = { ...project, groupStatus: 'none', groupId: null, groupFolder: null }
+    preview = { types: ['角色', '地點'], calendars: [] }
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    await wrapper.get('button.nl-location__join').trigger('click')
+    await flushPromises()
+    const confirm = useConfirmStore()
+    expect(confirm.request?.text).toContain('角色、地點')
+    expect(confirm.request?.text).toContain('形狀與顏色')
+    expect(confirm.request?.choices?.map((c) => [c.value, !!c.disabled])).toEqual([['merge', false], ['keep', false]])
+    confirm.pick('merge')
+    await flushPromises()
+    expect(calls.find((c) => c.command === 'project_join_group')!.args).toEqual({ groupFolder: '/books/灰港宇宙', mode: 'merge' })
+  })
+
+  it('changes nothing when the same-name question is cancelled', async () => {
+    preview = { types: ['角色'], calendars: [] }
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    await wrapper.get('button.nl-location__change').trigger('click')
+    await flushPromises()
+    useConfirmStore().pick(null)
+    await flushPromises()
+    expect(commands()).not.toContain('project_change_group')
+  })
+
+  it('offers only merging when a calendar has the same name and settings', async () => {
+    info = { ...project, groupStatus: 'none', groupId: null, groupFolder: null }
+    preview = { types: [], calendars: [{ name: '星曆', sameSettings: true }] }
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    await wrapper.get('button.nl-location__join').trigger('click')
+    await flushPromises()
+    const confirm = useConfirmStore()
+    expect(confirm.request?.text).toContain('星曆')
+    expect(confirm.request?.choices?.find((c) => c.value === 'keep')?.disabled).toBe(true)
+    expect(confirm.request?.choices?.[0].label).toContain('曆法')
+    expect(confirm.request?.text).not.toContain('形狀')
+    confirm.pick(null)
+  })
+
+  it('refuses at once, naming it, a calendar of the same name with other settings', async () => {
+    info = { ...project, groupStatus: 'none', groupId: null, groupFolder: null }
+    preview = { types: ['角色'], calendars: [{ name: '星曆', sameSettings: false }] }
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    await wrapper.get('button.nl-location__join').trigger('click')
+    await flushPromises()
+    expect(useConfirmStore().request).toBeNull()
+    expect(useToastStore().current).toMatchObject({ kind: 'error' })
+    expect(useToastStore().current?.text).toContain('星曆')
+    expect(commands()).not.toContain('project_join_group')
+  })
+
+  it('explains a refusal found by the preview, before asking anything', async () => {
+    info = { ...project, groupStatus: 'none', groupId: null, groupFolder: null }
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    vi.mocked(call).mockImplementation(async (command: string) => {
+      calls.push({ command })
+      if (command === 'project_group_preview') throw { code: 'holdsGroupData', message: '' }
+      return []
+    })
+    await wrapper.get('button.nl-location__join').trigger('click')
+    await flushPromises()
+    expect(useConfirmStore().request).toBeNull()
+    expect(useToastStore().current?.text).toContain('已經有這個群組的資料')
+  })
+
+  it('names the shared handles that refuse a join', async () => {
+    info = { ...project, groupStatus: 'none', groupId: null, groupFolder: null }
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    vi.mocked(call).mockImplementation(async (command: string) => {
+      calls.push({ command })
+      if (command === 'project_group_preview') return { types: [], calendars: [] }
+      if (command === 'project_join_group') throw { code: 'handleClash', message: '@Hero、@林' }
+      return []
+    })
+    await wrapper.get('button.nl-location__join').trigger('click')
+    useConfirmStore().answer(true)
+    await flushPromises()
+    expect(useToastStore().current).toMatchObject({ kind: 'error' })
+    expect(useToastStore().current?.text).toContain('@Hero、@林')
+    expect(useSessionStore().info?.groupId).toBeNull()
+  })
+
+  it('explains a join that the project cannot make because it once left that group', async () => {
+    info = { ...project, groupStatus: 'none', groupId: null, groupFolder: null }
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    vi.mocked(call).mockImplementation(async (command: string) => {
+      calls.push({ command })
+      if (command === 'project_group_preview') return { types: [], calendars: [] }
+      if (command === 'project_join_group') throw { code: 'holdsGroupData', message: '' }
+      return []
+    })
+    await wrapper.get('button.nl-location__join').trigger('click')
+    useConfirmStore().answer(true)
+    await flushPromises()
+    expect(useToastStore().current?.text).toContain('已經有這個群組的資料')
+  })
+
+  it('offers no group to pick when the list has no other group', async () => {
+    groups = [group('g1', '灰港宇宙')]
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    expect(wrapper.find('#location-group-pick').exists()).toBe(false)
+    expect(wrapper.find('button.nl-location__change').exists()).toBe(false)
+    expect(wrapper.find('button.nl-location__leave').exists()).toBe(true)
+  })
+
+  it('dims the group controls while another window has the project open', async () => {
+    openElsewhere = true
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    const controls = wrapper.get('.nl-location__membership')
+    expect(controls.attributes('aria-disabled')).toBe('true')
+    expect(controls.attributes('inert')).toBeDefined()
+    expect(wrapper.text()).toContain('另一個視窗')
+  })
+
+  it('explains a refused leave in the status bar', async () => {
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    vi.mocked(call).mockImplementation(async (command: string) => {
+      calls.push({ command })
+      if (command === 'project_group_preview') return { types: [], calendars: [] }
+      if (command === 'project_leave_group') throw { code: 'projectInUse', message: '' }
+      return []
+    })
+    await wrapper.get('button.nl-location__leave').trigger('click')
+    useConfirmStore().answer(true)
+    await flushPromises()
+    expect(useToastStore().current).toMatchObject({ kind: 'error' })
+    expect(useToastStore().current?.text).toContain('另一個視窗')
+    expect(useSessionStore().info?.groupId).toBe('g1')
   })
 })
 
@@ -144,6 +352,7 @@ describe('危險區', () => {
   it('explains a refused move and keeps the project open', async () => {
     vi.mocked(call).mockImplementation(async (command: string) => {
       calls.push({ command })
+      if (command === 'project_group_preview') return { types: [], calendars: [] }
       if (command === 'session_info') return { ...info }
       if (command === 'project_trash') throw { code: 'projectInUse', message: '' }
       return []

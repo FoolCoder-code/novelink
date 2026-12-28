@@ -1,5 +1,5 @@
-//! Automatic backups of an open project or group file, made with `VACUUM INTO`, and restoring one in place.
-//! They live in `backups/auto/`, apart from the pre-upgrade copies in `backups/`, so each keeps its own count.
+//! Backups of an open project or group file in `backups/auto/`, made with `VACUUM INTO`, and restoring one in place.
+//! Pre-upgrade copies in `backups/` and backups made before a group change count apart; the latter are never pruned.
 //! `assets/` is not copied.
 
 use std::path::{Path, PathBuf};
@@ -20,6 +20,8 @@ const DEFAULT_INTERVAL: u32 = 30;
 const ENABLED_KEY: &str = "general.backup_enabled";
 const INTERVAL_KEY: &str = "general.backup_interval_minutes";
 const PREFIX: &str = "novelink-";
+/// Backups made before the project joins, leaves or changes its group. The author removes them by hand.
+const KEEP_PREFIX: &str = "novelink-group-change-";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,6 +44,8 @@ pub struct BackupFile {
     pub name: String,
     pub created_ms: i64,
     pub size: u64,
+    /// Made before a group change, and never pruned.
+    pub kept: bool,
 }
 
 fn invalid(reason: impl std::fmt::Display) -> DbError {
@@ -83,9 +87,10 @@ fn folder_of(file: &Path) -> Option<PathBuf> {
     file.parent().map(|dir| dir.join("backups").join("auto"))
 }
 
-/// `novelink-<created ms>-<id>.db` gives its time; anything else in the folder is not a backup.
+/// `novelink-<created ms>-<id>.db`, or the same with the kept prefix, gives its time; anything else is not a backup.
 fn created_of(name: &str) -> Option<i64> {
-    name.strip_prefix(PREFIX)?.strip_suffix(".db")?.split('-').next()?.parse().ok()
+    let rest = name.strip_prefix(KEEP_PREFIX).or_else(|| name.strip_prefix(PREFIX))?;
+    rest.strip_suffix(".db")?.split('-').next()?.parse().ok()
 }
 
 /// The automatic backups of the open file, newest first.
@@ -101,7 +106,7 @@ pub fn list(conn: &Connection) -> Result<Vec<BackupFile>> {
         .filter_map(|e| {
             let name = e.file_name().into_string().ok()?;
             let created_ms = created_of(&name)?;
-            Some(BackupFile { size: e.metadata().ok()?.len(), name, created_ms })
+            Some(BackupFile { size: e.metadata().ok()?.len(), kept: name.starts_with(KEEP_PREFIX), name, created_ms })
         })
         .collect();
     files.sort_by(|a, b| b.created_ms.cmp(&a.created_ms).then(b.name.cmp(&a.name)));
@@ -110,25 +115,49 @@ pub fn list(conn: &Connection) -> Result<Vec<BackupFile>> {
 
 /// Copies the open file into `backups/auto/` and drops the oldest copies past `KEPT`. None for an in-memory file.
 pub fn make(conn: &Connection) -> Result<Option<BackupFile>> {
-    let made = copy(conn)?;
+    let made = copy(conn, PREFIX)?;
     prune(conn)?;
     Ok(made)
 }
 
+/// Copies the open file into `backups/auto/` as a backup that no automatic backup pushes out.
+pub fn make_kept(conn: &Connection) -> Result<Option<BackupFile>> {
+    copy(conn, KEEP_PREFIX)
+}
+
+/// The group id a backup of the open file links to, so a restore can tell whether the group link would change.
+pub fn group_of(conn: &Connection, name: &str) -> Result<Option<String>> {
+    let dir = file_of(conn).as_deref().and_then(folder_of).ok_or_else(|| invalid("no folder"))?;
+    if !list(conn)?.iter().any(|b| b.name == name) {
+        return Err(DbError::NotFound(format!("backup {name}")));
+    }
+    let backup = Connection::open_with_flags(dir.join(name), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    meta_get(&backup, "group_id")
+}
+
+/// Deletes one backup of the open file, such as a kept one made for a change that did not happen.
+pub fn discard(conn: &Connection, name: &str) -> Result<()> {
+    if !list(conn)?.iter().any(|b| b.name == name) {
+        return Err(DbError::NotFound(format!("backup {name}")));
+    }
+    let dir = file_of(conn).as_deref().and_then(folder_of).ok_or_else(|| invalid("no folder"))?;
+    std::fs::remove_file(dir.join(name)).map_err(|e| invalid(format!("remove {e}")))
+}
+
 fn prune(conn: &Connection) -> Result<()> {
     let Some(dir) = file_of(conn).as_deref().and_then(folder_of) else { return Ok(()) };
-    for old in list(conn)?.iter().skip(KEPT) {
+    for old in list(conn)?.iter().filter(|b| !b.name.starts_with(KEEP_PREFIX)).skip(KEPT) {
         let _ = std::fs::remove_file(dir.join(&old.name));
     }
     Ok(())
 }
 
-fn copy(conn: &Connection) -> Result<Option<BackupFile>> {
+fn copy(conn: &Connection, prefix: &str) -> Result<Option<BackupFile>> {
     let Some(file) = file_of(conn) else { return Ok(None) };
     let Some(dir) = folder_of(&file) else { return Ok(None) };
     std::fs::create_dir_all(&dir).map_err(|e| invalid(format!("folder {e}")))?;
     let created_ms = now_ms();
-    let name = format!("{PREFIX}{created_ms}-{}.db", new_id());
+    let name = format!("{prefix}{created_ms}-{}.db", new_id());
     let target = dir.join(&name);
     // Written under another name first, so a copy cut short never shows up as a backup.
     let partial = dir.join(format!("{name}.part"));
@@ -136,7 +165,7 @@ fn copy(conn: &Connection) -> Result<Option<BackupFile>> {
     std::fs::rename(&partial, &target).map_err(|e| invalid(format!("rename {e}")))?;
     log::info!("backup made: {}", target.display());
     let size = std::fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
-    Ok(Some(BackupFile { name, created_ms, size }))
+    Ok(Some(BackupFile { kept: prefix == KEEP_PREFIX, name, created_ms, size }))
 }
 
 fn modified_ms(path: &Path) -> Option<i64> {
@@ -184,7 +213,7 @@ pub fn on_close(conn: &Connection) {
 
 /// Replaces the open file's content with a backup, in place: the connection stays open and keeps its `meta.id`.
 /// The current content is backed up first. A backup from an older version is upgraded after it is restored.
-/// The caller resets anything built on the old content, such as the undo history.
+/// The caller resets anything built on the old content, such as the undo history and the group link.
 pub fn restore(conn: &mut Connection, kind: Kind, name: &str) -> Result<()> {
     let file = file_of(conn).ok_or_else(|| invalid("the file is not on disk"))?;
     let dir = folder_of(&file).ok_or_else(|| invalid("no folder"))?;
@@ -203,13 +232,9 @@ pub fn restore(conn: &mut Connection, kind: Kind, name: &str) -> Result<()> {
     if read("id") != meta_get(conn, "id")? {
         return Err(invalid("the backup belongs to another file"));
     }
-    // The open session's group link was made for the current group; a backup from another group would not match it.
-    if read("group_id") != meta_get(conn, "group_id")? {
-        return Err(invalid("the backup belongs to another group"));
-    }
     drop(backup);
     // Pruned only after the restore, so the copy of the current content never pushes out the one being restored.
-    copy(conn)?;
+    copy(conn, PREFIX)?;
     // The backup API copies whole pages under its own lock, so this write needs no `begin_write` transaction.
     conn.restore(rusqlite::MAIN_DB, &source, None::<fn(rusqlite::backup::Progress)>)?;
     schema::migrate(conn, kind)?;
@@ -290,6 +315,23 @@ mod tests {
     }
 
     #[test]
+    fn a_kept_backup_counts_apart_and_no_automatic_backup_pushes_it_out() {
+        let (_dir, mut conn) = project();
+        let kept = make_kept(&conn).unwrap().unwrap();
+        create_entry(&conn, &a_type(&conn), Some("Ann")).unwrap();
+        for _ in 0..KEPT + 3 {
+            make(&conn).unwrap();
+        }
+        let names: Vec<String> = list(&conn).unwrap().into_iter().map(|b| b.name).collect();
+        assert_eq!(names.len(), KEPT + 1);
+        assert!(names.contains(&kept.name), "the kept backup is listed and restorable");
+        let flags: Vec<bool> = list(&conn).unwrap().into_iter().map(|b| b.kept).collect();
+        assert_eq!(flags.iter().filter(|k| **k).count(), 1, "only the kept backup is marked");
+        restore(&mut conn, Kind::Project, &kept.name).unwrap();
+        assert_eq!(entries(&conn), 0);
+    }
+
+    #[test]
     fn restoring_the_oldest_of_a_full_set_keeps_it_until_it_is_restored() {
         let (_dir, mut conn) = project();
         let oldest = make(&conn).unwrap().unwrap();
@@ -318,11 +360,20 @@ mod tests {
     }
 
     #[test]
-    fn a_backup_from_another_group_is_refused() {
+    fn a_backup_tells_the_group_link_it_was_made_with() {
+        let (_dir, conn) = project();
+        meta_set(&conn, "group_id", "g1").unwrap();
+        let backup = make(&conn).unwrap().unwrap();
+        assert_eq!(group_of(&conn, &backup.name).unwrap().as_deref(), Some("g1"));
+    }
+
+    #[test]
+    fn a_backup_brings_back_the_group_link_it_was_made_with() {
         let (_dir, mut conn) = project();
         let backup = make(&conn).unwrap().unwrap();
         meta_set(&conn, "group_id", "another").unwrap();
-        assert!(matches!(restore(&mut conn, Kind::Project, &backup.name), Err(DbError::Invalid(_))));
+        restore(&mut conn, Kind::Project, &backup.name).unwrap();
+        assert_eq!(meta_get(&conn, "group_id").unwrap(), None);
     }
 
     #[test]
