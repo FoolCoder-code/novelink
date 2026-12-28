@@ -2,7 +2,8 @@
 import { FolderOpen } from 'lucide-vue-next'
 import { computed, onMounted, ref } from 'vue'
 import { isIpcError } from '@/api/ipc'
-import { leaveGroup, projectOpenElsewhere } from '@/api/projectGroup'
+import { changeGroup, joinGroup, leaveGroup, projectOpenElsewhere } from '@/api/projectGroup'
+import type { SessionInfo } from '@/api/session'
 import { openProjectFolder } from '@/api/projectFolder'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
 import SettingsLayout from '@/components/settings/SettingsLayout.vue'
@@ -35,6 +36,18 @@ const groupNote = computed(() => {
   return null
 })
 
+/** Groups the project could join or change to: the known ones whose folder is there, but not its own. */
+const candidates = computed(() => registry.groups.filter((g) => !g.missing && g.id !== info.value?.groupId))
+const chosen = ref('')
+/** The chosen group, else the first one, so the list always shows the group the button acts on. */
+const pickedGroup = computed(() => candidates.value.find((g) => g.path === chosen.value) ?? candidates.value[0] ?? null)
+const picked = computed({
+  get: () => pickedGroup.value?.path ?? '',
+  set: (path: string) => {
+    chosen.value = path
+  },
+})
+
 const openElsewhere = ref(false)
 const busy = ref(false)
 /** The group cannot change here: another window has the project, the group file is away, or a change is running. */
@@ -53,31 +66,27 @@ function refusal(error: unknown): string | null {
   if (!isIpcError(error)) return null
   if (error.code === 'projectInUse') return label('這個專案也開在另一個視窗，請先關閉。', 'This project is open in another window. Close it first.')
   if (error.code === 'groupUnavailable') return label('找不到群組檔案，無法退出群組。', 'The group file is not found, so the project cannot leave it.')
+  if (error.code === 'handleClash') return label(`群組裡已有相同的代號：${error.message}。請先改掉這些代號。`, `The group already has these handles: ${error.message}. Change them first.`)
+  if (error.code === 'notGroup') return label('那個資料夾裡沒有群組。', 'That folder holds no group.')
+  if (error.code === 'alreadyGrouped') return label('這個專案已在群組中。', 'This project is already in a group.')
+  if (error.code === 'sameGroup') return label('專案已在這個群組中。', 'The project is already in this group.')
   return null
 }
 
-async function leave() {
-  // Other pages would reload over their unsaved edits.
+/** Asks once, then runs the change and reloads what the open file shows. Other pages would reload over their
+ * unsaved edits, so those stop it first. */
+async function changeMembership(question: { title: string; text: string; confirmLabel: string }, run: () => Promise<SessionInfo>, done: string) {
   if (useDirtyStore().isDirty) {
     toast.push(label('有未儲存的變更，請先儲存或捨棄。', 'Save or discard the open changes first.'), 'info')
     return
   }
-  const name = shownGroupName.value
-  const ok = await confirm.ask({
-    title: label(`退出群組「${name}」？`, `Leave the group "${name}"?`),
-    text: label(
-      '群組的條目、類型、曆法、時間軸與事件連結會複製進這個專案，你的覆寫保留在複本裡。之後兩邊各自獨立，群組之後的變更不會再出現在這裡。會先備份專案檔；群組本身不會變動。復原紀錄會清空。',
-      'The group’s entries, types, calendars, timeline and event links are copied into this project, with your overrides kept in the copies. After that the two are independent: later changes in the group no longer reach this project. The project file is backed up first, and the group itself does not change. The undo history is cleared.',
-    ),
-    confirmLabel: label('退出群組', 'Leave group'),
-    danger: true,
-  })
-  if (!ok) return
+  if (!(await confirm.ask({ ...question, danger: true }))) return
   busy.value = true
   try {
-    session.info = await leaveGroup()
+    session.info = await run()
     await Promise.all([useUndoStore().refresh(), registry.load()])
-    toast.push(label(`已退出群組「${name}」`, `Left the group "${name}"`), 'success')
+    chosen.value = ''
+    toast.push(done, 'success')
   } catch (error) {
     const refused = refusal(error)
     if (refused) toast.push(refused, 'error')
@@ -85,6 +94,59 @@ async function leave() {
   } finally {
     busy.value = false
   }
+}
+
+const backupNote = computed(() => label('會先備份專案檔；復原紀錄會清空。', 'The project file is backed up first, and the undo history is cleared.'))
+
+function leave() {
+  const name = shownGroupName.value
+  return changeMembership(
+    {
+      title: label(`退出群組「${name}」？`, `Leave the group "${name}"?`),
+      text: label(
+        `群組的條目、類型、曆法、時間軸與事件連結會複製進這個專案，你的覆寫保留在複本裡。之後兩邊各自獨立，群組之後的變更不會再出現在這裡；群組本身不會變動。${backupNote.value}`,
+        `The group’s entries, types, calendars, timeline and event links are copied into this project, with your overrides kept in the copies. After that the two are independent: later changes in the group no longer reach this project, and the group itself does not change. ${backupNote.value}`,
+      ),
+      confirmLabel: label('退出群組', 'Leave group'),
+    },
+    leaveGroup,
+    label(`已退出群組「${name}」`, `Left the group "${name}"`),
+  )
+}
+
+function join() {
+  const target = pickedGroup.value
+  if (!target) return
+  return changeMembership(
+    {
+      title: label(`加入群組「${target.name}」？`, `Join the group "${target.name}"?`),
+      text: label(
+        `這個專案會讀取群組的條目、類型、曆法與時間軸，並可逐欄覆寫；專案自己的條目都會保留。${backupNote.value}`,
+        `This project reads the group’s entries, types, calendars and timeline, and can override them field by field. The project’s own entries all stay. ${backupNote.value}`,
+      ),
+      confirmLabel: label('加入群組', 'Join group'),
+    },
+    () => joinGroup(target.path),
+    label(`已加入群組「${target.name}」`, `Joined the group "${target.name}"`),
+  )
+}
+
+function change() {
+  const target = pickedGroup.value
+  if (!target) return
+  const name = shownGroupName.value
+  return changeMembership(
+    {
+      title: label(`從「${name}」換到「${target.name}」？`, `Change from "${name}" to "${target.name}"?`),
+      text: label(
+        `先退出「${name}」：它的資料複製進這個專案，之後各自獨立。再加入「${target.name}」。任一步失敗時，專案維持原樣。${backupNote.value}`,
+        `First the project leaves "${name}": its data is copied into this project, and after that the two are independent. Then it joins "${target.name}". If a step fails, the project stays as it was. ${backupNote.value}`,
+      ),
+      confirmLabel: label('更換群組', 'Change group'),
+    },
+    () => changeGroup(target.path),
+    label(`已換到群組「${target.name}」`, `Changed to the group "${target.name}"`),
+  )
 }
 
 onMounted(async () => {
@@ -117,6 +179,17 @@ onMounted(async () => {
           :aria-disabled="locked ? 'true' : undefined"
           :inert="locked || undefined"
         >
+          <template v-if="candidates.length > 0">
+            <select id="location-group-pick" v-model="picked" class="nl-input nl-location__pick" :aria-label="label('選擇群組', 'Choose a group')">
+              <option v-for="g in candidates" :key="g.id" :value="g.path">{{ g.name }}</option>
+            </select>
+            <button v-if="info?.groupId" type="button" class="nl-btn nl-btn--secondary nl-location__change" @click="change">
+              {{ label('更換群組', 'Change group') }}
+            </button>
+            <button v-else type="button" class="nl-btn nl-btn--secondary nl-location__join" @click="join">
+              {{ label('加入群組', 'Join group') }}
+            </button>
+          </template>
           <button v-if="info?.groupId" type="button" class="nl-btn nl-btn--secondary nl-location__leave" @click="leave">
             {{ label('退出群組', 'Leave group') }}
           </button>
@@ -160,8 +233,11 @@ onMounted(async () => {
 .nl-location__membership {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
+
+.nl-location__pick { width: auto; min-width: 160px; }
 
 .nl-location__path {
   margin: 0;

@@ -10,3 +10,13 @@ export function projectOpenElsewhere(): Promise<boolean> {
 export function leaveGroup(): Promise<SessionInfo> {
   return call<SessionInfo>('project_leave_group')
 }
+
+/** Joins the group in `groupFolder`. Resolves the project's new session info. */
+export function joinGroup(groupFolder: string): Promise<SessionInfo> {
+  return call<SessionInfo>('project_join_group', { groupFolder })
+}
+
+/** Leaves the project's group and joins the one in `groupFolder`, as one action. */
+export function changeGroup(groupFolder: string): Promise<SessionInfo> {
+  return call<SessionInfo>('project_change_group', { groupFolder })
+}

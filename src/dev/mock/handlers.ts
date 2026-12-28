@@ -396,6 +396,12 @@ function mergeGraphSettings(current: GraphSettings, patch: GraphSettingsPatch): 
   }
 }
 
+/** The session of the sample project once it is in the group at `groupFolder`. */
+const joinedSession: Handler = (args, world) => {
+  const folder = arg<string>(args, 'groupFolder')
+  return { ...world.session, groupStatus: 'attached', groupId: world.groups.find((g) => g.path === folder)?.id ?? null, groupFolder: folder }
+}
+
 /** Read answers come from the sample world. Writes succeed and return the value they would, without changing the sample. */
 const BASE_HANDLERS: Record<string, Handler> = {
   session_info: (_args, world) => world.session,
@@ -702,6 +708,8 @@ const BASE_HANDLERS: Record<string, Handler> = {
   project_trash: () => undefined,
   project_open_elsewhere: () => false,
   project_leave_group: (_args, world) => ({ ...world.session, groupStatus: 'none', groupId: null, groupFolder: null }),
+  project_join_group: joinedSession,
+  project_change_group: joinedSession,
   editor_spellcheck_set: () => undefined,
 }
 
