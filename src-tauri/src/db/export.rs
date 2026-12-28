@@ -22,18 +22,61 @@ pub struct CsvLabels {
     pub group: String,
 }
 
-/// One row per alias value, and one row with empty alias columns for an entry with none.
+/// One row per alias value, and one row with empty alias columns for an entry with none. A relation with
+/// its aliases turned off gives none, as everywhere else.
 /// Entries come in type order, then as the database lists them. Inherited entries say `group`.
 /// UTF-8 with a byte order mark and CRLF line ends, so spreadsheet programs read it as UTF-8.
 pub fn entries_csv(conn: &Connection, labels: &CsvLabels) -> Result<String> {
-    Ok(String::new())
+    let mut out = String::from("\u{feff}");
+    push_row(
+        &mut out,
+        [&labels.handle, &labels.name, &labels.entry_type, &labels.source, &labels.alias_key, &labels.alias],
+    );
+    let types = list_effective_types(conn)?;
+    let mut entries = list_effective_entries(conn, None)?;
+    let order = |type_id: &str| types.iter().position(|t| t.entry_type.id == type_id).unwrap_or(usize::MAX);
+    entries.sort_by_key(|e| order(&e.type_id));
+    for entry in &entries {
+        let type_name = types
+            .iter()
+            .find(|t| t.entry_type.id == entry.type_id)
+            .map_or("", |t| t.entry_type.name.as_str());
+        let source = if entry.source == EntrySource::Own { &labels.own } else { &labels.group };
+        let head = [entry.handle.as_str(), entry.name.as_str(), type_name, source.as_str()];
+        let mut wrote = false;
+        for alias in list_derived_aliases(conn, &entry.id)?.into_iter().filter(|a| a.aliases_enabled) {
+            for value in &alias.values {
+                push_row(&mut out, [head[0], head[1], head[2], head[3], &alias.key, &value.text]);
+                wrote = true;
+            }
+        }
+        if !wrote {
+            push_row(&mut out, [head[0], head[1], head[2], head[3], "", ""]);
+        }
+    }
+    Ok(out)
+}
+
+fn push_row<const N: usize>(out: &mut String, fields: [&str; N]) {
+    let cells: Vec<String> = fields.iter().map(|f| cell(f)).collect();
+    out.push_str(&cells.join(","));
+    out.push_str("\r\n");
+}
+
+/// RFC 4180: a field with a comma, a quote or a line break is quoted, its quotes doubled.
+fn cell(field: &str) -> String {
+    if field.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", field.replace('"', "\"\""))
+    } else {
+        field.to_string()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::db::entries::create_entry;
-    use crate::db::relations::{add_relation_alias, create_relation};
+    use crate::db::relations::{add_relation_alias_side, create_relation, set_relation_aliases_enabled};
     use crate::db::types::create_type;
     use crate::db::{create_group, create_project, meta_get, open_project};
 
@@ -62,8 +105,8 @@ mod tests {
         let ann = create_entry(&conn, &person.id, Some("林默")).unwrap();
         let bob = create_entry(&conn, &person.id, Some("沈舟")).unwrap();
         let rel = create_relation(&conn, &ann.id, &bob.id, "師徒").unwrap();
-        add_relation_alias(&conn, &rel.id, "師父").unwrap();
-        add_relation_alias(&conn, &rel.id, "老師").unwrap();
+        add_relation_alias_side(&conn, &rel.id, "target", "師父").unwrap();
+        add_relation_alias_side(&conn, &rel.id, "target", "老師").unwrap();
 
         let csv = entries_csv(&conn, &labels()).unwrap();
         let rows = lines(&csv);
@@ -73,6 +116,10 @@ mod tests {
         assert_eq!(bob_rows.len(), 2, "{rows:?}");
         assert!(bob_rows.iter().all(|r| r.contains(&format!("師徒:{}", ann.handle))));
         assert!(bob_rows.iter().any(|r| r.ends_with(",師父")) && bob_rows.iter().any(|r| r.ends_with(",老師")));
+
+        set_relation_aliases_enabled(&conn, &bob.id, &rel.id, false).unwrap();
+        let rows_off = entries_csv(&conn, &labels()).unwrap();
+        assert!(lines(&rows_off).contains(&format!("{},沈舟,角色,本專案,,", bob.handle).as_str()), "{rows_off}");
     }
 
     #[test]
