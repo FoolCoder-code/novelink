@@ -86,6 +86,14 @@ pub fn project_open_elsewhere(window: tauri::Window, state: tauri::State<'_, Ses
     project_open_elsewhere_impl(&state, window.label())
 }
 
+pub fn project_join_group_impl(_sessions: &Sessions, _label: &str, _registry: Option<&Path>, _group_folder: &str) -> Result<SessionInfo, IpcError> {
+    Err(DbError::Invalid("not built".into()).into())
+}
+
+pub fn project_change_group_impl(_sessions: &Sessions, _label: &str, _registry: Option<&Path>, _group_folder: &str) -> Result<SessionInfo, IpcError> {
+    Err(DbError::Invalid("not built".into()).into())
+}
+
 /// Copies the group's data into the window's project and clears its group link.
 #[tauri::command(async)]
 pub fn project_leave_group(
@@ -149,6 +157,103 @@ mod tests {
         sessions
             .with("main", |s| Ok(s.conn().query_row("SELECT count(*) FROM main.entries", [], |r| r.get(0)).map_err(DbError::from)?))
             .unwrap()
+    }
+
+    /// A second group `h` with one entry of its own, registered too. Returns its folder.
+    fn second_group(fx: &Fx, entry: &str) -> PathBuf {
+        let folder = fx._dir.path().join("h");
+        fs::create_dir_all(&folder).unwrap();
+        let group = create_group(&folder.join("novelink.db"), "H").unwrap();
+        seed_builtin_types(&group).unwrap();
+        let character = list_types(&group).unwrap()[0].id.clone();
+        create_entry(&group, &character, Some(entry)).unwrap();
+        let gid = meta_get(&group, "id").unwrap().unwrap();
+        let conn = registry::open_registry(&fx.reg).unwrap();
+        registry::upsert_group(&conn, &gid, folder.to_str().unwrap(), "H").unwrap();
+        folder
+    }
+
+    fn group_names(sessions: &Sessions) -> Vec<String> {
+        sessions
+            .with("main", |s| {
+                let names = crate::db::effective_entries::list_effective_entries(s.conn(), None)?;
+                Ok(names.into_iter().map(|e| e.name).collect())
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn joining_links_the_project_records_the_member_and_starts_a_fresh_history() {
+        let fx = fixture();
+        project_leave_group_impl(&fx.sessions, "main", None).unwrap();
+        let h = second_group(&fx, "Wanderer");
+
+        let info = project_join_group_impl(&fx.sessions, "main", Some(&fx.reg), h.to_str().unwrap()).unwrap();
+
+        assert_eq!(info.group_status.as_deref(), Some("attached"));
+        let mut names = group_names(&fx.sessions);
+        names.sort();
+        assert_eq!(names, ["Hero", "Wanderer"]);
+        let undone = fx.sessions.with("main", |s| Ok(undo::run(s.conn(), false)?)).unwrap();
+        assert!(undone.is_none());
+        let members: Vec<String> = open_group(&h.join("novelink.db"))
+            .unwrap()
+            .prepare("SELECT path FROM members")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(members, [fx.pfolder.to_string_lossy().into_owned()]);
+        flush_registry_writes();
+        let projects = registry::list_projects(&registry::open_registry(&fx.reg).unwrap()).unwrap();
+        assert_eq!(projects[0].group_id, info.group_id);
+    }
+
+    #[test]
+    fn joining_refuses_a_shared_handle_a_grouped_project_or_a_folder_that_is_no_group() {
+        let fx = fixture();
+        let h = second_group(&fx, "Hero");
+        let err = project_join_group_impl(&fx.sessions, "main", None, h.to_str().unwrap()).unwrap_err();
+        assert_eq!(err.code, "alreadyGrouped");
+        project_leave_group_impl(&fx.sessions, "main", None).unwrap();
+        let err = project_join_group_impl(&fx.sessions, "main", None, fx.pfolder.to_str().unwrap()).unwrap_err();
+        assert_eq!(err.code, "notGroup");
+        // Leaving copied the first group's Hero, and the second group has a Hero too.
+        let err = project_join_group_impl(&fx.sessions, "main", None, h.to_str().unwrap()).unwrap_err();
+        assert_eq!((err.code.as_str(), err.message.as_str()), ("handleClash", "@Hero"));
+        let info = fx.sessions.with("main", |s| s.info(None)).unwrap();
+        assert_eq!(info.group_id, None);
+    }
+
+    #[test]
+    fn changing_group_leaves_then_joins_as_one_action() {
+        let fx = fixture();
+        let h = second_group(&fx, "Wanderer");
+
+        let info = project_change_group_impl(&fx.sessions, "main", Some(&fx.reg), h.to_str().unwrap()).unwrap();
+
+        assert_eq!(info.group_folder.as_deref(), h.to_str());
+        let mut names = group_names(&fx.sessions);
+        names.sort();
+        assert_eq!(names, ["Hero", "Wanderer"], "the old group's entry was copied, the new group's is read");
+        let backups = fx.sessions.with("main", |s| Ok(backup::list(s.conn())?)).unwrap();
+        assert_eq!(backups.len(), 1, "one backup for the one action");
+    }
+
+    #[test]
+    fn a_change_that_cannot_join_leaves_the_project_in_its_old_group() {
+        let fx = fixture();
+        // The old group's entry is copied by leaving, and its handle is the new group's too.
+        let h = second_group(&fx, "Hero");
+        let before = fx.sessions.with("main", |s| s.info(None)).unwrap();
+
+        let err = project_change_group_impl(&fx.sessions, "main", None, h.to_str().unwrap()).unwrap_err();
+
+        assert_eq!((err.code.as_str(), err.message.as_str()), ("handleClash", "@Hero"));
+        let after = fx.sessions.with("main", |s| s.info(None)).unwrap();
+        assert_eq!((after.group_id, after.group_status), (before.group_id, before.group_status));
+        assert_eq!(entry_count(&fx.sessions), 0, "nothing was copied");
     }
 
     #[test]
