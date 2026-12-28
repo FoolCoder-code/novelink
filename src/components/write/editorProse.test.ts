@@ -30,6 +30,13 @@ describe('editor prose reads the editor font size variables', () => {
     expect(decls.join('\n')).toMatch(/line-height:\s*var\(--editor-line-height,\s*30px\)/)
   })
 
+  it('indents the first line of every paragraph by --editor-indent, in the editor and the preview', () => {
+    const editor = read('components/MentionTextarea.vue')
+    expect(editor).toMatch(/@supports \(text-indent: 1em each-line\)[^@]*\.mt-field\.is-prose \.mt-mirror[^}]*text-indent:\s*var\(--editor-indent,\s*0px\) each-line/)
+    const preview = declarationsOf(read('components/write/ScenePreview.vue'), '.nl-preview__line')
+    expect(preview.join('\n')).toMatch(/text-indent:\s*var\(--editor-indent,\s*0px\)/)
+  })
+
   it('MentionTextarea keeps its other metrics', () => {
     const decls = declarationsOf(read('components/MentionTextarea.vue'), '.mt-mirror')
     expect(decls.join('\n')).toMatch(/font-size:\s*14px;\s*line-height:\s*1\.5;/)
