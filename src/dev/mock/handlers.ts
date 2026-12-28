@@ -700,6 +700,8 @@ const BASE_HANDLERS: Record<string, Handler> = {
   project_open_folder: () => undefined,
   project_export_entries: () => undefined,
   project_trash: () => undefined,
+  project_open_elsewhere: () => false,
+  project_leave_group: (_args, world) => ({ ...world.session, groupStatus: 'none', groupId: null, groupFolder: null }),
   editor_spellcheck_set: () => undefined,
 }
 

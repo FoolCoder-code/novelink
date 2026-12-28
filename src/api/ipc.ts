@@ -13,6 +13,7 @@ export type IpcErrorCode =
   | 'groupFolderNested'
   | 'groupHasData'
   | 'groupInUse'
+  | 'groupUnavailable'
   | 'notProject'
   | 'projectFolderHasOtherFiles'
   | 'projectFolderNested'
