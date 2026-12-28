@@ -27,8 +27,10 @@ const name = computed(() => session.info?.name ?? '')
 function trashRefusal(error: unknown): string | null {
   if (!isIpcError(error)) return null
   if (error.code === 'projectInUse') return label('這個專案也開在另一個視窗，請先關閉。', 'This project is open in another window. Close it first.')
+  if (error.code === 'projectFolderHasOtherFiles') return label('專案資料夾裡還有其他檔案，為保護資料不移動。請手動移動或刪除。', 'The project folder holds other files, so it is not moved. Move or delete it by hand.')
   if (error.code === 'projectFolderNested') return label('專案資料夾內還有其他專案或群組，為保護資料不移動。', 'The project folder holds another project or group, so it is not moved.')
   if (error.code === 'notProject') return label('專案資料夾是符號連結，不移動。', 'The project folder is a symlink, so it is not moved.')
+  if (error.code === 'trashFailed') return label(`無法移到垃圾桶，資料夾沒有變動：${error.message}`, `Could not move it to the trash. The folder is unchanged: ${error.message}`)
   return null
 }
 
@@ -55,8 +57,8 @@ async function trash() {
   const confirmed = await confirm.ask({
     title: label('移到垃圾桶', 'Move to trash'),
     text: label(
-      `專案會關閉，整個專案資料夾移到系統垃圾桶，可以從垃圾桶還原。請輸入專案名稱「${name.value}」確認。`,
-      `The project closes and its whole folder goes to the system trash, where you can restore it. Type the project name "${name.value}" to confirm.`,
+      `專案會關閉，整個專案資料夾 ${session.info?.path ?? ''} 移到系統垃圾桶，可以從垃圾桶還原。請輸入專案名稱「${name.value}」確認。`,
+      `The project closes and its whole folder, ${session.info?.path ?? ''}, goes to the system trash, where you can restore it. Type the project name "${name.value}" to confirm.`,
     ),
     confirmLabel: label('移到垃圾桶', 'Move to trash'),
     danger: true,
@@ -69,9 +71,9 @@ async function trash() {
     await router.push('/projects')
   } catch (error) {
     const refused = trashRefusal(error)
-    if (refused) return toast.push(refused, 'error')
-    toast.pushError(error)
-    // The project was closed before the move failed; the folder is still there.
+    if (refused) toast.push(refused, 'error')
+    else toast.pushError(error)
+    // A failed move happens after the project closed; a refusal happens before.
     await session.hydrate()
     if (!session.hasSession) await router.push('/projects')
   }

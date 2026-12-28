@@ -12,6 +12,7 @@ import { useToastStore } from '@/stores/toast'
 import { encodeBody } from '@/utils/manuscriptText'
 import SceneEditor from './SceneEditor.vue'
 import { PROJECT_META_EMPTY, getProjectMeta } from '@/api/projectMeta'
+import { setSpellChecking } from '@/api/editor'
 import { useEditorDefaultsStore } from '@/stores/editorDefaults'
 
 vi.mock('@/api/manuscript')
@@ -21,6 +22,7 @@ vi.mock('@/api/mention', () => ({
   convertLiteralMentions: vi.fn(async (texts: string[]) => texts),
 }))
 vi.mock('@/api/registry')
+vi.mock('@/api/editor', () => ({ setSpellChecking: vi.fn(async () => undefined) }))
 vi.mock('@/api/projectMeta', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/projectMeta')>()
   return { ...actual, getProjectMeta: vi.fn(async () => ({ ...actual.PROJECT_META_EMPTY, subjects: [] })) }
@@ -137,6 +139,8 @@ describe('SceneEditor load', () => {
     await flushPromises()
     expect(textarea().attributes('spellcheck')).toBe('false')
     expect(textarea().attributes('lang')).toBe('en-US')
+    expect(vi.mocked(setSpellChecking).mock.calls).toContainEqual([true, 'zh-TW'])
+    expect(vi.mocked(setSpellChecking).mock.lastCall).toEqual([false, 'en-US'])
   })
 
   it('reads an empty body for a scene without content', async () => {

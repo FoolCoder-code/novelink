@@ -23,11 +23,11 @@ async function mountCard() {
 }
 
 describe('EditorDefaultsSettings', () => {
-  it('shows the stored defaults and the not-active note', async () => {
+  it('shows the stored settings, with no not-active note', async () => {
     const wrapper = await mountCard()
     expect((wrapper.get('#editor-line-height').element as HTMLInputElement).value).toBe('30')
     expect(wrapper.get('#editor-paragraph-indent').attributes('aria-checked')).toBe('true')
-    expect(wrapper.text()).toContain('尚未啟用 Not active yet')
+    expect(wrapper.text()).not.toContain('尚未啟用')
   })
 
   it('saves a valid line height', async () => {

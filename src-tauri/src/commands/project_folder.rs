@@ -1,7 +1,7 @@
 //! Commands of the project settings pages that act on the project's folder and its files.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use crate::commands::registry::has_nested_database;
@@ -13,10 +13,14 @@ use crate::session::{Session, Sessions};
 
 const PROJECT_ONLY: &str = "only a project window can do this";
 
-/// The open project's folder. A group window is refused.
-fn project_folder(sessions: &Sessions, label: &str) -> Result<PathBuf, IpcError> {
+/// Runs `f` on the window's project file and folder. A group window is refused.
+fn with_project<T>(
+    sessions: &Sessions,
+    label: &str,
+    f: impl FnOnce(&rusqlite::Connection, &Path) -> Result<T, IpcError>,
+) -> Result<T, IpcError> {
     sessions.with(label, |s| match s {
-        Session::Project { path, .. } => Ok(path.clone()),
+        Session::Project { conn, path, .. } => f(conn, path),
         Session::Group { .. } => Err(DbError::Invalid(PROJECT_ONLY.into()).into()),
     })
 }
@@ -30,7 +34,7 @@ fn opener(folder: &Path) -> Command {
 }
 
 pub fn project_open_folder_impl(sessions: &Sessions, label: &str) -> Result<(), IpcError> {
-    let folder = project_folder(sessions, label)?;
+    let folder = with_project(sessions, label, |_, path| Ok(path.to_path_buf()))?;
     opener(&folder)
         .spawn()
         .map(drop)
@@ -43,11 +47,22 @@ pub fn project_export_entries_impl(
     file: &Path,
     labels: &CsvLabels,
 ) -> Result<(), IpcError> {
-    let csv = sessions.with(label, |s| match s {
-        Session::Project { conn, .. } => Ok(entries_csv(conn, labels)?),
-        Session::Group { .. } => Err(DbError::Invalid(PROJECT_ONLY.into()).into()),
-    })?;
+    let csv = with_project(sessions, label, |conn, _| Ok(entries_csv(conn, labels)?))?;
     std::fs::write(file, csv).map_err(|e| DbError::Invalid(format!("write {}: {e}", file.display())).into())
+}
+
+/// What Novelink itself keeps in a project folder: the database with SQLite's side files, pictures, backups.
+const OWN_ITEMS: [&str; 6] = ["novelink.db", "novelink.db-wal", "novelink.db-shm", "novelink.db-journal", "assets", "backups"];
+
+/// True when the folder holds anything Novelink did not put there, or cannot be read. A project can be made in any
+/// folder without a database, such as Documents, and the trash must not take the author's other files with it.
+fn holds_other_items(folder: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return true;
+    };
+    entries
+        .map(|entry| entry.map(|e| e.file_name()))
+        .any(|name| name.map_or(true, |n| !OWN_ITEMS.iter().any(|own| n == *own)))
 }
 
 fn refusal(code: &str) -> IpcError {
@@ -55,34 +70,53 @@ fn refusal(code: &str) -> IpcError {
 }
 
 /// Closes the window's project, moves its folder away with `move_to_trash` and forgets it in the registry.
-/// Refuses before closing while another window has it open, or when the folder is a symlink or holds
-/// another project or group below it, which would go to the trash too.
+/// Refuses before closing while another window has it open, or when the folder is a symlink, holds anything
+/// but Novelink's own items, or holds another project or group below them, which would go to the trash too.
 pub fn project_trash_impl(
     sessions: &Sessions,
     label: &str,
     registry_file: Option<&Path>,
     move_to_trash: impl FnOnce(&Path) -> std::io::Result<()>,
 ) -> Result<(), IpcError> {
-    let (id, folder) = sessions.with(label, |s| match s {
-        Session::Project { conn, path, .. } => Ok((meta_get(conn, "id")?.unwrap_or_default(), path.clone())),
-        Session::Group { .. } => Err(DbError::Invalid(PROJECT_ONLY.into()).into()),
-    })?;
+    let (id, folder) = with_project(sessions, label, |conn, path| Ok((meta_get(conn, "id")?, path.to_path_buf())))?;
+    // Without an id the registry row could not be found again afterwards.
+    let Some(id) = id else { return Err(refusal("notProject")) };
     if sessions.project_open_elsewhere(&id, label) {
         return Err(refusal("projectInUse"));
     }
     if fs::symlink_metadata(&folder).map_or(true, |m| m.file_type().is_symlink()) {
         return Err(refusal("notProject"));
     }
+    if holds_other_items(&folder) {
+        return Err(refusal("projectFolderHasOtherFiles"));
+    }
     if has_nested_database(&folder) {
         return Err(refusal("projectFolderNested"));
     }
     sessions.remove(label);
-    move_to_trash(&folder).map_err(|e| DbError::Invalid(format!("move to trash: {e}")))?;
+    move_to_trash(&folder).map_err(|e| IpcError { code: "trashFailed".into(), message: e.to_string() })?;
+    // The folder is gone by now: a registry that cannot be written only leaves the row, shown as missing.
     if let Some(file) = registry_file {
         flush_registry_writes();
-        registry::forget_project(&registry::open_registry(file)?, &id)?;
+        let forgot = registry::open_registry(file).and_then(|conn| registry::forget_project(&conn, &id));
+        if let Err(e) = forgot {
+            log::error!("trashed project not forgotten in the registry: {e}");
+        }
     }
     Ok(())
+}
+
+/// Moves the window's project folder to the system trash. A failed move deletes nothing.
+#[tauri::command(async)]
+pub fn project_trash(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    app: tauri::AppHandle,
+) -> Result<(), IpcError> {
+    let registry_file = crate::commands::registry_path(&app).ok();
+    project_trash_impl(&state, window.label(), registry_file.as_deref(), |folder| {
+        trash::delete(folder).map_err(std::io::Error::other)
+    })
 }
 
 /// Opens the project folder in the system's file manager.
@@ -105,6 +139,7 @@ pub fn project_export_entries(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
     use crate::db::{create_group, create_project, open_group, open_project};
 
     /// Opens a new project at `dir/<name>` in window `label`. Returns its id and folder.
@@ -152,11 +187,44 @@ mod tests {
         assert_eq!(project_trash_impl(&sessions, "main", None, never).unwrap_err().code, "projectInUse");
         sessions.remove("second");
 
-        let inner = dir.path().join("p").join("inner");
+        let inner = dir.path().join("p").join("assets").join("inner");
         fs::create_dir_all(&inner).unwrap();
         drop(create_project(&inner.join("novelink.db"), "inner", None).unwrap());
         assert_eq!(project_trash_impl(&sessions, "main", None, never).unwrap_err().code, "projectFolderNested");
         assert!(sessions.with("main", |_| Ok(())).is_ok(), "a refusal leaves the project open");
+        fs::remove_dir_all(&inner).unwrap();
+
+        let failed = project_trash_impl(&sessions, "main", None, |_| Err(std::io::Error::other("no trash"))).unwrap_err();
+        assert_eq!(failed.code, "trashFailed");
+        assert!(dir.path().join("p").join("novelink.db").exists(), "a failed move leaves the folder");
+    }
+
+    #[test]
+    fn trash_refuses_a_folder_with_a_stray_file_or_folder_and_moves_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = Sessions::default();
+        let (_, folder) = open_in(&sessions, dir.path(), "p", "main");
+        fs::create_dir_all(folder.join("assets")).unwrap();
+        fs::create_dir_all(folder.join("backups").join("auto")).unwrap();
+        let never = |_: &Path| -> std::io::Result<()> { panic!("must not move") };
+
+        fs::write(folder.join("taxes.pdf"), b"x").unwrap();
+        assert_eq!(project_trash_impl(&sessions, "main", None, never).unwrap_err().code, "projectFolderHasOtherFiles");
+        fs::remove_file(folder.join("taxes.pdf")).unwrap();
+
+        fs::create_dir_all(folder.join("Photos")).unwrap();
+        assert_eq!(project_trash_impl(&sessions, "main", None, never).unwrap_err().code, "projectFolderHasOtherFiles");
+        assert!(folder.join("novelink.db").exists() && folder.join("Photos").is_dir());
+        assert!(sessions.with("main", |_| Ok(())).is_ok(), "a refusal leaves the project open");
+        fs::remove_dir_all(folder.join("Photos")).unwrap();
+
+        let mut moved = false;
+        project_trash_impl(&sessions, "main", None, |_| {
+            moved = true;
+            Ok(())
+        })
+        .unwrap();
+        assert!(moved, "Novelink's own items alone do not stop the move");
     }
 
     fn labels() -> CsvLabels {

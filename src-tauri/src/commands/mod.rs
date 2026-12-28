@@ -1,6 +1,7 @@
 pub mod background;
 pub mod backup;
 pub mod calendar;
+pub mod editor;
 pub mod entry_move;
 pub mod graph;
 pub mod group_settings;

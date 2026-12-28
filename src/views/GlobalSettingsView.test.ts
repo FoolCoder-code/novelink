@@ -130,7 +130,7 @@ describe('GlobalSettingsView pages', () => {
   it('tags what is saved but has no effect yet', async () => {
     const { wrapper } = await mountView()
     const off = wrapper.findAll('.nl-settings-card__off').map((tag) => tag.element.closest('section')!.getAttribute('aria-labelledby'))
-    expect(off).toEqual(['settings-editor-defaults', 'settings-ai-advisor', 'settings-ai-mcp'])
+    expect(off).toEqual(['settings-ai-advisor', 'settings-ai-mcp'])
   })
 
   it('has no key or endpoint field on the AI pages', async () => {

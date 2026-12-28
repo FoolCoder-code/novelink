@@ -5,6 +5,7 @@ let handover: { sceneId: string; text: string } | null = null
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { setSpellChecking } from '@/api/editor'
 import { getManuscriptTree, replaceMentions, setManuscriptBody, type MentionInput } from '@/api/manuscript'
 import PageResizer from './PageResizer.vue'
 import MentionTextarea from '@/components/MentionTextarea.vue'
@@ -45,6 +46,12 @@ const spell = computed(() => ({
   check: editor.spellcheck,
   lang: (editor.spellLanguage === 'follow' ? metadata.saved.language : editor.spellLanguage) || undefined,
 }))
+// On Linux the web view itself must check spelling too, and its setting is shared by every window, so it is
+// sent again when this window comes to the front. A failure only leaves it as it was.
+const sendSpell = () => void setSpellChecking(spell.value.check, spell.value.lang ?? null).catch(() => {})
+watch(spell, sendSpell, { immediate: true })
+// Without the writing language the field still works; the language is only a hint.
+watch(() => editor.spellLanguage, (choice) => choice === 'follow' && metadata.load().catch(() => {}), { immediate: true })
 const loadedId = ref<string | null>(null)
 /** Stored text: the body with mention tokens. The field shows its literal or rendered form. */
 const stored = ref('')
@@ -225,9 +232,9 @@ watch(
 
 onMounted(() => {
   void load(props.sceneId)
-  // Without the writing language the field still works; the language is only a hint.
-  if (editor.spellLanguage === 'follow') metadata.load().catch(() => {})
+  window.addEventListener('focus', sendSpell)
 })
+onBeforeUnmount(() => window.removeEventListener('focus', sendSpell))
 
 onBeforeUnmount(flush)
 

@@ -62,7 +62,6 @@ function toggleSpellcheck() {
     heading-id="settings-editor-defaults"
     :title="label('編輯區', 'Editor')"
     :info="label('寫作頁與專注模式的編輯區，所有專案共用', 'The editor of the writing page and focus mode, for every project')"
-    not-active
   >
     <div class="nl-editor-defaults__field" :class="{ 'nl-field--error': lineHeightInvalid }">
       <label for="editor-line-height" class="nl-label">{{ label('行高', 'Line height') }}</label>

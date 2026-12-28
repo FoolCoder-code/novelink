@@ -689,6 +689,8 @@ const BASE_HANDLERS: Record<string, Handler> = {
   backup_restore: () => ({ ...mockBackup, backups: [...mockBackup.backups] }),
   project_open_folder: () => undefined,
   project_export_entries: () => undefined,
+  project_trash: () => undefined,
+  editor_spellcheck_set: () => undefined,
 }
 
 /** Sample backups for the browser preview: an hour and a day ago. */
