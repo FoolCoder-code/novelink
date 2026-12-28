@@ -161,6 +161,8 @@ pub fn run() {
             commands::backup::backup_state,
             commands::backup::backup_set,
             commands::backup::backup_restore,
+            commands::project_folder::project_open_folder,
+            commands::project_folder::project_export_entries,
             commands::undo::undo_run,
             commands::undo::undo_page_set,
             commands::mention::mention_resolve_many,
