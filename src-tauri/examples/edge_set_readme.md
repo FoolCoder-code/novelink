@@ -1,16 +1,16 @@
 # 邊界案例資料集（edge set）
 
 這個資料夾是真實的 Novelink 專案與群組資料夾（SQLite + assets），由 `src-tauri/examples/edge_set.rs` 透過 app 自己的 db 層產生。
-它在 `internal/` 下（被 git 忽略），放著就不會消失；你在 app 裡改的內容也會留著。
+放在 git 忽略的資料夾裡，就不會被提交；你在 app 裡改的內容也會留著。
 
 ## 使用
 
-1. 打開 app 的專案列表，按「搜尋子目錄」，選這個資料夾（`internal/edge-set/`）。群組與全部專案會一次登錄好。
+1. 打開 app 的專案列表，按「搜尋子目錄」，選這個資料夾。群組與全部專案會一次登錄好。
    - 登錄資訊存在 app 的 `app.db`（只是快取）。刪掉登錄不會刪資料夾。
 2. 想把資料恢復成剛產生的樣子：
 
    ```bash
-   cargo run --manifest-path src-tauri/Cargo.toml --example edge_set -- internal/edge-set --force
+   cargo run --manifest-path src-tauri/Cargo.toml --example edge_set -- <資料夾> --force
    ```
 
    `--force` 會**刪掉整個資料夾再重建**，你在裡面做的修改會消失。沒加 `--force` 且資料夾非空時，產生器會拒絕執行。

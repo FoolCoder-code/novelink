@@ -14,7 +14,7 @@ source/
 檢查（不留下任何檔案，會列出全部錯誤）：
 
 ```bash
-src-tauri/target/debug/examples/novel_set internal/novel-set/source --check
+src-tauri/target/debug/examples/novel_set <來源資料夾> --check
 ```
 
 ## 共同規則
