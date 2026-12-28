@@ -11,7 +11,10 @@ use crate::db::events::{EventDate, Precision};
 use crate::db::leave_group::tests::dump;
 use crate::db::manuscript::{NodeKind, create_node};
 use crate::db::mention_token::TokenRef;
-use crate::db::types::{list_types, seed_builtin_types};
+use crate::db::calendar::{Month, RulesetInput, create_ruleset};
+use crate::db::entries::set_value;
+use crate::db::events::create_lane;
+use crate::db::types::{SlotKind, create_slot, list_types, seed_builtin_types};
 use crate::db::{GroupStatus, create_group, create_project, meta_get, open_project};
 
 struct Fx {
@@ -68,7 +71,7 @@ fn fixture() -> Fx {
 }
 
 fn join(fx: &Fx) -> Result<()> {
-    join_group(&fx.conn, &fx.gpath, &fx.gid)
+    join_group(&fx.conn, &fx.gpath, &fx.gid, SameNames::Keep)
 }
 
 fn group_event_slot(group: &Connection, key: &str) -> (String, String) {
@@ -123,7 +126,7 @@ fn a_handle_that_the_group_has_refuses_the_join_and_names_it() {
 #[test]
 fn a_project_already_in_a_group_or_a_group_of_another_id_refuses() {
     let fx = fixture();
-    assert!(matches!(join_group(&fx.conn, &fx.gpath, "another"), Err(DbError::Invalid(_))));
+    assert!(matches!(join_group(&fx.conn, &fx.gpath, "another", SameNames::Keep), Err(DbError::Invalid(_))));
     crate::db::meta_set(&fx.conn, "group_id", "elsewhere").unwrap();
     let before = dump(&fx.conn);
     assert!(matches!(join(&fx), Err(DbError::Invalid(_))));
@@ -139,7 +142,7 @@ fn rejoining_the_group_the_project_left_refuses_with_one_plain_reason() {
     let (conn, _) = open_project(&fx.ppath).unwrap();
     crate::db::leave_group::leave_group(&conn).unwrap();
     let before = dump(&conn);
-    assert!(matches!(join_group(&conn, &fx.gpath, &fx.gid), Err(DbError::Refused(HOLDS_GROUP_DATA))));
+    assert!(matches!(join_group(&conn, &fx.gpath, &fx.gid, SameNames::Keep), Err(DbError::Refused(HOLDS_GROUP_DATA))));
     assert_eq!(dump(&conn), before);
 }
 
@@ -164,4 +167,171 @@ fn joining_never_writes_the_group_file() {
     join(&fx).unwrap();
     drop(open_project(&fx.ppath).unwrap());
     assert_eq!(std::fs::read(&fx.gpath).unwrap(), before);
+}
+
+/// A slot of `type_id` by name, in the file `conn` reads as `schema`.
+fn slot_named(conn: &Connection, schema: &str, type_id: &str, name: &str) -> String {
+    conn.query_row(&format!("SELECT id FROM {schema}.slots WHERE type_id = ?1 AND name = ?2"), params![type_id, name], |r| r.get(0))
+        .unwrap()
+}
+
+fn type_named(conn: &Connection, schema: &str, name: &str) -> String {
+    conn.query_row(&format!("SELECT id FROM {schema}.entry_types WHERE name = ?1"), [name], |r| r.get(0)).unwrap()
+}
+
+/// Every text cell of every table of the project file that holds `id`, as `table.column`.
+fn cells_holding(conn: &Connection, id: &str) -> Vec<String> {
+    let tables: Vec<String> = conn
+        .prepare("SELECT name FROM main.sqlite_master WHERE type = 'table'")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    let mut found = Vec::new();
+    for table in tables {
+        let columns: Vec<String> = conn
+            .prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        for column in columns {
+            let hit: bool = conn
+                .query_row(&format!("SELECT EXISTS (SELECT 1 FROM main.\"{table}\" WHERE instr(CAST(\"{column}\" AS TEXT), ?1) > 0)"), [id], |r| r.get(0))
+                .unwrap();
+            if hit {
+                found.push(format!("{table}.{column}"));
+            }
+        }
+    }
+    found
+}
+
+struct Merge {
+    fx: Fx,
+    ann: String,
+    removed: Vec<String>,
+    group_character: String,
+}
+
+/// The project and the group both have 角色 with fields that match, fields whose options or unit differ, a calendar
+/// of the same name and settings, and links to all of them in the project's text and settings.
+fn merge_fixture() -> Merge {
+    let fx = fixture();
+    let (g, p) = (&fx.group, &fx.conn);
+    let group_character = type_named(g, "main", "角色");
+    let own_character = type_named(p, "main", "角色");
+    let own_item = type_named(p, "main", "物品");
+    let choices = |a: &str, b: &str| format!(r#"{{"choices":[{{"id":"{a}","label":"善"}},{{"id":"{b}","label":"惡"}}]}}"#);
+    let select = |c: &Connection, t: &str, name: &str, options: &str| create_slot(c, t, name, SlotKind::Select, false, false, Some(options)).unwrap().id;
+    let side_g = select(g, &group_character, "陣營", &choices("0000g-good", "0000g-evil"));
+    let side_p = select(p, &own_character, "陣營", &choices("0000p-good", "0000p-evil"));
+    select(g, &group_character, "等級", r#"{"choices":[{"id":"0000g-s","label":"S"}]}"#);
+    let rank_p = select(p, &own_character, "等級", r#"{"choices":[{"id":"0000p-a","label":"A"}]}"#);
+    let unit = |u: &str| format!(r#"{{"integer":false,"min":null,"max":null,"unit":"{u}"}}"#);
+    create_slot(g, &group_character, "身高", SlotKind::Number, false, false, Some(&unit("m"))).unwrap();
+    let height_p = create_slot(p, &own_character, "身高", SlotKind::Number, false, false, Some(&unit("cm"))).unwrap().id;
+    let holder = create_slot(p, &own_item, "持有者", SlotKind::Relation, false, false, Some(&format!(r#"{{"targetTypeId":"{own_character}","multiple":false}}"#))).unwrap().id;
+    let ruleset = |c: &Connection| create_ruleset(c, &RulesetInput { name: "星曆".into(), hours_per_day: 24, minutes_per_hour: 60, months: vec![Month { name: "一".into(), days: 30 }], offset_hours: 0 }).unwrap().id;
+    ruleset(g);
+    let own_ruleset = ruleset(p);
+    let lane = create_lane(p, "支線", "circle", None, &own_ruleset).unwrap().id;
+
+    let ann = create_entry(p, &own_character, Some("Ann")).unwrap().id;
+    let full_p = slot_named(p, "main", &own_character, "全名");
+    set_value(p, &ann, &full_p, "\"Ann Full\"").unwrap();
+    set_value(p, &ann, &side_p, "\"0000p-evil\"").unwrap();
+    set_value(p, &ann, &rank_p, "\"0000p-a\"").unwrap();
+    set_value(p, &ann, &height_p, "170").unwrap();
+    let sword = create_entry(p, &own_item, Some("Sword")).unwrap().id;
+    set_value(p, &sword, &holder, &serde_json::to_string(&ann).unwrap()).unwrap();
+    let body = [TokenRef::Slot { entry_id: ann.clone(), slot_id: full_p.clone() }.format(), TokenRef::Entry { entry_id: ann.clone() }.format()].join(" ");
+    p.execute("UPDATE main.manuscript_nodes SET body_json = ?2 WHERE id = ?1", params![fx.scene, body]).unwrap();
+    p.execute("INSERT INTO main.graph_settings (key, value) VALUES ('filters', ?1)", [format!(r#"{{"types":["{own_character}"]}}"#)]).unwrap();
+    let _ = (lane, side_g);
+    let own_event = type_named(p, "main", "事件");
+    let own_when: String = p.query_row("SELECT id FROM main.slots WHERE type_id = ?1 AND system_key = 'when'", [&own_event], |r| r.get(0)).unwrap();
+    let removed = vec![own_character, own_item, full_p, side_p, own_ruleset, own_event, own_when];
+    Merge { fx, ann, removed, group_character }
+}
+
+/// The values of an entry by field name, as the project reads them.
+fn values_by_name(conn: &Connection, entry: &str) -> std::collections::BTreeMap<String, String> {
+    let entry_type = crate::db::effective_entries::get_effective_entry(conn, entry).unwrap().type_id;
+    let names: std::collections::HashMap<String, String> = crate::db::effective_types::list_effective_slots(conn, &entry_type)
+        .unwrap()
+        .into_iter()
+        .map(|s| (s.slot.id.clone(), s.slot.name.clone()))
+        .collect();
+    crate::db::effective_entries::effective_values(conn, entry)
+        .unwrap()
+        .into_iter()
+        .map(|v| (names[&v.slot_id].clone(), v.value_json))
+        .collect()
+}
+
+#[test]
+fn merging_moves_own_entries_onto_the_group_types_and_loses_no_value() {
+    let m = merge_fixture();
+    let before = values_by_name(&m.fx.conn, &m.ann);
+    join_group(&m.fx.conn, &m.fx.gpath, &m.fx.gid, SameNames::Merge).unwrap();
+    let (after, _) = open_project(&m.fx.ppath).unwrap();
+
+    let ann_type: String = after.query_row("SELECT type_id FROM main.entries WHERE id = ?1", [&m.ann], |r| r.get(0)).unwrap();
+    assert_eq!(ann_type, m.group_character);
+    let values = values_by_name(&after, &m.ann);
+    assert_eq!(values["全名"], before["全名"]);
+    assert_eq!(values["陣營"], "\"0000g-evil\"", "a choice maps by its label");
+    // A field whose options or unit differ stays the project's, under a name of its own.
+    assert_eq!(values["等級（本專案）"], before["等級"]);
+    assert_eq!(values["身高（本專案）"], before["身高"]);
+    assert_eq!(values.len(), before.len());
+    // One type of each name is left: the group's.
+    let characters: i64 = after.query_row("SELECT count(*) FROM main.entry_types WHERE name = '角色'", [], |r| r.get(0)).unwrap();
+    assert_eq!(characters, 0);
+    let lane_ruleset: String = after.query_row("SELECT ruleset_id FROM main.lanes WHERE name = '支線'", [], |r| r.get(0)).unwrap();
+    let group_ruleset: String = m.fx.group.query_row("SELECT id FROM calendar_rulesets WHERE name = '星曆'", [], |r| r.get(0)).unwrap();
+    assert_eq!(lane_ruleset, group_ruleset, "the same calendar merges into the group's");
+}
+
+#[test]
+fn after_merging_no_text_in_the_project_file_holds_a_removed_id() {
+    let m = merge_fixture();
+    join_group(&m.fx.conn, &m.fx.gpath, &m.fx.gid, SameNames::Merge).unwrap();
+    let (after, _) = open_project(&m.fx.ppath).unwrap();
+    for id in &m.removed {
+        assert_eq!(cells_holding(&after, id), Vec::<String>::new(), "{id} is gone");
+    }
+}
+
+#[test]
+fn keeping_both_leaves_the_own_types_and_refuses_a_calendar_of_the_same_name() {
+    let m = merge_fixture();
+    let before = dump(&m.fx.conn);
+    assert!(matches!(join_group(&m.fx.conn, &m.fx.gpath, &m.fx.gid, SameNames::Keep), Err(DbError::CalendarsInUse(c)) if c == ["星曆"]));
+    assert_eq!(dump(&m.fx.conn), before);
+    m.fx.conn.execute("UPDATE main.calendar_rulesets SET name = '月曆' WHERE name = '星曆'", []).unwrap();
+    join_group(&m.fx.conn, &m.fx.gpath, &m.fx.gid, SameNames::Keep).unwrap();
+    let (after, _) = open_project(&m.fx.ppath).unwrap();
+    let characters: i64 = after.query_row("SELECT count(*) FROM main.entry_types WHERE name = '角色'", [], |r| r.get(0)).unwrap();
+    assert_eq!(characters, 1, "the project's 角色 stays beside the group's");
+}
+
+#[test]
+fn a_calendar_of_the_same_name_with_other_settings_refuses_a_merge() {
+    let m = merge_fixture();
+    m.fx.conn.execute("UPDATE main.calendar_rulesets SET hours_per_day = 30 WHERE name = '星曆'", []).unwrap();
+    let before = dump(&m.fx.conn);
+    assert!(matches!(join_group(&m.fx.conn, &m.fx.gpath, &m.fx.gid, SameNames::Merge), Err(DbError::CalendarsInUse(c)) if c == ["星曆"]));
+    assert_eq!(dump(&m.fx.conn), before);
+}
+
+#[test]
+fn the_preview_names_the_same_types_and_calendars() {
+    let m = merge_fixture();
+    let found = same_names(&m.fx.conn, &m.fx.group).unwrap();
+    assert_eq!(found.types, ["物品", "角色", "勢力", "地點"].iter().map(|s| s.to_string()).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>());
+    assert_eq!(found.calendars, [SameCalendar { name: "星曆".into(), same_settings: true }]);
 }
