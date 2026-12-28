@@ -445,3 +445,51 @@ fn a_move_cut_short_or_a_missing_group_refuses() {
     assert!(matches!(leave_group(&fx.conn), Err(DbError::Invalid(_))));
     assert!(meta_get(&fx.conn, "group_id").unwrap().is_some());
 }
+
+#[test]
+fn an_event_made_while_the_group_was_away_joins_the_group_event_type() {
+    let mut fx = fixture();
+    let group_path = meta_get(&fx.conn, "group_path").unwrap().unwrap();
+    crate::db::meta_set(&fx.conn, "group_path", "/nowhere/g.db").unwrap();
+    drop(std::mem::replace(&mut fx.conn, Connection::open_in_memory().unwrap()));
+    let (away, status) = open_project(&fx.ppath).unwrap();
+    assert_eq!(status, GroupStatus::Unavailable);
+    let lost = create_event(&away, &event("Lost", None, 50)).unwrap().id;
+    let own_type: String = away.query_row("SELECT type_id FROM main.entries WHERE id = ?1", [&lost], |r| r.get(0)).unwrap();
+    let own_when: String = away
+        .query_row("SELECT id FROM main.slots WHERE type_id = ?1 AND system_key = 'when'", [&own_type], |r| r.get(0))
+        .unwrap();
+    let magic: String = away.query_row("SELECT id FROM main.entry_types WHERE name = '魔法'", [], |r| r.get(0)).unwrap();
+    let options = format!(r#"{{"targetTypeId":"{own_type}","multiple":false}}"#);
+    let aim = create_slot(&away, &magic, "目標", SlotKind::Relation, false, false, Some(&options)).unwrap().id;
+    let link = TokenRef::Slot { entry_id: lost.clone(), slot_id: own_when.clone() }.format();
+    away.execute("UPDATE main.manuscript_nodes SET body_json = ?2 WHERE id = ?1", params![fx.scene, link]).unwrap();
+    crate::db::meta_set(&away, "group_path", &group_path).unwrap();
+    drop(away);
+    fx.conn = open_project(&fx.ppath).unwrap().0;
+    let start_before = list_events(&fx.conn, None).unwrap().into_iter().find(|e| e.event.id == lost).unwrap().event.start;
+    assert_eq!(start_before.as_ref().map(|d| d.year), Some(50));
+
+    leave_group(&fx.conn).unwrap();
+    let after = reopen(&fx.ppath);
+    let group_type: String = fx._group.query_row("SELECT id FROM entry_types WHERE system_key = 'event'", [], |r| r.get(0)).unwrap();
+    let group_when: String = fx._group
+        .query_row("SELECT id FROM slots WHERE type_id = ?1 AND system_key = 'when'", [&group_type], |r| r.get(0))
+        .unwrap();
+    let event_types: Vec<String> = after
+        .prepare("SELECT id FROM main.entry_types WHERE system_key = 'event'")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(event_types, [group_type.clone()]);
+    let moved = list_events(&after, None).unwrap().into_iter().find(|e| e.event.id == lost).unwrap().event;
+    assert_eq!(moved.start, start_before);
+    let moved_type: String = after.query_row("SELECT type_id FROM main.entries WHERE id = ?1", [&lost], |r| r.get(0)).unwrap();
+    assert_eq!(moved_type, group_type);
+    let body: String = after.query_row("SELECT body_json FROM main.manuscript_nodes WHERE id = ?1", [&fx.scene], |r| r.get(0)).unwrap();
+    assert_eq!(body, TokenRef::Slot { entry_id: lost, slot_id: group_when }.format());
+    let aimed: String = after.query_row("SELECT options_json FROM main.slots WHERE id = ?1", [&aim], |r| r.get(0)).unwrap();
+    assert!(aimed.contains(&group_type), "{aimed}");
+}
