@@ -66,6 +66,7 @@ mod tests {
             (DbError::PathExists, "pathExists"),
             (DbError::NotFound("entry type x".into()), "notFound"),
             (DbError::Invalid("name is empty".into()), "invalid"),
+            (DbError::HandlesInUse(vec!["Hero".into()]), "handleClash"),
         ];
         for (err, code) in cases {
             let v = serde_json::to_value(IpcError::from(err)).unwrap();
@@ -73,6 +74,12 @@ mod tests {
             assert_eq!(v["code"], code);
             assert!(v["message"].is_string());
         }
+    }
+
+    #[test]
+    fn shared_handles_reach_the_frontend_as_a_list_of_handles() {
+        let err = IpcError::from(DbError::HandlesInUse(vec!["Hero".into(), "林".into()]));
+        assert_eq!((err.code.as_str(), err.message.as_str()), ("handleClash", "@Hero、@林"));
     }
 
     #[test]

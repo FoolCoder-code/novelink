@@ -115,7 +115,7 @@ fn a_handle_that_the_group_has_refuses_the_join_and_names_it() {
     create_entry(&fx.conn, &character, Some("Hero")).unwrap();
     let before = dump(&fx.conn);
     let err = join(&fx).unwrap_err();
-    assert!(matches!(&err, DbError::Invalid(m) if m.contains("@Hero")), "{err}");
+    assert!(matches!(&err, DbError::HandlesInUse(h) if h == &["Hero"]), "{err}");
     assert_eq!(dump(&fx.conn), before);
     assert!(fx.conn.query_row("SELECT count(*) FROM pragma_database_list WHERE name = 'grp'", [], |r| r.get::<_, i64>(0)).unwrap() == 0);
 }

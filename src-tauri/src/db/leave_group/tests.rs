@@ -431,7 +431,7 @@ fn a_handle_that_the_group_also_has_refuses_and_names_it() {
         .unwrap();
     let before = dump(&fx.conn);
     let err = leave_group(&fx.conn).unwrap_err();
-    assert!(matches!(&err, DbError::Invalid(m) if m.contains("@Hero")), "{err}");
+    assert!(matches!(&err, DbError::HandlesInUse(h) if h == &["Hero"]), "{err}");
     assert_eq!(dump(&fx.conn), before);
 }
 
