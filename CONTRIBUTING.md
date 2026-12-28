@@ -11,7 +11,11 @@ Thanks for helping with Novelink. This page says how to report a problem and how
 ## Changes
 
 1. Fork the repository and create a branch from `main`, named `type/short-description`, such as `fix/timeline-scroll`.
-2. Follow the code rules in [CLAUDE.md](CLAUDE.md). They apply to all code, not only to AI tools.
+2. Match the code around your change. In particular:
+   - Colors come from the CSS variables in `src/styles/tokens.css`, never hard-coded.
+   - Interface text goes through `label(zh, en)`, with both languages inline.
+   - Errors and notices show as one message in the status bar (`useToastStore`), never inline or in a popup.
+   - Every Tauri command is `#[tauri::command(async)]`; a test checks it.
 3. Add or update tests for what you change.
 4. Add a line for your change under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md), in English, under Added, Changed or Fixed.
 5. Write commit messages as `type(scope): summary`, such as `fix(timeline): keep the axis aligned`. Types: `feat`, `fix`, `refactor`, `perf`, `docs`, `test`, `build`, `ci`, `chore`, `revert`.
