@@ -55,16 +55,19 @@ function field(wrapper: ReturnType<typeof mount>, selector: string) {
 }
 
 describe('GeneralSettingsView', () => {
-  it('shows the project shell with all three sub-nav items and the general header', async () => {
+  it('shows the project shell with every sub-nav item and the general header', async () => {
     const wrapper = await mountView()
     expect(wrapper.find('h1').text()).toBe('專案設定 · 一般 Project settings · General')
     expect(wrapper.find('.nl-settings-layout__nav-title').text()).toBe('專案設定 Project')
     const links = wrapper.findAll('.nl-settings-layout__nav a')
-    expect(links.map((link) => link.text())).toEqual(['一般 General', '中繼資料 Metadata', '曆法 Calendar'])
+    expect(links.map((link) => link.text())).toEqual(['一般 General', '中繼資料 Metadata', '曆法 Calendar', '群組與位置 Group and location', '別名與匯出 Aliases and export', '危險區 Danger zone'])
     expect(links.map((link) => link.attributes('href'))).toEqual([
       '/settings/project/general',
       '/settings/project/metadata',
       '/settings/project/calendar',
+      '/settings/project/location',
+      '/settings/project/export',
+      '/settings/project/danger',
     ])
   })
 

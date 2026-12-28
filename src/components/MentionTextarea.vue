@@ -465,7 +465,7 @@ onBeforeUnmount(() => {
       :readonly="disabled || !editing"
       :aria-disabled="disabled ? 'true' : undefined"
       :aria-invalid="invalid ? 'true' : undefined"
-      :spellcheck="spell ? String(spell.check) : undefined"
+      :spellcheck="spell?.check"
       :lang="spell?.lang"
       @input="onInput"
       @keydown="onKeydown"
@@ -569,7 +569,7 @@ onBeforeUnmount(() => {
   line-height: var(--editor-line-height, 30px);
 }
 .mt-field.is-prose.is-readonly .mt-mirror { color: var(--ink-disabled); }
-/* A textarea is one block, so only `each-line` indents every paragraph. WebKit has it; WebView2 (Chromium) does not and shows no indent. */
+/* A textarea is one block, so only `each-line` indents every paragraph. WebKitGTK 2.54 and Chromium 156 have it; an older web view shows no indent rather than a caret that misses the text. */
 @supports (text-indent: 1em each-line) {
   .mt-field.is-prose .nl-input.nl-textarea,
   .mt-field.is-prose .mt-mirror { text-indent: var(--editor-indent, 0px) each-line; }
