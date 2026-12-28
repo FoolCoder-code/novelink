@@ -1,0 +1,412 @@
+use super::*;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use rusqlite::params;
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+use crate::db::calendar::{Month, Origin, RulesetInput, create_ruleset, list_rulesets};
+use crate::db::effective_entries::{
+    alias_options, effective_aliases, effective_values, list_effective_entries,
+    list_effective_relation_aliases, list_effective_relations, set_name_override, set_override,
+};
+use crate::db::effective_events::list_effective_lanes;
+use crate::db::effective_types::{list_effective_slots, list_effective_types};
+use crate::db::entries::{create_entry, set_value};
+use crate::db::event_entries::{EventInput, create_event, list_events};
+use crate::db::event_links::{Side, create_link, list_links};
+use crate::db::event_placements::{effective_placement, set_placement_override};
+use crate::db::events::{EventDate, Precision, create_lane};
+use crate::db::graph::{GraphPosition, graph_data, positions_all, positions_set};
+use crate::db::manuscript::{MentionInput, NodeKind, create_node, replace_mentions, scene_appearances};
+use crate::db::mention_ids::Resolver;
+use crate::db::mention_token::{TokenRef, format_alias, format_entry};
+use crate::db::project_slots::{create_project_slot, write_group_value};
+use crate::db::relation_overlay;
+use crate::db::relations::{add_relation_alias_side, create_relation};
+use crate::db::shared_aliases::list_shared_aliases;
+use crate::db::slot_overrides::set_slot_override;
+use crate::db::types::{SlotKind, create_slot, create_type, list_slots, list_types, seed_builtin_types};
+use crate::db::{GroupStatus, create_group, create_project, meta_get, open_project};
+
+struct Fx {
+    _dir: TempDir,
+    conn: Connection,
+    /// Held open, as a window of the group would: a read-only attach needs the WAL file's lock.
+    _group: Connection,
+    gpath: PathBuf,
+    ppath: PathBuf,
+    hero: String,
+    mentor: String,
+    spell: String,
+    character: String,
+    full_name: String,
+    r1: String,
+    teacher: String,
+    added: String,
+    battle: String,
+    peace: String,
+    scene: String,
+}
+
+fn year(y: i64) -> Option<EventDate> {
+    Some(EventDate { year: y, month: None, day: None, hour: None })
+}
+
+fn event(title: &str, lane: Option<&str>, start: i64) -> EventInput {
+    EventInput {
+        title: title.into(),
+        lane_id: lane.map(Into::into),
+        ruleset_id: Some("gregorian".into()),
+        start: year(start),
+        end: None,
+        precision: Some(Precision::Year),
+        scene_id: None,
+        image: None,
+    }
+}
+
+fn ruleset(name: &str) -> RulesetInput {
+    RulesetInput {
+        name: name.into(),
+        hours_per_day: 24,
+        minutes_per_hour: 60,
+        months: vec![Month { name: "一".into(), days: 30 }, Month { name: "二".into(), days: 31 }],
+        offset_hours: 0,
+    }
+}
+
+/// A group with entries, values, relations, aliases, a calendar, a lane, events and an event link, and a
+/// project attached to it that overrides or adds to nearly every kind of group data.
+fn fixture() -> Fx {
+    let dir = TempDir::new().unwrap();
+    let gpath = dir.path().join("g.db");
+    let group = create_group(&gpath, "G").unwrap();
+    seed_builtin_types(&group).unwrap();
+    let gid = meta_get(&group, "id").unwrap().unwrap();
+    let gtype = |name: &str| list_types(&group).unwrap().into_iter().find(|t| t.name == name).unwrap().id;
+    let (character, place) = (gtype("角色"), gtype("地點"));
+    let slot = |t: &str, name: &str| list_slots(&group, t).unwrap().into_iter().find(|s| s.name == name).unwrap().id;
+    let (full_name, bio) = (slot(&character, "全名"), slot(&character, "簡介"));
+    create_ruleset(&group, &ruleset("星曆")).unwrap();
+    let glane = create_lane(&group, "主線", "circle", None, "gregorian").unwrap().id;
+    let hero = create_entry(&group, &character, Some("Hero")).unwrap().id;
+    let mentor = create_entry(&group, &character, Some("Mentor")).unwrap().id;
+    let city = create_entry(&group, &place, Some("City")).unwrap().id;
+    set_value(&group, &hero, &full_name, "\"Hero Full\"").unwrap();
+    set_value(&group, &hero, &bio, "\"Born\"").unwrap();
+    let r1 = create_relation(&group, &hero, &mentor, "師徒").unwrap().id;
+    let gone = create_relation(&group, &hero, &city, "故鄉").unwrap().id;
+    create_relation(&group, &mentor, &city, "住在").unwrap();
+    let teacher = add_relation_alias_side(&group, &r1, "target", "老師").unwrap().id;
+    group
+        .execute("INSERT INTO shared_aliases (entry_id, other_entry_id, text) VALUES (?1, ?2, '師父'), (?2, ?3, '老家')", params![hero, mentor, city])
+        .unwrap();
+    let battle = create_event(&group, &event("Battle", Some(&glane), 100)).unwrap().id;
+    let peace = create_event(&group, &event("Peace", Some(&glane), 120)).unwrap().id;
+    create_link(&group, &battle, Side::Start, &peace, Side::Start).unwrap();
+
+    let ppath = dir.path().join("p.db");
+    drop(create_project(&ppath, "P", Some((&gid, gpath.to_str().unwrap()))).unwrap());
+    let (conn, status) = open_project(&ppath).unwrap();
+    assert_eq!(status, GroupStatus::Attached);
+    let magic = create_type(&conn, "魔法", "entity-item", "circle").unwrap().id;
+    let element = create_slot(&conn, &magic, "屬性", SlotKind::Text, false, true, None).unwrap().id;
+    let spell = create_entry(&conn, &magic, Some("Fireball")).unwrap().id;
+    set_value(&conn, &spell, &element, "\"火\"").unwrap();
+    let sidekick = create_entry(&conn, &character, Some("Sidekick")).unwrap().id;
+    set_value(&conn, &sidekick, &full_name, "\"Side Kick\"").unwrap();
+    let nickname = create_project_slot(&conn, &character, "綽號", SlotKind::Text, false, false, None).unwrap().id;
+    write_group_value(&conn, &hero, &nickname, Some("\"H\"")).unwrap();
+    set_value(&conn, &sidekick, &nickname, "\"S\"").unwrap();
+    set_slot_override(&conn, &bio, "生平", false, true, None).unwrap();
+    set_override(&conn, &hero, &full_name, "\"Hero Override\"").unwrap();
+    set_name_override(&conn, &mentor, "Sensei").unwrap();
+    relation_overlay::inherit(&conn, &hero).unwrap();
+    relation_overlay::inherit(&conn, &mentor).unwrap();
+    relation_overlay::update_kind(&conn, &r1, "師生").unwrap();
+    relation_overlay::delete(&conn, &gone).unwrap();
+    relation_overlay::rename_alias(&conn, &teacher, "恩師").unwrap();
+    let added = relation_overlay::add_alias(&conn, &r1, "target", "先生").unwrap().id;
+    create_relation(&conn, &sidekick, &hero, "夥伴").unwrap();
+    let own_ruleset = create_ruleset(&conn, &ruleset("月曆")).unwrap().id;
+    let plane = create_lane(&conn, "支線", "circle", None, &own_ruleset).unwrap().id;
+    set_placement_override(&conn, &battle, Some(&plane)).unwrap();
+    set_placement_override(&conn, &peace, None).unwrap();
+    create_event(&conn, &event("Dawn", Some(&glane), 90)).unwrap();
+    conn.execute(
+        "INSERT INTO main.shared_aliases (entry_id, other_entry_id, text) VALUES (?1, ?2, '師尊'), (?3, ?1, '老大')",
+        params![hero, mentor, sidekick],
+    )
+    .unwrap();
+    let chapter = create_node(&conn, None, NodeKind::Chapter, "C").unwrap().id;
+    let scene = create_node(&conn, Some(&chapter), NodeKind::Scene, "S").unwrap().id;
+    let mention = |id: &String, position| MentionInput { entry_id: id.clone(), alias_id: None, position };
+    replace_mentions(&conn, &scene, &[mention(&hero, 0), mention(&mentor, 5), mention(&spell, 9)]).unwrap();
+    positions_set(&conn, &[GraphPosition { entry_id: hero.clone(), x: 1.0, y: 2.0, pinned: true }]).unwrap();
+    Fx {
+        _dir: dir,
+        conn,
+        _group: group,
+        gpath,
+        ppath,
+        hero,
+        mentor,
+        spell,
+        character,
+        full_name,
+        r1,
+        teacher,
+        added,
+        battle,
+        peace,
+        scene,
+    }
+}
+
+/// Where a row comes from, its sort number and the graph's cache key are allowed to change; nothing else.
+fn strip(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            for key in ["source", "origin", "sort", "version"] {
+                map.remove(key);
+            }
+            map.values_mut().for_each(strip);
+        }
+        Value::Array(items) => items.iter_mut().for_each(strip),
+        _ => {}
+    }
+}
+
+fn tokens(fx: &Fx) -> String {
+    [
+        format_entry(&fx.hero),
+        format_entry(&fx.spell),
+        TokenRef::Slot { entry_id: fx.hero.clone(), slot_id: fx.full_name.clone() }.format(),
+        format_alias(&fx.mentor, &fx.teacher),
+        format_alias(&fx.mentor, &fx.added),
+        TokenRef::RelationTarget { holder_id: fx.mentor.clone(), relation_id: fx.r1.clone() }.format(),
+        TokenRef::RelationKind { holder_id: fx.hero.clone(), relation_id: fx.r1.clone() }.format(),
+    ]
+    .join("|")
+}
+
+/// Everything the project's readers show, in their order.
+fn seen(conn: &Connection, fx: &Fx) -> Value {
+    let types: Vec<Value> = list_effective_types(conn)
+        .unwrap()
+        .into_iter()
+        .map(|t| json!({ "slots": list_effective_slots(conn, &t.entry_type.id).unwrap(), "type": t }))
+        .collect();
+    let entries: Vec<Value> = list_effective_entries(conn, None)
+        .unwrap()
+        .into_iter()
+        .map(|e| {
+            let relations: Vec<Value> = list_effective_relations(conn, &e.id)
+                .unwrap()
+                .into_iter()
+                .map(|r| json!({ "aliases": list_effective_relation_aliases(conn, &r.id).unwrap(), "relation": r }))
+                .collect();
+            json!({
+                "values": effective_values(conn, &e.id).unwrap(),
+                "aliases": effective_aliases(conn, &e.id).unwrap(),
+                "options": alias_options(conn, &e.id).unwrap(),
+                "shared": list_shared_aliases(conn, &e.id).unwrap(),
+                "placement": effective_placement(conn, &e.id).unwrap(),
+                "relations": relations,
+                "entry": e,
+            })
+        })
+        .collect();
+    let mut all = json!({
+        "types": types,
+        "entries": entries,
+        "rulesets": list_rulesets(conn, Origin::Project).unwrap(),
+        "lanes": list_effective_lanes(conn).unwrap(),
+        "events": list_events(conn, None).unwrap(),
+        "graph": graph_data(conn).unwrap(),
+        "positions": positions_all(conn).unwrap(),
+        "appearances": scene_appearances(conn, &fx.scene).unwrap(),
+        "tokens": Resolver::new(conn).unwrap().render(conn, &tokens(fx)).unwrap(),
+    });
+    strip(&mut all);
+    all
+}
+
+fn reopen(path: &Path) -> Connection {
+    let (conn, status) = open_project(path).unwrap();
+    assert_eq!(status, GroupStatus::None);
+    conn
+}
+
+/// The group's file and its WAL file, as bytes.
+fn group_bytes(path: &Path) -> (Vec<u8>, Option<Vec<u8>>) {
+    let wal = PathBuf::from(format!("{}-wal", path.display()));
+    (std::fs::read(path).unwrap(), std::fs::read(wal).ok())
+}
+
+/// Every row of every table of the main file, by table.
+fn dump(conn: &Connection) -> BTreeMap<String, Vec<String>> {
+    let tables: Vec<String> = conn
+        .prepare("SELECT name FROM main.sqlite_master WHERE type = 'table' ORDER BY name")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    tables
+        .into_iter()
+        .map(|t| {
+            let mut stmt = conn.prepare(&format!("SELECT * FROM main.\"{t}\"")).unwrap();
+            let width = stmt.column_count();
+            let mut rows: Vec<String> = stmt
+                .query_map([], |r| {
+                    Ok((0..width).map(|i| format!("{:?}", r.get_ref(i).unwrap())).collect::<Vec<_>>().join(","))
+                })
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap();
+            rows.sort();
+            (t, rows)
+        })
+        .collect()
+}
+
+#[test]
+fn leaving_keeps_everything_the_project_saw_with_the_same_ids() {
+    let fx = fixture();
+    let before = seen(&fx.conn, &fx);
+    leave_group(&fx.conn).unwrap();
+    let after = reopen(&fx.ppath);
+    assert_eq!(seen(&after, &fx), before);
+    assert_eq!(meta_get(&after, "group_id").unwrap(), None);
+    assert_eq!(meta_get(&after, "group_path").unwrap(), None);
+    // The override became the value, and the copies are the project's own now.
+    let full: Vec<String> = effective_values(&after, &fx.hero).unwrap().into_iter().filter(|v| v.slot_id == fx.full_name).map(|v| v.value_json).collect();
+    assert_eq!(full, ["\"Hero Override\""]);
+    let own: i64 = after.query_row("SELECT count(*) FROM main.entries WHERE id IN (?1, ?2, ?3)", params![fx.hero, fx.mentor, fx.battle], |r| r.get(0)).unwrap();
+    assert_eq!(own, 3);
+    let character: i64 = after.query_row("SELECT count(*) FROM main.entry_types WHERE id = ?1", [&fx.character], |r| r.get(0)).unwrap();
+    assert_eq!(character, 1);
+}
+
+#[test]
+fn leaving_copies_the_group_event_links() {
+    let fx = fixture();
+    assert!(list_links(&fx.conn).unwrap().is_empty());
+    leave_group(&fx.conn).unwrap();
+    let after = reopen(&fx.ppath);
+    let links = list_links(&after).unwrap();
+    assert_eq!(links.len(), 1);
+    let mut ends = [links[0].a_entry_id.clone(), links[0].b_entry_id.clone()];
+    ends.sort();
+    let mut expected = [fx.battle.clone(), fx.peace.clone()];
+    expected.sort();
+    assert_eq!(ends, expected);
+}
+
+#[test]
+fn leaving_never_writes_the_group_file() {
+    let fx = fixture();
+    fx._group.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
+    let before = group_bytes(&fx.gpath);
+    leave_group(&fx.conn).unwrap();
+    drop(reopen(&fx.ppath));
+    assert_eq!(group_bytes(&fx.gpath), before);
+}
+
+/// Tables that leaving fills, rewrites or clears. Every other table of the project file must not change.
+const CHANGED: [&str; 24] = [
+    "meta",
+    "entry_types",
+    "slots",
+    "entries",
+    "entry_values",
+    "entry_aliases",
+    "relations",
+    "relation_aliases",
+    "lanes",
+    "calendar_rulesets",
+    "calendar_months",
+    "event_placements",
+    "event_links",
+    "shared_aliases",
+    "entry_value_overrides",
+    "project_slots",
+    "project_slot_values",
+    "project_slot_overrides",
+    "entry_name_overrides",
+    "inherited_entries",
+    "relation_overrides",
+    "relation_alias_overrides",
+    "relation_alias_additions",
+    "event_placement_overrides",
+];
+
+const CLEARED: [&str; 10] = [
+    "entry_value_overrides",
+    "project_slots",
+    "project_slot_values",
+    "project_slot_overrides",
+    "entry_name_overrides",
+    "inherited_entries",
+    "relation_overrides",
+    "relation_alias_overrides",
+    "relation_alias_additions",
+    "event_placement_overrides",
+];
+
+#[test]
+fn leaving_changes_no_other_table_and_clears_every_overlay() {
+    let fx = fixture();
+    let before = dump(&fx.conn);
+    leave_group(&fx.conn).unwrap();
+    let after = dump(&reopen(&fx.ppath));
+    assert_eq!(after.keys().collect::<Vec<_>>(), before.keys().collect::<Vec<_>>(), "no table comes or goes");
+    for (table, rows) in &before {
+        if CLEARED.contains(&table.as_str()) {
+            assert!(!rows.is_empty(), "the fixture fills {table}");
+            assert!(after[table].is_empty(), "{table} is cleared");
+        } else if !CHANGED.contains(&table.as_str()) {
+            assert_eq!(&after[table], rows, "{table} is unchanged");
+        }
+    }
+    let unchanged_meta: Vec<&String> = before["meta"].iter().filter(|r| !r.contains("group_")).collect();
+    assert_eq!(after["meta"].iter().collect::<Vec<_>>(), unchanged_meta);
+}
+
+#[test]
+fn a_failure_part_way_leaves_the_project_as_it_was() {
+    let fx = fixture();
+    let before = dump(&fx.conn);
+    fx.conn
+        .execute_batch("CREATE TEMP TRIGGER fail BEFORE INSERT ON main.event_links BEGIN SELECT RAISE(ABORT, 'boom'); END")
+        .unwrap();
+    assert!(leave_group(&fx.conn).is_err());
+    fx.conn.execute_batch("DROP TRIGGER temp.fail").unwrap();
+    assert_eq!(dump(&fx.conn), before);
+}
+
+#[test]
+fn a_handle_that_the_group_also_has_refuses_and_names_it() {
+    let fx = fixture();
+    fx.conn
+        .execute("UPDATE main.entries SET handle = 'Hero', handle_key = (SELECT handle_key FROM grp.entries WHERE id = ?1) WHERE id = ?2", params![fx.hero, fx.spell])
+        .unwrap();
+    let before = dump(&fx.conn);
+    let err = leave_group(&fx.conn).unwrap_err();
+    assert!(matches!(&err, DbError::Invalid(m) if m.contains("@Hero")), "{err}");
+    assert_eq!(dump(&fx.conn), before);
+}
+
+#[test]
+fn a_move_cut_short_or_a_missing_group_refuses() {
+    let fx = fixture();
+    fx.conn.execute("INSERT INTO main.entry_moves (entry_id, direction, started_at) VALUES (?1, 'to_project', 0)", [&fx.hero]).unwrap();
+    assert!(matches!(leave_group(&fx.conn), Err(DbError::Invalid(_))));
+    fx.conn.execute("DELETE FROM main.entry_moves", []).unwrap();
+    fx.conn.execute_batch("DETACH DATABASE grp").unwrap();
+    assert!(matches!(leave_group(&fx.conn), Err(DbError::Invalid(_))));
+    assert!(meta_get(&fx.conn, "group_id").unwrap().is_some());
+}

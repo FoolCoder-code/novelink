@@ -18,6 +18,7 @@ pub mod graph;
 pub mod graph_settings;
 pub mod group_settings;
 pub mod handle;
+pub mod leave_group;
 mod ids;
 pub mod manuscript;
 pub mod mention;
