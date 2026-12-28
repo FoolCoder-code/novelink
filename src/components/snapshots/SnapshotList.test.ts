@@ -2,6 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { SnapshotSummary } from '@/api/snapshots'
+import { useDateFormatStore } from '@/stores/dateFormat'
 import SnapshotList from './SnapshotList.vue'
 
 const at = (day: number, hour: number, minute: number) => new Date(2026, 9, day, hour, minute).getTime()
@@ -26,10 +27,17 @@ describe('SnapshotList', () => {
     const rows = mountList().findAll('.snap-item')
     expect(rows).toHaveLength(3)
     expect(rows[0].get('time').attributes('datetime')).toBe(new Date(at(18, 21, 40)).toISOString())
-    expect(rows[0].get('time').text()).toBe('10-18 21:40')
+    expect(rows[0].get('time').text()).toBe('2026/10/18 21:40')
     expect(rows[0].text()).toContain('手動')
     expect(rows[1].text()).toContain('已合併')
     expect(rows[2].text()).not.toContain('已合併')
+  })
+
+  it('names each snapshot in the chosen date format', async () => {
+    const list = mountList()
+    useDateFormatStore().format = 'dd/MM/yyyy'
+    await list.vm.$nextTick()
+    expect(list.findAll('time')[0].text()).toBe('18/10/2026 21:40')
   })
 
   it('shows the word count delta signed, with a real minus sign', () => {
@@ -42,7 +50,7 @@ describe('SnapshotList', () => {
   it('adds the seconds only where two share a minute', () => {
     const twin = { ...C, id: 'd', createdAt: C.createdAt + 7000 }
     const times = mountList({ items: [twin, C, B] }).findAll('time').map((t) => t.text())
-    expect(times).toEqual(['10-18 21:40:07', '10-18 21:40:00', '10-18 18:02'])
+    expect(times).toEqual(['2026/10/18 21:40:07', '2026/10/18 21:40:00', '2026/10/18 18:02'])
   })
 
   it('marks only the selected row', () => {

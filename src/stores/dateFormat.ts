@@ -13,7 +13,7 @@ function isDateFormat(value: unknown): value is DateFormat {
   return (DATE_FORMATS as readonly unknown[]).includes(value)
 }
 
-/** Display format for dates. Stored only; no date is rendered with it yet. */
+/** Display format for calendar dates: snapshot and backup times, and projects last opened two weeks ago or more. */
 export const useDateFormatStore = defineStore('dateFormat', () => {
   const format = ref<DateFormat>(DEFAULT_FORMAT)
 

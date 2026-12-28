@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import type { SnapshotSummary } from '@/api/snapshots'
 import { useLabel } from '@/i18n/label'
 import { stampsOf } from '@/snapshots/stamp'
+import { useDateFormatStore } from '@/stores/dateFormat'
 
 const props = defineProps<{
   /** Newest first. */
@@ -13,7 +14,8 @@ const props = defineProps<{
 const emit = defineEmits<{ select: [id: string] }>()
 
 const label = useLabel()
-const stamps = computed(() => stampsOf(props.items))
+const dates = useDateFormatStore()
+const stamps = computed(() => stampsOf(props.items, dates.format))
 
 function signed(delta: number): string {
   if (delta > 0) return `+${delta}`

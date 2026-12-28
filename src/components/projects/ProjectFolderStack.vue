@@ -5,6 +5,7 @@ import MissingNote from './MissingNote.vue'
 import StatusDot from './StatusDot.vue'
 import type { ProjectRecord } from '@/api/registry'
 import { useLabel } from '@/i18n/label'
+import { useDateFormatStore } from '@/stores/dateFormat'
 import { formatLastOpened } from '@/utils/formatLastOpened'
 import { projectMeta, projectStatus, statusText } from '@/utils/projectInfo'
 
@@ -22,6 +23,7 @@ const emit = defineEmits<{
 }>()
 
 const label = useLabel()
+const dates = useDateFormatStore()
 
 const STEP = 32
 const HEIGHT = 120
@@ -100,7 +102,7 @@ function bringForward(id: string) {
       <div v-if="f.front" class="pfs__more">
         <div class="pfs__info" :class="{ 'pfs__info--wide': f.project.missing }">
           <MissingNote v-if="f.project.missing" :path="f.project.path" />
-          <span class="pfs__line">{{ statusText(statusOf(f.project), label) }} · {{ formatLastOpened(f.project.lastOpened) }}</span>
+          <span class="pfs__line">{{ statusText(statusOf(f.project), label) }} · {{ formatLastOpened(f.project.lastOpened, dates.format) }}</span>
         </div>
         <div class="pfs__acts">
           <button v-if="f.project.missing" type="button" class="nl-btn nl-btn--secondary nl-btn--sm" @click="emit('locate', f.project)">{{ label('重新定位', 'Locate') }}</button>

@@ -4,6 +4,7 @@ import App from './App.vue'
 import { router } from './router'
 import { useAppearanceStore } from './stores/appearance'
 import { useDensityStore } from './stores/density'
+import { useDateFormatStore } from './stores/dateFormat'
 import { useEditorFontSizeStore } from './stores/editorFontSize'
 import { useFontSizeStore } from './stores/fontSize'
 import { useLanguageStore } from './stores/language'
@@ -38,6 +39,8 @@ async function start() {
   useAppearanceStore(pinia)
   // Apply the saved editor font size before the first render.
   useEditorFontSizeStore(pinia)
+  // Dates follow the saved format; until it loads they use the default.
+  void useDateFormatStore(pinia).load()
   app.mount('#app')
 }
 

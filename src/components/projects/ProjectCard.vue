@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import ImagePlaceholder from '@/components/db/ImagePlaceholder.vue'
 import type { ProjectRecord } from '@/api/registry'
 import { useLabel } from '@/i18n/label'
+import { useDateFormatStore } from '@/stores/dateFormat'
 import { formatLastOpened } from '@/utils/formatLastOpened'
 import { projectMeta, projectStatus, statusText as statusLabel } from '@/utils/projectInfo'
 
@@ -19,6 +20,7 @@ const emit = defineEmits<{
 }>()
 
 const label = useLabel()
+const dates = useDateFormatStore()
 const menuOpen = ref(false)
 
 // The cover placeholder dot doubles as the status dot.
@@ -80,7 +82,7 @@ function fromMenu(action: () => void) {
     <p class="pc__meta">
       {{ projectMeta(project, label) }}
     </p>
-    <p class="pc__time">{{ formatLastOpened(project.lastOpened) }}</p>
+    <p class="pc__time">{{ formatLastOpened(project.lastOpened, dates.format) }}</p>
 
     <button v-if="!project.missing" type="button" class="nl-btn nl-btn--secondary nl-btn--sm pc__go" :aria-label="label(`開啟 ${project.name}`, `Open ${project.name}`)" @click="emit('open', project)">
       {{ label('開啟', 'Open') }}
