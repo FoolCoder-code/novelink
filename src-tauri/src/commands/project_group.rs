@@ -1,12 +1,13 @@
 //! Commands of 群組與位置 that change which group the window's project belongs to.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 
-use crate::commands::session::record_project;
+use crate::commands::session::{add_member, record_project};
+use crate::db::join_group::join_group;
 use crate::db::leave_group::leave_group;
-use crate::db::{DbError, GroupStatus, backup, meta_get, open_project, undo};
+use crate::db::{DbError, GroupStatus, Kind, backup, meta_get, open_group, open_project, undo};
 use crate::ipc_error::IpcError;
 use crate::session::{Session, SessionInfo, Sessions};
 
@@ -26,28 +27,56 @@ fn project_state(sessions: &Sessions, label: &str) -> Result<(String, GroupStatu
 }
 
 /// Backs the file up, runs `change` with the undo history off, then opens the file again so the session's group
-/// link and status are the file's. The history starts fresh either way, as after a restore.
+/// link and status are the file's. The history starts fresh either way, as after a restore. When `change` may fail
+/// after a write of its own, `put_back` restores the backup, so a failure leaves the project as it was.
 fn change_membership(
     conn: &mut Connection,
     status: &mut GroupStatus,
     folder: &Path,
+    put_back: bool,
     change: impl FnOnce(&Connection) -> Result<(), DbError>,
 ) -> Result<(), IpcError> {
-    backup::make(conn)?;
+    let saved = backup::make(conn)?;
     undo::stop(conn)?;
     let changed = change(conn).and_then(|()| open_project(&folder.join(DB_FILE)));
-    match changed {
-        Ok((fresh, fresh_status)) => {
-            *conn = fresh;
-            *status = fresh_status;
-        }
+    let (fresh, fresh_status) = match changed {
+        Ok(opened) => opened,
         Err(e) => {
+            if let Some(saved) = saved.filter(|_| put_back) {
+                if let Err(restore) = restore_backup(conn, status, folder, &saved.name) {
+                    log::error!("project not restored after a failed group change: {restore}");
+                }
+            }
             restart_history(conn);
             return Err(e.into());
         }
-    }
+    };
+    *conn = fresh;
+    *status = fresh_status;
     restart_history(conn);
     Ok(())
+}
+
+fn restore_backup(conn: &mut Connection, status: &mut GroupStatus, folder: &Path, name: &str) -> Result<(), DbError> {
+    backup::restore(conn, Kind::Project, name)?;
+    let (fresh, fresh_status) = open_project(&folder.join(DB_FILE))?;
+    *conn = fresh;
+    *status = fresh_status;
+    Ok(())
+}
+
+/// The group file in a folder, with its `meta.id`. Anything else there is refused as `notGroup`.
+fn target_group(group_folder: &str) -> Result<(PathBuf, String), IpcError> {
+    let file = Path::new(group_folder).join(DB_FILE);
+    let id = open_group(&file).ok().and_then(|group| meta_get(&group, "id").ok().flatten());
+    id.map(|id| (file, id)).ok_or_else(|| refusal("notGroup"))
+}
+
+/// Records the project in the group's member list. Best effort, as when a project opens: the link is in the project.
+fn record_member(group_file: &Path, project_id: &str, folder: &Path) {
+    if let Err(e) = add_member(group_file, project_id, folder) {
+        log::warn!("member not recorded in the group: {e}");
+    }
 }
 
 fn restart_history(conn: &Connection) {
@@ -68,7 +97,7 @@ pub fn project_leave_group_impl(sessions: &Sessions, label: &str, registry: Opti
     }
     sessions.with(label, |s| {
         if let Session::Project { conn, group_status, path } = s {
-            change_membership(conn, group_status, path, leave_group)?;
+            change_membership(conn, group_status, path, false, leave_group)?;
             record_project(registry, conn, path);
         }
         s.info(registry)
@@ -86,12 +115,74 @@ pub fn project_open_elsewhere(window: tauri::Window, state: tauri::State<'_, Ses
     project_open_elsewhere_impl(&state, window.label())
 }
 
-pub fn project_join_group_impl(_sessions: &Sessions, _label: &str, _registry: Option<&Path>, _group_folder: &str) -> Result<SessionInfo, IpcError> {
-    Err(DbError::Invalid("not built".into()).into())
+/// Joins the group in `group_folder`. Refuses before any change while another window has the project open, while
+/// the project is in a group, or when the folder holds no group.
+pub fn project_join_group_impl(sessions: &Sessions, label: &str, registry: Option<&Path>, group_folder: &str) -> Result<SessionInfo, IpcError> {
+    let (id, status) = project_state(sessions, label)?;
+    if sessions.project_open_elsewhere(&id, label) {
+        return Err(refusal("projectInUse"));
+    }
+    if status != GroupStatus::None {
+        return Err(refusal("alreadyGrouped"));
+    }
+    let (group_file, group_id) = target_group(group_folder)?;
+    sessions.with(label, |s| {
+        if let Session::Project { conn, group_status, path } = s {
+            change_membership(conn, group_status, path, false, |c| join_group(c, &group_file, &group_id))?;
+            record_member(&group_file, &id, path);
+            record_project(registry, conn, path);
+        }
+        s.info(registry)
+    })
 }
 
-pub fn project_change_group_impl(_sessions: &Sessions, _label: &str, _registry: Option<&Path>, _group_folder: &str) -> Result<SessionInfo, IpcError> {
-    Err(DbError::Invalid("not built".into()).into())
+/// Leaves the group, then joins the one in `group_folder`, as one action with one backup. A join that fails puts
+/// the backup back, so the project stays in its old group.
+pub fn project_change_group_impl(sessions: &Sessions, label: &str, registry: Option<&Path>, group_folder: &str) -> Result<SessionInfo, IpcError> {
+    let (id, status) = project_state(sessions, label)?;
+    if sessions.project_open_elsewhere(&id, label) {
+        return Err(refusal("projectInUse"));
+    }
+    if status != GroupStatus::Attached {
+        return Err(refusal("groupUnavailable"));
+    }
+    let (group_file, group_id) = target_group(group_folder)?;
+    sessions.with(label, |s| {
+        if let Session::Project { conn, group_status, path } = s {
+            if meta_get(conn, "group_id")?.as_deref() == Some(group_id.as_str()) {
+                return Err(refusal("sameGroup"));
+            }
+            change_membership(conn, group_status, path, true, |c| {
+                leave_group(c)?;
+                join_group(c, &group_file, &group_id)
+            })?;
+            record_member(&group_file, &id, path);
+            record_project(registry, conn, path);
+        }
+        s.info(registry)
+    })
+}
+
+#[tauri::command(async)]
+pub fn project_join_group(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    app: tauri::AppHandle,
+    group_folder: String,
+) -> Result<SessionInfo, IpcError> {
+    let registry = crate::commands::registry_path(&app).ok();
+    project_join_group_impl(&state, window.label(), registry.as_deref(), &group_folder)
+}
+
+#[tauri::command(async)]
+pub fn project_change_group(
+    window: tauri::Window,
+    state: tauri::State<'_, Sessions>,
+    app: tauri::AppHandle,
+    group_folder: String,
+) -> Result<SessionInfo, IpcError> {
+    let registry = crate::commands::registry_path(&app).ok();
+    project_change_group_impl(&state, window.label(), registry.as_deref(), &group_folder)
 }
 
 /// Copies the group's data into the window's project and clears its group link.

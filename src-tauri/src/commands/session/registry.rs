@@ -10,7 +10,7 @@ use crate::db::registry::{open_registry, set_stats, upsert_group, upsert_project
 use crate::db::{DbError, meta_get, open_group};
 
 /// Records the project in the group's `members` table, keyed by its id.
-pub(super) fn add_member(group_file: &Path, project_id: &str, folder: &Path) -> Result<(), DbError> {
+pub(crate) fn add_member(group_file: &Path, project_id: &str, folder: &Path) -> Result<(), DbError> {
     let conn = open_group(group_file)?;
     conn.execute(
         "INSERT INTO members (project_id, path) VALUES (?1, ?2)
