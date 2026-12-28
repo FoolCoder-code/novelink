@@ -524,7 +524,7 @@ pub(super) fn mention_rows(text: &str) -> Vec<MentionInput> {
                     TokenRef::Entry { entry_id } => Some((entry_id, None)),
                     TokenRef::RelationTarget { holder_id, .. } => Some((holder_id, None)),
                     TokenRef::Alias { holder_id, alias_value_id } => Some((holder_id, Some(alias_value_id.clone()))),
-                    TokenRef::RelationKind { .. } => None,
+                    TokenRef::RelationKind { .. } | TokenRef::Slot { .. } => None,
                 };
                 if let Some((entry_id, alias_id)) = named {
                     rows.push(MentionInput { entry_id: entry_id.clone(), alias_id, position: offset });

@@ -1,5 +1,6 @@
 //! Stored mention tokens: `U+E000` + body + `U+E001`, where body is `e:<entryId>`,
-//! `a:<holderId>:<aliasValueId>`, `n:<holderId>:<relationId>` or `k:<holderId>:<relationId>`. Ids are UUIDs, so bodies need no escaping.
+//! `a:<holderId>:<aliasValueId>`, `n:<holderId>:<relationId>`, `k:<holderId>:<relationId>` or `s:<entryId>:<slotId>`.
+//! Ids are UUIDs, so bodies need no escaping.
 
 pub const OPEN: char = '\u{E000}';
 pub const CLOSE: char = '\u{E001}';
@@ -24,6 +25,11 @@ pub enum TokenRef {
         holder_id: String,
         relation_id: String,
     },
+    /// The value of one of the entry's fields. It names no entry.
+    Slot {
+        entry_id: String,
+        slot_id: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,6 +48,7 @@ impl TokenRef {
             } => format!("a:{holder_id}:{alias_value_id}"),
             TokenRef::RelationTarget { holder_id, relation_id } => format!("n:{holder_id}:{relation_id}"),
             TokenRef::RelationKind { holder_id, relation_id } => format!("k:{holder_id}:{relation_id}"),
+            TokenRef::Slot { entry_id, slot_id } => format!("s:{entry_id}:{slot_id}"),
         }
     }
 
@@ -87,6 +94,10 @@ pub fn parse_body(body: &str) -> Option<TokenRef> {
                 _ => TokenRef::RelationKind { holder_id, relation_id },
             })
         }
+        ["s", entry_id, slot_id] if valid_id(entry_id) && valid_id(slot_id) => Some(TokenRef::Slot {
+            entry_id: entry_id.to_string(),
+            slot_id: slot_id.to_string(),
+        }),
         _ => None,
     }
 }
