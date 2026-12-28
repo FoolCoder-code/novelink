@@ -134,7 +134,9 @@ fn fixture() -> Fx {
     let plane = create_lane(&conn, "支線", "circle", None, &own_ruleset).unwrap().id;
     set_placement_override(&conn, &battle, Some(&plane)).unwrap();
     set_placement_override(&conn, &peace, None).unwrap();
-    create_event(&conn, &event("Dawn", Some(&glane), 90)).unwrap();
+    let dawn = create_event(&conn, &event("Dawn", Some(&glane), 90)).unwrap().id;
+    let dusk = create_event(&conn, &event("Dusk", None, 95)).unwrap().id;
+    create_link(&conn, &dawn, Side::Start, &dusk, Side::Start).unwrap();
     conn.execute(
         "INSERT INTO main.shared_aliases (entry_id, other_entry_id, text) VALUES (?1, ?2, '師尊'), (?3, ?1, '老大')",
         params![hero, mentor, sidekick],
@@ -309,7 +311,7 @@ fn leaving_keeps_everything_the_project_saw_with_the_same_ids() {
     }
     assert_eq!(before["lanes"].as_array().unwrap().len(), 2);
     assert_eq!(before["rulesets"].as_array().unwrap().len(), 3);
-    assert_eq!(before["events"].as_array().unwrap().len(), 3);
+    assert_eq!(before["events"].as_array().unwrap().len(), 4);
     leave_group(&fx.conn).unwrap();
     let after = reopen(&fx.ppath);
     let mut changed = Vec::new();
@@ -329,10 +331,11 @@ fn leaving_keeps_everything_the_project_saw_with_the_same_ids() {
 #[test]
 fn leaving_copies_no_group_event_link_since_the_project_never_showed_them() {
     let fx = fixture();
-    assert!(list_links(&fx.conn).unwrap().is_empty());
+    let own = list_links(&fx.conn).unwrap();
+    assert_eq!(own.len(), 1, "the project's own link");
     leave_group(&fx.conn).unwrap();
     let after = reopen(&fx.ppath);
-    assert!(list_links(&after).unwrap().is_empty());
+    assert_eq!(list_links(&after).unwrap(), own);
     let _ = (&fx.battle, &fx.peace);
 }
 
@@ -347,7 +350,7 @@ fn leaving_never_writes_the_group_file() {
 }
 
 /// Tables that leaving fills, rewrites or clears. Every other table of the project file must not change.
-const CHANGED: [&str; 24] = [
+const CHANGED: [&str; 23] = [
     "meta",
     "entry_types",
     "slots",
@@ -360,7 +363,6 @@ const CHANGED: [&str; 24] = [
     "calendar_rulesets",
     "calendar_months",
     "event_placements",
-    "event_links",
     "shared_aliases",
     "entry_value_overrides",
     "project_slots",
@@ -411,7 +413,7 @@ fn a_failure_part_way_leaves_the_project_as_it_was() {
     let fx = fixture();
     let before = dump(&fx.conn);
     fx.conn
-        .execute_batch("CREATE TEMP TRIGGER fail BEFORE INSERT ON main.event_links BEGIN SELECT RAISE(ABORT, 'boom'); END")
+        .execute_batch("CREATE TEMP TRIGGER fail BEFORE INSERT ON main.event_placements BEGIN SELECT RAISE(ABORT, 'boom'); END")
         .unwrap();
     assert!(leave_group(&fx.conn).is_err());
     fx.conn.execute_batch("DROP TRIGGER temp.fail").unwrap();

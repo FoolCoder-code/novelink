@@ -13,7 +13,8 @@ use super::tx::begin_write;
 use super::types::{EVENT_SYSTEM_KEY, ensure_event_type};
 
 pub const ALREADY_GROUPED: &str = "專案已在群組中 The project is already in a group";
-pub const HOLDS_GROUP_DATA: &str = "專案已有這個群組的資料 The project already holds data of this group";
+/// The IPC code of a project that holds rows with the group's ids, as one that left this group does.
+pub const HOLDS_GROUP_DATA: &str = "holdsGroupData";
 
 /// Links the project to the group in `group_file`, whose `meta.id` must be `group_id`. Refuses, changing nothing, when
 /// the project already has a group, already holds the group's rows, or has a handle that the group has too.
@@ -33,11 +34,13 @@ pub fn join_group(conn: &Connection, group_file: &Path, group_id: &str) -> Resul
 }
 
 fn join_attached(conn: &Connection, group_file: &Path, group_id: &str) -> Result<()> {
-    if !group_available(conn)? {
+    let tx = begin_write(conn)?;
+    if meta_get(&tx, "group_id")?.is_some() {
+        return Err(DbError::Invalid(ALREADY_GROUPED.into()));
+    }
+    if !group_available(&tx)? {
         return Err(DbError::Invalid(NO_GROUP.into()));
     }
-    let tx = begin_write(conn)?;
-    refuse_shared_handles(&tx)?;
     let overlap: bool = tx.query_row(
         "SELECT EXISTS (SELECT 1 FROM main.entries WHERE id IN (SELECT id FROM grp.entries))
              OR EXISTS (SELECT 1 FROM main.entry_types WHERE id IN (SELECT id FROM grp.entry_types))
@@ -47,8 +50,9 @@ fn join_attached(conn: &Connection, group_file: &Path, group_id: &str) -> Result
         |r| r.get(0),
     )?;
     if overlap {
-        return Err(DbError::Invalid(HOLDS_GROUP_DATA.into()));
+        return Err(DbError::Refused(HOLDS_GROUP_DATA));
     }
+    refuse_shared_handles(&tx)?;
     merge_event_type(&tx)?;
     tx.execute(
         "INSERT INTO main.meta (key, value) VALUES ('group_id', ?1), ('group_path', ?2)",
@@ -58,10 +62,9 @@ fn join_attached(conn: &Connection, group_file: &Path, group_id: &str) -> Result
     Ok(())
 }
 
-/// The group's event type stands in for the project's own while grouped, so own events take the group's type. A
-/// slot of the own type that the group's has too, by system key or by name and kind, gives its values to the group
-/// slot; any other slot becomes a project slot on the group's type, with its id. A fresh own type then stands by
-/// for when the group cannot be read.
+/// Own events take the group's event type, which stands in for the own one while grouped. A slot that matches a group
+/// slot by system key, or by name and kind, gives it its values; any other becomes a project slot with its id. A
+/// fresh own event type then stands by for when the group cannot be read.
 fn merge_event_type(tx: &Connection) -> Result<()> {
     let find = |schema: &str| -> Result<Option<String>> {
         Ok(tx

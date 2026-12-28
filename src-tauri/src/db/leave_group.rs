@@ -28,10 +28,10 @@ const OVERLAY_TABLES: [&str; 10] = [
 /// Copies the group's data into the project and clears the group link. Needs the group attached as `grp`.
 /// Refuses, changing nothing, while a move is unfinished or an own handle is also a group handle.
 pub fn leave_group(conn: &Connection) -> Result<()> {
-    if !group_available(conn)? {
+    let tx = begin_write(conn)?;
+    if !group_available(&tx)? {
         return Err(DbError::Invalid(NO_GROUP.into()));
     }
-    let tx = begin_write(conn)?;
     refuse_conflicts(&tx)?;
     // Entries in both files count as the project's, so only the others are copied.
     tx.execute_batch(
@@ -180,7 +180,7 @@ pub(crate) fn rewrite_id(tx: &Connection, old: &str, new: &str) -> Result<()> {
     Ok(())
 }
 
-/// The group's calendars, lanes and event links.
+/// The group's calendars and lanes.
 fn copy_timeline_setup(tx: &Connection) -> Result<()> {
     tx.execute_batch(
         "INSERT INTO main.calendar_rulesets (id, name, hours_per_day, minutes_per_hour, sort, offset_hours)
@@ -194,7 +194,7 @@ fn copy_timeline_setup(tx: &Connection) -> Result<()> {
 }
 
 /// The group's entries with the project's names, their values with the overrides and project slot values
-/// folded in, their aliases, and the links between them.
+/// folded in, and their aliases. The group's event links stay behind: a project never shows them.
 fn copy_entries(tx: &Connection) -> Result<()> {
     tx.execute_batch(
         "INSERT INTO main.entries (id, type_id, created_at, updated_at, handle, handle_key, name, handle_sync)
@@ -215,10 +215,7 @@ fn copy_entries(tx: &Connection) -> Result<()> {
            WHERE p.slot_id IN (SELECT id FROM main.slots);
          INSERT INTO main.entry_aliases (id, entry_id, text, is_primary, sort, key)
            SELECT a.id, a.entry_id, a.text, a.is_primary, a.sort, a.key
-           FROM grp.entry_aliases a JOIN temp.leaving l ON l.id = a.entry_id;
-         INSERT INTO main.event_links (id, a_entry_id, a_side, b_entry_id, b_side)
-           SELECT id, a_entry_id, a_side, b_entry_id, b_side FROM grp.event_links
-           WHERE a_entry_id IN (SELECT id FROM temp.leaving) AND b_entry_id IN (SELECT id FROM temp.leaving);",
+           FROM grp.entry_aliases a JOIN temp.leaving l ON l.id = a.entry_id;",
     )?;
     Ok(())
 }

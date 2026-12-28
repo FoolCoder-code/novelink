@@ -29,10 +29,6 @@ impl IpcError {
 
 impl From<DbError> for IpcError {
     fn from(e: DbError) -> Self {
-        if let DbError::HandlesInUse(handles) = &e {
-            let named: Vec<String> = handles.iter().map(|h| format!("@{h}")).collect();
-            return Self::logged("handleClash", named.join("、"));
-        }
         let code = match e {
             DbError::NotFound(_) => "notFound",
             DbError::Invalid(_) => "invalid",
@@ -40,7 +36,11 @@ impl From<DbError> for IpcError {
             DbError::PathExists => "pathExists",
             DbError::WrongKind { .. } => "wrongKind",
             DbError::Sqlite(_) => "sqlite",
-            DbError::HandlesInUse(_) => "handleClash",
+            DbError::HandlesInUse(ref handles) => {
+                let named: Vec<String> = handles.iter().map(|h| format!("@{h}")).collect();
+                return Self::logged("handleClash", named.join("、"));
+            }
+            DbError::Refused(code) => return Self::logged(code, String::new()),
         };
         Self::logged(code, e.to_string())
     }
@@ -72,6 +72,7 @@ mod tests {
             (DbError::NotFound("entry type x".into()), "notFound"),
             (DbError::Invalid("name is empty".into()), "invalid"),
             (DbError::HandlesInUse(vec!["Hero".into()]), "handleClash"),
+            (DbError::Refused("holdsGroupData"), "holdsGroupData"),
         ];
         for (err, code) in cases {
             let v = serde_json::to_value(IpcError::from(err)).unwrap();

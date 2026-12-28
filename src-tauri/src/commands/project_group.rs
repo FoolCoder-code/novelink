@@ -26,42 +26,50 @@ fn project_state(sessions: &Sessions, label: &str) -> Result<(String, GroupStatu
     })
 }
 
-/// Backs the file up, runs `change` with the undo history off, then opens the file again so the session's group
-/// link and status are the file's. The history starts fresh either way, as after a restore. When `change` may fail
-/// after a write of its own, `put_back` restores the backup, so a failure leaves the project as it was.
+/// Backs the file up, runs `change`, then opens the file again so the session's group link, status and undo history
+/// are fresh. The history stays on while `change` runs, so a refusal rolls back with it. A failure that already
+/// changed the group link puts the backup back; a backup of a change that did not happen is dropped.
 fn change_membership(
     conn: &mut Connection,
     status: &mut GroupStatus,
     folder: &Path,
-    put_back: bool,
     change: impl FnOnce(&Connection) -> Result<(), DbError>,
 ) -> Result<(), IpcError> {
-    let saved = backup::make(conn)?;
-    undo::stop(conn)?;
-    let changed = change(conn).and_then(|()| open_project(&folder.join(DB_FILE)));
-    let (fresh, fresh_status) = match changed {
-        Ok(opened) => opened,
-        Err(e) => {
-            if let Some(saved) = saved.filter(|_| put_back) {
-                if let Err(restore) = restore_backup(conn, status, folder, &saved.name) {
-                    log::error!("project not restored after a failed group change: {restore}");
-                }
+    let link = meta_get(conn, "group_id")?;
+    let saved = backup::make_kept(conn)?;
+    if let Err(e) = change(conn) {
+        let written = meta_get(conn, "group_id").map_or(true, |now| now != link);
+        if let Some(saved) = saved {
+            let restored = if written { restore_backup(conn, status, folder, &saved.name) } else { Ok(()) };
+            if let Err(put_back) = restored.and_then(|()| backup::discard(conn, &saved.name)) {
+                log::error!("project not put back after a failed group change: {put_back}");
             }
-            restart_history(conn);
-            return Err(e.into());
         }
-    };
-    *conn = fresh;
-    *status = fresh_status;
-    restart_history(conn);
-    Ok(())
+        return Err(e.into());
+    }
+    match open_project(&folder.join(DB_FILE)) {
+        Ok((fresh, fresh_status)) => {
+            *conn = fresh;
+            *status = fresh_status;
+            restart_history(conn);
+            Ok(())
+        }
+        Err(e) => {
+            // The old connection's history names content that is gone.
+            let _ = undo::stop(conn);
+            restart_history(conn);
+            Err(e.into())
+        }
+    }
 }
 
+/// Restores the backup and opens the file again, with a fresh undo history.
 fn restore_backup(conn: &mut Connection, status: &mut GroupStatus, folder: &Path, name: &str) -> Result<(), DbError> {
     backup::restore(conn, Kind::Project, name)?;
     let (fresh, fresh_status) = open_project(&folder.join(DB_FILE))?;
     *conn = fresh;
     *status = fresh_status;
+    restart_history(conn);
     Ok(())
 }
 
@@ -97,7 +105,7 @@ pub fn project_leave_group_impl(sessions: &Sessions, label: &str, registry: Opti
     }
     sessions.with(label, |s| {
         if let Session::Project { conn, group_status, path } = s {
-            change_membership(conn, group_status, path, false, leave_group)?;
+            change_membership(conn, group_status, path, leave_group)?;
             record_project(registry, conn, path);
         }
         s.info(registry)
@@ -128,7 +136,7 @@ pub fn project_join_group_impl(sessions: &Sessions, label: &str, registry: Optio
     let (group_file, group_id) = target_group(group_folder)?;
     sessions.with(label, |s| {
         if let Session::Project { conn, group_status, path } = s {
-            change_membership(conn, group_status, path, false, |c| join_group(c, &group_file, &group_id))?;
+            change_membership(conn, group_status, path, |c| join_group(c, &group_file, &group_id))?;
             record_member(&group_file, &id, path);
             record_project(registry, conn, path);
         }
@@ -152,7 +160,7 @@ pub fn project_change_group_impl(sessions: &Sessions, label: &str, registry: Opt
             if meta_get(conn, "group_id")?.as_deref() == Some(group_id.as_str()) {
                 return Err(refusal("sameGroup"));
             }
-            change_membership(conn, group_status, path, true, |c| {
+            change_membership(conn, group_status, path, |c| {
                 leave_group(c)?;
                 join_group(c, &group_file, &group_id)
             })?;
@@ -208,11 +216,12 @@ mod tests {
     use crate::session::Session;
 
     struct Fx {
-        _dir: tempfile::TempDir,
+        dir: tempfile::TempDir,
         sessions: Sessions,
         reg: PathBuf,
         gfile: PathBuf,
         pfolder: PathBuf,
+        /// Held open, as a window of the group would.
         _group: rusqlite::Connection,
     }
 
@@ -236,7 +245,10 @@ mod tests {
         let reg = dir.path().join("app.db");
         let conn = registry::open_registry(&reg).unwrap();
         registry::upsert_group(&conn, &gid, gfolder.to_str().unwrap(), "G").unwrap();
-        Fx { _dir: dir, sessions, reg, gfile, pfolder, _group: group }
+        // The projects page already lists it in its group, so a change shows as a change of that row.
+        let pid = sessions.with("main", |s| Ok(meta_get(s.conn(), "id")?.unwrap())).unwrap();
+        registry::upsert_project(&conn, &pid, pfolder.to_str().unwrap(), "P", Some(&gid)).unwrap();
+        Fx { dir, sessions, reg, gfile, pfolder, _group: group }
     }
 
     fn open_in(sessions: &Sessions, folder: &Path, label: &str) {
@@ -252,7 +264,7 @@ mod tests {
 
     /// A second group `h` with one entry of its own, registered too. Returns its folder.
     fn second_group(fx: &Fx, entry: &str) -> PathBuf {
-        let folder = fx._dir.path().join("h");
+        let folder = fx.dir.path().join("h");
         fs::create_dir_all(&folder).unwrap();
         let group = create_group(&folder.join("novelink.db"), "H").unwrap();
         seed_builtin_types(&group).unwrap();
@@ -345,6 +357,21 @@ mod tests {
         let after = fx.sessions.with("main", |s| s.info(None)).unwrap();
         assert_eq!((after.group_id, after.group_status), (before.group_id, before.group_status));
         assert_eq!(entry_count(&fx.sessions), 0, "nothing was copied");
+        let kept = fx.sessions.with("main", |s| Ok(backup::list(s.conn())?)).unwrap();
+        assert!(kept.iter().all(|b| !b.name.starts_with("novelink-group-change-")), "a change that did not happen keeps no backup");
+    }
+
+    #[test]
+    fn a_refused_join_keeps_no_backup_and_the_undo_history() {
+        let fx = fixture();
+        project_leave_group_impl(&fx.sessions, "main", None).unwrap();
+        let h = second_group(&fx, "Hero");
+        fx.sessions.with("main", |s| Ok(crate::db::types::create_type(s.conn(), "魔法", "entity-item", "circle")?)).unwrap();
+        assert_eq!(project_join_group_impl(&fx.sessions, "main", None, h.to_str().unwrap()).unwrap_err().code, "handleClash");
+        let kept = fx.sessions.with("main", |s| Ok(backup::list(s.conn())?)).unwrap();
+        assert_eq!(kept.len(), 1, "only the backup made before leaving");
+        let undone = fx.sessions.with("main", |s| Ok(undo::run(s.conn(), false)?)).unwrap();
+        assert!(undone.is_some(), "a refused join keeps the undo history");
     }
 
     #[test]
@@ -373,7 +400,9 @@ mod tests {
     #[test]
     fn restoring_the_backup_made_before_leaving_joins_the_group_again() {
         let fx = fixture();
-        project_leave_group_impl(&fx.sessions, "main", None).unwrap();
+        project_leave_group_impl(&fx.sessions, "main", Some(&fx.reg)).unwrap();
+        flush_registry_writes();
+        assert_eq!(registry::list_projects(&registry::open_registry(&fx.reg).unwrap()).unwrap()[0].group_id, None);
         let name = fx.sessions.with("main", |s| Ok(backup::list(s.conn())?)).unwrap().pop().unwrap().name;
 
         assert!(name.starts_with("novelink-group-change-"), "{name}");
@@ -406,6 +435,5 @@ mod tests {
         let (conn, _) = open_project(&fx.pfolder.join("novelink.db")).unwrap();
         assert!(meta_get(&conn, "group_id").unwrap().is_some(), "a refusal changes nothing");
         assert!(backup::list(&conn).unwrap().is_empty(), "a refusal makes no backup");
-        let _ = open_group;
     }
 }
