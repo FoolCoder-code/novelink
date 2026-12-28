@@ -69,11 +69,11 @@ async function mountAt(path: string, component: object) {
 const commands = () => calls.map((c) => c.command)
 
 describe('群組與位置', () => {
-  it('shows the group by name, its folder and the project folder, and opens the project folder', async () => {
+  it('shows the group by name and the project folder, and opens the project folder', async () => {
     const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
     const text = wrapper.text()
     expect(text).toContain('灰港宇宙')
-    expect(text).toContain('/books/灰港宇宙')
+    expect(text).not.toContain('/books/灰港宇宙')
     expect(text).toContain('/books/灰港之夜')
     await wrapper.get('button.nl-location__open').trigger('click')
     await flushPromises()
@@ -133,11 +133,36 @@ describe('危險區', () => {
     await wrapper.get('button.nl-danger__trash').trigger('click')
     const confirm = useConfirmStore()
     expect(confirm.request?.requireText).toBe('灰港之夜')
+    expect(confirm.request?.text).toContain('/books/灰港之夜')
     expect(confirm.request?.danger).toBe(true)
     confirm.answer(true)
     await flushPromises()
     expect(commands()).toContain('project_trash')
     expect(router.currentRoute.value.path).toBe('/projects')
+  })
+
+  it('explains a refused move and keeps the project open', async () => {
+    vi.mocked(call).mockImplementation(async (command: string) => {
+      calls.push({ command })
+      if (command === 'session_info') return { ...info }
+      if (command === 'project_trash') throw { code: 'projectInUse', message: '' }
+      return []
+    })
+    const { wrapper, router } = await mountAt('/settings/project/danger', ProjectDangerSettingsView)
+    await wrapper.get('button.nl-danger__trash').trigger('click')
+    useConfirmStore().answer(true)
+    await flushPromises()
+    expect(useToastStore().current?.text).toContain('另一個視窗')
+    vi.mocked(call).mockImplementation(async (command: string) => {
+      if (command === 'session_info') return { ...info }
+      if (command === 'project_trash') throw { code: 'projectFolderHasOtherFiles', message: '' }
+      return []
+    })
+    await wrapper.get('button.nl-danger__trash').trigger('click')
+    useConfirmStore().answer(true)
+    await flushPromises()
+    expect(useToastStore().current?.text).toContain('還有其他檔案')
+    expect(router.currentRoute.value.path).toBe('/settings/project/danger')
   })
 
   it('does nothing when either confirmation is cancelled', async () => {

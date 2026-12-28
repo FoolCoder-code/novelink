@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
+import { isIpcError } from '@/api/ipc'
 import { forgetRegistryProject } from '@/api/registry'
 import { trashProject } from '@/api/projectFolder'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
@@ -21,6 +22,15 @@ const navTitle = computed(() => label('專案設定', 'Project'))
 const title = computed(() => label('專案設定 · 危險區', 'Project settings · Danger zone'))
 const items = computed(() => projectSettingsNav(label))
 const name = computed(() => session.info?.name ?? '')
+
+/** Why the backend refused to move the folder, in the current language. Other errors keep their text. */
+function trashRefusal(error: unknown): string | null {
+  if (!isIpcError(error)) return null
+  if (error.code === 'projectInUse') return label('這個專案也開在另一個視窗，請先關閉。', 'This project is open in another window. Close it first.')
+  if (error.code === 'projectFolderNested') return label('專案資料夾內還有其他專案或群組，為保護資料不移動。', 'The project folder holds another project or group, so it is not moved.')
+  if (error.code === 'notProject') return label('專案資料夾是符號連結，不移動。', 'The project folder is a symlink, so it is not moved.')
+  return null
+}
 
 async function forget() {
   const id = session.info?.id
@@ -58,7 +68,12 @@ async function trash() {
     session.info = null
     await router.push('/projects')
   } catch (error) {
+    const refused = trashRefusal(error)
+    if (refused) return toast.push(refused, 'error')
     toast.pushError(error)
+    // The project was closed before the move failed; the folder is still there.
+    await session.hydrate()
+    if (!session.hasSession) await router.push('/projects')
   }
 }
 </script>

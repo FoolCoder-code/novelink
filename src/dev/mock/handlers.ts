@@ -687,6 +687,8 @@ const BASE_HANDLERS: Record<string, Handler> = {
   },
   // The browser preview has no file to restore into: it only shows the list.
   backup_restore: () => ({ ...mockBackup, backups: [...mockBackup.backups] }),
+  project_open_folder: () => undefined,
+  project_export_entries: () => undefined,
 }
 
 /** Sample backups for the browser preview: an hour and a day ago. */

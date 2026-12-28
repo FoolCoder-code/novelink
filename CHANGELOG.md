@@ -5,6 +5,9 @@
 ### Added
 
 - **Automatic backups.** Turn them on in Project settings → General, or in a group's settings. At the chosen interval, and when the file closes, Novelink keeps a copy of the database in `backups/auto/` beside it if it changed, and keeps the last 20, apart from the copies made before an upgrade. Pictures in `assets/` are not copied. The same card lists the backups and restores one in place, after backing up the current content first; the undo history is cleared.
+- **Project settings pages.** Project settings has three more pages. Group and location shows the project's group and both folders, and opens the project folder. Aliases and export saves the project's entries and their aliases as a CSV file, the inherited entries too. Danger zone removes the project from the list, or moves its folder to the system trash once you type the project name.
+- **Date format.** The date format in Global settings now sets how snapshot and backup times are shown, and the date of a project last opened two weeks ago or more. Snapshot and backup times now show the year.
+- **Editor settings.** The editor card in Global settings → Writing now changes the editor: the line height (at the default text size; the other sizes and focus mode keep their ratio to it), a two-character indent at the start of each paragraph (on Windows the writing page shows no indent; the preview does), and spell checking with its language.
 
 ### Fixed
 
