@@ -204,6 +204,8 @@ describe('群組與位置', () => {
     const confirm = useConfirmStore()
     expect(confirm.request?.text).toContain('星曆')
     expect(confirm.request?.choices?.find((c) => c.value === 'keep')?.disabled).toBe(true)
+    expect(confirm.request?.choices?.[0].label).toContain('曆法')
+    expect(confirm.request?.text).not.toContain('形狀')
     confirm.pick(null)
   })
 
@@ -217,6 +219,20 @@ describe('群組與位置', () => {
     expect(useToastStore().current).toMatchObject({ kind: 'error' })
     expect(useToastStore().current?.text).toContain('星曆')
     expect(commands()).not.toContain('project_join_group')
+  })
+
+  it('explains a refusal found by the preview, before asking anything', async () => {
+    info = { ...project, groupStatus: 'none', groupId: null, groupFolder: null }
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    vi.mocked(call).mockImplementation(async (command: string) => {
+      calls.push({ command })
+      if (command === 'project_group_preview') throw { code: 'holdsGroupData', message: '' }
+      return []
+    })
+    await wrapper.get('button.nl-location__join').trigger('click')
+    await flushPromises()
+    expect(useConfirmStore().request).toBeNull()
+    expect(useToastStore().current?.text).toContain('已經有這個群組的資料')
   })
 
   it('names the shared handles that refuse a join', async () => {

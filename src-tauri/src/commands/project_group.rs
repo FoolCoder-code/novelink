@@ -383,6 +383,14 @@ mod tests {
     }
 
     #[test]
+    fn the_preview_refuses_a_group_the_project_left_before_asking_anything() {
+        let fx = fixture();
+        project_leave_group_impl(&fx.sessions, "main", None).unwrap();
+        let err = project_group_preview_impl(&fx.sessions, "main", fx.gfile.parent().unwrap().to_str().unwrap()).unwrap_err();
+        assert_eq!(err.code, "holdsGroupData");
+    }
+
+    #[test]
     fn the_preview_names_what_a_change_would_find_twice_and_a_merge_change_keeps_one_of_each() {
         let fx = fixture();
         let h = second_group(&fx, "Wanderer");

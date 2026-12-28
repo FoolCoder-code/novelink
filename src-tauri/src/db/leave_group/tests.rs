@@ -106,6 +106,10 @@ fn fixture() -> Fx {
     let battle = create_event(&group, &event("Battle", Some(&glane), 100)).unwrap().id;
     let peace = create_event(&group, &event("Peace", Some(&glane), 120)).unwrap().id;
     create_link(&group, &battle, Side::Start, &peace, Side::Start).unwrap();
+    // The group's author renamed the event type's starter field, which the project's standby event type still has.
+    group
+        .execute("UPDATE slots SET name = '經過' WHERE name = '簡介' AND type_id IN (SELECT id FROM entry_types WHERE system_key = 'event')", [])
+        .unwrap();
 
     let ppath = dir.path().join("p.db");
     drop(create_project(&ppath, "P", Some((&gid, gpath.to_str().unwrap()))).unwrap());

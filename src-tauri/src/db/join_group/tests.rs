@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use rusqlite::params;
@@ -212,8 +213,26 @@ fn cells_holding(conn: &Connection, id: &str) -> Vec<String> {
 struct Merge {
     fx: Fx,
     ann: String,
-    removed: Vec<String>,
+    /// Every type, field, calendar and choice id that the project file defined before the join.
+    defined: HashSet<String>,
     group_character: String,
+}
+
+/// The ids of every type, field, project field, calendar and choice that a file defines in `main`.
+fn defined_ids(conn: &Connection) -> HashSet<String> {
+    let mut ids: HashSet<String> = HashSet::new();
+    for sql in [
+        "SELECT id FROM main.entry_types",
+        "SELECT id FROM main.slots",
+        "SELECT id FROM main.project_slots",
+        "SELECT id FROM main.calendar_rulesets",
+        "SELECT j.value ->> '$.id' FROM main.slots s, json_each(s.options_json, '$.choices') j WHERE json_valid(s.options_json)",
+        "SELECT j.value ->> '$.id' FROM main.project_slots s, json_each(s.options_json, '$.choices') j WHERE json_valid(s.options_json)",
+    ] {
+        let mut stmt = conn.prepare(sql).unwrap();
+        ids.extend(stmt.query_map([], |r| r.get::<_, Option<String>>(0)).unwrap().filter_map(|r| r.unwrap()));
+    }
+    ids
 }
 
 /// The project and the group both have 角色 with fields that match, fields whose options or unit differ, a calendar
@@ -233,10 +252,20 @@ fn merge_fixture() -> Merge {
     let unit = |u: &str| format!(r#"{{"integer":false,"min":null,"max":null,"unit":"{u}"}}"#);
     create_slot(g, &group_character, "身高", SlotKind::Number, false, false, Some(&unit("m"))).unwrap();
     let height_p = create_slot(p, &own_character, "身高", SlotKind::Number, false, false, Some(&unit("cm"))).unwrap().id;
+    // Absent options and spelled-out defaults mean the same field.
+    create_slot(g, &group_character, "標記", SlotKind::Image, false, false, None).unwrap();
+    let mark_p = create_slot(p, &own_character, "標記", SlotKind::Image, false, false, Some(r#"{"multiple":false}"#)).unwrap().id;
     let holder = create_slot(p, &own_item, "持有者", SlotKind::Relation, false, false, Some(&format!(r#"{{"targetTypeId":"{own_character}","multiple":false}}"#))).unwrap().id;
     let ruleset = |c: &Connection| create_ruleset(c, &RulesetInput { name: "星曆".into(), hours_per_day: 24, minutes_per_hour: 60, months: vec![Month { name: "一".into(), days: 30 }], offset_hours: 0 }).unwrap().id;
-    ruleset(g);
+    let group_ruleset = ruleset(g);
     let own_ruleset = ruleset(p);
+    // A multiple choice maps each value by label; a date on the same-name calendar follows it into the group's.
+    let traits = |a: &str, b: &str| format!(r#"{{"choices":[{{"id":"{a}","label":"勇"}},{{"id":"{b}","label":"智"}}]}}"#);
+    create_slot(g, &group_character, "特質", SlotKind::MultiSelect, false, false, Some(&traits("0000g-brave", "0000g-wise"))).unwrap();
+    let traits_p = create_slot(p, &own_character, "特質", SlotKind::MultiSelect, false, false, Some(&traits("0000p-brave", "0000p-wise"))).unwrap().id;
+    let on = |id: &str| format!(r#"{{"rulesetId":"{id}"}}"#);
+    create_slot(g, &group_character, "生日", SlotKind::Date, false, false, Some(&on(&group_ruleset))).unwrap();
+    let birthday_p = create_slot(p, &own_character, "生日", SlotKind::Date, false, false, Some(&on(&own_ruleset))).unwrap().id;
     let lane = create_lane(p, "支線", "circle", None, &own_ruleset).unwrap().id;
 
     let ann = create_entry(p, &own_character, Some("Ann")).unwrap().id;
@@ -245,16 +274,27 @@ fn merge_fixture() -> Merge {
     set_value(p, &ann, &side_p, "\"0000p-evil\"").unwrap();
     set_value(p, &ann, &rank_p, "\"0000p-a\"").unwrap();
     set_value(p, &ann, &height_p, "170").unwrap();
+    set_value(p, &ann, &mark_p, "\"ann.png\"").unwrap();
+    set_value(p, &ann, &traits_p, r#"["0000p-wise","0000p-brave"]"#).unwrap();
+    set_value(p, &ann, &birthday_p, &format!(r#"{{"year":3,"month":1,"day":2,"rulesetId":"{own_ruleset}"}}"#)).unwrap();
+    // Links to a merged field in a long text, and in a snapshot of the scene.
+    let link = TokenRef::Slot { entry_id: ann.clone(), slot_id: slot_named(p, "main", &own_character, "全名") }.format();
+    let bio_p = slot_named(p, "main", &own_character, "簡介");
+    set_value(p, &ann, &bio_p, &serde_json::to_string(&format!("見 {link}")).unwrap()).unwrap();
+    p.execute(
+        "INSERT INTO main.scene_snapshots (id, scene_id, created_at, body, word_count, word_count_all) VALUES ('snap', ?1, 0, ?2, 0, 0)",
+        params![fx.scene, link],
+    )
+    .unwrap();
     let sword = create_entry(p, &own_item, Some("Sword")).unwrap().id;
     set_value(p, &sword, &holder, &serde_json::to_string(&ann).unwrap()).unwrap();
     let body = [TokenRef::Slot { entry_id: ann.clone(), slot_id: full_p.clone() }.format(), TokenRef::Entry { entry_id: ann.clone() }.format()].join(" ");
     p.execute("UPDATE main.manuscript_nodes SET body_json = ?2 WHERE id = ?1", params![fx.scene, body]).unwrap();
     p.execute("INSERT INTO main.graph_settings (key, value) VALUES ('filters', ?1)", [format!(r#"{{"types":["{own_character}"]}}"#)]).unwrap();
     let _ = (lane, side_g);
-    let own_event = type_named(p, "main", "事件");
-    let own_when: String = p.query_row("SELECT id FROM main.slots WHERE type_id = ?1 AND system_key = 'when'", [&own_event], |r| r.get(0)).unwrap();
-    let removed = vec![own_character, own_item, full_p, side_p, own_ruleset, own_event, own_when];
-    Merge { fx, ann, removed, group_character }
+    let _ = (own_item, side_p, own_ruleset);
+    let defined = defined_ids(p);
+    Merge { fx, ann, defined, group_character }
 }
 
 /// The values of an entry by field name, as the project reads them.
@@ -287,6 +327,11 @@ fn merging_moves_own_entries_onto_the_group_types_and_loses_no_value() {
     // A field whose options or unit differ stays the project's, under a name of its own.
     assert_eq!(values["等級（本專案）"], before["等級"]);
     assert_eq!(values["身高（本專案）"], before["身高"]);
+    assert_eq!(values["標記"], before["標記"], "an absent option reads as its default");
+    assert_eq!(values["特質"], r#"["0000g-wise","0000g-brave"]"#);
+    let group_ruleset: String = m.fx.group.query_row("SELECT id FROM calendar_rulesets WHERE name = '星曆'", [], |r| r.get(0)).unwrap();
+    assert_eq!(values["生日"], before["生日"].replace(&before_ruleset(&before["生日"]), &group_ruleset), "the date is on the group's calendar now");
+    assert!(!values.contains_key("生日（本專案）"));
     assert_eq!(values.len(), before.len());
     // One type of each name is left: the group's.
     let characters: i64 = after.query_row("SELECT count(*) FROM main.entry_types WHERE name = '角色'", [], |r| r.get(0)).unwrap();
@@ -301,7 +346,10 @@ fn after_merging_no_text_in_the_project_file_holds_a_removed_id() {
     let m = merge_fixture();
     join_group(&m.fx.conn, &m.fx.gpath, &m.fx.gid, SameNames::Merge).unwrap();
     let (after, _) = open_project(&m.fx.ppath).unwrap();
-    for id in &m.removed {
+    let left = defined_ids(&after);
+    let removed: Vec<&String> = m.defined.iter().filter(|id| !left.contains(*id)).collect();
+    assert!(removed.len() >= 7, "the merge removed the own types, fields, calendar and choices: {removed:?}");
+    for id in removed {
         assert_eq!(cells_holding(&after, id), Vec::<String>::new(), "{id} is gone");
     }
 }
@@ -329,9 +377,24 @@ fn a_calendar_of_the_same_name_with_other_settings_refuses_a_merge() {
 }
 
 #[test]
+fn two_own_calendars_of_one_name_are_both_weighed() {
+    let m = merge_fixture();
+    // A project that left a group can hold its own calendar and the group's copy under one name.
+    m.fx.conn
+        .execute("INSERT INTO main.calendar_rulesets (id, name, hours_per_day, minutes_per_hour, sort) VALUES ('copied-calendar', '星曆', 30, 60, 9)", [])
+        .unwrap();
+    assert!(!same_names(&m.fx.conn, &m.fx.group).unwrap().calendars[0].same_settings);
+    assert!(matches!(join_group(&m.fx.conn, &m.fx.gpath, &m.fx.gid, SameNames::Merge), Err(DbError::CalendarsInUse(c)) if c == ["星曆"]));
+}
+
+#[test]
 fn the_preview_names_the_same_types_and_calendars() {
     let m = merge_fixture();
     let found = same_names(&m.fx.conn, &m.fx.group).unwrap();
     assert_eq!(found.types, ["物品", "角色", "勢力", "地點"].iter().map(|s| s.to_string()).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>());
     assert_eq!(found.calendars, [SameCalendar { name: "星曆".into(), same_settings: true }]);
+}
+
+fn before_ruleset(date_json: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(date_json).unwrap()["rulesetId"].as_str().unwrap().to_string()
 }
