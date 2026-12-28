@@ -33,6 +33,8 @@ const project: SessionInfo = {
 
 let info: SessionInfo
 let openElsewhere = false
+const group = (id: string, name: string, missing = false) => ({ id, path: `/books/${name}`, name, lastOpened: 0, projectCount: 1, missing })
+let groups = [group('g1', '灰港宇宙')]
 const calls: { command: string; args?: unknown }[] = []
 
 beforeEach(() => {
@@ -43,12 +45,18 @@ beforeEach(() => {
   calls.length = 0
   info = { ...project }
   openElsewhere = false
+  groups = [group('g1', '灰港宇宙'), group('g2', '霧城'), group('g3', '遺失的群組', true)]
   vi.mocked(call).mockImplementation(async (command: string, args?: unknown) => {
     calls.push({ command, args })
     if (command === 'session_info') return { ...info }
     if (command === 'registry_projects') return []
-    if (command === 'registry_groups') return [{ id: 'g1', path: '/books/灰港宇宙', name: '灰港宇宙', lastOpened: 0, projectCount: 1, missing: false }]
+    if (command === 'registry_groups') return groups
     if (command === 'project_open_elsewhere') return openElsewhere
+    if (command === 'project_join_group' || command === 'project_change_group') {
+      const folder = (args as { groupFolder: string }).groupFolder
+      info = { ...info, groupStatus: 'attached', groupId: groups.find((g) => g.path === folder)!.id, groupFolder: folder }
+      return { ...info }
+    }
     if (command === 'project_leave_group') {
       info = { ...info, groupStatus: 'none', groupId: null, groupFolder: null }
       return { ...info }
@@ -126,6 +134,61 @@ describe('群組與位置', () => {
     useConfirmStore().answer(false)
     await flushPromises()
     expect(commands()).not.toContain('project_leave_group')
+  })
+
+  it('joins a chosen group after one confirmation', async () => {
+    info = { ...project, groupStatus: 'none', groupId: null, groupFolder: null }
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    const options = wrapper.findAll('#location-group-pick option').map((o) => o.text())
+    expect(options).toEqual(['灰港宇宙', '霧城'])
+    await wrapper.get('#location-group-pick').setValue('/books/霧城')
+    await wrapper.get('button.nl-location__join').trigger('click')
+    const confirm = useConfirmStore()
+    expect(confirm.request?.title).toContain('霧城')
+    confirm.answer(true)
+    await flushPromises()
+    expect(calls.find((c) => c.command === 'project_join_group')!.args).toEqual({ groupFolder: '/books/霧城' })
+    expect(useSessionStore().info?.groupId).toBe('g2')
+    expect(wrapper.text()).toContain('霧城')
+    expect(useToastStore().current).toMatchObject({ kind: 'success' })
+  })
+
+  it('changes to another group as one action with one confirmation', async () => {
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    const options = wrapper.findAll('#location-group-pick option').map((o) => o.text())
+    expect(options).toEqual(['霧城'])
+    await wrapper.get('button.nl-location__change').trigger('click')
+    const confirm = useConfirmStore()
+    expect(confirm.request?.title).toContain('灰港宇宙')
+    expect(confirm.request?.title).toContain('霧城')
+    confirm.answer(true)
+    await flushPromises()
+    expect(commands().filter((c) => c.startsWith('project_') && c.endsWith('_group'))).toEqual(['project_change_group'])
+    expect(useSessionStore().info?.groupId).toBe('g2')
+  })
+
+  it('names the shared handles that refuse a join', async () => {
+    info = { ...project, groupStatus: 'none', groupId: null, groupFolder: null }
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    vi.mocked(call).mockImplementation(async (command: string) => {
+      calls.push({ command })
+      if (command === 'project_join_group') throw { code: 'handleClash', message: '@Hero、@林' }
+      return []
+    })
+    await wrapper.get('button.nl-location__join').trigger('click')
+    useConfirmStore().answer(true)
+    await flushPromises()
+    expect(useToastStore().current).toMatchObject({ kind: 'error' })
+    expect(useToastStore().current?.text).toContain('@Hero、@林')
+    expect(useSessionStore().info?.groupId).toBeNull()
+  })
+
+  it('offers no group to pick when the list has no other group', async () => {
+    groups = [group('g1', '灰港宇宙')]
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    expect(wrapper.find('#location-group-pick').exists()).toBe(false)
+    expect(wrapper.find('button.nl-location__change').exists()).toBe(false)
+    expect(wrapper.find('button.nl-location__leave').exists()).toBe(true)
   })
 
   it('dims the group controls while another window has the project open', async () => {
