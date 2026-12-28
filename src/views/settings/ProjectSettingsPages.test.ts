@@ -183,6 +183,20 @@ describe('群組與位置', () => {
     expect(useSessionStore().info?.groupId).toBeNull()
   })
 
+  it('explains a join that the project cannot make because it once left that group', async () => {
+    info = { ...project, groupStatus: 'none', groupId: null, groupFolder: null }
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    vi.mocked(call).mockImplementation(async (command: string) => {
+      calls.push({ command })
+      if (command === 'project_join_group') throw { code: 'holdsGroupData', message: '' }
+      return []
+    })
+    await wrapper.get('button.nl-location__join').trigger('click')
+    useConfirmStore().answer(true)
+    await flushPromises()
+    expect(useToastStore().current?.text).toContain('已經有這個群組的資料')
+  })
+
   it('offers no group to pick when the list has no other group', async () => {
     groups = [group('g1', '灰港宇宙')]
     const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
