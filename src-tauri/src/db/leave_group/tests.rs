@@ -165,11 +165,12 @@ fn fixture() -> Fx {
     }
 }
 
-/// Where a row comes from, its sort number and the graph's cache key are allowed to change; nothing else.
+/// Where a row comes from (and which of its fields were overridden), its sort number and the graph's cache key
+/// are allowed to change; nothing else.
 fn strip(value: &mut Value) {
     match value {
         Value::Object(map) => {
-            for key in ["source", "origin", "sort", "version"] {
+            for key in ["source", "origin", "overriddenFields", "sort", "version"] {
                 map.remove(key);
             }
             map.values_mut().for_each(strip);
@@ -187,7 +188,7 @@ fn tokens(fx: &Fx) -> String {
         format_alias(&fx.mentor, &fx.teacher),
         format_alias(&fx.mentor, &fx.added),
         TokenRef::RelationTarget { holder_id: fx.mentor.clone(), relation_id: fx.r1.clone() }.format(),
-        TokenRef::RelationKind { holder_id: fx.hero.clone(), relation_id: fx.r1.clone() }.format(),
+        TokenRef::RelationKind { holder_id: fx.mentor.clone(), relation_id: fx.r1.clone() }.format(),
     ]
     .join("|")
 }
@@ -246,6 +247,31 @@ fn group_bytes(path: &Path) -> (Vec<u8>, Option<Vec<u8>>) {
     (std::fs::read(path).unwrap(), std::fs::read(wal).ok())
 }
 
+fn cell(value: rusqlite::types::ValueRef) -> String {
+    match value {
+        rusqlite::types::ValueRef::Text(t) => String::from_utf8_lossy(t).into_owned(),
+        other => format!("{other:?}"),
+    }
+}
+
+/// The paths at which two readings differ, for a readable failure.
+fn differences(a: &Value, b: &Value, path: &str, out: &mut Vec<String>) {
+    match (a, b) {
+        (Value::Object(x), Value::Object(y)) => {
+            for key in x.keys().chain(y.keys().filter(|k| !x.contains_key(*k))) {
+                differences(x.get(key).unwrap_or(&Value::Null), y.get(key).unwrap_or(&Value::Null), &format!("{path}.{key}"), out);
+            }
+        }
+        (Value::Array(x), Value::Array(y)) if x.len() == y.len() => {
+            for (i, (p, q)) in x.iter().zip(y).enumerate() {
+                differences(p, q, &format!("{path}[{i}]"), out);
+            }
+        }
+        _ if a != b => out.push(format!("{path}: {a} != {b}")),
+        _ => {}
+    }
+}
+
 /// Every row of every table of the main file, by table.
 fn dump(conn: &Connection) -> BTreeMap<String, Vec<String>> {
     let tables: Vec<String> = conn
@@ -262,7 +288,7 @@ fn dump(conn: &Connection) -> BTreeMap<String, Vec<String>> {
             let width = stmt.column_count();
             let mut rows: Vec<String> = stmt
                 .query_map([], |r| {
-                    Ok((0..width).map(|i| format!("{:?}", r.get_ref(i).unwrap())).collect::<Vec<_>>().join(","))
+                    Ok((0..width).map(|i| cell(r.get_ref(i).unwrap())).collect::<Vec<_>>().join(","))
                 })
                 .unwrap()
                 .collect::<rusqlite::Result<_>>()
@@ -277,9 +303,18 @@ fn dump(conn: &Connection) -> BTreeMap<String, Vec<String>> {
 fn leaving_keeps_everything_the_project_saw_with_the_same_ids() {
     let fx = fixture();
     let before = seen(&fx.conn, &fx);
+    let text = before["tokens"].as_str().unwrap();
+    for part in ["Hero", "Fireball", "Hero Override", "恩師", "先生", "師尊", "師生"] {
+        assert!(text.contains(part), "{part} renders in {text}");
+    }
+    assert_eq!(before["lanes"].as_array().unwrap().len(), 2);
+    assert_eq!(before["rulesets"].as_array().unwrap().len(), 3);
+    assert_eq!(before["events"].as_array().unwrap().len(), 3);
     leave_group(&fx.conn).unwrap();
     let after = reopen(&fx.ppath);
-    assert_eq!(seen(&after, &fx), before);
+    let mut changed = Vec::new();
+    differences(&before, &seen(&after, &fx), "", &mut changed);
+    assert!(changed.is_empty(), "{changed:#?}");
     assert_eq!(meta_get(&after, "group_id").unwrap(), None);
     assert_eq!(meta_get(&after, "group_path").unwrap(), None);
     // The override became the value, and the copies are the project's own now.
