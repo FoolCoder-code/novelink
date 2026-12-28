@@ -2,7 +2,7 @@
 import { FolderOpen } from 'lucide-vue-next'
 import { computed, onMounted, ref } from 'vue'
 import { isIpcError } from '@/api/ipc'
-import { changeGroup, joinGroup, leaveGroup, projectOpenElsewhere } from '@/api/projectGroup'
+import { changeGroup, groupPreview, joinGroup, leaveGroup, projectOpenElsewhere, type SameNames, type SameNamesFound } from '@/api/projectGroup'
 import type { SessionInfo } from '@/api/session'
 import { openProjectFolder } from '@/api/projectFolder'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
@@ -73,21 +73,83 @@ function refusal(error: unknown): string | null {
   if (error.code === 'moveInProgress') return label('有條目正在專案與群組之間移動，請重新開啟專案讓它完成後再試。', 'An entry is still moving between the project and the group. Open the project again to finish it, then try again.')
   if (error.code === 'relationClash') return label('專案有一條關係與群組的關係完全相同，請先刪掉其中一條。', 'A relation of the project is the same as one of the group’s. Delete one of them first.')
   if (error.code === 'aliasClash') return label('群組的關係裡有與專案加的相同的稱呼，請先改掉其中一個。', 'A name that the project added to a group relation is also in the group. Change one of them first.')
+  if (error.code === 'calendarClash') return calendarRefusal(error.message)
   if (error.code === 'sameGroup') return label('專案已在這個群組中。', 'The project is already in this group.')
   return null
 }
 
-/** Asks once, then runs the change and reloads what the open file shows. Other pages would reload over their
- * unsaved edits, so those stop it first. */
-async function changeMembership(question: { title: string; text: string; confirmLabel: string }, run: () => Promise<SessionInfo>, done: string) {
+interface Question {
+  title: string
+  text: string
+  confirmLabel: string
+}
+
+function calendarRefusal(names: string): string {
+  return label(`群組裡已有同名的曆法：${names}。曆法名稱不能重複，設定相同的才能合併，請先改名。`, `The group already has calendars named ${names}. Calendar names must be unique, and only one with the same settings can merge. Rename it first.`)
+}
+
+/** The same-name question: what is found twice, and what each answer does. */
+function sameNamesText(found: SameNamesFound, group: string, question: Question): string {
+  const zh = [found.types.length ? `類型：${found.types.join('、')}` : '', found.calendars.length ? `曆法：${found.calendars.map((c) => c.name).join('、')}` : ''].filter(Boolean).join('；')
+  const en = [found.types.length ? `types ${found.types.join(', ')}` : '', found.calendars.length ? `calendars ${found.calendars.map((c) => c.name).join(', ')}` : ''].filter(Boolean).join('; ')
+  const calendars = found.calendars.length > 0
+  return label(
+    [
+      `「${group}」也有同名的${zh}。`,
+      '合併：專案的條目改用群組的類型，形狀與顏色也用群組的。設定不同的欄位保留為專案的欄位，與群組欄位同名時名稱加上「（本專案）」。',
+      `兩份都留：專案的類型留在群組的旁邊${calendars ? '；同名的曆法不能兩份都留' : ''}。`,
+    ].join('\n'),
+    [
+      `"${group}" has the same names: ${en}.`,
+      'Merge: the project’s entries take the group’s types, with the group’s shape and color. A field whose settings differ stays the project’s, with 「（本專案）」 added when a group field has its name.',
+      `Keep both: the project’s types stay beside the group’s${calendars ? '; calendars of the same name cannot both stay' : ''}.`,
+    ].join('\n'),
+  ) + `\n${question.text}`
+}
+
+/** Asks once. With a target group that shares names with the project, asks how to handle them instead. Resolves
+ * how same names are handled, or null when cancelled or refused. */
+async function askFor(question: Question, target?: { name: string; path: string }): Promise<SameNames | null> {
+  if (target) {
+    let found: SameNamesFound
+    try {
+      found = await groupPreview(target.path)
+    } catch (error) {
+      toast.pushError(error)
+      return null
+    }
+    const differing = found.calendars.filter((c) => !c.sameSettings).map((c) => c.name)
+    if (differing.length > 0) {
+      toast.push(calendarRefusal(differing.join('、')), 'error')
+      return null
+    }
+    if (found.types.length > 0 || found.calendars.length > 0) {
+      const picked = await confirm.choose({
+        title: question.title,
+        text: sameNamesText(found, target.name, question),
+        choices: [
+          { value: 'merge', label: label('合併到群組的類型', 'Merge into the group’s types') },
+          { value: 'keep', label: label('兩份都留', 'Keep both'), disabled: found.calendars.length > 0 },
+        ],
+      })
+      return picked === 'merge' || picked === 'keep' ? picked : null
+    }
+  }
+  return (await confirm.ask({ ...question, danger: true })) ? 'keep' : null
+}
+
+/** Asks, then runs the change and reloads what the open file shows. Other pages would reload over their unsaved
+ * edits, so those stop it first. */
+async function changeMembership(question: Question, run: (mode: SameNames) => Promise<SessionInfo>, done: string, target?: { name: string; path: string }) {
   if (useDirtyStore().isDirty) {
     toast.push(label('有未儲存的變更，請先儲存或捨棄。', 'Save or discard the open changes first.'), 'info')
     return
   }
-  if (!(await confirm.ask({ ...question, danger: true }))) return
+  const mode = await askFor(question, target)
+  if (!mode) return
   busy.value = true
   try {
-    session.info = await run()
+    session.info = await run(mode)
     await Promise.all([useUndoStore().refresh(), registry.load()])
     chosen.value = ''
     toast.push(done, 'success')
@@ -130,8 +192,9 @@ function join() {
       ),
       confirmLabel: label('加入群組', 'Join group'),
     },
-    () => joinGroup(target.path),
+    (mode) => joinGroup(target.path, mode),
     label(`已加入群組「${target.name}」`, `Joined the group "${target.name}"`),
+    target,
   )
 }
 
@@ -148,8 +211,9 @@ function change() {
       ),
       confirmLabel: label('更換群組', 'Change group'),
     },
-    () => changeGroup(target.path),
+    (mode) => changeGroup(target.path, mode),
     label(`已換到群組「${target.name}」`, `Changed to the group "${target.name}"`),
+    target,
   )
 }
 

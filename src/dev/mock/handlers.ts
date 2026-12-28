@@ -708,6 +708,8 @@ const BASE_HANDLERS: Record<string, Handler> = {
   project_trash: () => undefined,
   project_open_elsewhere: () => false,
   project_leave_group: (_args, world) => ({ ...world.session, groupStatus: 'none', groupId: null, groupFolder: null }),
+  // The sample world's types are the built-in ones, so a group seeded alike shares their names.
+  project_group_preview: () => ({ types: ['角色', '地點'], calendars: [] }),
   project_join_group: joinedSession,
   project_change_group: joinedSession,
   editor_spellcheck_set: () => undefined,

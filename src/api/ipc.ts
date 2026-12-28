@@ -21,6 +21,7 @@ export type IpcErrorCode =
   | 'moveInProgress'
   | 'relationClash'
   | 'aliasClash'
+  | 'calendarClash'
   | 'notProject'
   | 'projectFolderHasOtherFiles'
   | 'projectFolderNested'
