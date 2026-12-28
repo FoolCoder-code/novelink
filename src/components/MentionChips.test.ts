@@ -40,6 +40,15 @@ describe('MentionChips', () => {
     expect(wrapper.find('.mt-chip__name').text()).toBe('無法解析 Unresolved')
   })
 
+  it('shows an empty field by its name, muted', async () => {
+    vi.mocked(resolveMentionIds).mockResolvedValue([
+      { status: 'ok', displayText: null, handle: 'hero', name: '林默', typeId: 't', entryId: 'e1', literal: '{{hero.年齡}}', slot: { name: '年齡', kind: 'NUMBER', optionsJson: null, valueJson: null } },
+    ])
+    const wrapper = mount(MentionChips, { props: { text: `${O}s:e1:age${C}` } })
+    await vi.waitFor(() => expect(wrapper.find('.mt-chip.is-empty').exists()).toBe(true))
+    expect(wrapper.find('.mt-chip__name').text()).toBe('年齡')
+  })
+
   it('renders nothing for plain or legacy text and makes no call', async () => {
     const wrapper = mount(MentionChips, { props: { text: '沒有提及 @hero' } })
     await flushPromises()

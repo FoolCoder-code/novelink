@@ -247,6 +247,16 @@ describe('SceneEditor autosave', () => {
     expect(setManuscriptBody).toHaveBeenCalledTimes(1)
   })
 
+  it('writes no appearance for a slot link, and counts the positions after it', async () => {
+    vi.mocked(convertLiteralMentions).mockImplementation(async (texts) =>
+      texts.map((text) => text.replace('{{hero.年齡}}', T('s:e1:age')).replace('{{hero}}', T('e:e1'))),
+    )
+    await mountEditor('s1')
+    await type('{{hero.年齡}}{{hero}}')
+    await useDirtyStore().saveAll()
+    expect(replaceMentions).toHaveBeenCalledWith('s1', [{ entryId: 'e1', aliasId: null, position: 's:e1:age'.length + 2 }])
+  })
+
   it('keeps the text as typed when the links cannot be read', async () => {
     vi.mocked(convertLiteralMentions).mockRejectedValue(new Error('down'))
     await mountEditor('s1')

@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { convertLiteralMentions, resolveMention, resolveMentionIds, resolveMentions, type IdResolution } from '@/api/mention'
+import { convertLiteralMentions, resolveMention, resolveMentionIds, resolveMentions, type IdResolution, type SlotValue } from '@/api/mention'
 import { listEntrySummaries } from '@/api/summary'
 import { listDerivedAliases, listRelationEnds, type DerivedAlias } from '@/api/timeline'
 import MentionTextarea from './MentionTextarea.vue'
@@ -43,12 +43,24 @@ const HERO_ALIASES = [
   },
 ] as DerivedAlias[]
 
+/** Fields of e1: 年齡 holds 17, 稱號 is empty. */
+const SLOTS: Record<string, SlotValue> = {
+  age: { name: '年齡', kind: 'NUMBER', optionsJson: '{"unit":"歲"}', valueJson: '17' },
+  title: { name: '稱號', kind: 'TEXT', optionsJson: null, valueJson: null },
+}
+
 /** Fake backend: resolves ids and converts literals the way mention_convert_literals does for these handles. */
-function resolveIds(refs: { entryId: string; aliasValueId?: string }[]): IdResolution[] {
+function resolveIds(refs: { entryId: string; aliasValueId?: string; slotId?: string }[]): IdResolution[] {
   return refs.map((ref): IdResolution => {
     const entry = NAMES[ref.entryId]
     if (!entry) {
-      return { status: 'entryMissing', displayText: null, handle: null, name: null, typeId: null, entryId: ref.entryId, literal: null }
+      return { status: 'entryMissing', displayText: null, handle: null, name: null, typeId: null, entryId: ref.entryId, literal: null, slot: null }
+    }
+    if (ref.slotId) {
+      const slot = SLOTS[ref.slotId]
+      const base = { displayText: null, handle: entry.handle, name: entry.name, typeId: 't', entryId: ref.entryId }
+      if (!slot) return { ...base, status: 'slotMissing', literal: null, slot: null }
+      return { ...base, status: 'ok', literal: `{{${entry.handle}.${slot.name}}}`, slot }
     }
     if (ref.aliasValueId) {
       const text = VALUES[ref.aliasValueId]
@@ -169,6 +181,18 @@ describe('MentionTextarea rendered view', () => {
     await vi.waitFor(() => expect(wrapper.find('.is-missing').exists()).toBe(true))
     expect(wrapper.findAll('.is-missing').map((s) => s.text())).toEqual(['{{nobody}}'])
     expect(wrapper.findAll('.mt-token')).toHaveLength(1)
+    expect(emittedAt(wrapper)).toBeUndefined()
+  })
+
+  it('shows a field value, the name of an empty field muted, and the literals while focused', async () => {
+    const wrapper = mountArea({ modelValue: `年齡 ${T('s:e1:age')}，稱號 ${T('s:e1:title')}` })
+    await vi.waitFor(() => expect(text(wrapper)).toBe('年齡 17 歲，稱號 稱號'))
+    expect(wrapper.findAll('.mt-token.is-empty').map((s) => s.text())).toEqual(['稱號'])
+    expect(wrapper.find('.is-missing').exists()).toBe(false)
+    await focus(wrapper)
+    expect(text(wrapper)).toBe('年齡 {{hero.年齡}}，稱號 {{hero.稱號}}')
+    await blur(wrapper)
+    await vi.waitFor(() => expect(text(wrapper)).toBe('年齡 17 歲，稱號 稱號'))
     expect(emittedAt(wrapper)).toBeUndefined()
   })
 
