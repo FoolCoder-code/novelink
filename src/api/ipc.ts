@@ -17,6 +17,7 @@ export type IpcErrorCode =
   | 'alreadyGrouped'
   | 'sameGroup'
   | 'handleClash'
+  | 'holdsGroupData'
   | 'notProject'
   | 'projectFolderHasOtherFiles'
   | 'projectFolderNested'

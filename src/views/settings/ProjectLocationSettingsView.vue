@@ -69,6 +69,7 @@ function refusal(error: unknown): string | null {
   if (error.code === 'handleClash') return label(`群組裡已有相同的代號：${error.message}。請先改掉這些代號。`, `The group already has these handles: ${error.message}. Change them first.`)
   if (error.code === 'notGroup') return label('那個資料夾裡沒有群組。', 'That folder holds no group.')
   if (error.code === 'alreadyGrouped') return label('這個專案已在群組中。', 'This project is already in a group.')
+  if (error.code === 'holdsGroupData') return label('這個專案已經有這個群組的資料，可能是之前退出過它，所以不能再加入。要回到這個群組，請還原退出前的備份。', 'This project already holds this group’s data, perhaps because it left the group before, so it cannot join it again. To go back to the group, restore the backup made before leaving.')
   if (error.code === 'sameGroup') return label('專案已在這個群組中。', 'The project is already in this group.')
   return null
 }
@@ -96,7 +97,7 @@ async function changeMembership(question: { title: string; text: string; confirm
   }
 }
 
-const backupNote = computed(() => label('會先備份專案檔；復原紀錄會清空。', 'The project file is backed up first, and the undo history is cleared.'))
+const backupNote = computed(() => label('會先備份專案檔，這份備份不會被自動備份擠掉；復原紀錄會清空。', 'The project file is backed up first, and automatic backups never push that copy out. The undo history is cleared.'))
 
 function leave() {
   const name = shownGroupName.value
@@ -104,8 +105,8 @@ function leave() {
     {
       title: label(`退出群組「${name}」？`, `Leave the group "${name}"?`),
       text: label(
-        `群組的條目、類型、曆法、時間軸與事件連結會複製進這個專案，你的覆寫保留在複本裡。之後兩邊各自獨立，群組之後的變更不會再出現在這裡；群組本身不會變動。${backupNote.value}`,
-        `The group’s entries, types, calendars, timeline and event links are copied into this project, with your overrides kept in the copies. After that the two are independent: later changes in the group no longer reach this project, and the group itself does not change. ${backupNote.value}`,
+        `群組的條目、類型、曆法與時間軸會複製進這個專案，你的覆寫保留在複本裡。之後兩邊各自獨立，群組之後的變更不會再出現在這裡；群組本身不會變動。${backupNote.value}`,
+        `The group’s entries, types, calendars and timeline are copied into this project, with your overrides kept in the copies. After that the two are independent: later changes in the group no longer reach this project, and the group itself does not change. ${backupNote.value}`,
       ),
       confirmLabel: label('退出群組', 'Leave group'),
     },
