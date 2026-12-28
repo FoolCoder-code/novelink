@@ -64,17 +64,7 @@ fn refuse_conflicts(tx: &Connection) -> Result<()> {
     if moving {
         return Err(DbError::Invalid(IN_PROGRESS.into()));
     }
-    let handles: Vec<String> = tx
-        .prepare(
-            "SELECT DISTINCT m.handle FROM main.entries m JOIN grp.entries g ON g.handle_key = m.handle_key AND g.id <> m.id
-             ORDER BY m.handle",
-        )?
-        .query_map([], |r| r.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
-    if !handles.is_empty() {
-        let named: Vec<String> = handles.iter().map(|h| format!("@{h}")).collect();
-        return Err(DbError::Invalid(format!("{HANDLE_IN_USE}: {}", named.join("、"))));
-    }
+    refuse_shared_handles(tx)?;
     let doubled: bool = tx.query_row(
         &format!(
             "SELECT EXISTS (SELECT 1 FROM (
@@ -90,6 +80,22 @@ fn refuse_conflicts(tx: &Connection) -> Result<()> {
         return Err(DbError::Invalid(RELATION_COLLIDES.into()));
     }
     Ok(())
+}
+
+/// Refuses, naming them, while own entries have handles that entries of the attached group also have.
+pub(crate) fn refuse_shared_handles(tx: &Connection) -> Result<()> {
+    let handles: Vec<String> = tx
+        .prepare(
+            "SELECT DISTINCT m.handle FROM main.entries m JOIN grp.entries g ON g.handle_key = m.handle_key AND g.id <> m.id
+             ORDER BY m.handle",
+        )?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    if handles.is_empty() {
+        return Ok(());
+    }
+    let named: Vec<String> = handles.iter().map(|h| format!("@{h}")).collect();
+    Err(DbError::Invalid(format!("{HANDLE_IN_USE}: {}", named.join("、"))))
 }
 
 /// The group's types with their slots, the slot overrides applied, then the project's slots on them.
@@ -166,7 +172,7 @@ fn merge_type_into(tx: &Connection, from: &str, into: &str) -> Result<()> {
 }
 
 /// Field links name a slot by id. Ids are UUIDs, so a plain replace touches only that slot's links.
-fn rewrite_id(tx: &Connection, old: &str, new: &str) -> Result<()> {
+pub(crate) fn rewrite_id(tx: &Connection, old: &str, new: &str) -> Result<()> {
     for (table, column) in [("manuscript_nodes", "body_json"), ("scene_snapshots", "body"), ("entry_values", "value_json")] {
         tx.execute(
             &format!("UPDATE main.{table} SET {column} = replace({column}, ?1, ?2) WHERE instr({column}, ?1) > 0"),
