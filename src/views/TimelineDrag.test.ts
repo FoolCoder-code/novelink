@@ -304,7 +304,6 @@ describe('TimelineView inherited events and the open form', () => {
     const { wrapper, push } = await mountView()
     stubBands()
     await evButton(wrapper, '長期戰').trigger('click')
-    await inspector().find('.tef__head button').trigger('click')
     await inspector().find('.tef input[type="text"]').setValue('改過的標題')
     await dragFrom(evButton(wrapper, '長期戰').element, [200, 50], [440, 50])
     expect(updateEvent).not.toHaveBeenCalled()
