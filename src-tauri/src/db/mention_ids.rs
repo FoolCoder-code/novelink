@@ -896,4 +896,124 @@ mod tests {
         let plain: IdRef = serde_json::from_str(r#"{"entryId":"e1"}"#).unwrap();
         assert_eq!(plain.alias_value_id, None);
     }
+
+    /// Group type 人物 with one field of each kind used below. Ann holds values in the group; the project overrides her
+    /// 稱號. Hero is a project entry whose type is in neither file.
+    struct SlotFx {
+        conn: Connection,
+        ann: String,
+        hero: String,
+        slots: std::collections::HashMap<&'static str, String>,
+    }
+
+    fn slot_fixture(dir: &Path) -> SlotFx {
+        use crate::db::effective_entries::set_override;
+        use crate::db::entries::set_value;
+        use crate::db::types::{SlotKind, create_slot, create_type};
+        let gpath = dir.join("group.db");
+        let g = create_group(&gpath, "G").unwrap();
+        let gid = meta_get(&g, "id").unwrap().unwrap();
+        let person = create_type(&g, "人物", "#336699", "circle").unwrap().id;
+        let mut slots = std::collections::HashMap::new();
+        for (name, kind, options) in [
+            ("稱號", SlotKind::Text, None),
+            ("年齡", SlotKind::Number, Some(r#"{"integer":true,"min":null,"max":null,"unit":"歲"}"#)),
+            ("陣營", SlotKind::Select, Some(r#"{"choices":[{"id":"c1","label":"正派"}]}"#)),
+            ("生日", SlotKind::Date, None),
+            ("簡介", SlotKind::LongText, None),
+            ("備註", SlotKind::Text, None),
+        ] {
+            slots.insert(name, create_slot(&g, &person, name, kind, false, false, options).unwrap().id);
+        }
+        let ann = create_entry(&g, &person, Some("Ann")).unwrap().id;
+        set_handle(&g, &ann, "ann").unwrap();
+        set_value(&g, &ann, &slots["稱號"], r#""劍客""#).unwrap();
+        set_value(&g, &ann, &slots["年齡"], "17").unwrap();
+        set_value(&g, &ann, &slots["陣營"], r#""c1""#).unwrap();
+        set_value(&g, &ann, &slots["生日"], r#"{"year":417,"month":3,"day":5}"#).unwrap();
+        set_value(&g, &ann, &slots["簡介"], r#""第一行""#).unwrap();
+        drop(g);
+        let ppath = dir.join("project.db");
+        drop(create_project(&ppath, "P", Some((&gid, gpath.to_str().unwrap()))).unwrap());
+        let (conn, _) = open_project(&ppath).unwrap();
+        set_override(&conn, &ann, &slots["稱號"], r#""劍聖""#).unwrap();
+        let hero = create_entry(&conn, "t1", Some("Hero")).unwrap().id;
+        set_handle(&conn, &hero, "hero").unwrap();
+        SlotFx { conn, ann, hero, slots }
+    }
+
+    fn slot_ref(entry: &str, slot: &str) -> IdRef {
+        IdRef { slot_id: Some(slot.into()), ..id_ref(entry, None) }
+    }
+
+    #[test]
+    fn slot_ref_gives_the_field_and_its_effective_value() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = slot_fixture(dir.path());
+        let got = one(&f.conn, slot_ref(&f.ann, &f.slots["稱號"]));
+        assert_eq!(got.status, IdStatus::Ok);
+        assert_eq!(got.handle.as_deref(), Some("ann"));
+        assert_eq!(got.literal.as_deref(), Some("{{ann.稱號}}"));
+        let slot = got.slot.unwrap();
+        assert_eq!((slot.name.as_str(), slot.kind), ("稱號", crate::db::types::SlotKind::Text));
+        assert_eq!(slot.value_json.as_deref(), Some(r#""劍聖""#));
+        let number = one(&f.conn, slot_ref(&f.ann, &f.slots["年齡"])).slot.unwrap();
+        assert!(number.options_json.unwrap().contains("歲"));
+        assert_eq!(one(&f.conn, slot_ref(&f.ann, &f.slots["備註"])).slot.unwrap().value_json, None);
+    }
+
+    #[test]
+    fn a_gone_field_or_type_is_slot_missing_and_a_gone_entry_is_entry_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = slot_fixture(dir.path());
+        let refs = [slot_ref(&f.ann, "nope"), slot_ref(&f.hero, &f.slots["稱號"]), slot_ref("nope", &f.slots["稱號"])];
+        let got = resolve_ids(&f.conn, &refs).unwrap();
+        assert_eq!(got.iter().map(|r| r.status).collect::<Vec<_>>(), [IdStatus::SlotMissing, IdStatus::SlotMissing, IdStatus::EntryMissing]);
+        assert!(got.iter().all(|r| r.slot.is_none()));
+    }
+
+    #[test]
+    fn slot_literals_convert_to_slot_tokens_by_the_field_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = slot_fixture(dir.path());
+        let token = TokenRef::Slot { entry_id: f.ann.clone(), slot_id: f.slots["年齡"].clone() }.format();
+        assert_eq!(convert(&f.conn, "她{{ann.年齡}}了"), format!("她{token}了"));
+        assert_eq!(convert(&f.conn, "｛｛ANN．年齡｝｝"), token);
+        assert_eq!(convert(&f.conn, "{{ann.身高}}"), "{{ann.身高}}");
+        assert_eq!(convert(&f.conn, "{{hero.年齡}}"), "{{hero.年齡}}");
+    }
+
+    #[test]
+    fn a_slot_literal_resolves_by_text_to_its_field() {
+        use crate::db::mention::{MentionKind, Resolution, UnresolvedReason, resolve_mention};
+        let dir = tempfile::tempdir().unwrap();
+        let f = slot_fixture(dir.path());
+        assert_eq!(
+            resolve_mention(&f.conn, "{{ann.稱號}}").unwrap(),
+            Resolution::Resolved {
+                entry_id: f.ann.clone(),
+                display: "稱號".into(),
+                kind: MentionKind::Slot { slot_id: f.slots["稱號"].clone() },
+            }
+        );
+        assert_eq!(
+            resolve_mention(&f.conn, "{{ann.身高}}").unwrap(),
+            Resolution::Unresolved { reason: UnresolvedReason::UnknownSlot }
+        );
+        assert_eq!(
+            resolve_mention(&f.conn, "{{hero.稱號}}").unwrap(),
+            Resolution::Unresolved { reason: UnresolvedReason::UnknownSlot }
+        );
+    }
+
+    #[test]
+    fn rendered_slot_tokens_show_the_value_as_the_entry_list_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = slot_fixture(dir.path());
+        let token = |name: &str| TokenRef::Slot { entry_id: f.ann.clone(), slot_id: f.slots[name].clone() }.format();
+        let text = ["稱號", "年齡", "陣營", "生日", "備註", "簡介"].map(token).join("/");
+        assert_eq!(render(&f.conn, &text), "劍聖/17 歲/正派/Y417-3-5/備註/簡介");
+        let gone = TokenRef::Slot { entry_id: f.ann.clone(), slot_id: "nope".into() }.format();
+        assert_eq!(render(&f.conn, &format!("a{gone}b")), "ab");
+    }
 }

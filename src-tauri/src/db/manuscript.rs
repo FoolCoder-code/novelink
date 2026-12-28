@@ -655,6 +655,16 @@ mod tests {
     use std::fmt::Debug;
     use tempfile::TempDir;
 
+    #[test]
+    fn a_slot_link_is_no_appearance() {
+        use crate::db::mention_token::TokenRef;
+        let slot = TokenRef::Slot { entry_id: "e1".into(), slot_id: "s1".into() }.format();
+        let entry = TokenRef::Entry { entry_id: "e1".into() }.format();
+        let rows = mention_rows(&format!("{slot}x{entry}"));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].position, slot.chars().count() as i64 + 1);
+    }
+
     fn project() -> (TempDir, Connection) {
         let dir = tempfile::tempdir().unwrap();
         let conn = create_project(&dir.path().join("p.db"), "P", None).unwrap();
