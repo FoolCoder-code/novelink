@@ -9,6 +9,7 @@ pub mod manuscript;
 pub mod mention;
 pub mod project_general;
 pub mod project_folder;
+pub mod project_group;
 pub mod project_meta;
 pub mod registry;
 pub mod relations_events;
