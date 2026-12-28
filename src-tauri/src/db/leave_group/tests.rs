@@ -433,10 +433,33 @@ fn a_handle_that_the_group_also_has_refuses_and_names_it() {
 }
 
 #[test]
+fn an_alias_that_the_project_added_and_the_group_added_later_refuses_plainly() {
+    let fx = fixture();
+    add_relation_alias_side(&fx._group, &fx.r1, "target", "先生").unwrap();
+    let before = dump(&fx.conn);
+    assert!(matches!(leave_group(&fx.conn), Err(DbError::Refused("aliasClash"))));
+    assert_eq!(dump(&fx.conn), before);
+}
+
+#[test]
+fn a_project_relation_that_the_group_has_too_refuses_plainly() {
+    let fx = fixture();
+    // The group's 住在 relation, made in the project too while the group was away: same ends, same kind.
+    fx.conn
+        .execute(
+            "INSERT INTO main.relations (id, source_entry_id, target_entry_id, kind, created_at)
+             SELECT 'twin-relation', source_entry_id, target_entry_id, kind, 0 FROM grp.relations WHERE kind = '住在'",
+            [],
+        )
+        .unwrap();
+    assert!(matches!(leave_group(&fx.conn), Err(DbError::Refused("relationClash"))));
+}
+
+#[test]
 fn a_move_cut_short_or_a_missing_group_refuses() {
     let fx = fixture();
     fx.conn.execute("INSERT INTO main.entry_moves (entry_id, direction, started_at) VALUES (?1, 'to_project', 0)", [&fx.hero]).unwrap();
-    assert!(matches!(leave_group(&fx.conn), Err(DbError::Invalid(_))));
+    assert!(matches!(leave_group(&fx.conn), Err(DbError::Refused("moveInProgress"))));
     fx.conn.execute("DELETE FROM main.entry_moves", []).unwrap();
     fx.conn.execute_batch("DETACH DATABASE grp").unwrap();
     assert!(matches!(leave_group(&fx.conn), Err(DbError::Invalid(_))));
@@ -464,6 +487,11 @@ fn an_event_made_while_the_group_was_away_joins_the_group_event_type() {
     crate::db::meta_set(&away, "group_path", &group_path).unwrap();
     drop(away);
     fx.conn = open_project(&fx.ppath).unwrap().0;
+    // An override of a group entry's text links to the event's time too.
+    let bio: String = fx.conn
+        .query_row("SELECT id FROM grp.slots WHERE type_id = ?1 AND name = '簡介'", [&fx.character], |r| r.get(0))
+        .unwrap();
+    set_override(&fx.conn, &fx.hero, &bio, &serde_json::to_string(&link).unwrap()).unwrap();
     let start_before = list_events(&fx.conn, None).unwrap().into_iter().find(|e| e.event.id == lost).unwrap().event.start;
     assert_eq!(start_before.as_ref().map(|d| d.year), Some(50));
 
@@ -486,7 +514,10 @@ fn an_event_made_while_the_group_was_away_joins_the_group_event_type() {
     let moved_type: String = after.query_row("SELECT type_id FROM main.entries WHERE id = ?1", [&lost], |r| r.get(0)).unwrap();
     assert_eq!(moved_type, group_type);
     let body: String = after.query_row("SELECT body_json FROM main.manuscript_nodes WHERE id = ?1", [&fx.scene], |r| r.get(0)).unwrap();
-    assert_eq!(body, TokenRef::Slot { entry_id: lost, slot_id: group_when }.format());
+    let relinked = TokenRef::Slot { entry_id: lost, slot_id: group_when }.format();
+    assert_eq!(body, relinked);
+    let overridden: Vec<String> = effective_values(&after, &fx.hero).unwrap().into_iter().filter(|v| v.slot_id == bio).map(|v| v.value_json).collect();
+    assert_eq!(overridden, [serde_json::to_string(&relinked).unwrap()]);
     let aimed: String = after.query_row("SELECT options_json FROM main.slots WHERE id = ?1", [&aim], |r| r.get(0)).unwrap();
     assert!(aimed.contains(&group_type), "{aimed}");
 }

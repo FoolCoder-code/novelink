@@ -313,6 +313,8 @@ mod tests {
         let names: Vec<String> = list(&conn).unwrap().into_iter().map(|b| b.name).collect();
         assert_eq!(names.len(), KEPT + 1);
         assert!(names.contains(&kept.name), "the kept backup is listed and restorable");
+        let flags: Vec<bool> = list(&conn).unwrap().into_iter().map(|b| b.kept).collect();
+        assert_eq!(flags.iter().filter(|k| **k).count(), 1, "only the kept backup is marked");
         restore(&mut conn, Kind::Project, &kept.name).unwrap();
         assert_eq!(entries(&conn), 0);
     }
@@ -343,6 +345,14 @@ mod tests {
         assert_eq!(entries(&copy), 1, "the committed entry is in the backup");
         assert_eq!(meta_get(&copy, "probe").unwrap(), None, "the write still open is not");
         assert_eq!(meta_get(&conn, "probe").unwrap().as_deref(), Some("open"));
+    }
+
+    #[test]
+    fn a_backup_tells_the_group_link_it_was_made_with() {
+        let (_dir, conn) = project();
+        meta_set(&conn, "group_id", "g1").unwrap();
+        let backup = make(&conn).unwrap().unwrap();
+        assert_eq!(group_of(&conn, &backup.name).unwrap().as_deref(), Some("g1"));
     }
 
     #[test]

@@ -418,6 +418,20 @@ mod tests {
     }
 
     #[test]
+    fn a_restore_that_changes_the_group_waits_for_the_other_window() {
+        let fx = fixture();
+        project_leave_group_impl(&fx.sessions, "main", None).unwrap();
+        let name = fx.sessions.with("main", |s| Ok(backup::list(s.conn())?)).unwrap().pop().unwrap().name;
+        open_in(&fx.sessions, &fx.pfolder, "second");
+
+        let err = crate::commands::backup::backup_restore_impl(&fx.sessions, "main", &name, None).unwrap_err();
+
+        assert_eq!(err.code, "projectInUse");
+        let info = fx.sessions.with("main", |s| s.info(None)).unwrap();
+        assert_eq!(info.group_id, None, "nothing was restored");
+    }
+
+    #[test]
     fn leaving_refuses_while_another_window_has_the_project_or_the_group_is_away() {
         let fx = fixture();
         open_in(&fx.sessions, &fx.pfolder, "second");
