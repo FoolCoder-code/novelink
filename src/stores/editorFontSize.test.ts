@@ -1,6 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, expect, it } from 'vitest'
 import { nextTick } from 'vue'
+import { useEditorDefaultsStore } from './editorDefaults'
 import { EDITOR_FONT_SIZES, editorMetrics, useEditorFontSizeStore } from './editorFontSize'
 
 const root = () => document.documentElement.style
@@ -31,6 +32,19 @@ it('scales the line height with the prose size and focus adds 2px', () => {
   expect(editorMetrics(15)).toEqual({ size: 15, lineHeight: 26, focusSize: 17, focusLineHeight: 30 })
   expect(editorMetrics(17)).toEqual({ size: 17, lineHeight: 30, focusSize: 19, focusLineHeight: 34 })
   expect(editorMetrics(21)).toEqual({ size: 21, lineHeight: 37, focusSize: 23, focusLineHeight: 41 })
+})
+
+it('sets the line height of the medium step from the editor setting, and scales the others and focus from it', () => {
+  expect(editorMetrics(17, 24)).toEqual({ size: 17, lineHeight: 24, focusSize: 19, focusLineHeight: 27 })
+  expect(editorMetrics(21, 36)).toEqual({ size: 21, lineHeight: 44, focusSize: 23, focusLineHeight: 49 })
+})
+
+it('follows the editor line height setting', async () => {
+  useEditorFontSizeStore()
+  useEditorDefaultsStore().lineHeight = 36
+  await nextTick()
+  expect(root().getPropertyValue('--editor-line-height')).toBe('36px')
+  expect(root().getPropertyValue('--editor-focus-line-height')).toBe('41px')
 })
 
 it('applies the saved step as soon as the store is created', () => {

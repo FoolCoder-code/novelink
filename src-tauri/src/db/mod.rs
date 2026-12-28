@@ -11,6 +11,7 @@ pub mod backup;
 pub mod calendar;
 pub mod date_range;
 pub mod entries;
+pub mod export;
 pub mod event_placements;
 pub mod events;
 pub mod graph;

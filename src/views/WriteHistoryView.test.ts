@@ -105,7 +105,7 @@ describe('WriteHistoryView', () => {
   it('selects the newest and shows its text, with the name of what it mentions', async () => {
     await mountAt()
     expect(list().props('selectedId')).toBe('snap-3')
-    expect(document.querySelector('.nl-history__which')?.textContent).toContain('10-18 21:40')
+    expect(document.querySelector('.nl-history__which')?.textContent).toContain('2026/10/18 21:40')
     await new Promise((resolve) => setTimeout(resolve, 250))
     await flushPromises()
     expect(document.querySelector('.nl-preview')?.textContent).toContain('新的開頭，提及林小安')
@@ -117,7 +117,7 @@ describe('WriteHistoryView', () => {
     list().vm.$emit('select', 'snap-1')
     await flushPromises()
     expect(document.querySelector('.nl-preview')?.textContent).toContain('舊的開頭')
-    expect(button('還原到').textContent).toContain('還原到 10-17 09:30')
+    expect(button('還原到').textContent).toContain('還原到 2026/10/17 09:30')
   })
 
   async function compare(against?: string) {
@@ -135,7 +135,7 @@ describe('WriteHistoryView', () => {
     expect([sides.props('older'), sides.props('newer')]).toEqual(['舊的開頭', '舊的開頭，新增一句'])
     sides = await compare('snap-3')
     expect(sides.props('older')).toBe('舊的開頭，新增一句')
-    expect(sides.props('newerLabel')).toBe('10-18 21:40')
+    expect(sides.props('newerLabel')).toBe('2026/10/18 21:40')
   })
 
   it('compares with the text as it is now', async () => {
@@ -170,7 +170,7 @@ describe('WriteHistoryView', () => {
     await flushPromises()
     button('還原到').click()
     const confirm = useConfirmStore()
-    expect(confirm.request?.title).toContain('還原到 10-18 20:15')
+    expect(confirm.request?.title).toContain('還原到 2026/10/18 20:15')
     expect(restoreSnapshot).not.toHaveBeenCalled()
     confirm.answer(true)
     await flushPromises()

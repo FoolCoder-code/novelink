@@ -13,6 +13,7 @@ import { useMentionResolution } from '@/components/useMentionResolution'
 import ScenePreview from '@/components/write/ScenePreview.vue'
 import { useLabel } from '@/i18n/label'
 import { stampsOf } from '@/snapshots/stamp'
+import { useDateFormatStore } from '@/stores/dateFormat'
 import { useConfirmStore } from '@/stores/confirm'
 import { useSnapshotSettingsStore } from '@/stores/snapshotSettings'
 import { useToastStore } from '@/stores/toast'
@@ -42,7 +43,8 @@ const items = ref<SnapshotSummary[]>([])
 /** The one snapshot that the page shows, restores and deletes. */
 const selectedId = ref<string | null>(null)
 const selected = computed(() => items.value.find((item) => item.id === selectedId.value) ?? null)
-const stamps = computed(() => stampsOf(items.value))
+const dates = useDateFormatStore()
+const stamps = computed(() => stampsOf(items.value, dates.format))
 const stampOf = (item: SnapshotSummary) => stamps.value.get(item.id) ?? ''
 const selectedStamp = computed(() => (selected.value ? stampOf(selected.value) : ''))
 const view = ref<'text' | 'compare'>('text')

@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { readStored, writeStored } from '@/stores/registryValue'
 
 export const LINE_HEIGHT_RANGE = { min: 16, max: 48 } as const
@@ -25,12 +25,13 @@ function isSpellLanguage(value: unknown): value is SpellLanguage {
   return (SPELL_LANGUAGES as readonly unknown[]).includes(value)
 }
 
-/** New-project editor defaults. Stored only; the editor does not read them yet. */
+/** The scene editor's line height, first-line indent and spell check. The indent is published on <html> as `--editor-indent`. */
 export const useEditorDefaultsStore = defineStore('editorDefaults', () => {
   const lineHeight = ref(DEFAULT_LINE_HEIGHT)
   const paragraphIndent = ref(DEFAULT_PARAGRAPH_INDENT)
   const spellcheck = ref(DEFAULT_SPELLCHECK)
   const spellLanguage = ref<SpellLanguage>(DEFAULT_SPELL_LANGUAGE)
+  watch(paragraphIndent, (on) => document.documentElement.style.setProperty('--editor-indent', on ? '2em' : '0px'), { immediate: true })
 
   async function load() {
     lineHeight.value = await readStored('editorLineHeight', isLineHeight, DEFAULT_LINE_HEIGHT)

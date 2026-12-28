@@ -60,9 +60,8 @@ function toggleSpellcheck() {
 <template>
   <SettingsCard
     heading-id="settings-editor-defaults"
-    :title="label('編輯器預設', 'Editor defaults')"
-    :info="label('新專案的預設值，可在專案內覆寫', 'Defaults for new projects. Each project can override them')"
-    not-active
+    :title="label('編輯區', 'Editor')"
+    :info="label('寫作頁與專注模式的編輯區，所有專案共用', 'The editor of the writing page and focus mode, for every project')"
   >
     <div class="nl-editor-defaults__field" :class="{ 'nl-field--error': lineHeightInvalid }">
       <label for="editor-line-height" class="nl-label">{{ label('行高', 'Line height') }}</label>

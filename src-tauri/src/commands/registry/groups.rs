@@ -136,8 +136,8 @@ fn linked_member(folder: &Path, pid: &str, gid: &str) -> Option<(Connection, Gro
     Some((conn, status, name))
 }
 
-/// True when a folder below `dir` holds a database. Such a project would be deleted with the group.
-fn has_nested_database(dir: &Path) -> bool {
+/// True when a folder below `dir` holds a database. Such a project would be deleted with the folder.
+pub fn has_nested_database(dir: &Path) -> bool {
     let Ok(entries) = fs::read_dir(dir) else {
         return true;
     };

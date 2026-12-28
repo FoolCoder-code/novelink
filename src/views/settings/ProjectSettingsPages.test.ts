@@ -1,0 +1,177 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { call } from '@/api/ipc'
+import { pickCsvFile } from '@/api/projectFolder'
+import type { SessionInfo } from '@/api/session'
+import { useConfirmStore } from '@/stores/confirm'
+import { useSessionStore } from '@/stores/session'
+import { useToastStore } from '@/stores/toast'
+import ProjectDangerSettingsView from './ProjectDangerSettingsView.vue'
+import ProjectExportSettingsView from './ProjectExportSettingsView.vue'
+import ProjectLocationSettingsView from './ProjectLocationSettingsView.vue'
+
+vi.mock('@/api/ipc', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/ipc')>()),
+  call: vi.fn(),
+}))
+vi.mock('@/api/projectFolder', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/projectFolder')>()),
+  pickCsvFile: vi.fn(),
+}))
+
+const project: SessionInfo = {
+  kind: 'project',
+  path: '/books/灰港之夜',
+  id: 'p1',
+  name: '灰港之夜',
+  groupStatus: 'attached',
+  groupId: 'g1',
+  groupFolder: '/books/灰港宇宙',
+}
+
+let info: SessionInfo
+const calls: { command: string; args?: unknown }[] = []
+
+beforeEach(() => {
+  localStorage.clear()
+  localStorage.setItem('novelink.secondaryLanguage', 'off')
+  setActivePinia(createPinia())
+  vi.clearAllMocks()
+  calls.length = 0
+  info = { ...project }
+  vi.mocked(call).mockImplementation(async (command: string, args?: unknown) => {
+    calls.push({ command, args })
+    if (command === 'session_info') return { ...info }
+    if (command === 'registry_projects') return []
+    if (command === 'registry_groups') return [{ id: 'g1', path: '/books/灰港宇宙', name: '灰港宇宙', lastOpened: 0, projectCount: 1, missing: false }]
+    if (['project_open_folder', 'project_export_entries', 'session_close', 'registry_forget_project', 'project_trash'].includes(command)) return undefined
+    throw new Error(`unexpected ${command}`)
+  })
+})
+
+async function mountAt(path: string, component: object) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path, component },
+      { path: '/projects', component: { template: '<p>projects</p>' } },
+    ],
+  })
+  await router.push(path)
+  await useSessionStore().hydrate()
+  const wrapper = mount(component, { global: { plugins: [router] } })
+  await flushPromises()
+  return { wrapper, router }
+}
+
+const commands = () => calls.map((c) => c.command)
+
+describe('群組與位置', () => {
+  it('shows the group by name and the project folder, and opens the project folder', async () => {
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    const text = wrapper.text()
+    expect(text).toContain('灰港宇宙')
+    expect(text).not.toContain('/books/灰港宇宙')
+    expect(text).toContain('/books/灰港之夜')
+    await wrapper.get('button.nl-location__open').trigger('click')
+    await flushPromises()
+    expect(commands()).toContain('project_open_folder')
+  })
+
+  it('says when the project is in no group', async () => {
+    info = { ...project, groupStatus: 'none', groupId: null, groupFolder: null }
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    expect(wrapper.text()).toContain('未加入群組')
+  })
+
+  it('says when the group file cannot be reached', async () => {
+    info = { ...project, groupStatus: 'unavailable' }
+    const { wrapper } = await mountAt('/settings/project/location', ProjectLocationSettingsView)
+    expect(wrapper.text()).toContain('找不到群組檔案')
+  })
+})
+
+describe('別名與匯出', () => {
+  it('exports to the chosen file with column titles in the interface language, and reports it', async () => {
+    vi.mocked(pickCsvFile).mockResolvedValue('/tmp/灰港之夜.csv')
+    const { wrapper } = await mountAt('/settings/project/export', ProjectExportSettingsView)
+    await wrapper.get('button.nl-export__run').trigger('click')
+    await flushPromises()
+    expect(vi.mocked(pickCsvFile).mock.calls[0]![1]).toBe('灰港之夜.csv')
+    const exported = calls.find((c) => c.command === 'project_export_entries')!.args as { file: string; labels: Record<string, string> }
+    expect(exported.file).toBe('/tmp/灰港之夜.csv')
+    expect(exported.labels).toMatchObject({ handle: '代號', alias: '別名', group: '群組' })
+    expect(useToastStore().current?.text).toContain('/tmp/灰港之夜.csv')
+  })
+
+  it('writes nothing when the save dialog is cancelled', async () => {
+    vi.mocked(pickCsvFile).mockResolvedValue(null)
+    const { wrapper } = await mountAt('/settings/project/export', ProjectExportSettingsView)
+    await wrapper.get('button.nl-export__run').trigger('click')
+    await flushPromises()
+    expect(commands()).not.toContain('project_export_entries')
+  })
+})
+
+describe('危險區', () => {
+  it('removes the project from the list after a confirmation, closing it first', async () => {
+    const { wrapper, router } = await mountAt('/settings/project/danger', ProjectDangerSettingsView)
+    await wrapper.get('button.nl-danger__forget').trigger('click')
+    const confirm = useConfirmStore()
+    expect(confirm.request?.requireText).toBeUndefined()
+    confirm.answer(true)
+    await flushPromises()
+    expect(commands().indexOf('session_close')).toBeLessThan(commands().indexOf('registry_forget_project'))
+    expect(calls.find((c) => c.command === 'registry_forget_project')!.args).toEqual({ id: 'p1' })
+    expect(router.currentRoute.value.path).toBe('/projects')
+  })
+
+  it('moves the folder to the trash only after the project name is typed', async () => {
+    const { wrapper, router } = await mountAt('/settings/project/danger', ProjectDangerSettingsView)
+    await wrapper.get('button.nl-danger__trash').trigger('click')
+    const confirm = useConfirmStore()
+    expect(confirm.request?.requireText).toBe('灰港之夜')
+    expect(confirm.request?.text).toContain('/books/灰港之夜')
+    expect(confirm.request?.danger).toBe(true)
+    confirm.answer(true)
+    await flushPromises()
+    expect(commands()).toContain('project_trash')
+    expect(router.currentRoute.value.path).toBe('/projects')
+  })
+
+  it('explains a refused move and keeps the project open', async () => {
+    vi.mocked(call).mockImplementation(async (command: string) => {
+      calls.push({ command })
+      if (command === 'session_info') return { ...info }
+      if (command === 'project_trash') throw { code: 'projectInUse', message: '' }
+      return []
+    })
+    const { wrapper, router } = await mountAt('/settings/project/danger', ProjectDangerSettingsView)
+    await wrapper.get('button.nl-danger__trash').trigger('click')
+    useConfirmStore().answer(true)
+    await flushPromises()
+    expect(useToastStore().current?.text).toContain('另一個視窗')
+    vi.mocked(call).mockImplementation(async (command: string) => {
+      if (command === 'session_info') return { ...info }
+      if (command === 'project_trash') throw { code: 'projectFolderHasOtherFiles', message: '' }
+      return []
+    })
+    await wrapper.get('button.nl-danger__trash').trigger('click')
+    useConfirmStore().answer(true)
+    await flushPromises()
+    expect(useToastStore().current?.text).toContain('還有其他檔案')
+    expect(router.currentRoute.value.path).toBe('/settings/project/danger')
+  })
+
+  it('does nothing when either confirmation is cancelled', async () => {
+    const { wrapper } = await mountAt('/settings/project/danger', ProjectDangerSettingsView)
+    await wrapper.get('button.nl-danger__trash').trigger('click')
+    useConfirmStore().answer(false)
+    await wrapper.get('button.nl-danger__forget').trigger('click')
+    useConfirmStore().answer(false)
+    await flushPromises()
+    expect(commands().filter((c) => !['session_info', 'registry_groups', 'registry_projects'].includes(c))).toEqual([])
+  })
+})

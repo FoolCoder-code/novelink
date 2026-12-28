@@ -188,6 +188,21 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
         meta: titledMeta(() => useLabel()('專案設定 · 一般', 'Project settings · General')),
       },
       {
+        path: '/settings/project/location',
+        component: () => import('@/views/settings/ProjectLocationSettingsView.vue'),
+        meta: titledMeta(() => useLabel()('專案設定 · 群組與位置', 'Project settings · Group and location')),
+      },
+      {
+        path: '/settings/project/export',
+        component: () => import('@/views/settings/ProjectExportSettingsView.vue'),
+        meta: titledMeta(() => useLabel()('專案設定 · 別名與匯出', 'Project settings · Aliases and export')),
+      },
+      {
+        path: '/settings/project/danger',
+        component: () => import('@/views/settings/ProjectDangerSettingsView.vue'),
+        meta: titledMeta(() => useLabel()('專案設定 · 危險區', 'Project settings · Danger zone')),
+      },
+      {
         path: '/group/settings',
         redirect: '/group/settings/general',
       },

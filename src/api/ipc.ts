@@ -13,6 +13,11 @@ export type IpcErrorCode =
   | 'groupFolderNested'
   | 'groupHasData'
   | 'groupInUse'
+  | 'notProject'
+  | 'projectFolderHasOtherFiles'
+  | 'projectFolderNested'
+  | 'projectInUse'
+  | 'trashFailed'
 
 export interface IpcError {
   code: IpcErrorCode

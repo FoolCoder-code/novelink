@@ -212,6 +212,16 @@ impl Sessions {
         })
     }
 
+    /// True when a window other than `label` has the project of this `meta.id` open.
+    pub fn project_open_elsewhere(&self, project_id: &str, label: &str) -> bool {
+        let slots: Vec<_> = self.map().iter().filter(|(l, _)| l.as_str() != label).map(|(_, s)| s.clone()).collect();
+        slots.iter().any(|slot| {
+            let session = slot.lock().unwrap_or_else(PoisonError::into_inner);
+            matches!(&*session, Session::Project { .. })
+                && meta_get(session.conn(), "id").ok().flatten().as_deref() == Some(project_id)
+        })
+    }
+
     fn map(&self) -> MutexGuard<'_, Map> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }

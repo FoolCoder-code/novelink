@@ -53,7 +53,7 @@ function input(wrapper: ReturnType<typeof mount>, id: string) {
 }
 
 describe('MetadataSettingsView', () => {
-  it('shows the project shell with both sub-nav items and the metadata header', async () => {
+  it('shows the project shell with every sub-nav item and the metadata header', async () => {
     const wrapper = await mountView()
     expect(wrapper.find('h1').text()).toBe('專案設定 · 中繼資料 Project settings · Metadata')
     expect(wrapper.find('.nl-settings-layout__nav-title').text()).toBe('專案設定 Project')
@@ -62,8 +62,11 @@ describe('MetadataSettingsView', () => {
       '/settings/project/general',
       '/settings/project/metadata',
       '/settings/project/calendar',
+      '/settings/project/location',
+      '/settings/project/export',
+      '/settings/project/danger',
     ])
-    expect(links.map((link) => link.text())).toEqual(['一般 General', '中繼資料 Metadata', '曆法 Calendar'])
+    expect(links.map((link) => link.text())).toEqual(['一般 General', '中繼資料 Metadata', '曆法 Calendar', '群組與位置 Group and location', '別名與匯出 Aliases and export', '危險區 Danger zone'])
   })
 
   it('loads the stored fields and keeps Revert and Save disabled while clean', async () => {

@@ -7,6 +7,7 @@ import ViewBar from '@/components/db/ViewBar.vue'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
 import { useLabel } from '@/i18n/label'
 import { stampsOf } from '@/snapshots/stamp'
+import { useDateFormatStore } from '@/stores/dateFormat'
 import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
@@ -36,7 +37,8 @@ const rows = computed(() => {
 })
 
 /** Named as snapshots are: `12-23 00:12`, with the seconds where two share a minute. */
-const stamps = computed(() => stampsOf((state.value?.backups ?? []).map((b) => ({ id: b.name, createdAt: b.createdMs }))))
+const dates = useDateFormatStore()
+const stamps = computed(() => stampsOf((state.value?.backups ?? []).map((b) => ({ id: b.name, createdAt: b.createdMs })), dates.format))
 function stampOf(file: BackupFile): string {
   return stamps.value.get(file.name) ?? ''
 }

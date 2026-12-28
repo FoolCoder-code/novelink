@@ -11,6 +11,9 @@ import { useSnapshotSettingsStore } from '@/stores/snapshotSettings'
 import { useToastStore } from '@/stores/toast'
 import { encodeBody } from '@/utils/manuscriptText'
 import SceneEditor from './SceneEditor.vue'
+import { PROJECT_META_EMPTY, getProjectMeta } from '@/api/projectMeta'
+import { setSpellChecking } from '@/api/editor'
+import { useEditorDefaultsStore } from '@/stores/editorDefaults'
 
 vi.mock('@/api/manuscript')
 vi.mock('@/api/mention', () => ({
@@ -19,6 +22,11 @@ vi.mock('@/api/mention', () => ({
   convertLiteralMentions: vi.fn(async (texts: string[]) => texts),
 }))
 vi.mock('@/api/registry')
+vi.mock('@/api/editor', () => ({ setSpellChecking: vi.fn(async () => undefined) }))
+vi.mock('@/api/projectMeta', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/projectMeta')>()
+  return { ...actual, getProjectMeta: vi.fn(async () => ({ ...actual.PROJECT_META_EMPTY, subjects: [] })) }
+})
 vi.mock('@/api/timeline', () => ({ listDerivedAliases: vi.fn(async () => []) }))
 vi.mock('@/api/summary', () => ({ listEntrySummaries: vi.fn(async () => []) }))
 vi.mock('@tauri-apps/api/window', () => ({
@@ -118,6 +126,21 @@ describe('SceneEditor load', () => {
     expect(textarea().element.value).toBe('雨從黃昏')
     expect(textarea().attributes('aria-label')).toBe('場景內容 Scene text')
     expect(wrapper!.find('.mt-field').classes()).not.toContain('is-readonly')
+  })
+
+  it('checks spelling as the editor setting says, in the chosen language or the project writing language', async () => {
+    vi.mocked(getProjectMeta).mockResolvedValue({ ...PROJECT_META_EMPTY, subjects: [], language: 'zh-TW' })
+    await mountEditor('s1')
+    expect(textarea().attributes('spellcheck')).toBe('true')
+    expect(textarea().attributes('lang')).toBe('zh-TW')
+    const editor = useEditorDefaultsStore()
+    editor.spellLanguage = 'en-US'
+    editor.spellcheck = false
+    await flushPromises()
+    expect(textarea().attributes('spellcheck')).toBe('false')
+    expect(textarea().attributes('lang')).toBe('en-US')
+    expect(vi.mocked(setSpellChecking).mock.calls).toContainEqual([true, 'zh-TW'])
+    expect(vi.mocked(setSpellChecking).mock.lastCall).toEqual([false, 'en-US'])
   })
 
   it('reads an empty body for a scene without content', async () => {

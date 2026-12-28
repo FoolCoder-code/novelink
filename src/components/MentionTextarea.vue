@@ -44,6 +44,8 @@ const props = defineProps<{
   variant?: 'field' | 'prose'
   /** Dims every paragraph but the caret's while editing. Used by focus mode. */
   focusParagraph?: boolean
+  /** Spell checking for the field; without it the field keeps the platform's default. */
+  spell?: { check: boolean; lang?: string }
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const label = useLabel()
@@ -463,6 +465,8 @@ onBeforeUnmount(() => {
       :readonly="disabled || !editing"
       :aria-disabled="disabled ? 'true' : undefined"
       :aria-invalid="invalid ? 'true' : undefined"
+      :spellcheck="spell?.check"
+      :lang="spell?.lang"
       @input="onInput"
       @keydown="onKeydown"
       @scroll="syncScroll"
@@ -565,6 +569,11 @@ onBeforeUnmount(() => {
   line-height: var(--editor-line-height, 30px);
 }
 .mt-field.is-prose.is-readonly .mt-mirror { color: var(--ink-disabled); }
+/* A textarea is one block, so only `each-line` indents every paragraph. WebKitGTK 2.54 and Chromium 156 have it; an older web view shows no indent rather than a caret that misses the text. */
+@supports (text-indent: 1em each-line) {
+  .mt-field.is-prose .nl-input.nl-textarea,
+  .mt-field.is-prose .mt-mirror { text-indent: var(--editor-indent, 0px) each-line; }
+}
 
 /* Focus dimming: the textarea text goes transparent, and the mirror beneath it shows the literal text. */
 .mt-field.is-dimming .nl-input.nl-textarea { color: transparent; }
