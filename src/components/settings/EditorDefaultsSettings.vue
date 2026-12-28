@@ -60,8 +60,8 @@ function toggleSpellcheck() {
 <template>
   <SettingsCard
     heading-id="settings-editor-defaults"
-    :title="label('編輯器預設', 'Editor defaults')"
-    :info="label('新專案的預設值，可在專案內覆寫', 'Defaults for new projects. Each project can override them')"
+    :title="label('編輯區', 'Editor')"
+    :info="label('寫作頁與專注模式的編輯區，所有專案共用', 'The editor of the writing page and focus mode, for every project')"
     not-active
   >
     <div class="nl-editor-defaults__field" :class="{ 'nl-field--error': lineHeightInvalid }">

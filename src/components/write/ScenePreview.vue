@@ -195,6 +195,7 @@ onMounted(() => load(props.sceneId))
 .nl-preview__line {
   min-height: 30px;
   margin: 0;
+  text-indent: var(--editor-indent, 0px);
 }
 
 .nl-preview__mention {

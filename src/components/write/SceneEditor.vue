@@ -20,6 +20,8 @@ import {
   type ResolvedMap,
 } from '@/mention/anchors'
 import { convertStored, resolveRefs } from '@/mention/convert'
+import { useEditorDefaultsStore } from '@/stores/editorDefaults'
+import { useProjectMetadataStore } from '@/stores/projectMetadata'
 import { useSettingsStore } from '@/stores/settings'
 import { useSnapshotSettingsStore } from '@/stores/snapshotSettings'
 import { useToastStore } from '@/stores/toast'
@@ -36,6 +38,13 @@ const label = useLabel()
 const toast = useToastStore()
 const snapshots = useSnapshotSettingsStore()
 const settings = useSettingsStore()
+const editor = useEditorDefaultsStore()
+const metadata = useProjectMetadataStore()
+/** `follow` takes the project's writing language from its metadata; none there leaves the field's language unset. */
+const spell = computed(() => ({
+  check: editor.spellcheck,
+  lang: (editor.spellLanguage === 'follow' ? metadata.saved.language : editor.spellLanguage) || undefined,
+}))
 const loadedId = ref<string | null>(null)
 /** Stored text: the body with mention tokens. The field shows its literal or rendered form. */
 const stored = ref('')
@@ -214,7 +223,11 @@ watch(
   },
 )
 
-onMounted(() => load(props.sceneId))
+onMounted(() => {
+  void load(props.sceneId)
+  // Without the writing language the field still works; the language is only a hint.
+  if (editor.spellLanguage === 'follow') metadata.load().catch(() => {})
+})
 
 onBeforeUnmount(flush)
 
@@ -236,6 +249,7 @@ defineExpose({ settle, save })
         :aria-label="label('場景內容', 'Scene text')"
         :disabled="loadedId === null"
         :focus-paragraph="props.mode === 'focus'"
+        :spell="spell"
         @update:model-value="onFieldUpdate"
       />
       <PageResizer v-if="props.mode !== 'focus'" />
