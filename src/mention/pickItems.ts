@@ -1,15 +1,17 @@
 import { compareNames, nameFinder } from '@/utils/names'
 import type { EntrySummary } from '@/api/summary'
 import type { DerivedAlias } from '@/api/timeline'
-import type { MentionRef } from './anchors'
+import type { Slot } from '@/api/world'
+import { refKey, type MentionRef, type ResolvedMap } from './anchors'
 import { toHalfWidth } from '@/db/mention'
 import { literalOf } from './literal'
 
-/** The stage that follows a picked item. Keys come after the source entry; values come after a key. */
+/** The stage that follows a picked item. Keys and slots come after the source entry; values come after a key. */
 export type Next =
   | { stage: 'entries' }
   | { stage: 'keys'; handle: string; ref: MentionRef }
   | { stage: 'values'; handle: string; key: string }
+  | { stage: 'slots'; handle: string }
 
 export interface PickItem {
   key: string
@@ -19,8 +21,10 @@ export interface PickItem {
   text: string
   /** Choosing the item finishes the mention as an anchor on this reference. */
   ref?: MentionRef
-  /** What follows: at once without a `ref`, else only when a colon asks for it. */
+  /** What follows: at once without a `ref`, else only when a colon or a dot asks for it. */
   next?: Next
+  /** Shown once in the status bar when the item is picked. */
+  notice?: string
 }
 
 /** A relation that names its source entry: `{{source:kind:holder:idx}}`, held as an alias by `holder`. */
@@ -134,4 +138,27 @@ export function valueItems(
   // With names of its own, a relation offers them and not the shared alias (author, 2026-12-23).
   const named = shownValues(alias).some((v) => v.text.trim())
   return named ? [...values, kind] : [address, kind]
+}
+
+/**
+ * After the entry and a dot: its fields whose name holds the query, each with the value a link would show. A field whose
+ * kind links cannot show yet still links, and says so when picked.
+ */
+export function slotItems(
+  entry: { id: string; handle: string },
+  slots: readonly Pick<Slot, 'id' | 'name'>[],
+  resolved: ResolvedMap,
+  query: string,
+  words: { empty: string; unsupported: string; notice: string },
+): PickItem[] {
+  const found = nameFinder(query)
+  return slots
+    .filter((slot) => found(slot.name))
+    .map((slot): PickItem => {
+      const ref = { entryId: entry.id, slotId: slot.id }
+      const r = resolved[refKey(ref)]
+      const item = { key: slot.id, label: slot.name, text: `{{${entry.handle}.${slot.name}}}`, ref }
+      if (r?.status !== 'ok') return { ...item, detail: words.unsupported, notice: words.notice }
+      return { ...item, detail: r.empty ? words.empty : r.displayText }
+    })
 }
