@@ -106,6 +106,7 @@ beforeEach(() => {
       typeId: 't',
       entryId: ref.entryId,
       literal: null,
+      slot: null,
     })),
   )
 })

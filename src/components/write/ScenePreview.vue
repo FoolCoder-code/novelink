@@ -18,6 +18,8 @@ interface Segment {
   anchor: number | null
   /** A broken mention or a broken literal. */
   missing: boolean
+  /** An empty field, shown by its name. */
+  empty?: boolean
 }
 
 interface OpenMention {
@@ -42,6 +44,7 @@ const placeholders = computed<Placeholders>(() => ({
   entryMissing: label('〔已刪除條目〕', '〔Entry removed〕'),
   aliasMissing: label('〔已刪除別名〕', '〔Alias removed〕'),
   relationMissing: label('〔已刪除關係〕', '〔Relation removed〕'),
+  slotMissing: label('〔已刪除欄位〕', '〔Field removed〕'),
 }))
 const model = computed<AnchoredText>(() => fromStored(stored.value, byKey.value, placeholders.value))
 
@@ -63,17 +66,17 @@ function splitLines(text: AnchoredText, broken: ReadonlySet<string>): Segment[][
     span.text.split('\n').forEach((piece, i) => {
       if (i > 0) lines.push([])
       if (piece !== '') {
-        lines[lines.length - 1]!.push({ text: piece, anchor: span.anchor ? index : null, missing: span.missing })
+        lines[lines.length - 1]!.push({ text: piece, anchor: span.anchor ? index : null, missing: span.missing, empty: span.empty })
       }
     })
   }
   return lines
 }
 
-/** A mention opens only when it resolved to an entry. Broken and pending mentions have nothing to open. */
+/** A mention opens only when it resolved to an entry. Broken and pending mentions, and slot links, have nothing to open. */
 function isOpenable(index: number): boolean {
   const anchor = model.value.anchors[index]
-  return !!anchor && !anchor.missing && byKey.value[refKey(anchor.ref)] !== undefined
+  return !!anchor && !anchor.missing && anchor.ref.slotId === undefined && byKey.value[refKey(anchor.ref)] !== undefined
 }
 
 /** Read-only card: the entry and its relation aliases, with the one this mention uses marked. Nothing is changed. */
@@ -157,7 +160,7 @@ onMounted(() => load(props.sceneId))
           <span
             v-else-if="segment.missing || segment.anchor !== null"
             class="mt-token"
-            :class="{ 'is-missing': segment.missing }"
+            :class="{ 'is-missing': segment.missing, 'is-empty': segment.empty }"
           >{{ segment.text }}</span>
           <template v-else>{{ segment.text }}</template>
         </template>

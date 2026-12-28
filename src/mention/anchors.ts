@@ -14,15 +14,19 @@ export interface MentionRef {
   aliasValueId?: string
   /** A part of a relation the entry holds. Never together with an alias value. */
   relation?: RelationRef
+  /** One of the entry's fields, whose value the mention shows. Never together with the other two. */
+  slotId?: string
 }
 
 export interface ResolvedMention {
-  status: 'ok' | 'entryMissing' | 'aliasMissing' | 'relationMissing'
+  status: 'ok' | 'entryMissing' | 'aliasMissing' | 'relationMissing' | 'slotMissing'
   displayText: string
   handle: string
   name: string
   typeId: string
   entryId: string
+  /** A field with no value: `displayText` is the field's name. */
+  empty?: boolean
 }
 
 /** Keyed by {@link refKey}. A key that is absent means not resolved yet. */
@@ -34,6 +38,8 @@ export interface Anchor {
   ref: MentionRef
   /** The reference is gone. The text is a placeholder or the last known name. */
   missing: boolean
+  /** A field with no value. The text is the field's name. */
+  empty?: boolean
 }
 
 export interface AnchoredText {
@@ -46,6 +52,9 @@ export interface Placeholders {
   entryMissing: string
   aliasMissing: string
   relationMissing: string
+  slotMissing: string
+  /** Shown in place of a field's name: for an empty field, or one whose kind links do not show. Unset shows the name. */
+  emptySlot?: string
 }
 
 export const DEFAULT_PLACEHOLDERS: Placeholders = {
@@ -53,6 +62,7 @@ export const DEFAULT_PLACEHOLDERS: Placeholders = {
   entryMissing: '〔已刪除條目〕',
   aliasMissing: '〔已刪除別名〕',
   relationMissing: '〔已刪除關係〕',
+  slotMissing: '〔已刪除欄位〕',
 }
 
 export interface Edit {
@@ -68,17 +78,20 @@ const TOKEN = /([^]*)|[]/g
 const ENTRY_BODY = /^e:([^:]+)$/
 const ALIAS_BODY = /^a:([^:]+):([^:]+)$/
 const RELATION_BODY = /^([nk]):([^:]+):([^:]+)$/
+const SLOT_BODY = /^s:([^:]+):([^:]+)$/
 
 function isId(s: string): boolean {
   return s.length > 0 && !/[:]/.test(s)
 }
 
-/** Canonical token body: `e:<entryId>`, `a:<entryId>:<aliasValueId>`, or `n:` or `k:<entryId>:<relationId>`. */
+/** Canonical token body: `e:<entryId>`, `a:<entryId>:<aliasValueId>`, `n:` or `k:<entryId>:<relationId>`, or `s:<entryId>:<slotId>`. */
 export function refKey(ref: MentionRef): string {
-  const { entryId, aliasValueId, relation } = ref
-  if (!isId(entryId) || (aliasValueId !== undefined && !isId(aliasValueId)) || (relation && !isId(relation.id))) {
+  const { entryId, aliasValueId, relation, slotId } = ref
+  const ids = [entryId, aliasValueId, relation?.id, slotId].filter((id): id is string => id !== undefined)
+  if (ids.some((id) => !isId(id))) {
     throw new RangeError('mention ids must be non-empty and free of colons and private-use characters')
   }
+  if (slotId !== undefined) return `s:${entryId}:${slotId}`
   if (relation) return `${relation.part === 'target' ? 'n' : 'k'}:${entryId}:${relation.id}`
   return aliasValueId === undefined ? `e:${entryId}` : `a:${entryId}:${aliasValueId}`
 }
@@ -90,6 +103,8 @@ function parseBody(body: string): MentionRef | null {
   if (alias) return { entryId: alias[1], aliasValueId: alias[2] }
   const relation = RELATION_BODY.exec(body)
   if (relation) return { entryId: relation[2], relation: { id: relation[3], part: relation[1] === 'n' ? 'target' : 'kind' } }
+  const slot = SLOT_BODY.exec(body)
+  if (slot) return { entryId: slot[1], slotId: slot[2] }
   return null
 }
 
@@ -115,6 +130,8 @@ function shownText(r: ResolvedMention, p: Placeholders): string {
   if (r.status === 'entryMissing') return r.displayText || p.entryMissing
   if (r.status === 'aliasMissing') return r.displayText || p.aliasMissing
   if (r.status === 'relationMissing') return r.displayText || p.relationMissing
+  if (r.status === 'slotMissing') return r.displayText ? (p.emptySlot ?? r.displayText) : p.slotMissing
+  if (r.empty) return p.emptySlot ?? r.displayText
   return r.displayText || r.name || p.pending
 }
 
@@ -142,7 +159,8 @@ export function fromStored(
     }
     const r: ResolvedMention | undefined = resolved[refKey(ref)]
     const text = r ? shownText(r, placeholders) : placeholders.pending
-    anchors.push({ start: display.length, length: text.length, ref, missing: r !== undefined && r.status !== 'ok' })
+    const missing = r !== undefined && r.status !== 'ok'
+    anchors.push({ start: display.length, length: text.length, ref, missing, ...(r?.empty && !missing && { empty: true }) })
     display += text
   }
   display += stripStray(stored.slice(cursor))
@@ -281,7 +299,7 @@ export function anchorAt(model: AnchoredText, offset: number): number {
 }
 
 /** Unresolved and removed mentions count as no text, so a placeholder never adds words. */
-export const COUNT_PLACEHOLDERS: Placeholders = { pending: '', entryMissing: '', aliasMissing: '', relationMissing: '' }
+export const COUNT_PLACEHOLDERS: Placeholders = { pending: '', entryMissing: '', aliasMissing: '', relationMissing: '', slotMissing: '', emptySlot: '' }
 
 /** Text a word counter should see: each mention counts as its displayed text. */
 export function countableText(

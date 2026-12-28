@@ -14,6 +14,8 @@ interface Chip {
   name: string
   handle: string
   broken: boolean
+  /** An empty field, shown by its name. */
+  empty: boolean
 }
 
 /** One chip per distinct mention, in order of first appearance. */
@@ -27,6 +29,7 @@ const chips = computed<Chip[]>(() =>
       name: found ? found.displayText || found.name : label('解析中', 'Resolving'),
       handle: found?.handle ?? '',
       broken,
+      empty: !!found?.empty && !broken,
     }
   }),
 )
@@ -34,7 +37,7 @@ const chips = computed<Chip[]>(() =>
 
 <template>
   <ul v-if="chips.length" class="mt-chips" :aria-label="label('提及', 'Mentions')">
-    <li v-for="chip in chips" :key="chip.key" class="mt-chip" :class="{ 'is-broken': chip.broken }">
+    <li v-for="chip in chips" :key="chip.key" class="mt-chip" :class="{ 'is-broken': chip.broken, 'is-empty': chip.empty }">
       <span v-if="chip.handle" class="mt-chip__raw">@{{ chip.handle }}</span>
       <span class="mt-chip__name">{{ chip.broken ? label('無法解析', 'Unresolved') : chip.name }}</span>
     </li>
@@ -57,6 +60,7 @@ const chips = computed<Chip[]>(() =>
   line-height: 18px;
 }
 .mt-chip__raw { font-family: var(--font-mono); font-size: 11px; }
+.mt-chip.is-empty .mt-chip__name { color: var(--ink-muted); }
 .mt-chip.is-broken {
   background: transparent;
   color: var(--danger);

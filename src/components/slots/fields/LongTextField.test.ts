@@ -60,7 +60,7 @@ describe('LongTextField', () => {
   it('shows mention chips below the text when disabled', async () => {
     const { resolveMentionIds } = await import('@/api/mention')
     vi.mocked(resolveMentionIds).mockResolvedValueOnce([
-      { status: 'ok', displayText: '林默', handle: 'hero', name: '林默', typeId: 't', entryId: 'e1', literal: null },
+      { status: 'ok', displayText: '林默', handle: 'hero', name: '林默', typeId: 't', entryId: 'e1', literal: null, slot: null },
     ])
     const wrapper = mountField({ modelValue: '見 \uE000e:e1\uE001', disabled: true })
     await vi.waitFor(() => expect(wrapper.find('.mt-chip__name').text()).toBe('林默'))
@@ -69,7 +69,7 @@ describe('LongTextField', () => {
   it('shows no mention chips for an editable field', async () => {
     const { resolveMentionIds } = await import('@/api/mention')
     vi.mocked(resolveMentionIds).mockImplementation(async (refs) =>
-      refs.map(() => ({ status: 'ok', displayText: '林默', handle: 'hero', name: '林默', typeId: 't', entryId: 'e1', literal: null })),
+      refs.map(() => ({ status: 'ok', displayText: '林默', handle: 'hero', name: '林默', typeId: 't', entryId: 'e1', literal: null, slot: null })),
     )
     const wrapper = mountField({ modelValue: '見 \uE000e:e1\uE001' })
     await vi.waitFor(() => expect(wrapper.find('.mt-token').text()).toBe('林默'), { timeout: 3000 })

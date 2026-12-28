@@ -163,17 +163,27 @@ function relationEnds(world: SampleWorld, entryId: string): RelationEnds[] {
 function resolveMention(world: SampleWorld, text: string): Resolution {
   const match = /^(?:@|\{\{)([^:}]+)/.exec(text.trim())
   if (!match) return { status: 'unresolved', reason: { code: 'unknownHandle' } }
-  const token = match[1]!
+  const [token, slotName] = text.trim().startsWith('{{') ? match[1]!.split(/[.．](.*)/u) : [match[1]!]
   const entry = world.entries.find((candidate) => candidate.handle === token || candidate.name === token)
   if (!entry) return { status: 'unresolved', reason: { code: 'unknownHandle' } }
-  return { status: 'resolved', entryId: entry.id, display: entry.name, kind: { type: 'name' } }
+  if (slotName === undefined) return { status: 'resolved', entryId: entry.id, display: entry.name, kind: { type: 'name' } }
+  const slot = (world.slotsByType[entry.typeId] ?? []).find((candidate) => candidate.name === slotName)
+  if (!slot) return { status: 'unresolved', reason: { code: 'unknownSlot' } }
+  return { status: 'resolved', entryId: entry.id, display: slot.name, kind: { type: 'slot', slotId: slot.id } }
 }
 
 /** `entryId` is the holder for an alias ref, as in the `a:<holder>:<value>` token. */
 function resolveId(world: SampleWorld, ref: IdRef): IdResolution {
   const entry = world.entries.find((candidate) => candidate.id === ref.entryId)
-  const base = { entryId: ref.entryId, handle: entry?.handle ?? null, name: entry?.name ?? null, typeId: entry?.typeId ?? null, literal: null }
+  const base = { entryId: ref.entryId, handle: entry?.handle ?? null, name: entry?.name ?? null, typeId: entry?.typeId ?? null, literal: null, slot: null }
   if (!entry) return { ...base, status: 'entryMissing', displayText: null }
+  if (ref.slotId !== undefined) {
+    const slot = (world.slotsByType[entry.typeId] ?? []).find((candidate) => candidate.id === ref.slotId)
+    if (!slot) return { ...base, status: 'slotMissing', displayText: null }
+    const valueJson = valuesOf(world, entry.id).find((value) => value.slotId === slot.id)?.valueJson ?? null
+    const field = { name: slot.name, kind: slot.kind, optionsJson: slot.optionsJson, valueJson }
+    return { ...base, status: 'ok', displayText: null, literal: `{{${entry.handle}.${slot.name}}}`, slot: field }
+  }
   if (ref.relation) {
     const held = (world.derivedAliases[entry.id] ?? []).find((alias) => alias.relationId === ref.relation!.id)
     if (!held) return { ...base, status: 'relationMissing', displayText: ref.relation.part === 'target' ? entry.name : null }

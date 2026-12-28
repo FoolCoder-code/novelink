@@ -64,10 +64,10 @@ function resolveIds(refs: { entryId: string; aliasValueId?: string; slotId?: str
     }
     if (ref.aliasValueId) {
       const text = VALUES[ref.aliasValueId]
-      if (!text) return { status: 'aliasMissing', displayText: null, handle: null, name: null, typeId: null, entryId: ref.entryId, literal: null }
-      return { status: 'ok', displayText: text, handle: entry.handle, name: entry.name, typeId: 't', entryId: ref.entryId, literal: null }
+      if (!text) return { status: 'aliasMissing', displayText: null, handle: null, name: null, typeId: null, entryId: ref.entryId, literal: null, slot: null }
+      return { status: 'ok', displayText: text, handle: entry.handle, name: entry.name, typeId: 't', entryId: ref.entryId, literal: null, slot: null }
     }
-    return { status: 'ok', displayText: entry.name, handle: entry.handle, name: entry.name, typeId: 't', entryId: ref.entryId, literal: null }
+    return { status: 'ok', displayText: entry.name, handle: entry.handle, name: entry.name, typeId: 't', entryId: ref.entryId, literal: null, slot: null }
   })
 }
 

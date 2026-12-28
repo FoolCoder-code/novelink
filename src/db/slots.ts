@@ -1,5 +1,6 @@
 import type { SlotKind } from '@/api/world'
 import type { EventDate, Precision } from '@/api/timeline'
+import type { Ruleset } from '@/db/calendar'
 import { labelNow } from '@/i18n/label'
 import { formatDate } from '@/timeline/date'
 
@@ -401,6 +402,14 @@ function cleanDateRange(raw: unknown): DateRangeValue {
   const value: DateRangeValue = { start, end: start ? cleanEventDate(record.end) : null, precision }
   if (typeof record.rulesetId === 'string') value.rulesetId = record.rulesetId
   return value
+}
+
+/** A DATE value as its field shows it: the year, the month named by the ruleset, and the day. */
+export function dateSummary(value: DateValue, ruleset: Ruleset | undefined, label: (zh: string, en: string) => string = labelNow): string {
+  const parts = [`Y${value.year}`]
+  if (value.month !== null) parts.push(ruleset?.months[value.month - 1]?.name ?? String(value.month))
+  if (value.day !== null) parts.push(label(`${value.day}日`, `Day ${value.day}`))
+  return parts.join(' · ')
 }
 
 /** `start – end`, each end shown to the precision. Empty when there is no start. */

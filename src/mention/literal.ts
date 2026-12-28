@@ -22,11 +22,11 @@ export function literalOf(handle: string, alias?: LiteralAlias): string {
   return alias ? `{{${alias.other}:${alias.head}:${handle}:${alias.idx}}}` : `{{${handle}}}`
 }
 
-/** The literal of one resolved reference, with the text its rendered view shows. */
+/** The literal of one resolved reference, with the text its rendered view shows. Relation and field literals come from the backend. */
 export function literalFor(ref: MentionRef, r: IdResolution, aliases: readonly DerivedAlias[], p: Placeholders): Literal {
   const shown = r.displayText || (r.status === 'ok' ? r.name || p.pending : p[r.status])
   if (r.status !== 'ok' || !r.handle) return { text: null, shown }
-  if (ref.relation) return { text: r.literal, shown }
+  if (ref.relation || ref.slotId !== undefined) return { text: r.literal, shown }
   if (!ref.aliasValueId) return { text: literalOf(r.handle), shown }
   const id = ref.aliasValueId
   const alias = aliases.find((a) => a.valueIds.includes(id))

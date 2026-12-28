@@ -113,8 +113,8 @@ function mentionRows(text: string): MentionInput[] {
   let offset = 0
   for (const part of storedParts(text)) {
     if ('ref' in part) {
-      // The name of a relation is a word like any other: nobody appears in it.
-      if (part.ref.relation?.part !== 'kind') rows.push({ entryId: part.ref.entryId, aliasId: part.ref.aliasValueId ?? null, position: offset })
+      // The name of a relation, or a field's value, is a word like any other: nobody appears in it.
+      if (part.ref.relation?.part !== 'kind' && part.ref.slotId === undefined) rows.push({ entryId: part.ref.entryId, aliasId: part.ref.aliasValueId ?? null, position: offset })
       offset += codePoints(refKey(part.ref)) + 2
     } else {
       offset += codePoints(part.text)

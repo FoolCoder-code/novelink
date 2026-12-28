@@ -18,7 +18,7 @@ const ALIAS: DerivedAlias = {
   valueIds: ['v1', 'v2'], aliasesEnabled: true,
 }
 
-const ok = { status: 'ok', displayText: null, handle: 'hero', name: '林默', typeId: 't', entryId: 'e1', literal: null } as const
+const ok = { status: 'ok', displayText: null, handle: 'hero', name: '林默', typeId: 't', entryId: 'e1', literal: null, slot: null } as const
 
 describe('literalFor', () => {
   it('writes the handle for an entry and shows its name', () => {
