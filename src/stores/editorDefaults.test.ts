@@ -2,6 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getSetting, setSetting } from '@/api/registry'
 import { useToastStore } from '@/stores/toast'
+import { nextTick } from 'vue'
 import { useEditorDefaultsStore } from './editorDefaults'
 
 vi.mock('@/api/registry')
@@ -14,6 +15,14 @@ beforeEach(() => {
 })
 
 describe('editor defaults store', () => {
+  it('publishes the first-line indent for the editor, two characters when on', async () => {
+    const store = useEditorDefaultsStore()
+    expect(document.documentElement.style.getPropertyValue('--editor-indent')).toBe('2em')
+    store.paragraphIndent = false
+    await nextTick()
+    expect(document.documentElement.style.getPropertyValue('--editor-indent')).toBe('0px')
+  })
+
   it('starts at the design values when nothing is stored', async () => {
     const store = useEditorDefaultsStore()
     await store.load()
