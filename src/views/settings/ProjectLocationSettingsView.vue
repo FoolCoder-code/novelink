@@ -93,17 +93,20 @@ function sameNamesText(found: SameNamesFound, group: string, question: Question)
   const zh = [found.types.length ? `類型：${found.types.join('、')}` : '', found.calendars.length ? `曆法：${found.calendars.map((c) => c.name).join('、')}` : ''].filter(Boolean).join('；')
   const en = [found.types.length ? `types ${found.types.join(', ')}` : '', found.calendars.length ? `calendars ${found.calendars.map((c) => c.name).join(', ')}` : ''].filter(Boolean).join('; ')
   const calendars = found.calendars.length > 0
+  const types = found.types.length > 0
   return label(
     [
       `「${group}」也有同名的${zh}。`,
-      '合併：專案的條目改用群組的類型，形狀與顏色也用群組的。設定不同的欄位保留為專案的欄位，與群組欄位同名時名稱加上「（本專案）」。',
-      `兩份都留：專案的類型留在群組的旁邊${calendars ? '；同名的曆法不能兩份都留' : ''}。`,
-    ].join('\n'),
+      types ? '合併：專案的條目改用群組的類型，形狀與顏色也用群組的。設定不同的欄位保留為專案的欄位，與群組欄位同名時名稱加上「（本專案）」。' : '',
+      calendars ? '合併：同名的曆法併入群組的那份，事件與泳道改用它。' : '',
+      types ? `兩份都留：專案的類型留在群組的旁邊${calendars ? '；同名的曆法不能兩份都留' : ''}。` : '兩份都留：同名的曆法不能兩份都留。',
+    ].filter(Boolean).join('\n'),
     [
       `"${group}" has the same names: ${en}.`,
-      'Merge: the project’s entries take the group’s types, with the group’s shape and color. A field whose settings differ stays the project’s, with 「（本專案）」 added when a group field has its name.',
-      `Keep both: the project’s types stay beside the group’s${calendars ? '; calendars of the same name cannot both stay' : ''}.`,
-    ].join('\n'),
+      types ? 'Merge: the project’s entries take the group’s types, with the group’s shape and color. A field whose settings differ stays the project’s, with 「（本專案）」 added when a group field has its name.' : '',
+      calendars ? 'Merge: a calendar of the same name merges into the group’s, and events and lanes use it.' : '',
+      types ? `Keep both: the project’s types stay beside the group’s${calendars ? '; calendars of the same name cannot both stay' : ''}.` : 'Keep both: calendars of the same name cannot both stay.',
+    ].filter(Boolean).join('\n'),
   ) + `\n${question.text}`
 }
 
@@ -112,11 +115,16 @@ function sameNamesText(found: SameNamesFound, group: string, question: Question)
 async function askFor(question: Question, target?: { name: string; path: string }): Promise<SameNames | null> {
   if (target) {
     let found: SameNamesFound
+    busy.value = true
     try {
       found = await groupPreview(target.path)
     } catch (error) {
-      toast.pushError(error)
+      const refused = refusal(error)
+      if (refused) toast.push(refused, 'error')
+      else toast.pushError(error)
       return null
+    } finally {
+      busy.value = false
     }
     const differing = found.calendars.filter((c) => !c.sameSettings).map((c) => c.name)
     if (differing.length > 0) {
@@ -128,7 +136,7 @@ async function askFor(question: Question, target?: { name: string; path: string 
         title: question.title,
         text: sameNamesText(found, target.name, question),
         choices: [
-          { value: 'merge', label: label('合併到群組的類型', 'Merge into the group’s types') },
+          { value: 'merge', label: found.types.length > 0 ? label('合併到群組的類型', 'Merge into the group’s types') : label('合併到群組的曆法', 'Merge into the group’s calendars') },
           { value: 'keep', label: label('兩份都留', 'Keep both'), disabled: found.calendars.length > 0 },
         ],
       })

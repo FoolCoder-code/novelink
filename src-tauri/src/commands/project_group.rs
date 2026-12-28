@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 
 use crate::commands::session::{add_member, record_project};
-use crate::db::join_group::{SameNames, SameNamesFound, join_group, refuse_before_change, same_names};
+use crate::db::join_group::{SameNames, SameNamesFound, join_group, refuse_before_change, refuse_shared_rows, same_names};
 use crate::db::leave_group::leave_group;
 use crate::db::{DbError, GroupStatus, Kind, backup, meta_get, open_group, open_project, undo};
 use crate::ipc_error::IpcError;
@@ -128,7 +128,10 @@ pub fn project_open_elsewhere(window: tauri::Window, state: tauri::State<'_, Ses
 pub fn project_group_preview_impl(sessions: &Sessions, label: &str, group_folder: &str) -> Result<SameNamesFound, IpcError> {
     let (group_file, _) = target_group(group_folder)?;
     let target = open_group(&group_file)?;
-    sessions.with(label, |s| Ok(same_names(s.conn(), &target)?))
+    sessions.with(label, |s| {
+        refuse_shared_rows(s.conn(), &target)?;
+        Ok(same_names(s.conn(), &target)?)
+    })
 }
 
 /// Joins the group in `group_folder`, keeping or merging same-name types as `mode` says. Refuses before any change

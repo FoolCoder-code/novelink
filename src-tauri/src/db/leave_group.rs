@@ -164,6 +164,7 @@ fn merge_type_into(tx: &Connection, from: &str, into: &str) -> Result<()> {
         .collect::<rusqlite::Result<_>>()?;
     let types = HashMap::from([(from.to_string(), into.to_string())]);
     let mut taken = HashSet::new();
+    let mut rewrites = vec![(from.to_string(), into.to_string())];
     for (id, system_key, name, kind, options) in slots {
         let target: Option<(String, Option<String>)> = tx
             .query_row(
@@ -181,8 +182,12 @@ fn merge_type_into(tx: &Connection, from: &str, into: &str) -> Result<()> {
             Some((target, choices)) => {
                 remap_choices(tx, &id, &kind, &choices)?;
                 tx.execute("DELETE FROM main.slots WHERE id = ?1", [&id])?;
-                rewrite_everywhere(tx, &id, &target)?;
+                rewrites.push((id, target.clone()));
                 taken.insert(target);
+            }
+            // The standby type's fields that nothing uses were never shown, so they do not come along.
+            None if !in_use(tx, &id)? => {
+                tx.execute("DELETE FROM main.slots WHERE id = ?1", [&id])?;
             }
             None => {
                 let names: HashSet<String> = tx
@@ -197,25 +202,47 @@ fn merge_type_into(tx: &Connection, from: &str, into: &str) -> Result<()> {
         }
     }
     tx.execute("DELETE FROM main.entry_types WHERE id = ?1", [from])?;
-    rewrite_everywhere(tx, from, into)
+    rewrite_everywhere(tx, &rewrites)
 }
 
-/// Replaces `old` with `new` in every text cell of the project file: field links in scene text and snapshots, values,
-/// type and slot references in options and settings. Ids are UUIDs, so a plain replace touches only that id. Delete
-/// the row that `old` names first, or its own id would be replaced too.
-pub(crate) fn rewrite_everywhere(tx: &Connection, old: &str, new: &str) -> Result<()> {
-    let columns: Vec<(String, String)> = tx
-        .prepare(
-            "SELECT t.name, c.name FROM main.sqlite_master t JOIN pragma_table_info(t.name, 'main') c
-             WHERE t.type = 'table' AND t.name NOT LIKE 'sqlite_%' AND c.type = 'TEXT'",
-        )?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<rusqlite::Result<_>>()?;
-    for (table, column) in columns {
-        tx.execute(
-            &format!("UPDATE main.\"{table}\" SET \"{column}\" = replace(\"{column}\", ?1, ?2) WHERE instr(\"{column}\", ?1) > 0"),
-            params![old, new],
-        )?;
+/// Every text column of the project file, as `(table, column)`.
+fn text_columns(tx: &Connection) -> Result<Vec<(String, String)>> {
+    let mut stmt = tx.prepare(
+        "SELECT t.name, c.name FROM main.sqlite_master t JOIN pragma_table_info(t.name, 'main') c
+         WHERE t.type = 'table' AND t.name NOT LIKE 'sqlite_%' AND c.type = 'TEXT'",
+    )?;
+    let columns = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(columns.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Whether any text cell outside the slot's own row names the slot: a value, a link, an option.
+fn in_use(tx: &Connection, slot: &str) -> Result<bool> {
+    for (table, column) in text_columns(tx)? {
+        let sql = format!("SELECT EXISTS (SELECT 1 FROM main.\"{table}\" WHERE instr(\"{column}\", ?1) > 0)");
+        if table != "slots" && tx.query_row(&sql, [slot], |r| r.get::<_, bool>(0))? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Replaces each old id with its new one in every text cell of the project file, one pass per column: field links in
+/// scene text and snapshots, values, type and slot references in options and settings. Ids are UUIDs, so a plain
+/// replace touches only that id. Delete the rows that the old ids name first, or their own ids would change too.
+pub(crate) fn rewrite_everywhere(tx: &Connection, pairs: &[(String, String)]) -> Result<()> {
+    let columns = text_columns(tx)?;
+    for chunk in pairs.chunks(200) {
+        let values: Vec<&str> = chunk.iter().flat_map(|(old, new)| [old.as_str(), new.as_str()]).collect();
+        for (table, column) in &columns {
+            let mut set = format!("\"{column}\"");
+            let mut found = Vec::new();
+            for i in 0..chunk.len() {
+                set = format!("replace({set}, ?{}, ?{})", 2 * i + 1, 2 * i + 2);
+                found.push(format!("instr(\"{column}\", ?{}) > 0", 2 * i + 1));
+            }
+            let sql = format!("UPDATE main.\"{table}\" SET \"{column}\" = {set} WHERE {}", found.join(" OR "));
+            tx.execute(&sql, rusqlite::params_from_iter(&values))?;
+        }
     }
     Ok(())
 }

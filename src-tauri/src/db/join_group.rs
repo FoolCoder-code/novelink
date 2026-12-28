@@ -99,22 +99,26 @@ pub fn same_names(project: &Connection, target: &Connection) -> Result<SameNames
         schemas.push("grp");
     }
     let mut own_types = BTreeSet::new();
-    let mut own_calendars = BTreeMap::new();
+    let mut own_calendars: BTreeMap<String, Vec<CalendarSettings>> = BTreeMap::new();
     for schema in schemas {
         own_types.extend(type_names(project, schema)?);
-        own_calendars.extend(calendars(project, schema)?);
+        for (name, _, settings) in calendar_rows(project, schema)? {
+            own_calendars.entry(name).or_default().push(settings);
+        }
     }
     let types = type_names(target, "main")?.into_iter().filter(|n| own_types.contains(n)).collect::<BTreeSet<_>>();
-    let calendars = calendars(target, "main")?
+    let calendars = calendar_rows(target, "main")?
         .into_iter()
-        .filter_map(|(name, settings)| own_calendars.get(&name).map(|own| SameCalendar { same_settings: *own == settings, name }))
+        .filter_map(|(name, _, settings)| {
+            own_calendars.get(&name).map(|own| SameCalendar { same_settings: own.iter().all(|o| *o == settings), name })
+        })
         .collect();
     Ok(SameNamesFound { types: types.into_iter().collect(), calendars })
 }
 
-/// The refusals a change to the group in `target` would meet once the project left its group, checked before it
-/// leaves: shared ids, shared handles, and same-name calendars that cannot merge.
-pub fn refuse_before_change(project: &Connection, target: &Connection, mode: SameNames) -> Result<()> {
+/// The refusals a join or change to the group in `target` would meet whatever is chosen for same names: shared ids
+/// (as a project that left it holds) and shared handles. A project in a group counts its group's rows too.
+pub fn refuse_shared_rows(project: &Connection, target: &Connection) -> Result<()> {
     let mut schemas = vec!["main"];
     if group_available(project)? {
         schemas.push("grp");
@@ -140,6 +144,13 @@ pub fn refuse_before_change(project: &Connection, target: &Connection, mode: Sam
     if !handles.is_empty() {
         return Err(DbError::HandlesInUse(handles.into_iter().collect()));
     }
+    Ok(())
+}
+
+/// The refusals a change to the group in `target` would meet once the project left its group, checked before it
+/// leaves: shared rows, and same-name calendars that cannot merge.
+pub fn refuse_before_change(project: &Connection, target: &Connection, mode: SameNames) -> Result<()> {
+    refuse_shared_rows(project, target)?;
     let refused: Vec<String> = same_names(project, target)?
         .calendars
         .into_iter()
@@ -161,23 +172,19 @@ fn type_names(conn: &Connection, schema: &str) -> Result<Vec<String>> {
 /// Hours per day, minutes per hour, offset and months: what makes two calendars count the same dates.
 type CalendarSettings = (i64, i64, i64, Vec<(String, i64)>);
 
-/// The calendars of one file by name, with their id and settings.
-fn calendars(conn: &Connection, schema: &str) -> Result<BTreeMap<String, CalendarSettings>> {
-    Ok(calendar_rows(conn, schema)?.into_iter().map(|(name, (_, settings))| (name, settings)).collect())
-}
-
-fn calendar_rows(conn: &Connection, schema: &str) -> Result<BTreeMap<String, (String, CalendarSettings)>> {
+/// The calendars of one file, as name, id and settings.
+fn calendar_rows(conn: &Connection, schema: &str) -> Result<Vec<(String, String, CalendarSettings)>> {
     let heads: Vec<(String, String, i64, i64, i64)> = conn
         .prepare(&format!("SELECT id, name, hours_per_day, minutes_per_hour, offset_hours FROM {schema}.calendar_rulesets"))?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
         .collect::<rusqlite::Result<_>>()?;
-    let mut out = BTreeMap::new();
+    let mut out = Vec::new();
     for (id, name, hours, minutes, offset) in heads {
         let months: Vec<(String, i64)> = conn
             .prepare(&format!("SELECT name, days FROM {schema}.calendar_months WHERE ruleset_id = ?1 ORDER BY ordinal"))?
             .query_map([&id], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?;
-        out.insert(name, (id, (hours, minutes, offset, months)));
+        out.push((name, id, (hours, minutes, offset, months)));
     }
     Ok(out)
 }
@@ -185,23 +192,24 @@ fn calendar_rows(conn: &Connection, schema: &str) -> Result<BTreeMap<String, (St
 /// A same-name calendar merges into the group's when it counts the same; names must stay unique, so any other
 /// same-name calendar refuses the join, named.
 fn merge_calendars(tx: &Connection, mode: SameNames) -> Result<()> {
-    let group = calendar_rows(tx, "grp")?;
+    let group: HashMap<String, (String, CalendarSettings)> =
+        calendar_rows(tx, "grp")?.into_iter().map(|(name, id, settings)| (name, (id, settings))).collect();
     let (mut merges, mut refused) = (Vec::new(), Vec::new());
-    for (name, (id, settings)) in calendar_rows(tx, "main")? {
+    // Names are unique in a file, but a project that left a group may hold two calendars of one name.
+    for (name, id, settings) in calendar_rows(tx, "main")? {
         match group.get(&name) {
             Some((group_id, group_settings)) if mode == SameNames::Merge && *group_settings == settings => merges.push((id, group_id.clone())),
-            Some(_) => refused.push(name),
-            None => {}
+            Some(_) if !refused.contains(&name) => refused.push(name),
+            _ => {}
         }
     }
     if !refused.is_empty() {
         return Err(DbError::CalendarsInUse(refused));
     }
-    for (own, group_id) in merges {
-        tx.execute("DELETE FROM main.calendar_rulesets WHERE id = ?1", [&own])?;
-        rewrite_everywhere(tx, &own, &group_id)?;
+    for (own, _) in &merges {
+        tx.execute("DELETE FROM main.calendar_rulesets WHERE id = ?1", [own])?;
     }
-    Ok(())
+    rewrite_everywhere(tx, &merges)
 }
 
 /// Pairs of an own type and the group type it merges into: the event types always, and under `Merge` every own
@@ -232,9 +240,11 @@ fn type_pairs(tx: &Connection, mode: SameNames) -> Result<Vec<(String, String)>>
 /// by for when the group cannot be read.
 fn merge_types(tx: &Connection, pairs: &[(String, String)]) -> Result<()> {
     let into: HashMap<String, String> = pairs.iter().cloned().collect();
+    let mut rewrites = pairs.to_vec();
     for (own, group) in pairs {
-        merge_into_group_type(tx, own, group, &into)?;
+        merge_into_group_type(tx, own, group, &into, &mut rewrites)?;
     }
+    rewrite_everywhere(tx, &rewrites)?;
     if !pairs.is_empty() {
         ensure_event_type(tx)?;
     }
@@ -243,8 +253,8 @@ fn merge_types(tx: &Connection, pairs: &[(String, String)]) -> Result<()> {
 
 /// Own entries of `own` take the group type `group`. A field that the group type has, by system key or by name and
 /// kind, with options that keep the values' meaning, gives it its values; any other stays the project's, as a project
-/// slot with its id, renamed when a group field has its name.
-fn merge_into_group_type(tx: &Connection, own: &str, group: &str, types: &HashMap<String, String>) -> Result<()> {
+/// slot with its id, renamed when a group field has its name. The ids that go are added to `rewrites`.
+fn merge_into_group_type(tx: &Connection, own: &str, group: &str, types: &HashMap<String, String>, rewrites: &mut Vec<(String, String)>) -> Result<()> {
     let slots: Vec<(String, Option<String>, String, String, Option<String>)> = tx
         .prepare("SELECT id, system_key, name, kind, options_json FROM main.slots WHERE type_id = ?1 ORDER BY sort, id")?
         .query_map([own], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
@@ -267,7 +277,7 @@ fn merge_into_group_type(tx: &Connection, own: &str, group: &str, types: &HashMa
             Some((target, choices)) => {
                 remap_choices(tx, &id, &kind, &choices)?;
                 tx.execute("DELETE FROM main.slots WHERE id = ?1", [&id])?;
-                rewrite_everywhere(tx, &id, &target)?;
+                rewrites.push((id, target.clone()));
                 taken.insert(target);
             }
             None => {
@@ -284,7 +294,7 @@ fn merge_into_group_type(tx: &Connection, own: &str, group: &str, types: &HashMa
         }
     }
     tx.execute("DELETE FROM main.entry_types WHERE id = ?1", [own])?;
-    rewrite_everywhere(tx, own, group)
+    Ok(())
 }
 
 /// Options without the display width, which does not touch the values.
@@ -299,7 +309,8 @@ fn options_of(json: Option<&str>) -> serde_json::Map<String, Value> {
 pub(crate) fn fits(kind: &str, own: Option<&str>, group: Option<&str>, types: &HashMap<String, String>) -> Option<HashMap<String, String>> {
     let (own, group) = (options_of(own), options_of(group));
     let text = |m: &serde_json::Map<String, Value>, key: &str| m.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
-    let same = |key: &str| own.get(key) == group.get(key);
+    // An absent switch reads as off, as the editor reads it.
+    let same = |key: &str| own.get(key).and_then(Value::as_bool).unwrap_or(false) == group.get(key).and_then(Value::as_bool).unwrap_or(false);
     let none = HashMap::new;
     match kind {
         "TEXT" | "LONG_TEXT" | "TAGS" | "DATE_RANGE" => Some(none()),
@@ -324,6 +335,7 @@ pub(crate) fn fits(kind: &str, own: Option<&str>, group: Option<&str>, types: &H
                 .map(|(id, label)| group_choices.iter().find(|(_, l)| *l == label).map(|(gid, _)| (id, gid.clone())))
                 .collect()
         }
+        "IMAGE" => same("multiple").then(none),
         _ => (own == group).then(none),
     }
 }
@@ -341,7 +353,10 @@ pub(crate) fn remap_choices(tx: &Connection, slot: &str, kind: &str, choices: &H
     for (entry, json) in rows {
         let value: Value = serde_json::from_str(&json).map_err(|e| DbError::Invalid(format!("value_json: {e}")))?;
         let mapped = match &value {
-            Value::Array(ids) => Value::Array(ids.iter().filter_map(map).collect()),
+            Value::Array(ids) => {
+                let mut seen = HashSet::new();
+                Value::Array(ids.iter().filter_map(map).filter(|id| seen.insert(id.to_string())).collect())
+            }
             single => map(single).unwrap_or(Value::Null),
         };
         tx.execute(
