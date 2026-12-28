@@ -158,7 +158,7 @@ pub fn meta_set(conn: &Connection, key: &str, value: &str) -> Result<()> {
 
 /// Attaches the group read-only. Keeps it only when its `meta.id` matches `group_id`.
 /// The `file:` URI escapes `%` first, then `?` and `#`.
-fn attach_group(conn: &Connection, path: &Path, group_id: &str) -> GroupStatus {
+pub(crate) fn attach_group(conn: &Connection, path: &Path, group_id: &str) -> GroupStatus {
     let Some(uri) = group_uri(path) else {
         return GroupStatus::Unavailable;
     };

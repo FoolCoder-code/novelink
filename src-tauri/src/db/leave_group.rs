@@ -284,4 +284,4 @@ fn renumber_all(tx: &Connection) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

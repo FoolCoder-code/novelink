@@ -273,7 +273,7 @@ fn differences(a: &Value, b: &Value, path: &str, out: &mut Vec<String>) {
 }
 
 /// Every row of every table of the main file, by table.
-fn dump(conn: &Connection) -> BTreeMap<String, Vec<String>> {
+pub(crate) fn dump(conn: &Connection) -> BTreeMap<String, Vec<String>> {
     let tables: Vec<String> = conn
         .prepare("SELECT name FROM main.sqlite_master WHERE type = 'table' ORDER BY name")
         .unwrap()
