@@ -6,7 +6,6 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use super::effective_entries::group_available;
 use super::entry_move::{IN_PROGRESS, NO_GROUP, RELATION_COLLIDES};
-use super::handle::HANDLE_IN_USE;
 use super::open::{DbError, Result};
 use super::relation_overlay::GROUP_RELATION_VIEW;
 use super::tx::begin_write;
@@ -94,8 +93,7 @@ pub(crate) fn refuse_shared_handles(tx: &Connection) -> Result<()> {
     if handles.is_empty() {
         return Ok(());
     }
-    let named: Vec<String> = handles.iter().map(|h| format!("@{h}")).collect();
-    Err(DbError::Invalid(format!("{HANDLE_IN_USE}: {}", named.join("、"))))
+    Err(DbError::HandlesInUse(handles))
 }
 
 /// The group's types with their slots, the slot overrides applied, then the project's slots on them.

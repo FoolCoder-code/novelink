@@ -48,6 +48,8 @@ pub enum DbError {
     PathExists,
     NotFound(String),
     Invalid(String),
+    /// Own entries whose handles the group's entries have too, so the project cannot join or leave it.
+    HandlesInUse(Vec<String>),
 }
 
 impl fmt::Display for DbError {
@@ -66,6 +68,7 @@ impl fmt::Display for DbError {
             DbError::PathExists => write!(f, "file already exists"),
             DbError::NotFound(what) => write!(f, "not found: {what}"),
             DbError::Invalid(why) => write!(f, "invalid: {why}"),
+            DbError::HandlesInUse(handles) => write!(f, "handles in use: {}", handles.join(", ")),
         }
     }
 }

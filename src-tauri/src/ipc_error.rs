@@ -29,6 +29,10 @@ impl IpcError {
 
 impl From<DbError> for IpcError {
     fn from(e: DbError) -> Self {
+        if let DbError::HandlesInUse(handles) = &e {
+            let named: Vec<String> = handles.iter().map(|h| format!("@{h}")).collect();
+            return Self::logged("handleClash", named.join("、"));
+        }
         let code = match e {
             DbError::NotFound(_) => "notFound",
             DbError::Invalid(_) => "invalid",
@@ -36,6 +40,7 @@ impl From<DbError> for IpcError {
             DbError::PathExists => "pathExists",
             DbError::WrongKind { .. } => "wrongKind",
             DbError::Sqlite(_) => "sqlite",
+            DbError::HandlesInUse(_) => "handleClash",
         };
         Self::logged(code, e.to_string())
     }
