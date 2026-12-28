@@ -6,13 +6,16 @@ import { resolveMention } from '@/api/mention'
 import { listEntrySummaries, type EntrySummary } from '@/api/summary'
 import { resolveMentionIds } from '@/api/mention'
 import { listDerivedAliases, listRelationEnds, type DerivedAlias } from '@/api/timeline'
+import { listSlots, type Slot } from '@/api/world'
+import { useToastStore } from '@/stores/toast'
 import { useMentionPicker, type LineBox } from './useMentionPicker'
 
 vi.mock('@/api/mention', () => ({ resolveMention: vi.fn(), resolveMentionIds: vi.fn() }))
 vi.mock('@/api/timeline', () => ({ listDerivedAliases: vi.fn(), listRelationEnds: vi.fn() }))
 vi.mock('@/api/summary', () => ({ listEntrySummaries: vi.fn() }))
+vi.mock('@/api/world', () => ({ listSlots: vi.fn() }))
 
-const summary = (id: string, name: string, handle: string) => ({ id, name, handle }) as EntrySummary
+const summary = (id: string, name: string, handle: string) => ({ id, name, handle, typeId: 't1' }) as EntrySummary
 
 function setup() {
   const host = {
@@ -259,5 +262,50 @@ describe('useMentionPicker placement', () => {
     host.field.value!.getBoundingClientRect = () => ({ left: 100, top: 50, bottom: 90 }) as DOMRect
     picker.placePicker()
     expect(picker.pickerStyle.value.top).toBe('44px')
+  })
+})
+
+describe('useMentionPicker slot links', () => {
+  const slot = (id: string, name: string, kind: Slot['kind']) => ({ id, name, kind, typeId: 't1', optionsJson: null }) as Slot
+  const VALUES: Record<string, string | null> = { age: '17', title: null, bio: '"很長"' }
+
+  beforeEach(() => {
+    vi.mocked(listSlots).mockResolvedValue([slot('age', '年齡', 'NUMBER'), slot('title', '稱號', 'TEXT'), slot('bio', '簡介', 'LONG_TEXT')])
+    vi.mocked(resolveMentionIds).mockImplementation(async (refs) =>
+      refs.map((ref) => {
+        const s = ref.slotId ? [slot('age', '年齡', 'NUMBER'), slot('title', '稱號', 'TEXT'), slot('bio', '簡介', 'LONG_TEXT')].find((x) => x.id === ref.slotId) : undefined
+        const field = s && { name: s.name, kind: s.kind, optionsJson: null, valueJson: VALUES[s.id] ?? null }
+        return { status: 'ok', displayText: null, handle: 'hero', name: '林默', typeId: 't1', entryId: ref.entryId, literal: null, slot: field ?? null }
+      }),
+    )
+  })
+
+  it('goes on to the fields of the active entry when a dot follows part of its name', async () => {
+    const { host, picker } = setup()
+    await picker.refresh('{{林}}', 3)
+    expect(picker.hint.value).toContain('「.」')
+    await picker.refresh('{{林.}}', 4)
+    await flushPromises()
+    expect(host.replaceRange).toHaveBeenCalledWith({ start: 0, end: 6 }, '{{hero.}}', 7)
+    expect(listSlots).toHaveBeenCalledWith('t1')
+    expect(picker.items.value.map((i) => i.label)).toEqual(['年齡', '稱號', '簡介'])
+    expect(picker.items.value[0]!.detail).toBe('17')
+    picker.accept(picker.items.value[0]!)
+    expect(host.anchorRange).toHaveBeenCalledWith({ start: 0, end: 7 }, '{{hero.年齡}}', { entryId: 'e1', slotId: 'age' })
+  })
+
+  it('lists the fields whose name holds what is typed after the dot', async () => {
+    const { picker } = setup()
+    await picker.refresh('{{hero.稱', 8)
+    expect(picker.items.value.map((i) => i.label)).toEqual(['稱號'])
+    expect(useToastStore().current).toBeNull()
+  })
+
+  it('links a field it cannot show yet, and says so once in the status bar', async () => {
+    const { host, picker } = setup()
+    await picker.refresh('{{hero.簡', 8)
+    picker.accept(picker.items.value[0]!)
+    expect(host.anchorRange).toHaveBeenCalledWith({ start: 0, end: 8 }, '{{hero.簡介}}', { entryId: 'e1', slotId: 'bio' })
+    expect(useToastStore().current).toMatchObject({ kind: 'info' })
   })
 })

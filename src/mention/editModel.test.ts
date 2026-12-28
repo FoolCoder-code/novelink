@@ -3,7 +3,7 @@ import type { DerivedAlias } from '@/api/timeline'
 import { refKey, type Anchor, type Placeholders } from './anchors'
 import { editModelOf, literalFor, unanchorBeforeColon, type Literal } from './literal'
 
-const P: Placeholders = { pending: '〔解析中〕', entryMissing: '〔已刪除條目〕', aliasMissing: '〔已刪除別名〕', relationMissing: '〔已刪除關係〕' }
+const P: Placeholders = { pending: '〔解析中〕', entryMissing: '〔已刪除條目〕', aliasMissing: '〔已刪除別名〕', relationMissing: '〔已刪除關係〕', slotMissing: '〔已刪除欄位〕' }
 const ALIAS: DerivedAlias = {
   key: 'k',
   relationId: 'r',
@@ -18,7 +18,7 @@ const ALIAS: DerivedAlias = {
   valueIds: ['v1', 'v2'], aliasesEnabled: true,
 }
 
-const ok = { status: 'ok', displayText: null, handle: 'hero', name: '林默', typeId: 't', entryId: 'e1', literal: null } as const
+const ok = { status: 'ok', displayText: null, handle: 'hero', name: '林默', typeId: 't', entryId: 'e1', literal: null, slot: null } as const
 
 describe('literalFor', () => {
   it('writes the handle for an entry and shows its name', () => {
@@ -34,6 +34,13 @@ describe('literalFor', () => {
     const ref = { entryId: 'e1', relation: { id: 'r', part: 'kind' } } as const
     expect(literalFor(ref, { ...ok, displayText: '師徒', literal: '{{ann:師徒}}' }, [], P)).toEqual({ text: '{{ann:師徒}}', shown: '師徒' })
     expect(literalFor(ref, { ...ok, status: 'relationMissing' }, [], P)).toEqual({ text: null, shown: '〔已刪除關係〕' })
+  })
+
+  it('takes the literal of a field reference from the backend, and keeps no entry literal for it', () => {
+    const ref = { entryId: 'e1', slotId: 's1' }
+    const field = { ...ok, literal: '{{hero.年齡}}', slot: { name: '年齡', kind: 'NUMBER', optionsJson: null, valueJson: '17' } } as const
+    expect(literalFor(ref, field, [], P).text).toBe('{{hero.年齡}}')
+    expect(literalFor(ref, { ...ok, status: 'slotMissing' }, [], P)).toEqual({ text: null, shown: '〔已刪除欄位〕' })
   })
 
   it('has no literal when the alias value is unknown', () => {

@@ -2,7 +2,7 @@
 import { computed, onMounted } from 'vue'
 import VisualDateRange from '@/components/datepicker/VisualDateRange.vue'
 import { validateDatetime, type Ruleset, type Violation } from '@/db/calendar'
-import { DEFAULT_RULESET_ID, dateRulesetId, type DateRangeValue, type DateValue, type Value } from '@/db/slots'
+import { DEFAULT_RULESET_ID, dateRulesetId, dateSummary, type DateRangeValue, type DateValue, type Value } from '@/db/slots'
 import { useLabel } from '@/i18n/label'
 import { useCalendarStore } from '@/stores/calendar'
 import { useToastStore } from '@/stores/toast'
@@ -54,11 +54,7 @@ const violationDetail = computed(() =>
 
 const summary = computed(() => {
   const value = stored.value
-  if (!value) return bilingual('未設定', 'Not set')
-  const parts = [`Y${value.year}`]
-  if (value.month !== null) parts.push(ruleset.value?.months[value.month - 1]?.name ?? String(value.month))
-  if (value.day !== null) parts.push(bilingual(`${value.day}日`, `Day ${value.day}`))
-  return parts.join(' · ')
+  return value ? dateSummary(value, ruleset.value, bilingual) : bilingual('未設定', 'Not set')
 })
 
 function onPick(value: DateRangeValue) {

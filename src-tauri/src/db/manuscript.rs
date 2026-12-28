@@ -524,7 +524,7 @@ pub(super) fn mention_rows(text: &str) -> Vec<MentionInput> {
                     TokenRef::Entry { entry_id } => Some((entry_id, None)),
                     TokenRef::RelationTarget { holder_id, .. } => Some((holder_id, None)),
                     TokenRef::Alias { holder_id, alias_value_id } => Some((holder_id, Some(alias_value_id.clone()))),
-                    TokenRef::RelationKind { .. } => None,
+                    TokenRef::RelationKind { .. } | TokenRef::Slot { .. } => None,
                 };
                 if let Some((entry_id, alias_id)) = named {
                     rows.push(MentionInput { entry_id: entry_id.clone(), alias_id, position: offset });
@@ -654,6 +654,16 @@ mod tests {
     use crate::db::create_project;
     use std::fmt::Debug;
     use tempfile::TempDir;
+
+    #[test]
+    fn a_slot_link_is_no_appearance() {
+        use crate::db::mention_token::TokenRef;
+        let slot = TokenRef::Slot { entry_id: "e1".into(), slot_id: "s1".into() }.format();
+        let entry = TokenRef::Entry { entry_id: "e1".into() }.format();
+        let rows = mention_rows(&format!("{slot}x{entry}"));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].position, slot.chars().count() as i64 + 1);
+    }
 
     fn project() -> (TempDir, Connection) {
         let dir = tempfile::tempdir().unwrap();

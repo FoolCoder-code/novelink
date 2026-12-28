@@ -8,6 +8,8 @@ export interface Span {
   end: number
   anchor: boolean
   missing: boolean
+  /** An empty field, shown by its name. */
+  empty?: boolean
   dim?: boolean
 }
 
@@ -47,6 +49,7 @@ export function spansOf(display: string, anchors: readonly Anchor[], broken: Rea
   for (const a of anchors) {
     if (a.start > cursor) plain(cursor, a.start)
     push(a.start, a.start + a.length, true, a.missing)
+    if (a.empty) out[out.length - 1]!.empty = true
     cursor = a.start + a.length
   }
   if (cursor < display.length) plain(cursor, display.length)

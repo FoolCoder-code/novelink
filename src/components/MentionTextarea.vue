@@ -67,6 +67,7 @@ const placeholders = computed<Placeholders>(() => ({
   entryMissing: label('〔已刪除條目〕', '〔Entry removed〕'),
   aliasMissing: label('〔已刪除別名〕', '〔Alias removed〕'),
   relationMissing: label('〔已刪除關係〕', '〔Relation removed〕'),
+  slotMissing: label('〔已刪除欄位〕', '〔Field removed〕'),
 }))
 
 /** The stored string. Changes from the parent or from our own commit. */
@@ -197,13 +198,13 @@ function caretAt(event: MouseEvent): number {
   return target.classList.contains('mt-token') ? start : Number(target.dataset.end)
 }
 
-/** A click on a mention opens its alias menu. A click anywhere else starts editing at that spot. */
+/** A click on a mention opens its alias menu. A click on a slot link, which has none, or anywhere else starts editing at that spot. */
 function onMirrorDown(event: MouseEvent) {
   if (props.disabled) return
   event.preventDefault()
   const at = caretAt(event)
   const index = anchorAt(rendered.value, at)
-  if (index >= 0) {
+  if (index >= 0 && rendered.value.anchors[index]!.ref.slotId === undefined) {
     void openMenu(index)
     return
   }
@@ -443,7 +444,7 @@ onBeforeUnmount(() => {
         <span
           v-if="seg.anchor || seg.missing"
           class="mt-token"
-          :class="{ 'is-missing': seg.missing }"
+          :class="{ 'is-missing': seg.missing, 'is-empty': seg.empty }"
           :data-start="seg.start"
           :data-end="seg.end"
           >{{ seg.text }}</span

@@ -2,7 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getManuscriptTree, type ManuscriptNode } from '@/api/manuscript'
-import { resolveMentionIds, resolveMentions } from '@/api/mention'
+import { resolveMentionIds, resolveMentions, type SlotValue } from '@/api/mention'
 import { listDerivedAliases } from '@/api/timeline'
 import { useToastStore } from '@/stores/toast'
 import { encodeBody } from '@/utils/manuscriptText'
@@ -23,8 +23,29 @@ const tree: ManuscriptNode[] = [
   { id: 'legacy', parentId: 'c1', kind: 'scene', title: '舊場景', bodyJson: '{"text":"舊格式"}', wordCount: 0, wordCountAll: 0, sort: 3 },
   { id: 'lit', parentId: 'c1', kind: 'scene', title: '字面', bodyJson: encodeBody('看{{nobody}} 與{{hero}}'), wordCount: 0, wordCountAll: 0, sort: 6 },
   { id: 'empty', parentId: 'c1', kind: 'scene', title: '空', bodyJson: null, wordCount: 0, wordCountAll: 0, sort: 4 },
+  {
+    id: 'slots',
+    parentId: 'c1',
+    kind: 'scene',
+    title: '欄位',
+    bodyJson: encodeBody(['s:e1:age', 's:e1:title', 's:e1:side', 's:e1:born', 's:e1:bio', 's:gone:age', 's:e1:nope'].map(T).join('/')),
+    wordCount: 0,
+    wordCountAll: 0,
+    sort: 7,
+  },
   { id: 'unknown', parentId: 'c1', kind: 'scene', title: '壞格式', bodyJson: '{"v":9,"text":"未知"}', wordCount: 0, wordCountAll: 0, sort: 5 },
 ]
+
+const GONE_ENTRY = '〔已刪除條目〕 〔Entry removed〕'
+const GONE_FIELD = '〔已刪除欄位〕 〔Field removed〕'
+/** Fields of e1, one of each covered kind, plus an empty one and a long text, which is not shown yet. */
+const SLOTS: Record<string, SlotValue> = {
+  age: { name: '年齡', kind: 'NUMBER', optionsJson: '{"unit":"歲"}', valueJson: '17' },
+  title: { name: '稱號', kind: 'TEXT', optionsJson: null, valueJson: '""' },
+  side: { name: '陣營', kind: 'SELECT', optionsJson: '{"choices":[{"id":"c1","label":"正派"}]}', valueJson: '"c1"' },
+  born: { name: '生日', kind: 'DATE', optionsJson: null, valueJson: '{"year":417,"month":null,"day":null}' },
+  bio: { name: '簡介', kind: 'LONG_TEXT', optionsJson: null, valueJson: '"很長"' },
+}
 
 let wrapper: VueWrapper | null = null
 
@@ -55,7 +76,16 @@ beforeEach(() => {
   vi.mocked(resolveMentionIds).mockImplementation(async (refs) =>
     refs.map((ref) =>
       ref.entryId === 'gone'
-        ? { status: 'entryMissing', displayText: null, handle: null, name: null, typeId: null, entryId: 'gone', literal: null }
+        ? { status: 'entryMissing', displayText: null, handle: null, name: null, typeId: null, entryId: 'gone', literal: null, slot: null }
+        : ref.slotId
+          ? {
+              ...(SLOTS[ref.slotId] ? { status: 'ok', slot: SLOTS[ref.slotId]!, literal: `{{hero.${SLOTS[ref.slotId]!.name}}}` } : { status: 'slotMissing', slot: null, literal: null }),
+              displayText: null,
+              handle: 'hero',
+              name: '林默',
+              typeId: 't1',
+              entryId: ref.entryId,
+            }
         : {
             status: 'ok',
             displayText: ref.aliasValueId ? '師父' : '林默',
@@ -64,6 +94,7 @@ beforeEach(() => {
             typeId: 't1',
             entryId: ref.entryId,
             literal: null,
+            slot: null,
           },
     ),
   )
@@ -120,6 +151,17 @@ describe('ScenePreview text', () => {
     const broken = wrapper!.find('.mt-token.is-missing')
     expect(broken.exists()).toBe(true)
     expect(broken.element.tagName).toBe('SPAN')
+    expect(wrapper!.find('button.mt-token').exists()).toBe(false)
+  })
+})
+
+describe('ScenePreview slot links', () => {
+  it('shows each field value, an empty field by its name muted, and gone or uncovered fields as broken', async () => {
+    await mountPreview('slots', '欄位')
+    await settleMentions()
+    expect(paragraphs()).toEqual([`17 歲/稱號/正派/Y417/簡介/${GONE_ENTRY}/${GONE_FIELD}`])
+    expect(wrapper!.findAll('.mt-token.is-empty').map((s) => s.text())).toEqual(['稱號'])
+    expect(wrapper!.findAll('.mt-token.is-missing').map((s) => s.text())).toEqual(['簡介', GONE_ENTRY, GONE_FIELD])
     expect(wrapper!.find('button.mt-token').exists()).toBe(false)
   })
 })

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { findMentions, formatMention, highlightSegments, mentionTriggerAt, parseMention, spliceMention } from './mention'
 
 interface Vectors {
-  parse: Array<{ text: string; ok?: { handle: string; alias: null | { head: string; other: string; part: 'address' | 'kind' | number } }; error?: string }>
+  parse: Array<{ text: string; ok?: { handle: string; alias: null | { head: string; other: string; part: 'address' | 'kind' | number }; slot?: string }; error?: string }>
   literals: Array<{ text: string; found: string[] }>
 }
 
@@ -18,7 +18,7 @@ describe('shared vectors', () => {
       expect(r).toEqual({ ok: false, error: c.error })
       return
     }
-    expect(r).toEqual({ ok: true, mention: { handle: c.ok?.handle, ...(c.ok?.alias && { alias: c.ok.alias }) } })
+    expect(r).toEqual({ ok: true, mention: { handle: c.ok?.handle, ...(c.ok?.alias && { alias: c.ok.alias }), ...(c.ok?.slot && { slot: c.ok.slot }) } })
   })
 
   it.each(vectors.literals.map((c) => [c.text, c] as const))('finds the literals in %j', (_, c) => {
@@ -110,6 +110,14 @@ describe('mention text helpers', () => {
     expect(mentionTriggerAt('{{hero:', 7)).toEqual({ start: 0, end: 7, stage: 'key', handle: 'hero', query: '' })
     expect(mentionTriggerAt('{{hero:ti', 9)).toEqual({ start: 0, end: 9, stage: 'key', handle: 'hero', query: 'ti' })
     expect(mentionTriggerAt('{{hero:title:mi', 15)).toEqual({ start: 0, end: 15, stage: 'key', handle: 'hero', query: 'title:mi' })
+  })
+
+  it('reads the slot trigger after the entry and a dot', () => {
+    expect(mentionTriggerAt('{{ann.', 6)).toEqual({ start: 0, end: 6, stage: 'slot', handle: 'ann', query: '' })
+    expect(mentionTriggerAt('{{ann．年', 7)).toEqual({ start: 0, end: 7, stage: 'slot', handle: 'ann', query: '年' })
+    expect(mentionTriggerAt('{{ann.年}}', 7)).toEqual({ start: 0, end: 9, stage: 'slot', handle: 'ann', query: '年' })
+    expect(mentionTriggerAt('{{ann:師.', 8)).toEqual({ start: 0, end: 8, stage: 'key', handle: 'ann', query: '師.' })
+    expect(mentionTriggerAt('{{.', 3)).toBeNull()
   })
 
   it('reads the value trigger once the holder is followed by a colon', () => {

@@ -4,6 +4,7 @@ import {
   replaceToken,
   storedParts,
   applyEdit,
+  COUNT_PLACEHOLDERS,
   countableText,
   diffEdit,
   fromStored,
@@ -69,7 +70,7 @@ describe('fromStored', () => {
   })
 
   it('shows a pending placeholder until the ref is resolved', () => {
-    const m = fromStored(token('e:e1'), {}, { pending: '…', entryMissing: 'x', aliasMissing: 'y', relationMissing: 'z' })
+    const m = fromStored(token('e:e1'), {}, { pending: '…', entryMissing: 'x', aliasMissing: 'y', relationMissing: 'z', slotMissing: 'w' })
     expect(m.display).toBe('…')
     expect(m.anchors[0]).toMatchObject({ start: 0, length: 1, missing: false })
   })
@@ -361,3 +362,36 @@ describe('storedParts and replaceToken', () => {
     )
   })
 })
+
+describe('slot links', () => {
+  const age = { entryId: 'e1', slotId: 's1' }
+  const ageKey = 's:e1:s1'
+  const field = (r: Partial<ResolvedMap[string]>): ResolvedMap => ({ [ageKey]: { ...heroName, ...r } })
+
+  it('writes and reads the field body', () => {
+    expect(refKey(age)).toBe(ageKey)
+    expect(mentionRefs(`她${token(ageKey)}了`)).toEqual([age])
+    expect(toStored(fromStored(token(ageKey)).display, fromStored(token(ageKey)).anchors)).toBe(token(ageKey))
+  })
+
+  it('shows the value, or the field name marked empty', () => {
+    expect(fromStored(token(ageKey), field({ displayText: '17 歲' })).display).toBe('17 歲')
+    const empty = fromStored(token(ageKey), field({ displayText: '年齡', empty: true }))
+    expect(empty.display).toBe('年齡')
+    expect(empty.anchors[0]).toMatchObject({ empty: true, missing: false })
+  })
+
+  it('counts an empty field, and one whose kind is not shown, as no words', () => {
+    expect(countableText(`她${token(ageKey)}`, field({ displayText: '年齡', empty: true }), COUNT_PLACEHOLDERS)).toBe('她')
+    expect(countableText(`她${token(ageKey)}`, field({ displayText: '17 歲' }), COUNT_PLACEHOLDERS)).toBe('她17 歲')
+    expect(countableText(`她${token(ageKey)}`, field({ status: 'slotMissing', displayText: '簡介' }), COUNT_PLACEHOLDERS)).toBe('她')
+  })
+
+  it('shows a removed field as broken, by its last known name or a placeholder', () => {
+    const gone = fromStored(token(ageKey), field({ status: 'slotMissing', displayText: '' }))
+    expect(gone.display).toBe('〔已刪除欄位〕')
+    expect(gone.anchors[0]?.missing).toBe(true)
+    expect(fromStored(token(ageKey), field({ status: 'slotMissing', displayText: '年齡' })).display).toBe('年齡')
+  })
+})
+

@@ -32,3 +32,8 @@
   color: var(--danger);
   text-decoration: underline dashed var(--danger);
 }
+
+/* An empty field shows its name, muted, until it gets a value. */
+.mt-token.is-empty {
+  color: var(--ink-muted);
+}

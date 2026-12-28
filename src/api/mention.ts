@@ -1,13 +1,21 @@
 import type { MentionError } from '../db/mention'
 import { call } from './ipc'
+import type { SlotKind } from './world'
 
-export type MentionKind = { type: 'name' } | { type: 'aliasValue'; key: string; idx: number } | { type: 'relationTarget' } | { type: 'relationKind' }
+export type MentionKind =
+  | { type: 'name' }
+  | { type: 'aliasValue'; key: string; idx: number }
+  | { type: 'relationTarget' }
+  | { type: 'relationKind' }
+  /** One of the entry's fields. `display` is the field's name. */
+  | { type: 'slot'; slotId: string }
 
 export type UnresolvedReason =
   | { code: 'malformed'; error: MentionError }
   | { code: 'unknownHandle' }
   | { code: 'unknownKey' }
   | { code: 'indexOutOfRange' }
+  | { code: 'unknownSlot' }
 
 export type Resolution =
   | { status: 'resolved'; entryId: string; display: string; kind: MentionKind }
@@ -28,14 +36,25 @@ export interface RelationRef {
   part: 'target' | 'kind'
 }
 
-/** A stored token's target: an entry, one alias value the entry holds, or a part of a relation it holds. */
+/** A stored token's target: an entry, one alias value the entry holds, a part of a relation it holds, or one of its fields. */
 export interface IdRef {
   entryId: string
   aliasValueId?: string
   relation?: RelationRef
+  slotId?: string
 }
 
-export type IdStatus = 'ok' | 'entryMissing' | 'aliasMissing' | 'relationMissing'
+/** `slotMissing`: the entry is there, but the field is gone from its type, or the type itself is. */
+export type IdStatus = 'ok' | 'entryMissing' | 'aliasMissing' | 'relationMissing' | 'slotMissing'
+
+/** The field of a field reference, with its effective value. */
+export interface SlotValue {
+  name: string
+  kind: SlotKind
+  optionsJson: string | null
+  /** Null when the entry has no value for the field. */
+  valueJson: string | null
+}
 
 export interface IdResolution {
   status: IdStatus
@@ -44,8 +63,9 @@ export interface IdResolution {
   name: string | null
   typeId: string | null
   entryId: string
-  /** The text that names a relation reference in the editor. Null for the other references. */
+  /** The text that names a relation or field reference in the editor. Null for the other references. */
   literal: string | null
+  slot: SlotValue | null
 }
 
 /** One result per ref, in the same order. Visibility is the project plus its attached group. */

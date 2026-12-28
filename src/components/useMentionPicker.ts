@@ -2,14 +2,17 @@ import { computed, nextTick, ref, type Ref } from 'vue'
 import { resolveMention, resolveMentionIds } from '@/api/mention'
 import { listEntrySummaries, type EntrySummary } from '@/api/summary'
 import { listDerivedAliases, listRelationEnds, listSharedAliases } from '@/api/timeline'
+import { listSlots } from '@/api/world'
 import { edges } from '@/composables/useTipPlacement'
 import { mentionTriggerAt, type MentionTrigger } from '@/db/mention'
 import { useInterfaceLevel } from '@/composables/useInterfaceLevel'
 import { useLabel } from '@/i18n/label'
 import type { MentionRef } from '@/mention/anchors'
+import { resolveRefs } from '@/mention/convert'
 import { literalOf } from '@/mention/literal'
 import { pickerAction } from '@/mention/pickerKeys'
-import { linkByKey, entryItems, keyItems, valueItems, type KindLink, type Next, type PickItem } from '@/mention/pickItems'
+import { linkByKey, entryItems, keyItems, slotItems, valueItems, type KindLink, type Next, type PickItem } from '@/mention/pickItems'
+import { useToastStore } from '@/stores/toast'
 
 export interface TextRange {
   start: number
@@ -33,7 +36,8 @@ interface PickerHost {
 
 /**
  * Typing `@` or `＠` offers the plain character or a `{{…}}` mention. The mention picker goes from entries, to relation
- * kinds with their holders, to index values. Each pick opens the next stage until a mention is anchored.
+ * kinds with their holders, to index values; or, after a dot, to the entry's fields. Each pick opens the next stage until
+ * a mention is anchored.
  */
 export function useMentionPicker(host: PickerHost) {
   const label = useLabel()
@@ -138,10 +142,26 @@ export function useMentionPicker(host: PickerHost) {
     return valueItems({ id: found.entryId, handle, name: found.display }, alias, idxQuery, words, shared ?? null)
   }
 
+  /** The entry's fields, each with the value its link would show. */
+  async function slotStage(handle: string, query: string): Promise<PickItem[]> {
+    const entries = (entryList ??= await listLiveEntries())
+    const key = (h: string) => h.normalize('NFC').toLowerCase()
+    const entry = entries.find((e) => key(e.handle) === key(handle))
+    if (!entry) return []
+    const slots = await listSlots(entry.typeId)
+    const resolved = await resolveRefs(slots.map((slot) => ({ entryId: entry.id, slotId: slot.id })))
+    return slotItems(entry, slots, resolved, query, {
+      empty: label('空白', 'Empty'),
+      unsupported: label('尚未支援', 'Not supported yet'),
+      notice: label('這種欄位還不能顯示在內文中', "This kind of field can't show in the text yet"),
+    })
+  }
+
   function loadStage(t: MentionTrigger): Promise<PickItem[]> {
     if (t.stage === 'at') return Promise.resolve(atStage(t.char))
     if (t.stage === 'entry') return entryStage(t.query)
     if (t.stage === 'key') return keyStage(t.handle, t.query)
+    if (t.stage === 'slot') return slotStage(t.handle, t.query)
     return valueStage(t.handle, t.key, t.idx)
   }
 
@@ -168,9 +188,10 @@ export function useMentionPicker(host: PickerHost) {
     const t = mentionTriggerAt(value, caret)
     if (!t) return close()
     const range = { start: t.start, end: t.end }
-    // A colon after part of a name takes the entry that the list stands on, and goes on to its relations.
-    const chosen = t.stage === 'key' && t.query === '' && t.handle === entryQuery ? listedEntry(t.handle) : undefined
-    if (chosen) return openRelations(chosen, range)
+    // A colon or a dot after part of a name takes the entry that the list stands on, and goes on to its relations or fields.
+    const step = t.stage === 'key' || t.stage === 'slot' ? t : undefined
+    const chosen = step && step.query === '' && step.handle === entryQuery ? listedEntry(step.handle) : undefined
+    if (chosen) return openNext(chosen, range, step!.stage === 'slot' ? '.' : ':')
     entryQuery = t.stage === 'entry' ? t.query : null
     pickRange = range
     await showItems(() => loadStage(t))
@@ -181,7 +202,9 @@ export function useMentionPicker(host: PickerHost) {
     host.anchorRange(range, text, ref)
   }
 
-  const hint = computed(() => (items.value[active.value]?.next?.stage === 'keys' ? label('Enter 連結　「:」選關係', 'Enter links · “:” for relations') : ''))
+  const hint = computed(() =>
+    items.value[active.value]?.next?.stage === 'keys' ? label('Enter 連結　「:」選關係　「.」選欄位', 'Enter links · “:” for relations · “.” for fields') : '',
+  )
 
   /** Opens the next stage in the braces that follow the chosen text. With no items, the entry itself becomes the anchor. */
   async function openStage(next: Next, range: TextRange) {
@@ -190,6 +213,7 @@ export function useMentionPicker(host: PickerHost) {
     await showItems(
       () => {
         if (next.stage === 'entries') return entryStage('')
+        if (next.stage === 'slots') return slotStage(next.handle, '')
         return next.stage === 'keys' ? keyStage(next.handle, '') : valueStage(next.handle, next.key, '')
       },
       () => (next.stage === 'keys' ? finishRange(range, literalOf(next.handle), next.ref) : close()),
@@ -203,11 +227,12 @@ export function useMentionPicker(host: PickerHost) {
     return next?.stage === 'keys' ? next : undefined
   }
 
-  async function openRelations(next: Extract<Next, { stage: 'keys' }>, range: TextRange) {
+  /** Takes the listed entry on to its relations after a colon, or to its fields after a dot. */
+  async function openNext(next: Extract<Next, { stage: 'keys' }>, range: TextRange, sign: ':' | '.') {
     close()
     entryQuery = null
-    const caret = host.replaceRange(range, `{{${next.handle}:}}`, next.handle.length + 3)
-    await openStage(next, { start: range.start, end: caret + 2 })
+    const caret = host.replaceRange(range, `{{${next.handle}${sign}}}`, next.handle.length + 3)
+    await openStage(sign === ':' ? next : { stage: 'slots', handle: next.handle }, { start: range.start, end: caret + 2 })
   }
 
   /** Inserts `{{}}` over the range with the caret inside it, and opens the entry stage. */
@@ -226,8 +251,9 @@ export function useMentionPicker(host: PickerHost) {
       void openStage(item.next, { start: range.start, end: caret + 2 })
       return
     }
-    if (item.ref) finishRange(range, item.text, item.ref)
-    else close()
+    if (!item.ref) return close()
+    finishRange(range, item.text, item.ref)
+    if (item.notice) useToastStore().push(item.notice, 'info')
   }
 
   function move(step: number) {

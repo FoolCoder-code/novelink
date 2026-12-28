@@ -12,6 +12,8 @@ export interface AliasRef {
 export interface Mention {
   handle: string
   alias?: AliasRef
+  /** The name of one of the entry's fields. Never together with an alias. */
+  slot?: string
 }
 
 export type MentionError = 'noAt' | 'emptySegment' | 'incompleteAlias' | 'tooManySegments' | 'badIndex' | 'unclosed'
@@ -20,6 +22,8 @@ export type ParseResult = { ok: true; mention: Mention } | { ok: false; error: M
 
 /** ASCII colon and full-width colon both separate segments. */
 const SEPARATOR = /[:：]/
+/** Either dot starts a field name after a handle. Handles cannot hold one. */
+const SLOT_DOT = /[.．]/
 const OPENERS = ['{{', '｛｛']
 const CLOSERS = ['}}', '｝｝']
 
@@ -27,7 +31,7 @@ const CLOSERS = ['}}', '｝｝']
  * `{{ann}}` is the entry. `{{ann:friend:bob}}` is what Ann calls Bob: her shared alias for him, or his name.
  * `{{ann:friend:bob:1}}` is the first name Bob goes by on that relation, `{{ann:friend:bob:#}}` the relation's own name. A
  * relation never comes without its other end. The legacy `@holder:kind:other[:idx]` still parses; there an omitted idx
- * means 1.
+ * means 1. `{{ann.age}}` is the value of Ann's field `age`.
  */
 export function parseMention(text: string): ParseResult {
   if (text.startsWith('@')) return fromParts(text.slice(1).split(SEPARATOR), false)
@@ -35,7 +39,18 @@ export function parseMention(text: string): ParseResult {
   if (open === undefined) return { ok: false, error: 'noAt' }
   const close = CLOSERS.find((c) => text.length >= open.length + c.length && text.endsWith(c))
   if (close === undefined) return { ok: false, error: 'unclosed' }
-  return fromParts(text.slice(open.length, text.length - close.length).split(SEPARATOR), true)
+  const body = text.slice(open.length, text.length - close.length)
+  return slotOf(body) ?? fromParts(body.split(SEPARATOR), true)
+}
+
+/** `ann.age`: a dot before any colon ends the handle. The field name runs to the closer, dots and colons included. */
+function slotOf(body: string): ParseResult | null {
+  const dot = body.search(SLOT_DOT)
+  if (dot < 0 || SEPARATOR.test(body.slice(0, dot))) return null
+  const handle = body.slice(0, dot)
+  const slot = body.slice(dot + 1)
+  if (handle === '' || slot === '') return { ok: false, error: 'emptySegment' }
+  return { ok: true, mention: { handle, slot } }
 }
 
 function fromParts(parts: string[], braced: boolean): ParseResult {
@@ -106,13 +121,14 @@ export function findMentions(text: string): MentionSpan[] {
 /**
  * The mention the caret is typing, from its opener (`start`) to the caret (`end`), or past a closing pair right
  * after the caret. `at` is a just-typed `@` or `＠`, kept in `char`. `entry` is the name being typed, `key` the source and the kind so far,
- * `value` the complete key with the index typed.
+ * `value` the complete key with the index typed, `slot` the field name typed after the entry and a dot.
  */
 export type MentionTrigger =
   | { start: number; end: number; stage: 'at'; char: string }
   | { start: number; end: number; stage: 'entry'; query: string }
   | { start: number; end: number; stage: 'key'; handle: string; query: string }
   | { start: number; end: number; stage: 'value'; handle: string; key: string; idx: string }
+  | { start: number; end: number; stage: 'slot'; handle: string; query: string }
 
 const SEPARATOR_RE = /[:：]/
 
@@ -125,6 +141,9 @@ export function mentionTriggerAt(text: string, caret: number): MentionTrigger | 
   const start = caret - m[0].length
   const end = caret + (CLOSE_AFTER_RE.test(text.slice(caret)) ? 2 : 0)
   const parts = m[1].split(SEPARATOR_RE)
+  const dot = parts[0].search(SLOT_DOT)
+  if (dot === 0) return null
+  if (dot > 0) return { start, end, stage: 'slot', handle: parts[0].slice(0, dot), query: m[1].slice(dot + 1) }
   if (parts.length === 1) return { start, end, stage: 'entry', query: parts[0] }
   if (parts[0] === '') return null
   if (parts.length <= 3) return { start, end, stage: 'key', handle: parts[0], query: parts.slice(1).join(':') }

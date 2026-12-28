@@ -1,6 +1,6 @@
-// Mirrors src-tauri/src/db/mention_token.rs. A stored token is U+E000 + body + U+E001.
-// Body: `e:<entryId>`, `a:<holderId>:<aliasValueId>`, `n:<holderId>:<relationId>` or `k:<holderId>:<relationId>`.
-// Ids are UUIDs, so bodies need no escaping.
+// Mirrors src-tauri/src/db/mention_token.rs. A stored token is U+E000 + body + U+E001, with UUIDs that need no escaping.
+// Body: `e:<entryId>`, `a:<holderId>:<aliasValueId>`, `n:<holderId>:<relationId>`, `k:<holderId>:<relationId>` or
+// `s:<entryId>:<slotId>`.
 // Shared vectors: shared/mention-token-vectors.json.
 
 export const OPEN = ''
@@ -13,6 +13,8 @@ export type TokenRef =
   | { kind: 'relationTarget'; holderId: string; relationId: string }
   /** The name of the relation itself. It names no entry. */
   | { kind: 'relationKind'; holderId: string; relationId: string }
+  /** The value of one of the entry's fields. It names no entry. */
+  | { kind: 'slot'; entryId: string; slotId: string }
 
 export type Segment = { text: string } | { token: TokenRef }
 
@@ -21,6 +23,7 @@ const ID = /^[0-9A-Za-z-]+$/
 export function tokenBody(token: TokenRef): string {
   if (token.kind === 'entry') return `e:${token.entryId}`
   if (token.kind === 'alias') return `a:${token.holderId}:${token.aliasValueId}`
+  if (token.kind === 'slot') return `s:${token.entryId}:${token.slotId}`
   return `${token.kind === 'relationTarget' ? 'n' : 'k'}:${token.holderId}:${token.relationId}`
 }
 
@@ -39,6 +42,9 @@ export function parseBody(body: string): TokenRef | null {
   }
   if (parts.length === 3 && (parts[0] === 'n' || parts[0] === 'k') && ID.test(parts[1]) && ID.test(parts[2])) {
     return { kind: parts[0] === 'n' ? 'relationTarget' : 'relationKind', holderId: parts[1], relationId: parts[2] }
+  }
+  if (parts.length === 3 && parts[0] === 's' && ID.test(parts[1]) && ID.test(parts[2])) {
+    return { kind: 'slot', entryId: parts[1], slotId: parts[2] }
   }
   return null
 }

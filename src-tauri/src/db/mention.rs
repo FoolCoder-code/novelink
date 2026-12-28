@@ -1,24 +1,29 @@
 //! Text mentions. `{{ann}}` is the entry. `{{ann:friend:bob}}` is what Ann calls Bob: her shared alias for him, or his
 //! name. `{{ann:friend:bob:1}}` is the first name Bob goes by on that relation, and `{{ann:friend:bob:#}}` the relation's
-//! own name. A relation never comes without its other end. The legacy `@handle` and `@handle:head:other[:idx]` forms
-//! still parse; there an omitted idx means 1.
+//! own name. A relation never comes without its other end. `{{ann.age}}` is the value of Ann's field `age`. The legacy
+//! `@handle` and `@handle:head:other[:idx]` forms still parse; there an omitted idx means 1.
 
 use rusqlite::Connection;
 use serde::Serialize;
 
 use super::effective_entries::{EffectiveEntry, list_effective_entries, list_effective_relations};
 use super::handle::normalize_key;
+use super::mention_ids::entry_slots;
 use super::open::Result as DbResult;
 use super::relations::{DerivedAlias, list_derived_aliases};
 use super::shared_aliases::shared_alias;
 
 /// Full-width colon counts as a separator, like the ASCII colon.
 const SEPARATORS: [char; 2] = [':', '：'];
+/// Starts a field name after a handle. Handles cannot hold either dot.
+const SLOT_DOTS: [char; 2] = ['.', '．'];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mention {
     pub handle: String,
     pub alias: Option<AliasRef>,
+    /// The name of one of the entry's fields. Never together with an alias.
+    pub slot: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,7 +75,21 @@ pub fn parse_mention(text: &str) -> Result<Mention, MentionError> {
         .find(|c| text.len() >= open.len() + c.len() && text.ends_with(**c))
         .ok_or(MentionError::Unclosed)?;
     let body = &text[open.len()..text.len() - closer.len()];
-    mention_of(&split_segments(body), true)
+    slot_of(body).unwrap_or_else(|| mention_of(&split_segments(body), true))
+}
+
+/// `ann.age`: a dot before any colon ends the handle. The field name runs to the closer, dots and colons included.
+fn slot_of(body: &str) -> Option<Result<Mention, MentionError>> {
+    let dot = body.find(SLOT_DOTS)?;
+    let handle = &body[..dot];
+    if handle.contains(SEPARATORS) {
+        return None;
+    }
+    let slot = body[dot..].chars().skip(1).collect::<String>();
+    if handle.is_empty() || slot.is_empty() {
+        return Some(Err(MentionError::EmptySegment));
+    }
+    Some(Ok(Mention { handle: handle.to_string(), alias: None, slot: Some(slot) }))
 }
 
 fn split_segments(body: &str) -> Vec<&str> {
@@ -87,6 +106,7 @@ fn mention_of(parts: &[&str], braced: bool) -> Result<Mention, MentionError> {
             return Ok(Mention {
                 handle: handle.to_string(),
                 alias: None,
+                slot: None,
             });
         }
         [_, _] => return Err(MentionError::IncompleteAlias),
@@ -102,6 +122,7 @@ fn mention_of(parts: &[&str], braced: bool) -> Result<Mention, MentionError> {
             other: other.to_string(),
             part,
         }),
+        slot: None,
     })
 }
 
@@ -157,6 +178,8 @@ pub enum MentionKind {
     RelationTarget,
     /// The name of a relation.
     RelationKind,
+    /// One of the entry's fields. `display` is the field's name.
+    Slot { slot_id: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -170,6 +193,8 @@ pub enum UnresolvedReason {
     UnknownHandle,
     UnknownKey,
     IndexOutOfRange,
+    /// The entry has no field of that name.
+    UnknownSlot,
 }
 
 fn unresolved(reason: UnresolvedReason) -> Resolution {
@@ -204,6 +229,16 @@ fn resolve_in(conn: &Connection, entries: &[EffectiveEntry], text: &str) -> DbRe
     else {
         return Ok(unresolved(UnresolvedReason::UnknownHandle));
     };
+    if let Some(name) = &mention.slot {
+        return Ok(match entry_slots(conn, entry)?.into_iter().find(|s| &s.name == name) {
+            Some(slot) => Resolution::Resolved {
+                entry_id: entry.id.clone(),
+                display: slot.name.clone(),
+                kind: MentionKind::Slot { slot_id: slot.id.clone() },
+            },
+            None => unresolved(UnresolvedReason::UnknownSlot),
+        });
+    }
     let Some(alias) = mention.alias else {
         return Ok(Resolution::Resolved {
             entry_id: entry.id.clone(),
@@ -486,11 +521,12 @@ mod tests {
         Mention {
             handle: handle.into(),
             alias: None,
+            slot: None,
         }
     }
 
     fn part(handle: &str, head: &str, other: &str, part: Part) -> Mention {
-        Mention { handle: handle.into(), alias: Some(AliasRef { head: head.into(), other: other.into(), part }) }
+        Mention { handle: handle.into(), alias: Some(AliasRef { head: head.into(), other: other.into(), part }), slot: None }
     }
 
     fn alias(handle: &str, head: &str, other: &str, idx: usize) -> Mention {
@@ -605,7 +641,10 @@ mod tests {
                 };
                 serde_json::json!({ "head": a.head, "other": a.other, "part": part })
             });
-            let got = serde_json::json!({ "handle": m.handle, "alias": alias.unwrap_or(serde_json::Value::Null) });
+            let mut got = serde_json::json!({ "handle": m.handle, "alias": alias.unwrap_or(serde_json::Value::Null) });
+            if let Some(slot) = m.slot {
+                got["slot"] = serde_json::json!(slot);
+            }
             assert_eq!(got, case["ok"], "{text}");
         }
     }

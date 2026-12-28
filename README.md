@@ -6,7 +6,7 @@ English | [繁體中文](README.zh-TW.md)
 
 Novelink is a desktop writing workbench for long-form novelists. Write your scenes, keep a database of characters, places and things, plan events on timelines with your own calendars, and see how everything connects, all in one place.
 
-- **Writing.** Volumes, chapters and scenes. `{{mentions}}` link the text to database entries, so a renamed character is renamed everywhere.
+- **Writing.** Volumes, chapters and scenes. `{{mentions}}` link the text to database entries, so a renamed character is renamed everywhere, and `{{entry.field}}` shows the value of one of the entry's fields.
 - **Database.** Your own entry types and fields, relations between entries, and the names each one goes by.
 - **Timeline.** Lanes of events on custom calendars, with links that move related events together.
 - **Graph.** Entries and relations as an interactive map.

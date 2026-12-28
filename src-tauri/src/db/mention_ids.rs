@@ -7,13 +7,15 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::effective_entries::{EffectiveEntry, list_effective_entries};
+use super::effective_entries::{EffectiveEntry, effective_values, list_effective_entries};
+use super::effective_types::{EffectiveSlot, list_effective_slots};
 use super::handle::normalize_key;
 use super::mention::{CLOSERS, OPENERS, Part, parse_mention};
 use super::shared_aliases::shared_alias;
 use super::mention_token::{CLOSE, OPEN, Segment, TokenRef, segments, strip_stray};
-use super::open::Result as DbResult;
+use super::open::{DbError, Result as DbResult};
 use super::relations::{AliasSource, list_alias_sources};
+use super::types::SlotKind;
 
 /// Characters that end a handle. Mirrors `PUNCT` in `src/db/mention.ts`.
 const PUNCT: &str = "@、，,。！!？?；;（）()[]{}\"“”'‘’<>「」";
@@ -25,9 +27,11 @@ pub enum IdStatus {
     EntryMissing,
     AliasMissing,
     RelationMissing,
+    /// The entry is there, but the field is gone from its type, or the type itself is.
+    SlotMissing,
 }
 
-/// A stored reference: an entry, one alias value the entry holds, or a part of a relation it holds.
+/// A stored reference: an entry, one alias value the entry holds, a part of a relation it holds, or one of its fields.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IdRef {
@@ -35,6 +39,8 @@ pub struct IdRef {
     pub alias_value_id: Option<String>,
     #[serde(default)]
     pub relation: Option<RelationRef>,
+    #[serde(default)]
+    pub slot_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -61,8 +67,20 @@ pub struct IdResolution {
     pub name: Option<String>,
     pub type_id: Option<String>,
     pub entry_id: String,
-    /// The text that names a relation reference in the editor. Null for the other references.
+    /// The text that names a relation or field reference in the editor. Null for the other references.
     pub literal: Option<String>,
+    /// The field of a field reference, with its effective value. The frontend formats it.
+    pub slot: Option<SlotValue>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlotValue {
+    pub name: String,
+    pub kind: SlotKind,
+    pub options_json: Option<String>,
+    /// Null when the entry has no value for the field.
+    pub value_json: Option<String>,
 }
 
 /// Visible entries indexed by id and by normalized handle, read once per call.
@@ -104,6 +122,21 @@ impl Resolver {
                 },
             });
         }
+        if let Some(slot_id) = &reference.slot_id {
+            let Some((slot, value_json)) = entry_field(conn, entry, slot_id)? else {
+                return Ok(IdResolution { status: IdStatus::SlotMissing, ..found(entry, None) });
+            };
+            return Ok(IdResolution {
+                literal: Some(format!("{{{{{}.{}}}}}", entry.handle, slot.name)),
+                slot: Some(SlotValue {
+                    value_json,
+                    name: slot.name.clone(),
+                    kind: slot.kind,
+                    options_json: slot.options_json.clone(),
+                }),
+                ..found(entry, None)
+            });
+        }
         let Some(value_id) = &reference.alias_value_id else {
             return Ok(found(entry, Some(entry.name.clone())));
         };
@@ -142,6 +175,15 @@ impl Resolver {
             TokenRef::RelationKind { holder_id, relation_id } => {
                 Ok(held_relation(conn, holder_id, relation_id)?.map(|held| held.head))
             }
+            TokenRef::Slot { entry_id, slot_id } => {
+                let Some(entry) = self.by_id.get(entry_id) else {
+                    return Ok(None);
+                };
+                let Some((slot, value_json)) = entry_field(conn, entry, slot_id)? else {
+                    return Ok(None);
+                };
+                Ok(list_text(&slot, value_json.as_deref()))
+            }
         }
     }
 
@@ -168,6 +210,13 @@ impl Resolver {
         let Some(holder_id) = self.by_handle.get(&normalize_key(&mention.handle)) else {
             return Ok(None);
         };
+        if let Some(name) = &mention.slot {
+            let Some(entry) = self.by_id.get(holder_id) else {
+                return Ok(None);
+            };
+            let slot = entry_slots(conn, entry)?.into_iter().find(|s| &s.name == name);
+            return Ok(slot.map(|s| TokenRef::Slot { entry_id: holder_id.clone(), slot_id: s.slot.id }));
+        }
         let Some(alias) = mention.alias else {
             return Ok(Some(TokenRef::Entry {
                 entry_id: holder_id.clone(),
@@ -229,6 +278,7 @@ fn found(entry: &EffectiveEntry, display_text: Option<String>) -> IdResolution {
         type_id: Some(entry.type_id.clone()),
         entry_id: entry.id.clone(),
         literal: None,
+        slot: None,
     }
 }
 
@@ -241,7 +291,53 @@ fn missing(status: IdStatus, entry_id: &str) -> IdResolution {
         type_id: None,
         entry_id: entry_id.to_string(),
         literal: None,
+        slot: None,
     }
+}
+
+/// The fields of the entry's type. An entry whose type is gone has none, so its field links are missing, not errors.
+pub(super) fn entry_slots(conn: &Connection, entry: &EffectiveEntry) -> DbResult<Vec<EffectiveSlot>> {
+    match list_effective_slots(conn, &entry.type_id) {
+        Err(DbError::NotFound(_)) => Ok(Vec::new()),
+        other => other,
+    }
+}
+
+/// One of the entry's fields with its value, the project's override applied. `None` when the field is gone.
+fn entry_field(conn: &Connection, entry: &EffectiveEntry, slot_id: &str) -> DbResult<Option<(EffectiveSlot, Option<String>)>> {
+    let Some(slot) = entry_slots(conn, entry)?.into_iter().find(|s| s.id == slot_id) else {
+        return Ok(None);
+    };
+    let value = effective_values(conn, &entry.id)?.into_iter().find(|v| v.slot_id == slot_id).map(|v| v.value_json);
+    Ok(Some((slot, value)))
+}
+
+/// A field's value as the entry list shows it, mirroring `summarizeValue` in `src/db/slots.ts`. An empty value shows the
+/// field's name; a kind that field links do not cover shows nothing, like a broken mention.
+fn list_text(slot: &EffectiveSlot, value_json: Option<&str>) -> Option<String> {
+    if !matches!(slot.kind, SlotKind::Text | SlotKind::Number | SlotKind::Select | SlotKind::Date) {
+        return None;
+    }
+    let value: Value = value_json.and_then(|v| serde_json::from_str(v).ok()).unwrap_or(Value::Null);
+    let options: Value = slot.options_json.as_deref().and_then(|o| serde_json::from_str(o).ok()).unwrap_or(Value::Null);
+    let text = match (slot.kind, &value) {
+        (SlotKind::Text, Value::String(s)) => s.lines().map(str::trim).find(|l| !l.is_empty()).map(String::from),
+        (SlotKind::Number, Value::Number(n)) => Some(match options["unit"].as_str().map(str::trim).filter(|u| !u.is_empty()) {
+            Some(unit) => format!("{n} {unit}"),
+            None => n.to_string(),
+        }),
+        (SlotKind::Select, Value::String(id)) => options["choices"]
+            .as_array()
+            .and_then(|choices| choices.iter().find(|c| c["id"] == *id))
+            .and_then(|c| c["label"].as_str())
+            .map(String::from),
+        (SlotKind::Date, Value::Object(date)) => date.get("year").and_then(Value::as_i64).map(|year| {
+            let part = |key: &str| date.get(key).and_then(Value::as_i64).map_or(String::new(), |n| format!("-{n}"));
+            format!("Y{year}{}{}", part("month"), part("day"))
+        }),
+        _ => None,
+    };
+    Some(text.unwrap_or_else(|| slot.name.clone()))
 }
 
 /// The relation as the holder's end of it sees it. `None` when it is gone or no longer leads to the holder.
@@ -510,6 +606,7 @@ mod tests {
             entry_id: entry.into(),
             alias_value_id: value.map(String::from),
             relation: None,
+            slot_id: None,
         }
     }
 
@@ -895,5 +992,125 @@ mod tests {
         assert_eq!(r.alias_value_id.as_deref(), Some("v1"));
         let plain: IdRef = serde_json::from_str(r#"{"entryId":"e1"}"#).unwrap();
         assert_eq!(plain.alias_value_id, None);
+    }
+
+    /// Group type 人物 with one field of each kind used below. Ann holds values in the group; the project overrides her
+    /// 稱號. Hero is a project entry whose type is in neither file.
+    struct SlotFx {
+        conn: Connection,
+        ann: String,
+        hero: String,
+        slots: std::collections::HashMap<&'static str, String>,
+    }
+
+    fn slot_fixture(dir: &Path) -> SlotFx {
+        use crate::db::effective_entries::set_override;
+        use crate::db::entries::set_value;
+        use crate::db::types::{SlotKind, create_slot, create_type};
+        let gpath = dir.join("group.db");
+        let g = create_group(&gpath, "G").unwrap();
+        let gid = meta_get(&g, "id").unwrap().unwrap();
+        let person = create_type(&g, "人物", "#336699", "circle").unwrap().id;
+        let mut slots = std::collections::HashMap::new();
+        for (name, kind, options) in [
+            ("稱號", SlotKind::Text, None),
+            ("年齡", SlotKind::Number, Some(r#"{"integer":true,"min":null,"max":null,"unit":"歲"}"#)),
+            ("陣營", SlotKind::Select, Some(r#"{"choices":[{"id":"c1","label":"正派"}]}"#)),
+            ("生日", SlotKind::Date, None),
+            ("簡介", SlotKind::LongText, None),
+            ("備註", SlotKind::Text, None),
+        ] {
+            slots.insert(name, create_slot(&g, &person, name, kind, false, false, options).unwrap().id);
+        }
+        let ann = create_entry(&g, &person, Some("Ann")).unwrap().id;
+        set_handle(&g, &ann, "ann").unwrap();
+        set_value(&g, &ann, &slots["稱號"], r#""劍客""#).unwrap();
+        set_value(&g, &ann, &slots["年齡"], "17").unwrap();
+        set_value(&g, &ann, &slots["陣營"], r#""c1""#).unwrap();
+        set_value(&g, &ann, &slots["生日"], r#"{"year":417,"month":3,"day":5}"#).unwrap();
+        set_value(&g, &ann, &slots["簡介"], r#""第一行""#).unwrap();
+        drop(g);
+        let ppath = dir.join("project.db");
+        drop(create_project(&ppath, "P", Some((&gid, gpath.to_str().unwrap()))).unwrap());
+        let (conn, _) = open_project(&ppath).unwrap();
+        set_override(&conn, &ann, &slots["稱號"], r#""劍聖""#).unwrap();
+        let hero = create_entry(&conn, "t1", Some("Hero")).unwrap().id;
+        set_handle(&conn, &hero, "hero").unwrap();
+        SlotFx { conn, ann, hero, slots }
+    }
+
+    fn slot_ref(entry: &str, slot: &str) -> IdRef {
+        IdRef { slot_id: Some(slot.into()), ..id_ref(entry, None) }
+    }
+
+    #[test]
+    fn slot_ref_gives_the_field_and_its_effective_value() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = slot_fixture(dir.path());
+        let got = one(&f.conn, slot_ref(&f.ann, &f.slots["稱號"]));
+        assert_eq!(got.status, IdStatus::Ok);
+        assert_eq!(got.handle.as_deref(), Some("ann"));
+        assert_eq!(got.literal.as_deref(), Some("{{ann.稱號}}"));
+        let slot = got.slot.unwrap();
+        assert_eq!((slot.name.as_str(), slot.kind), ("稱號", crate::db::types::SlotKind::Text));
+        assert_eq!(slot.value_json.as_deref(), Some(r#""劍聖""#));
+        let number = one(&f.conn, slot_ref(&f.ann, &f.slots["年齡"])).slot.unwrap();
+        assert!(number.options_json.unwrap().contains("歲"));
+        assert_eq!(one(&f.conn, slot_ref(&f.ann, &f.slots["備註"])).slot.unwrap().value_json, None);
+    }
+
+    #[test]
+    fn a_gone_field_or_type_is_slot_missing_and_a_gone_entry_is_entry_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = slot_fixture(dir.path());
+        let refs = [slot_ref(&f.ann, "nope"), slot_ref(&f.hero, &f.slots["稱號"]), slot_ref("nope", &f.slots["稱號"])];
+        let got = resolve_ids(&f.conn, &refs).unwrap();
+        assert_eq!(got.iter().map(|r| r.status).collect::<Vec<_>>(), [IdStatus::SlotMissing, IdStatus::SlotMissing, IdStatus::EntryMissing]);
+        assert!(got.iter().all(|r| r.slot.is_none()));
+    }
+
+    #[test]
+    fn slot_literals_convert_to_slot_tokens_by_the_field_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = slot_fixture(dir.path());
+        let token = TokenRef::Slot { entry_id: f.ann.clone(), slot_id: f.slots["年齡"].clone() }.format();
+        assert_eq!(convert(&f.conn, "她{{ann.年齡}}了"), format!("她{token}了"));
+        assert_eq!(convert(&f.conn, "｛｛ANN．年齡｝｝"), token);
+        assert_eq!(convert(&f.conn, "{{ann.身高}}"), "{{ann.身高}}");
+        assert_eq!(convert(&f.conn, "{{hero.年齡}}"), "{{hero.年齡}}");
+    }
+
+    #[test]
+    fn a_slot_literal_resolves_by_text_to_its_field() {
+        use crate::db::mention::{MentionKind, Resolution, UnresolvedReason, resolve_mention};
+        let dir = tempfile::tempdir().unwrap();
+        let f = slot_fixture(dir.path());
+        assert_eq!(
+            resolve_mention(&f.conn, "{{ann.稱號}}").unwrap(),
+            Resolution::Resolved {
+                entry_id: f.ann.clone(),
+                display: "稱號".into(),
+                kind: MentionKind::Slot { slot_id: f.slots["稱號"].clone() },
+            }
+        );
+        assert_eq!(
+            resolve_mention(&f.conn, "{{ann.身高}}").unwrap(),
+            Resolution::Unresolved { reason: UnresolvedReason::UnknownSlot }
+        );
+        assert_eq!(
+            resolve_mention(&f.conn, "{{hero.稱號}}").unwrap(),
+            Resolution::Unresolved { reason: UnresolvedReason::UnknownSlot }
+        );
+    }
+
+    #[test]
+    fn rendered_slot_tokens_show_the_value_as_the_entry_list_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = slot_fixture(dir.path());
+        let token = |name: &str| TokenRef::Slot { entry_id: f.ann.clone(), slot_id: f.slots[name].clone() }.format();
+        let text = ["稱號", "年齡", "陣營", "生日", "備註", "簡介"].map(token).join("/");
+        assert_eq!(render(&f.conn, &text), "劍聖/17 歲/正派/Y417-3-5/備註/");
+        let gone = TokenRef::Slot { entry_id: f.ann.clone(), slot_id: "nope".into() }.format();
+        assert_eq!(render(&f.conn, &format!("a{gone}b")), "ab");
     }
 }

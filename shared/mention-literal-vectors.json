@@ -34,7 +34,15 @@
     { "text": "{{ann:師徒:bob:0}}", "error": "badIndex" },
     { "text": "{{ann:師徒:bob:x}}", "error": "badIndex" },
     { "text": "{{ann:師徒:bob:1:2}}", "error": "tooManySegments" },
-    { "text": "{{ann::bob}}", "error": "emptySegment" }
+    { "text": "{{ann::bob}}", "error": "emptySegment" },
+    { "text": "{{ann.年齡}}", "ok": { "handle": "ann", "alias": null, "slot": "年齡" } },
+    { "text": "｛｛ann．年齡｝｝", "ok": { "handle": "ann", "alias": null, "slot": "年齡" } },
+    { "text": "{{ann.a.b}}", "ok": { "handle": "ann", "alias": null, "slot": "a.b" } },
+    { "text": "{{ann.a:b}}", "ok": { "handle": "ann", "alias": null, "slot": "a:b" } },
+    { "text": "{{ann:師.徒:bob}}", "ok": { "handle": "bob", "alias": { "head": "師.徒", "other": "ann", "part": "address" } } },
+    { "text": "@ann.x", "ok": { "handle": "ann.x", "alias": null } },
+    { "text": "{{ann.}}", "error": "emptySegment" },
+    { "text": "{{.年齡}}", "error": "emptySegment" }
   ],
   "literals": [
     { "text": "@hero!", "found": ["@hero"] },
@@ -51,6 +59,7 @@
     { "text": "{{hero", "found": [] },
     { "text": "{{a{b}}", "found": [] },
     { "text": "{{}}", "found": ["{{}}"] },
-    { "text": "@hero and {{ann:師徒:bob}}", "found": ["@hero", "{{ann:師徒:bob}}"] }
+    { "text": "@hero and {{ann:師徒:bob}}", "found": ["@hero", "{{ann:師徒:bob}}"] },
+    { "text": "{{ann.年齡}}歲", "found": ["{{ann.年齡}}"] }
   ]
 }
