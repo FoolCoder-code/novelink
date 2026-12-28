@@ -376,11 +376,16 @@ mod tests {
         project_leave_group_impl(&fx.sessions, "main", None).unwrap();
         let name = fx.sessions.with("main", |s| Ok(backup::list(s.conn())?)).unwrap().pop().unwrap().name;
 
-        crate::commands::backup::backup_restore_impl(&fx.sessions, "main", &name).unwrap();
+        assert!(name.starts_with("novelink-group-change-"), "{name}");
+
+        crate::commands::backup::backup_restore_impl(&fx.sessions, "main", &name, Some(&fx.reg)).unwrap();
 
         let info = fx.sessions.with("main", |s| s.info(None)).unwrap();
         assert_eq!(info.group_status.as_deref(), Some("attached"));
         assert_eq!(entry_count(&fx.sessions), 0, "the group's entry is the group's again");
+        flush_registry_writes();
+        let projects = registry::list_projects(&registry::open_registry(&fx.reg).unwrap()).unwrap();
+        assert_eq!(projects[0].group_id, info.group_id, "the projects page shows it in its group again");
     }
 
     #[test]

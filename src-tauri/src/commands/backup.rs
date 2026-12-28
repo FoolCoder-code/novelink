@@ -170,7 +170,7 @@ mod tests {
         let name = backup_state_impl(&sessions, "p").unwrap().backups[0].name.clone();
         add_entry(&sessions, "p");
         assert_eq!(entries(&sessions, "p"), 1);
-        let state = backup_restore_impl(&sessions, "p", &name).unwrap();
+        let state = backup_restore_impl(&sessions, "p", &name, None).unwrap();
         assert_eq!(entries(&sessions, "p"), 0);
         assert_eq!(state.backups.len(), 2, "the content before the restore was backed up");
         let undone = sessions.with("p", |s| Ok(undo::run(s.conn(), false)?)).unwrap();

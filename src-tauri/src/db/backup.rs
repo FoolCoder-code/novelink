@@ -286,6 +286,21 @@ mod tests {
     }
 
     #[test]
+    fn a_kept_backup_counts_apart_and_no_automatic_backup_pushes_it_out() {
+        let (_dir, mut conn) = project();
+        let kept = make_kept(&conn).unwrap().unwrap();
+        create_entry(&conn, &a_type(&conn), Some("Ann")).unwrap();
+        for _ in 0..KEPT + 3 {
+            make(&conn).unwrap();
+        }
+        let names: Vec<String> = list(&conn).unwrap().into_iter().map(|b| b.name).collect();
+        assert_eq!(names.len(), KEPT + 1);
+        assert!(names.contains(&kept.name), "the kept backup is listed and restorable");
+        restore(&mut conn, Kind::Project, &kept.name).unwrap();
+        assert_eq!(entries(&conn), 0);
+    }
+
+    #[test]
     fn restoring_the_oldest_of_a_full_set_keeps_it_until_it_is_restored() {
         let (_dir, mut conn) = project();
         let oldest = make(&conn).unwrap().unwrap();

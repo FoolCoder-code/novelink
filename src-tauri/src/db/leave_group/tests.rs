@@ -327,18 +327,13 @@ fn leaving_keeps_everything_the_project_saw_with_the_same_ids() {
 }
 
 #[test]
-fn leaving_copies_the_group_event_links() {
+fn leaving_copies_no_group_event_link_since_the_project_never_showed_them() {
     let fx = fixture();
     assert!(list_links(&fx.conn).unwrap().is_empty());
     leave_group(&fx.conn).unwrap();
     let after = reopen(&fx.ppath);
-    let links = list_links(&after).unwrap();
-    assert_eq!(links.len(), 1);
-    let mut ends = [links[0].a_entry_id.clone(), links[0].b_entry_id.clone()];
-    ends.sort();
-    let mut expected = [fx.battle.clone(), fx.peace.clone()];
-    expected.sort();
-    assert_eq!(ends, expected);
+    assert!(list_links(&after).unwrap().is_empty());
+    let _ = (&fx.battle, &fx.peace);
 }
 
 #[test]

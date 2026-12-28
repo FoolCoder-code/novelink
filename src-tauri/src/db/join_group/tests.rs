@@ -131,6 +131,33 @@ fn a_project_already_in_a_group_or_a_group_of_another_id_refuses() {
 }
 
 #[test]
+fn rejoining_the_group_the_project_left_refuses_with_one_plain_reason() {
+    let fx = fixture();
+    // The group's types are the project's own copies now, with the same ids; no entry, so no handle is shared.
+    fx.group.execute_batch("DELETE FROM entries").unwrap();
+    join(&fx).unwrap();
+    let (conn, _) = open_project(&fx.ppath).unwrap();
+    crate::db::leave_group::leave_group(&conn).unwrap();
+    let before = dump(&conn);
+    assert!(matches!(join_group(&conn, &fx.gpath, &fx.gid), Err(DbError::Refused(HOLDS_GROUP_DATA))));
+    assert_eq!(dump(&conn), before);
+}
+
+#[test]
+fn a_shared_id_refuses_before_shared_handles_are_named() {
+    let fx = fixture();
+    let character: String = fx.group.query_row("SELECT type_id FROM entries WHERE id = ?1", [&fx.hero], |r| r.get(0)).unwrap();
+    // The group's entry, under its own id and handle, as a project that left the group holds it.
+    fx.conn
+        .execute(
+            "INSERT INTO main.entries (id, type_id, created_at, updated_at, handle, handle_key, name) VALUES (?1, ?2, 0, 0, 'Hero', ?3, 'Hero')",
+            params![fx.hero, character, crate::db::handle::normalize_key("Hero")],
+        )
+        .unwrap();
+    assert!(matches!(join(&fx), Err(DbError::Refused(HOLDS_GROUP_DATA))));
+}
+
+#[test]
 fn joining_never_writes_the_group_file() {
     let fx = fixture();
     let before = std::fs::read(&fx.gpath).unwrap();
