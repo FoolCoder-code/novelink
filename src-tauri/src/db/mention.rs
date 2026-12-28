@@ -605,7 +605,10 @@ mod tests {
                 };
                 serde_json::json!({ "head": a.head, "other": a.other, "part": part })
             });
-            let got = serde_json::json!({ "handle": m.handle, "alias": alias.unwrap_or(serde_json::Value::Null) });
+            let mut got = serde_json::json!({ "handle": m.handle, "alias": alias.unwrap_or(serde_json::Value::Null) });
+            if let Some(slot) = m.slot {
+                got["slot"] = serde_json::json!(slot);
+            }
             assert_eq!(got, case["ok"], "{text}");
         }
     }

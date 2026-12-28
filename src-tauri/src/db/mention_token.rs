@@ -172,6 +172,7 @@ mod tests {
             "entry" => TokenRef::Entry { entry_id: id("entryId") },
             "alias" => TokenRef::Alias { holder_id: id("holderId"), alias_value_id: id("aliasValueId") },
             "relationTarget" => TokenRef::RelationTarget { holder_id: id("holderId"), relation_id: id("relationId") },
+            "slot" => TokenRef::Slot { entry_id: id("entryId"), slot_id: id("slotId") },
             kind => {
                 assert_eq!(kind, "relationKind");
                 TokenRef::RelationKind { holder_id: id("holderId"), relation_id: id("relationId") }
