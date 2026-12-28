@@ -3,9 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getSetting, setSetting } from '@/api/registry'
 import { useToastStore } from '@/stores/toast'
 import { nextTick } from 'vue'
+import { textareaIndentsEachLine } from '@/utils/textareaIndent'
 import { useEditorDefaultsStore } from './editorDefaults'
 
 vi.mock('@/api/registry')
+vi.mock('@/utils/textareaIndent', () => ({ textareaIndentsEachLine: vi.fn(() => true) }))
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -20,6 +22,14 @@ describe('editor defaults store', () => {
     expect(document.documentElement.style.getPropertyValue('--editor-indent')).toBe('2em')
     store.paragraphIndent = false
     await nextTick()
+    expect(document.documentElement.style.getPropertyValue('--editor-indent')).toBe('0px')
+  })
+
+  it('publishes no indent where the editor cannot indent every paragraph, whatever the setting', () => {
+    vi.mocked(textareaIndentsEachLine).mockReturnValueOnce(false)
+    const store = useEditorDefaultsStore()
+    expect(store.paragraphIndentWorks).toBe(false)
+    expect(store.paragraphIndent).toBe(true)
     expect(document.documentElement.style.getPropertyValue('--editor-indent')).toBe('0px')
   })
 

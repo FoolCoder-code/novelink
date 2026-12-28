@@ -3,9 +3,11 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getSetting, setSetting } from '@/api/registry'
 import { useToastStore } from '@/stores/toast'
+import { textareaIndentsEachLine } from '@/utils/textareaIndent'
 import EditorDefaultsSettings from './EditorDefaultsSettings.vue'
 
 vi.mock('@/api/registry')
+vi.mock('@/utils/textareaIndent', () => ({ textareaIndentsEachLine: vi.fn(() => true) }))
 
 beforeEach(() => {
   localStorage.clear()
@@ -56,5 +58,15 @@ describe('EditorDefaultsSettings', () => {
     await wrapper.get('#editor-paragraph-indent').trigger('click')
     await flushPromises()
     expect(setSetting).toHaveBeenCalledWith('editorParagraphIndent', 'false')
+  })
+
+  it('dims the indent switch with a note where the editor cannot indent every paragraph', async () => {
+    vi.mocked(textareaIndentsEachLine).mockReturnValueOnce(false)
+    const wrapper = await mountCard()
+    const row = wrapper.get('[data-setting="paragraph-indent"]')
+    expect(row.attributes('aria-disabled')).toBe('true')
+    expect(row.attributes('inert')).toBeDefined()
+    expect(row.classes()).toContain('nl-locked')
+    expect(wrapper.text()).toContain('這個系統的編輯框無法逐段縮排')
   })
 })
