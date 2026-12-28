@@ -75,6 +75,17 @@ pub fn project_leave_group_impl(sessions: &Sessions, label: &str, registry: Opti
     })
 }
 
+/// True when another window has this window's project open, so its group cannot change now.
+pub fn project_open_elsewhere_impl(sessions: &Sessions, label: &str) -> Result<bool, IpcError> {
+    let (id, _) = project_state(sessions, label)?;
+    Ok(sessions.project_open_elsewhere(&id, label))
+}
+
+#[tauri::command(async)]
+pub fn project_open_elsewhere(window: tauri::Window, state: tauri::State<'_, Sessions>) -> Result<bool, IpcError> {
+    project_open_elsewhere_impl(&state, window.label())
+}
+
 /// Copies the group's data into the window's project and clears its group link.
 #[tauri::command(async)]
 pub fn project_leave_group(
@@ -180,9 +191,11 @@ mod tests {
     fn leaving_refuses_while_another_window_has_the_project_or_the_group_is_away() {
         let fx = fixture();
         open_in(&fx.sessions, &fx.pfolder, "second");
+        assert!(project_open_elsewhere_impl(&fx.sessions, "main").unwrap());
         let err = project_leave_group_impl(&fx.sessions, "main", None).unwrap_err();
         assert_eq!(err.code, "projectInUse");
         fx.sessions.remove("second");
+        assert!(!project_open_elsewhere_impl(&fx.sessions, "main").unwrap());
 
         fs::rename(&fx.gfile, fx.gfile.with_extension("moved")).unwrap();
         fx.sessions.remove("main");
