@@ -138,6 +138,9 @@ function bringForward(id: string) {
   right: 0;
   padding: 10px 16px;
   border-radius: 14px;
+  /* The folder box behind already blurs the background. A blur per folder, overlapping, drops frames on WebKitGTK. */
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   transition: top 260ms var(--ease-out), transform 160ms;
 }
 
