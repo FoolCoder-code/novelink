@@ -15,6 +15,8 @@
 
 - **Smoke test.** `pnpm e2e` finds a project's open button on the redesigned projects page again, so its checks after opening the project run.
 - **Word count island.** On the writing page, every figure is followed by its unit, the with-punctuation figures too, and they all sit one gap apart. Only the scene figure is in the accent color; the others are in the text color.
+- **Projects page speed.** The projects page scrolls and responds faster on Linux. Only the frame around each group still blurs the background, not each project card inside it as well.
+- **Folder menus.** A group's ⋯ menu shows above the next group's frame, which used to cover it.
 
 ## v0.1.3
 
