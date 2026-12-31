@@ -398,3 +398,55 @@ fn the_preview_names_the_same_types_and_calendars() {
 fn before_ruleset(date_json: &str) -> String {
     serde_json::from_str::<serde_json::Value>(date_json).unwrap()["rulesetId"].as_str().unwrap().to_string()
 }
+
+/// The fixture's project, joined to its group and opened again so the group is attached, and a second group with one
+/// entry named `entry`. Returns the open project and the second group's file and id.
+fn grouped_and_second_group(fx: &Fx, entry: &str) -> (Connection, PathBuf, String) {
+    join(fx).unwrap();
+    let (conn, status) = open_project(&fx.ppath).unwrap();
+    assert_eq!(status, GroupStatus::Attached);
+    let hpath = fx.ppath.with_file_name("h.db");
+    let other = create_group(&hpath, "H").unwrap();
+    seed_builtin_types(&other).unwrap();
+    let character = list_types(&other).unwrap().into_iter().find(|t| t.name == "角色").unwrap().id;
+    create_entry(&other, &character, Some(entry)).unwrap();
+    other.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
+    let hid = meta_get(&other, "id").unwrap().unwrap();
+    (conn, hpath, hid)
+}
+
+fn own_entry_count(conn: &Connection) -> i64 {
+    conn.query_row("SELECT count(*) FROM main.entries", [], |r| r.get(0)).unwrap()
+}
+
+#[test]
+fn changing_group_leaves_and_joins_in_one_write() {
+    let fx = fixture();
+    let (conn, hpath, hid) = grouped_and_second_group(&fx, "Wanderer");
+
+    change_group(&conn, &hpath, &hid, SameNames::Keep).unwrap();
+
+    assert_eq!(meta_get(&conn, "group_id").unwrap(), Some(hid));
+    let (conn, status) = open_project(&fx.ppath).unwrap();
+    assert_eq!(status, GroupStatus::Attached);
+    let mut names: Vec<String> = list_effective_entries(&conn, None).unwrap().into_iter().map(|e| e.name).collect();
+    names.sort();
+    assert!(names.contains(&"Hero".to_string()) && names.contains(&"Wanderer".to_string()), "{names:?}");
+}
+
+#[test]
+fn a_join_that_fails_after_the_leave_keeps_the_old_group_and_copies_nothing() {
+    let fx = fixture();
+    // Leaving copies Hero, and the second group has a Hero too, so the join step refuses after the leave step ran.
+    let (conn, hpath, hid) = grouped_and_second_group(&fx, "Hero");
+    let before = own_entry_count(&conn);
+
+    let err = change_group(&conn, &hpath, &hid, SameNames::Keep).unwrap_err();
+
+    assert!(matches!(err, DbError::HandlesInUse(_)), "{err:?}");
+    assert_eq!(meta_get(&conn, "group_id").unwrap(), Some(fx.gid.clone()), "still in the old group");
+    assert_eq!(own_entry_count(&conn), before, "nothing was copied");
+    assert!(group_available(&conn).unwrap(), "the old group stays attached");
+    let schemas: Vec<String> = conn.prepare("PRAGMA database_list").unwrap().query_map([], |r| r.get(1)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+    assert!(!schemas.iter().any(|s| s != "main" && s != "temp" && s != "grp"), "the new group is detached: {schemas:?}");
+}

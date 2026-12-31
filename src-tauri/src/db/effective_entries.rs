@@ -94,14 +94,19 @@ pub struct AliasOption {
 
 /// False when no group is attached. Errors when the attached group's schema is not the one this build expects.
 pub fn group_available(conn: &Connection) -> Result<bool> {
+    schema_available(conn, "grp")
+}
+
+/// `group_available` for a group attached as `schema`, a fixed name of this crate's.
+pub(crate) fn schema_available(conn: &Connection, schema: &str) -> Result<bool> {
     let mut stmt = conn.prepare("PRAGMA database_list")?;
     let names: Vec<String> = stmt
         .query_map([], |r| r.get(1))?
         .collect::<rusqlite::Result<_>>()?;
-    if !names.iter().any(|n| n == "grp") {
+    if !names.iter().any(|n| n == schema) {
         return Ok(false);
     }
-    let found: i64 = conn.query_row("PRAGMA grp.user_version", [], |r| r.get(0))?;
+    let found: i64 = conn.query_row(&format!("PRAGMA {schema}.user_version"), [], |r| r.get(0))?;
     let supported = GROUP_MIGRATIONS.len() as i64;
     match found.cmp(&supported) {
         Ordering::Less => Err(DbError::Invalid("group file needs an upgrade".into())),

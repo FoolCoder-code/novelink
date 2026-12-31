@@ -8,7 +8,9 @@ mod test_support;
 
 pub use create::{session_create_group_impl, session_create_project_impl};
 pub use open::{session_open_group_impl, session_open_project_impl};
-pub(crate) use registry::{add_member, flush_registry_writes, record_group, record_project};
+pub(crate) use registry::{flush_registry_writes, move_member, record_group, record_project};
+#[cfg(test)]
+pub(crate) use registry::add_member;
 
 use std::path::Path;
 use std::time::Instant;

@@ -20,6 +20,30 @@ pub(crate) fn add_member(group_file: &Path, project_id: &str, folder: &Path) -> 
     Ok(())
 }
 
+/// Takes the project off the group's `members` table.
+pub(crate) fn remove_member(group_file: &Path, project_id: &str) -> Result<(), DbError> {
+    open_group(group_file)?.execute("DELETE FROM members WHERE project_id = ?1", [project_id])?;
+    Ok(())
+}
+
+/// After the project's group link changed from `from` to `to` (group files), moves its row between the two member
+/// lists. Best effort, as when a project opens: the link itself is in the project file.
+pub(crate) fn move_member(from: Option<&Path>, to: Option<&Path>, project_id: &str, folder: &Path) {
+    if from == to {
+        return;
+    }
+    if let Some(old) = from {
+        if let Err(e) = remove_member(old, project_id) {
+            log::warn!("member not removed from the old group: {e}");
+        }
+    }
+    if let Some(new) = to {
+        if let Err(e) = add_member(new, project_id, folder) {
+            log::warn!("member not recorded in the group: {e}");
+        }
+    }
+}
+
 type RegistryJob = Box<dyn FnOnce() + Send>;
 
 /// Registry writes run in order on one thread, off the open path. The registry caches the file's

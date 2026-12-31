@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use crate::commands::session::record_project;
+use crate::commands::session::{move_member, record_project};
 use crate::db::backup::{self, BackupFile, BackupPatch, BackupSettings};
 use crate::db::{DbError, Kind, meta_get, open_project, undo};
 use crate::ipc_error::IpcError;
@@ -54,6 +54,11 @@ pub fn backup_restore_impl(sessions: &Sessions, label: &str, name: &str, registr
         if project {
             undo::stop(s.conn())?;
         }
+        // The group's id and file. Only a new id moves the member row: the same group may have moved since the backup.
+        let linked = |conn: &rusqlite::Connection| {
+            (meta_get(conn, "group_id").ok().flatten(), meta_get(conn, "group_path").ok().flatten().map(PathBuf::from))
+        };
+        let before = if project { linked(s.conn()) } else { (None, None) };
         let restored = backup::restore(s.conn_mut(), kind, name);
         // The backup may hold another group link, such as one made before leaving the group: open the file again.
         if restored.is_ok() {
@@ -62,6 +67,11 @@ pub fn backup_restore_impl(sessions: &Sessions, label: &str, name: &str, registr
                     Ok((fresh, status)) => {
                         *conn = fresh;
                         *group_status = status;
+                        let id = meta_get(conn, "id").ok().flatten().unwrap_or_default();
+                        let after = linked(conn);
+                        if after.0 != before.0 {
+                            move_member(before.1.as_deref(), after.1.as_deref(), &id, path);
+                        }
                         record_project(registry, conn, path);
                     }
                     Err(e) => log::error!("project not opened again after a restore: {e}"),

@@ -9,10 +9,10 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::effective_entries::group_available;
+use super::effective_entries::{group_available, schema_available};
 use super::entry_move::NO_GROUP;
-use super::leave_group::{refuse_shared_handles, rewrite_everywhere};
-use super::open::{DbError, GroupStatus, Result, attach_group, meta_get};
+use super::leave_group::{leave_in, refuse_shared_handles, rewrite_everywhere};
+use super::open::{DbError, GroupStatus, Result, attach_group, attach_group_as, detach, meta_get};
 use super::tx::begin_write;
 use super::types::{EVENT_SYSTEM_KEY, ensure_event_type};
 
@@ -29,7 +29,10 @@ pub fn join_group(conn: &Connection, group_file: &Path, group_id: &str, mode: Sa
     if attach_group(conn, group_file, group_id) != GroupStatus::Attached {
         return Err(DbError::Invalid(NO_GROUP.into()));
     }
-    let joined = join_attached(conn, group_file, group_id, mode);
+    let joined = begin_write(conn).map_err(DbError::from).and_then(|tx| {
+        join_in(&tx, "grp", group_file, group_id, mode)?;
+        Ok(tx.commit()?)
+    });
     // The window opens the file again, which attaches the group by the new link.
     if let Err(e) = conn.execute_batch("DETACH DATABASE grp") {
         log::error!("group not detached after joining: {e}");
@@ -37,33 +40,56 @@ pub fn join_group(conn: &Connection, group_file: &Path, group_id: &str, mode: Sa
     joined
 }
 
-fn join_attached(conn: &Connection, group_file: &Path, group_id: &str, mode: SameNames) -> Result<()> {
-    let tx = begin_write(conn)?;
-    if meta_get(&tx, "group_id")?.is_some() {
+/// The schema a change attaches the new group as, while the old one is still `grp`.
+const NEW_GROUP: &str = "grp_new";
+
+/// Leaves the attached group and joins the one in `group_file` in one write transaction, so the file is left in its
+/// old group or in the new one, never in neither. The new group is attached as `grp_new` while it runs. On success both
+/// groups are detached, and the caller opens the file again; on failure the old group stays attached.
+pub fn change_group(conn: &Connection, group_file: &Path, group_id: &str, mode: SameNames) -> Result<()> {
+    if attach_group_as(conn, group_file, group_id, NEW_GROUP) != GroupStatus::Attached {
+        return Err(DbError::Invalid(NO_GROUP.into()));
+    }
+    let changed = begin_write(conn).map_err(DbError::from).and_then(|tx| {
+        leave_in(&tx)?;
+        join_in(&tx, NEW_GROUP, group_file, group_id, mode)?;
+        Ok(tx.commit()?)
+    });
+    detach(conn, NEW_GROUP);
+    if changed.is_ok() {
+        detach(conn, "grp");
+    }
+    changed
+}
+
+/// The join, inside the caller's write transaction, with the group attached as `g` (a fixed name of this crate's).
+fn join_in(tx: &Connection, g: &str, group_file: &Path, group_id: &str, mode: SameNames) -> Result<()> {
+    if meta_get(tx, "group_id")?.is_some() {
         return Err(DbError::Invalid(ALREADY_GROUPED.into()));
     }
-    if !group_available(&tx)? {
+    if !schema_available(tx, g)? {
         return Err(DbError::Invalid(NO_GROUP.into()));
     }
     let overlap: bool = tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM main.entries WHERE id IN (SELECT id FROM grp.entries))
-             OR EXISTS (SELECT 1 FROM main.entry_types WHERE id IN (SELECT id FROM grp.entry_types))
-             OR EXISTS (SELECT 1 FROM main.lanes WHERE id IN (SELECT id FROM grp.lanes))
-             OR EXISTS (SELECT 1 FROM main.calendar_rulesets WHERE id IN (SELECT id FROM grp.calendar_rulesets))",
+        &format!(
+            "SELECT EXISTS (SELECT 1 FROM main.entries WHERE id IN (SELECT id FROM {g}.entries))
+                 OR EXISTS (SELECT 1 FROM main.entry_types WHERE id IN (SELECT id FROM {g}.entry_types))
+                 OR EXISTS (SELECT 1 FROM main.lanes WHERE id IN (SELECT id FROM {g}.lanes))
+                 OR EXISTS (SELECT 1 FROM main.calendar_rulesets WHERE id IN (SELECT id FROM {g}.calendar_rulesets))"
+        ),
         [],
         |r| r.get(0),
     )?;
     if overlap {
         return Err(DbError::Refused(HOLDS_GROUP_DATA));
     }
-    refuse_shared_handles(&tx)?;
-    merge_calendars(&tx, mode)?;
-    merge_types(&tx, &type_pairs(&tx, mode)?)?;
+    refuse_shared_handles(tx, g)?;
+    merge_calendars(tx, g, mode)?;
+    merge_types(tx, g, &type_pairs(tx, g, mode)?)?;
     tx.execute(
         "INSERT INTO main.meta (key, value) VALUES ('group_id', ?1), ('group_path', ?2)",
         params![group_id, group_file.to_string_lossy()],
     )?;
-    tx.commit()?;
     Ok(())
 }
 
@@ -191,9 +217,9 @@ fn calendar_rows(conn: &Connection, schema: &str) -> Result<Vec<(String, String,
 
 /// A same-name calendar merges into the group's when it counts the same; names must stay unique, so any other
 /// same-name calendar refuses the join, named.
-fn merge_calendars(tx: &Connection, mode: SameNames) -> Result<()> {
+fn merge_calendars(tx: &Connection, g: &str, mode: SameNames) -> Result<()> {
     let group: HashMap<String, (String, CalendarSettings)> =
-        calendar_rows(tx, "grp")?.into_iter().map(|(name, id, settings)| (name, (id, settings))).collect();
+        calendar_rows(tx, g)?.into_iter().map(|(name, id, settings)| (name, (id, settings))).collect();
     let (mut merges, mut refused) = (Vec::new(), Vec::new());
     // Names are unique in a file, but a project that left a group may hold two calendars of one name.
     for (name, id, settings) in calendar_rows(tx, "main")? {
@@ -214,21 +240,21 @@ fn merge_calendars(tx: &Connection, mode: SameNames) -> Result<()> {
 
 /// Pairs of an own type and the group type it merges into: the event types always, and under `Merge` every own
 /// type whose name a group type has.
-fn type_pairs(tx: &Connection, mode: SameNames) -> Result<Vec<(String, String)>> {
+fn type_pairs(tx: &Connection, g: &str, mode: SameNames) -> Result<Vec<(String, String)>> {
     let find = |schema: &str| -> Result<Option<String>> {
         Ok(tx
             .query_row(&format!("SELECT id FROM {schema}.entry_types WHERE system_key = ?1"), [EVENT_SYSTEM_KEY], |r| r.get(0))
             .optional()?)
     };
-    let mut pairs: Vec<(String, String)> = find("main")?.zip(find("grp")?).into_iter().collect();
+    let mut pairs: Vec<(String, String)> = find("main")?.zip(find(g)?).into_iter().collect();
     if mode == SameNames::Merge {
         let named: Vec<(String, String)> = tx
-            .prepare(
-                "SELECT m.id, (SELECT g.id FROM grp.entry_types g WHERE g.name = m.name AND g.system_key IS NULL ORDER BY g.sort, g.id LIMIT 1)
+            .prepare(&format!(
+                "SELECT m.id, (SELECT g.id FROM {g}.entry_types g WHERE g.name = m.name AND g.system_key IS NULL ORDER BY g.sort, g.id LIMIT 1)
                  FROM main.entry_types m WHERE m.system_key IS NULL
-                   AND EXISTS (SELECT 1 FROM grp.entry_types g WHERE g.name = m.name AND g.system_key IS NULL)
-                 ORDER BY m.sort, m.id",
-            )?
+                   AND EXISTS (SELECT 1 FROM {g}.entry_types g WHERE g.name = m.name AND g.system_key IS NULL)
+                 ORDER BY m.sort, m.id"
+            ))?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?;
         pairs.extend(named);
@@ -238,11 +264,11 @@ fn type_pairs(tx: &Connection, mode: SameNames) -> Result<Vec<(String, String)>>
 
 /// Merges each own type of `pairs` into its group type, then gives the project a fresh own event type, which stands
 /// by for when the group cannot be read.
-fn merge_types(tx: &Connection, pairs: &[(String, String)]) -> Result<()> {
+fn merge_types(tx: &Connection, g: &str, pairs: &[(String, String)]) -> Result<()> {
     let into: HashMap<String, String> = pairs.iter().cloned().collect();
     let mut rewrites = pairs.to_vec();
     for (own, group) in pairs {
-        merge_into_group_type(tx, own, group, &into, &mut rewrites)?;
+        merge_into_group_type(tx, g, own, group, &into, &mut rewrites)?;
     }
     rewrite_everywhere(tx, &rewrites)?;
     if !pairs.is_empty() {
@@ -254,7 +280,7 @@ fn merge_types(tx: &Connection, pairs: &[(String, String)]) -> Result<()> {
 /// Own entries of `own` take the group type `group`. A field that the group type has, by system key or by name and
 /// kind, with options that keep the values' meaning, gives it its values; any other stays the project's, as a project
 /// slot with its id, renamed when a group field has its name. The ids that go are added to `rewrites`.
-fn merge_into_group_type(tx: &Connection, own: &str, group: &str, types: &HashMap<String, String>, rewrites: &mut Vec<(String, String)>) -> Result<()> {
+fn merge_into_group_type(tx: &Connection, g: &str, own: &str, group: &str, types: &HashMap<String, String>, rewrites: &mut Vec<(String, String)>) -> Result<()> {
     let slots: Vec<(String, Option<String>, String, String, Option<String>)> = tx
         .prepare("SELECT id, system_key, name, kind, options_json FROM main.slots WHERE type_id = ?1 ORDER BY sort, id")?
         .query_map([own], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
@@ -263,9 +289,11 @@ fn merge_into_group_type(tx: &Connection, own: &str, group: &str, types: &HashMa
     for (id, system_key, name, kind, options) in slots {
         let target: Option<(String, Option<String>)> = tx
             .query_row(
-                "SELECT id, options_json FROM grp.slots WHERE type_id = ?1
-                   AND CASE WHEN ?2 IS NULL THEN system_key IS NULL AND name = ?3 AND kind = ?4 ELSE system_key = ?2 END
-                 ORDER BY sort, id LIMIT 1",
+                &format!(
+                    "SELECT id, options_json FROM {g}.slots WHERE type_id = ?1
+                       AND CASE WHEN ?2 IS NULL THEN system_key IS NULL AND name = ?3 AND kind = ?4 ELSE system_key = ?2 END
+                     ORDER BY sort, id LIMIT 1"
+                ),
                 params![group, system_key, name, kind],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
@@ -281,7 +309,7 @@ fn merge_into_group_type(tx: &Connection, own: &str, group: &str, types: &HashMa
                 taken.insert(target);
             }
             None => {
-                let kept = free_name(tx, group, &name)?;
+                let kept = free_name(tx, g, group, &name)?;
                 tx.execute(
                     "INSERT INTO main.project_slots (id, group_type_id, name, kind, required, show_in_list, options_json, sort)
                      SELECT id, ?2, ?3, kind, required, show_in_list, options_json,
@@ -369,9 +397,9 @@ pub(crate) fn remap_choices(tx: &Connection, slot: &str, kind: &str, choices: &H
 
 /// The name a kept field takes on the group type: its own, unless a group or project field there has it; then it takes
 /// 「（本專案）」, and a number after that while that is taken too. `{{entry.field}}` reads fields by name.
-fn free_name(tx: &Connection, group: &str, name: &str) -> Result<String> {
+fn free_name(tx: &Connection, g: &str, group: &str, name: &str) -> Result<String> {
     let taken: HashSet<String> = tx
-        .prepare("SELECT name FROM grp.slots WHERE type_id = ?1 UNION SELECT name FROM main.project_slots WHERE group_type_id = ?1")?
+        .prepare(&format!("SELECT name FROM {g}.slots WHERE type_id = ?1 UNION SELECT name FROM main.project_slots WHERE group_type_id = ?1"))?
         .query_map([group], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     Ok(free_name_among(&taken, name))
