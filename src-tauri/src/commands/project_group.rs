@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 
-use crate::commands::session::{add_member, record_project};
-use crate::db::join_group::{SameNames, SameNamesFound, join_group, refuse_before_change, refuse_shared_rows, same_names};
+use crate::commands::session::{move_member, record_project};
+use crate::db::join_group::{SameNames, SameNamesFound, change_group, join_group, refuse_before_change, refuse_shared_rows, same_names};
 use crate::db::leave_group::leave_group;
 use crate::db::{DbError, GroupStatus, Kind, backup, meta_get, open_group, open_project, undo};
 use crate::ipc_error::IpcError;
@@ -80,11 +80,9 @@ fn target_group(group_folder: &str) -> Result<(PathBuf, String), IpcError> {
     id.map(|id| (file, id)).ok_or_else(|| refusal("notGroup"))
 }
 
-/// Records the project in the group's member list. Best effort, as when a project opens: the link is in the project.
-fn record_member(group_file: &Path, project_id: &str, folder: &Path) {
-    if let Err(e) = add_member(group_file, project_id, folder) {
-        log::warn!("member not recorded in the group: {e}");
-    }
+/// The group file that the project's link names, if any.
+fn linked_group(conn: &Connection) -> Result<Option<PathBuf>, DbError> {
+    Ok(meta_get(conn, "group_path")?.map(PathBuf::from))
 }
 
 fn restart_history(conn: &Connection) {
@@ -105,7 +103,9 @@ pub fn project_leave_group_impl(sessions: &Sessions, label: &str, registry: Opti
     }
     sessions.with(label, |s| {
         if let Session::Project { conn, group_status, path } = s {
+            let old = linked_group(conn)?;
             change_membership(conn, group_status, path, leave_group)?;
+            move_member(old.as_deref(), None, &id, path);
             record_project(registry, conn, path);
         }
         s.info(registry)
@@ -148,7 +148,7 @@ pub fn project_join_group_impl(sessions: &Sessions, label: &str, registry: Optio
     sessions.with(label, |s| {
         if let Session::Project { conn, group_status, path } = s {
             change_membership(conn, group_status, path, |c| join_group(c, &group_file, &group_id, mode))?;
-            record_member(&group_file, &id, path);
+            move_member(None, Some(&group_file), &id, path);
             record_project(registry, conn, path);
         }
         s.info(registry)
@@ -172,11 +172,9 @@ pub fn project_change_group_impl(sessions: &Sessions, label: &str, registry: Opt
                 return Err(refusal("sameGroup"));
             }
             refuse_before_change(conn, &open_group(&group_file)?, mode)?;
-            change_membership(conn, group_status, path, |c| {
-                leave_group(c)?;
-                join_group(c, &group_file, &group_id, mode)
-            })?;
-            record_member(&group_file, &id, path);
+            let old = linked_group(conn)?;
+            change_membership(conn, group_status, path, |c| change_group(c, &group_file, &group_id, mode))?;
+            move_member(old.as_deref(), Some(&group_file), &id, path);
             record_project(registry, conn, path);
         }
         s.info(registry)
@@ -234,7 +232,7 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
 
-    use crate::commands::session::flush_registry_writes;
+    use crate::commands::session::{add_member, flush_registry_writes};
     use crate::db::entries::create_entry;
     use crate::db::{backup, create_group, create_project, list_types, meta_get, open_group, open_project, registry, seed_builtin_types, undo};
     use crate::session::Session;
@@ -500,5 +498,80 @@ mod tests {
         let (conn, _) = open_project(&fx.pfolder.join("novelink.db")).unwrap();
         assert!(meta_get(&conn, "group_id").unwrap().is_some(), "a refusal changes nothing");
         assert!(backup::list(&conn).unwrap().is_empty(), "a refusal makes no backup");
+    }
+
+    fn members(gfile: &Path) -> Vec<String> {
+        open_group(gfile)
+            .unwrap()
+            .prepare("SELECT path FROM members")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    /// Records the fixture's project in its group's member list, as opening it does.
+    fn listed(fx: &Fx) {
+        let pid = fx.sessions.with("main", |s| Ok(meta_get(s.conn(), "id")?.unwrap())).unwrap();
+        add_member(&fx.gfile, &pid, &fx.pfolder).unwrap();
+        assert_eq!(members(&fx.gfile).len(), 1);
+    }
+
+    #[test]
+    fn leaving_takes_the_project_off_the_old_groups_member_list() {
+        let fx = fixture();
+        listed(&fx);
+        project_leave_group_impl(&fx.sessions, "main", None).unwrap();
+        assert!(members(&fx.gfile).is_empty());
+    }
+
+    #[test]
+    fn changing_moves_the_project_from_the_old_groups_member_list_to_the_new_ones() {
+        let fx = fixture();
+        listed(&fx);
+        let h = second_group(&fx, "Wanderer");
+        project_change_group_impl(&fx.sessions, "main", None, h.to_str().unwrap(), SameNames::Keep).unwrap();
+        assert!(members(&fx.gfile).is_empty());
+        assert_eq!(members(&h.join("novelink.db")), [fx.pfolder.to_string_lossy().into_owned()]);
+    }
+
+    #[test]
+    fn a_refused_change_keeps_the_member_lists_as_they_were() {
+        let fx = fixture();
+        listed(&fx);
+        let h = second_group(&fx, "Hero");
+        project_change_group_impl(&fx.sessions, "main", None, h.to_str().unwrap(), SameNames::Keep).unwrap_err();
+        assert_eq!(members(&fx.gfile).len(), 1);
+        assert!(members(&h.join("novelink.db")).is_empty());
+    }
+
+    #[test]
+    fn restoring_a_backup_of_the_same_group_keeps_the_member_row_though_the_stored_path_differs() {
+        let fx = fixture();
+        listed(&fx);
+        // The backup names the group's old folder; the group has moved since, and the open file names where it is now.
+        let set_path = |path: String| {
+            fx.sessions.with("main", |s| Ok(s.conn().execute("UPDATE main.meta SET value = ?1 WHERE key = 'group_path'", [path]).map_err(DbError::from)?)).unwrap();
+        };
+        set_path("elsewhere/novelink.db".into());
+        let made = fx.sessions.with("main", |s| Ok(backup::make_kept(s.conn())?)).unwrap().unwrap();
+        set_path(fx.gfile.to_string_lossy().into_owned());
+
+        crate::commands::backup::backup_restore_impl(&fx.sessions, "main", &made.name, None).unwrap();
+
+        assert_eq!(members(&fx.gfile).len(), 1, "the group did not change, so its member row stays");
+    }
+
+    #[test]
+    fn restoring_the_backup_made_before_leaving_lists_the_project_in_its_group_again() {
+        let fx = fixture();
+        listed(&fx);
+        project_leave_group_impl(&fx.sessions, "main", None).unwrap();
+        let kept = fx.sessions.with("main", |s| Ok(backup::list(s.conn())?)).unwrap().into_iter().find(|b| b.kept).unwrap();
+
+        crate::commands::backup::backup_restore_impl(&fx.sessions, "main", &kept.name, None).unwrap();
+
+        assert_eq!(members(&fx.gfile), [fx.pfolder.to_string_lossy().into_owned()]);
     }
 }

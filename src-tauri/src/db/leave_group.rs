@@ -32,25 +32,35 @@ const OVERLAY_TABLES: [&str; 10] = [
 /// Refuses, changing nothing, while a move is unfinished or an own handle is also a group handle.
 pub fn leave_group(conn: &Connection) -> Result<()> {
     let tx = begin_write(conn)?;
-    if !group_available(&tx)? {
+    leave_in(&tx)?;
+    tx.commit()?;
+    if let Err(e) = conn.execute_batch("DETACH DATABASE grp") {
+        log::error!("group not detached after leaving: {e}");
+    }
+    Ok(())
+}
+
+/// The leave, inside the caller's write transaction. The group stays attached until the caller detaches it.
+pub(crate) fn leave_in(tx: &Connection) -> Result<()> {
+    if !group_available(tx)? {
         return Err(DbError::Invalid(NO_GROUP.into()));
     }
-    refuse_conflicts(&tx)?;
+    refuse_conflicts(tx)?;
     // Entries in both files count as the project's, so only the others are copied.
     tx.execute_batch(
         "CREATE TEMP TABLE leaving (id TEXT PRIMARY KEY NOT NULL);
          INSERT INTO temp.leaving SELECT id FROM grp.entries g WHERE NOT EXISTS (SELECT 1 FROM main.entries m WHERE m.id = g.id);",
     )?;
-    let merge = copy_types(&tx)?;
-    copy_timeline_setup(&tx)?;
-    copy_entries(&tx)?;
+    let merge = copy_types(tx)?;
+    copy_timeline_setup(tx)?;
+    copy_entries(tx)?;
     // After the entries, so the values folded in from overrides have their field links rewritten too.
     if let Some((own, group)) = merge {
-        merge_type_into(&tx, &own, &group)?;
+        merge_type_into(tx, &own, &group)?;
     }
-    copy_relations(&tx)?;
-    fold_placements(&tx)?;
-    renumber_all(&tx)?;
+    copy_relations(tx)?;
+    fold_placements(tx)?;
+    renumber_all(tx)?;
     for table in OVERLAY_TABLES {
         tx.execute(&format!("DELETE FROM main.{table}"), [])?;
     }
@@ -58,10 +68,6 @@ pub fn leave_group(conn: &Connection) -> Result<()> {
         "DROP TABLE temp.leaving;
          DELETE FROM main.meta WHERE key IN ('group_id', 'group_path');",
     )?;
-    tx.commit()?;
-    if let Err(e) = conn.execute_batch("DETACH DATABASE grp") {
-        log::error!("group not detached after leaving: {e}");
-    }
     Ok(())
 }
 
@@ -70,7 +76,7 @@ fn refuse_conflicts(tx: &Connection) -> Result<()> {
     if moving {
         return Err(DbError::Refused("moveInProgress"));
     }
-    refuse_shared_handles(tx)?;
+    refuse_shared_handles(tx, "grp")?;
     let doubled: bool = tx.query_row(
         &format!(
             "SELECT EXISTS (SELECT 1 FROM (
@@ -107,12 +113,12 @@ fn refuse_conflicts(tx: &Connection) -> Result<()> {
 }
 
 /// Refuses, naming them, while own entries have handles that entries of the attached group also have.
-pub(crate) fn refuse_shared_handles(tx: &Connection) -> Result<()> {
+pub(crate) fn refuse_shared_handles(tx: &Connection, schema: &str) -> Result<()> {
     let handles: Vec<String> = tx
-        .prepare(
-            "SELECT DISTINCT m.handle FROM main.entries m JOIN grp.entries g ON g.handle_key = m.handle_key AND g.id <> m.id
-             ORDER BY m.handle",
-        )?
+        .prepare(&format!(
+            "SELECT DISTINCT m.handle FROM main.entries m JOIN {schema}.entries g ON g.handle_key = m.handle_key AND g.id <> m.id
+             ORDER BY m.handle"
+        ))?
         .query_map([], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     if handles.is_empty() {

@@ -168,20 +168,25 @@ pub fn meta_set(conn: &Connection, key: &str, value: &str) -> Result<()> {
 /// Attaches the group read-only. Keeps it only when its `meta.id` matches `group_id`.
 /// The `file:` URI escapes `%` first, then `?` and `#`.
 pub(crate) fn attach_group(conn: &Connection, path: &Path, group_id: &str) -> GroupStatus {
+    attach_group_as(conn, path, group_id, "grp")
+}
+
+/// Attaches the group file as `schema`, a fixed name of this crate's, not user input.
+pub(crate) fn attach_group_as(conn: &Connection, path: &Path, group_id: &str, schema: &str) -> GroupStatus {
     let Some(uri) = group_uri(path) else {
         return GroupStatus::Unavailable;
     };
-    if conn.execute("ATTACH DATABASE ?1 AS grp", [uri]).is_err() {
+    if conn.execute(&format!("ATTACH DATABASE ?1 AS {schema}"), [uri]).is_err() {
         return GroupStatus::Unavailable;
     }
-    match read_attached_meta(conn) {
+    match read_attached_meta(conn, schema) {
         Ok((Some(id), Some(kind))) if id == group_id && kind == "group" => GroupStatus::Attached,
         Ok(_) => {
-            detach(conn);
+            detach(conn, schema);
             GroupStatus::IdMismatch
         }
         Err(_) => {
-            detach(conn);
+            detach(conn, schema);
             GroupStatus::Unavailable
         }
     }
@@ -196,17 +201,19 @@ fn group_uri(path: &Path) -> Option<String> {
     Some(format!("file:{escaped}?mode=ro"))
 }
 
-fn read_attached_meta(conn: &Connection) -> rusqlite::Result<(Option<String>, Option<String>)> {
+fn read_attached_meta(conn: &Connection, schema: &str) -> rusqlite::Result<(Option<String>, Option<String>)> {
     conn.query_row(
-        "SELECT (SELECT value FROM grp.meta WHERE key = 'id'),
-                (SELECT value FROM grp.meta WHERE key = 'kind')",
+        &format!(
+            "SELECT (SELECT value FROM {schema}.meta WHERE key = 'id'),
+                    (SELECT value FROM {schema}.meta WHERE key = 'kind')"
+        ),
         [],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )
 }
 
-fn detach(conn: &Connection) {
-    let _ = conn.execute_batch("DETACH DATABASE grp");
+pub(crate) fn detach(conn: &Connection, schema: &str) {
+    let _ = conn.execute_batch(&format!("DETACH DATABASE {schema}"));
 }
 
 fn expect_kind(conn: &Connection, kind: Kind) -> Result<()> {
