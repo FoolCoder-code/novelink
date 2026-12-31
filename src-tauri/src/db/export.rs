@@ -63,12 +63,14 @@ fn push_row<const N: usize>(out: &mut String, fields: [&str; N]) {
     out.push_str("\r\n");
 }
 
-/// RFC 4180: a field with a comma, a quote or a line break is quoted, its quotes doubled.
+/// RFC 4180: a field with a comma, a quote or a line break is quoted, its quotes doubled. A field that a spreadsheet
+/// would read as a formula gets a leading `'` first, so it opens as the text it is (CSV injection).
 fn cell(field: &str) -> String {
+    let field = if field.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{field}") } else { field.to_string() };
     if field.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", field.replace('"', "\"\""))
     } else {
-        field.to_string()
+        field
     }
 }
 
@@ -130,6 +132,20 @@ mod tests {
         create_entry(&conn, &kind.id, Some("刀,\"雪\"")).unwrap();
         let csv = entries_csv(&conn, &labels()).unwrap();
         assert!(lines(&csv)[1].contains(",\"刀,\"\"雪\"\"\",物品,"), "{csv}");
+    }
+
+    #[test]
+    fn prefixes_cells_a_spreadsheet_would_read_as_formulas() {
+        for (field, want) in [("=1+1", "'=1+1"), ("+886", "'+886"), ("-負號", "'-負號"), ("@at", "'@at"), ("\tx", "'\tx"), ("=a,b", "\"'=a,b\"")] {
+            assert_eq!(cell(field), want, "{field:?}");
+        }
+        assert_eq!(cell("a=1"), "a=1");
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_project(&dir.path().join("p.db"), "P", None).unwrap();
+        let kind = create_type(&conn, "物品", "entity-item", "triangle").unwrap();
+        create_entry(&conn, &kind.id, Some("=HYPERLINK(\"x\")")).unwrap();
+        let csv = entries_csv(&conn, &labels()).unwrap();
+        assert!(lines(&csv)[1].contains(",\"'=HYPERLINK(\"\"x\"\")\",物品,"), "{csv}");
     }
 
     #[test]
