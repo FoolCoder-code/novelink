@@ -25,7 +25,12 @@ describe('layer order', () => {
   it('keeps the caret and popups of focus mode clear of the status bar laid over its foot', () => {
     const focus = readFileSync(resolve(process.cwd(), 'src/components/write/FocusView.vue'), 'utf8')
     const rule = focus.match(/\n\.nl-focus \{[^}]*\}/)?.[0] ?? ''
-    expect(rule).toContain('scroll-padding-bottom: var(--statusbar-height)')
+    const shown = focus.match(/\n\.nl-focus\.nl-focus--status \{[^}]*\}/)?.[0] ?? ''
+    const pill = focus.match(/\n\.nl-focus--status \.nl-focus__count \{[^}]*\}/)?.[0] ?? ''
+    // Only while the bar shows: no empty band otherwise.
+    expect(rule).not.toContain('scroll-padding-bottom')
+    expect(shown).toContain('scroll-padding-bottom: var(--statusbar-height)')
+    expect(pill).toContain('bottom: calc(var(--statusbar-height) + 20px)')
   })
 
   it('pins the focus mode bar over the text, opaque, and keeps the caret scrolling clear of it', () => {

@@ -2,6 +2,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, defineComponent, reactive, ref, type Ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
+import { useSettingsStore } from '@/stores/settings'
 import { useToastStore } from '@/stores/toast'
 import { useFocusMode, type Settleable } from './useFocusMode'
 
@@ -129,6 +130,10 @@ describe('useFocusMode', () => {
 })
 
 describe('useFocusMode toast queue', () => {
+  beforeEach(() => {
+    useSettingsStore().focusStatusBar = 'never'
+  })
+
   it('holds toasts raised in focus mode and shows the latest once on exit', async () => {
     route.query = { mode: 'focus' }
     setup()
@@ -185,5 +190,26 @@ describe('useFocusMode toast queue', () => {
     route.query = {}
     await flushPromises()
     expect(toast.current?.text).toBe('kept')
+  })
+})
+
+describe('useFocusMode with a status bar that shows', () => {
+  it('leaves toasts raised in focus mode in the status bar, always or while a message shows', async () => {
+    for (const choice of ['message', 'always'] as const) {
+      useSettingsStore().focusStatusBar = choice
+      route.query = { mode: 'focus' }
+      setup()
+      await flushPromises()
+      const toast = useToastStore()
+      toast.push(`shown ${choice}`)
+      await flushPromises()
+      expect(toast.current?.text).toBe(`shown ${choice}`)
+      const push = vi.spyOn(toast, 'push')
+      route.query = {}
+      await flushPromises()
+      expect(push).not.toHaveBeenCalled()
+      toast.clear()
+      mounted.splice(0).forEach((wrapper) => wrapper.unmount())
+    }
   })
 })

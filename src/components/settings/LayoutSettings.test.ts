@@ -46,3 +46,22 @@ describe('LayoutSettings', () => {
   })
 })
 
+
+describe('LayoutSettings focus status bar', () => {
+  it('offers the three choices, shows the stored one and saves a new one', async () => {
+    const w = mount(LayoutSettings)
+    const group = w.get('[aria-label="專注模式的狀態列 Status bar in focus mode"]')
+    const items = group.findAll('button')
+    expect(items.map((b) => b.text())).toEqual(['一律顯示 Always', '有訊息時顯示 While there is a message', '不顯示 Never'])
+    expect(items[1]!.attributes('aria-checked')).toBe('true')
+    await items[2]!.trigger('click')
+    await flushPromises()
+    expect(setSetting).toHaveBeenCalledWith('focusStatusBar', '"never"')
+  })
+
+  it('says where messages go when the bar never shows', () => {
+    const w = mount(LayoutSettings)
+    const id = w.get('.nl-focus-status .info-tip button').attributes('aria-describedby')
+    expect([...document.querySelectorAll(`[id="${id}"]`)].at(-1)?.textContent).toContain('messages show once you leave focus mode')
+  })
+})
