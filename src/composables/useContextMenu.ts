@@ -148,8 +148,16 @@ export function useMenuPanel(panel: Ref<HTMLElement | undefined>, options: MenuP
     options.onDismiss(false)
   }
 
+  // The panel is fixed on the body, so a scroll leaves it behind: it follows a trigger it tracks, otherwise it closes.
+  function onScroll(event: Event) {
+    if (panel.value?.contains(event.target as Node)) return
+    if (options.follow) place()
+    else options.onDismiss(false)
+  }
+
   function stop() {
     document.removeEventListener('pointerdown', onPointerDown)
+    document.removeEventListener('scroll', onScroll, true)
     window.removeEventListener('resize', place)
     resize?.disconnect()
     resize = null
@@ -162,6 +170,7 @@ export function useMenuPanel(panel: Ref<HTMLElement | undefined>, options: MenuP
       if (!anchor) return stop()
       if (!before) {
         document.addEventListener('pointerdown', onPointerDown)
+        document.addEventListener('scroll', onScroll, { capture: true, passive: true })
         window.addEventListener('resize', place)
       }
       await nextTick()
