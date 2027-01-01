@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { X } from 'lucide-vue-next'
 import EntityShape from '@/components/db/EntityShape.vue'
+import { placePopup, visibleBox } from '@/composables/placePopup'
 import { useLabel } from '@/i18n/label'
 import type { RelationOptions, Value } from '@/db/slots'
 import type { EntryRef, FieldProps, TypeMark } from '../types'
@@ -43,6 +44,18 @@ const visible = computed(() =>
 const showList = computed(() => editable.value && isOpen.value && visible.value.length > 0)
 const activeIndex = computed(() => Math.min(active.value, Math.max(visible.value.length - 1, 0)))
 const listboxId = computed(() => `${props.inputId}-listbox`)
+const listRef = ref<HTMLElement | null>(null)
+const above = ref(false)
+
+// Near the foot of its pane the list opens above the field, so the pane's edge or the status bar never hides it.
+watch([showList, () => visible.value.length], async ([shown]) => {
+  if (!shown) return
+  await nextTick()
+  const root = rootRef.value
+  const list = listRef.value
+  if (!root || !list) return
+  above.value = placePopup(root.getBoundingClientRect(), { width: list.offsetWidth, height: list.offsetHeight }, visibleBox(root), 4).above
+})
 const placeholder = computed(() => (editable.value ? bilingual('搜尋條目', 'Search') : ''))
 
 function optionId(index: number): string {
@@ -244,8 +257,10 @@ onBeforeUnmount(() => {
     <div
       v-if="showList"
       :id="listboxId"
+      ref="listRef"
       role="listbox"
       class="nl-relation__list"
+      :class="{ 'nl-relation__list--above': above }"
       :aria-labelledby="inputId"
       :aria-label="ariaLabel"
     >
@@ -344,6 +359,10 @@ onBeforeUnmount(() => {
   background: var(--surface-2);
   box-shadow: var(--shadow-popover);
   animation: nl-relation-in var(--dur-fast) var(--ease-out);
+}
+.nl-relation__list--above {
+  top: auto;
+  bottom: calc(100% + 4px);
 }
 .nl-relation__option {
   display: flex;

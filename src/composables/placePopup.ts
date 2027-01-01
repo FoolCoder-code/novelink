@@ -17,6 +17,18 @@ const clamp = (value: number, lo: number, hi: number) => Math.max(lo, Math.min(v
 /** The window as a box, the view popups stay inside. */
 export const windowBox = (): Box => ({ left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight })
 
+/** The part of the window where `el`'s ancestors let a popup inside them show: each one that clips cuts it down. */
+export function visibleBox(el: Element): Box {
+  let box = windowBox()
+  for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+    const { overflowX, overflowY } = getComputedStyle(parent)
+    if (overflowX === 'visible' && overflowY === 'visible') continue
+    const r = parent.getBoundingClientRect()
+    box = { left: Math.max(box.left, r.left), top: Math.max(box.top, r.top), right: Math.min(box.right, r.right), bottom: Math.min(box.bottom, r.bottom) }
+  }
+  return box
+}
+
 /**
  * Where a popup goes beside its anchor, a box or a point: below it, starting at its left edge. It opens above when the
  * top has more room than the bottom and the bottom is too short, ends at the anchor's right edge when the left edge
