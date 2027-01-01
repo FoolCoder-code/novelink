@@ -1,5 +1,6 @@
 import { nextTick, onBeforeUnmount, ref, shallowRef, watch, type Ref } from 'vue'
 import type { MenuId, MenuItem } from './menuModel'
+import { hideOverlayScrollbarsUnder } from './overlayScrollbars'
 import { placePopup, windowBox, type Box } from './placePopup'
 
 /** The keys that open a context menu from the keyboard. */
@@ -103,6 +104,7 @@ export function useMenuPanel(panel: Ref<HTMLElement | undefined>, options: MenuP
   const top = ref(0)
   let resize: ResizeObserver | null = null
   let listenFrame = 0
+  let giveScrollbarsBack: (() => void) | null = null
 
   const items = () => Array.from(panel.value?.querySelectorAll<HTMLElement>(options.form ? CONTROLS : ITEMS) ?? [])
 
@@ -157,6 +159,8 @@ export function useMenuPanel(panel: Ref<HTMLElement | undefined>, options: MenuP
   }
 
   function stop() {
+    giveScrollbarsBack?.()
+    giveScrollbarsBack = null
     cancelAnimationFrame(listenFrame)
     document.removeEventListener('pointerdown', onPointerDown)
     document.removeEventListener('scroll', onScroll, true)
@@ -179,6 +183,8 @@ export function useMenuPanel(panel: Ref<HTMLElement | undefined>, options: MenuP
       }
       await nextTick()
       place()
+      giveScrollbarsBack?.()
+      giveScrollbarsBack = panel.value ? hideOverlayScrollbarsUnder(panel.value) : null
       const followed = options.follow?.()
       if (!resize && followed && typeof ResizeObserver !== 'undefined') {
         resize = new ResizeObserver(place)

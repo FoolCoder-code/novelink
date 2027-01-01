@@ -358,7 +358,7 @@ describe('useMenuPanel', () => {
     Object.defineProperty(list, 'offsetWidth', { value: 300 })
     Object.defineProperty(list, 'clientWidth', { value: 300 })
     document.body.append(list)
-    document.elementsFromPoint = vi.fn(() => [list])
+    vi.spyOn(document, 'elementsFromPoint').mockImplementation(() => [list])
     const { anchor } = mountPanel()
     await flushPromises()
     expect(list.style.scrollbarWidth).toBe('none')
