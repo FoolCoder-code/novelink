@@ -3,7 +3,7 @@ import { ref, useId } from 'vue'
 import { Check } from 'lucide-vue-next'
 import type { MenuItem, MenuRow } from '@/composables/menuModel'
 import type { Box } from '@/composables/placePopup'
-import { useMenuPanel } from '@/composables/useContextMenu'
+import { useMenuPanel, type DismissFocus } from '@/composables/useContextMenu'
 
 const props = defineProps<{
   /** The cursor as a zero-size box, or the element the menu belongs to. */
@@ -17,8 +17,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   select: [item: MenuItem]
-  /** `returnFocus` is false when the user moved focus away (outside click or Tab). */
-  dismiss: [returnFocus: boolean]
+  /** `returnFocus` is false after an outside click, 'tab' after a Tab. */
+  dismiss: [returnFocus: DismissFocus]
 }>()
 
 // The reason's widest box (240px) and its gap.

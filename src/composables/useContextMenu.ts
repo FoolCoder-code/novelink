@@ -7,6 +7,9 @@ export function isMenuKey(event: KeyboardEvent): boolean {
   return event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)
 }
 
+/** true: focus goes back to the opener; false: it stays where the user put it; 'tab': see dismiss. */
+export type DismissFocus = boolean | 'tab'
+
 export interface OpenContextMenu<T> {
   subject: T
   anchor: Box
@@ -46,10 +49,13 @@ export function useContextMenu<T = void>(options: { keepFocusAfter?: MenuId[] } 
     return true
   }
 
-  function dismiss(returnFocus: boolean) {
+  /** 'tab' hands focus back at once, before the Tab moves it: the menu sits at the end of the body, the opener does not. */
+  function dismiss(returnFocus: DismissFocus) {
     const was = state.value
     state.value = null
-    if (returnFocus && was) void nextTick(() => was.returnTo.isConnected && was.returnTo.focus())
+    if (!was || !returnFocus) return
+    if (returnFocus === 'tab') was.returnTo.focus()
+    else void nextTick(() => was.returnTo.isConnected && was.returnTo.focus())
   }
 
   function toggle(subject: T, trigger: HTMLElement) {
@@ -73,7 +79,7 @@ export interface MenuPanelOptions {
   anchor: () => Box | undefined
   /** A press on it does not count as outside: the trigger toggles the panel itself. */
   trigger?: () => HTMLElement | undefined
-  onDismiss: (returnFocus: boolean) => void
+  onDismiss: (returnFocus: DismissFocus) => void
   /** The item focused on open. By default the first that can run, else the first. */
   initial?: (items: HTMLElement[]) => HTMLElement | undefined
   /** False for a panel of form controls, where the arrows belong to the controls. */
@@ -111,7 +117,7 @@ export function useMenuPanel(panel: Ref<HTMLElement | undefined>, options: MenuP
       return
     }
     if (event.key === 'Tab') {
-      options.onDismiss(false)
+      options.onDismiss('tab')
       return
     }
     if (options.arrows === false) return
