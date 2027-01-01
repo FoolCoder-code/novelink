@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { flushPromises, mount } from '@vue/test-utils'
+import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { useLanguageStore } from '@/stores/language'
@@ -15,6 +15,10 @@ const viewOptions = [
 function radios(wrapper: ReturnType<typeof mount>) {
   return wrapper.findAll('[role="radio"]')
 }
+
+// Menus open on the body, outside the bar, so every bar is unmounted after its test.
+const page = new DOMWrapper(document.body)
+enableAutoUnmount(afterEach)
 
 beforeEach(() => setActivePinia(createPinia()))
 
@@ -124,11 +128,17 @@ describe('ViewBar menus', () => {
     const button = wrapper.find('[aria-haspopup="menu"]')
     await button.trigger('click')
     expect(button.attributes('aria-expanded')).toBe('true')
-    const menu = wrapper.find('[role="menu"]')
+    const menu = page.find('[role="menu"]')
     expect(menu.exists()).toBe(true)
     const items = menu.findAll('[role="menuitemradio"]')
     expect(items.map((i) => i.text())).toEqual(['類型', '勢力', '無'])
     expect(items.map((i) => i.attributes('aria-checked'))).toEqual(['false', 'true', 'false'])
+  })
+
+  it('opens the menu on the body above every layer', async () => {
+    const wrapper = mount(ViewBar, { props: { groupOptions }, attachTo: document.body })
+    await wrapper.find('[aria-haspopup="menu"]').trigger('click')
+    expect(page.get('[role="menu"]').element.parentElement).toBe(document.body)
   })
 
   it('closes the menu when the button is clicked again', async () => {
@@ -136,16 +146,16 @@ describe('ViewBar menus', () => {
     const button = wrapper.find('[aria-haspopup="menu"]')
     await button.trigger('click')
     await button.trigger('click')
-    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+    expect(page.find('[role="menu"]').exists()).toBe(false)
     expect(button.attributes('aria-expanded')).toBe('false')
   })
 
   it('emits update:group with the value and closes on selection', async () => {
     const wrapper = mount(ViewBar, { props: { groupOptions, group: 'type' }, attachTo: document.body })
     await wrapper.find('[aria-haspopup="menu"]').trigger('click')
-    await wrapper.findAll('[role="menuitemradio"]')[2].trigger('click')
+    await page.findAll('[role="menuitemradio"]')[2].trigger('click')
     expect(wrapper.emitted('update:group')).toEqual([['none']])
-    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+    expect(page.find('[role="menu"]').exists()).toBe(false)
     expect(document.activeElement).toBe(wrapper.find('[aria-haspopup="menu"]').element)
     wrapper.unmount()
   })
@@ -153,7 +163,7 @@ describe('ViewBar menus', () => {
   it('emits update:sort on selection of the sort menu', async () => {
     const wrapper = mount(ViewBar, { props: { sortOptions, sort: 'count' } })
     await wrapper.find('[aria-haspopup="menu"]').trigger('click')
-    await wrapper.findAll('[role="menuitemradio"]')[1].trigger('click')
+    await page.findAll('[role="menuitemradio"]')[1].trigger('click')
     expect(wrapper.emitted('update:sort')).toEqual([['name']])
     expect(wrapper.emitted('update:group')).toBeUndefined()
   })
@@ -163,16 +173,16 @@ describe('ViewBar menus', () => {
     await wrapper.find('[aria-haspopup="menu"]').trigger('click')
     document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
     await wrapper.vm.$nextTick()
-    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+    expect(page.find('[role="menu"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
   it('keeps the menu open on a pointer down inside it', async () => {
     const wrapper = mount(ViewBar, { props: { groupOptions }, attachTo: document.body })
     await wrapper.find('[aria-haspopup="menu"]').trigger('click')
-    wrapper.find('[role="menu"]').element.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    page.find('[role="menu"]').element.dispatchEvent(new Event('pointerdown', { bubbles: true }))
     await wrapper.vm.$nextTick()
-    expect(wrapper.find('[role="menu"]').exists()).toBe(true)
+    expect(page.find('[role="menu"]').exists()).toBe(true)
     wrapper.unmount()
   })
 
@@ -181,8 +191,8 @@ describe('ViewBar menus', () => {
     const [group, sort] = wrapper.findAll('[aria-haspopup="menu"]')
     await group.trigger('click')
     await sort.trigger('click')
-    expect(wrapper.findAll('[role="menu"]')).toHaveLength(1)
-    expect(wrapper.find('[role="menu"]').attributes('aria-label')).toBe('排序 Sort')
+    expect(page.findAll('[role="menu"]')).toHaveLength(1)
+    expect(page.find('[role="menu"]').attributes('aria-label')).toBe('排序 Sort')
     expect(group.attributes('aria-expanded')).toBe('false')
     expect(sort.attributes('aria-expanded')).toBe('true')
     wrapper.unmount()
@@ -191,7 +201,7 @@ describe('ViewBar menus', () => {
 
 describe('ViewBar menu keyboard', () => {
   function items(wrapper: ReturnType<typeof mount>) {
-    return wrapper.findAll('[role="menuitemradio"]')
+    return page.findAll('[role="menuitemradio"]')
   }
 
   it('opens with ArrowDown and focuses the current item', async () => {
@@ -246,7 +256,7 @@ describe('ViewBar menu keyboard', () => {
     await button.trigger('click')
     await flushPromises()
     await items(wrapper)[1].trigger('keydown', { key: 'Escape' })
-    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+    expect(page.find('[role="menu"]').exists()).toBe(false)
     expect(button.attributes('aria-expanded')).toBe('false')
     expect(document.activeElement).toBe(button.element)
     expect(wrapper.emitted('update:group')).toBeUndefined()
@@ -259,7 +269,7 @@ describe('ViewBar menu keyboard', () => {
     await button.trigger('click')
     await flushPromises()
     await items(wrapper)[0].trigger('keydown', { key: 'Tab' })
-    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+    expect(page.find('[role="menu"]').exists()).toBe(false)
     expect(document.activeElement).toBe(button.element)
     wrapper.unmount()
   })
