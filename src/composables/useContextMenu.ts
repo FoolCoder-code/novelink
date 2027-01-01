@@ -102,6 +102,7 @@ export function useMenuPanel(panel: Ref<HTMLElement | undefined>, options: MenuP
   const left = ref(0)
   const top = ref(0)
   let resize: ResizeObserver | null = null
+  let listenFrame = 0
 
   const items = () => Array.from(panel.value?.querySelectorAll<HTMLElement>(options.form ? CONTROLS : ITEMS) ?? [])
 
@@ -156,6 +157,7 @@ export function useMenuPanel(panel: Ref<HTMLElement | undefined>, options: MenuP
   }
 
   function stop() {
+    cancelAnimationFrame(listenFrame)
     document.removeEventListener('pointerdown', onPointerDown)
     document.removeEventListener('scroll', onScroll, true)
     window.removeEventListener('resize', place)
@@ -170,8 +172,10 @@ export function useMenuPanel(panel: Ref<HTMLElement | undefined>, options: MenuP
       if (!anchor) return stop()
       if (!before) {
         document.addEventListener('pointerdown', onPointerDown)
-        document.addEventListener('scroll', onScroll, { capture: true, passive: true })
         window.addEventListener('resize', place)
+        // Scroll events arrive at the next frame, so a scroll from before opening, such as a focus bringing the
+        // trigger into view, is reported after it: listen from the frame after that one.
+        listenFrame = requestAnimationFrame(() => document.addEventListener('scroll', onScroll, { capture: true, passive: true }))
       }
       await nextTick()
       place()
