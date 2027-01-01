@@ -157,6 +157,7 @@ describe('useMenuPanel', () => {
     return { anchor, onDismiss }
   }
 
+  const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve))
   const panelEl = () => document.querySelector<HTMLElement>('[role="menu"]')!
   const itemEls = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
   const press = (k: string, init: KeyboardEventInit = {}) =>
@@ -242,11 +243,22 @@ describe('useMenuPanel', () => {
   it('closes without moving focus on a scroll outside it, as its anchor has moved away, but not on its own scroll', async () => {
     const { onDismiss } = mountPanel()
     await flushPromises()
+    await nextFrame()
     panelEl().dispatchEvent(new Event('scroll'))
     expect(onDismiss).not.toHaveBeenCalled()
     const pane = document.createElement('div')
     document.body.append(pane)
     pane.dispatchEvent(new Event('scroll'))
+    expect(onDismiss).toHaveBeenCalledWith(false)
+  })
+
+  it('ignores a scroll reported in the frame it opened in, which happened before it opened', async () => {
+    const { onDismiss } = mountPanel()
+    await flushPromises()
+    document.dispatchEvent(new Event('scroll'))
+    expect(onDismiss).not.toHaveBeenCalled()
+    await nextFrame()
+    document.dispatchEvent(new Event('scroll'))
     expect(onDismiss).toHaveBeenCalledWith(false)
   })
 
@@ -268,6 +280,7 @@ describe('useMenuPanel', () => {
     await flushPromises()
     expect(document.querySelector<HTMLElement>('[role="group"]')!.style.top).toBe('44px')
     trigger.getBoundingClientRect = () => ({ left: 300, right: 340, top: 120, bottom: 144 }) as DOMRect
+    await nextFrame()
     document.dispatchEvent(new Event('scroll'))
     await flushPromises()
     expect(document.querySelector<HTMLElement>('[role="group"]')!.style.top).toBe('144px')
@@ -342,6 +355,7 @@ describe('useMenuPanel', () => {
     await flushPromises()
     anchor.value = undefined
     await flushPromises()
+    await nextFrame()
     document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
     document.dispatchEvent(new Event('scroll'))
     expect(onDismiss).not.toHaveBeenCalled()
