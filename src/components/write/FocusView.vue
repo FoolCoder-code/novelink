@@ -93,7 +93,8 @@ defineExpose({ root, settle: () => editor.value?.settle() ?? Promise.resolve() }
 .nl-focus__bar {
   position: sticky;
   top: 0;
-  z-index: 1;
+  /* Above the editor's textarea (1), below its mention picker (10). */
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: 16px;
