@@ -1,0 +1,229 @@
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, nextTick, ref } from 'vue'
+import type { MenuItem } from './menuModel'
+import { isMenuKey, useContextMenu, useMenuPanel } from './useContextMenu'
+import type { Box } from './placePopup'
+
+function button(rect: Partial<DOMRect> = {}): HTMLButtonElement {
+  const el = document.createElement('button')
+  el.getBoundingClientRect = () => ({ left: 10, top: 20, right: 110, bottom: 44, width: 100, height: 24, x: 10, y: 20, ...rect, toJSON: () => ({}) }) as DOMRect
+  document.body.append(el)
+  return el
+}
+
+function item(extra: Partial<MenuItem> = {}): MenuItem {
+  return { id: 'rename', label: 'Rename', danger: false, run: () => undefined, ...extra }
+}
+
+afterEach(() => {
+  document.body.innerHTML = ''
+})
+
+describe('isMenuKey', () => {
+  it('knows the context menu key and Shift+F10', () => {
+    expect(isMenuKey(new KeyboardEvent('keydown', { key: 'ContextMenu' }))).toBe(true)
+    expect(isMenuKey(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true }))).toBe(true)
+    expect(isMenuKey(new KeyboardEvent('keydown', { key: 'F10' }))).toBe(false)
+    expect(isMenuKey(new KeyboardEvent('keydown', { key: 'Enter' }))).toBe(false)
+  })
+})
+
+describe('useContextMenu', () => {
+  it('opens at the cursor for a pointer', () => {
+    const menu = useContextMenu<string>()
+    const row = button()
+    const event = new MouseEvent('contextmenu', { clientX: 50, clientY: 60, cancelable: true })
+    Object.defineProperty(event, 'currentTarget', { value: row })
+    menu.onContext(event, 'a')
+    expect(event.defaultPrevented).toBe(true)
+    expect(menu.state.value).toEqual({ subject: 'a', anchor: { left: 50, top: 60, right: 50, bottom: 60 }, returnTo: row })
+  })
+
+  it('opens at the element when the keyboard reports no position', () => {
+    const menu = useContextMenu<string>()
+    const row = button()
+    menu.show('a', row, { x: 0, y: 0 })
+    expect(menu.state.value?.anchor).toEqual({ left: 10, top: 20, right: 110, bottom: 44 })
+  })
+
+  it('opens from the keyboard only on the menu keys', () => {
+    const menu = useContextMenu<string>()
+    const row = button()
+    const other = new KeyboardEvent('keydown', { key: 'a', cancelable: true })
+    expect(menu.onKey(other, 'a', row)).toBe(false)
+    expect(menu.state.value).toBeNull()
+    const f10 = new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, cancelable: true })
+    expect(menu.onKey(f10, 'a', row)).toBe(true)
+    expect(f10.defaultPrevented).toBe(true)
+    expect(menu.state.value?.anchor).toEqual({ left: 10, top: 20, right: 110, bottom: 44 })
+  })
+
+  it('keeps the open menu when the same element asks again', () => {
+    const menu = useContextMenu<string>()
+    const row = button()
+    menu.show('a', row, { x: 5, y: 5 })
+    menu.show('b', row, { x: 9, y: 9 })
+    expect(menu.state.value?.subject).toBe('a')
+  })
+
+  it('toggles from a trigger and hands focus back when it closes that way', async () => {
+    const menu = useContextMenu()
+    const trigger = button()
+    menu.toggle(undefined, trigger)
+    expect(menu.state.value?.anchor).toEqual({ left: 10, top: 20, right: 110, bottom: 44 })
+    menu.toggle(undefined, trigger)
+    expect(menu.state.value).toBeNull()
+    await nextTick()
+    expect(document.activeElement).toBe(trigger)
+  })
+
+  it('returns focus on dismiss only when asked', async () => {
+    const menu = useContextMenu()
+    const trigger = button()
+    menu.show(undefined, trigger)
+    menu.dismiss(false)
+    await nextTick()
+    expect(document.activeElement).not.toBe(trigger)
+    menu.show(undefined, trigger)
+    menu.dismiss(true)
+    await nextTick()
+    expect(document.activeElement).toBe(trigger)
+  })
+
+  it('closes, runs the item and returns focus on select', async () => {
+    const menu = useContextMenu()
+    const trigger = button()
+    const run = vi.fn()
+    menu.show(undefined, trigger)
+    await menu.select(item({ run }))
+    expect(run).toHaveBeenCalledOnce()
+    expect(menu.state.value).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+  })
+
+  it('leaves focus where the item put it for the items named', async () => {
+    const menu = useContextMenu({ keepFocusAfter: ['rename'] })
+    const trigger = button()
+    const input = document.createElement('input')
+    document.body.append(input)
+    menu.show(undefined, trigger)
+    await menu.select(item({ run: () => input.focus() }))
+    expect(document.activeElement).toBe(input)
+  })
+})
+
+describe('useMenuPanel', () => {
+  let wrapper: VueWrapper | null = null
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = null
+    vi.restoreAllMocks()
+  })
+
+  function mountPanel(options: { anchor?: Box; items?: { disabled?: boolean; checked?: boolean }[]; trigger?: HTMLElement; size?: [number, number] } = {}) {
+    const anchor = ref<Box | undefined>(options.anchor ?? { left: 100, top: 100, right: 100, bottom: 100 })
+    const onDismiss = vi.fn()
+    const [width, height] = options.size ?? [160, 80]
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(width)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(height)
+    const Host = defineComponent({
+      setup() {
+        const panel = ref<HTMLElement>()
+        const { left, top, onKeydown } = useMenuPanel(panel, {
+          anchor: () => anchor.value,
+          trigger: () => options.trigger,
+          onDismiss,
+          initial: options.items?.some((i) => i.checked) ? (els) => els.find((el) => el.getAttribute('aria-checked') === 'true') : undefined,
+        })
+        return () =>
+          anchor.value &&
+          h('div', { ref: panel, role: 'menu', style: { left: `${left.value}px`, top: `${top.value}px` }, onKeydown }, (options.items ?? [{}, {}, {}]).map((i, n) =>
+            h('button', { role: 'menuitem', tabindex: -1, 'aria-disabled': i.disabled ? 'true' : undefined, 'aria-checked': i.checked ? 'true' : undefined }, `item ${n}`),
+          ))
+      },
+    })
+    wrapper = mount(Host, { attachTo: document.body })
+    return { anchor, onDismiss }
+  }
+
+  const panelEl = () => document.querySelector<HTMLElement>('[role="menu"]')!
+  const itemEls = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+  const press = (k: string, init: KeyboardEventInit = {}) =>
+    (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init }))
+
+  it('opens below the anchor and above it near the bottom of the window', async () => {
+    window.innerWidth = 800
+    window.innerHeight = 600
+    const { anchor } = mountPanel()
+    await flushPromises()
+    expect([panelEl().style.left, panelEl().style.top]).toEqual(['100px', '100px'])
+    anchor.value = undefined
+    await flushPromises()
+    anchor.value = { left: 100, top: 580, right: 100, bottom: 580 }
+    await flushPromises()
+    expect(panelEl().style.top).toBe('500px')
+  })
+
+  it('focuses the first item that can run', async () => {
+    mountPanel({ items: [{ disabled: true }, {}, {}] })
+    await flushPromises()
+    expect(document.activeElement).toBe(itemEls()[1])
+  })
+
+  it('focuses the first item when none can run', async () => {
+    mountPanel({ items: [{ disabled: true }, { disabled: true }] })
+    await flushPromises()
+    expect(document.activeElement).toBe(itemEls()[0])
+  })
+
+  it('lets the caller pick the first focus', async () => {
+    mountPanel({ items: [{}, { checked: true }] })
+    await flushPromises()
+    expect(document.activeElement).toBe(itemEls()[1])
+  })
+
+  it('moves through every item with the arrows, disabled ones too, and wraps', async () => {
+    mountPanel({ items: [{}, { disabled: true }, {}] })
+    await flushPromises()
+    press('ArrowDown')
+    expect(document.activeElement).toBe(itemEls()[1])
+    press('End')
+    expect(document.activeElement).toBe(itemEls()[2])
+    press('ArrowDown')
+    expect(document.activeElement).toBe(itemEls()[0])
+    press('ArrowUp')
+    expect(document.activeElement).toBe(itemEls()[2])
+    press('Home')
+    expect(document.activeElement).toBe(itemEls()[0])
+  })
+
+  it('closes with focus return on Escape and without it on Tab', async () => {
+    const { onDismiss } = mountPanel()
+    await flushPromises()
+    press('Escape')
+    expect(onDismiss).toHaveBeenLastCalledWith(true)
+    press('Tab')
+    expect(onDismiss).toHaveBeenLastCalledWith(false)
+  })
+
+  it('closes on a press outside, but not on the panel or its trigger', async () => {
+    const trigger = button()
+    const { onDismiss } = mountPanel({ trigger })
+    await flushPromises()
+    itemEls()[0]!.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    trigger.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    expect(onDismiss).not.toHaveBeenCalled()
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    expect(onDismiss).toHaveBeenCalledWith(false)
+  })
+
+  it('stops listening once closed', async () => {
+    const { anchor, onDismiss } = mountPanel()
+    await flushPromises()
+    anchor.value = undefined
+    await flushPromises()
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    expect(onDismiss).not.toHaveBeenCalled()
+  })
+})
