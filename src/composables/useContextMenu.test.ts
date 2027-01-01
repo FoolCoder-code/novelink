@@ -175,6 +175,17 @@ describe('useMenuPanel', () => {
     expect(panelEl().style.top).toBe('500px')
   })
 
+  it('takes focus again when it moves to another anchor while open', async () => {
+    const { anchor } = mountPanel()
+    await flushPromises()
+    const other = button()
+    other.focus()
+    anchor.value = { left: 300, top: 300, right: 300, bottom: 300 }
+    await flushPromises()
+    expect(document.activeElement).toBe(itemEls()[0])
+    expect(panelEl().style.left).toBe('300px')
+  })
+
   it('focuses the first item that can run', async () => {
     mountPanel({ items: [{ disabled: true }, {}, {}] })
     await flushPromises()
