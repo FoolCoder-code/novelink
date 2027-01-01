@@ -12,4 +12,10 @@ describe('layer order', () => {
     expect(order).toEqual([...order].sort((a, b) => a - b))
     expect(new Set(order).size).toBe(order.length)
   })
+
+  it('keeps the caret and popups of focus mode clear of the status bar laid over its foot', () => {
+    const focus = readFileSync(resolve(process.cwd(), 'src/components/write/FocusView.vue'), 'utf8')
+    const rule = focus.match(/\n\.nl-focus \{[^}]*\}/)?.[0] ?? ''
+    expect(rule).toContain('scroll-padding-bottom: var(--statusbar-height)')
+  })
 })
