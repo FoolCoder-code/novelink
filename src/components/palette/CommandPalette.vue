@@ -309,7 +309,7 @@ watch(cursor, (index) => {
 .nl-palette-scrim {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  z-index: var(--layer-palette);
   display: flex;
   justify-content: center;
   align-items: flex-start;

@@ -75,7 +75,6 @@ describe('AppShell', () => {
 
     await wrapper.setProps({ focus: true })
     expect(wrapper.find('header').element.style.display).toBe('none')
-    expect(wrapper.find('footer').element.style.display).toBe('none')
     expect(wrapper.find('nav').element.style.display).toBe('none')
     expect(wrapper.find<HTMLElement>('.nl-pane').element.style.display).toBe('none')
     expect(wrapper.find<HTMLElement>('aside[aria-label^="檢視面板"]').element.style.display).toBe('none')
@@ -84,6 +83,21 @@ describe('AppShell', () => {
 
     await wrapper.setProps({ focus: false })
     expect(wrapper.find('header').element.style.display).toBe('')
+  })
+
+  it('lifts the status bar above focus mode, so its message still shows', async () => {
+    const wrapper = mountShell()
+    expect(wrapper.find('footer.nl-status').exists()).toBe(true)
+
+    await wrapper.setProps({ focus: true })
+    const lifted = document.body.querySelector(':scope > footer.nl-status')
+    expect(lifted?.classList.contains('nl-status--over')).toBe(true)
+    expect(wrapper.find('footer.nl-status').exists()).toBe(false)
+
+    await wrapper.setProps({ focus: false })
+    expect(wrapper.find('footer.nl-status').exists()).toBe(true)
+    expect(document.body.querySelector(':scope > footer.nl-status')).toBeNull()
+    wrapper.unmount()
   })
 
   it('re-emits NavRail select as navigate', async () => {

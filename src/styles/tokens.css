@@ -107,6 +107,18 @@
 }
 @media (prefers-reduced-motion: reduce) { :root { --dur-fast: 0ms; --dur-snap: 0ms; --dur-base: 0ms; --dur-sheet: 0ms; --dur-slow: 0ms; } }
 
+/* Layers: overlays that can meet anywhere in the window, lowest first. What opens from inside a layer sits above it.
+   The status bar sits above focus mode so its message still shows there. Values inside one component stay local. */
+:root {
+  --layer-island: 2;
+  --layer-focus: 100;
+  --layer-status: 110;
+  --layer-dialog: 200;
+  --layer-palette: 300;
+  --layer-menu: 400;
+  --layer-tip: 410;
+}
+
 /* Glass (visual direction v1). The value is the share of --surface-2 that stays opaque.
    Small accent text does not reach 4.5:1 on base glass: use the over-text level for it. */
 :root, [data-theme="light"] {

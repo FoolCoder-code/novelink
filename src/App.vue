@@ -87,7 +87,9 @@ watch(
   { immediate: true },
 )
 
+// The palette never opens over a dialog: two modals would stack.
 function openPalette() {
+  if (!palette.isOpen && document.querySelector('[aria-modal="true"]')) return
   palette.toggle()
 }
 

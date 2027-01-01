@@ -66,7 +66,7 @@ const language = useLanguageStore()
   left: 12px;
   right: 12px;
   bottom: 12px;
-  z-index: 2;
+  z-index: var(--layer-island);
   display: flex;
   justify-content: center;
   container-type: inline-size;

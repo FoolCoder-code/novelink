@@ -232,6 +232,7 @@ function onTemplateKey(e: KeyboardEvent) {
 </script>
 
 <template>
+  <Teleport to="body">
   <div v-if="open" class="nl-newproj-scrim" @mousedown="onScrimDown" @click.self="onScrimClick">
     <section
       ref="dialogEl"
@@ -337,13 +338,14 @@ function onTemplateKey(e: KeyboardEvent) {
       </form>
     </section>
   </div>
+  </Teleport>
 </template>
 
 <style scoped>
 .nl-newproj-scrim {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  z-index: var(--layer-dialog);
   display: flex;
   justify-content: center;
   align-items: flex-start;

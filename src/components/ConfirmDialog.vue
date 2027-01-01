@@ -141,7 +141,7 @@ function trapTab(e: KeyboardEvent) {
 .nl-confirm-scrim {
   position: fixed;
   inset: 0;
-  z-index: 110;
+  z-index: var(--layer-dialog);
   display: flex;
   justify-content: center;
   align-items: flex-start;

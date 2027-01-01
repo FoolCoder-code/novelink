@@ -73,7 +73,7 @@ defineExpose({ root, settle: () => editor.value?.settle() ?? Promise.resolve() }
 .nl-focus {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  z-index: var(--layer-focus);
   display: flex;
   flex-direction: column;
   background: var(--surface-1);
@@ -139,7 +139,8 @@ defineExpose({ root, settle: () => editor.value?.settle() ?? Promise.resolve() }
 
 .nl-focus__count {
   position: fixed;
-  bottom: 20px;
+  /* Clears the status bar, which shows above focus mode. */
+  bottom: calc(var(--statusbar-height) + 20px);
   left: 50%;
   translate: -50% 0;
   margin: 0;

@@ -1387,7 +1387,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 /* Events the selected one does not link to step back, so its links read through. */
 .tlv__ev--faded, .tlv__group--faded { opacity: 0.3; }
 /* The tooltip of an event whose name or length does not show in full. */
-.tlv__tip { position: fixed; z-index: 30; display: flex; flex-direction: column; padding: 6px 9px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-3); box-shadow: var(--shadow-md); color: var(--ink); font-size: 12px; line-height: 18px; white-space: nowrap; pointer-events: none; }
+.tlv__tip { position: fixed; z-index: var(--layer-tip); display: flex; flex-direction: column; padding: 6px 9px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-3); box-shadow: var(--shadow-md); color: var(--ink); font-size: 12px; line-height: 18px; white-space: nowrap; pointer-events: none; }
 .tlv__tip strong { font-size: 13px; }
 .tlv__tip-list { margin: 2px 0 0; padding: 0; list-style: none; color: var(--ink); }
 .tlv__tip-list li span { margin-left: 8px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; }

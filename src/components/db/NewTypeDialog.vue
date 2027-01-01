@@ -190,6 +190,7 @@ function trapTab(e: KeyboardEvent) {
 </script>
 
 <template>
+  <Teleport to="body">
   <div v-if="open" class="nl-newtype-scrim" @click.self="emit('close')">
     <section
       ref="dialogEl"
@@ -291,13 +292,14 @@ function trapTab(e: KeyboardEvent) {
       </form>
     </section>
   </div>
+  </Teleport>
 </template>
 
 <style scoped>
 .nl-newtype-scrim {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  z-index: var(--layer-dialog);
   display: flex;
   justify-content: center;
   align-items: flex-start;
