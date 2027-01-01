@@ -72,6 +72,7 @@ describe('useContextMenu', () => {
     const trigger = button()
     menu.toggle(undefined, trigger)
     expect(menu.state.value?.anchor).toEqual({ left: 10, top: 20, right: 110, bottom: 44 })
+    expect(menu.state.value?.trigger).toBe(trigger)
     menu.toggle(undefined, trigger)
     expect(menu.state.value).toBeNull()
     await nextTick()

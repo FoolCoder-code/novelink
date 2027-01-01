@@ -15,9 +15,9 @@ const rows: MenuRow[] = [
 
 let wrapper: VueWrapper | null = null
 
-function open(props: Partial<{ x: number; y: number; rows: MenuRow[] }> = {}) {
+function open({ x = 100, y = 120, ...props }: Partial<{ x: number; y: number; rows: MenuRow[] }> = {}) {
   wrapper = mount(ContextMenu, {
-    props: { x: 100, y: 120, rows, label: '條目選單', ...props },
+    props: { anchor: { left: x, top: y, right: x, bottom: y }, rows, label: '條目選單', ...props },
     attachTo: document.body,
   })
   return wrapper
@@ -75,7 +75,7 @@ describe('ContextMenu rendering', () => {
     expect(menu().style.top).toBe('120px')
   })
 
-  it('clamps the menu inside the viewport', async () => {
+  it('opens to the left of and above a cursor near the bottom-right corner', async () => {
     Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 200 })
     Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 120 })
     window.innerWidth = 800
@@ -83,8 +83,8 @@ describe('ContextMenu rendering', () => {
     try {
       open({ x: 790, y: 590 })
       await flushPromises()
-      expect(menu().style.left).toBe(`${800 - 200 - 4}px`)
-      expect(menu().style.top).toBe(`${600 - 120 - 4}px`)
+      expect(menu().style.left).toBe(`${790 - 200}px`)
+      expect(menu().style.top).toBe(`${590 - 120}px`)
     } finally {
       delete (HTMLElement.prototype as unknown as Record<string, unknown>).offsetWidth
       delete (HTMLElement.prototype as unknown as Record<string, unknown>).offsetHeight
@@ -97,6 +97,12 @@ describe('ContextMenu focus and keys', () => {
     open()
     await flushPromises()
     expect(document.activeElement).toBe(menuItems()[0])
+  })
+
+  it('focuses the first item that can run when the first cannot', async () => {
+    open({ rows: [item('widthAuto', '調回自動寬度', { disabledReason: '已是自動寬度' }), item('widthFit', '調至最適寬度')] })
+    await flushPromises()
+    expect(labelOf(document.activeElement as HTMLElement)).toBe('調至最適寬度')
   })
 
   it('moves with ArrowDown and ArrowUp, wrapping at both ends', async () => {
@@ -235,6 +241,17 @@ describe('ContextMenu disabled items', () => {
     remove.dispatchEvent(new PointerEvent('pointerleave'))
     await flushPromises()
     expect(tip.style.display).toBe('none')
+  })
+
+  it('puts the reason on the left when the right of the window has no room', async () => {
+    window.innerWidth = 800
+    open()
+    await flushPromises()
+    const disabled = menuItems()[1]!
+    disabled.getBoundingClientRect = () => ({ right: 700 }) as DOMRect
+    disabled.dispatchEvent(new Event('pointerenter'))
+    await flushPromises()
+    expect(tipOf(disabled).classList.contains('ecm__tip--start')).toBe(true)
   })
 
   it('keeps the reason out of the accessible name', async () => {

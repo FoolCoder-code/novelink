@@ -12,6 +12,8 @@ export interface OpenContextMenu<T> {
   anchor: Box
   /** Gets focus back when the menu closes. */
   returnTo: HTMLElement
+  /** Set when a button opened the menu: it toggles the menu, so a press on it is not outside. */
+  trigger?: HTMLElement
 }
 
 function boxOf(el: HTMLElement): Box {
@@ -51,8 +53,8 @@ export function useContextMenu<T = void>(options: { keepFocusAfter?: MenuId[] } 
   }
 
   function toggle(subject: T, trigger: HTMLElement) {
-    if (state.value?.returnTo === trigger) dismiss(true)
-    else show(subject, trigger)
+    if (state.value?.returnTo === trigger) return dismiss(true)
+    state.value = { subject, anchor: boxOf(trigger), returnTo: trigger, trigger }
   }
 
   async function select(item: MenuItem) {

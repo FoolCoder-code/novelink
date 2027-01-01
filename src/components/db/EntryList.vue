@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { compareNames, nameFinder } from '@/utils/names'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ArrowDown, Plus } from 'lucide-vue-next'
 import EntityShape from '@/components/db/EntityShape.vue'
@@ -13,7 +13,7 @@ import { parseOptions, parseValue, summarizeValue, type Options, type Value } fr
 import { useInterfaceLevel } from '@/composables/useInterfaceLevel'
 import { useLabel } from '@/i18n/label'
 import { systemTypeTitle } from '@/db/typeTitle'
-import type { MenuItem } from '@/composables/menuModel'
+import { useContextMenu } from '@/composables/useContextMenu'
 import { useEntryMenu } from '@/composables/useEntryMenu'
 import { useEntryNavigation } from '@/composables/useEntryNavigation'
 import { useDbStore } from '@/stores/db'
@@ -27,14 +27,6 @@ interface Group {
   key: string
   label: string
   items: EntrySummary[]
-}
-
-interface OpenMenu {
-  entry: EntrySummary
-  x: number
-  y: number
-  /** The row's link, which gets focus back when the menu closes. */
-  returnTo: HTMLElement
 }
 
 const SOURCE_ORDER: string[] = ['own', 'group', 'overridden']
@@ -52,7 +44,8 @@ const viewPrefs = useDbViewPrefsStore()
 
 const query = ref('')
 const creating = ref(false)
-const menu = ref<OpenMenu | null>(null)
+// Focus goes back to the row's link when the menu closes.
+const menu = useContextMenu<EntrySummary>()
 
 const prefix = computed(() => (session.kind === 'group' ? '/group/db' : '/db'))
 const typeId = computed(() => String(route.params.typeId ?? ''))
@@ -212,7 +205,7 @@ watch(relationIds, (ids) => void db.cacheNames(ids), { immediate: true })
 
 watch(typeId, () => {
   query.value = ''
-  menu.value = null
+  menu.dismiss(false)
 })
 
 watch(
@@ -223,47 +216,19 @@ watch(
   { immediate: true },
 )
 
-const menuItems = computed(() => (menu.value ? entryMenu.itemsFor(menu.value.entry) : []))
+const menuItems = computed(() => (menu.state.value ? entryMenu.itemsFor(menu.state.value.subject) : []))
 
 function rowLink(row: EventTarget | null): HTMLElement {
   const el = row as HTMLElement
   return el.querySelector<HTMLElement>('a') ?? el
 }
 
-function openMenu(entry: EntrySummary, returnTo: HTMLElement, pointer?: { x: number; y: number }) {
-  if (menu.value?.entry.id === entry.id) return
-  // A keyboard-invoked contextmenu event reports (0, 0); anchor to the row then.
-  const rect = returnTo.getBoundingClientRect()
-  const at = pointer && (pointer.x || pointer.y) ? pointer : { x: rect.left + 16, y: rect.bottom }
-  menu.value = { entry, x: at.x, y: at.y, returnTo }
-}
-
 function onRowContext(event: MouseEvent, entry: EntrySummary) {
-  event.preventDefault()
-  openMenu(entry, rowLink(event.currentTarget), { x: event.clientX, y: event.clientY })
+  menu.onContext(event, entry, rowLink(event.currentTarget))
 }
 
 function onRowKey(event: KeyboardEvent, entry: EntrySummary) {
-  if (event.key !== 'ContextMenu' && !(event.key === 'F10' && event.shiftKey)) return
-  event.preventDefault()
-  openMenu(entry, rowLink(event.currentTarget))
-}
-
-function onMenuDismiss(returnFocus: boolean) {
-  const open = menu.value
-  menu.value = null
-  if (!returnFocus || !open) return
-  void nextTick(() => {
-    if (open.returnTo.isConnected) open.returnTo.focus()
-  })
-}
-
-async function onMenuSelect(item: MenuItem) {
-  const open = menu.value
-  menu.value = null
-  if (!open) return
-  await item.run()
-  if (open.returnTo.isConnected) open.returnTo.focus()
+  menu.onKey(event, entry, rowLink(event.currentTarget))
 }
 
 async function create() {
@@ -432,13 +397,12 @@ async function create() {
         </template>
       </div>
       <ContextMenu
-        v-if="menu && menuItems.length > 0"
-        :x="menu.x"
-        :y="menu.y"
+        v-if="menu.state.value && menuItems.length > 0"
+        :anchor="menu.state.value.anchor"
         :rows="menuItems"
         :label="label('條目選單', 'Entry menu')"
-        @select="onMenuSelect"
-        @dismiss="onMenuDismiss"
+        @select="menu.select"
+        @dismiss="menu.dismiss"
       />
     </template>
 

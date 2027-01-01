@@ -422,9 +422,8 @@ describe('ChapterTree row context menu', () => {
     await key(2, 'ContextMenu')
     await flushPromises()
     expect(menuIds()).toEqual(['rename', 'moveDown', 'delete'])
-    // The first item is the disabled new child, so focus lands on its reason, not on a command.
-    expect(document.activeElement?.getAttribute('data-id')).toBe('newChild')
-    expect(document.activeElement?.getAttribute('aria-disabled')).toBe('true')
+    // The first item is the disabled new child, so focus skips to the first command that can run.
+    expect(document.activeElement?.getAttribute('data-id')).toBe('rename')
     await pick('delete')
     await key(2, 'F10', { shiftKey: true })
     expect(menuIds()).toContain('delete')

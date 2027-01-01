@@ -5,7 +5,8 @@ import { moveManuscriptNode, type ManuscriptNode, type NodeKind } from '@/api/ma
 import ContextMenu from '@/components/ContextMenu.vue'
 import ItemRow from '@/components/ItemRow.vue'
 import { useTreeDrag, type DragRowHit } from '@/composables/useTreeDrag'
-import type { MenuId, MenuItem, MenuRow } from '@/composables/menuModel'
+import type { MenuId, MenuRow } from '@/composables/menuModel'
+import { useContextMenu } from '@/composables/useContextMenu'
 import { useTreeMenu, type MoveState } from '@/composables/useTreeMenu'
 import { useLabel } from '@/i18n/label'
 import { useToastStore } from '@/stores/toast'
@@ -21,13 +22,6 @@ interface Row {
   position: number
 }
 
-/** A menu snapshot taken when it opens, so the chosen action acts on the node the user saw. */
-interface OpenMenu {
-  rows: MenuRow[]
-  x: number
-  y: number
-  returnTo: HTMLElement
-}
 
 const props = defineProps<{
   nodes: ManuscriptNode[]
@@ -59,7 +53,9 @@ const liveText = ref('')
 const collapsed = ref(new Set<string>())
 const focusId = ref<string | null>(null)
 const draft = ref('')
-const menu = ref<OpenMenu | null>(null)
+// The rows are a snapshot taken when the menu opens, so the chosen action acts on the node the user saw.
+// Rename moves focus to its input, so only the other actions hand focus back.
+const menu = useContextMenu<MenuRow[]>({ keepFocusAfter: ['rename'] })
 const rowItems = new Map<string, InstanceType<typeof ItemRow>>()
 // Read when needed: a row's element is not there yet when its component is.
 const rowEl = (id: string) => rowItems.get(id)?.row
@@ -160,24 +156,14 @@ function moveStateOf(node: ManuscriptNode): MoveState {
   return { canMoveUp: index > 0, canMoveDown: index >= 0 && index < siblings.length - 1 }
 }
 
-function anchorOf(el: HTMLElement, at?: { x: number; y: number }): { x: number; y: number } {
-  if (at && (at.x || at.y)) return at
-  const rect = el.getBoundingClientRect()
-  return { x: rect.left + 16, y: rect.bottom }
-}
-
 function openCreateMenu(anchor: HTMLElement) {
   const subject = activeNode.value
-  menu.value = { rows: treeMenu.creationRows(subject, (id) => runMenuItem(id, subject), props.noScenes), ...anchorOf(anchor), returnTo: anchor }
+  menu.toggle(treeMenu.creationRows(subject, (id) => runMenuItem(id, subject), props.noScenes), anchor)
 }
 
 function openNodeMenu(node: ManuscriptNode, anchor: HTMLElement, at?: { x: number; y: number }) {
   focusRow(node.id)
-  menu.value = {
-    rows: treeMenu.nodeRows(node, moveStateOf(node), (id) => runMenuItem(id, node), props.noScenes),
-    ...anchorOf(anchor, at),
-    returnTo: anchor,
-  }
+  menu.show(treeMenu.nodeRows(node, moveStateOf(node), (id) => runMenuItem(id, node), props.noScenes), anchor, at)
 }
 
 function onRowContext(event: MouseEvent, row: Row) {
@@ -200,21 +186,6 @@ function runMenuItem(id: MenuId, subject: ManuscriptNode | null) {
   else if (id === 'moveUp') emit('move', subject.id, -1)
   else if (id === 'moveDown') emit('move', subject.id, 1)
   else if (id === 'delete') emit('remove', subject.id)
-}
-
-function onMenuSelect(item: MenuItem) {
-  const open = menu.value
-  menu.value = null
-  if (!open) return
-  void item.run()
-  // Rename moves focus to its input, so only the other actions hand focus back.
-  if (item.id !== 'rename' && open.returnTo.isConnected) open.returnTo.focus()
-}
-
-function onMenuDismiss(returnFocus: boolean) {
-  const returnTo = menu.value?.returnTo
-  menu.value = null
-  if (returnFocus && returnTo?.isConnected) void nextTick(() => returnTo.focus())
 }
 
 defineExpose({ openCreateMenu })
@@ -536,13 +507,13 @@ function moveAmongSiblings(node: ManuscriptNode, delta: number) {
     </template>
 
     <ContextMenu
-      v-if="menu"
-      :x="menu.x"
-      :y="menu.y"
-      :rows="menu.rows"
+      v-if="menu.state.value"
+      :anchor="menu.state.value.anchor"
+      :rows="menu.state.value.subject"
+      :trigger="menu.state.value.trigger"
       :label="label('章節選單', 'Chapter menu')"
-      @select="onMenuSelect"
-      @dismiss="onMenuDismiss"
+      @select="menu.select"
+      @dismiss="menu.dismiss"
     />
   </section>
 </template>

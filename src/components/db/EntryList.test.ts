@@ -667,9 +667,12 @@ describe('EntryList context menu', () => {
 
   it('anchors to the row when the event has no pointer position', async () => {
     const { wrapper } = await setup('/db/t-char')
-    contextAt(rowFor(wrapper, '林默').element, 0, 0)
+    const row = rowFor(wrapper, '林默').element
+    // The row's link is where focus goes back, so the menu anchors to it.
+    row.getBoundingClientRect = () => ({ left: 40, top: 100, right: 240, bottom: 128 }) as DOMRect
+    contextAt(row, 0, 0)
     await flushPromises()
-    expect(menuEl()?.style.left).toBe('16px')
+    expect([menuEl()?.style.left, menuEl()?.style.top]).toEqual(['40px', '128px'])
   })
 
   it('copies the handle and confirms through the toast', async () => {

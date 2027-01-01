@@ -25,6 +25,7 @@ import { originOf } from '@/timeline/origin'
 import { useKeyMotion } from '@/timeline/useKeyMotion'
 import { readFoldLocks, writeFoldLocks, type FoldLock } from '@/timeline/foldLocks'
 import { useMenuItem, type MenuItem, type MenuRow } from '@/composables/menuModel'
+import { useContextMenu } from '@/composables/useContextMenu'
 import { createSnapScale, deltaText, DRAG_THRESHOLD_PX, scheduleDate, type Span } from '@/timeline/drag'
 import { clampStart, limitSpan, precisionOf, pxPerYear, rangeOf, stepStart, ticksPerYearOn, unitName, type AxisSpan, type Scale } from '@/timeline/scale'
 import { GREGORIAN } from '@/timeline/rulesetMath'
@@ -506,35 +507,17 @@ function onFoldAux(event: MouseEvent, key: string, folded: boolean) {
 }
 const afterMiddle = () => performance.now() - middleAt < 400
 const menuItem = useMenuItem()
-const foldMenu = ref<{ x: number; y: number; key: string; returnTo: HTMLElement } | null>(null)
-function openFoldMenu(event: MouseEvent | KeyboardEvent, key: string) {
-  event.preventDefault()
-  const target = event.currentTarget as HTMLElement
-  const box = target.getBoundingClientRect()
-  const at = event instanceof MouseEvent && event.clientX ? { x: event.clientX, y: event.clientY } : { x: box.left, y: box.bottom }
-  foldMenu.value = { ...at, key, returnTo: target }
-}
-function onFoldKey(event: KeyboardEvent, key: string) {
-  if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) openFoldMenu(event, key)
-}
+// The subject is the lock key of the block or lane the menu belongs to.
+const foldMenu = useContextMenu<string>()
+const openFoldMenu = (event: MouseEvent, key: string) => foldMenu.onContext(event, key)
+const onFoldKey = (event: KeyboardEvent, key: string) => foldMenu.onKey(event, key)
 const foldMenuRows = computed<MenuRow[]>(() => {
-  const open = foldMenu.value
-  if (!open) return []
-  const lock = locks.value[open.key] ?? null
-  const item = (id: MenuItem['id'], value: FoldLock | null) => menuItem(id, () => setLock(open.key, value), { checked: lock === value })
+  const key = foldMenu.state.value?.subject
+  if (key === undefined) return []
+  const lock = locks.value[key] ?? null
+  const item = (id: MenuItem['id'], value: FoldLock | null) => menuItem(id, () => setLock(key, value), { checked: lock === value })
   return [item('foldAuto', null), item('foldOpen', 'open'), item('foldClosed', 'closed')]
 })
-function onFoldMenuSelect(item: MenuItem) {
-  const open = foldMenu.value
-  foldMenu.value = null
-  void item.run()
-  if (open?.returnTo.isConnected) open.returnTo.focus()
-}
-function onFoldMenuDismiss(returnFocus: boolean) {
-  const returnTo = foldMenu.value?.returnTo
-  foldMenu.value = null
-  if (returnFocus && returnTo?.isConnected) void nextTick(() => returnTo.focus())
-}
 const lockedSuffix = (key: string) => (locks.value[key] ? label('（已鎖定）', ' (locked)') : '')
 
 // A click on a locked button turns it the other way and keeps it locked there.
@@ -1239,13 +1222,12 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 
     <p v-if="events.length > 0" class="tlv__caption">{{ caption }}</p>
     <ContextMenu
-      v-if="foldMenu"
-      :x="foldMenu.x"
-      :y="foldMenu.y"
+      v-if="foldMenu.state.value"
+      :anchor="foldMenu.state.value.anchor"
       :rows="foldMenuRows"
       :label="label('折疊選單', 'Fold menu')"
-      @select="onFoldMenuSelect"
-      @dismiss="onFoldMenuDismiss"
+      @select="foldMenu.select"
+      @dismiss="foldMenu.dismiss"
     />
     <div
       v-if="dragTip && drag"
