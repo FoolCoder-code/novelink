@@ -160,6 +160,28 @@ describe('RelationField', () => {
     expect(options(wrapper).map((option) => option.text())).toEqual(['灰港商會', '船工公會', '海關署'])
   })
 
+  it('opens the list above the field when the foot of the window leaves it no room', async () => {
+    window.innerHeight = 600
+    const wrapper = mountField(null, {}, { lookup: makeLookup() })
+    wrapper.element.getBoundingClientRect = () => ({ left: 100, top: 540, right: 400, bottom: 568 }) as DOMRect
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(120)
+    await input(wrapper).trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="listbox"]').classes()).toContain('nl-relation__list--above')
+    height.mockRestore()
+  })
+
+  it('opens the list below the field when there is room', async () => {
+    window.innerHeight = 600
+    const wrapper = mountField(null, {}, { lookup: makeLookup() })
+    wrapper.element.getBoundingClientRect = () => ({ left: 100, top: 100, right: 400, bottom: 128 }) as DOMRect
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(120)
+    await input(wrapper).trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="listbox"]').classes()).not.toContain('nl-relation__list--above')
+    height.mockRestore()
+  })
+
   it('lists a first page immediately on click with an empty query', async () => {
     const lookup = makeLookup()
     const wrapper = mountField(null, {}, { lookup })

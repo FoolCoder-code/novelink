@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { placePopup } from './placePopup'
+import { placePopup, visibleBox } from './placePopup'
 
 const view = { left: 0, top: 0, right: 1000, bottom: 800 }
 const box = (left: number, top: number, right = left, bottom = top) => ({ left, top, right, bottom })
@@ -35,5 +35,23 @@ describe('placePopup', () => {
 
   it('starts at the view edge when the popup is wider than the view', () => {
     expect(placePopup(box(50, 100), { width: 1200, height: 100 }, view, 0, 4).left).toBe(4)
+  })
+})
+
+describe('visibleBox', () => {
+  it('is the part of the window that every clipping ancestor shows', () => {
+    window.innerWidth = 1000
+    window.innerHeight = 800
+    const pane = document.createElement('div')
+    pane.style.overflowY = 'auto'
+    pane.getBoundingClientRect = () => ({ left: 200, top: 50, right: 1200, bottom: 700 }) as DOMRect
+    const loose = document.createElement('div')
+    loose.getBoundingClientRect = () => ({ left: 300, top: 300, right: 400, bottom: 400 }) as DOMRect
+    const field = document.createElement('div')
+    pane.append(loose)
+    loose.append(field)
+    document.body.append(pane)
+    expect(visibleBox(field)).toEqual({ left: 200, top: 50, right: 1000, bottom: 700 })
+    pane.remove()
   })
 })
