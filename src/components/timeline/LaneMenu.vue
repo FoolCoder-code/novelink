@@ -28,7 +28,7 @@ const label = useLabel()
 const root = ref<HTMLElement | null>(null)
 const panel = ref<HTMLElement>()
 const menu = useContextMenu()
-// The panel stays open while a lane is edited in the inspector, which moves the toolbar: it follows the toggle.
+// Edit opens the inspector, which narrows the toolbar while the panel is open: the panel follows the toggle.
 const { left, top, onKeydown } = useMenuPanel(panel, {
   anchor: () => menu.state.value?.anchor,
   trigger: () => menu.state.value?.trigger,

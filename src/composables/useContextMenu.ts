@@ -155,17 +155,19 @@ export function useMenuPanel(panel: Ref<HTMLElement | undefined>, options: MenuP
     resize = null
   }
 
+  // A new anchor while open, such as another trigger's menu, places the panel and takes focus again.
   watch(
     () => options.anchor(),
     async (anchor, before) => {
       if (!anchor) return stop()
-      if (before) return place()
-      document.addEventListener('pointerdown', onPointerDown)
-      window.addEventListener('resize', place)
+      if (!before) {
+        document.addEventListener('pointerdown', onPointerDown)
+        window.addEventListener('resize', place)
+      }
       await nextTick()
       place()
       const followed = options.follow?.()
-      if (followed && typeof ResizeObserver !== 'undefined') {
+      if (!resize && followed && typeof ResizeObserver !== 'undefined') {
         resize = new ResizeObserver(place)
         resize.observe(followed)
       }
