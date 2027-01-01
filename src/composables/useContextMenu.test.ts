@@ -358,8 +358,13 @@ describe('useMenuPanel', () => {
     Object.defineProperty(list, 'offsetWidth', { value: 300 })
     Object.defineProperty(list, 'clientWidth', { value: 300 })
     document.body.append(list)
-    vi.spyOn(document, 'elementsFromPoint').mockImplementation(() => [list])
-    const { anchor } = mountPanel()
+    // The list lies only under the spot the panel is placed at, by its anchor.
+    vi.spyOn(document, 'elementsFromPoint').mockImplementation((x, y) => (x >= 400 && x <= 560 && y >= 300 && y <= 380 ? [list] : []))
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const left = parseFloat(this.style.left) || 0, top = parseFloat(this.style.top) || 0
+      return { left, top, right: left + 160, bottom: top + 80, width: 160, height: 80, x: left, y: top, toJSON: () => ({}) } as DOMRect
+    })
+    const { anchor } = mountPanel({ anchor: { left: 400, top: 300, right: 400, bottom: 300 } })
     await flushPromises()
     expect(list.style.scrollbarWidth).toBe('none')
     anchor.value = undefined
