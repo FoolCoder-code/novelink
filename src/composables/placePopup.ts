@@ -20,11 +20,22 @@ export const windowBox = (): Box => ({ left: 0, top: 0, right: window.innerWidth
 /**
  * Where a popup goes beside its anchor, a box or a point: below it, starting at its left edge. It opens above when the
  * top has more room than the bottom and the bottom is too short, ends at the anchor's right edge when the left edge
- * leaves no room, and stays `edge` px inside the view. Shared by menus, panels and tips.
+ * leaves no room, and stays `edge` px inside the view. Shared by menus, panels and tips. `align: 'end'` swaps the
+ * sides: it ends at the anchor's right edge unless that leaves no room.
  */
-export function placePopup(anchor: Box, size: { width: number; height: number }, view: Box, gap = 0, edge = 4): PopupPlace {
-  let left = anchor.left
-  if (left + size.width > view.right - edge) left = anchor.right - size.width
+export function placePopup(
+  anchor: Box,
+  size: { width: number; height: number },
+  view: Box,
+  gap = 0,
+  edge = 4,
+  align: 'start' | 'end' = 'start',
+): PopupPlace {
+  const start = anchor.left
+  const end = anchor.right - size.width
+  let left = align === 'start' ? start : end
+  if (align === 'start' && start + size.width > view.right - edge) left = end
+  if (align === 'end' && end < view.left + edge) left = start
   left = clamp(left, view.left + edge, view.right - edge - size.width)
 
   const below = anchor.bottom + gap

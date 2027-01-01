@@ -79,6 +79,8 @@ export interface MenuPanelOptions {
   /** False for a panel of form controls, where the arrows belong to the controls. */
   arrows?: boolean
   gap?: number
+  /** 'end' lines the panel up with the anchor's right edge, for a trigger at the end of its row. */
+  align?: 'start' | 'end'
   /** An element whose size change moves the trigger, so the panel follows it. */
   follow?: () => Element | null | undefined
 }
@@ -97,7 +99,7 @@ export function useMenuPanel(panel: Ref<HTMLElement | undefined>, options: MenuP
     const el = panel.value
     const anchor = options.anchor()
     if (!el || !anchor) return
-    const at = placePopup(anchor, { width: el.offsetWidth, height: el.offsetHeight }, windowBox(), options.gap ?? 0)
+    const at = placePopup(anchor, { width: el.offsetWidth, height: el.offsetHeight }, windowBox(), options.gap ?? 0, 4, options.align)
     left.value = at.left
     top.value = at.top
   }
