@@ -92,6 +92,15 @@ describe('useContextMenu', () => {
     expect(document.activeElement).toBe(trigger)
   })
 
+  it('hands focus back at once for a Tab, so the Tab moves on from that element', () => {
+    const menu = useContextMenu()
+    const trigger = button()
+    menu.show(undefined, trigger)
+    menu.dismiss('tab')
+    expect(menu.state.value).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+  })
+
   it('closes, runs the item and returns focus on select', async () => {
     const menu = useContextMenu()
     const trigger = button()
@@ -199,13 +208,13 @@ describe('useMenuPanel', () => {
     expect(document.activeElement).toBe(itemEls()[0])
   })
 
-  it('closes with focus return on Escape and without it on Tab', async () => {
+  it('closes with focus return on Escape and as a Tab on Tab', async () => {
     const { onDismiss } = mountPanel()
     await flushPromises()
     press('Escape')
     expect(onDismiss).toHaveBeenLastCalledWith(true)
     press('Tab')
-    expect(onDismiss).toHaveBeenLastCalledWith(false)
+    expect(onDismiss).toHaveBeenLastCalledWith('tab')
   })
 
   it('closes on a press outside, but not on the panel or its trigger', async () => {

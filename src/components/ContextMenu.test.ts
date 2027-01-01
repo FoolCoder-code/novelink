@@ -148,11 +148,11 @@ describe('ContextMenu focus and keys', () => {
     expect(w.emitted('dismiss')).toEqual([[true]])
   })
 
-  it('dismisses without focus return on Tab', async () => {
+  it('dismisses on Tab so the Tab goes on from where the menu opened', async () => {
     const w = open()
     await flushPromises()
     key(menu(), 'Tab')
-    expect(w.emitted('dismiss')).toEqual([[false]])
+    expect(w.emitted('dismiss')).toEqual([['tab']])
   })
 
   it('dismisses without focus return on a pointer press outside', async () => {
