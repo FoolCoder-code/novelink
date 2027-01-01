@@ -1,7 +1,9 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { Comment, defineComponent, h } from 'vue'
+import { Comment, defineComponent, h, nextTick } from 'vue'
+import { useSettingsStore } from '@/stores/settings'
+import { useToastStore } from '@/stores/toast'
 
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({
@@ -75,7 +77,6 @@ describe('AppShell', () => {
 
     await wrapper.setProps({ focus: true })
     expect(wrapper.find('header').element.style.display).toBe('none')
-    expect(wrapper.find('footer').element.style.display).toBe('none')
     expect(wrapper.find('nav').element.style.display).toBe('none')
     expect(wrapper.find<HTMLElement>('.nl-pane').element.style.display).toBe('none')
     expect(wrapper.find<HTMLElement>('aside[aria-label^="檢視面板"]').element.style.display).toBe('none')
@@ -84,6 +85,45 @@ describe('AppShell', () => {
 
     await wrapper.setProps({ focus: false })
     expect(wrapper.find('header').element.style.display).toBe('')
+  })
+
+  it('lifts the status bar above focus mode, so its message still shows', async () => {
+    useSettingsStore().focusStatusBar = 'always'
+    const wrapper = mountShell()
+    expect(wrapper.find('footer.nl-status').exists()).toBe(true)
+
+    await wrapper.setProps({ focus: true })
+    const lifted = document.body.querySelector(':scope > footer.nl-status')
+    expect(lifted?.classList.contains('nl-status--over')).toBe(true)
+    expect(wrapper.find('footer.nl-status').exists()).toBe(false)
+
+    await wrapper.setProps({ focus: false })
+    expect(wrapper.find('footer.nl-status').exists()).toBe(true)
+    expect(document.body.querySelector(':scope > footer.nl-status')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('shows the status bar in focus mode as the setting says', async () => {
+    const wrapper = mountShell({ focus: true })
+    const bar = () => document.body.querySelector<HTMLElement>(':scope > footer.nl-status')!
+    const settings = useSettingsStore()
+    const toast = useToastStore()
+    expect(bar().style.display).toBe('none')
+    toast.push('Disk full')
+    await nextTick()
+    expect(bar().style.display).toBe('')
+    settings.focusStatusBar = 'never'
+    await nextTick()
+    expect(bar().style.display).toBe('none')
+    toast.clear()
+    settings.focusStatusBar = 'always'
+    await nextTick()
+    expect(bar().style.display).toBe('')
+    await wrapper.setProps({ focus: false })
+    settings.focusStatusBar = 'never'
+    await nextTick()
+    expect(wrapper.find<HTMLElement>('footer.nl-status').element.style.display).toBe('')
+    wrapper.unmount()
   })
 
   it('re-emits NavRail select as navigate', async () => {

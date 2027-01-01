@@ -1,4 +1,5 @@
-import { nextTick, ref, type Ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, ref, type Ref, watch } from 'vue'
+import { placePopup, windowBox, type Box } from '@/composables/placePopup'
 
 /** The edges that cut a bubble off: those of the nearest box that scrolls or clips, less its scroll padding, and the window's. */
 export function edges(el: HTMLElement): { left: number; top: number; right: number; bottom: number } {
@@ -14,24 +15,36 @@ export function edges(el: HTMLElement): { left: number; top: number; right: numb
   }
 }
 
-/** Flips a bubble toward the side with room, measured once it is shown. Shared by InfoTip and HoverTip. */
+const TIP_EDGE = 8
+
+/**
+ * Places a bubble that lives on the body beside its anchor, once it shows and its size is known. The bubble does not
+ * follow a scroll, so any scroll calls `onScroll`, which should hide it. Shared by InfoTip and HoverTip.
+ */
 export function useTipPlacement(
   visible: Ref<boolean>,
-  anchor: Ref<HTMLElement | null>,
+  anchor: () => Box | undefined,
   bubble: Ref<HTMLElement | null>,
   gap: number,
+  onScroll: () => void,
 ) {
-  const alignEnd = ref(false)
+  const left = ref(0)
+  const top = ref(0)
   const placeAbove = ref(false)
+  const stopWatching = () => document.removeEventListener('scroll', onScroll, true)
   watch(visible, async (show) => {
+    stopWatching()
     if (!show) return
+    document.addEventListener('scroll', onScroll, true)
     await nextTick()
-    const a = anchor.value?.getBoundingClientRect()
+    const a = anchor()
     const b = bubble.value?.getBoundingClientRect()
     if (!a || !b) return
-    const { right, bottom } = edges(anchor.value!)
-    alignEnd.value = a.left + b.width > right
-    placeAbove.value = a.bottom + gap + b.height > bottom
+    const place = placePopup(a, b, windowBox(), gap, TIP_EDGE)
+    left.value = place.left
+    top.value = place.top
+    placeAbove.value = place.above
   })
-  return { alignEnd, placeAbove }
+  onBeforeUnmount(stopWatching)
+  return { left, top, placeAbove }
 }

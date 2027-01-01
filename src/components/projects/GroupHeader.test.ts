@@ -1,10 +1,14 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
-import { mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { GroupRecord } from '@/api/registry'
 import GroupHeader from './GroupHeader.vue'
+
+// The menu opens on the body, outside the header, so every header is unmounted after its test.
+const page = new DOMWrapper(document.body)
+enableAutoUnmount(afterEach)
 
 beforeEach(() => {
   localStorage.setItem('novelink.secondaryLanguage', 'en')
@@ -29,7 +33,7 @@ describe('GroupHeader', () => {
   })
 
   const MORE = '[aria-label="更多動作 More actions"]'
-  const items = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('[role="group"] [role="menuitem"]')
+  const items = (_wrapper?: ReturnType<typeof mount>) => page.findAll('[role="menu"] [role="group"] [role="menuitem"]')
   const item = (wrapper: ReturnType<typeof mount>, text: string) => items(wrapper).find((b) => b.text() === text)!
 
   it('keeps only the more-actions button in the header, with no coloured text buttons', () => {
@@ -40,11 +44,11 @@ describe('GroupHeader', () => {
 
   it('lists the group-level actions, then the project-level ones, as a tree', async () => {
     const wrapper = mount(GroupHeader, { props: { group, count: 2 } })
-    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+    expect(page.find('[role="menu"]').exists()).toBe(false)
     await wrapper.get(MORE).trigger('click')
-    const heads = wrapper.findAll('.nl-fmenu__head')
+    const heads = page.findAll('.nl-fmenu__head')
     expect(heads.map((h) => h.text())).toEqual(['群組 Group', '專案 Project'])
-    expect(wrapper.findAll('[role="group"]').map((g) => g.findAll('[role="menuitem"]').map((b) => b.text()))).toEqual([
+    expect(page.findAll('[role="menu"] [role="group"]').map((g) => g.findAll('[role="menuitem"]').map((b) => b.text()))).toEqual([
       [
         '設定庫 DB',
         '時間軸 Timeline',
@@ -55,7 +59,7 @@ describe('GroupHeader', () => {
       ['新增專案 New project'],
     ])
     await heads[1].trigger('click')
-    expect(wrapper.findAll('[role="group"]')).toHaveLength(1)
+    expect(page.findAll('[role="menu"] [role="group"]')).toHaveLength(1)
   })
 
   it('emits the matching target for each navigation item and closes the menu', async () => {
@@ -65,7 +69,7 @@ describe('GroupHeader', () => {
       await item(wrapper, name).trigger('click')
     }
     expect(wrapper.emitted('navigate')).toEqual([['db'], ['timeline'], ['settings']])
-    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+    expect(page.find('[role="menu"]').exists()).toBe(false)
   })
 
   it('emits create for the group from the project branch', async () => {
@@ -90,7 +94,7 @@ describe('GroupHeader', () => {
     expect(wrapper.emitted('navigate')).toBeUndefined()
   })
 
-  it('emits forget and delete, and disables delete while the group is in use', async () => {
+  it('emits forget and delete', async () => {
     const wrapper = mount(GroupHeader, { props: { group, count: 2 } })
     await wrapper.get(MORE).trigger('click')
     await items(wrapper)[3].trigger('click')
@@ -99,16 +103,36 @@ describe('GroupHeader', () => {
     expect(wrapper.emitted('forget')).toEqual([[group]])
     expect(wrapper.emitted('delete')).toEqual([[group]])
 
-    const busy = mount(GroupHeader, { props: { group, count: 2, open: true } })
+  })
+
+  it('keeps delete reachable while the group is in use, dimmed, with its reason, and never runs it', async () => {
+    const busy = mount(GroupHeader, { props: { group, count: 2, open: true }, attachTo: document.body })
     await busy.get(MORE).trigger('click')
-    expect(items(busy)[4].attributes('disabled')).toBeDefined()
+    await flushPromises()
+    const del = items(busy)[4]!
+    expect(del.attributes('disabled')).toBeUndefined()
+    expect(del.attributes('aria-disabled')).toBe('true')
+    expect(document.getElementById(del.attributes('aria-describedby')!)?.textContent).toBe('群組開啟中，關閉後才能刪除 Close the group before deleting it')
+    ;(items(busy)[3]!.element as HTMLElement).focus()
+    await page.get('[role="menu"]').trigger('keydown', { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(del.element)
+    await del.trigger('click')
+    expect(busy.emitted('delete')).toBeUndefined()
+  })
+
+  it('opens the menu on the body and focuses its first item', async () => {
+    const wrapper = mount(GroupHeader, { props: { group, count: 2 }, attachTo: document.body })
+    await wrapper.get(MORE).trigger('click')
+    await flushPromises()
+    expect(page.get('[role="menu"]').element.parentElement).toBe(document.body)
+    expect(document.activeElement).toBe(page.get('.nl-fmenu__head').element)
   })
 
   it('closes the more-actions menu on Escape', async () => {
     const wrapper = mount(GroupHeader, { props: { group, count: 2 } })
     await wrapper.get(MORE).trigger('click')
-    await wrapper.get('[role="menu"]').trigger('keydown', { key: 'Escape' })
-    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+    await page.get('[role="menu"]').trigger('keydown', { key: 'Escape' })
+    expect(page.find('[role="menu"]').exists()).toBe(false)
     expect(wrapper.emitted('forget')).toBeUndefined()
   })
 

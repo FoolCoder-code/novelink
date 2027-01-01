@@ -2,6 +2,7 @@
 import { Comment, Fragment, Text, ref, useSlots } from 'vue'
 import type { VNode } from 'vue'
 import { X } from 'lucide-vue-next'
+import { useFocusStatusShown } from '@/composables/useFocusStatus'
 import { useLabel } from '@/i18n/label'
 import NavRail from './NavRail.vue'
 import type { NavItem } from './NavRail.vue'
@@ -41,6 +42,7 @@ const emit = defineEmits<{ navigate: [id: string]; search: []; 'close-inspector'
 
 const slots = useSlots()
 const label = useLabel()
+const focusStatusShown = useFocusStatusShown()
 const sidebarWidth = ref(240)
 
 function hasRealContent(nodes: VNode[]): boolean {
@@ -121,11 +123,14 @@ function inspectorHasContent(): boolean {
         <slot name="inspector" />
       </aside>
     </div>
-    <StatusBar v-show="!props.focus" :saved="props.saved" :items="props.statusItems">
-      <template #end>
-        <slot name="status-end" />
-      </template>
-    </StatusBar>
+    <!-- Focus mode covers the window, so the status bar moves above it there: its message must still show. -->
+    <Teleport to="body" :disabled="!props.focus">
+      <StatusBar v-show="!props.focus || focusStatusShown" :class="{ 'nl-status--over': props.focus }" :saved="props.saved" :items="props.statusItems">
+        <template #end>
+          <slot name="status-end" />
+        </template>
+      </StatusBar>
+    </Teleport>
   </div>
 </template>
 
@@ -158,6 +163,19 @@ function inspectorHasContent(): boolean {
 
 .nl-shell__body > :not(.nl-shell__main) {
   flex: none;
+}
+
+.nl-status--over {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: var(--layer-status);
+}
+
+.nl-status--over :focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .nl-shell__main {

@@ -9,7 +9,8 @@ import NameField from '@/components/db/entry/NameField.vue'
 import SlotField from '@/components/slots/SlotField.vue'
 import ContextMenu from '@/components/ContextMenu.vue'
 import { canResize, fitWidth, gridMetrics, useCellWidth } from '@/components/db/entry/useCellWidth'
-import { useMenuItem, type MenuItem } from '@/composables/menuModel'
+import { useMenuItem } from '@/composables/menuModel'
+import { useContextMenu } from '@/composables/useContextMenu'
 import type { EffectiveEntry, Slot } from '@/api/world'
 import { useInterfaceLevel } from '@/composables/useInterfaceLevel'
 import { useLabel } from '@/i18n/label'
@@ -112,26 +113,27 @@ function onGripKey(event: KeyboardEvent, slot: Slot) {
   if (w !== widths.widthOf(slot)) void widths.save(slot, w)
 }
 
-interface OpenMenu {
-  slot: Slot
-  cell: HTMLElement
-  x: number
-  y: number
-}
-const menu = ref<OpenMenu | null>(null)
+// The width grip is the menu's keyboard entry and gets focus back when it closes.
+const menu = useContextMenu<{ slot: Slot; cell: HTMLElement }>()
+const gripOf = (cell: HTMLElement) => cell.querySelector<HTMLElement>('.dbe-entry__grip') ?? cell
 
 // Text fields keep the browser's own menu.
 function onCellContext(event: MouseEvent, slot: Slot) {
   const target = event.target as HTMLElement
   if (!sizable(slot) || target.closest('input, textarea, select, [contenteditable="true"]')) return
-  event.preventDefault()
-  menu.value = { slot, cell: event.currentTarget as HTMLElement, x: event.clientX, y: event.clientY }
+  const cell = event.currentTarget as HTMLElement
+  menu.onContext(event, { slot, cell }, gripOf(cell))
+}
+
+function onGripMenuKey(event: KeyboardEvent, slot: Slot) {
+  const grip = event.currentTarget as HTMLElement
+  menu.onKey(event, { slot, cell: grip.closest<HTMLElement>('.dbe-entry__cell') ?? grip }, grip)
 }
 
 const menuItems = computed(() => {
-  const open = menu.value
+  const open = menu.state.value
   if (!open) return []
-  const { slot, cell } = open
+  const { slot, cell } = open.subject
   return [
     menuItem('widthAuto', () => widths.save(slot, null), {
       disabledReason: widths.isAuto(slot) ? label('已是自動寬度', 'Already automatic') : undefined,
@@ -143,10 +145,6 @@ const menuItems = computed(() => {
   ]
 })
 
-function onMenuSelect(item: MenuItem) {
-  menu.value = null
-  void item.run()
-}
 </script>
 
 <template>
@@ -221,7 +219,7 @@ function onMenuSelect(item: MenuItem) {
             :aria-valuenow="widths.widthOf(f.slot)"
             :aria-valuetext="`${widths.widthOf(f.slot)}/${GRID_EIGHTHS}`"
             @pointerdown.prevent="startDrag($event, f.slot)"
-            @keydown="onGripKey($event, f.slot)"
+            @keydown="onGripKey($event, f.slot); onGripMenuKey($event, f.slot)"
           >
             <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M9 3 3 9M9 6.5 6.5 9" /></svg>
           </span>
@@ -239,13 +237,12 @@ function onMenuSelect(item: MenuItem) {
       </div>
     </template>
     <ContextMenu
-      v-if="menu"
-      :x="menu.x"
-      :y="menu.y"
+      v-if="menu.state.value"
+      :anchor="menu.state.value.anchor"
       :rows="menuItems"
       :label="label('欄位寬度選單', 'Field width menu')"
-      @select="onMenuSelect"
-      @dismiss="menu = null"
+      @select="menu.select"
+      @dismiss="menu.dismiss"
     />
   </div>
 </template>

@@ -25,6 +25,7 @@ import { originOf } from '@/timeline/origin'
 import { useKeyMotion } from '@/timeline/useKeyMotion'
 import { readFoldLocks, writeFoldLocks, type FoldLock } from '@/timeline/foldLocks'
 import { useMenuItem, type MenuItem, type MenuRow } from '@/composables/menuModel'
+import { useContextMenu } from '@/composables/useContextMenu'
 import { createSnapScale, deltaText, DRAG_THRESHOLD_PX, scheduleDate, type Span } from '@/timeline/drag'
 import { clampStart, limitSpan, precisionOf, pxPerYear, rangeOf, stepStart, ticksPerYearOn, unitName, type AxisSpan, type Scale } from '@/timeline/scale'
 import { GREGORIAN } from '@/timeline/rulesetMath'
@@ -208,7 +209,8 @@ function chipWidth(item: PlacedEvent): number {
 
 /**
  * The tooltip for an event whose name or length does not show in full: a thin one, or one whose name has no room.
- * It is drawn over the whole page, under the event's chip, so no lane or scroll area cuts it off.
+ * It is drawn over the whole page, under the event's chip, so no lane or scroll area cuts it off. An event's dates
+ * show at the foot of its lane, so its tooltip goes below them.
  */
 const tip = computed(() => {
   const g = hoveredGroup.value
@@ -233,8 +235,9 @@ const tip = computed(() => {
   const chip = root.value?.querySelector<HTMLElement>(`[data-event-id="${id}"]`)
   if (!chip) return null
   const r = chip.getBoundingClientRect()
+  const foot = chip.closest('.tlv__track')?.getBoundingClientRect().bottom ?? r.bottom
   const length = start && end ? elapsedText(start, end, ruleset.value, precision) : null
-  return { title, length: length && label(...length), list: [], more: null, hint: null, left: Math.max(4, r.left), top: r.bottom + 6 }
+  return { title, length: length && label(...length), list: [], more: null, hint: null, left: Math.max(4, r.left), top: Math.max(r.bottom, foot) + 6 }
 })
 
 /** How many members a group's tooltip lists before it says how many more. */
@@ -506,35 +509,17 @@ function onFoldAux(event: MouseEvent, key: string, folded: boolean) {
 }
 const afterMiddle = () => performance.now() - middleAt < 400
 const menuItem = useMenuItem()
-const foldMenu = ref<{ x: number; y: number; key: string; returnTo: HTMLElement } | null>(null)
-function openFoldMenu(event: MouseEvent | KeyboardEvent, key: string) {
-  event.preventDefault()
-  const target = event.currentTarget as HTMLElement
-  const box = target.getBoundingClientRect()
-  const at = event instanceof MouseEvent && event.clientX ? { x: event.clientX, y: event.clientY } : { x: box.left, y: box.bottom }
-  foldMenu.value = { ...at, key, returnTo: target }
-}
-function onFoldKey(event: KeyboardEvent, key: string) {
-  if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) openFoldMenu(event, key)
-}
+// The subject is the lock key of the block or lane the menu belongs to.
+const foldMenu = useContextMenu<string>()
+const openFoldMenu = (event: MouseEvent, key: string) => foldMenu.onContext(event, key)
+const onFoldKey = (event: KeyboardEvent, key: string) => foldMenu.onKey(event, key)
 const foldMenuRows = computed<MenuRow[]>(() => {
-  const open = foldMenu.value
-  if (!open) return []
-  const lock = locks.value[open.key] ?? null
-  const item = (id: MenuItem['id'], value: FoldLock | null) => menuItem(id, () => setLock(open.key, value), { checked: lock === value })
+  const key = foldMenu.state.value?.subject
+  if (key === undefined) return []
+  const lock = locks.value[key] ?? null
+  const item = (id: MenuItem['id'], value: FoldLock | null) => menuItem(id, () => setLock(key, value), { checked: lock === value })
   return [item('foldAuto', null), item('foldOpen', 'open'), item('foldClosed', 'closed')]
 })
-function onFoldMenuSelect(item: MenuItem) {
-  const open = foldMenu.value
-  foldMenu.value = null
-  void item.run()
-  if (open?.returnTo.isConnected) open.returnTo.focus()
-}
-function onFoldMenuDismiss(returnFocus: boolean) {
-  const returnTo = foldMenu.value?.returnTo
-  foldMenu.value = null
-  if (returnFocus && returnTo?.isConnected) void nextTick(() => returnTo.focus())
-}
 const lockedSuffix = (key: string) => (locks.value[key] ? label('（已鎖定）', ' (locked)') : '')
 
 // A click on a locked button turns it the other way and keeps it locked there.
@@ -1239,13 +1224,12 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 
     <p v-if="events.length > 0" class="tlv__caption">{{ caption }}</p>
     <ContextMenu
-      v-if="foldMenu"
-      :x="foldMenu.x"
-      :y="foldMenu.y"
+      v-if="foldMenu.state.value"
+      :anchor="foldMenu.state.value.anchor"
       :rows="foldMenuRows"
       :label="label('折疊選單', 'Fold menu')"
-      @select="onFoldMenuSelect"
-      @dismiss="onFoldMenuDismiss"
+      @select="foldMenu.select"
+      @dismiss="foldMenu.dismiss"
     />
     <div
       v-if="dragTip && drag"
@@ -1339,7 +1323,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 .tlv__draft-edge { position: absolute; top: 0; bottom: 0; z-index: 3; display: flex; align-items: center; justify-content: center; width: 16px; color: var(--accent-text); background: var(--accent-tint); pointer-events: none; }
 .tlv__draft-edge--left { left: 0; }
 .tlv__draft-edge--right { right: 0; }
-.tlv__drag-tip { position: fixed; z-index: 10; padding: 2px 8px; border-radius: var(--radius-md); background: var(--ink); color: var(--surface-0); font-family: var(--font-mono); font-size: 11px; line-height: 16px; white-space: nowrap; pointer-events: none; }
+.tlv__drag-tip { position: fixed; z-index: var(--layer-tip); padding: 2px 8px; border-radius: var(--radius-md); background: var(--ink); color: var(--surface-0); font-family: var(--font-mono); font-size: 11px; line-height: 16px; white-space: nowrap; pointer-events: none; }
 .tlv__ev[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .tlv__ghost { position: absolute; top: 4px; height: 28px; display: flex; align-items: center; justify-content: center; border: 1.5px dashed var(--accent-text); border-radius: var(--radius-md); background: var(--accent-tint); pointer-events: none; }
 .tlv__hint { color: var(--accent-text); font-family: var(--font-mono); font-size: 11px; line-height: 16px; }
@@ -1387,7 +1371,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
 /* Events the selected one does not link to step back, so its links read through. */
 .tlv__ev--faded, .tlv__group--faded { opacity: 0.3; }
 /* The tooltip of an event whose name or length does not show in full. */
-.tlv__tip { position: fixed; z-index: 30; display: flex; flex-direction: column; padding: 6px 9px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-3); box-shadow: var(--shadow-md); color: var(--ink); font-size: 12px; line-height: 18px; white-space: nowrap; pointer-events: none; }
+.tlv__tip { position: fixed; z-index: var(--layer-tip); display: flex; flex-direction: column; padding: 6px 9px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-3); box-shadow: var(--shadow-md); color: var(--ink); font-size: 12px; line-height: 18px; white-space: nowrap; pointer-events: none; }
 .tlv__tip strong { font-size: 13px; }
 .tlv__tip-list { margin: 2px 0 0; padding: 0; list-style: none; color: var(--ink); }
 .tlv__tip-list li span { margin-left: 8px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; }

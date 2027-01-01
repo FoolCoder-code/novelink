@@ -227,3 +227,26 @@ describe('default folders', () => {
     expect(store.projectFolder).toBe('/home/a')
   })
 })
+
+describe('focus status bar', () => {
+  it('shows only while there is a message unless another choice was stored', async () => {
+    vi.mocked(getSetting).mockResolvedValue(null)
+    const settings = useSettingsStore()
+    await settings.load()
+    expect(settings.focusStatusBar).toBe('message')
+    vi.mocked(getSetting).mockImplementation(async (key: string) => (key === 'focusStatusBar' ? '"never"' : null))
+    await settings.load()
+    expect(settings.focusStatusBar).toBe('never')
+    vi.mocked(getSetting).mockImplementation(async (key: string) => (key === 'focusStatusBar' ? '"sometimes"' : null))
+    await settings.load()
+    expect(settings.focusStatusBar).toBe('message')
+  })
+
+  it('persists the choice under its own key', async () => {
+    vi.mocked(setSetting).mockResolvedValue(undefined)
+    const settings = useSettingsStore()
+    await settings.setFocusStatusBar('always')
+    expect(setSetting).toHaveBeenCalledWith('focusStatusBar', '"always"')
+    expect(settings.focusStatusBar).toBe('always')
+  })
+})

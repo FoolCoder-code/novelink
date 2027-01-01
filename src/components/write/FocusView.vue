@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import SceneEditor from './SceneEditor.vue'
+import { useFocusStatusShown } from '@/composables/useFocusStatus'
 import { useLabel } from '@/i18n/label'
 import { useSettingsStore } from '@/stores/settings'
 import { formatCount } from '@/utils/manuscriptText'
@@ -12,6 +13,7 @@ const emit = defineEmits<{ loaded: [] }>()
 
 const label = useLabel()
 const settings = useSettingsStore()
+const statusShown = useFocusStatusShown()
 const route = useRoute()
 const router = useRouter()
 const editor = ref<InstanceType<typeof SceneEditor> | null>(null)
@@ -52,6 +54,7 @@ defineExpose({ root, settle: () => editor.value?.settle() ?? Promise.resolve() }
     <div
       ref="root"
       class="nl-focus"
+      :class="{ 'nl-focus--status': statusShown }"
       role="region"
       tabindex="-1"
       :aria-label="label('專注模式', 'Focus mode')"
@@ -73,12 +76,20 @@ defineExpose({ root, settle: () => editor.value?.settle() ?? Promise.resolve() }
 .nl-focus {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  z-index: var(--layer-focus);
   display: flex;
   flex-direction: column;
   background: var(--surface-1);
   color: var(--ink);
   overflow: auto;
+  /* The bar is pinned over the top: the caret scrolls clear of it. */
+  --focus-bar-height: 40px;
+  scroll-padding-top: var(--focus-bar-height);
+}
+
+/* While the status bar shows over the foot, the caret scrolls clear of it and popups placed by edges() stop above it. */
+.nl-focus.nl-focus--status {
+  scroll-padding-bottom: var(--statusbar-height);
 }
 
 .nl-focus:focus {
@@ -86,11 +97,18 @@ defineExpose({ root, settle: () => editor.value?.settle() ?? Promise.resolve() }
 }
 
 .nl-focus__bar {
+  position: sticky;
+  top: 0;
+  /* Above the editor's textarea (1), below its mention picker (10). */
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: 16px;
   flex: none;
-  padding: 12px 16px;
+  box-sizing: border-box;
+  height: var(--focus-bar-height);
+  padding: 0 16px;
+  background: var(--surface-1);
   font-family: var(--font-mono);
   font-size: 11px;
   line-height: 16px;
@@ -154,6 +172,11 @@ defineExpose({ root, settle: () => editor.value?.settle() ?? Promise.resolve() }
   font-size: 11px;
   line-height: 16px;
   color: var(--ink-muted);
+}
+
+/* Clears the status bar while it shows above focus mode. */
+.nl-focus--status .nl-focus__count {
+  bottom: calc(var(--statusbar-height) + 20px);
 }
 
 .nl-focus :focus-visible {

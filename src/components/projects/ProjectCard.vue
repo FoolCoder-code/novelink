@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useContextMenu, useMenuPanel } from '@/composables/useContextMenu'
 import ImagePlaceholder from '@/components/db/ImagePlaceholder.vue'
 import type { ProjectRecord } from '@/api/registry'
 import { useLabel } from '@/i18n/label'
@@ -21,15 +22,32 @@ const emit = defineEmits<{
 
 const label = useLabel()
 const dates = useDateFormatStore()
-const menuOpen = ref(false)
+const menu = useContextMenu()
+const panel = ref<HTMLElement>()
+const { left, top, onKeydown } = useMenuPanel(panel, {
+  anchor: () => menu.state.value?.anchor,
+  trigger: () => menu.state.value?.trigger,
+  onDismiss: menu.dismiss,
+  gap: 4,
+  align: 'end',
+})
+// One list, so a right-click menu can share it later.
+const menuItems = computed(() => [
+  {
+    key: 'archive',
+    label: props.project.archived ? label('還原', 'Restore') : label('封存', 'Archive'),
+    run: () => emit('toggleArchive', props.project),
+  },
+  { key: 'forget', label: label('從清單移除（不刪除檔案）', 'Remove from list (files kept)'), run: () => emit('forget', props.project) },
+])
 
 // The cover placeholder dot doubles as the status dot.
 const status = computed(() => projectStatus(props.project, props.current))
 const statusText = () => statusLabel(status.value, label)
 
-function fromMenu(action: () => void) {
-  menuOpen.value = false
-  action()
+function pick(run: () => void) {
+  menu.dismiss(true)
+  run()
 }
 </script>
 
@@ -52,19 +70,26 @@ function fromMenu(action: () => void) {
           class="nl-btn nl-btn--ghost nl-btn--xs pc__more-btn"
           :aria-label="label('更多動作', 'More actions')"
           aria-haspopup="menu"
-          :aria-expanded="menuOpen"
-          @click="menuOpen = !menuOpen"
+          :aria-expanded="!!menu.state.value"
+          @click="menu.toggle(undefined, $event.currentTarget as HTMLElement)"
         >
           ⋯
         </button>
-        <div v-if="menuOpen" class="pc__menu" role="menu" @keydown.esc="menuOpen = false">
-          <button type="button" role="menuitem" @click="fromMenu(() => emit('toggleArchive', project))">
-            {{ project.archived ? label('還原', 'Restore') : label('封存', 'Archive') }}
-          </button>
-          <button type="button" role="menuitem" @click="fromMenu(() => emit('forget', project))">
-            {{ label('從清單移除（不刪除檔案）', 'Remove from list (files kept)') }}
-          </button>
-        </div>
+        <Teleport to="body">
+          <div
+            v-if="menu.state.value"
+            ref="panel"
+            class="pc__menu"
+            role="menu"
+            :aria-label="label('更多動作', 'More actions')"
+            :style="{ left: `${left}px`, top: `${top}px` }"
+            @keydown="onKeydown"
+          >
+            <button v-for="item in menuItems" :key="item.key" type="button" role="menuitem" tabindex="-1" @click="pick(item.run)">
+              {{ item.label }}
+            </button>
+          </div>
+        </Teleport>
       </div>
     </div>
 
@@ -160,10 +185,8 @@ function fromMenu(action: () => void) {
 .pc__more-btn { width: 24px; padding: 0; font-size: 14px; }
 
 .pc__menu {
-  position: absolute;
-  right: 0;
-  top: 100%;
-  z-index: 20;
+  position: fixed;
+  z-index: var(--layer-menu);
   display: grid;
   min-width: 200px;
   padding: var(--space-1);
@@ -187,6 +210,7 @@ function fromMenu(action: () => void) {
 }
 
 .pc__menu button:hover { background: var(--surface-0); }
+.pc__menu button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 .pc__title { margin: 0; font-size: 15px; line-height: 22px; font-weight: 600; }
 

@@ -100,7 +100,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .nl-icontip {
   position: fixed;
-  z-index: 1000;
+  z-index: var(--layer-tip);
   max-width: min(280px, calc(100vw - 16px));
   padding: 6px 10px;
   border-radius: var(--radius-lg);

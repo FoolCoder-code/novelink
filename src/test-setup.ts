@@ -14,3 +14,6 @@ if (!window.matchMedia) {
     dispatchEvent: () => false,
   })) as unknown as typeof window.matchMedia
 }
+
+// jsdom has no elementsFromPoint. Open menus look for the boxes under them, so report none when it is missing.
+if (!document.elementsFromPoint) document.elementsFromPoint = () => []

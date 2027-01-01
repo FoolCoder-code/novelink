@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { listRegistryProjects, type ProjectRecord } from '@/api/registry'
@@ -67,7 +67,9 @@ async function mountWith(path: string, info: SessionInfo | null) {
 const segments = () => wrapper!.findAll('.vs-seg__item')
 const groupSeg = () => segments().find((s) => s.text() === '群組 Group')!
 const projectSeg = () => segments().find((s) => s.text() === '專案 Project')!
-const items = () => wrapper!.findAll('[role="menuitem"]')
+// The menu opens on the body, outside the switch.
+const page = new DOMWrapper(document.body)
+const items = () => page.findAll('[role="menu"] [role="menuitem"]')
 
 beforeEach(() => {
   vi.mocked(listRegistryProjects).mockReset()
@@ -140,7 +142,7 @@ describe('VersionSwitch direct switch', () => {
     await projectSeg().trigger('click')
     await flushPromises()
     expect(open).toHaveBeenCalledWith('/p/only')
-    expect(wrapper!.find('[role="menu"]').exists()).toBe(false)
+    expect(page.find('[role="menu"]').exists()).toBe(false)
     expect(projectSeg().attributes('aria-haspopup')).toBeUndefined()
   })
 
@@ -179,6 +181,11 @@ describe('VersionSwitch menu', () => {
     expect(items().map((i) => i.text())).toEqual(['專案 new', '專案 mid', '專案 old'])
   })
 
+  it('opens the menu on the body above every layer', async () => {
+    await openMenu()
+    expect(page.get('[role="menu"]').element.parentElement).toBe(document.body)
+  })
+
   it('moves focus with the arrow, Home and End keys', async () => {
     await openMenu()
     expect(document.activeElement).toBe(items()[0].element)
@@ -200,13 +207,13 @@ describe('VersionSwitch menu', () => {
     await items()[1].trigger('keydown', { key: 'Enter' })
     await flushPromises()
     expect(open).toHaveBeenCalledWith('/p/mid')
-    expect(wrapper!.find('[role="menu"]').exists()).toBe(false)
+    expect(page.find('[role="menu"]').exists()).toBe(false)
   })
 
   it('closes with Escape and returns focus to the project segment', async () => {
     await openMenu()
     await items()[0].trigger('keydown', { key: 'Escape' })
-    expect(wrapper!.find('[role="menu"]').exists()).toBe(false)
+    expect(page.find('[role="menu"]').exists()).toBe(false)
     expect(projectSeg().attributes('aria-expanded')).toBe('false')
     expect(document.activeElement).toBe(projectSeg().element)
   })
@@ -215,7 +222,7 @@ describe('VersionSwitch menu', () => {
     await openMenu()
     document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
     await flushPromises()
-    expect(wrapper!.find('[role="menu"]').exists()).toBe(false)
+    expect(page.find('[role="menu"]').exists()).toBe(false)
   })
 
   it('selects a project by click', async () => {

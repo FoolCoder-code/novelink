@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
-import { mount } from '@vue/test-utils'
+import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ImagePlaceholder from '@/components/db/ImagePlaceholder.vue'
 import type { ProjectRecord } from '@/api/registry'
@@ -27,6 +27,10 @@ const project: ProjectRecord = {
 function openMenu(wrapper: ReturnType<typeof mount>) {
   return wrapper.get('button[aria-label="更多動作 More actions"]').trigger('click')
 }
+
+// The menu opens on the body, outside the card, so every card is unmounted after its test.
+const page = new DOMWrapper(document.body)
+enableAutoUnmount(afterEach)
 
 describe('ProjectCard', () => {
   // The fixture timestamp is relative to "today": pin the clock so the test never rots.
@@ -101,7 +105,7 @@ describe('ProjectCard', () => {
   it('offers archive or restore from the menu and emits toggleArchive', async () => {
     const wrapper = mount(ProjectCard, { props: { project } })
     await openMenu(wrapper)
-    const items = wrapper.findAll('[role="menuitem"]')
+    const items = page.findAll('[role="menuitem"]')
     expect(items[0].text()).toBe('封存 Archive')
     await items[0].trigger('click')
     expect(wrapper.emitted('toggleArchive')?.[0]).toEqual([project])
@@ -110,16 +114,43 @@ describe('ProjectCard', () => {
   it('labels restore for archived projects', async () => {
     const wrapper = mount(ProjectCard, { props: { project: { ...project, archived: true } } })
     await openMenu(wrapper)
-    expect(wrapper.findAll('[role="menuitem"]')[0].text()).toBe('還原 Restore')
+    expect(page.findAll('[role="menuitem"]')[0].text()).toBe('還原 Restore')
   })
 
   it('states that forgetting does not delete files', async () => {
     const wrapper = mount(ProjectCard, { props: { project } })
     await openMenu(wrapper)
-    const forget = wrapper.findAll('[role="menuitem"]')[1]
+    const forget = page.findAll('[role="menuitem"]')[1]
     expect(forget.text()).toBe('從清單移除（不刪除檔案） Remove from list (files kept)')
     await forget.trigger('click')
     expect(wrapper.emitted('forget')?.[0]).toEqual([project])
+  })
+
+  it('opens the menu on the body above every layer and focuses its first item', async () => {
+    const wrapper = mount(ProjectCard, { props: { project }, attachTo: document.body })
+    await openMenu(wrapper)
+    await flushPromises()
+    const menu = page.get('[role="menu"]')
+    expect(menu.element.parentElement).toBe(document.body)
+    expect(document.activeElement).toBe(page.findAll('[role="menuitem"]')[0]!.element)
+  })
+
+  it('closes the menu on a press outside it', async () => {
+    const wrapper = mount(ProjectCard, { props: { project }, attachTo: document.body })
+    await openMenu(wrapper)
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    await flushPromises()
+    expect(page.find('[role="menu"]').exists()).toBe(false)
+  })
+
+  it('closes the menu on Escape and hands focus back to the more button', async () => {
+    const wrapper = mount(ProjectCard, { props: { project }, attachTo: document.body })
+    await openMenu(wrapper)
+    await flushPromises()
+    await page.get('[role="menu"]').trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(page.find('[role="menu"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.get('button[aria-label="更多動作 More actions"]').element)
   })
 
   it('renders a missing card without visible Missing text, and no open button', async () => {

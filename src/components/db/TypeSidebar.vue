@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ArrowDown, Ellipsis, Plus, SlidersHorizontal } from 'lucide-vue-next'
 import EntityShape from '@/components/db/EntityShape.vue'
@@ -8,7 +8,7 @@ import ContextMenu from '@/components/ContextMenu.vue'
 import HoverTip from '@/components/HoverTip.vue'
 import NewTypeDialog from '@/components/db/NewTypeDialog.vue'
 import type { EffectiveType } from '@/api/world'
-import type { MenuItem } from '@/composables/menuModel'
+import { useContextMenu } from '@/composables/useContextMenu'
 import { useTypeMenu } from '@/composables/useTypeMenu'
 import { useInterfaceLevel } from '@/composables/useInterfaceLevel'
 import { useLabel } from '@/i18n/label'
@@ -35,21 +35,14 @@ const prefix = computed(() => (session.kind === 'group' ? '/group/db' : '/db'))
 const activeTypeId = computed(() => (typeof route.params.typeId === 'string' ? route.params.typeId : null))
 const activeType = computed(() => db.types.find((t) => t.entryType.id === activeTypeId.value) ?? null)
 
-interface OpenMenu {
-  type: EffectiveType
-  x: number
-  y: number
-  /** The row's link, which gets focus back when the menu closes. */
-  returnTo: HTMLElement
-}
-
 const typeMenu = useTypeMenu()
 // The button always shows. A reason dims it and goes in the tip; a click still explains through the toast.
 const deleteReason = computed(() =>
   activeType.value ? typeMenu.deleteReasonOf(activeType.value) : label('請先選擇類型', 'Select a type first'),
 )
-const menu = ref<OpenMenu | null>(null)
-const menuItems = computed(() => (menu.value ? typeMenu.itemsFor(menu.value.type) : []))
+// Focus goes back to the row's link when the menu closes.
+const menu = useContextMenu<EffectiveType>()
+const menuItems = computed(() => (menu.state.value ? typeMenu.itemsFor(menu.state.value.subject) : []))
 
 // Keeps the Slots sub-page when switching types; other sub-pages are per-entry.
 const onSlots = computed(() => route.matched.at(-1)?.path.endsWith('/:typeId/slots') ?? false)
@@ -102,45 +95,17 @@ async function onCreated(typeId: string) {
   await router.push(typeBase(typeId))
 }
 
-function openMenu(type: EffectiveType, returnTo: HTMLElement, pointer?: { x: number; y: number }) {
-  if (menu.value?.type.entryType.id === type.entryType.id) return
-  // A keyboard-invoked contextmenu event reports (0, 0); anchor to the row then.
-  const rect = returnTo.getBoundingClientRect()
-  const at = pointer && (pointer.x || pointer.y) ? pointer : { x: rect.left + 16, y: rect.bottom }
-  menu.value = { type, x: at.x, y: at.y, returnTo }
-}
-
 function rowLink(row: EventTarget | null): HTMLElement {
   const el = row as HTMLElement
   return el.querySelector<HTMLElement>('a') ?? el
 }
 
 function onRowContext(event: MouseEvent, type: EffectiveType) {
-  event.preventDefault()
-  openMenu(type, rowLink(event.currentTarget), { x: event.clientX, y: event.clientY })
+  menu.onContext(event, type, rowLink(event.currentTarget))
 }
 
 function onRowKey(event: KeyboardEvent, type: EffectiveType) {
-  if (event.key !== 'ContextMenu' && !(event.key === 'F10' && event.shiftKey)) return
-  event.preventDefault()
-  openMenu(type, rowLink(event.currentTarget))
-}
-
-function onMenuDismiss(returnFocus: boolean) {
-  const open = menu.value
-  menu.value = null
-  if (!returnFocus || !open) return
-  void nextTick(() => {
-    if (open.returnTo.isConnected) open.returnTo.focus()
-  })
-}
-
-async function onMenuSelect(item: MenuItem) {
-  const open = menu.value
-  menu.value = null
-  if (!open) return
-  await item.run()
-  if (open.returnTo.isConnected) open.returnTo.focus()
+  menu.onKey(event, type, rowLink(event.currentTarget))
 }
 
 function deleteActive() {
@@ -256,13 +221,12 @@ function deleteActive() {
     </div>
     <NewTypeDialog :open="dialogOpen" @close="dialogOpen = false" @created="onCreated" />
     <ContextMenu
-      v-if="menu && menuItems.length > 0"
-      :x="menu.x"
-      :y="menu.y"
+      v-if="menu.state.value && menuItems.length > 0"
+      :anchor="menu.state.value.anchor"
       :rows="menuItems"
       :label="label('類型選單', 'Type menu')"
-      @select="onMenuSelect"
-      @dismiss="onMenuDismiss"
+      @select="menu.select"
+      @dismiss="menu.dismiss"
     />
   </div>
 </template>

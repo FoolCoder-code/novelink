@@ -135,7 +135,8 @@ describe('SlotInspector', () => {
     const select = wrapper.find('select')
     expect(select.attributes('disabled')).toBeDefined()
     expect(wrapper.get('.info-tip button').attributes('aria-label')).toBe('說明 Info')
-    expect(wrapper.get('[role="tooltip"]').text()).toBe('類型建立後無法更改 Kind cannot change')
+    const id = wrapper.get('.info-tip button').attributes('aria-describedby')
+    expect([...document.querySelectorAll(`[id="${id}"]`)].at(-1)?.textContent?.trim()).toBe('類型建立後無法更改 Kind cannot change')
   })
 
   it('enables the kind select for a new row', async () => {

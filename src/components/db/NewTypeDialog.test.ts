@@ -1,11 +1,14 @@
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createType, type EntryType, type EffectiveType } from '@/api/world'
 import { ENTITY_COLOR_TOKENS } from '@/db/entityVisual'
 import { useDbStore } from '@/stores/db'
 import { useToastStore } from '@/stores/toast'
 import NewTypeDialog from './NewTypeDialog.vue'
+
+/** The dialog is teleported to the body, outside the wrapper. */
+const page = new DOMWrapper(document.body)
 
 vi.mock('@/api/world')
 
@@ -67,15 +70,15 @@ describe('NewTypeDialog shell', () => {
 
   it('emits close on Escape, Cancel and backdrop click', async () => {
     const wrapper = setup()
-    await wrapper.find('.nl-newtype').trigger('keydown', { key: 'Escape' })
+    await page.find('.nl-newtype').trigger('keydown', { key: 'Escape' })
     await buttonWith('取消').click()
-    await wrapper.find('.nl-newtype-scrim').trigger('click')
+    await page.find('.nl-newtype-scrim').trigger('click')
     expect(wrapper.emitted('close')).toHaveLength(3)
   })
 
   it('does not emit close when the click lands inside the dialog', async () => {
     const wrapper = setup()
-    await wrapper.find('.nl-newtype').trigger('click')
+    await page.find('.nl-newtype').trigger('click')
     expect(wrapper.emitted('close')).toBeUndefined()
   })
 
@@ -265,28 +268,28 @@ describe('NewTypeDialog custom color', () => {
 
   it('creates the type with the custom hex', async () => {
     vi.mocked(createType).mockResolvedValue(createdType)
-    const wrapper = setup()
+    setup()
     vi.spyOn(useDbStore(), 'refresh').mockResolvedValue()
     await typeName('勇者')
     colorOptions()[5].click()
     picker().value = '#3a6ea5'
     picker().dispatchEvent(new Event('input'))
     await flushPromises()
-    await wrapper.find('form').trigger('submit')
+    await page.find('form').trigger('submit')
     await flushPromises()
     expect(createType).toHaveBeenCalledWith('勇者', '#3a6ea5', 'circle')
   })
 
   it('stores an uppercase custom hex in lowercase', async () => {
     vi.mocked(createType).mockResolvedValue(createdType)
-    const wrapper = setup()
+    setup()
     vi.spyOn(useDbStore(), 'refresh').mockResolvedValue()
     await typeName('勇者')
     colorOptions()[5].click()
     picker().value = '#3A6EA5'
     picker().dispatchEvent(new Event('input'))
     await flushPromises()
-    await wrapper.find('form').trigger('submit')
+    await page.find('form').trigger('submit')
     await flushPromises()
     expect(createType).toHaveBeenCalledWith('勇者', '#3a6ea5', 'circle')
   })
@@ -372,7 +375,7 @@ describe('NewTypeDialog submit', () => {
     document.querySelectorAll<HTMLButtonElement>('[aria-labelledby="nt-shape-label"] [role="radio"]')[1].click()
     document.querySelectorAll<HTMLButtonElement>('[aria-labelledby="nt-color-label"] [role="radio"]')[4].click()
     await flushPromises()
-    await wrapper.find('form').trigger('submit')
+    await page.find('form').trigger('submit')
     await flushPromises()
     expect(createType).toHaveBeenCalledWith('勇者', 'entity-event', 'diamond')
     expect(refresh).toHaveBeenCalledOnce()
@@ -383,12 +386,12 @@ describe('NewTypeDialog submit', () => {
     'passes the selected palette token %s to createType',
     async (token, index) => {
       vi.mocked(createType).mockResolvedValue(createdType)
-      const wrapper = setup()
+      setup()
       vi.spyOn(useDbStore(), 'refresh').mockResolvedValue()
       await typeName('勇者')
       colorOptions()[index].click()
       await flushPromises()
-      await wrapper.find('form').trigger('submit')
+      await page.find('form').trigger('submit')
       await flushPromises()
       expect(createType).toHaveBeenCalledWith('勇者', token, 'circle')
     },
@@ -399,7 +402,7 @@ describe('NewTypeDialog submit', () => {
     const wrapper = setup()
     vi.spyOn(useDbStore(), 'refresh').mockRejectedValue(new Error('boom'))
     await typeName('勇者')
-    await wrapper.find('form').trigger('submit')
+    await page.find('form').trigger('submit')
     await flushPromises()
     expect(wrapper.emitted('created')).toEqual([['t9']])
   })
@@ -408,7 +411,7 @@ describe('NewTypeDialog submit', () => {
     vi.mocked(createType).mockRejectedValue({ code: 'sqlite', message: '寫入失敗' })
     const wrapper = setup()
     await typeName('勇者')
-    await wrapper.find('form').trigger('submit')
+    await page.find('form').trigger('submit')
     await flushPromises()
     expect(useToastStore().current).toMatchObject({ text: '寫入失敗', kind: 'error' })
     expect(document.querySelector('[role="alert"]')).toBeNull()
@@ -421,7 +424,7 @@ describe('NewTypeDialog submit', () => {
     vi.mocked(createType).mockRejectedValue(new Error('net'))
     const wrapper = setup()
     await typeName('勇者')
-    await wrapper.find('form').trigger('submit')
+    await page.find('form').trigger('submit')
     await flushPromises()
     expect(useToastStore().current?.text).toBe('建立失敗 Create failed')
     expect(wrapper.emitted('created')).toBeUndefined()
@@ -429,12 +432,12 @@ describe('NewTypeDialog submit', () => {
 
   it('disables submit while the create is pending', async () => {
     vi.mocked(createType).mockReturnValue(new Promise<EntryType>(() => {}))
-    const wrapper = setup()
+    setup()
     await typeName('勇者')
-    await wrapper.find('form').trigger('submit')
+    await page.find('form').trigger('submit')
     await flushPromises()
     expect(primaryButton().disabled).toBe(true)
-    await wrapper.find('form').trigger('submit')
+    await page.find('form').trigger('submit')
     expect(createType).toHaveBeenCalledOnce()
   })
 })

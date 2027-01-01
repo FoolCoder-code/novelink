@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { computed, onMounted, ref, useId, watch } from 'vue'
 import { useLabel } from '@/i18n/label'
+import { useContextMenu, useMenuPanel } from '@/composables/useContextMenu'
 import { useVersionSwitch } from '@/composables/useVersionSwitch'
 
 const { mode, canSwitch, reason, candidates, loadCandidates, switchTo } = useVersionSwitch()
@@ -10,7 +11,14 @@ const uid = useId()
 const rootEl = ref<HTMLElement>()
 const projectEl = ref<HTMLButtonElement>()
 const menuEl = ref<HTMLElement>()
-const open = ref(false)
+const menu = useContextMenu()
+const open = computed(() => !!menu.state.value)
+const { left, top, onKeydown } = useMenuPanel(menuEl, {
+  anchor: () => menu.state.value?.anchor,
+  trigger: () => menu.state.value?.trigger,
+  onDismiss: menu.dismiss,
+  gap: 4,
+})
 
 // A project window shows the project version; a group window shows the group version.
 const inGroup = computed(() => mode.value === 'toProject')
@@ -19,19 +27,8 @@ const isMenu = computed(() => mode.value === 'toProject' && candidates.value.len
 const groupReason = computed(() => (inGroup.value ? null : reason.value))
 const projectReason = computed(() => (inProject.value ? null : reason.value))
 
-function menuItems(): HTMLButtonElement[] {
-  return Array.from(menuEl.value?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])
-}
-
-function close(returnFocus: boolean) {
-  open.value = false
-  if (returnFocus) projectEl.value?.focus()
-}
-
-async function openMenu() {
-  open.value = true
-  await nextTick()
-  menuItems()[0]?.focus()
+function openMenu() {
+  if (!open.value && projectEl.value) menu.toggle(undefined, projectEl.value)
 }
 
 // Candidates reload on every activation so the menu never shows a stale list.
@@ -43,7 +40,7 @@ async function activate() {
   }
   await loadCandidates()
   if (candidates.value.length === 1) await switchTo()
-  else if (candidates.value.length > 1) await openMenu()
+  else if (candidates.value.length > 1) openMenu()
 }
 
 async function pickGroup() {
@@ -57,69 +54,30 @@ async function pickProject() {
 }
 
 async function pick(path: string) {
-  close(true)
+  menu.dismiss(true)
   await switchTo(path)
 }
 
 function onProjectClick() {
-  if (open.value) close(true)
+  if (open.value) menu.dismiss(true)
   else void pickProject()
 }
 
 function onProjectKey(event: KeyboardEvent) {
   if (event.key === 'Escape' && open.value) {
     event.preventDefault()
-    close(true)
+    menu.dismiss(true)
   } else if (event.key === 'ArrowDown' && isMenu.value && !open.value) {
     event.preventDefault()
     void activate()
   }
 }
 
-function onItemKey(event: KeyboardEvent, path: string) {
-  if (event.key === 'Enter') {
-    event.preventDefault()
-    void pick(path)
-    return
-  }
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    close(true)
-    return
-  }
-  if (event.key === 'Tab') {
-    close(false)
-    return
-  }
-  const items = menuItems()
-  const index = items.indexOf(event.currentTarget as HTMLButtonElement)
-  const count = items.length
-  const keys: Record<string, number | undefined> = {
-    ArrowDown: (index + 1) % count,
-    ArrowUp: (index - 1 + count) % count,
-    Home: 0,
-    End: count - 1,
-  }
-  const next = keys[event.key]
-  if (next === undefined) return
-  event.preventDefault()
-  items[next]?.focus()
-}
-
-function onDocPointerDown(event: Event) {
-  if (open.value && !rootEl.value?.contains(event.target as Node)) close(false)
-}
-
-onMounted(() => {
-  document.addEventListener('pointerdown', onDocPointerDown)
-  void loadCandidates()
-})
-
-onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDown))
+onMounted(() => void loadCandidates())
 
 watch(mode, () => void loadCandidates())
 watch(isMenu, (value) => {
-  if (!value) open.value = false
+  if (!value) menu.dismiss(false)
 })
 </script>
 
@@ -152,27 +110,31 @@ watch(isMenu, (value) => {
         {{ label('專案', 'Project') }}
       </button>
     </div>
-    <div
-      v-if="isMenu && open"
-      :id="`${uid}-menu`"
-      ref="menuEl"
-      class="vs-menu"
-      role="menu"
-      :aria-label="label('選擇專案', 'Projects')"
-    >
-      <button
-        v-for="p in candidates"
-        :key="p.id"
-        type="button"
-        class="vs-menu__item"
-        role="menuitem"
-        tabindex="-1"
-        @click="pick(p.path)"
-        @keydown="onItemKey($event, p.path)"
+    <Teleport to="body">
+      <div
+        v-if="isMenu && open"
+        :id="`${uid}-menu`"
+        ref="menuEl"
+        class="vs-menu"
+        role="menu"
+        :aria-label="label('選擇專案', 'Projects')"
+        :style="{ left: `${left}px`, top: `${top}px`, maxWidth: `${rootEl?.offsetWidth ?? 0}px` }"
+        @keydown="onKeydown"
       >
-        {{ p.name }}
-      </button>
-    </div>
+        <button
+          v-for="p in candidates"
+          :key="p.id"
+          type="button"
+          class="vs-menu__item"
+          role="menuitem"
+          tabindex="-1"
+          @click="pick(p.path)"
+          @keydown.enter.prevent="pick(p.path)"
+        >
+          {{ p.name }}
+        </button>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -213,12 +175,9 @@ watch(isMenu, (value) => {
 .vs-seg__item:focus-visible,
 .vs-menu__item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .vs-menu {
-  position: absolute;
-  bottom: calc(100% + 4px);
-  left: 0;
-  max-width: 100%;
+  position: fixed;
   box-sizing: border-box;
-  z-index: 20;
+  z-index: var(--layer-menu);
   display: flex;
   flex-direction: column;
   gap: 2px;

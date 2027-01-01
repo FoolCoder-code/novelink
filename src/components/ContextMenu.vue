@@ -1,44 +1,42 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import { ref, useId } from 'vue'
 import { Check } from 'lucide-vue-next'
 import type { MenuItem, MenuRow } from '@/composables/menuModel'
+import type { Box } from '@/composables/placePopup'
+import { useMenuPanel, type DismissFocus } from '@/composables/useContextMenu'
 
 const props = defineProps<{
-  x: number
-  y: number
+  /** The cursor as a zero-size box, or the element the menu belongs to. */
+  anchor: Box
   rows: MenuRow[]
+  /** The button that opened the menu: it toggles the menu itself, so a press on it is not outside. */
+  trigger?: HTMLElement
   /** Accessible name of the menu. */
   label: string
 }>()
 
 const emit = defineEmits<{
   select: [item: MenuItem]
-  /** `returnFocus` is false when the user moved focus away (outside click or Tab). */
-  dismiss: [returnFocus: boolean]
+  /** `returnFocus` is false after an outside click, 'tab' after a Tab. */
+  dismiss: [returnFocus: DismissFocus]
 }>()
 
-const EDGE = 4
+// The reason's widest box (240px) and its gap.
+const TIP_ROOM = 252
 const rootEl = ref<HTMLElement>()
-const left = ref(props.x)
-const top = ref(props.y)
 const uid = useId()
 // The disabled item whose reason is showing, under the pointer or keyboard focus.
 const tipFor = ref<MenuItem['id'] | null>(null)
+// The reason goes on the left when the right side of the window has no room for it.
+const tipStart = ref(false)
+const { left, top, onKeydown } = useMenuPanel(rootEl, {
+  anchor: () => props.anchor,
+  trigger: () => props.trigger,
+  onDismiss: (returnFocus) => emit('dismiss', returnFocus),
+})
 
 function tipId(item: MenuItem): string {
   return `${uid}-tip-${item.id}`
-}
-
-function itemEls(): HTMLButtonElement[] {
-  return Array.from(rootEl.value?.querySelectorAll<HTMLButtonElement>('[role="menuitem"], [role="menuitemradio"]') ?? [])
-}
-
-// Keeps the menu inside the viewport once its size is known.
-function place() {
-  const el = rootEl.value
-  if (!el) return
-  left.value = Math.max(EDGE, Math.min(props.x, window.innerWidth - el.offsetWidth - EDGE))
-  top.value = Math.max(EDGE, Math.min(props.y, window.innerHeight - el.offsetHeight - EDGE))
 }
 
 // A disabled item is focusable, so its reason can be read, but it never runs.
@@ -47,48 +45,10 @@ function activate(item: MenuItem) {
   emit('select', item)
 }
 
-function showTip(item: MenuItem) {
+function showTip(item: MenuItem, event: Event) {
   tipFor.value = item.disabledReason ? item.id : null
+  tipStart.value = (event.currentTarget as HTMLElement).getBoundingClientRect().right + TIP_ROOM > window.innerWidth
 }
-
-function step(event: KeyboardEvent, items: HTMLButtonElement[]) {
-  const index = items.indexOf(document.activeElement as HTMLButtonElement)
-  const count = items.length
-  const targets: Record<string, number> = {
-    ArrowDown: (index + 1) % count,
-    ArrowUp: (index - 1 + count) % count,
-    Home: 0,
-    End: count - 1,
-  }
-  const next = targets[event.key]
-  if (next === undefined) return
-  event.preventDefault()
-  items[next]?.focus()
-}
-
-function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    emit('dismiss', true)
-  } else if (event.key === 'Tab') {
-    emit('dismiss', false)
-  } else {
-    step(event, itemEls())
-  }
-}
-
-function onDocPointerDown(event: Event) {
-  if (!rootEl.value?.contains(event.target as Node)) emit('dismiss', false)
-}
-
-onMounted(async () => {
-  document.addEventListener('pointerdown', onDocPointerDown)
-  await nextTick()
-  place()
-  itemEls()[0]?.focus()
-})
-
-onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDown))
 </script>
 
 <template>
@@ -117,14 +77,14 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDo
           @click="activate(row)"
           @keydown.enter.prevent="activate(row)"
           @keydown.space.prevent="activate(row)"
-          @pointerenter="showTip(row)"
+          @pointerenter="showTip(row, $event)"
           @pointerleave="tipFor = null"
-          @focus="showTip(row)"
+          @focus="showTip(row, $event)"
           @blur="tipFor = null"
         >
           <Check v-if="row.checked !== undefined" :size="14" class="ecm__check" :class="{ 'is-on': row.checked }" aria-hidden="true" />
           <span class="ecm__label">{{ row.label }}</span>
-          <span v-if="row.disabledReason" :id="tipId(row)" v-show="tipFor === row.id" class="ecm__tip" aria-hidden="true">{{ row.disabledReason }}</span>
+          <span v-if="row.disabledReason" :id="tipId(row)" v-show="tipFor === row.id" class="ecm__tip" :class="{ 'ecm__tip--start': tipStart }" aria-hidden="true">{{ row.disabledReason }}</span>
         </button>
       </template>
     </div>
@@ -134,7 +94,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDo
 <style scoped>
 .ecm {
   position: fixed;
-  z-index: 40;
+  z-index: var(--layer-menu);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -175,7 +135,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDo
   position: absolute;
   top: 50%;
   left: 100%;
-  z-index: 41;
+  z-index: 1;
   width: max-content;
   max-width: 240px;
   margin-left: 6px;
@@ -190,6 +150,12 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDo
   line-height: 16px;
   white-space: normal;
   pointer-events: none;
+}
+.ecm__tip--start {
+  right: 100%;
+  left: auto;
+  margin-right: 6px;
+  margin-left: 0;
 }
 .ecm__sep {
   height: 1px;

@@ -24,7 +24,10 @@ describe('ItemRow', () => {
     const w = mount(ItemRow, { props: { name: 'a', tip: 'a|b' } })
     const row = w.get('.nl-item')
     expect(row.attributes('tabindex')).toBe('0')
-    expect(row.attributes('aria-describedby')).toBe(w.get('[role="tooltip"]').attributes('id'))
+    // The tip lives on the body.
+    const id = row.attributes('aria-describedby')
+    expect(document.querySelector(`[id="${id}"][role="tooltip"]`)).not.toBeNull()
+    w.unmount()
   })
 
   it('leaves the tab order to a list that keeps one stop', () => {

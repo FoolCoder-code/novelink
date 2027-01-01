@@ -3,6 +3,8 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getManuscriptTree, setManuscriptBody, type ManuscriptNode } from '@/api/manuscript'
 import { encodeBody } from '@/utils/manuscriptText'
+import { useSettingsStore } from '@/stores/settings'
+import { useToastStore } from '@/stores/toast'
 import FocusView from './FocusView.vue'
 
 const { route, router } = vi.hoisted(() => ({
@@ -75,6 +77,18 @@ describe('FocusView', () => {
     expect(region!.getAttribute('aria-label')).toContain('專注模式')
     expect(region!.querySelector('.nl-focus__title')!.textContent).toBe('場景 3.2')
     expect(region!.querySelector('.nl-focus__hint')!.textContent).toContain('Esc')
+  })
+
+  it('marks the region while the status bar shows over its foot', async () => {
+    await mountFocus()
+    const region = () => document.querySelector('.nl-focus')!
+    expect(region().classList).not.toContain('nl-focus--status')
+    useToastStore().push('Disk full')
+    await flushPromises()
+    expect(region().classList).toContain('nl-focus--status')
+    useSettingsStore().focusStatusBar = 'never'
+    await flushPromises()
+    expect(region().classList).not.toContain('nl-focus--status')
   })
 
   it('shows the scene text in the editable prose field', async () => {

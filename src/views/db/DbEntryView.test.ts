@@ -108,11 +108,13 @@ type MountOptions = {
   slotList?: Slot[]
   /** Mounts the real SlotField instead of the stub. */
   realFields?: boolean
+  /** Attaches to the document, for focus. */
+  attach?: boolean
 }
 
 async function mountAt(
   path: string,
-  { preloadSlots = true, prepare, kind = 'project', slotList = slots, realFields = false }: MountOptions = {},
+  { preloadSlots = true, prepare, kind = 'project', slotList = slots, realFields = false, attach = false }: MountOptions = {},
 ) {
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -142,7 +144,7 @@ async function mountAt(
   await router.isReady()
   const wrapper = mount(
     { render: () => h(RouterView) },
-    { global: { plugins: [pinia, router], stubs: realFields ? {} : { SlotField: SlotStub } } },
+    { global: { plugins: [pinia, router], stubs: realFields ? {} : { SlotField: SlotStub } }, attachTo: attach ? document.body : undefined },
   )
   await flushPromises()
   return { wrapper, router }
@@ -191,6 +193,21 @@ describe('DbEntryView loading and layout', () => {
     const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
     expect(items.map((i) => i.textContent?.trim())).toEqual(['調回自動寬度 Reset to auto width已是自動寬度 Already automatic', '調至最適寬度 Fit width'])
     expect(items[0].getAttribute('aria-disabled')).toBe('true')
+    wrapper.unmount()
+  })
+
+  it('opens the width menu from the grip with Shift+F10 and hands focus back to the grip on Escape', async () => {
+    const { wrapper } = await mountAt('/db/t-char/e1', { slotList: [slot('name', '全名', 'TEXT', 0)], attach: true })
+    const grip = wrapper.find('[data-slot="name"] .dbe-entry__grip').element as HTMLElement
+    grip.focus()
+    grip.dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }))
+    await flushPromises()
+    // Reset is dimmed while automatic, so focus starts on fit.
+    expect(document.activeElement?.textContent).toContain('調至最適寬度')
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(document.querySelector('[role="menu"]')).toBeNull()
+    expect(document.activeElement).toBe(grip)
     wrapper.unmount()
   })
 

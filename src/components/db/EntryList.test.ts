@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { PRIMARY_KEY, SECONDARY_KEY } from '@/i18n/language'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { getSetting, listRegistryProjects, setSetting } from '@/api/registry'
@@ -14,6 +14,7 @@ import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import EntryList from './EntryList.vue'
+import { menuItems } from '@/bodyPopups'
 
 vi.mock('@/api/world')
 vi.mock('@/api/summary')
@@ -82,6 +83,9 @@ function makeRouter() {
   })
 }
 
+// Menus and tips open on the body, so every list is unmounted after its test.
+enableAutoUnmount(afterEach)
+
 async function setup(
   path = '/db/t-char',
   options: {
@@ -139,7 +143,7 @@ function button(wrapper: { findAll: (s: string) => { text: () => string; trigger
 
 async function pickMenu(wrapper: ReturnType<typeof mount>, menu: string, item: string) {
   await button(wrapper, menu).trigger('click')
-  const option = wrapper.findAll('[role="menuitemradio"]').find((o) => o.text().includes(item))
+  const option = menuItems().find((o) => o.text().includes(item))
   await option!.trigger('click')
   await flushPromises()
 }
@@ -227,8 +231,8 @@ describe('EntryList rows', () => {
   it('renders a row per entry with its list value as subtitle', async () => {
     const { wrapper } = await setup()
     expect(rowNames(wrapper)).toEqual(['沈舟', '林默', '阿潮', '蘇禾'])
-    expect(wrapper.text()).toContain('主角')
-    expect(wrapper.text()).not.toContain('隱藏')
+    expect(withTips(wrapper)).toContain('主角')
+    expect(withTips(wrapper)).not.toContain('隱藏')
   })
 
   it('shows mention counts', async () => {
@@ -264,9 +268,15 @@ describe('EntryList rows', () => {
     const { wrapper, db } = await setup('/db/t-char', { slots: [relation], summaries, names })
     expect(getEntryNames).toHaveBeenCalledWith(['e9'])
     expect(db.names.e9).toBe('灰港商會')
-    expect(wrapper.text()).toContain('灰港商會')
+    expect(withTips(wrapper)).toContain('灰港商會')
   })
 })
+
+/** The page text and the row tips, which live on the body. */
+function withTips(wrapper: VueWrapper): string {
+  const tips = wrapper.findAll('.el__row').map((row) => [...document.querySelectorAll(`[id="${row.attributes('aria-describedby')}"]`)].at(-1)?.textContent ?? '')
+  return [wrapper.text(), ...tips].join(' ')
+}
 
 describe('EntryList handle', () => {
   it('shows the handle after the name in own, group and overridden rows', async () => {
@@ -293,7 +303,9 @@ describe('EntryList handle', () => {
 
   it('moves the slot summary and mention count into the row tip', async () => {
     const { wrapper } = await setup()
-    const tip = wrapper.find('.el__row').element.closest('.nl-hovertip')!.querySelector('.nl-hovertip__bubble')!
+    // The row names its tip, which lives on the body.
+    const id = wrapper.find('.el__row').attributes('aria-describedby')
+    const tip = [...document.querySelectorAll(`[id="${id}"]`)].at(-1)!
     expect(tip.textContent).toContain('沈舟')
     expect(tip.textContent).toContain('@e2')
     expect(tip.textContent).toContain('同伴')
@@ -357,7 +369,7 @@ describe('EntryList ViewBar', () => {
   it('does not offer hidden slots as group options', async () => {
     const { wrapper } = await setup()
     await button(wrapper, '分組').trigger('click')
-    const labels = wrapper.findAll('[role="menuitemradio"]').map((o) => o.text())
+    const labels = menuItems().map((o) => o.text())
     expect(labels.some((l) => l.includes('隱藏'))).toBe(false)
   })
 
@@ -561,10 +573,6 @@ describe('EntryList context menu', () => {
     return el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init }))
   }
 
-  afterEach(() => {
-    document.body.innerHTML = ''
-  })
-
   it('opens on right-click of a list row and prevents the native menu', async () => {
     const { wrapper } = await setup('/db/t-char')
     const row = rowFor(wrapper, '林默')
@@ -659,9 +667,12 @@ describe('EntryList context menu', () => {
 
   it('anchors to the row when the event has no pointer position', async () => {
     const { wrapper } = await setup('/db/t-char')
-    contextAt(rowFor(wrapper, '林默').element, 0, 0)
+    const row = rowFor(wrapper, '林默').element
+    // The row's link is where focus goes back, so the menu anchors to it.
+    row.getBoundingClientRect = () => ({ left: 40, top: 100, right: 240, bottom: 128 }) as DOMRect
+    contextAt(row, 0, 0)
     await flushPromises()
-    expect(menuEl()?.style.left).toBe('16px')
+    expect([menuEl()?.style.left, menuEl()?.style.top]).toEqual(['40px', '128px'])
   })
 
   it('copies the handle and confirms through the toast', async () => {

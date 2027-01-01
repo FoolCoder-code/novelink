@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import StatusFlashSetting from '@/components/settings/StatusFlashSetting.vue'
+import { tipText } from '@/bodyPopups'
 
 vi.mock('@/api/registry')
 
@@ -25,7 +26,7 @@ describe('motion switches while the system asks for less motion', () => {
     const rows = wrapper.findAll('.nl-switch')
     expect(rows.every((row) => row.classes().includes('nl-locked') && row.attributes('aria-disabled') === 'true')).toBe(true)
     expect(wrapper.findAll('button[role="switch"]').every((b) => b.attributes('inert') !== undefined)).toBe(true)
-    expect(wrapper.html()).toContain('動畫效果')
+    expect(wrapper.html() + tipText(wrapper)).toContain('動畫效果')
   })
 
   it('come back as soon as the system allows motion again', async () => {

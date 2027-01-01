@@ -433,6 +433,18 @@ describe('App command palette', () => {
     field.remove()
   })
 
+  it('stays closed while a dialog is open', async () => {
+    const { wrapper } = await mountAt('/overview', projectSession)
+    const dialog = document.createElement('section')
+    dialog.setAttribute('role', 'dialog')
+    dialog.setAttribute('aria-modal', 'true')
+    document.body.append(dialog)
+    pressCtrlK()
+    await flushPromises()
+    expect(wrapper.find('.nl-palette').exists()).toBe(false)
+    dialog.remove()
+  })
+
   it('opens from the title bar search button', async () => {
     const { wrapper } = await mountAt('/overview', projectSession)
     await wrapper.find('button.nl-titlebar__search').trigger('click')

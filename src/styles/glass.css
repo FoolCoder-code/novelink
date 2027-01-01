@@ -69,9 +69,6 @@ body { --folder-edge: color-mix(in srgb, var(--ink) 60%, transparent); }
   border-radius: 16px;
 }
 
-/* Its blur makes each box a layer of its own, so a menu open in one box would sit under the next box. */
-.nl-folder-box:has(.nl-fmenu__panel) { z-index: 2; }
-
 /* A folder box: the tab hangs from the top edge, inside the frame; the actions share its row. */
 .nl-folder-head {
   display: flex;
