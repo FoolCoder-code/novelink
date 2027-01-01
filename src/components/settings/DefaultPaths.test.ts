@@ -46,8 +46,11 @@ describe('DefaultPaths', () => {
     const w = await mountSection()
     expect(switchEl(w).attributes('aria-checked')).toBe('false')
     const tip = w.get('.nl-switch .info-tip')
-    expect(tip.get('button').attributes('aria-describedby')).toBe(tip.get('[role="tooltip"]').attributes('id'))
-    expect(tip.get('[role="tooltip"]').text()).toContain('開啟時，群組預設位置與專案相同')
+    // The bubble lives on the body; the button names it.
+    const id = tip.get('button').attributes('aria-describedby')
+    const bubble = [...document.querySelectorAll(`[id="${id}"]`)].at(-1)
+    expect(bubble?.getAttribute('role')).toBe('tooltip')
+    expect(bubble?.textContent).toContain('開啟時，群組預設位置與專案相同')
   })
 
   it('has no primary button', async () => {

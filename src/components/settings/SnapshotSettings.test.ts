@@ -5,6 +5,7 @@ import { getSetting, setSetting } from '@/api/registry'
 import { useSnapshotSettingsStore } from '@/stores/snapshotSettings'
 import { useToastStore } from '@/stores/toast'
 import SnapshotSettings from './SnapshotSettings.vue'
+import { tipText } from '@/tipText'
 
 vi.mock('@/api/registry')
 
@@ -26,7 +27,7 @@ describe('SnapshotSettings', () => {
     expect(mergeInput(wrapper).attributes('aria-label')).toContain('Max merge window (minutes)')
     expect((mergeInput(wrapper).element as HTMLInputElement).value).toBe('30')
     expect((retentionInput(wrapper).element as HTMLInputElement).value).toBe('200')
-    expect(wrapper.text()).toContain('Manual snapshots are never merged and are deleted last')
+    expect(wrapper.text() + tipText(wrapper)).toContain('Manual snapshots are never merged and are deleted last')
   })
 
   it('commits a typed merge window on Enter', async () => {

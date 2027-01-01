@@ -4,12 +4,14 @@ import { useTipPlacement } from '@/composables/useTipPlacement'
 
 /**
  * A glass tip for rows and tags. `text` is split on "|": the first part is the title, the rest are detail lines.
- * It appears 350ms after hover or focus and closes on Esc. Without `text` it does nothing.
+ * It appears 350ms after hover or focus and closes on Esc or a scroll. Without `text` it does nothing.
+ * The bubble lives on the body, so no scroll box or layer cuts it off.
  */
 const props = defineProps<{ text?: string }>()
 
 const DELAY_MS = 350
-const GAP = 6
+const GAP = 4
+const INSET = 12
 
 const shown = ref(false)
 const dismissed = ref(false)
@@ -19,7 +21,12 @@ const lines = computed(() => (props.text ?? '').split('|'))
 
 const root = ref<HTMLElement | null>(null)
 const tip = ref<HTMLElement | null>(null)
-const { alignEnd, placeAbove } = useTipPlacement(visible, root, tip, GAP)
+// Inset from the host's sides, as the bubble always stood.
+function anchor() {
+  const r = root.value?.getBoundingClientRect()
+  return r && { left: r.left + INSET, top: r.top, right: Math.max(r.left + INSET, r.right - INSET), bottom: r.bottom }
+}
+const { left, top } = useTipPlacement(visible, anchor, tip, GAP, close)
 
 let timer = 0
 function open() {
@@ -45,18 +52,20 @@ onBeforeUnmount(() => window.clearTimeout(timer))
 <template>
   <div ref="root" class="nl-hovertip" @mouseenter="open" @mouseleave="close" @focusin="open" @focusout="leaveFocus" @keydown.esc="onEscape">
     <slot :described-by="text ? tipId : undefined" />
-    <div
-      v-if="text"
-      v-show="visible"
-      :id="tipId"
-      ref="tip"
-      role="tooltip"
-      class="nl-hovertip__bubble nl-glass nl-glass--tip"
-      :class="{ 'nl-hovertip__bubble--end': alignEnd, 'nl-hovertip__bubble--above': placeAbove }"
-    >
-      <span class="nl-hovertip__title">{{ lines[0] }}</span>
-      <span v-for="(line, i) in lines.slice(1)" :key="i" class="nl-hovertip__line">{{ line }}</span>
-    </div>
+    <Teleport to="body">
+      <div
+        v-if="text"
+        v-show="visible"
+        :id="tipId"
+        ref="tip"
+        role="tooltip"
+        class="nl-hovertip__bubble nl-glass nl-glass--tip"
+        :style="{ left: `${left}px`, top: `${top}px` }"
+      >
+        <span class="nl-hovertip__title">{{ lines[0] }}</span>
+        <span v-for="(line, i) in lines.slice(1)" :key="i" class="nl-hovertip__line">{{ line }}</span>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -68,10 +77,8 @@ onBeforeUnmount(() => window.clearTimeout(timer))
 }
 
 .nl-hovertip__bubble {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 12px;
-  z-index: 5;
+  position: fixed;
+  z-index: var(--layer-tip);
   display: grid;
   gap: 2px;
   width: max-content;
@@ -81,16 +88,6 @@ onBeforeUnmount(() => window.clearTimeout(timer))
   color: var(--ink);
   pointer-events: none;
   white-space: normal;
-}
-
-.nl-hovertip__bubble--end {
-  left: auto;
-  right: 12px;
-}
-
-.nl-hovertip__bubble--above {
-  top: auto;
-  bottom: calc(100% + 4px);
 }
 
 .nl-hovertip__title {

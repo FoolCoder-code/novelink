@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { parseAppearance, useAppearanceStore } from '@/stores/appearance'
 import GraphPerformanceSetting from './GraphPerformanceSetting.vue'
+import { tipText } from '@/tipText'
 
 describe('GraphPerformanceSetting', () => {
   beforeEach(() => {
@@ -14,9 +15,9 @@ describe('GraphPerformanceSetting', () => {
     const wrapper = mount(GraphPerformanceSetting)
     const toggle = wrapper.get('[role="switch"]')
     expect(toggle.attributes('aria-checked')).toBe('false')
-    expect(wrapper.text()).toMatch(/省電/)
-    expect(wrapper.text()).toMatch(/排得更開/)
-    expect(wrapper.get(`#${toggle.attributes('aria-describedby')}`).text()).toMatch(/省電/)
+    expect(wrapper.text() + tipText(wrapper)).toMatch(/省電/)
+    expect(wrapper.text() + tipText(wrapper)).toMatch(/排得更開/)
+    expect(tipText(toggle)).toMatch(/省電/)
     await toggle.trigger('click')
     expect(toggle.attributes('aria-checked')).toBe('true')
     expect(useAppearanceStore().state.graphPerformance).toBe(true)

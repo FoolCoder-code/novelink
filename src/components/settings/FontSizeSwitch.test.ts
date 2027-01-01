@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { useLanguageStore } from '@/stores/language'
 import { useFontSizeStore } from '@/stores/fontSize'
 import FontSizeSwitch from './FontSizeSwitch.vue'
+import { tipText } from '@/tipText'
 
 beforeEach(() => {
   localStorage.clear()
@@ -50,7 +51,7 @@ describe('FontSizeSwitch', () => {
     expect(w.get('[role="radiogroup"]').attributes('aria-labelledby')).toBe('settings-font-size')
     expect(w.get('#settings-font-size').text()).toBe('介面縮放 Interface scale')
     expect(w.get('[role="radiogroup"]').attributes('aria-describedby')).toBe('settings-font-size-info')
-    expect(w.get('#settings-font-size-info').text()).toBe('縮放整個介面 Scales the whole interface')
+    expect(tipText(w.get('[role="radiogroup"]'))).toBe('縮放整個介面 Scales the whole interface')
     expect(radios(w)[1]!.attributes('aria-checked')).toBe('true')
     expect(radios(w)[0]!.attributes('aria-checked')).toBe('false')
     expect(w.find('.nl-btn--primary').exists()).toBe(false)

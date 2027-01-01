@@ -4,6 +4,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { beforeEach, describe, expect, it } from 'vitest'
 import SettingsCard from './SettingsCard.vue'
 import SettingsLayout from './SettingsLayout.vue'
+import { tipText } from '@/tipText'
 
 beforeEach(() => {
   localStorage.clear()
@@ -74,7 +75,7 @@ describe('SettingsCard', () => {
     expect(wrapper.attributes('aria-labelledby')).toBe('cal-title')
     expect(wrapper.find('h2').attributes('id')).toBe('cal-title')
     expect(wrapper.find('h2').text()).toBe('Calendar')
-    expect(wrapper.find('#cal-title-info').text()).toBe('Units and months')
+    expect(tipText(wrapper.get('.info-tip button'))).toBe('Units and months')
     expect(wrapper.find('.info-tip button').attributes('aria-describedby')).toBe('cal-title-info')
     expect(wrapper.find('.inner').exists()).toBe(true)
   })

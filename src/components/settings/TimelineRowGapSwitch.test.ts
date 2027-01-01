@@ -5,6 +5,7 @@ import { getSetting, setSetting } from '@/api/registry'
 import { useToastStore } from '@/stores/toast'
 import { useTimelineLayoutStore } from '@/stores/timelineLayout'
 import TimelineRowGapSwitch from './TimelineRowGapSwitch.vue'
+import { tipText } from '@/tipText'
 
 vi.mock('@/api/registry')
 
@@ -96,7 +97,7 @@ describe('TimelineRowGapSwitch', () => {
 
   it('shows the explanation and a preview whose spacing follows the gap', async () => {
     const wrapper = mount(TimelineRowGapSwitch)
-    expect(wrapper.get('#settings-row-gap-info').text()).toContain('between')
+    expect(tipText(wrapper)).toContain('between')
     const preview = () => wrapper.get('.nl-row-gap__preview').element as HTMLElement
     expect(preview().style.gap).toBe('10px')
     await radios(wrapper)[0]!.trigger('click')

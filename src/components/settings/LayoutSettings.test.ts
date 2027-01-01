@@ -23,7 +23,8 @@ describe('LayoutSettings', () => {
     const w = mount(LayoutSettings)
     expect(w.get('label[for="inspector-persistent"]').text()).toContain('右側面板常駐 Keep the right panel visible')
     expect(w.get('.nl-switch').element.children[1]?.classList).toContain('info-tip')
-    expect(w.get('[role="tooltip"]').text()).toContain('Shown only when it has content')
+    const id = w.get('.nl-switch .info-tip button').attributes('aria-describedby')
+    expect([...document.querySelectorAll(`[id="${id}"]`)].at(-1)?.textContent).toContain('Shown only when it has content')
     expect(toggle(w, 'inspector-persistent').attributes('aria-checked')).toBe('false')
   })
 

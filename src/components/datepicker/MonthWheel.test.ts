@@ -278,7 +278,7 @@ describe('MonthWheel', () => {
     expect(css).toMatch(/\.mw \{[^}]*pointer-events: none/)
     expect(css).toMatch(/\.mw__disc \{[^}]*pointer-events: all/)
     expect(css).toMatch(/\.mw\.is-docked \{[^}]*clip-path: inset\(0 50% 0 0\)/)
-    expect(css).toMatch(/z-index: 20/)
+    expect(css).toMatch(/z-index: var\(--layer-island\)/)
     expect(css).not.toMatch(/focus-visible/)
     expect(mountWheel({ modelValue: 0 }).find('.mw.is-docked').exists()).toBe(false)
   })

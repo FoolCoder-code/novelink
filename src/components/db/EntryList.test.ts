@@ -227,8 +227,8 @@ describe('EntryList rows', () => {
   it('renders a row per entry with its list value as subtitle', async () => {
     const { wrapper } = await setup()
     expect(rowNames(wrapper)).toEqual(['沈舟', '林默', '阿潮', '蘇禾'])
-    expect(wrapper.text()).toContain('主角')
-    expect(wrapper.text()).not.toContain('隱藏')
+    expect(withTips(wrapper)).toContain('主角')
+    expect(withTips(wrapper)).not.toContain('隱藏')
   })
 
   it('shows mention counts', async () => {
@@ -264,9 +264,15 @@ describe('EntryList rows', () => {
     const { wrapper, db } = await setup('/db/t-char', { slots: [relation], summaries, names })
     expect(getEntryNames).toHaveBeenCalledWith(['e9'])
     expect(db.names.e9).toBe('灰港商會')
-    expect(wrapper.text()).toContain('灰港商會')
+    expect(withTips(wrapper)).toContain('灰港商會')
   })
 })
+
+/** The page text and the row tips, which live on the body. */
+function withTips(wrapper: VueWrapper): string {
+  const tips = wrapper.findAll('.el__row').map((row) => [...document.querySelectorAll(`[id="${row.attributes('aria-describedby')}"]`)].at(-1)?.textContent ?? '')
+  return [wrapper.text(), ...tips].join(' ')
+}
 
 describe('EntryList handle', () => {
   it('shows the handle after the name in own, group and overridden rows', async () => {
@@ -293,7 +299,9 @@ describe('EntryList handle', () => {
 
   it('moves the slot summary and mention count into the row tip', async () => {
     const { wrapper } = await setup()
-    const tip = wrapper.find('.el__row').element.closest('.nl-hovertip')!.querySelector('.nl-hovertip__bubble')!
+    // The row names its tip, which lives on the body.
+    const id = wrapper.find('.el__row').attributes('aria-describedby')
+    const tip = [...document.querySelectorAll(`[id="${id}"]`)].at(-1)!
     expect(tip.textContent).toContain('沈舟')
     expect(tip.textContent).toContain('@e2')
     expect(tip.textContent).toContain('同伴')
