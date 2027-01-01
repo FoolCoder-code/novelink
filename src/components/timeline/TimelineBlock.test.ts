@@ -285,6 +285,23 @@ describe('TimelineBlock', () => {
     useTimelineLayoutStore().crowding = 'stack'
   })
 
+  it('opens the tooltip under the date labels of the event lane, so it never covers them', async () => {
+    useTimelineLayoutStore().crowding = 'time'
+    const a = ev('a', '第一個名字很長的事件', day, 'l1')
+    a.event.end = { year: 2024, month: 3, day: 5, hour: null }
+    const b = ev('b', 'B', { year: 2024, month: 3, day: 7, hour: null }, 'l1')
+    b.event.end = { year: 2024, month: 3, day: 7, hour: null }
+    const wrapper = mountBlock({ events: [a, b], scale: 'month' })
+    const first = wrapper.find('[data-event-id="a"]')
+    ;(first.element as HTMLElement).getBoundingClientRect = () => ({ left: 100, top: 40, right: 110, bottom: 52 }) as DOMRect
+    ;(first.element.closest('.tlv__track') as HTMLElement).getBoundingClientRect = () => ({ left: 0, top: 30, right: 800, bottom: 90 }) as DOMRect
+    await first.trigger('pointerenter')
+    const tip = document.body.querySelector<HTMLElement>('.tlv__tip')!
+    expect(tip.style.top).toBe('96px')
+    wrapper.unmount()
+    useTimelineLayoutStore().crowding = 'stack'
+  })
+
   it('cuts a range reaching far past the view to a margin around it, so the engine never clamps it', () => {
     const long = ev('r', 'Centuries', { year: 1700, month: 1, day: 1, hour: 0 }, 'l1')
     long.event.end = { year: 2300, month: 1, day: 1, hour: 0 }
