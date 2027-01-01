@@ -26,6 +26,7 @@ import { useSlotPresetsStore, type SlotPreset } from '@/stores/slotPresets'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import DbSlotsView from './DbSlotsView.vue'
+import { menuItems as openMenuItems } from '@/bodyPopups'
 
 vi.mock('@/api/registry')
 vi.mock('@/api/world')
@@ -566,8 +567,8 @@ describe('DbSlotsView add from preset', () => {
     { id: 'pr2', name: '年齡', kind: 'NUMBER', defaultValue: 18 },
   ]
 
-  function menuItems(wrapper: VueWrapper) {
-    return wrapper.findAll('[role="menuitem"]')
+  function menuItems(_wrapper: VueWrapper) {
+    return openMenuItems('menuitem')
   }
 
   it('disables the menu with a note when no presets exist', async () => {
