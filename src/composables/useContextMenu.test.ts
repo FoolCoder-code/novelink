@@ -239,6 +239,41 @@ describe('useMenuPanel', () => {
     expect(onDismiss).toHaveBeenCalledWith(false)
   })
 
+  it('closes without moving focus on a scroll outside it, as its anchor has moved away, but not on its own scroll', async () => {
+    const { onDismiss } = mountPanel()
+    await flushPromises()
+    panelEl().dispatchEvent(new Event('scroll'))
+    expect(onDismiss).not.toHaveBeenCalled()
+    const pane = document.createElement('div')
+    document.body.append(pane)
+    pane.dispatchEvent(new Event('scroll'))
+    expect(onDismiss).toHaveBeenCalledWith(false)
+  })
+
+  it('follows its trigger on a scroll instead of closing, when it follows the trigger', async () => {
+    window.innerWidth = 800
+    window.innerHeight = 600
+    const trigger = button({ left: 300, right: 340, top: 20, bottom: 44 })
+    const onDismiss = vi.fn()
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(50)
+    const Host = defineComponent({
+      setup() {
+        const panel = ref<HTMLElement>()
+        const { top } = useMenuPanel(panel, { anchor: () => ({ left: 300, top: 20, right: 340, bottom: 44 }), trigger: () => trigger, onDismiss, form: true, follow: () => null })
+        return () => h('div', { ref: panel, role: 'group', style: { top: `${top.value}px` } }, [h('input')])
+      },
+    })
+    wrapper = mount(Host, { attachTo: document.body })
+    await flushPromises()
+    expect(document.querySelector<HTMLElement>('[role="group"]')!.style.top).toBe('44px')
+    trigger.getBoundingClientRect = () => ({ left: 300, right: 340, top: 120, bottom: 144 }) as DOMRect
+    document.dispatchEvent(new Event('scroll'))
+    await flushPromises()
+    expect(document.querySelector<HTMLElement>('[role="group"]')!.style.top).toBe('144px')
+    expect(onDismiss).not.toHaveBeenCalled()
+  })
+
   it('moves between the controls of a form panel with Tab and hands a Tab past either end back to the trigger', async () => {
     const trigger = button()
     const anchor = ref<Box | undefined>({ left: 10, top: 10, right: 10, bottom: 10 })
@@ -308,6 +343,7 @@ describe('useMenuPanel', () => {
     anchor.value = undefined
     await flushPromises()
     document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    document.dispatchEvent(new Event('scroll'))
     expect(onDismiss).not.toHaveBeenCalled()
   })
 })
