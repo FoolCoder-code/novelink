@@ -79,7 +79,10 @@ defineExpose({ root, settle: () => editor.value?.settle() ?? Promise.resolve() }
   background: var(--surface-1);
   color: var(--ink);
   overflow: auto;
-  /* The status bar lies over the foot: the caret scrolls clear of it, and popups placed by edges() stop above it. */
+  /* The bar is pinned over the top and the status bar lies over the foot: the caret scrolls clear of both, and
+     popups placed by edges() stop above the status bar. */
+  --focus-bar-height: 40px;
+  scroll-padding-top: var(--focus-bar-height);
   scroll-padding-bottom: var(--statusbar-height);
 }
 
@@ -88,11 +91,17 @@ defineExpose({ root, settle: () => editor.value?.settle() ?? Promise.resolve() }
 }
 
 .nl-focus__bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 16px;
   flex: none;
-  padding: 12px 16px;
+  box-sizing: border-box;
+  height: var(--focus-bar-height);
+  padding: 0 16px;
+  background: var(--surface-1);
   font-family: var(--font-mono);
   font-size: 11px;
   line-height: 16px;
