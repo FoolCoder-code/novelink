@@ -65,7 +65,12 @@ const sections = computed<FolderMenuSection[]>(() => {
         { key: 'timeline', label: label('時間軸', 'Timeline') },
         { key: 'settings', label: label('設定', 'Settings') },
         { key: 'forget', label: removeText() },
-        { key: 'delete', label: label('刪除群組', 'Delete group'), danger: true, disabled: props.open },
+        {
+          key: 'delete',
+          label: label('刪除群組', 'Delete group'),
+          danger: true,
+          disabledReason: props.open ? label('群組開啟中，關閉後才能刪除', 'Close the group before deleting it') : undefined,
+        },
       ],
     },
     { id: 'project', label: label('專案', 'Project'), items: [{ key: 'create', label: label('新增專案', 'New project') }] },

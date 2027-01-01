@@ -1,6 +1,6 @@
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { pickFolder } from '@/api/dialog'
 import {
@@ -109,10 +109,11 @@ function names(wrapper: VueWrapper): string[] {
   return [...stacks.flat(), ...wrapper.findAll('ul.pv__list .pc__open, ul.pv__list .pc__name').map((el) => el.text())]
 }
 
-// Opens the ⋯ menu inside a box and presses one of its items.
+// Opens the ⋯ menu inside a box and presses one of its items. The menu opens on the body.
 async function menuPress(scope: VueWrapper | ReturnType<VueWrapper['get']>, text: string) {
   await scope.get('[aria-label="更多動作 More actions"]').trigger('click')
-  await scope.findAll('[role="group"] [role="menuitem"]').find((b) => b.text() === text)!.trigger('click')
+  const menu = new DOMWrapper(document.body).get('[role="menu"]')
+  await menu.findAll('[role="group"] [role="menuitem"]').find((b) => b.text() === text)!.trigger('click')
 }
 
 // A group's front folder carries its actions as plain buttons.
