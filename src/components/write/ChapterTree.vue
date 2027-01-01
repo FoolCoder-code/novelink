@@ -634,7 +634,7 @@ function moveAmongSiblings(node: ManuscriptNode, delta: number) {
 
 .nl-chapters__ghost {
   position: fixed;
-  z-index: 50;
+  z-index: var(--layer-tip);
   max-width: 240px;
   overflow: hidden;
   padding: 4px 8px;
