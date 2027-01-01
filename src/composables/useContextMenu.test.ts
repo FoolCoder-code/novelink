@@ -350,6 +350,23 @@ describe('useMenuPanel', () => {
     vi.unstubAllGlobals()
   })
 
+  it('hides the overlay scrollbar of the box under it while open', async () => {
+    const list = document.createElement('div')
+    list.style.overflowY = 'auto'
+    Object.defineProperty(list, 'scrollHeight', { value: 500 })
+    Object.defineProperty(list, 'clientHeight', { value: 200 })
+    Object.defineProperty(list, 'offsetWidth', { value: 300 })
+    Object.defineProperty(list, 'clientWidth', { value: 300 })
+    document.body.append(list)
+    document.elementsFromPoint = vi.fn(() => [list])
+    const { anchor } = mountPanel()
+    await flushPromises()
+    expect(list.style.scrollbarWidth).toBe('none')
+    anchor.value = undefined
+    await flushPromises()
+    expect(list.style.scrollbarWidth).toBe('')
+  })
+
   it('stops listening once closed', async () => {
     const { anchor, onDismiss } = mountPanel()
     await flushPromises()
