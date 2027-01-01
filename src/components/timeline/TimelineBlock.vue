@@ -209,7 +209,8 @@ function chipWidth(item: PlacedEvent): number {
 
 /**
  * The tooltip for an event whose name or length does not show in full: a thin one, or one whose name has no room.
- * It is drawn over the whole page, under the event's chip, so no lane or scroll area cuts it off.
+ * It is drawn over the whole page, under the event's chip, so no lane or scroll area cuts it off. An event's dates
+ * show at the foot of its lane, so its tooltip goes below them.
  */
 const tip = computed(() => {
   const g = hoveredGroup.value
@@ -234,8 +235,9 @@ const tip = computed(() => {
   const chip = root.value?.querySelector<HTMLElement>(`[data-event-id="${id}"]`)
   if (!chip) return null
   const r = chip.getBoundingClientRect()
+  const foot = chip.closest('.tlv__track')?.getBoundingClientRect().bottom ?? r.bottom
   const length = start && end ? elapsedText(start, end, ruleset.value, precision) : null
-  return { title, length: length && label(...length), list: [], more: null, hint: null, left: Math.max(4, r.left), top: r.bottom + 6 }
+  return { title, length: length && label(...length), list: [], more: null, hint: null, left: Math.max(4, r.left), top: Math.max(r.bottom, foot) + 6 }
 })
 
 /** How many members a group's tooltip lists before it says how many more. */
