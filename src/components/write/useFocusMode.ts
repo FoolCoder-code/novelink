@@ -1,5 +1,6 @@
 import { computed, nextTick, onMounted, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useSettingsStore } from '@/stores/settings'
 import { useToastStore, type ToastMessage } from '@/stores/toast'
 
 export interface Settleable {
@@ -25,7 +26,8 @@ export function useFocusMode(options: {
   const pageKey = ref(0)
   let run = 0
   const toast = useToastStore()
-  /** The latest toast raised in focus mode. The status bar is hidden there, so it shows once on exit. */
+  const settings = useSettingsStore()
+  /** The latest toast raised in focus mode while the status bar never shows there; it shows once on exit. */
   const queued = ref<ToastMessage | null>(null)
 
   async function enter() {
@@ -59,7 +61,7 @@ export function useFocusMode(options: {
   watch(
     () => toast.current,
     (message) => {
-      if (!message || !focusing.value) return
+      if (!message || !focusing.value || settings.focusStatusBar !== 'never') return
       queued.value = message
       toast.clear()
     },

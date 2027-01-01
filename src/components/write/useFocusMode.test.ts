@@ -208,6 +208,7 @@ describe('useFocusMode with a status bar that shows', () => {
       route.query = {}
       await flushPromises()
       expect(push).not.toHaveBeenCalled()
+      push.mockRestore()
       toast.clear()
       mounted.splice(0).forEach((wrapper) => wrapper.unmount())
     }

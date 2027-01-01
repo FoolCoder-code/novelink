@@ -16,6 +16,7 @@ const EDITOR_WIDTH_KEY = 'editorWidth'
 const COUNT_LETTERS_KEY = 'countLettersWithPunctuation'
 const FLASH_GRADUAL_KEY = 'statusFlashGradual'
 const TIMELINE_MOTION_KEY = 'timelineMotion'
+const FOCUS_STATUS_KEY = 'focusStatusBar'
 
 /** The width of the box a scene is written in, in px. Its height follows the text. */
 export const EDITOR_WIDTH = { min: 360, max: 1600, initial: 640 }
@@ -30,6 +31,10 @@ export type Autosave = (typeof AUTOSAVE)[number]
 /** How much of the app shows. Each level hides more than the one before it. It changes no data and no other setting. */
 export const INTERFACE_LEVELS = ['full', 'tidy', 'simple', 'minimal'] as const
 export type InterfaceLevel = (typeof INTERFACE_LEVELS)[number]
+
+/** When focus mode shows the status bar: always, only while it has a message, or never. */
+export const FOCUS_STATUS_BAR = ['always', 'message', 'never'] as const
+export type FocusStatusBar = (typeof FOCUS_STATUS_BAR)[number]
 
 export type FolderKind = 'project' | 'group'
 
@@ -53,6 +58,10 @@ function parseAutosave(raw: unknown): Autosave {
 
 function parseLevel(raw: unknown): InterfaceLevel {
   return INTERFACE_LEVELS.find((level) => raw === JSON.stringify(level)) ?? 'full'
+}
+
+function parseFocusStatus(raw: unknown): FocusStatusBar {
+  return FOCUS_STATUS_BAR.find((choice) => raw === JSON.stringify(choice)) ?? 'message'
 }
 
 function parseWidth(raw: unknown): number {
@@ -102,6 +111,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const flashGradual = ref(true)
   /** The timeline folds, unfolds and slides with motion, so it shows where things go. The system's reduced motion still wins. */
   const timelineMotion = ref(true)
+  const focusStatusBar = ref<FocusStatusBar>('message')
 
   /** The group default in effect: the project folder while synced, otherwise the group's own path. */
   const effectiveGroupFolder = computed(() => (groupFollowsProject.value ? projectFolder.value : groupFolder.value))
@@ -131,6 +141,7 @@ export const useSettingsStore = defineStore('settings', () => {
     flashGradual.value = await readOr(FLASH_GRADUAL_KEY, (raw) => raw == null || parseBoolean(raw), true)
     timelineMotion.value = await readOr(TIMELINE_MOTION_KEY, (raw) => raw == null || parseBoolean(raw), true)
     countLetters.value = await readOr(COUNT_LETTERS_KEY, parseBoolean, false)
+    focusStatusBar.value = await readOr(FOCUS_STATUS_KEY, parseFocusStatus, 'message')
     await loadDefaultPaths()
   }
 
@@ -198,6 +209,10 @@ export const useSettingsStore = defineStore('settings', () => {
     return write(timelineMotion, TIMELINE_MOTION_KEY, value)
   }
 
+  function setFocusStatusBar(value: FocusStatusBar) {
+    return write(focusStatusBar, FOCUS_STATUS_KEY, value)
+  }
+
   function setAutosave(value: Autosave) {
     return write(autosave, AUTOSAVE_KEY, value)
   }
@@ -229,6 +244,8 @@ export const useSettingsStore = defineStore('settings', () => {
     flashGradual,
     timelineMotion,
     setTimelineMotion,
+    focusStatusBar,
+    setFocusStatusBar,
     setFlashGradual,
     setInterfaceLevel,
   }
