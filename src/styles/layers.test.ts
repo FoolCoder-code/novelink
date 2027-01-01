@@ -27,4 +27,15 @@ describe('layer order', () => {
     const rule = focus.match(/\n\.nl-focus \{[^}]*\}/)?.[0] ?? ''
     expect(rule).toContain('scroll-padding-bottom: var(--statusbar-height)')
   })
+
+  it('pins the focus mode bar over the text, opaque, and keeps the caret scrolling clear of it', () => {
+    const focus = readFileSync(resolve(process.cwd(), 'src/components/write/FocusView.vue'), 'utf8')
+    const root = focus.match(/\n\.nl-focus \{[^}]*\}/)?.[0] ?? ''
+    const bar = focus.match(/\n\.nl-focus__bar \{[^}]*\}/)?.[0] ?? ''
+    expect(bar).toContain('position: sticky')
+    expect(bar).toContain('top: 0')
+    expect(bar).toContain('background: var(--surface-1)')
+    expect(bar).toContain('height: var(--focus-bar-height)')
+    expect(root).toContain('scroll-padding-top: var(--focus-bar-height)')
+  })
 })
