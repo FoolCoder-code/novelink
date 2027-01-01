@@ -22,6 +22,11 @@ describe('placePopup', () => {
     expect(placePopup(box(900, 100, 960, 124), size, view)).toEqual({ left: 760, top: 124, above: false })
   })
 
+  it('ends at the anchor right edge when asked, and starts at its left edge when that leaves no room', () => {
+    expect(placePopup(box(500, 100, 524, 124), size, view, 0, 4, 'end')).toEqual({ left: 324, top: 124, above: false })
+    expect(placePopup(box(20, 100, 44, 124), size, view, 0, 4, 'end')).toEqual({ left: 20, top: 124, above: false })
+  })
+
   it('keeps the popup inside the view when neither side fits', () => {
     const tall = { width: 200, height: 700 }
     expect(placePopup(box(100, 300, 140, 324), tall, view, 0, 4)).toEqual({ left: 100, top: 96, above: false })
