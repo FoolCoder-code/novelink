@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, useId } from 'vue'
+import { nextTick, ref, useId } from 'vue'
 import { ChevronDown } from 'lucide-vue-next'
 
 defineProps<{
@@ -12,6 +12,15 @@ defineProps<{
 
 const open = ref(false)
 const id = useId()
+const panel = ref<HTMLElement>()
+
+// The picker opens below the toggle, often past the bottom of the pane: bring it into view.
+async function toggle() {
+  open.value = !open.value
+  if (!open.value) return
+  await nextTick()
+  panel.value?.scrollIntoView?.({ block: 'nearest' })
+}
 </script>
 
 <template>
@@ -21,13 +30,13 @@ const id = useId()
       class="dc__toggle"
       :aria-expanded="open"
       :aria-controls="`${id}-panel`"
-      @click="open = !open"
+      @click="toggle"
     >
       <span class="dc__name">{{ name }}<span v-if="required" class="dc__req" aria-hidden="true"> *</span></span>
       <span class="dc__summary">{{ summary }}</span>
       <ChevronDown class="dc__chevron" :class="{ 'is-open': open }" aria-hidden="true" />
     </button>
-    <div v-if="open" :id="`${id}-panel`" class="dc__panel">
+    <div v-if="open" :id="`${id}-panel`" ref="panel" class="dc__panel">
       <slot />
     </div>
   </div>
