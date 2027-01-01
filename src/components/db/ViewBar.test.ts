@@ -200,7 +200,7 @@ describe('ViewBar menus', () => {
 })
 
 describe('ViewBar menu keyboard', () => {
-  function items(wrapper: ReturnType<typeof mount>) {
+  function items(_wrapper: ReturnType<typeof mount>) {
     return page.findAll('[role="menuitemradio"]')
   }
 

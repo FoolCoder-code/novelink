@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import StatusFlashSetting from '@/components/settings/StatusFlashSetting.vue'
-import { tipText } from '@/tipText'
+import { tipText } from '@/bodyPopups'
 
 vi.mock('@/api/registry')
 

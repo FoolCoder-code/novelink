@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import type { EffectiveEvent, Event, EventDate, EventSource, Lane } from '@/api/timeline'
 import TimelineOrigin from './TimelineOrigin.vue'
 import TimelineEventSidebar from './TimelineEventSidebar.vue'
+import { menuItems } from '@/bodyPopups'
 
 const d = (year: number, month: number | null = null): EventDate => ({ year, month, day: null, hour: null })
 
@@ -61,7 +62,7 @@ const headings = (wrapper: Wrapper) => wrapper.findAll('.tls__group-title').map(
 /** Opens the menu at `menuIndex` (0 group, 1 sort) and picks the item with `text`. */
 async function pick(wrapper: Wrapper, menuIndex: number, text: string) {
   await wrapper.findAll('.nl-vb__menu')[menuIndex]!.trigger('click')
-  await wrapper.findAll('[role="menuitemradio"]').find((el) => el.text().startsWith(text))!.trigger('click')
+  await menuItems().find((el) => el.text().startsWith(text))!.trigger('click')
 }
 
 describe('TimelineEventSidebar rows', () => {

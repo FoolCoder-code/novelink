@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { useLanguageStore } from '@/stores/language'
 import { useFontSizeStore } from '@/stores/fontSize'
 import FontSizeSwitch from './FontSizeSwitch.vue'
-import { tipText } from '@/tipText'
+import { tipText } from '@/bodyPopups'
 
 beforeEach(() => {
   localStorage.clear()

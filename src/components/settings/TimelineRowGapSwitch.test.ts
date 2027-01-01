@@ -5,7 +5,7 @@ import { getSetting, setSetting } from '@/api/registry'
 import { useToastStore } from '@/stores/toast'
 import { useTimelineLayoutStore } from '@/stores/timelineLayout'
 import TimelineRowGapSwitch from './TimelineRowGapSwitch.vue'
-import { tipText } from '@/tipText'
+import { tipText } from '@/bodyPopups'
 
 vi.mock('@/api/registry')
 

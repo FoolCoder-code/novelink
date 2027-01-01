@@ -4,7 +4,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { beforeEach, describe, expect, it } from 'vitest'
 import SettingsCard from './SettingsCard.vue'
 import SettingsLayout from './SettingsLayout.vue'
-import { tipText } from '@/tipText'
+import { tipText } from '@/bodyPopups'
 
 beforeEach(() => {
   localStorage.clear()

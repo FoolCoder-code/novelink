@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { PRIMARY_KEY, SECONDARY_KEY } from '@/i18n/language'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { getSetting, listRegistryProjects, setSetting } from '@/api/registry'
@@ -14,6 +14,7 @@ import { useDbStore } from '@/stores/db'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/stores/toast'
 import EntryList from './EntryList.vue'
+import { menuItems } from '@/bodyPopups'
 
 vi.mock('@/api/world')
 vi.mock('@/api/summary')
@@ -82,6 +83,9 @@ function makeRouter() {
   })
 }
 
+// Menus and tips open on the body, so every list is unmounted after its test.
+enableAutoUnmount(afterEach)
+
 async function setup(
   path = '/db/t-char',
   options: {
@@ -139,7 +143,7 @@ function button(wrapper: { findAll: (s: string) => { text: () => string; trigger
 
 async function pickMenu(wrapper: ReturnType<typeof mount>, menu: string, item: string) {
   await button(wrapper, menu).trigger('click')
-  const option = wrapper.findAll('[role="menuitemradio"]').find((o) => o.text().includes(item))
+  const option = menuItems().find((o) => o.text().includes(item))
   await option!.trigger('click')
   await flushPromises()
 }
@@ -365,7 +369,7 @@ describe('EntryList ViewBar', () => {
   it('does not offer hidden slots as group options', async () => {
     const { wrapper } = await setup()
     await button(wrapper, '分組').trigger('click')
-    const labels = wrapper.findAll('[role="menuitemradio"]').map((o) => o.text())
+    const labels = menuItems().map((o) => o.text())
     expect(labels.some((l) => l.includes('隱藏'))).toBe(false)
   })
 
@@ -568,10 +572,6 @@ describe('EntryList context menu', () => {
   function key(el: Element, k: string, init: KeyboardEventInit = {}): boolean {
     return el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init }))
   }
-
-  afterEach(() => {
-    document.body.innerHTML = ''
-  })
 
   it('opens on right-click of a list row and prevents the native menu', async () => {
     const { wrapper } = await setup('/db/t-char')

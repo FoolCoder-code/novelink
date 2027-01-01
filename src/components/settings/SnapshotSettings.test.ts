@@ -5,7 +5,7 @@ import { getSetting, setSetting } from '@/api/registry'
 import { useSnapshotSettingsStore } from '@/stores/snapshotSettings'
 import { useToastStore } from '@/stores/toast'
 import SnapshotSettings from './SnapshotSettings.vue'
-import { tipText } from '@/tipText'
+import { tipText } from '@/bodyPopups'
 
 vi.mock('@/api/registry')
 

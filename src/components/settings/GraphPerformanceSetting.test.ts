@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { parseAppearance, useAppearanceStore } from '@/stores/appearance'
 import GraphPerformanceSetting from './GraphPerformanceSetting.vue'
-import { tipText } from '@/tipText'
+import { tipText } from '@/bodyPopups'
 
 describe('GraphPerformanceSetting', () => {
   beforeEach(() => {

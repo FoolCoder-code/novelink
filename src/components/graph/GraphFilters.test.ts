@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { GRAPH_SETTINGS_DEFAULTS, type GraphFilters as Filters } from '@/api/graph'
 import GraphFilters from './GraphFilters.vue'
+import { menuItems } from '@/bodyPopups'
 
 const types = [
   { id: 'item', name: '物品', color: 'entity-item', shape: 'triangle', count: 3 },
@@ -27,7 +28,7 @@ describe('the lists', () => {
     const wrapper = mountPanel()
     expect(names(wrapper)).toEqual([['角色', '物品'], ['任職', '父女', '仇敵']])
     await sections(wrapper)[1].find('.nl-vb__menu').trigger('click')
-    await wrapper.findAll('[role="menuitemradio"]')[1].trigger('click')
+    await menuItems()[1].trigger('click')
     const sorted = [['角色', '物品'], ['仇敵', '任職', '父女'].sort((a, b) => a.localeCompare(b, 'zh-Hant'))]
     expect(names(wrapper)).toEqual(sorted)
     expect(names(mountPanel())).toEqual(sorted)
