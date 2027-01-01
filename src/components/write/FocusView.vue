@@ -79,6 +79,8 @@ defineExpose({ root, settle: () => editor.value?.settle() ?? Promise.resolve() }
   background: var(--surface-1);
   color: var(--ink);
   overflow: auto;
+  /* The status bar lies over the foot: the caret scrolls clear of it, and popups placed by edges() stop above it. */
+  scroll-padding-bottom: var(--statusbar-height);
 }
 
 .nl-focus:focus {
