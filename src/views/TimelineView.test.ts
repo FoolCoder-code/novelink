@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
-import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
+import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
@@ -152,6 +152,9 @@ async function openLinksTab() {
   await inspector().findAll('[role="tab"]').find((t) => t.text().startsWith('連結'))?.trigger('click')
   await flushPromises()
 }
+
+// Panels and tips open on the body, which each test resets, so every view is unmounted first.
+enableAutoUnmount(afterEach)
 
 beforeEach(() => {
   document.body.innerHTML = '<aside id="shell-sidebar"></aside><aside id="shell-inspector"></aside>'
