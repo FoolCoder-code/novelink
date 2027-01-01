@@ -82,16 +82,20 @@ export interface MenuPanelOptions {
   onDismiss: (returnFocus: DismissFocus) => void
   /** The item focused on open. By default the first that can run, else the first. */
   initial?: (items: HTMLElement[]) => HTMLElement | undefined
-  /** False for a panel of form controls, where the arrows belong to the controls. */
-  arrows?: boolean
+  /**
+   * A panel of form controls: the arrows and Tab belong to the controls, the first control takes focus, and a Tab
+   * past either end closes the panel and goes on from the trigger.
+   */
+  form?: boolean
   gap?: number
   /** 'end' lines the panel up with the anchor's right edge, for a trigger at the end of its row. */
   align?: 'start' | 'end'
-  /** An element whose size change moves the trigger, so the panel follows it. */
+  /** An element whose size change moves the trigger: the panel then re-reads the trigger's box and follows it. */
   follow?: () => Element | null | undefined
 }
 
 const ITEMS = '[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]'
+const CONTROLS = 'input:not(:disabled), button:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])'
 
 /** What every menu panel does: sits beside its anchor inside the window, takes focus, moves with the arrows and closes. */
 export function useMenuPanel(panel: Ref<HTMLElement | undefined>, options: MenuPanelOptions) {
@@ -99,11 +103,12 @@ export function useMenuPanel(panel: Ref<HTMLElement | undefined>, options: MenuP
   const top = ref(0)
   let resize: ResizeObserver | null = null
 
-  const items = () => Array.from(panel.value?.querySelectorAll<HTMLElement>(ITEMS) ?? [])
+  const items = () => Array.from(panel.value?.querySelectorAll<HTMLElement>(options.form ? CONTROLS : ITEMS) ?? [])
 
   function place() {
     const el = panel.value
-    const anchor = options.anchor()
+    const trigger = options.follow && options.anchor() ? options.trigger?.() : undefined
+    const anchor = trigger ? boxOf(trigger) : options.anchor()
     if (!el || !anchor) return
     const at = placePopup(anchor, { width: el.offsetWidth, height: el.offsetHeight }, windowBox(), options.gap ?? 0, 4, options.align)
     left.value = at.left
@@ -116,12 +121,18 @@ export function useMenuPanel(panel: Ref<HTMLElement | undefined>, options: MenuP
       options.onDismiss(true)
       return
     }
+    const list = items()
     if (event.key === 'Tab') {
-      options.onDismiss('tab')
+      if (!options.form) return options.onDismiss('tab')
+      const at = document.activeElement
+      if (event.shiftKey ? at === list[0] : at === list[list.length - 1]) {
+        // Backwards, the trigger itself is the next stop; forwards, the Tab goes on from it.
+        if (event.shiftKey) event.preventDefault()
+        options.onDismiss('tab')
+      }
       return
     }
-    if (options.arrows === false) return
-    const list = items()
+    if (options.form) return
     const index = list.indexOf(document.activeElement as HTMLElement)
     const count = list.length
     const targets: Record<string, number> = { ArrowDown: (index + 1) % count, ArrowUp: (index - 1 + count) % count, Home: 0, End: count - 1 }
