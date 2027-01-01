@@ -105,6 +105,7 @@ export function useMenuPanel(panel: Ref<HTMLElement | undefined>, options: MenuP
   let resize: ResizeObserver | null = null
   let listenFrame = 0
   let giveScrollbarsBack: (() => void) | null = null
+  let runs = 0
 
   const items = () => Array.from(panel.value?.querySelectorAll<HTMLElement>(options.form ? CONTROLS : ITEMS) ?? [])
 
@@ -159,6 +160,7 @@ export function useMenuPanel(panel: Ref<HTMLElement | undefined>, options: MenuP
   }
 
   function stop() {
+    runs++
     giveScrollbarsBack?.()
     giveScrollbarsBack = null
     cancelAnimationFrame(listenFrame)
@@ -174,6 +176,7 @@ export function useMenuPanel(panel: Ref<HTMLElement | undefined>, options: MenuP
     () => options.anchor(),
     async (anchor, before) => {
       if (!anchor) return stop()
+      const run = ++runs
       if (!before) {
         document.addEventListener('pointerdown', onPointerDown)
         window.addEventListener('resize', place)
@@ -183,8 +186,6 @@ export function useMenuPanel(panel: Ref<HTMLElement | undefined>, options: MenuP
       }
       await nextTick()
       place()
-      giveScrollbarsBack?.()
-      giveScrollbarsBack = panel.value ? hideOverlayScrollbarsUnder(panel.value) : null
       const followed = options.follow?.()
       if (!resize && followed && typeof ResizeObserver !== 'undefined') {
         resize = new ResizeObserver(place)
@@ -193,6 +194,11 @@ export function useMenuPanel(panel: Ref<HTMLElement | undefined>, options: MenuP
       const list = items()
       const first = options.initial?.(list) ?? list.find((el) => el.getAttribute('aria-disabled') !== 'true') ?? list[0]
       first?.focus()
+      // The panel moves to its place at the next render: look under it there, unless it closed or moved since.
+      await nextTick()
+      if (run !== runs || !panel.value) return
+      giveScrollbarsBack?.()
+      giveScrollbarsBack = hideOverlayScrollbarsUnder(panel.value)
     },
     { immediate: true },
   )
