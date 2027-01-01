@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
-import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
+import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ImagePlaceholder from '@/components/db/ImagePlaceholder.vue'
 import type { ProjectRecord } from '@/api/registry'
@@ -28,8 +28,9 @@ function openMenu(wrapper: ReturnType<typeof mount>) {
   return wrapper.get('button[aria-label="更多動作 More actions"]').trigger('click')
 }
 
-// The menu opens on the body, outside the card.
+// The menu opens on the body, outside the card, so every card is unmounted after its test.
 const page = new DOMWrapper(document.body)
+enableAutoUnmount(afterEach)
 
 describe('ProjectCard', () => {
   // The fixture timestamp is relative to "today": pin the clock so the test never rots.
@@ -37,10 +38,7 @@ describe('ProjectCard', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(2026, 9, 16, 12, 0))
   })
-  afterEach(() => {
-    vi.useRealTimers()
-    document.body.innerHTML = ''
-  })
+  afterEach(() => vi.useRealTimers())
 
   it('shows name, counts with a dash for null, and the last-opened text', () => {
     const wrapper = mount(ProjectCard, { props: { project } })
@@ -135,7 +133,6 @@ describe('ProjectCard', () => {
     const menu = page.get('[role="menu"]')
     expect(menu.element.parentElement).toBe(document.body)
     expect(document.activeElement).toBe(page.findAll('[role="menuitem"]')[0]!.element)
-    wrapper.unmount()
   })
 
   it('closes the menu on a press outside it', async () => {
@@ -144,7 +141,6 @@ describe('ProjectCard', () => {
     document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
     await flushPromises()
     expect(page.find('[role="menu"]').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('closes the menu on Escape and hands focus back to the more button', async () => {
@@ -155,7 +151,6 @@ describe('ProjectCard', () => {
     await flushPromises()
     expect(page.find('[role="menu"]').exists()).toBe(false)
     expect(document.activeElement).toBe(wrapper.get('button[aria-label="更多動作 More actions"]').element)
-    wrapper.unmount()
   })
 
   it('renders a missing card without visible Missing text, and no open button', async () => {
