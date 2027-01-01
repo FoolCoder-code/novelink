@@ -13,6 +13,15 @@ describe('layer order', () => {
     expect(new Set(order).size).toBe(order.length)
   })
 
+  it('puts what follows the pointer in a drag on the tip layer', () => {
+    const rule = (file: string, selector: string) => {
+      const source = readFileSync(resolve(process.cwd(), file), 'utf8')
+      return source.match(new RegExp(`\\n${selector.replace('.', '\\.')} \\{[^}]*\\}`))?.[0] ?? ''
+    }
+    expect(rule('src/components/timeline/TimelineBlock.vue', '.tlv__drag-tip')).toContain('z-index: var(--layer-tip)')
+    expect(rule('src/components/write/ChapterTree.vue', '.nl-chapters__ghost')).toContain('z-index: var(--layer-tip)')
+  })
+
   it('keeps the caret and popups of focus mode clear of the status bar laid over its foot', () => {
     const focus = readFileSync(resolve(process.cwd(), 'src/components/write/FocusView.vue'), 'utf8')
     const rule = focus.match(/\n\.nl-focus \{[^}]*\}/)?.[0] ?? ''
