@@ -38,4 +38,15 @@ describe('layer order', () => {
     expect(bar).toContain('height: var(--focus-bar-height)')
     expect(root).toContain('scroll-padding-top: var(--focus-bar-height)')
   })
+
+  it('stacks the pinned bar over the editor field but under its mention picker', () => {
+    const z = (file: string, selector: string) => {
+      const source = readFileSync(resolve(process.cwd(), file), 'utf8')
+      const rule = source.match(new RegExp(`\\n${selector.replace(/\./g, '\\.')}(,\\n[^{]*)? \\{[^}]*\\}`))?.[0] ?? ''
+      return Number(rule.match(/z-index:\s*(\d+)/)?.[1])
+    }
+    const bar = z('src/components/write/FocusView.vue', '.nl-focus__bar')
+    expect(bar).toBeGreaterThan(z('src/components/MentionTextarea.vue', '.nl-input.nl-textarea'))
+    expect(bar).toBeLessThan(z('src/components/MentionTextarea.vue', '.mt-picker'))
+  })
 })
