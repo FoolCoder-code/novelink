@@ -228,6 +228,69 @@ describe('useMenuPanel', () => {
     expect(onDismiss).toHaveBeenCalledWith(false)
   })
 
+  it('moves between the controls of a form panel with Tab and hands a Tab past either end back to the trigger', async () => {
+    const trigger = button()
+    const anchor = ref<Box | undefined>({ left: 10, top: 10, right: 10, bottom: 10 })
+    const onDismiss = vi.fn()
+    const Host = defineComponent({
+      setup() {
+        const panel = ref<HTMLElement>()
+        const { onKeydown } = useMenuPanel(panel, { anchor: () => anchor.value, trigger: () => trigger, onDismiss, form: true })
+        return () => h('div', { ref: panel, role: 'group', onKeydown }, [h('input', { id: 'a' }), h('button', { id: 'b' }, 'b')])
+      },
+    })
+    wrapper = mount(Host, { attachTo: document.body })
+    await flushPromises()
+    const [a, b] = [document.getElementById('a')!, document.getElementById('b')!]
+    expect(document.activeElement).toBe(a)
+    press('ArrowDown')
+    expect(document.activeElement).toBe(a)
+    const inside = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    a.dispatchEvent(inside)
+    expect(inside.defaultPrevented).toBe(false)
+    expect(onDismiss).not.toHaveBeenCalled()
+    b.focus()
+    press('Tab')
+    expect(onDismiss).toHaveBeenLastCalledWith('tab')
+    a.focus()
+    const back = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true })
+    a.dispatchEvent(back)
+    expect(back.defaultPrevented).toBe(true)
+    expect(onDismiss).toHaveBeenLastCalledWith('tab')
+  })
+
+  it('follows its trigger when a followed element changes size', async () => {
+    let resized: () => void = () => undefined
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) {
+        resized = callback
+      }
+      observe() {}
+      disconnect() {}
+    })
+    window.innerWidth = 800
+    window.innerHeight = 600
+    const trigger = button({ left: 300, right: 340, top: 20, bottom: 44 })
+    const anchor = ref<Box | undefined>({ left: 300, top: 20, right: 340, bottom: 44 })
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(50)
+    const Host = defineComponent({
+      setup() {
+        const panel = ref<HTMLElement>()
+        const { left } = useMenuPanel(panel, { anchor: () => anchor.value, trigger: () => trigger, onDismiss: () => undefined, follow: () => document.body })
+        return () => h('div', { ref: panel, role: 'menu', style: { left: `${left.value}px` } })
+      },
+    })
+    wrapper = mount(Host, { attachTo: document.body })
+    await flushPromises()
+    expect(panelEl().style.left).toBe('300px')
+    trigger.getBoundingClientRect = () => ({ left: 200, right: 240, top: 20, bottom: 44 }) as DOMRect
+    resized()
+    await flushPromises()
+    expect(panelEl().style.left).toBe('200px')
+    vi.unstubAllGlobals()
+  })
+
   it('stops listening once closed', async () => {
     const { anchor, onDismiss } = mountPanel()
     await flushPromises()
