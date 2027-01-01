@@ -123,6 +123,11 @@ function inspector(): DOMWrapper<Element> {
   return new DOMWrapper(document.querySelector('#shell-inspector') ?? document.body)
 }
 
+// The lane panel opens on the body; the newest one counts.
+function lanePanel(): DOMWrapper<Element> {
+  return new DOMWrapper([...document.querySelectorAll('.lm__panel')].at(-1) ?? document.body)
+}
+
 /** Opens the event panel's summary, which holds the date pickers. */
 async function openSummaryTab() {
   const tab = inspector().findAll('[role="tab"]').find((t) => t.text().startsWith('摘要'))
@@ -770,7 +775,7 @@ describe('TimelineView scales, views and lanes', () => {
     const { wrapper } = await mountView()
     expect(wrapper.find('[data-lane-key="l2"]').exists()).toBe(true)
     await wrapper.find('.lm__toggle').trigger('click')
-    await wrapper.find('input[aria-label^="顯示 林默"]').setValue(false)
+    await lanePanel().find('input[aria-label^="顯示 林默"]').setValue(false)
     expect(wrapper.find('[data-lane-key="l2"]').exists()).toBe(false)
     expect(wrapper.find('.lm__toggle').text()).toContain('2/3')
   })
@@ -779,7 +784,7 @@ describe('TimelineView scales, views and lanes', () => {
     events = []
     const { wrapper } = await mountView()
     await wrapper.find('.lm__toggle').trigger('click')
-    await wrapper.find('button[aria-label^="編輯 主線"]').trigger('click')
+    await lanePanel().find('button[aria-label^="編輯 主線"]').trigger('click')
     await flushPromises()
     expect(inspector().find('.tlv__lane-add').attributes('aria-label')).toContain('編輯軌道')
     await inspector().find('.lap__option[aria-checked="false"]').trigger('click')
@@ -794,11 +799,11 @@ describe('TimelineView scales, views and lanes', () => {
     const { wrapper } = await mountView()
     const confirm = useConfirmStore()
     await wrapper.find('.lm__toggle').trigger('click')
-    await wrapper.find('input.lm__name').setValue('卷一')
+    await lanePanel().find('input.lm__name').setValue('卷一')
     expect(updateLane).toHaveBeenCalledWith('l1', '卷一', 'circle', null, 'gregorian')
-    await wrapper.find('button[aria-label^="下移 主線"]').trigger('click')
+    await lanePanel().find('button[aria-label^="下移 主線"]').trigger('click')
     expect(reorderLanes).toHaveBeenCalledWith(['l2', 'l1'])
-    await wrapper.find('button[aria-label^="刪除 林默"]').trigger('click')
+    await lanePanel().find('button[aria-label^="刪除 林默"]').trigger('click')
     await flushPromises()
     expect(confirm.request?.danger).toBe(true)
     confirm.answer(true)
@@ -810,10 +815,10 @@ describe('TimelineView scales, views and lanes', () => {
     events = []
     const { wrapper } = await mountView()
     await wrapper.find('.lm__toggle').trigger('click')
-    await wrapper.find('input.lm__name').setValue('林默')
+    await lanePanel().find('input.lm__name').setValue('林默')
     await flushPromises()
     expect(updateLane).not.toHaveBeenCalled()
-    expect(wrapper.find('input.lm__name').attributes('aria-invalid')).toBe('true')
+    expect(lanePanel().find('input.lm__name').attributes('aria-invalid')).toBe('true')
   })
 
   it('marks group lanes read-only, with no edit controls and no creation on them', async () => {
