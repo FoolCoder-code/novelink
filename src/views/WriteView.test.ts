@@ -23,6 +23,7 @@ import { useDirtyStore } from '@/stores/dirty'
 import { usePageStatusStore } from '@/stores/pageStatus'
 import { useSessionStore } from '@/stores/session'
 import { useSettingsStore } from '@/stores/settings'
+import { useInspectorStore } from '@/stores/inspector'
 import { useToastStore } from '@/stores/toast'
 import { encodeBody } from '@/utils/manuscriptText'
 import WriteView from './WriteView.vue'
@@ -574,5 +575,49 @@ describe('WriteView narrow header', () => {
 
   it('shortens the outer crumbs before the open scene', () => {
     expect(sfc).toMatch(/\.nl-write__crumbs li:last-child \{[^}]*flex-shrink:\s*0/)
+  })
+})
+
+describe('WriteView one pane', () => {
+  const openButton = () => document.querySelector<HTMLButtonElement>('.nl-write__aside-open')
+  const backButton = () => document.querySelector<HTMLButtonElement>('#shell-inspector .nl-write__aside-back')
+
+  it('shows the way to the right panel and back only when just one of them fits', () => {
+    const source = readFileSync(resolve(process.cwd(), 'src/views/WriteView.vue'), 'utf8')
+    const narrow = source.slice(source.indexOf('@container shell (max-width: 948px)'))
+    expect(narrow).toMatch(/\.nl-write__aside-open,\s*\.nl-write__aside-back \{[^}]*display:\s*inline-flex/)
+  })
+
+  it('opens the right panel from the header, and goes back to the text from the panel', async () => {
+    await mountAt('/write/s1')
+    const inspector = useInspectorStore()
+    openButton()!.click()
+    await flushPromises()
+    expect(inspector.pane).toBe('inspector')
+    expect(document.activeElement).toBe(backButton())
+    backButton()!.click()
+    await flushPromises()
+    expect(inspector.pane).toBe('main')
+    expect(document.activeElement).toBe(openButton())
+  })
+
+  it('goes back to the text when another scene opens, and when the page closes', async () => {
+    await mountAt('/write/s1')
+    const inspector = useInspectorStore()
+    openButton()!.click()
+    await router.push('/write/s2')
+    await flushPromises()
+    expect(inspector.pane).toBe('main')
+    openButton()!.click()
+    await router.push('/elsewhere')
+    await flushPromises()
+    expect(inspector.pane).toBe('main')
+  })
+
+  it('offers no way to the right panel while the writing panel is turned off', async () => {
+    await mountAt('/write/s1')
+    useSettingsStore().writeAsideHidden = true
+    await flushPromises()
+    expect(openButton()).toBeNull()
   })
 })
