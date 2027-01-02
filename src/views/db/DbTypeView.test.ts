@@ -91,7 +91,8 @@ describe('DbTypeView single pane', () => {
     const onEntry = await mountAt('/db/t-char/e1')
     const back = onEntry.wrapper.find('a.dbt__back')
     expect(back.attributes('href')).toBe('/db/t-char')
-    expect(back.text()).toContain('返回列表')
+    expect(back.text()).toContain('返回')
+    expect(back.text()).not.toContain('列表')
     onEntry.wrapper.unmount()
   })
 

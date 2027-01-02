@@ -595,10 +595,12 @@ describe('WriteView one pane', () => {
     await flushPromises()
     expect(inspector.pane).toBe('inspector')
     expect(document.activeElement).toBe(backButton())
+    expect(backButton()!.textContent).toContain('返回')
+    expect(backButton()!.textContent).not.toContain('正文')
     backButton()!.click()
     await flushPromises()
     expect(inspector.pane).toBe('main')
-    expect(document.activeElement).toBe(openButton())
+    expect(document.activeElement).toBe(document.querySelector('textarea'))
   })
 
   it('goes back to the text when another scene opens, and when the page closes', async () => {
