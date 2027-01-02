@@ -35,7 +35,7 @@ describe('TimelineEventStylePreview', () => {
   it('draws its own sample link and leaves the project links and the database alone', () => {
     const links = useEventLinksStore()
     const wrapper = mount(TimelineEventStylePreview, { attachTo: document.body })
-    expect(wrapper.findComponent(TimelineLinkLayer).props('links')).toEqual([expect.objectContaining({ aEntryId: 'short', bEntryId: 'point' })])
+    expect(wrapper.findComponent(TimelineLinkLayer).props('links')).toEqual([expect.objectContaining({ aEntryId: 'short', bEntryId: 'run-1' })])
     expect(links.links).toEqual([])
     for (const fn of Object.values(timelineApi)) if (vi.isMockFunction(fn)) expect(fn).not.toHaveBeenCalled()
     wrapper.unmount()

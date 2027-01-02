@@ -4,6 +4,7 @@ import type { EffectiveEvent, EventDate, EventLink } from '@/api/timeline'
 import TimelineBlock from '@/components/timeline/TimelineBlock.vue'
 import { useLabel } from '@/i18n/label'
 import { ordinal } from '@/timeline/date'
+import { GREGORIAN } from '@/timeline/rulesetMath'
 
 const label = useLabel()
 
@@ -15,7 +16,7 @@ function sample(id: string, title: string, start: EventDate, end: EventDate | nu
 
 /**
  * One of each case the choices change: a long event whose name fits its core, one overlapping it, a short one whose
- * name does not fit, a link from its end past its name, and three close one-day events that merge.
+ * name does not fit, a point, and three close one-day events that merge, with a link from the short one's end past its name to them.
  */
 const events = computed(() => [
   sample('long', label('遠征北境', 'Northern march'), on(1, 3), on(2, 14)),
@@ -26,15 +27,17 @@ const events = computed(() => [
   sample('run-2', label('密談', 'Talk'), on(3, 26), on(3, 26)),
   sample('run-3', label('密談', 'Talk'), on(3, 28), on(3, 28)),
 ])
-const LINKS: EventLink[] = [{ id: 'preview-link', aEntryId: 'short', aSide: 'end', bEntryId: 'point', bSide: 'start' }]
+const LINKS: EventLink[] = [{ id: 'preview-link', aEntryId: 'short', aSide: 'end', bEntryId: 'run-1', bSide: 'start' }]
+/** Its own id, so the fold locks an open project keeps for Gregorian never fold the sample. */
+const RULESET = { ...GREGORIAN, id: 'event-look-preview' }
 const VIEW_START = ordinal(on(1, 1)) - 0.01
 const NO_LANES: never[] = []
 const NO_NEIGHBORS = { previous: null, next: null }
 const NO_SAVE = { waitIfSaving: () => false, formBlocks: () => false, saveIssue: () => null, commitSpan: async () => false }
 const description = computed(() =>
   label(
-    '目前事件外觀的範例時間軸：一個放得進名稱的長事件與一個和它重疊的事件、一個放不下名稱的短事件、三個相近的一天事件，以及一條從短事件連到單點事件的連結線',
-    'A sample timeline in the current event look: a long event with its name inside and one overlapping it, a short event with no room for its name, three close one-day events, and a link from the short event to a point event',
+    '目前事件外觀的範例時間軸：一個放得進名稱的長事件與一個和它重疊的事件、一個放不下名稱的短事件、一個單點事件、三個相近的一天事件，以及一條從短事件經過它的名稱連到這三個事件的連結線',
+    'A sample timeline in the current event look: a long event with its name inside and one overlapping it, a short event with no room for its name, a point event, three close one-day events, and a link from the short event past its name to those three',
   ),
 )
 </script>
@@ -45,6 +48,7 @@ const description = computed(() =>
       <TimelineBlock
         :events="events"
         :lanes="NO_LANES"
+        :ruleset="RULESET"
         :links="LINKS"
         :hidden-lanes="NO_LANES"
         timeline
