@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -608,5 +610,15 @@ describe('DbSlotsView add from preset', () => {
     const saved = vi.mocked(saveSlots).mock.calls[0]![1].find((draft) => draft.name === '陣營')!
     expect(JSON.parse(saved.optionsJson!).choices.map((choice: { label: string }) => choice.label)).toEqual(['正派', '反派'])
     expect(store.presets[0]).toMatchObject({ name: '陣營改', options: ['甲'] })
+  })
+})
+
+describe('DbSlotsView layout', () => {
+  const sfc = readFileSync(resolve(process.cwd(), 'src/views/db/DbSlotsView.vue'), 'utf8')
+
+  it('stacks the inspector under the table by the width of the page, not the window', () => {
+    expect(sfc).toMatch(/\.dsv \{[^}]*container-type:\s*inline-size/)
+    expect(sfc).toMatch(/@container \(max-width: \d+px\) \{\s*\.dsv__body \{\s*grid-template-columns:\s*minmax\(0, 1fr\)/)
+    expect(sfc).not.toMatch(/@media \(max-width/)
   })
 })
