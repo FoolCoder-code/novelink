@@ -616,6 +616,28 @@ describe('WriteView one pane', () => {
     expect(inspector.pane).toBe('main')
   })
 
+  it('goes back to the text when the window widens so both fit again', async () => {
+    const listeners: ((event: { matches: boolean }) => void)[] = []
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: (_: string, fn: (event: { matches: boolean }) => void) => listeners.push(fn), removeEventListener: () => {} }))
+    await mountAt('/write/s1')
+    const inspector = useInspectorStore()
+    openButton()!.click()
+    await flushPromises()
+    listeners.forEach((fn) => fn({ matches: false }))
+    await flushPromises()
+    expect(inspector.pane).toBe('main')
+    vi.unstubAllGlobals()
+  })
+
+  it('goes back to the text when focus mode starts', async () => {
+    await mountAt('/write/s1')
+    const inspector = useInspectorStore()
+    openButton()!.click()
+    await router.push('/write/s1?mode=focus')
+    await flushPromises()
+    expect(inspector.pane).toBe('main')
+  })
+
   it('offers no way to the right panel while the writing panel is turned off', async () => {
     await mountAt('/write/s1')
     useSettingsStore().writeAsideHidden = true
