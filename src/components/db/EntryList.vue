@@ -376,7 +376,7 @@ async function create() {
               </thead>
               <tbody>
                 <tr v-for="s in g.items" :key="s.id" @contextmenu="onRowContext($event, s)" @keydown="onRowKey($event, s)">
-                  <td>
+                  <td class="el__fixed">
                     <RouterLink v-slot="{ href, navigate }" :to="entryTo(s.id)" custom>
                       <a
                         :href="href"
@@ -387,8 +387,8 @@ async function create() {
                     </RouterLink>
                     <span v-if="s.handleConflict" class="el__marker" :title="label('群組有另一個條目使用相同代號', 'Another entry in the group uses this handle')">{{ label('代號衝突', 'Handle conflict') }}</span>
                   </td>
-                  <td><OriginBadge v-if="s.source === 'group'" origin="group" /><template v-else>{{ sourceLabel(s.source) }}</template></td>
-                  <td class="el__mentions">{{ s.mentionCount }}</td>
+                  <td class="el__fixed"><OriginBadge v-if="s.source === 'group'" origin="group" /><template v-else>{{ sourceLabel(s.source) }}</template></td>
+                  <td class="el__fixed el__mentions">{{ s.mentionCount }}</td>
                   <td v-for="slot in listSlots" :key="slot.id">{{ cellText(s, slot) }}</td>
                 </tr>
               </tbody>
@@ -496,8 +496,10 @@ async function create() {
 .el__card-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .el__card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .el__table { width: 100%; border-collapse: collapse; font-size: 12px; }
-.el__table th { padding: 4px 6px; border-bottom: 1px solid var(--border); color: var(--ink-muted); font-weight: 500; text-align: left; }
-.el__table td { padding: var(--cell-pad); border-bottom: 1px solid var(--border); color: var(--ink); vertical-align: top; }
+.el__table th { padding: 4px 6px; border-bottom: 1px solid var(--border); color: var(--ink-muted); font-weight: 500; text-align: left; white-space: nowrap; }
+.el__table td { min-width: 6em; padding: var(--cell-pad); border-bottom: 1px solid var(--border); color: var(--ink); vertical-align: top; }
+/* Name, source and mentions stay on one line; a wide table scrolls sideways in the list. */
+.el__table td.el__fixed { min-width: 0; white-space: nowrap; }
 .el__table .el__mentions { text-align: right; }
 .el__link { color: var(--ink); text-decoration: none; }
 .el__link[aria-current='page'] { color: var(--accent-text); }
