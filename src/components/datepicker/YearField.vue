@@ -92,8 +92,9 @@ function commit() {
 <style scoped>
 .yf { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--space-1); min-width: 0; }
 .yf__caption { font-size: 11px; line-height: 16px; color: var(--ink-muted); }
-.yf__row { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; }
-.yf__steps { display: grid; flex: 1 0 auto; min-width: 0; max-width: calc(4 * 40px + 3 * var(--space-1)); grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-1); }
+/* In a narrow cell the step grid moves under the year box, so neither is squeezed. */
+.yf__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; }
+.yf__steps { display: grid; flex: 1 1 auto; min-width: 0; max-width: calc(4 * 40px + 3 * var(--space-1)); grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-1); }
 .yf__step { min-width: 0; padding: 0; font-family: var(--font-mono); font-size: 11px; }
 .yf__num { flex: 0 1 8ch; min-width: 0; height: var(--control-lg); padding: 0 var(--space-2); font-family: var(--font-mono); font-size: 22px; text-align: center; font-variant-numeric: tabular-nums; }
 .yf__num.is-dim, .yf.is-off .yf__num { color: var(--ink-disabled); }
