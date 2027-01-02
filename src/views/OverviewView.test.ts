@@ -287,6 +287,10 @@ describe('overview layout', () => {
     expect(readRule('.row')).toMatch(/minmax\(340px,\s*1fr\)/)
   })
 
+  it('lets a row value use the room its short name leaves', () => {
+    expect(readRule('.links :deep(.nl-item__end)')).toMatch(/max-width:\s*none/)
+  })
+
   it('stretches the stat tiles across the row instead of leaving empty tracks', () => {
     expect(readRule('.tiles')).toMatch(/repeat\(auto-fit,/)
   })
