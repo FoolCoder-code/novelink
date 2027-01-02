@@ -428,8 +428,10 @@ async function create() {
   padding: var(--space-4) var(--space-3) 0;
   border-radius: var(--radius-lg);
 }
-.el__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
-.el__heading { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+/* The counts wrap under the title before 新增條目 leaves the title's row. */
+.el__head { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.el__heading { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: baseline; column-gap: 8px; min-width: 0; }
+.el__create { flex: none; }
 .el__title { margin: 0; color: var(--ink); font-size: 18px; font-weight: 600; }
 .el__count {
   color: var(--ink-muted);
