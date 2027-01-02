@@ -1455,3 +1455,32 @@ describe('RelationsTable restore preview', () => {
     expect(restoreEntryRelations).not.toHaveBeenCalled()
   })
 })
+
+describe('RelationsTable narrow layout', () => {
+  const read = (name: string) => readFileSync(resolve(process.cwd(), `src/components/db/entry/${name}.vue`), 'utf8')
+  const table = read('RelationsTable')
+
+  it('stacks each relation in a narrow panel instead of scrolling under a fixed column', () => {
+    expect(table).toMatch(/\n\.rt \{[^}]*container-type:\s*inline-size/)
+    const narrow = table.slice(table.indexOf('@container (max-width: 719px)'))
+    expect(narrow).toMatch(/\.rt__table tr \{[^}]*display:\s*grid/)
+    expect(narrow).toMatch(/\.rt__table td\.rt__actions-cell \{[^}]*position:\s*static/)
+  })
+
+  it('hides the empty switch cell of a locked row, which the flex rule for switch cells would otherwise show', () => {
+    const narrow = table.slice(table.indexOf('@container (max-width: 719px)'))
+    expect(narrow).toMatch(/\.rt__table tr > td:empty \{\s*display:\s*none/)
+  })
+
+  it('keeps table semantics when the rows stop displaying as a table', () => {
+    expect(table).toMatch(/<table class="rt__table" role="table">/)
+    for (const name of ['RelationsTable', 'RelationAliasesCell', 'RelationAddForm']) {
+      for (const tag of read(name).match(/<(td|th|tr|tbody|thead|tfoot)\b[^>]*>/g) ?? []) expect(tag).toMatch(/role="/)
+    }
+  })
+
+  it('labels the two switches in the stacked rows without repeating them to screen readers', () => {
+    expect(table).toMatch(/<span class="rt__cell-label" aria-hidden="true">\{\{ label\('雙向', 'Two-way'\) \}\}<\/span>/)
+    expect(read('RelationAliasesCell')).toMatch(/<span class="rt__cell-label" aria-hidden="true">\{\{ label\('別名', 'Aliases'\) \}\}<\/span>/)
+  })
+})
