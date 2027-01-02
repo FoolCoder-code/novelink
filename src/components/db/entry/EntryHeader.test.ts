@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -193,5 +195,14 @@ describe('EntryHeader delete control', () => {
     await del!.trigger('click')
     expect(wrapper.emitted('delete')).toHaveLength(1)
     expect(wrapper.findAll('.nl-btn--primary')).toHaveLength(1)
+  })
+})
+
+describe('EntryHeader layout', () => {
+  it('lets the action buttons shrink and wrap inside a narrow panel', () => {
+    const sfc = readFileSync(resolve(process.cwd(), 'src/components/db/entry/EntryHeader.vue'), 'utf8')
+    const rule = sfc.slice(sfc.indexOf('.eh__actions {'), sfc.indexOf('}', sfc.indexOf('.eh__actions {')))
+    expect(rule).toMatch(/flex:\s*0 1 auto/)
+    expect(rule).toMatch(/min-width:\s*0/)
   })
 })
