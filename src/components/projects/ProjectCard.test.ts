@@ -234,6 +234,26 @@ describe('ProjectCard', () => {
     expect(readRule('.pc__actions .nl-btn')).toMatch(/white-space:\s*normal/)
     expect(readRule('.pc__actions .nl-btn')).toMatch(/text-align:\s*start/)
   })
+
+  it('keeps the full name in a tip, for a name cut short in a narrow list', () => {
+    const long = { ...project, name: '舊燈塔與潮汐石守護者的最後一夜，以及之後的每一個早晨' }
+    expect(mount(ProjectCard, { props: { project: long, mode: 'list' } }).get('.pc__open').attributes('title')).toBe(long.name)
+    expect(mount(ProjectCard, { props: { project: { ...long, missing: true }, mode: 'list' } }).get('.pc__name').attributes('title')).toBe(long.name)
+  })
+
+  it('gives a narrow list row two lines: the name on one line, the counts and the date under it', () => {
+    const collection = readFileSync(resolve(process.cwd(), 'src/components/projects/ProjectCollection.vue'), 'utf8')
+    expect(collection).toMatch(/\.pc-list \{[^}]*container:\s*pc-list \/ inline-size/)
+    const css = readFileSync(resolve(process.cwd(), 'src/components/projects/ProjectCard.vue'), 'utf8')
+    const narrow = css.slice(css.indexOf('@container pc-list (max-width: 589px)'))
+    expect(narrow).toMatch(/^@container/)
+    expect(narrow).toMatch(/\.pc--list \.pc__title \{[^}]*grid-row:\s*1;/)
+    expect(narrow).toMatch(/\.pc--list \.pc__facts \{[^}]*grid-row:\s*2;/)
+    expect(narrow).toMatch(/\.pc--list \.pc__open,\s*\.pc--list \.pc__name \{[^}]*white-space:\s*nowrap[^}]*text-overflow:\s*ellipsis/)
+    // A wide row keeps one line and lets a long name wrap, as before, but never below 9em.
+    expect(readRule('.pc--list')).toMatch(/grid-template-columns:\s*auto minmax\(9em, 1fr\)/)
+    expect(css.slice(0, css.indexOf('@container'))).not.toMatch(/\.pc--list \.pc__open/)
+  })
 })
 
 function readRule(selector: string): string {

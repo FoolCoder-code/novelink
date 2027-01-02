@@ -98,16 +98,19 @@ function pick(run: () => void) {
         v-if="!project.missing"
         type="button"
         class="pc__open"
+        :title="project.name"
         @click="emit('open', project)"
       >
         {{ project.name }}
       </button>
-      <span v-else class="pc__name">{{ project.name }}</span>
+      <span v-else class="pc__name" :title="project.name">{{ project.name }}</span>
     </h3>
-    <p class="pc__meta">
-      {{ projectMeta(project, label) }}
-    </p>
-    <p class="pc__time">{{ formatLastOpened(project.lastOpened, dates.format) }}</p>
+    <div class="pc__facts">
+      <p class="pc__meta">
+        {{ projectMeta(project, label) }}
+      </p>
+      <p class="pc__time">{{ formatLastOpened(project.lastOpened, dates.format) }}</p>
+    </div>
 
     <button v-if="!project.missing" type="button" class="nl-btn nl-btn--secondary nl-btn--sm pc__go" :aria-label="label(`開啟 ${project.name}`, `Open ${project.name}`)" @click="emit('open', project)">
       {{ label('開啟', 'Open') }}
@@ -240,6 +243,9 @@ function pick(run: () => void) {
 
 .pc__time { margin: 0; color: var(--ink-muted); font-size: 12px; line-height: 16px; }
 
+/* Its own box only in a narrow list row. */
+.pc__facts { display: contents; }
+
 /* Above the stretched name, so it shows its own hover. */
 .pc__go { position: relative; z-index: 1; align-self: flex-start; }
 
@@ -267,7 +273,8 @@ function pick(run: () => void) {
 
 .pc--list {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto auto auto auto;
+  /* The name keeps 9em; long counts wrap instead. */
+  grid-template-columns: auto minmax(9em, 1fr) auto auto auto auto auto;
   align-items: center;
   gap: 0 var(--space-4);
   min-height: 40px;
@@ -293,4 +300,17 @@ function pick(run: () => void) {
 .pc--list .pc__actions { order: 7; grid-column: 1 / -1; margin: var(--space-2) 0 0; }
 
 .pc--missing .pc__title { color: var(--ink-muted); }
+
+/* Below this width one line leaves the name about ten characters: it takes its own line, the counts and date go under it. */
+@container pc-list (max-width: 589px) {
+  .pc--list { grid-template-columns: auto minmax(0, 1fr) auto auto auto; }
+  .pc--list .pc__cover { grid-column: 1; grid-row: 1 / 3; }
+  .pc--list .pc__title { grid-column: 2; grid-row: 1; }
+  .pc--list .pc__facts { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); grid-column: 2; grid-row: 2; min-width: 0; }
+  .pc--list .pc__tags { grid-column: 3; grid-row: 1 / 3; }
+  .pc--list .pc__go { grid-column: 4; grid-row: 1 / 3; }
+  .pc--list .pc__more { grid-column: 5; grid-row: 1 / 3; }
+  .pc--list .pc__open,
+  .pc--list .pc__name { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+}
 </style>
