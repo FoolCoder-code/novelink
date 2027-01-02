@@ -12,6 +12,7 @@ import { useTimelineLayoutStore } from '@/stores/timelineLayout'
 import { pxPerYear } from '@/timeline/scale'
 import { GREGORIAN } from '@/timeline/rulesetMath'
 import TimelineBlock from './TimelineBlock.vue'
+import TimelineLinkLayer from './TimelineLinkLayer.vue'
 
 function ev(id: string, title: string, start: EventDate | null, laneId: string | null): EffectiveEvent {
   const event: EffectiveEvent['event'] = {
@@ -854,6 +855,25 @@ describe('TimelineBlock', () => {
       const linked = mountBlock({ events, selectedId: 'a', hasSelection: true })
       expect(fadedIds(linked)).toEqual(['c'])
       linked.unmount()
+      store.links = []
+    })
+
+    it('draws the project\'s links without a links prop, and only the given ones with it', () => {
+      const store = useEventLinksStore()
+      const events = [ev('a', 'A', { year: 2024, month: 1, day: 1, hour: null }, 'l1'), ev('b', 'B', { year: 2025, month: 1, day: 1, hour: null }, 'l1'), ev('c', 'C', { year: 2026, month: 1, day: 1, hour: null }, 'l1')]
+      const fadedIds = (w: ReturnType<typeof mountBlock>) => w.findAll('.tlv__ev--faded').map((e) => e.attributes('data-event-id'))
+      const saved = [{ id: 'k', aEntryId: 'a', aSide: 'end' as const, bEntryId: 'b', bSide: 'start' as const }]
+      const given = [{ id: 'g', aEntryId: 'a', aSide: 'end' as const, bEntryId: 'c', bSide: 'start' as const }]
+      store.links = saved
+      const page = mountBlock({ events, selectedId: 'a', hasSelection: true })
+      expect(page.findComponent(TimelineLinkLayer).props('links')).toEqual(saved)
+      expect(fadedIds(page)).toEqual(['c'])
+      page.unmount()
+      const preview = mountBlock({ events, selectedId: 'a', hasSelection: true, links: given })
+      expect(preview.findComponent(TimelineLinkLayer).props('links')).toEqual(given)
+      expect(fadedIds(preview)).toEqual(['b'])
+      preview.unmount()
+      expect(store.links).toEqual(saved)
       store.links = []
     })
   })
