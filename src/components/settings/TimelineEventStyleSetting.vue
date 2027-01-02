@@ -3,6 +3,7 @@ import { computed, nextTick, ref } from 'vue'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
 import { useLabel } from '@/i18n/label'
 import InfoTip from '@/components/InfoTip.vue'
+import TimelineEventStylePreview from '@/components/settings/TimelineEventStylePreview.vue'
 import { CORE_FILLS, CROWDINGS, EVENT_DESIGNS, GROUPINGS, LINK_BY_NAMES, useTimelineLayoutStore, type CoreFill, type LinkByName } from '@/stores/timelineLayout'
 import type { Crowding, EventDesign, Grouping } from '@/timeline/layout'
 
@@ -65,6 +66,7 @@ async function onKeydown<T>(e: KeyboardEvent, options: readonly T[], index: numb
     :title="label('事件外觀', 'Event look')"
     :info="label('核心是事件的確切時間；名稱放不進核心時放在旁邊的框裡。按時間排列時，軌道較矮，放不下的名稱改在滑過時顯示。合併時，比目前尺度短、彼此相近的 3 個以上同類事件，在軌道最上方合成一個，放大到它們自己的尺度才逐一顯示', 'The core is the event\'s exact time; a name with no room in it goes in a frame beside it. Packed by time, lanes stay short and a name with no room shows on hover. Merged, three or more close events of one length, shorter than the view\'s unit, become one at the top of the lane until you zoom in to their own scale')"
   >
+    <TimelineEventStylePreview />
     <div class="nl-event-style">
       <div ref="designs" class="nl-seg" role="radiogroup" :aria-label="label('事件設計', 'Event design')">
         <button

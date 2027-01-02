@@ -42,7 +42,21 @@ const items = computed<SettingsNavItem[]>(() => [
   {
     id: 'group-general',
     label: label('一般', 'General'),
-    children: [page('locations', label('檔案位置', 'File locations')), page('updates', label('更新', 'Updates'))],
+    children: [
+      page('locations', label('檔案位置', 'File locations')),
+      page('updates', label('更新', 'Updates')),
+      page('language', label('語言與日期', 'Language and date')),
+    ],
+  },
+  {
+    id: 'group-behavior',
+    label: label('行為', 'Behavior'),
+    children: [
+      page('panels', label('面板與專注模式', 'Panels and focus mode')),
+      page('timeline-behavior', label('時間軸操作', 'Timeline behavior')),
+      page('graph', label('關係圖效能', 'Graph performance')),
+      page('keybinds', label('快捷鍵', 'Keybinds')),
+    ],
   },
   {
     id: 'group-appearance',
@@ -51,33 +65,33 @@ const items = computed<SettingsNavItem[]>(() => [
       page('interface', label('介面', 'Interface')),
       page('theme', label('主題與背景', 'Theme and background')),
       page('text', label('文字大小', 'Text size')),
+      page('timeline-look', label('時間軸外觀', 'Timeline look')),
     ],
   },
   {
     id: 'group-writing',
-    label: label('寫作', 'Writing'),
+    label: label('寫作與預設', 'Writing and defaults'),
     children: [
       page('editor', label('編輯器', 'Editor')),
       page('words', label('字數', 'Word count')),
       page('history', label('版本歷程', 'Version history')),
+      page('entries', label('條目', 'Entries')),
+      page('presets', label('欄位預設', 'Slot presets')),
     ],
   },
-  {
-    id: 'group-db',
-    label: label('設定庫', 'DB'),
-    children: [page('entries', label('條目', 'Entries')), page('presets', label('欄位預設', 'Slot presets'))],
-  },
-  page('timeline', label('時間軸', 'Timeline')),
-  page('graph', label('關係圖', 'Graph')),
-  page('keybinds', label('快捷鍵', 'Keybinds')),
   { id: 'group-ai', label: 'AI', children: [page('advisor', 'Advisor'), page('mcp', 'MCP')] },
-  page('advanced', label('進階', 'Advanced')),
   page('about', label('關於', 'About')),
 ])
 
+/** Pages that were split or merged, sent to the page that now holds most of what they had. */
+const MOVED: Record<string, string> = { timeline: 'timeline-look', advanced: 'about' }
 const pages = computed(() => items.value.flatMap((item) => item.children ?? [item]))
-/** An unknown page opens 介面, where the language is. */
-const current = computed(() => pages.value.find((item) => item.id === route.query.tab) ?? pages.value.find((item) => item.id === 'interface')!)
+/** An unknown page opens 語言與日期, where the language is. */
+const current = computed(() => {
+  const tab = String(route.query.tab ?? '')
+  const id = MOVED[tab] ?? tab
+  return pages.value.find((item) => item.id === id) ?? pages.value.find((item) => item.id === 'language')!
+})
 const active = computed(() => current.value.id)
 const title = computed(() => `${label('全域設定', 'Global settings')} · ${current.value.label}`)
 </script>
@@ -91,12 +105,25 @@ const title = computed(() => `${label('全域設定', 'Global settings')} · ${c
     <div v-show="active === 'updates'" id="settings-page-updates" class="nl-settings-page">
       <FileUpdatesSettings />
     </div>
-    <div v-show="active === 'interface'" id="settings-page-interface" class="nl-settings-page">
+    <div v-show="active === 'language'" id="settings-page-language" class="nl-settings-page">
       <LanguageSwitch />
+      <DateFormatSettings />
+    </div>
+    <div v-show="active === 'panels'" id="settings-page-panels" class="nl-settings-page">
+      <LayoutSettings />
+    </div>
+    <div v-show="active === 'timeline-behavior'" id="settings-page-timeline-behavior" class="nl-settings-page">
+      <TimelineFoldSetting />
+    </div>
+    <div v-show="active === 'graph'" id="settings-page-graph" class="nl-settings-page">
+      <GraphPerformanceSetting />
+    </div>
+    <div v-show="active === 'keybinds'" id="settings-page-keybinds" class="nl-settings-page">
+      <KeybindSettings />
+    </div>
+    <div v-show="active === 'interface'" id="settings-page-interface" class="nl-settings-page">
       <InterfaceLevelSettings />
       <DensitySwitch />
-      <DateFormatSettings />
-      <LayoutSettings />
       <StatusFlashSetting />
     </div>
     <div v-show="active === 'theme'" id="settings-page-theme" class="nl-settings-page">
@@ -106,6 +133,10 @@ const title = computed(() => `${label('全域設定', 'Global settings')} · ${c
     <div v-show="active === 'text'" id="settings-page-text" class="nl-settings-page">
       <FontSizeSwitch />
       <EditorFontSizeSwitch />
+    </div>
+    <div v-show="active === 'timeline-look'" id="settings-page-timeline-look" class="nl-settings-page">
+      <TimelineRowGapSwitch />
+      <TimelineEventStyleSetting />
     </div>
     <div v-show="active === 'editor'" id="settings-page-editor" class="nl-settings-page">
       <AutosaveSettings />
@@ -124,17 +155,6 @@ const title = computed(() => `${label('全域設定', 'Global settings')} · ${c
     <div v-show="active === 'presets'" id="settings-page-presets" class="nl-settings-page">
       <SlotPresetsSettings />
     </div>
-    <div v-show="active === 'timeline'" id="settings-page-timeline" class="nl-settings-page">
-      <TimelineRowGapSwitch />
-      <TimelineFoldSetting />
-      <TimelineEventStyleSetting />
-    </div>
-    <div v-show="active === 'graph'" id="settings-page-graph" class="nl-settings-page">
-      <GraphPerformanceSetting />
-    </div>
-    <div v-show="active === 'keybinds'" id="settings-page-keybinds" class="nl-settings-page">
-      <KeybindSettings />
-    </div>
     <div v-show="active === 'advisor'" id="settings-page-advisor" class="nl-settings-page">
       <SettingsCard heading-id="settings-ai-advisor" title="Advisor" not-active>
         <p class="nl-settings-page__text">{{ label('在寫作頁選取文字，送給遠端代理', 'Send selected writing text to a remote agent') }}</p>
@@ -145,11 +165,9 @@ const title = computed(() => `${label('全域設定', 'Global settings')} · ${c
         <p class="nl-settings-page__text">{{ label('把條目與關係開放給外部代理', 'Expose entries and relations to external agents') }}</p>
       </SettingsCard>
     </div>
-    <div v-show="active === 'advanced'" id="settings-page-advanced" class="nl-settings-page">
-      <DeveloperSettings />
-    </div>
     <div v-show="active === 'about'" id="settings-page-about" class="nl-settings-page">
       <AboutSettings />
+      <DeveloperSettings />
     </div>
   </SettingsLayout>
 </template>
