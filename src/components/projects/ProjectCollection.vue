@@ -41,6 +41,7 @@ const emit = defineEmits<{
 
 <style scoped>
 .pc-list {
+  container: pc-list / inline-size;
   display: grid;
   gap: 4px;
   margin: 12px 0 0;
