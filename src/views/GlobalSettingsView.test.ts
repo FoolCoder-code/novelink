@@ -40,21 +40,29 @@ describe('GlobalSettingsView tree', () => {
     const { wrapper } = await mountView()
     const top = wrapper.findAll('nav > ul > li').map((li) => [zh(li.get('.nl-item').text()), li.findAll('.nl-settings-nav--in a').map((a) => zh(a.text()))])
     expect(top).toEqual([
-      ['一般', ['檔案位置', '更新']],
-      ['外觀', ['介面', '主題與背景', '文字大小']],
-      ['寫作', ['編輯器', '字數', '版本歷程']],
-      ['設定庫', ['條目', '欄位預設']],
-      ['時間軸', []],
-      ['關係圖', []],
-      ['快捷鍵', []],
+      ['一般', ['檔案位置', '更新', '語言與日期']],
+      ['行為', ['面板與專注模式', '時間軸操作', '關係圖效能', '快捷鍵']],
+      ['外觀', ['介面', '主題與背景', '文字大小', '時間軸外觀']],
+      ['寫作與預設', ['編輯器', '字數', '版本歷程', '條目', '欄位預設']],
       ['AI', ['Advisor', 'MCP']],
-      ['進階', []],
       ['關於', []],
     ])
   })
 
-  it('opens 介面 by default and for an unknown name, and the named one otherwise', async () => {
-    for (const [query, id, name] of [['', 'interface', '介面 Interface'], ['?tab=nope', 'interface', '介面 Interface'], ['?tab=history', 'history', '版本歷程 Version history']]) {
+  it('gives every page its own name, since the title shows only that name', async () => {
+    const { wrapper } = await mountView()
+    const names = pages(wrapper).map((a) => a.text())
+    expect(new Set(names).size).toBe(names.length)
+  })
+
+  it('opens 語言與日期 by default and for an unknown name, and the named one otherwise', async () => {
+    const cases = [
+      ['', 'language', '語言與日期 Language and date'],
+      ['?tab=nope', 'language', '語言與日期 Language and date'],
+      ['?tab=history', 'history', '版本歷程 Version history'],
+      ['?tab=interface', 'interface', '介面 Interface'],
+    ]
+    for (const [query, id, name] of cases) {
       const { wrapper } = await mountView(query)
       expect(open(wrapper)).toEqual([`settings-page-${id}`])
       expect(current(wrapper)).toEqual([name])
@@ -70,6 +78,20 @@ describe('GlobalSettingsView tree', () => {
     for (const page of wrapper.findAll('.nl-settings-page')) expect(page.findAll('.nl-settings-card').length).toBeGreaterThan(0)
   })
 
+  it('sends a page name from before the regrouping to the page that now holds it', async () => {
+    for (const [old, id] of [['timeline', 'timeline-look'], ['advanced', 'about']]) {
+      const { wrapper } = await mountView(`?tab=${old}`)
+      expect(open(wrapper), old).toEqual([`settings-page-${id}`])
+      wrapper.unmount()
+    }
+  })
+
+  it('keeps the name of every page that kept its cards', async () => {
+    const { wrapper } = await mountView()
+    const ids = pages(wrapper).map((a) => new URL(a.attributes('href')!, 'http://x').searchParams.get('tab'))
+    for (const kept of ['locations', 'updates', 'interface', 'theme', 'text', 'editor', 'words', 'history', 'entries', 'presets', 'graph', 'keybinds', 'advisor', 'mcp', 'about']) expect(ids).toContain(kept)
+  })
+
   it('switches the page and the route on a click', async () => {
     const { wrapper, router } = await mountView()
     await pages(wrapper).find((a) => a.text().startsWith('文字大小'))!.trigger('click')
@@ -79,8 +101,8 @@ describe('GlobalSettingsView tree', () => {
   })
 
   it('folds a branch without leaving the page, and marks it while it hides the open page', async () => {
-    const { wrapper } = await mountView()
-    const appearance = branches(wrapper)[1]!
+    const { wrapper } = await mountView('?tab=interface')
+    const appearance = branches(wrapper)[2]!
     expect(appearance.attributes('aria-expanded')).toBe('true')
     await appearance.trigger('click')
     expect(appearance.attributes('aria-expanded')).toBe('false')
@@ -111,16 +133,19 @@ describe('GlobalSettingsView pages', () => {
   it('puts each setting where its name says', async () => {
     const { wrapper } = await mountView()
     const homes: Record<string, string[]> = {
-      interface: ['#language-primary', '#date-format', '#inspector-persistent', '#status-flash-gradual', '#timeline-motion'],
       locations: ['#default-project-folder'],
       updates: ['#updates-auto-check'],
+      language: ['#language-primary', '#date-format'],
+      panels: ['#inspector-persistent'],
+      'timeline-behavior': ['#settings-lane-range'],
+      interface: ['#status-flash-gradual', '#timeline-motion'],
       theme: ['[aria-labelledby="settings-theme"] [role="radio"]', '#bg-animate'],
       text: ['#settings-font-size', '#settings-editor-font-size'],
       editor: ['#settings-mention-style', '#editor-line-height'],
       words: ['#count-letters'],
       history: ['#snapshot-retention'],
       entries: ['#handle-sync-default'],
-      timeline: ['#settings-row-gap', '#settings-lane-range'],
+      'timeline-look': ['#settings-row-gap', '[aria-labelledby="settings-event-style"]'],
       graph: ['#graph-performance'],
       keybinds: ['.nl-keybind__row'],
     }
@@ -138,9 +163,9 @@ describe('GlobalSettingsView pages', () => {
     for (const id of ['advisor', 'mcp']) expect(wrapper.get(`#settings-page-${id}`).findAll('input, select, textarea')).toHaveLength(0)
   })
 
-  it('shows the log path under Advanced', async () => {
-    const { wrapper } = await mountView('?tab=advanced')
-    expect(wrapper.get('#settings-page-advanced').text()).toContain('novelink.log')
+  it('shows the log path under About', async () => {
+    const { wrapper } = await mountView('?tab=about')
+    expect(wrapper.get('#settings-page-about').text()).toContain('novelink.log')
   })
 
   it('shows the timeline create-drag keybind with its Shift default', async () => {
