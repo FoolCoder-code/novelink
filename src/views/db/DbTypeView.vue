@@ -40,7 +40,7 @@ onBeforeUnmount(() => observer?.disconnect())
     <div class="nl-glass nl-glass--panel dbt__detail">
       <RouterLink v-if="entryId" :to="listTo" class="nl-btn nl-btn--ghost nl-btn--sm dbt__back">
         <ArrowLeft aria-hidden="true" />
-        {{ label('返回列表', 'Back to list') }}
+        {{ label('返回', 'Back') }}
       </RouterLink>
       <RouterView v-slot="{ Component, route: childRoute }">
         <component :is="Component" :key="String(childRoute.params.entryId ?? '')" />

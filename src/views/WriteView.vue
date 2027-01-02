@@ -42,11 +42,12 @@ const inspector = useInspectorStore()
 const asideOpenButton = ref<HTMLButtonElement | null>(null)
 const asideBackButton = ref<HTMLButtonElement | null>(null)
 
-/** Where the text and its panel do not both fit, one shows; the focus goes to the way back. */
+/** Where the text and its panel do not both fit, one shows. The focus goes to Back, or back to the caret. */
 async function showPane(pane: 'main' | 'inspector') {
   inspector.pane = pane
   await nextTick()
-  ;(pane === 'inspector' ? asideBackButton : asideOpenButton).value?.focus()
+  if (pane === 'inspector') asideBackButton.value?.focus()
+  else (body.value?.querySelector<HTMLElement>('textarea') ?? asideOpenButton.value)?.focus({ preventScroll: true })
 }
 onBeforeUnmount(() => (inspector.pane = 'main'))
 const tree = ref<InstanceType<typeof ChapterTree> | null>(null)
@@ -482,7 +483,7 @@ async function move(id: string, delta: number) {
       @click="showPane('main')"
     >
       <ArrowLeft aria-hidden="true" />
-      {{ label('返回正文', 'Back to the text') }}
+      {{ label('返回', 'Back') }}
     </button>
     <SceneAside v-if="!settings.writeAsideHidden" :scene-id="sceneId" :no-scenes="shown !== scene" />
   </Teleport>
