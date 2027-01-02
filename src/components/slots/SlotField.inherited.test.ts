@@ -77,6 +77,16 @@ describe('SlotField origin row', () => {
     expect(rule('.nl-slot__head')).toMatch(/gap:\s*var\(--space-2\)/)
   })
 
+  it('never clips the badge or the button, and shows the type text whole or not at all', () => {
+    expect(rule('.nl-slot__head')).toMatch(/flex-wrap:\s*wrap/)
+    expect(rule('.nl-slot__state')).toMatch(/flex:\s*none/)
+    expect(rule('.nl-slot__state')).not.toMatch(/overflow:\s*hidden/)
+    expect(rule('.nl-slot__type')).toMatch(/flex-wrap:\s*wrap/)
+    expect(rule('.nl-slot__type')).toMatch(/overflow:\s*hidden/)
+    expect(rule('.nl-slot__type::before')).toMatch(/content:\s*''/)
+    expect(rule('.nl-slot__type::before')).toMatch(/height:\s*100%/)
+  })
+
   it('keeps the origin row below the title with the button beside the badge', () => {
     expect(rule('.nl-slot__state')).toMatch(/display:\s*flex/)
     expect(rule('.nl-slot__state')).not.toMatch(/space-between/)
