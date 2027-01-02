@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -559,4 +561,18 @@ it('comes back to the scene that was open last in this project, while it is ther
   await router.push('/write')
   await flushPromises()
   expect(router.currentRoute.value.path).toBe('/write')
+})
+
+describe('WriteView narrow header', () => {
+  const sfc = readFileSync(resolve(process.cwd(), 'src/views/WriteView.vue'), 'utf8')
+
+  it('gives the breadcrumb a row of its own when the writing column is narrow', () => {
+    expect(sfc).toMatch(/\.nl-write \{[^}]*container-type:\s*inline-size/)
+    expect(sfc).toMatch(/@container \(max-width: \d+px\) \{[^@]*\.nl-write__head \{[^}]*flex-wrap:\s*wrap/)
+    expect(sfc).toMatch(/@container \(max-width: \d+px\) \{[^@]*\.nl-write__crumbs \{[^}]*flex:\s*1 1 100%/)
+  })
+
+  it('shortens the outer crumbs before the open scene', () => {
+    expect(sfc).toMatch(/\.nl-write__crumbs li:last-child \{[^}]*flex-shrink:\s*0/)
+  })
 })
