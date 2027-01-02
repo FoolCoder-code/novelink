@@ -115,9 +115,9 @@ async function addRelation() {
 </script>
 
 <template>
-  <tfoot class="rt__add" :class="{ 'nl-locked': dimmed }" :aria-disabled="dimmed ? 'true' : undefined" :inert="dimmed || undefined">
-    <tr>
-      <td>
+  <tfoot role="rowgroup" class="rt__add" :class="{ 'nl-locked': dimmed }" :aria-disabled="dimmed ? 'true' : undefined" :inert="dimmed || undefined">
+    <tr role="row">
+      <td role="cell">
         <form :id="formId" class="rt__form" :aria-label="label('新增關係', 'Add relation')" @submit.prevent="addRelation">
           <p class="rt__preview" aria-live="polite">{{ preview }}</p>
         </form>
@@ -189,7 +189,8 @@ async function addRelation() {
           </span>
         </div>
       </td>
-      <td class="rt__two-way">
+      <td role="cell" class="rt__two-way">
+        <span class="rt__cell-label" aria-hidden="true">{{ label('雙向', 'Two-way') }}</span>
         <span :id="`${uid}-new-bi`" class="rt__sr">{{ label('雙向', 'Two-way') }}</span>
         <button
           type="button"
@@ -200,9 +201,9 @@ async function addRelation() {
           @click="bidirectional = !bidirectional"
         />
       </td>
-      <td class="rt__aliases-col" />
-      <td class="rt__names-col" />
-      <td class="rt__actions-cell">
+      <td role="cell" class="rt__aliases-col" />
+      <td role="cell" class="rt__names-col" />
+      <td role="cell" class="rt__actions-cell">
         <button type="submit" :form="formId" class="nl-btn nl-btn--secondary nl-btn--xs">＋ {{ label('新增關係', 'Add relation') }}</button>
       </td>
     </tr>

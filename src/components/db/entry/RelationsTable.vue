@@ -387,25 +387,25 @@ watch(
       :aria-disabled="dimmed ? 'true' : undefined"
       :inert="dimmed || undefined"
     >
-    <table class="rt__table">
-      <thead>
-        <tr>
-          <th scope="col">{{ label('關係', 'Relation') }}</th>
-          <th scope="col" class="rt__two-way">{{ label('雙向', 'Two-way') }}</th>
-          <th scope="col" class="rt__aliases-col">{{ label('別名', 'Aliases') }}</th>
-          <th scope="col" class="rt__names-col">{{ label('雙方的別名', 'Names for each other') }}</th>
-          <th scope="col" class="rt__actions-col"><span class="rt__sr">{{ label('操作', 'Actions') }}</span></th>
+    <table class="rt__table" role="table">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th scope="col" role="columnheader">{{ label('關係', 'Relation') }}</th>
+          <th scope="col" role="columnheader" class="rt__two-way">{{ label('雙向', 'Two-way') }}</th>
+          <th scope="col" role="columnheader" class="rt__aliases-col">{{ label('別名', 'Aliases') }}</th>
+          <th scope="col" role="columnheader" class="rt__names-col">{{ label('雙方的別名', 'Names for each other') }}</th>
+          <th scope="col" role="columnheader" class="rt__actions-col"><span class="rt__sr">{{ label('操作', 'Actions') }}</span></th>
         </tr>
       </thead>
-      <tbody v-if="rows.length === 0">
-        <tr>
-          <td colspan="5" class="nl-help">{{ label('尚無關係', 'No relations yet') }}</td>
+      <tbody v-if="rows.length === 0" role="rowgroup">
+        <tr role="row">
+          <td colspan="5" role="cell" class="nl-help">{{ label('尚無關係', 'No relations yet') }}</td>
         </tr>
       </tbody>
       <template v-else>
-      <tbody v-for="group in groups" :key="group.key">
-        <tr v-if="group.counterpartId">
-          <th scope="rowgroup" colspan="5" class="rt__group">
+      <tbody v-for="group in groups" :key="group.key" role="rowgroup">
+        <tr v-if="group.counterpartId" role="row">
+          <th scope="rowgroup" colspan="5" role="rowheader" class="rt__group">
             <span class="rt__party">
               <EntityShape
                 :shape="typeOf(group.counterpartId)?.entryType.shape ?? 'circle'"
@@ -430,11 +430,11 @@ watch(
             </span>
           </th>
         </tr>
-        <tr v-else-if="group.label">
-          <th scope="rowgroup" colspan="5" class="rt__group">{{ group.label }}</th>
+        <tr v-else-if="group.label" role="row">
+          <th scope="rowgroup" colspan="5" role="rowheader" class="rt__group">{{ group.label }}</th>
         </tr>
-        <tr v-for="row in group.items" :key="row.relation.id">
-          <td>
+        <tr v-for="row in group.items" :key="row.relation.id" role="row">
+          <td role="cell">
             <div class="rt__sentence">
               <template v-for="part in sentenceOrder(row)" :key="part">
                 <span v-if="part === 'self'" class="rt__party">{{ label('此條目', 'This entry') }}</span>
@@ -475,8 +475,9 @@ watch(
             </div>
             <OriginBadge v-if="isGroupRow(row)"origin="group" class="rt__origin" :title="label('這是群組的關係，請在群組中修改', 'This relation belongs to the group')" />
           </td>
-          <td class="rt__two-way">
+          <td role="cell" class="rt__two-way">
             <template v-if="!isLocked(row)">
+              <span class="rt__cell-label" aria-hidden="true">{{ label('雙向', 'Two-way') }}</span>
               <span :id="`${uid}-bi-${row.relation.id}`" class="rt__sr">{{ label('雙向', 'Two-way') }}</span>
               <button
                 type="button"
@@ -495,7 +496,7 @@ watch(
             :other-name="nameOf(row.otherId)"
             @toggle="setAliasesEnabled(row)"
           />
-          <td class="rt__names-cell" :class="{ 'rt__names--off': !row.relation.aliasesEnabled }">
+          <td role="cell" class="rt__names-cell" :class="{ 'rt__names--off': !row.relation.aliasesEnabled }">
             <span v-if="!row.relation.aliasesEnabled" class="nl-help rt__aliases-off">
               {{ label('別名已停用', 'Aliases are off') }}
             </span>
@@ -543,7 +544,7 @@ watch(
               >{{ label('到對方頁面設定', 'Set on their page') }}</RouterLink>
             </div>
           </td>
-          <td class="rt__actions-cell">
+          <td role="cell" class="rt__actions-cell">
             <button
               v-if="!isLocked(row) && confirmingId !== row.relation.id"
               type="button"
@@ -584,10 +585,17 @@ watch(
 <style>
 .rt {
   display: grid;
+  container-type: inline-size;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   width: 100%;
   min-width: 0;
+}
+/* Shown only in stacked rows, where the column headers are hidden. */
+.rt__cell-label {
+  display: none;
+  color: var(--ink-muted);
+  font-size: 12px;
 }
 .rt :focus-visible {
   outline: 2px solid var(--focus-ring);
@@ -843,5 +851,69 @@ watch(
 }
 .rt .nl-input[aria-invalid='true'] {
   border-color: var(--danger);
+}
+/* Narrower than the table's least width, each relation stacks: sentence, then the switches and Remove, then the names. */
+@container (max-width: 719px) {
+  .rt__table,
+  .rt__table tbody,
+  .rt__table tfoot { display: block; }
+  .rt__table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .rt__table tr {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-2) var(--space-4);
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .rt__table th,
+  .rt__table td {
+    display: block;
+    width: auto;
+    min-width: 0;
+    padding: 0;
+    border-bottom: 0;
+  }
+  /* Outranks the flex rule for the switch cells below, so a locked row's empty one leaves no gap. */
+  .rt__table tr > td:empty { display: none; }
+  .rt__table tr > :first-child,
+  .rt__table td.rt__names-cell { grid-column: 1 / -1; }
+  .rt__table td.rt__two-way,
+  .rt__table td.rt__aliases-cell {
+    display: flex;
+    grid-row: 2;
+    align-items: center;
+    gap: var(--space-2);
+    white-space: nowrap;
+  }
+  .rt__table td.rt__aliases-cell { grid-column: 2; }
+  .rt--no-switch .rt__table td.rt__aliases-cell { display: none; }
+  .rt__cell-label { display: inline; }
+  .rt__table td.rt__two-way .nl-switch__track,
+  .rt__table td.rt__aliases-cell .nl-switch__track { margin: 0; }
+  .rt__table td.rt__actions-cell {
+    position: static;
+    grid-row: 2;
+    grid-column: 3;
+    justify-self: end;
+    background: none;
+    box-shadow: none;
+  }
+  .rt__table td.rt__names-cell { grid-row: 3; }
+  .rt__table th.rt__group { padding-top: var(--space-3); white-space: normal; }
+  .rt__shared {
+    display: flex;
+    flex-wrap: wrap;
+    margin: var(--space-2) 0 0;
+  }
+  .rt__group > .rt__shared { margin-left: 0; }
+  .rt__shared-input { flex: 1 1 8em; width: auto; min-width: 0; }
+  .rt__combo { width: 100%; }
 }
 </style>
