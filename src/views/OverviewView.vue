@@ -345,7 +345,7 @@ onMounted(load)
 .head { display: flex; align-items: center; gap: var(--space-3); }
 .head .actions { display: flex; gap: var(--space-2); margin-inline-start: auto; }
 .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--ink-muted); flex: none; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
 .tile, .card { display: grid; gap: var(--space-2); align-content: start; padding: var(--space-3); border-radius: var(--radius-lg); }
 .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-3); }
 .types, .list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
