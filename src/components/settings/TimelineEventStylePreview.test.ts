@@ -6,6 +6,10 @@ import * as timelineApi from '@/api/timeline'
 import TimelineLinkLayer from '@/components/timeline/TimelineLinkLayer.vue'
 import { useEventLinksStore } from '@/stores/eventLinks'
 import { useTimelineLayoutStore } from '@/stores/timelineLayout'
+import { useSessionStore } from '@/stores/session'
+import { NO_LANE } from '@/timeline/eventList'
+import { writeFoldLocks } from '@/timeline/foldLocks'
+import { GREGORIAN } from '@/timeline/rulesetMath'
 import TimelineEventStylePreview from './TimelineEventStylePreview.vue'
 
 vi.mock('@/api/timeline')
@@ -34,6 +38,16 @@ describe('TimelineEventStylePreview', () => {
     expect(wrapper.findComponent(TimelineLinkLayer).props('links')).toEqual([expect.objectContaining({ aEntryId: 'short', bEntryId: 'point' })])
     expect(links.links).toEqual([])
     for (const fn of Object.values(timelineApi)) if (vi.isMockFunction(fn)) expect(fn).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('ignores the fold locks of an open project', () => {
+    const session = useSessionStore()
+    session.info = { kind: 'project', path: '/p', id: 'p1', name: 'P', groupStatus: null, groupId: null, groupFolder: null }
+    writeFoldLocks('p1', { [`${GREGORIAN.id}:${NO_LANE}`]: 'closed', [`${GREGORIAN.id}:block`]: 'closed' })
+    const wrapper = mount(TimelineEventStylePreview, { attachTo: document.body })
+    expect(wrapper.findAll('.tlv__ev').length).toBeGreaterThan(0)
+    expect(wrapper.find('.tlv__folded').exists()).toBe(false)
     wrapper.unmount()
   })
 
