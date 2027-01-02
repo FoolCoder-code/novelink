@@ -34,7 +34,9 @@ export function fitWidth(cell: HTMLElement, kind: SlotKind, grid: HTMLElement): 
   const head = cell.querySelector<HTMLElement>('.nl-slot__head')
   const text = control instanceof HTMLSelectElement ? (control.selectedOptions[0]?.text ?? '') : (control?.value ?? '')
   const headGap = head ? parseFloat(getComputedStyle(head).columnGap) || 0 : 0
-  const headWidth = head ? [...head.children].reduce((sum, el) => sum + (el as HTMLElement).offsetWidth + headGap, 0) : 0
+  // The type text box stretches to fill the row, so it counts by its text.
+  const childWidth = (el: HTMLElement) => (el.classList.contains('nl-slot__type') ? textWidth(el, el.textContent ?? '') : el.offsetWidth)
+  const headWidth = head ? [...head.children].reduce((sum, el) => sum + childWidth(el as HTMLElement) + headGap, 0) : 0
   // 24px keeps the text clear of the grip and the select arrow.
   const needed = Math.max(control ? textWidth(control, text) + 24 : 0, headWidth)
   const { unit, gap } = gridMetrics(grid)
