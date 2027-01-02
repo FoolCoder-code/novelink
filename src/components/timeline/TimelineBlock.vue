@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, toRef, watch } from 'vue'
 import { ChevronLeft, ChevronRight, Lock, SkipBack, SkipForward } from 'lucide-vue-next'
-import type { EffectiveEvent, EventDate, Lane, Precision } from '@/api/timeline'
+import type { EffectiveEvent, EventDate, EventLink, Lane, Precision } from '@/api/timeline'
 import type { Ruleset } from '@/db/calendar'
 import ContextMenu from '@/components/ContextMenu.vue'
 import LaneMark from '@/components/timeline/LaneMark.vue'
@@ -95,7 +95,9 @@ const props = withDefaults(defineProps<{
   scroller: HTMLElement | null
   caption: string
   spanSave: SpanSave
-}>(), { ruleset: () => GREGORIAN, calendarName: null, allLanes: undefined })
+  /** Links to draw instead of the project's, for a preview with sample events. */
+  links?: EventLink[]
+}>(), { ruleset: () => GREGORIAN, calendarName: null, allLanes: undefined, links: undefined })
 
 const emit = defineEmits<{
   'update:scale': [scale: Scale]
@@ -110,6 +112,7 @@ const links = useEventLinksStore()
 const timelineLayout = useTimelineLayoutStore()
 const settings = useSettingsStore()
 const toast = useToastStore()
+const drawnLinks = computed(() => props.links ?? links.links)
 const root = ref<HTMLElement | null>(null)
 const viewportEl = ref<HTMLElement | null>(null)
 const viewportPx = ref(0)
@@ -125,7 +128,7 @@ const scale = computed({ get: () => props.scale, set: (next: Scale) => emit('upd
 /** Events whose end has a link: a name beside that end leaves the link room to turn. */
 const endLinked = computed(() => {
   const ids = new Set<string>()
-  for (const l of links.links) {
+  for (const l of drawnLinks.value) {
     if (l.aSide === 'end') ids.add(l.aEntryId)
     if (l.bSide === 'end') ids.add(l.bEntryId)
   }
@@ -262,7 +265,7 @@ const linkFocus = computed<Set<string> | null>(() => {
   if (!id) return null
   const ids = new Set<string>()
   // The link previewed in the Links tab counts, so its other event stands out.
-  for (const link of links.preview ? [...links.links, links.preview] : links.links) {
+  for (const link of links.preview ? [...drawnLinks.value, links.preview] : drawnLinks.value) {
     if (link.aEntryId === id) ids.add(link.bEntryId)
     else if (link.bEntryId === id) ids.add(link.aEntryId)
   }
@@ -1171,7 +1174,7 @@ defineExpose({ reveal: revealEvent, dragging: computed(() => !!drag.value?.moved
         </div>
         </Transition>
       </div>
-      <TimelineLinkLayer :links="links.links" :dragging-id="drag?.moved ? drag.eventId : null" :focus-id="linkFocus ? selectedId : null" :slides="slides" :turn-at-name="timelineLayout.linkByName === 'gap'" :hide-id="removingLink" :ghost="links.preview" />
+      <TimelineLinkLayer :links="drawnLinks" :dragging-id="drag?.moved ? drag.eventId : null" :focus-id="linkFocus ? selectedId : null" :slides="slides" :turn-at-name="timelineLayout.linkByName === 'gap'" :hide-id="removingLink" :ghost="links.preview" />
       <TimelineLinkDots
         :events="events"
         :hover-id="pointerOn"
