@@ -142,7 +142,7 @@ onUnmounted(() => {
 .eh__mark { font-size: 12px; line-height: 16px; color: var(--ink-muted); }
 .eh__hint { font-size: 12px; line-height: 16px; color: var(--ink-muted); }
 .eh__conflict { font-size: 12px; line-height: 16px; color: var(--danger); }
-.eh__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; margin-left: auto; }
+.eh__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; flex: 0 1 auto; min-width: 0; margin-left: auto; }
 .eh__copied { font-size: 12px; line-height: 16px; color: var(--ink-muted); }
 .eh__danger { color: var(--danger); }
 .eh__tabs { display: flex; gap: 20px; }
