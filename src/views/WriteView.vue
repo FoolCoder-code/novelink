@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
-import { Pencil } from 'lucide-vue-next'
+import { ArrowLeft, PanelRight, Pencil } from 'lucide-vue-next'
 import {
   createManuscriptNode,
   deleteManuscriptNode,
@@ -30,6 +30,7 @@ import { useConfirmStore } from '@/stores/confirm'
 import { useDirtyStore } from '@/stores/dirty'
 import { useSessionStore } from '@/stores/session'
 import { useSettingsStore } from '@/stores/settings'
+import { useInspectorStore } from '@/stores/inspector'
 import { usePageStatusStore } from '@/stores/pageStatus'
 import { useToastStore } from '@/stores/toast'
 import { deleteNote, usePageReload } from '@/stores/undo'
@@ -37,6 +38,17 @@ import { decodeBody, formatCount } from '@/utils/manuscriptText'
 import { countMarks, type TextCounts } from '@/write/wordCount'
 
 const label = useLabel()
+const inspector = useInspectorStore()
+const asideOpenButton = ref<HTMLButtonElement | null>(null)
+const asideBackButton = ref<HTMLButtonElement | null>(null)
+
+/** Where the text and its panel do not both fit, one shows; the focus goes to the way back. */
+async function showPane(pane: 'main' | 'inspector') {
+  inspector.pane = pane
+  await nextTick()
+  ;(pane === 'inspector' ? asideBackButton : asideOpenButton).value?.focus()
+}
+onBeforeUnmount(() => (inspector.pane = 'main'))
 const tree = ref<InstanceType<typeof ChapterTree> | null>(null)
 const route = useRoute()
 const router = useRouter()
@@ -184,7 +196,10 @@ watch(mode, (_, was) => {
   const box = was === 'focus' ? overlay.value?.root : body.value
   place = box ? box.scrollTop / Math.max(1, box.scrollHeight - box.clientHeight) : null
 })
-watch(sceneId, () => (place = null))
+watch(sceneId, () => {
+  place = null
+  inspector.pane = 'main'
+})
 
 /** The right panel comes and goes with a save, and the lines break anew: the page stays at the same share of the text. */
 let bodyWidth = 0
@@ -193,7 +208,7 @@ let bodyShare = 0
 let held: number | null = null
 function noteScroll() {
   const el = body.value
-  if (el && held === null && el.clientWidth === bodyWidth) bodyShare = el.scrollTop / Math.max(1, el.scrollHeight - el.clientHeight)
+  if (el && held === null && el.clientWidth > 0 && el.clientWidth === bodyWidth) bodyShare = el.scrollTop / Math.max(1, el.scrollHeight - el.clientHeight)
 }
 function holdPlace() {
   if (held !== null) return
@@ -205,10 +220,18 @@ function holdPlace() {
     held = null
   }))
 }
+/** The text is hidden while only its panel shows; it comes back at the same place. */
+let bodyHidden = false
 function onBodyResize() {
   const el = body.value
   if (!el || el.clientWidth === bodyWidth) return
-  if (bodyWidth > 0) holdPlace()
+  if (el.clientWidth === 0) {
+    bodyHidden = true
+    bodyWidth = 0
+    return
+  }
+  if (bodyWidth > 0 || bodyHidden) holdPlace()
+  bodyHidden = false
   bodyWidth = el.clientWidth
 }
 watch(() => settings.editorWidth, holdPlace)
@@ -451,6 +474,16 @@ async function move(id: string, delta: number) {
   </Teleport>
 
   <Teleport defer to="#shell-inspector">
+    <button
+      v-if="!settings.writeAsideHidden"
+      ref="asideBackButton"
+      type="button"
+      class="nl-btn nl-btn--ghost nl-btn--sm nl-write__aside-back"
+      @click="showPane('main')"
+    >
+      <ArrowLeft aria-hidden="true" />
+      {{ label('返回正文', 'Back to the text') }}
+    </button>
     <SceneAside v-if="!settings.writeAsideHidden" :scene-id="sceneId" :no-scenes="shown !== scene" />
   </Teleport>
 
@@ -489,6 +522,16 @@ async function move(id: string, delta: number) {
           </li>
         </ol>
         <div class="nl-write__tools">
+          <button
+            v-if="!settings.writeAsideHidden"
+            ref="asideOpenButton"
+            type="button"
+            class="nl-btn nl-btn--ghost nl-btn--sm nl-write__aside-open"
+            :aria-label="label('顯示檢視面板', 'Show the inspector')"
+            @click="showPane('inspector')"
+          >
+            <PanelRight aria-hidden="true" />
+          </button>
           <div class="nl-seg" role="radiogroup" :aria-label="label('檢視模式', 'View mode')">
             <button
               v-for="option in modes"
@@ -587,6 +630,15 @@ async function move(id: string, delta: number) {
   .nl-write__head { flex-wrap: wrap; row-gap: 4px; height: auto; min-height: 48px; padding-block: 8px; }
   .nl-write__crumbs { flex: 1 1 100%; }
   .nl-write__tools { margin-left: auto; }
+}
+
+.nl-write__aside-open,
+.nl-write__aside-back { display: none; }
+.nl-write__aside-back { align-self: flex-start; margin: var(--space-3) var(--space-4) 0; }
+/* Only while the shell shows one of the text and its panel. */
+@container shell (max-width: 948px) {
+  .nl-write__aside-open,
+  .nl-write__aside-back { display: inline-flex; }
 }
 
 .nl-write__body {
