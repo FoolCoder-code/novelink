@@ -34,8 +34,14 @@ describe('YearField', () => {
   })
 
   it('never wraps the grid', () => {
-    expect(styles).not.toMatch(/flex-wrap|text-wrap/)
+    expect(styles).not.toMatch(/text-wrap/)
+    expect(styles).not.toMatch(/\.yf__steps \{[^}]*flex-wrap/)
     expect(styles).toMatch(/\.yf__steps \{[^}]*grid-template-columns: repeat\(4,/)
+  })
+
+  it('moves the whole grid under the year box when both do not fit on one line', () => {
+    expect(styles).toMatch(/\.yf__row \{[^}]*flex-wrap: wrap/)
+    expect(styles).toMatch(/\.yf__steps \{[^}]*flex: 1 1 auto/)
   })
 
   it('lets the row shrink inside the panel with no fixed total width', () => {
