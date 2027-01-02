@@ -280,6 +280,12 @@ describe('OverviewView', () => {
   })
 })
 
+describe('overview layout', () => {
+  it('stretches the stat tiles across the row instead of leaving empty tracks', () => {
+    expect(readRule('.tiles')).toMatch(/repeat\(auto-fit,/)
+  })
+})
+
 function readRule(selector: string): string {
   const css = readFileSync(resolve(process.cwd(), 'src/views/OverviewView.vue'), 'utf8')
   const start = css.indexOf(`${selector} {`)
