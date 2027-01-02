@@ -531,6 +531,7 @@ async function move(id: string, delta: number) {
 <style scoped>
 .nl-write {
   position: relative;
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -569,6 +570,8 @@ async function move(id: string, delta: number) {
 }
 
 .nl-write__crumbs li:last-child {
+  flex-shrink: 0;
+  max-width: 100%;
   color: var(--ink);
 }
 
@@ -577,6 +580,13 @@ async function move(id: string, delta: number) {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+/* A narrow column gives the breadcrumb a row of its own above the view switch. */
+@container (max-width: 560px) {
+  .nl-write__head { flex-wrap: wrap; row-gap: 4px; height: auto; min-height: 48px; padding-block: 8px; }
+  .nl-write__crumbs { flex: 1 1 100%; }
+  .nl-write__tools { margin-left: auto; }
 }
 
 .nl-write__body {
