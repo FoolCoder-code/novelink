@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v0.1.4
+
+A projects and groups release: automatic backups, three new project settings pages, joining, leaving and changing groups, field links in scene text, and editor settings that take effect, with Global settings regrouped and fixes for narrow windows, larger interface scales and overlays.
+
+Projects and groups keep their file version: v0.1.4 opens files from v0.1.3 without upgrading them.
+
 ### Added
 
 - **Automatic backups.** Turn them on in Project settings → General, or in a group's settings. At the chosen interval, and when the file closes, Novelink keeps a copy of the database in `backups/auto/` beside it if it changed, and keeps the last 20, apart from the copies made before an upgrade. Pictures in `assets/` are not copied. The same card lists the backups and restores one in place, after backing up the current content first; the undo history is cleared.
