@@ -195,6 +195,19 @@ describe('EntryList inherited counts', () => {
     )
   })
 
+  it('keeps 新增條目 beside the title and wraps the counts under it instead', () => {
+    const sfc = readFileSync(resolve(process.cwd(), 'src/components/db/EntryList.vue'), 'utf8')
+    expect(sfc).toMatch(/\.el__head \{[^}]*flex-wrap:\s*nowrap/)
+    expect(sfc).toMatch(/\.el__heading \{[^}]*flex-wrap:\s*wrap/)
+    expect(sfc).toMatch(/\.el__create \{[^}]*flex:\s*none/)
+  })
+
+  it('keeps table names and sources on one line', () => {
+    const sfc = readFileSync(resolve(process.cwd(), 'src/components/db/EntryList.vue'), 'utf8')
+    expect(sfc).toMatch(/\.el__table td\.el__fixed \{[^}]*white-space:\s*nowrap/)
+    expect(sfc).toMatch(/\.el__table th \{[^}]*white-space:\s*nowrap/)
+  })
+
   it('hides the header inherited count when it is zero', async () => {
     const { wrapper, db } = await setup()
     db.inheritedCounts = { 't-char': 0 }

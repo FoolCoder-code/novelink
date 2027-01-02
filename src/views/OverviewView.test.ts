@@ -280,6 +280,22 @@ describe('OverviewView', () => {
   })
 })
 
+describe('overview layout', () => {
+  it('keeps card content inside its card and gives the cards room for their values', () => {
+    expect(readRule('.tile, .card')).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/)
+    expect(readRule('.types, .list')).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/)
+    expect(readRule('.row')).toMatch(/minmax\(340px,\s*1fr\)/)
+  })
+
+  it('lets a row value use the room its short name leaves', () => {
+    expect(readRule('.links :deep(.nl-item__end)')).toMatch(/max-width:\s*none/)
+  })
+
+  it('stretches the stat tiles across the row instead of leaving empty tracks', () => {
+    expect(readRule('.tiles')).toMatch(/repeat\(auto-fit,/)
+  })
+})
+
 function readRule(selector: string): string {
   const css = readFileSync(resolve(process.cwd(), 'src/views/OverviewView.vue'), 'utf8')
   const start = css.indexOf(`${selector} {`)

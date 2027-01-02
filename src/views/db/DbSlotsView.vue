@@ -269,6 +269,7 @@ function deleteSelected() {
 <style scoped>
 .dsv {
   display: grid;
+  container-type: inline-size;
   align-content: start;
   gap: var(--space-4);
   min-height: 100%;
@@ -325,7 +326,8 @@ function deleteSelected() {
   border-radius: var(--radius-lg);
   background: var(--surface-0);
 }
-@media (max-width: 899px) {
+/* The table's full 640px, its padding, the gap and the inspector: narrower than that, the inspector goes under the table. */
+@container (max-width: 1007px) {
   .dsv__body {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -222,3 +222,23 @@ describe('AppShell close bar', () => {
     expect(shellSource).toMatch(/\.nl-shell__inspector-bar \{[^}]*padding: 4px var\(--space-4\) 0/)
   })
 })
+
+describe('AppShell one pane', () => {
+  it('shows only the text or only the right panel when both do not fit', () => {
+    expect(shellSource).toMatch(/\.nl-shell__body \{[^}]*container:\s*shell \/ inline-size/)
+    const narrow = shellSource.slice(shellSource.indexOf('@container shell (max-width: 948px)'))
+    expect(narrow).toMatch(/\.nl-shell--only-main \.nl-shell__inspector \{[^}]*display:\s*none/)
+    expect(narrow).toMatch(/\.nl-shell--only-inspector \.nl-shell__main \{[^}]*display:\s*none/)
+  })
+
+  it('shows the right panel alone only while it shows at all, so the window never goes blank', () => {
+    expect(mountShell({ onePane: 'inspector', inspectorPersistent: true }).classes()).toContain('nl-shell--only-inspector')
+    const focusing = mountShell({ onePane: 'inspector', inspectorPersistent: true, focus: true }).classes()
+    expect(focusing).toContain('nl-shell--only-main')
+    expect(focusing).not.toContain('nl-shell--only-inspector')
+    expect(mountShell({ onePane: 'main', inspectorPersistent: true }).classes()).toContain('nl-shell--only-main')
+    const both = mountShell({ inspectorPersistent: true }).classes()
+    expect(both).not.toContain('nl-shell--only-main')
+    expect(both).not.toContain('nl-shell--only-inspector')
+  })
+})

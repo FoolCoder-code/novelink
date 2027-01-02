@@ -58,7 +58,10 @@ watch(() => keybinds.keyMap, (map) => setPickerKeyMap(map), { immediate: true })
 
 const sessionlessIds = ['projects', 'global-settings']
 /** A page that never shows the right panel does not keep an empty one either. */
-const keepInspector = computed(() => settings.inspectorPersistent && !(settings.writeAsideHidden && route.path.startsWith('/write')))
+const onWrite = computed(() => route.path.startsWith('/write'))
+/** On the writing page the text and its panel take turns where both do not fit; an open panel stays shown. */
+const writeAsideOpen = computed(() => onWrite.value && inspector.pane === 'inspector' && !settings.writeAsideHidden)
+const keepInspector = computed(() => (settings.inspectorPersistent && !(settings.writeAsideHidden && onWrite.value)) || writeAsideOpen.value)
 /** Focus hides the shell only on a scene route, where the focus overlay is shown. */
 const focusing = computed(() => route.query.mode === 'focus' && route.path.startsWith('/write/'))
 const nav = computed(() => {
@@ -140,6 +143,7 @@ useKeybindShortcut(PAGE_SWITCH_ACTIONS, switchPage)
     :focus="focusing"
     :show-sidebar="route.meta.sidebar === true"
     :inspector-persistent="keepInspector"
+    :one-pane="onWrite ? (writeAsideOpen ? 'inspector' : 'main') : null"
     :inspector-content="inspector.hasContent"
     :status-items="pageStatus.statusItems"
     :can-back="canBack"

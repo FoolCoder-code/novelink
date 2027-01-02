@@ -11,7 +11,7 @@ const label = useLabel()
 </script>
 
 <template>
-  <td class="rt__aliases-cell">
+  <td role="cell" class="rt__aliases-cell">
     <span
       v-if="holdsNoAliases(row, entryId)"
       class="rt__no-aliases"
@@ -21,15 +21,17 @@ const label = useLabel()
     >
       <X :size="14" aria-hidden="true" />
     </span>
-    <button
-      v-else-if="!isLocked(row)"
-      type="button"
-      role="switch"
-      class="nl-switch__track"
-      data-testid="aliases-switch"
-      :aria-label="`${row.relation.kind} · ${otherName} ${label('別名', 'Aliases')}`"
-      :aria-checked="row.relation.aliasesEnabled ? 'true' : 'false'"
-      @click="$emit('toggle')"
-    />
+    <template v-else-if="!isLocked(row)">
+      <span class="rt__cell-label" aria-hidden="true">{{ label('別名', 'Aliases') }}</span>
+      <button
+        type="button"
+        role="switch"
+        class="nl-switch__track"
+        data-testid="aliases-switch"
+        :aria-label="`${row.relation.kind} · ${otherName} ${label('別名', 'Aliases')}`"
+        :aria-checked="row.relation.aliasesEnabled ? 'true' : 'false'"
+        @click="$emit('toggle')"
+      />
+    </template>
   </td>
 </template>

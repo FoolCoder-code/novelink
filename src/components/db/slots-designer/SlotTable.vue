@@ -56,26 +56,27 @@ defineExpose({ focusRow })
 <template>
   <div class="st">
     <div class="st__wrap">
-      <table class="st__table">
-        <thead>
-          <tr>
-            <th scope="col">{{ label('名稱', 'NAME') }}</th>
-            <th scope="col">{{ label('類型', 'TYPE') }}</th>
-            <th scope="col">{{ label('設定', 'OPTIONS') }}</th>
-            <th scope="col">{{ label('必填', 'Required') }}</th>
-            <th scope="col">{{ label('列表顯示', 'Show in list') }}</th>
-            <th scope="col"><span class="st__sr">{{ label('排序', 'Order') }}</span></th>
+      <table class="st__table" role="table">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader">{{ label('名稱', 'NAME') }}</th>
+            <th scope="col" role="columnheader">{{ label('類型', 'TYPE') }}</th>
+            <th scope="col" role="columnheader">{{ label('設定', 'OPTIONS') }}</th>
+            <th scope="col" role="columnheader">{{ label('必填', 'Required') }}</th>
+            <th scope="col" role="columnheader">{{ label('列表顯示', 'Show in list') }}</th>
+            <th scope="col" role="columnheader"><span class="st__sr">{{ label('排序', 'Order') }}</span></th>
           </tr>
         </thead>
-        <tbody ref="body">
+        <tbody ref="body" role="rowgroup">
           <tr
             v-for="row in rows"
             :key="row.key"
             :aria-current="row.key === selectedKey ? 'true' : undefined"
+            role="row"
             :class="{ 'st__row--selected': row.key === selectedKey, 'st__row--invalid': errors[row.key] }"
             @click="onRowClick($event, row.key)"
           >
-            <td>
+            <td role="cell">
               <button type="button" class="st__name" :aria-invalid="errors[row.key] ? 'true' : undefined">
                 {{ row.name }}
               </button>
@@ -84,9 +85,10 @@ defineExpose({ focusRow })
               <OriginBadge v-else-if="row.origin !== 'own' && row.origin !== 'overridden'" origin="project" class="st__origin" />
               <span v-else-if="row.origin === 'overridden'" class="nl-tag st__origin st__origin--overridden">{{ label('欄位已覆寫', 'Slot overridden') }}</span>
             </td>
-            <td><span class="st__kind">{{ SLOT_KIND_LABELS[row.kind] }}</span></td>
-            <td class="st__options">{{ describeOptions(row.kind, row.options, label, typeNames) }}</td>
-            <td>
+            <td role="cell" class="st__kind-cell"><span class="st__kind">{{ SLOT_KIND_LABELS[row.kind] }}</span></td>
+            <td role="cell" class="st__options">{{ describeOptions(row.kind, row.options, label, typeNames) }}</td>
+            <td role="cell" class="st__flag">
+              <span class="st__cell-label" aria-hidden="true">{{ label('必填', 'Required') }}</span>
               <template v-if="row.required">
                 <span class="st__check" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3 3 7-7" /></svg></span><span class="st__sr">{{ label('是', 'Yes') }}</span>
               </template>
@@ -94,7 +96,8 @@ defineExpose({ focusRow })
                 <span class="st__dash" aria-hidden="true">—</span><span class="st__sr">{{ label('否', 'No') }}</span>
               </template>
             </td>
-            <td>
+            <td role="cell" class="st__flag">
+              <span class="st__cell-label" aria-hidden="true">{{ label('列表顯示', 'Show in list') }}</span>
               <template v-if="row.showInList">
                 <span class="st__check" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3 3 7-7" /></svg></span><span class="st__sr">{{ label('是', 'Yes') }}</span>
               </template>
@@ -102,7 +105,7 @@ defineExpose({ focusRow })
                 <span class="st__dash" aria-hidden="true">—</span><span class="st__sr">{{ label('否', 'No') }}</span>
               </template>
             </td>
-            <td>
+            <td role="cell" class="st__order">
               <div v-if="canOverride && row.origin === 'group' && !isTimelineRow(row)">
                 <button type="button" class="nl-btn nl-btn--secondary nl-btn--xs" :disabled="disabled" @click="emit('override', row.key)">{{ label('覆寫', 'Override') }}</button>
               </div>
@@ -149,6 +152,7 @@ defineExpose({ focusRow })
 <style scoped>
 .st {
   display: grid;
+  container-type: inline-size;
   gap: var(--space-4);
   min-width: 0;
 }
@@ -161,7 +165,7 @@ defineExpose({ focusRow })
 }
 .st__table {
   width: 100%;
-  min-width: 640px;
+  min-width: 400px;
   border-collapse: collapse;
   font-size: 13px;
 }
@@ -237,6 +241,46 @@ defineExpose({ focusRow })
 .st__icon {
   width: 24px;
   padding: 0;
+}
+/* Shown only in stacked rows, where the column headers are hidden. */
+.st__cell-label {
+  display: none;
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+/* Narrower than the table's least width, each slot stacks: name and type, options, then the two flags and the order buttons. */
+@container (max-width: 423px) {
+  .st__table,
+  .st__table tbody { display: block; min-width: 0; }
+  .st__table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .st__table tr {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .st__table tbody tr:last-child { border-bottom: 0; }
+  .st__table td {
+    display: block;
+    height: auto;
+    padding: 0;
+    border-bottom: 0;
+  }
+  .st__table tr > td:first-child { grid-column: 1 / 3; }
+  .st__table td.st__kind-cell { grid-column: 3; justify-self: end; }
+  .st__table td.st__options { grid-column: 1 / -1; }
+  .st__table td.st__flag { display: flex; align-items: center; gap: var(--space-1); }
+  .st__table td.st__order { grid-column: 3; justify-self: end; }
+  .st__cell-label { display: inline; }
+  .st__row--selected { background: var(--accent-tint); }
 }
 .st__kinds {
   display: grid;

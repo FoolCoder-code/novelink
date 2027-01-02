@@ -29,6 +29,8 @@ const props = withDefaults(defineProps<{
   inspectorContent?: boolean
   /** Hides the chrome and keeps the page mounted, so the editor does not reload on toggle. */
   focus?: boolean
+  /** Where the page and the right panel do not both fit, the one to show; null keeps both. */
+  onePane?: 'main' | 'inspector' | null
 }>(), {
   statusItems: () => [],
   showSidebar: true,
@@ -36,6 +38,7 @@ const props = withDefaults(defineProps<{
   inspectorPersistent: false,
   inspectorContent: false,
   focus: false,
+  onePane: null,
 })
 
 const emit = defineEmits<{ navigate: [id: string]; search: []; 'close-inspector': []; back: []; forward: [] }>()
@@ -58,10 +61,21 @@ function inspectorHasContent(): boolean {
   const render = slots.inspector
   return render ? hasRealContent(render()) : false
 }
+
+function inspectorShown(): boolean {
+  return !props.focus && (props.inspectorPersistent || props.inspectorContent || inspectorHasContent())
+}
+
+// The panel shows alone only while it shows at all, so the window is never blank.
+function paneClass() {
+  if (props.onePane === null) return {}
+  const inspectorOnly = props.onePane === 'inspector' && inspectorShown()
+  return { 'nl-shell--only-inspector': inspectorOnly, 'nl-shell--only-main': !inspectorOnly }
+}
 </script>
 
 <template>
-  <div class="nl nl-shell">
+  <div class="nl nl-shell" :class="paneClass()">
     <TitleBar
       v-show="!props.focus"
       :window-kind="props.windowKind"
@@ -105,7 +119,7 @@ function inspectorHasContent(): boolean {
       <!-- Stays mounted when hidden, so pages can teleport into it. -->
       <aside
         v-if="props.showInspector"
-        v-show="!props.focus && (props.inspectorPersistent || props.inspectorContent || inspectorHasContent())"
+        v-show="inspectorShown()"
         id="shell-inspector"
         class="nl-shell__inspector"
         :aria-label="label('檢視面板', 'Inspector')"
@@ -154,6 +168,7 @@ function inspectorHasContent(): boolean {
 }
 
 .nl-shell__body {
+  container: shell / inline-size;
   display: flex;
   flex: 1 1 auto;
   min-height: 0;
@@ -220,6 +235,13 @@ function inspectorHasContent(): boolean {
   overflow: auto;
   background: var(--surface-2);
   border-left: 1px solid var(--border);
+}
+
+/* Narrower than the rail, the sidebar, the page's 340px and the panel, a page that allows it shows one of them. */
+@container shell (max-width: 948px) {
+  .nl-shell--only-main .nl-shell__inspector { display: none; }
+  .nl-shell--only-inspector .nl-shell__main { display: none; }
+  .nl-shell--only-inspector .nl-shell__inspector { flex: 1 1 0; width: auto; min-width: 0; }
 }
 
 .nl-shell__inspector-bar {

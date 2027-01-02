@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -21,6 +23,7 @@ import { useDirtyStore } from '@/stores/dirty'
 import { usePageStatusStore } from '@/stores/pageStatus'
 import { useSessionStore } from '@/stores/session'
 import { useSettingsStore } from '@/stores/settings'
+import { useInspectorStore } from '@/stores/inspector'
 import { useToastStore } from '@/stores/toast'
 import { encodeBody } from '@/utils/manuscriptText'
 import WriteView from './WriteView.vue'
@@ -559,4 +562,86 @@ it('comes back to the scene that was open last in this project, while it is ther
   await router.push('/write')
   await flushPromises()
   expect(router.currentRoute.value.path).toBe('/write')
+})
+
+describe('WriteView narrow header', () => {
+  const sfc = readFileSync(resolve(process.cwd(), 'src/views/WriteView.vue'), 'utf8')
+
+  it('gives the breadcrumb a row of its own when the writing column is narrow', () => {
+    expect(sfc).toMatch(/\.nl-write \{[^}]*container-type:\s*inline-size/)
+    expect(sfc).toMatch(/@container \(max-width: \d+px\) \{[^@]*\.nl-write__head \{[^}]*flex-wrap:\s*wrap/)
+    expect(sfc).toMatch(/@container \(max-width: \d+px\) \{[^@]*\.nl-write__crumbs \{[^}]*flex:\s*1 1 100%/)
+  })
+
+  it('shortens the outer crumbs before the open scene', () => {
+    expect(sfc).toMatch(/\.nl-write__crumbs li:last-child \{[^}]*flex-shrink:\s*0/)
+  })
+})
+
+describe('WriteView one pane', () => {
+  const openButton = () => document.querySelector<HTMLButtonElement>('.nl-write__aside-open')
+  const backButton = () => document.querySelector<HTMLButtonElement>('#shell-inspector .nl-write__aside-back')
+
+  it('shows the way to the right panel and back only when just one of them fits', () => {
+    const source = readFileSync(resolve(process.cwd(), 'src/views/WriteView.vue'), 'utf8')
+    const narrow = source.slice(source.indexOf('@container shell (max-width: 948px)'))
+    expect(narrow).toMatch(/\.nl-write__aside-open,\s*\.nl-write__aside-back \{[^}]*display:\s*inline-flex/)
+  })
+
+  it('opens the right panel from the header, and goes back to the text from the panel', async () => {
+    await mountAt('/write/s1')
+    const inspector = useInspectorStore()
+    openButton()!.click()
+    await flushPromises()
+    expect(inspector.pane).toBe('inspector')
+    expect(document.activeElement).toBe(backButton())
+    expect(backButton()!.textContent).toContain('返回')
+    expect(backButton()!.textContent).not.toContain('正文')
+    backButton()!.click()
+    await flushPromises()
+    expect(inspector.pane).toBe('main')
+    expect(document.activeElement).toBe(document.querySelector('textarea'))
+  })
+
+  it('goes back to the text when another scene opens, and when the page closes', async () => {
+    await mountAt('/write/s1')
+    const inspector = useInspectorStore()
+    openButton()!.click()
+    await router.push('/write/s2')
+    await flushPromises()
+    expect(inspector.pane).toBe('main')
+    openButton()!.click()
+    await router.push('/elsewhere')
+    await flushPromises()
+    expect(inspector.pane).toBe('main')
+  })
+
+  it('goes back to the text when the window widens so both fit again', async () => {
+    const listeners: ((event: { matches: boolean }) => void)[] = []
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: (_: string, fn: (event: { matches: boolean }) => void) => listeners.push(fn), removeEventListener: () => {} }))
+    await mountAt('/write/s1')
+    const inspector = useInspectorStore()
+    openButton()!.click()
+    await flushPromises()
+    listeners.forEach((fn) => fn({ matches: false }))
+    await flushPromises()
+    expect(inspector.pane).toBe('main')
+    vi.unstubAllGlobals()
+  })
+
+  it('goes back to the text when focus mode starts', async () => {
+    await mountAt('/write/s1')
+    const inspector = useInspectorStore()
+    openButton()!.click()
+    await router.push('/write/s1?mode=focus')
+    await flushPromises()
+    expect(inspector.pane).toBe('main')
+  })
+
+  it('offers no way to the right panel while the writing panel is turned off', async () => {
+    await mountAt('/write/s1')
+    useSettingsStore().writeAsideHidden = true
+    await flushPromises()
+    expect(openButton()).toBeNull()
+  })
 })

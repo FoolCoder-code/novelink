@@ -311,6 +311,10 @@ describe('ListField width', () => {
     expect(rule('.list-field__cell')).toMatch(/max-width:\s*100%/)
   })
 
+  it('gives each field of the fields view a readable width before it wraps to its own line', () => {
+    expect(rule('.list-field__cells--fields .list-field__cell')).toMatch(/flex:\s*1 1 \d+em/)
+  })
+
   it('lets the ViewBar row wrap inside the section', () => {
     expect(sfc).toMatch(/\.list-field :deep\(\.nl-vb\)\s*\{[^}]*flex-wrap:\s*wrap[^}]*max-width:\s*100%/)
   })

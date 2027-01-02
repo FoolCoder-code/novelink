@@ -288,6 +288,10 @@ function pad(n: number): string {
   flex-wrap: wrap;
   gap: 8px;
 }
+/* Narrower than this, a field takes a line of its own. */
+.list-field__cells--fields .list-field__cell {
+  flex: 1 1 12em;
+}
 .list-field__cell {
   display: flex;
   flex: 1 1 0;

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -279,5 +281,21 @@ describe('SlotTable time slot', () => {
     expect(timeRow.findAll('button').map((b) => b.attributes('aria-label'))).toEqual([undefined])
     expect(other.find('[aria-label="上移 Move up"]').attributes('disabled')).toBeDefined()
     expect(other.find('[aria-label="下移 Move down"]').attributes('disabled')).toBeDefined()
+  })
+})
+
+describe('SlotTable narrow layout', () => {
+  const sfc = readFileSync(resolve(process.cwd(), 'src/components/db/slots-designer/SlotTable.vue'), 'utf8')
+
+  it('stacks each slot in a narrow designer instead of scrolling the order buttons away', () => {
+    expect(sfc).toMatch(/\n\.st \{[^}]*container-type:\s*inline-size/)
+    const narrow = sfc.slice(sfc.indexOf('@container (max-width: 423px)'))
+    expect(narrow).toMatch(/\.st__table tr \{[^}]*display:\s*grid/)
+  })
+
+  it('keeps table semantics and labels the two flags once the headers are hidden', () => {
+    for (const tag of sfc.match(/<(table|td|th|tr|tbody|thead)\b[^>]*>/g) ?? []) expect(tag).toMatch(/role="/)
+    expect(sfc).toMatch(/<span class="st__cell-label" aria-hidden="true">\{\{ label\('必填', 'Required'\) \}\}<\/span>/)
+    expect(sfc).toMatch(/<span class="st__cell-label" aria-hidden="true">\{\{ label\('列表顯示', 'Show in list'\) \}\}<\/span>/)
   })
 })

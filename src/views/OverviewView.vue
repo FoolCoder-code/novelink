@@ -345,16 +345,18 @@ onMounted(load)
 .head { display: flex; align-items: center; gap: var(--space-3); }
 .head .actions { display: flex; gap: var(--space-2); margin-inline-start: auto; }
 .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--ink-muted); flex: none; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
-.tile, .card { display: grid; gap: var(--space-2); align-content: start; padding: var(--space-3); border-radius: var(--radius-lg); }
-.row { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-3); }
-.types, .list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.tile, .card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); align-content: start; padding: var(--space-3); border-radius: var(--radius-lg); }
+.row { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--space-3); }
+.types, .list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .type-row { display: grid; grid-template-columns: minmax(96px, 160px) 1fr 48px; align-items: center; gap: var(--space-3); font-size: 13px; color: var(--ink); }
 .type-name { display: inline-flex; align-items: center; gap: var(--space-2); }
 .bar { height: 8px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
 .bar-fill { display: block; height: 100%; border-radius: 4px; }
 .list-row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); margin: 0; font-size: 13px; color: var(--ink); }
 .links { gap: 0; margin: 0 calc(-1 * var(--space-2)); }
+/* Chapter and entry names are short, so the value may take the rest of the row; it still gives way first. */
+.links :deep(.nl-item__end) { max-width: none; }
 .nested { margin-top: var(--space-2); padding-left: var(--space-4); }
 /* Count | text | chevron. Every row shares the grid, so text lines up whether or not it expands. */
 .attention-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) 16px; align-items: baseline; gap: var(--space-2); margin: 0; font-size: 13px; color: var(--ink); text-align: start; }

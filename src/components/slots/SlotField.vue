@@ -94,18 +94,18 @@ const typeText = computed(() =>
 <style scoped>
 .nl-slot { min-width: 0; max-width: 100%; }
 .nl-slot__req { color: var(--danger); }
-/* A narrow cell gives up the type text first, then the badge; the name clips last. */
-.nl-slot__head { align-items: center; gap: var(--space-2); min-width: 0; }
+/* A narrow cell drops the type text first, then moves the badge and button to a second line; the name clips last. */
+.nl-slot__head { flex-wrap: wrap; align-items: center; gap: var(--space-2); row-gap: var(--space-1); min-width: 0; }
 .nl-slot__label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nl-slot__state {
   display: flex;
-  flex: 0 100 auto;
-  min-width: 0;
+  flex: none;
   align-items: center;
   gap: 8px;
-  overflow: hidden;
 }
-.nl-slot__type { flex: 0 1000 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
+/* Text that does not fit wraps to a second line, which the fixed height hides; the empty first item keeps it right-aligned. */
+.nl-slot__type { display: flex; flex: 1 1 0; flex-wrap: wrap; justify-content: flex-end; min-width: 0; height: 16px; overflow: hidden; white-space: nowrap; }
+.nl-slot__type::before { content: ''; flex: 1 0 0; height: 100%; }
 .nl-slot__field { min-width: 0; }
 .nl-slot__field--invalid { border: 1px solid var(--danger); border-radius: var(--radius-md); }
 </style>
