@@ -47,9 +47,19 @@ async function showPane(pane: 'main' | 'inspector') {
   inspector.pane = pane
   await nextTick()
   if (pane === 'inspector') asideBackButton.value?.focus()
-  else (body.value?.querySelector<HTMLElement>('textarea') ?? asideOpenButton.value)?.focus({ preventScroll: true })
+  else (document.getElementById('scene-text') ?? asideOpenButton.value)?.focus({ preventScroll: true })
 }
-onBeforeUnmount(() => (inspector.pane = 'main'))
+// The shell fills the window, so this matches its one-pane query. Once both fit, the text is back.
+const narrowQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 948px)') : null
+function onNarrowChange(event: { matches: boolean }) {
+  if (!event.matches && inspector.pane === 'inspector') void showPane('main')
+  else if (event.matches && document.activeElement?.closest('#shell-inspector')) asideOpenButton.value?.focus()
+}
+narrowQuery?.addEventListener('change', onNarrowChange)
+onBeforeUnmount(() => {
+  narrowQuery?.removeEventListener('change', onNarrowChange)
+  inspector.pane = 'main'
+})
 const tree = ref<InstanceType<typeof ChapterTree> | null>(null)
 const route = useRoute()
 const router = useRouter()
@@ -193,12 +203,15 @@ const mode = computed<ViewMode>(() => {
 const body = ref<HTMLElement | null>(null)
 /** How far down the text the writer was, from 0 to 1. Each mode shows the text in a box of its own. */
 let place: number | null = null
-watch(mode, (_, was) => {
+watch(mode, (now, was) => {
   const box = was === 'focus' ? overlay.value?.root : body.value
-  place = box ? box.scrollTop / Math.max(1, box.scrollHeight - box.clientHeight) : null
+  // A text hidden behind its panel reads 0; its last place is still in bodyShare.
+  place = !box ? null : box.clientHeight === 0 ? bodyShare : box.scrollTop / Math.max(1, box.scrollHeight - box.clientHeight)
+  if (now === 'focus') inspector.pane = 'main'
 })
 watch(sceneId, () => {
   place = null
+  bodyHidden = false
   inspector.pane = 'main'
 })
 
